@@ -23,10 +23,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = [
-    "pytest>=8.0",
-    "pytest-cov>=5.0",
     "ruff>=0.4",
-    "coding-adventures-test-bootstrap>=0.1.0",
 ]
 
 [tool.hatch.build.targets.wheel]
@@ -38,10 +35,6 @@ line-length = 88
 
 [tool.ruff.lint]
 select = ["E", "W", "F", "I", "UP", "B", "SIM"]
-
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-addopts = "-p no:platformdirs --cov=music_analysis --cov-report=term-missing --cov-fail-under=95"
 
 [tool.coverage.run]
 source = ["src/music_analysis"]

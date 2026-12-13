@@ -222,7 +222,12 @@ pub fn stack_mod_native(w: usize) -> impl Fn(&NativeIo) -> NativeOut {
         let top = slot[(ptr + 2) % 3];
         let mut next_ptr = ptr;
         if push {
-            slot[ptr] = din;
+            // `ptr = 3` is outside the invariant, where this form is never compared (the
+            // enumeration evaluates it only on lanes where `Inv` holds). A push there writes no
+            // slot, as in the bit-vector form, instead of indexing past the three entries.
+            if let Some(s) = slot.get_mut(ptr) {
+                *s = din;
+            }
             next_ptr = (ptr + 1) % 3;
         } else if pop {
             next_ptr = (ptr + 2) % 3;

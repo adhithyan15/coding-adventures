@@ -5,6 +5,9 @@ All notable changes to this package will be documented in this file.
 ## [Unreleased]
 
 ### Changed
+- Regenerated `tests/generated/warrant_evidence.rs` with the current Warrant
+  generator: it had missed the change that makes a failed evidence-manifest
+  write fail the run (`gen_evidence` reported drift).
 - Replaced heap-backed one-shot padding and streaming buffering with fixed-size
   block and padding arrays while preserving the existing public API.
 - Added checked `try_update()` length accounting with a payload-free

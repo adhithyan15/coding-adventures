@@ -61,16 +61,44 @@ type Writer struct {
 	initialized  bool
 }
 
+// FrozenRuns is a detached snapshot of both the recovered WAL prefix and the
+// writer's acknowledged live memtable. LastSequence is the high-water visible
+// to this owner when the snapshot was captured.
+type FrozenRuns struct {
+	Recovered    storagelsmversionedmemtable.FrozenRun
+	Active       storagelsmversionedmemtable.FrozenRun
+	LastSequence uint64
+}
+
 // Open restores one stable caller-owned device to its checked append boundary
 // and creates a new active memtable. The manifest sequence is validated before
 // recovery effects; the visible high-water is the maximum of the admitted
 // manifest and recovered WAL sequences. The caller remains responsible for
 // exclusive device identity and recapturing file size after a failed open.
 func Open(device Device, fileSize int64, manifestSequence uint64, limits storageleveldbwalfilerecovery.Limits) (*Writer, storageleveldbwaltailrestore.Receipt, error) {
+	return open(device, fileSize, manifestSequence, limits, nil)
+}
+
+// OpenWithBudget restores one stable caller-owned device subject to the
+// bounded tail-replay operation and exact retained-entry limits. A refusal
+// returns no writer and preserves the tail receipt; the device remains owned
+// by the caller. Open retains its existing unbounded-by-catalog-budget API.
+func OpenWithBudget(device Device, fileSize int64, manifestSequence uint64, limits storageleveldbwalfilerecovery.Limits, budget storageleveldbwaltailrestore.Budget) (*Writer, storageleveldbwaltailrestore.Receipt, error) {
+	return open(device, fileSize, manifestSequence, limits, &budget)
+}
+
+func open(device Device, fileSize int64, manifestSequence uint64, limits storageleveldbwalfilerecovery.Limits, budget *storageleveldbwaltailrestore.Budget) (*Writer, storageleveldbwaltailrestore.Receipt, error) {
 	if _, err := storageleveldbsequencespan.Admit(manifestSequence, 0); err != nil {
 		return nil, storageleveldbwaltailrestore.Receipt{Stage: storageleveldbwaltailrestore.StageNoEffects}, err
 	}
-	recovered, receipt, err := storageleveldbwaltailrestore.Restore(device, fileSize, limits)
+	var recovered storageleveldbwalfilerecovery.Recovered
+	var receipt storageleveldbwaltailrestore.Receipt
+	var err error
+	if budget == nil {
+		recovered, receipt, err = storageleveldbwaltailrestore.Restore(device, fileSize, limits)
+	} else {
+		recovered, receipt, err = storageleveldbwaltailrestore.RestoreWithBudget(device, fileSize, limits, *budget)
+	}
 	if err != nil {
 		return nil, receipt, err
 	}
@@ -127,6 +155,34 @@ func (writer *Writer) LastSequence() (uint64, error) {
 	sequence := writer.lastSequence
 	writer.stateMu.RUnlock()
 	return sequence, nil
+}
+
+// FreezeRuns returns immutable copies of the recovered prefix and active
+// acknowledged memtable with their common sequence cutoff. It serializes with
+// physical writes before taking the shared publication lock, so an in-flight
+// append is either fully installed and included or not yet part of the
+// snapshot. Get remains concurrent because FreezeRuns and Get share the
+// read-only publication lock after writes have drained. A poisoned writer is
+// refused because its physical append position may contain unacknowledged data.
+func (writer *Writer) FreezeRuns() (FrozenRuns, error) {
+	if writer == nil {
+		return FrozenRuns{}, ErrNilWriter
+	}
+	writer.writerMu.Lock()
+	defer writer.writerMu.Unlock()
+	if !writer.initialized {
+		return FrozenRuns{}, ErrUninitializedWriter
+	}
+	if writer.poisoned != nil {
+		return FrozenRuns{}, writer.poisoned
+	}
+	writer.stateMu.RLock()
+	defer writer.stateMu.RUnlock()
+	return FrozenRuns{
+		Recovered:    writer.recovered,
+		Active:       writer.active.Freeze(),
+		LastSequence: writer.lastSequence,
+	}, nil
 }
 
 // Write appends one ordered batch at the next contiguous sequence range. A

@@ -12,6 +12,20 @@ export class AssertionError extends Error {
   }
 }
 
+/**
+ * Constructor type accepted by `toBeInstanceOf` and `toThrow`.
+ *
+ * Constructor parameter positions are contravariant under `strict: true`
+ * (`strictFunctionTypes`). Typing parameters as `...args: unknown[]` rejects
+ * constructors with narrower parameter lists (such as `RangeError(message?: string)`
+ * or `CustomError(code: number, detail: string)`), because `unknown` is not
+ * assignable to `string | undefined` or `number`. Using `...args: never[]`
+ * matches every parameter list (since `never` is assignable to every type), and
+ * `abstract` allows abstract base classes in `instanceof` assertions as well as
+ * concrete constructors.
+ */
+export type Constructor<T = unknown> = abstract new (...args: never[]) => T;
+
 export interface MatcherResult {
   pass: boolean;
   message: string;
@@ -113,7 +127,7 @@ export class Expectation<T = unknown> {
     });
   }
 
-  toBeInstanceOf(cls: new (...args: unknown[]) => unknown): void {
+  toBeInstanceOf(cls: Constructor): void {
     const pass = this.actual instanceof cls;
     this.assert({
       pass,
@@ -215,7 +229,7 @@ export class Expectation<T = unknown> {
     });
   }
 
-  toThrow(expected?: string | RegExp | Error | (new (...args: unknown[]) => Error)): void {
+  toThrow(expected?: string | RegExp | Error | Constructor<Error>): void {
     if (typeof this.actual !== "function") {
       throw new AssertionError("toThrow() requires a function", this.actual);
     }

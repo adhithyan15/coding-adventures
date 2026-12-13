@@ -11,13 +11,15 @@ Test strategy:
   7. Determinism — same inputs produce the same bit array.
   8. Edge cases (empty filter, duplicate adds, non-string elements).
   9. __repr__ and __contains__ sugar.
-
-Coverage target: 95%+ (enforced via pytest-cov in pyproject.toml).
 """
 
 from __future__ import annotations
 
 import random
+from collections.abc import Callable
+from typing import Any
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 from bloom_filter import BloomFilter
 
@@ -404,3 +406,43 @@ class TestReprAndContains:
         bf.add("item")
         r = repr(bf)
         assert "bits_set" in r
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _body(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _body
+
+
+def build_suite() -> Suite:
+    """Register all Bloom filter tests on a deterministic TAP v14 Suite."""
+    suite = Suite()
+    classes: tuple[type[Any], ...] = (
+        TestBasicMembership,
+        TestFalsePositiveRate,
+        TestProperties,
+        TestFromParams,
+        TestOptimalParams,
+        TestOverCapacity,
+        TestDeterminism,
+        TestEdgeCases,
+        TestReprAndContains,
+    )
+    for test_cls in classes:
+        for name, member in test_cls.__dict__.items():
+            if name.startswith("test_") and callable(member):
+
+                def _call(cls: type[Any] = test_cls, method_name: str = name) -> None:
+                    getattr(cls(), method_name)()
+
+                suite.add(f"{test_cls.__name__}.{name}", _wrap(_call))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

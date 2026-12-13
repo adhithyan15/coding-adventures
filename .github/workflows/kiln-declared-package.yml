@@ -1,0 +1,399 @@
+name: Kiln declared-package pilot
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/kiln-declared-package.yml'
+      - 'code/programs/go/kiln/**'
+      - 'code/packages/go/bitset/**'
+      - 'code/packages/go/grammar-tools/**'
+      - 'code/packages/go/lexer/**'
+      - 'code/packages/go/parser/**'
+      - 'code/packages/go/strace-lexer/**'
+      - 'code/packages/go/strace-parser/**'
+      - 'code/packages/go/directed-graph/**'
+      - 'code/packages/go/state-machine/**'
+      - 'code/packages/python/content_addressable_storage/**'
+      - 'code/scripts/tests/test_kiln_declared_package.py'
+      - 'code/scripts/tests/test_kiln_output_results.py'
+      - 'code/scripts/tests/test_kiln_compiler_contract.py'
+      - 'code/scripts/tests/test_kiln_go_contract_probe.py'
+      - 'code/specs/KILN07-changelog-package-pilot.md'
+      - 'code/specs/CAS02-reusable-verified-object-store.md'
+      - 'code/specs/KILN08-verified-output-cas.md'
+      - 'code/specs/KILN09-go-compiler-contract-probe.md'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kiln-declared-package-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  native-bitset:
+    name: Native bitset build and failure control
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+      GOWORK: 'off'
+      GOENV: 'off'
+      GOFLAGS: ''
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      GOTELEMETRY: 'off'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: '1.26.1'
+          cache: false
+
+      - name: Check shard replay and graph contracts
+        run: |
+          python3 --version
+          python3 -m unittest discover -s code/scripts/tests -p test_kiln_declared_package.py -v
+          python3 -m unittest discover -s code/scripts/tests -p test_kiln_output_results.py -v
+          test -f code/scripts/tests/test_kiln_compiler_contract.py
+          test -f code/scripts/tests/test_kiln_go_contract_probe.py
+          python3 -m unittest discover -s code/scripts/tests -p test_kiln_compiler_contract.py -v
+          python3 -m unittest discover -s code/scripts/tests -p test_kiln_go_contract_probe.py -v
+
+      - name: Check the fixed Go adapter
+        working-directory: code/programs/go/kiln
+        run: |
+          go test -count=1 -cover ./testdata/declared-package-tool
+          go vet ./testdata/declared-package-tool
+
+      - name: Allow unprivileged user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: Build the actual static Kiln executable
+        working-directory: code/programs/go/kiln
+        run: go build -trimpath -o "$RUNNER_TEMP/kiln" .
+
+      - name: Obtain the explicitly pinned SDK archive
+        timeout-minutes: 5
+        run: |
+          curl --fail --location --retry 2 --connect-timeout 15 --max-time 180 \
+            https://go.dev/dl/go1.26.1.linux-amd64.tar.gz \
+            --output "$RUNNER_TEMP/go1.26.1.linux-amd64.tar.gz"
+          printf '%s  %s\n' \
+            '031f088e5d955bab8657ede27ad4e3bc5b7c1ba281f05f245bcc304f327c987a' \
+            "$RUNNER_TEMP/go1.26.1.linux-amd64.tar.gz" | sha256sum --check
+
+      - name: Build and test the real declared bitset package
+        shell: bash
+        run: |
+          set +e
+          python3 code/programs/go/kiln/ci/declared_package.py build \
+            --repo "$GITHUB_WORKSPACE" \
+            --sdk-archive "$RUNNER_TEMP/go1.26.1.linux-amd64.tar.gz" \
+            --kiln "$RUNNER_TEMP/kiln" \
+            --output "$RUNNER_TEMP/kiln-pilot-positive" \
+            2>&1 | tee "$RUNNER_TEMP/kiln-pilot-positive.command.log"
+          status=${PIPESTATUS[0]}
+          exit "$status"
+
+      - name: Recover the actual declared product from CAS
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+
+          run = Path(os.environ["RUNNER_TEMP"]) / "kiln-pilot-positive"
+          raw = (run / "products.json").read_bytes()
+          products = json.loads(raw)
+          receipt_bytes = (run / "kiln.stdout").read_bytes()
+          receipt = json.loads(receipt_bytes)
+          if products["schema"] != "kiln-pilot-products/2" or products["output_blobs_available"] is not True:
+              raise SystemExit("missing verified product-availability record")
+          if products["native_receipt_sha256"] != hashlib.sha256(receipt_bytes).hexdigest():
+              raise SystemExit("product record does not bind the native receipt")
+          if products["outputs"] != receipt["outputs"]:
+              raise SystemExit("product record and native outputs differ")
+          cas = run / "cas/sha256"
+          if (cas / hashlib.sha256(raw).hexdigest()).read_bytes() != raw:
+              raise SystemExit("product record is not available in CAS")
+          for index, output in enumerate(receipt["outputs"]):
+              data = (cas / output["sha256"]).read_bytes()
+              if len(data) != output["size"] or hashlib.sha256(data).hexdigest() != output["sha256"]:
+                  raise SystemExit("declared output CAS bytes do not match the native receipt")
+              if data != (run / "exports" / f"{index:06d}.blob").read_bytes():
+                  raise SystemExit("CAS and native transport bytes differ")
+          print("Recovered every actual declared native product from CAS.")
+          PY
+
+      - name: Require a recorded failing test to fail native testing
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          import shutil
+          import subprocess
+          import sys
+
+          checkout = Path(os.environ["GITHUB_WORKSPACE"])
+          temporary = Path(os.environ["RUNNER_TEMP"])
+          repo = temporary / "kiln-pilot-negative-source"
+          package_path = Path("code/packages/go/bitset")
+          driver_path = Path("code/programs/go/kiln/testdata/declared-package-tool/main.go")
+          package = repo / package_path
+          shutil.copytree(checkout / package_path, package)
+          driver = repo / driver_path
+          driver.parent.mkdir(parents=True)
+          shutil.copyfile(checkout / driver_path, driver)
+          negative = package / "kiln_pilot_negative_test.go"
+          negative.write_text(
+              'package bitset\n\nimport "testing"\n\n'
+              'func TestKilnPilotNegativeControl(t *testing.T) {\n'
+              '    t.Fatal("intentional Kiln pilot negative control")\n'
+              '}\n',
+              encoding="utf-8",
+          )
+          negative.chmod(0o644)
+          adapter = checkout / "code/programs/go/kiln/ci/declared_package.py"
+          subprocess.run(
+              [sys.executable, str(adapter), "record", "--repo", str(repo),
+               "--note", "Add an intentional failing test in this disposable acceptance copy."],
+              check=True,
+          )
+          output = temporary / "kiln-pilot-negative"
+          result = subprocess.run(
+              [sys.executable, str(adapter), "build", "--repo", str(repo),
+               "--sdk-archive", str(temporary / "go1.26.1.linux-amd64.tar.gz"),
+               "--kiln", str(temporary / "kiln"), "--output", str(output)],
+              capture_output=True,
+              check=False,
+          )
+          (temporary / "kiln-pilot-negative.command.log").write_bytes(
+              result.stdout + result.stderr
+          )
+          sys.stdout.buffer.write(result.stdout)
+          sys.stderr.buffer.write(result.stderr)
+          if result.returncode != 1:
+              raise SystemExit("negative control did not return the expected failure")
+          journal_path = output / "execution.json"
+          if not journal_path.is_file():
+              raise SystemExit("negative control failed before native execution")
+          journal = json.loads(journal_path.read_bytes())
+          stderr = (output / "kiln.stderr").read_text(encoding="utf-8")
+          stdout = (output / "kiln.stdout").read_bytes()
+          if journal["exit_code"] != 1 or journal["timed_out"]:
+              raise SystemExit("negative control timed out or returned an unexpected status")
+          if "STEP [phase=test step=1]" not in stderr or stdout:
+              raise SystemExit("failure was not the required native test-phase refusal")
+          if (output / "products.json").exists() or any((output / "exports").iterdir()):
+              raise SystemExit("failed mandatory tests published payload or a finalized product result")
+          print("Recorded negative test reached native testing and failed as required.")
+          PY
+
+      - name: Run the fixed compiler contract experiment on the trusted host
+        run: |
+          python3 code/programs/go/kiln/ci/go_contract_probe_native.py \
+            --sdk-archive "$RUNNER_TEMP/go1.26.1.linux-amd64.tar.gz" \
+            --output "$RUNNER_TEMP/kiln-go-contract"
+
+      - name: Check exact contract cases and raw process evidence
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import re
+          import stat
+
+          root = Path(os.environ["RUNNER_TEMP"]) / "kiln-go-contract"
+          limit = 1 << 20
+
+          def require(condition, message):
+              if not condition:
+                  raise SystemExit(message)
+
+          def read(relative, bound=limit):
+              fd = os.open(root / relative, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+              try:
+                  info = os.fstat(fd)
+                  require(stat.S_ISREG(info.st_mode) and info.st_size <= bound,
+                          "nonregular or oversized evidence")
+                  with os.fdopen(fd, "rb", closefd=False) as stream:
+                      data = stream.read(bound + 1)
+              finally:
+                  os.close(fd)
+              require(len(data) <= bound, "oversized evidence")
+              return data
+
+          def unique(pairs):
+              result = {}
+              for key, value in pairs:
+                  require(key not in result, "duplicate evidence field")
+                  result[key] = value
+              return result
+
+          def load(relative):
+              return json.loads(read(relative), object_pairs_hook=unique)
+
+          report = load("report.json")
+          require(report["schema"] == "kiln-go-contract-probe/1", "wrong probe schema")
+          expected = [
+              ("baseline", "compile", True, True, b"41 43 44 5 16\n"),
+              ("scalar_body", "reuse", True, False, b"42 43 44 5 16\n"),
+              ("inline_body", "compile", False, False, b"41 44 44 5 16\n"),
+              ("generic_body", "compile", False, False, b"41 43 45 5 16\n"),
+              ("exported_constant", "compile", False, False, b"41 43 44 6 16\n"),
+              ("exported_layout", "compile", False, False, b"41 43 44 5 24\n"),
+          ]
+          counts = {"provider": 6, "consumer": 5, "link": 7, "execute": 6}
+          require(report["counts"] == counts and all(type(v) is int for v in report["counts"].values()),
+                  "wrong actual operation counts")
+          require([row["name"] for row in report["cases"]] == [row[0] for row in expected],
+                  "missing, extra or reordered fixed cases")
+          files = {f"{index:06d}.{suffix}" for index in range(25) for suffix in ("json", "stdout", "stderr")}
+          artifact_directories = {}
+          for ordinals, names in (((1, 5, 8, 13, 17, 21), {"provider.compiler.a", "provider.link.a"}),
+                                  ((2, 10, 14, 18, 22), {"main.compiler.a", "main.link.a"}),
+                                  ((3, 6, 11, 15, 19, 23), {"app"})):
+              for ordinal in ordinals:
+                  artifact_directories[f"{ordinal:06d}-artifacts"] = names
+          actual = set()
+          actual_directories = set()
+          encountered = 0
+          with os.scandir(root / "commands") as entries:
+              for entry in entries:
+                  encountered += 1
+                  require(encountered <= len(files) + len(artifact_directories), "too many command evidence entries")
+                  if entry.is_dir(follow_symlinks=False):
+                      require(entry.name in artifact_directories, "unexpected artifact directory ordinal")
+                      names = set()
+                      with os.scandir(root / "commands" / entry.name) as artifacts:
+                          for artifact in artifacts:
+                              require(len(names) < len(artifact_directories[entry.name])
+                                      and artifact.is_file(follow_symlinks=False), "unexpected artifact role")
+                              names.add(artifact.name)
+                      require(names == artifact_directories[entry.name], "wrong or missing artifact role")
+                      actual_directories.add(entry.name)
+                      continue
+                  require(len(actual) < len(files) and entry.is_file(follow_symlinks=False),
+                          "extra or nonregular command evidence")
+                  actual.add(entry.name)
+          require(actual == files, "incomplete command evidence")
+          require(actual_directories == set(artifact_directories), "incomplete artifact evidence")
+
+          def command(identifier, operation):
+              require(type(identifier) is str and re.fullmatch(r"[0-9]{6}", identifier)
+                      and 0 <= int(identifier) < 25, "invalid command identity")
+              meta = load(f"commands/{identifier}.json")
+              require(set(meta) == {"schema", "id", "operation", "argv", "environment", "exit_code",
+                                    "stdout_size", "stdout_sha256", "stderr_size", "stderr_sha256",
+                                    "failure", "outputs"}, "unknown process evidence fields")
+              require(meta["schema"] == "kiln-go-contract-command/1" and meta["id"] == identifier
+                      and meta["operation"] == operation and meta["failure"] is None,
+                      "wrong or incomplete process operation")
+              require(type(meta["exit_code"]) is int, "invalid process status")
+              streams = []
+              for name in ("stdout", "stderr"):
+                  data = read(f"commands/{identifier}.{name}")
+                  require(type(meta[name + "_size"]) is int and meta[name + "_size"] == len(data)
+                          and meta[name + "_sha256"] == hashlib.sha256(data).hexdigest(),
+                          "raw process stream does not match metadata")
+                  streams.append(data)
+              return meta["exit_code"], *streams
+
+          require(command("000000", "runtime")[0] == 0, "runtime discovery failed")
+          next_id = 1
+
+          def take(identifier, operation):
+              global next_id
+              require(identifier == f"{next_id:06d}", "unexpected operation order or duplicate command")
+              next_id += 1
+              return command(identifier, operation)
+
+          baseline_artifacts = None
+          for row, (name, decision, compiler_equal, linker_equal, runtime_stderr) in zip(report["cases"], expected):
+              require(row["decision"] == decision and row["compiler_equal"] is compiler_equal
+                      and row["linker_equal"] is linker_equal, "incorrect contract decision")
+              artifacts = {}
+              for field, filename in (("provider_compiler", "provider.compiler.a"),
+                                      ("provider_linker", "provider.link.a"),
+                                      ("consumer_compiler", "consumer.compiler.a"),
+                                      ("consumer_linker", "consumer.link.a")):
+                  data = read(f"cases/{name}/{filename}", 64 << 20)
+                  require(data and type(row[field]["size"]) is int
+                          and row[field] == {"size": len(data), "sha256": hashlib.sha256(data).hexdigest()},
+                          "actual artifact bytes differ from reported length or digest")
+                  artifacts[field] = data
+              if name == "baseline":
+                  baseline_artifacts = artifacts
+              require((artifacts["provider_compiler"] == baseline_artifacts["provider_compiler"]) is compiler_equal
+                      and (artifacts["provider_linker"] == baseline_artifacts["provider_linker"]) is linker_equal,
+                      "full actual provider artifact equality differs from the required case")
+              if decision == "reuse":
+                  require(artifacts["consumer_compiler"] == baseline_artifacts["consumer_compiler"]
+                          and artifacts["consumer_linker"] == baseline_artifacts["consumer_linker"],
+                          "consumer artifact bytes changed in the reuse case")
+              calls = row["commands"]
+              require(set(calls) == {"provider", "consumer", "link", "execute"}, "wrong operation references")
+              require(take(calls["provider"], "provider")[0] == 0, "provider compilation failed")
+              stale = row["stale_link"]
+              if name == "inline_body":
+                  status, stdout, stderr = take(stale["command"], "link")
+                  require(0 < status <= 255 and b"fingerprint mismatch" in stderr,
+                          "stale consumer did not receive an actual linker fingerprint refusal")
+                  require(stale["exit_code"] == status and stale["stdout_hex"] == stdout.hex()
+                          and stale["stderr_hex"] == stderr.hex(), "stale-link evidence differs from raw process")
+              else:
+                  require(stale is None, "unexpected stale-link control")
+              if decision == "reuse":
+                  require(calls["consumer"] is None, "reuse case compiled the consumer again")
+              else:
+                  require(take(calls["consumer"], "consumer")[0] == 0, "consumer compilation failed")
+              require(take(calls["link"], "link")[0] == 0, "normal link failed")
+              status, stdout, stderr = take(calls["execute"], "execute")
+              require(status == 0 and stdout == b"" and stderr == runtime_stderr,
+                      "changed executable returned incorrect runtime bytes")
+              require(row["execution"] == {"exit_code": status, "stdout_hex": stdout.hex(), "stderr_hex": stderr.hex()},
+                      "runtime report differs from raw process evidence")
+          require(next_id == 25, "incomplete fixed operation trace")
+          print("Verified full artifact bytes, six cases, counts, raw fingerprint refusal and changed runtime bytes.")
+          PY
+
+      - name: Retain small execution evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: kiln-declared-package-${{ github.run_id }}-${{ github.run_attempt }}
+          retention-days: 7
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/kiln-pilot-positive.command.log
+            ${{ runner.temp }}/kiln-pilot-negative.command.log
+            ${{ runner.temp }}/kiln-pilot-positive/manifest.json
+            ${{ runner.temp }}/kiln-pilot-positive/graph.json
+            ${{ runner.temp }}/kiln-pilot-positive/snapshot.json
+            ${{ runner.temp }}/kiln-pilot-positive/execution.json
+            ${{ runner.temp }}/kiln-pilot-positive/products.json
+            ${{ runner.temp }}/kiln-pilot-positive/kiln.stdout
+            ${{ runner.temp }}/kiln-pilot-positive/kiln.stderr
+            ${{ runner.temp }}/kiln-pilot-negative/manifest.json
+            ${{ runner.temp }}/kiln-pilot-negative/graph.json
+            ${{ runner.temp }}/kiln-pilot-negative/snapshot.json
+            ${{ runner.temp }}/kiln-pilot-negative/execution.json
+            ${{ runner.temp }}/kiln-pilot-negative/kiln.stdout
+            ${{ runner.temp }}/kiln-pilot-negative/kiln.stderr
+            ${{ runner.temp }}/kiln-go-contract/report.json
+            ${{ runner.temp }}/kiln-go-contract/commands/*.json
+            ${{ runner.temp }}/kiln-go-contract/commands/*.stdout
+            ${{ runner.temp }}/kiln-go-contract/commands/*.stderr

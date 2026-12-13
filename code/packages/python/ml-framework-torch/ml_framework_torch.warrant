@@ -1,0 +1,30 @@
+-- NN54 bounded abstract model; this is not a binding to Python tensor source.
+warrant ml_framework_torch_embedding
+
+  error EmbeddingError = INVALID_INDEX
+
+  op lookup(row: Int, w0: Int, w1: Int, w2: Int, w3: Int) -> Result<Int, EmbeddingError>
+  op scatter(row: Int, i0: Int, i1: Int, i2: Int, g0: Int, g1: Int, g2: Int) -> Result<Int, EmbeddingError>
+
+  model valid_row(row: Int) -> Bool = row >= 0 and row < 4
+  model row_id(high: Bool, low: Bool) -> Int = (if high then 2 else 0) + (if low then 1 else 0)
+
+  model lookup_model(row: Int, w0: Int, w1: Int, w2: Int, w3: Int) -> Result<Int, EmbeddingError> = if not valid_row(row) then Err(EmbeddingError.INVALID_INDEX) else Ok(if row == 0 then w0 else (if row == 1 then w1 else (if row == 2 then w2 else w3)))
+
+  model scatter_model(row: Int, i0: Int, i1: Int, i2: Int, g0: Int, g1: Int, g2: Int) -> Result<Int, EmbeddingError> = if not (valid_row(row) and valid_row(i0) and valid_row(i1) and valid_row(i2)) then Err(EmbeddingError.INVALID_INDEX) else Ok((if i0 == row then g0 else 0) + (if i1 == row then g1 else 0) + (if i2 == row then g2 else 0))
+
+  example lookup_row_two:
+    lookup(2, 10, 20, 30, 40) == Ok(30)
+  example lookup_rejects_negative_row:
+    lookup(0 - 1, 10, 20, 30, 40) == Err(EmbeddingError.INVALID_INDEX)
+  example scatter_adds_repeated_row:
+    scatter(2, 2, 0, 2, 5, 7, 11) == Ok(16)
+  example scatter_returns_zero_for_unselected_row:
+    scatter(3, 2, 0, 2, 5, 7, 11) == Ok(0)
+  example scatter_rejects_invalid_index:
+    scatter(2, 2, 4, 2, 5, 7, 11) == Err(EmbeddingError.INVALID_INDEX)
+
+  claim lookup_matches_model:
+    forall rh: Bool, rl: Bool, w0: Int, w1: Int, w2: Int, w3: Int. lookup(row_id(rh, rl), w0, w1, w2, w3) == lookup_model(row_id(rh, rl), w0, w1, w2, w3)
+  claim scatter_matches_model:
+    forall rh: Bool, rl: Bool, i0h: Bool, i0l: Bool, i1h: Bool, i1l: Bool, i2h: Bool, i2l: Bool, g0: Int, g1: Int, g2: Int. scatter(row_id(rh, rl), row_id(i0h, i0l), row_id(i1h, i1l), row_id(i2h, i2l), g0, g1, g2) == scatter_model(row_id(rh, rl), row_id(i0h, i0l), row_id(i1h, i1l), row_id(i2h, i2l), g0, g1, g2)

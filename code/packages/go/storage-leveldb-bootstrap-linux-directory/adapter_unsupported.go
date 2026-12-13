@@ -17,7 +17,9 @@ func Open(root *os.Root) (*Adapter, error) {
 	return nil, ErrUnsupported
 }
 
-func (*Adapter) Lstat(string) (fs.FileInfo, error) { return nil, ErrUnsupported }
+func (*Adapter) Lstat(string) (fs.FileInfo, error)                   { return nil, ErrUnsupported }
+func (*Adapter) OpenExisting(string) (*os.File, error)               { return nil, ErrUnsupported }
+func (*Adapter) OpenExclusive(string, fs.FileMode) (*os.File, error) { return nil, ErrUnsupported }
 func (*Adapter) CreateExclusive(string, fs.FileMode) (storageleveldbbootstrappublish.File, error) {
 	return nil, ErrUnsupported
 }

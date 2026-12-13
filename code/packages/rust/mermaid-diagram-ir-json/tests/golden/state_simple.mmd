@@ -1,0 +1,8 @@
+stateDiagram
+  s1 : A described state
+  state "Long name" as ln
+  state fk <<fork>>
+  [*] --> s1
+  s1 --> fk
+  fk --> ln
+  ln --> [*]

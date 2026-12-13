@@ -2,6 +2,8 @@
 
 `cryptography-visualizer` is an interactive web app for exploring classical substitution ciphers.
 
+Live demo: https://adhithyan15.github.io/coding-adventures/crypto/
+
 The app uses the same layered architecture as other visualizers in the repository:
 
 1. `@coding-adventures/caesar-cipher` provides the Caesar cipher encrypt/decrypt, brute force, and frequency analysis functions.

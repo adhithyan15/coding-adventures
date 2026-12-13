@@ -37,6 +37,18 @@
 //!   Bad = OR_j NOT B_j(d)  or  OR_j NOT P_j(d)  or  NOT Init_A(abs(d))
 //! ```
 //!
+//! ## Which predicates are assumed, and what they may read
+//!
+//! The unit clauses above are the whole list of assumptions: `Boundary(s)` and `Inv(s)`
+//! (state bits only, and re-proved by (b) and by the second form), `Env(i_k)` and
+//! `NOT Rst(i_k)` (input bits). Everything else the claimant writes (`done`, `ext`, `obs`,
+//! `step_A`, `Init_A`) is on the compared side of `Bad`, and the class predicates only add
+//! satisfiability witnesses. So the only way a claim can quietly drop ROM contents is through
+//! `Env` or through `Rst` (whose *negation* is the assumption). For a claim that observes a
+//! memory port, [`Rb::build`] refuses either if its cone holds a bit of a declared data input
+//! (`HW10`), and refuses an `Rst` whose cone holds any bit that is not a declared **reset input**
+//! (`Plan::input_class`), in both forms.
+//!
 //! ## Every predicate is called once per build
 //!
 //! As in `induct`: each predicate and each machine function is **called once** over the cut's
@@ -76,7 +88,8 @@ use crate::induct::{
 use crate::labels::{CollapseReason, LABEL_REFINE_NO_OBS, LABEL_REFINE_OBS, LABEL_SAT_DRAT};
 use crate::limits::Limits;
 use crate::miter::{
-    cone_digest, ensure_same_domain, groups_digest, predicate_edge, set_digest, Encoded,
+    cone_digest, ensure_same_domain, extends, groups_digest, nodes_are_ordered, predicate_edge,
+    set_digest, Encoded,
 };
 use crate::mutate::{
     apply, catalogue_in, catalogue_in_reserving, cone_of_flops, cone_of_flops_and,
@@ -129,6 +142,64 @@ pub(crate) struct Plan {
     pub dont_care: Vec<bool>,
     pub obs: Vec<ObsPort>,
     pub cases: Vec<String>,
+    /// The **input guard** (VER18 5.6, "no assumed predicate narrows an input"): for a claim
+    /// that observes a memory port, the class and the port name of every primary-input bit,
+    /// indexed by bit. `Rst` may read reset bits only and `Env` no data bit (`Rb::build`).
+    /// Empty for a claim that observes no memory port: its row says "correct given supplied
+    /// bytes", is never a basis for ISA equivalence, and may assume what it likes.
+    pub input_class: Vec<(InClass, String)>,
+}
+
+/// How a claim classified the port of one primary-input bit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum InClass {
+    /// `data_input`: the cut memory's data.
+    Data,
+    /// `control_input`: neither memory data nor reset.
+    Control,
+    /// `reset_input`: a pin `Rst` may read.
+    Reset,
+    /// Not declared. Only the second form can see this (it validates no port); the refine
+    /// claim refuses an unclassified port outright.
+    Unclassified,
+}
+
+impl InClass {
+    fn word(self) -> &'static str {
+        match self {
+            InClass::Data => "data",
+            InClass::Control => "control",
+            InClass::Reset => "reset",
+            InClass::Unclassified => "unclassified",
+        }
+    }
+}
+
+/// The class and port name of every primary-input bit, by the claim's declarations. Lenient
+/// (a declared name the netlist lacks is skipped; data wins over reset, reset over control):
+/// the refine claim validates the declarations strictly before it calls this, and the second
+/// form, which has no ports to validate, only needs the guard. The caller has bounded the
+/// three lists by the number of input ports.
+fn classify_inputs(rf: &Refinement<'_>, cut: &CutAig) -> Result<Vec<(InClass, String)>, Failure> {
+    let map_idx = port_map(cut)?;
+    let mut out = vec![(InClass::Unclassified, String::new()); cut.i.len()];
+    for (pi, p) in cut.input_ports.iter().enumerate() {
+        let class = if rf.data_inputs.contains(&p.name) {
+            InClass::Data
+        } else if rf.reset_inputs.contains(&p.name) {
+            InClass::Reset
+        } else if rf.control_inputs.contains(&p.name) {
+            InClass::Control
+        } else {
+            InClass::Unclassified
+        };
+        for k in map_idx[pi].iter().flatten() {
+            if let Some(slot) = out.get_mut(*k) {
+                *slot = (class, p.name.clone());
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// The first few indices of `bits` for a message (at most 8).
@@ -166,7 +237,9 @@ fn reached_inputs(aig: &Aig, roots: &[Edge]) -> Vec<usize> {
 
 /// The structural checks of VER18 5.6 that need no solver and no unrolled graph: completeness
 /// and coverage of `abs`, the classification of the output ports, the netlist side of the
-/// memory-port rule. `full` is false for the second form, which has no ports and no `K`.
+/// memory-port rule. `full` is false for the second form, which has no ports and no `K`; it
+/// still resolves the guarded data bits, because it shares `Rst` and `Env` with the refine
+/// claim.
 pub(crate) fn plan(
     rf: &Refinement<'_>,
     cut: &CutAig,
@@ -198,6 +271,20 @@ pub(crate) fn plan(
             format!(
                 "a refine claim covers {n_s} state bits, over the limit {}",
                 limits.max_state_bits
+            ),
+        ));
+    }
+    // Input ports are bounded like output ports (`max_refine_ports`): every input of a
+    // memory-observing claim must be declared, and each declaration is matched against the
+    // netlist's ports, so the work of the classification is ports times declarations. Both
+    // forms check it, before any list is scanned.
+    if cut.input_ports.len() > limits.max_refine_ports {
+        return Err(hw(
+            Code::Hw01,
+            format!(
+                "the netlist has {} input ports, over the limit {}",
+                cut.input_ports.len(),
+                limits.max_refine_ports
             ),
         ));
     }
@@ -416,6 +503,7 @@ pub(crate) fn plan(
 
     // Output ports and data inputs.
     let mut obs: Vec<ObsPort> = Vec::new();
+    let mut input_class: Vec<(InClass, String)> = Vec::new();
     if full {
         if cut.output_ports.len() > limits.max_refine_ports {
             return Err(hw(
@@ -498,8 +586,22 @@ pub(crate) fn plan(
                 "more data input declarations than the netlist has input ports",
             ));
         }
+        // Control inputs are bounded the same way, and the two lists together may not exceed
+        // the number of ports: every port is declared at most once, so a longer list repeats
+        // or invents a name, and the scans below are bounded by the netlist, not the claimant.
+        if rf.control_inputs.len() > cut.input_ports.len()
+            || rf.reset_inputs.len() > cut.input_ports.len()
+            || rf.data_inputs.len() + rf.control_inputs.len() + rf.reset_inputs.len()
+                > cut.input_ports.len()
+        {
+            return Err(hw(
+                Code::Hw10,
+                "more control input declarations than the netlist has input ports (a port declared twice, or in two classes?)",
+            ));
+        }
         let map_idx = port_map(cut)?;
         let mut data_idx: HashSet<usize> = HashSet::new();
+        let mut data_names: HashSet<&str> = HashSet::new();
         for name in &rf.data_inputs {
             let Some(pi) = cut.input_ports.iter().position(|p| p.name == *name) else {
                 return Err(hw(
@@ -511,6 +613,14 @@ pub(crate) fn plan(
                 ));
             };
             id_token("a data input name", name)?;
+            // By name as well as by bit: a port with no primary-input bit (the clock pin)
+            // has no bit to collide on.
+            if !data_names.insert(name.as_str()) {
+                return Err(hw(
+                    Code::Hw10,
+                    format!("data input {} is declared twice", echo(name)),
+                ));
+            }
             for k in map_idx[pi].iter().flatten() {
                 if !data_idx.insert(*k) {
                     return Err(hw(
@@ -520,7 +630,118 @@ pub(crate) fn plan(
                 }
             }
         }
+        // Control inputs: the other half of the classification (VER18 5.6). A declared name
+        // must exist, be declared once, and not also be a data input.
+        let mut control_names: HashSet<&str> = HashSet::new();
+        for name in &rf.control_inputs {
+            if !cut.input_ports.iter().any(|p| p.name == *name) {
+                return Err(hw(
+                    Code::Hw10,
+                    format!(
+                        "control input {} is declared but the netlist has no such input",
+                        echo(name)
+                    ),
+                ));
+            }
+            id_token("a control input name", name)?;
+            if data_names.contains(name.as_str()) {
+                return Err(hw(
+                    Code::Hw10,
+                    format!(
+                        "input port {} is declared both a data input and a control input",
+                        echo(name)
+                    ),
+                ));
+            }
+            if !control_names.insert(name.as_str()) {
+                return Err(hw(
+                    Code::Hw10,
+                    format!("control input {} is declared twice", echo(name)),
+                ));
+            }
+        }
+        // Reset inputs: the third class (VER18 5.6). The pins `Rst` may read. Same rules: the
+        // name exists, is declared once, and is in no other class.
+        let mut reset_names: HashSet<&str> = HashSet::new();
+        for name in &rf.reset_inputs {
+            if !cut.input_ports.iter().any(|p| p.name == *name) {
+                return Err(hw(
+                    Code::Hw10,
+                    format!(
+                        "reset input {} is declared but the netlist has no such input",
+                        echo(name)
+                    ),
+                ));
+            }
+            id_token("a reset input name", name)?;
+            if data_names.contains(name.as_str()) || control_names.contains(name.as_str()) {
+                return Err(hw(
+                    Code::Hw10,
+                    format!(
+                        "input port {} is declared a reset input and also a data or control input",
+                        echo(name)
+                    ),
+                ));
+            }
+            if !reset_names.insert(name.as_str()) {
+                return Err(hw(
+                    Code::Hw10,
+                    format!("reset input {} is declared twice", echo(name)),
+                ));
+            }
+        }
         let has_memory = obs.iter().any(|p| p.memory);
+        // A claim that observes a memory port must classify EVERY input port, as every output
+        // port is classified. The memory-port rule below is checked against the declared data
+        // inputs only; were an input left unclassified, a claim could declare a spare pin the
+        // data input and let the real ROM byte pass as an unnamed input (the row would say
+        // `data=spare`, and an `Env` could pin the real byte to 0). A port with no
+        // primary-input bit (the clock pin: it reads 0 in every `SpecIo`) carries no value
+        // and is exempt. A claim that observes no memory port is not required to classify
+        // (its row is never an ISA-equivalence basis), but what it does declare is checked
+        // above, so a typo is still refused.
+        if has_memory {
+            for (pi, p) in cut.input_ports.iter().enumerate() {
+                if map_idx[pi].iter().all(Option::is_none) {
+                    continue;
+                }
+                if !data_names.contains(p.name.as_str())
+                    && !control_names.contains(p.name.as_str())
+                    && !reset_names.contains(p.name.as_str())
+                {
+                    return Err(hw(
+                        Code::Hw10,
+                        format!(
+                            "input port {} is not classified: declare it data_input (the cut memory's data), reset_input (a pin Rst reads) or control_input (anything else), because the memory-port rule is checked against the declared data inputs only (VER18 5.6)",
+                            echo(&p.name)
+                        ),
+                    ));
+                }
+            }
+        }
+        // A reset input of a memory-observing claim is ONE bit. Classes are given per port,
+        // and the row lists reset ports by name: were `rst` two bits wide, `Rst = rst[0] |
+        // rst[1]` would pass the guard and the row would still say `reset=rst`, while the
+        // refinement never saw `rst[1] = 1` (a TEST-like pin hidden in the reset port). One
+        // bit per named reset pin keeps "the consumer named the reset pin" meaning exactly
+        // one input bit whose value the refinement may leave out.
+        if has_memory {
+            for name in &rf.reset_inputs {
+                let Some(pi) = cut.input_ports.iter().position(|p| p.name == *name) else {
+                    continue; // refused above
+                };
+                let bits = map_idx[pi].iter().flatten().count();
+                if bits > 1 {
+                    return Err(hw(
+                        Code::Hw10,
+                        format!(
+                            "reset input {} is {bits} bits wide: in a claim that observes a memory port a reset input is one bit, so that naming it names exactly the input the refinement may leave out (VER18 5.6)",
+                            echo(name)
+                        ),
+                    ));
+                }
+            }
+        }
         if has_memory && data_idx.is_empty() {
             return Err(hw(
                 Code::Hw10,
@@ -543,6 +764,27 @@ pub(crate) fn plan(
                 ));
             }
         }
+        // The guard on `Env` and `Rst` (checked in `Rb::build`, where their cones exist) is
+        // for claims that observe a memory port only.
+        if has_memory {
+            input_class = classify_inputs(rf, cut)?;
+        }
+    } else if rf.observes_memory() {
+        // The second form shares the `Refinement` with the refine claim that cites it (VER18
+        // 5.3, "the same edges"), so its `Rst` and `Env` are the very predicates the refine
+        // obligation assumes, and the same guard applies: the input classes are resolved here
+        // as well. Leniently: this form has no ports of its own to validate, so a name the
+        // netlist does not have is skipped (the refine claim, which is the only thing that
+        // makes a second-form row worth citing, refuses it with `HW10`). The lists are
+        // bounded by the netlist before they are scanned, like every other claimant list.
+        let n = cut.input_ports.len();
+        if rf.data_inputs.len() > n || rf.control_inputs.len() > n || rf.reset_inputs.len() > n {
+            return Err(hw(
+                Code::Hw10,
+                "more input declarations than the netlist has input ports",
+            ));
+        }
+        input_class = classify_inputs(rf, cut)?;
     }
     let cases = rf.machine.cases();
     if cases.len() > limits.max_cases {
@@ -564,6 +806,7 @@ pub(crate) fn plan(
         dont_care,
         obs,
         cases,
+        input_class,
     })
 }
 
@@ -1091,6 +1334,59 @@ impl Rb {
         let init_e: Edge = one(&init_v, "Init_A")?;
         domain_ok(&sym, sym_id)?;
 
+        // The claim's code has run, for the last time in this build; nothing it built is
+        // trusted yet. The four checks of `Miter::build` and the transition builder, before
+        // anything walks the graph:
+        //
+        //  1. it added no free variable (an extra input would be existentially quantified);
+        //  2. the netlist's part of the graph is untouched (the cut's edges index into it);
+        //  3. every node it added reads only nodes below itself;
+        //  4. every edge it handed back names a node of this graph.
+        //
+        // Through the public `BvDomain` API none of these can fail (the domain only appends
+        // AND nodes, and `domain_ok` has checked its identity); this is the builder's own
+        // check of what it is about to trust, kept in step with the other builders.
+        let expected = n_i + n_s + (clocks - 1) * n_i;
+        if sym.aig().num_inputs() != expected {
+            return Err(hw(
+                Code::Hw10,
+                format!(
+                    "the obligation has {} free variables, expected {expected} input and state bits",
+                    sym.aig().num_inputs()
+                ),
+            ));
+        }
+        if !extends(sym.aig(), &cut.aig) {
+            return Err(hw(
+                Code::Hw10,
+                "the claim replaced the netlist's part of the obligation's graph",
+            ));
+        }
+        let nodes = sym.aig().num_nodes();
+        let foreign = env0
+            .iter()
+            .chain([&rst0, &init_e])
+            .chain(bnd_s.iter())
+            .chain(inv_s.iter())
+            .chain(done_e.iter())
+            .chain(case_e.iter())
+            .chain(
+                ext_k
+                    .iter()
+                    .flatten()
+                    .chain(obs_k.iter().flatten())
+                    .chain(step_v.iter())
+                    .chain(step_probe.iter())
+                    .flat_map(|v| v.bits.iter()),
+            )
+            .any(|e| e.node() >= nodes);
+        if foreign || !nodes_are_ordered(sym.aig(), cut.aig.num_nodes()) {
+            return Err(hw(
+                Code::Hw10,
+                "the claim used an edge that is not a node of the obligation's graph (an edge of a foreign AIG?)",
+            ));
+        }
+
         // The claim's code has run, for the last time in this build. Everything it built is
         // built through `BvDomain`, whose operations only append AND nodes to the graph the
         // domain owns: the variables, the netlist's own prefix and the order of the nodes are
@@ -1103,6 +1399,77 @@ impl Rb {
                     Code::Hw10,
                     "Env and Rst are predicates over the input bits of one clock only; one reads a state bit",
                 ));
+            }
+        }
+        // VER18 5.6, "no predicate narrows the data inputs". `Env` and `Rst` are the only
+        // predicates over INPUT bits that the obligations *assume* rather than prove:
+        //
+        //   refine        assumes   Env(i_k)  and  NOT Rst(i_k)     at every clock k
+        //   second form   assumes   Env(i)    and  Rst(i)
+        //
+        // A claim that observes a memory port is a statement about every content of the cut
+        // memory, that is, about every value of the declared data inputs at every clock. If
+        // `Rst` could read a data bit, `NOT Rst` would be an environment by another name:
+        //
+        //   Rst = rst | rom[3]     =>   the refinement sees only ROM bytes with rom[3] = 0
+        //
+        // and the second form would only ask the (hostile) netlist to really reset on those
+        // bytes. So for such a claim neither cone may hold a data bit. The cones were
+        // just shown to lie within the inputs of clock 1, and the instances at clocks 2..K
+        // are structural copies of this one call (`Template::over`), so this one check is
+        // the check "at any clock". Both forms run it: they share the `Refinement`.
+        //
+        // What is NOT restricted, and why (each is proved or part of the specification, not
+        // assumed): `Boundary` and `Inv` read state bits only (checked next), and are
+        // re-established by obligation (b) and by the second form; `done_k` decides `c` but
+        // cannot excuse an input (an input on which no `done_k` holds violates (a), and
+        // whichever `c` it picks, (b), (c), (d) are compared there); `ext`, `obs`, `step_A`
+        // and `Init_A` are compared against the netlist; the class predicates appear only in
+        // non-vacuity witnesses, never in a constraint. A specification is *supposed* to read
+        // the ROM byte in `done` and `ext`; its identity is the row's `spec`/`mach` digests.
+        //
+        // `Rst` is held tighter than `Env`. An `Env` shows in the row (and disqualifies it
+        // as an ISA basis), so it only has to stay off the data bits here. `Rst` shows only
+        // as a digest, and a control pin in it narrows just as a data pin does:
+        //
+        //   Rst = rst | test       =>   the refinement never sees test = 1
+        //
+        // (for a CPU whose conditional jump reads TEST, half the branches unchecked). So
+        // `Rst` may read **reset inputs only**, the pins the claim declares with
+        // `reset_input`; they are written in the row (`reset=`), and the consumer names the
+        // pins it accepts as reset.
+        if !plan.input_class.is_empty() {
+            let class_of = |v: usize| {
+                plan.input_class
+                    .get(v)
+                    .map_or((InClass::Unclassified, "?"), |(c, n)| (*c, n.as_str()))
+            };
+            for v in reached_inputs(sym.aig(), &[rst0]) {
+                let (class, port) = class_of(v);
+                if class != InClass::Reset {
+                    return Err(hw(
+                        Code::Hw10,
+                        format!(
+                            "Rst reads bit {v} of the primary inputs, a bit of {} input {}, which is not declared a reset input: the refinement assumes not Rst at every clock, so in a claim that observes a memory port Rst may read reset inputs only, or it would narrow the inputs the claim is about (VER18 5.6)",
+                            class.word(),
+                            echo(port),
+                        ),
+                    ));
+                }
+            }
+            for e in env0.iter() {
+                for v in reached_inputs(sym.aig(), &[*e]) {
+                    let (class, port) = class_of(v);
+                    if class == InClass::Data {
+                        return Err(hw(
+                            Code::Hw10,
+                            format!(
+                                "Env reads bit {v} of the primary inputs, a bit of data input {}: a claim that observes a memory port is about every value of its data inputs, and Env would narrow them (VER18 5.6)",
+                                echo(port),
+                            ),
+                        ));
+                    }
+                }
             }
         }
         for e in bnd_s.iter().chain(&inv_s) {
@@ -2074,7 +2441,7 @@ fn port_list(rf: &Refinement<'_>, class: PortClass) -> String {
 /// ```text
 ///   K=<n>,boundary=<h>,bonly=<name>:<h>[+..],inv=<h>,abs=<h>,rst=<h>[,env=<h>],init=<h>,mach=<h>
 ///        [,ext=<h>,done=<h>[,obs=<h>],memory=<names>,optional=<names>,ignored=<names>,
-///         data=<names>,mem=<n>]                         (the last group: a refine row only)
+///         data=<names>,reset=<names>,mem=<n>]           (the last group: a refine row only)
 /// ```
 ///
 /// The port and data-input names are in clear, like the boundary-only conjuncts: whether a row
@@ -2115,6 +2482,11 @@ fn iface(rf: &Refinement<'_>, plan: &Plan, d: &RDigests, refine: bool) -> String
         let mut data: Vec<&str> = rf.data_inputs.iter().map(String::as_str).collect();
         data.sort_unstable();
         parts.push(format!("data={}", data.join("+")));
+        // The pins `Rst` may read, in clear: the row carries only the digest of `Rst`, so
+        // this list is how a consumer learns which pins "not in reset" can depend on.
+        let mut reset: Vec<&str> = rf.reset_inputs.iter().map(String::as_str).collect();
+        reset.sort_unstable();
+        parts.push(format!("reset={}", reset.join("+")));
         parts.push(format!(
             "mem={}",
             plan.obs.iter().filter(|p| p.memory).count()
@@ -2153,6 +2525,10 @@ fn spec_digest(rf: &Refinement<'_>, plan: &Plan, refine: bool) -> String {
         }
         for n in &rf.data_inputs {
             lp(&mut bytes, "data");
+            lp(&mut bytes, n);
+        }
+        for n in &rf.reset_inputs {
+            lp(&mut bytes, "reset-input");
             lp(&mut bytes, n);
         }
     }
@@ -2308,6 +2684,211 @@ mod tests {
         hnl_flat::from_netlist(&b.finish().unwrap()).unwrap()
     }
 
+    // ---- the four structural checks of `Rb::build` (VER18 5.6, INFO hardening) ----------
+    //
+    // A claimant's `Machine` is generic over `BvDomain`, which only appends AND nodes, so no
+    // public machine can reach these refusals. `MachineObj` is crate-private and `Symbolic`
+    // exposes `aig_mut` to the crate, so a hostile one can: it is the builder's own check of
+    // what it is about to trust, and it is tested the way `Ob::build`'s is.
+
+    use crate::claim::{Pred, SpecIo};
+    use crate::domain::BvDomain;
+    use crate::refine::{Machine, R};
+
+    /// A one-field machine that holds its state; it observes nothing.
+    struct Holder;
+    impl Machine for Holder {
+        fn fields(&self) -> Vec<FieldDef> {
+            vec![FieldDef::new("x", 1)]
+        }
+        fn step<D: BvDomain>(
+            &self,
+            _: &mut D,
+            a: &[D::V],
+            _: &[D::V],
+        ) -> Result<Vec<D::V>, String> {
+            Ok(a.to_vec())
+        }
+        fn init<D: BvDomain>(&self, d: &mut D, _: &[D::V]) -> Result<D::V, String> {
+            Ok(d.constant(1, 1))
+        }
+        fn ext<D: BvDomain>(
+            &self,
+            _: &mut D,
+            _: usize,
+            _: &[SpecIo<D::V>],
+        ) -> Result<Vec<D::V>, String> {
+            Ok(Vec::new())
+        }
+        fn done<D: BvDomain>(
+            &self,
+            d: &mut D,
+            _: usize,
+            _: &[D::V],
+            _: &[SpecIo<D::V>],
+        ) -> Result<D::V, String> {
+            Ok(d.constant(1, 1))
+        }
+        fn obs<D: BvDomain>(
+            &self,
+            _: &mut D,
+            _: usize,
+            _: &[D::V],
+            _: &[SpecIo<D::V>],
+        ) -> Result<Vec<D::V>, String> {
+            Ok(Vec::new())
+        }
+    }
+
+    /// A constant predicate (state-only and input-only at once).
+    struct Const(u128);
+    impl Pred for Const {
+        fn eval<D: BvDomain>(&self, d: &mut D, _: &SpecIo<D::V>) -> D::V {
+            d.constant(1, self.0)
+        }
+    }
+
+    /// What the hostile `Init_A` does to the graph.
+    #[derive(Clone, Copy)]
+    enum Tamper {
+        ExtraVariable,
+        ReplaceGraph,
+        ForeignEdge,
+        UnorderedNode,
+    }
+
+    /// [`Holder`], except that `Init_A` tampers with the symbolic domain.
+    struct Hostile(Tamper);
+    impl MachineObj for Hostile {
+        fn fields(&self) -> Vec<FieldDef> {
+            Machine::fields(&Holder)
+        }
+        fn cases(&self) -> Vec<String> {
+            Vec::new()
+        }
+        fn step_s(&self, d: &mut Symbolic, a: &[BitVec], e: &[BitVec]) -> R<Vec<BitVec>> {
+            Machine::step(&Holder, d, a, e)
+        }
+        fn step_c(&self, d: &mut Concrete, a: &[Lanes], e: &[Lanes]) -> R<Vec<Lanes>> {
+            Machine::step(&Holder, d, a, e)
+        }
+        fn init_s(&self, d: &mut Symbolic, _: &[BitVec]) -> R<BitVec> {
+            // A graph with more nodes than the miter's, whose edges are therefore foreign.
+            let mut other = d.aig().clone();
+            let (x, y) = (other.input(), other.input());
+            let far = other.and(x, y);
+            Ok(match self.0 {
+                Tamper::ExtraVariable => {
+                    let e = d.aig_mut().input();
+                    BitVec { bits: vec![e] }
+                }
+                Tamper::ReplaceGraph => {
+                    let mut g = Aig::new();
+                    let a = g.input();
+                    g.input();
+                    *d.aig_mut() = g;
+                    BitVec { bits: vec![a] }
+                }
+                Tamper::ForeignEdge => BitVec { bits: vec![far] },
+                Tamper::UnorderedNode => {
+                    // An AND whose operand is an edge past the node table.
+                    let bad = d.aig_mut().and(far, x);
+                    BitVec { bits: vec![bad] }
+                }
+            })
+        }
+        fn init_c(&self, d: &mut Concrete, a: &[Lanes]) -> R<Lanes> {
+            Machine::init(&Holder, d, a)
+        }
+        fn ext_s(&self, d: &mut Symbolic, k: usize, i: &[SpecIo<BitVec>]) -> R<Vec<BitVec>> {
+            Machine::ext(&Holder, d, k, i)
+        }
+        fn ext_c(&self, d: &mut Concrete, k: usize, i: &[SpecIo<Lanes>]) -> R<Vec<Lanes>> {
+            Machine::ext(&Holder, d, k, i)
+        }
+        fn done_s(
+            &self,
+            d: &mut Symbolic,
+            k: usize,
+            a: &[BitVec],
+            i: &[SpecIo<BitVec>],
+        ) -> R<BitVec> {
+            Machine::done(&Holder, d, k, a, i)
+        }
+        fn done_c(&self, d: &mut Concrete, k: usize, a: &[Lanes], i: &[SpecIo<Lanes>]) -> R<Lanes> {
+            Machine::done(&Holder, d, k, a, i)
+        }
+        fn obs_s(
+            &self,
+            d: &mut Symbolic,
+            k: usize,
+            a: &[BitVec],
+            i: &[SpecIo<BitVec>],
+        ) -> R<Vec<BitVec>> {
+            Machine::obs(&Holder, d, k, a, i)
+        }
+        fn obs_c(
+            &self,
+            d: &mut Concrete,
+            k: usize,
+            a: &[Lanes],
+            i: &[SpecIo<Lanes>],
+        ) -> R<Vec<Lanes>> {
+            Machine::obs(&Holder, d, k, a, i)
+        }
+        fn case_s(
+            &self,
+            d: &mut Symbolic,
+            j: usize,
+            a: &[BitVec],
+            i: &[SpecIo<BitVec>],
+        ) -> R<BitVec> {
+            Machine::case(&Holder, d, j, a, i)
+        }
+        fn case_c(&self, d: &mut Concrete, j: usize, a: &[Lanes], i: &[SpecIo<Lanes>]) -> R<Lanes> {
+            Machine::case(&Holder, d, j, a, i)
+        }
+    }
+
+    #[test]
+    fn a_machine_that_tampers_with_the_graph_is_hw10_in_the_obligation_builder() {
+        let net = design(false);
+        let cut = import(&net).unwrap();
+        let lim = Limits::default();
+        let (one, zero) = (Const(1), Const(0));
+        let rf = Refinement::new(&Holder, "holder", 1)
+            .abs(AbsMap::new().field("x", &[0]))
+            .boundary("b", &one)
+            .inv(&one)
+            .rst(&zero)
+            .ignore_output("o");
+        let pl = plan(&rf, &cut, &lim, true).unwrap();
+        // The honest machine builds.
+        assert!(Rb::build(&rf, &pl, true, &cut, RMode::Real, &lim).is_ok());
+        for (t, needle) in [
+            (Tamper::ExtraVariable, "free variables"),
+            (Tamper::ReplaceGraph, "replaced the netlist's part"),
+            (Tamper::ForeignEdge, "not a node of the obligation's graph"),
+            (
+                Tamper::UnorderedNode,
+                "not a node of the obligation's graph",
+            ),
+        ] {
+            let hostile = Hostile(t);
+            let mut bad = Refinement::new(&Holder, "holder", 1)
+                .abs(AbsMap::new().field("x", &[0]))
+                .boundary("b", &one)
+                .inv(&one)
+                .rst(&zero)
+                .ignore_output("o");
+            bad.machine = &hostile;
+            let e = Rb::build(&bad, &pl, true, &cut, RMode::Real, &lim)
+                .err()
+                .expect("the tampering is refused");
+            assert_eq!(e.code(), Some(Code::Hw10), "{e}");
+            assert!(e.to_string().contains(needle), "{e}");
+        }
+    }
     /// A first-kill candidate that is not an edit of the netlist, or that changes its
     /// interface, is an internal error, not a candidate that is left out.
     #[test]

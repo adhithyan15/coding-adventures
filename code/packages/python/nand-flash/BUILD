@@ -1,4 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ".[dev]" --quiet
-.venv/bin/python -m pytest tests/ -v
-.venv/bin/ruff check src/ tests/
+# build-tool: deps=python/test-bootstrap
+PYTHONPATH="src:../test-bootstrap/src" python3 tests/test_nand_flash.py

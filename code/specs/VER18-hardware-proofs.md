@@ -522,6 +522,18 @@ not Rst` is satisfiable). `Init_A` is the specification's set of initial states 
 Ingot-4); writing it as a predicate on `abs(d(s,i))` rather than `abs(d) = A0` lets a spec with
 several legal initial states say so.
 
+**`Rst` MUST read reset inputs only, in a memory-observing refinement (soundness requirement).** The
+`refine` claim that cites the second form assumes `NOT Rst(i_k)` at every clock (section 5.6), so
+`Rst` is an environment assumption stated by its negation. If `Rst` could read the byte the cut
+memory supplies, a claimant could write `Rst = rst_pin OR <the ROM bytes my netlist gets wrong>`:
+the refinement would never see those bytes, and the second form would only require that the
+netlist really reset on them, which a hostile netlist does. A control pin does the same harm:
+`Rst = rst_pin OR test` removes every clock with TEST high from the refinement. Therefore, when the
+shared refinement observes at least one memory port, the cone of `Rst` MUST contain only bits of
+inputs the claim declares **reset inputs** (section 5.6), and the cone of `Env` MUST NOT contain
+any bit of a declared data input; the second-form claim is refused (`HW10`) exactly as the `refine`
+claim is. For Ingot-4 the reset inputs are the `rst` pin alone.
+
 The second form MUST be built from the **same edges** (the same `Boundary`, `Inv`, `abs` and `Rst`
 cones, equal structural digests) as the `refine` claim that cites it; a reset claim proved for a
 different `Boundary` or `abs` says nothing about the one the refinement uses (finding `HW10`, the
@@ -744,6 +756,72 @@ return a byte that determines the very address it is read at). The structural ch
 memory-address output over the AIG inputs MUST NOT contain that clock's data inputs, or the claim is
 refused (`HW10`).
 
+**Every input port MUST be classified (soundness requirement).** The netlist-side check above is
+only as good as the list of data inputs it is run against. A claim that observes at least one
+memory port MUST therefore classify **every input port** of the netlist, exactly once, as a *data
+input* (a pin the cut memory drives), a *reset input* (a pin `Rst` reads) or a *control input*
+(anything else: a TEST pin, an interrupt line), exactly as every output port is classified. A port left unclassified, declared
+both ways, declared twice, or not in the netlist is refused (`HW10`). The pure clock pin carries no
+value and is exempt. Without this rule a claim could declare a spare pin its data input, leave the
+real ROM byte unnamed, and pin that byte with an `Env`: the memory-port rule would pass over a
+combinational loop through the memory. The data and the reset inputs are written in the refine
+row's `iface` (`data=`, `reset=`); the control set is the remaining input ports. A claim
+that observes no memory port need not classify its inputs (its row is "correct given supplied
+bytes" and is never a basis), but any control input it declares is still validated.
+
+**No assumed predicate may narrow an input (soundness requirement).** A refinement that
+observes a memory port is a statement about *every content of the cut memory*, that is, about every
+value of the declared data inputs at every clock. The obligation of this section *assumes* exactly
+four predicates: `Boundary(s)`, `Inv(s)`, `Env(i_k)` and `NOT Rst(i_k)`. The first two read state
+bits only and are re-established by (b) and by the second form of the reset claim, so they exclude
+no input. The last two read input bits, and either could silently drop memory contents: `Env`
+directly, `Rst` through its negation (`Rst = rst OR rom[3]` leaves only the bytes with `rom[3] = 0`,
+and the second form then merely asks that the netlist reset on the others). A control input in
+`Rst` is the same defect (`Rst = rst OR test` leaves only `test = 0`; for a CPU whose conditional
+jump reads TEST, no taken-on-TEST branch is checked), and unlike an `Env` it would show in the row
+only as a digest. Therefore, in a claim that observes at least one memory port, at any clock:
+**the cone of `Rst` MUST contain only bits of declared reset inputs**, and **the cone of `Env` MUST
+NOT contain any bit of a declared data input**; the claim, and the second-form reset claim built
+from the same refinement (section 5.3), are refused otherwise (`HW10`). The reset inputs are
+listed in the refine row (`reset=`). Nothing else the claimant
+supplies is an assumption: `done_k` selects `c` but excuses no input (an input sequence on which no
+`done_k` holds violates (a), and (b), (c), (d) are compared at the `c` it selects); `ext`, `obs_k`,
+`step_A` and `Init_A` are compared against the netlist; the class predicates of 6.4 (ii) occur only
+in non-vacuity witnesses. Those functions are the specification and are *expected* to read the
+memory byte (that is what decoding is); the specification's identity is the row's `spec`. A claim
+that observes no memory port is exempt from this rule: it is "correct given supplied bytes" and may
+assume what it likes about the bytes.
+
+A declared reset input of a memory-observing refinement MUST be one bit wide, and the netlist's
+input ports are bounded by the same limit as its output ports (`max_refine_ports`): classes are
+given per port and the row names reset ports, so a wider reset port could hide a second pin behind
+the name a consumer checks.
+
+**The consumer MUST name the memory's ports and the reset pins, and check the absence of `Env`.** The engine cannot
+know which input *is* the memory's data; only the client that cites the row does. A row is a basis
+for `gate.isa-equivalence` only if (a) the client names at least one memory port and the row
+observed each of them, (b) the client names at least one data input and the row's `data=` list
+contains each of them (for Ingot-4: the ROM data bus), (c) the client names at least one reset
+input and the row's `reset=` list is **exactly** that set (an extra name is a pin `Rst` may read,
+hence a pin whose values the refinement may not cover), and (d) the row carries no `Env`: an `Env`
+narrows the inputs the obligation ranges over, and can pin exactly the data input whose
+combinational path to a memory port the rule exists to expose. An **empty** list of required memory
+ports, data inputs or reset inputs MUST be answered `false`: the rules above protect the inputs the
+row lists, so a row taken at its own word could have declared a spare pin the data input, or the
+real memory byte a reset input.
+`Row::supports_isa_equivalence(required_memory, required_data, required_reset)` is this predicate.
+It is per-row: it does not resolve citations, and is meaningful only on rows produced by `gen` or
+accepted by `check`. The row carries the digest of `Rst` and the names of the inputs it may read;
+that its cone lies within them is enforced by the engine when the row is generated and again
+whenever it is checked. What remains the client's to judge is the *function*: `Rst` is some
+satisfiable, falsifiable (6.4) function of the named reset pins, which for a single one-bit pin is
+its polarity; a client that names several reset pins accepts any function of them.
+
+What a row accepted by the predicate therefore means: *for every value, at every clock, of every
+input that is not a named reset pin (every memory content, every level of every control pin), with
+the reset pins where `Rst` is false, from every state reachable from reset, the netlist refines the
+machine of the row's `spec`, and the named memory ports carry what the machine says.*
+
 **The cut at the memory ports in general** (RAM, I/O, later chips) follows the same rule: a port the
 core drives is an *output* `o` and part of `obs_k`; a port the core reads is a *free input* `i_k`.
 The memory model is a verified-by-inspection byte array, outside the claim.
@@ -762,7 +840,7 @@ Burch-Dill), which is outside v1 and will be a new claim kind, not an edit of th
 * **Coverage of `A`.** Every bit of every specification field is mapped from exactly one state bit,
   and widths match.
 * **No reading of D bits.** The cone of `abs` over `Boundary` states contains no D bit.
-* **Cone discipline.** `Env` and `Rst` contain input bits only; `done_k` and `obs_k` obey the causality rules above.
+* **Cone discipline.** `Env` and `Rst` contain input bits only; when a memory port is observed, `Rst` contains bits of declared reset inputs only and `Env` no bit of a declared data input (above); `done_k` and `obs_k` obey the causality rules above.
 * **Boundary-only conjuncts** (HQ8). A conjunct that is part of `Boundary` but not of the all-state inductive `Inv` is allowed only if it is established solely by the reset claim (second form) and by (b), and is listed individually in the receipt as `boundary-only`; it gets its own conjunct control (section 7.2). `phase` is such a conjunct. It is not folded into `Inv`.
 
 ### 5.7 What `step-equiv` and `refine` do not cover
@@ -1687,7 +1765,7 @@ Where the first implementation made a call the text left open, or tightened it:
 * **Predicate stability.** `Env` and `Inv` are rebuilt on every miter. Each cone has a structural (Merkle) digest: a node's hash is computed from its kind and its operands' hashes with the two operands of an AND sorted by hash, so no node index enters it and the same predicate has the same digest over the netlist and over any mutant of it. The digests of the miter that is solved are the **single reference**; every control build is compared with that reference and any difference is `HW10`. (A comparison of the first build with a last rebuild is not enough: a predicate could be restrictive on exactly those two.)
 * **What a claim may do to the graph.** A claim's code runs against the miter's graph. After it returns, the engine requires (`HW10` otherwise): exactly the primary-input and state variables are free; the netlist's part of the graph is node for node what was imported; every node the claim added reads only nodes below itself; every edge it returned is a node of the graph. An edge of a different graph, used directly or as an operand, is refused by the last two.
 * **Two forms (7.5).** A claim with separately written symbolic and concrete forms, or a native form, is only checked for agreement by enumeration. `prove` refuses it (`HW10`) when the block has more AIG input bits than `enum_bits`, so no `checked` row rests on forms nothing compared.
-* **Enumeration has no wall-clock budget.** `enum_bits` (at most 30) bounds patterns, not time. Measured in slice 1 on the ripple adder with a native form (whole `prove`): 17 input bits 17 ms, 21 bits 0.26 s, 23 bits 1.1 s (release; 13.8 s in a debug build), doubling per bit. A time budget is future work.
+* **Enumeration work budget.** `enum_bits` (at most 30) bounds patterns, not time: 30 bits at `max_ands` = 2^19 would be about 10^13 node evaluations. So one enumeration is also capped at `MAX_ENUM_WORK` = 2^30 units of 64-lane words times (AND nodes + port bits + 1, plus 64 lanes of port bits + input bits + 8 when a native form is cross-checked lane by lane), about a second in release; it is a constant, not a `Limits` field, so it cannot be raised by a caller. A block within `enum_bits` but over the budget is treated exactly as a block above `enum_bits` (SAT path only, and a two-form or native claim is `HW10`); `enumerate` called directly refuses it with `HW01`. Measured in slice 1 on the ripple adder with a native form (whole `prove`): 17 input bits 17 ms, 21 bits 0.26 s, 23 bits 1.1 s (release; 13.8 s in a debug build), doubling per bit.
 * **The symbolic domain is not replaceable.** `Symbolic` values carry an identity from their constructors; a closure that assigns a fresh one through `&mut Symbolic` (to drop the sticky fault or the AND budget) is `HW10`. The chip name carries no forbidden word, an empty job list is `HW10`, the claim id is validated at the top of `prove`, and every field of a row has a grammar `Row::render` enforces (digests, `iface`, the closed set of labels). Caller text in a message is escaped, capped at 160 characters and has forbidden words masked.
 * **Identifiers (8.2).** Claim, constraint and module ids are `[A-Za-z0-9_./-]`, not only dashes; a violation is `HW10`. An id may not carry a forbidden word (8.6), matched **on whole tokens**: the id is split on `_ . / -`, and a word of the list is carried when its own words are consecutive tokens (`gate/x/proved`, `top.certified-correct`, `a/proof_of.correctness` are refused; `improved-adder`, `approved` are names and pass). Labels and messages, which are prose the engine writes, keep the substring rule. The accepted price of the token rule is that a word glued to other letters with no separator is a different token.
 * **Forbidden words in messages (8.6).** Two tests: a scan of every string literal of the library (decoded as the compiler decodes it, alone and joined with its neighbours in a statement, test modules excluded by brace matching), and a check of the `Display` of every failure any test suite provokes.
@@ -1865,13 +1943,13 @@ divergence is also in the commit message of the change that made it.
   specification side shares no code with the AIG builder). A disagreement is an internal error, never a verdict.
 * **Receipts.** New kinds `refine` and `reset-second-form` with the slice 2 trailer. `iface` for both is
   `K=<n>,boundary=<h>,bonly=<n>:<h>[+..],inv=<h>,abs=<h>,rst=<h>[,env=<h>],init=<h>,mach=<h>` and, for `refine`,
-  `,ext=<h>,done=<h>[,obs=<h>],memory=<names>,optional=<names>,ignored=<names>,data=<names>,mem=<m>`. `init` is the
+  `,ext=<h>,done=<h>[,obs=<h>],memory=<names>,optional=<names>,ignored=<names>,data=<names>,reset=<names>,mem=<m>`. `init` is the
   structural digest of `Init_A`; `mach` is the SHA-256 of the model source, the field names and widths and the
   digest of `step_A` at clock 1 (the same function in both forms); the name lists are sorted, joined with `+` and
   escaped like a claim id (`bonly` and the lists are in clear so that a reader, and the closure, need not take a
   label on trust). A refine row has `k <K>` and its label is `LABEL_REFINE_OBS` when a memory port is observed and
-  `LABEL_REFINE_NO_OBS` otherwise; `Row::supports_isa_equivalence(required)` is true only for the first, only when
-  every name in `required` is in `memory=`, only when `Row::consistent` accepts the row (labels, kind, `K`, `mem` and
+  `LABEL_REFINE_NO_OBS` otherwise; `Row::supports_isa_equivalence(required_memory, required_data, required_reset)` is true only for the first, only when
+  all three lists are non-empty, every name in `required_memory` is in `memory=`, every name in `required_data` is in `data=` and `reset=` is exactly `required_reset`, only when the row has no `Env`, only when `Row::consistent` accepts the row (labels, kind, `K`, `mem` and
   the grammar tell one story), and never when the row's obligation folded to a constant. Slice 1 and 2
   rows are byte-identical (`tests/slice12_golden.rs` compares the text with the text printed by the commit that
   precedes slice 3).
@@ -1898,6 +1976,20 @@ divergence is also in the commit message of the change that made it.
   `echo`ed (a hostile port name reached a message through them). `Machine` methods return `Result<_, String>` (an
   `Err` is an internal error). `induct::run_clocks` now also compares **outputs** on the two engines, which also
   applies to the slice 2 replays (no receipt changed).
+* **Security reviews of the memory-port rule (5.3, 5.6).** Round one: every input port of a memory-observing
+  claim is classified (`Refinement::control_input`), and `supports_isa_equivalence(required_memory, required_data)`
+  requires the named data inputs and refuses a row with an `Env`. Round two: the restriction refused as an `Env`
+  could be stated as `Rst` (whose negation the refinement assumes), so a memory-observing claim, and its
+  second-form reset claim, is `HW10` when the cone of `Rst` or `Env` holds a bit of a declared data input; and the
+  predicate answers `false` for an empty `required_memory` or `required_data`. `Rst` and `Env` are the only
+  input-reading predicates the obligations assume; `done`, `ext`, `obs`, `step_A`, `Init_A` are compared and the
+  class predicates are witnesses, so they stay free to read the memory byte. The row grammar is unchanged: the
+  `Rst` rule is enforced by the engine in `gen` and `check`. Round three: a *control* pin in `Rst` narrows the
+  same way (`rst OR test`), so inputs have a third class, `Refinement::reset_input`; `Rst` of a memory-observing
+  claim reads reset inputs only (`HW10`); the refine row lists them (`reset=`, a grammar change confined to refine
+  rows, which are new in this slice: slice 1 and 2 receipts are byte-identical); and the predicate takes
+  `required_reset` and requires the row's list to equal it. Left to the client: the function of the named reset
+  pins (the polarity, for one pin).
 * **Not done (pending).** The *realisable* flag of a SAT counterexample (5.6, ROM cut item 1: a counterexample
   whose addresses differ from the specification's could be supplied by a real ROM). The case split of 11.2: the classes of `Machine::cases` are witnessed non-vacuous
   (6.4 (ii), `HW07` for an empty class) but the miter is not split; the toy and the Ingot-4 designs fit the

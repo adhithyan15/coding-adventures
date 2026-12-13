@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { createLispLexer, tokenizeLisp } from "../src/index.js";
 
 describe("Lisp lexer", () => {
@@ -24,9 +24,12 @@ describe("Lisp lexer", () => {
 
   it("keeps operator names as symbols", () => {
     const tokens = tokenizeLisp("(+ -42 (* x 2))");
-    expect(tokens[1]).toMatchObject({ type: "SYMBOL", value: "+" });
-    expect(tokens[2]).toMatchObject({ type: "NUMBER", value: "-42" });
-    expect(tokens[4]).toMatchObject({ type: "SYMBOL", value: "*" });
+    expect(tokens[1].type).toBe("SYMBOL");
+    expect(tokens[1].value).toBe("+");
+    expect(tokens[2].type).toBe("NUMBER");
+    expect(tokens[2].value).toBe("-42");
+    expect(tokens[4].type).toBe("SYMBOL");
+    expect(tokens[4].value).toBe("*");
   });
 
   it("skips comments and tokenizes dotted pairs and quotes", () => {
@@ -46,9 +49,7 @@ describe("Lisp lexer", () => {
   it("creates a configurable lexer instance", () => {
     const lexer = createLispLexer('"hello\\nworld"');
     const tokens = lexer.tokenize();
-    expect(tokens[0]).toMatchObject({
-      type: "STRING",
-      value: "hello\\nworld",
-    });
+    expect(tokens[0].type).toBe("STRING");
+    expect(tokens[0].value).toBe("hello\\nworld");
   });
 });

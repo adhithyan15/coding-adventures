@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import random
 
-import pytest
+from _harness import raises
 
 from fenwick_tree import FenwickError, FenwickTree
 from fenwick_tree.fenwick_tree import EmptyTreeError, IndexOutOfRangeError
@@ -42,7 +42,7 @@ class TestConstruction:
         assert len(ft) == 0
 
     def test_negative_size_raises(self) -> None:
-        with pytest.raises(FenwickError):
+        with raises(FenwickError):
             FenwickTree(-1)
 
     def test_from_list_basic(self) -> None:
@@ -98,12 +98,12 @@ class TestPrefixSum:
 
     def test_prefix_sum_out_of_range_high(self) -> None:
         ft = FenwickTree.from_list([1, 2, 3])
-        with pytest.raises(IndexOutOfRangeError):
+        with raises(IndexOutOfRangeError):
             ft.prefix_sum(4)
 
     def test_prefix_sum_out_of_range_negative(self) -> None:
         ft = FenwickTree.from_list([1, 2])
-        with pytest.raises(IndexOutOfRangeError):
+        with raises(IndexOutOfRangeError):
             ft.prefix_sum(-1)
 
     def test_prefix_sum_power_of_two(self) -> None:
@@ -140,12 +140,12 @@ class TestRangeSum:
 
     def test_range_sum_l_gt_r_raises(self) -> None:
         ft = FenwickTree.from_list([1, 2, 3])
-        with pytest.raises(FenwickError):
+        with raises(FenwickError):
             ft.range_sum(3, 1)
 
     def test_range_sum_out_of_range(self) -> None:
         ft = FenwickTree.from_list([1, 2, 3])
-        with pytest.raises(IndexOutOfRangeError):
+        with raises(IndexOutOfRangeError):
             ft.range_sum(0, 3)
 
     def test_range_sum_starting_at_1(self) -> None:
@@ -174,7 +174,7 @@ class TestPointQuery:
 
     def test_out_of_range(self) -> None:
         ft = FenwickTree.from_list([1, 2])
-        with pytest.raises(IndexOutOfRangeError):
+        with raises(IndexOutOfRangeError):
             ft.point_query(3)
 
     def test_zero_value(self) -> None:
@@ -221,12 +221,12 @@ class TestUpdate:
 
     def test_update_out_of_range(self) -> None:
         ft = FenwickTree.from_list([1, 2])
-        with pytest.raises(IndexOutOfRangeError):
+        with raises(IndexOutOfRangeError):
             ft.update(3, 5)
 
     def test_update_out_of_range_zero(self) -> None:
         ft = FenwickTree.from_list([1, 2])
-        with pytest.raises(IndexOutOfRangeError):
+        with raises(IndexOutOfRangeError):
             ft.update(0, 5)
 
     def test_update_last_element(self) -> None:
@@ -283,22 +283,22 @@ class TestFindKth:
 
     def test_find_kth_empty_tree_raises(self) -> None:
         ft = FenwickTree(0)
-        with pytest.raises(EmptyTreeError):
+        with raises(EmptyTreeError):
             ft.find_kth(1)
 
     def test_find_kth_k_zero_raises(self) -> None:
         ft = FenwickTree.from_list([1, 2, 3])
-        with pytest.raises(FenwickError):
+        with raises(FenwickError):
             ft.find_kth(0)
 
     def test_find_kth_k_negative_raises(self) -> None:
         ft = FenwickTree.from_list([1, 2, 3])
-        with pytest.raises(FenwickError):
+        with raises(FenwickError):
             ft.find_kth(-1)
 
     def test_find_kth_k_exceeds_total_raises(self) -> None:
         ft = FenwickTree.from_list([1, 2, 3])
-        with pytest.raises(FenwickError):
+        with raises(FenwickError):
             ft.find_kth(100)
 
     def test_find_kth_power_of_two_size(self) -> None:

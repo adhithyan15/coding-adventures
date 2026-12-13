@@ -62,6 +62,21 @@ export const productsTargets: readonly QualityTarget[] = [
     },
   },
   {
+    id: "products-forme",
+    route: `${PRODUCTS_ROUTE_PREFIX}forme/`,
+    document: `${PRODUCTS_DIST_DIR}/products/forme/index.html`,
+    performanceMinimum: 0.95,
+    accessibilityMinimum: 1,
+    resources: { total: 64 * 1024, script: 0 },
+    fallback: {
+      requiredSelectors: ["main#main header.showcase h1", "aside.showcase-flow ol", "section#benefits .benefit-card", "section#evidence", "section#not-done"],
+      minimumTextCharacters: 2_000,
+      minimumLinks: 10,
+      minimumListItems: 10,
+      maximumScripts: 0,
+    },
+  },
+  {
     // The wayback collection: 75 entry cards in five sections.  The ceiling
     // leaves about 100% headroom over the built size (~95 KB) because every new
     // simulator adds a card; the cards use content-visibility so the long list
@@ -137,7 +152,15 @@ export const productsTargets: readonly QualityTarget[] = [
     // lessons list (368 items, ~235 KB) scored 0.81 on performance.
     { id: "factory", path: "factory", total: 72 * 1024, performance: 0.97, selectors: ["main#main section#workflow ol.steps", "main#main section#now-building ul.recent", "main#main table", "main#main figure.chart svg[role=img]"], text: 4_000 },
     // The full "Now building" feed, split off /factory/ so the front page stays under ~53 KB.
-    { id: "factory-now-building", path: "factory/now-building", total: 48 * 1024, selectors: ["main#main section#now-building ul.recent", "main#main ul.stats"], text: 3_000 },
+    // 80 KiB, not 64 (and 64, not 48, before that): the page is generated from the last
+    // 14 days of main and the live open-PR list, and its lists are capped by item count
+    // (8 per product line, 25 in-progress rows, 30 open PRs), not by bytes, so it grows
+    // with the number of product lines and the length of commit subjects. Ordinary
+    // activity took it from ~47 KB to ~51 KB within one day (2026-12-10), and to 65,839
+    // bytes by 2026-12-12, which failed the next products PR (#21266). The ceiling again
+    // leaves ~25% headroom over the measured size; text and selector checks are unchanged.
+    // Bounding the page by bytes rather than item counts would end these raises.
+    { id: "factory-now-building", path: "factory/now-building", total: 80 * 1024, selectors: ["main#main section#now-building ul.recent", "main#main ul.stats"], text: 3_000 },
     { id: "factory-lessons", path: "factory/lessons", total: 128 * 1024, selectors: ["main#main section#recent ol.recent", "main#main section#categories table", "main#main ol.lessons li.lesson"], text: 4_000 },
     { id: "factory-playbook", path: "factory/playbook", total: 48 * 1024, selectors: ["main#main section#went-wrong ol", "main#main pre"], text: 4_000 },
     { id: "about", path: "about", total: 24 * 1024, selectors: ["main#main section#next ul"], text: 1_000 },

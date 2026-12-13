@@ -12,6 +12,19 @@ descriptor is closed once and no partial result escapes. `Close` owns and
 releases the newest descriptor exactly once. `RecoverRoot` binds both read-only
 and writable access to one caller-owned `os.Root`.
 
+`RecoverWithBudget` and `RecoverRootWithBudget` preserve the legacy functions
+while applying the shared five catalog limits across all selected files. The
+whole selection count and ordering are checked before prefix replay. Prefix
+descriptor bytes and exact retained entries come from
+`RecoverWithBudgetAndUsage` in that same replay pass. The newest WAL is opened
+and stated once; its captured size is checked against the per-file and
+remaining aggregate byte limits before active reads. The held writer receives
+the per-file operation cap and the exact retained-entry allowance left by the
+prefix. Any budget refusal returns no recovered prefix or writer and a
+`StageNoEffects` receipt. Active byte refusals close the held descriptor
+without reading it, truncating, or syncing. Earlier prefix replay remains
+read-only.
+
 Callers coordinate `Close` with whole `Writer` operations; this layer owns the
 descriptor, while the held writer owns its operation state.
 

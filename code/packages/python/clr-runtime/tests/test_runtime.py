@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from clr_bytecode_disassembler import CLRMethodBody
 from clr_pe_file import CLRMethodDef, CLRPEFile
 from clr_pe_file.testing import hello_world_dll_bytes
 from clr_simulator import CLRTrace
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 from clr_runtime import (
     CLRDecodeStage,
@@ -98,3 +101,27 @@ def test_runtime_pipeline_accepts_replacement_stages() -> None:
 
     assert result.output == "Hello, world!\n"
     assert calls == ["decode", "select", "disassemble", "execute:8"]
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all clr-runtime tests into ``suite``."""
+    for name, obj in list(globals().items()):
+        if name.startswith("test_") and callable(obj):
+            suite.add(f"runtime/{name}", _wrap(obj))
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

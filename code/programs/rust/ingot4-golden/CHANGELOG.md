@@ -17,6 +17,39 @@
   files record nothing new (`gen` output is byte-identical): the models agree, so they hold one state.
 - Hostile-input handling, fail-closed behaviour, `printable` and the panic hook are unchanged.
 
+### Changed (LANG106 Phase 0: drop the Route-A `nib-compiler` dependency)
+
+- `nib-compiler` is a Route-A package (it depends on `compiler-ir`); the compiler-IR freeze gate
+  (`code/scripts/compiler_ir_freeze.py check`) forbids new dependents and the allowlist may not
+  grow.  The Route-B replacement cannot compile the golden programs yet (unsupported `add_u4`,
+  `cmp_eq_i64`, `label`; constants above 15), so this program stops compiling Nib altogether.
+- New meaning of `Kind::Nib`: the committed `<name>.hex` is the INPUT image.  `gen` and `check`
+  decode it with `intel_4004_packager::decode_hex`, require origin 0, a non-empty image of at most
+  4 KiB, and canonical form (re-encoding with `encode_hex(.., 0)` reproduces the file byte for
+  byte).  A damaged or non-canonical `.hex` is a `BadHex` / `Drift` / `BadImage` error and is never
+  rewritten.  The decoder call is wrapped in `catch_unwind` and every echoed message goes through
+  `printable`.
+- `gen` writes only `<name>.expect.json` for Nib entries (plus `U1.hex`, unchanged for the
+  assembled entry): 10 files instead of 18.  `check` still fails on any drift in generated files.
+- `<name>.nib` is no longer read.  The equivalence "nib-compiler(`G*.nib`) == the image in `G*.expect.json`"
+  now lives in `nib-compiler`'s own tests (`tests/ingot4_golden.rs`, #21116); `check`
+  keeps that image equal to `G*.hex`.
+- New error variant `GoldenError::BadHex`.  `Kind::extension` returns `hex` for `Kind::Nib`.
+- Tests: hostile-compile tests for Nib sources became hostile-`.hex` tests (bad checksum, non-hex,
+  wrong origin, gap, empty, oversize, non-canonical, non-UTF-8, escaped echo); added tests that
+  `gen` writes no Nib `.hex` and that `check` fails on a tampered Nib `.hex`.
+- `Cargo.lock` drops `nib-compiler` and its transitive entries.
+
+### Fixed (Windows CI, #21111)
+
+- `DirStore::read` returned `Ok(None)` ("fixture absent") on Windows when the data directory
+  had been replaced by a regular file. Windows reports a name under a file as
+  ERROR_PATH_NOT_FOUND, which Rust maps to `NotFound`; POSIX gives ENOTDIR. A `NotFound` now
+  means "absent" only while the store root is still a directory; otherwise it is an `Io`
+  error. A lost data directory can no longer read as "no fixtures" on any platform. New test
+  `a_read_after_the_data_directory_vanished_is_an_io_error` covers that path on every OS. It
+  fails without the fix.
+
 ### Fixed (round-2 security review, LOW only)
 
 - Compile and assembler messages echo hostile source; they now go through `printable`, a

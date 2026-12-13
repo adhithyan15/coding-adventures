@@ -1,0 +1,37 @@
+-- NN53 truth-table model for Function.apply's graph-attachment decision.
+-- This Warrant does not bind Python Function.apply; alias detachment, factory
+-- semantics, nested context restoration, and source equivalence are checked
+-- separately by NN53's Python tests and are not discharged here.
+
+warrant ml_framework_core_gradient_tracking
+  model should_attach_model(
+    tracking_enabled: Bool,
+    input_a_requires_grad: Bool,
+    input_b_requires_grad: Bool
+  ) -> Bool = tracking_enabled and (input_a_requires_grad or input_b_requires_grad)
+
+  op should_attach(
+    tracking_enabled: Bool,
+    input_a_requires_grad: Bool,
+    input_b_requires_grad: Bool
+  ) -> Bool
+
+  example disabled_even_with_grad_input:
+    should_attach(false, true, false) == false
+  example disabled_without_grad_inputs:
+    should_attach(false, false, false) == false
+  example disabled_with_other_grad_input:
+    should_attach(false, false, true) == false
+  example disabled_with_both_grad_inputs:
+    should_attach(false, true, true) == false
+  example enabled_with_one_grad_input:
+    should_attach(true, false, true) == true
+  example enabled_with_no_grad_inputs:
+    should_attach(true, false, false) == false
+  example enabled_with_other_grad_input:
+    should_attach(true, true, false) == true
+  example enabled_with_both_grad_inputs:
+    should_attach(true, true, true) == true
+
+  claim attachment_matches_model:
+    forall tracking_enabled: Bool, input_a_requires_grad: Bool, input_b_requires_grad: Bool. should_attach(tracking_enabled, input_a_requires_grad, input_b_requires_grad) == should_attach_model(tracking_enabled, input_a_requires_grad, input_b_requires_grad)

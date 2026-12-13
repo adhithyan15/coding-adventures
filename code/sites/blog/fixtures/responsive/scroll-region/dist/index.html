@@ -1,0 +1,19 @@
+<!doctype html>
+<!-- PF02a negative-control fixture "scroll-region".
+Two sideways-scrolling boxes. pre#bad has no tabindex and no name, so it
+triggers scroll-region-inaccessible; pre#good is focusable and labelled, so it
+must NOT be reported.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>body{margin:0;font:16px/1.5 sans-serif}pre{overflow-x:auto;margin:0 0 8px}</style>
+<title>fixture: scroll-region</title>
+</head>
+<body>
+<h1>Scroll region</h1>
+<pre id="bad">const aVeryLongLineOfCode = "far wider than a phone screen but scrolls inside its own box without keyboard access";</pre>
+<pre id="good" tabindex="0" aria-label="Accessible code">const aVeryLongLineOfCode = "far wider than a phone screen but scrolls inside its own box with keyboard access";</pre>
+</body>
+</html>

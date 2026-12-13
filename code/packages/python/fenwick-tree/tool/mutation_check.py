@@ -56,6 +56,9 @@ def main() -> None:
             (package / "src/fenwick_tree/fenwick_tree.py").write_text(
                 source.replace(before, after), encoding="utf-8"
             )
+            shutil.copy2(
+                ROOT / "tests/_harness.py", package / "tests/_harness.py"
+            )
             shutil.copy2(TEST, package / "tests/test_fenwick_tree_v1.py")
             env = os.environ.copy()
             env["PYTHONPATH"] = os.pathsep.join(
@@ -65,12 +68,7 @@ def main() -> None:
             result = subprocess.run(
                 [
                     sys.executable,
-                    "-m",
-                    "pytest",
-                    "-p",
-                    "no:platformdirs",
                     "tests/test_fenwick_tree_v1.py",
-                    "-q",
                 ],
                 cwd=package,
                 env=env,
@@ -79,8 +77,11 @@ def main() -> None:
                 check=False,
             )
             output = result.stdout + result.stderr
-            expected_failure = f"FAILED tests/test_fenwick_tree_v1.py::{expected_test}"
-            if result.returncode != 1 or expected_failure not in output:
+            detected = any(
+                line.startswith("not ok ") and expected_test in line
+                for line in output.splitlines()
+            )
+            if result.returncode != 1 or not detected:
                 raise RuntimeError(f"undetected or invalid mutation {name}:\n{output}")
             print(f"Detected runtime mutation: {name}")
     print(f"Detected {len(MUTATIONS)}/{len(MUTATIONS)} source mutations.")

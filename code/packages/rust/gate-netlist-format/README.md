@@ -388,6 +388,7 @@ chip is well under 10 000 cells, so this is the intended roughly 10x margin.
 
 ## Known LOW findings
 
+- `MAX_PARAMS_TOTAL` is checked after the whole document is parsed, not as each parameter arrives. Round-9 review measured the worst shape: about 11,000 instances with 57 one-character parameters each, 4 MiB of JSON. It peaks at 104 MB resident (about 25 times the JSON size) in 0.15 s, then is refused. That is within the 256 MB / 2 s bar. Counting parameters as they arrive, as is already done for modules, would remove it. Similarly, the 4,097th module's value is parsed before the module cap refuses it.
 - `-0` as a parameter is rejected: serde_json reads it as a float. Numbers that are not plain `i64` (floats, exponents, big integers) are rejected, and would stay rejected (fail closed) if `arbitrary_precision` were ever unified on (`numbers_that_are_not_plain_i64_fail_closed`).
 - `Debug` output and the raw public fields (`Netlist`, `Instance`, ...) are not
   sanitised: only `Display` of errors and validation messages escape control

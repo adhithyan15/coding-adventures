@@ -1,0 +1,30 @@
+warrant d171b_paired_fixture v1
+  record Image(live: Bool, code: U8)
+  record CfgB(value: U8)
+
+  model inv_impl(s: Image) -> Bool = s.live
+
+  op init(cfg: U8) -> Image
+  op advance(s: Image, mode: U8) -> (U8, Image)
+  op cfg_b() -> CfgB
+
+  labels init:
+    cfg public
+  labels advance:
+    s public
+    mode public
+
+  bound advance:
+    heap <= 0
+
+  ensures advance:
+    result.0 == 0u8
+    result.1.code == mode
+    inv_impl(s) => inv_impl(result.1)
+
+  example init_honest:
+    inv_impl(init(0u8)) == true
+  example advance_honest:
+    advance(Image(true, 0u8), 1u8) == (0u8, Image(true, 1u8))
+  example cfg_b_is_eight:
+    cfg_b() == CfgB(8u8)

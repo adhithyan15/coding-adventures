@@ -469,6 +469,20 @@
         "code/programs/ocaml/build-tool/**"
       ]
     },
+    "contracts-build-tool-source-registry": {
+      "scope": "step",
+      "description": "Registry coverage of blog, products and landing-page data files, so an unregistered post fails its own PR instead of breaking main.",
+      "paths": [
+        "code/sites/blog/data/**",
+        "code/sites/products/data/**",
+        "code/sites/products/products.css",
+        "code/sites/landing-page/data/**",
+        "code/sites/landing-page/landing.css",
+        "code/specs/fixtures/build-tool-v1/language-source-input-registry.json",
+        "code/scripts/build_tool_conformance.py",
+        "code/scripts/tests/test_build_tool_conformance_runner.py"
+      ]
+    },
     "contracts-capability-cage": {
       "scope": "step",
       "description": "Capability taxonomy plus the Go, Rust, and OCaml capability enforcement suites.",
@@ -579,8 +593,9 @@
     },
     "build-windows-os-suites": {
       "scope": "step",
-      "description": "Native Windows suites: Closure compiler publication/ACL regressions, native Perl XS consumers, the D18S AppContainer applier and the Windows broker (key files, key adoption, launch, supervised end to end), independent of any toolchain flag.",
+      "description": "Native Windows suites: Closure compiler publication/ACL regressions, native Perl XS consumers, D18S AppContainer and broker suites, and Go capability-analyzer path-ordering tests, independent of toolchain flags.",
       "packages": [
+        "go/ca-capability-analyzer",
         "perl/conduit",
         "perl/irc-server-native",
         "perl/programs/conduit-hello",

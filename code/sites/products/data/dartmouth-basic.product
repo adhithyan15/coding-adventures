@@ -1,0 +1,155 @@
+{
+  "slug": "dartmouth-basic",
+  "name": "Dartmouth BASIC",
+  "line": "Languages & Compilers",
+  "status": "Prototype",
+  "evidence": [
+    {
+      "badge": "Tested",
+      "path": "code/packages/rust/dartmouth-basic-ge225-compiler",
+      "note": "36 unit tests and 5 doc-tests pass: the full BASIC to GE-225 to simulator pipeline, including PRINT up to the largest 20-bit value and a Fibonacci program"
+    },
+    {
+      "badge": "Cross-backend",
+      "path": "code/packages/rust/lang-aot/tests/lang_matrix.rs",
+      "note": "52 Dartmouth BASIC rows, each declared on all 8 backends, 416 declared cells; random differential suites compare BASIC programs across engines"
+    },
+    {
+      "badge": "Tested",
+      "path": "code/packages/rust/dartmouth-basic-iir-compiler/tests/jit_real_backend.rs",
+      "note": "the shared-IIR frontend has its own JIT and backend-compatibility tests"
+    },
+    {
+      "badge": "Tested",
+      "path": "code/packages/rust/ge225-backend",
+      "note": "24 tests for the GE-225 backend over the shared compiler IR"
+    },
+    {
+      "badge": "Mirror",
+      "path": "code/packages/go/dartmouth-basic-lexer",
+      "note": "lexers and parsers also exist in other languages"
+    }
+  ],
+  "pitch": "The 1964 Dartmouth BASIC, compiled for the GE-225 mainframe it was invented on, and also run on the shared IIR backends.",
+  "why": "The first BASIC ran on May 1, 1964 on Dartmouth's General Electric GE-225, a machine with 20-bit words and a few thousand of them. We have a GE-225 simulator, and a compiler that turns BASIC source into 20-bit GE-225 machine code. A PRINT of a number has to be built from the machine's own arithmetic, so the compiler sets the integer width to 20 bits; with the default 32-bit setting it would emit a constant that silently wraps in a 20-bit word and print garbage. The same language also compiles through the shared IIR to every modern backend, where numbers follow Dartmouth's real numeric model (floating point), not the integers the GE-225 path uses. That makes two compilers with different number models for one language, which is the most interesting thing about this page.",
+  "how": [
+    "A grammar-driven lexer and parser (code/grammars/dartmouth_basic) read the 1964 language: line numbers, LET, PRINT, IF, GOTO, FOR and NEXT, GOSUB, DEF FN, DIM, DATA and the built-in functions (spec PL01).",
+    "Historical lane: dartmouth-basic-ir-compiler (with int_bits = 20) emits the compiler IR, ir-to-ge225-compiler packs it into 20-bit words, and the GE-225 simulator runs it. dartmouth-basic-ge225-compiler wires those together as run_basic(source). The GE-225's conditional skips are 'inhibit' style, the opposite of what their names suggest, and the crate's README records that.",
+    "Shared lane: dartmouth-basic-iir-compiler lowers numbers as f64 and emits shared IIR. The lang-aot driver then produces a native executable, LLVM IR, WASM, JVM, CLR or BEAM output, or runs it on the VM and JIT.",
+    "Three seeded random-program differential suites (printed expressions, conditionals and loops) compare the engines against one another using a seeded generator."
+  ],
+  "demo": {
+    "kind": "none",
+    "href": "",
+    "label": ""
+  },
+  "commands": [
+    {
+      "cmd": "cd code/packages/rust && cargo test --offline -p dartmouth-basic-ge225-compiler",
+      "expected": "36 unit tests passed, then 5 doc-tests passed, 0 failed. The tests compile BASIC to GE-225 words and run them in the simulator, e.g. the Fibonacci program prints 55."
+    },
+    {
+      "cmd": "cd code/packages/rust && printf '10 FOR I = 1 TO 3\\n20 PRINT I * I\\n30 NEXT I\\n40 END\\n' > /tmp/sq.bas && cargo run -q --offline -p lang-aot --bin lang-aot -- /tmp/sq.bas -o /tmp/sq && /tmp/sq",
+      "expected": "Prints 1, 4 and 9 on separate lines, exit 0. This is the shared-IIR lane compiled to a native executable, not the GE-225 lane."
+    },
+    {
+      "cmd": "cd code/packages/rust && printf '10 LET A = 5\\n20 END\\n' > /tmp/a.bas && cargo run -q --offline -p lang-aot --bin lang-aot -- --emit=ge225 /tmp/a.bas -o /tmp/a.bin",
+      "expected": "Fails with exit 1: lang-aot: ge225: ge225-backend: invalid operand: const_* srcs[0] must be Int or Bool. The shared-IIR BASIC frontend does not currently reach the GE-225 backend, even for a one-line program."
+    },
+    {
+      "cmd": "cd code/packages/rust && cargo test --offline -p lang-aot --test end_to_end_smoke basic",
+      "expected": "13 passed. Note that the two BASIC to GE-225 tests in this group pass while skipping: they return early on a 'lowering gap' error, so a passing result does not show the GE-225 emit works."
+    },
+    {
+      "cmd": "cd code/packages/rust && cargo test --offline -p lang-aot --test lang_matrix -- feature_coverage_doc_counts",
+      "expected": "1 passed: the documented BASIC row and cell counts (52 and 416) equal what the matrix source declares."
+    }
+  ],
+  "limitations": [
+    "BASIC reaches the GE-225 through two different compilers. The historical lane (dartmouth-basic-ge225-compiler) works but supports only a subset: LET, PRINT, FOR/NEXT, GOTO, IF and END with integer arithmetic. Its README lists GOSUB, DIM, INPUT, arrays, string variables and the power operator as unsupported.",
+    "The shared-IIR lane does not reach the GE-225. lang-aot --emit=ge225 fails on a one-line program (see the commands), most likely because the frontend now emits f64 constants after the floating-point work and the GE-225 backend accepts only integer and boolean constants. Its smoke tests hide this by passing when they hit a lowering error.",
+    "The two lanes have different number models: 20-bit integers on the GE-225 lane, f64 on the shared lane. A program can print different results on them.",
+    "There is no GE-225 time-sharing system. The simulator runs a compiled program; it does not model terminals, users or the Dartmouth operating system.",
+    "lang-aot --help still labels Dartmouth BASIC as 'TODO (no IIR frontend yet)', which is out of date: the frontend exists and the commands above run it.",
+    "The matrix's CLR column needs ilasm, which was not installed where these commands were run. The 'declared cells' count is source declarations, not executions on every host.",
+    "There is no browser playground or interactive BASIC prompt on this site."
+  ],
+  "timeline": [
+    {
+      "pr": 561,
+      "date": "2026-04-06",
+      "note": "PL01: the Dartmouth BASIC 1964 specification (added with the REPL framework)."
+    },
+    {
+      "pr": 568,
+      "date": "2026-04-06",
+      "note": "Dedicated lexer and parser specs."
+    },
+    {
+      "pr": 878,
+      "date": "2026-04-19",
+      "note": "Compiled pipeline: BASIC IR compiler plus GE-225 backend."
+    },
+    {
+      "pr": 884,
+      "date": "2026-04-19",
+      "note": "dartmouth-basic-ge225-compiler: end-to-end BASIC to GE-225 pipeline."
+    },
+    {
+      "pr": 1716,
+      "date": "2026-04-29",
+      "note": "Rust port of the BASIC IR compiler."
+    },
+    {
+      "pr": 1717,
+      "date": "2026-04-29",
+      "note": "Fixes GE-225 branch inhibit semantics; adds the Rust dartmouth-basic-ge225-compiler."
+    },
+    {
+      "pr": 3719,
+      "date": "2026-05-20",
+      "note": "PL05: BASIC end to end through the LANG VM (the shared IIR frontend)."
+    },
+    {
+      "pr": 4915,
+      "date": "2026-06-02",
+      "note": "BASIC through lang-aot's GE-225 emit; its notes list the unsupported PRINT and negation ops."
+    },
+    {
+      "pr": 5451,
+      "date": "2026-06-12",
+      "note": "Matrix: BASIC on real CoreCLR; the LLVM, WASM and JVM cells landed in #5419, #5433 and #5442."
+    },
+    {
+      "pr": 6688,
+      "date": "2026-06-26",
+      "note": "BA7: design spec for Dartmouth BASIC floating point."
+    }
+  ],
+  "paths": [
+    "code/packages/rust/dartmouth-basic-ge225-compiler",
+    "code/packages/rust/dartmouth-basic-ir-compiler",
+    "code/packages/rust/dartmouth-basic-iir-compiler",
+    "code/packages/rust/dartmouth-basic-lexer",
+    "code/packages/rust/dartmouth-basic-parser",
+    "code/packages/rust/ir-to-ge225-compiler",
+    "code/packages/rust/ge225-backend",
+    "code/packages/rust/ge225-simulator",
+    "code/packages/rust/lang-aot",
+    "code/grammars/dartmouth_basic/dartmouth_basic.tokens",
+    "code/grammars/dartmouth_basic/dartmouth_basic.grammar",
+    "code/specs/PL01-dartmouth-basic.md",
+    "code/specs/PL02-dartmouth-basic-ir-compiler.md",
+    "code/specs/PL05-dartmouth-basic-iir-compiler.md",
+    "code/specs/lang-full-ba7-floating-point.md",
+    "code/specs/LANG-PLATFORM-MATRIX.md"
+  ],
+  "builtFrom": [
+    "grammar-engine",
+    "lang-platform"
+  ],
+  "usedBy": [],
+  "posts": [
+    "2026-12-12-eight-backends-one-answer"
+  ]
+}

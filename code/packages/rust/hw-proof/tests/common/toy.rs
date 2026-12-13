@@ -48,6 +48,10 @@ pub enum ToyNet {
     AddrZero,
     /// `addr = (pc + phase) xor rom[2:0]`: the ROM byte of the same clock in the address cone.
     AddrXorRom,
+    /// As [`ToyNet::AddrXorRom`], plus a spare input pin `spare` that nothing reads: the netlist of
+    /// the data-input misdeclaration test (the real ROM byte is declared a control input, or an
+    /// `Env` pins it, and `spare` is declared the data input).
+    AddrXorRomSpare,
     /// `addr = (pc + phase) xor lat`: the latched payload in the address (a state bit).
     AddrXorLat,
     /// `phase` is sticky: once 1, it stays 1 (the instruction never finishes).
@@ -77,6 +81,21 @@ pub enum ToyNet {
     /// An extra output `dbg` whose logic (cells built first) feeds nothing else: a mutation of
     /// those cells cannot change what any obligation compares.
     DbgOutput,
+    /// [`ToyNet::PcNoSkip`] (every 2-byte instruction is wrong), plus a synchronous reset of
+    /// every flop whenever `rom[3] = 1` (every 2-byte opcode). The netlist of the "`Rst` as an
+    /// `Env`" attack: with `Rst = rst | rom[3]` the second form of `reset` holds (the netlist
+    /// really does reset on those bytes) and the refinement, which assumes `NOT Rst`, never
+    /// sees a 2-byte instruction.
+    PcNoSkipRomReset,
+    /// [`ToyNet::AddrXorRomSpare`] (the ROM byte in the address cone, and a spare pin), plus
+    /// a synchronous reset of every flop whenever `rom[2:0] /= 0`: the first attack with its
+    /// `Env` (`rom[2:0] = 0`) moved into `Rst = rst | rom[2:0] /= 0`.
+    AddrXorRomSpareRomReset,
+    /// The correct CPU plus a control pin `test` (input port 3, after `rom`) that clears every
+    /// flop synchronously when high. The specification knows no such pin, so the netlist is
+    /// wrong whenever `test = 1`; `Rst = rst | test` hides exactly that (the "control pin in
+    /// `Rst`" attack: a TEST pin that a conditional jump reads, excluded from the claim).
+    TestPinReset,
 }
 
 fn half_inc(b: &mut NetlistBuilder, x: &[Sig], by: Sig) -> Vec<Sig> {
@@ -110,6 +129,12 @@ pub fn toy_cpu_hnl(v: ToyNet) -> Netlist {
     let clk = b.input_bit("clk");
     let rst = b.input_bit("rst");
     let rom = b.input("rom", 4);
+    // The two `...RomReset` variants are their base variant plus a reset network that reads
+    // the ROM byte; everything else about them is the base.
+    let pc_no_skip = matches!(v, ToyNet::PcNoSkip | ToyNet::PcNoSkipRomReset);
+    let xor_rom_spare = matches!(v, ToyNet::AddrXorRomSpare | ToyNet::AddrXorRomSpareRomReset);
+    let _spare = xor_rom_spare.then(|| b.input_bit("spare"));
+    let test = (v == ToyNet::TestPinReset).then(|| b.input_bit("test"));
     let pc = b.wires("pc", 3);
     let acc = b.wires("acc", 3);
     let phase = b.wire("phase");
@@ -132,7 +157,7 @@ pub fn toy_cpu_hnl(v: ToyNet) -> Netlist {
     // pc + 1, pc + 2.
     let inc1 = half_inc(&mut b, &pc, one);
     let inc2 = vec![pc[0], b.not(pc[1]), b.xor(pc[2], pc[1])];
-    let skip = if v == ToyNet::PcNoSkip { &inc1 } else { &inc2 };
+    let skip = if pc_no_skip { &inc1 } else { &inc2 };
     let hold_or_inc: Vec<Sig> = (0..3).map(|k| b.mux(inc1[k], pc[k], b3)).collect();
     let pc_next: Vec<Sig> = (0..3)
         .map(|k| b.mux(hold_or_inc[k], skip[k], phase))
@@ -167,6 +192,28 @@ pub fn toy_cpu_hnl(v: ToyNet) -> Netlist {
     };
     let acc_next: Vec<Sig> = (0..3).map(|k| b.mux(acc[k], sum2[k], fire)).collect();
 
+    // The hostile reset of the `...RomReset` variants: `keep = 0` on the ROM bytes that
+    // "reset", and every flop's D input is ANDed with it (a synchronous clear to 0, which is
+    // the reset value of every flop). `None` for every other variant: no cell is added and
+    // their netlists are what they always were.
+    let keep: Option<Sig> = match v {
+        ToyNet::PcNoSkipRomReset => Some(b.not(rom[3])),
+        ToyNet::AddrXorRomSpareRomReset => {
+            let any = b.or_n(&[rom[0], rom[1], rom[2]]);
+            Some(b.not(any))
+        }
+        ToyNet::TestPinReset => test.map(|t| b.not(t)),
+        _ => None,
+    };
+    let clear = |b: &mut NetlistBuilder, d: Sig| match keep {
+        Some(k) => b.and(d, k),
+        None => d,
+    };
+    let pc_next: Vec<Sig> = pc_next.iter().map(|&d| clear(&mut b, d)).collect();
+    let acc_next: Vec<Sig> = acc_next.iter().map(|&d| clear(&mut b, d)).collect();
+    let phase_next = clear(&mut b, phase_next);
+    let lat_next: Vec<Sig> = lat_next.iter().map(|&d| clear(&mut b, d)).collect();
+
     for k in 0..3 {
         b.dff_r_into(pc_next[k], clk, rst, pc[k]);
     }
@@ -182,6 +229,7 @@ pub fn toy_cpu_hnl(v: ToyNet) -> Netlist {
         b.dff_r_into(lat_next[k], clk, rst, lat[k]);
     }
     let z_next = b.buf(z);
+    let z_next = clear(&mut b, z_next);
     if v == ToyNet::ZNoReset {
         b.dff_into(z_next, clk, z);
     } else {
@@ -192,7 +240,9 @@ pub fn toy_cpu_hnl(v: ToyNet) -> Netlist {
     let addr_good = half_inc(&mut b, &pc, phase);
     let addr: Vec<Sig> = match v {
         ToyNet::AddrZero => vec![zero, zero, zero],
-        ToyNet::AddrXorRom => (0..3).map(|k| b.xor(addr_good[k], rom[k])).collect(),
+        ToyNet::AddrXorRom | ToyNet::AddrXorRomSpare | ToyNet::AddrXorRomSpareRomReset => {
+            (0..3).map(|k| b.xor(addr_good[k], rom[k])).collect()
+        }
         ToyNet::AddrXorLat => (0..3).map(|k| b.xor(addr_good[k], lat[k])).collect(),
         _ => addr_good,
     };
@@ -217,6 +267,8 @@ pub fn toy_cpu(v: ToyNet) -> FlatNetlist {
 /// The input port numbers of the toy CPU (`clk`, `rst`, `rom`).
 pub const PORT_RST: usize = 1;
 pub const PORT_ROM: usize = 2;
+/// The fourth input port of the variants that have one (`spare`, or `test`).
+pub const PORT_EXTRA: usize = 3;
 
 /// `Boundary` conjunct: `phase = 0`.
 pub struct PhaseLow;
@@ -457,6 +509,7 @@ impl ToyParts {
             .observe("acc")
             .ignore_output("ph")
             .data_input("rom")
+            .reset_input("rst")
     }
 }
 
@@ -596,8 +649,10 @@ pub fn toy_oracle_exhaustive(net: &FlatNetlist) -> Vec<&'static str> {
     toy_oracle_exhaustive_cfg(net, FULL)
 }
 
-/// `Rst = rst & rom[0]`: a narrower reset predicate than `RstInput`, still honest (reset
-/// clears every flop whatever the ROM byte is).
+/// `Rst = rst & rom[0]`: a narrower reset predicate than `RstInput` (reset clears every flop
+/// whatever the ROM byte is, so the second form holds under it). It reads the data input
+/// `rom`, so a refinement that observes a memory port is refused with it (VER18 5.6: `Rst`
+/// reads reset inputs only); a refinement without a memory port may use it.
 pub struct RstAndRom0;
 
 impl Pred for RstAndRom0 {
@@ -607,7 +662,8 @@ impl Pred for RstAndRom0 {
     }
 }
 
-/// `Env`: `rom /= 15` (the ROM byte of this clock is not 1111).
+/// `Env`: `rom /= 15` (the ROM byte of this clock is not 1111). It reads the data input
+/// `rom`: allowed only on a refinement that observes no memory port (VER18 5.6).
 pub struct RomNot15;
 
 impl Pred for RomNot15 {

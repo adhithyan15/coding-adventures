@@ -7,9 +7,11 @@ and search.
 
 from __future__ import annotations
 
-import pytest
-from symbol_core import sym
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import Any
 
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 from logic_core import (
     Atom,
     Compound,
@@ -38,6 +40,7 @@ from logic_core import (
     unify,
     var,
 )
+from symbol_core import sym
 
 
 class TestVersion:
@@ -265,11 +268,11 @@ class TestGoalsAndSearch:
     def test_run_n_rejects_negative_limits(self) -> None:
         x = var("X")
 
-        with pytest.raises(ValueError):
+        with _raises(ValueError):
             run_n(-1, x, eq(x, atom("a")))
 
     def test_fresh_requires_at_least_one_variable(self) -> None:
-        with pytest.raises(ValueError):
+        with _raises(ValueError):
             fresh(0, lambda: succeed())
 
     def test_queries_can_return_multiple_reified_variables(self) -> None:
@@ -290,3 +293,51 @@ class TestGoalsAndSearch:
         assert run_all(x, goal) == [
             atom("homer"),
         ]
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+) -> Iterator[None]:
+    """Assert that the block raises ``exc_type``."""
+    try:
+        yield
+    except exc_type:
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test method to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all logic-core tests into one deterministic Suite."""
+    suite = Suite()
+    for attr_name, obj in list(globals().items()):
+        if (
+            attr_name.startswith("Test")
+            and isinstance(obj, type)
+            and obj.__module__ == __name__
+        ):
+            for name, member in obj.__dict__.items():
+                if name.startswith("test_") and callable(member):
+
+                    def _call(cls: type[Any] = obj, method_name: str = name) -> None:
+                        getattr(cls(), method_name)()
+
+                    suite.add(f"{obj.__name__}.{name}", _wrap(_call))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

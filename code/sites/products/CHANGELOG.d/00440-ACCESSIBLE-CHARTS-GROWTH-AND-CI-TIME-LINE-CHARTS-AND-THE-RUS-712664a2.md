@@ -1,0 +1,1 @@
+- Accessible charts: growth and CI-time line charts and the Rust dependency-ladder bars are inline SVG (`role="img"`, title, description, colour plus line style plus marker shape) with a real data table in a `<details>` beside each. No scripts.

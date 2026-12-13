@@ -1,3 +1,7 @@
+---
+category: Testing & coverage
+---
+
 # A clipped CI test tail can hide the failing assertion
 
 When a repeated test command fails, later output can push the original assertion

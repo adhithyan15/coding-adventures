@@ -17,7 +17,6 @@
 /engram-docs/
 /journal/
 /ml-learning/
-/language-ladder/
 /human-languages/books/
 /mosaic/
 /task-app/

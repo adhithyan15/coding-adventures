@@ -1,7 +1,5 @@
 """Tests for bits.py — bit conversion and gate-level helpers."""
 
-import pytest
-
 from intel8086_gatelevel.bits import (
     add_16bit,
     add_20bit,

@@ -68,6 +68,7 @@ func DetectBanned(fset *token.FileSet, f *ast.File, filename string) []BannedCon
 	found = append(found, detectReflect(fset, f, filename)...)
 	found = append(found, detectLinkname(fset, f, filename)...)
 
+	sortBannedConstructs(found)
 	return found
 }
 
@@ -89,6 +90,7 @@ func detectCgo(fset *token.FileSet, f *ast.File, filename string) []BannedConstr
 				Line:      pos.Line,
 				Construct: bannedConstructImportC,
 				Kind:      `import "C" (CGo)`,
+				source:    physicalSourcePosition(filename, fset, spec.Pos()),
 			})
 		}
 	}
@@ -133,6 +135,7 @@ func detectUnsafe(fset *token.FileSet, f *ast.File, filename string) []BannedCon
 				Line:      pos.Line,
 				Construct: bannedConstructUnsafePointer,
 				Kind:      "unsafe.Pointer conversion",
+				source:    physicalSourcePosition(filename, fset, call.Pos()),
 			})
 		}
 		return true
@@ -175,6 +178,7 @@ func detectPlugin(fset *token.FileSet, f *ast.File, filename string) []BannedCon
 				Line:      pos.Line,
 				Construct: bannedConstructPluginOpen,
 				Kind:      "plugin.Open (dynamic library loading)",
+				source:    physicalSourcePosition(filename, fset, call.Pos()),
 			})
 		}
 		return true
@@ -246,6 +250,7 @@ func detectReflect(fset *token.FileSet, f *ast.File, filename string) []BannedCo
 				Line:      pos.Line,
 				Construct: construct,
 				Kind:      "reflect." + sel.Sel.Name + " (dynamic dispatch)",
+				source:    physicalSourcePosition(filename, fset, call.Pos()),
 			})
 		}
 		return true
@@ -274,6 +279,7 @@ func detectLinkname(fset *token.FileSet, f *ast.File, filename string) []BannedC
 					Line:      pos.Line,
 					Construct: bannedConstructLinkname,
 					Kind:      "//go:linkname directive",
+					source:    physicalSourcePosition(filename, fset, c.Pos()),
 				})
 			}
 		}

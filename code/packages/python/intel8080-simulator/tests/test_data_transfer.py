@@ -6,7 +6,10 @@ Covers: MOV r1,r2; MVI r,d8; LXI rp,d16; LDA; STA; LHLD; SHLD;
 
 from __future__ import annotations
 
-import pytest
+from functools import partial
+
+from _harness import wrap_test
+from coding_adventures_test_bootstrap import Suite
 
 from intel8080_simulator import Intel8080Simulator
 
@@ -67,17 +70,19 @@ class TestMOV:
         assert sim._h == 0x11  # noqa: SLF001
 
 
+_MVI_CASES = [
+    (0x06, "_b", 0x11),
+    (0x0E, "_c", 0x22),
+    (0x16, "_d", 0x33),
+    (0x1E, "_e", 0x44),
+    (0x26, "_h", 0x55),
+    (0x2E, "_l", 0x66),
+    (0x3E, "_a", 0x77),
+]
+
+
 class TestMVI:
-    @pytest.mark.parametrize("opcode,attr,value", [
-        (0x06, "_b", 0x11),
-        (0x0E, "_c", 0x22),
-        (0x16, "_d", 0x33),
-        (0x1E, "_e", 0x44),
-        (0x26, "_h", 0x55),
-        (0x2E, "_l", 0x66),
-        (0x3E, "_a", 0x77),
-    ])
-    def test_mvi_register(self, opcode: int, attr: str, value: int) -> None:
+    def _check_mvi_register(self, opcode: int, attr: str, value: int) -> None:
         sim = run([opcode, value])
         assert getattr(sim, attr) == value  # noqa: SLF001
 
@@ -171,3 +176,13 @@ class TestXCHG:
         assert sim._l == 0x78  # noqa: SLF001
         assert sim._d == 0x12  # noqa: SLF001
         assert sim._e == 0x34  # noqa: SLF001
+
+
+def register_parametrized(suite: Suite) -> None:
+    """Register parametrized MVI register cases."""
+    inst = TestMVI()
+    for opcode, attr, value in _MVI_CASES:
+        suite.add(
+            f"test_data_transfer/TestMVI.test_mvi_register/{opcode:#x}_{attr}_{value:#x}",
+            wrap_test(partial(inst._check_mvi_register, opcode, attr, value)),  # noqa: SLF001
+        )

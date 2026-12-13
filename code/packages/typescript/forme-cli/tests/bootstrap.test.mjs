@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   bootstrap,
+  exportsBuiltOutput,
   localInstallOrder,
   npmInvocationForPlatform,
   runCommand,
@@ -76,6 +77,40 @@ describe("local dependency bootstrap", () => {
       "--legacy-peer-deps",
     ]);
     expect(logs).toEqual(["[bootstrap] leaf", "[bootstrap] project"]);
+  });
+
+  it("builds a dependency whose import export points into dist/", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "forme-cli-bootstrap-dist-"));
+    roots.push(root);
+    const compiled = await packageAt(root, "compiled", {
+      scripts: { build: "tsc" },
+      exports: { ".": { development: "./src/index.ts", import: "./dist/index.js" } },
+    });
+    const project = await packageAt(root, "project", {
+      dependencies: { compiled: "file:../compiled" },
+      scripts: { build: "forme build" },
+    });
+    const calls = [];
+    await bootstrap(project, {
+      npmCommand: "npm-test",
+      log: () => {},
+      install: async (command, args, cwd) => { calls.push({ args, cwd }); },
+    });
+    expect(calls.map(call => [path.basename(call.cwd), call.args[0], call.args[1]])).toEqual([
+      ["compiled", "install", "--silent"],
+      ["compiled", "run", "build"],
+      ["project", "install", "--silent"],
+    ]);
+  });
+
+  it("decides from exports and the build script whether a package needs building", () => {
+    expect(exportsBuiltOutput({ main: "src/index.ts" })).toBe(false);
+    expect(exportsBuiltOutput({ scripts: { build: "tsc" }, exports: "./src/index.ts" })).toBe(false);
+    expect(exportsBuiltOutput({ scripts: { build: "tsc" }, exports: "./dist/index.js" })).toBe(true);
+    expect(exportsBuiltOutput({ scripts: { build: "tsc" }, exports: { ".": { import: { default: "./dist/a.js" } } } })).toBe(true);
+    expect(exportsBuiltOutput({ exports: { ".": { import: "./dist/index.js" } } })).toBe(false);
+    expect(exportsBuiltOutput({ scripts: { build: "tsc" }, exports: { ".": null } })).toBe(false);
+    expect(exportsBuiltOutput(undefined)).toBe(false);
   });
 
   it("offers a lock-enforced lifecycle-script-free install mode", async () => {

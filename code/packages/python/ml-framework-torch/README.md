@@ -87,6 +87,53 @@ class MyModel(torch.nn.Module):
 | `Flatten()` | Reshape to 2-D |
 | `Sequential(*layers)` | Chain layers in order |
 
+### Training an Embedding
+
+Embedding lookup keeps the selected row connected to its learnable table. If a
+token appears more than once in a batch, its row receives the sum of those
+positions' gradients. This small example starts with every table value at one;
+the repeated token `2` receives twice the update of token `0`:
+
+```python
+from ml_framework_core import Tensor
+from ml_framework_torch.nn import Embedding
+from ml_framework_torch.optim import SGD
+
+embedding = Embedding(4, 2)
+embedding.weight.data = [1.0] * 8
+optimizer = SGD([embedding.weight], lr=0.1)
+tokens = Tensor.from_list([2.0, 0.0, 2.0])
+
+optimizer.zero_grad()
+loss = embedding(tokens).sum()
+loss.backward()
+print(embedding.weight.grad.data)
+# [1.0, 1.0, 0.0, 0.0, 2.0, 2.0, 0.0, 0.0]
+optimizer.step()
+print(embedding.weight.data)
+# [0.9, 0.9, 1.0, 1.0, 0.8, 0.8, 1.0, 1.0]
+```
+
+The shared `ml-framework-core` `Function.apply` path honors `no_grad()`;
+its synchronous, process-global context semantics are specified in
+[NN53](../../../specs/NN53-gradient-tracking-context.md).
+The package Warrant now gives a bounded, one-coordinate integer model of lookup
+and scatter-add in [NN54](../../../specs/NN54-torch-embedding-bounded-warrant.md).
+Its local evaluator check is run explicitly with the TypeScript Warrant compiler:
+
+```sh
+npm --prefix code/packages/typescript/warrant-compiler ci --ignore-scripts
+npm --prefix code/packages/typescript/warrant-compiler run build
+node code/scripts/validate_torch_embedding_warrant.mjs
+```
+
+The check runs ground examples and seeded PROPERTY claims against an independent
+host adapter, then checks that last-write-wins and wrong-row mutants are caught.
+It does not run in this Python package's `BUILD` or CI today. It is abstract
+integer evaluator evidence only: it does not prove Python source equivalence,
+cover floating-point behavior, or replace the package's tensor and autograd
+tests.
+
 ### Loss Functions
 
 | Loss | Use Case |

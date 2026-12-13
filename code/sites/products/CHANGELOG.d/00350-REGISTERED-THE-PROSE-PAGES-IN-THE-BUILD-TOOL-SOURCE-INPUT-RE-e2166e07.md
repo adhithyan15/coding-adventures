@@ -1,0 +1,1 @@
+- Registered the prose pages in the build-tool source-input registry (`typescript-products-site-authored-inputs`, one entry per `data/pages/*.page`, no identity files) and regenerated the boundary with `sync-boundary`.

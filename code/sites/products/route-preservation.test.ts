@@ -25,7 +25,7 @@ const goodPlan = {
 describe("preserved route list", () => {
   it("holds the PF00 5.1 routes, all of which the claims lint treats as deployed", () => {
     const routes = loadPreservedRoutes();
-    expect(routes).toHaveLength(22);
+    expect(routes).toHaveLength(21);
     expect(routes).toEqual(expect.arrayContaining(["/", "/blog/index.html", "/blog/rss.xml", "/human-languages/books/"]));
     for (const route of routes) expect(DEPLOYED_ROUTES).toContain(route);
   });

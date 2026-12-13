@@ -750,7 +750,7 @@ func TestNativeWorkspaceHandoffBuiltinsAndOutputLimits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(transferred, []nativeReceiptOutput{{Path: "artifact", Size: 8, SHA256: nativeDigest([]byte("transfer"))}}) {
+	if !reflect.DeepEqual(nativeOutputReceiptRows(transferred), []nativeReceiptOutput{{Path: "artifact", Size: 8, SHA256: nativeDigest([]byte("transfer"))}}) {
 		t.Fatalf("receipt output=%+v", transferred)
 	}
 	if b, err := test.readRegular("artifact", 100); err != nil || string(b) != "transfer" {
