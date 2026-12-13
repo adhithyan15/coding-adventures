@@ -1,0 +1,6 @@
+{
+  "description": "VER35bt owned isolated detailed source lines: fresh summary pipeline, re-admitted source/ELF/merged profile/LLVM context, one fixed no-function-name LCOV export, exact normalized-summary correspondence and cleanup; no production/effects qualification.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_native_line_probe.py"]
+  ]
+}

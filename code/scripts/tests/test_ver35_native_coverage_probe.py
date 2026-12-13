@@ -166,7 +166,7 @@ class NativeCoverageProbeTests(unittest.TestCase):
                 compiler._rustc_argv(case)
             with self.assertRaises(compiler.CompilerError):
                 compiler._script(case, capture="definition-coverage")
-            if case != "llvm-coverage-export":
+            if case.startswith("llvm-profile-"):
                 for arg in ("merge", "--failure-mode=any", "--sparse", "--num-threads=1"):
                     self.assertIn(arg, argv)
         self.assertEqual(compiler._profile_argv("llvm-profile-mixed")[-4:-2],

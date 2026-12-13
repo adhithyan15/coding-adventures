@@ -62,7 +62,7 @@ MODULE_RUNS = frozenset("module-" + name for name in ("valid", "std", "ambiguous
 LLVM_VERSION_RUNS = {"llvm-profdata-version": "llvm-profdata", "llvm-cov-version": "llvm-cov"}
 LLVM_VERSION = b"LLVM (http://llvm.org/):\n  LLVM version 23.1.5-rust-1.100.0-stable\n  Optimized build.\n"
 LLVM_PROCESS_RUNS = frozenset(("llvm-profile-merge", "llvm-profile-malformed", "llvm-profile-missing",
-                               "llvm-profile-mixed", "llvm-coverage-export"))
+                               "llvm-profile-mixed", "llvm-coverage-export", "llvm-coverage-lines"))
 LLVM_MALFORMED_REFUSAL = (b"warning: /input/profiles/malformed.profraw: unrecognized instrumentation profile encoding format\n"
                           b"error: no profile can be merged\n")
 LLVM_MISSING_REFUSAL = b"error: /input/profiles/missing.profraw: No such file or directory\n"
@@ -102,7 +102,7 @@ PROFILES = CASES | {"installed-codec": ("/input/codec/src/lib.rs", "/out/codec.r
                         case: ("/input/codec/src/lib.rs" if case == "module-installed" else "/input/module-fixture.rs",
                                "/out/module-projection.json") for case in MODULE_RUNS} | {
                         case: ("/input/unused-version-source", "/out/unused-version-artifact") for case in LLVM_VERSION_RUNS} | {
-                        case: ("/input/definition-driver.rs", "/out/unused-coverage-artifact" if case == "llvm-coverage-export"
+                        case: ("/input/definition-driver.rs", "/out/unused-coverage-artifact" if case in {"llvm-coverage-export", "llvm-coverage-lines"}
                                else "/out/merged.profdata") for case in LLVM_PROCESS_RUNS}
 UNUSED_SANITIZERS = {f"librustc-stable_rt.{name}.a" for name in
                      ("tsan", "dfsan", "ubsan", "msan", "safestack", "lsan", "rtsan", "asan")}
@@ -322,8 +322,9 @@ def _arguments(name, image, case, *, capture="standard"):
 
 
 def _profile_argv(case):
-    if case == "llvm-coverage-export":
-        return ("/opt/coverage/bin/llvm-cov", "export", "--format=lcov", "--summary-only",
+    if case in {"llvm-coverage-export", "llvm-coverage-lines"}:
+        option = "--summary-only" if case == "llvm-coverage-export" else "--skip-functions"
+        return ("/opt/coverage/bin/llvm-cov", "export", "--format=lcov", option,
                 "--instr-profile=/input/merged.profdata", "/input/definition-driver.coverage", "/input/definition-driver.rs")
     if case in LLVM_PROCESS_RUNS:
         names = {"llvm-profile-merge": ("valid", "unsupported", "type-error", "argument-error"),
@@ -378,8 +379,9 @@ def _case(case, frame):
     elif case in LLVM_PROCESS_RUNS:
         if case == "llvm-profile-merge":
             valid = status == 0 and not stdout and not stderr and 0 < len(artifact) <= MAX_CAPTURE
-        elif case == "llvm-coverage-export":
-            valid = status == 0 and not stderr and not artifact and 0 < len(stdout) <= 1024
+        elif case in {"llvm-coverage-export", "llvm-coverage-lines"}:
+            limit = 1024 if case == "llvm-coverage-export" else 256*1024
+            valid = status == 0 and not stderr and not artifact and 0 < len(stdout) <= limit
         else:
             expected = LLVM_MISSING_REFUSAL if case == "llvm-profile-missing" else LLVM_MALFORMED_REFUSAL
             valid = status == 1 and not stdout and not artifact and stderr == expected
