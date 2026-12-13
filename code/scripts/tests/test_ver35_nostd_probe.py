@@ -184,7 +184,7 @@ class ConstructionTests(unittest.TestCase):
                 self.capture()
 
     def test_json_diagnostic_flags_are_closed_to_the_six_construction_cases(self):
-        for case in compiler.PROFILES.keys() - compiler.DRIVER_RUNS - compiler.LLVM_VERSION_RUNS.keys():
+        for case in compiler.PROFILES.keys() - compiler.DRIVER_RUNS - compiler.LLVM_VERSION_RUNS.keys() - compiler.LLVM_PROCESS_RUNS:
             self.assertEqual(compiler._rustc_argv(case).count("--error-format=json"), int(case in compiler.NOSTD_CASES))
 
     def test_later_path_changes_cannot_replace_the_admitted_snapshot(self):

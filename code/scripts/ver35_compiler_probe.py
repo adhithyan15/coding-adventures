@@ -61,6 +61,11 @@ USE_RUNS = frozenset("use-" + name for name in ("valid", "std", "unknown", "unsu
 MODULE_RUNS = frozenset("module-" + name for name in ("valid", "std", "ambiguous", "unsupported", "budget", "type-error", "installed"))
 LLVM_VERSION_RUNS = {"llvm-profdata-version": "llvm-profdata", "llvm-cov-version": "llvm-cov"}
 LLVM_VERSION = b"LLVM (http://llvm.org/):\n  LLVM version 23.1.5-rust-1.100.0-stable\n  Optimized build.\n"
+LLVM_PROCESS_RUNS = frozenset(("llvm-profile-merge", "llvm-profile-malformed", "llvm-profile-missing",
+                               "llvm-profile-mixed", "llvm-coverage-export"))
+LLVM_MALFORMED_REFUSAL = (b"warning: /input/profiles/malformed.profraw: unrecognized instrumentation profile encoding format\n"
+                          b"error: no profile can be merged\n")
+LLVM_MISSING_REFUSAL = b"error: /input/profiles/missing.profraw: No such file or directory\n"
 PROFILES = CASES | {"installed-codec": ("/input/codec/src/lib.rs", "/out/codec.rlib"),
                     "mir-valid": ("/input/valid.rs", "/out/fixture.mir"),
                     "installed-codec-mir": ("/input/codec/src/lib.rs", "/out/codec.mir"),
@@ -96,7 +101,9 @@ PROFILES = CASES | {"installed-codec": ("/input/codec/src/lib.rs", "/out/codec.r
                                "/out/use-projection.json") for case in USE_RUNS} | {
                         case: ("/input/codec/src/lib.rs" if case == "module-installed" else "/input/module-fixture.rs",
                                "/out/module-projection.json") for case in MODULE_RUNS} | {
-                        case: ("/input/unused-version-source", "/out/unused-version-artifact") for case in LLVM_VERSION_RUNS}
+                        case: ("/input/unused-version-source", "/out/unused-version-artifact") for case in LLVM_VERSION_RUNS} | {
+                        case: ("/input/definition-driver.rs", "/out/unused-coverage-artifact" if case == "llvm-coverage-export"
+                               else "/out/merged.profdata") for case in LLVM_PROCESS_RUNS}
 UNUSED_SANITIZERS = {f"librustc-stable_rt.{name}.a" for name in
                      ("tsan", "dfsan", "ubsan", "msan", "safestack", "lsan", "rtsan", "asan")}
 MIR_PREFIX = (b"// WARNING: This output format is intended for human consumers only\n"
@@ -227,7 +234,7 @@ def decode_compiler_frame(payload, *, profile="valid"):
 
 
 def _rustc_argv(case):
-    if case in DRIVER_RUNS or case in LLVM_VERSION_RUNS:
+    if case in DRIVER_RUNS or case in LLVM_VERSION_RUNS or case in LLVM_PROCESS_RUNS:
         raise CompilerError("runtime driver profile is not a compiler invocation")
     source, output = PROFILES[case]
     native = case in DRIVER_BUILDS | {"native-positive", "native-missing", "installed-validator"}
@@ -282,7 +289,7 @@ def _script(case, *, capture="standard"):
         # Scope unstable private-API access to compilation of this one trusted
         # fixed source. Neither the shell nor another invocation inherits it.
         command = "/usr/bin/env RUSTC_BOOTSTRAP=1 " + command
-    elif case in DRIVER_RUNS or case in LLVM_VERSION_RUNS:
+    elif case in DRIVER_RUNS or case in LLVM_VERSION_RUNS or case in LLVM_PROCESS_RUNS:
         command = ("/usr/bin/env LD_LIBRARY_PATH=/opt/rust/lib:/opt/rust/lib/rustlib/" + TARGET + "/lib " + command)
     if capture == "definition-coverage":
         command = command.replace("/usr/bin/env ", "/usr/bin/env LLVM_PROFILE_FILE=/out/native.profraw ", 1)
@@ -315,6 +322,15 @@ def _arguments(name, image, case, *, capture="standard"):
 
 
 def _profile_argv(case):
+    if case == "llvm-coverage-export":
+        return ("/opt/coverage/bin/llvm-cov", "export", "--format=lcov", "--summary-only",
+                "--instr-profile=/input/merged.profdata", "/input/definition-driver.coverage", "/input/definition-driver.rs")
+    if case in LLVM_PROCESS_RUNS:
+        names = {"llvm-profile-merge": ("valid", "unsupported", "type-error", "argument-error"),
+                 "llvm-profile-malformed": ("malformed",), "llvm-profile-missing": ("missing",),
+                 "llvm-profile-mixed": ("valid", "malformed")}[case]
+        return ("/opt/coverage/bin/llvm-profdata", "merge", "--failure-mode=any", "--sparse", "--num-threads=1",
+                *("/input/profiles/" + name + ".profraw" for name in names), "-o", "/out/merged.profdata")
     if case in LLVM_VERSION_RUNS:
         return ("/opt/coverage/bin/" + LLVM_VERSION_RUNS[case], "--version")
     if case == "module-installed":
@@ -359,6 +375,14 @@ def _case(case, frame):
     valid = status == 0 and not stdout and not stderr and len(artifact) >= 256 and artifact.startswith(b"!<arch>\n")
     if case in LLVM_VERSION_RUNS:
         valid = status == 0 and stdout == LLVM_VERSION and not stderr and not artifact
+    elif case in LLVM_PROCESS_RUNS:
+        if case == "llvm-profile-merge":
+            valid = status == 0 and not stdout and not stderr and 0 < len(artifact) <= MAX_CAPTURE
+        elif case == "llvm-coverage-export":
+            valid = status == 0 and not stderr and not artifact and 0 < len(stdout) <= 1024
+        else:
+            expected = LLVM_MISSING_REFUSAL if case == "llvm-profile-missing" else LLVM_MALFORMED_REFUSAL
+            valid = status == 1 and not stdout and not artifact and stderr == expected
     elif case in USE_RUNS | MODULE_RUNS:
         family = "use" if case in USE_RUNS else "module"
         if case in (family + "-unsupported", family + "-budget"):

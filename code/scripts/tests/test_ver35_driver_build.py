@@ -162,7 +162,7 @@ class DriverTests(unittest.TestCase):
         self.assertNotIn("\n/out/fixed-driver", script)
         for case in set(compiler.PROFILES) - compiler.DRIVER_BUILDS:
             self.assertNotIn("RUSTC_BOOTSTRAP", compiler._script(case))
-            if case not in compiler.DRIVER_RUNS and case not in compiler.LLVM_VERSION_RUNS:
+            if case not in compiler.DRIVER_RUNS and case not in compiler.LLVM_VERSION_RUNS and case not in compiler.LLVM_PROCESS_RUNS:
                 self.assertIn("panic=abort", compiler._rustc_argv(case))
         arguments = compiler._arguments("fixture", "sha256:" + "a" * 64, "trusted-driver-build")
         self.assertIn("--read-only", arguments)

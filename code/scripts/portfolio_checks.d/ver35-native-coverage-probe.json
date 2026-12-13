@@ -1,0 +1,6 @@
+{
+  "description": "VER35br owned isolated native profile merge/export: exact source/ELF/profile/tool contexts, fixed any-invalid single-thread merger with malformed/missing/mixed refusals, bounded LCOV summary and cleanup; production/effects/release qualification remains separate.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_native_coverage_probe.py"]
+  ]
+}

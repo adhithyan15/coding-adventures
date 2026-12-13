@@ -26,19 +26,25 @@ def _identity(raw):
     return {"length": len(raw), "sha256": hashlib.sha256(raw).hexdigest()}
 
 
-def _stage(toolchain, run, snapshot):
+def _stage(toolchain, run, snapshot, *, inputs=None):
     # Only this application's owned admission calls the private stage seam.
     # Reserve the two retained executable resources before compiler snapshot;
     # the exact shared-library role must already be the compiler's own copy.
     assets = {asset.role: asset.payload for asset in snapshot.assets}
-    inputs = {path: assets[role] for role, path in EXECUTABLES.items()}
+    retained = {path: assets[role] for role, path in EXECUTABLES.items()}
+    # Additional roles come only from the closed profile-processing assembler,
+    # never public source/profile/command overrides. Defaults retain VER35bq.
+    for path, raw in ({} if inputs is None else inputs).items():
+        if path in retained:
+            raise compiler.CompilerError("LLVM retained input roles collide")
+        retained[path] = raw
     payloads, identities = compiler._toolchain_bundle(
-        toolchain, run, input_files=len(inputs), input_bytes=sum(map(len, inputs.values())), profile="trusted-driver-build"
+        toolchain, run, input_files=len(retained), input_bytes=sum(map(len, retained.values())), profile="trusted-driver-build"
     )
     if (payloads.get(LIBRARY) != assets["llvm-library"]
             or identities.get("/" + LIBRARY) != _identity(assets["llvm-library"])):
         raise compiler.CompilerError("LLVM compiler library correspondence differs")
-    for path, raw in inputs.items():
+    for path, raw in retained.items():
         if path in payloads or len(payloads) >= compiler.MAX_FILES:
             raise compiler.CompilerError("LLVM tool staging collides or exceeds file limit")
         payloads[path] = raw
