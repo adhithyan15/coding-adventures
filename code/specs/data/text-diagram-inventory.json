@@ -16,11 +16,11 @@
     "Symlinks, non-regular files, over-limit files, binary files, unsupported-safe-open platforms and read races are skipped and counted."
   ],
   "scanner": "code/scripts/text_diagram_inventory.py",
-  "filesScanned": 132076,
-  "trackedPathsEnumerated": 411957,
-  "scannablePathsEnumerated": 132100,
-  "outOfScopePaths": 279857,
-  "bytesRead": 711587919,
+  "filesScanned": 132168,
+  "trackedPathsEnumerated": 412065,
+  "scannablePathsEnumerated": 132192,
+  "outOfScopePaths": 279873,
+  "bytesRead": 712199725,
   "scanBudgets": {
     "maxTrackedPaths": 500000,
     "maxTrackedPathBytes": 67108864,
@@ -34,21 +34,21 @@
     "non_utf8": 2,
     "over_limit": 18
   },
-  "candidateCount": 4723,
+  "candidateCount": 4724,
   "candidateKinds": {
-    "ascii": 376,
+    "ascii": 377,
     "mermaid": 4,
     "unicode": 4343
   },
   "reviewCounts": {
-    "needs_review": 4722,
+    "needs_review": 4723,
     "upgraded_existing_renderer": 1
   },
   "excludedBlocks": {
-    "code_or_transcript_fence": 28196,
+    "code_or_transcript_fence": 28211,
     "comment_markdown_or_ascii_table": 802,
-    "comment_terminal_transcript": 703,
-    "markdown_table": 12555,
+    "comment_terminal_transcript": 704,
+    "markdown_table": 12564,
     "terminal_transcript": 31
   },
   "reviewManifest": "code/specs/data/text-diagram-inventory-review.json",
@@ -7057,8 +7057,8 @@
     },
     {
       "path": "code/packages/python/ml-framework-core/CHANGELOG.md",
-      "lineStart": 190,
-      "lineEnd": 201,
+      "lineStart": 191,
+      "lineEnd": 202,
       "context": "fenced_text_drawing",
       "kind": "unicode",
       "sourceSha256": "8833a9fa0a92e47d5b6f4e35825ed226db15e2302c1db01c673dce0eeb28adf1",
@@ -7066,8 +7066,8 @@
     },
     {
       "path": "code/packages/python/ml-framework-core/CHANGELOG.md",
-      "lineStart": 362,
-      "lineEnd": 365,
+      "lineStart": 363,
+      "lineEnd": 366,
       "context": "fenced_text_drawing",
       "kind": "unicode",
       "sourceSha256": "82a5e5fbe28a6137f97618fe0591007030714a71dba749bce8bf130a3d17a830",
@@ -7075,8 +7075,8 @@
     },
     {
       "path": "code/packages/python/ml-framework-core/CHANGELOG.md",
-      "lineStart": 505,
-      "lineEnd": 513,
+      "lineStart": 506,
+      "lineEnd": 514,
       "context": "fenced_text_drawing",
       "kind": "unicode",
       "sourceSha256": "22871edca5a0659dec03c335f0632f51a36a802e5e55ade47e2180cbafcea407",
@@ -7084,8 +7084,8 @@
     },
     {
       "path": "code/packages/python/ml-framework-core/CHANGELOG.md",
-      "lineStart": 880,
-      "lineEnd": 889,
+      "lineStart": 881,
+      "lineEnd": 890,
       "context": "fenced_text_drawing",
       "kind": "unicode",
       "sourceSha256": "39689687d277158a41456ee5e6471a1e21d40609b8998de35d31efaea2264950",
@@ -7093,8 +7093,8 @@
     },
     {
       "path": "code/packages/python/ml-framework-core/CHANGELOG.md",
-      "lineStart": 998,
-      "lineEnd": 1005,
+      "lineStart": 999,
+      "lineEnd": 1006,
       "context": "markdown_text",
       "kind": "unicode",
       "sourceSha256": "4b491ad2263d45349ebd103482525c30499f541777a4d45c0fe6b328b77622d2",
@@ -7102,8 +7102,8 @@
     },
     {
       "path": "code/packages/python/ml-framework-core/CHANGELOG.md",
-      "lineStart": 1182,
-      "lineEnd": 1185,
+      "lineStart": 1183,
+      "lineEnd": 1186,
       "context": "fenced_text_drawing",
       "kind": "unicode",
       "sourceSha256": "867d95685f642ecf7f5b56e78e626591fa6fa89a54d345d2c273f90030b3dad8",
@@ -7111,8 +7111,8 @@
     },
     {
       "path": "code/packages/python/ml-framework-core/README.md",
-      "lineStart": 39,
-      "lineEnd": 42,
+      "lineStart": 63,
+      "lineEnd": 66,
       "context": "fenced_text_drawing",
       "kind": "unicode",
       "sourceSha256": "b2332b2c5b554347f0b1bc17f688a778ff0e9995b6950e445649b643b70ba040",
@@ -12609,6 +12609,15 @@
       "review": "needs_review"
     },
     {
+      "path": "code/packages/rust/hw-proof/src/mutate.rs",
+      "lineStart": 1,
+      "lineEnd": 63,
+      "context": "source_comment",
+      "kind": "ascii",
+      "sourceSha256": "33b3bb01b08d5bd90fd6f5d44208517e9989d5aa2e8c91841f6f8b413726324b",
+      "review": "needs_review"
+    },
+    {
       "path": "code/packages/rust/hw-proof/src/receipt.rs",
       "lineStart": 1,
       "lineEnd": 66,
@@ -14500,8 +14509,8 @@
     },
     {
       "path": "code/packages/rust/lang-refinement-protocol/README.md",
-      "lineStart": 132,
-      "lineEnd": 137,
+      "lineStart": 139,
+      "lineEnd": 144,
       "context": "fenced_text_drawing",
       "kind": "unicode",
       "sourceSha256": "b31a25e28bcbc28538d5ccf67c2e62c0ea8947738d221cc255beb9f726e6a652",
@@ -14510,10 +14519,10 @@
     {
       "path": "code/packages/rust/lang-refinement-protocol/src/lib.rs",
       "lineStart": 1,
-      "lineEnd": 124,
+      "lineEnd": 126,
       "context": "source_comment",
       "kind": "unicode",
-      "sourceSha256": "e91dcd87af7a3679bed5a9e71eb55ce4ae8aa41ad4abbf9d56778c8cbeb81bc2",
+      "sourceSha256": "f0765f0ae7a8702e720aa65ff257c02f680171d6a2e789d28838f7ea715691ce",
       "review": "needs_review"
     },
     {
@@ -25678,8 +25687,8 @@
     },
     {
       "path": "code/programs/rust/ingot4-proofs/README.md",
-      "lineStart": 27,
-      "lineEnd": 33,
+      "lineStart": 28,
+      "lineEnd": 34,
       "context": "fenced_text_drawing",
       "kind": "ascii",
       "sourceSha256": "469851efb0a1ae97b144d9982089a6ca35e619a526f7eb5b14ef52600389ac4c",
@@ -25687,8 +25696,8 @@
     },
     {
       "path": "code/programs/rust/ingot4-proofs/README.md",
-      "lineStart": 42,
-      "lineEnd": 56,
+      "lineStart": 43,
+      "lineEnd": 57,
       "context": "fenced_text_drawing",
       "kind": "ascii",
       "sourceSha256": "bf43f0f4f94d3f1f3bc2e853e4cf2ed49ecfaec9d54c639c637a97960cc45597",
@@ -36829,8 +36838,8 @@
     },
     {
       "path": "code/specs/VER18-hardware-proofs.md",
-      "lineStart": 1486,
-      "lineEnd": 1491,
+      "lineStart": 1508,
+      "lineEnd": 1513,
       "context": "fenced_text_drawing",
       "kind": "ascii",
       "sourceSha256": "dc90a68a01172f12937f8ade9b63cdd66efcf384209a369a2248469bccbe3404",
