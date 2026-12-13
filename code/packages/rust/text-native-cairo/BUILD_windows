@@ -1,0 +1,6 @@
+cargo tree --locked -p text-native-cairo --target x86_64-pc-windows-msvc -e normal
+cargo tree --locked -p text-native-cairo --target x86_64-pc-windows-msvc -e normal | findstr /C:"cairo-rs" >nul && exit /b 1 || echo Windows dependency graph excludes cairo-rs; Cairo runtime NOT_RUN
+cargo tree --locked -p text-native-cairo --target x86_64-unknown-linux-gnu -e normal
+cargo tree --locked -p text-native-cairo --target x86_64-unknown-linux-gnu -e normal | findstr /C:"cairo-rs" >nul || exit /b 1
+cargo test --locked -p text-native-cairo
+echo Cairo runtime NOT_RUN on Windows; this checks target dependency exclusion and crate package mechanics only

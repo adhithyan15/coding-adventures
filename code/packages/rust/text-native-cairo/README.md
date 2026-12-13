@@ -22,6 +22,11 @@ systems) as well as the Cairo, FreeType, and Fontconfig runtime libraries.
 Fonts are resolved by Cairo/Fontconfig at runtime; the backend does not open
 font files itself.
 
+The crate exposes its backend API only on Linux. On other targets, use the
+platform-neutral `text-native` facade for the target-specific implementation.
+The Windows build front checks Linux/Windows dependency selection and package
+compilation only; it does not run or qualify the Cairo backend.
+
 Run from this package directory:
 
 ```sh

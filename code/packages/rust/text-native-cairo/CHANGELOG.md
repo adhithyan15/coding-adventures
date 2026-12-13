@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Compile the Cairo text backend only on Linux so Windows checks of the
+  workspace package do not require Linux Cairo or pkg-config.
 - Reject empty or NUL-containing decoded font-family bindings before they
   reach Cairo's C string API.
 

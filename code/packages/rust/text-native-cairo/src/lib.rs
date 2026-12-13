@@ -1,3 +1,5 @@
+#![cfg(target_os = "linux")]
+
 //! TXT03e: Cairo's font selection, extents, and glyph domain for Linux text.
 //!
 //! The backend is intentionally small. Cairo's toy font interface maps

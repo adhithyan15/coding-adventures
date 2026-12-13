@@ -6,4 +6,6 @@ description = "TXT03e Cairo toy-font resolver, metrics, and ASCII glyph shaper f
 
 [dependencies]
 text-interfaces = { path = "../text-interfaces" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
 cairo-rs = { version = "0.20.12", default-features = false }
