@@ -4,10 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- **Normalization runner admission** — Pin ten example and two claim identities/kinds, fixed sampling options and named arithmetic mutant failures. Keep host access in the CLI adapter, add actual-CLI weakening regressions, and reconcile the merged embedding host boundary without replacing its stronger model. CI adoption remains tracked separately in #21302.
+
 - **Warrant model (NN54)** — Add bounded one-coordinate lookup and scatter-add models, ground cases, seeded PROPERTY claims, and an explicit local TypeScript evaluator validator with last-write-wins and wrong-row controls. This is abstract integer evidence; it does not bind Python source or run from BUILD/CI.
 - **nn.Embedding** — Connect lookup outputs to the learnable weight table with dense scatter-add gradients. Repeated rows sum contributions; invalid fractional/non-finite indices and invalid dimensions are rejected.
 - **nn.BatchNorm1d and nn.LayerNorm** — Attach normalization outputs to autograd, with input/weight/bias gradients, BatchNorm training reductions and fixed-stat evaluation gradients, positive option checks, and non-empty batch validation. LayerNorm applies the affine weight before its feature-axis input-gradient reductions.
-- **Normalization qualification** — Add evaluation finite differences, running-buffer graph/parameter checks, LayerNorm train/eval gradient parity, singleton reductions, and five in-memory Python source negative controls. Add a portable model runner preserving embedding checks with two model negative controls and explicit assurance limits.
+- **Normalization qualification** — Add evaluation finite differences, running-buffer graph/parameter checks, LayerNorm train/eval gradient parity, singleton reductions, and five in-memory Python source negative controls. Add a portable normalization-only model runner with two named model negative controls and explicit assurance limits; retain embedding in its separate hosted validator.
 - **Normalization Warrant model** — Add exact-integer rationalized examples for the bounded two-feature LayerNorm gradient, BatchNorm training/evaluation relations, and faulty reduction controls. The model is not bound to Python source or binary64 execution.
 - Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/run_tests.py`).
 

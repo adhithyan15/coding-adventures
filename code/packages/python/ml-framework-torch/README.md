@@ -118,9 +118,14 @@ Run it with a separately built Warrant compiler (ESM API) and Node 22:
 node tools/check_normalization_models.mjs /path/to/warrant-compiler/dist/index.js
 ```
 
-The runner retains the embedding examples, evaluates normalization examples and
-128 samples per claim with seed `20261213`, then requires two in-memory model
-mutants to fail their named examples. With the `PYTHONPATH` from `BUILD`, run
+The runner admits exactly ten normalization examples and two claims, with fixed
+128 samples per claim and seed `20261213`, then requires two unique in-memory
+model edits to fail their named arithmetic examples. It rejects missing, renamed,
+duplicate or converted checks and refuses panic/setup errors as mutant evidence.
+Run `node tools/test_normalization_models.mjs /path/to/warrant-compiler/dist/index.js`
+for its actual-CLI admission regressions. Embedding is validated separately by
+the hosted validator above; its merged seven checks and both host controls are
+retained, and are never evaluated with normalization's empty host map. With the `PYTHONPATH` from `BUILD`, run
 `python3 tools/check_normalization_negative_controls.py` to check that the public
 Python regression oracles reject five in-memory source mutants. These tools do
 not modify the package source or the compiler. See
