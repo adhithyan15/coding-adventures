@@ -5,6 +5,12 @@ from collections.abc import Callable
 from dataclasses import replace
 
 from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
+from neural_graph_vm import (
+    NeuralGraphCompileError,
+    compile_neural_graph_to_bytecode,
+    compile_neural_network_to_bytecode,
+    run_neural_bytecode_forward,
+)
 from neural_network import (
     WeightedInput,
     add_activation,
@@ -15,13 +21,6 @@ from neural_network import (
     create_neural_graph,
     create_neural_network,
     create_xor_network,
-)
-
-from neural_graph_vm import (
-    NeuralGraphCompileError,
-    compile_neural_graph_to_bytecode,
-    compile_neural_network_to_bytecode,
-    run_neural_bytecode_forward,
 )
 
 
