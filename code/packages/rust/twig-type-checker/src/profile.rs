@@ -726,4 +726,127 @@ mod tests {
         assert!(result.ok);
         assert!(result.errors.is_empty());
     }
+
+    // These contract cases all begin with parser-produced trees.  They avoid
+    // synthetic nodes for states that Twig's grammar cannot emit.
+    fn find_rule<'a>(node: &'a GrammarASTNode, rule: &str) -> Option<&'a GrammarASTNode> {
+        if node.rule_name == rule {
+            return Some(node);
+        }
+        node.children.iter().find_map(|child| match child {
+            ASTNodeOrToken::Node(child) => find_rule(child, rule),
+            ASTNodeOrToken::Token(_) => None,
+        })
+    }
+
+    #[test]
+    fn source_literals_and_names_keep_their_distinct_kinds() {
+        let profile = TwigLanguageProfile;
+        let string_ast = parse_to_ast("\"hello\"").unwrap();
+        let string_atom = find_rule(&string_ast, "atom").unwrap();
+        assert_eq!(profile.literal_kind(string_atom), Some(KindDecl::Str));
+        assert_eq!(profile.as_var_ref(string_atom), None);
+
+        let short_quote = parse_to_ast("'oak").unwrap();
+        let quoted = find_rule(&short_quote, "quoted").unwrap();
+        assert_eq!(profile.literal_kind(quoted), Some(KindDecl::Symbol));
+        let long_quote = parse_to_ast("(quote oak)").unwrap();
+        let quote_form = find_rule(&long_quote, "quote_form").unwrap();
+        assert_eq!(profile.literal_kind(quote_form), Some(KindDecl::Symbol));
+
+        let name_ast = parse_to_ast("oak").unwrap();
+        let atom = find_rule(&name_ast, "atom").unwrap();
+        assert_eq!(profile.literal_kind(atom), None);
+        assert_eq!(profile.as_var_ref(atom), Some("oak"));
+    }
+
+    #[test]
+    fn parser_wrappers_applications_and_sequences_are_navigated() {
+        let profile = TwigLanguageProfile;
+        let ast = parse_to_ast("(if #t (f 1 2) (begin 3 4))").unwrap();
+        let form = find_rule(&ast, "form").unwrap();
+        assert_eq!(profile.child_exprs(form).len(), 1);
+        let if_form = find_rule(&ast, "if_form").unwrap();
+        assert_eq!(profile.child_exprs(if_form).len(), 3);
+
+        let apply = find_rule(&ast, "apply").unwrap();
+        let app = profile.as_apply(apply).unwrap();
+        assert_eq!(app.callee.rule_name, "expr");
+        assert_eq!(app.args.len(), 2);
+
+        let begin = find_rule(&ast, "begin_form").unwrap();
+        assert_eq!(profile.as_begin(begin).unwrap().len(), 2);
+        let leaf = find_rule(&ast, "atom").unwrap();
+        assert!(profile.child_exprs(leaf).is_empty());
+    }
+
+    #[test]
+    fn valid_binders_preserve_lexical_scope_and_global_shadowing() {
+        let profile = TwigLanguageProfile;
+        let let_ast = parse_to_ast("(let ((item 1)) item)").unwrap();
+        let let_form = find_rule(&let_ast, "let_form").unwrap();
+        let binder = profile.as_binder(let_form).unwrap();
+        assert!(!binder.is_global);
+        match binder.kind {
+            BinderKind::Let { bindings, body } => {
+                assert_eq!(bindings.len(), 1);
+                assert_eq!(bindings[0].0, "item");
+                assert_eq!(body.len(), 1);
+            }
+            _ => panic!("let syntax must produce a let binder"),
+        }
+
+        let source = "(module m (typed strict)) (define (f a b) a) (define (g f) (f 1))";
+        let result = crate::type_check_source(source).unwrap();
+        assert!(
+            result.ok,
+            "local parameter f shadows global f: {:?}",
+            result.errors
+        );
+        assert!(result.errors.is_empty());
+    }
+
+    #[test]
+    fn valid_match_forms_expose_variant_wildcard_and_binding_patterns() {
+        let profile = TwigLanguageProfile;
+        let ast = parse_to_ast("(match value ((Some payload) payload) (_ 0))").unwrap();
+        let match_form = find_rule(&ast, "match_form").unwrap();
+        let info = profile.as_match(match_form).unwrap();
+        assert_eq!(info.scrutinee.rule_name, "expr");
+        assert_eq!(info.arms.len(), 2);
+        match &info.arms[0].pattern {
+            ArmPattern::Variant { name, bindings } => {
+                assert_eq!(name, "Some");
+                assert_eq!(bindings.len(), 1);
+                assert_eq!(bindings[0].as_str(), "payload");
+            }
+            _ => panic!("constructor pattern must stay a variant pattern"),
+        }
+        assert!(matches!(&info.arms[1].pattern, ArmPattern::Wildcard));
+
+        let binding_ast = parse_to_ast("(match value (fallback 0))").unwrap();
+        let binding_form = find_rule(&binding_ast, "match_form").unwrap();
+        let binding = profile.as_match(binding_form).unwrap();
+        assert!(
+            matches!(&binding.arms[0].pattern, ArmPattern::Binding(name) if name == "fallback")
+        );
+    }
+
+    #[test]
+    fn type_declaration_forms_are_opaque_to_expression_walking() {
+        let profile = TwigLanguageProfile;
+        let ast = parse_to_ast(
+            "(type Count int) (record Point (x : int)) (union Maybe (Some (value : int)) (None))",
+        )
+        .unwrap();
+        for rule in ["type_alias", "record_def", "union_def"] {
+            let declaration = find_rule(&ast, rule).unwrap();
+            assert!(profile.child_exprs(declaration).is_empty(), "{rule}");
+        }
+
+        let value_ast = parse_to_ast("(define answer 42)").unwrap();
+        let define = find_rule(&value_ast, "define").unwrap();
+        assert!(profile.as_binder(define).is_none());
+        assert_eq!(profile.child_exprs(define).len(), 1);
+    }
 }

@@ -127,8 +127,9 @@ fn check_width(w: usize) {
     assert!((1..=16).contains(&w), "stack width {w} is outside 1..=16");
 }
 
-/// Bits `positions[0]`, `positions[1]`, ... of `v`, as one value (bit 0 first).
-fn gather<D: BvDomain>(d: &mut D, v: &D::V, positions: &[usize]) -> D::V {
+/// Bits `positions[0]`, `positions[1]`, ... of `v`, as one value (bit 0 first). Shared with
+/// `stack_inv.rs`, which reads the same flops.
+pub(crate) fn gather<D: BvDomain>(d: &mut D, v: &D::V, positions: &[usize]) -> D::V {
     let mut out = d.bit(v, positions[0]);
     for &p in &positions[1..] {
         let b = d.bit(v, p);
