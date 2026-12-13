@@ -38,3 +38,6 @@ changes with descriptor closure. No actual producer source/build/native coverage
 is claimed. See [VER35cv](../specs/VER35cv-producer-source-snapshot.md),
 #21348/#21331/#21349 and #21161/#21184. No package execution, registry/key/account
 operation, release qualification or F13 availability follows.
+
+The separately authored [bundled builds](ver35-bundled-driver-build.md) consume
+this snapshot; they retain distinct source-set/build/measurement identities.

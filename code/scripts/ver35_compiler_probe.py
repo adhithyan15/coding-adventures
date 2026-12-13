@@ -121,6 +121,10 @@ UNUSED_SANITIZERS = {f"librustc-stable_rt.{name}.a" for name in
 MIR_PREFIX = (b"// WARNING: This output format is intended for human consumers only\n"
               b"// and is subject to change without notice.")
 DRIVER_BUILDS = frozenset(("trusted-driver-build", "trusted-definition-driver-build", "trusted-definition-coverage-build"))
+BUNDLED_DRIVER_BUILDS = frozenset(("trusted-bundled-definition-build", "trusted-bundled-definition-coverage-build"))
+ALL_DRIVER_BUILDS = DRIVER_BUILDS | BUNDLED_DRIVER_BUILDS
+PROFILES |= {"trusted-bundled-definition-build": ("/input/producer-src/main.rs", "/out/bundled-definition-driver"),
+             "trusted-bundled-definition-coverage-build": ("/input/producer-src/main.rs", "/out/bundled-definition-driver.coverage")}
 DEFINITION_RUNS = frozenset(("definition-driver-valid", "definition-driver-unsupported", "definition-driver-type-error",
                             "definition-driver-argument-error", "definition-driver-installed"))
 COVERAGE_RUNS = DEFINITION_RUNS - {"definition-driver-installed"}
@@ -225,7 +229,7 @@ def _compiler_bundle(toolchain, run):
 def _frame_limits(profile):
     if type(profile) is not str or profile not in PROFILES:
         raise CompilerError("compiler frame profile is unsupported")
-    return ((12 * 1024 * 1024, 8 * 1024 * 1024) if profile in DRIVER_BUILDS | {"installed-validator"}
+    return ((12 * 1024 * 1024, 8 * 1024 * 1024) if profile in ALL_DRIVER_BUILDS | {"installed-validator"}
             else (MAX_FRAME, MAX_CAPTURE))
 
 
@@ -254,13 +258,14 @@ def _rustc_argv(case):
     if case in DRIVER_RUNS or case in LLVM_VERSION_RUNS or case in LLVM_PROCESS_RUNS:
         raise CompilerError("runtime driver profile is not a compiler invocation")
     source, output = PROFILES[case]
-    native = case in DRIVER_BUILDS | {"native-positive", "native-missing", "installed-validator"}
-    crate = ("ver35_definition_driver" if case in {"trusted-definition-driver-build", "trusted-definition-coverage-build"} else
+    native = case in ALL_DRIVER_BUILDS | {"native-positive", "native-missing", "installed-validator"}
+    crate = ("ver35_bundled_definition_driver" if case in BUNDLED_DRIVER_BUILDS else
+             "ver35_definition_driver" if case in {"trusted-definition-driver-build", "trusted-definition-coverage-build"} else
              "ver35_fixed_driver" if case == "trusted-driver-build" else "ver35_native_fixture" if native else "wasm_leb128"
              if case in NOSTD_CASES | {"installed-codec", "installed-codec-mir"} else "ver35_fixed_fixture")
     emit = "--emit=mir" if case in ("mir-valid", "installed-codec-mir") else "--emit=link"
-    panic = "panic=unwind" if case in DRIVER_BUILDS else "panic=abort"
-    strip = "strip=none" if case == "trusted-definition-coverage-build" else "strip=symbols"
+    panic = "panic=unwind" if case in ALL_DRIVER_BUILDS else "panic=abort"
+    strip = "strip=none" if case in {"trusted-definition-coverage-build", "trusted-bundled-definition-coverage-build"} else "strip=symbols"
     extra = ("-C", "linker=/usr/bin/cc", "-C", "linker-features=-lld",
              "-C", "link-arg=-fuse-ld=bfd", "-C", strip) if native else ()
     if case == "native-missing":
@@ -271,7 +276,7 @@ def _rustc_argv(case):
         extra += ("--extern", "wasm_leb128=/input/installed/libwasm_leb128.rlib",
                   "--extern", "capability_runtime_conformance=/input/validator/libcapability_runtime_conformance.rlib",
                   "-L", "dependency=/input/validator-libs")
-    elif case in DRIVER_BUILDS:
+    elif case in ALL_DRIVER_BUILDS:
         extra += ("-C", "prefer-dynamic", "-L", "dependency=/input/compiler-metadata", "-L", "dependency=/opt/rust/lib",
                   "-L", "native=/opt/rust/lib",
                   "--extern", "rustc_driver=/opt/rust/lib/librustc_driver-62d0ff9ea62999cc.rmeta",
@@ -279,9 +284,9 @@ def _rustc_argv(case):
                   "--extern", "rustc_interface=/input/compiler-metadata/librustc_interface-2ff20d798a9abd6d.rmeta",
                   "--extern", "rustc_middle=/input/compiler-metadata/librustc_middle-5f5f01726ed1ac24.rmeta",
                   "--extern", "rustc_span=/input/compiler-metadata/librustc_span-7b86c51b47708074.rmeta")
-        if case in {"trusted-definition-driver-build", "trusted-definition-coverage-build"}:
+        if case in {"trusted-definition-driver-build", "trusted-definition-coverage-build"} | BUNDLED_DRIVER_BUILDS:
             extra += ("--extern", "rustc_hir=/input/compiler-metadata/librustc_hir-37dd0a62db566859.rmeta")
-        if case == "trusted-definition-coverage-build":
+        if case in {"trusted-definition-coverage-build", "trusted-bundled-definition-coverage-build"}:
             extra += ("-C", "instrument-coverage")
     return ("/opt/rust/bin/rustc", "--edition=2021", "--crate-name", crate, "--crate-type=bin" if native else "--crate-type=rlib",
             emit, "--sysroot", "/opt/rust", "-C", "opt-level=0", "-C", "debuginfo=0",
@@ -306,7 +311,7 @@ def _script(case, *, capture="standard"):
     # Closed constants only. Compiler/exporter share the unprivileged identity:
     # this output is data, never an independent build receipt.
     command = " ".join(_profile_argv(case))
-    if case in DRIVER_BUILDS:
+    if case in ALL_DRIVER_BUILDS:
         # Scope unstable private-API access to compilation of this one trusted
         # fixed source. Neither the shell nor another invocation inherits it.
         command = "/usr/bin/env RUSTC_BOOTSTRAP=1 " + command
@@ -620,7 +625,7 @@ def _case(case, frame):
         valid = status == 1 and not stdout and not artifact and b"error[E0308]" in stderr
     elif case == "read-only":
         valid = status == 1 and not stdout and not artifact and b"Read-only file system" in stderr
-    elif case in DRIVER_BUILDS | {"native-positive", "installed-validator"}:
+    elif case in ALL_DRIVER_BUILDS | {"native-positive", "installed-validator"}:
         valid = status == 0 and not stdout and not stderr
         if valid:
             try:

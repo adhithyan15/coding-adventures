@@ -160,7 +160,7 @@ class DriverTests(unittest.TestCase):
         self.assertEqual(script.splitlines()[1], "/usr/bin/env RUSTC_BOOTSTRAP=1 " + " ".join(argv)
                          + " > /out/stdout 2> /out/stderr || status=$?")
         self.assertNotIn("\n/out/fixed-driver", script)
-        for case in set(compiler.PROFILES) - compiler.DRIVER_BUILDS:
+        for case in set(compiler.PROFILES) - compiler.ALL_DRIVER_BUILDS:
             self.assertNotIn("RUSTC_BOOTSTRAP", compiler._script(case))
             if case not in compiler.DRIVER_RUNS and case not in compiler.LLVM_VERSION_RUNS and case not in compiler.LLVM_PROCESS_RUNS:
                 self.assertIn("panic=abort", compiler._rustc_argv(case))

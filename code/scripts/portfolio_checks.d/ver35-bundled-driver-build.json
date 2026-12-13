@@ -1,0 +1,6 @@
+{
+  "description": "VER35cw sealed modular source build: owned source/tool/support snapshots, closed production/instrumented cases, retained byte staging, independent role/native/catalog checks and lifecycle refusals. Preserve legacy vectors; no output execution/native coverage/effect/eligibility claim.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_bundled_driver_build.py"]
+  ]
+}
