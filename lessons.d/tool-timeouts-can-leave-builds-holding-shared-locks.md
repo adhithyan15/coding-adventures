@@ -18,3 +18,9 @@ VER35bb spec preparation started a commit before collecting a yielded fetch/
 merge/status session. Even an already-up-to-date line is not process completion.
 Poll every returned session ID to its final exit before dependent shared Git
 mutations; do not infer completion from partial output or a fast command.
+
+VER35 runtime merge repair advanced after a poll itself yielded a still-running
+session. Awaiting the poll call is insufficient: inspect its returned session ID.
+In the tool orchestrator, print the result and exit the cell when a session ID
+remains; only a later completed poll may unlock dependent Git mutations.
+Re-read origin/main and both merge parents after any accidental overlap.

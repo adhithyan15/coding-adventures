@@ -1668,7 +1668,9 @@ mod linux {
             let rootfs = guard.path().join("rootfs");
             std::fs::create_dir_all(rootfs.join("rcg")).unwrap();
             let env = which("env").expect("environment probe executable");
-            std::fs::copy(&env, rootfs.join("rcg/test")).unwrap();
+            // Multicall coreutils dispatches by the invoked basename. A
+            // copied env named "test" would run the test applet instead.
+            std::fs::copy(&env, rootfs.join("rcg/env")).unwrap();
             let ldd = Command::new("ldd").arg(env).output().unwrap();
             assert!(
                 ldd.status.success(),
@@ -1726,15 +1728,40 @@ mod linux {
                 &profile.to_string_lossy(),
                 &image,
                 &format!("rcg-proxy-{}", random_nonce("run")),
-                &["/rcg/test".into()],
+                &["/rcg/env".into()],
             );
             let output = run(&args);
-            assert!(
-                output.status.success(),
-                "container environment probe failed"
-            );
-            let names: Vec<_> = String::from_utf8(output.stdout)
-                .unwrap()
+            if !output.status.success() {
+                // Report only a bounded classification. Neither raw output
+                // stream belongs in CI logs.
+                let stderr = &output.stderr[..output.stderr.len().min(512)];
+                let stderr = String::from_utf8_lossy(stderr).to_ascii_lowercase();
+                let class = if stderr.contains("cannot connect to the docker daemon")
+                    || stderr.contains("docker daemon socket")
+                {
+                    "daemon connection"
+                } else if stderr.contains("error while loading shared libraries") {
+                    "shared-library load"
+                } else if stderr.contains("exec") && stderr.contains("no such file or directory") {
+                    "probe executable or loader missing"
+                } else if stderr.contains("oci runtime") || output.status.code() == Some(125) {
+                    "Docker or container runtime setup"
+                } else {
+                    "unclassified"
+                };
+                panic!(
+                    "container environment probe failed: {:?}; class: {class}; Docker stderr bytes: {}",
+                    status_of(output.status),
+                    output.stderr.len(),
+                );
+            }
+            let stdout = std::str::from_utf8(&output.stdout).unwrap_or_else(|_| {
+                panic!(
+                    "container environment probe emitted invalid UTF-8 ({} bytes)",
+                    output.stdout.len()
+                )
+            });
+            let names: Vec<_> = stdout
                 .lines()
                 .map(|line| line.split('=').next().unwrap().to_owned())
                 .collect();

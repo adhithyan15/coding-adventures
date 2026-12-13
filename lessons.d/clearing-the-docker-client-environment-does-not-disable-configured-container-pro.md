@@ -23,3 +23,13 @@ with it.
 For an isolated diagnostic wrapper, resolve the real Docker executable with
 `command -v` first; assuming `/usr/bin/docker` produced a separate, correctly
 reported NOT-LIVE result on a host where Docker lives in `/usr/local/bin`.
+
+The real-container probe can also fail before it reports any environment
+names. Retain the status and a classification based on a bounded prefix of
+Docker stderr. Keep both raw streams private, including invalid UTF-8 in the
+probe's environment output.
+
+Ubuntu 26.04 uses a multicall coreutils binary for `env`. Copying the
+executable to a path named `test` selected the unrelated zero-argument
+`test` applet, which exited 1 without output. Keep the `env` basename in
+both the exported rootfs and the container command.
