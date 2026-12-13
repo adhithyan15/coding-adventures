@@ -61,4 +61,11 @@ describe("layoutGraphDiagram", () => {
 
     expect(narrow.x - (wide.x + wide.width)).toBe(30);
   });
+
+  it("gives default labels room for 16px text", () => {
+    const result = layoutGraphDiagram(graphDiagram([graphNode("a", { label: { text: "Prepare" } })], []));
+    expect(result.nodes[0]?.style.fontSize).toBe(16);
+    expect(result.nodes[0]?.height).toBe(60);
+    expect(result.nodes[0]?.width).toBeGreaterThanOrEqual(56 + "Prepare".length * 8);
+  });
 });

@@ -6,7 +6,7 @@ mod common;
 use std::path::PathBuf;
 
 use coding_adventures_ca_capability_analyzer::rules::{classify_path, Classification};
-use coding_adventures_ca_capability_analyzer::{analyze_package, scan_source};
+use coding_adventures_ca_capability_analyzer::{analyze_package, load_manifest, scan_source};
 use common::{pure_manifest, Pkg};
 
 #[test]
@@ -120,6 +120,57 @@ fn cross_stack_real_dsp_filters_passes_capability_audit() {
             rep.is_clean(),
             "rust/dsp-filters should pass without false positives: {:?}",
             rep.violations
+        );
+    }
+}
+
+#[test]
+fn cross_stack_real_phase3_music_packages_pass_capability_audit() {
+    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let rust_pkgs_dir = manifest_dir.parent().unwrap();
+    let phase3_crates = [
+        "daw-envelope-lfo",
+        "daw-mixer",
+        "midi-core",
+        "daw-timeline",
+        "daw-eq-dynamics",
+        "daw-time-fx",
+        "synth-subtractive",
+        "synth-fm-wavetable",
+        "synth-physical-granular",
+        "indian-music-theory",
+        "indian-plucked-drone",
+        "indian-wind-bowed-reed",
+        "indian-percussion",
+    ];
+    for pkg_name in phase3_crates {
+        let pkg_dir = rust_pkgs_dir.join(pkg_name);
+        assert!(
+            pkg_dir.is_dir(),
+            "missing Phase 3 Rust crate: {}",
+            pkg_dir.display()
+        );
+        let manifest = load_manifest(&pkg_dir).unwrap();
+        assert!(
+            manifest.capabilities.is_empty(),
+            "rust/{pkg_name} must declare zero capabilities, got {:?}",
+            manifest.capabilities
+        );
+        let rep = analyze_package(&pkg_dir, false).unwrap();
+        assert!(
+            rep.is_clean(),
+            "rust/{pkg_name} failed capability audit: {:?}",
+            rep.violations
+        );
+        assert!(
+            rep.detected_capabilities.is_empty(),
+            "rust/{pkg_name} detected unexpected capabilities: {:?}",
+            rep.detected_capabilities
+        );
+        assert!(
+            rep.excepted_constructs.is_empty(),
+            "rust/{pkg_name} has unexpected excepted constructs: {:?}",
+            rep.excepted_constructs
         );
     }
 }

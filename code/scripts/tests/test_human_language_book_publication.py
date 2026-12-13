@@ -238,7 +238,7 @@ class PublicationDecisionTests(unittest.TestCase):
         self.assertIn("test_human_language_book_publication.py' -v", workflow)
 
 
-class BooksNoopGateTests(unittest.TestCase):
+class BooksRequiredGateTests(unittest.TestCase):
     """Execute owned shell; local condition models are not hosted evidence."""
 
     @classmethod
@@ -284,7 +284,7 @@ class BooksNoopGateTests(unittest.TestCase):
         self.assertEqual(book_field(self.gate, "runs-on", 4), "ubuntu-latest")
         self.assertEqual(
             " ".join(book_field(self.gate, "if", 4).split()),
-            "always() && !( !cancelled() && needs.detect.result == 'success' && needs.detect.outputs.books == 'false' && needs.build.result == 'skipped' && needs.bash_compat.result == 'skipped' && needs.windows_shard_boundary.result == 'skipped' )",
+            "always()",
         )
         self.assertEqual(
             [name for name, _ in self.gate_steps],
@@ -387,46 +387,6 @@ class BooksNoopGateTests(unittest.TestCase):
                 self.assertEqual(
                     result.returncode == 0, accepted, result.stdout + result.stderr
                 )
-
-    def test_complete_finite_condition_partition(self) -> None:
-        # The exact source expression is pinned above. This small finite model
-        # states its case-insensitive equality behavior, not a GitHub executor.
-        # P is canonical when detection succeeds; transport may still omit B.
-        states = ("success", "failure", "cancelled", "skipped", "", "unknown")
-        count = 0
-        for cancelled, detect, books, workers in itertools.product(
-            (False, True),
-            states,
-            ("true", "false", ""),
-            itertools.product(states, repeat=3),
-        ):
-            runs = not (
-                not cancelled
-                and detect.casefold() == "success"
-                and books.casefold() == "false"
-                and all(value.casefold() == "skipped" for value in workers)
-            )
-            legitimate_noop = (
-                not cancelled
-                and detect == "success"
-                and books == "false"
-                and workers == ("skipped",) * 3
-            )
-            self.assertEqual(
-                not runs, legitimate_noop, (cancelled, detect, books, workers)
-            )
-            if not books:
-                self.assertTrue(
-                    runs, "successful P with omitted B must reach verification"
-                )
-            count += 1
-        self.assertEqual(count, 7776)
-        # Without producer validation, GitHub's equality would admit this
-        # forbidden uppercase false as a no-op. Real Bash must reject P first.
-        self.assertEqual("FALSE".casefold(), "false")
-        self.assertNotEqual(
-            book_shell(self.validator, {"BOOKS_RELEVANT": "FALSE"}).returncode, 0
-        )
 
     def test_omitted_transport_fails_despite_successful_producer(self) -> None:
         for producer in ("true", "false"):

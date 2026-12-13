@@ -150,18 +150,37 @@ Assets are collected by the provider (`assets(): {route, bytes}[]`, sorted by
 route) and emitted by the site's render stage as ordinary routes; no stage writes
 files itself.
 
-### 3.3 Alt text and the relationship summary (MD03 §6)
+### 3.3 Accessible name, description and relationship summary (MD03 §6)
 
-* `alt` is short and deterministic: `"<Family> diagram: <N> nodes, <M> connections."`
-  plus the title when the IR has one. It never repeats every label.
-* `relations` is the complete textual explanation, one string per edge, in IR
-  order: `"ROUTING to SCANNING (subcommand consumed)"`, plus a first entry per
-  isolated node (`"EXTRA (no connections)"`). Direction words follow edge `kind`.
+* Every publishable diagram has a meaningful authored title, taken from the
+  Mermaid diagram title or accessibility title. Empty titles and generic labels
+  such as `Flowchart` or `6 nodes, 5 connections` do not qualify. A release
+  configured to require diagrams fails closed when this title is missing.
+* `alt` is a short useful alternative derived from the authored title. Counts
+  may follow it, but counts alone are not acceptable. The release gate rejects
+  empty, generic or title-less alternatives.
+* The figure has a linked description and the complete `relations` list remains
+  available as ordinary document text. The description may be authored or
+  generated from the graph. `relations` contains one string per edge, in IR
+  order, plus one line for every isolated node. The release gate checks that
+  each node and edge is represented, including duplicate relationships.
+* Use native `<figure>` / `<figcaption>` semantics. The figure's accessible
+  name points to its authored title; its description points to the separate
+  description paragraph. The complete relationship list is adjacent ordinary
+  figure content, including inside a native disclosure when long. IDs are unique per occurrence and every
+  `aria-labelledby` / `aria-describedby` reference resolves exactly once. Do
+  not add redundant roles to native elements.
 * The page renders the list as ordinary text inside the same `<figure>`:
   visible `<ul>` up to 12 relations, otherwise a native `<details>` whose
   `<summary>` states the count (the text stays in the DOM and is not source-only).
-* A `<figcaption>` names the family and counts. The escaped Mermaid source is
-  offered in a second `<details>`.
+* The standalone SVG asset also carries XML-escaped native `<title>` and `<desc>`
+  elements derived from the same typed metadata. The restricted SVG dialect
+  allow-lists these two text-only elements; there are no generated ID references
+  inside the SVG, so repeated inline assets cannot collide.
+* A `<figcaption>` presents the authored title and concise caption at a minimum
+  of 16 CSS pixels at default zoom. Test the computed size of both the title
+  and full-size link in a built page so surrounding styles cannot shrink them.
+  The escaped Mermaid source is offered in a second `<details>`.
 * All text is HTML-escaped by the renderer; labels are data (MD04 "Strings").
 
 ### 3.4 Determinism, identity, caching
@@ -181,13 +200,28 @@ files itself.
   An envelope whose `parser.version`/`bridge.version` differ from the pinned ones
   is reported as stale by the refresh program, not silently used (release builds
   fail; preview builds warn).
+* `refresh-diagrams.ts` treats the cache path as repository-controlled input.
+  It rejects symbolic-link/non-directory ancestors and symbolic-link/non-regular
+  targets before reading or writing, creates missing cache directories one at a
+  time, and creates a new envelope exclusively with `O_NOFOLLOW` where the
+  platform exposes it. Existing symbolic-link targets are rejected on every
+  platform. These path-based checks reject links already present when checked;
+  they do not confine concurrent replacement of cache ancestors or the final
+  target. In particular, reads on platforms without `O_NOFOLLOW` can follow a
+  final-target symlink raced between `lstat` and `open`.
+  Before reading a cache file, it checks the opened regular descriptor's size
+  against `DEFAULT_BOUNDS.maxEnvelopeBytes`; it reads in bounded chunks with a
+  one-byte overflow sentinel and refuses if the file grows beyond that bound.
+  A large cache file is never allocated in full before the envelope validator.
 * Unchanged diagrams are therefore not re-rendered when the identity is
   unchanged.
 
 ### 3.5 Bounds
 
 All enforced before the work they protect, none truncating:
-envelope bytes (<= 1 MiB), nodes (<= 200), edges (<= 400), label chars (<= 200),
+source UTF-8 bytes (<= 64 KiB, with an early UTF-16 code-unit rejection before
+encoding oversized strings), envelope bytes (<= 1 MiB), nodes (<= 200), edges
+(<= 400), label chars (<= 200),
 id bytes (<= 128), layout dimensions (each <= 4096 CSS px), SVG bytes (<= 256 KiB),
 instructions in the scene (<= 5000). Exceeding any bound is a `bound_exceeded`
 fallback. MD04's own (stricter-source) bounds apply upstream.
@@ -231,17 +265,25 @@ error instead.
 ### 3.8 Page and responsive contract
 
 `<figure class="diagram">` containing `<img src alt width height loading="lazy"
-decoding="async">`, caption, relation list and source `<details>`. CSS:
+decoding="async">`, a title-linked `<figcaption>`, linked description,
+relation list and source `<details>`. CSS:
 `img{max-width:100%;height:auto}` with the intrinsic `width`/`height` attributes
 reserving aspect-ratio space (no layout shift, no JS). The figure is a block with
 `min-width:0` so flex/grid parents cannot be forced wider. Diagrams are rendered
 on an opaque light panel so connectors, arrowheads and labels keep contrast under
-both colour schemes (the SVG cannot see the page theme). Dense diagrams (scene
-wider than the readable-size threshold at 320 px, i.e. natural width > 640 CSS px
-at 14 px labels, so effective label size < 7 px) use the MD03 local scroll region:
+both colour schemes (the SVG cannot see the page theme). The qualified flowchart
+subset uses Mermaid classic defaults: lavender `#ECECFF` nodes, `#9370DB` outlines,
+dark `#333333` labels/connectors, 16px labels, 60px node height and 28px horizontal
+padding. Author style values override these defaults. This is one coherent visual
+baseline, not full Mermaid theme, shape or routing parity. Diagrams wider than the
+320px viewport's 270px inner figure width remain at natural size in the MD03 local
+scroll region; no shrink-to-fit density threshold is used:
 a `role="region"` `tabindex="0"` labelled wrapper with visible instructions and a
 link to the full-size asset. Slice 1 emits the region when natural width exceeds
-the threshold and otherwise scales.
+270 CSS pixels and otherwise scales. Release qualification checks emitted HTML
+for missing/generic alternatives, absent titles/descriptions, incomplete
+relationships, duplicate or unresolved IDs, and unlabelled or unfocusable local
+scrolling; failures identify the route and diagram occurrence.
 
 ### 3.9 Capabilities and Forme fit
 
@@ -255,7 +297,13 @@ the threshold and otherwise scales.
 The refresh program validates both cached and freshly produced envelopes with the
 renderer's own `readEnvelope` (schema, bounds, hash binding), reports a corrupt
 cache file as `STALE`, and never writes an envelope the renderer would refuse. The
-renderer refuses a fence source over 64 KiB (`bound_exceeded`) before hashing it.
+renderer and refresh program refuse a fence source over 64 KiB of UTF-8 before
+hashing, cache lookup, or converter execution. Because JavaScript string length
+is measured in UTF-16 code units and UTF-8 uses at least one byte per code unit,
+a string longer than the byte limit is rejected before encoding. Only strings
+at or below that length reach UTF-8 byte counting, which is bounded to at most
+three bytes per code unit; the exact UTF-8 byte limit still governs acceptance,
+including multibyte and surrogate-pair input.
 
 Forme stages stay capability-typed: the renderer is a pure transform, and the
 spawn is one explicit grant on one program, per rule 18.
