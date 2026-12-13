@@ -1292,3 +1292,61 @@ generalization, cross-platform float identity, signed provenance, source
 proof, or broad CWE claim. Historical threshold logic remains context; this
 small ADALINE-style experiment is an engineering lifecycle example, not a
 claim about the first stage of the broader learning journey.
+
+
+## Additive CI adoption: primary nineteen and release companion four
+
+Issue [#21301](https://github.com/adhithyan15/coding-adventures/issues/21301)
+adopts the two existing suites in the existing
+`torch-embedding-warrant-model` registry gate, detect output and required job.
+This local composition is not actual merged-foundation/protected-CI producer
+qualification. The existing job key, plan/head guards, read-only permissions,
+Node22.23.5, one locked compiler install/build/test and always-required roll-up
+remain unchanged. Preserve Torch, Norm and NN58 named commands and canonical
+compiler environments. Add no job, Python bootstrap or generic YAML engine.
+
+The exact model inputs are the two Warrant files and six MJS files below the
+program: `scalar-affine-vm-experiment.warrant`, `release-descriptor.warrant`,
+`tests/validate_warrant.mjs`, `tests/warrant_admission.mjs`,
+`tests/test_warrant_admission.mjs`, `tests/validate_release_warrant.mjs`,
+`tests/release_warrant_admission.mjs`, `tests/test_release_warrant_admission.mjs`.
+Also select this specification, new NN59 CI guard/catalogue/Go regression and
+all actually imported registry/workflow/portfolio/metadata/compiler inputs.
+The compiler package remains an affected-package dependency with its actual
+locked source/test/config closure, shared tsconfig and existing compiler fixtures.
+Ordinary Python, configuration, graph, dataset and producer-observation bytes
+are not these abstract-model evaluator inputs and must not be advertised as
+model source binding. Functional BUILD retains its separate responsibility.
+
+Append four unique, unconditional, unsuppressed plain Node steps, in this order:
+
+| Step | Command, run from `code/programs/python/scalar-affine-vm-experiment` |
+| --- | --- |
+| Validate NN59 lifecycle Warrant model | `node tests/validate_warrant.mjs "<compiler>"` |
+| Test NN59 lifecycle model admission | `node --experimental-test-coverage --test-coverage-include='**/tests/warrant_admission.mjs' tests/test_warrant_admission.mjs "<compiler>"` |
+| Validate NN59 release descriptor Warrant model | `node tests/validate_release_warrant.mjs "<compiler>"` |
+| Test NN59 release model admission | `node --experimental-test-coverage --test-coverage-include='**/tests/release_warrant_admission.mjs' tests/test_release_warrant_admission.mjs "<compiler>"` |
+
+`<compiler>` is exactly `${{ github.workspace }}/code/packages/typescript/warrant-compiler/dist/index.js`,
+not a private toolchain, ambient cache or different checkout. These steps have
+no environment overrides. Keep primary19 (12examples/7claims, seed590059) and
+release4 (2examples/2claims, seed590060) distinct, each128 samples; retain their
+existing strict identity/kind/admission and named actual-source semantic mutants.
+Parser/import/setup failures never qualify mutant rejection. The four-result
+integer-size companion does not model release-state, HTTP or producer logic.
+
+Register a stdlib NN59 CI guard in the production metadata catalogue and pin its
+literal entry/command independently in the already-required portfolio suite.
+Preserve reciprocal portfolio/metadata activation checks. Actual missing entry
+or redirect to a valid other check must fail the independent active route,
+without restoring or manually invoking a disabled NN59 checker. Observe missing,
+duplicate, renamed, conditional, masked, wrong-cwd/compiler/environment payloads
+through the real workflow observer; this is its reviewed finite scalar profile,
+not general YAML/shell proof. Execute actual selected command exit propagation
+and existing real detect/head/selected/unselected roll-up oracles. Exercise each
+input, actual Git deletion/rename, forced/unknown affected inputs and negative
+suffix/unrelated paths through the production Go selector. Preserve all prior
+selectors and job interfaces. Record new bounded fault/property/coverage evidence,
+exact dependency/remapped ranges and independent exact-head review before any
+public promotion. This does not discharge Python/VM/binary64/source/SAT/typecheck,
+all-input/general-CWE, empirical/hardware, producer/E/publication/Forme obligations.

@@ -26,3 +26,8 @@ If setup fails, stop. Inspect the exact worktree, its admin directory, index,
 tracked-file identity, and disk/inode usage before any recovery. Do not remove,
 reset, force-clean, or repopulate it based on an assumed `.git` path or on the
 fact that the branch was just created.
+
+For a new `--no-checkout` worktree, the worktree-private `info/` directory may not
+yet exist. Create that owned metadata parent before writing its sparse patterns;
+a missing parent is setup failure, not a source/test RED. Check effective
+worktree configuration and measured bounds before the first materialization.
