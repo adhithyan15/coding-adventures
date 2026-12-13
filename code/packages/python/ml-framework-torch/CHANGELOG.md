@@ -8,7 +8,12 @@ All notable changes to this project will be documented in this file.
 
 - **Composable model guards** — Dispatch failure controls by the four required named payloads, permit independent additional model steps, and enforce exact normalization commands/helper environment. Reject masked dependency bootstrap commands; retain compatibility and suppression RED evidence.
 
-- **Normalization guard dependency** — Pin the required metadata guard's CI-only PyYAML dependency and qualify its actual catalogue entry in an isolated declared-dependency environment.
+- **Normalization guard dependency** — Keep the hosted normalization observer
+  on its closed standard-library/repository-helper profile and the approved
+  `jsonschema==4.26.0` bootstrap. Preserve supported canonical and quoted forms,
+  exact owned command/compiler/cwd/environment/condition checks, and fail-closed
+  refusals for unsupported syntax. Do not add PyYAML or claim full YAML parsing;
+  private legacy YAML code remains fixture-only.
 
 - **Normalization model CI** — Run the bounded normalization model, CLI admission tests and direct helper tests after the existing embedding check in the selected pinned-Node job. Register the CI wiring/failure-propagation guard in required metadata checks, with an independently registered guard that detects missing registration. These checks do not establish Python source equivalence or universal CWE absence.
 
@@ -51,5 +56,3 @@ All notable changes to this project will be documented in this file.
 - **utils.data.DataLoader** — Batch iterator with shuffle and drop_last support.
 - **Top-level API** — `torch.tensor()`, `torch.zeros()`, `torch.ones()`, `torch.randn()`, `torch.eye()`, `torch.arange()`, `torch.full()`.
 - **192 tests** covering all modules with 97% code coverage.
-
-- Repair NN62 hosted metadata by keeping its bounded model observer on the approved standard-library profile and restoring the jsonschema-only CI bootstrap. Preserve supported quoted scalar/key forms, semantic compiler/cwd/command checks and closed duplicate/alias/merge/flow refusals; central pins and trusted tool policies remain unchanged.

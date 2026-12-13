@@ -20,14 +20,25 @@ The normalization CI contract suite must itself execute on required CI. Register
 it in the canonical portfolio catalogue consumed by the unconditional repository
 metadata step. The independently existing, already-registered Torch CI guard
 must require that exact catalogue command and the metadata catalogue invocation.
-The metadata bootstrap must explicitly install pinned `PyYAML==6.0.3` alongside
-its existing `jsonschema==4.26.0`: the guard's full YAML semantic checks require
-that CI-only dependency. The already-registered Torch guard must reject a missing
-pin. Qualify the actual normalization catalogue entry in an isolated environment
-without system site packages, containing only the declared bootstrap packages and
-their resolved transitives; retain the previous missing-yaml profile failure and
-a declaration-removal negative control. Ambient developer packages are not
-qualification of the declared CI profile.
+The contracts bootstrap retains only the centrally approved
+`jsonschema==4.26.0`; the normalization observer does not import or require
+PyYAML. It recognizes a closed syntax profile with the standard library and the
+existing repository `job`/`step` helpers. Preserve exact owned-job and owned-step
+semantics, supported canonical and enumerated quoted forms, and wrong command,
+working-directory, compiler, environment, condition and masked-failure controls.
+Unsupported YAML representations such as aliases, tags, flow collections,
+block scalars, merge keys, duplicate keys and other syntax outside the accepted
+profile must fail closed as unsupported-profile refusals and receive no
+semantic-mutation credit. Syntactically supported fields or values that violate
+the owned-step contract must reach the semantic assertions. Run the actual normalization catalogue entry without
+system site packages using only the declared `jsonschema==4.26.0` bootstrap and
+its resolved transitives; retain the yaml-import-denial and
+bootstrap/unsupported-form negative controls. Prior missing-yaml and
+declaration-removal failures remain historical evidence, not current hosted
+dependency requirements. The private legacy YAML parser may verify fixture
+truth only; it must not be installed or imported by hosted checks. Ambient
+developer packages are not qualification of the declared CI profile. No general
+YAML or shell semantics are claimed.
 
 Retain a registration RED before wiring and an actual private catalogue-removal
 negative control showing the registered guard rejects the omission. Execute the
@@ -82,9 +93,12 @@ name and plain pinned run command, ignoring only blank lines and whole-line
 comments. Reject every other logical header field before or after that command,
 including quoted/escaped conditions, flow/alias/merge mappings, duplicate keys
 and unexpected keys. A substring ban on one spelling of `if` is insufficient.
-Retain actual observer-dispatched quoted-condition failure before this repair;
-declared PyYAML parses the bounded control fixtures, while the already registered
-observer itself may continue to use only the standard library.
+The earlier observer-dispatched quoted-condition failure remains historical
+evidence only. Current tests keep supported quoted canonical scalars positive
+and make quoted wrong-condition controls reach the owned semantic assertions;
+unsupported syntax remains a fail-closed profile refusal. The private legacy YAML
+implementation may be used to verify fixture truth, but is not a hosted/runtime
+parser dependency.
 
 ## Dependency composition and promotion
 
