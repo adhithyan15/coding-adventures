@@ -1082,6 +1082,13 @@ run_id, intended_use, limitations, evidence_url, evidence_sha256) -> bytes`
 and `validate_release_descriptor(raw, files) -> None`. Neither mutates inputs
 nor reads paths, discovers sources, executes a model or acquires host services.
 Reject unknown/missing names, non-bytes/empty/oversized payloads before hashing.
+Check exact dict type and cardinality ten before constructing any input-sized
+collection/copy or iterating keys. Rejecting a hostile oversized mapping only
+after copying its keys violates this admission bound. A public-API regression
+preallocates a 50,000-key caller map outside measurement; helper-only traced
+peak allocation must remain below 262,144 bytes on rejection. This coarse
+budget excludes caller-owned input memory and is not a total process-memory
+or universal allocator/platform guarantee.
 The descriptor uses the ordered keys above, sorted asset records and existing
 compact ASCII JSON encoding. Reject duplicate/unknown keys, noncanonical
 encoding, nonfinite/floating byte counts, bool-as-int, wrong counts/types,
