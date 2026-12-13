@@ -6,7 +6,7 @@
 
 use coding_adventures_content_addressable_storage::cas02::{
     BackendError, Digest, Error, HashAlgorithm, MemoryBackend, MissingObject, ObjectBackend,
-    ObjectTooLarge, PutError, VerifiedCas,
+    ObjectTooLarge, PutError, ReadError, VerifiedCas,
 };
 
 fn fnv32(data: &[u8]) -> Vec<u8> {
@@ -152,12 +152,13 @@ fn colliding_provider_turns_the_second_put_corrupt() {
     assert!(matches!(cas.put(b"two"), Err(Error::CorruptObject(_))));
 }
 
+#[derive(Debug)]
 struct FixedBackend {
     bytes: Vec<u8>,
 }
 
 impl ObjectBackend for FixedBackend {
-    fn read(&self, _address: &Digest) -> Result<Option<Vec<u8>>, BackendError> {
+    fn read(&self, _address: &Digest) -> Result<Option<Vec<u8>>, ReadError> {
         Ok(Some(self.bytes.clone()))
     }
 
@@ -178,11 +179,12 @@ fn wrong_stored_bytes_are_corrupt_never_returned() {
     assert!(matches!(cas.get(&address), Err(Error::CorruptObject(_))));
 }
 
+#[derive(Debug)]
 struct FailingBackend;
 
 impl ObjectBackend for FailingBackend {
-    fn read(&self, _address: &Digest) -> Result<Option<Vec<u8>>, BackendError> {
-        Err(BackendError::new("down"))
+    fn read(&self, _address: &Digest) -> Result<Option<Vec<u8>>, ReadError> {
+        Err(ReadError::Backend(BackendError::new("down")))
     }
 
     fn put_if_absent(&self, _address: &Digest, _data: &[u8]) -> Result<Vec<u8>, PutError> {
@@ -200,10 +202,11 @@ fn typed_backend_failures_pass_through_unwrapped() {
 
 #[test]
 fn size_refusal_preserves_size_and_limit() {
+    #[derive(Debug)]
     struct Tiny;
 
     impl ObjectBackend for Tiny {
-        fn read(&self, _address: &Digest) -> Result<Option<Vec<u8>>, BackendError> {
+        fn read(&self, _address: &Digest) -> Result<Option<Vec<u8>>, ReadError> {
             Ok(None)
         }
 
@@ -228,12 +231,13 @@ fn size_refusal_preserves_size_and_limit() {
 fn wrong_algorithm_fails_before_backend_access() {
     use std::cell::Cell;
 
+    #[derive(Debug)]
     struct Probe {
         touched: Cell<bool>,
     }
 
     impl ObjectBackend for Probe {
-        fn read(&self, _address: &Digest) -> Result<Option<Vec<u8>>, BackendError> {
+        fn read(&self, _address: &Digest) -> Result<Option<Vec<u8>>, ReadError> {
             self.touched.set(true);
             Ok(None)
         }
