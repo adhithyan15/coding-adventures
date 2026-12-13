@@ -1,0 +1,6 @@
+{
+  "description": "VER35bs pure mapped-line data: bounded exact LCOV records, canonical sorted unique source lines/uint64 counts, independent summary and row/hit consistency, immutable unqualified gaps and no host backend.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_native_coverage_lines.py"]
+  ]
+}
