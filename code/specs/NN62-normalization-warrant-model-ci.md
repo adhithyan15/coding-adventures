@@ -1,0 +1,51 @@
+# NN62 — Required normalization Warrant model CI
+
+## Contract
+
+Issue #21302 extends the existing NN57 `torch-embedding-warrant-model` job and
+selector. The job retains one pinned Node 22.23.5 installation, one locked
+`npm ci --ignore-scripts`, compiler build and compiler test suite. After the
+existing Torch embedding validator it must run the NN60 normalization model CLI,
+the actual CLI admission tests and the direct helper admission tests. Every
+command is unconditional within the selected job; any failure fails the job and
+therefore the existing always-running required rollup. Existing detect-plan
+completeness, head identity and malformed-verdict guards remain in force.
+
+The normalization model executes ten integer examples and two bounded claims
+(seed 20261213, 128 samples each), plus the actual named LayerNorm and BatchNorm
+model mutants. The CLI admission suite contains 15 tests and direct helper suite
+13 tests. Their compiler input must be the compiler built in the same job.
+
+## Selected inputs
+
+The registry selects the normalization Warrant, CLI, pure helper, both admission
+test files, NN60 and this specification, the CI contract tests and Go selector
+tests. Existing compiler package selection covers all compiler source, manifest,
+lock and tsconfig inputs; explicit syntax fixture and shared tsconfig paths remain
+selected. Deleted or renamed consumed paths must select too. Ordinary Torch
+Python alone does not select this source-unbound model check.
+
+## Verification and boundaries
+
+Before wiring, retain actual selector and actual workflow command failures.
+Execute the selected production commands against a fresh locked compiler build,
+plus registry/planner, existing required-job and rollup contract tests. Failure
+injection into each real validation command must stop the composed shell. The
+normalization runtime/model/helper are the independently reviewed NN60 inputs;
+this change adds CI wiring and does not expand their assurance claims.
+
+These are bounded integer model checks and admission tests, not source proofs,
+binary64 equivalence, SAT proofs, hardware measurements or universal CWE absence.
+Development manifest/helper generation, whole-program dependency analysis and
+source confinement remain incomplete. No new host capability is granted.
+
+## Dependency composition and promotion
+
+Local validation composes reviewed NN60 runtime 74d02d97a927 and NN57 CI gate
+e0e9c3f96478 on stack base f1b76a5c9be675584be1acf4ad031fdbf4c531fa.
+Only commits after that stack base belong to NN62. Public delivery must use actual
+fresh main after NN57 merges and retain the original NN60 own range while
+excluding dependency merge commits. Any already-public NN58 model steps and
+selectors must be semantically unioned with this adoption; they must never be
+dropped by promotion. Requalification and independent exact-head review are
+required after composition or rebasing.
