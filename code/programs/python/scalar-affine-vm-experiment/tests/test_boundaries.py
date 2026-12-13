@@ -590,7 +590,7 @@ class InstalledInputBindingTests(unittest.TestCase):
         return argparse.Namespace(**dict(zip(("dataset_file", "config_file", "graph_file"), values, strict=True)))
 
     def _argv(self, pairs):
-        return ["train", "--run-root", str(self.runs), "--context-json", _context(), "--checkpoint-at", "1", *pairs]
+        return ["train", "--run-root", str(self.runs), "--context-json", _context().decode("utf-8"), "--checkpoint-at", "1", *pairs]
 
     def _flags(self, values):
         return [token for flag, value in zip(("--dataset-file", "--config-file", "--graph-file"), values, strict=True)
