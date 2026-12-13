@@ -39,6 +39,33 @@ history = model.fit(x_train, y_train, epochs=10, batch_size=32,
                     validation_data=(x_val, y_val))
 ```
 
+### Trainable embeddings
+
+`Embedding` accepts integer IDs with any tensor shape. It appends the vector
+width to that shape, and repeated IDs accumulate their contributions into the
+same table row during backpropagation.
+Out-of-range exact integer IDs raise a bounded `IndexError`, including IDs too
+large for Python decimal conversion; the existing integer digit guard stays enabled.
+
+```python
+from ml_framework_keras import Sequential
+from ml_framework_keras.layers import Embedding
+from ml_framework_core import Tensor
+
+model = Sequential([Embedding(input_dim=4, output_dim=2)])
+model.compile(optimizer="sgd", loss="mse")
+history = model.fit(
+    Tensor([2, 0, 2], shape=(1, 3)),
+    Tensor([0.0] * 6, shape=(1, 3, 2)),
+    epochs=1,
+    batch_size=1,
+    verbose=0,
+)
+```
+
+The input has shape `(1, 3)`, so the model output has shape `(1, 3, 2)`.
+The two uses of ID `2` both contribute to the update for embedding row `2`.
+
 ## Modules
 
 ### Layers (`keras.layers`)
@@ -106,7 +133,3 @@ model.compile(
 ```bash
 mise exec -- uv run pytest tests/ -v --tb=short --cov=ml_framework_keras --cov-report=term-missing
 ```
-
-## Coverage
-
-98% test coverage across 240 tests.
