@@ -1,0 +1,6 @@
+{
+  "description": "VER35cb nineteen closed instrumented peers: five production driver identities, complete fixed root/support source plans, exact ordinary output/argv/tools, opaque profile framing and cleanup; no coverage measurement.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_fixture_coverage.py"]
+  ]
+}

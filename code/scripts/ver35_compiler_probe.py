@@ -120,6 +120,7 @@ MIR_COVERAGE_RUNS = COVERAGE_RUNS | (TYPED_MIR_RUNS - {"typed-mir-installed"}) |
 SOURCE_MAP_RUNS = frozenset("source-map-" + name for name in ("valid", "unsupported", "hash-control", "byte-budget", "type-error", "installed"))
 EXTERN_RUNS = frozenset(("extern-valid", "extern-unsupported", "extern-type-error", "extern-installed"))
 FIXTURE_JSON_RUNS = frozenset(("source-map-json-type-error", "extern-json-type-error"))
+FIXTURE_COVERAGE_RUNS = MIR_COVERAGE_RUNS | (SOURCE_MAP_RUNS - {"source-map-installed"}) | (EXTERN_RUNS - {"extern-installed"}) | FIXTURE_JSON_RUNS
 DRIVER_RUNS = DEFINITION_RUNS | TYPED_MIR_RUNS | SOURCE_MAP_RUNS | EXTERN_RUNS | LOADER_RUNS | USE_RUNS | MODULE_RUNS | FIXTURE_JSON_RUNS | {"fixed-driver-valid", "fixed-driver-type-error", "typed-mir-json-type-error"}
 
 
@@ -277,12 +278,12 @@ def _rustc_argv(case):
 
 
 def _capture_mode(profiles, capture):
-    # Separate closed selectors preserve the original four-case surface while
-    # adding exactly the nine definition/MIR controls. Neither grants a generic
-    # source, installed-code or compiler-execution entry.
-    if type(capture) is not str or capture not in {"standard", "definition-coverage", "mir-coverage"}:
+    # Separate closed selectors preserve the four/nine-case surfaces. The new
+    # nineteen-case surface grants no installed or compiler-execution entry.
+    if type(capture) is not str or capture not in {"standard", "definition-coverage", "mir-coverage", "fixture-coverage"}:
         raise CompilerError("compiler capture mode is unsupported")
-    allowed = COVERAGE_RUNS if capture == "definition-coverage" else MIR_COVERAGE_RUNS
+    allowed = {"standard": (), "definition-coverage": COVERAGE_RUNS,
+               "mir-coverage": MIR_COVERAGE_RUNS, "fixture-coverage": FIXTURE_COVERAGE_RUNS}[capture]
     if capture != "standard" and not set(profiles) <= allowed:
         raise CompilerError("compiler capture mode is unsupported")
 
@@ -640,7 +641,9 @@ def _compiler_session(toolchain, bundle, profiles, *, docker=None, capture="stan
         result = {"image": image, "tools": identities, "cases": cases,
                   "invocations": {case: list(_profile_argv(case)) for case in profiles}}
         if capture != "standard":
-            schema = "ver35-instrumented-definition-session-v1" if capture == "definition-coverage" else "ver35-instrumented-mir-session-v1"
+            schema = {"definition-coverage": "ver35-instrumented-definition-session-v1",
+                      "mir-coverage": "ver35-instrumented-mir-session-v1",
+                      "fixture-coverage": "ver35-instrumented-fixture-session-v1"}[capture]
             result.update(schema=schema, capture_mode=capture, coverage_profiles=coverage)
         return result
     except (CoverageFrameError, ToolError, CandidateError, outer.ProbeError, UnicodeError, OSError, RuntimeError, ValueError, TypeError, tarfile.TarError):
