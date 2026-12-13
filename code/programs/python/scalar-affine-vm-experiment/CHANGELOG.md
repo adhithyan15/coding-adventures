@@ -66,3 +66,9 @@
   Warrant/admission suites in the shared compiler/model job, with exact selector,
   independent required registration and command-failure controls. Protected CI,
   merged-source producer and publication qualification remain pending.
+
+### Local captured-output binding
+
+- Add a one-callback LOCAL-only output checker with no separately supplied payload map. Reuse existing ten-file crosslinks, checkpoint restoration and frozen inference while checking actual command identities,400 observed affine transitions,137/263 continuity and online/frozen metrics.
+- Extend the existing test-side Fraction oracle to expose all400 numeric transitions, retaining single-field controls and actual existing public-CLI capture evidence. No new trainer, application capability or producer/public/export success state is added.
+- Keep old parser/context bounds unchanged; specify a new bounded observation profile and17-source plan inventory including its actual test controller. New source/Warrant/SAT/CWE/backend/public admission remains incomplete.

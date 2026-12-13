@@ -8,15 +8,18 @@ below are labelled controlled LOCAL fixtures, never fresh producer/public proof.
 import copy
 import hashlib
 import json
-import math
 import os
+import random
 import sys
+import tracemalloc
 import unittest
 from pathlib import Path
 
 import test_public_cli as cli_tests
+
 from scalar_affine_vm_experiment.lifecycle import compact_bytes
 from scalar_affine_vm_experiment.producer_qualification import (
+    CONTROLLER_PATH,
     INSTRUMENT_PATH,
     TEST_PATH,
     TESTS,
@@ -66,36 +69,73 @@ def actual_controller():
 
     full_context = json.loads(real_context("full-run"))
     sources = list(full_context["source_files"])
-    sources.extend({"path": p, "sha256": sha((ROOT / p).read_bytes())} for p in (TEST_PATH, INSTRUMENT_PATH))
+    sources.extend({"path": p, "sha256": sha((ROOT / p).read_bytes())} for p in (TEST_PATH, INSTRUMENT_PATH, CONTROLLER_PATH))
     sources.sort(key=lambda row: row["path"])
-    origins = [{"test_id": TESTS[0], "path": TEST_PATH, "sha256": sha((ROOT / TEST_PATH).read_bytes())},
-               {"test_id": "nn59-instrumented-cli", "path": INSTRUMENT_PATH, "sha256": sha((ROOT / INSTRUMENT_PATH).read_bytes())}]
+    origins = [
+        {"test_id": TESTS[0], "path": TEST_PATH, "sha256": sha((ROOT / TEST_PATH).read_bytes())},
+        {"test_id": "nn59-instrumented-cli", "path": INSTRUMENT_PATH, "sha256": sha((ROOT / INSTRUMENT_PATH).read_bytes())},
+        {"test_id": "nn59-local-output-controller", "path": CONTROLLER_PATH, "sha256": sha((ROOT / CONTROLLER_PATH).read_bytes())},
+    ]
     commands = [
         ["train", "--run-root", str(case.run_root), "--context-json", real_context("full-run")],
         ["train", "--run-root", str(case.run_root), "--context-json", real_context("checkpoint-137"), "--checkpoint-at", "137"],
         ["train", "--run-root", str(case.run_root), "--context-json", real_context("prefix-137"), "--checkpoint-at", "137"],
         ["resume", "--run-root", str(case.run_root), "--source-run-id", "checkpoint-137", "--context-json", real_context("resumed-run")],
-        ["infer", "--bundle-root", str(case.run_root / "full-run"), "--input-file", str(case.run_root / "full-run/inference-input.json"), "--output-root", str(case.root / "exact-asset-infer"), "--expected-inventory-sha256", "<inventory-sha256>"],
+        [
+            "infer",
+            "--bundle-root",
+            str(case.run_root / "full-run"),
+            "--input-file",
+            str(case.run_root / "full-run/inference-input.json"),
+            "--output-root",
+            str(case.root / "exact-asset-infer"),
+            "--expected-inventory-sha256",
+            "<inventory-sha256>",
+        ],
     ]
     names = ("full", "checkpoint", "prefix", "resume", "infer")
-    plan = {"format": "NN59-local-output-plan-v1", "mode": "LOCAL_DEVELOPMENT", "source_revision": revision,
-            "source_files": sources,
-            "tool": {"name": "python", "version": ".".join(map(str, sys.version_info[:3])), "abi": sys.implementation.cache_tag,
-                     "platform": sys.platform, "sha256": sha(Path(sys.executable).read_bytes())},
-            "context": full_context,
-            "inputs": [{"name": n, "bytes": len(p.read_bytes()), "sha256": sha(p.read_bytes())} for n, p in sorted([
-                ("dataset.jsonl", ROOT / "code/datasets/scalar-threshold-v1/rows.jsonl"),
-                ("graph.json", APP / "graph.json"), ("run-config.json", APP / "run-config.json")])],
-            "test_origins": origins,
-            "commands": [{"command_id": name, "argv": argv, "cwd_id": "nn59-root"} for name, argv in zip(names, commands, strict=True)]}
+    plan = {
+        "format": "NN59-local-output-plan-v1",
+        "mode": "LOCAL_DEVELOPMENT",
+        "source_revision": revision,
+        "source_files": sources,
+        "tool": {
+            "name": "python",
+            "version": ".".join(map(str, sys.version_info[:3])),
+            "abi": sys.implementation.cache_tag,
+            "platform": sys.platform,
+            "sha256": sha(Path(sys.executable).read_bytes()),
+        },
+        "context": full_context,
+        "inputs": [
+            {"name": n, "bytes": len(p.read_bytes()), "sha256": sha(p.read_bytes())}
+            for n, p in sorted(
+                [
+                    ("dataset.jsonl", ROOT / "code/datasets/scalar-threshold-v1/rows.jsonl"),
+                    ("graph.json", APP / "graph.json"),
+                    ("run-config.json", APP / "run-config.json"),
+                ]
+            )
+        ],
+        "test_origins": origins,
+        "commands": [{"command_id": name, "argv": argv, "cwd_id": "nn59-root"} for name, argv in zip(names, commands, strict=True)],
+    }
     invocations = []
     invoke = case._invoke
 
     def observe(argv, **options):
         process, steps = invoke(argv, **options)
-        invocations.append({"argv": argv, "returncode": process.returncode, "stdout": process.stdout,
-                            "stderr": process.stderr, "steps": steps, "compilations": case.last_compilations,
-                            "forwards": case.last_forwards})
+        invocations.append(
+            {
+                "argv": argv,
+                "returncode": process.returncode,
+                "stdout": process.stdout,
+                "stderr": process.stderr,
+                "steps": steps,
+                "compilations": case.last_compilations,
+                "forwards": case.last_forwards,
+            }
+        )
         return process, steps
 
     case._invoke = observe
@@ -114,13 +154,28 @@ def actual_controller():
             process, _ = case._invoke([*commands[-1][:-1], sha((full / "inventory.json").read_bytes())], instrumented=True)
             case._require_success(process, "exact captured-asset inference")
             selected = [invocations[i] for i in (0, 1, 2, 3, 7)]
-            records = [{"command_id": name, "argv": row["argv"], "cwd_id": "nn59-root",
-                        **{key: row[key] for key in ("returncode", "stdout", "stderr", "steps", "compilations", "forwards")}}
-                       for name, row in zip(names, selected, strict=True)]
-            observation = {"format": "NN59-local-output-observation-v1", **{k: plan[k] for k in ("source_revision", "source_files", "tool", "test_origins")},
-                           "tests": [{"id": case.id(), "outcome": "pass"}], "commands": records}
-            output = (compact_bytes(observation), read_ten(full), (case.run_root / "checkpoint-137/resume-checkpoint.json").read_bytes(),
-                      read_ten(case.run_root / "resumed-run"), (case.root / "exact-asset-infer/inference-output.json").read_bytes())
+            records = [
+                {
+                    "command_id": name,
+                    "argv": row["argv"],
+                    "cwd_id": "nn59-root",
+                    **{key: row[key] for key in ("returncode", "stdout", "stderr", "steps", "compilations", "forwards")},
+                }
+                for name, row in zip(names, selected, strict=True)
+            ]
+            observation = {
+                "format": "NN59-local-output-observation-v1",
+                **{k: plan[k] for k in ("source_revision", "source_files", "tool", "test_origins")},
+                "tests": [{"id": case.id(), "outcome": "pass"}],
+                "commands": records,
+            }
+            output = (
+                compact_bytes(observation),
+                read_ten(full),
+                (case.run_root / "checkpoint-137/resume-checkpoint.json").read_bytes(),
+                read_ten(case.run_root / "resumed-run"),
+                (case.root / "exact-asset-infer/inference-output.json").read_bytes(),
+            )
             captured.append(output)
             return output
         finally:
@@ -136,18 +191,46 @@ class CapturedProducerOutputTests(unittest.TestCase):
         cls.plan, callback, cls.captures = actual_controller()
         cls.admission = json.loads(run_local_producer_output_check(compact_bytes(cls.plan), capture=callback))
         cls.actual = cls.captures[0]
-        print("NN59_LOCAL_OUTPUT_MEASURES " + json.dumps({"source_records": len(cls.plan["source_files"]),
-              "context_records": len(cls.plan["context"]["source_files"]), "context_bytes": len(compact_bytes(cls.plan["context"])),
-              "plan_bytes": len(compact_bytes(cls.plan)), "observation_bytes": len(cls.actual[0]),
-              "ten_bytes": sum(map(len, cls.actual[1].values()))}))
+        evidence = os.environ.get("NN59_LOCAL_OUTPUT_EVIDENCE")
+        if evidence:
+            destination = Path(evidence)
+            destination.mkdir(parents=True, exist_ok=False)
+            (destination / "plan.json").write_bytes(compact_bytes(cls.plan))
+            (destination / "observations.json").write_bytes(cls.actual[0])
+            (destination / "checkpoint137.json").write_bytes(cls.actual[2])
+            (destination / "fresh-inference.json").write_bytes(cls.actual[4])
+            for kind, payloads in (("full", cls.actual[1]), ("resumed", cls.actual[3])):
+                (destination / kind).mkdir()
+                for name, raw in payloads.items():
+                    (destination / kind / name).write_bytes(raw)
+            for record in json.loads(cls.actual[0])["commands"]:
+                for stream in ("stdout", "stderr"):
+                    (destination / (record["command_id"] + "-" + stream + ".bin")).write_bytes(record[stream].encode())
+        print(
+            "NN59_LOCAL_OUTPUT_MEASURES "
+            + json.dumps(
+                {
+                    "source_records": len(cls.plan["source_files"]),
+                    "context_records": len(cls.plan["context"]["source_files"]),
+                    "context_bytes": len(compact_bytes(cls.plan["context"])),
+                    "plan_bytes": len(compact_bytes(cls.plan)),
+                    "observation_bytes": len(cls.actual[0]),
+                    "ten_bytes": sum(map(len, cls.actual[1].values())),
+                }
+            )
+        )
 
     def changed(self, edit=None, files=None, prefix=None, resumed=None, inference=None):
         obs = json.loads(self.actual[0])
         if edit:
             edit(obs)
-        return (compact_bytes(obs), self.actual[1] if files is None else files,
-                self.actual[2] if prefix is None else prefix, self.actual[3] if resumed is None else resumed,
-                self.actual[4] if inference is None else inference)
+        return (
+            compact_bytes(obs),
+            self.actual[1] if files is None else files,
+            self.actual[2] if prefix is None else prefix,
+            self.actual[3] if resumed is None else resumed,
+            self.actual[4] if inference is None else inference,
+        )
 
     def refuse(self, result, marker):
         with self.assertRaisesRegex(ValueError, marker):
@@ -172,30 +255,48 @@ class CapturedProducerOutputTests(unittest.TestCase):
                     self.assertAlmostEqual(row[field][parameter], float(rational[field][parameter]), delta=1e-12)
 
     def test_six_single_field_tampers_reach_named_numeric_observer(self):
-        fields = [("prediction",), ("loss",), ("before_parameters", "weight"), ("before_parameters", "bias"),
-                  ("after_parameters", "weight"), ("after_parameters", "bias")]
+        fields = [
+            ("prediction",),
+            ("loss",),
+            ("before_parameters", "weight"),
+            ("before_parameters", "bias"),
+            ("after_parameters", "weight"),
+            ("after_parameters", "bias"),
+        ]
         for path in fields:
-            def edit(obs):
+
+            def edit(obs, path=path):
                 row = obs["commands"][0]["steps"][17]
                 target = row if len(path) == 1 else row[path[0]]
                 target[path[-1]] += 0.125
+
             with self.subTest(field=path):
                 self.refuse(self.changed(edit), "full " + r"\.".join(path))
 
     def test_target_update_call_resume_and_inference_semantic_controls(self):
         def wrong_target(obs):
             obs["commands"][0]["steps"][0]["target"] = 0.0
+
         def wrong_update(obs):
             obs["commands"][0]["steps"][0]["after_parameters"]["weight"] += 0.125
+
         def missing(obs):
             obs["commands"][0]["steps"].pop()
+
         def reordered(obs):
             rows = obs["commands"][0]["steps"]
             rows[0], rows[1] = rows[1], rows[0]
+
         def wrong_resume(obs):
             obs["commands"][3]["steps"][0]["before_parameters"]["weight"] += 0.125
-        for edit, marker in [(wrong_target, "full input/target"), (wrong_update, "full after_parameters.weight"),
-                             (missing, "full call count"), (reordered, "full cursor"), (wrong_resume, "resume before_parameters.weight")]:
+
+        for edit, marker in [
+            (wrong_target, "full input/target"),
+            (wrong_update, "full after_parameters.weight"),
+            (missing, "full call count"),
+            (reordered, "full cursor"),
+            (wrong_resume, "resume before_parameters.weight"),
+        ]:
             with self.subTest(control=marker):
                 self.refuse(self.changed(edit), marker)
         inference = json.loads(self.actual[4])
@@ -213,9 +314,8 @@ class CapturedProducerOutputTests(unittest.TestCase):
         for name in CAPS:
             files = dict(self.actual[1])
             files[name] += b" "
-            with self.subTest(member=name):
-                with self.assertRaises(ValueError):
-                    run_local_producer_output_check(compact_bytes(self.plan), capture=lambda _: self.changed(files=files))
+            with self.subTest(member=name), self.assertRaises(ValueError):
+                run_local_producer_output_check(compact_bytes(self.plan), capture=lambda _, files=files: self.changed(files=files))
 
     def test_bad_plans_refuse_before_capture_and_bounded_caps(self):
         for key, value in [("mode", "PUBLIC"), ("source_revision", "0" * 40), ("source_files", []), ("test_origins", [])]:
@@ -223,13 +323,13 @@ class CapturedProducerOutputTests(unittest.TestCase):
             plan[key] = value
             calls = []
             with self.subTest(field=key), self.assertRaises(ValueError):
-                run_local_producer_output_check(compact_bytes(plan), capture=lambda _: calls.append(1))
+                run_local_producer_output_check(compact_bytes(plan), capture=lambda _, calls=calls: calls.append(1))
             self.assertEqual(calls, [])
         for i, value in [(0, b" " * 1048577), (1, {str(i): b"x" for i in range(10000)}), (2, b"x" * 32769), (4, b"x" * 4097)]:
             result = list(self.actual)
             result[i] = value
             with self.subTest(slot=i), self.assertRaises(ValueError):
-                run_local_producer_output_check(compact_bytes(self.plan), capture=lambda _: tuple(result))
+                run_local_producer_output_check(compact_bytes(self.plan), capture=lambda _, result=result: tuple(result))
 
     def test_fixed_argv_profile_and_nested_identity_order_reject(self):
         plan = copy.deepcopy(self.plan)
@@ -238,13 +338,15 @@ class CapturedProducerOutputTests(unittest.TestCase):
         with self.subTest(control="redirected expected command"), self.assertRaises(ValueError):
             run_local_producer_output_check(compact_bytes(plan), capture=lambda _: changed)
         for field in ("tool", "source_files", "test_origins"):
-            def edit(obs):
+
+            def edit(obs, field=field):
                 if field == "tool":
                     obs[field] = dict(reversed(list(obs[field].items())))
                 else:
                     obs[field][0] = dict(reversed(list(obs[field][0].items())))
+
             with self.subTest(control=field), self.assertRaises(ValueError):
-                run_local_producer_output_check(compact_bytes(self.plan), capture=lambda _: self.changed(edit))
+                run_local_producer_output_check(compact_bytes(self.plan), capture=lambda _, edit=edit: self.changed(edit))
 
     def test_internally_rehashed_online_and_frozen_metric_drift_rejects(self):
         for field in ("training_curve", "test_metrics"):
@@ -257,18 +359,23 @@ class CapturedProducerOutputTests(unittest.TestCase):
                     receipt[field]["accuracy"] = 0.5
                 bundle["run_receipt.json"] = compact_bytes(receipt)
             with self.subTest(field=field), self.assertRaisesRegex(ValueError, "observed online metrics|frozen metrics"):
-                run_local_producer_output_check(compact_bytes(self.plan), capture=lambda _: self.changed(files=files, resumed=resumed))
+                run_local_producer_output_check(
+                    compact_bytes(self.plan), capture=lambda _, files=files, resumed=resumed: self.changed(files=files, resumed=resumed)
+                )
 
     def test_frozen_observation_records_and_test_event_are_closed(self):
         def projection_extra(obs):
             obs["commands"][4]["compilations"][0]["unreviewed"] = False
+
         def forward_identity(obs):
             obs["commands"][4]["forwards"][0]["model_id"] = "forged-model"
+
         def test_event_order(obs):
             obs["tests"][0] = dict(reversed(list(obs["tests"][0].items())))
+
         for edit in (projection_extra, forward_identity, test_event_order):
             with self.subTest(control=edit.__name__), self.assertRaises(ValueError):
-                run_local_producer_output_check(compact_bytes(self.plan), capture=lambda _: self.changed(edit))
+                run_local_producer_output_check(compact_bytes(self.plan), capture=lambda _, edit=edit: self.changed(edit))
 
     def test_receipt_dataset_and_generator_identities_are_bound(self):
         for field in ("dataset_id", "generator_id"):
@@ -277,4 +384,131 @@ class CapturedProducerOutputTests(unittest.TestCase):
             receipt[field] = "unrelated-id"
             files["run_receipt.json"] = compact_bytes(receipt)
             with self.subTest(field=field), self.assertRaisesRegex(ValueError, "dataset/generator identity"):
-                run_local_producer_output_check(compact_bytes(self.plan), capture=lambda _: self.changed(files=files))
+                run_local_producer_output_check(compact_bytes(self.plan), capture=lambda _, files=files: self.changed(files=files))
+
+    def test_new_json_profile_boundaries_do_not_widen_old_parser(self):
+        from scalar_affine_vm_experiment.lifecycle import parse_json_bytes
+        from scalar_affine_vm_experiment.producer_qualification import _output_parse
+
+        for value in ({"x": "s" * 4096}, {"k" * 128: "x"}, [[[[[[[[]]]]]]]]):
+            raw = compact_bytes(value)
+            self.assertEqual(_output_parse(raw, 1048576), value)
+        for raw in (
+            compact_bytes({"x": "s" * 4097}),
+            compact_bytes({"k" * 129: "x"}),
+            b"[" * 9 + b"]" * 9,
+            b'{"x":1,"x":2}',
+            b'{"x":NaN}',
+            b'{"x":1e400}',
+            b'{"x":' + b"1" * 25 + b"}",
+            b'"\xff"',
+            b'"\\ud800"',
+            b' {"x":1}',
+            b"{",
+            b"[]]",
+        ):
+            with self.subTest(raw=raw[:20]), self.assertRaises(ValueError):
+                _output_parse(raw, 1048576)
+        with self.assertRaises(ValueError):
+            parse_json_bytes(compact_bytes({"x": "s" * 129}))
+        with self.assertRaises(ValueError):
+            _output_parse(b"[]", 1)
+
+    def test_context_exact_4096_and_4097_caps_are_real_closed_schema_cases(self):
+        from scalar_affine_vm_experiment.lifecycle import validate_context
+
+        context = copy.deepcopy(self.plan["context"])
+        required = [
+            r
+            for r in context["source_files"]
+            if not any(
+                r["path"].endswith("/" + name)
+                for name in ("producer_qualification.py", "release_descriptor.py", "release_read.py", "release_read_http.py", "release_state.py")
+            )
+        ]
+        self.assertEqual(len(required), 9)
+        context.update(
+            packages=[{"name": f"p{i}" + "x" * 46, "version": "1" * 32} for i in range(8)],
+            runtime="r" * 32,
+            platform="p" * 64,
+            run_id="r" * 32,
+            source_files=sorted(required + [{"path": "z" + str(i) + "x" * 126, "sha256": "a" * 64} for i in range(7)], key=lambda r: r["path"]),
+        )
+        excess = len(compact_bytes(context)) - 4096
+        for record in context["packages"]:
+            trim = min(excess, len(record["version"]))
+            record["version"] = record["version"][trim:]
+            excess -= trim
+        self.assertEqual(excess, 0)
+        self.assertEqual(len(compact_bytes(context)), 4096)
+        self.assertEqual(validate_context(compact_bytes(context)), context)
+        context["packages"][0]["version"] += "1"
+        self.assertEqual(len(compact_bytes(context)), 4097)
+        with self.assertRaisesRegex(ValueError, "context exceeds"):
+            validate_context(compact_bytes(context))
+        # This is a controlled context-boundary fixture, not an actual source
+        # inventory or a new full-plan positive (which also needs test origins).
+
+    def test_seeded_file_order_property_and_parser_fuzz(self):
+        from scalar_affine_vm_experiment.producer_qualification import _output_parse
+
+        rng = random.Random(590067)
+        names = list(CAPS)
+        for _ in range(32):
+            rng.shuffle(names)
+            files = {name: self.actual[1][name] for name in names}
+            out = json.loads(run_local_producer_output_check(compact_bytes(self.plan), capture=lambda _, files=files: self.changed(files=files)))
+            self.assertEqual(out["payloads"], self.admission["payloads"])
+        for _ in range(64):
+            text = "a" * rng.randrange(1, 32)
+            raw = ('{"x":"' + text + '","x":0}').encode()
+            with self.assertRaises(ValueError):
+                _output_parse(raw, 1048576)
+
+    def test_record_source_tool_status_and_frozen_boundary_controls(self):
+        controls = [
+            (lambda o: o.update(tests=[]), "output test observation count"),
+            (lambda o: o["tool"].update(sha256="0" * 64), "captured tool differs"),
+            (lambda o: o["commands"][0].update(returncode=True), "captured command failed"),
+            (lambda o: o["commands"][0].update(cwd_id="unrelated"), "captured command/argv/cwd"),
+            (lambda o: o["commands"][4]["forwards"][0]["outputs"].update(y=0.125), "frozen observed score"),
+        ]
+        for edit, marker in controls:
+            with self.subTest(marker=marker):
+                self.refuse(self.changed(edit), marker)
+        calls = []
+        with self.assertRaisesRegex(RuntimeError, "backend unavailable"):
+
+            def broken(raw):
+                calls.append(raw)
+                raise RuntimeError("backend unavailable")
+
+            run_local_producer_output_check(compact_bytes(self.plan), capture=broken)
+        self.assertEqual(len(calls), 1)
+
+    def test_preallocated_oversized_map_refuses_without_inventory_copy(self):
+        payloads = {str(i): b"x" for i in range(100000)}
+        result = list(self.actual)
+        result[1] = payloads
+        tracemalloc.start()
+        try:
+            with self.assertRaises(ValueError):
+                run_local_producer_output_check(compact_bytes(self.plan), capture=lambda _, result=result: tuple(result))
+            _, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+        self.assertLess(peak, 1048576)
+
+    def test_controller_origin_omission_redirect_and_digest_change_reject_at_origin(self):
+        plan = copy.deepcopy(self.plan)
+        plan["source_files"] = [r for r in plan["source_files"] if r["path"] != CONTROLLER_PATH]
+        calls = []
+        with self.assertRaisesRegex(ValueError, "missing output test sources"):
+            run_local_producer_output_check(compact_bytes(plan), capture=lambda raw: calls.append(raw))
+        self.assertEqual(calls, [])
+        for key, value in (("path", "unrelated/controller.py"), ("sha256", "0" * 64)):
+
+            def edit(obs, key=key, value=value):
+                obs["test_origins"][2][key] = value
+
+            self.refuse(self.changed(edit), "redirected test origins")

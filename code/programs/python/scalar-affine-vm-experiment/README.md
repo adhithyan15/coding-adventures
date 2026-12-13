@@ -261,6 +261,35 @@ nineteen-/four-result suites are unchanged and do not model this admission logic
 that model/source obligation stays incomplete. CWE-20/22/400 evidence here is
 bounded record/logical-name/size rejection testing, not class-wide absence.
 
+### Captured-output diagnostics stay local
+
+`producer_qualification.run_local_producer_output_check(plan_raw, capture=...)`
+accepts one explicitly supplied application controller. Its returned actual
+full-run files, checkpoint137, resumed files, fresh inference bytes and bounded
+observations are checked together. There is no spare payload-map argument. The
+existing descriptor crosslinks, checkpoint restoration and frozen inference are
+reused; observed400-step arithmetic, online/frozen metrics and137/263 continuity
+are checked. This is a fixed NN59 observer, not a trainer or an export command.
+
+The new plan inventory permits17 selected sources:14 existing context sources
+and the public test, instrumenter and newly executing test controller. The
+context retains its16-record/4096-byte cap; the first command-only unit still
+permits16 plan records. Oversize actual closures are refused, never truncated.
+The new observation profile is at most1MiB, depth8 and4096-byte strings; existing
+lifecycle/first-unit parser limits are unchanged. The test-side Fraction oracle
+now exposes all400 pre-state/prediction/loss/post-state values independently.
+
+Both admissions always return `LOCAL_DEVELOPMENT`, false producer/public/export
+flags and no evidence commit. The controller can lie: matching records are not
+honest backend, loaded-source attestation or public producer qualification.
+Development controllers own their selected processes, environment, temporary
+files and optional private evidence output; the pure core gains no ambient
+services or new application grant. Generation/effect analysis, confinement,
+new output-admission Warrant obligations, source/SAT/typecheck/general CWE proof,
+platform parity, merged-source/protected CI, evidence E, eleven-asset export,
+release roundtrip and Forme remain separate incomplete lanes. Existing19/4
+bounded models are unchanged and do not prove the new observer.
+
 
 ## Local model CI adoption candidate
 

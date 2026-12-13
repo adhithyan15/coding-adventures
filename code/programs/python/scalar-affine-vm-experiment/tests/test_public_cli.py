@@ -114,9 +114,9 @@ def _fraction_steps(steps: int) -> list[dict[str, object]]:
         derivative = 2 * residual
         weight -= learning_rate * derivative * x
         bias -= learning_rate * derivative
-        result.append({"prediction": prediction, "loss": residual * residual,
-                       "before_parameters": before,
-                       "after_parameters": {"weight": weight, "bias": bias}})
+        result.append(
+            {"prediction": prediction, "loss": residual * residual, "before_parameters": before, "after_parameters": {"weight": weight, "bias": bias}}
+        )
     return result
 
 
