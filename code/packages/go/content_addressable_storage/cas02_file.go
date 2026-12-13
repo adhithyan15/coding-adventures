@@ -114,6 +114,12 @@ func (b *FileBackend) namespaceDir(address Digest) (string, error) {
 // readFile returns the object bytes and whether the entry exists. Missing
 // entries report found=false with no error; anything else exceptional is
 // a typed refusal.
+//
+// The Lstat pre-check only classifies the fast paths (absent entry,
+// static non-file). Authority comes from the no-follow open plus the
+// fstat of the opened descriptor: a symlink swapped in after Lstat
+// refuses at open (ELOOP) instead of being followed, and a FIFO swapped
+// in opens non-blocking only to be refused as non-regular.
 func (b *FileBackend) readFile(path string) (data []byte, found bool, err error) {
 	info, err := os.Lstat(path)
 	if err != nil {
@@ -125,20 +131,41 @@ func (b *FileBackend) readFile(path string) (data []byte, found bool, err error)
 	if !info.Mode().IsRegular() {
 		return nil, false, &BackendError{Op: "read", Err: errors.New("object is not a regular file")}
 	}
-	file, err := os.Open(path)
+	file, err := openObjectFile(path)
 	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, false, nil
+		}
 		return nil, false, &BackendError{Op: "read", Err: fmt.Errorf("object open failed: %w", err)}
 	}
 	defer file.Close()
+	if info, err := file.Stat(); err != nil {
+		return nil, false, &BackendError{Op: "read", Err: fmt.Errorf("object stat failed: %w", err)}
+	} else if !info.Mode().IsRegular() {
+		return nil, false, &BackendError{Op: "read", Err: errors.New("object is not a regular file")}
+	}
 	var out bytes.Buffer
-	n, err := io.CopyN(&out, file, int64(b.maxBytes)+1)
+	n, err := io.CopyN(&out, file, readLimit(b.maxBytes))
 	if err != nil && !errors.Is(err, io.EOF) {
 		return nil, false, &BackendError{Op: "read", Err: fmt.Errorf("object read failed: %w", err)}
 	}
 	if n > int64(b.maxBytes) {
+		// Size is the witnessed capped count (max+1), not the true
+		// length: learning the true length would require an
+		// unbounded read, defeating the bound.
 		return nil, false, &ObjectTooLarge{Size: int(n), Max: b.maxBytes}
 	}
 	return out.Bytes(), true, nil
+}
+
+// readLimit is max+1 saturated so maxBytes=MaxInt cannot overflow the
+// copy bound into a silent empty read.
+func readLimit(maxBytes int) int64 {
+	const maxInt64 = int64(^uint64(0) >> 1)
+	if uint64(maxBytes) >= uint64(maxInt64) {
+		return maxInt64
+	}
+	return int64(maxBytes) + 1
 }
 
 // Read returns a copy of the stored bytes, *MissingObject for absent
