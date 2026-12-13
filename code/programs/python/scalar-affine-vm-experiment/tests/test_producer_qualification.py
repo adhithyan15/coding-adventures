@@ -45,3 +45,12 @@ class LocalProducerAdmissionTests(unittest.TestCase):
         out=json.loads(run_local_command_check(compact(plan),payloads,execute=execute))
         self.assertEqual(len(calls),1);self.assertEqual(out,{'format':'NN59-local-command-admission-v1','status':'LOCAL_DEVELOPMENT','publishable':False,'producer_qualified':False,'descriptor_admitted':False,'evidence_commit':None,'source_revision':plan['source_revision'],'command_id':plan['command']['command_id'],'payloads':plan['payloads']})
         self.assertEqual((plan,payloads),before)
+
+    def test_nested_observation_records_keep_the_ordered_schema(self):
+        plan,payloads=inputs()
+        for field in ('source_files','tool','test_origins'):
+            result=list(response(plan));observation=json.loads(result[0])
+            if field=='tool':observation[field]=dict(reversed(list(observation[field].items())))
+            else:observation[field][0]=dict(reversed(list(observation[field][0].items())))
+            result[0]=compact(observation)
+            with self.subTest(field=field),self.assertRaises(ValueError):run_local_command_check(compact(plan),payloads,execute=lambda raw,result=result:tuple(result))
