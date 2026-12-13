@@ -82,7 +82,9 @@ class LocalProducerAdmissionTests(unittest.TestCase):
             self.assertEqual(raw, compact(plan["command"]))
             return response(plan)
 
-        out = json.loads(run_local_command_check(compact(plan), payloads, execute=execute))
+        raw_out = run_local_command_check(compact(plan), payloads, execute=execute)
+        out = json.loads(raw_out)
+        self.assertEqual(raw_out, compact(out))
         self.assertEqual(len(calls), 1)
         self.assertEqual(
             out,
@@ -317,7 +319,14 @@ class LocalProducerAdmissionTests(unittest.TestCase):
             self.assertEqual(process.returncode, 0, process.stderr.decode(errors="replace"))
             ids = re.findall(r"^\w+ \((test_public_cli\.PublicLifecycleCliTests\.\w+)\) \.\.\. ok$", process.stderr.decode(), re.MULTILINE)
             observations.append(
-                {"actual_argv": actual_argv, "exit": process.returncode, "executed": ids, "scope": "LOCAL test command, not payload producer qualification"}
+                {
+                    "actual_argv": actual_argv,
+                    "exit": process.returncode,
+                    "executed": ids,
+                    "stdout_hex": process.stdout.hex(),
+                    "stderr_hex": process.stderr.hex(),
+                    "scope": "LOCAL test command, not payload producer qualification",
+                }
             )
             result = list(response(plan, ids=ids, stdout=process.stdout, stderr=process.stderr))
             doc = json.loads(result[0])
