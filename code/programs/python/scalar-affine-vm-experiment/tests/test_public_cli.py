@@ -171,6 +171,7 @@ class PublicLifecycleCliTests(unittest.TestCase):
         instrumented: bool = False,
         mutate_first_target: bool = False,
         mutate_forward_weight: bool = False,
+        mutate_first_update: bool = False,
     ) -> tuple[subprocess.CompletedProcess[str], list[dict[str, object]]]:
         env = _environment()
         step_log = self.root / f"steps-{len(list(self.root.glob('steps-*.json')))}.json"
@@ -183,6 +184,8 @@ class PublicLifecycleCliTests(unittest.TestCase):
             env["NN59_TEST_MUTATE_FIRST_TARGET"] = "1"
         if mutate_forward_weight:
             env["NN59_TEST_MUTATE_FORWARD_WEIGHT"] = "1"
+        if mutate_first_update:
+            env["NN59_TEST_MUTATE_FIRST_UPDATE"] = "1"
         command = (
             [sys.executable, str(TEST_ROOT / "instrumented_cli.py"), *argv]
             if instrumented
@@ -217,7 +220,7 @@ class PublicLifecycleCliTests(unittest.TestCase):
             f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}",
         )
 
-    def _train(self, run_id: str, *extra: str, instrumented: bool = False, mutant: bool = False):
+    def _train(self, run_id: str, *extra: str, instrumented: bool = False, mutant: bool = False, update_mutant: bool = False):
         args = [
             "train",
             "--run-root",
@@ -226,7 +229,7 @@ class PublicLifecycleCliTests(unittest.TestCase):
             _context(run_id),
             *extra,
         ]
-        return self._invoke(args, instrumented=instrumented, mutate_first_target=mutant)
+        return self._invoke(args, instrumented=instrumented, mutate_first_target=mutant, mutate_first_update=update_mutant)
 
     def test_train_resume_and_offline_inference_match_independent_oracles(self) -> None:
         full_result, calls = self._train("full-run", instrumented=True)
@@ -466,6 +469,17 @@ class PublicLifecycleCliTests(unittest.TestCase):
         self.assertNotAlmostEqual(
             mutant_state["parameters"]["bias"], float(expected_bias), delta=1e-12
         )
+
+
+    def test_wrong_vm_update_mutant_fails_independent_fraction_state_oracle(self) -> None:
+        result, calls = self._train("wrong-update", instrumented=True, update_mutant=True)
+        self._require_success(result, "wrong-update mutant train")
+        self.assertEqual(len(calls), 400)
+        self.assertAlmostEqual(calls[0]["after_parameters"]["weight"] - float(_fraction_state(1)[0]), 0.125, delta=1e-15)
+        actual = json.loads((self.run_root / "wrong-update" / "vm-state.json").read_bytes())
+        expected_weight, expected_bias = _fraction_state(400)
+        self.assertGreater(abs(actual["parameters"]["weight"] - float(expected_weight)), 1e-10)
+        self.assertGreater(abs(actual["parameters"]["bias"] - float(expected_bias)), 1e-10)
 
 
 if __name__ == "__main__":

@@ -18,6 +18,7 @@ original_step = neural_graph_vm.run_neural_bytecode_training_step
 original_forward = neural_graph_vm.run_neural_bytecode_forward
 mutate_first_target = os.environ.get("NN59_TEST_MUTATE_FIRST_TARGET") == "1"
 mutate_forward_weight = os.environ.get("NN59_TEST_MUTATE_FORWARD_WEIGHT") == "1"
+mutate_first_update = os.environ.get("NN59_TEST_MUTATE_FIRST_UPDATE") == "1"
 
 
 def record_step(*args: object, **kwargs: object) -> tuple[dict[str, float], object]:
@@ -26,6 +27,10 @@ def record_step(*args: object, **kwargs: object) -> tuple[dict[str, float], obje
         call_kwargs["target"] = 0.0
     previous_state = args[1]
     result, state = original_step(*args, **call_kwargs)
+    if mutate_first_update and call_kwargs.get("sample_index") == 0:
+        changed = dict(state.parameters)
+        changed["weight"] += 0.125
+        state = replace(state, parameters=changed)
     calls.append(
         {
             "sequence_id": call_kwargs.get("sequence_id"),

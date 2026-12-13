@@ -1,0 +1,19 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "python/scalar-affine-vm-experiment",
+  "capabilities": [
+    {"category":"fs","action":"read","target":"code/datasets/scalar-threshold-v1/rows.jsonl","justification":"The train and resume CLI modes read the one fixed bounded dataset fixture."},
+    {"category":"fs","action":"read","target":"code/programs/python/scalar-affine-vm-experiment/run-config.json","justification":"The train and resume CLI modes read the fixed bounded schedule and digest configuration."},
+    {"category":"fs","action":"read","target":"code/programs/python/scalar-affine-vm-experiment/graph.json","justification":"Training and inference validate the fixed four-node NN58 graph."},
+    {"category":"fs","action":"read","target":"runs/*/resume-checkpoint.json","justification":"Resume reads only the selected source run checkpoint."},
+    {"category":"fs","action":"read","target":"bundle/{graph.json,vm-state.json,inventory.json}","justification":"Offline inference reads the exact three bounded bundle files."},
+    {"category":"fs","action":"read","target":"inference-input.json","justification":"Offline inference reads the caller-selected bounded input artifact."},
+    {"category":"fs","action":"create","target":"runs/*","justification":"Train and resume exclusively create a new run directory."},
+    {"category":"fs","action":"create","target":"runs/*/{dataset.jsonl,run-config.json,graph.json,resume-checkpoint.json,instruction-trace.json,vm-state.json,inventory.json,inference-input.json,inference-output.json,run_receipt.json}","justification":"The run writes only its fixed allowlisted payload names with exclusive creation; the receipt is published last."},
+    {"category":"fs","action":"create","target":"inference-output-root/inference-output.json","justification":"Inference exclusively creates one bounded result artifact."},
+    {"category":"fs","action":"write","target":"runs/*/*","justification":"The CLI writes bytes into newly created files within one exclusive run directory."},
+    {"category":"fs","action":"write","target":"inference-output-root/inference-output.json","justification":"The CLI writes one newly created offline inference result."}
+  ],
+  "justification": "Only the CLI adapter performs bounded reads and create-only writes. Pure lifecycle logic consumes byte strings and narrow operation results; it does not use ambient filesystem, process, clock, network, or random services. This manifest declares needed access but is not an OS sandbox claim."
+}
