@@ -28,8 +28,9 @@ artifact or report. Keep behavior and capability evidence separately named.
 The record contains canonical JSON with input lengths/SHA-256 identities and
 no local paths. Capture streams bounded reads and refuses linked/special
 files, linked ancestors, oversized inputs and observed changes. Current host
-support requires POSIX descriptor-relative no-follow opens; Linux is the
-initial validation platform. No file is extracted, executed or written by
+support requires Linux descriptor-relative no-follow/O_PATH opens and trusted
+host-provided current-process procfs. Other platforms need separately qualified
+operations and explicitly refuse here. No file is extracted, executed or written by
 the tool. stdout redirection is the caller's responsibility.
 
 An identity match establishes equal bytes against the caller's expected
@@ -49,3 +50,15 @@ The portfolio-check shard also registers the regression suite for contracts
 CI. Negative cases include each input class being changed, invented approval
 fields, duplicate names/keys, noncanonical bytes, unsafe filesystem entries,
 size limits and changing input metadata.
+
+[VER35cu](../specs/VER35cu-pin-before-readable-open.md) strengthens the shared
+reader: pin a leaf with O_PATH, require regular type and one link, then read-open
+only that exact inode through the held `/proc/self/fd` directory. Follow only
+the fixed trusted kernel `self` directory magic link, avoiding numeric PID
+namespace assumptions; `fd` and every input ancestor/leaf remain no-follow.
+Check the pin/read identity and descriptor stability and close every FD on
+failure. A nonblocking readable open before fstat can already invoke a device;
+it is not a safe type probe. Directory ancestors remain no-follow; leaf helper
+names cannot contain traversal or separators. Existing bytes/caps/API/records
+are unchanged. Host/procfs control, immutable staging and unseen ABA/multi-file
+atomicity remain explicit trust limits. Also run `test_ver35_pinned_inputs.py`.
