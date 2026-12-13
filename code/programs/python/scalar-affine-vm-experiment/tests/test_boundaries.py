@@ -589,16 +589,17 @@ class InstalledInputBindingTests(unittest.TestCase):
     def _args(self, values):
         return argparse.Namespace(**dict(zip(("dataset_file", "config_file", "graph_file"), values, strict=True)))
 
-    def _argv(self, pairs):
-        return ["train", "--run-root", str(self.runs), "--context-json", _context().decode("utf-8"), "--checkpoint-at", "1", *pairs]
+    def _argv(self, pairs, mode="train"):
+        lifecycle_flags = ["--checkpoint-at", "1"] if mode == "train" else ["--source-run-id", "source"]
+        return [mode, "--run-root", str(self.runs), "--context-json", _context().decode("utf-8"), *lifecycle_flags, *pairs]
 
     def _flags(self, values):
         return [token for flag, value in zip(("--dataset-file", "--config-file", "--graph-file"), values, strict=True)
                 if value is not None for token in (flag, str(value))]
 
-    def _refuse(self, pairs, message, code=1):
+    def _refuse(self, pairs, message, code=1, mode="train"):
         with contextlib.redirect_stderr(io.StringIO()) as errors, self.assertRaises(SystemExit) as raised:
-            cli.main(self._argv(pairs))
+            cli.main(self._argv(pairs, mode))
         self.assertEqual(raised.exception.code, code)
         self.assertIn(message, errors.getvalue())
         self.assertEqual(list(self.runs.iterdir()), [])
@@ -668,3 +669,44 @@ class InstalledInputBindingTests(unittest.TestCase):
                 self.assertEqual(raised.exception.code, 1)
                 self.assertEqual(list(self.runs.iterdir()), [])
             self.paths[index].write_bytes(original)
+
+
+    def test_resume_presence_empty_and_duplicate_controls_before_checkpoint_reads(self):
+        for mask in range(1, 7):
+            values = [str(p) if mask & (1 << index) else None for index, p in enumerate(self.paths)]
+            with self.subTest(mask=mask), patch.object(cli, "_read_bounded", side_effect=AssertionError("must not read")):
+                self._refuse(self._flags(values), "must be supplied together", mode="resume")
+        for index, flag in enumerate(("--dataset-file", "--config-file", "--graph-file")):
+            values = [str(p) for p in self.paths]
+            values[index] = ""
+            with self.subTest(empty=index):
+                self._refuse(self._flags(values), "must not be empty", mode="resume")
+            with self.subTest(duplicate=index):
+                self._refuse([*self._flags(self.paths), flag, str(self.paths[index])], "may be supplied only once", 2, mode="resume")
+
+    def test_seeded_path_mapping_preserves_each_logical_selection(self):
+        rng = random.Random(2136701)
+        alphabet = "abcdef0123 _-é"
+        for case in range(128):
+            values = [str(self.root / ("selected-" + "".join(rng.choice(alphabet) for _ in range(rng.randrange(1, 48))))) for _ in range(3)]
+            with self.subTest(case=case), patch.object(cli, "_read_bounded", side_effect=AssertionError("selector must be pure")):
+                self.assertEqual(cli._training_paths(self._args(values)), tuple(Path(p) for p in values))
+
+    def test_selected_semantic_mutants_reach_existing_input_observer(self):
+        # Decoder, fixed task, graph and config checks each receive admitted
+        # selected bytes. These are semantic controls, unlike old unknown flags.
+        variants = [(0, b"{}\n", "dataset"), (1, b"{}", "config"), (2, b"{}", "graph"),
+                    (1, b'{"learning_rate":NaN}', "non-standard JSON number"), (2, b"\xff", "utf-8")]
+        for index, raw, marker in variants:
+            originals = [path.read_bytes() for path in self.paths]
+            self.paths[index].write_bytes(raw)
+            if index == 2:
+                # Bind the changed graph's digest so this control reaches graph
+                # parsing, rather than stopping at the earlier config crosslink.
+                config = json.loads(originals[1])
+                config["graph_sha256"] = hashlib.sha256(raw).hexdigest()
+                self.paths[1].write_bytes(core.compact_bytes(config))
+            with self.subTest(input=index, marker=marker):
+                self._refuse(self._flags(self.paths), marker)
+            for path, original in zip(self.paths, originals, strict=True):
+                path.write_bytes(original)

@@ -330,6 +330,17 @@ class PublicLifecycleCliTests(unittest.TestCase):
             self.assertEqual(call["x"], float(x))
             self.assertEqual(call["target"], float(target))
 
+        # Independently compare all six numeric fields per update: prediction,
+        # loss and before/after weight+bias. Expected values come only from the
+        # fixed Fraction recurrence, never VM/TrainingRun output.
+        for index, (call, expected) in enumerate(zip(calls, _fraction_steps(400), strict=True)):
+            with self.subTest(fraction_step=index):
+                for field in ("prediction", "loss"):
+                    self.assertAlmostEqual(call[field], float(expected[field]), delta=1e-12)
+                for state_field in ("before_parameters", "after_parameters"):
+                    for parameter in ("weight", "bias"):
+                        self.assertAlmostEqual(call[state_field][parameter], float(expected[state_field][parameter]), delta=1e-12)
+
         checkpoint_result, _ = self._train("checkpoint-137", "--checkpoint-at", "137")
         self._require_success(checkpoint_result, "train --checkpoint-at 137")
         source_dir = self.run_root / "checkpoint-137"
