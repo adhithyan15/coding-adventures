@@ -4,6 +4,8 @@ All notable changes to this package are documented here.
 
 ## [0.2.0] - Unreleased
 
+- **VER04w slice 2:** a test shows a `profile hardware` document is refused with W0809 (lane rust-parse) by the entry points this tool uses.
+
 ### Changed (VOS-040c, VOS31 section 10)
 
 - `vos.toml` is read by the kit's shared parser (`vos-shape-check`, new path dependency), replacing

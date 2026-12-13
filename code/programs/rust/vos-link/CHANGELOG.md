@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **VER04w slice 2:** `warrant_type` renders `TypeExpr::Bits` (the match is exhaustive); a test shows a `profile hardware` document is refused with W0809 before it reaches the linker.
 - **VOS-D189:** CC11 recognizes only a checked natural `(Out, Impl)` successor as eligible for `tuple1-field-flip-last`; it requires the exact fault and a contract-owned exhaustive claim with `attack=<same operation>`. The legacy successor census and `field-flip-last` rule remain unchanged for every other successor shape.
 - **VOS-D171b foundation:** add a library API that validates D171a once, derives checked role metadata and a bounded Rust-token view from the same snapshot bytes, and captures sibling contract metadata through the bounded path reader. Dependency digests are fingerprinted. No CLI command or evidence-manifest wire change is added.
 - **VOS-D171b dependency admission:** the same pure GD05 implementation-kind, contract, and obligation checks now validate both `inputs::load` and captured adapter metadata. Cargo identity checks retain table-header syntax, require unique package/direct-dependency fields, and refuse `[[package]]` or array-table dependency lookalikes. Windows filesystem reads now refuse reparse points and open files with `FILE_FLAG_OPEN_REPARSE_POINT`; a native junction regression guards the captured-contract path.

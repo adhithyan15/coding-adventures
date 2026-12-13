@@ -782,7 +782,7 @@ layers:
    /// hardware document; this one accepts it.
    pub fn parse_hardware_document(..) -> Result<WarrantFile<'_>, ParserError>;
    /// checker.rs
-   pub fn check_hardware(file: &WarrantFile<'_>) -> Result<CheckedWarrantModule, CheckError>;
+   pub fn check_hardware(file: &WarrantFile<'_>) -> Result<CheckedWarrantModule, CheckerError>;
    /// codegen.rs: Evaluator::new returns W0809 (lane "rust-eval").
    pub fn Evaluator::new_hardware(file: &WarrantFile<'_>, limits: CodegenLimits) -> Evaluator<'_>;
    ```
@@ -852,7 +852,7 @@ points directly, and are not in the table above:
 | Crate | Call sites (from reading) | After this work |
 |---|---|---|
 | `vos-model-sat` | `src/oracle.rs`: `parse_document` (~248), `check_warrant` (~371), `Evaluator::new` (~323); wildcard `_ => EvalValue::U8(bits as u8)` (~265) | the ordinary entries return W0809 for a hardware document, which the crate reports as its existing load error; no code change needed |
-| `vos-link` | `src/contract_check.rs`: `parse_document` (~370), `check_warrant` (~377, ~385), `Evaluator::new` (~424) | same |
+| `vos-link` | `src/contract_check.rs`: `parse_document` (~370), `check_warrant` (~377, ~385), `Evaluator::new` (~424) | same for the entry points; but `src/enums.rs` `warrant_type` matches `TypeExpr` exhaustively, so slice 2 added a `Bits` arm (implementation note: this was a code change) |
 
 The other six either wrap the ordinary entries or never see a document the
 user supplies; slice 2 confirms each (acceptance criteria). Downstream crates
