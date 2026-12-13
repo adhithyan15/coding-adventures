@@ -1091,7 +1091,8 @@ fn the_port_budget_the_solve_budget_and_the_netlist_budget_are_hw01() {
     let p = ToyParts::good();
     let r = p.refinement();
     let claim = Claim::refine(REFINE, &r, INV, RESET2);
-    // Output ports (the toy has three).
+    // Input ports (the toy has three: clk, rst, rom), bounded by the same limit as the
+    // output ports and checked first.
     let e = prove(
         &claim,
         &net,
@@ -1102,7 +1103,27 @@ fn the_port_budget_the_solve_budget_and_the_netlist_budget_are_hw01() {
     )
     .unwrap_err();
     assert_eq!(e.code(), Some(Code::Hw01), "{e}");
-    assert!(e.to_string().contains("output ports"), "{e}");
+    assert!(
+        e.to_string().contains("3 input ports, over the limit 2"),
+        "{e}"
+    );
+    // Output ports: the `DbgOutput` toy has three inputs but four outputs (the extra `dbg`),
+    // so a limit of 3 passes the input bound and trips the output bound.
+    let dbg = toy_cpu(ToyNet::DbgOutput);
+    let e = prove(
+        &claim,
+        &dbg,
+        &Limits {
+            max_refine_ports: 3,
+            ..Limits::default()
+        },
+    )
+    .unwrap_err();
+    assert_eq!(e.code(), Some(Code::Hw01), "{e}");
+    assert!(
+        e.to_string().contains("4 output ports, over the limit 3"),
+        "{e}"
+    );
     // The aggregate number of solves, refused before the first one.
     let e = prove(
         &claim,
