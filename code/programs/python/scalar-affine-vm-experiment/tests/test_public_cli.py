@@ -105,7 +105,7 @@ def _context(run_id: str, profile: InstalledCliProfile | None = None) -> str:
 
 
 def _environment() -> dict[str, str]:
-    env = os.environ.copy()
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
     source_paths = (
         APP_ROOT / "src",
         REPO_ROOT / "code/packages/python/neural-graph-vm/src",
@@ -236,6 +236,8 @@ class PublicLifecycleCliTests(unittest.TestCase):
         compile_log = self.root / f"compiles-{len(list(self.root.glob('compiles-*.json')))}.json"
         env["NN59_TEST_FORWARD_LOG"] = str(forward_log)
         env["NN59_TEST_COMPILE_LOG"] = str(compile_log)
+        origin_log = self.root / f"origins-{len(self.physical_invocations)}.json"
+        env["NN59_TEST_ORIGIN_LOG"] = str(origin_log)
         if mutate_first_target:
             env["NN59_TEST_MUTATE_FIRST_TARGET"] = "1"
         if mutate_forward_weight:
@@ -262,6 +264,7 @@ class PublicLifecycleCliTests(unittest.TestCase):
             "argv": command, "cwd": str(REPO_ROOT if profile is None else profile.cwd), "env": env,
             "returncode": result.returncode, "stdout": result.stdout, "stderr": result.stderr,
             "steps": calls, "forwards": self.last_forwards, "compilations": self.last_compilations,
+            "module_origins": json.loads(origin_log.read_text(encoding="utf-8")) if origin_log.exists() else [],
         })
         return result, calls
 

@@ -137,9 +137,12 @@ explicit unsupported gaps. Capability tests exercise actual adapter denials
 and mode reads; they do not fill those gaps.
 
 From this package directory, the BUILD recipe runs all Python tests. For
-local verification with pinned tools:
+local verification with pinned tools. The two local admission integrations
+require the controller to supply the exact source revision; export it before
+the source suite (it remains a supplied identity, not source attestation):
 
 ```sh
+export NN59_LOCAL_SOURCE_REVISION="$(git rev-parse HEAD)"
 PYTHONPATH=src:../../../../code/packages/python/neural-graph-vm/src:../../../../code/packages/python/neural-network/src:../../../../code/packages/python/multi-directed-graph/src python3 -m unittest discover -s tests -p 'test_*.py'
 uv tool run --from ruff==0.17.7 ruff check src tests
 PYTHONPATH=src:../../../../code/packages/python/neural-graph-vm/src:../../../../code/packages/python/neural-network/src:../../../../code/packages/python/multi-directed-graph/src uv tool run --from coverage==7.10.7 coverage run --branch --source=scalar_affine_vm_experiment -m unittest discover -s tests -p 'test_*.py'

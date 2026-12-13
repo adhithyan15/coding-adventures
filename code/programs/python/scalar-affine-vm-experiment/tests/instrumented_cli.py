@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import runpy
+import sys
 from dataclasses import replace
 from pathlib import Path
 
@@ -100,6 +102,18 @@ try:
 except SystemExit as exc:
     exit_code = exc.code if isinstance(exc.code, int) else 0
 finally:
+    # Trusted test instrumentation records actual loaded paths and bytes. This
+    # observes the selected process; it is not adversarial source attestation.
+    origin_log = os.environ.get("NN59_TEST_ORIGIN_LOG")
+    if origin_log:
+        names = ("scalar_affine_vm_experiment", "neural_graph_vm", "neural_network", "multi_directed_graph")
+        origins = []
+        for name, module in sorted(sys.modules.items()):
+            if any(name == prefix or name.startswith(prefix + ".") for prefix in names):
+                filename = getattr(module, "__file__", None)
+                if filename is not None:
+                    origins.append({"module": name, "file": filename, "sha256": hashlib.sha256(Path(filename).read_bytes()).hexdigest()})
+        Path(origin_log).write_text(json.dumps(origins, separators=(",", ":")), encoding="utf-8")
     step_log = os.environ.get("NN59_TEST_STEP_LOG")
     if step_log:
         Path(step_log).write_text(
