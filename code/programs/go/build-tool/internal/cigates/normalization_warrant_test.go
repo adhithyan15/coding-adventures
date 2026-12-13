@@ -17,7 +17,7 @@ func TestNormalizationWarrantModelSelection(t *testing.T) {
 		"code/programs/go/build-tool/internal/cigates/normalization_warrant_test.go",
 	} {
 		t.Run(path, func(t *testing.T) {
-			if !mustEvaluate(t, reg, nil, []string{path}, false)[gate] {
+			if !mustEvaluate(t, reg, map[string]bool{}, []string{path}, false)[gate] {
 				t.Fatal("normalization consumed input omitted the required model check")
 			}
 		})
@@ -27,7 +27,7 @@ func TestNormalizationWarrantModelSelection(t *testing.T) {
 		"code/packages/python/ml-framework-torch/tools/check_normalization_models.mjs.bak",
 		"code/packages/python/ml-framework-torch/ml_framework_torch_normalization.warrant.draft",
 	} {
-		if mustEvaluate(t, reg, nil, []string{path}, false)[gate] {
+		if mustEvaluate(t, reg, map[string]bool{}, []string{path}, false)[gate] {
 			t.Fatalf("unconsumed source or backup selected the model check: %s", path)
 		}
 	}
