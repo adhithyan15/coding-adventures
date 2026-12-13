@@ -1,0 +1,6 @@
+{
+  "description": "VER35bn pure instrumented native framing: unchanged ordinary aggregate limits, separately bounded nonempty opaque profile, encoded preallocation/canonical base64 controls and immutable unqualified state; no case selection or receipt authority.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_coverage_frame.py"]
+  ]
+}
