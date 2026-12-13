@@ -152,5 +152,6 @@ describe("first-paint byte budget", () => {
 
   it("drops the generator comment and template indentation", () => {
     expect(compactMarkup("<a>\n  <!-- x -->\n  <b>t</b>\n</a>")).toBe("<a>\n<b>t</b>\n</a>");
+    expect(compactMarkup("<a><!-<!--x-->-y--><b>t</b></a>")).toBe("<a><b>t</b></a>");
   });
 });
