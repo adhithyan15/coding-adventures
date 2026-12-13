@@ -1,0 +1,8 @@
+cargo fmt --package ingot4-isa -- --check
+cargo clippy --locked -p ingot4-isa --all-targets -- -D warnings
+set RUSTDOCFLAGS=-D warnings&& cargo doc --locked -p ingot4-isa --no-deps
+cargo test --locked -q -p ingot4-isa --release
+cargo run --locked -q -p coding_adventures_ca_capability_analyzer -- --dir .
+cargo run --locked -q -p coding_adventures_ca_capability_analyzer -- --dir . --check-module
+cargo run --locked -q -p coding_adventures_ca_capability_analyzer -- --dir . --emit-cert effect_certificate.json
+cargo run --locked -q -p coding_adventures_ca_capability_analyzer -- --dir . --verify-cert effect_certificate.json
