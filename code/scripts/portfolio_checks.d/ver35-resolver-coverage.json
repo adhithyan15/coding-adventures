@@ -1,0 +1,6 @@
+{
+  "description": "VER35cg thirty-eight closed instrumented resolver peers: nine production IDs, complete fixed root/module/synthetic-denied source plans, exact ordinary output/argv/tools, separate opaque profiles and cleanup; no measurement.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_resolver_coverage.py"]
+  ]
+}
