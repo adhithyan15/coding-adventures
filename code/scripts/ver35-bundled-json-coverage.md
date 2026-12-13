@@ -47,6 +47,14 @@ unchanged controller/native sources and independently absent27 owned images.
 Keep detailed runtime/tool/profile evidence private. Expected counts are design
 obligations, not claims that an actual run passed.
 
+Historical comparisons must distinguish structured metadata's JSON wire shape
+from evidence bytes: a native projection's in-memory tuple becomes a JSON list.
+Re-admit saved frames and compare typed wire metadata while keeping every raw
+stream, status, length, hash and artifact byte exact. Preserve a failed observer
+and its unvalidated result; a separate read-only validator needs mutation
+controls and complete source/data/cleanup checks before the hold can clear.
+That representation correction never permits normalizing native/report bytes.
+
 Scope is the original ten statement fixtures only. Other scopes stay separate.
 JSON and LCOV share CoverageMapping: agreement is common-producer data consistency,
 not independent mapping-universe completeness #21303 or authenticated origin.
