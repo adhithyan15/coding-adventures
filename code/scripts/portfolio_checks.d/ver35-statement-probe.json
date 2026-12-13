@@ -1,0 +1,6 @@
+{
+  "description": "VER35cx owned bundled statement controls: source/native/build/case/catalog re-admission, own nested import policy, real pointer/direct-intrinsic and opaque SDK wrapper witnesses, structured source refusal and lifecycle controls. Fixture-only feature scope; no effect/native-coverage/eligibility claim.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_statement_probe.py"]
+  ]
+}
