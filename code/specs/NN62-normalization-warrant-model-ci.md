@@ -98,3 +98,32 @@ local dependency/foundation and predecessor commits. Any already-public model st
 selectors must be semantically unioned with this adoption; they must never be
 dropped by promotion. Requalification and independent exact-head review are
 required after composition or rebasing.
+
+## Hosted Python dependency-policy repair
+
+The contracts lane must satisfy both central Python hashed constraints and the
+trusted monotone Python-tool inventory. Adding an unregistered YAML parser to
+its bootstrap is not permitted merely by editing a local allowlist; the trusted
+base forbids growth. The observed missing `pyyaml` pin and resolver suggestion
+of6.0.4 are a missing-name symptom, not a requirement to upgrade the declared
+6.0.3 parser. Preserve the existing approved jsonschema4.26.0 bootstrap version,
+all central gates and unrelated dependency pins.
+
+Retain actual pin-completeness and monotone-tool-policy failures against complete
+measured real tracked inputs before repair. Replace the normalization CI
+observer's PyYAML use with the existing standard-library job/step helpers and a
+small closed named-step/plain-command profile. Restore the jsonschema-only
+bootstrap instead of adding a new third-party name, widening a trusted allowlist,
+blindly regenerating unrelated constraints or claiming whole-YAML parsing.
+
+Owned normalization steps remain unique, ordered, unconditional and exactly
+bound to their commands and sole current-job compiler environment. Preserve all
+existing Torch/compiler/model steps, selector inputs, activation and independent
+required observers. Reject missing/duplicate/renamed/conditional/masked/quoted/
+escaped/merge/alias/unexpected owned fields, wrong command/cwd/compiler/env and
+unreviewed scalar forms. Valid independent named model steps may coexist. The
+registered observer must import/run using only the declared standard library
+and repository helpers; no ambient parser fallback. These bounded text profiles
+and controlled failure propagation are not a general YAML/shell engine or a
+whole-workflow/source/CWE proof. Runtime, model, compiler and numerical evidence
+retain their unchanged exact-input scope.
