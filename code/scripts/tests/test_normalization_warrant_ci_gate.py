@@ -21,6 +21,7 @@ INPUTS = (
     'code/specs/NN60-torch-normalization-autograd.md',
     'code/specs/NN62-normalization-warrant-model-ci.md',
     'code/scripts/tests/test_normalization_warrant_ci_gate.py',
+    'code/scripts/portfolio_checks.d/normalization-warrant-ci.json',
     'code/programs/go/build-tool/internal/cigates/normalization_warrant_test.go',
 )
 
