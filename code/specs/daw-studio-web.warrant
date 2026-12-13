@@ -1,0 +1,89 @@
+-- DAW07 / VER04h -- TypeScript Browser Studio Host Safety Contracts.
+--
+-- Warrant v1 specification for typescript/daw-studio-web.
+-- Covers bounded AudioWorklet block frames, offline WAV bounce validation,
+-- bounded project serialization (CWE-400 / CWE-674), and safe identifier byte
+-- validation (CWE-20 / CWE-22 / CWE-1321).
+
+warrant daw_studio_web v1
+  error WebHostError = INVALID_PARAMETER | LIMIT_EXCEEDED | JSON_SYNTAX | JSON_DEPTH | PROTOTYPE_KEY | INVALID_FORMAT
+
+  model valid_worklet_frames(frames: U64) -> Bool = frames >= 1u64 and frames <= 65536u64
+  model valid_wav_rate(sr: U64) -> Bool = sr >= 8000u64 and sr <= 192000u64
+  model valid_project_bytes(byte_len: U64) -> Bool = byte_len >= 2u64 and byte_len <= 4194304u64
+  model valid_json_depth(depth: U64) -> Bool = depth >= 1u64 and depth <= 32u64
+  model is_safe_ident_byte(b: Nat) -> Bool = (b >= 48 and b <= 57) or (b >= 65 and b <= 90) or (b >= 97 and b <= 122) or b == 45 or b == 95
+
+  op validate_worklet_frames(frames: U64) -> Result<U64, WebHostError>
+  op validate_wav_bounce_params(sr: U64, secs: U64) -> Result<U64, WebHostError>
+  op validate_project_bytes(byte_len: U64) -> Result<U64, WebHostError>
+  op validate_json_depth(depth: U64) -> Result<U64, WebHostError>
+  op validate_ident_byte(b: Nat | b <= 255) -> Result<Bool, WebHostError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels validate_worklet_frames:
+    frames public
+  labels validate_wav_bounce_params:
+    sr public
+    secs public
+  labels validate_project_bytes:
+    byte_len public
+  labels validate_json_depth:
+    depth public
+  labels validate_ident_byte:
+    b public
+
+  input validate_worklet_frames.frames:
+    hostile
+    rejects frames == 0u64 or frames > 65536u64 with WebHostError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_wav_bounce_params.sr:
+    hostile
+    ensures no_panic, terminates
+  input validate_wav_bounce_params.secs:
+    hostile
+    ensures no_panic, terminates
+
+  input validate_project_bytes.byte_len:
+    hostile
+    rejects byte_len < 2u64 or byte_len > 4194304u64 with WebHostError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_json_depth.depth:
+    hostile
+    rejects depth == 0u64 or depth > 32u64 with WebHostError.JSON_DEPTH
+    ensures no_panic, terminates
+
+  input validate_ident_byte.b:
+    hostile
+    ensures no_panic, terminates
+
+  bound validate_worklet_frames:
+    steps <= 64
+    depth <= 4
+  bound validate_wav_bounce_params:
+    steps <= 64
+    depth <= 4
+  bound validate_project_bytes:
+    steps <= 64
+    depth <= 4
+  bound validate_json_depth:
+    steps <= 64
+    depth <= 4
+  bound validate_ident_byte:
+    steps <= 64
+    depth <= 4
+
+  example accept_128_frames:
+    validate_worklet_frames(128u64) == Ok(128u64)
+  example reject_frames_zero:
+    validate_worklet_frames(0u64) == Err(WebHostError.LIMIT_EXCEEDED)
+  example reject_wav_384k:
+    validate_wav_bounce_params(384000u64, 1u64) == Err(WebHostError.INVALID_FORMAT)
+  example accept_ident_underscore:
+    validate_ident_byte(95) == Ok(true)

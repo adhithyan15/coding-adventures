@@ -1,0 +1,139 @@
+-- DAW07 / VER04h -- Pure Studio Session Engine & Bounded JSON Project Contracts.
+--
+-- Warrant v1 specification for rust/daw-studio-engine.
+-- Covers bounded studio limits (CWE-400), iterative JSON depth/size limits
+-- (CWE-674 / CWE-835), identifier byte hygiene (CWE-20 / CWE-22 / CWE-1321),
+-- and deterministic WAV bounce sample budget arithmetic (CWE-190 / CWE-369).
+
+warrant daw_studio_engine v1
+  error StudioError = INVALID_PARAMETER | LIMIT_EXCEEDED | JSON_SYNTAX | JSON_DEPTH | JSON_PROTOTYPE_KEY | NON_FINITE | ARITHMETIC_OVERFLOW
+
+  model valid_sample_rate(sr: U64) -> Bool = sr >= 8000u64 and sr <= 384000u64
+  model valid_track_count(tracks: U64) -> Bool = tracks <= 64u64
+  model valid_clip_count(clips: U64) -> Bool = clips <= 4096u64
+  model valid_block_frames(frames: U64) -> Bool = frames >= 1u64 and frames <= 65536u64
+  model valid_bounce_seconds(secs: U64) -> Bool = secs >= 1u64 and secs <= 600u64
+  model valid_project_bytes(byte_len: U64) -> Bool = byte_len >= 2u64 and byte_len <= 4194304u64
+  model valid_json_depth(depth: U64) -> Bool = depth >= 1u64 and depth <= 32u64
+  model valid_midi_note(note: Nat) -> Bool = note <= 127
+  model is_safe_ident_byte(b: Nat) -> Bool = (b >= 48 and b <= 57) or (b >= 65 and b <= 90) or (b >= 97 and b <= 122) or b == 45 or b == 95
+  model bounce_samples_int(sr: U64, secs: U64) -> Int = to_nat(sr) * to_nat(secs) * 2
+
+  op validate_sample_rate(sr: U64) -> Result<U64, StudioError>
+  op validate_track_count(tracks: U64) -> Result<U64, StudioError>
+  op validate_clip_count(clips: U64) -> Result<U64, StudioError>
+  op validate_block_frames(frames: U64) -> Result<U64, StudioError>
+  op validate_bounce_budget(sr: U64, secs: U64) -> Result<U64, StudioError>
+  op validate_project_bytes(byte_len: U64) -> Result<U64, StudioError>
+  op validate_json_depth(depth: U64) -> Result<U64, StudioError>
+  op validate_midi_note(note: Nat | note <= 255) -> Result<Bool, StudioError>
+  op validate_ident_byte(b: Nat | b <= 255) -> Result<Bool, StudioError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels validate_sample_rate:
+    sr public
+  labels validate_track_count:
+    tracks public
+  labels validate_clip_count:
+    clips public
+  labels validate_block_frames:
+    frames public
+  labels validate_bounce_budget:
+    sr public
+    secs public
+  labels validate_project_bytes:
+    byte_len public
+  labels validate_json_depth:
+    depth public
+  labels validate_midi_note:
+    note public
+  labels validate_ident_byte:
+    b public
+
+  input validate_sample_rate.sr:
+    hostile
+    rejects sr < 8000u64 or sr > 384000u64 with StudioError.INVALID_PARAMETER
+    ensures no_panic, terminates
+
+  input validate_track_count.tracks:
+    hostile
+    rejects tracks > 64u64 with StudioError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_clip_count.clips:
+    hostile
+    rejects clips > 4096u64 with StudioError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_block_frames.frames:
+    hostile
+    rejects frames == 0u64 or frames > 65536u64 with StudioError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_bounce_budget.sr:
+    hostile
+    ensures no_panic, terminates
+  input validate_bounce_budget.secs:
+    hostile
+    ensures no_panic, terminates
+
+  input validate_project_bytes.byte_len:
+    hostile
+    rejects byte_len < 2u64 or byte_len > 4194304u64 with StudioError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_json_depth.depth:
+    hostile
+    rejects depth == 0u64 or depth > 32u64 with StudioError.JSON_DEPTH
+    ensures no_panic, terminates
+
+  input validate_midi_note.note:
+    hostile
+    ensures no_panic, terminates
+
+  input validate_ident_byte.b:
+    hostile
+    ensures no_panic, terminates
+
+  bound validate_sample_rate:
+    steps <= 64
+    depth <= 4
+  bound validate_track_count:
+    steps <= 64
+    depth <= 4
+  bound validate_clip_count:
+    steps <= 64
+    depth <= 4
+  bound validate_block_frames:
+    steps <= 64
+    depth <= 4
+  bound validate_bounce_budget:
+    steps <= 64
+    depth <= 4
+  bound validate_project_bytes:
+    steps <= 64
+    depth <= 4
+  bound validate_json_depth:
+    steps <= 64
+    depth <= 4
+  bound validate_midi_note:
+    steps <= 64
+    depth <= 4
+  bound validate_ident_byte:
+    steps <= 64
+    depth <= 4
+
+  example valid_48k:
+    validate_sample_rate(48000u64) == Ok(48000u64)
+  example reject_track_65:
+    validate_track_count(65u64) == Err(StudioError.LIMIT_EXCEEDED)
+  example reject_depth_33:
+    validate_json_depth(33u64) == Err(StudioError.JSON_DEPTH)
+  example valid_ident_a:
+    validate_ident_byte(97) == Ok(true)
+  example reject_ident_dot:
+    validate_ident_byte(46) == Err(StudioError.INVALID_PARAMETER)
