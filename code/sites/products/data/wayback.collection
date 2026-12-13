@@ -17,6 +17,21 @@
           "title": null,
           "entries": [
             {
+              "id": "turing-machine",
+              "name": "Turing's universal machine",
+              "year": "1936",
+              "yearSource": "code/learning/papers/1936-01-turing-computable-numbers.md",
+              "what": "A finite-state machine over a paper tape that can run any machine described as data; the 1936 universal machine is the stored program before any computer existed.",
+              "status": "Research",
+              "sources": [
+                "code/learning/papers/1936-01-turing-computable-numbers.md"
+              ],
+              "spec": null,
+              "demo": null,
+              "product": null,
+              "note": null
+            },
+            {
               "id": "eniac",
               "name": "ENIAC",
               "year": "1945",
