@@ -151,6 +151,25 @@ class MetadataConsumerSplitTests(unittest.TestCase):
                 finally:
                     self.contracts = original
 
+    def test_portfolio_assurance_activation_oracle_rejects_altered_invocations(self) -> None:
+        # Exercise the independent observer, not the omitted suite's self-check.
+        original = self.contracts
+        invocation = "          python3 -m unittest discover -s code/scripts/tests -p 'test_portfolio_checks.py'\n"
+        self.assertEqual(original.count(invocation), 1)
+        for label, altered in (
+            ("missing", original.replace(invocation, "")),
+            ("masked", original.replace(invocation, invocation.rstrip() + " || true\n")),
+            ("valid redirect", original.replace(invocation,
+                invocation.replace("test_portfolio_checks.py", "test_nn58_warrant_ci_gate.py"))),
+        ):
+            with self.subTest(case=label):
+                self.contracts = altered
+                try:
+                    with self.assertRaises(AssertionError):
+                        self.test_original_metadata_job_keeps_its_full_tree_and_other_checks()
+                finally:
+                    self.contracts = original
+
     def test_moved_step_commands_and_cgroup_lifecycle_remain_intact(self) -> None:
         adj = step(self.consumer, "Verify ADJ stdlib contracts")
         conformance = step(self.consumer, "Verify build-tool conformance corpus")
