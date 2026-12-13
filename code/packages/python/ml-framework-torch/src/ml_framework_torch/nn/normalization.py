@@ -42,6 +42,7 @@ on batch size and works the same in training and evaluation.
 from __future__ import annotations
 
 import math
+from numbers import Real
 
 from ml_framework_core import Function, Parameter, Tensor
 
@@ -210,6 +211,21 @@ class _LayerNormFunction(Function):
         )
 
 
+def _validate_eps(eps: float) -> None:
+    if (
+        isinstance(eps, bool)
+        or not isinstance(eps, Real)
+        or not math.isfinite(eps)
+        or eps <= 0
+    ):
+        raise ValueError("eps must be a finite positive real number")
+
+
+def _validate_dimension(value: int, name: str) -> None:
+    if type(value) is not int or value <= 0:
+        raise ValueError(f"{name} must be a positive integer")
+
+
 class BatchNorm1d(Module):
     """Batch Normalization over a 1-D input (batch of feature vectors).
 
@@ -238,6 +254,15 @@ class BatchNorm1d(Module):
         momentum: float = 0.1,
     ) -> None:
         super().__init__()
+        _validate_dimension(num_features, "num_features")
+        _validate_eps(eps)
+        if (
+            isinstance(momentum, bool)
+            or not isinstance(momentum, Real)
+            or not math.isfinite(momentum)
+            or not 0 <= momentum <= 1
+        ):
+            raise ValueError("momentum must be a finite real number in [0, 1]")
         object.__setattr__(self, "num_features", num_features)
         object.__setattr__(self, "eps", eps)
         object.__setattr__(self, "momentum", momentum)
@@ -273,6 +298,8 @@ class BatchNorm1d(Module):
             )
 
         batch_size, features = x.shape
+        if batch_size == 0:
+            raise ValueError("BatchNorm1d does not accept an empty batch")
         if features != self.num_features:
             raise ValueError(f"Expected {self.num_features} features, got {features}")
 
@@ -358,6 +385,8 @@ class LayerNorm(Module):
         eps: float = 1e-5,
     ) -> None:
         super().__init__()
+        _validate_dimension(normalized_shape, "normalized_shape")
+        _validate_eps(eps)
         object.__setattr__(self, "normalized_shape", normalized_shape)
         object.__setattr__(self, "eps", eps)
 
@@ -378,6 +407,8 @@ class LayerNorm(Module):
             raise ValueError(f"LayerNorm expects 2-D input, got {x.ndim}-D")
 
         batch_size, features = x.shape
+        if batch_size == 0:
+            raise ValueError("LayerNorm does not accept an empty batch")
         if features != self.normalized_shape:
             raise ValueError(
                 f"Expected {self.normalized_shape} features, got {features}"
