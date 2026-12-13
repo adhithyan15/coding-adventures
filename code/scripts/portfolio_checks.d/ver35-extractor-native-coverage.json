@@ -1,0 +1,6 @@
+{
+  "description": "VER35dp fifty-one owned statement/loader/resolver/extractor profiles: exact original native/build/own-packet and error-strength context, real aggregate bounds, fixed isolated LLVM processing and independent normalized two-source metrics; no closure/origin/capability authority.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_extractor_native_coverage.py"]
+  ]
+}
