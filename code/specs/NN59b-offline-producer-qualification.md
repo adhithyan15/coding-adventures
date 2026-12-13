@@ -371,3 +371,111 @@ flags or isolation prefixes to fit it, widen its caps, or call the installed
 profile admitted by v1. A later installed admission variant needs its own spec
 and RED. This increment has no public producer, descriptor, evidence E, release,
 Forme, source/SAT, general CWE or hardware claim; public gates remain separate.
+
+## Installed captured-output admission (LOCAL, separately versioned)
+
+Extend only `run_local_producer_output_check` with an explicit installed branch.
+Its formats are `NN59-local-installed-output-plan-v1`,
+`NN59-local-installed-output-observation-v1` and
+`NN59-local-installed-output-admission-v1`. Old output-v1 keeps all its exact
+keys, commands, formats, caps and result. Never strip installed argv, convert it
+to old argv, or invoke old command admission as a substitute. Both branches
+reuse the same post-profile payload/step/checkpoint/metrics/inference checks.
+The capture callback still receives the admitted immutable plan once and returns
+exactly `(observation_raw, files, checkpoint137_raw, resumed_files, infer_raw)`.
+
+The new plan has exact ordered keys `format, mode, source_revision, source_files,
+tool, context, inputs, test_origins, commands, installed`. Existing source/tool/
+context/input contracts apply: context at most16 records/4096 bytes, selected
+source inventory at most17. Retain all sources by extending existing modules.
+Installed test origins are the three existing `TESTS` IDs (each bound to the
+same public-test source hash), then instrumenter and controller, exactly five.
+
+`installed` has exact ordered keys `format, executable, cwd, site_root,
+instrumenter, log_root, input_files, artifact_manifest_sha256,
+qualification_sha256`. Its format is `NN59-installed-zip-profile-v1`, selecting
+only the already exercised source-built CPython3.13.17 ZIP-wheel profile
+(`tool.version`3.13.17, ABI`cpython-313`, platform`linux`). Physical paths are
+nonempty absolute POSIX data strings at most4096 UTF-8 bytes, without empty,
+`.` or `..` components; no library acquires filesystem authority. Input files
+are exactly three ordered `{name, path}` records in logical-name order
+`dataset.jsonl, graph.json, run-config.json`. Digests are nonzero SHA-256.
+
+Primary command identity records have exact ordered keys `command_id, test_id,
+purpose, argv, cwd, env`. Five primary IDs stay full/checkpoint/prefix/resume/infer.
+Each binds the positive test ID and its unique stable purpose respectively
+`train-full-run`, `train-checkpoint-137`, `train-prefix-137`,
+`resume-resumed-run`, `infer-exact-asset-infer`. Selection is by `(test_id,purpose)`,
+never historical index7. Every primary reference occurs once. Run paths are
+`log_root/runs`; inference reads that full-run's exact accepted
+`inference-input.json` (`test-neg-4/-4`, `test-pos-4/+4`) into one newly executed
+`log_root/exact-asset-infer`. The existing test's ±3 probes and mutation/denial
+commands are sidecars, never the admitted infer.
+
+Expected argv is the complete selected executable, `-B`, `-I`, then the exact
+tracked instrumenter file for full/prefix/resume/infer, or `-m`,
+`scalar_affine_vm_experiment` for plain checkpoint. Follow with existing fixed
+lifecycle arguments and literal context projections; train/resume append
+`--dataset-file`, dataset path, `--config-file`, config path, `--graph-file`, graph
+path in that order. Infer retains only its existing selectors and verified
+inventory placeholder substitution. No extra/partial/duplicate/reordered token,
+source bootstrap or fallback is admitted.
+
+Environment has exact ordered keys `PATH, LC_ALL, NN59_TEST_STEP_LOG,
+NN59_TEST_FORWARD_LOG, NN59_TEST_COMPILE_LOG, NN59_TEST_ORIGIN_LOG`, respectively
+`/usr/bin:/bin`, `C.UTF-8`, and `log_root/{steps,forwards,compiles,origins}-<purpose>.json`.
+Cwd is exactly installed.cwd. Expected bindings are constructed before execution;
+observations record final argv/env/cwd after profile augmentation. Primary5
+forbid every mutation environment flag. Only explicitly named negative sidecars
+may set the existing mutation flags and must execute their intended VM oracle.
+
+Each planned identity record is bounded at8192 bytes, at most32 argv tokens and
+4096 bytes per token. This8192 cap excludes numeric step/compile/forward arrays.
+Plan aggregate remains65536 bytes. Whole installed observation remains1MiB,
+depth8/32 object fields/128-byte keys/4096-byte strings; existing step400/prefix137/
+suffix263 and diagnostic list<=16 bounds still apply. Measure the whole canonical
+plan/observation after adding installed fields and the actual exact-asset infer.
+No oldv1 cap changes, truncation or omitted sources/traces are allowed.
+
+Observation exact keys are `format, source_revision, source_files, tool,
+test_origins, tests, commands, installed, events`. Tests are exactly the three
+ordered `{id, outcome}` records, all pass. Consumed events have exact keys
+`format, collected_tests, tests`, format`NN59-local-test-events-v1`; collected IDs
+and executed `{id,outcome}` records must equal those three required tests. This
+consumed crosscheck rejects contradictory outcome records; a coordinated lying
+controller can still forge both. No unseen sidecar contents are thereby checked.
+
+Installed observed commands have exact ordered keys `command_id, test_id,
+purpose, argv, cwd, env, returncode, stdout, stderr, steps, compilations, forwards,
+module_origins`. Their identities exactly match independently selected plans,
+returncode is integer0 (never bool), status streams each<=4096 bytes. Instrumented
+commands contain exactly seven sorted actual origins `{module,file,sha256}`:
+`multi_directed_graph`, its `.multi_directed_graph` module, `neural_graph_vm`,
+`neural_network`, `scalar_affine_vm_experiment`, its `.cli` and `.lifecycle`.
+Each exact installed path and byte digest matches the corresponding selected
+source inventory. Plain checkpoint correctly has zero origins, steps,
+compilations and forwards; its separate artifact identity and plain/instrumented
+checkpoint parity remain observed evidence, never fabricated process origins.
+
+The pure entry consumes and checks the complete plan, observation, events,
+primary5 numeric/origin records and five returned payload buffers/maps. It only
+compares the independently selected artifact-manifest/qualification digests and
+reference records: it does not consume, fetch, parse ZIPs, install, or inspect
+external artifact/raw-ledger sidecars. Full4-wheel/13-source/metadata/RECORD/
+installed-byte checks remain the separate existing artifact observer and
+independent review. Changed packaged code requires a fresh app wheel/runtime;
+providers reuse only exact source/metadata identities. Actual build-head versus
+later test-head identities stay explicit. Hash-only references are not source
+or backend attestation. Retain all actual3-test raw ledgers with stable IDs,
+including mutations and ±3 probes, separately with lengths/digests.
+
+Return the installed admission format and existing LOCAL false flags/E null,
+matched inventory, raw observation digest and artifact-manifest identity. No
+public producer, descriptor, E, release, export, Forme, source/SAT/native or
+all-CWE result is added. CWE-20/22/73/400/703 applicability covers bounded closed
+records, selected physical bindings, numeric/type/event contradictions and
+failure paths. Existing no-follow/identity/CWE-59/367 tests retain their controlled
+namespace limits. Existing19+4 Warrant models do not prove installed bindings.
+Spec first, actual unsupported-format public-entry RED, independent Fraction and
+VM controls, exact/one-over/property/fuzz/coverage and clean stopped independent
+review precede acceptance; universal proof is not a prerequisite to LOCAL work.
