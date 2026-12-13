@@ -24,3 +24,8 @@ session. Awaiting the poll call is insufficient: inspect its returned session ID
 In the tool orchestrator, print the result and exit the cell when a session ID
 remains; only a later completed poll may unlock dependent Git mutations.
 Re-read origin/main and both merge parents after any accidental overlap.
+
+An approved warehouse push also returned an uncollected session before a later
+fetch/merge began. Collect the push first, even when an intervening API call
+seems long enough. Afterward verify the exact reviewed remote head and both
+merge parents; elapsed time is not completion evidence.

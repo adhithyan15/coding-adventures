@@ -30,3 +30,8 @@ fixture's declared TOOL identity (import it from its defining module rather
 than assuming a neighboring fixture re-exports it) and the inherited fake's
 exact failure selectors; prove the positive premise and actual injected fault before calling
 a negative control meaningful. Production admission remains unchanged.
+
+A two-source coverage test helper used None to request its default positive
+packet, then passed None as an invalid-input control. That control silently
+became the positive packet. Use a distinct private sentinel for omitted helper
+arguments so explicit None reaches the production boundary unchanged.

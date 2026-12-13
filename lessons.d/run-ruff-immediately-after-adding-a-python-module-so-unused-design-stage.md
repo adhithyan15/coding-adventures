@@ -48,3 +48,7 @@ remove it before broader validation instead of adding an artificial use.
 The instrumented-statement source-before-tools test repeated SIM117 by nesting
 an exception assertion under the mocked owner. Combine those contexts before
 running the first tests; keep lint as the first guard in the validation bundle.
+
+The new bundled-coverage fixture also required Ruff's import-block layout
+around its literal protocol examples. Apply the focused import fix before
+running coverage; do not mistake an unexecuted guarded test command for a pass.
