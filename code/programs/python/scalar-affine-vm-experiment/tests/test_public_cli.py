@@ -12,6 +12,7 @@ import sys
 import tempfile
 import tomllib
 import unittest
+from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
 
@@ -22,6 +23,29 @@ STEP_ORDER = ((-2, -1), (-1, -1), (1, 1), (2, 1))
 TRAIN_ROWS = tuple((float(x), float(target)) for x, target in STEP_ORDER)
 VALIDATION_ROWS = ((-3.0, -1.0), (3.0, 1.0))
 TEST_ROWS = ((-4.0, -1.0), (4.0, 1.0))
+
+
+@dataclass(frozen=True)
+class InstalledCliProfile:
+    """Explicit test-controller bindings, never an application service grant.
+
+    Source inventories still come from the tracked tests. The caller independently
+    verifies the installed wheels, module origins and real source revision before
+    injecting this profile. Its raw captures are separate from v1 admission.
+    """
+
+    executable: Path
+    cwd: Path
+    inputs: tuple[Path, Path, Path]
+    source_revision: str
+    runtime: str
+    captures: Path
+
+    def __post_init__(self) -> None:
+        if not all(path.is_absolute() for path in (self.executable, self.cwd, *self.inputs, self.captures)):
+            raise ValueError("installed profile requires absolute explicit bindings")
+        if len(self.inputs) != 3:
+            raise ValueError("installed profile requires exactly three input files")
 
 
 def _source_inventory() -> list[dict[str, str]]:
@@ -64,13 +88,13 @@ def _package_inventory() -> list[dict[str, str]]:
     return sorted(packages, key=lambda item: item["name"])
 
 
-def _context(run_id: str) -> str:
+def _context(run_id: str, profile: InstalledCliProfile | None = None) -> str:
     document = {
         "format": "NN59-context-v1",
         "run_id": run_id,
-        "source_revision": "0" * 40,
+        "source_revision": profile.source_revision if profile else "0" * 40,
         "source_files": _source_inventory(),
-        "runtime": f"Python {sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}",
+        "runtime": profile.runtime if profile else f"Python {sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}",
         "packages": _package_inventory(),
         "platform": f"{sys.platform}-{platform.machine()}",
     }
@@ -170,12 +194,26 @@ def _confusion_counts(calls: list[dict[str, object]]) -> list[int]:
 
 
 class PublicLifecycleCliTests(unittest.TestCase):
+    execution_profile: InstalledCliProfile | None = None
+
+    def _context(self, run_id: str) -> str:
+        return _context(run_id, self.execution_profile)
+
     def setUp(self) -> None:
         self.temp = tempfile.TemporaryDirectory(prefix="nn59-cli-")
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         self.run_root = self.root / "runs"
         self.run_root.mkdir()
+        self.physical_invocations: list[dict[str, object]] = []
+
+    def tearDown(self) -> None:
+        if self.execution_profile is not None:
+            destination = self.execution_profile.captures / self._testMethodName
+            shutil.copytree(self.root, destination)
+            (destination / "physical-invocations.json").write_text(
+                json.dumps(self.physical_invocations, indent=2, allow_nan=False), encoding="utf-8"
+            )
 
     def _invoke(
         self,
@@ -186,7 +224,12 @@ class PublicLifecycleCliTests(unittest.TestCase):
         mutate_forward_weight: bool = False,
         mutate_first_update: bool = False,
     ) -> tuple[subprocess.CompletedProcess[str], list[dict[str, object]]]:
-        env = _environment()
+        profile = self.execution_profile
+        env = _environment() if profile is None else {"PATH": "/usr/bin:/bin", "LC_ALL": "C.UTF-8"}
+        if profile is not None and argv[0] in {"train", "resume"}:
+            argv = [*argv, *[token for flag, path in zip(
+                ("--dataset-file", "--config-file", "--graph-file"), profile.inputs, strict=True
+            ) for token in (flag, str(path))]]
         step_log = self.root / f"steps-{len(list(self.root.glob('steps-*.json')))}.json"
         env["NN59_TEST_STEP_LOG"] = str(step_log)
         forward_log = self.root / f"forwards-{len(list(self.root.glob('forwards-*.json')))}.json"
@@ -199,12 +242,13 @@ class PublicLifecycleCliTests(unittest.TestCase):
             env["NN59_TEST_MUTATE_FORWARD_WEIGHT"] = "1"
         if mutate_first_update:
             env["NN59_TEST_MUTATE_FIRST_UPDATE"] = "1"
+        prefix = [sys.executable] if profile is None else [str(profile.executable), "-B", "-I"]
         command = (
-            [sys.executable, str(TEST_ROOT / "instrumented_cli.py"), *argv] if instrumented else [sys.executable, "-m", "scalar_affine_vm_experiment", *argv]
+            [*prefix, str(TEST_ROOT / "instrumented_cli.py"), *argv] if instrumented else [*prefix, "-m", "scalar_affine_vm_experiment", *argv]
         )
         result = subprocess.run(
             command,
-            cwd=REPO_ROOT,
+            cwd=REPO_ROOT if profile is None else profile.cwd,
             env=env,
             text=True,
             capture_output=True,
@@ -214,6 +258,11 @@ class PublicLifecycleCliTests(unittest.TestCase):
         calls = json.loads(step_log.read_text(encoding="utf-8")) if step_log.exists() else []
         self.last_forwards = json.loads(forward_log.read_text(encoding="utf-8")) if forward_log.exists() else []
         self.last_compilations = json.loads(compile_log.read_text(encoding="utf-8")) if compile_log.exists() else []
+        self.physical_invocations.append({
+            "argv": command, "cwd": str(REPO_ROOT if profile is None else profile.cwd), "env": env,
+            "returncode": result.returncode, "stdout": result.stdout, "stderr": result.stderr,
+            "steps": calls, "forwards": self.last_forwards, "compilations": self.last_compilations,
+        })
         return result, calls
 
     def _assert_metrics_match(self, actual: dict[str, object], expected: dict[str, float | int]) -> None:
@@ -236,7 +285,7 @@ class PublicLifecycleCliTests(unittest.TestCase):
             "--run-root",
             str(self.run_root),
             "--context-json",
-            _context(run_id),
+            self._context(run_id),
             *extra,
         ]
         return self._invoke(args, instrumented=instrumented, mutate_first_target=mutant, mutate_first_update=update_mutant)
@@ -314,7 +363,7 @@ class PublicLifecycleCliTests(unittest.TestCase):
             _confusion_counts(prefix_calls[136:137]),
         )
 
-        resumed_context = _context("resumed-run")
+        resumed_context = self._context("resumed-run")
         resume_result, resumed_calls = self._invoke(
             [
                 "resume",
