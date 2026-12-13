@@ -134,6 +134,13 @@ constant and layout edits plus a stale-link fingerprint refusal are mandatory
 controls. This trusted-host fixture is not a production cutoff, cache,
 sandbox or Warrant guarantee.
 
+The pure [change-checkpoint helper](ci/DECLARED_PACKAGE.md#describe-a-supplied-checkpoint)
+associates every caller-supplied immutable shard with exact existing snapshot
+bytes under [KILN12](../../../specs/KILN12-change-checkpoint-descriptor.md).
+It performs full replay and accepts explicit output-byte budgets. Its generated
+descriptor is provenance for the supplied history; it adds no CLI writer,
+CAS transfer, replay shortcut, cache reuse or history deletion.
+
 Native checkout/control and caller-tool reads first pin each leaf without
 opening its device driver, require a regular inode and expected snapshot, then
 read only that exact held inode. Parent admission requires trusted kernel

@@ -1,6 +1,8 @@
 # KILN12 — Generated change-checkpoint descriptor
 
-**Status:** Specification only. The checkpoint helper is not implemented.
+**Status:** Pure checkpoint helper implemented in `ci/change_shards.py`, with
+focused byte/admission tests. Application writing, CAS transfer and replay
+shortcuts remain outside this increment.
 
 **Builds on:** [KILN07](KILN07-changelog-package-pilot.md), especially its
 immutable change shards, pure replay and generated snapshot. Delivery tracking
@@ -249,7 +251,7 @@ actual requirements through the existing capability schema and record its
 generation gaps, without silently broadening grants or claiming generated
 enforcement exists.
 
-## Acceptance required before implementation can be qualified
+## Acceptance
 
 Focused future checks must preserve existing replay/snapshot behavior and
 establish deterministic descriptor bytes under reordered inputs; exact
@@ -265,4 +267,4 @@ shapes, including UTF-8/escaping and invalid Unicode refusal, without changing
 existing bytes or golden vectors. Pure use must require no host binding and
 must not initialize a native backend. No fixture-fit, runtime-conformance,
 peak-memory, performance or all-host migration claim is supplied by this
-specification-only increment.
+pure-helper increment.
