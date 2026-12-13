@@ -1,0 +1,30 @@
+-- NN55: bounded scalar models for TF-style embedding lookup and gradients.
+-- These operations are model oracles only. They are not bindings to Python
+-- Embedding or _EmbeddingLookupFunction and do not establish source equivalence.
+
+warrant ml_framework_tf_embedding
+  model lookup_component_model(row_zero: Int, row_one: Int, choose_row_one: Bool) -> Int = if choose_row_one then row_one else row_zero
+  model scatter_component_model(first_row_is_row_one: Bool, second_row_is_row_one: Bool, target_is_row_one: Bool, first_gradient: Int, second_gradient: Int) -> Int = (if first_row_is_row_one == target_is_row_one then first_gradient else 0) + (if second_row_is_row_one == target_is_row_one then second_gradient else 0)
+
+  op lookup_component(row_zero: Int, row_one: Int, choose_row_one: Bool) -> Int
+  op scatter_component(first_row_is_row_one: Bool, second_row_is_row_one: Bool, target_is_row_one: Bool, first_gradient: Int, second_gradient: Int) -> Int
+
+  -- The repeated-row example uses the first output coordinate of NN55's
+  -- independent oracle: upstream contributions 1 and 5 sum to 6.
+  example lookup_row_zero:
+    lookup_component(1, 5, false) == 1
+  example lookup_row_one:
+    lookup_component(1, 5, true) == 5
+  example scatter_no_hit:
+    scatter_component(false, false, true, 3, 5) == 0
+  example scatter_single_hit:
+    scatter_component(true, false, true, 3, 5) == 3
+  example scatter_duplicate_rows_sum:
+    scatter_component(true, true, true, 1, 5) == 6
+  example scatter_distinct_rows:
+    scatter_component(true, false, false, 3, 5) == 5
+
+  claim lookup_component_matches_model:
+    forall row_zero: Int, row_one: Int, choose_row_one: Bool. lookup_component(row_zero, row_one, choose_row_one) == lookup_component_model(row_zero, row_one, choose_row_one)
+  claim scatter_component_matches_model:
+    forall first_row_is_row_one: Bool, second_row_is_row_one: Bool, target_is_row_one: Bool, first_gradient: Int, second_gradient: Int. scatter_component(first_row_is_row_one, second_row_is_row_one, target_is_row_one, first_gradient, second_gradient) == scatter_component_model(first_row_is_row_one, second_row_is_row_one, target_is_row_one, first_gradient, second_gradient)
