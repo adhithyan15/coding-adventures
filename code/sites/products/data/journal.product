@@ -1,0 +1,119 @@
+{
+  "slug": "journal",
+  "name": "Journal",
+  "line": "Interfaces & Apps",
+  "status": "Live",
+  "evidence": [
+    {
+      "badge": "Tested",
+      "path": "code/packages/rust/journal-core",
+      "note": "cargo test in journal-core ran 50 unit tests and 1 wire-contract test, all passing, in this worktree"
+    },
+    {
+      "badge": "Tested",
+      "path": "code/packages/rust/journal-mosaic-app",
+      "note": "cargo test in journal-mosaic-app ran 66 unit tests, all passing, in this worktree"
+    },
+    {
+      "badge": "Cross-backend",
+      "path": "code/programs/mosaic/journal-app/tests/package_compiles.rs",
+      "note": "the package-compiles test builds the one JournalApp package on all eight Mosaic backends it lists; the README says CI launches it on Qt (Linux), Compose Desktop (Linux), Android and iOS simulators, and the browser, and only compiles the SwiftUI build. Those CI lanes were not run for this page"
+    }
+  ],
+  "pitch": "A journal with dated entries, search, tags and stars, written once as a Mosaic app and running in your browser on a shared Rust engine.",
+  "why": "Journal began as a TypeScript and Electron app. Shipping an Electron desktop app means shipping Chromium and Node and keeping a large npm tree patched. The Mosaic Journal keeps the behaviour in one Rust engine and describes the screen once in Mosaic, so the same app can be generated for the web and for native hosts. It is also the first real consumer of several Mosaic components (the Card component, the toolkit's lists and segmented controls, the draft editor), so building it showed which components were missing.",
+  "how": [
+    "journal-core is a headless Rust engine: entries, journals, tags, stars, search and export, with no user interface and no host services of its own.",
+    "journal-mosaic-app wraps the engine as a Mosaic app. Every slot value the screen shows and every event it raises goes through this Rust code; the tests hold it to the interface that JournalApp.mil declares.",
+    "The screen itself is three Mosaic sources in code/programs/mosaic/journal-app/src: an interface (.mil), a layout (.mll) and light and dark styles (.msl). It is a timeline of entry cards beside an editor, plus search, a starred filter, an On this day list, tags, a date field, several journals, and export.",
+    "The web host (host/web) is a Vite and React page. mosaic-compile --backend react generates the JournalApp component, the Rust runtime is built for wasm32, and the page keeps the journal in the browser's localStorage. Nothing is sent to a server. That bundle is what is deployed at /journal/.",
+    "Native hosts are generated from the same package. CI builds and launches it on Qt and Compose Desktop on Linux and on Android and iOS simulators, and compiles the SwiftUI build. A release workflow (release-journal.yml) can package the web bundle and the Qt and Compose Linux builds, but see the limitations."
+  ],
+  "demo": {
+    "kind": "app",
+    "href": "/coding-adventures/journal/",
+    "label": "Open Journal in the browser"
+  },
+  "commands": [
+    {
+      "cmd": "cd code/packages/rust/journal-core && cargo test",
+      "expected": "Exit status 0. Ran 50 unit tests, then the integration test: 'test result: ok. 50 passed' and 'test result: ok. 1 passed'. About 27 s on a cold build."
+    },
+    {
+      "cmd": "cd code/packages/rust/journal-mosaic-app && cargo test",
+      "expected": "Exit status 0. 'test result: ok. 66 passed; 0 failed'. About 11 s to build."
+    },
+    {
+      "cmd": "cd code/programs/mosaic/journal-app && cargo test",
+      "expected": "Exit status 0. Three test binaries pass: 2 passed (adapter_event_contract), 4 passed (native_complete_gate) and 8 passed (package_compiles). About 30 s to build, 3 s per longer test."
+    }
+  ],
+  "limitations": [
+    "Journal has never been released as a versioned artifact. No journal-v* tag exists in the repository, and the program's changelog heading is still '0.1.0 — unreleased'. A release workflow exists, but no Journal release tag has been published. What is live is the web bundle that deploy-journal.yml publishes on every merge that touches Journal.",
+    "The web build keeps the journal only in that browser's localStorage. Clearing site data, or opening the page on another device or browser, shows a different, empty journal. Export saves a file through the standard files.save effect; there is no sync.",
+    "Native hosts are not shipped. SwiftUI is only compiled in CI; Flutter desktop and XAML have no Journal lane; macOS and Windows native builds, signing and installers are not done. Only the Qt Linux, Compose Linux and web payloads are in the release workflow.",
+    "The old TypeScript and Electron app is still in the repository at code/programs/typescript/journal-app and still builds. Only its release and its web deploy were retired (#18368, #16006); the code was not deleted, and its README still describes an Electron app.",
+    "The Rust tests were run for this page, but not the web host's vitest suite, the CI native lanes or the live page, so this page does not independently confirm that the deployed page loads."
+  ],
+  "timeline": [
+    {
+      "pr": 476,
+      "date": "2026-04-02",
+      "note": "The first Journal: a TypeScript markdown journal with pluggable storage, later shipped as a web page and an Electron app."
+    },
+    {
+      "pr": 15917,
+      "date": "2026-09-24",
+      "note": "journal-core, the headless Rust engine behind the Mosaic Journal (J2a)."
+    },
+    {
+      "pr": 15949,
+      "date": "2026-09-24",
+      "note": "Journal as a Mosaic app package: JournalApp interface, layout and styles (J3c-2)."
+    },
+    {
+      "pr": 15956,
+      "date": "2026-09-24",
+      "note": "Journal in the browser: the Vite and React web host over the wasm runtime (J5c-2)."
+    },
+    {
+      "pr": 16006,
+      "date": "2026-09-25",
+      "note": "The Mosaic Journal replaces the old app at /journal/. The earlier workflow published an artifact and the page was never served from gh-pages; this one deploys the bundle into the journal/ directory (J5d)."
+    },
+    {
+      "pr": 16698,
+      "date": "2026-10-05",
+      "note": "CI builds Journal for Android and runs it on the emulator; iOS and iPadOS simulators followed in #16702."
+    },
+    {
+      "pr": 18368,
+      "date": "2026-10-26",
+      "note": "The Electron release workflow is retired. release-journal.yml now packages the Mosaic Journal: web bundle, Qt Linux and Compose Linux (J5e)."
+    },
+    {
+      "pr": 18434,
+      "date": "2026-10-27",
+      "note": "Timeline rows become mosaic-pkg-card Cards, the Card component's first real use."
+    }
+  ],
+  "paths": [
+    "code/programs/mosaic/journal-app",
+    "code/programs/mosaic/journal-app/host/web",
+    "code/packages/rust/journal-core",
+    "code/packages/rust/journal-mosaic-app",
+    "code/programs/typescript/journal-app",
+    ".github/workflows/deploy-journal.yml",
+    ".github/workflows/release-journal.yml",
+    ".github/workflows/journal-mosaic-web.yml",
+    "code/specs/journal-mosaic-app.md",
+    "code/specs/journal-core.md"
+  ],
+  "builtFrom": [
+    "mosaic"
+  ],
+  "usedBy": [],
+  "posts": [
+    "2026-12-09-why-were-replacing-electron"
+  ]
+}

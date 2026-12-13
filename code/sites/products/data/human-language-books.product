@@ -1,0 +1,108 @@
+{
+  "slug": "human-language-books",
+  "name": "Human-language books",
+  "line": "Learn",
+  "status": "Live",
+  "evidence": [
+    {
+      "badge": "Tested",
+      "path": "code/scripts/tests/test_human_language_book_publication.py",
+      "note": "pytest on the catalog builder and publication checks: 13 passed when running code/scripts/tests/test_build_human_language_book_catalog.py and test_human_language_book_publication.py together; this does not compile any book"
+    },
+    {
+      "badge": "Cross-language",
+      "path": "code/learning/human-languages/core/languages.json",
+      "note": "23 registered languages, and 23 directories with a book/ subdirectory under code/learning/human-languages/ (counted with ls -d */book); the books cover different depths and are not equally complete"
+    }
+  ],
+  "pitch": "A free LaTeX book for each of 23 languages, built from one shared curriculum and published as PDFs on GitHub Pages.",
+  "why": "The human-language curriculum teaches languages through etymology and a shared, ordered spine of can-do chapters. Keeping every track's data, lessons and book generated from the same sources means a fix to the spine or a validator rule reaches all tracks at once, and the checks stop a book from claiming more than its data supports. The books are the published surface: the interactive Language Ladder app that once presented the same content was removed from GitHub Pages on 2026-12-12 (#21119).",
+  "how": [
+    "Each language track lives under code/learning/human-languages/<language>/ with lessons, a curriculum path, chapter definitions and authored LaTeX in book/. Language-independent data (the spine, script inventories, sound tags, book declarations) lives under core/ and data/.",
+    "The TypeScript package human-language-data validates that data (HL01) and generates parts of the books, such as chapter text, figures, modality tags and narration, with matching check commands that fail when generated files drift. Its package.json lists scripts such as check:books and check:compile.",
+    "The Human Languages Books workflow (.github/workflows/human-languages-books.yml) installs TeX once, compiles every registered book, and gates pull requests with one required check. It skips the expensive build when a change touches none of the book paths.",
+    "On a push to main the same workflow builds a static download catalog and publishes it to GitHub Pages under human-languages/books/. According to the workflow, it also creates a dated GitHub Release with each book's PDF attached, before the Pages deploy, and a verified rerun skips a release that already exists.",
+    "The Language Ladder app (code/programs/typescript/language-ladder) was the interactive learner for the same content. Its README now says it is deprecated and no longer deployed; the source stays in the repository. The workflow retire-language-ladder.yml deleted its directory from gh-pages after stale build bundles made Pages deploys time out."
+  ],
+  "demo": {
+    "kind": "page",
+    "href": "/coding-adventures/human-languages/books/",
+    "label": "Open the book catalog"
+  },
+  "commands": [
+    {
+      "cmd": "python3 -c \"import json; print(len(json.load(open('code/learning/human-languages/core/languages.json'))['languages']))\"",
+      "expected": "Exit code 0; prints 23, the number of registered languages."
+    },
+    {
+      "cmd": "ls -d code/learning/human-languages/*/book | wc -l",
+      "expected": "Exit code 0; prints 23, the number of tracks that have a book/ directory."
+    },
+    {
+      "cmd": "python3 -m pytest -q code/scripts/tests/test_build_human_language_book_catalog.py code/scripts/tests/test_human_language_book_publication.py",
+      "expected": "Exit code 0; 13 passed in under a second. Needs pytest. Tests the catalog builder and publication checks only, not the TeX compile."
+    }
+  ],
+  "limitations": [
+    "No book was compiled for this page: the checkout used to write it had no TeX and no installed node_modules for human-language-data, so the check:books, check:compile and validator commands were not run for this page. Their results are not claimed.",
+    "The books are the only published surface. The interactive practice, review quiz and mode switching that Language Ladder offered are no longer deployed, and the source in language-ladder is not maintained as a live product.",
+    "Tracks differ greatly in depth. The count of 23 is a count of registered languages with a book directory, not a count of finished books, and this page does not state a completion level for any track.",
+    "The GitHub Release count is not stated here: it comes from the GitHub API, which was not queried for this page, and it is not recorded in a repository file."
+  ],
+  "timeline": [
+    {
+      "pr": 8156,
+      "date": "2026-07-13",
+      "note": "First etymology-driven curriculum with book PDFs lands under code/learning/human-languages."
+    },
+    {
+      "pr": 8333,
+      "date": "2026-07-14",
+      "note": "Seven more tracks added in one change: Italian, Portuguese, Marathi, Punjabi, Bengali, Latin, Sanskrit."
+    },
+    {
+      "pr": 8505,
+      "date": "2026-07-17",
+      "note": "human-language-data package created: the HL01 cross-language data layer and validator."
+    },
+    {
+      "pr": 8882,
+      "date": "2026-07-23",
+      "note": "The interactive app is renamed script-writing-visualizer to language-ladder (HL03)."
+    },
+    {
+      "pr": 9463,
+      "date": "2026-08-02",
+      "note": "Shared spine, Persian and Urdu, and book downloads: the first appearance of the Human Languages Books publication workflow in git history."
+    },
+    {
+      "pr": 11582,
+      "date": "2026-08-14",
+      "note": "HL13 spec: the spine is laid out in Spanish and the script addendum in Tamil, then replicated across every language."
+    },
+    {
+      "pr": 12690,
+      "date": "2026-08-25",
+      "note": "Per-track chapter data is sharded into chapters.d/ so concurrent changes stop colliding."
+    },
+    {
+      "pr": 21119,
+      "date": "2026-12-12",
+      "note": "Language Ladder is retired from GitHub Pages to restore Pages deploys; the books become the only published surface."
+    }
+  ],
+  "paths": [
+    "code/learning/human-languages/README.md",
+    "code/learning/human-languages/core/languages.json",
+    "code/packages/typescript/human-language-data/README.md",
+    "code/specs/HL00-human-language-curriculum-framework.md",
+    ".github/workflows/human-languages-books.yml",
+    ".github/workflows/retire-language-ladder.yml",
+    "code/scripts/build_human_language_book_catalog.py",
+    "code/scripts/check_human_language_book_publication.py",
+    "code/programs/typescript/language-ladder/README.md"
+  ],
+  "builtFrom": [],
+  "usedBy": [],
+  "posts": []
+}
