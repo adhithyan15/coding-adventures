@@ -180,6 +180,17 @@ func runNativeBuild(args []string, stdout, stderr io.Writer) int {
 	check := flags.Bool("check", false, "run a disposable build and test check")
 	root := flags.String("root", "", "source root directory")
 	pkg := flags.String("package", "", "package path relative to root")
+	receiptVersion, versionSelected := 1, false
+	flags.Func("receipt-version", "native receipt version: 1 or opt-in 2", func(value string) error {
+		if versionSelected || (value != "1" && value != "2") {
+			return errors.New("unsupported or repeated native receipt version")
+		}
+		versionSelected = true
+		if value == "2" {
+			receiptVersion = 2
+		}
+		return nil
+	})
 	var exportDir string
 	flags.Func("export-dir", "caller-created empty absolute output transport directory", func(value string) error {
 		if value == "" {
@@ -199,7 +210,7 @@ func runNativeBuild(args []string, stdout, stderr io.Writer) int {
 	}
 	control := newNativeBuildControl()
 	defer control.stopControl()
-	if err := executeNativeBuildWithExport(control, *root, *pkg, pins, stdout, exportDir); err != nil {
+	if err := executeNativeBuildVersion(control, *root, *pkg, pins, stdout, exportDir, receiptVersion); err != nil {
 		var failure *nativeBuildFailure
 		if !errors.As(err, &failure) {
 			failure = &nativeBuildFailure{Code: "INTERNAL", Cause: err}
@@ -219,7 +230,11 @@ func executeNativeBuild(control *nativeBuildControl, root, pkg string, pins []st
 // coordinator below receives only its data-only sink interface; no path or
 // native descriptor enters that interface and no default provider is selected.
 func executeNativeBuildWithExport(control *nativeBuildControl, root, pkg string, pins []string, stdout io.Writer, exportDir string) error {
-	prepared, err := prepareNativeRun(root, pkg, "", pins)
+	return executeNativeBuildVersion(control, root, pkg, pins, stdout, exportDir, 1)
+}
+
+func executeNativeBuildVersion(control *nativeBuildControl, root, pkg string, pins []string, stdout io.Writer, exportDir string, receiptVersion int) error {
+	prepared, err := prepareNativeRunVersion(root, pkg, "", pins, receiptVersion)
 	if err != nil {
 		var f *nativeBuildFailure
 		if errors.As(err, &f) {
@@ -250,6 +265,13 @@ func executeNativeBuildWithExport(control *nativeBuildControl, root, pkg string,
 }
 
 func executePreparedNativeBuild(control *nativeBuildControl, prepared *nativePreparedRun, stdout io.Writer, sink nativeOutputSink) error {
+	if (prepared.ReceiptVersion == 2 && prepared.Capture == nil) || (prepared.Capture != nil && prepared.ReceiptVersion != 2) {
+		runID := prepared.LayoutRunID()
+		if err := cleanupPreparedNativeRun(prepared); err != nil {
+			return nativeBuildFail("CLEANUP", "", 0, runID, err)
+		}
+		return nativeBuildFail("ADMISSION", "", 0, "", errors.New("native snapshot preparation is missing"))
+	}
 	cleanupAllowed := true // no child has been attempted yet
 	keepResidue := false
 	var failure error
@@ -260,7 +282,13 @@ func executePreparedNativeBuild(control *nativeBuildControl, prepared *nativePre
 		toolRows = append(toolRows, nativeReceiptTool{Name: tool.Name, SHA256: tool.SHA256})
 	}
 
-	for _, phase := range prepared.Plan.Phases {
+	for phaseIndex, phase := range prepared.Plan.Phases {
+		if prepared.Capture != nil {
+			if err := prepared.Capture.enterPhase(phaseIndex, phase.Name); err != nil {
+				failure = nativeBuildFail("ADMISSION", phase.Name, 0, prepared.Layout.RunID, err)
+				break
+			}
+		}
 		workspace := prepared.Build
 		if phase.Name == "test" {
 			workspace = prepared.Test
@@ -268,6 +296,19 @@ func executePreparedNativeBuild(control *nativeBuildControl, prepared *nativePre
 		phaseErr := runNativePlanPhaseSteps(phase.Steps, func(index int, step NativePlanStep) error {
 			if err := control.ctx.Err(); err != nil {
 				return nativeBuildCancellation(control, phase.Name, index+1, prepared.Layout.RunID)
+			}
+			var argv []string
+			var cfg nativeSealedConfig
+			if prepared.Capture != nil {
+				argv = append([]string{step.Name}, step.Argv...)
+				var config *nativeSealedConfig
+				if step.Kind == "tool" {
+					cfg = prepared.Configs[nativeCaptureStepID(phase.Name, index)]
+					config = &cfg
+				}
+				if err := prepared.Capture.checkInvocation(phase.Name, index, step, argv, workspace.Path, config); err != nil {
+					return nativeBuildFail("ADMISSION", phase.Name, index+1, prepared.Layout.RunID, err)
+				}
 			}
 			if step.Kind == "builtin" {
 				if err := workspace.ApplyBuiltin(step); err != nil {
@@ -286,10 +327,13 @@ func executePreparedNativeBuild(control *nativeBuildControl, prepared *nativePre
 				return nativeBuildFail("SANDBOX", phase.Name, index+1, prepared.Layout.RunID, err)
 			}
 			cleanupAllowed = false
+			if argv == nil {
+				argv = append([]string{step.Name}, step.Argv...)
+			}
 			result, runErr := sandbox.RunNativeStep(control.ctx, sandbox.NativeStepRequest{
 				RunnerPath: prepared.Executables.RunnerPath, ConfigPath: cfg.Path,
 				ConfigSHA256: cfg.SHA256, Action: ".", Workspace: workspace.Path,
-				Argv: append([]string{step.Name}, step.Argv...),
+				Argv: argv,
 			})
 			cleanupAllowed = result.Quiescent
 			if !result.Quiescent {
@@ -319,9 +363,20 @@ func executePreparedNativeBuild(control *nativeBuildControl, prepared *nativePre
 				failure = nativeBuildFail("OUTPUT", "build", 0, prepared.Layout.RunID, err)
 				break
 			}
+			if prepared.Capture != nil {
+				if err := prepared.Capture.takeProducts(collected, prepared.Test); err != nil {
+					failure = nativeBuildFail("OUTPUT", "build", 0, prepared.Layout.RunID, err)
+					break
+				}
+			}
 		}
 	}
 
+	if failure == nil && prepared.Capture != nil {
+		if err := prepared.Capture.finishExecution(); err != nil {
+			failure = nativeBuildFail("ADMISSION", "", 0, prepared.Layout.RunID, err)
+		}
+	}
 	if failure != nil {
 		if keepResidue || !cleanupAllowed {
 			_ = prepared.Close()
@@ -346,7 +401,12 @@ func executePreparedNativeBuild(control *nativeBuildControl, prepared *nativePre
 	if err := cleanupPreparedNativeRun(prepared); err != nil {
 		return nativeBuildFail("CLEANUP", "", 0, runID, err)
 	}
-	receipt, err := encodeNativeReceipt(nativeReceiptFromPlan(prepared.Plan, toolRows, nativeOutputReceiptRows(collected)))
+	var receipt []byte
+	if prepared.Capture != nil {
+		_, _, receipt, err = prepared.Capture.core.Complete(prepared.Capture.products)
+	} else {
+		receipt, err = encodeNativeReceipt(nativeReceiptFromPlan(prepared.Plan, toolRows, nativeOutputReceiptRows(collected)))
+	}
 	if err != nil || len(receipt) > maxNativeReceiptBytes {
 		if err == nil {
 			err = errors.New("receipt exceeded its admitted size")
