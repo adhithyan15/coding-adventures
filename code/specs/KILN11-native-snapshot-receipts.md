@@ -279,6 +279,17 @@ recompute expected capture identities from retained fixture evidence. Local
 unsupported sandbox prerequisites are limitations, not replacement unconfined
 acceptance. Codec-only tests do not qualify producer-owned association.
 
+Retain the existing hosted sandbox `go test -json` stream for seven days in
+an artifact identified by runner OS, workflow run and attempt, including when
+the suite or its assertion step fails. A missing stream is an evidence failure.
+The retained events must allow a reviewer to check the exact required
+`TestSandboxNativeBuildCheck/captured-static-tool` execution and passing
+outcome, absence of skips, and `KILN11_CAPTURE_VERIFIED` completion marker.
+That marker reports the fixture's independent recomputation from owned facts
+held in memory; the stream does not retain the raw config/cwd/argv bytes needed
+for an external reader to reconstruct those identities. This retention adds no
+separate raw-strace, configuration, source, product or compiler-archive upload.
+
 The producer statement concerns owned phase-entry facts. It is not an atomic
 whole-machine snapshot, continuous file observation, complete intermediate
 state/read set, kernel/CPU/identity/clock/randomness closure or independent
