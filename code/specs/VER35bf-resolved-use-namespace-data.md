@@ -82,3 +82,15 @@ All compiled module/use/cfg/dependency/body/allocator/effect/native-coverage/
 evidence/policy/owner/origin closure gaps stay open. F13 unavailable; no package
 qualification or registry/key/enrollment/account action. Parent #21158/#21161/
 #21184.
+
+## Independent delivery
+
+Deliver the exact reviewed pure receiver, fixture suite, registry, README and
+root changelog from dd47ee205874febd8ffab80869584e3a2c0d5302 on current main.
+Original specification9cca501b62 preceded that implementation. Commit this
+complete delivery contract before copying any code. No native/capture/installed
+owner or capability policy is part of this slice. Preserve source/SDK/cfg/
+module/callable/effect/origin/eligibility unknowns; keep the parent issue open
+until its native/installed obligations land. Run all available VER35 tests,
+focused coverage, Ruff/registry/full DocShards/lessons/diffcheck and independent
+exact-head security review before opening an automatically merging PR.
