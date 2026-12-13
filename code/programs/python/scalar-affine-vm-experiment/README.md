@@ -228,3 +228,7 @@ The blocked adopter contract is specified in
 It defines future backend-identity/closure denials without granting authority
 or implementing a qualification gate. Actual Python emitter/effect/DNS broker/
 confinement support remains missing; #21007 is TypeScript-only related work.
+
+The #21360 block applies to the optional application binding. Offline producer/
+descriptor work and controller GitHub operations keep their separate acceptance
+lanes and may advance independently; the exact eleven-asset contract is unchanged.

@@ -4,6 +4,10 @@ Owner: [#21360](https://github.com/adhithyan15/coding-adventures/issues/21360),
 under [#21271](https://github.com/adhithyan15/coding-adventures/issues/21271).
 This is the adopter specification only. No backend is qualified and live use
 remains **Blocked**. It grants no authority and implements no runtime gate.
+This block applies only to the optional application HTTP binding. Offline
+producer/descriptor qualification and controller-operated GitHub operations
+retain their own acceptance lanes and may advance independently; this adopter
+adds no prerequisite to them, no new trainer and no twelfth release asset.
 The existing training FS/stdout manifest, CLI, BUILD and nineteen-/four-result
 Warrant suites remain unchanged. [NN59](NN59-scalar-affine-vm-experiment.md)
 still owns the experiment and publication lifecycle.
