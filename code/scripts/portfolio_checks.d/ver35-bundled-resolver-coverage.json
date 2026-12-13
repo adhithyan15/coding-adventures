@@ -1,0 +1,6 @@
+{
+  "description": "VER35dl twelve closed sealed-source use/module peers: original native/build/source/catalog/namespace and full ordinary-packet correspondence, opaque bounded profile identity and teardown; no measured coverage or capability authority.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_bundled_resolver_coverage.py"]
+  ]
+}
