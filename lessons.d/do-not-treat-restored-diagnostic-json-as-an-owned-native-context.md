@@ -15,3 +15,15 @@ recompute their ELF projections, and normalize representations only for that
 comparison. Keep restored descriptions unauthenticated and unqualified. Wait
 for that check's actual successful completion before claiming inputs match;
 the initial premature claim was corrected explicitly in the backlog.
+
+VER35cf's helper-compatibility check hit the same representation distinction:
+a saved JSON description contained lists while the live synthetic result still
+contained tuples. Compare canonical serialized descriptions on both sides for
+that API regression check; the complete description and nine refusal outcomes
+then matched. This comparison is not native admission or an authenticated
+receipt, and must not relax the owned native-role boundary.
+
+The first private shell bundle lacked `set -e`, so its later authorized live
+validation started after the failed descriptive assertion. Guard sequential
+validation steps explicitly and inspect each exit before claiming success.
+The corrected compatibility check passed before any live result was reported.

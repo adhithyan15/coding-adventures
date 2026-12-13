@@ -26,3 +26,9 @@ capabilities/eligibility. They do not prove source closure, effects, universal
 honesty or an authenticated release receipt. No CLI, arbitrary source/report/
 native-byte override, package execution or registry/key operation is added.
 F13 remains unavailable.
+
+VER35cf shares the private fixed three-root staging loop with the single-build
+resolver composer. It independently re-admits the retained production ELF
+and four or seven matching nonempty runtime catalogs before tools. The public
+twenty-frame entry and its fixed input/output schema remain unchanged; neither
+public entry accepts a report, native bytes or a source/command override.

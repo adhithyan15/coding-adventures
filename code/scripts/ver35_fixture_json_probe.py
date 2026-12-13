@@ -38,6 +38,34 @@ def _fixtures():
             ("extern-json-type-error", {"input/extern-fixture.rs": refusal.EXTERN_ROOT}))
 
 
+def _run_controls(*, toolchain, built, driver, tool_catalogs, docker):
+    # A private composition seam, never a public arbitrary-native/source API.
+    # Both public owners independently admit their source and nested premises.
+    runtime, matched = {}, {}
+    try:
+        if (type(driver) is not bytes or _native(built, instrumented=False) != driver
+                or type(tool_catalogs) is not tuple or len(tool_catalogs) not in (4, 7)
+                or any(type(catalog) is not dict or not catalog for catalog in tool_catalogs)
+                or any(catalog != tool_catalogs[0] for catalog in tool_catalogs)):
+            raise FixtureJSONProbeError("structured fixture runtime context differs")
+        for case, sources in _fixtures():
+            inputs = {"opt/rust/bin/ver35-definition-driver": driver} | sources
+            result = compiler._compiler_session(
+                toolchain, lambda root, run, inputs=inputs: _runtime_assets(root, run, inputs, built["tools"]),
+                (case,), docker=docker
+            )
+            if result["tools"] != tool_catalogs[0]:
+                raise FixtureJSONProbeError("structured fixture runtime context differs")
+            payload = _stream(result["cases"][case]["streams"]["stderr"], compiler.MAX_CAPTURE)
+            value = (mir_refusal.require_mir_type_error(payload) if case == MIR_CASE
+                     else refusal.require_fixture_type_error(payload, case=case))
+            matched[case], runtime[case] = value.describe(), result
+    except (compiler.CompilerError, DefinitionCoverageError, NativeError, CaptureError, refusal.FixtureRefusalError, mir_refusal.MirRefusalError,
+            KeyError, ValueError, TypeError):
+        raise FixtureJSONProbeError("isolated structured fixture control refused") from None
+    return runtime, matched
+
+
 def probe_fixture_json_refusals(*, toolchain, metadata_pins, support_pins, source_sha256, docker=None):
     try:
         fixed = prior.probe_extern_driver(toolchain=toolchain, metadata_pins=metadata_pins, support_pins=support_pins,
@@ -53,23 +81,11 @@ def probe_fixture_json_refusals(*, toolchain, metadata_pins, support_pins, sourc
             raise FixtureJSONProbeError("structured fixture native source context differs")
     except (prior.ExternProbeError, DefinitionCoverageError, CaptureError, NativeError, KeyError, ValueError, TypeError):
         raise FixtureJSONProbeError("structured fixture build admission refused") from None
-    runtime, matched = {}, {}
     try:
-        for case, sources in _fixtures():
-            inputs = {"opt/rust/bin/ver35-definition-driver": driver} | sources
-            result = compiler._compiler_session(
-                toolchain, lambda root, run, inputs=inputs: _runtime_assets(root, run, inputs, built["tools"]),
-                (case,), docker=docker
-            )
-            if any(result["tools"] != view["runtime"]["valid"]["tools"] for view in views):
-                raise FixtureJSONProbeError("structured fixture runtime context differs")
-            payload = _stream(result["cases"][case]["streams"]["stderr"], compiler.MAX_CAPTURE)
-            value = (mir_refusal.require_mir_type_error(payload) if case == MIR_CASE
-                     else refusal.require_fixture_type_error(payload, case=case))
-            matched[case], runtime[case] = value.describe(), result
-    except (compiler.CompilerError, CaptureError, refusal.FixtureRefusalError, mir_refusal.MirRefusalError,
-            KeyError, ValueError, TypeError):
+        catalogs = tuple(view["runtime"]["valid"]["tools"] for view in views)
+    except (KeyError, ValueError, TypeError):
         raise FixtureJSONProbeError("isolated structured fixture control refused") from None
+    runtime, matched = _run_controls(toolchain=toolchain, built=built, driver=driver, tool_catalogs=catalogs, docker=docker)
     return {"schema": "ver35-fixture-json-probe-v1", "legacy_extern": fixed, "driver": _identity(driver),
             "runtime": runtime, "refusals": matched, "source_correspondence": "owned-fixed-fixtures",
             "producer_origin": "not-authenticated", "semantic_completeness": "not-established",

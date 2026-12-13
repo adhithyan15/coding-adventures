@@ -1,0 +1,6 @@
+{
+  "description": "VER35cf single-build resolver/three-JSON composition: eight production identities, exact source/native/build/runtime roles, shared closed staging with four/seven-catalog preflight, preserved old entry and strict controls/lifecycle; no qualification.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_resolver_fixture_probe.py"]
+  ]
+}
