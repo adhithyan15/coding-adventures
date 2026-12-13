@@ -117,15 +117,19 @@ class MetadataConsumerSplitTests(unittest.TestCase):
         self.assertIn("test_ci_metadata_consumer_split.py", self.contracts)
         self.assertNotIn("Verify ADJ stdlib contracts", self.contracts)
         self.assertNotIn("Verify build-tool conformance corpus", self.contracts)
-        # This already required checker independently protects Torch's guard
-        # registration. A guard cannot establish that CI invokes itself.
+        # This already required checker independently protects Torch and the
+        # portfolio registration-assurance oracle. Neither can activate itself.
         metadata = step(self.contracts, "Verify repo-wide metadata contracts")
         marker = "      - name: Verify repo-wide metadata contracts\n"
         header, commands = metadata.split("        run: |\n", 1)
         self.assertEqual(header, marker, "metadata must have no condition or error suppression")
-        invocation = "          python3 -m unittest discover -s code/scripts/tests -p 'test_torch_embedding_warrant_ci_gate.py'"
-        self.assertEqual(commands.splitlines().count(invocation), 1,
-                         "required Torch guard needs one plain unsuppressed invocation")
+        for pattern in ("test_torch_embedding_warrant_ci_gate.py", "test_portfolio_checks.py"):
+            invocation = (
+                "          python3 -m unittest discover -s code/scripts/tests -p '"
+                + pattern + "'"
+            )
+            self.assertEqual(commands.splitlines().count(invocation), 1,
+                             f"required {pattern} needs one plain unsuppressed invocation")
         self.assertNotRegex(commands, r"(?m)^\s*(?:if|case|while|until)\b")
         job_header = self.contracts.split("\n    steps:\n", 1)[0]
         self.assertNotRegex(job_header, r"(?m)^    (?:if|continue-on-error):")
