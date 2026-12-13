@@ -1,0 +1,6 @@
+{
+  "description": "VER35ds sixty-two owned fixture profiles: five original native/build/own-packet contexts, one checked reference role, actual aggregate bounds and fixed isolated two-source LLVM processing; distinct diagnostic metrics without closure/origin/capability authority.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_callee_native_coverage.py"]
+  ]
+}

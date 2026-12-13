@@ -112,6 +112,9 @@ BUNDLED_LLVM_EXTRA_MERGE = "llvm-profile-merge-statement-extras"
 BUNDLED_LLVM_LOADER_MERGE = "llvm-profile-merge-statement-loader"
 BUNDLED_LLVM_RESOLVER_MERGE = "llvm-profile-merge-statement-loader-resolver"
 BUNDLED_LLVM_EXTRACTOR_MERGE = "llvm-profile-merge-extractors"
+BUNDLED_LLVM_CALLEE_MERGE = "llvm-profile-merge-callee-contexts"
+LLVM_PROCESS_RUNS |= {BUNDLED_LLVM_CALLEE_MERGE}
+PROFILES[BUNDLED_LLVM_CALLEE_MERGE] = ("/input/profiles/statement-categories-valid.profraw", "/out/merged.profdata")
 LLVM_PROCESS_RUNS |= {BUNDLED_LLVM_EXTRACTOR_MERGE}
 PROFILES[BUNDLED_LLVM_EXTRACTOR_MERGE] = ("/input/profiles/statement-categories-valid.profraw", "/out/merged.profdata")
 LLVM_PROCESS_RUNS |= {BUNDLED_LLVM_RESOLVER_MERGE}
@@ -384,6 +387,12 @@ def _arguments(name, image, case, *, capture="standard"):
 
 
 def _profile_argv(case):
+    if case == BUNDLED_LLVM_CALLEE_MERGE:
+        names = ("mir-callees-valid", "mir-callees-unsupported", "mir-callees-type-error", "mir-callees-definition-budget",
+                 "callee-context-valid", "callee-context-std", "callee-context-core-alias", "callee-context-self-alias",
+                 "callee-context-unsupported", "callee-context-type-error", "callee-context-definition-budget")
+        original = _profile_argv(BUNDLED_LLVM_EXTRACTOR_MERGE)
+        return (*original[:-2], *("/input/profiles/"+name+".profraw" for name in names), *original[-2:])
     if case == BUNDLED_LLVM_EXTRACTOR_MERGE:
         names = (
             'definition-driver-valid',
@@ -539,7 +548,7 @@ def _case(case, frame):
     if case in LLVM_VERSION_RUNS:
         valid = status == 0 and stdout == LLVM_VERSION and not stderr and not artifact
     elif case in LLVM_PROCESS_RUNS:
-        if case in {"llvm-profile-merge", "llvm-profile-merge-mir", "llvm-profile-merge-fixtures", "llvm-profile-merge-resolver", "llvm-profile-merge-callees", BUNDLED_LLVM_MERGE, BUNDLED_LLVM_EXTRA_MERGE, BUNDLED_LLVM_LOADER_MERGE, BUNDLED_LLVM_RESOLVER_MERGE, BUNDLED_LLVM_EXTRACTOR_MERGE}:
+        if case in {"llvm-profile-merge", "llvm-profile-merge-mir", "llvm-profile-merge-fixtures", "llvm-profile-merge-resolver", "llvm-profile-merge-callees", BUNDLED_LLVM_MERGE, BUNDLED_LLVM_EXTRA_MERGE, BUNDLED_LLVM_LOADER_MERGE, BUNDLED_LLVM_RESOLVER_MERGE, BUNDLED_LLVM_EXTRACTOR_MERGE, BUNDLED_LLVM_CALLEE_MERGE}:
             valid = status == 0 and not stdout and not stderr and 0 < len(artifact) <= MAX_CAPTURE
         elif case in {"llvm-coverage-export", "llvm-coverage-lines"} | BUNDLED_LLVM_EXPORTS:
             limit = {"llvm-coverage-export": 1024, "llvm-coverage-lines": 256*1024,
