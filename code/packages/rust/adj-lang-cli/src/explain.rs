@@ -416,16 +416,37 @@ fn render_adjudication(kb: &KnowledgeBase, diff: &Differential) -> String {
             fmt_num(r.posterior),
             fmt_num(r.posterior_logit)
         ));
+        // Exhaustive over the warning kinds: a new variant must be handled
+        // here or the crate fails to compile (the same discipline the proof
+        // renders enforce). The no-prior / no-contributions pair is exactly
+        // what explains a vacuous determinate 0.5 (#14984).
         for warning in &r.result.warnings {
-            if let LrAggregateWarning::PredicatePrecisionLoss { slot, .. } = warning {
-                out.push(format!(
-                    "    warning: predicate for {slot} was not evaluated because its numeric value lost precision"
-                ));
-            }
-            if let LrAggregateWarning::PredicateEvaluationError { slot, detail, .. } = warning {
-                out.push(format!(
-                    "    warning: predicate for {slot} could not be evaluated: {detail}"
-                ));
+            match warning {
+                LrAggregateWarning::NoPriorDeclared { conclusion } => {
+                    out.push(format!(
+                        "    warning: no prior declared for {conclusion} (posterior defaults to 0.5)"
+                    ));
+                }
+                LrAggregateWarning::NoContributionsActive { conclusion } => {
+                    out.push(format!(
+                        "    warning: no contributions active for {conclusion} (posterior equals the prior)"
+                    ));
+                }
+                LrAggregateWarning::DegenerateContribution { clause_id } => {
+                    out.push(format!(
+                        "    warning: degenerate contribution {clause_id:?} fired with no effect (LR == 1.0)"
+                    ));
+                }
+                LrAggregateWarning::PredicatePrecisionLoss { slot, .. } => {
+                    out.push(format!(
+                        "    warning: predicate for {slot} was not evaluated because its numeric value lost precision"
+                    ));
+                }
+                LrAggregateWarning::PredicateEvaluationError { slot, detail, .. } => {
+                    out.push(format!(
+                        "    warning: predicate for {slot} could not be evaluated: {detail}"
+                    ));
+                }
             }
         }
     }
