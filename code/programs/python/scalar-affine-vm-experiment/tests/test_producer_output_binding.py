@@ -353,7 +353,7 @@ class InstalledProducerOutputTests(unittest.TestCase):
             with self.subTest(observed=index):
                 self._refuse(lambda obs, index=index: obs["commands"][index]["argv"].remove("-I"), "captured command/argv/cwd")
         self._bad_plan(lambda p: p["commands"][0]["argv"].append("--repo-root"), "installed physical argv/cwd")
-        self._bad_plan(lambda p: p["commands"][0]["argv"].append("x" * 4097), "installed argv bounds")
+        self._bad_plan(lambda p: p["commands"][0]["argv"].append("x" * 4097), "output JSON string cap")
 
     def test_stable_purpose_cwd_environment_and_profile_refusals(self):
         for field, value, marker in (("purpose", "infer-inference-results", "installed stable purpose"),
@@ -384,6 +384,10 @@ class InstalledProducerOutputTests(unittest.TestCase):
             self._refuse(lambda o, index=index: o["commands"][index].update(module_origins=None), "installed origin count")
         self._refuse(lambda o: o["commands"][1].update(module_origins=[{}]), "installed origin count")
         self._refuse(lambda o: o["commands"][1].update(steps=[{}]), "plain checkpoint diagnostics")
+
+    def test_observed_nested_environment_and_input_field_order_are_closed(self):
+        self._refuse(lambda o: o["commands"][0].update(env=dict(reversed(list(o["commands"][0]["env"].items())))), "unknown/missing/unordered fields")
+        self._refuse(lambda o: o["installed"]["input_files"].__setitem__(0, dict(reversed(list(o["installed"]["input_files"][0].items())))), "unknown/missing/unordered fields")
 
     def test_six_numeric_tampers_still_reach_shared_transition_observer(self):
         for field, parameter in (("prediction", None), ("loss", None), ("before_parameters", "weight"), ("before_parameters", "bias"),
