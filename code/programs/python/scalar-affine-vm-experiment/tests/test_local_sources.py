@@ -14,10 +14,7 @@ from pathlib import Path
 APP = Path(__file__).resolve().parents[1]
 ROOT = APP.parents[3]
 NAMES = ("neural-graph-vm", "neural-network", "multi-directed-graph")
-EXPECTED = {
-    "coding-adventures-" + name: {"path": "../../../packages/python/" + name, "editable": True}
-    for name in NAMES
-}
+EXPECTED = {"coding-adventures-" + name: {"path": "../../../packages/python/" + name, "editable": True} for name in NAMES}
 
 
 def assert_owned_sources(case, document):
@@ -56,9 +53,7 @@ class LocalSourcesTests(unittest.TestCase):
                     if fault == "missing":
                         del sources[name]
                     else:
-                        sources[name]["path"] = (
-                            "../../../packages/python/test-bootstrap" if fault == "wrong-target" else "../../../../outside"
-                        )
+                        sources[name]["path"] = "../../../packages/python/test-bootstrap" if fault == "wrong-target" else "../../../../outside"
                     with self.assertRaisesRegex(AssertionError, "three exact local source bindings"):
                         assert_owned_sources(self, {"tool": {"uv": {"sources": sources}}})
 
