@@ -1,0 +1,6 @@
+{
+  "description": "VER35dm thirty-two owned statement/loader/resolver profiles: exact native/build/own-packet context, real aggregate bounds, fixed isolated LLVM merge/export and distinct normalized two-source metrics; no closure/origin/capability authority.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_resolver_native_coverage.py"]
+  ]
+}
