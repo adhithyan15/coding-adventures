@@ -194,10 +194,15 @@ CERT_RE = re.compile(r"^drat:sha256:[0-9a-f]{64}$")
 BOUNDED_RE = re.compile(r"^bounded\(([0-9]{1,9})\)$")
 
 # Release tags carry a version; this is the same pattern publish.yml uses.
-VERSION_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+([.-]?[0-9A-Za-z]+)*$")
+VERSION_RE = re.compile(
+    r"^[0-9]+\.[0-9]+\.[0-9]+(?:(?:[.-][0-9A-Za-z]+|[A-Za-z][0-9A-Za-z]*)(?:[.-][0-9A-Za-z]+)*)?$"
+)
 # Release tags: the publish.yml pattern.  Rust and TypeScript tags name the
 # package directory; Python and Ruby tags name the registry package.
-TAG_RE = re.compile(r"^(python|ruby|rust|typescript)/[A-Za-z0-9_-]+/v[0-9]+\.[0-9]+\.[0-9]+([.-]?[0-9A-Za-z]+)*$")
+TAG_RE = re.compile(
+    r"^(python|ruby|rust|typescript)/[A-Za-z0-9_-]+/v[0-9]+\.[0-9]+\.[0-9]+"
+    r"(?:(?:[.-][0-9A-Za-z]+|[A-Za-z][0-9A-Za-z]*)(?:[.-][0-9A-Za-z]+)*)?$"
+)
 # A git ref the gate may read history from: a fully qualified ref or HEAD.
 REF_RE = re.compile(r"^(HEAD|refs/(remotes|heads)/[A-Za-z0-9._/-]+)$")
 

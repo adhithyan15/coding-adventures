@@ -16,6 +16,7 @@ import {
   inspectStaticFallback,
   resolveStaticRequest,
 } from "./web-quality.js";
+import { NOW_BUILDING_MAX_BYTES } from "../products/now-building-budget.ts";
 
 describe("products web-quality targets", () => {
   it("hold the PF00 budgets: accessibility 1.0, performance 0.95, no script bytes", () => {
@@ -31,6 +32,17 @@ describe("products web-quality targets", () => {
       expect(PRODUCTS_OWNED_DIRS.some(dir => target.route.startsWith(`/coding-adventures/${dir}/`))).toBe(true);
       expect(target.document.startsWith(`${PRODUCTS_DIST_DIR}/`)).toBe(true);
     }
+  });
+
+  it("keeps the Now building ceiling just above the page's proved size bound", () => {
+    // The products site proves the document never exceeds NOW_BUILDING_MAX_BYTES
+    // (now-building-size.test.ts).  The gate measures transfer bytes, which add
+    // the response headers (under 1 KiB), so the ceiling must clear the bound by
+    // at least that; and it should stay close, so a growth in the bound is a
+    // reviewed change here rather than silent headroom.
+    const target = productsTargets.find(t => t.id === "factory-now-building")!;
+    expect(target.resources.total).toBeGreaterThanOrEqual(NOW_BUILDING_MAX_BYTES + 1024);
+    expect(target.resources.total).toBeLessThanOrEqual(NOW_BUILDING_MAX_BYTES + 8 * 1024);
   });
 
   it("uses the shared harness: odd median-of-five sample count and a separate summary file", () => {
