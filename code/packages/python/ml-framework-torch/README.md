@@ -247,3 +247,9 @@ mise exec -- uv run pytest tests/ -v --cov=ml_framework_torch
 ```
 
 Coverage target: 95%+
+
+The normalization model's CI observer uses public repository job/step helpers
+and a closed standard-library profile, including supported quoted scalar/key
+forms. It adds no PyYAML tool dependency: central Python pin and monotone tool
+policies remain enforced. Unsupported representations are profile refusals, not
+whole-YAML equivalence or model/source/CWE proof.

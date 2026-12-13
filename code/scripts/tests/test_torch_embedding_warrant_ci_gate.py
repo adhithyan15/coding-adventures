@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import textwrap
 import unittest
@@ -46,11 +47,11 @@ suite = unittest.defaultTestLoader.discover('code/scripts/tests', pattern='test_
 result = unittest.TextTestRunner().run(suite)
 raise SystemExit(not result.wasSuccessful())
 """
-        result = subprocess.run([__import__('sys').executable, '-S', '-c', code], cwd=ROOT,
+        result = subprocess.run([sys.executable, '-S', '-c', code], cwd=ROOT,
                                 capture_output=True, text=True, check=False, timeout=30)
         self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_normalization_guard_declares_yaml_dependency(self) -> None:
+    def test_normalization_guard_keeps_approved_python_bootstrap(self) -> None:
         contracts = job(self.ci, "contracts")
         marker = "      - name: Install Python contract dependencies\n"
         self.assertEqual(contracts.count(marker), 1, "bootstrap needs its unique canonical name")
@@ -66,7 +67,7 @@ raise SystemExit(not result.wasSuccessful())
             logical_lines,
             [marker.rstrip("\n"),
              ("        run: python3 -m pip install --disable-pip-version-check --quiet "
-              "jsonschema==4.26.0 PyYAML==6.0.3")],
+              "jsonschema==4.26.0")],
             "bootstrap accepts only its canonical name and plain pinned run command",
         )
         self.assertLess(contracts.index("Install Python contract dependencies"),
@@ -74,11 +75,11 @@ raise SystemExit(not result.wasSuccessful())
 
     def test_normalization_dependency_oracle_rejects_masked_bootstrap(self) -> None:
         original = self.ci
-        command = "run: python3 -m pip install --disable-pip-version-check --quiet jsonschema==4.26.0 PyYAML==6.0.3"
+        command = "run: python3 -m pip install --disable-pip-version-check --quiet jsonschema==4.26.0"
         self.ci = original.replace(command, command + " || true")
         try:
             with self.assertRaises(AssertionError):
-                self.test_normalization_guard_declares_yaml_dependency()
+                self.test_normalization_guard_keeps_approved_python_bootstrap()
         finally:
             self.ci = original
 
@@ -104,11 +105,11 @@ raise SystemExit(not result.wasSuccessful())
                     if position == 'before':
                         self.ci = original.replace(marker, marker + field)
                     else:
-                        command = "        run: python3 -m pip install --disable-pip-version-check --quiet jsonschema==4.26.0 PyYAML==6.0.3\n"
+                        command = "        run: python3 -m pip install --disable-pip-version-check --quiet jsonschema==4.26.0\n"
                         self.ci = original.replace(command, command + field)
                     try:
                         with self.assertRaises(AssertionError):
-                            self.test_normalization_guard_declares_yaml_dependency()
+                            self.test_normalization_guard_keeps_approved_python_bootstrap()
                     finally:
                         self.ci = original
 

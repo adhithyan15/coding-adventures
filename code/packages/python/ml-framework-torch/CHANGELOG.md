@@ -51,3 +51,5 @@ All notable changes to this project will be documented in this file.
 - **utils.data.DataLoader** — Batch iterator with shuffle and drop_last support.
 - **Top-level API** — `torch.tensor()`, `torch.zeros()`, `torch.ones()`, `torch.randn()`, `torch.eye()`, `torch.arange()`, `torch.full()`.
 - **192 tests** covering all modules with 97% code coverage.
+
+- Repair NN62 hosted metadata by keeping its bounded model observer on the approved standard-library profile and restoring the jsonschema-only CI bootstrap. Preserve supported quoted scalar/key forms, semantic compiler/cwd/command checks and closed duplicate/alias/merge/flow refusals; central pins and trusted tool policies remain unchanged.

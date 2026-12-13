@@ -1135,7 +1135,7 @@ jobs:
           toolchain: "1.100.0"
 
       - name: Install Python contract dependencies
-        run: python3 -m pip install --disable-pip-version-check --quiet jsonschema==4.26.0 PyYAML==6.0.3
+        run: python3 -m pip install --disable-pip-version-check --quiet jsonschema==4.26.0
 
       # The repository-source-input boundary lists every package with some
       # property (every Rust crate that loads rust_library.star, every
