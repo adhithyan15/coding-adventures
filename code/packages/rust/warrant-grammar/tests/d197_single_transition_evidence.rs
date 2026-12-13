@@ -1149,6 +1149,19 @@ fn verify_written_manifest(result: &ChildResult) {
     assert_eq!(seen, expected.keys().copied().collect());
 }
 
+const EXACT_ID_JUDGE: &str = r#"import importlib.util,json,pathlib,sys
+path,rc,wanted,tap_path,stderr_path=sys.argv[1:]
+spec=importlib.util.spec_from_file_location("d197_warrant_negctl",path)
+if spec is None or spec.loader is None: raise ImportError("cannot load repository judge")
+module=importlib.util.module_from_spec(spec)
+# Dataclasses resolve annotations through their defining module during import.
+sys.modules[spec.name]=module
+spec.loader.exec_module(module)
+stdout=pathlib.Path(tap_path).read_bytes().decode("utf-8",errors="replace")
+stderr=pathlib.Path(stderr_path).read_bytes().decode("utf-8",errors="replace")
+problems=module.judge(int(rc),stdout,stderr,expected_failure_id=wanted)
+sys.stdout.write(json.dumps(problems,separators=(",",":")))"#;
+
 fn check_exact_id(repo: &Path, result: &ChildResult, expected: &str, should_accept: bool) {
     let scratch = Scratch::new();
     let tap_path = scratch.root.join("fault.tap");
@@ -1156,16 +1169,6 @@ fn check_exact_id(repo: &Path, result: &ChildResult, expected: &str, should_acce
     fs::write(&tap_path, &result.tap).expect("save exact raw TAP bytes");
     fs::write(&stderr_path, &result.stderr).expect("save exact raw child stderr");
     let script = repo.join("code/scripts/warrant_negctl.py");
-    let judge = r#"import importlib.util,json,pathlib,sys
-path,rc,wanted,tap_path,stderr_path=sys.argv[1:]
-spec=importlib.util.spec_from_file_location("d197_warrant_negctl",path)
-if spec is None or spec.loader is None: raise ImportError("cannot load repository judge")
-module=importlib.util.module_from_spec(spec)
-spec.loader.exec_module(module)
-stdout=pathlib.Path(tap_path).read_bytes().decode("utf-8",errors="replace")
-stderr=pathlib.Path(stderr_path).read_bytes().decode("utf-8",errors="replace")
-problems=module.judge(int(rc),stdout,stderr,expected_failure_id=wanted)
-sys.stdout.write(json.dumps(problems,separators=(",",":")))"#;
     #[cfg(windows)]
     let interpreter = "python";
     #[cfg(not(windows))]
@@ -1177,7 +1180,7 @@ sys.stdout.write(json.dumps(problems,separators=(",",":")))"#;
         .arg("-s")
         .arg("-S")
         .arg("-c")
-        .arg(judge)
+        .arg(EXACT_ID_JUDGE)
         .arg(&script)
         .arg(
             result
@@ -1240,15 +1243,17 @@ fn check_judge_import_failure_is_not_credit() {
     let stderr = scratch.root.join("fault.stderr");
     fs::write(&tap, b"TAP version 14\n1..1\nnot ok 1 - warrant/d197_single_transition/exhaustive/single_transition\n").unwrap();
     fs::write(&stderr, b"").unwrap();
-    let judge = "import importlib.util,sys; spec=importlib.util.spec_from_file_location('missing',sys.argv[1]); module=importlib.util.module_from_spec(spec); spec.loader.exec_module(module)";
     #[cfg(windows)]
     let interpreter = "python";
     #[cfg(not(windows))]
     let interpreter = "python3";
     let started = Instant::now();
     let child = Command::new(interpreter)
-        .args(["-E", "-s", "-S", "-c", judge])
+        .args(["-E", "-s", "-S", "-c", EXACT_ID_JUDGE])
         .arg(missing_script)
+        .args(["1", CLAIM_ID])
+        .arg(tap)
+        .arg(stderr)
         .current_dir(&scratch.root)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

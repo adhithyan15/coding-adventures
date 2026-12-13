@@ -1,0 +1,6 @@
+{
+  "description": "VER35f bounded Git-object source admission without executing candidate checkout configuration.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_source.py"]
+  ]
+}

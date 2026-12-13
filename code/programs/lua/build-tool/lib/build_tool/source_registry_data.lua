@@ -1,6 +1,6 @@
 -- Generated from the reviewed language source-input registry.
 -- Reviewed package-data projection; tests check the full registry and digest.
-return { digest = "9132b8f1cdb788c45068f67b3657ba3bcc375e2db209534d1fa4bbbfd1ae7cfa", data = {
+return { digest = "7dc603751150b65ac810ff1fa42fa3b49b6129755d3df689e48a89b643d1d41b", data = {
   ["languages"] = {
     {
       ["case_alias_groups"] = {
@@ -1662,6 +1662,10 @@ return { digest = "9132b8f1cdb788c45068f67b3657ba3bcc375e2db209534d1fa4bbbfd1ae7
             "data/.2026-12-15-the-llm-decomposes-the-engine-decides.md.id.json",
             "data/.2026-12-16-post-mortem-the-loop-that-stalled.md.id.json",
             "data/.2026-12-17-a-spec-test-suite-beats-500-unit-tests.md.id.json",
+            "data/.2026-12-18-from-nand-to-nib-on-our-own-4-bit-cpu.md.id.json",
+            "data/.2026-12-19-building-a-cpu-the-way-we-build-software.md.id.json",
+            "data/.2026-12-20-small-languages-as-historical-snapshots.md.id.json",
+            "data/.2026-12-21-how-far-are-we-from-c.md.id.json",
             "data/2026-05-08-capability-typed-stages.md",
             "data/2026-05-12-why-forme.md",
             "data/2026-05-15-hello-forme.md",
@@ -1688,6 +1692,10 @@ return { digest = "9132b8f1cdb788c45068f67b3657ba3bcc375e2db209534d1fa4bbbfd1ae7
             "data/2026-12-15-the-llm-decomposes-the-engine-decides.md",
             "data/2026-12-16-post-mortem-the-loop-that-stalled.md",
             "data/2026-12-17-a-spec-test-suite-beats-500-unit-tests.md",
+            "data/2026-12-18-from-nand-to-nib-on-our-own-4-bit-cpu.md",
+            "data/2026-12-19-building-a-cpu-the-way-we-build-software.md",
+            "data/2026-12-20-small-languages-as-historical-snapshots.md",
+            "data/2026-12-21-how-far-are-we-from-c.md",
             "data/assets/.forme-pipeline.svg.id.json",
             "data/assets/.pipeline-steps.js.id.json",
             "data/assets/forme-pipeline.svg",

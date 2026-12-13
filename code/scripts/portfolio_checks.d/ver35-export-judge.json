@@ -1,0 +1,6 @@
+{
+  "description": "VER35j data-only pilot source/export correspondence and trusted workflow handoff.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_export_judge.py"]
+  ]
+}

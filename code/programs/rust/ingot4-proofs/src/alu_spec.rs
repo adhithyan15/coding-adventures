@@ -41,14 +41,9 @@ use hw_proof::{BvDomain, NativeIo, NativeOut, Spec, SpecIo, SpecOut};
 /// How many op codes mean something; the rest are reserved and behave as HOLD.
 pub const OPS: u8 = 13;
 
-/// The ALU specification. `flip_carry_of` exists only so a test can hand the engine a
-/// **deliberately wrong** specification (one op's carry inverted); the committed claim uses
-/// `None`.
+/// The ALU specification.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct AluSpec {
-    /// When `Some(k)`, the carry-out of op `k` is inverted.
-    pub flip_carry_of: Option<u8>,
-}
+pub struct AluSpec;
 
 /// `{carry, result}` as one 5-bit value: the carry is bit 4.
 fn pack<D: BvDomain>(d: &mut D, carry: &D::V, result: &D::V) -> D::V {
@@ -119,14 +114,6 @@ impl Spec for AluSpec {
         // HOLD is the default (and the answer for the reserved codes 13 to 15).
         let mut value = pack(d, cy, a);
         for (k, cand) in cands {
-            let cand = if self.flip_carry_of == Some(k) {
-                let c = d.bit(&cand, 4);
-                let nc = d.not(&c);
-                let r = d.slice(&cand, 3, 0);
-                pack(d, &nc, &r)
-            } else {
-                cand
-            };
             let kk = d.constant(4, u128::from(k));
             let hit = d.eq(op, &kk);
             value = d.mux(&hit, &cand, &value);

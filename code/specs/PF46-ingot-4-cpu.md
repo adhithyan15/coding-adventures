@@ -275,6 +275,14 @@ JCN condition truth table (`T` = test result, then optionally inverted):
   any combo  | OR of the selected tests  | XOR with C3
 ```
 
+**`TEST` polarity.** Ingot-4's `TEST` condition is **active high**: the pin at 1 makes
+condition bit 0 true. On a real 4004 the `JCN` test condition fires when the `TEST`
+pin is *low* (it is an active-low input), and both oracles hard-wire the pin, so they
+never exercise either polarity. The model and the netlist define the active-high
+reading; `TEST = 1` is therefore checked against the netlist alone
+(`ISA-ingot4-step-model.md` section 2). The pin is sampled at the clock that executes
+the `JCN`, which is its second clock.
+
 ### 4.3 Beyond the measured set (decisions)
 
 | Tier | Opcodes | Decision |
@@ -338,6 +346,16 @@ behaviourally identical to the oracles' `HLT` (07d).
 (Compare the gate-level oracle's 120 for the same architectural state without
 our fetch state; its RAM and status flops are the reason its total is in the
 thousands. Source: 07d2.)
+
+### 5.1 The ISA step model
+
+The state above, plus the two instruction bytes and the `TEST` pin, is the whole
+input of one instruction. `ISA-ingot4-step-model.md` states that function once
+(`step(state, byte0, byte1, test) -> (state', consumed)`), including the rules
+this section leaves implicit (halted, undefined opcodes, `PC` wrap, `sp = 3`), and
+the Rust crate `ingot4-isa` implements it over `hw_proof::BvDomain` so the same
+text is executable and bit-blastable (issue #20805). It is the specification side
+of the whole-CPU refinement (VER18 section 5.6).
 
 ---
 
@@ -469,13 +487,17 @@ input has a deterministic result, which the decoder and ALU proofs rely on.
   instructions take a second byte.
 - **PC.** `pc.next = pc + en` (W bits, wrapping). `JMS` pushes `pc.next`, so
   the return address is the byte after the `JMS` operand.
-- **Register file.** It has two write ports for `XCH`. If both ports write the
-  same register in one clock, port 1 wins. The decoder never does this, and
+- **Register file.** It has two write ports: `XCH` writes `ACC` through port 0
+  and `FIM` writes `R(2p)` and `R(2p+1)` through ports 0 and 1 in one clock. If
+  both ports write the same register in one clock, port 1 wins. The decoder never does this, and
   the rule is pinned so the behaviour is still defined.
 - **Return stack** (3 deep). If push and pop are both asserted, push wins.
   Underflow wraps silently, like the 4004. Internal slot numbering is an
   implementation detail. Lock-step compares the stack as the oracles expose
-  it (section 10.1), and the observable behaviour is identical.
+  it (section 10.1), and the observable behaviour is identical. The pointer is
+  two bits, so the value 3 exists but is unreachable from reset; as built it
+  indexes like 2, a push writes slot 2 (section 5 numbering) and wraps to 0,
+  and a pop goes to 2.
 - **Reset** dominates the clock for every flop (asynchronous, section 5).
 - **TEST pin.** It is a live input of the `JCN` condition (section 7.3). The
   oracles hard-wire it to 0, so every lock-step run ties `TEST` low (section

@@ -25,7 +25,7 @@
 //! ```text
 //!   the 3-bit values 5, 2, 7 in lanes 0, 1, 2 (other lanes 0):
 //!     word[0] (bit 0) = 0b101      lane0: 1  lane1: 0  lane2: 1
-//!     word[1] (bit 1) = 0b100      lane0: 0  lane1: 1  lane2: 1
+//!     word[1] (bit 1) = 0b110      lane0: 0  lane1: 1  lane2: 1
 //!     word[2] (bit 2) = 0b101      lane0: 1  lane1: 0  lane2: 1
 //! ```
 //!
@@ -185,9 +185,7 @@ impl Concrete {
     }
 
     fn set(&mut self, f: DomainFault) {
-        if self.fault.is_none() {
-            self.fault = Some(f);
-        }
+        self.fault.get_or_insert(f);
     }
 
     /// Both operands usable: no earlier fault, and equal widths.
@@ -412,9 +410,7 @@ impl Symbolic {
     }
 
     fn set(&mut self, f: DomainFault) {
-        if self.fault.is_none() {
-            self.fault = Some(f);
-        }
+        self.fault.get_or_insert(f);
     }
 
     /// Record `TooLarge` if the graph passed its budget.

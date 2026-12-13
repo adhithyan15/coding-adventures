@@ -3,6 +3,11 @@
 See the [Boolean source showcase](examples/source-showcase/) for one checked
 Warrant definition emitted and executed in six languages.
 
+The [Twig refinement consequence seed](examples/twig-refinement/) applies that
+emitter to a finite branch-fact obligation, with exhaustive Boolean cases,
+bounded integer counterexamples and a compiled generated-kernel mutant. It is
+not a production Twig binding or a complete language implementation.
+
 Canonical Warrant v0/v1 grammar data for [VER04 P006a](../../../specs/VER04-warrant-language.md#11-grammar-artifacts-and-syntax-corpus-staging-p006).
 The existing grammar-tools compiler turns the repository's `.tokens` and
 `.grammar` files into native Rust structures committed in `src/`.

@@ -29,14 +29,41 @@ from board_vm_bluetooth_write_controls import (
     PASS_MARKER,
     TEST_TARGET,
     _artifact_path,
-    _repository_root_from_script_path,
     _cargo_command,
     _control_outcome,
     _copy_closure,
     _refresh_copy_manifest,
+    _repository_root_from_script_path,
     _selected_graph,
     _verify_copy_pair,
 )
+
+
+def init_disposable_git_repository(git, root):
+    subprocess.run([git, "init", "--quiet"], cwd=root, check=True)
+    for key, value in (("maintenance.auto", "false"), ("gc.auto", "0")):
+        subprocess.run([git, "config", "--local", key, value], cwd=root, check=True)
+        record = subprocess.check_output(
+            [git, "config", "--show-origin", "--local", "--get", key],
+            cwd=root,
+            text=True,
+        ).rstrip("\r\n")
+        origin, separator, actual_value = record.partition("\t")
+        if not separator or not origin.startswith("file:"):
+            raise RuntimeError(f"Git did not report a file origin for local {key}")
+        origin_path_text = origin.removeprefix("file:")
+        if origin_path_text.startswith('"') and origin_path_text.endswith('"'):
+            origin_path_text = json.loads(origin_path_text)
+        origin_path = Path(origin_path_text)
+        if not origin_path.is_absolute():
+            origin_path = root / origin_path
+        config_path = Path(subprocess.check_output(
+            [git, "rev-parse", "--git-path", "config"], cwd=root, text=True
+        ).strip())
+        if not config_path.is_absolute():
+            config_path = root / config_path
+        if origin_path.resolve() != config_path.resolve() or actual_value != value:
+            raise RuntimeError(f"Git fixture {key} is not set to its expected repository-local value")
 
 
 class ScriptEntryRootTests(unittest.TestCase):
@@ -52,7 +79,7 @@ class ScriptEntryRootTests(unittest.TestCase):
             supervisor.write_text("# pinned supervisor\n", encoding="utf-8")
             git = shutil.which("git")
             self.assertIsNotNone(git, "Git is required for the nested BUILD-spelling fixture")
-            subprocess.run([git, "init", "-q"], cwd=repo, check=True)
+            init_disposable_git_repository(git, repo)
             subprocess.run([git, "config", "user.email", "test@example.invalid"], cwd=repo, check=True)
             subprocess.run([git, "config", "user.name", "Test"], cwd=repo, check=True)
             subprocess.run([git, "add", "code/scripts"], cwd=repo, check=True)
@@ -210,12 +237,17 @@ class SelectedOfflineMetadataTests(unittest.TestCase):
             source_path = repo / "code/scripts/warrant_negctl.py"
             source_path.parent.mkdir(parents=True)
             admitted_source = (
-                b'SENTINEL = "admitted bytes"\n'
+                b"from __future__ import annotations\n"
+                b"from dataclasses import dataclass\n"
+                b"@dataclass\n"
+                b"class Label:\n"
+                b"    value: str\n"
+                b'SENTINEL = Label("admitted bytes").value\n'
                 b'def run_command(argv, timeout=None): return 0, "", "", None, False\n'
             )
             source_path.write_bytes(admitted_source)
             source_path.chmod(0o755)
-            subprocess.run([git, "init", "-q"], cwd=repo, check=True)
+            init_disposable_git_repository(git, repo)
             subprocess.run([git, "config", "core.autocrlf", "false"], cwd=repo, check=True)
             subprocess.run([git, "config", "user.email", "test@example.invalid"], cwd=repo, check=True)
             subprocess.run([git, "config", "user.name", "Test"], cwd=repo, check=True)
@@ -232,8 +264,11 @@ class SelectedOfflineMetadataTests(unittest.TestCase):
                 mock.patch.object(gate, "_GIT_PATH", Path(git)),
                 mock.patch.object(gate, "_GIT_SHA256", gate._hash_file(Path(git).resolve())),
                 mock.patch.object(gate, "_CARGO_HOME", home),
+                mock.patch.dict(sys.modules, {"warrant_negctl_admitted": None}),
             ):
                 receipt = gate._admit_supervisor(repo, commit)
+                self.assertIn("warrant_negctl_admitted", sys.modules)
+                self.assertIsNone(sys.modules["warrant_negctl_admitted"])
                 source_path.write_bytes(b'SENTINEL = "changed path"\n')
                 self.assertEqual(gate._SUPERVISOR_RUN_COMMAND.__globals__["SENTINEL"], "admitted bytes")
             self.assertEqual(receipt["mode"], "100755")
@@ -344,7 +379,7 @@ class SelectedOfflineMetadataTests(unittest.TestCase):
                 file = root / relative
                 file.parent.mkdir(parents=True, exist_ok=True)
                 file.write_text("tracked gate input\n", encoding="utf-8")
-            subprocess.run([git, "init", "-q"], cwd=root, check=True)
+            init_disposable_git_repository(git, root)
             subprocess.run([git, "config", "user.email", "test@example.invalid"], cwd=root, check=True)
             subprocess.run([git, "config", "user.name", "Test"], cwd=root, check=True)
             subprocess.run([git, "add", "."], cwd=root, check=True)

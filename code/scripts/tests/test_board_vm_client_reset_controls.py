@@ -16,6 +16,34 @@ assert SPEC.loader is not None
 SPEC.loader.exec_module(MODULE)
 
 
+def init_disposable_git_repository(git, root, *, env=None):
+    subprocess.run([git, "init", "--quiet"], cwd=root, check=True, env=env)
+    for key, value in (("maintenance.auto", "false"), ("gc.auto", "0")):
+        subprocess.run([git, "config", "--local", key, value], cwd=root, check=True, env=env)
+        record = subprocess.check_output(
+            [git, "config", "--show-origin", "--local", "--get", key],
+            cwd=root,
+            env=env,
+            text=True,
+        ).rstrip("\r\n")
+        origin, separator, actual_value = record.partition("\t")
+        if not separator or not origin.startswith("file:"):
+            raise RuntimeError(f"Git did not report a file origin for local {key}")
+        origin_path_text = origin.removeprefix("file:")
+        if origin_path_text.startswith('"') and origin_path_text.endswith('"'):
+            origin_path_text = json.loads(origin_path_text)
+        origin_path = Path(origin_path_text)
+        if not origin_path.is_absolute():
+            origin_path = root / origin_path
+        config_path = Path(subprocess.check_output(
+            [git, "rev-parse", "--git-path", "config"], cwd=root, env=env, text=True
+        ).strip())
+        if not config_path.is_absolute():
+            config_path = root / config_path
+        if origin_path.resolve() != config_path.resolve() or actual_value != value:
+            raise RuntimeError(f"Git fixture {key} is not set to its expected repository-local value")
+
+
 class ResetControlSourceTests(unittest.TestCase):
     def test_subject_anchors_are_unique_and_tested(self):
         source = (MODULE.RUST_SOURCE / "board-vm-client/src/lib.rs").read_bytes()
@@ -304,7 +332,7 @@ class ResetControlSourceTests(unittest.TestCase):
                 "GIT_COMMITTER_NAME": "RESET control test",
                 "GIT_COMMITTER_EMAIL": "reset-control-test@example.invalid",
             }
-            subprocess.run([git, "init", "--quiet"], cwd=root, check=True, env=git_env)
+            init_disposable_git_repository(git, root, env=git_env)
             subprocess.run([git, "add", relative], cwd=root, check=True, env=git_env)
             subprocess.run(
                 [git, "commit", "--quiet", "-m", "pin lock bytes"],
@@ -353,6 +381,7 @@ class ResetControlSourceTests(unittest.TestCase):
     def test_verified_supervisor_matches_committed_git_blob(self):
         supervisor, digest = MODULE.load_verified_supervisor()
         self.assertTrue(callable(supervisor))
+        self.assertNotIn("warrant_negctl_verified", sys.modules)
         self.assertEqual(digest, MODULE.sha256((MODULE.CODE_ROOT / "scripts/warrant_negctl.py").read_bytes()))
         committed = b"def run_command(argv):\n    return 'committed-buffer'\n"
         module, buffer_digest = MODULE.verified_module_from_source(committed, committed, Path("supervisor.py"))
@@ -360,6 +389,15 @@ class ResetControlSourceTests(unittest.TestCase):
         self.assertEqual(buffer_digest, MODULE.sha256(committed))
         with self.assertRaisesRegex(RuntimeError, "differs from its committed Git blob"):
             MODULE.verified_module_from_source(committed, committed + b"# changed\n", Path("supervisor.py"))
+
+    def test_verified_supervisor_restores_module_entry_on_execution_failure(self):
+        name = "warrant_negctl_verified"
+        committed = b'raise RuntimeError("supervisor initialization failed")\n'
+        with patch.dict(sys.modules, {name: None}):
+            with self.assertRaisesRegex(RuntimeError, "supervisor initialization failed"):
+                MODULE.verified_module_from_source(committed, committed, Path("supervisor.py"))
+            self.assertIn(name, sys.modules)
+            self.assertIsNone(sys.modules[name])
 
     def test_windows_msvc_discovery_settings_are_pinned_and_minimal(self):
         system_root = "C:\\Windows"

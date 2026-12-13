@@ -6,9 +6,10 @@ type checker (LANG54).
 ## What it does
 
 Extracts the 150-line language-specific glue from `twig-type-checker` into two
-generic free functions backed by a three-method trait.  Any language type
-checker that implements `RefinementBridge` gets call-site proof obligations and
-flow-sensitive narrowing for free.
+generic free functions backed by a trait with three required methods and an
+optional defaulted method for independently justified false-branch facts. Any
+language type checker that implements `RefinementBridge` gets call-site proof
+obligations and flow-sensitive narrowing for free.
 
 ## Quick start
 
@@ -98,11 +99,12 @@ scope.pop_frame();
 
 ### `RefinementBridge` trait
 
-| Method | Description |
-|---|---|
-| `evidence_for(expr, kind)` | Classify a call-site arg as `Evidence` |
-| `narrowing_facts(guard)` | Extract `(var, predicate)` pairs from a guard expression |
-| `narrow_kind(base, pred)` | Merge a base kind with a narrowing predicate |
+| Method | Requirement | Description |
+|---|---|---|
+| `evidence_for(expr, kind)` | Required | Classify a call-site arg as `Evidence` |
+| `narrowing_facts(guard)` | Required | Extract `(var, predicate)` pairs justified when a guard is true |
+| `false_branch_facts(guard)` | Optional, defaults to empty | Extract independently justified pairs for a false guard |
+| `narrow_kind(base, pred)` | Required | Merge a base kind with a narrowing predicate |
 
 ### `check_call_site_refinements`
 
@@ -113,6 +115,11 @@ Returns `Vec<RefinementDiagnostic>`.
 
 Generic free function.  Computes `NarrowedBindings<K>` for the true and
 false branches of an `if`-expression.
+
+The protocol never negates true-branch facts to manufacture false-branch
+facts. A bridge's facts may be necessary consequences rather than exact
+characterizations, so its default false-branch result is empty. Bridges can
+opt in to false-branch precision when they derive it from the guard semantics.
 
 ### `RefinementMode`
 

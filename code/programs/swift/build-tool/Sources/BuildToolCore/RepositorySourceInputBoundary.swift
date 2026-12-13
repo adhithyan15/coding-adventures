@@ -109,7 +109,7 @@ enum RepositorySourceInputBoundaryProjection {
     private static let embeddedJSON = #"""
         {
           "schema_version": 1,
-          "language_source_input_registry_sha256": "9132b8f1cdb788c45068f67b3657ba3bcc375e2db209534d1fa4bbbfd1ae7cfa",
+          "language_source_input_registry_sha256": "7dc603751150b65ac810ff1fa42fa3b49b6129755d3df689e48a89b643d1d41b",
           "boundaries": [
             {
               "id": "dart-hash-map-v1-corpus-input",
@@ -639,6 +639,25 @@ enum RepositorySourceInputBoundaryProjection {
                 }
               ],
               "reason": "The three neural fixture consumers read the same exact language-neutral lab fixture outside their program roots.",
+              "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
+            },
+            {
+              "id": "repository-rust-ca-assurance-report-compiled-weakness-registry-input",
+              "input_origin": "repository",
+              "applies_to": {
+                "exact_roots": [
+                  "code/packages/rust/ca-assurance-report"
+                ],
+                "descendant_roots": [],
+                "excluded_roots": []
+              },
+              "inputs": [
+                {
+                  "path": "code/specs/data/weakness-registry-v1.json",
+                  "role": "cross_package_exact"
+                }
+              ],
+              "reason": "The assurance report crate compiles the exact tracked weakness registry into WeaknessRegistry::embedded() with include_str!, so registry changes must select and hash this package.",
               "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
             },
             {
@@ -1373,6 +1392,7 @@ enum RepositorySourceInputBoundaryProjection {
                   "code/packages/typescript/lisp-lexer",
                   "code/packages/typescript/lisp-parser",
                   "code/packages/typescript/logic-gates",
+                  "code/packages/typescript/macsyma-lexer",
                   "code/packages/typescript/macsyma-runtime",
                   "code/packages/typescript/markov-chain",
                   "code/packages/typescript/mermaid-diagram-image",

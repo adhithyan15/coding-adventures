@@ -109,6 +109,8 @@ var mosaicRepositoryGlobs = []string{
 
 // Declared input path sets, one per predicate in this file. They mirror the
 // predicates exactly (see TestRepositoryInputPathsAgreeWithPredicates).
+const caAssuranceCompileInputPath = "code/specs/data/weakness-registry-v1.json"
+
 var (
 	nativePerlBuildPaths = []string{
 		"code/scripts/check-perl-extension-windows.ps1",
@@ -443,7 +445,12 @@ var (
 		"code/scripts/tests/test_trig_reference_dart_fixtures.py",
 	}
 
-	rngCorpusPaths                     = []string{"code/specs/fixtures/rng-v1"}
+	rngCorpusPaths                = []string{"code/specs/fixtures/rng-v1"}
+	networkSimulationFixturePaths = []string{
+		"code/specs/fixtures/network-simulation-v1/schema.json",
+		"code/specs/fixtures/network-simulation-v1/cases.json",
+		"code/specs/fixtures/network-simulation-v1/invalid.json",
+	}
 	fenwickTreeContractPaths           = []string{"code/specs/DT06-fenwick-tree.md", "code/specs/fixtures/fenwick-tree-v1"}
 	dt17HashFunctionsPaths             = []string{"code/specs/DT17-hash-functions.md", "code/specs/DT17b-hash-functions-dart-profile.md", "code/specs/fixtures/hash-functions-v1"}
 	microbenchmarkPairsFixturePath     = "code/specs/fixtures/microbenchmark-pairs-v1.json"
@@ -501,6 +508,10 @@ var (
 		"code/specs/fixed-point.warrant",
 	}...), rustWorkspaceCargoInputs...)
 	fixedPointReporterTreePaths  = append(append([]string{}, fixedPointSourceTreePaths...), fixedPointEvidenceTreePaths...)
+	// caAssuranceCompileInputPaths is the exact registry file compiled into
+	// rust/ca-assurance-report by include_str!. Runtime lane loading is a
+	// separate reader contract and is intentionally not broadened here.
+	caAssuranceCompileInputPaths = []string{caAssuranceCompileInputPath}
 	fixedPointWarrantIRTreePaths = append([]string{}, fixedPointSourceTreePaths...)
 	fixedPointReporterInputs     = append(append([]string{}, fixedPointReporterFileInputs...), fixedPointReporterTreePaths...)
 	fixedPointWarrantIRInputs    = append(append([]string{}, fixedPointWarrantIRFileInputs...), fixedPointWarrantIRTreePaths...)
@@ -1008,6 +1019,15 @@ const (
 )
 
 var repositoryInputConsumers = []repositoryInputConsumer{
+	// NETSIM-001: the Python deterministic-link tests read these exact shared
+	// schema and conformance vectors. Keep selection and fallback cache inputs
+	// registered together so fixture-only edits cannot reuse stale results.
+	{
+		name: "python/network-stack", language: "python",
+		inputs:  "the deterministic network simulation schema and vectors",
+		matches: isNetworkSimulationFixture,
+		paths:   networkSimulationFixturePaths,
+	},
 	{
 		name:     "unknown/products",
 		language: "unknown",
@@ -3046,9 +3066,9 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	{
 		name:      "rust/ca-assurance-report",
 		language:  "rust",
-		inputs:    "the Warrant lane inputs plus fixed-point package evidence consumed by its assurance sandbox",
+		inputs:    "the Warrant lane inputs, fixed-point evidence and compiled weakness registry consumed by its assurance sandbox",
 		matches:   isFixedPointReporterInput,
-		paths:     append(append([]string{}, warrantAssurancePaths...), fixedPointReporterInputs...),
+		paths:     caAssuranceReporterRepositoryInputs(),
 		treePaths: fixedPointReporterTreePaths,
 	},
 	{
@@ -3650,6 +3670,8 @@ func repositoryInputsForPackage(packageName string) []string {
 		return inputs
 	}
 	switch packageName {
+	case "python/network-stack":
+		return networkSimulationFixturePaths
 	case "rust/warrant-grammar":
 		return append([]string(nil), warrantGrammarBoardVMCompatPaths...)
 	case "rust/board-vm-ir":
@@ -3846,9 +3868,25 @@ func isUnderExactInputTree(changed, root string) bool {
 	return changed == root || strings.HasPrefix(changed, root+"/")
 }
 
+func caAssuranceReporterFileInputs() []string {
+	inputs := append([]string{}, warrantAssurancePaths...)
+	inputs = append(inputs, caAssuranceCompileInputPaths...)
+	return append(inputs, fixedPointReporterFileInputs...)
+}
+
+func caAssuranceReporterRepositoryInputs() []string {
+	inputs := caAssuranceReporterFileInputs()
+	return append(inputs, fixedPointReporterTreePaths...)
+}
+
+func isCaAssuranceCompileInput(changed string) bool {
+	return changed == caAssuranceCompileInputPath
+}
+
 func isFixedPointReporterInput(changed string) bool {
 	return isWarrantAssuranceInput(changed) || isFixedPointPackageFile(changed) ||
-		changed == "code/specs/fixed-point.warrant" || isRustWorkspaceCargoInput(changed)
+		changed == "code/specs/fixed-point.warrant" || isRustWorkspaceCargoInput(changed) ||
+		isCaAssuranceCompileInput(changed)
 }
 
 func isFixedPointWarrantIRInput(changed string) bool {
@@ -4463,6 +4501,18 @@ func isLandingPortfolioStats(changed string) bool {
 //	code/specs/rng.md                         → false (prose; the corpus pins behaviour)
 func isRngCorpus(changed string) bool {
 	return strings.HasPrefix(changed, "code/specs/fixtures/rng-v1/")
+}
+
+// isNetworkSimulationFixture selects only the three canonical NETSIM-001
+// fixtures. Keep this file-exact so edits to docs, new fixtures, and adjacent
+// version directories do not silently widen the Python reader relation.
+func isNetworkSimulationFixture(changed string) bool {
+	for _, input := range networkSimulationFixturePaths {
+		if changed == input {
+			return true
+		}
+	}
+	return false
 }
 
 // isFixedPointInput selects only the exact repository-owned inputs consumed by
