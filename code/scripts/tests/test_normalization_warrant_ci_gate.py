@@ -27,6 +27,58 @@ INPUTS = (
 
 
 class NormalizationWarrantCI(unittest.TestCase):
+    def check_workflow(self, source, oracle):
+        """Give the real checker a private, successfully parsed workflow input."""
+        global ROOT
+        self.assertIsInstance(yaml.safe_load(source)['jobs'], dict)
+        original = ROOT
+        with tempfile.TemporaryDirectory(prefix='nn62-workflow-input-') as temp:
+            ROOT = Path(temp)
+            target = ROOT / '.github/workflows/ci.yml'
+            target.parent.mkdir(parents=True)
+            target.write_text(source)
+            try:
+                oracle()
+            finally:
+                ROOT = original
+
+    def test_command_dispatch_allows_an_additional_independent_model(self):
+        source = (ROOT / '.github/workflows/ci.yml').read_text()
+        marker = '      - name: Validate normalization Warrant model\n'
+        source = source.replace(marker,
+            '      - name: Independent compatibility model\n'
+            '        run: node independent-compatibility-model.mjs\n' + marker)
+        self.check_workflow(source, self.test_real_validation_commands_propagate_each_failure)
+
+    def test_owned_payload_oracle_rejects_altered_steps(self):
+        source = (ROOT / '.github/workflows/ci.yml').read_text()
+        steps = yaml.safe_load(source)['jobs']['torch-embedding-warrant-model']['steps']
+        for step in steps:
+            if step.get('name') not in ('Validate normalization Warrant model',
+                'Test normalization model CLI admission', 'Test normalization model helper admission'):
+                continue
+            marker = '      - name: ' + step['name'] + '\n'
+            command = '        run: ' + step['run'] + '\n'
+            block = marker
+            if 'env' in step:
+                block += '        env:\n          NN60_WARRANT_COMPILER: ' + step['env']['NN60_WARRANT_COMPILER'] + '\n'
+            block += command
+            self.assertIn(block, source)
+            variants = [
+                ('missing named payload', source.replace(marker, marker.replace(step['name'], 'Removed payload'))),
+                ('duplicate payload', source.replace(block, block + block)),
+                ('wrong command', source.replace(command, command.rstrip() + ' --unexpected\n')),
+                ('masked failure', source.replace(command, command.rstrip() + ' || true\n')),
+                ('conditional', source.replace(marker, marker + '        if: false\n')),
+            ]
+            if 'env' in step:
+                variants.append(('extra compiler environment', source.replace(marker + '        env:\n',
+                    marker + '        env:\n          EXTRA_COMPILER: elsewhere.js\n')))
+            for label, altered in variants:
+                with self.subTest(step=step['name'], case=label):
+                    with self.assertRaises(AssertionError):
+                        self.check_workflow(altered, self.test_actual_selected_job_runs_both_models_and_admission_suite)
+
     def test_consumed_paths_select_existing_gate(self):
         data = json.loads((ROOT / 'code/specs/data/ci-gates.json').read_text())
         paths = data['gates']['torch-embedding-warrant-model']['paths']

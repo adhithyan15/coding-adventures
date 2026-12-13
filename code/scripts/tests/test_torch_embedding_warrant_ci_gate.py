@@ -49,6 +49,16 @@ class TorchEmbeddingWarrantCIGateTests(unittest.TestCase):
         self.assertLess(contracts.index("Install Python contract dependencies"),
                         contracts.index("Verify repo-wide metadata contracts"))
 
+    def test_normalization_dependency_oracle_rejects_masked_bootstrap(self) -> None:
+        original = self.ci
+        command = "run: python3 -m pip install --disable-pip-version-check --quiet jsonschema==4.26.0 PyYAML==6.0.3"
+        self.ci = original.replace(command, command + " || true")
+        try:
+            with self.assertRaises(AssertionError):
+                self.test_normalization_guard_declares_yaml_dependency()
+        finally:
+            self.ci = original
+
     def test_normalization_guard_runs_on_required_metadata_path(self) -> None:
         contracts = job(self.ci, "contracts")
         metadata = contracts.split("      - name: Verify repo-wide metadata contracts\n", 1)[1]
