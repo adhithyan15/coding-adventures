@@ -20,6 +20,15 @@ The normalization CI contract suite must itself execute on required CI. Register
 it in the canonical portfolio catalogue consumed by the unconditional repository
 metadata step. The independently existing, already-registered Torch CI guard
 must require that exact catalogue command and the metadata catalogue invocation.
+The metadata bootstrap must explicitly install pinned `PyYAML==6.0.3` alongside
+its existing `jsonschema==4.26.0`: the guard's full YAML semantic checks require
+that CI-only dependency. The already-registered Torch guard must reject a missing
+pin. Qualify the actual normalization catalogue entry in an isolated environment
+without system site packages, containing only the declared bootstrap packages and
+their resolved transitives; retain the previous missing-yaml profile failure and
+a declaration-removal negative control. Ambient developer packages are not
+qualification of the declared CI profile.
+
 Retain a registration RED before wiring and an actual private catalogue-removal
 negative control showing the registered guard rejects the omission. Execute the
 new catalogue entry through the production portfolio loader and runner.
