@@ -232,3 +232,10 @@ confinement support remains missing; #21007 is TypeScript-only related work.
 The #21360 block applies to the optional application binding. Offline producer/
 descriptor work and controller GitHub operations keep their separate acceptance
 lanes and may advance independently; the exact eleven-asset contract is unchanged.
+
+[NN59b](../../../specs/NN59b-offline-producer-qualification.md) under
+[#21367](https://github.com/adhithyan15/coding-adventures/issues/21367) specifies
+the future offline qualification/export driver around this existing producer.
+It adds no runtime command or qualified export. Actual merged-source evidence,
+committed evidence-before-release and public-byte delivery remain pending;
+optional HTTP adoption does not block offline implementation.

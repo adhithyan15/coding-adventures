@@ -1,0 +1,141 @@
+# NN59b: offline producer qualification and eleven-asset export
+
+Owner: [#21367](https://github.com/adhithyan15/coding-adventures/issues/21367),
+under [#21271](https://github.com/adhithyan15/coding-adventures/issues/21271).
+This specification adds no implementation, run, test execution or grant. The
+existing [NN59](NN59-scalar-affine-vm-experiment.md) producer, oracles, formats
+and license choices are reused. A local dependency stack supports development
+and controlled tests only; it is not actual merged-source producer evidence or
+public-ready bytes. No new trainer, archive, downloader or twelfth asset is added.
+
+## Boundary and inputs
+
+The future narrow driver orchestrates existing CLI `train`, `resume` and `infer`
+through an explicit application/controller boundary. Reusable admission/export
+logic consumes immutable bytes and explicit records, returning a bounded flat
+asset map and evidence decisions; it acquires no git, process, network, clock,
+environment or filesystem service. The controller supplies only selected source/
+tool inventories, fixed argv/cwd/test identities, bounded execution observations,
+selected ten-file reads and create-only output handles. No general service
+container, ambient discovery, shell command string or arbitrary path is accepted.
+
+The existing training FS/stdout manifest and its exact mode reads/writes stay
+unchanged. The CLI receives context as its existing literal `--context-json`
+argument. Source/tool collection and child-process supervision belong to an
+already authorized controller with independently reviewed narrow capabilities,
+not a new grant minted by the core. If the selected boundary cannot safely
+provide an operation, report `UnsupportedControllerBinding` before execution.
+The optional HTTP binding and #21360 are not prerequisites: offline work and
+controller GitHub operations retain their own acceptance lanes.
+
+Use these data contracts, without replacing the existing payload schemas:
+
+| Input | Required identity and bounds |
+| --- | --- |
+| Expected source | Full40-hex source revision and sorted exact source/dependency path+SHA-256 inventory; retain NN59's16-source-record/context4096-byte caps, never truncate a larger actual closure. |
+| Tools and test plan | Exact interpreter executable digest/version/ABI/platform, argv tokens, cwd, selected test source hashes and exact expected test IDs; bounded explicit inputs, no inherited discovery fallback. |
+| Execution observations | Actual exit/status, collected/executed test IDs/counts, normalized import origins and source digests, command/context digests, retained stdout/stderr/trace digests and oracle results. Exit0 or a supplied pass flag alone is insufficient. |
+| Run bytes | Exactly the existing ten logical payload names, per-file caps and102400-byte aggregate; the selected run receipt is complete and its acceptance passes. |
+| Evidence reference | Actual reviewed repository evidence bytes plus full evidence commit, immutable URL and independent digest, supplied/verified by the controller after its commit. No placeholder reference is admissible. |
+
+The future implementation must fix bounded closed serialization for its small
+qualification observation records before tests/code; use existing context,
+receipt/inventory and test-runner records where applicable. Large raw logs/traces
+remain separately bounded retained evidence linked by exact digests, not a new
+release payload. Reject unbounded/unknown record shapes rather than treating a
+loosely structured certificate as proof. Changing a source/tool/test/capability
+identity invalidates reuse and requires affected qualification; identical old
+evidence may be reused only with scope and matching bytes explicitly recorded.
+
+## Actual producer versus test context
+
+Existing public CLI tests deliberately use a zero source revision and synthetic
+qualification contexts. Keep those fixture identities visible; never relabel
+them as an actual producer or substitute their temporary output for a release.
+The controller independently constructs the real source/tool/context inventory,
+checks every listed byte and actual import origin, and supplies that context to
+the real CLI. A source label and hashes supplied by the process remain unsigned
+identity data, not source attestation. A context-size/closure excess reports
+`UnsupportedSourceInventory`, not a reduced or invented inventory.
+
+Reuse `PublicLifecycleCliTests`' real CLI/Fraction oracle/resume/inference
+contract and its wrong-target/wrong-update controls. The selected plan must
+identify these existing tests (plus applicable affected checks) by full IDs:
+`test_train_resume_and_offline_inference_match_independent_oracles`,
+`test_wrong_vm_target_mutant_fails_the_independent_state_oracle`, and
+`test_wrong_vm_update_mutant_fails_independent_fraction_state_oracle`.
+The real producer must separately exercise its real context through those
+oracles; zero-context procedural tests do not satisfy that observation. Do not
+hardcode success from a historical test count or rerun unaffected old suites
+and call them new implementation.
+
+Require all400 fixed-order VM updates with inspectable program/executor identity,
+independent prediction/loss/weight/bias comparisons and the declared tolerances.
+Retain baseline, online/frozen evaluation and failures under NN59's exact task;
+a decreasing loss alone is insufficient. Check actual VM update calls rather
+than accepting host-computed updates or a forged trace. This is reviewed test
+instrumentation, not proof against an adversarial producer. The sign rule
+already solves these eight rows; the task demonstrates a lifecycle, not need
+for learning or real-world generalization.
+
+Run checkpoint137 continuation in a fresh process and compare remaining state,
+metrics/cursor/order with uninterrupted execution. Run frozen inference in
+another fresh process using exactly graph/state/inventory and selected input,
+with the existing expected-inventory digest and finite1e-12 parity/row-order/
+prediction contract. No held-out training or optimizer/autograd substitute is
+admitted. New output IDs/roots are exclusive; preserve existing receipt-last,
+no-overwrite/pinned-directory semantics and disclose their existing limitations.
+
+## Evidence and export ordering
+
+First admit the ten actual run files against execution observations and the
+independently selected source/tool/context plan. Match every exact file length
+and digest, receipt/context/dataset/config/graph/checkpoint/inventory identities,
+and the complete producer/oracle/continuation/inference observations. Missing,
+extra, modified, stale or redirected evidence/payloads reject. The pure existing
+descriptor envelope check is necessary but cannot qualify opaque model bytes.
+
+Retain a bounded reviewable producer evidence record in the repository, naming
+actual source S, the ten-file inventory and exact observation/log digests. A
+separate evidence commit E must exist and be reviewed before release creation.
+E may follow S and must identify S explicitly, avoiding a self-referential
+source/run/evidence hash. Do not include the future descriptor hash in evidence
+whose own digest the descriptor contains. The controller verifies E's actual
+committed bytes; the reusable core does not fetch GitHub or assume URL existence.
+
+Only after that verified E reference, call the existing descriptor builder with
+real intended-use/limitations and evidence URL/digest. Return exactly the ten
+accepted files plus `release-descriptor.json`, at most8192 descriptor bytes and
+110592 bytes total; retain its independent digest for later delivery. No private
+stage, evidence/log file, model-card file or executable enters the eleven assets.
+Evidence is a separate repository record, not asset twelve. Preserve MIT bundle,
+CC0-1.0 dataset and CC-BY-SA-4.0 prose notices and NN59's immutable version rule.
+A controller's separately reviewed create-only writer may export these exact
+bytes; the pure core creates no paths or broader training authority.
+
+## Future denial controls and incomplete gates
+
+Before implementation, retain actual public-entry regressions and independent
+oracles for zero discovered/executed tests despite exit0, missing/wrong test IDs,
+redirected cwd/import roots, zero/false/stale source context, mismatched tool or
+source bytes, skipped/forged VM updates and wrong derivative/target. Each refusal
+must reach its named observer, not pass through an earlier unrelated failure.
+Also test every omitted/modified ten-file position, wrong inventory/checkpoint/
+descriptor digest, stale evidence, placeholder E, source-vs-evidence cycle,
+nonfinite metrics, failed acceptance and no-overwrite collisions. Positive
+controlled fixtures remain labelled local test envelopes. Include unit/property/
+fuzz/coverage and applicable package Warrant/CWE obligations with honest scope.
+
+Actual merged NN58/NN59 retained-source qualification and relevant successful
+protected current-head checks (including the separate #21301 adoption lane)
+remain future publication prerequisites. Local driver implementation/tests may
+advance before those gates; they cannot claim merged producer qualification.
+Report `UnsupportedTestObservation`, `UnsupportedEvidenceCommit` or
+`UnsupportedMergedFoundation` when their required evidence is unavailable.
+No self-declared mode/pass flag discharges those dependencies.
+
+Source/SAT/typecheck/binary64/general CWE proof, empirical quality/hardware/parity
+claims, actual release creation/upload/API readback, public-byte re-download and
+fresh inference, and the Forme episode remain separate incomplete lanes. This
+specification performs none. It introduces no dependency on the optional Python
+HTTP backend and no new generator/certificate framework.

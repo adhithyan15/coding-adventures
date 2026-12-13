@@ -1274,6 +1274,14 @@ publisher, payload re-download, Forme and CI remain separate incomplete gates.
 effect closure and future denial obligations. Live binding remains blocked;
 this spec-only contract grants no net/DNS/time authority or runtime pass.
 
+### Offline producer qualification/export slice
+
+[#21367](https://github.com/adhithyan15/coding-adventures/issues/21367) and
+[NN59b](NN59b-offline-producer-qualification.md) specify orchestration of the
+existing producer/oracles and exact eleven-file export. This remains spec-only;
+local development and optional HTTP adoption are separate from actual merged
+producer/publication qualification. No trainer or twelfth asset is added.
+
 ## Non-goals and limits
 
 This contract does not add a general experiment framework, multiple tasks,

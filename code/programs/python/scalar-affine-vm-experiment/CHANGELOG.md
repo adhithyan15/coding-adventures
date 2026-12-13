@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Specify #21367 offline producer qualification/export in NN59b, reusing the
+  existing CLI/oracles, ten run payloads and eleventh descriptor. No runtime,
+  test, export, training, publication or capability implementation is added.
+
 - Specify the blocked #21360 release-read adopter identity, native/effect
   closure and future Unsupported/denial matrix in NN59a. No backend, grant,
   manifest, generated code, test or runtime qualification changes.
