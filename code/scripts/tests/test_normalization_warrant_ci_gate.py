@@ -3,8 +3,8 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import random
+import re
 import subprocess
 import tempfile
 import unittest
@@ -65,12 +65,12 @@ def _scalar(raw):
     if not raw:
         return ''
     if raw[0] == "'":
-        _supported(raw[-1:] == "'", 'single quote')
+        _supported(len(raw) >= 2 and raw[-1:] == "'", 'single quote')
         body = raw[1:-1]
         _supported("'" not in body.replace("''", ''), 'unescaped single quote')
         return body.replace("''", "'")
     if raw[0] == '"':
-        _supported(raw[-1:] == '"', 'double quote')
+        _supported(len(raw) >= 2 and raw[-1:] == '"', 'double quote')
         body, result, index = raw[1:-1], [], 0
         escapes = {'0': chr(0), 'a': chr(7), 'b': chr(8), 't': chr(9), 'n': chr(10),
                    'v': chr(11), 'f': chr(12), 'r': chr(13), 'e': chr(27), ' ': ' ',
