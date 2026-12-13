@@ -1,0 +1,6 @@
+{
+  "description": "VER35bf pure resolved-use namespace receiver: exact nested inventory/crate identity, complete use coverage, distinct type/value/macro/unknown slots, explicit glob/tree/detail/effect gaps and bounded refusal controls; no authorization.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_use_projection.py"]
+  ]
+}
