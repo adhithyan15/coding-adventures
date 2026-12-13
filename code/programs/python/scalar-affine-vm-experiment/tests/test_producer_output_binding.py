@@ -230,3 +230,31 @@ class CapturedProducerOutputTests(unittest.TestCase):
             result[i] = value
             with self.subTest(slot=i), self.assertRaises(ValueError):
                 run_local_producer_output_check(compact_bytes(self.plan), capture=lambda _: tuple(result))
+
+    def test_fixed_argv_profile_and_nested_identity_order_reject(self):
+        plan = copy.deepcopy(self.plan)
+        plan["commands"][0]["argv"] = ["true"]
+        changed = self.changed(lambda obs: obs["commands"][0].update(argv=["true"]))
+        with self.subTest(control="redirected expected command"), self.assertRaises(ValueError):
+            run_local_producer_output_check(compact_bytes(plan), capture=lambda _: changed)
+        for field in ("tool", "source_files", "test_origins"):
+            def edit(obs):
+                if field == "tool":
+                    obs[field] = dict(reversed(list(obs[field].items())))
+                else:
+                    obs[field][0] = dict(reversed(list(obs[field][0].items())))
+            with self.subTest(control=field), self.assertRaises(ValueError):
+                run_local_producer_output_check(compact_bytes(self.plan), capture=lambda _: self.changed(edit))
+
+    def test_internally_rehashed_online_and_frozen_metric_drift_rejects(self):
+        for field in ("training_curve", "test_metrics"):
+            files, resumed = dict(self.actual[1]), dict(self.actual[3])
+            for bundle in (files, resumed):
+                receipt = json.loads(bundle["run_receipt.json"])
+                if field == "training_curve":
+                    receipt[field][0]["pre_update_metrics"]["mean_squared_error"] += 0.125
+                else:
+                    receipt[field]["accuracy"] = 0.5
+                bundle["run_receipt.json"] = compact_bytes(receipt)
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, "observed online metrics|frozen metrics"):
+                run_local_producer_output_check(compact_bytes(self.plan), capture=lambda _: self.changed(files=files, resumed=resumed))
