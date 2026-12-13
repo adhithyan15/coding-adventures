@@ -59,3 +59,16 @@ stronger host/refusal boundary. Full VER35/gate/archive/F13/registry/Ruff/full
 Docs/lessons/diffcheck and independent exact-head review before warehouse push.
 Prioritize dependency-ordered thin security delivery once #21356 merges and an
 owned full checkout frees. No new package/native qualification or weaker guard.
+
+## Consumer exception handoff
+
+The shared directory context intentionally converts OSError/ValueError from
+its read consumer to CandidateError. The archive parser already owns the
+mapping of its gzip/tar consumer errors. Preserve that mapping: hold its pin
+lease in an ExitStack and close that stack explicitly in finally, without
+forwarding the parser's exception into the shared reader. All final pin/stamp
+checks and descriptor cleanup still run before the original exception reaches
+inspect_artifact. A pin/cleanup failure still refuses and may override a
+consumer failure. Test original consumer exception identity through the private
+adapter and unchanged public malformed-gzip refusal; no generic exception
+shield, parser rewrite or unsafe fallback is needed.
