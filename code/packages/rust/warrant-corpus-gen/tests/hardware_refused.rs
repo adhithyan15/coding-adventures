@@ -10,6 +10,8 @@
 //! The fixture is the shared document every lane test uses
 //! (`code/specs/fixtures/warrant-profile-hardware-v1/lane-refusal.warrant`).
 
+mod support;
+
 use std::fs;
 
 use coding_adventures_warrant_corpus_gen::cli::run;
@@ -17,13 +19,16 @@ use coding_adventures_warrant_corpus_gen::lower::{census, lower_document, lower_
 use coding_adventures_warrant_corpus_gen::profile::Profile;
 use coding_adventures_warrant_corpus_gen::{analyse, code, generate, GenInput};
 use coding_adventures_warrant_grammar::layout::{capture_layout, LayoutLimits};
-use coding_adventures_warrant_grammar::parser::{parse_hardware_document, ParserLimits, WarrantFile};
+use coding_adventures_warrant_grammar::parser::{
+    parse_hardware_document, ParserLimits, WarrantFile,
+};
 use coding_adventures_warrant_grammar::source::{SourceDocument, SourceLimits};
 
 const LANE_REFUSAL: &str =
     include_str!("../../../../specs/fixtures/warrant-profile-hardware-v1/lane-refusal.warrant");
 
-const SENTENCE: &str = "W0809 unsupported in this lane: this document uses the `hardware` profile, \
+const SENTENCE: &str =
+    "W0809 unsupported in this lane: this document uses the `hardware` profile, \
                         which only the Rust lane implements (lane: corpus-v2)";
 
 fn with_hardware<R>(src: &str, f: impl FnOnce(&WarrantFile<'_>) -> R) -> R {
@@ -73,14 +78,25 @@ fn the_command_line_refuses_writes_nothing_and_exits_as_a_refusal() {
     fs::write(dir.join("corpus.profile"), "").unwrap();
     std::env::set_current_dir(&dir).unwrap();
 
-    let args: Vec<String> = ["--warrant", "lane-refusal.warrant", "--profile", "corpus.profile", "--out", "out"]
-        .iter()
-        .map(|s| s.to_string())
-        .collect();
+    let args: Vec<String> = [
+        "--warrant",
+        "lane-refusal.warrant",
+        "--profile",
+        "corpus.profile",
+        "--out",
+        "out",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
     let (mut out, mut err) = (Vec::new(), Vec::new());
     let status = run(&args, &mut out, &mut err);
     let err = String::from_utf8(err).unwrap();
-    assert_eq!(status, coding_adventures_warrant_corpus_gen::cli::EXIT_REFUSED, "{err}");
+    assert_eq!(
+        status,
+        coding_adventures_warrant_corpus_gen::cli::EXIT_REFUSED,
+        "{err}"
+    );
     assert!(out.is_empty());
     assert!(err.contains(SENTENCE), "{err}");
     assert!(err.contains("level"), "{err}");
@@ -91,7 +107,10 @@ fn the_command_line_refuses_writes_nothing_and_exits_as_a_refusal() {
     check.push("--check".into());
     let (mut out, mut err) = (Vec::new(), Vec::new());
     let status = run(&check, &mut out, &mut err);
-    assert_eq!(status, coding_adventures_warrant_corpus_gen::cli::EXIT_REFUSED);
+    assert_eq!(
+        status,
+        coding_adventures_warrant_corpus_gen::cli::EXIT_REFUSED
+    );
     assert!(String::from_utf8(err).unwrap().contains(SENTENCE));
     assert!(!dir.join("out").exists());
 
@@ -100,10 +119,10 @@ fn the_command_line_refuses_writes_nothing_and_exits_as_a_refusal() {
 }
 
 #[test]
-fn the_same_text_without_the_profile_is_untouched() {
-    // Control: the refusal above is the profile's doing.  The same text with the clause
-    // dropped lowers.
-    let src = LANE_REFUSAL.replace(" profile hardware", "");
+fn an_ordinary_document_is_untouched() {
+    // Control: the refusal above is the profile's doing.  An ordinary v1 document of the
+    // same shape (an op, its contracts, a model) lowers.
+    let src = support::doc_with(" v1", "  model ok(a: U8) -> U8 = a\n");
     let doc = SourceDocument::admit(src.as_bytes(), SourceLimits::default()).unwrap();
     let layout = capture_layout(&doc, LayoutLimits::default()).unwrap();
     let file = coding_adventures_warrant_grammar::parser::parse_document(

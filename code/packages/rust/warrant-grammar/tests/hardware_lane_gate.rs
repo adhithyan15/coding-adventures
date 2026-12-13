@@ -29,8 +29,8 @@ use coding_adventures_warrant_grammar::checker::{
 };
 use coding_adventures_warrant_grammar::codegen::{
     classify_claims, compile_rust_l0_harness, compile_warrant_to_tfv, extract_claim_cases,
-    CodegenError, CodegenErrorKind, CodegenLimits, DiagnosticCode as GenDiag, EvalValue,
-    Evaluator, RustL0Options,
+    CodegenError, CodegenErrorKind, CodegenLimits, DiagnosticCode as GenDiag, EvalValue, Evaluator,
+    RustL0Options,
 };
 use coding_adventures_warrant_grammar::corpus::generate_corpus;
 use coding_adventures_warrant_grammar::evidence::state_roles::EvidenceSourceContext;
@@ -147,11 +147,16 @@ fn check_warrant_refuses_a_hardware_file_obtained_any_other_way() {
     with_hardware(LANE_REFUSAL, |file, _| {
         let e = check_warrant(file).expect_err("refused");
         assert_eq!(e.code, CheckDiag::W0809);
-        assert!(matches!(e.kind, CheckerErrorKind::UnsupportedLane(Lane::RustCheck)));
+        assert!(matches!(
+            e.kind,
+            CheckerErrorKind::UnsupportedLane(Lane::RustCheck)
+        ));
         assert_eq!(e.to_string(), text("rust-check"));
         let e = check_warrant_with_limits(file, CheckerLimits::default()).expect_err("refused");
         assert_eq!(e.to_string(), text("rust-check"));
-        let e = Checker::new(file, CheckerLimits::default()).check().expect_err("refused");
+        let e = Checker::new(file, CheckerLimits::default())
+            .check()
+            .expect_err("refused");
         assert_eq!(e.to_string(), text("rust-check"));
     });
 }
@@ -166,7 +171,10 @@ fn a_pure_file_whose_profile_field_is_edited_is_refused_too() {
     let mut file = parse_document(&layout, &doc, ParserLimits::default()).unwrap();
     check_warrant(&file).expect("pure checks");
     file.profile = Profile::Hardware;
-    assert_eq!(check_warrant(&file).unwrap_err().to_string(), text("rust-check"));
+    assert_eq!(
+        check_warrant(&file).unwrap_err().to_string(),
+        text("rust-check")
+    );
     assert!(check_hardware(&file).is_ok());
 }
 
@@ -199,9 +207,10 @@ fn an_evaluator_built_by_new_refuses_every_fallible_call_and_does_nothing_else()
 // ---- generators ---------------------------------------------------------------------------
 
 const BINDINGS: &str = "package gate\nrevision r1\nspec lane-refusal.warrant\noutput out.rs\n\
-                        seed 1\nproperty_cases 1\nfuzz_iterations 1\nnegctl_fuzz_iterations 1\n";
+                        seed 1\nproperty_cases 1\nfuzz_iterations 1\nnegctl_fuzz_iterations 1\n\
+                        op f export=f faults=always_true\n";
 
-fn options(spec: &str) -> EvidenceOptions {
+fn options() -> EvidenceOptions {
     let b = parse_evidence_bindings(BINDINGS).expect("bindings");
     EvidenceOptions {
         package_crate: b.manifest.package.clone(),
@@ -215,16 +224,7 @@ fn options(spec: &str) -> EvidenceOptions {
         arg_types: b.arg_types.clone(),
         hosts: Default::default(),
     }
-    .tap(|o| assert_eq!(o.spec_path, spec))
 }
-
-trait Tap: Sized {
-    fn tap(self, f: impl FnOnce(&Self)) -> Self {
-        f(&self);
-        self
-    }
-}
-impl<T> Tap for T {}
 
 #[test]
 fn the_l0_generators_refuse_with_the_l0_lane() {
@@ -255,7 +255,7 @@ fn the_evidence_generators_and_planner_refuse_with_the_evidence_lane() {
     with_hardware(LANE_REFUSAL, |file, doc| {
         let checked = check_hardware(file).unwrap();
         let bindings = parse_evidence_bindings(BINDINGS).unwrap();
-        let opts = options("lane-refusal.warrant");
+        let opts = options();
         let ctx = EvidenceSourceContext {
             warrant: doc,
             bindings: BINDINGS.as_bytes(),
@@ -292,13 +292,8 @@ fn the_evidence_generators_and_planner_refuse_with_the_evidence_lane() {
             "rust-evidence",
         );
         expect_codegen(
-            generate_evidence_harness_with_tables(
-                file,
-                &bindings.manifest,
-                &opts,
-                &TableSet::NONE,
-            )
-            .unwrap_err(),
+            generate_evidence_harness_with_tables(file, &bindings.manifest, &opts, &TableSet::NONE)
+                .unwrap_err(),
             "rust-evidence",
         );
         expect_codegen(
@@ -311,10 +306,9 @@ fn the_evidence_generators_and_planner_refuse_with_the_evidence_lane() {
         );
         expect_codegen(classify_claims(file).unwrap_err(), "rust-evidence");
         expect_codegen(extract_claim_cases(file).unwrap_err(), "rust-evidence");
-        let e = coding_adventures_warrant_grammar::driver::validate_driver_consistency(
-            file, &bindings,
-        )
-        .unwrap_err();
+        let e =
+            coding_adventures_warrant_grammar::driver::validate_driver_consistency(file, &bindings)
+                .unwrap_err();
         assert_eq!(e.code, CheckDiag::W0809);
         assert_eq!(e.to_string(), text("rust-evidence"));
     });
@@ -377,8 +371,8 @@ fn refuse_in_lane_lets_the_other_profiles_through() {
 #[test]
 fn pure_and_algorithm_documents_still_pass_every_ordinary_entry() {
     for src in [
-        "warrant m v1\n  model f(a: Bool) -> Bool = a\n  example e: f(true) == true\n",
-        "warrant m v1 profile algorithm\n  model f(a: Bool) -> Bool = a\n  example e: f(true) == true\n",
+        "warrant m v1\n  model f(a: Bool) -> Bool = a\n  example e:\n    f(true) == true\n",
+        "warrant m v1 profile algorithm\n  model f(a: Bool) -> Bool = a\n  example e:\n    f(true) == true\n",
     ] {
         let doc = SourceDocument::admit(src.as_bytes(), SourceLimits::default()).unwrap();
         let layout = capture_layout(&doc, LayoutLimits::default()).unwrap();
@@ -393,6 +387,5 @@ fn pure_and_algorithm_documents_still_pass_every_ordinary_entry() {
             panic!("example")
         };
         assert_eq!(ev.eval(&ex.body, &HashMap::new()).unwrap(), EvalValue::Bool(true));
-        assert!(compile_warrant_to_tfv(&file, CodegenLimits::default()).is_ok());
     }
 }

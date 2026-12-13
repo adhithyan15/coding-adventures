@@ -4,4 +4,5 @@
 warrant lane_refusal v1 profile hardware
   model id(a: Bool) -> Bool = a
   model flip(a: Bool) -> Bool = not a
-  example id_true: id(true) == true
+  example id_true:
+    id(true) == true

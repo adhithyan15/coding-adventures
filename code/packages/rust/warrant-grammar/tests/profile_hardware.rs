@@ -98,7 +98,9 @@ fn with_hw_file<R>(src: &str, f: impl FnOnce(&WarrantFile<'_>) -> R) -> R {
 
 /// The byte span of the first occurrence of `needle` in `src`.
 fn span_of(src: &str, needle: &str) -> (usize, usize) {
-    let at = src.find(needle).unwrap_or_else(|| panic!("{needle:?} not in source"));
+    let at = src
+        .find(needle)
+        .unwrap_or_else(|| panic!("{needle:?} not in source"));
     (at, at + needle.len())
 }
 
@@ -118,7 +120,11 @@ fn every_document_case_has_its_authored_outcome() {
             .trim()
             .to_string();
         let hw = is_hardware(&src);
-        let got = if hw { load_hardware(&src) } else { load_ordinary(&src) };
+        let got = if hw {
+            load_hardware(&src)
+        } else {
+            load_ordinary(&src)
+        };
         let got = got.map(|_| "ok".to_string()).map_err(|(c, _)| c);
         match (&want[..], &got) {
             ("ok", Ok(_)) => {}
@@ -153,7 +159,11 @@ fn no_top_level_spec_declares_the_hardware_profile() {
         let path = entry.unwrap().path();
         if path.extension().is_some_and(|x| x == "warrant") {
             let src = std::fs::read_to_string(&path).unwrap();
-            assert!(!is_hardware(&src), "{} declares profile hardware", path.display());
+            assert!(
+                !is_hardware(&src),
+                "{} declares profile hardware",
+                path.display()
+            );
             n += 1;
         }
     }
@@ -164,9 +174,12 @@ fn no_top_level_spec_declares_the_hardware_profile() {
 
 #[test]
 fn the_header_selects_the_hardware_profile() {
-    with_hw_file("warrant m v1 profile hardware\n  model f(a: Bool) -> Bool = a\n", |f| {
-        assert_eq!((f.version, f.profile), (Version::V1, Profile::Hardware));
-    });
+    with_hw_file(
+        "warrant m v1 profile hardware\n  model f(a: Bool) -> Bool = a\n",
+        |f| {
+            assert_eq!((f.version, f.profile), (Version::V1, Profile::Hardware));
+        },
+    );
 }
 
 #[test]
@@ -174,8 +187,14 @@ fn a_profile_clause_still_needs_v1_and_one_known_name() {
     // `hardware` is one more accepted name; nothing else about the clause changed.
     for (src, code) in [
         ("warrant m profile hardware\n  error E = A\n", "W0801"),
-        ("warrant m v1 profile hardware hardware\n  error E = A\n", "W0801"),
-        ("warrant m v1 profile hardware algorithm\n  error E = A\n", "W0801"),
+        (
+            "warrant m v1 profile hardware hardware\n  error E = A\n",
+            "W0801",
+        ),
+        (
+            "warrant m v1 profile hardware algorithm\n  error E = A\n",
+            "W0801",
+        ),
         ("warrant m v1 profile\n  error E = A\n", "W0801"),
         ("warrant m v1 profile Hardware\n  error E = A\n", "W0801"),
         ("warrant m v1 profile hardwar\n  error E = A\n", "W0801"),
@@ -245,7 +264,15 @@ fn a_valid_width_is_kept_exactly_in_the_ast() {
 
 #[test]
 fn a_bad_width_points_at_the_width_token() {
-    for w in ["0", "17", "32", "64", "W", "4294967297", "18446744073709551615"] {
+    for w in [
+        "0",
+        "17",
+        "32",
+        "64",
+        "W",
+        "4294967297",
+        "18446744073709551615",
+    ] {
         let src = format!("warrant m v1 profile hardware\n  model T = Bits<{w}>\n");
         let (kind, code, span) = parse_err_hw(&src);
         assert_eq!(kind, ParserErrorKind::BadWidth, "{w}");
@@ -268,9 +295,9 @@ fn narrowing_never_wraps_a_width_into_range() {
     // VER04w 4.2 "No narrowing before the range check": each value below would be a
     // valid width (1, 16, 4) if truncated to 32 or 8 bits with `as`.
     for w in [
-        "4294967297",          // 2^32 + 1  -> 1
-        "4294967312",          // 2^32 + 16 -> 16
-        "4294967300",          // 2^32 + 4  -> 4
+        "4294967297",           // 2^32 + 1  -> 1
+        "4294967312",           // 2^32 + 16 -> 16
+        "4294967300",           // 2^32 + 4  -> 4
         "18446744073709551617", // over u64 -> parse error, never a width
     ] {
         let src = format!("warrant m v1 profile hardware\n  model T = Bits<{w}>\n");
@@ -293,10 +320,21 @@ fn narrowing_never_wraps_a_width_into_range() {
 
 #[test]
 fn malformed_generics_are_the_existing_parse_error() {
-    for t in ["Bits<>", "Bits<-1>", "Bits<4", "Bits<4,4>", "Bits<Bits<4>>", "Bits<18446744073709551616>"] {
+    for t in [
+        "Bits<>",
+        "Bits<-1>",
+        "Bits<4",
+        "Bits<4,4>",
+        "Bits<Bits<4>>",
+        "Bits<18446744073709551616>",
+    ] {
         let src = format!("warrant m v1 profile hardware\n  model T = {t}\n");
         let (kind, code, _) = parse_err_hw(&src);
-        assert_eq!((kind, code.as_str()), (ParserErrorKind::UnexpectedToken, "W0001"), "{t}");
+        assert_eq!(
+            (kind, code.as_str()),
+            (ParserErrorKind::UnexpectedToken, "W0001"),
+            "{t}"
+        );
     }
 }
 
@@ -308,12 +346,18 @@ fn bits_nests_under_every_type_constructor() {
         let Declaration::Model(m) = &f.declarations[1] else {
             panic!("model")
         };
-        assert!(matches!(&m.params[0].param_type, TypeExpr::Tuple { elems, .. }
-            if matches!(elems[..], [TypeExpr::Bits { width: 4, .. }, TypeExpr::Bits { width: 16, .. }])));
-        assert!(matches!(&m.params[1].param_type, TypeExpr::List { inner, .. }
-            if matches!(**inner, TypeExpr::Bits { width: 1, .. })));
-        assert!(matches!(&m.params[2].param_type, TypeExpr::Option { inner, .. }
-            if matches!(**inner, TypeExpr::Bits { width: 8, .. })));
+        assert!(
+            matches!(&m.params[0].param_type, TypeExpr::Tuple { elems, .. }
+            if matches!(elems[..], [TypeExpr::Bits { width: 4, .. }, TypeExpr::Bits { width: 16, .. }]))
+        );
+        assert!(
+            matches!(&m.params[1].param_type, TypeExpr::List { inner, .. }
+            if matches!(**inner, TypeExpr::Bits { width: 1, .. }))
+        );
+        assert!(
+            matches!(&m.params[2].param_type, TypeExpr::Option { inner, .. }
+            if matches!(**inner, TypeExpr::Bits { width: 8, .. }))
+        );
         assert!(matches!(&m.target_type, TypeExpr::Result { ok_type, .. }
             if matches!(**ok_type, TypeExpr::Bits { width: 12, .. })));
     });
@@ -359,7 +403,11 @@ fn each_excluded_declaration_is_refused_on_its_keyword() {
     ] {
         let src = format!("warrant m v1 profile hardware\n  {decl}\n");
         let (kind, code, span) = parse_err_hw(&src);
-        assert_eq!((kind, code.as_str()), (ParserErrorKind::HardwareNotAdmitted, "W0810"), "{decl}");
+        assert_eq!(
+            (kind, code.as_str()),
+            (ParserErrorKind::HardwareNotAdmitted, "W0810"),
+            "{decl}"
+        );
         assert_eq!(span, Some(span_of(&src, word)), "{decl}");
     }
 }
@@ -394,7 +442,7 @@ fn w0810_is_decided_on_declarations_not_on_words() {
 fn the_declarations_a_model_file_has_are_still_admitted() {
     let src = "warrant m v1 profile hardware\n  error E = A | B\n  \
                record P(x: U8, y: U8)\n  variant V = C(x: U8) | D\n  \
-               model f(a: U8) -> U8 = a\n  example e: f(1) == 1\n  claim c: forall a: U8. f(a) == a\n  \
+               model f(a: U8) -> U8 = a\n  example e:\n    f(7u8) == 7u8\n  claim c:\n    forall a: U8. f(a) == a\n  \
                assume platform:\n    none\n";
     load_hardware(src).expect("a model file");
 }
@@ -409,14 +457,14 @@ fn every_reserved_name_is_refused_in_every_binding_position_on_the_name() {
         for (text, role) in [
             (format!("model {name}(a: U8) -> U8 = a"), "model"),
             (format!("model f({name}: U8) -> U8 = {name}"), "parameter"),
-            (format!("claim c: forall {name}: U8. true"), "quantifier binder"),
-            (format!("claim c: exists a: U8, {name}: U8. true"), "second binder"),
+            (format!("claim c:\n    forall {name}: U8. true"), "quantifier binder"),
+            (format!("claim c:\n    exists a: U8, {name}: U8. true"), "second binder"),
             (format!("variant V = {name} | Other"), "nullary constructor"),
             (format!("variant V = A(x: U8) | {name}(y: U8)"), "constructor with fields"),
             (format!("record {name}(x: U8)"), "record type"),
             (format!("variant {name} = A | B"), "variant type"),
             (
-                format!("model f(o: Option<U8>) -> U8 = match o with\n      None -> 0\n    | Some({name}) -> {name}"),
+                format!("model f(o: Option<U8>) -> U8 = (match o with\n      None -> 0u8\n    | Some({name}) -> {name})"),
                 "pattern binder",
             ),
         ] {
@@ -467,7 +515,12 @@ fn deep_nesting_is_the_parser_depth_error_not_a_stack_overflow() {
         match parse_hardware_document(&layout, &doc, limits) {
             Ok(_) => assert!(depth < limits.max_depth),
             Err(e) => assert!(
-                matches!(e.kind(), ParserErrorKind::RecursionDepth | ParserErrorKind::NodeBudget | ParserErrorKind::Work),
+                matches!(
+                    e.kind(),
+                    ParserErrorKind::RecursionDepth
+                        | ParserErrorKind::NodeBudget
+                        | ParserErrorKind::Work
+                ),
                 "{:?}",
                 e.kind()
             ),
@@ -503,8 +556,8 @@ fn widths_ok(t: &TypeExpr<'_>) -> bool {
 #[test]
 fn seeded_byte_mutation_of_the_fixtures_never_panics_and_never_yields_a_wide_bits() {
     let known: BTreeSet<&str> = [
-        "W0001", "W0101", "W0201", "W0708", "W0801", "W0802", "W0803", "W0804", "W0805",
-        "W0808", "W0809", "W0810", "W0811",
+        "W0001", "W0101", "W0201", "W0708", "W0801", "W0802", "W0803", "W0804", "W0805", "W0808",
+        "W0809", "W0810", "W0811",
     ]
     .into_iter()
     .collect();
@@ -520,15 +573,21 @@ fn seeded_byte_mutation_of_the_fixtures_never_panics_and_never_yields_a_wide_bit
             }
             let at = rng.below(bytes.len());
             match rng.below(4) {
-                0 => bytes[at] ^= 1 << rng.below(7),                       // flip
+                0 => bytes[at] ^= 1 << rng.below(7), // flip
                 1 => bytes.insert(at, alphabet[rng.below(alphabet.len())]), // insert
                 2 => {
-                    bytes.remove(at);                                       // delete
+                    bytes.remove(at); // delete
                 }
                 _ => {
                     // duplicate the line holding `at`
-                    let start = bytes[..at].iter().rposition(|&b| b == b'\n').map_or(0, |p| p + 1);
-                    let end = bytes[at..].iter().position(|&b| b == b'\n').map_or(bytes.len(), |p| at + p + 1);
+                    let start = bytes[..at]
+                        .iter()
+                        .rposition(|&b| b == b'\n')
+                        .map_or(0, |p| p + 1);
+                    let end = bytes[at..]
+                        .iter()
+                        .position(|&b| b == b'\n')
+                        .map_or(bytes.len(), |p| at + p + 1);
                     let line: Vec<u8> = bytes[start..end].to_vec();
                     bytes.splice(start..start, line);
                 }
@@ -558,7 +617,9 @@ fn seeded_byte_mutation_of_the_fixtures_never_panics_and_never_yields_a_wide_bit
                                 assert!(widths_ok(&m.target_type));
                                 assert!(m.params.iter().all(|p| widths_ok(&p.param_type)));
                             }
-                            Declaration::Record(r) => assert!(r.fields.iter().all(|f| widths_ok(&f.ty))),
+                            Declaration::Record(r) => {
+                                assert!(r.fields.iter().all(|f| widths_ok(&f.ty)))
+                            }
                             _ => {}
                         }
                     }
@@ -569,5 +630,8 @@ fn seeded_byte_mutation_of_the_fixtures_never_panics_and_never_yields_a_wide_bit
             }
         }
     }
-    assert!(hardware_ok > 100, "the mutations explored too little: {hardware_ok}");
+    assert!(
+        hardware_ok > 100,
+        "the mutations explored too little: {hardware_ok}"
+    );
 }

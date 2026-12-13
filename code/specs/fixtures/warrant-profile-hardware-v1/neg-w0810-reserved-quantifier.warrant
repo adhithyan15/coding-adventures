@@ -1,3 +1,4 @@
 -- expect: W0810
 warrant m v1 profile hardware
-  claim c: forall extract: U8. extract == extract
+  claim c:
+    forall extract: U8. extract == extract

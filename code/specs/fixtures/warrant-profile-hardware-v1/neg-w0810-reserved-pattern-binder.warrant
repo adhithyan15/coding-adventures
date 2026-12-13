@@ -1,5 +1,5 @@
 -- expect: W0810
 warrant m v1 profile hardware
-  model f(o: Option<U8>) -> U8 = match o with
-      None -> 0
-    | Some(extract) -> extract
+  model f(o: Option<U8>) -> U8 = (match o with
+      None -> 0u8
+    | Some(extract) -> extract)
