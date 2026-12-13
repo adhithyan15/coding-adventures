@@ -104,6 +104,11 @@ axis; applying a vector weight after those reductions gives incorrect input
 gradients. A training-mode BatchNorm call inside `no_grad()` still updates its
 running statistics while returning an output without an autograd edge.
 
+Constructor options are normalized to binary64: epsilon must remain finite and
+strictly positive after conversion, so overflow and underflow-to-zero are
+rejected with `ValueError`. Momentum is checked against `[0, 1]` in its original
+real domain before rounding. Representable `Fraction` values remain supported.
+
 The scoped rules and limits are in
 [NN60](../../../specs/NN60-torch-normalization-autograd.md). The current
 `Module.state_dict()` contains registered parameters only; it is not a full

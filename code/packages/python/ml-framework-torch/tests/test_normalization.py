@@ -701,6 +701,12 @@ class TestNormalizationNumericBoundary:
         assert float(Fraction(-1, 2**4096)) == 0.0
         assert float(Fraction(2**4096 + 1, 2**4096)) == 1.0
 
+    def test_fraction_momentum_bounds_do_not_round_into_acceptance(self) -> None:
+        for value in (Fraction(-1, 2**4096), Fraction(2**4096 + 1, 2**4096)):
+            _expect_value_error(
+                lambda: BatchNorm1d(2, momentum=value), "original rational momentum"
+            )
+
     def test_supported_fractions_are_normalized_and_constant_forward_is_finite(self) -> None:
         for layer in (BatchNorm1d, LayerNorm):
             for eps in (Fraction(1, 4), Fraction(1, 2**1074), 2**1023):

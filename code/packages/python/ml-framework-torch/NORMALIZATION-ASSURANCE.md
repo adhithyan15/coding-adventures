@@ -6,7 +6,7 @@ map, not a CWE certification or a claim about other languages or devices.
 
 | Concern | Evidence | Limit |
 | --- | --- | --- |
-| CWE-20: invalid dimensions/options | Public tests reject rank/feature mismatches, empty batches, non-positive or boolean dimensions, invalid `eps`/`momentum`; rejected shapes preserve running state. | No complete hostile-input analysis. Tensor values and caller-mutated running buffers are not sanitized. |
+| CWE-20: invalid dimensions/options | Public tests reject rank/feature mismatches, empty batches, non-positive or boolean dimensions, invalid `eps`/`momentum`, including binary64 overflow/underflow and original rational momentum bounds; rejected shapes preserve running state. | No complete hostile-input analysis. Tensor values and caller-mutated running buffers are not sanitized. |
 | CWE-369: empty reductions | Positive dimensions/batches and positive finite `eps`; singleton batch/feature backward tests. | Caller-corrupted variance, extreme magnitudes and non-finite tensor values can still produce exceptions or non-finite results. |
 | CWE-682: incorrect calculation | Every-coordinate input/weight/bias analytic comparisons and central differences for BatchNorm training/evaluation and the nonuniform LayerNorm fixture; five Python negative controls. | Bounded binary64 fixtures, not a proof for every shape/value or arithmetic backend. |
 | Running state and tracking | Population-variance update checked once per forward; eval/backward preserve buffers; buffers remain outside parameters/autograd; `no_grad`, accumulation and copy/device-label checks. | `state_dict()` serializes parameters only, not running buffers or a full resume checkpoint. Device labels do not establish hardware execution. |

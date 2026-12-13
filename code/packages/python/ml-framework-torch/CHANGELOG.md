@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- **Normalization numeric boundary** — Reject epsilon conversion overflow and positive rational underflow-to-zero with bounded `ValueError`; store finite binary64 options, validate original momentum bounds before rounding, and retain representable Fraction support.
+
 - **Normalization runner admission** — Pin ten example and two claim identities/kinds, fixed sampling options and named arithmetic mutant failures. Keep host access in the CLI adapter, add actual-CLI weakening regressions, and reconcile the merged embedding host boundary without replacing its stronger model. CI adoption remains tracked separately in #21302.
 
 - **Warrant model (NN54)** — Add bounded one-coordinate lookup and scatter-add models, ground cases, seeded PROPERTY claims, and an explicit local TypeScript evaluator validator with last-write-wins and wrong-row controls. This is abstract integer evidence; it does not bind Python source or run from BUILD/CI.
