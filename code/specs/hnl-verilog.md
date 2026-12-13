@@ -434,8 +434,8 @@ pub struct WriteOptions {
 
 **Order of checks**, each before the work it protects:
 
-1. `opts.limits` against the hard ceilings of hnl-flat §3.1, and
-   `opts.max_bytes` against its own ceiling (`BadOptions`).
+1. `opts.limits` against the hard ceilings of hnl-flat §3.1 (`BadLimits`),
+   and `opts.max_bytes` against its own ceiling (`MaxBytesAboveCeiling`).
 2. `opts.module_name`, if present, against the HNLF name grammar and
    `limits.max_name_len` (`BadModuleName`).
 3. `net.validate_with(&opts.limits)`: every invariant the HNLF reader would
@@ -449,8 +449,10 @@ pub struct WriteOptions {
 
 **Bounds.** Time and memory are `O(output bytes)`, and the output is at most
 `max_bytes`. A cell line holds at most five identifier occurrences of at most 256
-bytes each, so the output of a hostile netlist can be far larger than its
-input; the `max_bytes` budget, not the netlist, is what bounds it. There is **no recursion** anywhere (every loop is over a list
+bytes each, so the output of a hostile netlist is several times larger than its
+HNLF file (5.5 times in the worst case the tests build: a chain of 4-input
+cells that all read cells with 256-byte symbol names); the `max_bytes` budget,
+not the netlist, is what bounds it. There is **no recursion** anywhere (every loop is over a list
 or a section), **no `unsafe`** (`#![forbid(unsafe_code)]`), and **no
 third-party dependency**: the crate depends on `hnl-flat` only. A failure is
 always a `VerilogError`, never a panic: every index is into a list whose
@@ -474,14 +476,25 @@ review a table lookup.
   parser, and a separate importer rebuilds a `FlatNetlist` from the parsed
   syntax tree. The importer shares no code with the writer. Equal HNLF
   identity means ports, ids, kinds, pins and symbols all survived the round
-  trip.
+  trip. The repository's parser has no grammar rule for escaped identifiers
+  (its `NAME` is a plain identifier) and none for a bit-select inside an
+  expression, so the tests first translate each escaped identifier into a
+  plain one; that translation **checks the escaping rules itself** (every
+  backslash starts an escaped identifier of printable non-whitespace bytes,
+  ended by one space or newline; every other word is a keyword). The second
+  limitation is one more reason for §1's rule that every operand is a scalar.
 - *Differential simulation.* The parsed text is interpreted by a small
   event-driven Verilog evaluator written for the tests (continuous
   assignments, `posedge` blocks, non-blocking assignment, x initial values),
-  and its outputs are compared, cycle by cycle, with `hnl_flat::Machine`
-  (the executable §1.5) under seeded random inputs, including random reset
-  and set pulses. This is where the §2.2 level-versus-edge argument is
-  exercised.
+  and its outputs and flop state are compared, cycle by cycle, with
+  `hnl_flat::Machine` (the executable §1.5) under seeded random inputs,
+  including random reset and set pulses. This is where the §2.2
+  level-versus-edge argument is exercised. Because the writer emits no power-up
+  value, every run first pokes each `reg` to 0 (the `Machine` convention) and
+  leaves the inputs at `x`, so the first cycle sees an asserted reset or set
+  as a rising edge, as `Machine`'s first step applies `q_eff`. A test also
+  rewrites a `DFF_RS` block to the naive `posedge r or posedge s` form and
+  requires the evaluator to disagree with the machine.
 - *Golden files.* The Verilog of the Ingot-4 tops at W = 8 and W = 12 is
   committed and compared byte for byte.
 - *Hostile input and mutation.* §8.
