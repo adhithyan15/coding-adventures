@@ -118,6 +118,27 @@ class MetadataConsumerSplitTests(unittest.TestCase):
         self.assertNotIn("Verify ADJ stdlib contracts", self.contracts)
         self.assertNotIn("Verify build-tool conformance corpus", self.contracts)
 
+    def test_torch_guard_oracle_rejects_missing_or_suppressed_registration(self) -> None:
+        # This checker already runs independently in required metadata. Mutate
+        # its actual input to ensure Torch cannot silently unregister its guard.
+        original = self.contracts
+        invocation = "          python3 -m unittest discover -s code/scripts/tests -p 'test_torch_embedding_warrant_ci_gate.py'\n"
+        marker = "      - name: Verify repo-wide metadata contracts\n"
+        for label, altered in (
+            ("missing", original.replace(invocation, "")),
+            ("masked", original.replace(invocation, invocation.rstrip() + " || true\n")),
+            ("conditional metadata", original.replace(marker, marker + "        if: false\n")),
+            ("ignored metadata failure", original.replace(marker, marker + "        continue-on-error: true\n")),
+            ("wrapped invocation", original.replace(invocation, "          if true; then\n" + invocation + "          fi\n")),
+        ):
+            with self.subTest(case=label):
+                self.contracts = altered
+                try:
+                    with self.assertRaises(AssertionError):
+                        self.test_original_metadata_job_keeps_its_full_tree_and_other_checks()
+                finally:
+                    self.contracts = original
+
     def test_moved_step_commands_and_cgroup_lifecycle_remain_intact(self) -> None:
         adj = step(self.consumer, "Verify ADJ stdlib contracts")
         conformance = step(self.consumer, "Verify build-tool conformance corpus")

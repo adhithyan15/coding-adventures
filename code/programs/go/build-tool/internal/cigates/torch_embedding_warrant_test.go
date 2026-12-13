@@ -23,6 +23,7 @@ func TestTorchEmbeddingWarrantModelSelection(t *testing.T) {
 		"code/packages/typescript/tsconfig.base.json",
 		"code/scripts/validate_torch_embedding_warrant.mjs",
 		"code/scripts/tests/test_torch_embedding_warrant_ci_gate.py",
+		"code/scripts/tests/test_ci_metadata_consumer_split.py",
 		"code/specs/data/ci-gates.json",
 		".github/workflows/ci.yml",
 		"code/programs/go/build-tool/internal/cigates/torch_embedding_warrant_test.go",
@@ -46,6 +47,8 @@ func TestTorchEmbeddingWarrantModelSelection(t *testing.T) {
 	}
 	for _, path := range []string{
 		"README.md",
+		"code/scripts/tests/test_unrelated_python.py",
+		"code/scripts/tests/test_ci_metadata_consumer_split.py.bak",
 		"code/packages/python/ml-framework-torch/src/ml_framework_torch/embedding.py",
 		"code/packages/typescript/neural-framework/src/other.ts",
 		"code/packages/python/ml-framework-torch/models/embedding.warrant.draft",

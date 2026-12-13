@@ -132,6 +132,45 @@ class TorchEmbeddingWarrantCIGateTests(unittest.TestCase):
         self.assertIn(f"case \"${REQUIRED}:${RESULT}\" in", rollup)
 
     @unittest.skipUnless(shutil.which("bash"), "roll-up uses Bash on CI")
+    def test_payload_oracle_rejects_skipped_or_masked_validator(self) -> None:
+        # Exercise the existing production-job oracle on real workflow edits,
+        # rather than treating a missing helper/import as a regression failure.
+        original = self.ci
+        marker = "      - name: Validate Torch embedding Warrant model\n"
+        command = "        run: node code/scripts/validate_torch_embedding_warrant.mjs"
+        for label, altered in (
+            ("conditional", original.replace(marker, marker + "        if: false\n")),
+            ("masked exit", original.replace(command, command + " || true")),
+            ("wrong directory", original.replace(marker, marker + "        working-directory: code\n")),
+            ("missing payload", original.replace(marker, "      - name: Removed Torch payload\n")),
+        ):
+            with self.subTest(case=label):
+                self.ci = altered
+                try:
+                    with self.assertRaises(AssertionError):
+                        self.test_one_selected_node_job_and_required_rollup_dependency()
+                finally:
+                    self.ci = original
+
+    @unittest.skipUnless(shutil.which("bash"), "model job executes Bash")
+    def test_actual_payload_shell_propagates_exit_17_and_masking_is_detected(self) -> None:
+        marker = "      - name: Validate Torch embedding Warrant model\n"
+        source = job(self.ci, GATE_ID).split(marker, 1)[1].split("\n      - name:", 1)[0]
+        shell = source.split("        run: ", 1)[1].strip()
+        with tempfile.TemporaryDirectory(prefix="nn57-payload-exit-") as temp:
+            node = Path(temp) / "node"
+            node.write_text("#!/bin/sh\nexit 17\n", encoding="utf-8")
+            node.chmod(0o700)
+            env = os.environ.copy()
+            env["PATH"] = temp + os.pathsep + env["PATH"]
+            for script, expected in ((shell, 17), (shell + " || true", 0)):
+                result = subprocess.run(
+                    ["bash", "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", script],
+                    cwd=ROOT, env=env, capture_output=True, text=True, check=False, timeout=10,
+                )
+                self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
+
+    @unittest.skipUnless(shutil.which("bash"), "roll-up uses Bash on CI")
     def test_actual_rollup_fails_closed_for_selected_and_malformed_results(self) -> None:
         rollup = job(self.ci, "ci-gate")
         script = textwrap.dedent(rollup.split("        run: |\n", 1)[1])
