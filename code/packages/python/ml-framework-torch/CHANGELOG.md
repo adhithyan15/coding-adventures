@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- **Normalization model CI** — Run the bounded normalization model, CLI admission tests and direct helper tests after the existing embedding check in the selected pinned-Node job. Register the CI wiring/failure-propagation guard in required metadata checks, with an independently registered guard that detects missing registration. These checks do not establish Python source equivalence or universal CWE absence.
+
 - **Normalization numeric boundary** — Reject epsilon conversion overflow and positive rational underflow-to-zero with bounded `ValueError`; store finite binary64 options, validate original momentum bounds before rounding, and retain representable Fraction support.
 
 - **Normalization runner admission** — Pin ten example and two claim identities/kinds, fixed sampling options and named arithmetic mutant failures. Keep host access in the CLI adapter, add actual-CLI weakening regressions, and reconcile the merged embedding host boundary without replacing its stronger model. CI adoption remains tracked separately in #21302.
