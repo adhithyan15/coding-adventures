@@ -1,0 +1,6 @@
+{
+  "description": "VER35dk original12use/module witnesses under sealed native source roles: source/build/alias/staged catalogs, own namespace/unknown/ambiguity predicates and teardown; no import/effect/origin/coverage/eligibility closure.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_bundled_resolver_probe.py"]
+  ]
+}
