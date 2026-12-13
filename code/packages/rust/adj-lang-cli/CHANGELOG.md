@@ -1,5 +1,16 @@
 # Changelog
 
+## [Unreleased]
+
+- `--explain` renders the SLD chain behind a ground `argument` thesis as an
+  argument section. Ground queries never flow through recall, so a ground
+  thesis decides determinate with an empty differential proof and previously
+  rendered a single byte while the JSON reported a leader (#14984). Only
+  ground queries SLD actually proves are included, so plain hypotheses, pure
+  computations, and unprovable goals render exactly as before. The ranked
+  warnings now also render exhaustively (no-prior, no-contributions, and
+  degenerate arms join the two predicate arms).
+
 ## [0.37.0] - 2026-08-06 - comparison formulas (FL-8) and formula audit v2 guard witnesses
 
 - `formula_audit`'s syntactic walkers (`collect_applied_names`, `replay_source_expression`) and
