@@ -197,7 +197,7 @@ class PublicLifecycleCliTests(unittest.TestCase):
     execution_profile: InstalledCliProfile | None = None
 
     def _context(self, run_id: str) -> str:
-        return _context(run_id, self.execution_profile)
+        return _context(run_id) if self.execution_profile is None else _context(run_id, self.execution_profile)
 
     def setUp(self) -> None:
         self.temp = tempfile.TemporaryDirectory(prefix="nn59-cli-")

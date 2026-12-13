@@ -6,6 +6,24 @@
     {
       "category": "fs",
       "action": "read",
+      "target": "selected-training-dataset-file",
+      "justification": "Train/resume optionally bind exactly the caller-selected dataset file, MAX_INPUT4096, only when all three selectors are present. Alternative to its fixed checkout resource; no listing, sibling or write authority."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "selected-training-config-file",
+      "justification": "Train/resume optionally bind exactly the caller-selected config file, MAX_INPUT4096, only when all three selectors are present. Alternative to its fixed checkout resource; no listing, sibling or write authority."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "selected-training-graph-file",
+      "justification": "Train/resume optionally bind exactly the caller-selected graph file, MAX_INPUT4096, only when all three selectors are present. Alternative to its fixed checkout resource; no listing, sibling or write authority."
+    },
+    {
+      "category": "fs",
+      "action": "read",
       "target": "code/datasets/scalar-threshold-v1/rows.jsonl",
       "justification": "Train/resume read this one fixed bounded input, with no sibling or directory listing grant."
     },

@@ -323,11 +323,42 @@ def _write_run(run_root: Path, run_id: str, files: dict[str, bytes], *, prepared
     return destination.path
 
 
+class _InputFileArgument(argparse.Action):
+    """Keep each logical input bound once; argparse defaults remain None.
+
+    Retain raw strings until selection is complete: Path("") would become the
+    current directory and lose the distinction between absent and empty input.
+    """
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        if getattr(namespace, self.dest) is not None:
+            raise argparse.ArgumentError(self, "may be supplied only once")
+        setattr(namespace, self.dest, values)
+
+
+def _training_paths(args: argparse.Namespace) -> tuple[Path, Path, Path]:
+    """Choose three exact files without granting their siblings or listing.
+
+    Validate the whole selection before acquiring any input authority. Existing
+    checkout callers retain their exact constants when no selectors are present.
+    """
+    selected = (args.dataset_file, args.config_file, args.graph_file)
+    present = tuple(value is not None for value in selected)
+    if any(present) and not all(present):
+        raise ContractError("dataset, config and graph file selectors must be supplied together")
+    if not any(present):
+        return DATASET_PATH, CONFIG_PATH, GRAPH_PATH
+    if any(value == "" for value in selected):
+        raise ContractError("selected input paths must not be empty")
+    return Path(selected[0]), Path(selected[1]), Path(selected[2])
+
+
 def _train(args: argparse.Namespace) -> None:
+    dataset_path, config_path, graph_path = _training_paths(args)
     _require_atomic_publisher()
-    dataset = _read_bounded(DATASET_PATH, MAX_INPUT)
-    config = _read_bounded(CONFIG_PATH, MAX_INPUT)
-    graph = _read_bounded(GRAPH_PATH, MAX_INPUT)
+    dataset = _read_bounded(dataset_path, MAX_INPUT)
+    config = _read_bounded(config_path, MAX_INPUT)
+    graph = _read_bounded(graph_path, MAX_INPUT)
     context = args.context_json.encode("utf-8")
     checkpoint = None
     if args.mode == "resume":
@@ -419,6 +450,9 @@ def main(argv: list[str] | None = None) -> int:
     resume.add_argument("--run-root", type=Path, required=True)
     resume.add_argument("--source-run-id", required=True)
     resume.add_argument("--context-json", required=True)
+    for training_parser in (train, resume):
+        for flag in ("--dataset-file", "--config-file", "--graph-file"):
+            training_parser.add_argument(flag, action=_InputFileArgument)
     inference = subparsers.add_parser("infer")
     inference.add_argument("--bundle-root", type=Path, required=True)
     inference.add_argument("--input-file", type=Path, required=True)

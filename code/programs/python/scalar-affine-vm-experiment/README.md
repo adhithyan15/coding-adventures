@@ -58,6 +58,35 @@ PY
 python3 -m scalar_affine_vm_experiment train --run-root /tmp/nn59-runs --context-json "$(cat /tmp/nn59-context.json)"
 ```
 
+For an installed wheel, provide the three fixed task inputs explicitly on
+both `train` and `resume`. These files remain caller-selected resources; the
+wheel contains the program, not the checkout dataset/config/graph layout:
+
+```sh
+/path/to/runtime/bin/python -B -I -m scalar_affine_vm_experiment train \
+  --run-root /tmp/nn59-runs --context-json "$CONTEXT" \
+  --dataset-file /path/to/rows.jsonl \
+  --config-file /path/to/run-config.json \
+  --graph-file /path/to/graph.json
+```
+
+Supply all three selectors together, once each, with nonempty values. Each
+binds one regular nonsymlink file, at most4096 bytes, through the existing
+pinned-directory read adapter. Omitting all three preserves the checkout
+paths. Schemas, fixed task and training are unchanged. Partial, repeated,
+empty, oversized or malformed inputs refuse before output creation. An
+explicit binding grants no sibling read, directory listing or write operation.
+The infer flags are unchanged.
+
+The test-only `InstalledCliProfile` injects a private interpreter with `-B -I`,
+a neutral cwd, exact input paths and a whitelisted environment; it reuses the
+three existing full lifecycle and wrong-target/update oracle bodies. Physical
+commands retain their flags and isolation prefixes. These raw LOCAL captures
+are separate from the unchanged output-v1 admission profile, which does not
+admit this installed command shape. Installed artifact identity checks and the
+source-built runtime's optional-module gaps remain separate obligations; no
+resolver/native/platform or public producer qualification is implied.
+
 Context identities are supplied labels and digests, not independent source
 attestation. The complete run creates ten bounded files in a new directory
 and publishes `run_receipt.json` last. Existing IDs are refused before VM

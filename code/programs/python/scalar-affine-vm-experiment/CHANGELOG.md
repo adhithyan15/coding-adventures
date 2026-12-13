@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Add all-or-none `--dataset-file`, `--config-file`, `--graph-file` bindings to
+  train/resume, preserving checkout defaults and the existing4096-byte exact
+  read adapter. Reject explicit empty/repeated selectors before reads; retain
+  actual old-wheel missing-input and unknown-option RED observations.
+- Reuse existing lifecycle/Fraction/resume/frozen-inference and wrong-target/
+  update tests through an explicit isolated installed profile with raw physical
+  captures. Preserve output-v1 admission and all LOCAL/public boundaries.
+- Add exhaustive presence/empty/repetition, selected-file limits/type/symlink,
+  real explicit training and48 seed21367 malformed-input controls; document
+  three caller-selected read capabilities and remaining generation/effect gaps.
+
 - Bind the three existing first-party requirements to their actual tracked local
   projects through uv sources. Retain real runtime-policy missing-edge failure
   and independent missing/wrong/outside-source controls; dependency names,
