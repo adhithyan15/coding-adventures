@@ -1298,10 +1298,22 @@ fn main() -> ExitCode {
         // `governing` JSON section reports — a rebutted conclusion tagged
         // `Defeated`/its rival `Governing`. The `GovernedResult` carries both the
         // proof DAG (the chains ADR-6 renders) and the per-answer status.
-        let argument_chains: Vec<(Term, GovernedResult)> = binding_queries
+        let mut argument_chains: Vec<(Term, GovernedResult)> = binding_queries
             .iter()
             .map(|q| (q.clone(), enumerate_governing(q, &lowered.kb)))
             .collect();
+        // #14984: a ground `argument` thesis also carries an SLD chain worth
+        // narrating — its differential proof is empty (ground queries never
+        // flow through recall), so it used to render nothing at all. Include
+        // a ground query only when SLD actually proved it, so plain
+        // hypotheses, computations, and unprovable goals render exactly as
+        // before. Same projection-only justification as the binding path.
+        for q in &lowered.queries {
+            let gov = enumerate_governing(q, &lowered.kb);
+            if gov.dag.has_proof() {
+                argument_chains.push((q.clone(), gov));
+            }
+        }
         println!(
             "{}",
             explain::explain(

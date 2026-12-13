@@ -19,10 +19,14 @@ instructions. This first commit exposes no matching, iteration, capture,
 replacement, or conversion methods; each operation requires its own SafeX
 accounting before it becomes public.
 
-`CompileError` distinguishes `InvalidPattern` (including source span),
-`Unsupported` (including source span and feature), and
-`ResourceLimitExceeded` (including the named exhausted resource). A failed
-compile is never represented by a successful pattern or by `NoMatch`.
+`CompileError` distinguishes `InvalidPattern`, `Unsupported`, and
+`ResourceLimitExceeded`. Each error carries a stable `DiagnosticId`; source-local
+failures carry an optional half-open UTF-8 byte `SourceSpan`, while global
+configuration ceilings may have no span. `diagnostic_id()` and `source_span()`
+provide stable accessors without inspecting display text. The closed ID mapping,
+span rules, and pinned source examples are defined by
+[SAFEX13](SAFEX13-rust-compile-diagnostics.md). A failed compile is never
+represented by a successful pattern or by `NoMatch`.
 
 ## Compile limits
 
