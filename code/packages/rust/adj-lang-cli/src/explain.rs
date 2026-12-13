@@ -963,18 +963,46 @@ fn fmt_leaf_prov(p: &Provenance) -> String {
     }
 }
 
+/// Flatten a pin's verbatim text for the line-oriented `--explain` sink.
+///
+/// A raw newline here would forge output lines (the attack `esc`'s docs
+/// call out), so C0 controls fold to spaces, keeping tab. Benign text
+/// renders byte-identical.
+fn prose_flat(text: &str) -> String {
+    text.chars()
+        .map(|c| {
+            if c == '\t' || (c as u32) >= 0x20 {
+                c
+            } else {
+                ' '
+            }
+        })
+        .collect()
+}
+
 /// `source "S" locator "L" trust T` — the citation fields, with `locator`
-/// omitted when the clause has none.
+/// omitted when the clause has none. A pinned verbatim span appends as
+/// `quote "TEXT" @OFFSET` (#14979), line-breaks folded flat so a hostile
+/// pin cannot forge prose lines; clauses without one render exactly as
+/// before. The snapshot hash stays in the JSON trail — 64 hex digits per
+/// prose line would bury the reading, and the text plus offset already
+/// identifies the span for a person.
 fn fmt_prov(p: &Provenance) -> String {
     let loc = match &p.locator {
         Some(l) => format!(" locator \"{}\"", l),
         None => String::new(),
     };
+    let quote = match (p.quote.text(), p.quote.byte_offset()) {
+        (Some(text), Some(at)) => format!(" quote \"{}\" @{at}", prose_flat(text)),
+        (Some(text), None) => format!(" quote \"{}\"", prose_flat(text)),
+        (None, _) => String::new(),
+    };
     format!(
-        "source \"{}\"{} trust {}",
+        "source \"{}\"{} trust {}{}",
         p.source,
         loc,
-        fmt_trust(&p.trust_tier)
+        fmt_trust(&p.trust_tier),
+        quote
     )
 }
 
