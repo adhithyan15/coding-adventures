@@ -18,3 +18,8 @@ After test-only call-site refactors, run `gofmt` and compile the complete Go
 module before spending time on long integration tests. Then inspect the actual
 package results; other packages may pass even while the main test package fails
 to build.
+
+The native snapshot fixture repeated this with an unused `nativecapture`
+import while adding a test-only helper. The owning package's focused compile
+caught it before any hosted sandbox run; remove the import and rerun that
+package before attempting the longer strict fixture.
