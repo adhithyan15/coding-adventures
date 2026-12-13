@@ -61,10 +61,12 @@ describe("wayback model", () => {
   });
   it("fails the lint on a missing path, an unbacked Live claim and a dangling product link", () => {
     const bad = structuredClone(raw);
-    const [first, second] = [bad.sections[0].groups[0].entries[0], bad.sections[0].groups[0].entries[1]];
+    // Addressed by id, not index: prepending an entry must not shift breakage.
+    const badById = (id: string) => bad.sections[0].groups[0].entries.find((e: any) => e.id === id)!;
+    const [first, second] = [badById("eniac"), badById("edsac")];
     first.sources = ["code/packages/rust/no-such-package"];
     second.status = "Live"; second.demo = { href: "/not-deployed/", label: "x" };
-    bad.sections[0].groups[0].entries[2].product = "nope";
+    badById("busicom").product = "nope";
     const problems = lintWayback(parseWaybackCollection(bad), slugs, { repoRoot });
     expect(problems.join("\n")).toMatch(/does not exist at HEAD: code\/packages\/rust\/no-such-package/);
     expect(problems.join("\n")).toMatch(/wayback:edsac: status Live needs a demo on a deployed route/);
@@ -77,13 +79,13 @@ describe("wayback model", () => {
   });
   it("rejects a year without a source, unknown fields, bad status, duplicate ids and unsafe links", () => {
     const mutate = (f: (c: any) => void) => { const c = structuredClone(raw); f(c); return () => parseWaybackCollection(c); };
-    const e0 = (c: any) => c.sections[0].groups[0].entries[0];
+    const e0 = (c: any) => c.sections[0].groups[0].entries.find((e: any) => e.id === "eniac")!;
     expect(mutate(c => { e0(c).yearSource = null; })).toThrow(/yearSource is required/);
     expect(mutate(c => { e0(c).year = null; })).toThrow(/yearSource is set but year is null/);
     expect(mutate(c => { e0(c).year = "sometime"; })).toThrow(/year/);
     expect(mutate(c => { e0(c).extra = 1; })).toThrow(/unknown field/);
     expect(mutate(c => { e0(c).status = "Shipped"; })).toThrow(/status must be one of/);
-    expect(mutate(c => { c.sections[0].groups[0].entries[1].id = "eniac"; })).toThrow(/duplicates/);
+    expect(mutate(c => { c.sections[0].groups[0].entries.find((e: any) => e.id === "busicom")!.id = "eniac"; })).toThrow(/duplicates/);
     expect(mutate(c => { e0(c).demo.href = "javascript:alert(1)"; })).toThrow(/link/);
     expect(mutate(c => { e0(c).sources = ["../outside"]; })).toThrow(/relative repository path/);
     expect(mutate(c => { e0(c).sources = []; })).toThrow(/at least one/);
