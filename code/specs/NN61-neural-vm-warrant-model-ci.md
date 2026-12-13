@@ -150,3 +150,19 @@ loader; the required NN58 observer also checks uniqueness so the Python metadata
 lane cannot report a composed registry as valid before selection starts. Retain
 the actual composed Go loader failure and a committed observer regression before
 removing duplicate entries; never remove a distinct predecessor input.
+
+## Independent activation of portfolio registration assurance
+
+The already required metadata-consumer observer must independently require exactly
+one canonical, plain, unsuppressed direct invocation of `test_portfolio_checks.py`
+in the repo-wide metadata step. The portfolio test suite may pin NN58's canonical
+catalogue registration, but cannot establish activation by checking only its own
+invocation. Preserve the catalogue and existing Torch observer pins.
+
+Retain actual source-dispatched baseline and omission, masking, and valid redirect
+controls before repairing the independent observer. The mutated route derives its
+commands from the mutated workflow; never manually restore the omitted portfolio
+suite and credit that diagnostic as activation protection. Limit this claim to
+the reviewed relevant observer route, not all GitHub CI execution or arbitrary
+YAML/shell representations. All distinct consumed inputs and named model payloads
+remain required; the metadata observer is already a selected consumed input.
