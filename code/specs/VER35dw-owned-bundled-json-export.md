@@ -94,6 +94,18 @@ Snapshot every imported local controller Python source and exact clean committed
 head/tree before tools, then verify all source bytes unchanged at completion.
 These local source hashes are correspondence data, not authenticated receipts.
 Freeze those sources and both native producer files while the actual run is live.
+Compare structured native-projection metadata in its retained JSON wire shape:
+in-memory tuples serialize as lists, so Python container-type inequality alone
+does not indicate changed native bytes. Re-admit each original saved frame and
+check literal stream bytes/lengths/hashes/statuses before comparing structured
+metadata. Canonical JSON comparison may reconcile only metadata container/key
+representation, never artifact/source/report bytes, counters or identities.
+Retain a failed observer and its unvalidated output unchanged. A corrected
+separate read-only validator must replay complete frame/data/source/cleanup
+checks and historical correspondence, with mutations proving that byte/hash/
+length/type/projection-value drift still refuses. No new native run is needed
+solely for an observation-reader bug when program, inputs and original frames
+are unchanged; the independent validator must pass before releasing the hold.
 Warehouse push remains held until actual comparisons/source-freeze/cleanup pass.
 An unsupported JSON profile, byte overflow or other refusal is retained as a
 refusal, logged and reprioritized; never raise a cap, drop data or claim success.
