@@ -6,6 +6,8 @@ not universal parser safety, Python source proof, or kernel confinement.
 
 from __future__ import annotations
 
+import argparse
+import contextlib
 import copy
 import hashlib
 import io
@@ -562,3 +564,107 @@ class SeededLifecycleProperties(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class InstalledInputBindingTests(unittest.TestCase):
+    """Three exact selected resources, with exhaustive presence combinations.
+
+    The parser and path selector are checked independently from schema admission;
+    random bytes below exercise the real outer read/parser, never a fake trainer.
+    """
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix="nn59-bindings-")
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.runs = self.root / "runs"
+        self.runs.mkdir()
+        inputs = _inputs()
+        self.paths = []
+        for name, raw in (("dataset with space", inputs.dataset_raw), ("config", inputs.config_raw), ("graph", inputs.graph_raw)):
+            path = self.root / name
+            path.write_bytes(raw)
+            self.paths.append(path)
+
+    def _args(self, values):
+        return argparse.Namespace(**dict(zip(("dataset_file", "config_file", "graph_file"), values, strict=True)))
+
+    def _argv(self, pairs):
+        return ["train", "--run-root", str(self.runs), "--context-json", _context(), "--checkpoint-at", "1", *pairs]
+
+    def _flags(self, values):
+        return [token for flag, value in zip(("--dataset-file", "--config-file", "--graph-file"), values, strict=True)
+                if value is not None for token in (flag, str(value))]
+
+    def _refuse(self, pairs, message, code=1):
+        with contextlib.redirect_stderr(io.StringIO()) as errors, self.assertRaises(SystemExit) as raised:
+            cli.main(self._argv(pairs))
+        self.assertEqual(raised.exception.code, code)
+        self.assertIn(message, errors.getvalue())
+        self.assertEqual(list(self.runs.iterdir()), [])
+
+    def test_presence_all_eight_subsets_and_empty_each_position(self):
+        self.assertEqual(cli._training_paths(self._args([None] * 3)), (cli.DATASET_PATH, cli.CONFIG_PATH, cli.GRAPH_PATH))
+        self.assertEqual(cli._training_paths(self._args([str(p) for p in self.paths])), tuple(self.paths))
+        for mask in range(1, 7):
+            values = [str(p) if mask & (1 << index) else None for index, p in enumerate(self.paths)]
+            with self.subTest(mask=mask), patch.object(cli, "_read_bounded", side_effect=AssertionError("must not read")):
+                self._refuse(self._flags(values), "must be supplied together")
+        for index in range(3):
+            values = [str(p) for p in self.paths]
+            values[index] = ""
+            with self.subTest(empty=index), patch.object(cli, "_read_bounded", side_effect=AssertionError("must not read")):
+                self._refuse(self._flags(values), "must not be empty")
+
+    def test_duplicate_each_selector_and_unknown_option_are_parser_errors(self):
+        flags = self._flags(self.paths)
+        for flag in ("--dataset-file", "--config-file", "--graph-file"):
+            with self.subTest(flag=flag):
+                self._refuse([*flags, flag, str(self.paths[0])], "may be supplied only once", 2)
+        self._refuse([*flags, "--repo-root", str(self.root)], "unrecognized arguments", 2)
+
+    def test_real_explicit_training_uses_selected_bytes(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(cli.main(self._argv(self._flags(self.paths))), 0)
+        outputs = list(self.runs.iterdir())
+        self.assertEqual(len(outputs), 1)
+        for name, path in zip(("dataset.jsonl", "run-config.json", "graph.json"), self.paths, strict=True):
+            self.assertEqual((outputs[0] / name).read_bytes(), path.read_bytes())
+        self.assertEqual(json.loads((outputs[0] / "resume-checkpoint.json").read_bytes())["next_step"], 1)
+        self.assertFalse((outputs[0] / "run_receipt.json").exists())
+
+    def test_selected_input_bound_regular_file_and_symlink_controls(self):
+        for index in range(3):
+            original = self.paths[index].read_bytes()
+            with self.subTest(oversize=index):
+                self.paths[index].write_bytes(b"x" * 4097)
+                self._refuse(self._flags(self.paths), "exceeds 4096 byte limit")
+                self.paths[index].write_bytes(original)
+            with self.subTest(directory=index):
+                values = list(self.paths)
+                values[index] = self.root
+                self._refuse(self._flags(values), "regular file")
+            with self.subTest(symlink=index):
+                link = self.root / f"link-{index}"
+                link.symlink_to(self.paths[index])
+                values = list(self.paths)
+                values[index] = link
+                self._refuse(self._flags(values), "regular file")
+        exact = self.root / "exact-cap"
+        exact.write_bytes(b"x" * 4096)
+        self.assertEqual(cli._read_bounded(exact, core.MAX_INPUT), b"x" * 4096)
+
+    def test_seeded_malformed_selected_input_fuzz_stays_uncommitted(self):
+        rng = random.Random(21367)
+        # 3 resources x 16 cases. Start with invalid UTF8 to make every generated
+        # case malformed, then vary payload bytes/length within the input budget.
+        for index in range(3):
+            original = self.paths[index].read_bytes()
+            for case in range(16):
+                raw = b"\xff" + rng.randbytes(rng.randrange(128))
+                self.paths[index].write_bytes(raw)
+                with self.subTest(input=index, case=case), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as raised:
+                    cli.main(self._argv(self._flags(self.paths)))
+                self.assertEqual(raised.exception.code, 1)
+                self.assertEqual(list(self.runs.iterdir()), [])
+            self.paths[index].write_bytes(original)
