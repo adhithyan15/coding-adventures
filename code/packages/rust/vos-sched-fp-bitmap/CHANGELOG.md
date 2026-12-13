@@ -2,6 +2,22 @@
 
 All notable changes to this package are documented here.
 
+## Unreleased — supervised bitmap BUILD evidence (VOS-D174)
+
+- Existing Windows `LD_LIBRARY_PATH` refusals now report the first rejected
+  entry through the same bounded, refusal-only diagnostic as `PATH`. The
+  runner still refuses the path; this does not add a loader allowance. A
+  bounded `sysroot_lib_candidate` boolean identifies only an exact safe
+  `<sysroot>\lib` spelling on that refusal and grants no permission.
+- The `ghost`-feature BUILD uses one positive Cargo harness artifact and a
+  newly written manifest for its 17 direct negative controls. The Linux pilot
+  passed; fresh native Windows CI remains pending. Refusal diagnostics now
+  distinguish Windows member-image query outcomes and first cleanup-failure
+  stages. Forced teardown releases a signalled root handle before the existing
+  Job-zero accounting check, while retaining the Job, readers, deadline, and
+  refusal rules. These diagnostics and ordering changes make no historical
+  Windows failure-cause claim.
+
 ## Unreleased — the component check and the coverage gate (VOS-039a)
 - Regenerate the source-bound Warrant evidence harness for the shared manifest writer contract: requested manifest write failures now produce exit status 1 after complete TAP output.
 
