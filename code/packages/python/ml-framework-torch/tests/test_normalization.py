@@ -390,6 +390,31 @@ class TestNormalizationAutograd:
         assert layer.running_mean.data == running_mean
         assert layer.running_var.data == running_var
 
+        # The evaluation objective holds both running buffers fixed for every
+        # coordinate probe. Its derivative must not use training reductions.
+        def loss(candidate_x, candidate_weight, candidate_bias):
+            output, _ = _batch_norm_reference(
+                candidate_x, candidate_weight, candidate_bias, upstream, eps,
+                False, running_mean, running_var,
+            )
+            return _weighted_loss(output, upstream)
+
+        _close_vector(
+            x.grad.data,
+            _finite_difference(values, lambda candidate: loss(candidate, weight, bias)),
+            2e-8,
+        )
+        _close_vector(
+            layer.weight.grad.data,
+            _finite_difference(weight, lambda candidate: loss(values, candidate, bias)),
+            2e-8,
+        )
+        _close_vector(
+            layer.bias.grad.data,
+            _finite_difference(bias, lambda candidate: loss(values, weight, candidate)),
+            2e-8,
+        )
+
     def test_layer_norm_nonuniform_weight_backward_matches_exact_oracle(self) -> None:
         # Exact rational NN60 fixture: nonuniform gamma is essential to catch
         # moving gamma outside the per-row input-gradient reductions.
@@ -594,3 +619,57 @@ class TestNormalizationAutograd:
         assert not report.crashes
         assert report.timeouts == 0
         assert report.ooms == 0
+
+
+class TestNormalizationStateBoundaries:
+    def test_running_buffers_stay_outside_parameters_and_autograd(self) -> None:
+        layer = BatchNorm1d(2)
+        layer.eval()
+        buffers = (layer.running_mean, layer.running_var)
+        parameters = list(layer.parameters())
+        assert len(parameters) == 2
+        assert parameters[0] is layer.weight
+        assert parameters[1] is layer.bias
+        assert all(all(buffer is not param for param in parameters) for buffer in buffers)
+        x = Tensor.from_list([[1.0, -2.0], [3.0, 0.5]], requires_grad=True)
+        layer(x).backward(Tensor.from_list([[1.0, 2.0], [-1.0, 0.5]]))
+        for buffer in buffers:
+            assert not buffer.requires_grad
+            assert buffer.grad_fn is None
+            assert buffer.grad is None
+        assert layer.running_mean is buffers[0]
+        assert layer.running_var is buffers[1]
+
+    def test_layer_norm_modes_have_identical_values_and_gradients(self) -> None:
+        layer = LayerNorm(3, eps=0.25)
+        layer.weight.data = [2.0, -1.0, 0.5]
+        layer.bias.data = [0.25, 1.0, -0.75]
+        snapshots = []
+        for training in (True, False):
+            layer.train(training)
+            layer.weight.grad = None
+            layer.bias.grad = None
+            x = Tensor.from_list([[0.0, -4.0, 2.0], [2.0, 0.0, 3.0]], requires_grad=True)
+            output = layer(x)
+            output.backward(Tensor.from_list([[1.0, 2.0, -1.0], [-1.0, 3.0, 0.5]]))
+            assert x.grad is not None
+            assert layer.weight.grad is not None
+            assert layer.bias.grad is not None
+            snapshots.append((output.data, x.grad.data, layer.weight.grad.data, layer.bias.grad.data))
+        assert snapshots[0] == snapshots[1]
+
+    def test_degenerate_reduction_dimensions_have_finite_gradients(self) -> None:
+        # A singleton batch has zero training input derivative in BatchNorm;
+        # one feature has zero input derivative in LayerNorm. Eps stays positive.
+        for layer, values in (
+            (BatchNorm1d(2), [[2.0, -3.0]]),
+            (LayerNorm(1), [[2.0], [-3.0]]),
+        ):
+            x = Tensor.from_list(values, requires_grad=True)
+            output = layer(x)
+            output.backward(Tensor.ones(*output.shape))
+            assert x.grad is not None
+            assert layer.weight.grad is not None
+            assert layer.bias.grad is not None
+            _close_vector(x.grad.data, [0.0] * x.numel, 1e-12)
+            assert all(math.isfinite(value) for value in output.data)
