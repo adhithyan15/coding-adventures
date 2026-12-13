@@ -11,6 +11,13 @@ scalar-range classes, grouping, alternation, greedy repetition, dot, and
 inline flags, lazy quantifiers, lookaround, backreferences, and unknown escapes.
 Invalid syntax, unsupported syntax, and exhausted compile or runtime budgets
 remain distinct typed errors.
+Compile errors expose a stable `DiagnosticId` through `diagnostic_id()` and an
+optional half-open UTF-8 byte `SourceSpan` through `source_span()`. Source syntax
+and unsupported-construct errors identify their source bytes; global configured
+resource ceilings can have no span. `ResourceLimitExceeded` stays distinct from
+invalid syntax and from a completed `Ok(false)` match. The diagnostic catalog,
+ID mapping, and span rules are specified in
+[SAFEX13](../../specs/SAFEX13-rust-compile-diagnostics.md).
 
 Boolean execution exposes `MatchMode::FullMatch` and `MatchMode::Search`. The
 runtime checks UTF-8 input bytes before decoding, uses an independent scalar

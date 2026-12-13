@@ -62,6 +62,7 @@ Specs are numbered **top-down** — from the user-facing language down to silico
 | BVM11 | Board VM Adoption into VER | Staged source-bound evidence roadmap, initial bounded Rust CRC adopter, and explicit tool/evidence limits |
 | [BVM11g](BVM11g-typescript-s7b-subject-adapter-proposal.md) | TypeScript S7b subject-call adapter proposal | Spec-only bounded next step toward generic TypeScript v2 subject invocation; no source loading, session, manifest, or adopter credit |
 | [PF-047b](PF47b-board-vm-browser-wasm-demo.md) | Board VM browser WASM demo | Spec-only contract for a static browser worker over the real in-process LoopbackBoard/FakeHal; no backend, API, radio, MCU, or AOT |
+| [BVM13](BVM13-csharp-board-vm-protocol-foundation.md) | C# Board VM Protocol Foundation | Spec-first codec-only contract; no implementation or qualification claim |
 
 ## Verified-shipping pilot
 
