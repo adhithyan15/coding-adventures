@@ -72,3 +72,34 @@ inspect_artifact. A pin/cleanup failure still refuses and may override a
 consumer failure. Test original consumer exception identity through the private
 adapter and unchanged public malformed-gzip refusal; no generic exception
 shield, parser rewrite or unsafe fallback is needed.
+
+## Isolated trusted-main command topology
+
+Independent review found a fail-closed compatibility gap after8840ad3466:
+release_gate.py is invoked with python3-I and publishing previously extracted
+only this file from main. A normal top-level sibling import cannot resolve in
+that topology. Correct this before pushing/delivery; it is part of the same
+archive-reader integration, not permission to relax isolated execution.
+
+Follow the established ver35_export_judge application entry: bootstrap only
+Path(__file__).resolve().parent before importing the shared candidate reader.
+The executing script and its sibling directory must be trusted; never use CWD,
+PYTHONPATH, candidate paths or a caller-selected dependency override. All
+standard-library imports stay before that bootstrap. Every existing python3-I
+workflow invocation remains isolated. At each of the three gate extraction
+sites, resolve refs/remotes/origin/main to one commit, then extract both
+release_gate.py and ver35_candidate.py using that same revision into the same
+trusted RUNNER_TEMP sibling directory. Extraction failures must stop the step;
+no helper from the tag or an older main snapshot is accepted. Existing stage
+ownership/tampering assumptions are unchanged, not authenticated by these paths.
+No publish trigger, permission, token, environment approval or F13 logic change.
+
+Test real isolated copied-two-file execution with --help and bounded original
+archive inspection while hostile CWD/PYTHONPATH provide shadow gate/candidate/
+stdlib/sitecustomize modules. Require the original copied shared reader, exact
+archive member/hash/length result, and refusal if it is absent. Verify all three
+literal workflow job boundaries, same-revision paired git-show commands,
+fail-fast shell and unchanged isolated command lines. Positive and omitted
+helper/tag-source/mixed-revision/nonisolated/failure-masking mutation controls
+must actually fail assertions. Keep existing workflow hygiene/export judge tests
+and original default/compressed archive compatibility. Rerun exact-head review.
