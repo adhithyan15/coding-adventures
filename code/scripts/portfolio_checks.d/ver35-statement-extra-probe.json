@@ -1,0 +1,6 @@
+{
+  "description": "VER35dc three closed compiler-only witnesses for observed repeat/aggregate/unary/discriminant/assume gaps: exact parent/source/native/staged context, own import policies, narrowly scoped direct-intrinsic authority and teardown; no new coverage/effect/eligibility claim.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_statement_extra_probe.py"]
+  ]
+}
