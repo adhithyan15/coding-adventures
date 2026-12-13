@@ -292,7 +292,7 @@ struct HasherTests {
         #expect(Set(checked.languages.map(\.language)).count == 23)
         #expect(
             Hasher.languageSourceInputRegistryDigest
-                == "7dc603751150b65ac810ff1fa42fa3b49b6129755d3df689e48a89b643d1d41b"
+                == "6dee5f0867918622de8cb636b2f37e8336663bb77b65bef96fa72ff1bbce70d3"
         )
         #expect(
             try Hasher.canonicalLanguageSourceInputRegistryDigest(from: checkedData)
@@ -317,12 +317,12 @@ struct HasherTests {
         )
 
         #expect(checkedObject.isEqual(productionObject))
-        #expect(checked.boundaries.count == 46)
-        #expect(checked.boundaries.flatMap(\.inputs).count == 61)
-        #expect(Set(checked.boundaries.flatMap(\.inputs).map(\.path)).count == 52)
+        #expect(checked.boundaries.count == 47)
+        #expect(checked.boundaries.flatMap(\.inputs).count == 62)
+        #expect(Set(checked.boundaries.flatMap(\.inputs).map(\.path)).count == 53)
         #expect(
             Hasher.repositorySourceInputBoundaryDigest
-                == "7274e9fcdccbf7842625f790984dda08ccb439cd9cc7bead848e2f44c34df710"
+                == "aa604fc8c440fc7e1ffcaedad127a13ab55a828b75e3965161a68bcbbf593e58"
         )
         #expect(
             try Hasher.canonicalRepositorySourceInputBoundaryDigest(from: checkedData)

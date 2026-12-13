@@ -1,0 +1,24 @@
+[package]
+name = "ingot4-isa"
+version = "0.1.0"
+edition = "2021"
+description = "The Ingot-4 ISA step model (issue #20805): one definition of the 4004-subset instruction semantics, written once over hw_proof::BvDomain, so it is executable (Concrete), lock-stepped against intel4004-simulator and intel4004-gatelevel, and bit-blastable (Symbolic) for the whole-CPU refinement miter"
+license = "MIT"
+readme = "README.md"
+
+# Runtime dependencies, all in this repository:
+#   hw-proof      BvDomain, Concrete and Symbolic: the two forms the step is run in
+#   bit-blaster   Aig and BitVec, to build the stand-alone AIG of one step
+#   cpu-lockstep  the Oracle trait and ArchState (no default features: no simulators pulled in)
+[dependencies]
+hw-proof = { path = "../hw-proof" }
+bit-blaster = { path = "../bit-blaster" }
+cpu-lockstep = { path = "../cpu-lockstep", default-features = false }
+
+# Test-only: the two 4004 oracles (through cpu-lockstep's adapters and directly, to inject a
+# state) and the Ingot-4 netlist on the HNL simulator (the "as built" cross-check).
+[dev-dependencies]
+cpu-lockstep = { path = "../cpu-lockstep", features = ["gatelevel"] }
+intel4004-simulator = { path = "../intel4004-simulator" }
+intel4004-gatelevel = { path = "../intel4004-gatelevel" }
+ingot4-netlist = { path = "../ingot4-netlist" }

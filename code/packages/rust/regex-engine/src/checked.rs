@@ -64,6 +64,45 @@ pub enum CompileResource {
     UnsupportedConfiguration,
 }
 
+/// Stable identifier for a checked-pattern diagnostic class.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DiagnosticId {
+    SourceSyntax,
+    UnsupportedBackreference,
+    UnsupportedLookaround,
+    UnsupportedConstruct,
+    UnsupportedEscape,
+    InvalidClassOrBound,
+    SourceBytesLimit,
+    ParseLimit,
+    RepeatLimit,
+    CompileLimit,
+}
+
+impl DiagnosticId {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::SourceSyntax => "SFX-SRC-001",
+            Self::UnsupportedBackreference => "SFX-REJ-001",
+            Self::UnsupportedLookaround => "SFX-REJ-002",
+            Self::UnsupportedConstruct => "SFX-REJ-003",
+            Self::UnsupportedEscape => "SFX-REJ-004",
+            Self::InvalidClassOrBound => "SFX-REJ-005",
+            Self::SourceBytesLimit => "SFX-LIM-001",
+            Self::ParseLimit => "SFX-LIM-002",
+            Self::RepeatLimit => "SFX-LIM-003",
+            Self::CompileLimit => "SFX-LIM-004",
+        }
+    }
+}
+
+/// Half-open UTF-8 byte interval in the source passed to `compile`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SourceSpan {
+    pub start_byte: usize,
+    pub end_byte: usize,
+}
+
 /// A checked compilation failure. Invalid syntax and excluded syntax are distinct
 /// from a resource ceiling; callers must not treat any of them as `NoMatch`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -72,14 +111,20 @@ pub enum CompileError {
         message: String,
         start: usize,
         end: usize,
+        diagnostic_id: DiagnosticId,
+        span: Option<SourceSpan>,
     },
     Unsupported {
         feature: String,
         start: usize,
         end: usize,
+        diagnostic_id: DiagnosticId,
+        span: Option<SourceSpan>,
     },
     ResourceLimitExceeded {
         resource: CompileResource,
+        diagnostic_id: DiagnosticId,
+        span: Option<SourceSpan>,
     },
 }
 
@@ -90,24 +135,62 @@ impl fmt::Display for CompileError {
                 message,
                 start,
                 end,
+                diagnostic_id,
+                ..
             } => {
-                write!(f, "invalid pattern at {start}..{end}: {message}")
+                write!(
+                    f,
+                    "{}: invalid pattern at {start}..{end}: {message}",
+                    diagnostic_id.as_str()
+                )
             }
             Self::Unsupported {
                 feature,
                 start,
                 end,
+                diagnostic_id,
+                ..
             } => {
-                write!(f, "unsupported {feature} at {start}..{end}")
+                write!(
+                    f,
+                    "{}: unsupported {feature} at {start}..{end}",
+                    diagnostic_id.as_str()
+                )
             }
-            Self::ResourceLimitExceeded { resource } => {
-                write!(f, "compile resource limit exceeded: {resource:?}")
+            Self::ResourceLimitExceeded {
+                resource,
+                diagnostic_id,
+                ..
+            } => {
+                write!(
+                    f,
+                    "{}: compile resource limit exceeded: {resource:?}",
+                    diagnostic_id.as_str()
+                )
             }
         }
     }
 }
 
 impl std::error::Error for CompileError {}
+
+impl CompileError {
+    pub const fn diagnostic_id(&self) -> DiagnosticId {
+        match self {
+            Self::InvalidPattern { diagnostic_id, .. }
+            | Self::Unsupported { diagnostic_id, .. }
+            | Self::ResourceLimitExceeded { diagnostic_id, .. } => *diagnostic_id,
+        }
+    }
+
+    pub const fn source_span(&self) -> Option<SourceSpan> {
+        match self {
+            Self::InvalidPattern { span, .. }
+            | Self::Unsupported { span, .. }
+            | Self::ResourceLimitExceeded { span, .. } => *span,
+        }
+    }
+}
 
 /// A program accepted by the checked grammar and compile limits.
 ///
@@ -135,21 +218,27 @@ impl CheckedPattern {
             return Err(limit(CompileResource::SourceBytes));
         }
 
-        // Check scalar-based workspace before the parser allocates its source
-        // vector and AST.
-        let source_scalars = source.chars().count();
-        let preprocessing_bytes = source_scalars
-            .checked_mul(std::mem::size_of::<(usize, char)>())
-            .ok_or_else(|| limit(CompileResource::ProgramBytes))?;
-        if preprocessing_bytes > limits.max_program_bytes {
-            return Err(limit(CompileResource::ProgramBytes));
-        }
-        let normalize_bound = source_scalars
+        // Charge a conservative preprocessing bound from the already checked
+        // UTF-8 byte length before scanning the source to count scalars. The
+        // parser later receives only the remainder after this fixed charge.
+        let normalize_bound = source
+            .len()
             .checked_mul(16)
             .and_then(|n| n.checked_add(16))
             .ok_or_else(|| limit(CompileResource::ParseSteps))?;
         if normalize_bound >= limits.max_parse_steps {
             return Err(limit(CompileResource::ParseSteps));
+        }
+
+        // Check exact scalar-based workspace before the parser allocates its
+        // scalar vector and byte-offset table.
+        let source_scalars = source.chars().count();
+        let preprocessing_bytes = source_scalars
+            .checked_mul(std::mem::size_of::<char>() + std::mem::size_of::<usize>())
+            .and_then(|bytes| bytes.checked_add(std::mem::size_of::<usize>()))
+            .ok_or_else(|| limit(CompileResource::ProgramBytes))?;
+        if preprocessing_bytes > limits.max_program_bytes {
+            return Err(limit(CompileResource::ProgramBytes));
         }
         // At most one leaf per source scalar, plus group/repeat/alternation and
         // concatenation wrappers. This upper bound is admitted before AST growth.
@@ -158,8 +247,8 @@ impl CheckedPattern {
             .and_then(|n| n.checked_add(1))
             .ok_or_else(|| limit(CompileResource::AstNodes))?;
         check_source_nesting(source, limits.max_nesting)?;
-        if count_capture_groups(source) > limits.max_capture_groups {
-            return Err(limit(CompileResource::CaptureGroups));
+        if let Some(span) = first_capture_group_over_limit(source, limits.max_capture_groups) {
+            return Err(limit_at(CompileResource::CaptureGroups, Some(span)));
         }
 
         // Bound peak owned storage before building either AST or bytecode. Each
@@ -181,9 +270,11 @@ impl CheckedPattern {
                 n.checked_add(slots.checked_mul(std::mem::size_of::<usize>())?)
             })
             .and_then(|n| {
-                n.checked_add(source_scalars.checked_mul(
-                    std::mem::size_of::<(usize, char)>() + std::mem::size_of::<char>(),
-                )?)
+                n.checked_add(
+                    source_scalars
+                        .checked_mul(std::mem::size_of::<char>() + std::mem::size_of::<usize>())?,
+                )
+                .and_then(|n| n.checked_add(std::mem::size_of::<usize>()))
             })
             .ok_or_else(|| limit(CompileResource::ProgramBytes))?;
         if storage_bound > limits.max_program_bytes {
@@ -199,23 +290,63 @@ impl CheckedPattern {
             parse_limit,
             limits.max_ast_nodes,
             limits.max_nesting,
+            limits.max_repeat,
         )
         .map_err(|e| match e {
-            ast::CheckedParseError::Resource(resource) => limit(match resource {
-                ast::CheckedParseResource::ParseSteps => CompileResource::ParseSteps,
-                ast::CheckedParseResource::AstNodes => CompileResource::AstNodes,
-                ast::CheckedParseResource::NestingDepth => CompileResource::NestingDepth,
-                ast::CheckedParseResource::ParserStorage => CompileResource::ProgramBytes,
-            }),
-            ast::CheckedParseError::Invalid(error) => CompileError::InvalidPattern {
-                message: error.to_string(),
-                start: 0,
-                end: source.len(),
+            ast::CheckedParseError::Resource { resource, span } => {
+                let resource = match resource {
+                    ast::CheckedParseResource::ParseSteps => CompileResource::ParseSteps,
+                    ast::CheckedParseResource::AstNodes => CompileResource::AstNodes,
+                    ast::CheckedParseResource::NestingDepth => CompileResource::NestingDepth,
+                    ast::CheckedParseResource::RepeatBound => CompileResource::RepeatBound,
+                    ast::CheckedParseResource::ParserStorage => CompileResource::ProgramBytes,
+                };
+                limit_at(
+                    resource,
+                    span.map(|span| SourceSpan {
+                        start_byte: span.start_byte,
+                        end_byte: span.end_byte,
+                    }),
+                )
+            }
+            ast::CheckedParseError::Invalid { kind, span } => CompileError::InvalidPattern {
+                message: match kind {
+                    ast::CheckedInvalidKind::SourceSyntax => "malformed pattern syntax".into(),
+                    ast::CheckedInvalidKind::ClassOrBound => {
+                        "malformed class or repetition bound".into()
+                    }
+                },
+                start: span.start_byte,
+                end: span.end_byte,
+                diagnostic_id: match kind {
+                    ast::CheckedInvalidKind::SourceSyntax => DiagnosticId::SourceSyntax,
+                    ast::CheckedInvalidKind::ClassOrBound => DiagnosticId::InvalidClassOrBound,
+                },
+                span: Some(SourceSpan {
+                    start_byte: span.start_byte,
+                    end_byte: span.end_byte,
+                }),
             },
-            ast::CheckedParseError::Unsupported { feature } => CompileError::Unsupported {
+            ast::CheckedParseError::Unsupported {
+                feature,
+                kind,
+                span,
+            } => CompileError::Unsupported {
                 feature: feature.into(),
-                start: 0,
-                end: source.len(),
+                start: span.start_byte,
+                end: span.end_byte,
+                diagnostic_id: match kind {
+                    ast::CheckedUnsupportedKind::Backreference => {
+                        DiagnosticId::UnsupportedBackreference
+                    }
+                    ast::CheckedUnsupportedKind::Lookaround => DiagnosticId::UnsupportedLookaround,
+                    ast::CheckedUnsupportedKind::Construct => DiagnosticId::UnsupportedConstruct,
+                    ast::CheckedUnsupportedKind::Escape => DiagnosticId::UnsupportedEscape,
+                },
+                span: Some(SourceSpan {
+                    start_byte: span.start_byte,
+                    end_byte: span.end_byte,
+                }),
             },
         })?;
         if repeat_limit_exceeded(&tree, limits.max_repeat) {
@@ -246,10 +377,15 @@ impl CheckedPattern {
             crate::program::CheckedCompileError::CompileSteps => {
                 limit(CompileResource::CompileSteps)
             }
-            crate::program::CheckedCompileError::Invalid(error) => CompileError::InvalidPattern {
-                message: error.to_string(),
+            crate::program::CheckedCompileError::Invalid(_error) => CompileError::InvalidPattern {
+                message: "checked compiler rejected a validated AST".into(),
                 start: 0,
                 end: source.len(),
+                diagnostic_id: DiagnosticId::SourceSyntax,
+                span: Some(SourceSpan {
+                    start_byte: 0,
+                    end_byte: source.len(),
+                }),
             },
         })?;
         Ok(Self { program })
@@ -257,7 +393,27 @@ impl CheckedPattern {
 }
 
 fn limit(resource: CompileResource) -> CompileError {
-    CompileError::ResourceLimitExceeded { resource }
+    limit_at(resource, None)
+}
+
+fn limit_at(resource: CompileResource, span: Option<SourceSpan>) -> CompileError {
+    let diagnostic_id = match resource {
+        CompileResource::SourceBytes => DiagnosticId::SourceBytesLimit,
+        CompileResource::ParseSteps
+        | CompileResource::AstNodes
+        | CompileResource::NestingDepth
+        | CompileResource::CaptureGroups => DiagnosticId::ParseLimit,
+        CompileResource::RepeatBound => DiagnosticId::RepeatLimit,
+        CompileResource::CompileSteps
+        | CompileResource::Instructions
+        | CompileResource::ProgramBytes
+        | CompileResource::UnsupportedConfiguration => DiagnosticId::CompileLimit,
+    };
+    CompileError::ResourceLimitExceeded {
+        resource,
+        diagnostic_id,
+        span,
+    }
 }
 
 fn check_source_nesting(source: &str, max_depth: usize) -> Result<(), CompileError> {
@@ -278,7 +434,13 @@ fn check_source_nesting(source: &str, max_depth: usize) -> Result<(), CompileErr
                     .checked_add(1)
                     .ok_or_else(|| limit(CompileResource::NestingDepth))?;
                 if depth > max_depth {
-                    return Err(limit(CompileResource::NestingDepth));
+                    return Err(limit_at(
+                        CompileResource::NestingDepth,
+                        Some(SourceSpan {
+                            start_byte: byte,
+                            end_byte: byte + ch.len_utf8(),
+                        }),
+                    ));
                 }
             }
             ')' if !in_class => depth = depth.saturating_sub(1),
@@ -289,12 +451,12 @@ fn check_source_nesting(source: &str, max_depth: usize) -> Result<(), CompileErr
     Ok(())
 }
 
-fn count_capture_groups(source: &str) -> usize {
+fn first_capture_group_over_limit(source: &str, max_groups: usize) -> Option<SourceSpan> {
     let mut count = 0usize;
     let mut in_class = false;
     let mut escaped = false;
-    let chars: Vec<char> = source.chars().collect();
-    for (index, ch) in chars.iter().copied().enumerate() {
+    let mut chars = source.char_indices().peekable();
+    while let Some((byte, ch)) = chars.next() {
         if escaped {
             escaped = false;
             continue;
@@ -303,11 +465,19 @@ fn count_capture_groups(source: &str) -> usize {
             '\\' => escaped = true,
             '[' if !in_class => in_class = true,
             ']' if in_class => in_class = false,
-            '(' if !in_class && chars.get(index + 1) != Some(&'?') => count += 1,
+            '(' if !in_class && chars.peek().map(|(_, next)| *next) != Some('?') => {
+                count += 1;
+                if count > max_groups {
+                    return Some(SourceSpan {
+                        start_byte: byte,
+                        end_byte: byte + ch.len_utf8(),
+                    });
+                }
+            }
             _ => {}
         }
     }
-    count
+    None
 }
 
 fn class_range_bound(source: &str) -> Result<usize, CompileError> {
@@ -376,7 +546,9 @@ mod tests {
         assert_eq!(
             CheckedPattern::compile("abc", limits).unwrap_err(),
             CompileError::ResourceLimitExceeded {
-                resource: CompileResource::SourceBytes
+                resource: CompileResource::SourceBytes,
+                diagnostic_id: DiagnosticId::SourceBytesLimit,
+                span: None,
             }
         );
     }
@@ -400,7 +572,9 @@ mod tests {
         assert_eq!(
             CheckedPattern::compile("a", below_steps).unwrap_err(),
             CompileError::ResourceLimitExceeded {
-                resource: CompileResource::ParseSteps
+                resource: CompileResource::ParseSteps,
+                diagnostic_id: DiagnosticId::ParseLimit,
+                span: None,
             }
         );
     }
@@ -419,7 +593,9 @@ mod tests {
         assert_eq!(
             CheckedPattern::compile("a", ast_below).unwrap_err(),
             CompileError::ResourceLimitExceeded {
-                resource: CompileResource::AstNodes
+                resource: CompileResource::AstNodes,
+                diagnostic_id: DiagnosticId::ParseLimit,
+                span: None,
             }
         );
         let nesting = CompileLimits {
@@ -434,7 +610,12 @@ mod tests {
         assert_eq!(
             CheckedPattern::compile("(a)", nesting_below).unwrap_err(),
             CompileError::ResourceLimitExceeded {
-                resource: CompileResource::NestingDepth
+                resource: CompileResource::NestingDepth,
+                diagnostic_id: DiagnosticId::ParseLimit,
+                span: Some(SourceSpan {
+                    start_byte: 0,
+                    end_byte: 1
+                }),
             }
         );
         let compile_exact = CompileLimits {
@@ -449,7 +630,9 @@ mod tests {
         assert_eq!(
             CheckedPattern::compile("a", compile_below).unwrap_err(),
             CompileError::ResourceLimitExceeded {
-                resource: CompileResource::CompileSteps
+                resource: CompileResource::CompileSteps,
+                diagnostic_id: DiagnosticId::CompileLimit,
+                span: None,
             }
         );
         let instruction_exact = CompileLimits {
@@ -464,7 +647,9 @@ mod tests {
         assert_eq!(
             CheckedPattern::compile("a", instruction_below).unwrap_err(),
             CompileError::ResourceLimitExceeded {
-                resource: CompileResource::Instructions
+                resource: CompileResource::Instructions,
+                diagnostic_id: DiagnosticId::CompileLimit,
+                span: None,
             }
         );
     }
@@ -477,7 +662,7 @@ mod tests {
             + ast_bound * std::mem::size_of::<ast::Ast>() * 2
             + (defaults.max_capture_groups * 2 + 2) * std::mem::size_of::<usize>()
             + std::mem::size_of::<ast::ClassRange>() * 3
-            + std::mem::size_of::<(usize, char)>()
+            + std::mem::size_of::<usize>() * 2
             + std::mem::size_of::<char>();
         let exact = CompileLimits {
             max_program_bytes: exact_bytes,
@@ -491,9 +676,45 @@ mod tests {
         assert_eq!(
             CheckedPattern::compile("a", below).unwrap_err(),
             CompileError::ResourceLimitExceeded {
-                resource: CompileResource::ProgramBytes
+                resource: CompileResource::ProgramBytes,
+                diagnostic_id: DiagnosticId::CompileLimit,
+                span: None,
             }
         );
+    }
+
+    #[test]
+    fn scalar_and_byte_offset_storage_includes_the_sentinel_slot() {
+        let defaults = CompileLimits::default();
+        for source in ["", "é"] {
+            let scalars = source.chars().count();
+            let ast_bound = scalars * 4 + 1;
+            let exact_bytes = defaults.max_instructions * 128
+                + ast_bound * std::mem::size_of::<ast::Ast>() * 2
+                + scalars * std::mem::size_of::<ast::ClassRange>() * 3
+                + (defaults.max_capture_groups * 2 + 2) * std::mem::size_of::<usize>()
+                + scalars * std::mem::size_of::<char>()
+                + (scalars + 1) * std::mem::size_of::<usize>();
+            let exact = CompileLimits {
+                max_program_bytes: exact_bytes,
+                ..defaults
+            };
+            assert!(CheckedPattern::compile(source, exact).is_ok(), "{source:?}");
+
+            let one_byte_short = CompileLimits {
+                max_program_bytes: exact_bytes - 1,
+                ..defaults
+            };
+            assert_eq!(
+                CheckedPattern::compile(source, one_byte_short).unwrap_err(),
+                CompileError::ResourceLimitExceeded {
+                    resource: CompileResource::ProgramBytes,
+                    diagnostic_id: DiagnosticId::CompileLimit,
+                    span: None,
+                },
+                "{source:?}"
+            );
+        }
     }
 
     #[test]
@@ -506,7 +727,8 @@ mod tests {
             + ast_bound * std::mem::size_of::<ast::Ast>() * 2
             + scalars * std::mem::size_of::<ast::ClassRange>() * 3
             + (defaults.max_capture_groups * 2 + 2) * std::mem::size_of::<usize>()
-            + scalars * (std::mem::size_of::<(usize, char)>() + std::mem::size_of::<char>());
+            + scalars * (std::mem::size_of::<usize>() + std::mem::size_of::<char>())
+            + std::mem::size_of::<usize>();
         let expanded_class_ranges = 20; // two non-adjacent ranges emitted ten times
         let exact_bytes =
             parser_storage + expanded_class_ranges * std::mem::size_of::<ast::ClassRange>() * 2;
@@ -522,7 +744,9 @@ mod tests {
         assert_eq!(
             CheckedPattern::compile(source, below).unwrap_err(),
             CompileError::ResourceLimitExceeded {
-                resource: CompileResource::ProgramBytes
+                resource: CompileResource::ProgramBytes,
+                diagnostic_id: DiagnosticId::CompileLimit,
+                span: None,
             }
         );
     }
@@ -537,9 +761,57 @@ mod tests {
         assert_eq!(
             CheckedPattern::compile("((a))", exact).unwrap_err(),
             CompileError::ResourceLimitExceeded {
-                resource: CompileResource::CaptureGroups
+                resource: CompileResource::CaptureGroups,
+                diagnostic_id: DiagnosticId::ParseLimit,
+                span: Some(SourceSpan {
+                    start_byte: 1,
+                    end_byte: 2
+                }),
             }
         );
+
+        let exact_one_over = CompileLimits {
+            max_capture_groups: 1,
+            ..CompileLimits::default()
+        };
+        assert!(CheckedPattern::compile("(a)", exact_one_over).is_ok());
+        for (source, span) in [
+            (
+                "(a)(b)",
+                SourceSpan {
+                    start_byte: 3,
+                    end_byte: 4,
+                },
+            ),
+            (
+                "é(a)(b)",
+                SourceSpan {
+                    start_byte: 5,
+                    end_byte: 6,
+                },
+            ),
+        ] {
+            let error = CheckedPattern::compile(source, exact_one_over).unwrap_err();
+            assert!(matches!(
+                error,
+                CompileError::ResourceLimitExceeded {
+                    resource: CompileResource::CaptureGroups,
+                    ..
+                }
+            ));
+            assert_eq!(error.source_span(), Some(span), "{source:?}");
+        }
+
+        let no_captures = CompileLimits {
+            max_capture_groups: 0,
+            ..CompileLimits::default()
+        };
+        for source in ["(?:a)", r"\(", "[(]"] {
+            assert!(
+                CheckedPattern::compile(source, no_captures).is_ok(),
+                "{source:?}"
+            );
+        }
     }
 
     #[test]
@@ -598,7 +870,12 @@ mod tests {
         assert_eq!(
             CheckedPattern::compile("a{3,}", exact).unwrap_err(),
             CompileError::ResourceLimitExceeded {
-                resource: CompileResource::RepeatBound
+                resource: CompileResource::RepeatBound,
+                diagnostic_id: DiagnosticId::RepeatLimit,
+                span: Some(SourceSpan {
+                    start_byte: 1,
+                    end_byte: 5
+                }),
             }
         );
     }
@@ -630,32 +907,44 @@ mod tests {
             max_repeat: ast::REPEAT_LIMIT + 1,
             ..CompileLimits::default()
         };
+        let repeat_error = CheckedPattern::compile("a{100001}", repeat).unwrap_err();
         assert!(matches!(
-            CheckedPattern::compile("a{100001}", repeat),
-            Err(CompileError::ResourceLimitExceeded {
-                resource: CompileResource::UnsupportedConfiguration
-            })
+            &repeat_error,
+            CompileError::ResourceLimitExceeded {
+                resource: CompileResource::UnsupportedConfiguration,
+                ..
+            }
         ));
+        assert_eq!(repeat_error.diagnostic_id(), DiagnosticId::CompileLimit);
+        assert_eq!(repeat_error.source_span(), None);
         let groups = CompileLimits {
             max_capture_groups: crate::program::MAX_GROUPS + 1,
             ..CompileLimits::default()
         };
+        let groups_error = CheckedPattern::compile("(a)", groups).unwrap_err();
         assert!(matches!(
-            CheckedPattern::compile("(a)", groups),
-            Err(CompileError::ResourceLimitExceeded {
-                resource: CompileResource::UnsupportedConfiguration
-            })
+            &groups_error,
+            CompileError::ResourceLimitExceeded {
+                resource: CompileResource::UnsupportedConfiguration,
+                ..
+            }
         ));
+        assert_eq!(groups_error.diagnostic_id(), DiagnosticId::CompileLimit);
+        assert_eq!(groups_error.source_span(), None);
         let nesting = CompileLimits {
             max_nesting: ast::NEST_LIMIT as usize + 1,
             ..CompileLimits::default()
         };
+        let nesting_error = CheckedPattern::compile("a", nesting).unwrap_err();
         assert!(matches!(
-            CheckedPattern::compile("a", nesting),
-            Err(CompileError::ResourceLimitExceeded {
-                resource: CompileResource::UnsupportedConfiguration
-            })
+            &nesting_error,
+            CompileError::ResourceLimitExceeded {
+                resource: CompileResource::UnsupportedConfiguration,
+                ..
+            }
         ));
+        assert_eq!(nesting_error.diagnostic_id(), DiagnosticId::CompileLimit);
+        assert_eq!(nesting_error.source_span(), None);
     }
 
     #[test]
@@ -734,8 +1023,192 @@ mod tests {
         assert!(matches!(
             CheckedPattern::compile(&rejected, limits),
             Err(CompileError::ResourceLimitExceeded {
-                resource: CompileResource::NestingDepth
+                resource: CompileResource::NestingDepth,
+                ..
             })
         ));
+    }
+
+    #[test]
+    fn diagnostics_pin_stable_ids_and_utf8_byte_spans() {
+        assert!(CheckedPattern::compile("abc", CompileLimits::default()).is_ok());
+
+        let cases = [
+            (
+                ")(?=a",
+                DiagnosticId::SourceSyntax,
+                SourceSpan {
+                    start_byte: 0,
+                    end_byte: 1,
+                },
+            ),
+            (
+                "(?=a)",
+                DiagnosticId::UnsupportedLookaround,
+                SourceSpan {
+                    start_byte: 0,
+                    end_byte: 3,
+                },
+            ),
+            (
+                "(?<=a)",
+                DiagnosticId::UnsupportedLookaround,
+                SourceSpan {
+                    start_byte: 0,
+                    end_byte: 4,
+                },
+            ),
+            (
+                r"\q",
+                DiagnosticId::UnsupportedEscape,
+                SourceSpan {
+                    start_byte: 0,
+                    end_byte: 2,
+                },
+            ),
+            (
+                "é\\q",
+                DiagnosticId::UnsupportedEscape,
+                SourceSpan {
+                    start_byte: 2,
+                    end_byte: 4,
+                },
+            ),
+            (
+                "a{}",
+                DiagnosticId::InvalidClassOrBound,
+                SourceSpan {
+                    start_byte: 1,
+                    end_byte: 3,
+                },
+            ),
+            (
+                "[z-a]",
+                DiagnosticId::InvalidClassOrBound,
+                SourceSpan {
+                    start_byte: 1,
+                    end_byte: 4,
+                },
+            ),
+            (
+                "(a",
+                DiagnosticId::SourceSyntax,
+                SourceSpan {
+                    start_byte: 0,
+                    end_byte: 1,
+                },
+            ),
+            (
+                "[",
+                DiagnosticId::SourceSyntax,
+                SourceSpan {
+                    start_byte: 0,
+                    end_byte: 1,
+                },
+            ),
+            (
+                "[]a]",
+                DiagnosticId::InvalidClassOrBound,
+                SourceSpan {
+                    start_byte: 1,
+                    end_byte: 2,
+                },
+            ),
+            (
+                "a{4294967296}",
+                DiagnosticId::InvalidClassOrBound,
+                SourceSpan {
+                    start_byte: 1,
+                    end_byte: 13,
+                },
+            ),
+        ];
+        for (source, id, span) in cases {
+            let error = CheckedPattern::compile(source, CompileLimits::default()).unwrap_err();
+            assert_eq!(error.diagnostic_id(), id, "{source:?}");
+            assert_eq!(error.source_span(), Some(span), "{source:?}");
+            match error {
+                CompileError::InvalidPattern { start, end, .. }
+                | CompileError::Unsupported { start, end, .. } => {
+                    assert_eq!((start, end), (span.start_byte, span.end_byte));
+                }
+                other => panic!("expected source diagnostic for {source:?}, got {other:?}"),
+            }
+        }
+        assert_eq!(
+            DiagnosticId::UnsupportedBackreference.as_str(),
+            "SFX-REJ-001"
+        );
+        assert_eq!(DiagnosticId::UnsupportedLookaround.as_str(), "SFX-REJ-002");
+        assert_eq!(DiagnosticId::InvalidClassOrBound.as_str(), "SFX-REJ-005");
+        for (source, expected_id) in [
+            (r"\1", DiagnosticId::UnsupportedBackreference),
+            (r"\k<name>", DiagnosticId::UnsupportedBackreference),
+            ("(?P=name)", DiagnosticId::UnsupportedBackreference),
+            ("a{1,2}?", DiagnosticId::UnsupportedEscape),
+            ("a{1,2}+", DiagnosticId::UnsupportedConstruct),
+            ("(?i)", DiagnosticId::UnsupportedEscape),
+        ] {
+            let error = CheckedPattern::compile(source, CompileLimits::default()).unwrap_err();
+            assert!(matches!(error, CompileError::Unsupported { .. }));
+            assert_eq!(error.diagnostic_id(), expected_id, "{source:?}");
+            assert!(error.source_span().is_some(), "{source:?}");
+        }
+        assert_eq!(
+            CheckedPattern::compile(r"\k<name>", CompileLimits::default())
+                .unwrap_err()
+                .source_span(),
+            Some(SourceSpan {
+                start_byte: 0,
+                end_byte: 8
+            })
+        );
+    }
+
+    #[test]
+    fn diagnostics_keep_resource_exhaustion_separate_and_span_source_limits() {
+        let repetition = CompileLimits {
+            max_repeat: 2,
+            ..CompileLimits::default()
+        };
+        let error = CheckedPattern::compile("a{3}", repetition).unwrap_err();
+        assert!(matches!(
+            error,
+            CompileError::ResourceLimitExceeded {
+                resource: CompileResource::RepeatBound,
+                ..
+            }
+        ));
+        assert_eq!(error.diagnostic_id(), DiagnosticId::RepeatLimit);
+        assert_eq!(
+            error.source_span(),
+            Some(SourceSpan {
+                start_byte: 1,
+                end_byte: 4
+            })
+        );
+
+        let parse_work = CompileLimits {
+            max_parse_steps: 0,
+            ..CompileLimits::default()
+        };
+        let error = CheckedPattern::compile("abc", parse_work).unwrap_err();
+        assert!(matches!(
+            error,
+            CompileError::ResourceLimitExceeded {
+                resource: CompileResource::ParseSteps,
+                ..
+            }
+        ));
+        assert_eq!(error.diagnostic_id(), DiagnosticId::ParseLimit);
+        assert_eq!(error.source_span(), None);
+
+        let source_limit = CompileLimits {
+            max_source_bytes: 2,
+            ..CompileLimits::default()
+        };
+        let error = CheckedPattern::compile("abc", source_limit).unwrap_err();
+        assert_eq!(error.diagnostic_id(), DiagnosticId::SourceBytesLimit);
+        assert_eq!(error.source_span(), None);
     }
 }

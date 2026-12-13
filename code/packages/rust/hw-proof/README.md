@@ -8,7 +8,7 @@ chip names**: a chip is a sibling program that supplies netlists, specifications
 **Slice 1** (0.1.0) implements `comb-equiv` (VER18 5.1) and `step-equiv` (5.2), with the
 enumeration, sabotage controls, non-vacuity check and receipts around them.
 
-**Slice 2** (this version, 0.2.0; issues #20803 and #20804) adds the transition-system claims
+**Slice 2** (0.2.0; issues #20803 and #20804) added the transition-system claims
 and the citation closure that makes a step claim stated under an invariant mean something:
 
 | Claim | Constructor | Rows | Rung |
@@ -18,8 +18,114 @@ and the citation closure that makes a step claim stated under an invariant mean 
 | `bmc(N)` (5.5): the conjunction holds on the first `N` states after the reset image | `Claim::bmc(id, src, &rst, n)` | one, id = claim id, `bounded N` | `bounded(N)`, below `checked` |
 | citation closure (8.8) | `with_inv(inv_id, reset_id, &p)` and `with_rst(&p)` on a comb or step claim | adds `cites` to the citing rows | the weakest cited row at most |
 
-The second form of `reset` (boundary, `Inv`, `Init_A`) and a non-empty don't-care set are
-refused (`HW10`): they belong to `refine`, which does not exist yet.
+**Slice 3** (this version, 0.3.0) adds the variable-cycle refinement claim and the second form of
+`reset` that it cites:
+
+| Claim | Constructor | Rows | Rung |
+|---|---|---|---|
+| `reset`, second form (5.3): from any state with `Rst`, one clock reaches `Boundary and Inv and Init_A(abs)` | `Claim::reset_second_form_of(id, &r)` | one, id = claim id, kind `reset-second-form` | `checked` |
+| `refine` (5.6): K clocks of the netlist implement one instruction of a specification machine | `Claim::refine(id, &r, inv_id, reset_id)` | one, id = claim id, `k <K>`, kind `refine`, cites the invariant and the second-form reset | `checked`; `LABEL_REFINE_OBS` only with a memory port observed |
+
+A non-empty don't-care set on the **first** form of `reset` is still refused (`HW10`): its
+justification is the `refine` claim, which does not cite the first form here.
+
+### A refinement in a page
+
+```rust,ignore
+// The specification machine: fields, step_A, Init_A, ext, done_k, obs_k (generic over BvDomain).
+// Each function returns `Result<_, String>`: an `Err` (an ISA model that failed) is an internal error.
+impl Machine for ToyIsa { /* fields, step, init, ext, done, obs */ }
+
+let isa = ToyIsa::new();
+let r = Refinement::new(&isa, include_str!("toy.rs"), 2)         // K = 2
+    .abs(AbsMap::new()
+        .field_range("pc", 6, 3).field_range("acc", 0, 3)       // wiring only
+        .control(&[3, 4, 5, 9, 10]))                            // every other flop
+    .boundary("phase0", &phase_is_0)                            // Boundary: listed one by one
+    .inv(&z_is_0).inv(&lat_clear_in_phase_0)                    // Inv: proved by the invariant claim
+    .rst(&rst_input)                                            // reads reset inputs only
+    .observe_memory("addr")                                     // (d) is mandatory for it
+    .observe("acc")
+    .ignore_output("ph")                                        // every port is classified
+    .data_input("rom")                                          // the cut memory's data pins
+    .reset_input("rst");                                        // the pin(s) Rst reads, one bit each; a TEST pin would be control_input
+
+let jobs = vec![
+    Job { claim: Claim::invariant("gate/c/inv", src, &rst).with_conjunct("z_low", &z_is_0)
+                 .with_conjunct("lat_clear", &lat_clear_in_phase_0).into(), net: &net },
+    Job { claim: Claim::reset_second_form_of("gate/c/reset2", &r), net: &net },
+    Job { claim: Claim::refine("gate/c/refine", &r, "gate/c/inv", "gate/c/reset2"), net: &net },
+];
+let receipt = gen("c", &Limits::default(), &jobs)?;
+
+// A client that needs the ROM address to have been observed asks for it by name:
+let refine_row = receipt.rows.iter().find(|r| r.id == "gate/c/refine").unwrap();
+// ... which input is the memory's data, and which pins are reset (a row under an `Env` is never a basis):
+assert!(refine_row.supports_isa_equivalence(&["addr"], &["rom"], &["rst"]));  // read from the row's iface, not its label
+```
+
+The refine row is emitted only if the invariant and the second-form reset are in the same job list,
+pass in the same run and carry equal `iface` parts. `tests/common/toy.rs` is a complete worked
+example: a 2-clock accumulator CPU with an external ROM, a phase flop and an address output.
+
+What is checked structurally (each `HW10`, before any solver call): completeness and coverage of
+`abs`; no D bit in the cone of `abs`; causality of `done_k` and `ext` (clocks up to k) and of
+`obs_k` (clocks before k); `Init_A` reads no input; the cone of a memory output port holds no data
+input of the same clock; `Env` and `Rst` read only inputs, and, when a memory port is observed, `Rst`
+reads only declared reset inputs and `Env` no bit of a declared data input (in the refine claim and
+in its second-form reset claim); `Boundary` and `Inv` read only state; every
+output port classified (`observe_memory`, `observe`, `ignore_output`); and, when a memory port is
+observed, every input port classified exactly once (`data_input`, `reset_input` or `control_input`;
+the clock pin is exempt).
+
+`Row::supports_isa_equivalence(required_memory, required_data, required_reset)` is the consumer-side
+contract (VER18 5.6). It is true only for a `refine` row labelled `LABEL_REFINE_OBS` that is consistent,
+did not fold to a constant, observed every name in `required_memory` as a memory port, lists every
+name in `required_data` in its `data=`, has a `reset=` list **exactly equal** to `required_reset`, and
+carries **no `Env`** (an `Env` can pin the very data input the memory-port rule exists to expose).
+**All three lists must be non-empty**: an empty one answers `false`, because only the consumer knows
+which pins are the cut memory's address and data and which are reset, and a row taken at its own word
+could have declared a spare pin. It is per-row: it
+does not resolve citations, so it is meaningful only on rows produced by `gen` or accepted by `check`.
+The engine checks the netlist side only against the data inputs a claim declares, which is why every
+input must be classified. A claim that observes no memory port may declare `control_input`s (they are
+validated) but need not.
+
+**What a passing row means.** For every value of every input other than the named reset pins, at
+every clock (every ROM content, every level of every control pin), with the reset pins where `Rst` is
+false, the netlist refines the machine of the row's `spec`. No claimant-supplied predicate narrows
+those inputs:
+
+| predicate | may read | why it cannot narrow a data input |
+|---|---|---|
+| `Env` | non-data inputs | a data bit in its cone is `HW10` at gen time; and any `Env` at all makes the predicate false |
+| `Rst` | declared reset inputs only | the refinement assumes `NOT Rst`, so `Rst` is an `Env` in disguise (`rst \| rom[3]`, `rst \| test`): any non-reset bit in its cone is `HW10`, in the refine claim and the second form; the reset inputs are in the row (`reset=`) and must equal the consumer's list |
+| `Boundary`, `Inv` | state bits | assumed at the start of an instruction, re-proved at its end (b) and after reset (second form) |
+| `done`, `ext`, `obs`, `step`, `Init_A` | the ROM byte, causally | compared, never assumed; an input with no `done_k` violates (a). They are the specification (`spec` digest) |
+| class predicates | the ROM byte | non-vacuity witnesses only |
+
+The row carries the digest of `Rst` and the names of the inputs it may read; that its cone stays
+within them is enforced by the engine in `gen` and again in `check`, which rebuilds the claim. What
+is left to the consumer is the function: `Rst` may be any satisfiable, falsifiable function of the
+named reset pins (for one one-bit pin: its polarity).
+
+Honest limits of slice 3:
+
+- The case split by instruction class (VER18 11.2) is **pending**. Classes given by `Machine::cases`
+  are witnessed non-vacuous (`HW07` if one is empty) but the miter is not split; the toy design fits
+  the default budget (`max_refine_ands` 2^21).
+- A claim with no `observe_memory` port builds and its row carries `LABEL_REFINE_NO_OBS`; it is not a
+  basis for `gate.isa-equivalence` (`Row::supports_isa_equivalence`, which also reads the
+  memory port names from the row's `iface`, so a claim that declared `acc` its memory port and
+  ignored the address is not a basis for `addr`; and is false for a row whose obligation folded to a
+  constant).
+- The second form is bound to the refine claim by `init` (the digest of `Init_A`) and `mach` (the
+  digest of the model source, the field layout and `step_A` at clock 1), as well as `boundary`,
+  `bonly`, `inv`, `abs`, `rst` and `env`.
+- A `SAT` counterexample is not classified as *realisable* by a real ROM (VER18 5.6): not done.
+- `abs` is wiring: no inversion, no arithmetic.
+- `conj-controls` on a refine row is, like slice 2, a self-check of the builder and the replay.
+- The model is Rust, not a formal specification language (the label says so).
 
 ## Where it sits in the stack
 
@@ -186,7 +292,10 @@ the citing `Env`" (VER18 14.4).
 
 A row of a new kind, or one that cites, ends with ` kind <k> bounded <n|-> cites <ids|->`;
 the chip client's slice-1 rows have none of it and stay byte-identical. `kind` is one of
-`reset`, `invariant-base`, `invariant-step`, `bmc`, `step-equiv` (a comb-equiv claim cannot be stated under an invariant, so it has no slice 2 kind). `iface` is
+`reset`, `invariant-base`, `invariant-step`, `bmc`, `step-equiv` (a comb-equiv claim cannot be stated under an invariant, so it has no slice 2 kind),
+and, from slice 3, `reset-second-form` and `refine`. The `iface` of the last two is
+`K=<n>,boundary=<h>,bonly=<name>:<h>[+..],inv=<h>,abs=<h>,rst=<h>[,env=<h>],init=<h>,mach=<h>`, and for
+`refine` also `,ext=<h>,done=<h>[,obs=<h>],memory=<names>,optional=<names>,ignored=<names>,data=<names>,reset=<names>,mem=<m>`. `iface` is
 `K=<n>[,env=..][,inv=..][,rst=..]` where `inv` is the digest of the **sorted conjunct cone
 digests** and `rst` the cone digest of `Rst`. Example, a `bmc(3)` row (digests shortened):
 
@@ -223,14 +332,17 @@ control that could have come out the other way is the netlist mutation (`control
 | vacuous constraints | HW07 | `prove::check_nonvacuity` | `step` (contradictory `Env`) |
 | enumeration, native form or control disagree with SAT | HW08 | `enumerate`, `prove::calibrate` | `enumeration`, `flaky` |
 | stale or malformed receipt | HW09 | `receipt::check` | `receipts` |
+| a `refine` or second-form claim with a structural fault (completeness or coverage of `abs`, a D bit read, a non-causal `done`, `ext` or `obs`, a data input in the cone of a memory port, an unclassified output port, `Env`/`Rst` reading state, `Boundary`/`Inv` reading an input, K = 0, a name that forges the `iface`, a don't-care bit read by Boundary or Inv, a row whose label, kind, `K` or `mem` disagree), a citation of the wrong form or to another machine (`init` or `mach` differ) | HW10 | `refine_prove::plan`, `refine_prove::Rb::build`, `receipt` | `refine`, `refine_citation`, `refine_review` |
+| a refinement obligation that is SAT ((a) to (d), or `Init_A` / a Boundary or Inv conjunct on the second form) | HW03 | `refine_prove::counterexample` | `refine`, `refine_fuzz` |
 | claim misuse (a claim that replaces the symbolic domain it was given, a two-form claim above `enum_bits`, an empty job list, a chip name with a forbidden word, `Env` reads state, width, fault, a foreign AIG edge as a result or as an operand, extra free variables, a replaced graph, a predicate that changes between builds, a claim that cites an `inv` or a `reset` given to `gen`, an id that is not `[A-Za-z0-9_./-]` or carries a forbidden word as a token) | HW10 | `miter`, `eval`, `receipt`, `control` | `step`, `hostile`, `flaky`, `review`, `miter::tests` |
-| input refused, over a limit (including more than `max_conjuncts` conjuncts, `max_bmc_depth` clocks or `max_state_bits` bits, and an unrolling past `max_ands`) | HW01 | `limits`, `induct` | `hostile`, `transition_hostile`, `invariant`, `induct::tests` |
+| input refused, over a limit (including `K` over `max_refine_k`, an unrolling past `max_refine_ands`, more than `max_obs_ports` observed ports, `max_refine_ports` output ports, `max_refine_solves` solves or `max_cases` classes, more than `max_conjuncts` conjuncts, `max_bmc_depth` clocks or `max_state_bits` bits, and an unrolling past `max_ands`) | HW01 | `limits`, `induct` | `hostile`, `transition_hostile`, `invariant`, `induct::tests` |
 | a reset or base row whose reset value is wrong, an invariant that is not 1-inductive (the step row's counterexample may be unreachable: the row says which obligation, not that the property is false), a bmc violation | HW03 | `induct::counterexample` | `reset`, `invariant`, `fuzz` |
 | a transition claim with no killing control, an empty conjunct, or a constant property | HW06 / HW07 | `induct::run_obligation`, `induct::nonvacuity` | `vacuity`, `invariant` |
 | a citation that is missing, failed, not emitted, mismatched (module, `inv`, `rst` or `env` digest) or of the wrong kind, a comb-equiv claim stated under an invariant; a transition claim that cites; a forged row (fields that contradict each other) | HW10 | `receipt::resolve`, `receipt::Row::render`, `induct::check_claim` | `citation`, `closure`, `receipt_rows`, `transition_hostile` |
 | a job list with a duplicate claim id, or two claims that could emit the same row id (the whole list is refused, in `gen` and in `closure`) | HW10 | `receipt::check_job_list` | `closure`, `review_slice2` |
 | a transition obligation with no `Rst` where one is read, or a reset claim without one `init` value per state bit | HW10 | `induct::check_claim`, `induct::Ob::build` | `induct::tests` |
 | SAT that does not replay, lying model, or a disagreement the independent cycle model does not reproduce | internal error | `prove`, `solve::judge`, `eval::machine_confirms` | `outcomes`, `flaky`, `solve::tests`, `eval::tests` |
+| a specification machine function that returns `Err`, or whose concrete answers have another shape than its symbolic ones (a count or a width), in a model replay | internal error | `refine_prove::conc_eval`, `refine_prove::machine_failed` | `refine_review` |
 
 Every SAT counterexample, for the claim and for each control, is replayed twice: on the AIG
 evaluator and on `hnl_flat::Machine`, the reference cycle model, which shares no code with
@@ -305,8 +417,8 @@ about 3 s in release and about 26 s in debug.
 
 ## Pending
 
-- `refine` (5.6), k-induction with k > 1, and the case split (11.2).
-- The reset second form and non-empty don't-care sets (they need `refine`).
+- k-induction with k > 1, and the case split (11.2) for `refine`.
+- A non-empty don't-care set on the first form of `reset` (a `refine` claim does not cite the first form).
 - The enumeration calibration of 7.4 for the new kinds (the fuzz against BFS stands in for it).
 - The `M-relax` and `M-spec` necessity controls, and the cycle-simulator (`hardware-vm`) replay of 7
   (the independent replay here is `hnl_flat::Machine`, the reference model).

@@ -8018,7 +8018,7 @@ dependencies = [
 
 [[package]]
 name = "hw-proof"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "bit-blaster",
  "cdcl-sat",
@@ -8621,6 +8621,18 @@ version = "0.1.0"
 [[package]]
 name = "indian-wind-bowed-reed"
 version = "0.1.0"
+
+[[package]]
+name = "ingot4-isa"
+version = "0.1.0"
+dependencies = [
+ "bit-blaster",
+ "cpu-lockstep",
+ "hw-proof",
+ "ingot4-netlist",
+ "intel4004-gatelevel",
+ "intel4004-simulator",
+]
 
 [[package]]
 name = "ingot4-netlist"
@@ -12258,6 +12270,8 @@ name = "regex-engine"
 version = "0.6.0"
 dependencies = [
  "regex",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
