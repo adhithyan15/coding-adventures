@@ -1224,7 +1224,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(any(target_os = "windows", target_vendor = "apple"))]
+    #[cfg(any(target_os = "linux", target_os = "windows", target_vendor = "apple"))]
     fn human_readable_text_emits_glyph_runs() {
         let runs = runs_from_binary_pattern(
             "101",
@@ -1254,7 +1254,7 @@ mod tests {
         );
     }
 
-    #[cfg(all(not(target_os = "windows"), not(target_vendor = "apple")))]
+    #[cfg(not(any(target_os = "linux", target_os = "windows", target_vendor = "apple")))]
     #[test]
     fn human_readable_text_reports_missing_backend() {
         let runs = runs_from_binary_pattern(

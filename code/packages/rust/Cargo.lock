@@ -7820,6 +7820,7 @@ dependencies = [
  "paint-instructions",
  "paint-vm-cairo",
  "text-interfaces",
+ "text-native-cairo",
 ]
 
 [[package]]
