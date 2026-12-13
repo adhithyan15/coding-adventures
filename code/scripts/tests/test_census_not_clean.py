@@ -28,7 +28,7 @@ UNCLEAN = ["exechead-handover", "exechead-stall", "exechead-stuck", "exechead-re
 PARSE = ["exechead-missing", "exechead-digest", "exechead-malformed", "exechead-unclaimed", "exechead-oversize"]
 
 
-def exec_head_summary(sealed=True, kernel="7.0.0-1014-aws", trusted=None, **over):
+def exec_head_summary(sealed=True, kernel="7.0.0-1014-aws", is_trusted=None, **over):
     """A summary of a shard that ran with exec heads, every counter zero unless overridden.
 
     over may set: sub (dict), unclean (dict), parse (dict), kills, seal_mismatch."""
@@ -37,7 +37,7 @@ def exec_head_summary(sealed=True, kernel="7.0.0-1014-aws", trusted=None, **over
     s["collect"] = {"unknown_reasons": {"serial-violated": 0, "exechead-seal": over.get("seal_mismatch", 0), "other": 0}}
     s["exec_head"] = {
         "sealed": sealed,
-        "kernel_trusted": trusted if trusted is not None else kernel.startswith("7.0"),
+        "kernel_trusted": is_trusted if is_trusted is not None else kernel.startswith("7.0"),
         "supervised_steps": 4,
         "sub_codes": {**{c: 0 for c in SUB_CODES}, **over.get("sub", {})},
         "unclean": {**{c: 0 for c in UNCLEAN}, **over.get("unclean", {})},
@@ -101,17 +101,17 @@ class ExecHeadCriteriaTests(unittest.TestCase):
         self.assertEqual(mod.reasons(s), [])
 
     def test_the_trusted_table_is_matched_exactly(self):
-        for kernel, trusted in [
+        for kernel, is_trusted in [
             ("7.0.0-1014-aws", True), ("7.0", True), ("7.0.1", True), ("7.0-rc2", True),
             ("7.00", False), ("7.01.0", False), ("7.10.0", False), ("7.0x", False), ("6.7.0", False), ("", False),
         ]:
             with self.subTest(kernel):
                 # The summary does not say (kernel_trusted false): the gate reads the release itself.
-                s = exec_head_summary(kernel=kernel, trusted=False, sub={"exechead-kernel": 1})
-                self.assertEqual(bool(mod.reasons(s)), trusted)
+                s = exec_head_summary(kernel=kernel, is_trusted=False, sub={"exechead-kernel": 1})
+                self.assertEqual(bool(mod.reasons(s)), is_trusted)
 
     def test_a_summary_that_says_the_kernel_is_trusted_is_believed(self):
-        s = exec_head_summary(kernel="odd", trusted=True, sub={"exechead-kernel": 1})
+        s = exec_head_summary(kernel="odd", is_trusted=True, sub={"exechead-kernel": 1})
         self.assertEqual(len(mod.reasons(s)), 1)
 
     def test_every_failing_criterion_is_reported_together(self):
