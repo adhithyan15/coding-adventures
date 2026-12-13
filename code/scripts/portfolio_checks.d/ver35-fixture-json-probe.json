@@ -1,0 +1,6 @@
+{
+  "description": "VER35ca owning fixed MIR/SourceMap/extern JSON controls: retained native/build/four-view identities, exact root/support staging, structured root/span and transport/catalog/lifecycle refusals; finite unauthenticated data only.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_fixture_json_probe.py"]
+  ]
+}

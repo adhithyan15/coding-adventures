@@ -13,3 +13,8 @@ with Ruff before freezing source for actual locked captures and review.
 VER35bb first lint also caught an unused fixture import and nested assertion/
 patch contexts. Use the parsed CLI output in an actual fixed-state assertion
 and combine independent contexts rather than leaving unused scaffolding.
+
+VER35ca also hit I001 for a long function-local two-symbol import. Ruff's
+configured import formatter requires parenthesized multi-line imports there;
+alphabetical order alone does not satisfy the check. Validate changed helper
+imports before actual producer execution.

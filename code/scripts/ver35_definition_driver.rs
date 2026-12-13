@@ -1263,11 +1263,30 @@ fn main() -> std::process::ExitCode {
                 wrong_hash: false,
             },
         )),
+        (Some(mode), None) if mode == "source-fixture-json" => {
+            json_diagnostics = true;
+            Some((
+                "ver35_source_fixture",
+                "/input/source-fixture.rs",
+                Output::Sources {
+                    context: SourceContext::Fixture,
+                    wrong_hash: false,
+                },
+            ))
+        }
         (Some(mode), None) if mode == "extern-fixture" => Some((
             "ver35_definition_fixture",
             "/input/extern-fixture.rs",
             Output::Externs(ExternContext::Fixture),
         )),
+        (Some(mode), None) if mode == "extern-fixture-json" => {
+            json_diagnostics = true;
+            Some((
+                "ver35_definition_fixture",
+                "/input/extern-fixture.rs",
+                Output::Externs(ExternContext::Fixture),
+            ))
+        }
         (Some(mode), None) if mode == "use-fixture" => Some((
             "ver35_definition_fixture",
             "/input/use-fixture.rs",

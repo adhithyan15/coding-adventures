@@ -81,6 +81,8 @@ PROFILES = CASES | {"installed-codec": ("/input/codec/src/lib.rs", "/out/codec.r
                     "typed-mir-unsupported": ("/input/mir-fixture.rs", "/out/mir-projection.json"),
                     "typed-mir-type-error": ("/input/mir-fixture.rs", "/out/mir-projection.json"),
                     "typed-mir-json-type-error": ("/input/mir-fixture.rs", "/out/mir-projection.json"),
+                    "source-map-json-type-error": ("/input/source-fixture.rs", "/out/source-map.json"),
+                    "extern-json-type-error": ("/input/extern-fixture.rs", "/out/extern-projection.json"),
                     "typed-mir-definition-budget": ("/input/mir-fixture.rs", "/out/mir-projection.json"),
                     "typed-mir-installed": ("/input/codec/src/lib.rs", "/out/mir-projection.json"),
                     "source-map-installed": ("/input/codec/src/lib.rs", "/out/source-map.json"),
@@ -117,7 +119,8 @@ TYPED_MIR_RUNS = frozenset(("typed-mir-valid", "typed-mir-unsupported", "typed-m
 MIR_COVERAGE_RUNS = COVERAGE_RUNS | (TYPED_MIR_RUNS - {"typed-mir-installed"}) | {"typed-mir-json-type-error"}
 SOURCE_MAP_RUNS = frozenset("source-map-" + name for name in ("valid", "unsupported", "hash-control", "byte-budget", "type-error", "installed"))
 EXTERN_RUNS = frozenset(("extern-valid", "extern-unsupported", "extern-type-error", "extern-installed"))
-DRIVER_RUNS = DEFINITION_RUNS | TYPED_MIR_RUNS | SOURCE_MAP_RUNS | EXTERN_RUNS | LOADER_RUNS | USE_RUNS | MODULE_RUNS | {"fixed-driver-valid", "fixed-driver-type-error", "typed-mir-json-type-error"}
+FIXTURE_JSON_RUNS = frozenset(("source-map-json-type-error", "extern-json-type-error"))
+DRIVER_RUNS = DEFINITION_RUNS | TYPED_MIR_RUNS | SOURCE_MAP_RUNS | EXTERN_RUNS | LOADER_RUNS | USE_RUNS | MODULE_RUNS | FIXTURE_JSON_RUNS | {"fixed-driver-valid", "fixed-driver-type-error", "typed-mir-json-type-error"}
 
 
 class CompilerError(Exception):
@@ -327,6 +330,9 @@ def _arguments(name, image, case, *, capture="standard"):
 
 
 def _profile_argv(case):
+    if case in FIXTURE_JSON_RUNS:
+        mode = "source-fixture-json" if case == "source-map-json-type-error" else "extern-fixture-json"
+        return ("/opt/rust/bin/ver35-definition-driver", mode)
     if case == "typed-mir-json-type-error":
         return ("/opt/rust/bin/ver35-definition-driver", "mir-fixture-json")
     if case in {"llvm-coverage-export", "llvm-coverage-lines"}:
@@ -395,6 +401,17 @@ def _case(case, frame):
         else:
             expected = LLVM_MISSING_REFUSAL if case == "llvm-profile-missing" else LLVM_MALFORMED_REFUSAL
             valid = status == 1 and not stdout and not artifact and stderr == expected
+    elif case in FIXTURE_JSON_RUNS:
+        from ver35_fixture_refusal import (
+            FixtureRefusalError,
+            require_fixture_type_error,
+        )
+        valid = status == 1 and not stdout and not artifact
+        if valid:
+            try:
+                require_fixture_type_error(stderr, case=case)
+            except FixtureRefusalError:
+                raise CompilerError("structured source or extern fixture refusal differed") from None
     elif case == "typed-mir-json-type-error":
         from ver35_mir_refusal import MirRefusalError, require_mir_type_error
         valid = status == 1 and not stdout and not artifact
