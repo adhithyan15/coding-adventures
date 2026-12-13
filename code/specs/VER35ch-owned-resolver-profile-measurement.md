@@ -1,6 +1,6 @@
 # VER35ch — Owned thirty-eight-profile resolver measurement
 
-#21315/#21300 follows reviewed actual78-frame resolver capture. Add one separate
+#21317/#21315/#21300 follows reviewed actual78-frame resolver capture. Add one separate
 closed38-profile measurement entry. Preserve earlier4/9/19measurement APIs,
 native source and75standard/70capture script contexts, all bounds and original
 malformed/missing/mixed processing controls. No inherited coverage metrics.

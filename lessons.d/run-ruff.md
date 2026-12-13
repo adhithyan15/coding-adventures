@@ -18,3 +18,7 @@ VER35ca also hit I001 for a long function-local two-symbol import. Ruff's
 configured import formatter requires parenthesized multi-line imports there;
 alphabetical order alone does not satisfy the check. Validate changed helper
 imports before actual producer execution.
+
+VER35ch renamed the capture module from fixture to resolver but retained its
+old import position, triggering I001. Re-sort the complete import block after
+renaming a profile module; its alias does not determine lexical module order.

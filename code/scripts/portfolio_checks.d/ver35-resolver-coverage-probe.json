@@ -1,0 +1,6 @@
+{
+  "description": "VER35ch owned thirty-eight-profile isolated resolver measurement: source/LLVM/build/ELF/context and exact capture/argv/budget admission, fixed processing and negative controls, distinct summary/file metrics and cleanup; no qualification.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_resolver_coverage_probe.py"]
+  ]
+}
