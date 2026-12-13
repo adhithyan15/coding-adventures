@@ -27,6 +27,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ver35_outer_probe as outer
 from ver35_candidate import CandidateError, _read_identity
+from ver35_coverage_frame import CoverageFrameError, decode_coverage_frame
 from ver35_elf import NativeError, project_elf64
 from ver35_process import ToolError, run_trusted_tool
 from ver35_rust_diagnostics import (
@@ -100,6 +101,7 @@ MIR_PREFIX = (b"// WARNING: This output format is intended for human consumers o
 DRIVER_BUILDS = frozenset(("trusted-driver-build", "trusted-definition-driver-build", "trusted-definition-coverage-build"))
 DEFINITION_RUNS = frozenset(("definition-driver-valid", "definition-driver-unsupported", "definition-driver-type-error",
                             "definition-driver-argument-error", "definition-driver-installed"))
+COVERAGE_RUNS = DEFINITION_RUNS - {"definition-driver-installed"}
 TYPED_MIR_RUNS = frozenset(("typed-mir-valid", "typed-mir-unsupported", "typed-mir-type-error", "typed-mir-definition-budget", "typed-mir-installed"))
 SOURCE_MAP_RUNS = frozenset("source-map-" + name for name in ("valid", "unsupported", "hash-control", "byte-budget", "type-error", "installed"))
 EXTERN_RUNS = frozenset(("extern-valid", "extern-unsupported", "extern-type-error", "extern-installed"))
@@ -259,7 +261,16 @@ def _rustc_argv(case):
             "-C", panic, "-C", "metadata=ver35_fixture", *extra, source, "-o", output)
 
 
-def _script(case):
+def _capture_mode(profiles, capture):
+    # This selector only adds transport for the four fixed definition controls.
+    # It cannot turn an installed/compiler profile into arbitrary execution.
+    if (type(capture) is not str or capture not in {"standard", "definition-coverage"}
+            or capture == "definition-coverage" and not set(profiles) <= COVERAGE_RUNS):
+        raise CompilerError("compiler capture mode is unsupported")
+
+
+def _script(case, *, capture="standard"):
+    _capture_mode((case,), capture)
     _, output = PROFILES[case]
     # Closed constants only. Compiler/exporter share the unprivileged identity:
     # this output is data, never an independent build receipt.
@@ -270,19 +281,26 @@ def _script(case):
         command = "/usr/bin/env RUSTC_BOOTSTRAP=1 " + command
     elif case in DRIVER_RUNS:
         command = ("/usr/bin/env LD_LIBRARY_PATH=/opt/rust/lib:/opt/rust/lib/rustlib/" + TARGET + "/lib " + command)
+    if capture == "definition-coverage":
+        command = command.replace("/usr/bin/env ", "/usr/bin/env LLVM_PROFILE_FILE=/out/native.profraw ", 1)
+    magic = "ver35-instrumented-native-frame-v1" if capture == "definition-coverage" else "ver35-compiler-fixture-v1"
+    profile = '''[ -s /out/native.profraw ] || exit 125
+/usr/bin/base64 -w 0 /out/native.profraw || exit 125
+printf '\\n' || exit 125
+''' if capture == "definition-coverage" else ""
     return f'''status=0
 {command} > /out/stdout 2> /out/stderr || status=$?
-printf 'ver35-compiler-fixture-v1\\n%s\\n' "$status" || exit 125
+printf '{magic}\\n%s\\n' "$status" || exit 125
 for file in /out/stdout /out/stderr; do
   /usr/bin/base64 -w 0 "$file" || exit 125
   printf '\\n' || exit 125
 done
 if [ -f {output} ]; then /usr/bin/base64 -w 0 {output} || exit 125; fi
 printf '\\n' || exit 125
-'''
+{profile}'''
 
 
-def _arguments(name, image, case):
+def _arguments(name, image, case, *, capture="standard"):
     arguments = ["run", "--rm", "--pull", "never", "--name", name, "--user", "65534:65534",
                  "--network", "none", "--ipc", "private", "--read-only", "--cap-drop", "ALL",
                  "--security-opt", "no-new-privileges", "--pids-limit", "64", "--memory", "1g", "--cpus", "1",
@@ -290,7 +308,7 @@ def _arguments(name, image, case):
     for proxy in outer.PROXIES:
         arguments.extend(["--env", proxy])
     return arguments + [image, "/usr/bin/env", "-i", "PATH=/opt/rust/bin:/usr/bin:/bin", "TMPDIR=/out",
-                        "/usr/bin/dash", "-c", _script(case)]
+                        "/usr/bin/dash", "-c", _script(case, capture=capture)]
 
 
 def _profile_argv(case):
@@ -474,11 +492,12 @@ def _cleanup(name, cli):
         raise CompilerError("compiler container teardown is unconfirmed")
 
 
-def _compiler_session(toolchain, bundle, profiles, *, docker=None):
+def _compiler_session(toolchain, bundle, profiles, *, docker=None, capture="standard"):
     """Trusted assembler/fixed profiles only; frame output never gains authority."""
     if (type(profiles) is not tuple or not profiles or any(type(name) is not str for name in profiles)
             or len(set(profiles)) != len(profiles) or not set(profiles) <= set(PROFILES)):
         raise CompilerError("compiler session profile is unsupported")
+    _capture_mode(profiles, capture)
     if os.name != "posix" or not Path("/proc/self/status").is_file():
         raise CompilerError("compiler selftest requires Linux")
     if docker is None:
@@ -517,7 +536,7 @@ def _compiler_session(toolchain, bundle, profiles, *, docker=None):
         if cli(["version", "--format", "{{.Server.Version}}"], 4096).returncode:
             raise CompilerError("compiler Docker daemon is unavailable")
         payloads, identities = bundle(toolchain, run)
-        cases = {}
+        cases, coverage = {}, {}
         with tempfile.TemporaryDirectory(prefix="ver35-compiler-") as work:
             archive = Path(work) / "root.tar"
             outer._write_tar(archive, payloads)
@@ -536,15 +555,26 @@ def _compiler_session(toolchain, bundle, profiles, *, docker=None):
             inspect()
             for case in profiles:
                 active = nonce + "-" + case
-                result = cli(_arguments(active, image, case), _frame_limits(case)[0])
+                limit = 2 * 1024 * 1024 if capture == "definition-coverage" else _frame_limits(case)[0]
+                result = cli(_arguments(active, image, case, capture=capture), limit)
                 if result.returncode:
                     raise CompilerError("compiler diagnostic export failed")
-                cases[case] = _case(case, decode_compiler_frame(result.stdout, profile=case))
+                if capture == "definition-coverage":
+                    frame = decode_coverage_frame(result.stdout)
+                    cases[case] = _case(case, frame.ordinary())
+                    coverage[case] = {"diagnostic": frame.describe(), "raw_profile": {
+                        "length": len(frame.profile), "sha256": hashlib.sha256(frame.profile).hexdigest(),
+                        "base64": base64.b64encode(frame.profile).decode("ascii")}}
+                else:
+                    cases[case] = _case(case, decode_compiler_frame(result.stdout, profile=case))
                 _cleanup(active, cli)
                 active = None
-        return {"image": image, "tools": identities, "cases": cases,
-                "invocations": {case: list(_profile_argv(case)) for case in profiles}}
-    except (ToolError, CandidateError, outer.ProbeError, UnicodeError, OSError, RuntimeError, ValueError, TypeError, tarfile.TarError):
+        result = {"image": image, "tools": identities, "cases": cases,
+                  "invocations": {case: list(_profile_argv(case)) for case in profiles}}
+        if capture == "definition-coverage":
+            result.update(schema="ver35-instrumented-definition-session-v1", capture_mode=capture, coverage_profiles=coverage)
+        return result
+    except (CoverageFrameError, ToolError, CandidateError, outer.ProbeError, UnicodeError, OSError, RuntimeError, ValueError, TypeError, tarfile.TarError):
         raise CompilerError("compiler selftest execution failed") from None
     finally:
         problems = []

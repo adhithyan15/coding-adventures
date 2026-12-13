@@ -1,0 +1,6 @@
+{
+  "description": "VER35bo fixed instrumented definition capture: closed command-local profile path, separate opaque bounded profiles, byte-preserved production cases, owned build/context/output drift and cleanup controls; coverage remains unmeasured.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_definition_coverage.py"]
+  ]
+}
