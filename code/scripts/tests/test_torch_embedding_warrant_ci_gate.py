@@ -35,6 +35,21 @@ class TorchEmbeddingWarrantCIGateTests(unittest.TestCase):
             (ROOT / "code/specs/data/ci-gates.json").read_text(encoding="utf-8")
         )
 
+    def test_normalization_guard_runs_without_unapproved_yaml(self) -> None:
+        code = """import sys, unittest
+class DenyYaml:
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname == 'yaml' or fullname.startswith('yaml.'):
+            raise ImportError('unapproved yaml dependency denied')
+sys.meta_path.insert(0, DenyYaml())
+suite = unittest.defaultTestLoader.discover('code/scripts/tests', pattern='test_normalization_warrant_ci_gate.py')
+result = unittest.TextTestRunner().run(suite)
+raise SystemExit(not result.wasSuccessful())
+"""
+        result = subprocess.run([__import__('sys').executable, '-S', '-c', code], cwd=ROOT,
+                                capture_output=True, text=True, check=False, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_normalization_guard_declares_yaml_dependency(self) -> None:
         contracts = job(self.ci, "contracts")
         marker = "      - name: Install Python contract dependencies\n"
