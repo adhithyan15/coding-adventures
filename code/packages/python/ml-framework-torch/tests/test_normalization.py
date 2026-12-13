@@ -2,6 +2,13 @@
 
 import math
 
+from coding_adventures_test_bootstrap import (
+    FuzzOptions,
+    PbtOptions,
+    check_property,
+    fuzz_function,
+    gen_int,
+)
 from ml_framework_core import Tensor, no_grad
 
 from ml_framework_torch.nn.normalization import BatchNorm1d, LayerNorm
@@ -86,6 +93,16 @@ def _finite_difference(
 
 def _weighted_loss(output: list[float], upstream: list[float]) -> float:
     return sum(value * grad for value, grad in zip(output, upstream, strict=True))
+
+
+def _expect_value_error(operation, label: str) -> None:
+    try:
+        operation()
+    except ValueError:
+        return
+    except Exception as exc:
+        raise AssertionError(f"{label}: expected ValueError, got {type(exc).__name__}") from exc
+    raise AssertionError(f"{label}: expected ValueError")
 
 
 class TestBatchNorm1d:
@@ -417,3 +434,163 @@ class TestNormalizationAutograd:
         _close_vector(x.grad.data, _finite_difference(values, loss_x), 2e-8)
         _close_vector(layer.weight.grad.data, _finite_difference(weight, loss_weight), 2e-8)
         _close_vector(layer.bias.grad.data, _finite_difference(bias, loss_bias), 2e-8)
+
+        # The weight-outside-means mutant is measurably wrong for gamma=[2,-1].
+        _, normalized, inv_std = _layer_norm_reference(values, weight, bias, eps)
+        mean_g = sum(upstream[:2]) / 2
+        mean_gz = sum(upstream[j] * normalized[j] for j in range(2)) / 2
+        wrong_dx0 = weight[0] * inv_std[0] * (
+            upstream[0] - mean_g - normalized[0] * mean_gz
+        )
+        assert abs(wrong_dx0 - expected_x[0]) > 0.5
+
+    def test_batch_norm_tracking_accumulation_copy_and_no_grad_state(self) -> None:
+        layer = BatchNorm1d(2, momentum=0.5)
+        x = Tensor.from_list([[1.0, 2.0], [3.0, 6.0]], requires_grad=True)
+        initial_input = x.data.copy()
+
+        with no_grad():
+            untracked = layer(x)
+        assert not untracked.requires_grad
+        assert untracked.grad_fn is None
+        assert x.grad is None
+        assert layer.weight.grad is None
+        assert layer.running_mean.data == [1.0, 2.0]
+        assert layer.running_var.data == [1.0, 2.5]
+
+        tracked = layer(x)
+        assert tracked.requires_grad
+        assert tracked.grad_fn is not None
+        tracked.data[0] = 999.0
+        assert x.data == initial_input
+        upstream = Tensor.from_list([[1.0, -2.0], [0.5, 3.0]])
+        tracked.backward(upstream)
+        assert x.grad is not None
+        assert layer.weight.grad is not None
+        assert layer.bias.grad is not None
+        first_input_grad = x.grad.data.copy()
+        first_weight_grad = layer.weight.grad.data.copy()
+        first_bias_grad = layer.bias.grad.data.copy()
+        tracked.backward(upstream)
+        _close_vector(x.grad.data, [2 * value for value in first_input_grad], 1e-12)
+        _close_vector(
+            layer.weight.grad.data, [2 * value for value in first_weight_grad], 1e-12
+        )
+        _close_vector(
+            layer.bias.grad.data, [2 * value for value in first_bias_grad], 1e-12
+        )
+        # Evaluation backward does not update training buffers.
+        before = (layer.running_mean.data.copy(), layer.running_var.data.copy())
+        layer.eval()
+        layer(x).backward(upstream)
+        assert (layer.running_mean.data, layer.running_var.data) == before
+
+    def test_normalization_output_and_gradients_keep_their_devices(self) -> None:
+        for layer in (BatchNorm1d(2), LayerNorm(2)):
+            layer.to("test-device")
+            x = Tensor.from_list(
+                [[1.0, -2.0], [3.0, 0.5]],
+                requires_grad=True,
+                device="test-device",
+            )
+            output = layer(x)
+            assert output.device == "test-device"
+            output.backward(
+                Tensor.from_list(
+                    [[1.0, 2.0], [-1.0, 0.5]], device="test-device"
+                )
+            )
+            assert x.grad is not None
+            assert x.grad.device == "test-device"
+            assert layer.weight.grad is not None
+            assert layer.weight.grad.device == "test-device"
+            assert layer.bias.grad is not None
+            assert layer.bias.grad.device == "test-device"
+
+    def test_normalization_rejects_empty_inputs_and_bad_constructor_options(self) -> None:
+        for dimension in (0, -1, True, 2.0):
+            _expect_value_error(
+                lambda dimension=dimension: BatchNorm1d(dimension),
+                f"BatchNorm1d dimension {dimension!r}",
+            )
+            _expect_value_error(
+                lambda dimension=dimension: LayerNorm(dimension),
+                f"LayerNorm dimension {dimension!r}",
+            )
+        for eps in (0.0, -1.0, math.nan, math.inf, True):
+            _expect_value_error(lambda eps=eps: BatchNorm1d(2, eps=eps), "BatchNorm eps")
+            _expect_value_error(lambda eps=eps: LayerNorm(2, eps=eps), "LayerNorm eps")
+        for momentum in (-0.1, 1.1, math.nan, math.inf, True):
+            _expect_value_error(
+                lambda momentum=momentum: BatchNorm1d(2, momentum=momentum),
+                "BatchNorm momentum",
+            )
+
+        bn = BatchNorm1d(2)
+        before = (bn.running_mean.data.copy(), bn.running_var.data.copy())
+        _expect_value_error(lambda: bn(Tensor([], (0, 2))), "empty BatchNorm batch")
+        _expect_value_error(lambda: bn(Tensor.from_list([[1.0, 2.0, 3.0]])), "wrong features")
+        assert (bn.running_mean.data, bn.running_var.data) == before
+        _expect_value_error(lambda: LayerNorm(2)(Tensor([], (0, 2))), "empty LayerNorm batch")
+        _expect_value_error(lambda: LayerNorm(2)(Tensor.from_list([[1.0, 2.0, 3.0]])), "wrong features")
+
+    def test_property_layer_norm_is_row_shift_invariant(self) -> None:
+        layer = LayerNorm(2, eps=0.25)
+        layer.weight.data = [1.5, -0.75]
+        layer.bias.data = [0.2, 1.1]
+        base = [[-2.0, 3.0], [4.0, -1.0]]
+
+        def invariant(shift: int) -> bool:
+            original = layer(Tensor.from_list(base))
+            shifted = layer(
+                Tensor.from_list(
+                    [[base[row][col] + shift for col in range(2)] for row in range(2)]
+                )
+            )
+            return all(
+                abs(a - b) < 1e-12
+                for a, b in zip(original.data, shifted.data, strict=True)
+            )
+
+        verdict = check_property(
+            21131,
+            gen_int(-100, 100),
+            invariant,
+            PbtOptions(num_tests=64, ci=False),
+        )
+        assert verdict.passed, verdict.message
+
+    def test_bounded_fuzz_of_public_normalization_backward(self) -> None:
+        layer = LayerNorm(2)
+        layer.weight.data = [1.25, -0.5]
+        layer.bias.data = [0.1, -0.3]
+
+        def target(raw: bytes) -> None:
+            padded = (raw + b"\x00\x01\x02\x03")[:4]
+            values = [(value - 127.0) / 32.0 for value in padded]
+            upstream = [1.0 + value / 255.0 for value in padded]
+            x = Tensor.from_list([values[:2], values[2:]], requires_grad=True)
+            output = layer(x)
+            output.backward(Tensor.from_list([upstream[:2], upstream[2:]]))
+            assert x.grad is not None
+            assert layer.weight.grad is not None
+            assert layer.bias.grad is not None
+            assert all(math.isfinite(value) for value in output.data)
+            assert all(math.isfinite(value) for value in x.grad.data)
+
+        report = fuzz_function(
+            target,
+            [b"", b"\x00\x00\x00\x00", b"\xff\xff\xff\xff"],
+            FuzzOptions(
+                max_iterations=64,
+                seed=21131,
+                max_input_len=16,
+                base_energy=1,
+                minimize_budget=0,
+            ),
+            coverage="auto",
+        )
+        assert report.iterations == 64
+        assert not report.crashes
+        assert report.timeouts == 0
+        assert report.ooms == 0
