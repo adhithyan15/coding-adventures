@@ -434,7 +434,7 @@ class InstalledProducerOutputTests(unittest.TestCase):
             index = rng.randrange(5)
             token = rng.randrange(len(self.plan["commands"][index]["argv"]))
             with self.subTest(case=case):
-                self._bad_plan(lambda p, index=index, token=token: p["commands"][index]["argv"].__setitem__(token, "tampered-" + str(case)), "installed physical argv/cwd")
+                self._bad_plan(lambda p, index=index, token=token, case=case: p["commands"][index]["argv"].__setitem__(token, "tampered-" + str(case)), "installed physical argv/cwd")
         raw = compact_bytes(self.plan)
         for case in range(64):
             damaged = b"\xff" + raw[rng.randrange(len(raw)):]
