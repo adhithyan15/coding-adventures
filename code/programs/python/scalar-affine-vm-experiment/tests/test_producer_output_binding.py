@@ -512,3 +512,8 @@ class CapturedProducerOutputTests(unittest.TestCase):
                 obs["test_origins"][2][key] = value
 
             self.refuse(self.changed(edit), "redirected test origins")
+
+    def test_frozen_projection_edge_endpoints_match_the_fixed_graph(self):
+        def edit(obs):
+            obs["commands"][4]["compilations"][0]["edges"][0]["from_node"] = "one"
+        self.refuse(self.changed(edit), "frozen compiled projection")
