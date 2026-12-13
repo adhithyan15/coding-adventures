@@ -60,14 +60,18 @@ extra data cannot be accepted through permissive JSON parsing.
 
 ## 3. Host reader and resource bounds
 
-Initial host capture/check support is Linux/POSIX with descriptor-relative
-no-follow opens. Unsupported safe-open facilities fail explicitly. The record
+Host capture/check support is Linux with descriptor-relative no-follow/O_PATH
+opens and trusted current-process procfs, strengthened by VER35cu. Unsupported
+platforms/safe-open facilities fail explicitly. The record
 format itself has no OS paths and can be implemented by qualified local or
 mobile clients later; no signature backend is selected here.
 
 Use an absolute descriptor walk from `/`, refusing `..`, symlink ancestors,
-symlink leaves and special files. Open leaves nonblocking, require regular
-files with one link, and check their descriptor metadata before/after reading.
+symlink leaves and special files. Pin leaves with O_PATH and require regular
+files with one link before any readable open. Read-open only that exact pinned
+inode through a held trusted current-process procfs FD directory, compare full
+pin/read stamps, and check descriptor metadata before/after reading. Nonblocking
+readable opens alone cannot prevent device open handlers before type refusal.
 Never write any input. Use bounded streamed hashing, not whole-artifact reads.
 Reject an observed inode/size/modification change. These checks do not create
 an atomic multi-file snapshot or defend against an adversary controlling the

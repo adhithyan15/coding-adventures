@@ -23,8 +23,10 @@ Hold the trusted /proc/<current pid>/fd directory through the same no-follow
 directory walker. Read-open only the decimal pin descriptor relative to that
 held proc directory; following this specific kernel FD magic link is deliberate.
 Use O_RDONLY|NONBLOCK|CLOEXEC and immediately compare the full existing descriptor
-stamp with the pinned inode. Keep pin/read/proc/ancestor descriptors held while
-reading; verify pin stability after use and close everything on every path.
+stamp with the pinned inode. Keep pin/read/proc and the final input-parent
+directory descriptors held while reading; earlier ancestor descriptors close
+as the no-follow walk advances. Verify pin stability after use and close
+everything on every path.
 No arbitrary proc path/leaf/source override enters the public API.
 
 Extract existing bounded regular-file/exact-one-link/size/chunk/hash/descriptor-

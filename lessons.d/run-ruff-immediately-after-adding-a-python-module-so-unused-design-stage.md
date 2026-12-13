@@ -29,3 +29,8 @@ before focused tests; renamed aliases do not preserve the old sorted block.
 
 The same-context compiler control added another long two-name refusal import;
 focused Ruff again required the multiline import form before fixture tests.
+
+The pinned-input fixtures nested context managers around refusal assertions.
+Focused Ruff required SIM117 combined contexts; its safe auto-fix did not
+rewrite them. Combine the contexts explicitly while preserving assertion and
+descriptor-owner exit order, then rerun the refusal/closure tests.
