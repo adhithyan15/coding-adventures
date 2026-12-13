@@ -13027,6 +13027,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "sim-gameboy-ppu"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "palette-indexed",
+ "pixel-container",
+ "z80-simulator",
+]
+
+[[package]]
 name = "sim-nes-apu-mappers"
 version = "0.1.0"
 dependencies = [
