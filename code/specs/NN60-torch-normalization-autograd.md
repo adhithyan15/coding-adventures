@@ -90,16 +90,30 @@ dL/dbias[j]   = sum_i(g[i,j])
 dL/dweight[j] = sum_i(g[i,j] * z[i,j])
 ```
 
-For the input gradient, BatchNorm training reduces over batch rows separately
-for each feature. LayerNorm reduces over features separately within each row.
-Let `K` be the number of elements in the input's normalization group (`N` for
-BatchNorm and `features` for each LayerNorm row), and let
-`mean_g = sum(g) / K` and `mean_gz = sum(g * z) / K` within that group. Then:
+For BatchNorm training, the affine weight is constant within each feature's
+batch reduction. For each feature `j`, let `mean_g[j]` and `mean_gz[j]` be the
+means across batch rows of `g[i,j]` and `g[i,j] * z[i,j]`. Then:
 
 ```text
-dL/dx = weight * inv_std * (g - mean_g - z * mean_gz)
-inv_std = 1 / sqrt(population_variance + eps)
+dL/dx[i,j] = weight[j] * inv_std[j] *
+              (g[i,j] - mean_g[j] - z[i,j] * mean_gz[j])
+inv_std[j] = 1 / sqrt(population_variance[j] + eps)
 ```
+
+For LayerNorm, the affine weight varies along the same feature axis used for
+the input reduction and must be applied to the upstream gradient before taking
+either mean. For row `i`, define `q[i,j] = weight[j] * g[i,j]`; let
+`mean_q[i]` and `mean_qz[i]` be means across features in that row of `q[i,j]`
+and `q[i,j] * z[i,j]`. Then:
+
+```text
+dL/dx[i,j] = inv_std[i] *
+              (q[i,j] - mean_q[i] - z[i,j] * mean_qz[i])
+inv_std[i] = 1 / sqrt(row_population_variance[i] + eps)
+```
+
+Do not pull `weight[j]` outside those LayerNorm means. `weight` is a vector
+and is not constant within a row's feature reduction.
 
 For BatchNorm evaluation, running statistics are constants rather than
 functions of the current input. The input gradient is therefore
@@ -126,10 +140,35 @@ private derivative helper alone.
 
 For both layers, verify every coordinate of input, weight, and bias gradients
 against an independently computed analytic oracle and central finite
-differences of a weighted scalar loss. Use nonuniform upstream weights so the
-input-gradient checks do not collapse to the zero-gradient result produced by
-a uniform sum of normalized values. Include multiple batch rows and features,
-non-unit/nonzero affine parameters, and nonzero upstream gradients.
+differences of the weighted scalar loss `sum(y * upstream)`. Use nonuniform
+upstream gradients and unequal affine weights so input-gradient checks cannot
+collapse to a uniform-sum zero or hide a weight incorrectly moved outside an
+axis reduction. Include multiple batch rows and features, non-unit/nonzero
+affine parameters, and nonzero upstream gradients.
+
+The independent LayerNorm oracle must include this exact rational fixture:
+
+```text
+x        = [[0, -4], [2, 0]]
+weight   = [2, -1]
+bias     = [1/2, -1/4]
+eps      = 105/16
+upstream = [[1, 2], [-1, 3]]
+z        = [[8/13, -8/13], [4/11, -4/11]]
+dx       = [[840/2197, -840/2197], [210/1331, -210/1331]]
+dweight  = [36/143, -332/143]
+dbias    = [0, 5]
+```
+
+For the first input coordinate, the correct derivative is `840/2197` (about
+`0.3823395539`); the incorrect weight-outside-means formula gives `-420/2197`
+(about `-0.19116977696`). Compare central differences with step `1e-5`
+coordinate by coordinate; the independent oracle's maximum absolute error
+must be at most `2e-8`. State the separate tolerance used for production
+binary64 comparisons. Never use only uniform affine weights in the LayerNorm
+oracle. Also assert that every LayerNorm input-gradient row sums to zero within
+the stated floating-point tolerance; the normalized output is invariant to a
+constant shift of every feature in that row.
 
 BatchNorm coverage must distinguish training from evaluation: verify the
 training input gradient includes the mean/variance reduction terms; verify
@@ -139,6 +178,12 @@ population-variance formula; and check evaluation/backward do not update them.
 Also verify buffers are not registered as parameters or connected to the
 autograd graph. LayerNorm coverage must show reductions are independent per
 row, and that train/eval produce the same values and gradients.
+
+For BatchNorm training finite differences, reset running mean and variance to
+the same initial values before every positive and negative perturbation, or
+compute the scalar loss through a pure function of current-batch statistics.
+This prevents running-state mutation across probes from changing the
+objective being differentiated.
 
 Retain and extend the existing shape/forward tests for accepted rank and
 feature shapes, positive constructor dimensions, zero batch/features,
