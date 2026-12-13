@@ -1152,6 +1152,57 @@ Python, proves SAT/typecheck/all integers/resource allocation/CWE absence or
 implements CI, actual producer qualification or publication. Development CLI
 host bindings/effect analysis remain manual and unconfined.
 
+### Local release-state capsule classifier
+
+The next pure slice is `release_state.classify_local_release_state(descriptor_raw,
+run_files, state_raw) -> "create" | "noop"`, raising `ContractError` otherwise.
+This classifies caller-supplied local metadata only: neither decision grants
+publication authority or proves producer/source/authenticated GitHub state.
+Reuse `validate_release_descriptor` and the existing short-string JSON parser;
+no filesystem, HTTP, token, clock, environment or process interface is added.
+
+Require exact bytes types and descriptor/state bounds8192 before parser/hash
+work; exact dict/ten-file cardinality before input-sized copies. After bounded
+JSON parsing, require asset-list cardinality11 before iterating/copying keys or
+constructing sets. Reuse existing descriptor/per-file/aggregate bounds. The
+state capsule is at most8192 compact ordered ASCII JSON bytes, no duplicate or
+unknown keys, nonfinite numbers, bool-as-int sizes or nesting beyond six. The
+existing parser's128-byte string limit fits every capsule field; it must not
+be used to parse the descriptor's1024-byte prose. No input mutation is allowed.
+
+Capsule keys are exactly `format`, `repository`, `tag_target`, `release` in
+that order. Format is `NN59-release-state-v1`; repository is exactly
+`adhithyan15/coding-adventures`. Tag target is null or a full40-lowercase-hex
+commit SHA, already peeled by a future adapter. Release is null or an exact
+ordered object `tag_name`, `target_commitish`, `immutable`, `draft`,
+`prerelease`, `assets`. Source/tag must equal the admitted descriptor; commitish
+must be the full source SHA, never a branch. All three flags are exact booleans;
+existing releases require `true`, `false`, `false` respectively. Missing/null/
+unconfirmed values never default to a safe state.
+
+Assets are exactly11 records in arbitrary order, each with exact ordered keys
+`name`, `state`, `size`, `digest`. Names are the ten admitted run assets plus
+`release-descriptor.json`, with no duplicates/extra/path forms. State must be
+`uploaded`; size is a positive integer token equal to the accepted byte length,
+not bool/float; digest is `sha256:` plus the exact64-lowercase-hex byte digest.
+Include the descriptor's own length/digest. First validate the descriptor and
+its cross-links, then compare metadata against those accepted immutable bytes.
+
+Absent release and absent tag classify as `create`; absent release with any
+tag is a collision. Existing release requires the exact source tag target,
+exact tag/commitish, confirmed immutable/published flags and all11 exact assets
+for `noop`. Every other case rejects: never overwrite/retarget/delete, infer
+missing server fields or repair a collision. Metadata can be forged or stale;
+real API pagination/404/authentication/transport/snapshot truth is future work.
+No source qualification, signed provenance, upload or re-download is implied.
+
+Retain public-API RED before code, independent create/noop truth tables, all11
+asset-position corruption, shuffled-order invariance, seeded fuzz, no-mutation,
+coarse rejection-allocation and scoped branch-coverage evidence. CWE-20/22/400
+here cover local schema/logical-name/cap rejection only; no filesystem or
+class-wide safety proof. Existing19/4 Warrant suites remain unchanged; a
+release-state model/source/SAT obligation remains separately incomplete.
+
 ## Non-goals and limits
 
 This contract does not add a general experiment framework, multiple tasks,
