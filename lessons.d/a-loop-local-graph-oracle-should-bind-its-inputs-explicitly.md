@@ -21,3 +21,7 @@ and exit order, especially when an assertion must surround transport cleanup.
 VER35ax stream-metadata mutation controls encountered the same B023 rule.
 Bind the loop-local `change` value on the test callback before patching the
 compiler session, even though the current assertion invokes it immediately.
+
+VER35bp repeated the failure with a provider lambda returning loop-local raw
+bytes. Bind `raw=raw` on that callback before exercising provider refusals;
+even an immediately invoked fixture should survive later deferred execution.

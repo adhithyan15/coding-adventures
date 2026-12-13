@@ -1,0 +1,6 @@
+{
+  "description": "VER35bp pinned opaque LLVM inputs: pure explicit three-role reader, all-policy-before-read bounds, immutable identities, relocation and separate descriptor-safe scoped host adapter; no execution/version/origin/coverage authority.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_llvm_tools.py"]
+  ]
+}
