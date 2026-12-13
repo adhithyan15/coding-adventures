@@ -239,3 +239,24 @@ the future offline qualification/export driver around this existing producer.
 It adds no runtime command or qualified export. Actual merged-source evidence,
 committed evidence-before-release and public-byte delivery remain pending;
 optional HTTP adoption does not block offline implementation.
+
+## First offline driver unit (local admission only)
+
+`producer_qualification.run_local_command_check(plan_raw, payloads, execute=...)`
+checks one fixed NN59 command plan, explicit executor observations and a selected
+mechanical ten-file inventory. Source/tool/origin records are supplied identities;
+matching records or invoking a callback does not authenticate its execution, and
+a callback can lie. This does not establish a complete loaded source closure.
+The output is always `LOCAL_DEVELOPMENT`, with `publishable`,
+`producer_qualified` and `descriptor_admitted` false and no evidence commit.
+There is no evidence-E, descriptor, release or general command-registry mode.
+
+The real existing CLI-oracle test and zero-test controller are separate local
+observations; they do not qualify unrelated mechanical payloads. The next driver
+integration must consume actual fixed CLI output bytes and check their receipt,
+trace/oracle/resume/frozen-inference relationship before producer qualification.
+Merged-source/protected-CI, committed E, delivery and Forme remain pending.
+This unit adds no host authority or Warrant/source/SAT/general-CWE proof. Existing
+nineteen-/four-result suites are unchanged and do not model this admission logic;
+that model/source obligation stays incomplete. CWE-20/22/400 evidence here is
+bounded record/logical-name/size rejection testing, not class-wide absence.

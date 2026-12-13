@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add the first local-only command-observation/mechanical-inventory admission
+  unit. Retain missing-feature and nested-record-order regressions, explicit
+  callback/record trust limits and real-versus-zero test observations. No
+  producer-qualified, descriptor/E or public export state is implemented.
+
 - Specify #21367 offline producer qualification/export in NN59b, reusing the
   existing CLI/oracles, ten run payloads and eleventh descriptor. No runtime,
   test, export, training, publication or capability implementation is added.
