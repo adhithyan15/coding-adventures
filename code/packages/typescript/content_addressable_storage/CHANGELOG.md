@@ -5,6 +5,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added
+
+- CAS02 pure core (`src/cas02.ts`): `Digest`, `HashAlgorithm`,
+  `ObjectBackend`, `VerifiedCAS`, `MemoryBackend` and the
+  `InvalidDigest`/`MissingObject`/`CorruptObject`/`BackendError`/
+  `ObjectTooLarge` error taxonomy, per
+  `code/specs/CAS02-reusable-verified-object-store.md`. Legacy SHA-1
+  facade untouched.
+
 ### Changed
 
 - Migrated test runner from Vitest (`vitest`, `@vitest/coverage-v8`) to `@coding-adventures/test-bootstrap` + native Node test runner (`node --experimental-test-coverage --test-coverage-lines=95 --test`) via `tsconfig.test.json` (`dist-test/`).
