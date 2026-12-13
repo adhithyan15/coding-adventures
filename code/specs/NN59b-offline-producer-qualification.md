@@ -288,3 +288,14 @@ existing strict numeric/duplicate-key hooks, canonical ASCII bytes, pre-decode
 nesting at most8, at most32 fields per object,128-byte keys and4096-byte string
 values. Exact record/path/tool/command/array cardinality checks still narrow each
 field afterward. The first unit and lifecycle parser limits stay unchanged.
+
+The new test-side capture controller itself is an executing selected source,
+`tests/test_producer_output_binding.py`. The measured new selected closure is
+therefore14 context sources plus public-CLI test, instrumenter and controller:
+17 records. The second unit ONLY permits at most17 plan/observed source records
+and pins a third exact origin `{test_id: nn59-local-output-controller, path,
+sha256}`. This deliberately changes that new plan's earlier16-source assumption
+before implementation; no record is dropped. Existing context16/4096, first-unit
+source16, tool/command limits and application grants remain unchanged. Source
+and import/backend attestation beyond this declared selected inventory remains
+incomplete; supplied matching records cannot establish that larger claim.
