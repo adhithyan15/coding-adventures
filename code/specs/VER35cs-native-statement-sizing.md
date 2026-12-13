@@ -52,3 +52,11 @@ argv/owners remain unchanged. Installed capture and fresh native coverage are
 separate work; unobserved category/query/operand/type/SDK/implicit/source/effect/
 origin/eligibility obligations remain. No package executes or release qualifies;
 F13 unavailable; no registry/key/account action.
+
+The retained pinned-rustfmt design prototype measures6542bytes for helpers
+alone. Added to unchanged62633-byte source, the lower bound is69175bytes,
+3639bytes over the legacy cap before integration hooks. Formatting succeeded;
+typechecking, production integration and native coverage were not performed.
+The native implementation is blocked on #21331's separately versioned sealed
+source admission. Preserve the legacy source/profile/cap rather than folding
+this prototype into it.
