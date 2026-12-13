@@ -637,6 +637,16 @@ mod links {
     }
 
     #[test]
+    fn the_trust_directory_must_be_a_regular_directory() {
+        let s = build("link-assumptions-directory", &inputs());
+        let assumptions = s.root().join("code/assumptions");
+        let relocated = s.root().join("other-assumptions");
+        fs::rename(&assumptions, &relocated).unwrap();
+        symlink(&relocated, &assumptions).unwrap();
+        refused(&s, "is not a regular directory");
+    }
+
+    #[test]
     fn a_receipt_symlink_is_refused_by_name() {
         let s = build("link-named", &inputs());
         link_in_place(&s.pkg().join("receipts/cpu.txt"));

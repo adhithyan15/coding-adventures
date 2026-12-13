@@ -865,87 +865,95 @@ pub fn check_hw_claims(
 // Files
 // ---------------------------------------------------------------------------
 
-/// `O_NONBLOCK` where the platform's value is known. Opening a FIFO for reading without it blocks
-/// until a writer appears, so the path check above must not be the only defence against a
-/// swapped-in FIFO: with the flag, `open` returns at once and the handle's own metadata refuses it.
-///
-/// The constant exists exactly where [`open_nonblocking`] uses it: Linux and Android on the
-/// architectures that share the generic value, and the BSD family (macOS included) on every
-/// architecture. The two `cfg` predicates below are the two halves of the one in
-/// `open_nonblocking`, so no target defines a constant it does not use.
-#[cfg(all(
-    any(target_os = "linux", target_os = "android"),
-    not(any(
-        target_arch = "mips",
-        target_arch = "mips64",
-        target_arch = "sparc",
-        target_arch = "sparc64",
-        target_arch = "powerpc",
-        target_arch = "powerpc64"
-    ))
-))]
-const O_NONBLOCK: i32 = 0o4000;
-#[cfg(any(
-    target_os = "macos",
-    target_os = "ios",
-    target_os = "freebsd",
-    target_os = "netbsd",
-    target_os = "openbsd",
-    target_os = "dragonfly"
-))]
-const O_NONBLOCK: i32 = 0x4;
+/// Open a file without following a final symlink or, on Windows, traversing a reparse point.
+#[cfg(unix)]
+fn open_regular_candidate(path: &Path) -> std::io::Result<std::fs::File> {
+    use rustix::fs::{open, Mode, OFlags};
+    let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
+    Ok(open(path, flags, Mode::empty())?.into())
+}
 
-/// Open `path` for reading without ever blocking on a special file (see [`O_NONBLOCK`]).
-fn open_nonblocking(path: &Path) -> std::io::Result<std::fs::File> {
+#[cfg(not(unix))]
+fn open_regular_candidate(path: &Path) -> std::io::Result<std::fs::File> {
     let mut options = std::fs::OpenOptions::new();
     options.read(true);
-    #[cfg(any(
-        all(
-            any(target_os = "linux", target_os = "android"),
-            not(any(
-                target_arch = "mips",
-                target_arch = "mips64",
-                target_arch = "sparc",
-                target_arch = "sparc64",
-                target_arch = "powerpc",
-                target_arch = "powerpc64"
-            ))
-        ),
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "freebsd",
-        target_os = "netbsd",
-        target_os = "openbsd",
-        target_os = "dragonfly"
-    ))]
+    #[cfg(windows)]
     {
-        use std::os::unix::fs::OpenOptionsExt as _;
-        options.custom_flags(O_NONBLOCK);
+        use std::os::windows::fs::OpenOptionsExt as _;
+        const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+        options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
     }
     options.open(path)
 }
 
-/// Read a regular file of at most `cap` bytes, refusing a symlink or a special file (a FIFO,
-/// a device, a directory). The path is checked with `symlink_metadata` (it does not follow a
-/// link), and the opened handle is checked again, so a swap between the two is also caught.
+fn is_link_or_reparse(meta: &std::fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt as _;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
+        meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+    }
+    #[cfg(not(windows))]
+    {
+        meta.file_type().is_symlink()
+    }
+}
+
+/// Resolve an input beneath a caller-pinned directory in the stable checkout. Verify each
+/// descendant directory by its own metadata before reaching the leaf.
+fn checked_input_path(directory: &Path, relative: &Path) -> Result<std::path::PathBuf, HwError> {
+    let mut path = directory.to_path_buf();
+    let mut components = relative.components().peekable();
+    while let Some(component) = components.next() {
+        let std::path::Component::Normal(part) = component else {
+            return bad(format!(
+                "{} is not a plain relative input",
+                relative.display()
+            ));
+        };
+        path.push(part);
+        if components.peek().is_some() {
+            let meta = std::fs::symlink_metadata(&path)
+                .map_err(|e| HwError(format!("{}: {e}", path.display())))?;
+            if !meta.is_dir() || is_link_or_reparse(&meta) {
+                return bad(format!(
+                    "{} is not a regular directory (a symlink or reparse point is refused)",
+                    path.display()
+                ));
+            }
+        }
+    }
+    Ok(path)
+}
+
+/// Read a regular file of at most `cap` bytes. The caller must control the file's ancestor
+/// directories for the duration of the check. On Unix and Windows the open itself also refuses
+/// to follow a replacement link at the last path component.
 pub fn read_regular(path: &Path, cap: u64) -> Result<Vec<u8>, HwError> {
     use std::io::Read as _;
     let shown = path.display();
     let meta = std::fs::symlink_metadata(path).map_err(|e| HwError(format!("{shown}: {e}")))?;
-    if !meta.file_type().is_file() {
+    if !meta.file_type().is_file() || is_link_or_reparse(&meta) {
         return bad(format!(
             "{shown} is not a regular file (a symlink or special file is refused)"
         ));
     }
-    let file = open_nonblocking(path).map_err(|e| HwError(format!("{shown}: {e}")))?;
+    let file = open_regular_candidate(path).map_err(|e| HwError(format!("{shown}: {e}")))?;
     let opened = file
         .metadata()
         .map_err(|e| HwError(format!("{shown}: {e}")))?;
-    if !opened.is_file() {
+    if !opened.is_file() || is_link_or_reparse(&opened) {
         return bad(format!("{shown} is not a regular file"));
     }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        if (opened.dev(), opened.ino()) != (meta.dev(), meta.ino()) {
+            return bad(format!("{shown} changed while it was opened"));
+        }
+    }
     let mut bytes = Vec::new();
-    file.take(cap + 1)
+    file.take(cap.saturating_add(1))
         .read_to_end(&mut bytes)
         .map_err(|e| HwError(format!("{shown}: {e}")))?;
     if bytes.len() as u64 > cap {
@@ -963,21 +971,19 @@ fn read_text(path: &Path) -> Result<String, HwError> {
 /// Read the trust files of the repository at `root`: the signed catalogue with its evidence-kinds
 /// and non-claims files, and the unsigned proposal.
 ///
-/// Each file is read **once**, through [`read_regular`] (path checked with `symlink_metadata`,
-/// opened without blocking, the handle checked again, the read capped), and parsed from those
-/// bytes. Nothing is opened before it is checked: a symlink is refused unfollowed and a FIFO is
-/// refused without waiting for a writer. (The package-mode loader `CatalogueSet::load_from_root`
-/// follows links; it serves other callers and is not used here.)
+/// The relative paths are checked below the caller's trusted root. Each file is then read
+/// once through [`read_regular`] and parsed from those bounded bytes.
 fn load_trust_files(root: &Path) -> Result<(CatalogueSet, Proposal), HwError> {
     use crate::catalogue as c;
-    let read = |rel: &str, cap: u64| read_regular(&root.join(rel), cap);
+    let read = |rel: &str, cap: u64| read_regular(&checked_input_path(root, Path::new(rel))?, cap);
     let set = CatalogueSet::from_bytes(
         &read(c::CATALOGUE_PATH, c::MAX_CATALOGUE_BYTES)?,
         &read(c::EVIDENCE_KINDS_PATH, c::MAX_EVIDENCE_KINDS_BYTES)?,
         &read(c::NON_CLAIMS_PATH, c::MAX_NON_CLAIMS_BYTES)?,
     )
     .map_err(|e| HwError(e.0))?;
-    let proposal = parse_proposal(&read_text(&root.join(PROPOSAL_PATH))?, &set.catalogue)?;
+    let proposal_path = checked_input_path(root, Path::new(PROPOSAL_PATH))?;
+    let proposal = parse_proposal(&read_text(&proposal_path)?, &set.catalogue)?;
     Ok((set, proposal))
 }
 
@@ -1035,7 +1041,8 @@ fn refuse_shadow(root: &Path, manifest: &Path) -> Result<(), HwError> {
 /// regenerating them byte for byte (`ingot4-proofs check` for `receipts/blocks.txt`, `check-cpu`
 /// for `receipts/cpu.txt`), which re-solves every SAT instance and re-checks every DRAT proof.
 /// So a caller (the BUILD file, the release gate) MUST, in the same run and on the same checkout,
-/// run those two verbs first and pass exactly the files they verify as `receipts`. A receipt
+/// run those two verbs first and pass exactly the files they verify as `receipts`. The caller
+/// must keep the checkout and its directory entries stable throughout the run. A receipt
 /// file that no proof run regenerates is only text; that is why the set is pinned by the caller
 /// and a manifest that points anywhere else, or at fewer files, is refused.
 pub fn check_hw_claims_at(
@@ -1058,6 +1065,13 @@ pub fn check_hw_claims_at(
         p.canonicalize()
             .map_err(|e| HwError(format!("{}: {e}", p.display())))
     };
+    let absolute =
+        |p: &Path| std::path::absolute(p).map_err(|e| HwError(format!("{}: {e}", p.display())));
+    let manifest_input = absolute(manifest)?;
+    let package_input = absolute(package)?;
+    let manifest_relative = manifest_input
+        .strip_prefix(&package_input)
+        .map_err(|_| HwError("the manifest must lie inside its package".into()))?;
     let (root, package, manifest_path) = (canon(root)?, canon(package)?, canon(manifest)?);
     if root == package {
         return bad(
@@ -1073,7 +1087,7 @@ pub fn check_hw_claims_at(
     let (set, proposal) = load_trust_files(&root)?;
     // Read the path as given, not its canonical form: a symlinked manifest must be refused,
     // not followed.
-    let text = read_text(manifest)?;
+    let text = read_text(&checked_input_path(&package, manifest_relative)?)?;
     let report = check_hw_claims(&text, &set.catalogue, &proposal)?;
     // The pinned receipts, and only those: read here, parsed by an independent reader. The
     // manifest's own list is compared with this one in `cross_check`; it never chooses a file.
@@ -1087,6 +1101,7 @@ pub fn check_hw_claims_at(
                 "receipt file {file} does not resolve inside the package"
             ));
         }
+        let path = checked_input_path(&package, Path::new(file))?;
         let bytes = read_regular(&path, MAX_RECEIPT_BYTES)?;
         let body = String::from_utf8(bytes).map_err(|_| HwError(format!("{file} is not UTF-8")))?;
         pinned.push((file.to_string(), body));

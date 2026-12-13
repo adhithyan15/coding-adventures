@@ -2146,9 +2146,11 @@ Section 8.8 sketched the emitter; this is what was built, and where it differs.
   and a `code/assumptions` directory (or a catalogue or proposal) in the package itself, or anywhere
   between the manifest and the root, is refused.
   The manifest, receipts, catalogue, evidence-kinds, non-claims and proposal must be regular files: a
-  symlink or special file is refused. Every one of them is checked **before** it is opened
-  (`symlink_metadata`, then a non-blocking open, then the handle's own type, then a capped read) and
-  parsed from the bytes read, so a link is never followed and a FIFO cannot stall the reader. The catalogue
+  symlink, reparse point or special file is refused. The reader checks descendant directories
+  below the pinned package and repository roots, opens the leaf without following links on Unix
+  and Windows, verifies the handle type and parses the bounded bytes read from it. The caller
+  must run the gate against a trusted checkout whose directory entries are stable throughout all
+  four steps. On Unix the leaf is opened without blocking on a FIFO. The catalogue
   is not pinned by digest here (a pin would go red on every signed edit; the signed file is the owner's).
   `BUILD` and `BUILD_windows` pass all three flags.
 * **One spelling of a number, in both readers.** A number in a receipt (`cases`, `k`, `bounded`) is ASCII
