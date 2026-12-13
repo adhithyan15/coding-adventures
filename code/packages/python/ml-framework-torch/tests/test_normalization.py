@@ -1,6 +1,7 @@
 """Tests for normalization layers (BatchNorm1d, LayerNorm)."""
 
 import math
+from fractions import Fraction
 
 from coding_adventures_test_bootstrap import (
     FuzzOptions,
@@ -673,3 +674,76 @@ class TestNormalizationStateBoundaries:
             assert layer.bias.grad is not None
             _close_vector(x.grad.data, [0.0] * x.numel, 1e-12)
             assert all(math.isfinite(value) for value in output.data)
+
+
+class TestNormalizationNumericBoundary:
+    def test_epsilon_rejects_conversion_overflow_with_value_error(self) -> None:
+        for layer in (BatchNorm1d, LayerNorm):
+            for value in (2**4096, -(2**4096)):
+                _expect_value_error(lambda: layer(2, eps=value), "epsilon overflow")
+
+    def test_epsilon_rejects_positive_fraction_underflow(self) -> None:
+        for layer in (BatchNorm1d, LayerNorm):
+            _expect_value_error(
+                lambda: layer(2, eps=Fraction(1, 2**4096)),
+                "positive epsilon rounds to zero",
+            )
+
+    def test_momentum_checks_original_range_before_rounding(self) -> None:
+        for value in (
+            2**4096, -(2**4096), Fraction(-1, 2**4096),
+            Fraction(2**4096 + 1, 2**4096),
+        ):
+            _expect_value_error(lambda: BatchNorm1d(2, momentum=value), "momentum range")
+        # These two rationals round inside the closed interval, but their
+        # original exact values lie outside it. A conversion-first mutant loses
+        # the distinction; zero and one themselves must remain accepted.
+        assert float(Fraction(-1, 2**4096)) == 0.0
+        assert float(Fraction(2**4096 + 1, 2**4096)) == 1.0
+
+    def test_supported_fractions_are_normalized_and_constant_forward_is_finite(self) -> None:
+        for layer in (BatchNorm1d, LayerNorm):
+            for eps in (Fraction(1, 4), Fraction(1, 2**1074), 2**1023):
+                model = layer(2, eps=eps)
+                assert type(model.eps) is float
+                assert model.eps > 0 and math.isfinite(model.eps)
+                output = model(Tensor.from_list([[3.0, 3.0], [3.0, 3.0]]))
+                assert output.data == [0.0] * 4
+        for momentum in (0, 1, Fraction(1, 3), Fraction(1, 2**4096)):
+            model = BatchNorm1d(2, momentum=momentum)
+            assert type(model.momentum) is float
+            assert model.momentum == float(momentum)
+
+    def test_bounded_exponent_domain_matches_binary64_boundaries(self) -> None:
+        # Independent binary64 limits: powers of two through2**1023 remain
+        # finite; the least positive subnormal is2**-1074. Exercise both sides
+        # with 65 generated exponents plus explicit adjacent boundaries.
+        exponents = sorted(set(range(0, 4097, 64)) | {1023, 1024, 1074, 1075})
+        for exponent in exponents:
+            for layer in (BatchNorm1d, LayerNorm):
+                large, small = 2**exponent, Fraction(1, 2**exponent)
+                if exponent <= 1023:
+                    assert math.isfinite(layer(2, eps=large).eps)
+                else:
+                    _expect_value_error(lambda: layer(2, eps=large), "large epsilon")
+                if exponent <= 1074:
+                    assert layer(2, eps=small).eps > 0
+                else:
+                    _expect_value_error(lambda: layer(2, eps=small), "small epsilon")
+
+    def test_unsupported_conversion_and_non_real_inputs_are_value_errors(self) -> None:
+        class OverflowConversion(float):
+            def __float__(self) -> float:
+                raise OverflowError("conversion unsupported")
+
+        class NonFiniteConversion(float):
+            def __float__(self) -> float:
+                return math.inf
+
+        for value in (True, False, None, "0.1", 1j, math.nan, math.inf, -math.inf,
+                      OverflowConversion(0.5), NonFiniteConversion(0.5)):
+            for layer in (BatchNorm1d, LayerNorm):
+                _expect_value_error(lambda: layer(2, eps=value), "epsilon type/conversion")
+            _expect_value_error(
+                lambda: BatchNorm1d(2, momentum=value), "momentum type/conversion"
+            )
