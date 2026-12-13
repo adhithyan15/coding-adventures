@@ -64,3 +64,26 @@ plus both semantic mutants. Measure pure-helper Node coverage separately from
 CLI/subprocess behavior. Packaging/platform/source/SAT/CWE lanes not executed
 remain explicitly incomplete. Independent exact-head code/security review is
 required before any push; current work stays local until actual prerequisites.
+
+## Required wiring-guard registration
+
+The canonical portfolio entry
+`code/scripts/portfolio_checks.d/nn58-warrant-ci-guard.json` must register exactly
+`-m unittest discover -s code/scripts/tests -p test_nn58_warrant_ci_gate.py`.
+The existing unconditional repo-wide metadata step runs `portfolio_checks.py`,
+whose actual catalogue loader and runner must execute that guard. Merely listing
+the guard as a selector input or running it manually does not register it.
+
+The independently required `test_portfolio_checks.py` catalogue tests pin this
+entry and exact target. Missing registration, a redirect to another valid test,
+or removal/conditional bypass of the required catalogue invocation must fail.
+The registration and its independent assurance test are declared selector inputs.
+No workflow clone, new generic runner or Python BUILD Node dependency is added.
+
+Retain actual missing-registration RED before adding the canonical JSON. Verify
+the actual catalogue loader/runner, plus private removal and valid-target redirect
+controls. With the dedicated NN58 payload step removed privately, the registered
+NN58 guard must fail even while the Node admission-test step remains. This proves
+required wiring assurance, not absence of every alternative model execution or
+an observed GitHub CI bypass. Preserve existing Torch/NN58 model inputs, stable
+job/output/roll-up contracts and all unrelated catalogue entries.
