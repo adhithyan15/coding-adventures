@@ -230,7 +230,7 @@ def _output_parse(raw, cap):
         raise ContractError("output JSON: " + str(exc)) from exc
 
 
-def _output_commands(rows):
+def _output_commands(rows, context):
     _need(type(rows) is list and len(rows) == 5, "five lifecycle commands required")
     for row, name in zip(rows, OUTPUT_IDS, strict=True):
         _record(row, ("command_id", "argv", "cwd_id"))
@@ -239,6 +239,19 @@ def _output_commands(rows):
         _need(type(argv) is list and 1 <= len(argv) <= 32, "lifecycle argv count")
         _need(all(type(v) is str and 0 < len(v.encode("utf-8")) <= 4096 for v in argv), "lifecycle argv token")
         _need(len(compact_bytes(row)) <= 8192, "lifecycle command cap")
+
+    _need(len(rows[0]["argv"]) == 5, "fixed full command profile")
+    root = rows[0]["argv"][2]
+    for row, run_id in zip(rows[:3], ("full-run", "checkpoint-137", "prefix-137"), strict=True):
+        argv = ["train", "--run-root", root, "--context-json", compact_bytes(dict(context, run_id=run_id)).decode()]
+        if run_id != "full-run":
+            argv += ["--checkpoint-at", "137"]
+        _need(row["argv"] == argv, "fixed train command profile")
+    _need(rows[3]["argv"] == ["resume", "--run-root", root, "--source-run-id", "checkpoint-137", "--context-json",
+                              compact_bytes(dict(context, run_id="resumed-run")).decode()], "fixed resume command profile")
+    argv = rows[4]["argv"]
+    _need(len(argv) == 9 and argv[::2] == ["infer", argv[2], argv[4], argv[6], "<inventory-sha256>"]
+          and argv[1::2] == ["--bundle-root", "--input-file", "--output-root", "--expected-inventory-sha256"], "fixed infer command profile")
 
 
 def _output_context(plan):
@@ -314,6 +327,54 @@ def _output_run(files, context, inputs):
     return run, receipt, inventory
 
 
+def _observed_equal(actual, expected, label):
+    """Compare a closed metric/checkpoint projection, preserving scalar types."""
+    if type(expected) is float:
+        _near(actual, expected, label)
+    elif type(expected) is dict:
+        _need(type(actual) is dict and tuple(actual) == tuple(expected), label + " fields")
+        for key in expected:
+            _observed_equal(actual[key], expected[key], label + "." + key)
+    else:
+        _need(type(actual) is type(expected) and actual == expected, label)
+
+
+def _output_metrics(run, receipt, rows):
+    from .lifecycle import TEST_ROWS, TRAIN_ROWS, VALIDATION_ROWS, _baseline, _metrics, _scores
+
+    _need(type(receipt["training_curve"]) is list and len(receipt["training_curve"]) == 100, "observed online metrics count")
+    for epoch, record in enumerate(receipt["training_curve"], 1):
+        _record(record, ("epoch", "pre_update_metrics"))
+        _need(type(record["epoch"]) is int and record["epoch"] == epoch, "observed online epoch")
+        scores = [row["prediction"] for row in rows[(epoch - 1) * 4:epoch * 4]]
+        _observed_equal(record["pre_update_metrics"], _metrics(list(TRAIN_ROWS), scores), "observed online metrics")
+    _, baseline = _baseline(list(TRAIN_ROWS))
+    _observed_equal(receipt["baseline"], baseline, "frozen baseline")
+    for key, partition in (("train_metrics", TRAIN_ROWS), ("validation_metrics", VALIDATION_ROWS), ("test_metrics", TEST_ROWS)):
+        _observed_equal(receipt[key], _metrics(list(partition), _scores(run.module, run.state, list(partition))), "frozen metrics " + key)
+
+
+def _output_checkpoint_metrics(run, rows, label):
+    # Checkpoint prefix losses/counts are accumulated observations, not a second
+    # way to train. The arithmetic of every observed prediction was checked first.
+    def record(samples, epoch):
+        counts = {"true_negative": 0, "false_positive": 0, "false_negative": 0, "true_positive": 0}
+        for row in samples:
+            prediction = 1 if row["prediction"] >= 0 else -1
+            key = ("true_negative" if row["target"] == -1 and prediction == -1 else "false_positive"
+                   if row["target"] == -1 else "false_negative" if prediction == -1 else "true_positive")
+            counts[key] += 1
+        return {"epoch": epoch, "squared_error_sum": sum(row["loss"] for row in samples), **counts}
+    for epoch, actual in enumerate(run.prefix, 1):
+        _observed_equal(actual, record(rows[(epoch - 1) * 4:epoch * 4], epoch), label + " prefix metrics")
+    if run.partial is not None:
+        start = len(run.prefix) * 4
+        expected = record(rows[start:], len(run.prefix) + 1)
+        expected = {"epoch": expected["epoch"], "sample_count": len(rows) - start,
+                    **{k: v for k, v in expected.items() if k != "epoch"}}
+        _observed_equal(run.partial, expected, label + " partial metrics")
+
+
 def run_local_producer_output_check(plan_raw, *, capture):
     """Bind ONE supplied actual-output capture, retaining strict LOCAL limits.
 
@@ -331,7 +392,7 @@ def run_local_producer_output_check(plan_raw, *, capture):
     _sources(plan["source_files"])
     _tool(plan["tool"])
     context = _output_context(plan)
-    _output_commands(plan["commands"])
+    _output_commands(plan["commands"], context)
     _need(type(plan["inputs"]) is list and len(plan["inputs"]) == 3, "three input identities")
     for row, name in zip(plan["inputs"], sorted(("dataset.jsonl", "run-config.json", "graph.json")), strict=True):
         _record(row, ("name", "bytes", "sha256"))
@@ -347,6 +408,9 @@ def run_local_producer_output_check(plan_raw, *, capture):
           and type(fresh_inference) is bytes and 0 < len(fresh_inference) <= 4096, "capture byte caps")
     observation = _record(_output_parse(raw, 1048576), ("format", "source_revision", "source_files", "tool", "test_origins", "tests", "commands"))
     _need(observation["format"] == "NN59-local-output-observation-v1", "output observation format")
+    _sources(observation["source_files"])
+    _tool(observation["tool"])
+    _origins(observation["test_origins"], plan["test_origins"])
     for key in ("source_revision", "source_files", "tool", "test_origins"):
         _need(observation[key] == plan[key], "captured " + key + " differs")
     _need(observation["tests"] == [{"id": TESTS[0], "outcome": "pass"}], "output test observation")
@@ -362,13 +426,17 @@ def run_local_producer_output_check(plan_raw, *, capture):
     run, receipt, inventory = _output_run(files, context, plan["inputs"])
     final = _output_steps(commands[0]["steps"], 0, 400, run.sequence_id, {"weight": 0.0, "bias": 0.0}, "full")
     _need(final == dict(run.state.parameters), "final observed state")
+    _output_metrics(run, receipt, commands[0]["steps"])
+    _output_checkpoint_metrics(run, commands[0]["steps"], "full")
     prefix = TrainingRun(RunInputs(files["dataset.jsonl"], files["run-config.json"], files["graph.json"], compact_bytes(context)), prefix_raw)
     _need(prefix.state.next_sample_index == 137, "prefix137 cursor")
     prefix_final = _output_steps(commands[2]["steps"], 0, 137, run.sequence_id, {"weight": 0.0, "bias": 0.0}, "prefix")
     _need(prefix_final == dict(prefix.state.parameters) and commands[0]["steps"][:137] == commands[2]["steps"], "prefix137 observation/state")
+    _output_checkpoint_metrics(prefix, commands[2]["steps"], "prefix")
     resumed_context = dict(context, run_id="resumed-run")
     resumed_run, resumed_receipt, _ = _output_run(resumed, resumed_context, plan["inputs"])
     suffix = _output_steps(commands[3]["steps"], 137, 400, run.sequence_id, prefix_final, "resume")
+    _output_checkpoint_metrics(resumed_run, commands[0]["steps"], "resume")
     _need(suffix == dict(resumed_run.state.parameters) and commands[0]["steps"][137:] == commands[3]["steps"], "resume suffix/state")
     _need(files["vm-state.json"] == resumed["vm-state.json"]
           and all(receipt[k] == resumed_receipt[k] for k in ("training_curve", "train_metrics", "validation_metrics", "test_metrics")), "resume metrics/state")
