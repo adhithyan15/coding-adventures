@@ -524,8 +524,10 @@ class CapturedProducerOutputTests(unittest.TestCase):
 
         for field in ("compilations", "forwards"):
             for value in (None, True, 0):
+
                 def edit(obs, field=field, value=value):
                     obs["commands"][4][field] = value
+
                 with self.subTest(field=field, value=value), self.assertRaisesRegex(ContractError, "frozen diagnostic cardinality"):
                     run_local_producer_output_check(compact_bytes(self.plan), capture=lambda _, edit=edit: self.changed(edit))
 
@@ -533,16 +535,20 @@ class CapturedProducerOutputTests(unittest.TestCase):
         from scalar_affine_vm_experiment.lifecycle import ContractError
 
         for field in ("compilations", "forwards"):
+
             def edit(obs, field=field):
                 obs["commands"][4][field][0]["edges"][2]["weight"] = True
+
             marker = "frozen compiled projection" if field == "compilations" else "frozen forward observation"
             with self.subTest(field=field), self.assertRaisesRegex(ContractError, marker):
                 run_local_producer_output_check(compact_bytes(self.plan), capture=lambda _, edit=edit: self.changed(edit))
 
     def test_integer_and_float_unit_edges_are_numeric_compatibility_positives(self):
         for field in ("compilations", "forwards"):
+
             def edit(obs, field=field):
                 obs["commands"][4][field][0]["edges"][2]["weight"] = 1
+
             out = json.loads(run_local_producer_output_check(compact_bytes(self.plan), capture=lambda _, edit=edit: self.changed(edit)))
             self.assertEqual(out["status"], "LOCAL_DEVELOPMENT")
             self.assertFalse(out["producer_qualified"])

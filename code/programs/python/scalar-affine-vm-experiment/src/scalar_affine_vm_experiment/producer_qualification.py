@@ -427,6 +427,18 @@ def _output_checkpoint_metrics(run, rows, label):
         _observed_equal(run.partial, expected, label + " partial metrics")
 
 
+def _projection_weight(value, label):
+    """JSON1 and1.0 can name one weight; true cannot.
+
+    Python deliberately makes bool a subtype of int. Checking exact numeric
+    token kinds before equality preserves JSON's separate boolean domain without
+    imposing a float-only encoding on the fixed unit edge.
+    """
+    import math
+
+    _need(type(value) in (int, float) and math.isfinite(value), label + " numeric weight")
+
+
 def run_local_producer_output_check(plan_raw, *, capture):
     """Bind ONE supplied actual-output capture, retaining strict LOCAL limits.
 
@@ -501,7 +513,6 @@ def run_local_producer_output_check(plan_raw, *, capture):
     bundle = {n: files[n] for n in ("graph.json", "vm-state.json", "inventory.json")}
     expected_inference = infer(bundle, files["inference-input.json"], _digest(files["inventory.json"]))
     _need(fresh_inference == expected_inference == files["inference-output.json"], "fresh frozen inference")
-    _need(len(commands[4]["compilations"]) == 1 and len(commands[4]["forwards"]) == 2, "frozen VM observations")
     for command in commands:
         for key in ("compilations", "forwards"):
             _need(type(command[key]) is list and len(command[key]) <= 16, "frozen diagnostic cardinality")
@@ -510,6 +521,7 @@ def run_local_producer_output_check(plan_raw, *, capture):
             _need(type(compiled["edges"]) is list and len(compiled["edges"]) == 3, "compiled edge count")
             for edge in compiled["edges"]:
                 _record(edge, ("id", "from_node", "to_node", "weight"))
+                _projection_weight(edge["weight"], "frozen compiled projection")
         for forward in command["forwards"]:
             _record(forward, ("model_id", "training_version", "inputs", "outputs", "edges", "opcodes"))
             _record(forward["inputs"], ("x",))
@@ -517,6 +529,9 @@ def run_local_producer_output_check(plan_raw, *, capture):
             _need(type(forward["edges"]) is list and len(forward["edges"]) == 3, "forward edge count")
             for edge in forward["edges"]:
                 _record(edge, ("id", "weight"))
+                _projection_weight(edge["weight"], "frozen forward observation")
+    # Container kinds are established above, before any len/index operation.
+    _need(len(commands[4]["compilations"]) == 1 and len(commands[4]["forwards"]) == 2, "frozen VM observations")
     projected = commands[4]["compilations"][0]
     expected_ops = ["LOAD_CONST", "LOAD_INPUT", "LOAD_EDGE_WEIGHT", "MUL", "LOAD_EDGE_WEIGHT", "MUL", "ADD", "STORE_OUTPUT"]
     expected_edges = [("00-weight", final["weight"]), ("01-bias", final["bias"]), ("02-output", 1.0)]
