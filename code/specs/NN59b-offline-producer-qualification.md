@@ -38,14 +38,23 @@ Use these data contracts, without replacing the existing payload schemas:
 | Run bytes | Exactly the existing ten logical payload names, per-file caps and102400-byte aggregate; the selected run receipt is complete and its acceptance passes. |
 | Evidence reference | Actual reviewed repository evidence bytes plus full evidence commit, immutable URL and independent digest, supplied/verified by the controller after its commit. No placeholder reference is admissible. |
 
-The future implementation must fix bounded closed serialization for its small
-qualification observation records before tests/code; use existing context,
-receipt/inventory and test-runner records where applicable. Large raw logs/traces
-remain separately bounded retained evidence linked by exact digests, not a new
-release payload. Reject unbounded/unknown record shapes rather than treating a
-loosely structured certificate as proof. Changing a source/tool/test/capability
-identity invalidates reuse and requires affected qualification; identical old
-evidence may be reused only with scope and matching bytes explicitly recorded.
+Use the existing context, receipt/inventory and test-runner records wherever
+applicable. Cap a qualification observation capsule at65536 bytes before decode,
+with at most16 command records and256 unique test IDs (each at most128 ASCII
+bytes). Each command record is exactly `{command_id, tool_id, argv, cwd_id,
+returncode, selected_tests, executed_tests, stdout_sha256, stderr_sha256,
+observations_sha256}`: at most32 argv tokens, each at most4096 UTF-8 bytes,
+and at most8192 bytes for that command's compact record. Logical command/tool/
+cwd IDs are bounded ASCII identifiers; actual selected paths are controller
+bindings, not core-discovered authority. Tool records are exactly `{name,
+version, abi, platform, sha256}`, at most8, with48-byte names/64-byte version,
+ABI and platform strings and canonical64-hex digests. Reject unknown/duplicate
+fields, wrong types, bool return codes, nonfinite numbers and depth beyond8.
+Retain raw stdout/stderr at most262144 bytes each and observations at most1MiB
+per command, linked by digests; excess refuses, never truncates successful
+evidence. These records are not a general certificate framework or a new release
+payload. Changing source/tool/test/capability identities invalidates reuse;
+identical old evidence retains its exact scope and matching byte identities.
 
 ## Actual producer versus test context
 
