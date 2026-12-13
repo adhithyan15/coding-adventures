@@ -362,3 +362,8 @@ When `NN59_INSTALLED_PROFILE` is absent, only the new installed test classes are
 reported as unselected skips; all checkout tests still run. That source-only
 result does not qualify an installed artifact. An explicit invalid profile
 fails setup. Qualified installed runs select the profile and require no skips.
+Cheap `InstalledPlanPreflightTests` always run in ordinary source discovery:
+controlled structural fixtures and seed590069 physical-plan/parser denials
+require no private installed artifact. Those fixtures never produce an installed
+admission result or claim execution. Full installed numeric/origin/event and
+artifact qualification remains the explicit profile lane.

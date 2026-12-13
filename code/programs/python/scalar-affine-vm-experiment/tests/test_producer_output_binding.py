@@ -277,9 +277,11 @@ def installed_controller(profile, artifact_reference):
             return output
         finally:
             cleanup()
+    capture.close = cleanup
     return plan, capture, captured
 
 
+@unittest.skipUnless("NN59_INSTALLED_PROFILE" in os.environ, "installed artifact profile unselected: UNQUALIFIED")
 class InstalledProducerOutputTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -444,6 +446,7 @@ class InstalledProducerOutputTests(unittest.TestCase):
             run_local_producer_output_check(raw, capture=lambda _: (b" " * 1048577, *self.actual[1:]))
 
 
+@unittest.skipUnless("NN59_INSTALLED_PROFILE" in os.environ, "installed artifact profile unselected: UNQUALIFIED")
 class InstalledControllerSkipTests(unittest.TestCase):
     def test_real_skipped_target_oracle_is_not_reported_pass(self):
         config = json.loads(Path(os.environ["NN59_INSTALLED_PROFILE"]).read_text())
@@ -454,6 +457,59 @@ class InstalledControllerSkipTests(unittest.TestCase):
             case.skipTest("actual skip negative control")
         with patch.object(cli_tests.PublicLifecycleCliTests, TESTS[1].split(".")[-1], skipped), self.assertRaisesRegex(AssertionError, "wrong_vm_target"):
             callback(compact_bytes(plan))
+
+
+class InstalledPlanPreflightTests(unittest.TestCase):
+    """Cheap pure boundary fixtures, always selected without private artifacts.
+
+    Paths/version/reference hashes below are controlled expected identity data.
+    No process runs and no admitted installed result is produced from them.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        profile = cli_tests.InstalledCliProfile(Path(sys.executable).absolute(), Path("/fixture/neutral"),
+                                                (ROOT / "code/datasets/scalar-threshold-v1/rows.jsonl", APP / "run-config.json", APP / "graph.json"),
+                                                os.environ["NN59_LOCAL_SOURCE_REVISION"], "Python 3.13.17", Path("/fixture/captures"))
+        cls.plan, callback, _ = actual_controller(profile, {"artifact_manifest_sha256": "a" * 64, "qualification_sha256": "b" * 64})
+        cls.addClassCleanup(callback.close)
+
+    def _bad_plan(self, edit, marker):
+        plan = copy.deepcopy(self.plan)
+        edit(plan)
+        called = []
+        with self.assertRaisesRegex(ValueError, marker):
+            run_local_producer_output_check(compact_bytes(plan), capture=lambda _: called.append(1))
+        self.assertEqual(called, [])
+
+    def test_structural_fixture_reaches_one_capture_without_execution(self):
+        calls = []
+        def stop(raw):
+            calls.append(raw)
+            raise RuntimeError("structurally admitted fixture; no execution")
+        with self.assertRaisesRegex(RuntimeError, "structurally admitted fixture"):
+            run_local_producer_output_check(compact_bytes(self.plan), capture=stop)
+        self.assertEqual(calls, [compact_bytes(self.plan)])
+
+    def test_source_default_checks_physical_and_environment_denials(self):
+        for index in range(5):
+            with self.subTest(index=index):
+                self._bad_plan(lambda p, index=index: p["commands"][index]["argv"].remove("-I"), "installed physical argv/cwd")
+        self._bad_plan(lambda p: p["installed"].update(executable=""), "installed absolute path")
+        self._bad_plan(lambda p: p["commands"][0]["env"].update(PYTHONPATH="/checkout"), "record type/count")
+        self._bad_plan(lambda p: p["installed"].update(artifact_manifest_sha256="0" * 64), "installed external reference")
+
+    def test_source_default_seeded_plan_property_and_parser_fuzz(self):
+        rng = random.Random(590069)
+        for case in range(32):
+            index = rng.randrange(5)
+            token = rng.randrange(len(self.plan["commands"][index]["argv"]))
+            with self.subTest(case=case):
+                self._bad_plan(lambda p, index=index, token=token: p["commands"][index]["argv"].__setitem__(token, "mutated"), "installed physical argv/cwd")
+        raw = compact_bytes(self.plan)
+        for case in range(32):
+            with self.subTest(fuzz=case), self.assertRaises(ValueError):
+                run_local_producer_output_check(b"\xff" + raw[rng.randrange(len(raw)):], capture=lambda _: self.fail("invalid bytes must not capture"))
 
 
 class CapturedProducerOutputTests(unittest.TestCase):
