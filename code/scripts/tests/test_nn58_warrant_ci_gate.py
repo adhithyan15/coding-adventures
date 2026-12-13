@@ -31,12 +31,26 @@ INPUTS = (
 )
 
 
-def model_command_steps(source: str) -> list[dict]:
-    """Read the existing plain-scalar run-step profile with stdlib helpers.
+COMPILER_ENTRY = '${{ github.workspace }}/code/packages/typescript/warrant-compiler/dist/index.js'
+NN58_COMMANDS = {
+    'Test NN58 model admission':
+        "node --experimental-test-coverage --test-coverage-include='**/nn58_warrant_contract.mjs' --test code/packages/python/neural-graph-vm/tests/test_nn58_warrant.mjs",
+    'Validate NN58 scalar VM Warrant model':
+        'node code/packages/python/neural-graph-vm/tests/run_nn58_warrant.mjs',
+}
+NORM_HELPER_NAME = 'Test normalization model helper admission'
+NORM_HELPER_COMMAND = (
+    "node --test --experimental-test-coverage --test-coverage-include='**/normalization_model_contract.mjs' "
+    'code/packages/python/ml-framework-torch/tools/test_normalization_contract.mjs'
+)
 
-    GitHub validates YAML syntax. This independent guard deliberately pins the
-    reviewed scalar profile rather than acquiring an undeclared YAML package.
-    A different run representation is rejected until its contract is reviewed.
+
+def model_command_steps(source: str) -> list[dict]:
+    """Admit the reviewed named scalar profile, not arbitrary YAML semantics.
+
+    The production YAML parser is GitHub's responsibility. This independent
+    standard-library observer rejects every unreviewed mapping representation.
+    Environment authority is scoped to one named model's exact compiler input.
     """
     block = workflow_job(source, 'torch-embedding-warrant-model')
     allowed_job = {'name', 'needs', 'if', 'runs-on', 'timeout-minutes', 'permissions', 'steps'}
@@ -52,20 +66,51 @@ def model_command_steps(source: str) -> list[dict]:
             key = re.fullmatch(r'        ([a-z-]+):.*', line)
             if key is None or key[1] not in allowed_step:
                 raise AssertionError('unreviewed or conditional model step key')
+
     steps = []
     for part in re.split(r'(?m)(?=^      - name: )', block):
         runs = re.findall(r'^        run:(.*)$', part, re.MULTILINE)
         if not runs:
             continue
+        name_match = re.match(r'      - name: ([^\n]+)\n', part)
+        if name_match is None:
+            raise AssertionError('run step needs a canonical plain name')
+        name = name_match[1]
         if len(runs) != 1 or not runs[0].strip() or runs[0].strip() in ('|', '>'):
             raise AssertionError('model job run must use the reviewed scalar profile')
-        entry = {'run': runs[0].strip(), 'env': {}}
-        for key in ('if', 'continue-on-error'):
-            if re.search(r'^        ' + key + ':', part, re.MULTILINE):
-                entry[key] = True
-        paths = re.findall(r'^          WARRANT_COMPILER_ENTRY: (.+)$', part, re.MULTILINE)
-        if len(paths) == 1:
-            entry['env']['WARRANT_COMPILER_ENTRY'] = paths[0]
+        mapping = {}
+        environment = {}
+        context = None
+        for line in part.splitlines()[1:]:
+            if not line.strip() or line.lstrip().startswith('#'):
+                continue
+            field = re.fullmatch(r'        ([a-z-]+):(?: (.*))?', line)
+            if field is not None:
+                key, value = field[1], field[2] or ''
+                if key not in allowed_step or key in mapping:
+                    raise AssertionError('duplicate or unreviewed scalar step field')
+                mapping[key] = value
+                context = key
+                continue
+            child = re.fullmatch(r'          ([A-Z][A-Z0-9_]*): (.+)', line)
+            if context != 'env' or child is None or child[1] in environment:
+                raise AssertionError('unreviewed nested run-step mapping')
+            environment[child[1]] = child[2]
+
+        command = runs[0].strip()
+        if name in NN58_COMMANDS:
+            if (set(mapping) != {'env', 'run'} or command != NN58_COMMANDS[name]
+                    or environment != {'WARRANT_COMPILER_ENTRY': COMPILER_ENTRY}):
+                raise AssertionError('NN58 requires its exact own command and compiler binding')
+        elif name == NORM_HELPER_NAME:
+            if (set(mapping) != {'env', 'run'} or command != NORM_HELPER_COMMAND
+                    or environment != {'NN60_WARRANT_COMPILER': COMPILER_ENTRY}):
+                raise AssertionError('foreign Norm helper requires its exact canonical binding')
+        elif environment or 'env' in mapping:
+            raise AssertionError('unreviewed foreign model environment')
+        entry = {'name': name, 'run': command, 'env': environment}
+        if 'working-directory' in mapping:
+            entry['working-directory'] = mapping['working-directory']
         steps.append(entry)
     return steps
 
@@ -95,11 +140,19 @@ class NN58WarrantCI(unittest.TestCase):
             marker = '      - name: ' + name + '\n'
             body = source.split(marker, 1)[1].split('\n      - name:', 1)[0]
             command = re.search(r'^        run: .+$', body, re.MULTILINE)[0]
+            canonical = (marker + '        env:\n          WARRANT_COMPILER_ENTRY: '
+                         + COMPILER_ENTRY + '\n' + command + '\n')
+            self.assertIn(canonical, source)
             variants = {
+                'missing': source.replace(canonical, ''),
+                'duplicate': source.replace(canonical, canonical + canonical),
                 'renamed': source.replace(marker, marker.replace(name, 'Removed own payload')),
                 'masked': source.replace(command, command + ' || true'),
                 'wrong argv': source.replace(command, command + ' --unexpected'),
+                'wrong compiler': source.replace(canonical, canonical.replace(COMPILER_ENTRY, 'elsewhere.js')),
                 'redirected cwd': source.replace(marker, marker + '        working-directory: elsewhere\n'),
+                'conditional': source.replace(marker, marker + '        if: false\n'),
+                'merged conditional': source.replace(marker, marker + '        <<: {if: false}\n'),
                 'extra env': source.replace(marker + '        env:\n',
                     marker + '        env:\n          EXTRA_COMPILER: elsewhere.js\n'),
             }
@@ -144,12 +197,9 @@ class NN58WarrantCI(unittest.TestCase):
 
     def test_actual_selected_job_runs_both_models_and_admission_suite(self):
         command_steps = model_command_steps((ROOT / '.github/workflows/ci.yml').read_text())
-        for needle in ['validate_torch_embedding_warrant.mjs',
-                       'tests/test_nn58_warrant.mjs', 'tests/run_nn58_warrant.mjs']:
-            found = [s for s in command_steps if needle in s['run']]
-            self.assertEqual(len(found), 1, needle)
-            self.assertNotIn('if', found[0])
-            self.assertNotIn('continue-on-error', found[0])
+        for name in ['Validate Torch embedding Warrant model', *NN58_COMMANDS]:
+            found = [step for step in command_steps if step['name'] == name]
+            self.assertEqual(len(found), 1, name)
         self.assertEqual(sum('npm run build' in s['run'] for s in command_steps), 1)
         self.assertEqual(sum('npm ci --ignore-scripts' in s['run'] for s in command_steps), 1)
         for step in command_steps:
@@ -159,8 +209,13 @@ class NN58WarrantCI(unittest.TestCase):
 
     def test_real_validation_commands_propagate_each_failure(self):
         steps = model_command_steps((ROOT / '.github/workflows/ci.yml').read_text())
-        commands = [s['run'] for s in steps if 'node ' in s['run']]
-        self.assertEqual(len(commands), 3)
+        required_names = ['Validate Torch embedding Warrant model', *NN58_COMMANDS]
+        owned = [step for step in steps if step['name'] in required_names]
+        self.assertEqual([step['name'] for step in owned], required_names,
+                         'required named payloads must be unique and ordered')
+        # Norm and other models still run in production; this oracle injects
+        # one failure at a time only into the three required owned payloads.
+        commands = [step['run'] for step in owned]
         script = 'set -e\n' + '\n'.join(commands)
         with tempfile.TemporaryDirectory(prefix='nn58-job-') as temp:
             directory = Path(temp)
