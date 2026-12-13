@@ -43,9 +43,19 @@ consistently even when evaluation would otherwise return an empty tensor.
 Shape and constructor errors raise `ValueError` before any running-statistic
 mutation.
 
-`eps` is a finite, non-boolean real value strictly greater than zero for both
-layers. BatchNorm `momentum` is a finite, non-boolean real value in `[0, 1]`.
-Invalid values raise `ValueError` during construction. `momentum=0` leaves
+`eps` is a non-boolean `numbers.Real` that converts to a finite binary64
+`float` strictly greater than zero. Store that normalized float. Reject conversion
+overflow, non-finite conversion results and positive values that underflow to
+zero with a bounded `ValueError` during construction. Representable `Fraction`
+values remain supported; positivity before rounding alone is insufficient.
+
+BatchNorm `momentum` must first be a non-boolean `numbers.Real` whose original
+value lies in `[0, 1]`, before any binary64 rounding. Thus a rational slightly
+above one or a tiny negative rational is rejected even if conversion rounds
+into the interval. Then convert and store a finite binary64 float; an in-range
+positive momentum may round to zero because zero is a valid boundary. Unsupported
+conversions raise `ValueError`. Never interpolate an invalid numeric value into
+these bounded diagnostics. Invalid values raise `ValueError` during construction. `momentum=0` leaves
 running statistics unchanged; `momentum=1` replaces them with the current
 batch statistics. No clamping, silent defaulting, or coercion of booleans is
 performed.
