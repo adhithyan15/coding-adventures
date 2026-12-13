@@ -15,11 +15,17 @@ of reopening a possibly changed path with an unbounded `read_bytes` call.
 Keep the `artifact_members` convenience wrapper for existing non-authorizing
 callers; the gate itself uses the complete inspection result.
 
-Require POSIX descriptor-relative no-follow opens through every ancestor, a
-regular leaf with one link, and descriptor metadata checks before/after the
-read. Unsupported safe-open facilities, observed changes and read errors are
-explicit refusals. Immutable trusted staging remains a precondition, not a
-consequence of these checks. Publication still rechecks exact approved bytes.
+Require the qualified Linux descriptor-relative no-follow/O_PATH reader and
+trusted host-provided current-process procfs. Pin a regular exact-one-link leaf
+before any readable open, then read only its held inode through /proc/self/fd
+with exact identity and final pin/stamp checks. The archive BinaryIO view borrows
+the owned descriptor; it does not close it early or reopen a path. Unsupported
+hosts/facilities/procfs, observed changes and read errors explicitly refuse;
+other platforms need separately qualified operations, never a readable type
+probe fallback. Immutable trusted staging and host/procfs/ABA limits remain
+preconditions, not consequences of these checks. The parser's independent
+before/after checks remain. Publication still rechecks exact approved bytes.
+See [VER35dg](VER35dg-pinned-release-artifact-input.md) and #21371.
 
 ## 2. Archive profile
 
