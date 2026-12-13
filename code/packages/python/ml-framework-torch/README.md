@@ -108,6 +108,24 @@ The scoped rules and limits are in
 [NN60](../../../specs/NN60-torch-normalization-autograd.md). The current
 `Module.state_dict()` contains registered parameters only; it is not a full
 training-resume checkpoint and does not include BatchNorm's running buffers.
+The separate `ml_framework_torch_normalization.warrant` file checks a bounded
+exact-integer rationalized gradient model, including the nonuniform LayerNorm
+fixture and reduction mutants. It is a mathematical model only: it does not
+execute or prove this Python implementation.
+Run it with a separately built Warrant compiler (ESM API) and Node 22:
+
+```bash
+node tools/check_normalization_models.mjs /path/to/warrant-compiler/dist/index.js
+```
+
+The runner retains the embedding examples, evaluates normalization examples and
+128 samples per claim with seed `20261213`, then requires two in-memory model
+mutants to fail their named examples. With the `PYTHONPATH` from `BUILD`, run
+`python3 tools/check_normalization_negative_controls.py` to check that the public
+Python regression oracles reject five in-memory source mutants. These tools do
+not modify the package source or the compiler. See
+[NORMALIZATION-ASSURANCE.md](NORMALIZATION-ASSURANCE.md) for the evidence scope
+and remaining gaps.
 
 ### Training an Embedding
 
