@@ -48,8 +48,8 @@ class TorchEmbeddingWarrantCIGateTests(unittest.TestCase):
         )
         self.assertEqual(
             re.findall(r"(?m)^        run: (.*)$", dependency_step),
-            ["python3 -m pip install --disable-pip-version-check --quiet "
-             "jsonschema==4.26.0 PyYAML==6.0.3"],
+            [("python3 -m pip install --disable-pip-version-check --quiet "
+              "jsonschema==4.26.0 PyYAML==6.0.3")],
             "declared bootstrap must be one plain command without failure masking",
         )
         self.assertLess(contracts.index("Install Python contract dependencies"),

@@ -89,9 +89,8 @@ class NormalizationWarrantCI(unittest.TestCase):
                 variants.append(('extra compiler environment', source.replace(marker + '        env:\n',
                     marker + '        env:\n          EXTRA_COMPILER: elsewhere.js\n')))
             for label, altered in variants:
-                with self.subTest(step=step['name'], case=label):
-                    with self.assertRaises(AssertionError):
-                        self.check_workflow(altered, self.test_actual_selected_job_runs_both_models_and_admission_suite)
+                with self.subTest(step=step['name'], case=label), self.assertRaises(AssertionError):
+                    self.check_workflow(altered, self.test_actual_selected_job_runs_both_models_and_admission_suite)
 
     def test_consumed_paths_select_existing_gate(self):
         data = json.loads((ROOT / 'code/specs/data/ci-gates.json').read_text())

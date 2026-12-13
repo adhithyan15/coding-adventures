@@ -17,3 +17,8 @@ Let unrelated steps coexist. Keep the independent Torch guard and actual
 registration/bootstrap controls. A grammar compatibility fixture does not
 establish execution or implementation of another model, and a bounded profile
 is not a proof of arbitrary YAML or shell behavior.
+
+Final scoped Ruff caught two new style diagnostics after semantic qualification:
+combine nested test contexts and parenthesize an implicit string concatenation.
+Retain that failed lint output and make the two explicit formatting corrections;
+do not use an unsafe automated fix or describe the first lint run as passed.
