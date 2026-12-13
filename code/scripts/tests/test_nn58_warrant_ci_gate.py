@@ -80,9 +80,8 @@ class NN58WarrantCI(unittest.TestCase):
             anchor + '        <<: *hidden_step_fields\n',
             '      - run: node hidden.mjs\n' + anchor,
         ):
-            with self.subTest(replacement=replacement):
-                with self.assertRaises(AssertionError):
-                    model_command_steps(source.replace(anchor, replacement))
+            with self.subTest(replacement=replacement), self.assertRaises(AssertionError):
+                model_command_steps(source.replace(anchor, replacement))
 
     def test_consumed_paths_select_existing_gate(self):
         data = json.loads((ROOT / 'code/specs/data/ci-gates.json').read_text())
