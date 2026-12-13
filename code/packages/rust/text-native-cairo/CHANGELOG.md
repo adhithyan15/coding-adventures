@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Read Cargo graph output separately from download progress on Windows and
+  require both graph commands to exit successfully before checking dependencies.
+
 - Compile the Cairo text backend only on Linux so Windows checks of the
   workspace package do not require Linux Cairo or pkg-config. The Windows
   front checks both target dependency graphs and labels Cairo runtime tests
