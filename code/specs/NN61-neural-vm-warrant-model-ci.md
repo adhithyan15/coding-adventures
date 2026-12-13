@@ -87,3 +87,10 @@ NN58 guard must fail even while the Node admission-test step remains. This prove
 required wiring assurance, not absence of every alternative model execution or
 an observed GitHub CI bypass. Preserve existing Torch/NN58 model inputs, stable
 job/output/roll-up contracts and all unrelated catalogue entries.
+
+The newly required Python guards must import using the standard library and
+already present repository helpers; registration must not rely on undeclared
+PyYAML in the metadata job. Preserve exact payload/env and failure-propagation
+checks by reusing the existing Torch/metadata workflow-block extractors. An
+isolated import probe denies `yaml` and must load both the catalogue tests and
+NN58 guard, independently of developer-machine installed packages.
