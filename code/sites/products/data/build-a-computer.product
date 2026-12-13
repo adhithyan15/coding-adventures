@@ -1,0 +1,129 @@
+{
+  "slug": "build-a-computer",
+  "name": "Build a Computer",
+  "line": "Machines",
+  "status": "Live",
+  "evidence": [
+    {
+      "badge": "Tested",
+      "path": "code/packages/go/logic-gates",
+      "note": "go test -count=1 -v ./... in this directory: exit 0, 105 top-level tests passed, 0 failed. The same run on code/packages/go/transistors passed 129, and on code/packages/go/arithmetic passed 9. These are the Go lane's tests, not the TypeScript code the web apps run."
+    },
+    {
+      "badge": "Tested",
+      "path": "code/packages/go/intel4004-gatelevel",
+      "note": "go test -count=1 -v ./...: exit 0, 81 top-level tests passed. The sibling code/packages/go/arm1-gatelevel passed 20. Both are the Go gate-level CPU simulators, run in this worktree."
+    },
+    {
+      "badge": "Mirror",
+      "path": "code/packages/typescript/logic-gates",
+      "note": "the same layers are ported across languages: there is a transistors package in 9 language folders under code/packages, an arithmetic package in 13 and a logic-gates package in 14 (counted with ls). The web apps use the TypeScript copies. Rigour varies by lane."
+    }
+  ],
+  "pitch": "Build a computer from the bottom: watch a transistor switch, compose transistors into logic gates and gates into an ALU, then step through three real historical processors in the browser.",
+  "why": "A processor is easy to treat as a black box. This path opens the box one layer at a time. You start with the physics of a switch (vacuum tube, BJT, MOSFET, CMOS), see how two switches make a NAND gate, see how gates make an adder and an ALU, and then watch the same parts at work inside the Intel 4004 (the chip in the Busicom calculator), the ENIAC and the ARM1. Each layer is a separate package with its own tests, and each layer is built only from the one below it, so a claim such as 'an AND gate is made of transistors' can be checked in the code rather than taken on trust.",
+  "how": [
+    "Layer 0, transistors: simulates vacuum tube, bipolar, MOSFET and CMOS behaviour. The browser app is at /coding-adventures/transistors/ (source: code/programs/typescript/transistor-visualizer).",
+    "Layer 1, logic gates: AND, OR, NOT, XOR, NAND and NOR with truth tables and transistor-level CMOS layouts. App at /coding-adventures/logic-gates/ (code/programs/typescript/logic-gates-visualizer). The gate package depends on the transistors package.",
+    "Layer 2, arithmetic: half and full adders, ripple-carry adders, an ALU, two's complement, multiplication and CPU steps. App at /coding-adventures/arithmetic/ (code/programs/typescript/arithmetic-visualizer). It also uses the gate-level Intel 4004 package for its CPU view.",
+    "Machines built on those layers. ARM1, the first ARM processor, at /coding-adventures/arm1-web/ (registers, pipeline, barrel shifter, memory; code/programs/typescript/arm1-web). The Busicom 141-PF calculator at /coding-adventures/busicom/, which runs a simulation of the Intel 4004 (code/programs/typescript/busicom-calculator). ENIAC at /coding-adventures/eniac/, decimal vacuum-tube arithmetic shown beside binary (code/programs/typescript/eniac-visualizer).",
+    "The apps are static pages built with Vite and deployed to GitHub Pages by six workflows, .github/workflows/deploy-transistors.yml, deploy-logic-gates.yml, deploy-arithmetic.yml, deploy-arm1-web.yml, deploy-busicom.yml and deploy-eniac.yml. Each rebuilds when its own app or the packages it lists change. The landing page links all six."
+  ],
+  "demo": {
+    "kind": "app",
+    "href": "/coding-adventures/transistors/",
+    "label": "Start with the transistor visualizer"
+  },
+  "commands": [
+    {
+      "cmd": "cd code/packages/go/logic-gates && go test -count=1 ./...",
+      "expected": "Exit 0, prints: ok  github.com/adhithyan15/coding-adventures/code/packages/go/logic-gates (about 14 to 20 seconds when observed here)."
+    },
+    {
+      "cmd": "cd code/packages/go/transistors && go test -count=1 ./... && cd ../arithmetic && go test -count=1 ./...",
+      "expected": "Exit 0, prints two ok lines, one for the transistors package and one for the arithmetic package, each in a few milliseconds when observed here."
+    },
+    {
+      "cmd": "cd code/packages/go/intel4004-gatelevel && go test -count=1 ./...",
+      "expected": "Exit 0, prints: ok  github.com/adhithyan15/coding-adventures/code/packages/go/intel4004-gatelevel (about 34 seconds when observed here)."
+    }
+  ],
+  "limitations": [
+    "The commands run the Go lane's tests. The web apps are built from the TypeScript packages and the visualizer programs, whose tests were not run for this page because their dependencies are not installed in the checkout used to write it.",
+    "The six apps are separate pages with no shared navigation between them. This page and the landing page are the only guided route through the layers.",
+    "A test run proves the simulators agree with their own specifications, not with real silicon. No check against an original 4004, ARM1 or ENIAC is part of this product."
+  ],
+  "timeline": [
+    {
+      "pr": 84,
+      "date": "2026-03-21",
+      "note": "Transistors package: CMOS and BJT simulation below the logic gates."
+    },
+    {
+      "pr": 126,
+      "date": "2026-03-22",
+      "note": "Busicom 141-PF calculator app, a five-layer drill-down from keypress to transistor."
+    },
+    {
+      "pr": 155,
+      "date": "2026-03-22",
+      "note": "Transistor visualizer, an interactive history of the transistor."
+    },
+    {
+      "pr": 158,
+      "date": "2026-03-22",
+      "note": "Logic gates visualizer: scaffold and the Basic Gates tab with CMOS panels."
+    },
+    {
+      "pr": 168,
+      "date": "2026-03-22",
+      "note": "Arithmetic visualizer: scaffold, multiplier and the Binary Adders tab."
+    },
+    {
+      "pr": 216,
+      "date": "2026-03-23",
+      "note": "ARM1 browser simulator app."
+    },
+    {
+      "pr": 198,
+      "date": "2026-03-25",
+      "note": "ENIAC visualizer, decimal arithmetic with vacuum tubes."
+    },
+    {
+      "pr": 19932,
+      "date": "2026-11-24",
+      "note": "TypeScript logic gates hardened: every gate validates its own inputs, rejects negative zero, with exhaustive tests."
+    }
+  ],
+  "paths": [
+    "code/programs/typescript/transistor-visualizer",
+    "code/programs/typescript/logic-gates-visualizer",
+    "code/programs/typescript/arithmetic-visualizer",
+    "code/programs/typescript/arm1-web",
+    "code/programs/typescript/busicom-calculator",
+    "code/programs/typescript/eniac-visualizer",
+    "code/packages/typescript/transistors",
+    "code/packages/typescript/logic-gates",
+    "code/packages/typescript/arithmetic",
+    "code/packages/typescript/arm1-simulator",
+    "code/packages/typescript/intel4004-gatelevel",
+    "code/packages/typescript/eniac",
+    "code/packages/go/logic-gates",
+    "code/packages/go/transistors",
+    "code/packages/go/arithmetic",
+    "code/packages/go/intel4004-gatelevel",
+    "code/packages/go/arm1-gatelevel",
+    ".github/workflows/deploy-transistors.yml",
+    ".github/workflows/deploy-logic-gates.yml",
+    ".github/workflows/deploy-arithmetic.yml",
+    ".github/workflows/deploy-arm1-web.yml",
+    ".github/workflows/deploy-busicom.yml",
+    ".github/workflows/deploy-eniac.yml",
+    "code/specs/09-arithmetic.md",
+    "code/specs/10-logic-gates.md",
+    "code/specs/11-transistors.md"
+  ],
+  "builtFrom": [],
+  "usedBy": [],
+  "posts": []
+}

@@ -1,0 +1,6 @@
+{
+  "description": "VER35aj pure typed function MIR projection structure, complete declared function partition, unresolved callee records, linkage/canonical/budget refusals; no effects certificate.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_mir_projection.py"]
+  ]
+}
