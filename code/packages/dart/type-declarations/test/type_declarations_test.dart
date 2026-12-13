@@ -132,6 +132,11 @@ void main() {
       // 100-alias chain: guard fires.
       final deep = chain(100);
       expect(deep.resolve(const NamedKind('A0')), equals(const AnyKind()));
+      // Exact boundary: 32 aliases resolve, 33 fire the guard.
+      final edge = chain(31);
+      expect(edge.resolve(const NamedKind('A0')), equals(const IntKind()));
+      final over = chain(32);
+      expect(over.resolve(const NamedKind('A0')), equals(const AnyKind()));
     });
   });
 
