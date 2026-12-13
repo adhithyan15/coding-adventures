@@ -1133,7 +1133,12 @@ complete assets model from count==10 to count==11; require the named
 descriptor model upper bound8192 to8193; require the named
 `oversized_descriptor_rejected` example-mismatch. Missing/repeated/unapplied
 anchors, wrong failed names and parser/import/evaluator errors cannot count as
-successful semantic controls. Observe exact options through actual evaluator
+successful semantic controls. For the verified readonly d471 compiler and
+fixed seed590060/128 profile, each named example is the sole observed mutant
+failure; admission requires every other result to pass. The upper8193 mutant
+also mathematically falsifies the descriptor-bound claim at8193: sampled pass
+is not universal discharge. Compiler/sampler/seed changes can fail closed and
+require new qualification/admission review. Observe exact options through actual evaluator
 forwarding tests, not a fabricated all-green result oracle.
 
 Qualify the current source and trusted readonly compiler artifact against its
