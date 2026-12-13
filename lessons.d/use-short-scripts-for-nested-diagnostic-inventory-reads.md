@@ -18,3 +18,8 @@ returned by the command tool. The test itself kept running correctly. Persist
 live IDs from the actual tool result, and reconcile observer metadata with the
 active-session inventory before waiting; an invented or stale ID is not proof
 that the intended check completed.
+
+Apply the same rule to issue and PR numbers: concurrent sessions can allocate
+another number between calls. Persist the returned issue_number/number rather
+than predicting the next integer, and correct local checkpoints from that
+actual response before using them in a spec or subsequent API request.

@@ -1,0 +1,6 @@
+{
+  "description": "VER35do nineteen original sealed extractor peers: source/native/build/catalog and complete ordinary-packet correspondence, original error strength, bounded opaque profiles and teardown; no measured coverage or capability authority.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_bundled_extractor_coverage.py"]
+  ]
+}
