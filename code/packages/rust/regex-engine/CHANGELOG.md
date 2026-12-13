@@ -15,6 +15,11 @@
   an explicit case-sensitive v0 grammar, independent compile limits, and typed
   invalid, unsupported, and resource-limit errors. The checked profile rejects
   unknown escapes rather than silently treating them as literals.
+- Validate the checked compiler's emitted VM program before constructing a
+  `CheckedPattern`; malformed compiler output returns the distinct static
+  `SFX-INT-001` diagnostic. The bounded scan's instruction and explicit-range
+  inspection cost is precharged to the existing compile-step budget; legacy
+  compilation is unchanged.
 - Added bounded `FullMatch` and single-pass `Search` boolean operations with
   independent UTF-8 input admission, scalar decode steps, VM work steps, live
   thread, and VM workspace limits. The borrowed `&str` path does not allocate a
