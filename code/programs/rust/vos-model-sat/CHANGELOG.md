@@ -6,7 +6,7 @@ All notable changes to this package are documented here.
 
 ### Fixed
 
-- **Lock file:** the `Cargo.lock` gains `rustix` 1.1.6 and its dependencies (`bitflags`, `errno` 0.3.14, `libc`, `linux-raw-sys`, `windows-sys`, `windows-link`, at the versions the shared workspace lock pins), because `ca-assurance-report` now depends on `rustix` on unix (#20808). Nothing else changes; `cargo test --locked` had refused to update the lock file on Windows.
+- **Lock file:** the `Cargo.lock` gains `libc` 0.2.191 (the version the shared workspace lock pins), because `ca-assurance-report` now depends on `libc` on unix for its no-follow file open (#20808). Nothing else changes; `cargo test --locked` had refused to update the lock file on Windows.
 
 ### Changed (VOS-040c, VOS31 section 10)
 

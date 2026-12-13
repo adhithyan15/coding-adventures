@@ -20,6 +20,6 @@ coding_adventures_warrant_ir = { path = "../warrant-ir" }
 drat-check = { path = "../drat-check" }
 
 [target.'cfg(unix)'.dependencies]
-rustix = { version = "1.1", features = ["fs"] }
+libc = "0.2"
 
 [dev-dependencies]

@@ -12,3 +12,4 @@ category: Workspace & package metadata
 `for l in $(git ls-files 'code/**/Cargo.lock'); do (cd $(dirname $l) && cargo metadata --locked --format-version 1 >/dev/null) || echo STALE $l; done`
 Then update the stale ones without changing any existing pin.
 
+**Follow-up.** `rustix` itself was then refused by the third-party dependency policy (it is not on `code/specs/data/third-party-dependencies/rust-allowlist.json`), so the crate moved to the approved `libc`; the program locks now gain only `libc`. Run `python3 code/scripts/third_party_dependency_policy.py check --ecosystem cargo --base-ref origin/main` before adding any crate.

@@ -866,11 +866,19 @@ pub fn check_hw_claims(
 // ---------------------------------------------------------------------------
 
 /// Open a file without following a final symlink or, on Windows, traversing a reparse point.
+///
+/// On unix the open is read-only with `O_NOFOLLOW` (a symlink as the last component fails
+/// with `ELOOP` instead of being followed) and `O_NONBLOCK` (a FIFO planted in place of the
+/// file cannot hang the open). The standard library already adds `O_CLOEXEC` to every open,
+/// so only these two flags are passed as custom flags. `libc` supplies the platform values
+/// of the constants; it is on the repository's approved dependency list.
 #[cfg(unix)]
 fn open_regular_candidate(path: &Path) -> std::io::Result<std::fs::File> {
-    use rustix::fs::{open, Mode, OFlags};
-    let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
-    Ok(open(path, flags, Mode::empty())?.into())
+    use std::os::unix::fs::OpenOptionsExt as _;
+    std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)
 }
 
 #[cfg(not(unix))]

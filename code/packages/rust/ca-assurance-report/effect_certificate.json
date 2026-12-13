@@ -1,12 +1,13 @@
 {
   "schema_version": "ver24-effect-cert-v1",
   "package": "rust/ca-assurance-report",
-  "source_digest": "c5e1dd23a915636f776e37d34fd42f94d5da8576026158cadac1ab74b7b5c570",
-  "manifest_digest": "76b295ae5d9c1a4663b58384c8a19d9d1080c7d11a87a709f6bd152a89ad20ca",
+  "source_digest": "c82e0c5a82b75401ccfb193800adff12dbeb2c75c42fdbd7d0efc8e6dd5c3c9b",
+  "manifest_digest": "874a634833b7b76a24fd69730688c171e85352da46dfcd488aa4957d3b190867",
   "declared_effects": [
     "fs:read:*",
     "fs:list:*",
     "fs:write:*",
+    "ffi:call:libc",
     "stdout:write:*",
     "env:read:*",
     "proc:signal:*"
@@ -19,6 +20,7 @@
         "fs:read:*",
         "fs:list:*",
         "fs:write:*",
+        "ffi:call:libc",
         "stdout:write:*",
         "env:read:*",
         "proc:signal:*"
@@ -31,6 +33,7 @@
         "fs:read:*",
         "fs:list:*",
         "fs:write:*",
+        "ffi:call:libc",
         "stdout:write:*",
         "env:read:*",
         "proc:signal:*"
@@ -43,6 +46,7 @@
         "fs:read:*",
         "fs:list:*",
         "fs:write:*",
+        "ffi:call:libc",
         "stdout:write:*",
         "env:read:*",
         "proc:signal:*"
