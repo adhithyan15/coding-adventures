@@ -900,6 +900,53 @@ security classes, or the actual training run. Property/fuzz budgets do not
 prove all possible inputs safe. No SAT, source-proof, signature, general
 framework, cross-language, or platform-wide result is implied.
 
+## Bounded model-runner admission (follow-up #21301)
+
+The package-local development runner admits one exact evaluator suite, not an
+arbitrary nonempty or equal-sized passing collection. The expected examples,
+in evaluator order, are `first_train_row`, `second_train_row`, `third_train_row`,
+`fourth_train_row`, `known_negative_target`, `known_positive_target`,
+`affine_integer_projection`, `score_zero_is_positive`, `cursor_position`,
+`validation_partition`, `test_partition`, and `zero_is_outside_dataset`.
+The seven expected claim identities are `train_fixture_targets_match_sign_rule`,
+`threshold_tie_is_positive`, `affine_projection_matches_integer_arithmetic`,
+`epoch_row_cursor_projection`, `train_rows_stay_in_train_partition`,
+`train_rows_never_equal_validation_rows`, and
+`train_rows_never_equal_test_rows`. Names, order, kinds and count are fixed;
+missing, extra, duplicate, renamed, downgraded or malformed results fail closed.
+A successful result requires boolean `passed: true` and matching pass verdict
+status/outcome; truthy strings or contradictory/missing verdicts do not pass.
+The runner always supplies seed590059 and128 claim samples to both evaluations;
+these are local bounded sampling settings, not a universal theorem.
+
+The negative control replaces exactly one complete definition of `train_target`
+with the wrong-negative-target definition. An absent or repeated mutation anchor
+fails before either evaluation. Both good and mutated source must parse and
+evaluate normally; thrown parser/import/evaluator errors remain errors, never
+credit for rejecting a semantic mutant. The mutated suite retains the same19
+identities/kinds. `known_negative_target` must specifically return boolean
+`passed: false` with a fail status/outcome and `example-mismatch` code. Any
+other failed check cannot substitute for that independent target example;
+malformed results and contradictory verdicts fail closed for either suite.
+
+The callable validation core accepts source text and only the supplied parser
+and evaluator functions. It imports no host services and never builds/loads a
+compiler. The existing CLI boundary reads its one model, imports the explicitly
+supplied compiler entry and emits the report. Regression fixtures exercise that
+actual CLI and actual evaluator through invocation-owned temporary copies;
+forwarding adapters alter evaluator outputs only for declared admission controls.
+The tests must prove the unmodified evaluator and admitted model pass, reject
+real model removal/renaming/claim-to-example changes, pin both evaluation budgets,
+and reject malformed/empty results and missing/wrong/escaped mutation witnesses.
+
+No production application capability grant changes: this is a Node development
+qualification tool, outside Python BUILD and outside the production runtime
+manifest. Generation, dependency effect analysis and OS confinement for this
+Node qualification boundary remain unimplemented; the host separation is not a
+sandbox claim. This amendment adds no CI workflow/gate or protected CI result;
+#21301 remains open for that separate adoption work. The model's integer scope
+and all source/VM/binary64/SAT/CWE limitations above remain unchanged.
+
 ## Public artifact and Forme delivery stage
 
 After the NN58 dependency is merged and the exact current code and artifact
