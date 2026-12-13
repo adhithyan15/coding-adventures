@@ -52,3 +52,8 @@ running the first tests; keep lint as the first guard in the validation bundle.
 The new bundled-coverage fixture also required Ruff's import-block layout
 around its literal protocol examples. Apply the focused import fix before
 running coverage; do not mistake an unexecuted guarded test command for a pass.
+
+The archive's borrowed BinaryIO adapter repeated SIM117 with two nested
+resource contexts. Combine them while keeping pinned-owner entry first and
+wrapper exit first, so descriptor lifetime stays unchanged. The lint guard
+must pass before any subsequent archive/gate checks are counted as run.
