@@ -25,6 +25,7 @@ There are four kinds of material in this directory:
 - [SQL and Storage](./sql-storage/README.md)
 - [Python Ecosystem](./programming-languages/python-ecosystem.md)
 - [Human Languages](./human-languages/README.md) — personal curriculum, not a package companion
+- [Research Papers](./papers/README.md)
 
 The hand-authored [Learning Coverage Roadmap](./ROADMAP.md) explains how the
 generated inventory is prioritized and records the baseline survey.
@@ -58,6 +59,7 @@ This table is the current answer to "what learning entry explains this package f
 | Machine learning | `activation-functions`, `loss-functions`, `gradient-descent`, dense networks, autograd, neural graph execution | [Machine learning track](./machine-learning/README.md) |
 | SQL execution | lexing, parsing, logical query order, backends, SQLite | [From SQL text to stored rows](./sql-storage/from-sql-text-to-stored-rows.md) |
 | Barcodes | 1D/2D symbols, finite fields, Reed-Solomon correction, layout | [Barcodes and error correction](./documents-media/barcodes-and-error-correction.md) |
+| Historical foundations | Turing machines, computability, classic systems papers | [Research papers](./papers/README.md) |
 | Python project conventions | packaging, linting, types, `uv`, `ruff`, `pyproject.toml` | [Modern Python ecosystem](./programming-languages/python-ecosystem.md) |
 
 ## Relationship To Specs
