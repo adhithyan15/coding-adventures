@@ -1350,3 +1350,32 @@ selectors and job interfaces. Record new bounded fault/property/coverage evidenc
 exact dependency/remapped ranges and independent exact-head review before any
 public promotion. This does not discharge Python/VM/binary64/source/SAT/typecheck,
 all-input/general-CWE, empirical/hardware, producer/E/publication/Forme obligations.
+
+
+## Explicit local dependency bindings (NN59 inherited metadata repair)
+
+The three existing project requirements remain ordinary distribution names.
+The source-checkout manifest must redirect each through `[tool.uv.sources]`
+to its actual tracked sibling project: `../../../packages/python/` followed
+by `neural-graph-vm`, `neural-network`, or `multi-directed-graph`. Each path
+must resolve inside this repository to the matching declared `project.name`;
+all three bindings are editable local sources. No dependency name/version,
+allowlist, central constraint, policy exemption, or runtime algorithm changes.
+
+The production Python runtime dependency policy is the acceptance oracle with
+its complete tracked manifest collector and actual main baseline. Pin-policy
+classification alone is insufficient: that classifier intentionally ignores
+first-party names while runtime policy requires explicit local sourcing.
+Retain the actual missing-binding failure before the manifest fix, then show
+the real production target accepts the bound manifest. Removing the graph-VM
+binding must restore the same refused runtime edge. Independent manifest
+checks reject missing, wrong-target and outside-repository bindings; policy
+alias support is not an assertion that arbitrary tracked targets are correct
+for this application. Preserve policy and allowlist bytes.
+
+This repair does not attest package installation, wheel resolution, source
+execution, producer/E/public qualification, capabilities, SAT or general CWE
+absence. Source revision labels for fresh affected checks name the new exact
+commit. Existing source-file digests exclude pyproject metadata and unchanged
+name/version package inventories remain byte-equivalent; disclose this scope
+instead of relabeling old receipts as fresh new-revision executions.
