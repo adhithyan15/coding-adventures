@@ -53,7 +53,9 @@ size limits and changing input metadata.
 
 [VER35cu](../specs/VER35cu-pin-before-readable-open.md) strengthens the shared
 reader: pin a leaf with O_PATH, require regular type and one link, then read-open
-only that exact inode through the held current-process procfs FD directory.
+only that exact inode through the held `/proc/self/fd` directory. Follow only
+the fixed trusted kernel `self` directory magic link, avoiding numeric PID
+namespace assumptions; `fd` and every input ancestor/leaf remain no-follow.
 Check the pin/read identity and descriptor stability and close every FD on
 failure. A nonblocking readable open before fstat can already invoke a device;
 it is not a safe type probe. Directory ancestors remain no-follow; leaf helper

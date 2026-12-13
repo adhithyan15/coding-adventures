@@ -109,7 +109,7 @@ class PinnedInputsTests(unittest.TestCase):
         replacement.write_bytes(b"replacement bytes")
         with candidate._open_directory(self.root) as root, self.assertRaises(candidate.CandidateError), candidate._pin_regular(root, "input") as (pin, expected):
             os.replace(replacement, self.path)
-            with candidate._open_directory(Path("/proc")/str(os.getpid())/"fd") as proc, candidate._read_pinned(proc, pin, expected):
+            with candidate._open_proc_fds() as proc, candidate._read_pinned(proc, pin, expected):
                 self.fail("changed pinned metadata cannot reach reader")
         self.assertEqual(self.path.read_bytes(), b"replacement bytes")
 
@@ -121,9 +121,10 @@ class PinnedInputsTests(unittest.TestCase):
         with self.opening(), patch.object(candidate.os, "read", side_effect=OSError("private_marker")), self.assertRaises(candidate.CandidateError) as error:
             candidate._read_identity(self.path, 1024)
         self.assertNotIn("private_marker", str(error.exception))
-        for phase in ("pin", "proc", "read"):
+        for phase in ("pin", "proc", "self", "fd", "read"):
             def fail(path, flags, _kwargs, phase=phase):
                 if (phase == "pin" and flags & os.O_PATH or phase == "proc" and str(path) == "proc"
+                        or phase in ("self", "fd") and str(path) == phase
                         or phase == "read" and not flags & (os.O_PATH | os.O_DIRECTORY)):
                     raise OSError("private_marker")
             with self.subTest(phase=phase), self.opening(fail), self.assertRaises(candidate.CandidateError):
@@ -144,6 +145,17 @@ class PinnedInputsTests(unittest.TestCase):
             os.close(directory)
         with candidate._open_regular(self.path) as descriptor, patch.object(candidate.os, "read", return_value=b"x"*1025), self.assertRaisesRegex(candidate.CandidateError, "byte limit"):
             candidate._read_descriptor(descriptor, 1024)
+
+    def test_fixed_proc_self_never_uses_numeric_pid_or_an_ordinary_path_fallback(self):
+        with self.opening() as opened, patch.object(candidate.os, "getpid", side_effect=AssertionError("no numeric PID assumption")):
+            self.assertEqual(candidate._read_identity(self.path, 1024, collect=True)[1], self.raw)
+        self_opens = [row for row in opened if row[1] == "self"]
+        fd_opens = [row for row in opened if row[1] == "fd"]
+        self.assertEqual(len(self_opens), 1)
+        self.assertEqual(len(fd_opens), 1)
+        self.assertTrue(self_opens[0][2] & os.O_DIRECTORY)
+        self.assertFalse(self_opens[0][2] & os.O_NOFOLLOW)
+        self.assertTrue(fd_opens[0][2] & os.O_NOFOLLOW)
 
     def test_private_leaf_pin_rejects_scope_widening_names_before_open(self):
         with candidate._open_directory(self.root) as root:

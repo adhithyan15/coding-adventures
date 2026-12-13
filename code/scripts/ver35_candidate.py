@@ -146,6 +146,25 @@ def _pin_regular(directory, name):
 
 
 @contextmanager
+def _open_proc_fds():
+    """Follow only fixed kernel self, avoiding numeric PID-namespace guesses."""
+    with _open_directory("/proc") as proc:
+        current = directory = None
+        try:
+            # This fixed trusted procfs magic link is deliberately followed.
+            # All input ancestors and the resulting fd directory stay no-follow.
+            flags = os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC
+            current = os.open("self", flags, dir_fd=proc)
+            directory = os.open("fd", flags | os.O_NOFOLLOW, dir_fd=current)
+            yield directory
+        finally:
+            if directory is not None:
+                os.close(directory)
+            if current is not None:
+                os.close(current)
+
+
+@contextmanager
 def _read_pinned(proc, pin, expected):
     """Follow only the held current-process procfs FD link, then verify inode.
 
@@ -175,9 +194,7 @@ def _open_regular(path):
         raise CandidateError("input must name a regular file")
     # The outer held-directory context converts OS failures and closes owned
     # descriptors, including failures raised inside the consumer's read.
-    with _open_directory(path.parent) as directory, _pin_regular(directory, path.name) as (pin, expected), _open_directory(
-        Path("/proc") / str(os.getpid()) / "fd"
-    ) as proc, _read_pinned(proc, pin, expected) as descriptor:
+    with _open_directory(path.parent) as directory, _pin_regular(directory, path.name) as (pin, expected), _open_proc_fds() as proc, _read_pinned(proc, pin, expected) as descriptor:
         yield descriptor
 
 
