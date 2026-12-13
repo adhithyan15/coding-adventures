@@ -464,9 +464,30 @@ impl<B: ObjectBackend> VerifiedCas<B> {
 /// An opaque map that never replaces an addressed object. Bytes are cloned
 /// on the way in and on the way out, so no caller aliasing can move stored
 /// bytes (the aliasing audit the Dart lane's review caught).
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct MemoryBackend {
     objects: std::cell::RefCell<std::collections::HashMap<Digest, Vec<u8>>>,
+}
+
+impl std::fmt::Debug for MemoryBackend {
+    /// Reports the object count, never payload bytes: a derived `Debug`
+    /// would dump every stored value into any diagnostic log line.
+    /// Unreachable-by-proof defensive arm: the map is private and no
+    /// method formats `self` while borrowed, so the borrow below cannot
+    /// fail from outside; `try_borrow` keeps even a future reentrant
+    /// caller fail-closed instead of panicking.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.objects.try_borrow() {
+            Ok(objects) => f
+                .debug_struct("MemoryBackend")
+                .field("objects", &objects.len())
+                .finish(),
+            Err(_) => f
+                .debug_struct("MemoryBackend")
+                .field("objects", &"<borrowed>")
+                .finish(),
+        }
+    }
 }
 
 impl MemoryBackend {
@@ -519,8 +540,11 @@ impl Drop for ScopedTemp {
 /// serializes concurrent same-address writers with first-publish-winning
 /// bytes. Same-address writers always carry identical bytes (the address
 /// derives from content), so the race is unobservable except under hash
-/// collision, which the spec assumes away. Symlinks anywhere on the object
-/// path refuse loudly.
+/// collision, which the spec assumes away. Symlinks at the object and
+/// namespace positions refuse loudly; parent components above the root are
+/// traversed, never verified, so a planted intermediate symlink redirects
+/// within hex-named files only (and the facade re-hash rejects wrong bytes
+/// as corrupt).
 ///
 /// Deployment requirement: restrict store-root writes to the owner. Every
 /// residual check-then-act window needs directory-write access to exploit.
@@ -709,8 +733,9 @@ impl ObjectBackend for FileBackend {
             return Ok(existing);
         }
         for _ in 0..STAGE_ATTEMPTS {
-            let staged = namespace.join(format!(".pending-{}", self.counter.get() + 1));
-            self.counter.set(self.counter.get() + 1);
+            let next = self.counter.get().wrapping_add(1);
+            self.counter.set(next);
+            let staged = namespace.join(format!(".pending-{next}"));
             let mut options = fs::OpenOptions::new();
             options.write(true).create_new(true);
             let mut staged_file = match options.open(&staged) {

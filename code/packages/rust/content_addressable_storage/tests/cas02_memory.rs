@@ -25,6 +25,20 @@ fn address(bytes: &[u8]) -> Digest {
 }
 
 #[test]
+fn debug_format_leaks_no_payload() {
+    let backend = MemoryBackend::new();
+    let payload = b"topsecret-payload".to_vec();
+    let at = address(b"secret");
+    backend.put_if_absent(&at, &payload).unwrap();
+    let rendered = format!("{backend:?}");
+    assert!(
+        !rendered.contains("topsecret"),
+        "no payload bytes: {rendered}"
+    );
+    assert!(rendered.contains("objects"), "still identifies: {rendered}");
+}
+
+#[test]
 fn absent_reads_are_none() {
     let backend = MemoryBackend::new();
     assert_eq!(backend.read(&address(b"x")).unwrap(), None);
