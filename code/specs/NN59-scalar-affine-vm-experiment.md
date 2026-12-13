@@ -688,11 +688,14 @@ capability and checks their bytes, limits, digests, and schemas.
 The adapter publishes the receipt through one deterministic, exclusive
 staging handle named `.nn59-private-stage-<first-16-hex-of-payload-SHA256>.tmp`
 inside the already-created destination directory. It creates that exact name
-with exclusive-create semantics, and uses the returned handle directly
-without resolving or following a caller-controlled path. It writes the complete
-bounded receipt, closes it, reads it back and compares the bytes, then performs
-one same-filesystem atomic no-replace hard-link/create operation from that
-owned staging handle to
+with exclusive-create semantics in the pinned, exclusively controlled
+destination directory. Ownership begins at that successful exclusive create:
+the private adapter retains a sealed owner token and the opened directory
+handle across stream close, along with the stage entry's file identity. It
+writes the complete bounded receipt, closes it, reads the stage back through
+the pinned directory handle and compares the bytes, then performs one
+same-filesystem atomic no-replace hard-link/create operation relative to that
+same pinned directory handle from the owned staging entry to
 `run_receipt.json`. This atomic link is the publication linearization point:
 before it succeeds, no successful receipt exists; after it succeeds, the
 complete receipt is accepted. The implementation uses no random name, ambient
@@ -702,35 +705,57 @@ overwritten, nor removed. If the backend cannot create the staging file or
 perform the atomic no-replace link on the same filesystem, the CLI fails
 closed without a receipt.
 
-Only the private adapter can discard its own successfully created unpublished
-staging handle, and only while it still owns that handle. This is one bounded
-cleanup operation on that exact private handle, not a general path-delete
-capability. Before the link commits, any write, close, readback, digest,
-validation, link, or cleanup failure returns failure and no successful receipt
-is present; an owned stage that cannot be discarded may remain as one private
-auxiliary file in the incomplete attempt. After the link commits, cleanup of
-the staging handle is best-effort and cannot invalidate or remove the accepted
-receipt. If that cleanup fails, the command reports the completed publication
-as successful and emits a bounded cleanup diagnostic; at most one private
-auxiliary stage can remain. The ten logical payload files remain the public
-artifact set, with at most this one private auxiliary handle. Before the link,
-the staging bytes replace the not-yet-published receipt bytes in the aggregate
-budget; after the link, the receipt and staging names reference the same file,
-not two payload copies. Thus peak payload contents stay within 102,400 bytes
-for a run, excluding filesystem metadata. A later cleanup failure makes no
-power-fail durability claim.
+The staging directory entry remains private and is never a public payload,
+even after the link creates a second name for the same inode. Before the link
+commits, failure cleanup may discard only the unpublished private stage alias.
+After the link commits, the receipt name and private stage alias share an
+inode: postcommit cleanup may release only the owned private alias and must
+never unlink, truncate, or otherwise mutate `run_receipt.json` or that shared
+inode's contents. This owner-only alias release is the one narrowly scoped
+`fs:delete` action; the capability taxonomy's delete target is limited to
+this deterministic stage name under the pinned new run directory, not a
+general `delete(path)` service.
 
-The narrow adapter grants bounded reads, exclusive creation and writes beneath
-the selected new run root, readback of newly created payloads, and the one
-atomic no-replace publication operation. It grants no overwrite, sibling
-access, general path deletion, directory listing, or unrestricted filesystem
-operation. The only discard authority is the private adapter operation over
-the exact stage handle it created before publication; it rejects a symlink,
-foreign inode, or handle not recorded as created by this invocation. Inference
-output uses the
-same deterministic staging, no-replace commit, and owned-handle cleanup
-semantics. If the selected backend cannot provide these operations, the CLI
-fails before training or publishing inference output.
+The created run directory is exclusively owned by this invocation and is not
+shared with concurrent untrusted writers. The pinned directory handle prevents
+replacement of the parent path from redirecting publication. The adapter
+records stage identity and checks it before alias release, but identity-check
+then unlink is not an atomic proof against another process with the same
+authority replacing the stage directory entry between those operations.
+Therefore same-authority concurrent mutation is outside the namespace trust
+assumption. If ownership, the pinned parent, or the entry identity is uncertain,
+the adapter retains the possible orphan and emits a bounded diagnostic; it
+never removes a foreign entry. Before the link commits, any write, close,
+readback, digest, validation, link, or owner-confirmed cleanup failure returns
+failure and no successful receipt is present; an owned stage that cannot be
+discarded may remain as one private auxiliary file in the incomplete attempt.
+After the link commits, cleanup of the private alias is best-effort and cannot
+invalidate or remove the accepted receipt. If that cleanup fails, the command
+reports the completed publication as successful and emits a bounded cleanup
+diagnostic; at most one private auxiliary stage alias can remain. The ten
+logical payload files remain the public artifact set, with at most this one
+private auxiliary alias. Before the link, staging bytes replace the
+not-yet-published receipt bytes in the aggregate budget; after the link, both
+names refer to one inode, not two payload copies. Thus peak payload contents
+stay within 102,400 bytes for a run, excluding filesystem metadata. A later
+cleanup failure makes no power-fail durability claim.
+
+The manifest uses the existing filesystem taxonomy with exact mode-specific
+read targets, create/write targets for each allowlisted new payload name,
+readback targets for those newly created payloads, create/write/readback for
+the deterministic private stage name, and `fs:delete` scoped only to that
+stage entry under the exclusively created destination. The final receipt or
+inference result target is create-only. No overwrite, sibling access, broad
+wildcard filesystem service, directory listing, or general path deletion is
+granted. The taxonomy has no distinct `link` action, and current generated
+capability tooling does not bind this atomic no-replace and owned-alias
+operation to a generated consumer interface. Until that gap is implemented
+and validated, the manifest is only a scoped taxonomy declaration and is not
+evidence of a completed VER00 generated-interface or enforcement
+qualification. Inference output uses the same deterministic staging,
+no-replace commit, and owned-handle cleanup semantics. If the selected
+backend cannot provide these operations, the CLI fails before training or
+publishing inference output.
 
 Any output create, write, close, readback, digest, validation, or publication
 operation fails before the linearization point, the process returns failure
@@ -831,7 +856,8 @@ The application package must provide:
   collision/foreign-stage ownership/precommit link failure/postcommit cleanup
   failure, proving the linearization-point behavior, no success receipt before
   commit, no receipt deletion or false failure after commit, no stage overwrite,
-  and no existing run overwrite;
+  correct shared-inode alias semantics, pinned-parent/namespace assumptions,
+  owner-confirmed cleanup, and no existing run overwrite;
 - recording/denying capability tests for the three mode-specific read
   allowlists, literal context ingestion with no file read, exact bundle and
   inference-input reads, and rejection of sibling/extra files; readback of
