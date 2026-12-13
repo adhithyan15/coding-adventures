@@ -4,8 +4,6 @@ category: CI & GitHub Actions
 
 # A CI guard must pass with only its declared dependencies
 
-TODO: what went wrong, what the fix was, and what to do differently. Replace this line.
-
 The NN62 normalization guard passed in the shared development Python environment
 but imported `yaml` while required metadata installed only `jsonschema==4.26.0`.
 An isolated environment without system site packages reproduced the missing
