@@ -278,3 +278,13 @@ Return only local diagnostic identity/digest decisions: status `LOCAL_DEVELOPMEN
 complete semantic capsule and exact source/test bytes determine reuse. No new
 trainer, dataset, descriptor, output asset, capability grant, HTTP binding or
 public producer/release/Forme/source/SAT/CWE/platform claim is added.
+
+The existing lifecycle JSON profile has128-byte generic strings and depth6;
+measured literal CLI context tokens require2905 bytes and the observed capsule
+nests parameter maps at depth7. Reusing that profile refused the positive plan
+before capture. This is an integration/profile refusal, not a numeric mutant.
+The second unit alone therefore uses a separate bounded JSON front end: the
+existing strict numeric/duplicate-key hooks, canonical ASCII bytes, pre-decode
+nesting at most8, at most32 fields per object,128-byte keys and4096-byte string
+values. Exact record/path/tool/command/array cardinality checks still narrow each
+field afterward. The first unit and lifecycle parser limits stay unchanged.
