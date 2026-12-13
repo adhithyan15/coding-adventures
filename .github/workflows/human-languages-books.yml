@@ -1,340 +1,66 @@
-# Build every Human Languages LaTeX book in one job. Relevant pull requests
-# retain one complete publication bundle as a build artifact; main-branch
-# builds publish that same bundle as a stable download catalog on GitHub Pages
-# AND cut a dated GitHub Release with every book's PDF attached, so a reader
-# can grab a stable, versioned snapshot instead of only the always-current
-# Pages catalog. Every pull request receives one stable gate result, while
-# unrelated changes skip the expensive all-books build after a small
-# change-detection job.
-#
-# Each language track under code/learning/human-languages/<lang>/book/
-# contains authored XeLaTeX fragments and chapters (see HL00 spec). This
-# workflow projects every registered entrypoint into an isolated compile tree,
-# installs TeX once, and compiles the books sequentially.
-
-name: Human Languages Books
-
+# PRIVATE UNEXECUTED proposal; do not install on main or treat as hosted proof.
+# Source: a3375bbf3bfa53c13e6843440cc949aa37ad0a73, Books blob 34b11b9683d1ce226f782b94b24e239c361a8d3a.
+name: Books no-op acceptance fixture
 on:
-  push:
-    branches: [main]
-    paths:
-      - "code/learning/human-languages/**"
-      - "code/packages/typescript/human-language-data/**"
-      - "code/scripts/build_human_language_book_catalog.py"
-      - "code/scripts/check_human_language_book_publication.py"
-      - "code/scripts/scan_latex_log_warnings.py"
-      # The compile gate and its hardening. These were absent from this list,
-      # which meant a pull request editing the script that compiles every book
-      # never ran it — the books gate went green on the strength of nothing.
-      - "code/scripts/check-book-compile.sh"
-      - "code/scripts/book_native_sandbox.py"
-      - "code/scripts/book_svg_policy.py"
-      - "code/scripts/check_books_action_pins.py"
-      - "code/scripts/config/books-action-pins.json"
-      - "code/scripts/tests/test_books_action_pins.py"
-      - "code/scripts/tests/test_book_svg_policy.py"
-      - "code/scripts/tests/test_book_native_sandbox.py"
-      - "code/scripts/tests/verify-book-native-isolation.py"
-      - "code/scripts/check_book_tree_hygiene.py"
-      - "code/scripts/latexmk-safe.rc"
-      - "code/scripts/tests/test_build_human_language_book_catalog.py"
-      - "code/scripts/tests/test_human_language_book_publication.py"
-      - "code/scripts/tests/test_check_book_tree_hygiene.py"
-      - "code/scripts/tests/test-check-book-compile-guards.sh"
-      - "code/scripts/tests/test-check-book-compile-bash-compat.sh"
-      - "code/scripts/tests/verify-book-tex-read-policy.py"
-      - "code/scripts/tests/test_scan_latex_log_warnings.py"
-      - ".github/workflows/human-languages-books.yml"
-  pull_request:
-    branches: [main]
   workflow_dispatch:
+    inputs:
+      case:
+        description: Fixed reviewed fixture case
+        required: true
+        type: choice
+        default: true-control
+        options:
+          - true-control
+          - false-control
+          - producer-uppercase-false
+          - producer-missing
+          - producer-whitespace
+          - producer-expression-shell-data
+          - transport-redacted
+          - worker-build-failure
+          - worker-bash-skipped
+          - false-inconsistent-build
+          - verifier-failed
+          - cancel-before-gate
+          - cancel-during-verifier
 
 permissions:
   contents: read
-
 concurrency:
-  group: human-languages-books-${{ github.ref }}
-  # A run on main always finishes, so main's state is always known; a
-  # newer push queues behind it (GitHub keeps only the newest waiting).
-  # Pull requests and other branches still cancel superseded runs.
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  group: books-noop-fixture-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   detect:
-    name: Detect human-language book changes
+    name: Fixture detector output and canonical validation
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       books: ${{ steps.changes.outputs.books }}
     steps:
-      # This job runs on EVERY pull-request push, because the `Human Languages
-      # Books gate` it feeds is a required check, and it only ever asks git
-      # about commits and trees (`git diff --name-only`, `git ls-tree`,
-      # `git ls-files`) -- it never reads file contents. So it does not need
-      # the whole repository on disk: history is still complete (the PR diff
-      # needs both SHAs and their merge base), but blobs are skipped
-      # (`filter: blob:none`) and only `.github` is checked out. That took the
-      # checkout from minutes to seconds. `git ls-files` still lists every
-      # tracked path (skip-worktree entries stay in the index), and the repo is
-      # public, so git can fetch any blob it unexpectedly needs without the
-      # credentials that persist-credentials: false removes. If this job ever
-      # starts reading file contents, drop the filter and sparse-checkout.
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-          filter: blob:none
-          sparse-checkout: |
-            .github
-
       - name: Detect relevant paths
         id: changes
         shell: bash
         env:
-          EVENT_NAME: ${{ github.event_name }}
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          FIXTURE_CASE: ${{ inputs.case }}
         run: |
           set -euo pipefail
-
-          # The Markdown shard directories are append-only history. The old
-          # generated monolith caught a dropped shard only because it went
-          # stale; after removing that merge hot spot, preserve the same
-          # fail-closed deletion signal directly from Git's PR diff.
-          if [ "$EVENT_NAME" = "pull_request" ]; then
-            if [[ ! "$PR_BASE_SHA" =~ ^[0-9a-f]{40}$ ]] || \
-               [[ ! "$PR_HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then
-              echo "::error::Pull-request base or head SHA is invalid."
-              exit 1
-            fi
-            # Disable rename detection so moving a history shard is treated as
-            # one deletion plus one addition and cannot hide removed history.
-            # This list must name one glob per append-only entry in
-            # `DOC_SHARD_PLANS`. Mutable planning documents deliberately permit
-            # owner moves and removals while their aggregate guard stays strict.
-            # `doc-shard.test.ts` pins that, because the list is hand-kept and
-            # had already drifted: Hindi carried 72 committed shards and a plan
-            # entry while no glob covered it, so a PR deleting its whole history
-            # would have passed this gate.
-            doc_shard_globs=(
-              'code/learning/human-languages/BACKLOG.d/*.md'
-              'code/learning/human-languages/hindi/CHANGELOG.d/*.md'
-              'code/learning/human-languages/malayalam/CHANGELOG.d/*.md'
-              'code/learning/human-languages/japanese/CHANGELOG.d/*.md'
-              'code/learning/human-languages/bengali/CHANGELOG.d/*.md'
-              'code/learning/human-languages/gujarati/CHANGELOG.d/*.md'
-              'code/learning/human-languages/kannada/CHANGELOG.d/*.md'
-              'code/learning/human-languages/marathi/CHANGELOG.d/*.md'
-              'code/learning/human-languages/marwadi/CHANGELOG.d/*.md'
-              'code/learning/human-languages/punjabi/CHANGELOG.d/*.md'
-              'code/learning/human-languages/sanskrit/CHANGELOG.d/*.md'
-              'code/learning/human-languages/tamil/CHANGELOG.d/*.md'
-              'code/learning/human-languages/telugu/CHANGELOG.d/*.md'
-              'code/learning/human-languages/urdu/CHANGELOG.d/*.md'
-              'code/learning/human-languages/arabic/CHANGELOG.d/*.md'
-              'code/learning/human-languages/chinese/CHANGELOG.d/*.md'
-              'code/learning/human-languages/french/CHANGELOG.d/*.md'
-              'code/learning/human-languages/german/CHANGELOG.d/*.md'
-              'code/learning/human-languages/italian/CHANGELOG.d/*.md'
-              'code/learning/human-languages/latin/CHANGELOG.d/*.md'
-              'code/learning/human-languages/persian/CHANGELOG.d/*.md'
-              'code/learning/human-languages/portuguese/CHANGELOG.d/*.md'
-              'code/learning/human-languages/russian/CHANGELOG.d/*.md'
-              'code/learning/human-languages/spanish/CHANGELOG.d/*.md'
-              'code/packages/typescript/human-language-data/CHANGELOG.d/*.md'
-              'code/programs/typescript/language-ladder/CHANGELOG.d/*.md'
-              'code/packages/rust/lang-aot/CHANGELOG.d/*.md'
-              'code/packages/rust/algol-iir-compiler/CHANGELOG.d/*.md'
-              'code/specs/data/adj-facts-stdlib/CHANGELOG.d/*.md'
-              'code/packages/rust/mermaid-parser/CHANGELOG.d/*.md'
-              'code/packages/rust/wasm-conformance/CHANGELOG.d/*.md'
-              'code/packages/rust/diagram-ir/CHANGELOG.d/*.md'
-              'code/packages/rust/diagram-to-paint/CHANGELOG.d/*.md'
-              'code/packages/rust/spice-netlist-parser/CHANGELOG.d/*.md'
-              'code/packages/rust/venture-browser-core/CHANGELOG.d/*.md'
-              'code/packages/rust/oauth-broker/CHANGELOG.d/*.md'
-              'code/packages/rust/mosaic-package-artifact-builder/CHANGELOG.d/*.md'
-              'code/packages/rust/mosaic-emit-compose/CHANGELOG.d/*.md'
-              'code/packages/rust/mosaic-emit-flutter/CHANGELOG.d/*.md'
-              'code/packages/rust/mosaic-emit-xaml/CHANGELOG.d/*.md'
-              'code/packages/rust/mosaic-emit-swiftui/CHANGELOG.d/*.md'
-              'code/packages/rust/mosaic-emit-html/CHANGELOG.d/*.md'
-              'code/packages/rust/mosaic-app-bindings/CHANGELOG.d/*.md'
-              'code/packages/rust/html-parser/CHANGELOG.d/*.md'
-              'code/programs/mosaic/engram-app/CHANGELOG.d/*.md'
-              'code/programs/mosaic/journal-app/CHANGELOG.d/*.md'
-              'code/sites/products/CHANGELOG.d/*.md'
-              'code/sites/landing-page/CHANGELOG.d/*.md'
-              'code/sites/blog/CHANGELOG.d/*.md'
-              'CHANGELOG.d/*.md'
-            )
-            # The migration PR must replace the one provisional Script Ductus
-            # fragment while establishing its strict plan. The migration base is
-            # uniquely identified by still tracking the old monolith; every later
-            # base does not, so it gets the deletion gate. The decision comes from
-            # the immutable base tree and cannot be disabled by refactoring code in
-            # the PR head.
-            ductus_monolith='code/packages/typescript/script-ductus/CHANGELOG.md'
-            if ! git ls-tree -r --name-only "$PR_BASE_SHA" -- "$ductus_monolith" \
-              | grep -Fxq "$ductus_monolith"; then
-              doc_shard_globs+=('code/packages/typescript/script-ductus/CHANGELOG.d/*.md')
-            fi
-            deleted_doc_shards=$(git diff --no-renames --diff-filter=D --name-only \
-              "$PR_BASE_SHA...$PR_HEAD_SHA" -- \
-              "${doc_shard_globs[@]}")
-            if [ -n "$deleted_doc_shards" ]; then
-              echo "::error::Markdown history shards are append-only; restore these deleted files:"
-              printf '%s\n' "$deleted_doc_shards"
-              exit 1
-            fi
-          fi
-
-          # These paths are render targets, not repository content. Refuse a
-          # future merge that accidentally recreates any shared hot spot.
-          # One path per entry in `DOC_SHARD_PLANS`, pinned by
-          # `doc-shard.test.ts`. This list had drifted the same way the
-          # deletion globs had: Hindi was a plan with no entry here, so its
-          # aggregate could have been re-tracked without failing anything.
-          tracked_doc_monoliths=$(git ls-files -- \
-            code/learning/human-languages/BACKLOG.md \
-            code/learning/human-languages/hindi/CHANGELOG.md \
-            code/learning/human-languages/malayalam/CHANGELOG.md \
-            code/learning/human-languages/japanese/CHANGELOG.md \
-            code/learning/human-languages/bengali/CHANGELOG.md \
-            code/learning/human-languages/gujarati/CHANGELOG.md \
-            code/learning/human-languages/kannada/CHANGELOG.md \
-            code/learning/human-languages/marathi/CHANGELOG.md \
-            code/learning/human-languages/marwadi/CHANGELOG.md \
-            code/learning/human-languages/punjabi/CHANGELOG.md \
-            code/learning/human-languages/sanskrit/CHANGELOG.md \
-            code/learning/human-languages/tamil/CHANGELOG.md \
-            code/learning/human-languages/telugu/CHANGELOG.md \
-            code/learning/human-languages/urdu/CHANGELOG.md \
-            code/learning/human-languages/arabic/CHANGELOG.md \
-            code/learning/human-languages/chinese/CHANGELOG.md \
-            code/learning/human-languages/french/CHANGELOG.md \
-            code/learning/human-languages/german/CHANGELOG.md \
-            code/learning/human-languages/italian/CHANGELOG.md \
-            code/learning/human-languages/latin/CHANGELOG.md \
-            code/learning/human-languages/persian/CHANGELOG.md \
-            code/learning/human-languages/portuguese/CHANGELOG.md \
-            code/learning/human-languages/russian/CHANGELOG.md \
-            code/learning/human-languages/spanish/CHANGELOG.md \
-            code/learning/human-languages/bengali/roadmap.md \
-            code/learning/human-languages/bengali/session-map.md \
-            code/learning/human-languages/gujarati/roadmap.md \
-            code/learning/human-languages/gujarati/session-map.md \
-            code/learning/human-languages/hindi/roadmap.md \
-            code/learning/human-languages/hindi/session-map.md \
-            code/learning/human-languages/kannada/roadmap.md \
-            code/learning/human-languages/kannada/session-map.md \
-            code/learning/human-languages/malayalam/roadmap.md \
-            code/learning/human-languages/malayalam/session-map.md \
-            code/learning/human-languages/marathi/roadmap.md \
-            code/learning/human-languages/marathi/session-map.md \
-            code/learning/human-languages/marwadi/roadmap.md \
-            code/learning/human-languages/marwadi/session-map.md \
-            code/learning/human-languages/punjabi/roadmap.md \
-            code/learning/human-languages/punjabi/session-map.md \
-            code/learning/human-languages/sanskrit/roadmap.md \
-            code/learning/human-languages/sanskrit/session-map.md \
-            code/learning/human-languages/tamil/roadmap.md \
-            code/learning/human-languages/tamil/session-map.md \
-            code/learning/human-languages/telugu/roadmap.md \
-            code/learning/human-languages/telugu/session-map.md \
-            code/learning/human-languages/urdu/roadmap.md \
-            code/learning/human-languages/urdu/session-map.md \
-            code/packages/typescript/human-language-data/CHANGELOG.md \
-            code/packages/typescript/script-ductus/CHANGELOG.md \
-            code/programs/typescript/language-ladder/CHANGELOG.md \
-            code/packages/rust/lang-aot/CHANGELOG.md \
-            code/packages/rust/algol-iir-compiler/CHANGELOG.md \
-            code/specs/data/adj-facts-stdlib/CHANGELOG.md \
-            code/packages/rust/mermaid-parser/CHANGELOG.md \
-            code/packages/rust/wasm-conformance/CHANGELOG.md \
-            code/packages/rust/diagram-ir/CHANGELOG.md \
-            code/packages/rust/diagram-to-paint/CHANGELOG.md \
-            code/packages/rust/spice-netlist-parser/CHANGELOG.md \
-            code/packages/rust/venture-browser-core/CHANGELOG.md \
-            code/packages/rust/oauth-broker/CHANGELOG.md \
-            code/packages/rust/mosaic-package-artifact-builder/CHANGELOG.md \
-            code/packages/rust/mosaic-emit-compose/CHANGELOG.md \
-            code/packages/rust/mosaic-emit-flutter/CHANGELOG.md \
-            code/packages/rust/mosaic-emit-xaml/CHANGELOG.md \
-            code/packages/rust/mosaic-emit-swiftui/CHANGELOG.md \
-            code/packages/rust/mosaic-emit-html/CHANGELOG.md \
-            code/packages/rust/mosaic-app-bindings/CHANGELOG.md \
-            code/packages/rust/html-parser/CHANGELOG.md \
-            code/programs/mosaic/engram-app/CHANGELOG.md \
-            code/programs/mosaic/journal-app/CHANGELOG.md \
-            code/sites/products/CHANGELOG.md \
-            code/sites/landing-page/CHANGELOG.md \
-            code/sites/blog/CHANGELOG.md \
-            CHANGELOG.md)
-          if [ -n "$tracked_doc_monoliths" ]; then
-            echo "::error::Generated Markdown aggregates must remain untracked:"
-            printf '%s\n' "$tracked_doc_monoliths"
-            exit 1
-          fi
-
-          tracked_book_roots=$(git ls-files -- \
-            'code/learning/human-languages/*/book/book.tex')
-          if [ -n "$tracked_book_roots" ]; then
-            echo "::error::Generated book entrypoints must remain isolated compile inputs:"
-            printf '%s\n' "$tracked_book_roots"
-            exit 1
-          fi
-
-          if [ "$EVENT_NAME" != "pull_request" ]; then
-            echo "books=true" >> "$GITHUB_OUTPUT"
-            echo "A non-pull-request run always builds the publication bundle."
-            exit 0
-          fi
-
-          set +e
-          git diff --quiet "$PR_BASE_SHA...$PR_HEAD_SHA" -- \
-            code/learning/human-languages \
-            code/packages/typescript/human-language-data \
-            code/programs/typescript/language-ladder/CHANGELOG.d \
-            code/scripts/build_human_language_book_catalog.py \
-            code/scripts/check_human_language_book_publication.py \
-            code/scripts/scan_latex_log_warnings.py \
-            code/scripts/check-book-compile.sh \
-            code/scripts/book_native_sandbox.py \
-            code/scripts/book_svg_policy.py \
-            code/scripts/check_books_action_pins.py \
-            code/scripts/config/books-action-pins.json \
-            code/scripts/tests/test_books_action_pins.py \
-            code/scripts/tests/test_book_svg_policy.py \
-            code/scripts/tests/test_book_native_sandbox.py \
-            code/scripts/tests/verify-book-native-isolation.py \
-            code/scripts/check_book_tree_hygiene.py \
-            code/scripts/latexmk-safe.rc \
-            code/scripts/tests/test_build_human_language_book_catalog.py \
-            code/scripts/tests/test_human_language_book_publication.py \
-            code/scripts/tests/test_check_book_tree_hygiene.py \
-            code/scripts/tests/test-check-book-compile-guards.sh \
-            code/scripts/tests/test-check-book-compile-bash-compat.sh \
-            code/scripts/tests/verify-book-tex-read-policy.py \
-            code/scripts/tests/test_scan_latex_log_warnings.py \
-            .github/workflows/human-languages-books.yml
-          diff_status=$?
-          set -e
-
-          case "$diff_status" in
-            0)
-              echo "books=false" >> "$GITHUB_OUTPUT"
-              echo "No human-language book inputs changed; the all-books build will be skipped."
-              ;;
-            1)
-              echo "books=true" >> "$GITHUB_OUTPUT"
-              echo "Human-language book inputs changed; the all-books build is required."
-              ;;
-            *)
-              echo "::error::git diff failed with status $diff_status."
-              exit "$diff_status"
-              ;;
+          # Choice validation is enforced here even for non-UI dispatch clients.
+          case "$FIXTURE_CASE" in
+            true-control|false-control|producer-uppercase-false|producer-missing|producer-whitespace|producer-expression-shell-data|transport-redacted|worker-build-failure|worker-bash-skipped|false-inconsistent-build|verifier-failed|cancel-before-gate|cancel-during-verifier) ;;
+            *) echo "::error::Unknown fixture case."; exit 64 ;;
           esac
+          value=true
+          case "$FIXTURE_CASE" in
+            false-control|false-inconsistent-build) value=false ;;
+            producer-uppercase-false) value=FALSE ;;
+            producer-missing) echo "Fixture intentionally emits no books producer output."; exit 0 ;;
+            producer-whitespace) value='false ' ;;
+            # Adjacent single-quoted segments construct the expression-looking
+            # bytes as DATA. The YAML contains no real expression opener here.
+            producer-expression-shell-data) value='$''{{ false }}$(exit 0)' ;;
+          esac
+          printf 'books=%s\n' "$value" >> "$GITHUB_OUTPUT"
 
       - name: Validate canonical book change output
         shell: bash
@@ -347,777 +73,67 @@ jobs:
             *) echo "::error::Book change detection did not produce canonical true or false."; exit 1 ;;
           esac
 
-  # Exercise the compile driver and pinned Python shard reader on both Unix
-  # platforms. The Bash fixtures stub TeX and use the existing static book-root
-  # seam, so this job catches compatibility and FIFO regressions before the
-  # costly all-books build.
-  bash_compat:
-    name: Compile driver Bash compatibility (${{ matrix.os }})
-    needs: detect
-    if: needs.detect.outputs.books == 'true'
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
-        with:
-          python-version: '3.13.17'
-      - name: Test with the system Bash
+
+      - name: Request native omission of public canonical output
+        if: inputs.case == 'transport-redacted'
         shell: bash
-        run: bash code/scripts/tests/test-check-book-compile-bash-compat.sh
-      - name: Test Unix shard boundary
-        run: python3 code/learning/human-languages/data/scripts/test_sharded_ledger.py -v
+        run: |
+          # Public fixed literal only. Successful masking/omission is not assumed.
+          printf '%s\n' '::add-mask::true'
 
-  # Junctions need no symlink privilege on Windows. Keep the shard writer's
-  # handle-relative escape tests in the same required gate as the Unix symlink
-  # fixtures, so a platform-only regression cannot hide behind green books.
+  build:
+    name: Fixture build result only
+    needs: detect
+    if: needs.detect.outputs.books == 'true' || inputs.case == 'false-inconsistent-build'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Produce bounded fixture worker result
+        shell: bash
+        env:
+          FIXTURE_CASE: ${{ inputs.case }}
+        run: |
+          set -euo pipefail
+          if [ "$FIXTURE_CASE" = 'worker-build-failure' ]; then
+            echo "::error::Intentional fixture build worker failure."
+            exit 1
+          fi
+          echo "Fixture worker completed; no production workload was run."
+
+  bash_compat:
+    name: Fixture bash_compat result only
+    needs: detect
+    if: needs.detect.outputs.books == 'true' && inputs.case != 'worker-bash-skipped'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Produce bounded fixture worker result
+        shell: bash
+        env:
+          FIXTURE_CASE: ${{ inputs.case }}
+        run: |
+          set -euo pipefail
+          echo "Fixture worker completed; no production workload was run."
+
   windows_shard_boundary:
-    name: Python shard boundary (windows-latest)
+    name: Fixture windows_shard_boundary result only
     needs: detect
     if: needs.detect.outputs.books == 'true'
-    runs-on: windows-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
-        with:
-          python-version: '3.13.17'
-      - name: Test Windows junction and handle-relative shard safety
-        run: python code/learning/human-languages/data/scripts/test_sharded_ledger.py -v
-
-  # Building and publishing are two jobs, not one, because they need opposite
-  # things from the token.
-  #
-  # This job executes pull-request-controlled code by design and at length: an
-  # `npm ci`, a TypeScript build, seven `node dist/*.js` checks, and XeLaTeX
-  # over twenty-three books of repository content. It used to do all of that
-  # holding `contents: write`, on a `pull_request` trigger — so on any
-  # same-repository branch (which is how nearly every change reaches this repo)
-  # a contributor's code ran next to a write-scoped token, and
-  # `actions/checkout`'s default `persist-credentials: true` had left that token
-  # on disk in `.git/config`, inside the workspace latexmk `cd`s into.
-  #
-  # Hardening the latexmk call while leaving that arrangement in place would fix
-  # one door in a room with no walls. So: this job gets `contents: read` and no
-  # persisted credentials, and hands its output to `publish` as an artifact.
-  build:
-    name: Build all human-language books
-    needs: detect
-    if: ${{ needs.detect.outputs.books == 'true' }}
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
+    timeout-minutes: 5
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          # Do not leave a usable credential in `.git/config` for the steps
-          # below to find. Nothing in this job talks to the API or pushes.
-          persist-credentials: false
-
-      # FIRST, before Node, before TeX, before anything reads repository content
-      # as code. `latexmk` reads `latexmkrc` / `.latexmkrc` from its working
-      # directory and `eval`s it as Perl, and its working directory during the
-      # build below is `<track>/book` — repository content. Every invocation in
-      # this repository passes `-norc` so that directory is never consulted, but
-      # a flag only protects the call sites somebody remembered to type it at.
-      # This is the second control: the payload must not be in the tree at all.
-      #
-      # Its own tests run first, for the same reason the warning scanner's do —
-      # a silently broken gate is worse than no gate.
-      - name: Test the book-tree hygiene lint
+      - name: Produce bounded fixture worker result
+        shell: bash
         env:
-          # The symlink cases skip themselves on a filesystem that cannot create
-          # links. That is right on Windows and a silent hole here: nothing else
-          # asserts the probe SUCCEEDED, so a runner image that broke it would
-          # stop exercising the security tests while the step stayed green —
-          # "compiled 0, skipped 1, failed 0" wearing a different hat, in the
-          # very pull request that removes the original. With this set, a skip
-          # is a failure.
-          REQUIRE_SYMLINK_TESTS: "1"
+          FIXTURE_CASE: ${{ inputs.case }}
         run: |
           set -euo pipefail
-          python3 -m unittest discover -s code/scripts/tests \
-            -p 'test_check_book_tree_hygiene.py' -v
-
-      - name: Reject any latexmkrc or symlink under a book directory
-        run: |
-          set -euo pipefail
-          python3 code/scripts/check_book_tree_hygiene.py \
-            --book-root code/learning/human-languages
-
-      - name: Verify reviewed Books action identities
-        run: |
-          set -euo pipefail
-          python3 code/scripts/tests/test_books_action_pins.py
-          python3 code/scripts/check_books_action_pins.py
-
-      - name: Set up Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        with:
-          node-version: "22.23.5"
-
-      # The log scanner is what enforces the books' zero-warning claim, so it is
-      # tested before anything expensive runs: a silently broken gate is worse
-      # than no gate, and finding that out after a 20-book XeLaTeX build wastes
-      # twenty minutes. No dependencies beyond the runner's stock python3.
-      - name: Test the LaTeX warning scanner
-        run: |
-          set -euo pipefail
-          python3 -m unittest discover -s code/scripts/tests \
-            -p 'test_scan_latex_log_warnings.py' -v
-
-      # The catalog builder writes the index.html and catalog.json that main
-      # pushes publish to GitHub Pages, so it is the other piece of this
-      # workflow whose breakage reaches readers. Same reasoning as above: test
-      # it before the 20-book build, not after.
-      #
-      # This is a second step rather than a widened `-p` on the step above
-      # because `unittest discover` takes exactly ONE pattern, and no glob
-      # matches these two files without also sweeping in the unrelated
-      # test_build_tool_conformance_* and test_build_adj_* suites. Separate
-      # named steps also keep the failure legible — the red step name says
-      # which suite broke without anyone opening the log.
-      - name: Test the book catalog builder
-        run: |
-          set -euo pipefail
-          python3 -m unittest discover -s code/scripts/tests \
-            -p 'test_build_human_language_book_catalog.py' -v
-
-      - name: Test replay-safe book publication decisions
-        run: |
-          set -euo pipefail
-          python3 -m unittest discover -s code/scripts/tests \
-            -p 'test_human_language_book_publication.py' -v
-
-      # The Unicode grid generator merges committed handwriting evidence and
-      # later script extensions back into Telugu, Kannada, and Malayalam. Run
-      # its idempotence suite before book generation so an unsafe rewrite cannot
-      # silently reopen already closed provenance work.
-      - name: Test the Dravidian syllabary generator
-        run: |
-          set -euo pipefail
-          python3 code/learning/human-languages/data/scripts/test_generate_syllabary.py -v
-
-      # Legacy authoring/report scripts now write canonical shards directly.
-      # Keep their no-follow, root-confinement, and identity checks executable
-      # in CI so a later helper cleanup cannot reopen an out-of-tree write.
-      - name: Test the Python shard boundary
-        run: |
-          set -euo pipefail
-          python3 code/learning/human-languages/data/scripts/test_sharded_ledger.py -v
-
-      - name: Build curriculum gap report
-        working-directory: code/packages/typescript/human-language-data
-        run: |
-          (cd ../pixel-container && npm ci --omit=dev --ignore-scripts)
-          (cd ../paint-instructions && npm ci --omit=dev --ignore-scripts)
-          (cd ../paint-vm && npm ci --omit=dev --ignore-scripts)
-          (cd ../paint-vm-svg && npm ci --omit=dev --ignore-scripts)
-          # `--ignore-scripts` to match the four sibling installs above. This one
-          # was the odd one out, so a dependency's `postinstall` ran arbitrary
-          # code on a pull-request runner. This package declares only `build`
-          # (`tsc`) — no `prepare`, `preinstall` or `postinstall` — so nothing of
-          # its own is skipped by the flag.
-          npm ci --ignore-scripts
-          npm run build
-          # Class-A/B SVGs are generated views of canonical curriculum data.
-          # A stale vector must fail before it reaches rsvg or XeLaTeX.
-          npm run check:figures
-          npm run check:books
-          # Progress is derived on demand from the registry, curriculum maps,
-          # lessons, and book manifest. This check keeps the 23 retired tracked
-          # cards absent while exercising every in-memory per-language row.
-          npm run check:progress
-          # Gentle-ramp debt is derived from canonical curriculum sources. This
-          # read-only compatibility check exercises every track and rejects any
-          # resurrection of the retired generated snapshot tree.
-          npm run check:gentle-snapshots
-          # The per-language modality shards (core/lesson-modality/*.json) are
-          # derived from the lessons and let the complete book, the app, and the future
-          # dictation-friendly driving edition be filtered out of one source. A stale
-          # manifest is not cosmetic: a lesson that gained a paradigm table would still
-          # read `drivable: true`, and the driving edition would tell somebody at 70mph
-          # to look at a chart. Regenerate with `npm run generate:modality`.
-          npm run check:modality
-          # The narration export is committed like the generated .tex, and drifts the
-          # same way: someone edits a lesson and forgets to re-run the exporter. The
-          # consequence is worse here, though — a stale .tex looks wrong to whoever
-          # opens the book, while a stale script has a voice assistant confidently
-          # teaching a lesson that no longer exists, to someone driving who cannot
-          # check. Byte-for-byte, before anything expensive runs.
-          npm run check:narration
-          # HL21: every sharded ledger is checked here, in one of two directions.
-          #
-          # The spine, all chapter/curriculum ledgers, and book-generation are
-          # shard-only. Language Ladder folds its browser values at build time;
-          # Node and Python consumers use the same canonical directories. This
-          # check parses and rebuilds every shard set and fails if a bad merge
-          # resurrects a tracked aggregate that readers would silently ignore.
-          # Japanese, Perso-Arabic, and Urdu-Nastaliq are also shard-only;
-          # Script Ductus folds its bounded browser module at build time.
-          npm run check:shards
-          # HL35: static mutation evidence is one file per script owner, so a
-          # new glyph never refreshes one shared whole-inventory digest.
-          npm run check:script-owner-evidence
-          # HL22/HL24: BACKLOG.d/ and CHANGELOG.d/ are the source of truth for
-          # the Markdown histories human-languages authors touch.
-          # Their generated monoliths are deliberately untracked; this validates
-          # shard shape/order and any optional local rendered view. The detect
-          # job separately forbids shard deletion and tracked render targets.
-          npm run check:doc-shards
-          # HL-C419: `roots:` is the cousins join key and the join is exact
-          # string equality, so `stare-latin` and `latin-stare` split one
-          # cousin panel into two of one item each. The corpus carries 191 such
-          # splits today, pinned in a baseline that may only SHRINK; this fails
-          # on a new one, and also on a baseline entry that no longer splits, so
-          # the file cannot go stale while the normalisation PR is still owed.
-          npm run check:root-slug-splits
-          # HL20 §6b: every artifact `<track>/assessment.json` promises must be a
-          # file that is there. Thirteen tracks named 351 mocks, rubrics, answer
-          # keys and task-shape inventories that do not exist, and every gate was
-          # green, because the loader checked that `answerKey` was a non-empty
-          # string and nothing checked that the string led anywhere.
-          #
-          # This step runs HERE, in the job triggered by
-          # code/learning/human-languages/**, and not only as a vitest case,
-          # because the build tool's diff detection maps changed files to
-          # PACKAGES: an edit to a track's assessment.json touches no package
-          # directory, so the package's own suite would never be rebuilt and the
-          # gate would go dark on exactly the change it exists to catch. The
-          # vitest case in tests/assessment-artifacts.test.ts remains, and covers
-          # the other direction — a change to the checker itself.
-          #
-          # `--check` prints its measurement on success as well as failure, so a
-          # green run says a number and cannot be confused with a step that was
-          # skipped.
-          npm run check:assessment-artifacts
-          mkdir -p "$GITHUB_WORKSPACE/dist/human-languages/books"
-          npm run --silent report -- --format json \
-            > "$GITHUB_WORKSPACE/dist/human-languages/books/curriculum-gaps.json"
-          npm run --silent report -- --format text \
-            > "$GITHUB_WORKSPACE/dist/human-languages/books/curriculum-gaps.txt"
-          cat "$GITHUB_WORKSPACE/dist/human-languages/books/curriculum-gaps.txt"
-
-      # Keep one shared XeLaTeX toolchain for the one all-books job, but avoid
-      # installing TeX Live's unrelated documentation, music, science, CJK,
-      # and publishing collections. texlive-xetex pulls the LaTeX base,
-      # recommended, and extra layers used by every preamble. The Arabic
-      # collection supplies bidi.sty for Arabic, Persian, and Urdu; every
-      # non-Latin book font is vendored under human-languages/_fonts. The
-      # recommended font collection supplies Hyperref's Zapf Dingbats metric.
-      #
-      # The ~180 MB of .deb archives behind that install are cached between
-      # runs (#17191). A mirror serving them at ~150 KB/s turned the download
-      # alone into twenty minutes, longer than the install step's whole budget,
-      # and no retry can fix a mirror that is slow rather than stalled. With
-      # the cache, apt downloads only what changed since the last run.
-      #
-      # The key names the runner image, so a new image starts a new entry; the
-      # restore falls back to the newest earlier entry, whose archives are
-      # mostly still current. Nothing restored is trusted as is: the apt
-      # wrapper seeds apt only with archives whose hash matches the signed
-      # index (see "a verified .deb cache" in it), so a stale or foreign entry
-      # costs a download, never an install of the wrong bytes.
-      - name: Name the TeX archive cache
-        id: tex-debs-key
-        run: echo "key=tex-debs-${ImageOS:-unknown}-${ImageVersion:-unknown}-v1" >> "$GITHUB_OUTPUT"
-
-      # Bounded and non-fatal, like everything about this cache: a restore
-      # that hangs or fails costs a download, never the job.
-      - name: Restore cached TeX archives
-        id: tex-debs
-        timeout-minutes: 5
-        continue-on-error: true
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: ~/.cache/tex-debs
-          key: ${{ steps.tex-debs-key.outputs.key }}
-          restore-keys: |
-            tex-debs-
-
-      - name: Install focused TeX toolchain
-        id: tex-install
-        timeout-minutes: 20  # apt can stall on a mirror; fail fast, not at 6h (#12163)
-        env:
-          # apt-install.sh retries a stalled `update` and `install` up to three
-          # times each, capping every attempt at APT_UPDATE_TIMEOUT /
-          # APT_INSTALL_TIMEOUT seconds (+15s kill grace) with 10s then 20s of
-          # backoff. Its defaults (120 / 600) are sized for the largest install
-          # anywhere; here three 600s install attempts alone outlast this
-          # step's 20 minutes, so a trickling mirror used up the step before
-          # the retry could reach a healthy one (#17184, #17186). Worst case
-          # with these values, every attempt stalling:
-          #   update  3 x (60 + 15)  + 30 =  255s   (normally 2-15s)
-          #   listing 1 x (30 + 15)       =   45s   (normally ~1s; cache only)
-          #   install 3 x (270 + 15) + 30 =  885s   (normally ~120s; ~60s cached)
-          #   total                        = 1185s  < 1200s
-          # The seeding itself (one index lookup, hash and copy per cached
-          # archive) and the refill copy are uncapped but take seconds; that
-          # is what the remaining 15s covers.
-          APT_UPDATE_TIMEOUT: "60"
-          APT_LIST_TIMEOUT: "30"
-          APT_INSTALL_TIMEOUT: "270"
-        run: |
-          setup_started_at=$(date +%s)
-          # Keep bidi.sty in the same distro-managed TeX installation. A newer
-          # CTAN bidi can require array/LaTeX macros absent from this TeX base.
-          APT_DEB_CACHE="$HOME/.cache/tex-debs" \
-            bash code/scripts/ci/apt-install.sh --no-install-recommends \
-            bubblewrap fontconfig latexmk lmodern poppler-utils texlive-fonts-recommended \
-            librsvg2-bin texlive-lang-arabic texlive-xetex
-
-          # An image that deletes archives after install leaves nothing to keep,
-          # and saving an empty path is an error rather than a no-op.
-          if compgen -G "$HOME/.cache/tex-debs/*.deb" > /dev/null; then
-            echo "cacheable=true" >> "$GITHUB_OUTPUT"
+          if [ "$FIXTURE_CASE" = 'cancel-before-gate' ]; then
+            echo "FIXTURE_BEFORE_GATE_WORKER_BARRIER_ENTER"
+            sleep 30
+            echo "FIXTURE_BEFORE_GATE_WORKER_BARRIER_EXIT"
           fi
-
-          setup_seconds=$(($(date +%s) - setup_started_at))
-          echo "TeX toolchain setup completed in ${setup_seconds}s"
-          echo "TeX toolchain setup: ${setup_seconds}s" >> "$GITHUB_STEP_SUMMARY"
-
-      # Saved right after a successful install, not at the end of the job, so
-      # a later book failure does not throw away a download that succeeded.
-      # Only on a miss: an exact hit already holds this image's archives.
-      - name: Save TeX archives for the next run
-        timeout-minutes: 5
-        continue-on-error: true
-        if: >-
-          steps.tex-debs.outputs.cache-hit != 'true' &&
-          steps.tex-install.outputs.cacheable == 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: ~/.cache/tex-debs
-          key: ${{ steps.tex-debs-key.outputs.key }}
-
-      - name: Verify focused TeX toolchain and bidi package
-        run: |
-          set -euo pipefail
-
-          for executable in bwrap xelatex latexmk kpsewhich fc-match rsvg-convert pdftotext; do
-            command -v "$executable"
-          done
-
-          for package in texlive-latex-base texlive-lang-arabic texlive-xetex; do
-            package_status=$(dpkg-query -W -f='${db:Status-Status}' "$package" 2>/dev/null) || package_status=missing
-            if [ "$package_status" != installed ]; then
-              echo "::error::Required TeX package $package is not installed ($package_status)."
-              exit 1
-            fi
-            dpkg-query -W -f='${binary:Package} ${Version}\n' "$package"
-          done
-
-          for tex_asset in \
-            book.cls fontspec.sty graphicx.sty newunicodechar.sty xcolor.sty \
-            tcolorbox.sty booktabs.sty longtable.sty tabularx.sty array.sty \
-            hyperref.sty titlesec.sty polyglossia.sty bidi.sty pzdr.tfm; do
-            asset_path=$(kpsewhich "$tex_asset")
-            test -n "$asset_path"
-            test -f "$asset_path"
-            test -r "$asset_path"
-            echo "$tex_asset -> $asset_path"
-          done
-
-          bidi_path=$(kpsewhich bidi.sty)
-          bidi_owner=$(dpkg-query -S "$bidi_path" 2>/dev/null) || bidi_owner=unmanaged
-          case "$bidi_owner" in
-            texlive-lang-arabic:*) ;;
-            *) echo "::error::bidi.sty must resolve to the installed texlive-lang-arabic package: $bidi_path"; exit 1 ;;
-          esac
-
-          latin_modern_path=$(fc-match -f '%{file}\n' 'Latin Modern Roman' | head -n 1)
-          test -f "$latin_modern_path"
-          echo "Latin Modern Roman -> $latin_modern_path"
-
-      # The SVG-to-PDF conversion that used to live here is gone. It is not
-      # skipped — `check-book-compile.sh` does it, per track, immediately before
-      # compiling that track. Keeping a second copy here was not merely
-      # duplicated work: this one derived its output path as `${svg%.svg}.pdf`
-      # and wrote to it unchecked, so a committed `figures/diagram.pdf` symlink
-      # made `rsvg-convert` open an arbitrary runner-writable path for writing.
-      # The script guards exactly that case with an `[ -L ]` test and always
-      # did. Deleting the unguarded copy is the fix.
-
-      # Exercise the compile script's hostile-input guards against real hostile
-      # input, on the one machine in the loop that can create a symlink.
-      #
-      # These guards refuse a symlinked `book.pdf` and, through the static
-      # legacy-discovery seam, keep an unselected `book/` directory out of the
-      # manifest. Both were argued correct by
-      # reading them; neither had been watched refusing anything. The authoring
-      # box cannot create a native symlink without elevation, so the test skips
-      # there and runs here — which is the right way round, since here is where
-      # the guards actually matter.
-      - name: Exercise the compile script's guards
-        env:
-          # Same reasoning as the lint step above: on the one machine in the loop
-          # that can create a symlink, failing to do so must be loud.
-          REQUIRE_SYMLINK_TESTS: "1"
-        run: |
-          set -euo pipefail
-          bash code/scripts/tests/test-check-book-compile-guards.sh
-
-      # A readable sentinel must reach the permissive control PDF and be refused
-      # by the real driver. An exit status alone cannot prove openin policy.
-      - name: Verify native TeX read policy and bidi layout
-        run: python3 code/scripts/tests/verify-book-tex-read-policy.py
-
-      - name: Verify native Books filesystem isolation
-        run: |
-          set -euo pipefail
-          python3 code/scripts/tests/test_book_native_sandbox.py
-          python3 code/scripts/tests/test_book_svg_policy.py
-          python3 code/scripts/tests/verify-book-native-isolation.py
-
-      # Re-run the book-tree hygiene lint immediately before the compile, as well
-      # as at the top of the job.
-      #
-      # The first run is early so a hit fails fast and cheap. But between it and
-      # this point the job runs `npm ci`, a TypeScript build and seven `node`
-      # checks — all pull-request-controlled, all able to write a `latexmkrc`
-      # into a book directory after the early check has passed. A control that
-      # can be invalidated by the code running between it and the thing it
-      # protects is a time-of-check/time-of-use gap. Checking again here, one
-      # step before latexmk runs, closes it for a few milliseconds of `os.walk`.
-      - name: Re-check book-tree hygiene immediately before compiling
-        run: |
-          set -euo pipefail
-          python3 code/scripts/check_book_tree_hygiene.py \
-            --book-root code/learning/human-languages
-
-      # Compile every book through `check-book-compile.sh`, the same script a
-      # human runs locally — not through a second, parallel `latexmk` command
-      # line maintained here.
-      #
-      # That distinction is the entire point of this step. This job used to
-      # inline its own invocation:
-      #
-      #     latexmk -xelatex -interaction=nonstopmode -halt-on-error book.tex
-      #
-      # with no `-norc`, so `<track>/book/latexmkrc` — repository content, added
-      # by any pull request — was read and `eval`ed as Perl before a line of TeX
-      # was parsed, and with TeX Live's *restricted* shell escape rather than
-      # none. Both risks were closed in `check-book-compile.sh`,
-      # `build-books-locally.sh`, `verify-human-languages.sh` and every track's
-      # `book/build.sh` at the time, and in this file at no time. The hardening
-      # was present everywhere except the one place that compiles the books at
-      # scale, because it was added call site by call site and nobody swept.
-      #
-      # Copying the flags here would fix today and re-open the same gap the next
-      # time the local script learns something. Calling the script means there is
-      # one invocation in the repository and CI cannot drift from it.
-      #
-      # `--strict` is what makes this a gate rather than a report: without it the
-      # script SKIPS any track whose figures it cannot convert and exits 0, so a
-      # runner missing `rsvg-convert` would produce "compiled 0, skipped 1,
-      # failed 0" and a green check having verified nothing. With it, "I could
-      # not verify this" is a failure that names the missing dependency.
-      # `librsvg2-bin` is installed above, so the converter is present here and
-      # `--strict` should never have cause to fire — which is exactly the state
-      # in which you want it armed.
-      #
-      # `--manifest` records the book directories this run actually compiled, so
-      # the collection step below publishes those and only those. See its own
-      # comment for why re-deriving the list with `find` is not the same
-      # question.
-      - name: Build every book
-        run: |
-          set -euo pipefail
-          bash code/scripts/check-book-compile.sh --strict \
-            --manifest="$RUNNER_TEMP/compiled-books.txt"
-
-      # Prove the hardening was in effect, rather than trusting that the flags
-      # were typed. XeTeX announces its shell-escape state in every book.log:
-      #
-      #   " restricted \write18 enabled."   TeX Live's default -- what this job
-      #                                     ran with before the fix
-      #   "\write18 enabled."               fully unrestricted
-      #   (no line at all)                  disabled, which is what we require
-      #
-      # So the logs the build just wrote are direct evidence. If a future change
-      # drops `-r latexmk-safe.rc`, moves the rc, or hits the older-latexmk quirk
-      # where `-xelatex` overwrites `$pdflatex` and the rc's `$xelatex` is never
-      # consulted, this step goes red with the offending file named — none of
-      # which any amount of reading the YAML would catch.
-      #
-      # Driven by the manifest, for the same reason the collection step is. An
-      # earlier version re-found the logs with `find -path '*/book/book.log'`
-      # and compared a COUNT against the manifest, which is weaker in two ways:
-      # `-path` matches at any depth, so a committed decoy log pads the count and
-      # can mask a real one that dropped out; and a count is not an identity
-      # check, so "same number of logs" was standing in for "the logs of the
-      # books we actually built". Iterating the manifest makes the count
-      # comparison unnecessary — every compiled book is visited by name, and a
-      # missing log is a hard failure rather than a smaller number.
-      - name: Verify shell escape was disabled for every book
-        run: |
-          set -euo pipefail
-          offenders=0
-          checked=0
-          while IFS= read -r book_dir; do
-            [ -n "$book_dir" ] || continue
-            log="$book_dir/book.log"
-            # `-L` before `-f`, because `-f` follows the link and would happily
-            # read an attacker-chosen file that says nothing about this build.
-            # Same reasoning the collect step already gives for `book.pdf`: the
-            # steps should not have to trust each other. The compile refuses a
-            # book directory containing any symlink, so reaching this is a bug
-            # rather than an expected input — which is exactly when a redundant
-            # check earns its place.
-            if [ -L "$log" ]; then
-              echo "::error::$log is a symlink; refusing to read shell-escape state through it."
-              exit 1
-            fi
-            if [ ! -f "$log" ]; then
-              echo "::error::$log is missing, so shell-escape state cannot be verified for a book that compiled."
-              exit 1
-            fi
-            checked=$((checked + 1))
-            if grep -q 'write18 enabled' "$log"; then
-              echo "::error::$log reports shell escape ENABLED; latexmk-safe.rc was not in effect."
-              grep -n 'write18' "$log" | head -3
-              offenders=$((offenders + 1))
-            fi
-          done < "$RUNNER_TEMP/compiled-books.txt"
-
-          # A manifest with no entries means the compile verified nothing, which
-          # --strict should already have caught. Belt and braces, because this is
-          # the step that certifies the security property.
-          test "$checked" -gt 0
-          test "$offenders" -eq 0
-          echo "Shell escape disabled in all $checked book.log file(s)"
-
-      # Collect the PDFs the compile produced. Separate from the compile so a
-      # packaging mistake here can never be mistaken for a LaTeX failure there,
-      # and vice versa.
-      #
-      # The list comes from the compile's own manifest, NOT from a fresh
-      # `find -type d -name book`. Those are different questions with different
-      # answers: `check-book-compile.sh` admits only tracks whose projected
-      # entrypoints it actually compiled, while a `find` would hand this loop a
-      # `<track>/book/book.pdf` that no compile ever touched. A pull request adding nothing but
-      # `code/learning/human-languages/anything/book/book.pdf` would then have an
-      # attacker-authored file uploaded as a build artifact and, on `main`,
-      # published to Pages and attached to the Release as though it were a book.
-      # Reading the manifest means only what was compiled can be published.
-      - name: Collect book PDFs
-        run: |
-          set -euo pipefail
-          output_dir="dist/human-languages/books"
-          mkdir -p "$output_dir"
-          book_count=0
-
-          while IFS= read -r book_dir; do
-            [ -n "$book_dir" ] || continue
-            language=$(basename "$(dirname "$book_dir")")
-            # `cp` follows symlinks, so without this a committed
-            # `book.pdf -> ../../../../.git/config` would copy the link's target
-            # into a downloadable artifact. The compile refuses such a book
-            # already; this is the same check on the consuming side, because the
-            # two steps should not have to trust each other.
-            if [ -L "$book_dir/book.pdf" ]; then
-              echo "::error::$book_dir/book.pdf is a symlink; refusing to publish it."
-              exit 1
-            fi
-            if [ ! -s "$book_dir/book.pdf" ]; then
-              echo "::error::$book_dir/book.pdf is missing or empty although the compile reported success."
-              exit 1
-            fi
-            cp "$book_dir/book.pdf" "$output_dir/$language.pdf"
-            book_count=$((book_count + 1))
-          done < "$RUNNER_TEMP/compiled-books.txt"
-
-          test "$book_count" -gt 0
-          echo "Collected $book_count human-language books"
-
-      # `latexmk -halt-on-error` stops on hard TeX errors but is perfectly happy
-      # with a log full of warnings, so every track's "zero overfull boxes, zero
-      # missing glyphs" claim was prose and nothing else. These two steps turn it
-      # into a contract by reading each book.log the loop above left behind.
-      #
-      # The gate is baselined, not absolute. A track fails only when it EXCEEDS
-      # the counts recorded in core/latex-warning-baseline.json; a track with no
-      # recorded baseline is measured and reported but never failed. Baselines
-      # ship unseeded on purpose — real numbers need a real XeLaTeX run, so the
-      # scanner prints the counts it actually measured into the job summary for
-      # a human to paste back into the baseline file. See HL06's "warning gate".
-      - name: Scan book logs for LaTeX warnings
-        run: |
-          set -euo pipefail
-          python3 code/scripts/scan_latex_log_warnings.py \
-            --book-root code/learning/human-languages \
-            --baseline code/learning/human-languages/core/latex-warning-baseline.json \
-            --summary "$GITHUB_STEP_SUMMARY" \
-            --github-annotations \
-            --json dist/human-languages/books/latex-warnings.json
-
-      - name: Build download catalog
-        run: |
-          python code/scripts/build_human_language_book_catalog.py \
-            --pdf-dir dist/human-languages/books \
-            --registry code/learning/human-languages/core/languages.json \
-            --output-dir dist/human-languages/books
-
-      - name: Verify publication bundle
-        run: |
-          test -s dist/human-languages/books/index.html
-          test -s dist/human-languages/books/catalog.json
-          test -s dist/human-languages/books/curriculum-gaps.json
-          test -s dist/human-languages/books/curriculum-gaps.txt
-          test -s dist/human-languages/books/latex-warnings.json
-          python -m json.tool dist/human-languages/books/curriculum-gaps.json >/dev/null
-          python -m json.tool dist/human-languages/books/latex-warnings.json >/dev/null
-          test -n "$(find dist/human-languages/books -maxdepth 1 -name '*.pdf' -print -quit)"
-
-      - name: Upload complete publication bundle
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: human-language-books
-          path: dist/human-languages/books
-          if-no-files-found: error
-          retention-days: 30
-
-  # The preflight may run repository code, but its token can only READ. It
-  # checks the exact built bytes against any existing immutable release and
-  # compares the current Books Pages source with this run's main commit before
-  # the write-token job can mutate either destination. A rerun of an older
-  # source fails closed instead of rolling the shared gh-pages branch back.
-  publication_preflight:
-    name: Check book publication ancestry and release integrity
-    needs: [detect, build, bash_compat, windows_shard_boundary]
-    if: >-
-      github.event_name == 'push' &&
-      github.ref == 'refs/heads/main' &&
-      needs.detect.outputs.books == 'true'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      actions: read
-    outputs:
-      pages: ${{ steps.check.outputs.pages }}
-      release: ${{ steps.check.outputs.release }}
-      tag: ${{ steps.check.outputs.tag }}
-      name: ${{ steps.check.outputs.name }}
-    steps:
-      - name: Checkout read-only preflight code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-          sparse-checkout: code/scripts
-
-      - name: Download the publication bundle
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: human-language-books
-          path: dist/human-languages/books
-
-      - name: Check ancestry and immutable release assets
-        id: check
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPOSITORY: ${{ github.repository }}
-          COMMIT_SHA: ${{ github.sha }}
-          RUN_NUMBER: ${{ github.run_number }}
-          RUN_ID: ${{ github.run_id }}
-        run: python3 code/scripts/check_human_language_book_publication.py
-
-  # The only job that holds a write-scoped token runs no repository code at
-  # all: it downloads the verified build bundle and hands it to publishing
-  # actions. Gated at the JOB level on a push to `main`, so pull requests never
-  # reach a `contents: write` token through this workflow.
-  #
-  # Note there is no `actions/checkout` here. `release-notes.md` is written from
-  # the artifact's own contents and `github.sha`, so the working copy of the
-  # repository — the thing a build turns into code — never enters this job.
-  publish:
-    name: Publish books to Pages and Releases
-    needs: [detect, build, bash_compat, windows_shard_boundary, publication_preflight]
-    if: >-
-      github.event_name == 'push' &&
-      github.ref == 'refs/heads/main' &&
-      needs.detect.outputs.books == 'true'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    concurrency:
-      group: gh-pages-deployment
-      cancel-in-progress: false
-      queue: max
-    steps:
-      - name: Download the publication bundle
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: human-language-books
-          path: dist/human-languages/books
-
-      - name: Verify the downloaded bundle
-        run: |
-          set -euo pipefail
-          test -s dist/human-languages/books/index.html
-          test -s dist/human-languages/books/catalog.json
-          test -n "$(find dist/human-languages/books -maxdepth 1 -name '*.pdf' -print -quit)"
-
-      # The release goes first. If GitHub refuses release creation, Pages does
-      # not move; if Pages later fails, a verified rerun skips the immutable
-      # release and retries only Pages.
-      - name: Build release notes
-        if: needs.publication_preflight.outputs.release == 'true'
-        env:
-          # Via `env:` rather than inlined into the script. These particular
-          # fields are not attacker-controlled, but interpolating `${{ }}`
-          # straight into a `run:` block is how script injection happens in
-          # Actions, and the habit is worth keeping even where this instance is
-          # safe.
-          COMMIT_SHA: ${{ github.sha }}
-          OWNER: ${{ github.repository_owner }}
-          REPOSITORY: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          {
-            echo "Snapshot of every Human Languages curriculum book, built from"
-            echo "commit ${COMMIT_SHA:0:7} on main."
-            echo
-            echo "## Books in this release"
-            for pdf in dist/human-languages/books/*.pdf; do
-              echo "- $(basename "$pdf" .pdf)"
-            done
-            echo
-            echo "Always-current catalog: https://${OWNER}.github.io/$(basename "$REPOSITORY")/human-languages/books/"
-          } > release-notes.md
-          cat release-notes.md
-
-      - name: Publish GitHub Release
-        if: needs.publication_preflight.outputs.release == 'true'
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
-        with:
-          tag_name: ${{ needs.publication_preflight.outputs.tag }}
-          name: ${{ needs.publication_preflight.outputs.name }}
-          target_commitish: ${{ github.sha }}
-          body_path: release-notes.md
-          make_latest: true
-          files: dist/human-languages/books/*.pdf
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Publish books to GitHub Pages
-        if: needs.publication_preflight.outputs.pages == 'true'
-        uses: peaceiris/actions-gh-pages@84c30a85c19949d7eee79c4ff27748b70285e453 # v4.1.0
-        with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: dist/human-languages/books
-          destination_dir: human-languages/books
-          keep_files: true
+          echo "Fixture worker completed; no production workload was run."
 
   books-gate:
     # Keep the required pull-request context distinct from the push context.
@@ -1141,18 +157,33 @@ jobs:
         needs.windows_shard_boundary.result == 'skipped'
       )
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Verify the required book work succeeded
         id: verify
         if: always()
         shell: bash
         env:
+          FIXTURE_CASE: ${{ inputs.case }}
           DETECT_RESULT: ${{ needs.detect.result }}
           BOOKS_RELEVANT: ${{ needs.detect.outputs.books }}
           BUILD_RESULT: ${{ needs.build.result }}
           BASH_COMPAT_RESULT: ${{ needs.bash_compat.result }}
           WINDOWS_SHARD_RESULT: ${{ needs.windows_shard_boundary.result }}
         run: |
+          # Fixture-only failure/barrier seam; original verifier body follows.
+          set -euo pipefail
+          case "$FIXTURE_CASE" in
+            verifier-failed)
+              echo "::error::Intentional fixture verifier failure before original body."
+              exit 1
+              ;;
+            cancel-during-verifier)
+              echo "FIXTURE_VERIFIER_BARRIER_ENTER"
+              sleep 30
+              echo "FIXTURE_VERIFIER_BARRIER_EXIT"
+              ;;
+          esac
           set -euo pipefail
           echo "detect=$DETECT_RESULT relevant=$BOOKS_RELEVANT build=$BUILD_RESULT bash_compat=$BASH_COMPAT_RESULT windows_shard=$WINDOWS_SHARD_RESULT"
 
