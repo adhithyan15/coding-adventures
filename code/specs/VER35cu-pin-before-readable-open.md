@@ -19,14 +19,18 @@ directory using O_PATH|NOFOLLOW|CLOEXEC; fstat must establish regular type and
 exactly one link BEFORE any readable leaf open. Pinning a device itself must
 not invoke a readable device operation. Reject symlinks/special/hardlinks then.
 
-Hold the trusted /proc/<current pid>/fd directory through the same no-follow
-directory walker. Read-open only the decimal pin descriptor relative to that
-held proc directory; following this specific kernel FD magic link is deliberate.
+Hold /proc through the no-follow directory walker, then follow only the fixed
+trusted kernel self directory magic link with O_DIRECTORY and open its fd
+directory without following links. This deliberate fixed procfs exception does
+not allow an input-controlled symlink or assume os.getpid matches the mount's
+PID namespace. Read-open only the decimal pin descriptor relative to that
+held self/fd directory; following this specific kernel FD magic link is deliberate.
 Use O_RDONLY|NONBLOCK|CLOEXEC and immediately compare the full existing descriptor
 stamp with the pinned inode. Keep pin/read/proc and the final input-parent
 directory descriptors held while reading; earlier ancestor descriptors close
 as the no-follow walk advances. Verify pin stability after use and close
-everything on every path.
+everything on every path. Missing self/fd or the required host-provided procfs
+premise must not produce a numeric-PID or ordinary-path fallback.
 No arbitrary proc path/leaf/source override enters the public API.
 
 Extract existing bounded regular-file/exact-one-link/size/chunk/hash/descriptor-
