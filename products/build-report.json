@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "pipeline": "coding-adventures-products",
   "reproducible": true,
-  "contentId": "sha256:72394c0c6fd9d27ba700cd71ce36ea2cbd6c20226916a050d789e8f2e4e3e0d7",
+  "contentId": "sha256:c033d3ea2824e9e28f98e61a436a078840c329c69815ca0a7e1b669f07ff0bce",
   "stages": [
     {
       "id": "source",
@@ -41,18 +41,18 @@
     },
     {
       "path": "factory/index.html",
-      "bytes": 58244,
-      "sha256": "38d4258e512ad4b1519ec34af4d2b4766ac87ba710f48f6a1abc600175438cab"
+      "bytes": 58371,
+      "sha256": "f34e49254e7804f17ff692228286d6b7000c57f3cced3e0ab012ec4571d06dc7"
     },
     {
       "path": "factory/lessons/index.html",
-      "bytes": 60253,
-      "sha256": "b398a316cb2389679e32c7eb203f2149aba937de864d93928098820ed82a716b"
+      "bytes": 61028,
+      "sha256": "b7200b5de48737d037d94c78c1fbbb8f16736adc44aa67b3a7593e08c7158b20"
     },
     {
       "path": "factory/now-building/index.html",
-      "bytes": 38251,
-      "sha256": "a1ebc96a0b53e424329fe51d3dda54f4a06942a9ca3a799a32ea4dac5daeed5c"
+      "bytes": 38333,
+      "sha256": "2ecea3d9838fa87a6f1d1a99a4d5bbba07181beaab7b4ce5f1ceba066bd75559"
     },
     {
       "path": "factory/playbook/index.html",
@@ -91,18 +91,18 @@
     },
     {
       "path": "products/build-tool/index.html",
-      "bytes": 15595,
-      "sha256": "de2cf482dcf177f80907034b4da87d51a2c84a862f1e1c5cef80cd0e8e6860aa"
+      "bytes": 15802,
+      "sha256": "47a0a64c2f81a884c4e41f4b420153e4a3b146dfa3084cc4a02dd434f42dab7c"
     },
     {
       "path": "products/capability-security/index.html",
-      "bytes": 21735,
-      "sha256": "cfe099dd7fe5704117e1332b6e964009ba873bdc60b9071b1d80920477ba01f7"
+      "bytes": 21507,
+      "sha256": "e56551c6cc1faeb731f76910a3162456096abd6d69781f3b4aa80a9f0785ca03"
     },
     {
       "path": "products/chief-of-staff/index.html",
-      "bytes": 17885,
-      "sha256": "963b326d75e5c0547704a81b90ab922f52b96d5be8783f3bd5df4b12c140633a"
+      "bytes": 17163,
+      "sha256": "e1c5a99b137e2571f6774882371915520cbd56f88644ace392d9c6a1f6cb18f1"
     },
     {
       "path": "products/cli-builder/docs/getting-started/index.html",
@@ -166,8 +166,8 @@
     },
     {
       "path": "products/documents/index.html",
-      "bytes": 24793,
-      "sha256": "521f65bf268f913097c04f4116488ea05befd5c2e9b8874c96e91d40dea61bdc"
+      "bytes": 24728,
+      "sha256": "2f82590cdaee7f63e5d30b31e7649c44aa97ec8fbea2b5cb44352cdbd372d567"
     },
     {
       "path": "products/engram/index.html",
@@ -241,8 +241,8 @@
     },
     {
       "path": "products/kiln/index.html",
-      "bytes": 15212,
-      "sha256": "d3417351faced62b722a9fd42ec22d45f8c67d87006cade0c14267199298dc5d"
+      "bytes": 15211,
+      "sha256": "aa8cdffcf42f81ef785c87aa54cb0902d1e95fa7c6895374087b730d87d2205c"
     },
     {
       "path": "products/lang-platform/docs/compiler-paths/index.html",
@@ -10816,8 +10816,8 @@
     },
     {
       "path": "products/twig/index.html",
-      "bytes": 22616,
-      "sha256": "5db75fbab03b7ac8bcd3b11bcdb6b86b313e2b3a2e02eada34ec85e4a9455cac"
+      "bytes": 22192,
+      "sha256": "a4ad2e719b138831c9be3fdabfece7faf1af78234c7397a9749f3e0cb417ba85"
     },
     {
       "path": "products/venture/index.html",
@@ -10826,8 +10826,8 @@
     },
     {
       "path": "products/warrant/index.html",
-      "bytes": 22304,
-      "sha256": "94d106a84d388dc1fac67bff259d46769c4f6c2582b354daa03d35f35b1dcdd2"
+      "bytes": 21823,
+      "sha256": "5d0095cbea7fbf5d8d252a54116c4679bdc9f12a717b51ca632a5cd0ab79374c"
     },
     {
       "path": "products/wasm-runtime/index.html",
