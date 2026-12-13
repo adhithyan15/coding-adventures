@@ -16,8 +16,12 @@
 //! exists to refuse.
 
 use coding_adventures_ca_assurance_report::hardware::{
-    check_hw_claims_at, read_regular, HwError, HwReport, PROPOSAL_PATH,
+    check_hw_claims_at, HwError, HwReport, PROPOSAL_PATH,
 };
+// `read_regular` is called directly only by the unix link tests (`mod links`); importing it
+// for every platform is an unused import on Windows, where clippy denies warnings.
+#[cfg(unix)]
+use coding_adventures_ca_assurance_report::hardware::read_regular;
 use coding_adventures_ca_assurance_report::hardware_receipts::{
     cross_check, parse_receipt, parse_row, plain_number, receipt_name_ok,
 };
