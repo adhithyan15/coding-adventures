@@ -1,0 +1,50 @@
+-- blake2b: HASH00 S1. Infallible shape (sha1.warrant pattern) with
+-- DEFAULT options pinned: 64-byte output, no key, no salt, no personal.
+-- The reference Hasher::new(opts) is fallible on bad opts, but opts
+-- validation is a constructor concern and out of scope here — bindings
+-- must pin default opts on both the driven operation and the one-shot,
+-- so the agreement claims hold for the fixed configuration every
+-- consumer uses. Parameterized outputs (digest_size) and keyed hashing
+-- are follow-up slices, not this spec. digest_chunks is DRIVEN
+-- (new/update*/digest, one step per chunk); oneshot is the export.
+-- Block size is 128 bytes. Digests from hashlib (default digest_size).
+warrant blake2b v1
+  op digest_chunks(chunks: List<Bytes>) -> Bytes<64>
+  op oneshot(data: Bytes) -> Bytes<64>
+
+  labels digest_chunks:
+    chunks public
+  labels oneshot:
+    data public
+  input digest_chunks.chunks:
+    hostile
+    ensures no_panic, terminates
+  input oneshot.data:
+    hostile
+    ensures no_panic, terminates
+  bound digest_chunks:
+    steps <= 200000
+  bound oneshot:
+    steps <= 200000
+
+  example empty_stream_is_the_empty_digest:
+    digest_chunks([]) == b"786a02f742015903c6c6fd852552d272912f4740e15847618a86e217f71f5419d25e1031afee585313896444934eb04b903a685b1448b755d56f701afe9be2ce"
+  -- Two-element drives: the example suite's catchers for the needy faults
+  -- (reorder/early-finish/reset are identity on shorter drives, so the
+  -- empty example alone cannot control them).
+  example two_chunks_absorb_in_order:
+    digest_chunks([b"00", b"01"]) == b"1c08798dc641aba9dee435e22519a4729a09b2bfe0ff00ef2dcd8ed6f8a07d15eaf4aee52bbf18ab5608a6190f70b90486c8a7d4873710b1115d3debbb4327b5"
+  -- A chunk split mid-block (100 + 100 zero bytes, crossing the 128-byte
+  -- boundary) and a full block plus one byte: the 3.1 bug class, pinned.
+  example split_block_absorbs:
+    digest_chunks([b"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", b"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"]) == b"ebf901427c25273fae72776171b82d3bae6fdd9a037b232d32f4f9ab81f3ea6b38fc8eb2f9be5b393cb3aef824a8087f5b685752d397ab58af969da8aae40f9b"
+  example full_block_then_one_byte_absorbs:
+    digest_chunks([b"0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", b"00"]) == b"a60edba343e7a6933c14d203d2e535f35e6deb6c8a4f8e624c1a6f6e2612860447cb4c37e5aa11bcf03b7c3eea7228eb8b998f922794f2d1b8f2dc63f03bd3fa"
+  example one_shot_pins_the_digest:
+    oneshot(b"0001") == b"1c08798dc641aba9dee435e22519a4729a09b2bfe0ff00ef2dcd8ed6f8a07d15eaf4aee52bbf18ab5608a6190f70b90486c8a7d4873710b1115d3debbb4327b5"
+  claim one_shot_agrees:
+    forall m: Bytes. digest_chunks([m]) == oneshot(m)
+  claim split_independent:
+    forall a: Bytes, b: Bytes. digest_chunks([a, b]) == digest_chunks([concat(a, b)])
+  claim any_two_way_split:
+    forall m: Bytes, k: Nat. digest_chunks([take(m, k), drop(m, k)]) == oneshot(m)

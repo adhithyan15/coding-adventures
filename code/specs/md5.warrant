@@ -1,0 +1,49 @@
+-- md5: HASH00 S1. Infallible shape (sha1.warrant pattern):
+-- digest_chunks is DRIVEN (Hasher::new/update*/sum, one step per
+-- chunk); sum is the one-shot export. Honesty note: MD5 is broken for
+-- collision resistance and this spec claims NOTHING about security —
+-- only determinism, chunking agreement, and split independence, which
+-- is all the repo's non-adversarial MD5 consumers (checksums, legacy
+-- interop) rely on. Do not add collision-claims here. Digests from
+-- hashlib.
+warrant md5 v1
+  op digest_chunks(chunks: List<Bytes>) -> Bytes<16>
+  op sum(data: Bytes) -> Bytes<16>
+
+  labels digest_chunks:
+    chunks public
+  labels sum:
+    data public
+  input digest_chunks.chunks:
+    hostile
+    ensures no_panic, terminates
+  input sum.data:
+    hostile
+    ensures no_panic, terminates
+  bound digest_chunks:
+    steps <= 200000
+  bound sum:
+    steps <= 200000
+
+  example empty_stream_is_the_empty_digest:
+    digest_chunks([]) == b"d41d8cd98f00b204e9800998ecf8427e"
+  -- Two-element drives: the example suite's catchers for the needy faults
+  -- (reorder/early-finish/reset are identity on shorter drives, so the
+  -- empty example alone cannot control them).
+  example two_chunks_absorb_in_order:
+    digest_chunks([b"00", b"01"]) == b"441077cc9e57554dd476bdfb8b8b8102"
+  -- A chunk split mid-block (32 + 33 zero bytes, crossing the 64-byte
+  -- boundary) and a full block plus one byte: the 3.1 bug class, pinned.
+  -- Both absorb 65 zero bytes, so both pin the same digest.
+  example split_block_absorbs:
+    digest_chunks([b"0000000000000000000000000000000000000000000000000000000000000000", b"000000000000000000000000000000000000000000000000000000000000000000"]) == b"1ef5e829303a139ce967440e0cdca10c"
+  example full_block_then_one_byte_absorbs:
+    digest_chunks([b"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", b"00"]) == b"1ef5e829303a139ce967440e0cdca10c"
+  example one_shot_pins_the_digest:
+    sum(b"0001") == b"441077cc9e57554dd476bdfb8b8b8102"
+  claim one_shot_agrees:
+    forall m: Bytes. digest_chunks([m]) == sum(m)
+  claim split_independent:
+    forall a: Bytes, b: Bytes. digest_chunks([a, b]) == digest_chunks([concat(a, b)])
+  claim any_two_way_split:
+    forall m: Bytes, k: Nat. digest_chunks([take(m, k), drop(m, k)]) == sum(m)

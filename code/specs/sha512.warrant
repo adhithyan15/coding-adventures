@@ -1,0 +1,47 @@
+-- sha512: HASH00 S1. Infallible shape (sha1.warrant pattern): the
+-- reference Hasher's update cannot fail; length limits live beyond any
+-- feasible input. digest_chunks is the DRIVEN operation (bindings
+-- execute it as Hasher::new/update*/sum512, one step per chunk);
+-- sum512 is the one-shot export it must agree with. Block size is 128
+-- bytes, so the boundary examples cross 128, not 64. Digests from
+-- hashlib.
+warrant sha512 v1
+  op digest_chunks(chunks: List<Bytes>) -> Bytes<64>
+  op sum512(data: Bytes) -> Bytes<64>
+
+  labels digest_chunks:
+    chunks public
+  labels sum512:
+    data public
+  input digest_chunks.chunks:
+    hostile
+    ensures no_panic, terminates
+  input sum512.data:
+    hostile
+    ensures no_panic, terminates
+  bound digest_chunks:
+    steps <= 200000
+  bound sum512:
+    steps <= 200000
+
+  example empty_stream_is_the_empty_digest:
+    digest_chunks([]) == b"cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e"
+  -- Two-element drives: the example suite's catchers for the needy faults
+  -- (reorder/early-finish/reset are identity on shorter drives, so the
+  -- empty example alone cannot control them).
+  example two_chunks_absorb_in_order:
+    digest_chunks([b"00", b"01"]) == b"80536c6170dd8626dc081af148d39ec2fd5d090cc578a76647e7903fd34bd02e4333ece57b0e24ff116f43429b6ff541834bd40ef0c8d3563acef5ed0fd254b8"
+  -- A chunk split mid-block (100 + 100 zero bytes, crossing the 128-byte
+  -- boundary) and a full block plus one byte: the 3.1 bug class, pinned.
+  example split_block_absorbs:
+    digest_chunks([b"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", b"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"]) == b"72686058f765941bfda046f7890a4b70d0c7a40a14baa73ebb1fdcd47cddc9072e5452f183b2f419b471c5b0c7d7ce074bf0b8ed004ebf418c7059737e6c093d"
+  example full_block_then_one_byte_absorbs:
+    digest_chunks([b"0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", b"00"]) == b"b1f542f68a48608ae53904fbe2105bd8f3e544941abb38ec9d24cb7a26f916ef94cfb431cce0c64077dc2934913130d78492914a5e9ffc52f311e68217caef15"
+  example one_shot_pins_the_digest:
+    sum512(b"0001") == b"80536c6170dd8626dc081af148d39ec2fd5d090cc578a76647e7903fd34bd02e4333ece57b0e24ff116f43429b6ff541834bd40ef0c8d3563acef5ed0fd254b8"
+  claim one_shot_agrees:
+    forall m: Bytes. digest_chunks([m]) == sum512(m)
+  claim split_independent:
+    forall a: Bytes, b: Bytes. digest_chunks([a, b]) == digest_chunks([concat(a, b)])
+  claim any_two_way_split:
+    forall m: Bytes, k: Nat. digest_chunks([take(m, k), drop(m, k)]) == sum512(m)

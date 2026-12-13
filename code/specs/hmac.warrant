@@ -1,0 +1,51 @@
+-- hmac: HASH00 S1. HMAC-SHA256 only in this slice (the reference
+-- package's hmac_sha256/hmac_sha256_segments); MD5/SHA1 variants are
+-- follow-up slices. WX-F fallible shape (sha256.warrant pattern):
+-- hmac_try is DRIVEN (one step per chunk); the step's Result maps
+-- through errors=. EmptyKey is OBSERVABLE (unlike sha256's TOO_LONG):
+-- the reference refuses empty keys, so an Err example pins the
+-- refusal. InputTooLong needs a 2^64-bit message and is uncatchable.
+-- The key is labeled secret; chunks are public. Test vector is RFC
+-- 4231 case 1 (key 0x0b x 20, "Hi There"); digests from hashlib.
+warrant hmac v1
+  error HmacError = EmptyKey | InputTooLong
+  op hmac_try(key: Bytes, chunks: List<Bytes>) -> Result<Bytes<32>, HmacError>
+  op hmac_sha256(key: Bytes, data: Bytes) -> Result<Bytes<32>, HmacError>
+
+  labels hmac_try:
+    key secret
+    chunks public
+  labels hmac_sha256:
+    key secret
+    data public
+  input hmac_try.key:
+    hostile
+    ensures no_panic, terminates
+  input hmac_try.chunks:
+    hostile
+    ensures no_panic, terminates
+  input hmac_sha256.key:
+    hostile
+    ensures no_panic, terminates
+  input hmac_sha256.data:
+    hostile
+    ensures no_panic, terminates
+  bound hmac_try:
+    steps <= 200000
+  bound hmac_sha256:
+    steps <= 200000
+
+  example rfc4231_case_1:
+    hmac_try(b"0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b", [b"4869205468657265"]) == Ok(b"b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7")
+  example empty_message_is_not_the_empty_key:
+    hmac_try(b"0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b", []) == Ok(b"999a901219f032cd497cadb5e6051e97b6a29ab297bd6ae722bd6062a2f59542")
+  example empty_key_refuses:
+    hmac_try(b"", [b"4869205468657265"]) == Err(HmacError.EmptyKey)
+  example one_shot_pins_the_digest:
+    hmac_sha256(b"0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b", b"4869205468657265") == Ok(b"b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7")
+  claim one_shot_agrees:
+    forall k: Bytes, m: Bytes. hmac_try(k, [m]) == hmac_sha256(k, m)
+  claim split_independent:
+    forall k: Bytes, a: Bytes, b: Bytes. hmac_try(k, [a, b]) == hmac_try(k, [concat(a, b)])
+  claim any_two_way_split:
+    forall k: Bytes, m: Bytes, n: Nat. hmac_try(k, [take(m, n), drop(m, n)]) == hmac_sha256(k, m)
