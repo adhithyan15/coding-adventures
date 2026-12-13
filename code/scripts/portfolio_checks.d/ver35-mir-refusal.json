@@ -1,0 +1,6 @@
+{
+  "description": "VER35bv pure fixed MIR refusal data: one structured top-level E0308 root, exact direct primary fixture-literal byte region, permitted abort summary and misleading-text/child/span/privacy/no-host controls; no compiler authentication.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_mir_refusal.py"]
+  ]
+}
