@@ -20,7 +20,7 @@
       "mode": "repository_boundary",
       "language": "swift",
       "package_root": "code/packages/swift/hash-map",
-      "boundary_sha256": "08fb7c1b26be06f3efcd80274e340a0851f87a4592ab08ce444d7c3553b326af",
+      "boundary_sha256": "b64cf001415913ad3284577cbf6a3f96b13192f50917320ac968c7448fa89b15",
       "candidates": [
         {
           "path": "code/packages/swift/hash-map/Package.swift",

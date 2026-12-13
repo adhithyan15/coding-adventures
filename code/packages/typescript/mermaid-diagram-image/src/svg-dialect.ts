@@ -18,7 +18,7 @@
 
 /** Elements an MD05 diagram may contain.  Everything else is refused. */
 export const ALLOWED_ELEMENTS: ReadonlySet<string> = new Set([
-  "svg", "rect", "path", "ellipse", "circle", "line", "text", "g", "defs", "clipPath", "tspan",
+  "svg", "title", "desc", "rect", "path", "ellipse", "circle", "line", "text", "g", "defs", "clipPath", "tspan",
 ]);
 
 /** Result of validation: `null` when the document is inside the dialect. */
@@ -54,6 +54,8 @@ const OUTLINE_ATTRIBUTES: readonly string[] = ["fill-rule", "stroke-linecap", "s
  */
 export const ALLOWED_ATTRIBUTES: Readonly<Record<string, ReadonlySet<string>>> = {
   svg: new Set([...COMMON_ATTRIBUTES, "xmlns", "viewBox", "width", "height", "preserveAspectRatio"]),
+  title: new Set([]),
+  desc: new Set([]),
   g: new Set([...COMMON_ATTRIBUTES, "clip-path"]),
   defs: new Set(["id"]),
   clipPath: new Set(["id"]),
