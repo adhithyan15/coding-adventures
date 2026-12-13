@@ -88,7 +88,7 @@ Inside `if`-branches, variables are narrowed by the guard:
   (if (< n 128)
     ;; true branch: n narrowed to RefinedInt(n < 128) → ascii-info call proven safe
     (ascii-info n)
-    ;; false branch: n narrowed to RefinedInt(NOT(n < 128)) → ascii-info would error
+    ;; false branch: exact atomic complement n >= 128 → ascii-info would error
     0))
 ```
 
@@ -99,6 +99,13 @@ Combining guards with `and`:
   (ascii-info n)   ; n ∈ [0, 128) proven safe
   0)
 ```
+
+False-branch facts are derived separately from true-branch facts. For a
+compound guard such as `(and (< x 128) (< y 128))`, the initial Twig analysis
+does not narrow either variable in the false branch: either conjunct could be
+the one that failed. A direct comparison and nested `not` may narrow where
+their branch consequences are independently established. Opaque, malformed,
+shadowed or effectful guards remain conservative.
 
 A guard narrows only through the **builtin** comparisons and `not`
 (#18438). A user definition shadows a builtin of the same name, as in the
