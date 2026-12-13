@@ -1186,6 +1186,10 @@ a comment why the wildcard is right for `Bits`: around lines 518, 543, 2471,
 `Type::Bool`), 3062 (`concat`: section 3.5 wants a `Bits` arm), 3481, 3638, 3674
 and 4285 (line numbers at the slice-2 head).
 
+Replacing the W0202 `TypeExpr::Bits` arm in the checker must keep a backstop
+against a hardware AST relabelled to `Profile::Pure` (the `profile` field is
+public): an ordinary-entry `check_warrant` must still not accept a `Bits` type.
+
 ### Slice 4: evaluator (about 350 + 500)
 
 `EvalValue::Bits`; evaluation of every form; `example`s in hardware documents

@@ -1546,6 +1546,13 @@ pub fn validate_realizations(
         kind: CheckerErrorKind::InvalidRealization(msg),
         span,
     };
+    // VER04w 9.2: the realizes binding never admits a hardware model, named by a
+    // realization or not: any hardware module on offer refuses the whole call.
+    if model_modules.iter().any(|m| m.profile == Profile::Hardware) {
+        return Err(CheckerError::unsupported_lane(
+            crate::parser::Lane::RealizesBinding,
+        ));
+    }
     for (i, m) in model_modules.iter().enumerate() {
         if model_modules[..i]
             .iter()
@@ -1581,12 +1588,6 @@ pub fn validate_realizations(
                     op.span,
                 )
             })?;
-        if module.profile == Profile::Hardware {
-            // VER04w 9.2: the realizes binding never admits a hardware model.
-            return Err(CheckerError::unsupported_lane(
-                crate::parser::Lane::RealizesBinding,
-            ));
-        }
         if module.profile != Profile::Algorithm {
             return Err(fail(
                 DiagnosticCode::W0806,

@@ -214,6 +214,106 @@ fn check_hardware_refuses_every_unadmitted_construct_in_an_ast_it_did_not_parse(
     assert!(refused >= 19, "only {refused} fixtures reached the checker");
 }
 
+/// A reserved name (a quantifier binder or a pattern binder) or a float type hidden inside
+/// each expression form the checker's walker descends into: the walker must find it.
+#[test]
+fn the_checker_walker_finds_a_banned_name_inside_every_expression_form() {
+    let nested = "forall extract: Bool. extract == extract";
+    let cases = [
+        // Conditional: each of the three positions.
+        format!("if ({nested}) then true else false"),
+        format!("if true then ({nested}) else false"),
+        format!("if true then true else ({nested})"),
+        // Tuple, List, Project, Unary, Binary, Grouped, call arguments.
+        format!("(({nested}), 1u8).0 == true"),
+        format!("len([({nested})]) == 1"),
+        format!("(1u8, ({nested})).1"),
+        format!("not ({nested})"),
+        format!("({nested}) and true"),
+        format!("id(({nested}))"),
+        // Match: the scrutinee, an arm body, and binder patterns.
+        format!("match ({nested}) with true -> true | false -> false"),
+        "match Some(1u8) with None -> true | Some(zext) -> true".to_string(),
+        "match (1u8, 2u8) with (sext, _) -> true".to_string(),
+        "match (1u8, 2u8) with (_, (bits, _)) -> true".to_string(),
+        // A refinement on a quantifier binder.
+        "forall a: U8 | (forall to_bits: Bool. to_bits == to_bits). a == a".to_string(),
+        // A float in a quantifier binder.
+        "forall a: F32. true".to_string(),
+    ];
+    let mut checked = 0;
+    for body in cases {
+        let src =
+            format!("warrant m v1\n  model id(a: Bool) -> Bool = a\n  claim c:\n    {body}\n");
+        let doc = SourceDocument::admit(src.as_bytes(), SourceLimits::default()).unwrap();
+        let layout = capture_layout(&doc, LayoutLimits::default()).unwrap();
+        let Ok(mut file) = parse_document(&layout, &doc, ParserLimits::default()) else {
+            panic!("the case must parse as a pure document: {body}");
+        };
+        file.profile = Profile::Hardware;
+        let e = check_hardware(&file).expect_err(&body);
+        assert_eq!(e.code, CheckDiag::W0810, "{body}: {e}");
+        checked += 1;
+    }
+    assert_eq!(checked, 15);
+}
+
+#[test]
+fn check_hardware_walks_the_rows_of_an_environment_assumption() {
+    use coding_adventures_warrant_grammar::parser::{AssumptionsDecl, EnvironmentRow};
+    let src = "warrant m v1\n  model f(a: Bool) -> Bool = a\n  claim c:\n    forall extract: Bool. extract == extract\n";
+    let doc = SourceDocument::admit(src.as_bytes(), SourceLimits::default()).unwrap();
+    let layout = capture_layout(&doc, LayoutLimits::default()).unwrap();
+    let mut file = parse_document(&layout, &doc, ParserLimits::default()).unwrap();
+    let Some(Declaration::Claim(c)) = file
+        .declarations
+        .iter()
+        .find(|d| matches!(d, Declaration::Claim(_)))
+    else {
+        panic!("claim")
+    };
+    let expr = c.body.clone();
+    // The claim itself holds the reserved binder; drop it, keeping only the row.
+    file.declarations
+        .retain(|d| !matches!(d, Declaration::Claim(_)));
+    file.profile = Profile::Hardware;
+    check_hardware(&file).expect("clean without the row");
+    file.declarations
+        .push(Declaration::Assumptions(AssumptionsDecl::Environment {
+            rows: vec![EnvironmentRow {
+                name: "e",
+                expr,
+                span: (3, 9),
+            }],
+            span: (3, 9),
+        }));
+    let e = check_hardware(&file).expect_err("refused");
+    assert_eq!(e.code, CheckDiag::W0810);
+}
+
+#[test]
+fn a_hardware_model_on_offer_refuses_validate_realizations_even_if_unnamed() {
+    use coding_adventures_warrant_grammar::binding::{validate_realizations, ModelModule};
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../specs/fixtures/warrant-profile-algorithm-v1");
+    let ops_src = std::fs::read_to_string(dir.join("bind-ops.warrant")).unwrap();
+    let model_src = std::fs::read_to_string(dir.join("bind-model.warrant")).unwrap();
+    let ops_doc = SourceDocument::admit(ops_src.as_bytes(), SourceLimits::default()).unwrap();
+    let ops_layout = capture_layout(&ops_doc, LayoutLimits::default()).unwrap();
+    let ops_file = parse_document(&ops_layout, &ops_doc, ParserLimits::default()).unwrap();
+    let ops = check_warrant(&ops_file).unwrap();
+    let doc = SourceDocument::admit(model_src.as_bytes(), SourceLimits::default()).unwrap();
+    let layout = capture_layout(&doc, LayoutLimits::default()).unwrap();
+    let mut mfile = parse_document(&layout, &doc, ParserLimits::default()).unwrap();
+    let mchecked = check_warrant(&mfile).unwrap();
+    mfile.profile = Profile::Hardware;
+    let m = ModelModule::new(&mfile, &mchecked);
+    // No realization names it, and the call is refused all the same.
+    let e = validate_realizations(&ops, &BTreeMap::new(), &[m]).expect_err("refused");
+    assert_eq!(e.code, CheckDiag::W0809);
+    assert_eq!(e.to_string(), text("realizes-binding"));
+}
+
 #[test]
 fn check_hardware_refuses_a_hand_built_vectors_table() {
     use coding_adventures_warrant_grammar::parser::VectorsDecl;

@@ -959,6 +959,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn stream_encoding_refuses_every_value_the_v0_profile_has_no_form_for() {
+        for value in [
+            EvalValue::Int(1),
+            EvalValue::List(Vec::new()),
+            EvalValue::Option(None),
+            EvalValue::Tuple(vec![EvalValue::Bool(true)]),
+        ] {
+            let mut out = Vec::new();
+            let e = encode_stream_value(&value, &mut out).unwrap_err();
+            assert_eq!(e.0, "W0701: unsupported stream value in v0 profile");
+            assert!(out.is_empty(), "nothing is written for a refused value");
+        }
+    }
+
+    #[test]
     fn stream_framing_golden_vectors_pin_context_and_case_order() {
         let binders = vec![("x".to_string(), "Bool".to_string())];
         let prefix = stream_context("warrant/x", &binders, "Bool").unwrap();

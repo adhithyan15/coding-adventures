@@ -4976,7 +4976,12 @@ fn check_hardware_profile(file: &WarrantFile<'_>) -> Result<(), CheckerError> {
             }
             Declaration::Example(d) => expr_ok(&d.body)?,
             Declaration::Claim(d) => expr_ok(&d.body)?,
-            Declaration::Assumptions(_) => {}
+            Declaration::Assumptions(AssumptionsDecl::Environment { rows, .. }) => {
+                for row in rows {
+                    expr_ok(&row.expr)?;
+                }
+            }
+            Declaration::Assumptions(AssumptionsDecl::Platform { .. }) => {}
         }
     }
     Ok(())
