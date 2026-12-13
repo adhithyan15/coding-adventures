@@ -1,0 +1,42 @@
+{
+  "name": "@coding-adventures/daw-studio-web",
+  "version": "0.1.0",
+  "description": "Browser-ready Float64Array multi-track DAW studio session engine, zero-regex iterative JSON serializer/parser, WAV bounce, and Web Audio sink host",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "node node_modules/typescript/bin/tsc",
+    "test": "node node_modules/typescript/bin/tsc -p tsconfig.test.json && node --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=dist-test/tests/** --test-coverage-lines=95 --test dist-test/tests/*.test.js"
+  },
+  "author": "Adhithya Rajasekaran",
+  "license": "MIT",
+  "dependencies": {
+    "@coding-adventures/daw-envelope-lfo": "file:../daw-envelope-lfo",
+    "@coding-adventures/daw-eq-dynamics": "file:../daw-eq-dynamics",
+    "@coding-adventures/daw-mixer": "file:../daw-mixer",
+    "@coding-adventures/daw-time-fx": "file:../daw-time-fx",
+    "@coding-adventures/daw-timeline": "file:../daw-timeline",
+    "@coding-adventures/indian-music-theory": "file:../indian-music-theory",
+    "@coding-adventures/indian-percussion": "file:../indian-percussion",
+    "@coding-adventures/indian-plucked-drone": "file:../indian-plucked-drone",
+    "@coding-adventures/indian-wind-bowed-reed": "file:../indian-wind-bowed-reed",
+    "@coding-adventures/midi-core": "file:../midi-core",
+    "@coding-adventures/pcm-audio": "file:../pcm-audio",
+    "@coding-adventures/synth-fm-wavetable": "file:../synth-fm-wavetable",
+    "@coding-adventures/synth-physical-granular": "file:../synth-physical-granular",
+    "@coding-adventures/synth-subtractive": "file:../synth-subtractive",
+    "@coding-adventures/web-audio-sink": "file:../web-audio-sink"
+  },
+  "devDependencies": {
+    "@coding-adventures/test-bootstrap": "file:../test-bootstrap",
+    "@types/node": "^24.0.0",
+    "typescript": "^5.0.0"
+  }
+}
