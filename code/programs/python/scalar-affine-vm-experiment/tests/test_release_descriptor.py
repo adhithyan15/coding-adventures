@@ -85,3 +85,12 @@ class DescriptorTests(unittest.TestCase):
             with self.assertRaises(ValueError): validate_release_descriptor(bytes(data), files)
             other = dict(opts, run_id=run_id)
             with self.assertRaises(ValueError): build_release_descriptor(files, **other)
+
+    def test_builder_rejects_metadata_before_serialization(self):
+        from unittest.mock import patch
+        files, opts = fixture()
+        # Observe allocation boundary, not timing; invalid metadata must never
+        # reach the serializer or hash the supplied payloads.
+        for key, value in (("intended_use", "x" * 1025), ("limitations", "\ud800"), ("evidence_url", "x" * 10000)):
+            with self.subTest(key=key), patch("scalar_affine_vm_experiment.release_descriptor.compact_bytes", side_effect=AssertionError("serializer reached")), self.assertRaises(ValueError):
+                build_release_descriptor(files, **{**opts, key: value})
