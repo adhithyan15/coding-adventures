@@ -7,6 +7,11 @@
   the untouched legacy SHA-1 API. Missing reads return `None`; bytes clone
   on the way in and out. Tested: identifiers, digests, algorithms, facade
   paths including collision and failure preservation, and memory hygiene.
+- `FileBackend` at the shared `root/algorithm/hex` layout (exclusive-create
+  staging, hard-link no-replace publication, symlink refusal, bounded reads)
+  plus `open_backend` selecting `memory`, `file`, or `auto` behind the
+  interface. Cross-language conformance against `cas-addresses-v1` vectors
+  through the repo sha256 lane.
 
 ## [0.1.0] - 2026-04-12
 
