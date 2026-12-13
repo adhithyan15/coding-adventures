@@ -51,7 +51,8 @@ The detector output validator remains mandatory and directly bound to
 `steps.changes.outputs.books`. Workers retain their existing conditions and
 complete selected work. For a proven no-op PR, the three workers remain
 skipped, while the admitted `books-gate` runner executes the existing shell
-verifier, accepts the exact false/skipped tuple, and reaches the final guard.
+verifier, accepts the exact false/skipped tuple, then the final guard is
+skipped because verification succeeded and cancellation was not observed.
 This deliberately gives up the previous no-runner optimization. Do not add a
 check publisher, API mutation, branch-rule change, policy bypass, or
 superseded-head exception.
@@ -152,15 +153,16 @@ or replace it with `job.status`.
 ## State partition and cancellation boundary
 
 Let D be `detect.result`, B the transported job output, and W the ordered three
-worker results. Let Cj and Cg mean cancellation observed at job-condition and
-final-guard evaluation respectively. The job condition is always true; all
-inconsistent states reach verification if the runner is available.
+worker results. The job condition is always true; all inconsistent states
+reach verification if the runner is available. Cancellation is sampled only
+by the last-step guard when its condition is evaluated, in addition to any
+platform interruption or job termination.
 
 | State | Gate admission | Verifier if reached | Required verdict |
 | --- | --- | --- | --- |
-| Any supported event, no cancellation, D=success, B=false, W=skipped/skipped/skipped | Run | Pass | Success after final guard condition |
-| Any supported event, no cancellation, D=success, B=true, W=success/success/success | Run | Pass | Success after final guard condition |
-| Cancellation observed at job or final guard, including either valid tuple | Run when platform schedules it; final guard refuses when observed there | May pass a valid tuple | Non-success; never use no-op acceptance |
+| Any supported event, D=success, B=false, W=skipped/skipped/skipped, no cancellation at guard | Run | Pass | Guard condition is false, so guard is skipped; job succeeds |
+| Any supported event, D=success, B=true, W=success/success/success, no cancellation at guard | Run | Pass | Guard condition is false, so guard is skipped; job succeeds |
+| Cancellation observed by the final guard, including either valid tuple | Run | May pass a valid tuple | Guard runs and exits 1; non-success |
 | D is failure/cancelled/skipped/empty/other, any B or W | Run | Fail detector check | Non-success |
 | P missing/empty/noncanonical, any W | Detector validation must fail; D cannot legitimately be success | Fail detector check | Non-success through failed detector |
 | D=success, B missing/empty after output omission/redaction, any W | Run | Fail tuple | Non-success despite successful producer validation |
@@ -178,15 +180,17 @@ and one worker skip among selected workers is not completion. Matrix job
 results remain the existing GitHub aggregate; no matrix child or platform test
 is removed.
 
-Cancellation sampling is bounded to the job condition and, for admitted jobs,
-the final guard. If cancellation reaches those evaluations, no passing
-no-op/success verdict is authorized. Cancellation can also prevent execution
-or terminate a job; that is non-success, not a positive test. There is a race
-after the final guard condition is evaluated and before GitHub finalizes the
-job; this design does not cover that later race or promise to revoke a finalized
-check. It does not promise to execute a guard after forced termination, runner
-loss or timeout. Record actual platform conclusions rather than claiming every
-cancellation must specifically produce `failure` instead of `cancelled`.
+Cancellation sampling is bounded to the final guard condition. On a healthy
+successful verifier step, `cancelled()` is false and the guard is skipped; the
+overall job succeeds. If cancellation is observed when the guard condition is
+evaluated, the guard runs and exits 1. Cancellation can also prevent execution
+or terminate a job before the guard; that is non-success, not a positive test.
+There is a race after the final guard condition is evaluated and before GitHub
+finalizes the job; this design does not cover that later race or promise to
+revoke a finalized check. It does not promise to execute a guard after forced
+termination, runner loss or timeout. Record actual platform conclusions
+rather than claiming every cancellation must specifically produce `failure`
+instead of `cancelled`.
 
 ## Local checks and hosted acceptance
 
@@ -220,7 +224,8 @@ Required hosted cases are:
 1. An unrelated pull request with detector success/canonical false and all
    workers skipped: the gate runner starts, the exact `Human Languages Books
    gate` context is present, verifier accepts the false/skipped tuple, and the
-   final guard succeeds. Observe the real context/app on the exact head; a
+   final guard is skipped after verifier success and the job succeeds. Observe
+   the real context/app on the exact head; a
    passing model or another head's green badge is insufficient.
 2. A relevant pull request: canonical true, complete existing Ubuntu/macOS/
    Windows workload and all-books build pass, then verifier and required gate
