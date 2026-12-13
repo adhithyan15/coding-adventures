@@ -1022,3 +1022,37 @@ class WorkflowHygieneTests(unittest.TestCase):
         sneaky = '[workspace]\nmembers = ["a"] # c\n[profile.release] # x\nlto = true\n[x]\ny = [1]\n'
         self.assertEqual(rg.workspace_settings(base), rg.workspace_settings(moved))
         self.assertNotEqual(rg.workspace_settings(base), rg.workspace_settings(sneaky))
+
+
+class VersionAndTagRegexTests(unittest.TestCase):
+    """VERSION_RE and TAG_RE match semver/tags in linear time without ReDoS."""
+
+    def test_valid_and_invalid_versions(self) -> None:
+        for v in ("0.1.0", "1.2.3-alpha.1", "1.2.3.post1", "1.2.3rc1"):
+            self.assertIsNotNone(rg.VERSION_RE.match(v), v)
+        for v in ("1.2", "1.2.3-", "1.2.3--1", "1.2.3.4!", "v1.2.3"):
+            self.assertIsNone(rg.VERSION_RE.match(v), v)
+
+    def test_valid_and_invalid_tags(self) -> None:
+        for t in (
+            "python/foo-bar/v0.1.0",
+            "ruby/foo_bar/v1.2.3-rc.1",
+            "rust/pkg/v2.0.0rc1",
+            "typescript/pkg/v1.0.0.1",
+        ):
+            self.assertIsNotNone(rg.TAG_RE.match(t), t)
+        for t in (
+            "go/pkg/v1.0.0",
+            "ruby/-/v0.0.0-",
+            "ruby/-/v0.0.0--1",
+            "ruby/-/v0.0.0!",
+        ):
+            self.assertIsNone(rg.TAG_RE.match(t), t)
+
+    def test_redos_inputs_complete_in_linear_time(self) -> None:
+        import time
+
+        start = time.monotonic()
+        self.assertIsNone(rg.VERSION_RE.match("0.0.0" + "0" * 50_000 + "!"))
+        self.assertIsNone(rg.TAG_RE.match("ruby/-/v0.0.0" + "0" * 50_000 + "!"))
+        self.assertLess(time.monotonic() - start, 1.0)

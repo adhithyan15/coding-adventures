@@ -97,7 +97,7 @@ export const NO_ACTIVITY: ActivityContext = { data: null, openPrs: null };
 
 const SHA = /^[0-9a-f]{40}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
+const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/;
 export const REPO_PATH = /^(?!\/)(?!.*(?:^|\/)\.\.?(?:\/|$))[A-Za-z0-9._@+-]+(?:\/[A-Za-z0-9._@+-]+)*$/;
 const FILE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const PREFIX = /^[a-z0-9][a-z0-9-]{0,19}$/;
@@ -280,8 +280,12 @@ function isDisplayText(value: unknown): value is string {
   return typeof value === "string" && value.length > 0 && value.length <= MAX_TEXT && !/[\u0000-\u001f\u007f\p{Cf}]/u.test(value);
 }
 
+/**
+ * A non-negative safe integer.  "Safe" (at most 2^53 - 1) also bounds how many
+ * characters the number prints in, which the page's size bound relies on.
+ */
 function nat(value: unknown, at: string): number {
-  if (typeof value !== "number" || !Number.isInteger(value) || value < 0) throw new Error(`${at} must be a non-negative integer`);
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) throw new Error(`${at} must be a non-negative integer`);
   return value;
 }
 
