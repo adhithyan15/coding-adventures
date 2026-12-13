@@ -34,3 +34,9 @@ The pinned-input fixtures nested context managers around refusal assertions.
 Focused Ruff required SIM117 combined contexts; its safe auto-fix did not
 rewrite them. Combine the contexts explicitly while preserving assertion and
 descriptor-owner exit order, then rerun the refusal/closure tests.
+
+The fixed source-snapshot fixture reused its directory-label argument as the
+member-role loop variable and captured a loop-specific refusal entry in a
+context-manager closure. Focused Ruff caught both. Give directory labels and
+member roles distinct names and bind each closure's loop value explicitly;
+do not rely on today's immediate execution to preserve a future delayed test.

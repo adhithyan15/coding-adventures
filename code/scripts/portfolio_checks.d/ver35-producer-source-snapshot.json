@@ -1,0 +1,6 @@
+{
+  "description": "VER35cv fixed held source snapshot: exact three roles, shared O_PATH/procfs type admission, bounded enumeration, physical alias/stamp/root/leaf rechecks, retained pure external-pin bytes and descriptor closure. Finite host-trusted data only; no build/source/effect/eligibility authority.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_producer_source_snapshot.py"]
+  ]
+}
