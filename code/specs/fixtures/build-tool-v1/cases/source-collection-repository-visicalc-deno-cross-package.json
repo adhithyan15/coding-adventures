@@ -12,7 +12,7 @@
       "mode": "repository_boundary",
       "language": "typescript",
       "package_root": "code/programs/typescript/visicalc-deno",
-      "boundary_sha256": "a57f7af0836c93543bb1c922cea33cb4fbafc0770b342297d1667dd116187208",
+      "boundary_sha256": "6b6b923e70771eadd18bcca04f4ea82f460a437ac9bad5cdeb43889c41ab6525",
       "candidates": [
         {"path": "code/programs/typescript/visicalc-html/index.html", "kind": "file", "tracked": true, "content_hex": "736f757263650a"},
         {"path": "code/programs/typescript/visicalc-html/vendor/spreadsheet-engine-wasm.js", "kind": "file", "tracked": true, "content_hex": "736f757263650a"},
