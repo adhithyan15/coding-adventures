@@ -1,0 +1,6 @@
+{
+  "description": "VER35cr pure ordered MIR statement/rvalue category receiver: exact nested body/block/statement coverage, closed category/local shapes, bounded aggregate/canonical JSON, immutable unauthenticated data and denied ambient services. No native/effect/eligibility claim.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_mir_statements.py"]
+  ]
+}
