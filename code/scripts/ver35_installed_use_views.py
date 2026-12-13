@@ -41,6 +41,18 @@ def _states():
             "metadata_loader": "not-covered", "producer_origin": "not-authenticated", "build_receipt": "not-authenticated"}
 
 
+def _decode_views(runtime, sources):
+    # Shared data admission; public assemblers still own original input,
+    # native premises, complete runtime tools and scoped cleanup themselves.
+    source_map, imports, import_policy, journal = loader_views._decode_views(runtime, sources)
+    payload = _stream(runtime["cases"]["use-installed"]["streams"]["artifact"], uses.MAX_BYTES)
+    projection = uses.decode_use_projection(payload, profile="core-alloc-v1")
+    # Another invocation's passing policy cannot waive this snapshot's own
+    # nested import obligations. Compiler-local numeric IDs stay unjoined.
+    use_policy = check_core_imports(projection.extern_projection.canonical)
+    return source_map, imports, import_policy, journal, projection, use_policy
+
+
 def capture_installed_use_views(*, package, version, source_revision, artifact, git_dir, toolchain,
                                metadata_pins, support_pins, source_sha256, docker=None):
     try:
@@ -61,12 +73,7 @@ def capture_installed_use_views(*, package, version, source_revision, artifact, 
         if runtime["tools"] != fixed["runtime"]["valid"]["tools"]:
             raise UseCaptureError("installed use runtime tool context differs")
         sources = {"/input/codec/" + name: members[name] for name in ("src/lib.rs", "src/capabilities.rs")}
-        source_map, imports, import_policy, journal = loader_views._decode_views(runtime, sources)
-        payload = _stream(runtime["cases"]["use-installed"]["streams"]["artifact"], uses.MAX_BYTES)
-        projection = uses.decode_use_projection(payload, profile="core-alloc-v1")
-        # The standalone import view cannot authorize different nested imports
-        # in this snapshot. No numeric IDs are compared across invocations.
-        use_policy = check_core_imports(projection.extern_projection.canonical)
+        source_map, imports, import_policy, journal, projection, use_policy = _decode_views(runtime, sources)
     except (probe.UseProbeError, views.ExternCaptureError, compiler.CompilerError, CaptureError, SourceMapError,
             ExternError, ImportPolicyError, LoaderJournalError, uses.UseProjectionError,
             NativeError, KeyError, ValueError, TypeError):

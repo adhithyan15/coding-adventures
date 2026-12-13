@@ -1,0 +1,6 @@
+{
+  "description": "VER35bk original installed source/import/loader/use/module composition: source-first retained bytes, seven native identities, five independent raw views, own module-nested import policy and full runtime/cleanup controls; no ID joins, execution or qualification.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_installed_module_views.py"]
+  ]
+}

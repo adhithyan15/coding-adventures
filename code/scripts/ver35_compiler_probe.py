@@ -57,7 +57,7 @@ NOSTD_CASES = frozenset(("nostd-positive", "nostd-generated-type", "nostd-missin
 LOADER_RUNS = frozenset("loader-" + name for name in ("valid", "text-denied", "binary-denied", "string-denied",
                                                     "budget", "type-error", "source-budget", "installed"))
 USE_RUNS = frozenset("use-" + name for name in ("valid", "std", "unknown", "unsupported", "budget", "type-error", "installed"))
-MODULE_RUNS = frozenset("module-" + name for name in ("valid", "std", "ambiguous", "unsupported", "budget", "type-error"))
+MODULE_RUNS = frozenset("module-" + name for name in ("valid", "std", "ambiguous", "unsupported", "budget", "type-error", "installed"))
 PROFILES = CASES | {"installed-codec": ("/input/codec/src/lib.rs", "/out/codec.rlib"),
                     "mir-valid": ("/input/valid.rs", "/out/fixture.mir"),
                     "installed-codec-mir": ("/input/codec/src/lib.rs", "/out/codec.mir"),
@@ -90,7 +90,8 @@ PROFILES = CASES | {"installed-codec": ("/input/codec/src/lib.rs", "/out/codec.r
                                "/out/source-loader.json") for case in LOADER_RUNS} | {
                         case: ("/input/codec/src/lib.rs" if case == "use-installed" else "/input/use-fixture.rs",
                                "/out/use-projection.json") for case in USE_RUNS} | {
-                        case: ("/input/module-fixture.rs", "/out/module-projection.json") for case in MODULE_RUNS}
+                        case: ("/input/codec/src/lib.rs" if case == "module-installed" else "/input/module-fixture.rs",
+                               "/out/module-projection.json") for case in MODULE_RUNS}
 UNUSED_SANITIZERS = {f"librustc-stable_rt.{name}.a" for name in
                      ("tsan", "dfsan", "ubsan", "msan", "safestack", "lsan", "rtsan", "asan")}
 MIR_PREFIX = (b"// WARNING: This output format is intended for human consumers only\n"
@@ -289,6 +290,8 @@ def _arguments(name, image, case):
 
 
 def _profile_argv(case):
+    if case == "module-installed":
+        return ("/opt/rust/bin/ver35-definition-driver", "module-installed")
     if case in MODULE_RUNS:
         return ("/opt/rust/bin/ver35-definition-driver", "module-fixture")
     if case == "use-installed":
