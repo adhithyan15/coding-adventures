@@ -1,6 +1,6 @@
 -- Generated from the reviewed language source-input registry.
 -- Reviewed package-data projection; tests check the full registry and digest.
-return { digest = "6dee5f0867918622de8cb636b2f37e8336663bb77b65bef96fa72ff1bbce70d3", data = {
+return { digest = "22871ca6120fd6b5dc1ef7a7454962629993a083ca6578dd797f1e6a0bbc6d6e", data = {
   ["languages"] = {
     {
       ["case_alias_groups"] = {
@@ -1541,7 +1541,7 @@ return { digest = "6dee5f0867918622de8cb636b2f37e8336663bb77b65bef96fa72ff1bbce7
           ["id"] = "rust-tests-resource-inputs",
           ["owner"] = "build-tool-language-source-input-registry-corpus-and-engine-audit",
           ["path_prefix"] = "tests",
-          ["reason"] = "Tracked Rust tests consume reviewed archive, TypeScript proof source, parser, compiler-diff, Mosaic, spreadsheet, subprocess, and WebAssembly fixtures below tests.",
+          ["reason"] = "Tracked Rust tests consume reviewed archive, TypeScript proof source, parser, compiler-diff, Mermaid, Mosaic, spreadsheet, subprocess, and WebAssembly fixtures below tests.",
           ["role"] = "resource",
           ["scope"] = "subtree",
           ["suffixes"] = {
@@ -1552,6 +1552,7 @@ return { digest = "6dee5f0867918622de8cb636b2f37e8336663bb77b65bef96fa72ff1bbce7
             ".json",
             ".mil",
             ".mll",
+            ".mmd",
             ".msl",
             ".stdout",
             ".test",
@@ -1920,6 +1921,21 @@ return { digest = "6dee5f0867918622de8cb636b2f37e8336663bb77b65bef96fa72ff1bbce7
         },
         {
           ["decision"] = "include",
+          ["exact_basenames"] = {},
+          ["id"] = "typescript-responsive-blog-fixture-inputs",
+          ["owner"] = "build-tool-site-responsive-fixture-source-input-extension",
+          ["path_prefix"] = "fixtures/responsive",
+          ["reason"] = "The Blog's Chromium responsive-audit tests read static HTML controls and their route manifests; changing those fixture bytes must invalidate the Blog package hash and test selection.",
+          ["role"] = "resource",
+          ["scope"] = "subtree",
+          ["suffixes"] = {
+            ".css",
+            ".html",
+            ".json",
+          },
+        },
+        {
+          ["decision"] = "include",
           ["exact_basenames"] = {
             "Cargo.lock",
             "Cargo.toml",
@@ -1982,7 +1998,7 @@ return { digest = "6dee5f0867918622de8cb636b2f37e8336663bb77b65bef96fa72ff1bbce7
           ["id"] = "typescript-test-resource-inputs",
           ["owner"] = "build-tool-language-source-input-registry-corpus-and-engine-audit",
           ["path_prefix"] = "tests",
-          ["reason"] = "Tracked TypeScript tests consume reviewed CSV, JSON, lattice, and Markdown fixtures below tests.",
+          ["reason"] = "Tracked TypeScript tests consume reviewed CSV, JSON, lattice, Markdown, and Mermaid fixtures below tests.",
           ["role"] = "resource",
           ["scope"] = "subtree",
           ["suffixes"] = {
@@ -1990,6 +2006,7 @@ return { digest = "6dee5f0867918622de8cb636b2f37e8336663bb77b65bef96fa72ff1bbce7
             ".json",
             ".lattice",
             ".md",
+            ".mmd",
           },
         },
       },

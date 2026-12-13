@@ -23,14 +23,14 @@ import type { PaintScene } from "@coding-adventures/paint-instructions";
 import { renderToSvgString } from "@coding-adventures/paint-vm-svg";
 import { sha256Hex } from "@coding-adventures/sha256";
 import { DEFAULT_BOUNDS, readEnvelope, type Accepted, type Bounds, type FallbackReason } from "./envelope.js";
-import { describeAlt, describeRelations } from "./summary.js";
+import { describeAlt, describeDescription, describeRelations, semanticTitle } from "./summary.js";
 import { validateSvgDialect } from "./svg-dialect.js";
 
 export const VERSION = "0.1.0";
 /** Participates in every image identity: change it when output bytes may change. */
-export const RENDERER_VERSION = "md05-1";
+export const RENDERER_VERSION = "md05-3";
 
-export { DEFAULT_BOUNDS, readEnvelope, describeAlt, describeRelations, validateSvgDialect };
+export { DEFAULT_BOUNDS, readEnvelope, describeAlt, describeDescription, describeRelations, semanticTitle, validateSvgDialect };
 export type { Bounds, FallbackReason };
 
 /** A diagram that became an image. */
@@ -44,6 +44,7 @@ export interface DiagramArtifact {
   readonly width: number;
   readonly height: number;
   readonly alt: string;
+  readonly description: string;
   readonly relations: readonly string[];
   readonly title: string | null;
   /** Natural width is past the readable-at-320px threshold (MD05 §3.8). */
@@ -58,7 +59,8 @@ export interface DiagramFallback {
 }
 
 /** Natural widths above this need the local scroll region at 320 CSS px (labels would be < 7 px). */
-export const DENSE_WIDTH = 640;
+/** At a 320px viewport the article column is 288px, with about 270px for the image. */
+export const DENSE_WIDTH = 270;
 
 /** Longest Mermaid fence source accepted (64 KiB), matching the MD04 CLI's input bound. */
 export const MAX_SOURCE_BYTES = 64 * 1024;
@@ -66,9 +68,48 @@ export const MAX_SOURCE_BYTES = 64 * 1024;
 /** Font stack used for labels.  An `<img>` SVG cannot load web fonts, so only generic families are safe. */
 const FONT_FAMILY = "sans-serif";
 
+/** Mermaid's classic flowchart vocabulary for the qualified graph subset. */
+function withMermaidDefaults(diagram: Accepted["diagram"]): Accepted["diagram"] {
+  return {
+    ...diagram,
+    nodes: diagram.nodes.map(node => ({
+      ...node,
+      style: {
+        fill: "#ECECFF",
+        stroke: "#9370DB",
+        strokeWidth: 1.5,
+        textColor: "#333333",
+        fontSize: 16,
+        cornerRadius: 8,
+        ...node.style,
+      },
+    })),
+    edges: diagram.edges.map(edge => ({
+      ...edge,
+      style: {
+        stroke: "#333333",
+        textColor: "#333333",
+        fontSize: 16,
+        strokeWidth: 1.5,
+        ...edge.style,
+      },
+    })),
+  };
+}
+
 /** SHA-256 of the UTF-8 bytes of `text`, lowercase hex (the same hash MD04 records for the source). */
 export function sourceSha256(text: string): string {
   return sha256Hex(new TextEncoder().encode(text));
+}
+
+/** Hash a fence only after its UTF-8 size has been checked within the byte cap. */
+export function boundedSourceSha256(text: string): string | null {
+  // UTF-8 uses at least one byte per UTF-16 code unit. This fast path prevents
+  // an oversized string from causing a correspondingly large encoded copy.
+  if (text.length > MAX_SOURCE_BYTES) return null;
+  const bytes = new TextEncoder().encode(text);
+  if (bytes.byteLength > MAX_SOURCE_BYTES) return null;
+  return sha256Hex(bytes);
 }
 
 /**
@@ -83,7 +124,8 @@ export function renderEnvelope(envelopeText: string, bounds: Bounds = DEFAULT_BO
 
 /** The drawing half of {@link renderEnvelope}, for callers that already validated the envelope. */
 export function renderAccepted(accepted: Accepted, bounds: Bounds = DEFAULT_BOUNDS): DiagramArtifact | DiagramFallback {
-  const layout = layoutGraphDiagram(accepted.diagram);
+  const diagram = withMermaidDefaults(accepted.diagram);
+  const layout = layoutGraphDiagram(diagram);
   if (!(layout.width > 0 && layout.height > 0) || layout.width > bounds.maxDimension || layout.height > bounds.maxDimension) {
     return { kind: "fallback", reason: "bound_exceeded", message: `the drawing would be ${layout.width}x${layout.height}, past ${bounds.maxDimension}` };
   }
@@ -91,14 +133,15 @@ export function renderAccepted(accepted: Accepted, bounds: Bounds = DEFAULT_BOUN
   if (scene.instructions.length > bounds.maxInstructions) {
     return { kind: "fallback", reason: "bound_exceeded", message: "the drawing has too many shapes" };
   }
-  const svg = renderToSvgString(scene);
+  const title = semanticTitle(diagram) ?? null;
+  const description = describeDescription(diagram);
+  const svg = renderToSvgString(scene, { title: title ?? undefined, description });
   if (new TextEncoder().encode(svg).length > bounds.maxSvgBytes) {
     return { kind: "fallback", reason: "bound_exceeded", message: "the image is larger than the size bound" };
   }
   const violation = validateSvgDialect(svg);
   if (violation !== null) return { kind: "fallback", reason: "invalid_svg", message: violation };
 
-  const title = accepted.diagram.title ?? null;
   return {
     kind: "image",
     family: accepted.family,
@@ -107,9 +150,10 @@ export function renderAccepted(accepted: Accepted, bounds: Bounds = DEFAULT_BOUN
     fileName: `${sha256Hex(new TextEncoder().encode(svg)).slice(0, 16)}.svg`,
     width: scene.width,
     height: scene.height,
-    alt: describeAlt(accepted.family, accepted.diagram),
-    relations: describeRelations(accepted.diagram),
-    title,
+    alt: describeAlt(accepted.family, diagram),
+    description: describeDescription(diagram),
+    relations: describeRelations(diagram),
+    title: semanticTitle(accepted.diagram) ?? title,
     dense: scene.width > DENSE_WIDTH,
   };
 }
@@ -128,7 +172,7 @@ export interface MermaidIrSource {
 
 /** What the page renderer needs for one fence (MD05 §3.2). */
 export type DiagramFigure =
-  | (Pick<DiagramArtifact, "width" | "height" | "alt" | "relations" | "title" | "dense" | "family"> & {
+  | (Pick<DiagramArtifact, "width" | "height" | "alt" | "description" | "relations" | "title" | "dense" | "family"> & {
       readonly kind: "image";
       /** URL of the asset, `<assetBase>/<fileName>`. */
       readonly src: string;
@@ -149,9 +193,11 @@ export interface ProviderOptions {
   readonly bounds?: Bounds;
   /** Release builds: a fallback is a build error (MD03). */
   readonly requireDiagrams?: boolean;
+  /** Release builds: diagrams without authored meaningful semantics fail closed. */
+  readonly requireAccessibleDiagrams?: boolean;
 }
 
-/** Thrown only when `requireDiagrams` is on and a diagram cannot be drawn. */
+/** Thrown only when a release build requires a diagram or its accessible semantics. */
 export class DiagramBuildError extends Error {
   constructor(readonly reason: FallbackReason, message: string) {
     super(`mermaid diagram could not be rendered (${reason}): ${message}`);
@@ -168,8 +214,7 @@ export function createDiagramProvider(options: ProviderOptions): DiagramProvider
   const figures = new Map<string, DiagramFigure>();
   const svgs = new Map<string, string>();
 
-  function build(source: string): DiagramFigure {
-    const hash = sourceSha256(source);
+  function build(source: string, hash: string): DiagramFigure {
     const envelope = options.irSource.envelopeFor(source, hash);
     if (envelope === null) return { kind: "fallback", reason: "no_ir", message: "no pre-built diagram data is available for this source" };
 
@@ -182,6 +227,10 @@ export function createDiagramProvider(options: ProviderOptions): DiagramProvider
     }
     const artifact = renderAccepted(accepted, bounds);
     if (artifact.kind === "fallback") return artifact;
+    if (options.requireAccessibleDiagrams === true) {
+      const problems = validateDiagramAccessibility(artifact, accepted.diagram);
+      if (problems.length > 0) throw new DiagramBuildError("invalid_accessibility", problems.join("; "));
+    }
     svgs.set(artifact.fileName, artifact.svg);
     return {
       kind: "image",
@@ -189,6 +238,7 @@ export function createDiagramProvider(options: ProviderOptions): DiagramProvider
       width: artifact.width,
       height: artifact.height,
       alt: artifact.alt,
+      description: artifact.description,
       relations: artifact.relations,
       title: artifact.title,
       dense: artifact.dense,
@@ -201,15 +251,15 @@ export function createDiagramProvider(options: ProviderOptions): DiagramProvider
       // Refuse oversized source *before hashing* or consulting the cache: the
       // same 64 KiB bound the MD04 CLI applies, so no later stage sees unbounded
       // text.  Not memoised (that would need the hash we are avoiding).
-      if (new TextEncoder().encode(source).length > MAX_SOURCE_BYTES) {
+      const key = boundedSourceSha256(source);
+      if (key === null) {
         const refused: DiagramFallback = { kind: "fallback", reason: "bound_exceeded", message: `the diagram source is larger than ${MAX_SOURCE_BYTES} bytes` };
         if (options.requireDiagrams === true) throw new DiagramBuildError(refused.reason, refused.message);
         return refused;
       }
-      const key = sourceSha256(source);
       let figure = figures.get(key);
       if (figure === undefined) {
-        figure = build(source);
+        figure = build(source, key);
         figures.set(key, figure);
       }
       if (figure.kind === "fallback" && options.requireDiagrams === true) throw new DiagramBuildError(figure.reason, figure.message);
@@ -219,4 +269,40 @@ export function createDiagramProvider(options: ProviderOptions): DiagramProvider
       return [...svgs.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([fileName, svg]) => ({ fileName, svg }));
     },
   };
+}
+
+/**
+ * Release gate for semantic data: titles and alternatives must be authored, and
+ * the relation list must be a complete projection of the accepted graph.
+ */
+export function validateDiagramAccessibility(
+  artifact: Pick<DiagramArtifact, "alt" | "description" | "relations" | "family">,
+  diagram: Accepted["diagram"],
+): string[] {
+  const problems: string[] = [];
+  const title = semanticTitle(diagram);
+  if (title === null) problems.push("diagram is missing an authored accessible title");
+  const countOnlyAlt = genericCountAlternative(artifact.family, diagram);
+  if (artifact.alt.trim() === "" || artifact.alt === countOnlyAlt || (diagram.accessibility?.alt !== undefined && diagram.accessibility.alt.trim() === "")) {
+    problems.push("diagram alt text is missing or generic");
+  }
+  if (title !== null && diagram.accessibility?.alt === undefined && artifact.alt !== title) {
+    problems.push("diagram alt text is not derived from its authored title");
+  }
+  if (artifact.description.trim() === "") problems.push("diagram description is empty");
+  const expected = describeRelations(diagram);
+  if (expected.length !== artifact.relations.length || expected.some((line, index) => artifact.relations[index] !== line)) {
+    problems.push("diagram relationship explanation is incomplete or out of order");
+  }
+  if (diagram.nodes.length > 0 && artifact.relations.length === 0) problems.push("diagram has no relationship explanation");
+  return problems;
+}
+
+function genericCountAlternative(family: "flowchart" | "state", diagram: Accepted["diagram"]): string {
+  // Reject the exact generated count-only form rather than guessing whether
+  // arbitrary authored English is meaningful.
+  const things = diagram.nodes.length === 1 ? "node" : "nodes";
+  const connections = diagram.edges.length === 1 ? "connection" : "connections";
+  const heading = family === "state" ? "State diagram" : "Flowchart";
+  return `${heading}: ${diagram.nodes.length} ${things}, ${diagram.edges.length} ${connections}.`;
 }
