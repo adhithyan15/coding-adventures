@@ -529,17 +529,17 @@ fn iface_grammar(s: &str) -> Result<(), Failure> {
 ///   K=<n>,boundary=<h>,bonly=<name>:<h>[+<name>:<h>...],inv=<h>,abs=<h>,rst=<h>[,env=<h>],
 ///        init=<h>,mach=<h>
 ///        [,ext=<h>,done=<h>[,obs=<h>],memory=<names>,optional=<names>,ignored=<names>,
-///         data=<names>,mem=<n>]          (the last group: a refine row only)
+///         data=<names>,reset=<names>,mem=<n>]   (the last group: a refine row only)
 /// ```
 ///
 /// `bonly` may be empty (a claim whose Boundary has no conjunct has nothing to list). Each of
-/// the four name lists is `name+name+...` (sorted, possibly empty), and `mem` is the number of
+/// the five name lists is `name+name+...` (sorted, possibly empty), and `mem` is the number of
 /// names in `memory`.
 fn refine_iface_grammar(s: &str) -> Result<(), Failure> {
     let bad = || {
         Failure::finding(
             Code::Hw10,
-            "the iface field of a refine row must follow the refine grammar (K, boundary, bonly, inv, abs, rst, optional env, init, mach, then ext, done, optional obs, memory, optional, ignored, data, mem)",
+            "the iface field of a refine row must follow the refine grammar (K, boundary, bonly, inv, abs, rst, optional env, init, mach, then ext, done, optional obs, memory, optional, ignored, data, reset, mem)",
         )
     };
     let parts: Vec<&str> = s.split(',').collect();
@@ -581,7 +581,7 @@ fn refine_iface_grammar(s: &str) -> Result<(), Failure> {
             hex64("an iface digest", h)?;
         }
         let mut named = 0usize;
-        for list in ["memory", "optional", "ignored", "data"] {
+        for list in ["memory", "optional", "ignored", "data", "reset"] {
             let names = next(list).ok_or_else(bad)?;
             if names.is_empty() {
                 continue;
@@ -652,25 +652,40 @@ impl Row {
     /// Whether this row may be cited for `gate.isa-equivalence` (VER18 5.6): a `refine` row
     /// that observed its memory ports (the [`LABEL_REFINE_OBS`](crate::labels::LABEL_REFINE_OBS)
     /// label), observed each of `required_memory` as a memory port, **declared each of
-    /// `required_data` as a data input**, and was proved under **no environment assumption**.
+    /// `required_data` as a data input**, declared **exactly `required_reset`** as its reset
+    /// inputs, and was proved under **no environment assumption**.
     /// A row without memory observations says "correct given supplied bytes" and is never a
     /// basis for ISA equivalence, whatever else it proves.
     ///
-    /// The names are read from the row's own `iface` (`memory=`, `data=`), not from its label:
-    /// a claim that declared `acc` its memory port and ignored the real address output has the
-    /// label but not the port a client such as `rom_addr` needs. The row must also tell one
-    /// story ([`Row::render`] would print it: the label, `mem`, `K` and the grammar agree, it
-    /// cites what it states), and a row whose obligation folded to a constant (nothing was
-    /// left to prove) is never a basis. `required_memory` empty asks only that at least one
-    /// memory port was observed.
+    /// **What a `true` means** (on a row from [`gen`](crate::gen) or accepted by
+    /// [`check`](crate::check)): for *every* value of every input that is not a named reset
+    /// pin, at every clock (so for every content of the cut memory and every level of every
+    /// control pin) and with the reset pins held where `Rst` is false, the netlist refines
+    /// the machine of the row's `spec`, and the named memory ports carry what the machine
+    /// says. No predicate the claimant supplied narrows the data or the control inputs.
+    ///
+    /// **All three lists must be non-empty.** The consumer, not the claimant, knows which
+    /// pins of the netlist are the cut memory's address and data (`rom_addr`, `rom_data`)
+    /// and which are reset (`rst`). With an empty `required_data` the row's own word for
+    /// "the data input" would be taken, and a claim that declared a spare pin the data input
+    /// would pass. With an empty `required_memory` a claim that observed some other pin as
+    /// "memory" would pass. With an empty `required_reset` whatever the claim called reset
+    /// would pass. So an empty list answers `false`.
+    ///
+    /// The names are read from the row's own `iface` (`memory=`, `data=`, `reset=`), not from
+    /// its label: a claim that declared `acc` its memory port and ignored the real address
+    /// output has the label but not the port a client such as `rom_addr` needs. The row must
+    /// also tell one story ([`Row::render`] would print it: the label, `mem`, `K` and the
+    /// grammar agree, it cites what it states), and a row whose obligation folded to a
+    /// constant (nothing was left to prove) is never a basis.
     ///
     /// Why `required_data` (the memory-port rule, VER18 5.6): the engine proves that the cone
     /// of each memory port holds no *declared* data input, so the rule is only as good as the
     /// declaration. A claim that declared a spare pin its data input would pass the rule while
-    /// the real ROM byte reached the address. The engine now refuses a claim that leaves an
-    /// input unclassified, but a consumer must still say which input **is** the cut memory's
-    /// data (`rom`, `rom_data`): this predicate is true only when the row's `data=` list is
-    /// non-empty and contains every name in `required_data`.
+    /// the real ROM byte reached the address. The engine refuses a claim that leaves an input
+    /// unclassified, but a consumer must still say which input **is** the cut memory's data:
+    /// this predicate is true only when the row's `data=` list contains every name in
+    /// `required_data`.
     ///
     /// Why no environment: an `Env` narrows the inputs the obligation ranges over, and it can
     /// pin exactly the data input whose dependence the rule exists to expose (`rom[2:0] = 0`
@@ -678,6 +693,30 @@ impl Row {
     /// over every ROM content, so a row stated under an `Env` is refused here, whether the
     /// environment shows in the row's `env` field or in the `env=` part of its `iface`. (A
     /// claimant that wants a basis for ISA equivalence states the machine without an `Env`.)
+    ///
+    /// Why `required_reset`, compared **exactly**: the refinement assumes `NOT Rst` at every
+    /// clock, so `Rst` is an `Env` stated by its negation. `Rst = rst | rom[3]` hides every
+    /// ROM byte with bit 3 set; `Rst = rst | test` hides every clock with the TEST pin high
+    /// (for a CPU whose conditional jump reads TEST, every taken-on-TEST branch). The row
+    /// carries only the *digest* of `Rst`, from which its cone cannot be read. So the engine
+    /// refuses (`HW10`) a memory-observing claim, and its second-form reset claim, whose
+    /// `Rst` reads any bit that is not a declared **reset input**
+    /// ([`Refinement::reset_input`](crate::Refinement::reset_input)), and writes those inputs
+    /// in the row as `reset=`. A `LABEL_REFINE_OBS` row with `reset=rst` exists only if `Rst`
+    /// read nothing but `rst`, in `gen` and again in every `check` (which rebuilds the claim
+    /// and compares the row). This predicate then requires the row's reset list to be the
+    /// consumer's list, no more and no fewer: an extra name is a pin whose values the
+    /// refinement may have left out; a missing one is a reset the consumer expected.
+    ///
+    /// The other claimant predicates cannot narrow an input: `Boundary` and `Inv` read state
+    /// bits only and are re-established by the refine obligation and the second form; `done`,
+    /// `ext`, `obs`, `step` and `Init_A` are compared, not assumed (their identity is the
+    /// row's `spec`); the class predicates only add non-vacuity witnesses.
+    ///
+    /// What is left to the consumer: `Rst` may be any satisfiable, falsifiable function of
+    /// the named reset pins. With one one-bit pin that is `rst` or `not rst` (the polarity);
+    /// the refinement covers the other level, and the second form proves that the `Rst` level
+    /// really resets. A consumer that names several reset pins accepts any function of them.
     ///
     /// **Scope.** This is a per-row predicate. It does not resolve citations: it never looks
     /// at the invariant or reset rows the row cites (their `env` is checked for agreement by
@@ -687,6 +726,7 @@ impl Row {
         &self,
         required_memory: &[&str],
         required_data: &[&str],
+        required_reset: &[&str],
     ) -> bool {
         let Some(iface) = self.iface.as_deref() else {
             return false;
@@ -709,11 +749,19 @@ impl Row {
                 .map(|m| m.split('+').filter(|n| !n.is_empty()).collect())
                 .unwrap_or_default()
         };
-        let (memory, data) = (names("memory"), names("data"));
-        !memory.is_empty()
+        let (memory, data, reset) = (names("memory"), names("data"), names("reset"));
+        // An empty requirement is not "no requirement": the consumer must name the cut
+        // memory's address and data ports (see above). `all` over an empty list is true,
+        // hence the explicit tests.
+        // The reset list is compared as a SET, exactly: a pin the consumer did not name is a
+        // pin `Rst` may read, and so a pin whose values the refinement may have left out.
+        !required_memory.is_empty()
+            && !required_data.is_empty()
+            && !required_reset.is_empty()
             && required_memory.iter().all(|r| memory.contains(r))
-            && !data.is_empty()
             && required_data.iter().all(|r| data.contains(r))
+            && required_reset.iter().all(|r| reset.contains(r))
+            && reset.iter().all(|r| required_reset.contains(r))
     }
 
     /// The fields of a row must tell one story (VER18 8.2): the method and `k` follow from the

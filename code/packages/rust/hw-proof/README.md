@@ -43,12 +43,12 @@ let r = Refinement::new(&isa, include_str!("toy.rs"), 2)         // K = 2
         .control(&[3, 4, 5, 9, 10]))                            // every other flop
     .boundary("phase0", &phase_is_0)                            // Boundary: listed one by one
     .inv(&z_is_0).inv(&lat_clear_in_phase_0)                    // Inv: proved by the invariant claim
-    .rst(&rst_input)
+    .rst(&rst_input)                                            // reads reset inputs only
     .observe_memory("addr")                                     // (d) is mandatory for it
     .observe("acc")
     .ignore_output("ph")                                        // every port is classified
     .data_input("rom")                                          // the cut memory's data pins
-    .control_input("rst");                                      // every other input is classified too
+    .reset_input("rst");                                        // the pin(s) Rst reads; a TEST pin would be control_input
 
 let jobs = vec![
     Job { claim: Claim::invariant("gate/c/inv", src, &rst).with_conjunct("z_low", &z_is_0)
@@ -60,8 +60,8 @@ let receipt = gen("c", &Limits::default(), &jobs)?;
 
 // A client that needs the ROM address to have been observed asks for it by name:
 let refine_row = receipt.rows.iter().find(|r| r.id == "gate/c/refine").unwrap();
-// ... and which input is the memory's data (a row stated under an `Env` is never a basis):
-assert!(refine_row.supports_isa_equivalence(&["addr"], &["rom"]));  // read from the row's iface, not its label
+// ... which input is the memory's data, and which pins are reset (a row under an `Env` is never a basis):
+assert!(refine_row.supports_isa_equivalence(&["addr"], &["rom"], &["rst"]));  // read from the row's iface, not its label
 ```
 
 The refine row is emitted only if the invariant and the second-form reset are in the same job list,
@@ -71,20 +71,43 @@ example: a 2-clock accumulator CPU with an external ROM, a phase flop and an add
 What is checked structurally (each `HW10`, before any solver call): completeness and coverage of
 `abs`; no D bit in the cone of `abs`; causality of `done_k` and `ext` (clocks up to k) and of
 `obs_k` (clocks before k); `Init_A` reads no input; the cone of a memory output port holds no data
-input of the same clock; `Env` and `Rst` read only inputs, `Boundary` and `Inv` only state; every
+input of the same clock; `Env` and `Rst` read only inputs, and, when a memory port is observed, `Rst`
+reads only declared reset inputs and `Env` no bit of a declared data input (in the refine claim and
+in its second-form reset claim); `Boundary` and `Inv` read only state; every
 output port classified (`observe_memory`, `observe`, `ignore_output`); and, when a memory port is
-observed, every input port classified exactly once (`data_input` or `control_input`; the clock pin is
-exempt).
+observed, every input port classified exactly once (`data_input`, `reset_input` or `control_input`;
+the clock pin is exempt).
 
-`Row::supports_isa_equivalence(required_memory, required_data)` is the consumer-side contract (VER18
-5.6). It is true only for a `refine` row labelled `LABEL_REFINE_OBS` that is consistent, did not fold to
-a constant, observed every name in `required_memory` as a memory port, lists every name in
-`required_data` in its `data=` (and lists at least one), and carries **no `Env`** (an `Env` can pin
-the very data input the memory-port rule exists to expose). It is per-row: it does not resolve
-citations, so it is meaningful only on rows produced by `gen` or accepted by `check`. The engine
-checks the netlist side only against the data inputs a claim declares, which is why every input must
-be classified; only the consumer knows which input is the memory's data, which is why it names it.
-A claim that observes no memory port may declare `control_input`s (they are validated) but need not.
+`Row::supports_isa_equivalence(required_memory, required_data, required_reset)` is the consumer-side
+contract (VER18 5.6). It is true only for a `refine` row labelled `LABEL_REFINE_OBS` that is consistent,
+did not fold to a constant, observed every name in `required_memory` as a memory port, lists every
+name in `required_data` in its `data=`, has a `reset=` list **exactly equal** to `required_reset`, and
+carries **no `Env`** (an `Env` can pin the very data input the memory-port rule exists to expose).
+**All three lists must be non-empty**: an empty one answers `false`, because only the consumer knows
+which pins are the cut memory's address and data and which are reset, and a row taken at its own word
+could have declared a spare pin. It is per-row: it
+does not resolve citations, so it is meaningful only on rows produced by `gen` or accepted by `check`.
+The engine checks the netlist side only against the data inputs a claim declares, which is why every
+input must be classified. A claim that observes no memory port may declare `control_input`s (they are
+validated) but need not.
+
+**What a passing row means.** For every value of every input other than the named reset pins, at
+every clock (every ROM content, every level of every control pin), with the reset pins where `Rst` is
+false, the netlist refines the machine of the row's `spec`. No claimant-supplied predicate narrows
+those inputs:
+
+| predicate | may read | why it cannot narrow a data input |
+|---|---|---|
+| `Env` | non-data inputs | a data bit in its cone is `HW10` at gen time; and any `Env` at all makes the predicate false |
+| `Rst` | declared reset inputs only | the refinement assumes `NOT Rst`, so `Rst` is an `Env` in disguise (`rst \| rom[3]`, `rst \| test`): any non-reset bit in its cone is `HW10`, in the refine claim and the second form; the reset inputs are in the row (`reset=`) and must equal the consumer's list |
+| `Boundary`, `Inv` | state bits | assumed at the start of an instruction, re-proved at its end (b) and after reset (second form) |
+| `done`, `ext`, `obs`, `step`, `Init_A` | the ROM byte, causally | compared, never assumed; an input with no `done_k` violates (a). They are the specification (`spec` digest) |
+| class predicates | the ROM byte | non-vacuity witnesses only |
+
+The row carries the digest of `Rst` and the names of the inputs it may read; that its cone stays
+within them is enforced by the engine in `gen` and again in `check`, which rebuilds the claim. What
+is left to the consumer is the function: `Rst` may be any satisfiable, falsifiable function of the
+named reset pins (for one one-bit pin: its polarity).
 
 Honest limits of slice 3:
 
@@ -272,7 +295,7 @@ the chip client's slice-1 rows have none of it and stay byte-identical. `kind` i
 `reset`, `invariant-base`, `invariant-step`, `bmc`, `step-equiv` (a comb-equiv claim cannot be stated under an invariant, so it has no slice 2 kind),
 and, from slice 3, `reset-second-form` and `refine`. The `iface` of the last two is
 `K=<n>,boundary=<h>,bonly=<name>:<h>[+..],inv=<h>,abs=<h>,rst=<h>[,env=<h>],init=<h>,mach=<h>`, and for
-`refine` also `,ext=<h>,done=<h>[,obs=<h>],memory=<names>,optional=<names>,ignored=<names>,data=<names>,mem=<m>`. `iface` is
+`refine` also `,ext=<h>,done=<h>[,obs=<h>],memory=<names>,optional=<names>,ignored=<names>,data=<names>,reset=<names>,mem=<m>`. `iface` is
 `K=<n>[,env=..][,inv=..][,rst=..]` where `inv` is the digest of the **sorted conjunct cone
 digests** and `rst` the cone digest of `Rst`. Example, a `bmc(3)` row (digests shortened):
 

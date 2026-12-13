@@ -61,7 +61,7 @@ fn with_abs<'a>(p: &'a ToyParts, abs: AbsMap) -> Refinement<'a> {
         .observe("acc")
         .ignore_output("ph")
         .data_input("rom")
-        .control_input("rst")
+        .reset_input("rst")
 }
 
 /// `Refinement` minus one thing at a time, for the structural tests.
@@ -123,7 +123,7 @@ fn the_correct_toy_machine_is_unsat_on_every_row_and_ranks_checked() {
     // (a), 1 Boundary conjunct, 2 Inv conjuncts, (b'), 2 abs fields, 2 observed ports.
     assert_eq!(refine.conj_controls, Some((9, 9)));
     assert!(refine.witness);
-    assert!(refine.supports_isa_equivalence(&["addr"], &["rom"]));
+    assert!(refine.supports_isa_equivalence(&["addr"], &["rom"], &["rst"]));
     assert_eq!(
         refine.cites,
         [
@@ -149,7 +149,7 @@ fn the_correct_toy_machine_is_unsat_on_every_row_and_ranks_checked() {
         Some((4, 4)),
         "Boundary, 2 Inv, Init_A"
     );
-    assert!(!second.supports_isa_equivalence(&[], &["rom"]));
+    assert!(!second.supports_isa_equivalence(&[], &["rom"], &["rst"]));
     // The line carries the refine fields and no forbidden word; check regenerates it.
     let line = refine.render().unwrap();
     assert!(line.contains(" iface K=2,boundary="), "{line}");
@@ -198,7 +198,7 @@ fn a_larger_bound_than_needed_and_a_one_clock_bound_behave() {
         .observe("acc")
         .ignore_output("ph")
         .data_input("rom")
-        .control_input("rst");
+        .reset_input("rst");
     let rep = run(&net, &r).unwrap();
     assert_eq!(rep.rows[0].k, Some(3));
     // K = 1: a 2-byte instruction does not finish within the bound: (a) is violated.
@@ -212,7 +212,7 @@ fn a_larger_bound_than_needed_and_a_one_clock_bound_behave() {
         .observe("acc")
         .ignore_output("ph")
         .data_input("rom")
-        .control_input("rst");
+        .reset_input("rst");
     let c = cex(run(&net, &r));
     assert!(
         c.groups.iter().any(|g| g.starts_with("(a)")),
@@ -279,7 +279,7 @@ fn address_equal_to_pc_xor_rom_is_refused_structurally_and_the_latched_variant_i
         .observe_memory("addr")
         .observe("acc")
         .ignore_output("ph")
-        .control_input("rst")
+        .reset_input("rst")
         .control_input("rom");
     finding(
         run(&toy_cpu(ToyNet::Good), &no_data),
@@ -320,7 +320,7 @@ fn a_boundary_on_a_stuck_flop_is_caught_by_the_mid_state_obligation() {
         .observe("acc")
         .ignore_output("ph")
         .data_input("rom")
-        .control_input("rst");
+        .reset_input("rst");
     let c = cex(run(&net, &r));
     assert_eq!(c.groups.len(), 1, "{:?}", c.groups);
     assert!(c.groups[0].starts_with("(b')"), "{:?}", c.groups);
@@ -570,7 +570,7 @@ fn env_and_rst_that_read_state_and_boundary_or_inv_that_read_inputs_are_hw10() {
         .observe("acc")
         .ignore_output("ph")
         .data_input("rom")
-        .control_input("rst");
+        .reset_input("rst");
     finding(
         run(&net, &r),
         Code::Hw10,
@@ -587,7 +587,7 @@ fn env_and_rst_that_read_state_and_boundary_or_inv_that_read_inputs_are_hw10() {
         .observe("acc")
         .ignore_output("ph")
         .data_input("rom")
-        .control_input("rst");
+        .reset_input("rst");
     finding(
         run(&net, &r),
         Code::Hw10,
@@ -602,7 +602,7 @@ fn env_and_rst_that_read_state_and_boundary_or_inv_that_read_inputs_are_hw10() {
         .observe("acc")
         .ignore_output("ph")
         .data_input("rom")
-        .control_input("rst");
+        .reset_input("rst");
     finding(
         run(&net, &r),
         Code::Hw10,
@@ -673,7 +673,7 @@ fn a_claim_missing_an_ingredient_is_hw10() {
             .observe("acc")
             .ignore_output("ph")
             .data_input("rom")
-            .control_input("rst");
+            .reset_input("rst");
         assert_eq!(
             run(&net, &r).unwrap_err().code(),
             Some(Code::Hw10),
@@ -690,7 +690,7 @@ fn a_claim_missing_an_ingredient_is_hw10() {
         .observe("acc")
         .ignore_output("ph")
         .data_input("rom")
-        .control_input("rst");
+        .reset_input("rst");
     finding(run(&net, &r), Code::Hw10, "same name");
 }
 
@@ -705,7 +705,7 @@ fn every_output_port_must_be_classified_and_every_declaration_must_name_a_port()
             .inv(&p.zlow)
             .rst(&p.rst)
             .data_input("rom")
-            .control_input("rst")
+            .reset_input("rst")
     };
     // `ph` is nobody's: a port nobody mentioned would be silently unobserved.
     finding(
@@ -779,7 +779,7 @@ fn every_output_port_must_be_classified_and_every_declaration_must_name_a_port()
                 .observe("acc")
                 .ignore_output("ph")
                 .data_input("rom")
-                .control_input("rst"),
+                .reset_input("rst"),
         ),
         Code::Hw10,
         "declared twice",
@@ -827,22 +827,26 @@ fn a_no_observation_row_carries_the_label_that_says_so() {
     let rep = run(&net, &r).unwrap();
     let row = &rep.rows[0];
     assert_eq!(row.label, LABEL_REFINE_NO_OBS);
-    assert!(!row.supports_isa_equivalence(&["addr"], &["rom"]));
+    assert!(!row.supports_isa_equivalence(&["addr"], &["rom"], &["rst"]));
     assert_eq!(row.kind, Some(RowKind::Refine));
     // The same claim with the memory declaration carries the other label.
     let ok = run(&net, &p.refinement()).unwrap();
     assert_eq!(ok.rows[0].label, LABEL_REFINE_OBS);
     // A row straight from `prove` is not closed (it states an inv and a reset nobody
     // resolved): only the row the closure emitted is a basis.
-    assert!(!ok.rows[0].supports_isa_equivalence(&["addr"], &["rom"]));
+    assert!(!ok.rows[0].supports_isa_equivalence(&["addr"], &["rom"], &["rst"]));
     let good = p.refinement();
     let jobs = jobs_of(&net, &p, &good);
     let g = gen("toy", &Limits::default(), &jobs).unwrap();
     let closed = g.rows.last().unwrap();
-    assert!(closed.supports_isa_equivalence(&["addr"], &["rom"]));
-    assert!(closed.supports_isa_equivalence(&[], &["rom"]));
+    assert!(closed.supports_isa_equivalence(&["addr"], &["rom"], &["rst"]));
+    // The consumer must name the cut memory's ports: an empty list is refused, not waved
+    // through (the row would otherwise be taken at its own word for what "memory" is).
+    assert!(!closed.supports_isa_equivalence(&[], &["rom"], &["rst"]));
+    assert!(!closed.supports_isa_equivalence(&["addr"], &[], &["rst"]));
+    assert!(!closed.supports_isa_equivalence(&[], &[], &["rst"]));
     assert!(
-        !closed.supports_isa_equivalence(&["addr", "rom_addr"], &["rom"]),
+        !closed.supports_isa_equivalence(&["addr", "rom_addr"], &["rom"], &["rst"]),
         "a client that needs a port the row did not observe as memory"
     );
 }
@@ -882,7 +886,7 @@ fn a_boundary_that_is_unsatisfiable_or_an_inv_that_excludes_everything_is_vacuou
         .observe("acc")
         .ignore_output("ph")
         .data_input("rom")
-        .control_input("rst");
+        .reset_input("rst");
     finding(run(&net, &r), Code::Hw07, "Boundary is unsatisfiable");
     let r = Refinement::new(&p.isa, TOY_SRC, 2)
         .abs(toy_abs())
@@ -893,7 +897,7 @@ fn a_boundary_that_is_unsatisfiable_or_an_inv_that_excludes_everything_is_vacuou
         .observe("acc")
         .ignore_output("ph")
         .data_input("rom")
-        .control_input("rst");
+        .reset_input("rst");
     finding(run(&net, &r), Code::Hw07, "Inv is unsatisfiable");
     // Boundary and Inv each satisfiable but jointly not.
     let r = Refinement::new(&p.isa, TOY_SRC, 2)
@@ -906,7 +910,7 @@ fn a_boundary_that_is_unsatisfiable_or_an_inv_that_excludes_everything_is_vacuou
         .observe("acc")
         .ignore_output("ph")
         .data_input("rom")
-        .control_input("rst");
+        .reset_input("rst");
     finding(run(&net, &r), Code::Hw07, "jointly unsatisfiable");
     // An environment that asserts reset at every clock leaves no run with NOT Rst.
     let always = Const(true);
@@ -927,7 +931,7 @@ fn a_boundary_that_is_unsatisfiable_or_an_inv_that_excludes_everything_is_vacuou
         .observe("acc")
         .ignore_output("ph")
         .data_input("rom")
-        .control_input("rst");
+        .reset_input("rst");
     finding(run2(&net, &r), Code::Hw07, "reset predicate");
 }
 

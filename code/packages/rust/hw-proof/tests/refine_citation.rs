@@ -173,7 +173,7 @@ fn a_mismatched_iface_between_the_refine_row_and_what_it_cites_is_refused() {
         .observe("acc")
         .ignore_output("ph")
         .data_input("rom")
-        .control_input("rst");
+        .reset_input("rst");
     let jobs = vec![
         inv_job(&net, &p),
         reset_job(&net, &r_other),
@@ -200,7 +200,7 @@ fn a_mismatched_iface_between_the_refine_row_and_what_it_cites_is_refused() {
         .observe("acc")
         .ignore_output("ph")
         .data_input("rom")
-        .control_input("rst");
+        .reset_input("rst");
     let jobs = vec![
         inv_job(&net, &p),
         reset_job(&net, &r_abs),
@@ -239,7 +239,7 @@ fn a_mismatched_iface_between_the_refine_row_and_what_it_cites_is_refused() {
         .observe("acc")
         .ignore_output("ph")
         .data_input("rom")
-        .control_input("rst");
+        .reset_input("rst");
     let jobs = vec![
         inv_job(&net, &p),
         reset_job(&net, &r_env),
@@ -251,9 +251,12 @@ fn a_mismatched_iface_between_the_refine_row_and_what_it_cites_is_refused() {
         "{}",
         refused(&c, REFINE)
     );
-    // (5) A different reset predicate.
+    // (5) A different reset predicate. `RstAndRom0` reads the data input `rom`, which a
+    // refinement that observes a memory port may not do (VER18 5.6, "no predicate narrows the
+    // data inputs"): such a second form is refused outright (`HW10`), before any digest is
+    // compared ...
     let other_rst = RstAndRom0;
-    let r_rst = Refinement::new(&p.isa, TOY_SRC, 2)
+    let r_guarded = Refinement::new(&p.isa, TOY_SRC, 2)
         .abs(toy_abs())
         .boundary("phase0", &p.phase0)
         .inv(&p.zlow)
@@ -263,7 +266,36 @@ fn a_mismatched_iface_between_the_refine_row_and_what_it_cites_is_refused() {
         .observe("acc")
         .ignore_output("ph")
         .data_input("rom")
-        .control_input("rst");
+        .reset_input("rst");
+    let jobs = vec![
+        inv_job(&net, &p),
+        reset_job(&net, &r_guarded),
+        refine_job(&net, &r),
+    ];
+    let c = closure("toy", &Limits::default(), &jobs).unwrap();
+    assert!(
+        refused(&c, RESET2).contains("Rst reads bit")
+            && refused(&c, RESET2).contains("data input rom"),
+        "{}",
+        refused(&c, RESET2)
+    );
+    assert!(
+        refused(&c, REFINE).contains("did not pass"),
+        "{}",
+        refused(&c, REFINE)
+    );
+    // ... so the digest comparison is exercised with a second form built from a refinement
+    // that observes NO memory port (where `Rst` may read the ROM byte): its reset row is
+    // proved, and the refine row that would cite it is refused on the `rst` digest.
+    let r_rst = Refinement::new(&p.isa, TOY_SRC, 2)
+        .abs(toy_abs())
+        .boundary("phase0", &p.phase0)
+        .inv(&p.zlow)
+        .inv(&p.lat_clear)
+        .rst(&other_rst)
+        .observe("addr")
+        .observe("acc")
+        .ignore_output("ph");
     let jobs = vec![
         inv_job(&net, &p),
         reset_job(&net, &r_rst),
@@ -354,7 +386,7 @@ fn a_no_observation_claim_closes_but_is_not_an_isa_basis() {
     let g = gen("toy", &Limits::default(), &jobs).unwrap();
     let row = g.rows.iter().find(|r| r.id == REFINE).unwrap();
     assert_eq!(row.label, hw_proof::labels::LABEL_REFINE_NO_OBS);
-    assert!(!row.supports_isa_equivalence(&["addr"], &["rom"]));
+    assert!(!row.supports_isa_equivalence(&["addr"], &["rom"], &["rst"]));
     assert!(
         g.text.contains("not_a_basis_for_gate.isa-equivalence"),
         "{}",
@@ -472,7 +504,7 @@ fn every_inv_conjunct_is_necessary() {
             .observe("acc")
             .ignore_output("ph")
             .data_input("rom")
-            .control_input("rst");
+            .reset_input("rst");
         if zlow {
             r = r.inv(&p.zlow);
         }
@@ -547,7 +579,7 @@ fn a_boundary_that_does_not_separate_mid_states_from_boundaries_is_sat() {
         .observe("acc")
         .ignore_output("ph")
         .data_input("rom")
-        .control_input("rst");
+        .reset_input("rst");
     let e = prove(
         &Claim::refine(REFINE, &r, INV, RESET2),
         &net,
@@ -574,7 +606,7 @@ fn boundary_only_conjuncts_are_listed_individually_and_each_has_a_control() {
         .observe("acc")
         .ignore_output("ph")
         .data_input("rom")
-        .control_input("rst");
+        .reset_input("rst");
     let rep = prove(
         &Claim::refine(REFINE, &r, INV, RESET2),
         &net,
@@ -638,7 +670,7 @@ fn a_conjunct_control_whose_guard_is_unreachable_is_hw06_and_k_1_has_no_mid_obli
         .observe("acc")
         .ignore_output("ph")
         .data_input("rom")
-        .control_input("rst");
+        .reset_input("rst");
     let rep = prove(
         &Claim::refine(REFINE, &r1, INV, RESET2),
         &net,

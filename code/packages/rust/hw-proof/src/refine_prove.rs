@@ -37,6 +37,18 @@
 //!   Bad = OR_j NOT B_j(d)  or  OR_j NOT P_j(d)  or  NOT Init_A(abs(d))
 //! ```
 //!
+//! ## Which predicates are assumed, and what they may read
+//!
+//! The unit clauses above are the whole list of assumptions: `Boundary(s)` and `Inv(s)`
+//! (state bits only, and re-proved by (b) and by the second form), `Env(i_k)` and
+//! `NOT Rst(i_k)` (input bits). Everything else the claimant writes (`done`, `ext`, `obs`,
+//! `step_A`, `Init_A`) is on the compared side of `Bad`, and the class predicates only add
+//! satisfiability witnesses. So the only way a claim can quietly drop ROM contents is through
+//! `Env` or through `Rst` (whose *negation* is the assumption). For a claim that observes a
+//! memory port, [`Rb::build`] refuses either if its cone holds a bit of a declared data input
+//! (`HW10`), and refuses an `Rst` whose cone holds any bit that is not a declared **reset input**
+//! (`Plan::input_class`), in both forms.
+//!
 //! ## Every predicate is called once per build
 //!
 //! As in `induct`: each predicate and each machine function is **called once** over the cut's
@@ -130,6 +142,64 @@ pub(crate) struct Plan {
     pub dont_care: Vec<bool>,
     pub obs: Vec<ObsPort>,
     pub cases: Vec<String>,
+    /// The **input guard** (VER18 5.6, "no assumed predicate narrows an input"): for a claim
+    /// that observes a memory port, the class and the port name of every primary-input bit,
+    /// indexed by bit. `Rst` may read reset bits only and `Env` no data bit (`Rb::build`).
+    /// Empty for a claim that observes no memory port: its row says "correct given supplied
+    /// bytes", is never a basis for ISA equivalence, and may assume what it likes.
+    pub input_class: Vec<(InClass, String)>,
+}
+
+/// How a claim classified the port of one primary-input bit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum InClass {
+    /// `data_input`: the cut memory's data.
+    Data,
+    /// `control_input`: neither memory data nor reset.
+    Control,
+    /// `reset_input`: a pin `Rst` may read.
+    Reset,
+    /// Not declared. Only the second form can see this (it validates no port); the refine
+    /// claim refuses an unclassified port outright.
+    Unclassified,
+}
+
+impl InClass {
+    fn word(self) -> &'static str {
+        match self {
+            InClass::Data => "data",
+            InClass::Control => "control",
+            InClass::Reset => "reset",
+            InClass::Unclassified => "unclassified",
+        }
+    }
+}
+
+/// The class and port name of every primary-input bit, by the claim's declarations. Lenient
+/// (a declared name the netlist lacks is skipped; data wins over reset, reset over control):
+/// the refine claim validates the declarations strictly before it calls this, and the second
+/// form, which has no ports to validate, only needs the guard. The caller has bounded the
+/// three lists by the number of input ports.
+fn classify_inputs(rf: &Refinement<'_>, cut: &CutAig) -> Result<Vec<(InClass, String)>, Failure> {
+    let map_idx = port_map(cut)?;
+    let mut out = vec![(InClass::Unclassified, String::new()); cut.i.len()];
+    for (pi, p) in cut.input_ports.iter().enumerate() {
+        let class = if rf.data_inputs.contains(&p.name) {
+            InClass::Data
+        } else if rf.reset_inputs.contains(&p.name) {
+            InClass::Reset
+        } else if rf.control_inputs.contains(&p.name) {
+            InClass::Control
+        } else {
+            InClass::Unclassified
+        };
+        for k in map_idx[pi].iter().flatten() {
+            if let Some(slot) = out.get_mut(*k) {
+                *slot = (class, p.name.clone());
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// The first few indices of `bits` for a message (at most 8).
@@ -167,7 +237,9 @@ fn reached_inputs(aig: &Aig, roots: &[Edge]) -> Vec<usize> {
 
 /// The structural checks of VER18 5.6 that need no solver and no unrolled graph: completeness
 /// and coverage of `abs`, the classification of the output ports, the netlist side of the
-/// memory-port rule. `full` is false for the second form, which has no ports and no `K`.
+/// memory-port rule. `full` is false for the second form, which has no ports and no `K`; it
+/// still resolves the guarded data bits, because it shares `Rst` and `Env` with the refine
+/// claim.
 pub(crate) fn plan(
     rf: &Refinement<'_>,
     cut: &CutAig,
@@ -417,6 +489,7 @@ pub(crate) fn plan(
 
     // Output ports and data inputs.
     let mut obs: Vec<ObsPort> = Vec::new();
+    let mut input_class: Vec<(InClass, String)> = Vec::new();
     if full {
         if cut.output_ports.len() > limits.max_refine_ports {
             return Err(hw(
@@ -503,11 +576,13 @@ pub(crate) fn plan(
         // the number of ports: every port is declared at most once, so a longer list repeats
         // or invents a name, and the scans below are bounded by the netlist, not the claimant.
         if rf.control_inputs.len() > cut.input_ports.len()
-            || rf.data_inputs.len() + rf.control_inputs.len() > cut.input_ports.len()
+            || rf.reset_inputs.len() > cut.input_ports.len()
+            || rf.data_inputs.len() + rf.control_inputs.len() + rf.reset_inputs.len()
+                > cut.input_ports.len()
         {
             return Err(hw(
                 Code::Hw10,
-                "more control input declarations than the netlist has input ports (a port declared twice, or as both data and control?)",
+                "more control input declarations than the netlist has input ports (a port declared twice, or in two classes?)",
             ));
         }
         let map_idx = port_map(cut)?;
@@ -571,6 +646,36 @@ pub(crate) fn plan(
                 ));
             }
         }
+        // Reset inputs: the third class (VER18 5.6). The pins `Rst` may read. Same rules: the
+        // name exists, is declared once, and is in no other class.
+        let mut reset_names: HashSet<&str> = HashSet::new();
+        for name in &rf.reset_inputs {
+            if !cut.input_ports.iter().any(|p| p.name == *name) {
+                return Err(hw(
+                    Code::Hw10,
+                    format!(
+                        "reset input {} is declared but the netlist has no such input",
+                        echo(name)
+                    ),
+                ));
+            }
+            id_token("a reset input name", name)?;
+            if data_names.contains(name.as_str()) || control_names.contains(name.as_str()) {
+                return Err(hw(
+                    Code::Hw10,
+                    format!(
+                        "input port {} is declared a reset input and also a data or control input",
+                        echo(name)
+                    ),
+                ));
+            }
+            if !reset_names.insert(name.as_str()) {
+                return Err(hw(
+                    Code::Hw10,
+                    format!("reset input {} is declared twice", echo(name)),
+                ));
+            }
+        }
         let has_memory = obs.iter().any(|p| p.memory);
         // A claim that observes a memory port must classify EVERY input port, as every output
         // port is classified. The memory-port rule below is checked against the declared data
@@ -586,12 +691,14 @@ pub(crate) fn plan(
                 if map_idx[pi].iter().all(Option::is_none) {
                     continue;
                 }
-                if !data_names.contains(p.name.as_str()) && !control_names.contains(p.name.as_str())
+                if !data_names.contains(p.name.as_str())
+                    && !control_names.contains(p.name.as_str())
+                    && !reset_names.contains(p.name.as_str())
                 {
                     return Err(hw(
                         Code::Hw10,
                         format!(
-                            "input port {} is not classified: declare it data_input (the cut memory's data) or control_input (anything else), because the memory-port rule is checked against the declared data inputs only (VER18 5.6)",
+                            "input port {} is not classified: declare it data_input (the cut memory's data), reset_input (a pin Rst reads) or control_input (anything else), because the memory-port rule is checked against the declared data inputs only (VER18 5.6)",
                             echo(&p.name)
                         ),
                     ));
@@ -620,6 +727,27 @@ pub(crate) fn plan(
                 ));
             }
         }
+        // The guard on `Env` and `Rst` (checked in `Rb::build`, where their cones exist) is
+        // for claims that observe a memory port only.
+        if has_memory {
+            input_class = classify_inputs(rf, cut)?;
+        }
+    } else if rf.observes_memory() {
+        // The second form shares the `Refinement` with the refine claim that cites it (VER18
+        // 5.3, "the same edges"), so its `Rst` and `Env` are the very predicates the refine
+        // obligation assumes, and the same guard applies: the input classes are resolved here
+        // as well. Leniently: this form has no ports of its own to validate, so a name the
+        // netlist does not have is skipped (the refine claim, which is the only thing that
+        // makes a second-form row worth citing, refuses it with `HW10`). The lists are
+        // bounded by the netlist before they are scanned, like every other claimant list.
+        let n = cut.input_ports.len();
+        if rf.data_inputs.len() > n || rf.control_inputs.len() > n || rf.reset_inputs.len() > n {
+            return Err(hw(
+                Code::Hw10,
+                "more input declarations than the netlist has input ports",
+            ));
+        }
+        input_class = classify_inputs(rf, cut)?;
     }
     let cases = rf.machine.cases();
     if cases.len() > limits.max_cases {
@@ -641,6 +769,7 @@ pub(crate) fn plan(
         dont_care,
         obs,
         cases,
+        input_class,
     })
 }
 
@@ -1233,6 +1362,77 @@ impl Rb {
                     Code::Hw10,
                     "Env and Rst are predicates over the input bits of one clock only; one reads a state bit",
                 ));
+            }
+        }
+        // VER18 5.6, "no predicate narrows the data inputs". `Env` and `Rst` are the only
+        // predicates over INPUT bits that the obligations *assume* rather than prove:
+        //
+        //   refine        assumes   Env(i_k)  and  NOT Rst(i_k)     at every clock k
+        //   second form   assumes   Env(i)    and  Rst(i)
+        //
+        // A claim that observes a memory port is a statement about every content of the cut
+        // memory, that is, about every value of the declared data inputs at every clock. If
+        // `Rst` could read a data bit, `NOT Rst` would be an environment by another name:
+        //
+        //   Rst = rst | rom[3]     =>   the refinement sees only ROM bytes with rom[3] = 0
+        //
+        // and the second form would only ask the (hostile) netlist to really reset on those
+        // bytes. So for such a claim neither cone may hold a data bit. The cones were
+        // just shown to lie within the inputs of clock 1, and the instances at clocks 2..K
+        // are structural copies of this one call (`Template::over`), so this one check is
+        // the check "at any clock". Both forms run it: they share the `Refinement`.
+        //
+        // What is NOT restricted, and why (each is proved or part of the specification, not
+        // assumed): `Boundary` and `Inv` read state bits only (checked next), and are
+        // re-established by obligation (b) and by the second form; `done_k` decides `c` but
+        // cannot excuse an input (an input on which no `done_k` holds violates (a), and
+        // whichever `c` it picks, (b), (c), (d) are compared there); `ext`, `obs`, `step_A`
+        // and `Init_A` are compared against the netlist; the class predicates appear only in
+        // non-vacuity witnesses, never in a constraint. A specification is *supposed* to read
+        // the ROM byte in `done` and `ext`; its identity is the row's `spec`/`mach` digests.
+        //
+        // `Rst` is held tighter than `Env`. An `Env` shows in the row (and disqualifies it
+        // as an ISA basis), so it only has to stay off the data bits here. `Rst` shows only
+        // as a digest, and a control pin in it narrows just as a data pin does:
+        //
+        //   Rst = rst | test       =>   the refinement never sees test = 1
+        //
+        // (for a CPU whose conditional jump reads TEST, half the branches unchecked). So
+        // `Rst` may read **reset inputs only**, the pins the claim declares with
+        // `reset_input`; they are written in the row (`reset=`), and the consumer names the
+        // pins it accepts as reset.
+        if !plan.input_class.is_empty() {
+            let class_of = |v: usize| {
+                plan.input_class
+                    .get(v)
+                    .map_or((InClass::Unclassified, "?"), |(c, n)| (*c, n.as_str()))
+            };
+            for v in reached_inputs(sym.aig(), &[rst0]) {
+                let (class, port) = class_of(v);
+                if class != InClass::Reset {
+                    return Err(hw(
+                        Code::Hw10,
+                        format!(
+                            "Rst reads bit {v} of the primary inputs, a bit of {} input {}, which is not declared a reset input: the refinement assumes not Rst at every clock, so in a claim that observes a memory port Rst may read reset inputs only, or it would narrow the inputs the claim is about (VER18 5.6)",
+                            class.word(),
+                            echo(port),
+                        ),
+                    ));
+                }
+            }
+            for e in env0.iter() {
+                for v in reached_inputs(sym.aig(), &[*e]) {
+                    let (class, port) = class_of(v);
+                    if class == InClass::Data {
+                        return Err(hw(
+                            Code::Hw10,
+                            format!(
+                                "Env reads bit {v} of the primary inputs, a bit of data input {}: a claim that observes a memory port is about every value of its data inputs, and Env would narrow them (VER18 5.6)",
+                                echo(port),
+                            ),
+                        ));
+                    }
+                }
             }
         }
         for e in bnd_s.iter().chain(&inv_s) {
@@ -2204,7 +2404,7 @@ fn port_list(rf: &Refinement<'_>, class: PortClass) -> String {
 /// ```text
 ///   K=<n>,boundary=<h>,bonly=<name>:<h>[+..],inv=<h>,abs=<h>,rst=<h>[,env=<h>],init=<h>,mach=<h>
 ///        [,ext=<h>,done=<h>[,obs=<h>],memory=<names>,optional=<names>,ignored=<names>,
-///         data=<names>,mem=<n>]                         (the last group: a refine row only)
+///         data=<names>,reset=<names>,mem=<n>]           (the last group: a refine row only)
 /// ```
 ///
 /// The port and data-input names are in clear, like the boundary-only conjuncts: whether a row
@@ -2245,6 +2445,11 @@ fn iface(rf: &Refinement<'_>, plan: &Plan, d: &RDigests, refine: bool) -> String
         let mut data: Vec<&str> = rf.data_inputs.iter().map(String::as_str).collect();
         data.sort_unstable();
         parts.push(format!("data={}", data.join("+")));
+        // The pins `Rst` may read, in clear: the row carries only the digest of `Rst`, so
+        // this list is how a consumer learns which pins "not in reset" can depend on.
+        let mut reset: Vec<&str> = rf.reset_inputs.iter().map(String::as_str).collect();
+        reset.sort_unstable();
+        parts.push(format!("reset={}", reset.join("+")));
         parts.push(format!(
             "mem={}",
             plan.obs.iter().filter(|p| p.memory).count()
@@ -2283,6 +2488,10 @@ fn spec_digest(rf: &Refinement<'_>, plan: &Plan, refine: bool) -> String {
         }
         for n in &rf.data_inputs {
             lp(&mut bytes, "data");
+            lp(&mut bytes, n);
+        }
+        for n in &rf.reset_inputs {
+            lp(&mut bytes, "reset-input");
             lp(&mut bytes, n);
         }
     }

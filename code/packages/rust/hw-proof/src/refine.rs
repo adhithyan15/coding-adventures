@@ -93,10 +93,54 @@
 //! claim could leave an input unmentioned, it could declare a spare pin the data input, keep
 //! the real ROM byte unnamed (and pin it with an `Env`), and the rule would pass over a
 //! combinational loop through the memory. So, exactly as for outputs, a claim that observes a
-//! memory port must declare **every** input port once: `data_input` (the cut memory's data) or
-//! [`Refinement::control_input`] (anything else). The pure clock pin is exempt. The receipt
-//! row is unchanged: the control set is the input ports minus the row's `data=` list. A client
-//! that cites the row checks `data=` itself ([`crate::Row::supports_isa_equivalence`]).
+//! memory port must declare **every** input port once: `data_input` (the cut memory's data),
+//! [`Refinement::reset_input`] (a pin `Rst` reads) or [`Refinement::control_input`] (anything
+//! else). The pure clock pin is exempt. The refine row lists the data and the reset inputs
+//! (`data=`, `reset=`); the control set is the rest. A client that cites the row names the
+//! data and reset pins itself ([`crate::Row::supports_isa_equivalence`]).
+//!
+//! ## No assumed predicate may narrow an input
+//!
+//! A claim that observes a memory port is a statement about **every content of the cut
+//! memory**: every value of the declared data inputs, at every clock. Two of the claim's
+//! predicates read input bits and are *assumed*, not proved:
+//!
+//! ```text
+//!   refine        assumes   Env(i_k)   and   NOT Rst(i_k)     at every clock k
+//!   second form   assumes   Env(i)     and   Rst(i)
+//! ```
+//!
+//! An `Env` over the ROM byte obviously narrows it. So does an `Rst` over the ROM byte,
+//! through its negation: with `Rst = rst | rom[3]` the refinement only ever sees bytes with
+//! `rom[3] = 0`, and the second form merely asks that the netlist really reset on the others
+//! (a hostile netlist will). A control pin in `Rst` narrows the same way: `Rst = rst | test`
+//! means the refinement never sees `test = 1`. An `Env` at least shows in the row (and
+//! disqualifies it as an ISA basis); `Rst` shows only as a digest. So, for a claim that
+//! observes a memory port (`HW10` otherwise, in the refine claim and in its second-form reset
+//! claim alike):
+//!
+//! ```text
+//!   cone(Rst)  is within the bits of the declared RESET inputs   (reset_input, in the row
+//!                                                                 as `reset=`)
+//!   cone(Env)  holds no bit of a declared DATA input
+//! ```
+//!
+//! and the consumer names the reset pins it accepts; the row's `reset=` must be exactly
+//! that list.
+//!
+//! Every other predicate of the claim is harmless by construction, and is left alone:
+//!
+//! | predicate | reads | assumed or proved? |
+//! |---|---|---|
+//! | `Boundary`, `Inv` | state bits only (checked) | assumed at the start, **re-proved** at the end of every instruction (b) and after reset (second form) |
+//! | `done_k` | `a`, clocks `<= k` | not an assumption: it chooses `c`; an input on which no `done_k` holds violates (a), and (b), (c), (d) are compared at whichever `c` it chooses |
+//! | `ext`, `step_A`, `obs_k`, `Init_A` | as documented | compared against the netlist |
+//! | `case_j` | `a`, clock 1 | only in non-vacuity witnesses; never a constraint |
+//!
+//! `done`, `ext` and the classes *should* read the ROM byte (that is what decoding is); they
+//! are the specification, and a consumer pins the specification by the row's `spec` digest.
+//! A claim that observes **no** memory port is exempt: it says "correct given supplied
+//! bytes" and may assume what it likes about them.
 //!
 //! The label of the row says what the claim is: with at least one `observe_memory` it is
 //! `LABEL_REFINE_OBS`; without, `LABEL_REFINE_NO_OBS` ("correct given supplied bytes"), and
@@ -443,7 +487,8 @@ pub(crate) struct Named<'a> {
 ///       .inv(&sp_not_3)
 ///       .rst(&rst_input)
 ///       .observe_memory("addr")
-///       .data_input("rom");
+///       .data_input("rom")
+///       .reset_input("rst");
 ///   let reset = Claim::reset_second_form_of("gate/c/reset2", &r);
 ///   let refine = Claim::refine("gate/c/refine", &r, "gate/c/inv", "gate/c/reset2");
 /// ```
@@ -462,6 +507,7 @@ pub struct Refinement<'a> {
     pub(crate) ports: Vec<(String, PortClass)>,
     pub(crate) data_inputs: Vec<String>,
     pub(crate) control_inputs: Vec<String>,
+    pub(crate) reset_inputs: Vec<String>,
 }
 
 impl<'a> Refinement<'a> {
@@ -481,6 +527,7 @@ impl<'a> Refinement<'a> {
             ports: Vec::new(),
             data_inputs: Vec::new(),
             control_inputs: Vec::new(),
+            reset_inputs: Vec::new(),
         }
     }
 
@@ -525,6 +572,11 @@ impl<'a> Refinement<'a> {
 
     /// The environment predicate `Env` over input bits only (VER18 5.4), id `id` in the
     /// receipt. The refinement also asserts `NOT Rst(i_k)` at every clock (HQ7).
+    ///
+    /// In a claim that observes a memory port, `Env` may not read any bit of a declared data
+    /// input (`HW10`: it would narrow the memory contents the claim is about), and a row
+    /// stated under any `Env` is not a basis for ISA equivalence
+    /// ([`crate::Row::supports_isa_equivalence`]).
     pub fn env<P: Pred>(mut self, id: &str, pred: &'a P) -> Refinement<'a> {
         self.env = Some(Constraint {
             id: id.to_string(),
@@ -536,6 +588,12 @@ impl<'a> Refinement<'a> {
 
     /// The reset predicate `Rst` over input bits only (VER18 5.3). Required: the second form
     /// is stated under it, and the refinement asserts its negation at every clock.
+    ///
+    /// Because its negation is *assumed*, `Rst` is an environment in disguise. In a claim
+    /// that observes a memory port it may therefore read **reset inputs only**
+    /// ([`Refinement::reset_input`]): any other bit in its cone (a data input, a control
+    /// input such as a TEST pin) is `HW10`, in the refine claim and in the second form (see
+    /// the module documentation).
     pub fn rst<P: Pred>(mut self, pred: &'a P) -> Refinement<'a> {
         self.rst = Some(Constraint {
             id: "rst".to_string(),
@@ -567,16 +625,18 @@ impl<'a> Refinement<'a> {
     /// Declare input port `port` a **data input** read from a cut memory (the ROM byte). The
     /// cone of every memory port of the netlist may not contain it (VER18 5.6: otherwise the
     /// free-input cut hides a combinational loop through the memory). A claim that observes
-    /// a memory port must declare at least one.
+    /// a memory port must declare at least one, and neither its `Rst` nor its `Env` may read
+    /// a bit of one: the claim ranges over every value of its data inputs.
     pub fn data_input(mut self, port: &str) -> Refinement<'a> {
         self.data_inputs.push(port.to_string());
         self
     }
 
-    /// Declare input port `port` a **control input**: an input that is not the cut memory's
-    /// data (a TEST pin, a reset, an interrupt line). It is the other half of the input
-    /// classification of VER18 5.6: a claim that observes a memory port must declare every
-    /// input port of the netlist exactly once, as [`Refinement::data_input`] or as this
+    /// Declare input port `port` a **control input**: an input that is neither the cut
+    /// memory's data nor a reset pin (a TEST pin, an interrupt line). The claim covers every
+    /// value of it: `Rst` may not read it. It is part of the input classification of VER18
+    /// 5.6: a claim that observes a memory port must declare every input port of the netlist
+    /// exactly once, as [`Refinement::data_input`], [`Refinement::reset_input`] or as this
     /// (`HW10` otherwise: an unclassified port, a port declared both ways or twice, a name
     /// the netlist does not have). The pure clock pin is exempt: it carries no value.
     ///
@@ -586,6 +646,23 @@ impl<'a> Refinement<'a> {
     /// inputs, but any `control_input` it does declare is still checked (a typo is refused).
     pub fn control_input(mut self, port: &str) -> Refinement<'a> {
         self.control_inputs.push(port.to_string());
+        self
+    }
+
+    /// Declare input port `port` a **reset input**: a pin the reset predicate `Rst` reads
+    /// (`rst`, `rst_n`). The third input class of VER18 5.6. In a claim that observes a memory
+    /// port, the cone of `Rst` may contain bits of reset inputs **only** (`HW10` otherwise):
+    /// the refinement assumes `NOT Rst` at every clock, so any other pin in `Rst` (the ROM
+    /// byte, a TEST pin) would be silently excluded from what the claim covers.
+    ///
+    /// Unlike the control set, the reset inputs **are** written in the refine row (`reset=`
+    /// in its `iface`): the row carries only a digest of `Rst`, and a consumer must be able
+    /// to say which pins it accepts as reset
+    /// ([`crate::Row::supports_isa_equivalence`] compares the list exactly). The same
+    /// declaration rules as [`Refinement::control_input`] apply (one class per port, once,
+    /// a name the netlist has).
+    pub fn reset_input(mut self, port: &str) -> Refinement<'a> {
+        self.reset_inputs.push(port.to_string());
         self
     }
 

@@ -244,7 +244,7 @@ fn refinement_of<'a>(m: &'a impl Machine, p: &'a ToyParts) -> Refinement<'a> {
         .observe("acc")
         .ignore_output("ph")
         .data_input("rom")
-        .control_input("rst")
+        .reset_input("rst")
 }
 
 fn run_with(
@@ -333,7 +333,7 @@ fn a_machine_that_lies_about_its_shape_is_hw10() {
         .observe("acc")
         .ignore_output("ph")
         .data_input("rom")
-        .control_input("rst");
+        .reset_input("rst");
     expect(run_with(&net, &r, &l, false), Code::Hw10, "...");
 }
 
@@ -405,7 +405,7 @@ fn a_map_that_maps_one_field_twice_or_declares_too_many_data_inputs_is_hw10() {
         .observe("acc")
         .ignore_output("ph")
         .data_input("rom")
-        .control_input("rst");
+        .reset_input("rst");
     expect(run_with(&net, &r, &l, false), Code::Hw10, "mapped twice");
     // More data inputs declared than the netlist has input ports.
     let r = p
@@ -593,7 +593,7 @@ fn sweep(net: &hnl_flat::FlatNetlist, p: &ToyParts, second: bool) -> Vec<String>
                     .observe("acc")
                     .ignore_output("ph")
                     .data_input("rom")
-                    .control_input("rst");
+                    .reset_input("rst");
                 let res = run_with(net, &r, &l, second);
                 if let Ok(rep) = &res {
                     assert_eq!(rep.rows.len(), 1);

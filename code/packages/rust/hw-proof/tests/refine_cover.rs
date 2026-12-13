@@ -75,7 +75,7 @@ fn claim_with<'a, M: Machine>(m: &'a M, p: &'a ToyParts, abs: AbsMap) -> Refinem
         .observe("acc")
         .ignore_output("ph")
         .data_input("rom")
-        .control_input("rst")
+        .reset_input("rst")
 }
 
 fn refuse(r: &Refinement<'_>, net: &hnl_flat::FlatNetlist, l: &Limits) -> Failure {
@@ -180,7 +180,7 @@ fn a_claim_that_observes_no_port_has_no_obs_part() {
         .ignore_output("acc")
         .ignore_output("ph")
         .data_input("rom")
-        .control_input("rst");
+        .reset_input("rst");
     let res = prove(
         &Claim::refine(REFINE, &r, INV, RESET2),
         &net,
@@ -309,7 +309,7 @@ fn outcomes_armed_env(net: &hnl_flat::FlatNetlist, second: bool, range: usize) -
             .observe("acc")
             .ignore_output("ph")
             .data_input("rom")
-            .control_input("rst");
+            .reset_input("rst");
         let claim = if second {
             Claim::reset_second_form_of(RESET2, &r)
         } else {
