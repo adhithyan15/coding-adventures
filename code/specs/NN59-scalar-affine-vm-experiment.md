@@ -928,6 +928,8 @@ identities/kinds. `known_negative_target` must specifically return boolean
 `passed: false` with a fail status/outcome and `example-mismatch` code. Any
 other failed check cannot substitute for that independent target example;
 malformed results and contradictory verdicts fail closed for either suite.
+For this fixed model/seed/budget, every other mutated result must pass; an
+unexpected failure is an admission error, not extra mutant credit.
 
 The callable validation core accepts source text and only the supplied parser
 and evaluator functions. It imports no host services and never builds/loads a
