@@ -1110,3 +1110,381 @@ pub(crate) struct RawCaptures {
     pub end_char: usize,
     pub byte_slots: Vec<Option<usize>>,
 }
+
+// --- Bounded boolean execution for checked patterns ------------------------
+//
+// Kept separate from the legacy methods above: only CheckedPattern calls these
+// routines, and the old Regex surface retains its compatibility behavior.
+
+struct CheckedPcList {
+    dense: Vec<usize>,
+    seen: Vec<u32>,
+    generation: u32,
+}
+
+impl CheckedPcList {
+    fn try_new(
+        instruction_count: usize,
+        max_live_threads: usize,
+    ) -> Result<Self, crate::checked::runtime::MatchError> {
+        use crate::checked::runtime::MatchError;
+
+        let mut dense = Vec::new();
+        dense
+            .try_reserve_exact(max_live_threads.min(instruction_count))
+            .map_err(|_| MatchError::AllocationFailed {
+                resource: "active thread list",
+            })?;
+        let mut seen = Vec::new();
+        seen.try_reserve_exact(instruction_count)
+            .map_err(|_| MatchError::AllocationFailed {
+                resource: "active thread dedup table",
+            })?;
+        seen.resize(instruction_count, 0);
+        Ok(Self {
+            dense,
+            seen,
+            generation: 0,
+        })
+    }
+
+    fn clear(&mut self) -> Result<(), crate::checked::runtime::MatchError> {
+        self.dense.clear();
+        self.generation = self
+            .generation
+            .checked_add(1)
+            .ok_or(crate::checked::runtime::MatchError::CounterOverflow)?;
+        Ok(())
+    }
+
+    fn contains(&self, pc: usize) -> bool {
+        self.seen[pc] == self.generation
+    }
+
+    fn mark(&mut self, pc: usize) {
+        self.seen[pc] = self.generation;
+    }
+
+    fn add(
+        &mut self,
+        pc: usize,
+        max_live_threads: usize,
+    ) -> Result<(), crate::checked::runtime::MatchError> {
+        use crate::checked::runtime::MatchError;
+
+        if self.dense.len() >= max_live_threads {
+            return Err(MatchError::MatchStateLimitExceeded {
+                limit: max_live_threads,
+            });
+        }
+        self.dense.push(pc);
+        Ok(())
+    }
+}
+
+impl Program {
+    /// Conservative logical capacity for the reusable VM vectors.
+    /// Input is borrowed and decoded one scalar at a time without owned storage.
+    fn checked_workspace_bytes(
+        &self,
+        max_live_threads: usize,
+    ) -> Result<usize, crate::checked::runtime::MatchError> {
+        use crate::checked::runtime::MatchError;
+
+        let n = self.insts.len();
+        let stack_capacity = n
+            .checked_mul(2)
+            .and_then(|count| count.checked_add(1))
+            .ok_or(MatchError::CounterOverflow)?;
+        let seen_bytes = n
+            .checked_mul(2)
+            .and_then(|count| count.checked_mul(std::mem::size_of::<u32>()))
+            .ok_or(MatchError::CounterOverflow)?;
+        let list_capacity = max_live_threads.min(n);
+        let thread_bytes = list_capacity
+            .checked_mul(2)
+            .and_then(|count| count.checked_mul(std::mem::size_of::<usize>()))
+            .ok_or(MatchError::CounterOverflow)?;
+        let stack_bytes = stack_capacity
+            .checked_mul(std::mem::size_of::<usize>())
+            .ok_or(MatchError::CounterOverflow)?;
+        seen_bytes
+            .checked_add(thread_bytes)
+            .and_then(|bytes| bytes.checked_add(stack_bytes))
+            .ok_or(MatchError::CounterOverflow)
+    }
+
+    /// Run boolean search/full-match on borrowed UTF-8 with separate decode and
+    /// VM meters. No input-sized decoded vector or byte-offset vector is built.
+    pub(crate) fn is_match_checked(
+        &self,
+        text: &str,
+        mode: crate::checked::runtime::MatchMode,
+        limits: crate::checked::runtime::MatchLimits,
+        decode_meter: &mut crate::checked::runtime::DecodeMeter,
+        meter: &mut crate::checked::runtime::WorkMeter,
+    ) -> Result<bool, crate::checked::runtime::MatchError> {
+        use crate::checked::runtime::MatchError;
+
+        let required_bytes = self.checked_workspace_bytes(limits.max_live_threads)?;
+        if required_bytes > limits.max_working_memory_bytes {
+            return Err(MatchError::WorkingMemoryLimitExceeded {
+                required_bytes,
+                limit_bytes: limits.max_working_memory_bytes,
+            });
+        }
+
+        let n = self.insts.len();
+        let mut clist = CheckedPcList::try_new(n, limits.max_live_threads)?;
+        let mut nlist = CheckedPcList::try_new(n, limits.max_live_threads)?;
+        let stack_capacity = n
+            .checked_mul(2)
+            .and_then(|count| count.checked_add(1))
+            .ok_or(MatchError::CounterOverflow)?;
+        let mut stack = Vec::new();
+        stack
+            .try_reserve_exact(stack_capacity)
+            .map_err(|_| MatchError::AllocationFailed {
+                resource: "epsilon closure stack",
+            })?;
+
+        clist.clear()?;
+        let mut chars = text.char_indices();
+        let mut pos = 0usize;
+        loop {
+            let may_seed = match mode {
+                crate::checked::runtime::MatchMode::FullMatch => pos == 0,
+                crate::checked::runtime::MatchMode::Search => !(self.anchored_start && pos > 0),
+            };
+            if may_seed {
+                self.add_checked_thread(
+                    &mut clist,
+                    0,
+                    text,
+                    pos,
+                    &mut stack,
+                    meter,
+                    limits.max_live_threads,
+                )?;
+            }
+            if clist.dense.is_empty()
+                && (mode == crate::checked::runtime::MatchMode::FullMatch
+                    || (mode == crate::checked::runtime::MatchMode::Search
+                        && self.anchored_start
+                        && pos > 0))
+            {
+                break;
+            }
+
+            let mut current_char = None;
+            let mut current_decoded = false;
+            nlist.clear()?;
+            let mut i = 0;
+            while i < clist.dense.len() {
+                meter.charge()?;
+                let pc = clist.dense[i];
+                match &self.insts[pc] {
+                    Inst::Char(c) => {
+                        let ch = Self::checked_current_char(
+                            text,
+                            pos,
+                            &mut chars,
+                            &mut current_char,
+                            &mut current_decoded,
+                            decode_meter,
+                        )?;
+                        if ch == Some(*c) {
+                            self.add_checked_thread(
+                                &mut nlist,
+                                pc + 1,
+                                text,
+                                pos.checked_add(c.len_utf8())
+                                    .ok_or(MatchError::CounterOverflow)?,
+                                &mut stack,
+                                meter,
+                                limits.max_live_threads,
+                            )?;
+                        }
+                    }
+                    Inst::Any { .. } => {
+                        let ch = Self::checked_current_char(
+                            text,
+                            pos,
+                            &mut chars,
+                            &mut current_char,
+                            &mut current_decoded,
+                            decode_meter,
+                        )?;
+                        if ch.is_some_and(|scalar| scalar != '\n') {
+                            let scalar = ch.ok_or(MatchError::CounterOverflow)?;
+                            self.add_checked_thread(
+                                &mut nlist,
+                                pc + 1,
+                                text,
+                                pos.checked_add(scalar.len_utf8())
+                                    .ok_or(MatchError::CounterOverflow)?,
+                                &mut stack,
+                                meter,
+                                limits.max_live_threads,
+                            )?;
+                        }
+                    }
+                    Inst::Class(class) => {
+                        let ch = Self::checked_current_char(
+                            text,
+                            pos,
+                            &mut chars,
+                            &mut current_char,
+                            &mut current_decoded,
+                            decode_meter,
+                        )?;
+                        let class_matches = match ch {
+                            Some(scalar) => self.class_matches_checked(class, scalar, meter)?,
+                            None => false,
+                        };
+                        if class_matches {
+                            let scalar = ch.ok_or(MatchError::CounterOverflow)?;
+                            self.add_checked_thread(
+                                &mut nlist,
+                                pc + 1,
+                                text,
+                                pos.checked_add(scalar.len_utf8())
+                                    .ok_or(MatchError::CounterOverflow)?,
+                                &mut stack,
+                                meter,
+                                limits.max_live_threads,
+                            )?;
+                        }
+                    }
+                    Inst::Match => {
+                        if mode == crate::checked::runtime::MatchMode::Search || pos == text.len() {
+                            return Ok(true);
+                        }
+                    }
+                    Inst::Assert(_) | Inst::Split(_, _) | Inst::Jmp(_) | Inst::Save(_) => {}
+                }
+                i += 1;
+            }
+
+            std::mem::swap(&mut clist, &mut nlist);
+            if pos >= text.len() {
+                break;
+            }
+            let scalar = match current_char {
+                Some(ch) => ch,
+                None => {
+                    decode_meter.charge()?;
+                    let (byte, ch) = chars.next().ok_or(MatchError::CounterOverflow)?;
+                    if byte != pos {
+                        return Err(MatchError::CounterOverflow);
+                    }
+                    ch
+                }
+            };
+            pos = pos
+                .checked_add(scalar.len_utf8())
+                .ok_or(MatchError::CounterOverflow)?;
+        }
+        Ok(false)
+    }
+
+    /// Decode the current scalar at most once for all active threads at this byte
+    /// position. Charge the independent decode budget before advancing the UTF-8
+    /// iterator. The `&str` invariant guarantees a scalar at every in-range offset.
+    fn checked_current_char(
+        text: &str,
+        pos: usize,
+        chars: &mut std::str::CharIndices<'_>,
+        current_char: &mut Option<char>,
+        current_decoded: &mut bool,
+        decode_meter: &mut crate::checked::runtime::DecodeMeter,
+    ) -> Result<Option<char>, crate::checked::runtime::MatchError> {
+        use crate::checked::runtime::MatchError;
+
+        if pos >= text.len() {
+            return Ok(None);
+        }
+        if !*current_decoded {
+            decode_meter.charge()?;
+            let (byte, ch) = chars.next().ok_or(MatchError::CounterOverflow)?;
+            if byte != pos {
+                return Err(MatchError::CounterOverflow);
+            }
+            *current_char = Some(ch);
+            *current_decoded = true;
+        }
+        Ok(*current_char)
+    }
+
+    /// Checked v0 admits explicit scalar ranges only. Charge every binary-search
+    /// comparison so long classes cannot hide work inside one VM transition.
+    fn class_matches_checked(
+        &self,
+        class: &Class,
+        ch: char,
+        meter: &mut crate::checked::runtime::WorkMeter,
+    ) -> Result<bool, crate::checked::runtime::MatchError> {
+        let mut low = 0;
+        let mut high = class.ranges.len();
+        while low < high {
+            meter.charge()?;
+            let mid = low + (high - low) / 2;
+            let range = class.ranges[mid];
+            if ch < range.start {
+                high = mid;
+            } else if ch > range.end {
+                low = mid + 1;
+            } else {
+                return Ok(!class.negated);
+            }
+        }
+        Ok(class.negated)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn add_checked_thread(
+        &self,
+        list: &mut CheckedPcList,
+        start: usize,
+        text: &str,
+        pos: usize,
+        stack: &mut Vec<usize>,
+        meter: &mut crate::checked::runtime::WorkMeter,
+        max_live_threads: usize,
+    ) -> Result<(), crate::checked::runtime::MatchError> {
+        stack.clear();
+        stack.push(start);
+        while !stack.is_empty() {
+            meter.charge()?;
+            let pc = stack
+                .pop()
+                .ok_or(crate::checked::runtime::MatchError::CounterOverflow)?;
+            if list.contains(pc) {
+                continue;
+            }
+            list.mark(pc);
+            match &self.insts[pc] {
+                Inst::Jmp(target) => stack.push(*target),
+                Inst::Split(a, b) => {
+                    stack.push(*b);
+                    stack.push(*a);
+                }
+                Inst::Save(_) => stack.push(pc + 1),
+                Inst::Assert(assertion) => {
+                    let holds = match assertion {
+                        Assertion::StartText => pos == 0,
+                        Assertion::EndText => pos == text.len(),
+                        Assertion::WordBoundary | Assertion::NotWordBoundary => false,
+                    };
+                    if holds {
+                        stack.push(pc + 1);
+                    }
+                }
+                Inst::Char(_) | Inst::Any { .. } | Inst::Class(_) | Inst::Match => {
+                    list.add(pc, max_live_threads)?;
+                }
+            }
+        }
+        Ok(())
+    }
+}

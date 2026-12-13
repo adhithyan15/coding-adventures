@@ -7,6 +7,9 @@
 use crate::{ast, program::Program};
 use std::fmt;
 
+pub(crate) mod runtime;
+pub use runtime::{MatchError, MatchLimits, MatchMode};
+
 /// Independent compile-time resource ceilings for checked patterns.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CompileLimits {
@@ -111,9 +114,6 @@ impl std::error::Error for CompileError {}
 /// Fields are private and there is no conversion from the legacy regex API.
 #[derive(Debug)]
 pub struct CheckedPattern {
-    // Read only by the separately metered runtime slice, which is intentionally
-    // not part of this compile-only API yet.
-    #[allow(dead_code)]
     program: Program,
 }
 

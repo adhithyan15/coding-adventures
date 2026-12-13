@@ -1,5 +1,23 @@
 # Changelog — twig-type-checker
 
+## Unreleased — #20996 compound-guard branch facts
+
+### Fixed
+
+- The false branch no longer receives negations of every true-branch fact.
+  Built-in integer comparisons derive exact atomic complements independently;
+  the initial analysis leaves compound false branches unnarrowed and makes
+  nested `not` swap branch facts only for fully admitted guards.
+- Unknown, malformed, shadowed or unsupported children now stop compound
+  fact extraction, preserving the existing conservative behavior at opaque
+  boundaries.
+
+### Tests
+
+- Added strict-source regressions for the false-`and` counterexample and valid
+  atomic/nested-`not` controls, plus an independent finite-domain evaluator
+  that checks every emitted branch fact.
+
 ## Unreleased — #18474 security review: bounded diagnostics
 
 ### Fixed

@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- **Warrant model (NN54)** — Add bounded one-coordinate lookup and scatter-add models, ground cases, seeded PROPERTY claims, and an explicit local TypeScript evaluator validator with last-write-wins and wrong-row controls. This is abstract integer evidence; it does not bind Python source or run from BUILD/CI.
 - **nn.Embedding** — Connect lookup outputs to the learnable weight table with dense scatter-add gradients. Repeated rows sum contributions; invalid fractional/non-finite indices and invalid dimensions are rejected.
 - Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/run_tests.py`).
 

@@ -92,7 +92,8 @@ class Function:
 
         # Separate tensor inputs from non-tensor args
         tensor_inputs = [a for a in args if isinstance(a, Tensor)]
-        needs_grad = any(t.requires_grad for t in tensor_inputs)
+        grad_enabled = is_grad_enabled()
+        needs_grad = grad_enabled and any(t.requires_grad for t in tensor_inputs)
 
         # Track which inputs need gradients
         fn._input_requires_grad = [
@@ -102,7 +103,13 @@ class Function:
         # Run forward
         result = fn.forward(*args)
 
-        # Wire up computation graph
+        # Wire up the computation graph only when both the context and inputs
+        # request it. A custom forward may return an aliased input or an
+        # explicitly tracked Tensor; detach by copying so no_grad never edits
+        # that input or the forward result in place.
+        if not grad_enabled and (result.requires_grad or result.grad_fn is not None):
+            result = result.detach()
+
         if needs_grad:
             result.requires_grad = True
             result._grad_fn = fn
@@ -251,13 +258,15 @@ class _NoGradContext:
             output = model(input)  # No computation graph built
     """
 
-    _enabled = False
+    # This shared depth supports nested lexical contexts. It deliberately is
+    # not thread- or task-local; concurrent use is outside the public contract.
+    _depth = 0
 
     def __enter__(self) -> None:
-        _NoGradContext._enabled = True
+        _NoGradContext._depth += 1
 
     def __exit__(self, *args: object) -> None:
-        _NoGradContext._enabled = False
+        _NoGradContext._depth -= 1
 
 
 def no_grad() -> _NoGradContext:
@@ -267,4 +276,4 @@ def no_grad() -> _NoGradContext:
 
 def is_grad_enabled() -> bool:
     """Check if gradient tracking is currently enabled."""
-    return not _NoGradContext._enabled
+    return _NoGradContext._depth == 0

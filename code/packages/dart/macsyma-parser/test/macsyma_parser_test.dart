@@ -1,6 +1,8 @@
 /// Port of the reference `rust/macsyma-parser` unit suite (3
 /// depth-guard tests, with the 14/15 nesting boundary re-measured on
-/// this engine) plus valid-program smoke tests and error-shape tests.
+/// this engine) plus the 5 integration tests from
+/// `tests/test_parser.rs`, valid-program smoke tests, and
+/// error-shape tests.
 library;
 
 import 'package:coding_adventures_lexer/lexer.dart';
@@ -15,6 +17,14 @@ String nestedParenSource(int n) => '${'(' * n}0${')' * n}\$\n';
 bool hasRule(ASTNode node, String target) {
   if (node.ruleName == target) return true;
   return node.children.any((c) => c is ASTNode && hasRule(c, target));
+}
+
+int countRule(ASTNode node, String target) {
+  var here = node.ruleName == target ? 1 : 0;
+  for (final c in node.children) {
+    if (c is ASTNode) here += countRule(c, target);
+  }
+  return here;
 }
 
 void main() {
@@ -109,6 +119,41 @@ void main() {
     });
   });
 
+  group('reference integration suite (tests/test_parser.rs)', () {
+    test('parses single expression statement', () {
+      final ast = parseMacsyma('x;');
+      expect(ast.ruleName, equals('program'));
+      expect(countRule(ast, 'statement'), equals(1));
+    });
+
+    test('parses precedence bearing arithmetic', () {
+      final ast = parseMacsyma('1 + 2 * 3;');
+      expect(countRule(ast, 'additive'), greaterThan(0));
+      expect(countRule(ast, 'multiplicative'), greaterThan(0));
+    });
+
+    test('parses function definitions and calls', () {
+      final ast = parseMacsyma('f(x) := x^2; diff(f(x), x);');
+      expect(countRule(ast, 'statement'), equals(2));
+      expect(countRule(ast, 'postfix'), greaterThanOrEqualTo(2));
+    });
+
+    test('parses lists comparisons logic and dollar terminators', () {
+      final ast = parseMacsyma('[1, 2, 3]\$ a < b and not false;');
+      expect(countRule(ast, 'list'), greaterThan(0));
+      expect(countRule(ast, 'comparison'), greaterThan(0));
+      expect(countRule(ast, 'logical_and'), greaterThan(0));
+    });
+
+    test('parses control flow grammar forms', () {
+      final ast = parseMacsyma(
+        'if x < 0 then -x else x; while x < 3 do x : x + 1;',
+      );
+      expect(countRule(ast, 'if_expr'), equals(1));
+      expect(countRule(ast, 'while_expr'), equals(1));
+    });
+  });
+
   group('errors', () {
     test('truncated expression is a syntax error', () {
       expect(() => parseMacsyma('1+;'), throwsA(isA<GrammarParseError>()));
@@ -118,7 +163,9 @@ void main() {
     test('chained comparison is a syntax error', () {
       // Comparisons are non-chaining in MACSYMA.
       expect(
-          () => parseMacsyma('a < b < c;'), throwsA(isA<GrammarParseError>()));
+        () => parseMacsyma('a < b < c;'),
+        throwsA(isA<GrammarParseError>()),
+      );
     });
 
     test('unbalanced input is a syntax error', () {
