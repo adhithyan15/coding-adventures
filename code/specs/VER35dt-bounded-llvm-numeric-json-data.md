@@ -16,7 +16,7 @@ numeric JSON data only and does not close mapping completeness #21303.
 Add ver35_llvm_json.decode_llvm_json(payload), accepting immutable bytes only,
 with no caller knobs/services/backend. Fixed limits:512KiB original bytes,
 depth18,100000 structural nodes/separators using the existing strict policy,
-64ASCII characters per numeric token, exponent magnitude at most512. Bounds
+64ASCII characters per numeric token, explicit exponent magnitude at most512. Bounds
 must precede numeric conversion and original-tree allocation. No global JSON,
 integer-conversion, locale or Decimal context changes.
 
@@ -32,7 +32,8 @@ Pass that view through unchanged strict.decode_json with fixed byte/depth/node
 limits and its original duplicate/integer/constant checks. Discard its tree.
 Then decode the ORIGINAL UTF8 bytes with standard JSON grammar, fixed existing
 duplicate-field/integer/nonfinite handlers and a bounded exact Decimal parser
-for fractional/exponent tokens. Recheck numeric token admission at conversion.
+for fractional/exponent tokens. Recheck numeric token admission at conversion. Effective decimal scale is also
+bounded by the token precision and explicit exponent limits.
 No callback is caller-controlled. Integer literals remain true ints, decimal/
 exponent literals become exact immutable Decimal values, strings/bools/null
 retain their types. Original raw grammar is parsed too; a valid normalized view
