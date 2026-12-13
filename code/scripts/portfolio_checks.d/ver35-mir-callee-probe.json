@@ -1,0 +1,6 @@
+{
+  "description": "VER35cj closed native external FnDef identities: owned original MIR plus four controls, exact embedded snapshot, strict catalog/source-refusal receivers, source/ELF/three-ID/catalog drift and lifecycle refusals; unresolved effects and eligibility stay explicit.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_mir_callee_probe.py"]
+  ]
+}

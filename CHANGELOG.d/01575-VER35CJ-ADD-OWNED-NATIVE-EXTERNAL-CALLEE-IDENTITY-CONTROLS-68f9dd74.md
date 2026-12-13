@@ -1,0 +1,3 @@
+### VER35CJ — Add owned native external callee identity controls
+
+Project bounded typed external FnDef identities from the fixed compiler mode, embedding unchanged MIR v1 and retaining all unresolved obligations. Add four closed isolated controls, an independently rechecked fixed source-refusal witness and an owning fourteen-frame application with exact source/ELF/identity/catalog/snapshot correspondence and mandatory cleanup. Preserve old runtime commands and evidence; producer-source changes require fresh coverage. Structural identity does not establish effects, origin or package/release eligibility.

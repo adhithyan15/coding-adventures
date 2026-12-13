@@ -14,3 +14,7 @@ The extern-projection controls repeated this with an unused json import copied
 from a neighboring fixture. Focused Ruff stopped before the broader suite;
 remove the leftover import and rerun focused lint/tests before measuring
 coverage or requesting review.
+
+The native callee transport addition also needed Ruff's multiline import
+format for the new fixed-refusal helper. Run the installed lint immediately
+and apply its import formatting before the next validation stage.

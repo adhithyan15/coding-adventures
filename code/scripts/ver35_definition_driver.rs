@@ -92,6 +92,7 @@ impl ExternContext {
 enum Output {
     Definitions,
     Mir,
+    Callees,
     Externs(ExternContext),
     Uses(ExternContext),
     Modules(ExternContext),
@@ -405,6 +406,120 @@ fn mir_projection(tcx: TyCtxt<'_>, crate_name: &'static str) -> Result<String, R
         "\"scope\":\"local-function-and-associated-function-terminators\",\"semantic_completeness\":\"not-established\",",
         "\"target\":\"x86_64-unknown-linux-gnu\",\"unavailable_functions\":{},\"unprojected_mir_keys\":{}}}\n"
     ), numbers(&unavailable), numbers(&unprojected), bodies=bodies, crate_name=crate_name, external=external, nested=nested);
+    if output.len() > MAX_BYTES {
+        return Err(Refusal::Premise);
+    }
+    Ok(output)
+}
+
+// VER35cj: compiler definition hashes are structural labels, never source or
+// effect authentication. Freeze the same initial MIR keys before the existing
+// projection's queries; late synthetic definitions must not add catalog rows
+// absent from that nested snapshot. FnPtr and all other unknowns stay nested.
+fn mir_callee_projection(tcx: TyCtxt<'_>, crate_name: &'static str) -> Result<String, Refusal> {
+    let mut keys: Vec<_> = tcx.mir_keys(()).iter().copied().collect();
+    if keys.len() > MAX_ROWS as usize {
+        return Err(Refusal::DefinitionBudget);
+    }
+    keys.sort_by_key(|key| key.local_def_index.as_u32());
+    let nested = mir_projection(tcx, crate_name)?;
+    let nested = nested.strip_suffix('\n').ok_or(Refusal::Premise)?;
+    let mut rows: BTreeMap<(u32, u32), (&'static str, u64, u64)> = BTreeMap::new();
+    let mut stable_crates = BTreeMap::new();
+    let mut local_hashes = BTreeMap::new();
+    let (mut blocks, mut statements) = (0_usize, 0_usize);
+    for key in keys {
+        if !matches!(tcx.def_kind(key), DefKind::Fn | DefKind::AssocFn) {
+            continue;
+        }
+        let body = tcx.optimized_mir(key.to_def_id());
+        blocks = blocks
+            .checked_add(body.basic_blocks.len())
+            .ok_or(Refusal::Premise)?;
+        if body.tainted_by_errors.is_some() || body.basic_blocks.is_empty() || blocks > 2048 {
+            return Err(Refusal::Premise);
+        }
+        for block in body.basic_blocks.iter() {
+            statements = statements
+                .checked_add(block.statements.len())
+                .ok_or(Refusal::Premise)?;
+            if statements > 65536 {
+                return Err(Refusal::Premise);
+            }
+            let operand = match &block.terminator().kind {
+                TerminatorKind::Call { func, .. } | TerminatorKind::TailCall { func, .. } => func,
+                TerminatorKind::Goto { .. }
+                | TerminatorKind::SwitchInt { .. }
+                | TerminatorKind::UnwindResume
+                | TerminatorKind::UnwindTerminate(_)
+                | TerminatorKind::Return
+                | TerminatorKind::Unreachable
+                | TerminatorKind::Drop { .. }
+                | TerminatorKind::Assert { .. } => continue,
+                TerminatorKind::Yield { .. }
+                | TerminatorKind::CoroutineDrop
+                | TerminatorKind::FalseEdge { .. }
+                | TerminatorKind::FalseUnwind { .. }
+                | TerminatorKind::InlineAsm { .. } => return Err(Refusal::MirUnsupported),
+            };
+            let definition = match *operand.ty(&body.local_decls, tcx).kind() {
+                ty::FnDef(definition, _) if !definition.is_local() => definition,
+                ty::FnDef(..) | ty::FnPtr(..) => continue,
+                _ => return Err(Refusal::MirUnsupported),
+            };
+            let kind = match tcx.def_kind(definition) {
+                DefKind::Fn => "function",
+                DefKind::AssocFn => "associated_function",
+                DefKind::Ctor(_, CtorKind::Fn) => "function_constructor",
+                _ => return Err(Refusal::MirUnsupported),
+            };
+            let key = (definition.krate.as_u32(), definition.index.as_u32());
+            let hash = tcx.def_path_hash(definition);
+            let stable = hash.stable_crate_id().as_u64();
+            let local = hash.local_hash().as_u64();
+            if stable != tcx.stable_crate_id(definition.krate).as_u64() {
+                return Err(Refusal::Premise);
+            }
+            if let Some(previous) = stable_crates.insert(stable, key.0) {
+                if previous != key.0 {
+                    return Err(Refusal::Premise);
+                }
+            }
+            if let Some(previous) = local_hashes.insert((key.0, local), key.1) {
+                if previous != key.1 {
+                    return Err(Refusal::Premise);
+                }
+            }
+            if let Some(previous) = rows.insert(key, (kind, stable, local)) {
+                if previous != (kind, stable, local) {
+                    return Err(Refusal::Premise);
+                }
+            }
+            if rows.len() > 2048 || stable_crates.len() > 1024 {
+                return Err(Refusal::Premise);
+            }
+        }
+    }
+    let mut definitions = String::from("[");
+    for (position, ((krate, index), (kind, stable, local))) in rows.iter().enumerate() {
+        if position > 0 {
+            definitions.push(',');
+        }
+        write!(definitions, "{{\"crate\":{krate},\"definition_kind\":\"{kind}\",\"index\":{index},\"local_path_hash\":\"{local:016x}\",\"stable_crate_id\":\"{stable:016x}\"}}")
+            .map_err(|_| Refusal::Premise)?;
+        if definitions.len() > MAX_BYTES {
+            return Err(Refusal::Premise);
+        }
+    }
+    definitions.push(']');
+    let output = format!(concat!(
+        "{{\"capability_verdict\":\"not-evaluated\",",
+        "\"compiler_commit\":\"0ef1bc386059596dada8fb65b50425aab2ea637a\",\"crate_name\":\"{crate_name}\",",
+        "\"definitions\":{definitions},\"edition\":\"2021\",\"eligibility\":\"not-evaluated\",",
+        "\"mir\":{nested},\"mir_phase\":\"optimized-mir\",\"optimization\":\"opt-level-0\",\"panic\":\"abort\",",
+        "\"schema\":\"ver35-mir-external-definitions-v1\",\"scope\":\"projected-nonlocal-fndef-identities\",",
+        "\"semantic_completeness\":\"not-established\",\"target\":\"x86_64-unknown-linux-gnu\"}}\n"
+    ), crate_name=crate_name, definitions=definitions, nested=nested);
     if output.len() > MAX_BYTES {
         return Err(Refusal::Premise);
     }
@@ -898,6 +1013,10 @@ impl Callbacks for Extractor {
 
     fn after_analysis<'tcx>(&mut self, _compiler: &Compiler, tcx: TyCtxt<'tcx>) -> Compilation {
         let (result, output) = match self.output {
+            Output::Callees => (
+                mir_callee_projection(tcx, self.crate_name),
+                "/out/mir-callees.json",
+            ),
             Output::Mir => (
                 mir_projection(tcx, self.crate_name),
                 "/out/mir-projection.json",
@@ -1242,6 +1361,14 @@ fn main() -> std::process::ExitCode {
                 "ver35_definition_fixture",
                 "/input/mir-fixture.rs",
                 Output::Mir,
+            ))
+        }
+        (Some(mode), None) if mode == "mir-callees-fixture" => {
+            json_diagnostics = true;
+            Some((
+                "ver35_definition_fixture",
+                "/input/mir-fixture.rs",
+                Output::Callees,
             ))
         }
         (Some(mode), None) if mode == "mir-installed" => {
