@@ -209,14 +209,38 @@ class _LayerNormFunction(Function):
         )
 
 
-def _validate_eps(eps: float) -> None:
+def _finite_real_float(value: Real, name: str) -> float:
+    """Normalize a supported scalar without formatting hostile huge values."""
+    if isinstance(value, bool) or not isinstance(value, Real):
+        raise ValueError(f"{name} must be a finite real number")
+    try:
+        normalized = float(value)
+    except (OverflowError, TypeError, ValueError):
+        raise ValueError(f"{name} must convert to a finite float") from None
+    if not math.isfinite(normalized):
+        raise ValueError(f"{name} must convert to a finite float")
+    return normalized
+
+
+def _validate_eps(eps: float) -> float:
+    # A positive rational can round to zero. Check the binary64 value actually
+    # used by forward, otherwise the supposed stabilizer permits division by0.
+    normalized = _finite_real_float(eps, "eps")
+    if normalized <= 0:
+        raise ValueError("eps must convert to a strictly positive finite float")
+    return normalized
+
+
+def _validate_momentum(momentum: float) -> float:
+    # Check the original value first: tiny negatives and values just above1
+    # can round into the closed interval, disguising an out-of-range argument.
     if (
-        isinstance(eps, bool)
-        or not isinstance(eps, Real)
-        or not math.isfinite(eps)
-        or eps <= 0
+        isinstance(momentum, bool)
+        or not isinstance(momentum, Real)
+        or not 0 <= momentum <= 1
     ):
-        raise ValueError("eps must be a finite positive real number")
+        raise ValueError("momentum must be a finite real number in [0, 1]")
+    return _finite_real_float(momentum, "momentum")
 
 
 def _validate_dimension(value: int, name: str) -> None:
@@ -253,14 +277,8 @@ class BatchNorm1d(Module):
     ) -> None:
         super().__init__()
         _validate_dimension(num_features, "num_features")
-        _validate_eps(eps)
-        if (
-            isinstance(momentum, bool)
-            or not isinstance(momentum, Real)
-            or not math.isfinite(momentum)
-            or not 0 <= momentum <= 1
-        ):
-            raise ValueError("momentum must be a finite real number in [0, 1]")
+        eps = _validate_eps(eps)
+        momentum = _validate_momentum(momentum)
         object.__setattr__(self, "num_features", num_features)
         object.__setattr__(self, "eps", eps)
         object.__setattr__(self, "momentum", momentum)
@@ -384,7 +402,7 @@ class LayerNorm(Module):
     ) -> None:
         super().__init__()
         _validate_dimension(normalized_shape, "normalized_shape")
-        _validate_eps(eps)
+        eps = _validate_eps(eps)
         object.__setattr__(self, "normalized_shape", normalized_shape)
         object.__setattr__(self, "eps", eps)
 
