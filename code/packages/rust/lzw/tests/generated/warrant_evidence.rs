@@ -2665,6 +2665,12 @@ fn is_detected(v: &Verdict) -> bool {
     }
 }
 
+/// A fuzz negative-control member with no admitted inputs did not evaluate
+/// its claim and cannot attribute a caught fault (VER04h 6.1, D202a).
+fn is_detected_fuzz(result: &(Verdict, Stats)) -> bool {
+    result.1.admitted > 0 && is_detected(&result.0)
+}
+
 fn seed_of(tag: &str) -> u64 {
     SplitMix64::new(EVIDENCE_SEED ^ fnv1a64(tag.as_bytes())).next_u64()
 }
@@ -4554,8 +4560,8 @@ fn neg_prop_compress_is_at_least_seven_bytes(fault: Fault) -> Verdict {
     prop_compress_is_at_least_seven_bytes(fault).0
 }
 
-fn neg_fuz_compress_is_at_least_seven_bytes(fault: Fault) -> Verdict {
-    fuz_compress_is_at_least_seven_bytes(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_compress_is_at_least_seven_bytes(fault: Fault) -> (Verdict, Stats) {
+    fuz_compress_is_at_least_seven_bytes(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_compress_one_byte_matches_the_model(fault: Fault) -> Verdict {
@@ -4566,8 +4572,8 @@ fn neg_prop_compress_one_byte_matches_the_model(fault: Fault) -> Verdict {
     prop_compress_one_byte_matches_the_model(fault).0
 }
 
-fn neg_fuz_compress_one_byte_matches_the_model(fault: Fault) -> Verdict {
-    fuz_compress_one_byte_matches_the_model(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_compress_one_byte_matches_the_model(fault: Fault) -> (Verdict, Stats) {
+    fuz_compress_one_byte_matches_the_model(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_compress_two_bytes_match_the_model(fault: Fault) -> Verdict {
@@ -4578,8 +4584,8 @@ fn neg_prop_compress_two_bytes_match_the_model(fault: Fault) -> Verdict {
     prop_compress_two_bytes_match_the_model(fault).0
 }
 
-fn neg_fuz_compress_two_bytes_match_the_model(fault: Fault) -> Verdict {
-    fuz_compress_two_bytes_match_the_model(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_compress_two_bytes_match_the_model(fault: Fault) -> (Verdict, Stats) {
+    fuz_compress_two_bytes_match_the_model(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_round_trip(fault: Fault) -> Verdict {
@@ -4590,8 +4596,8 @@ fn neg_prop_round_trip(fault: Fault) -> Verdict {
     prop_round_trip(fault).0
 }
 
-fn neg_fuz_round_trip(fault: Fault) -> Verdict {
-    fuz_round_trip(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_round_trip(fault: Fault) -> (Verdict, Stats) {
+    fuz_round_trip(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_round_trip_of_short_runs(fault: Fault) -> Verdict {
@@ -4602,8 +4608,8 @@ fn neg_prop_round_trip_of_short_runs(fault: Fault) -> Verdict {
     prop_round_trip_of_short_runs(fault).0
 }
 
-fn neg_fuz_round_trip_of_short_runs(fault: Fault) -> Verdict {
-    fuz_round_trip_of_short_runs(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_round_trip_of_short_runs(fault: Fault) -> (Verdict, Stats) {
+    fuz_round_trip_of_short_runs(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_round_trip_of_long_runs(fault: Fault) -> Verdict {
@@ -4614,8 +4620,8 @@ fn neg_prop_round_trip_of_long_runs(fault: Fault) -> Verdict {
     prop_round_trip_of_long_runs(fault).0
 }
 
-fn neg_fuz_round_trip_of_long_runs(fault: Fault) -> Verdict {
-    fuz_round_trip_of_long_runs(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_round_trip_of_long_runs(fault: Fault) -> (Verdict, Stats) {
+    fuz_round_trip_of_long_runs(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_round_trip_of_repeated_byte_pairs(fault: Fault) -> Verdict {
@@ -4626,8 +4632,8 @@ fn neg_prop_round_trip_of_repeated_byte_pairs(fault: Fault) -> Verdict {
     prop_round_trip_of_repeated_byte_pairs(fault).0
 }
 
-fn neg_fuz_round_trip_of_repeated_byte_pairs(fault: Fault) -> Verdict {
-    fuz_round_trip_of_repeated_byte_pairs(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_round_trip_of_repeated_byte_pairs(fault: Fault) -> (Verdict, Stats) {
+    fuz_round_trip_of_repeated_byte_pairs(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_round_trip_after_a_prefix(fault: Fault) -> Verdict {
@@ -4638,8 +4644,8 @@ fn neg_prop_round_trip_after_a_prefix(fault: Fault) -> Verdict {
     prop_round_trip_after_a_prefix(fault).0
 }
 
-fn neg_fuz_round_trip_after_a_prefix(fault: Fault) -> Verdict {
-    fuz_round_trip_after_a_prefix(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_round_trip_after_a_prefix(fault: Fault) -> (Verdict, Stats) {
+    fuz_round_trip_after_a_prefix(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_declared_length_cuts_the_output(fault: Fault) -> Verdict {
@@ -4650,8 +4656,8 @@ fn neg_prop_declared_length_cuts_the_output(fault: Fault) -> Verdict {
     prop_declared_length_cuts_the_output(fault).0
 }
 
-fn neg_fuz_declared_length_cuts_the_output(fault: Fault) -> Verdict {
-    fuz_declared_length_cuts_the_output(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_declared_length_cuts_the_output(fault: Fault) -> (Verdict, Stats) {
+    fuz_declared_length_cuts_the_output(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_a_huge_declared_length_is_harmless(fault: Fault) -> Verdict {
@@ -4662,8 +4668,8 @@ fn neg_prop_a_huge_declared_length_is_harmless(fault: Fault) -> Verdict {
     prop_a_huge_declared_length_is_harmless(fault).0
 }
 
-fn neg_fuz_a_huge_declared_length_is_harmless(fault: Fault) -> Verdict {
-    fuz_a_huge_declared_length_is_harmless(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_a_huge_declared_length_is_harmless(fault: Fault) -> (Verdict, Stats) {
+    fuz_a_huge_declared_length_is_harmless(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_decompress_empty_input_rejected(fault: Fault) -> Verdict {
@@ -4674,8 +4680,8 @@ fn neg_prop_decompress_empty_input_rejected(fault: Fault) -> Verdict {
     prop_decompress_empty_input_rejected(fault).0
 }
 
-fn neg_fuz_decompress_empty_input_rejected(fault: Fault) -> Verdict {
-    fuz_decompress_empty_input_rejected(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_decompress_empty_input_rejected(fault: Fault) -> (Verdict, Stats) {
+    fuz_decompress_empty_input_rejected(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_decompress_one_byte_rejected(fault: Fault) -> Verdict {
@@ -4686,8 +4692,8 @@ fn neg_prop_decompress_one_byte_rejected(fault: Fault) -> Verdict {
     prop_decompress_one_byte_rejected(fault).0
 }
 
-fn neg_fuz_decompress_one_byte_rejected(fault: Fault) -> Verdict {
-    fuz_decompress_one_byte_rejected(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_decompress_one_byte_rejected(fault: Fault) -> (Verdict, Stats) {
+    fuz_decompress_one_byte_rejected(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_decompress_header_only_rejected(fault: Fault) -> Verdict {
@@ -4698,8 +4704,8 @@ fn neg_prop_decompress_header_only_rejected(fault: Fault) -> Verdict {
     prop_decompress_header_only_rejected(fault).0
 }
 
-fn neg_fuz_decompress_header_only_rejected(fault: Fault) -> Verdict {
-    fuz_decompress_header_only_rejected(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_decompress_header_only_rejected(fault: Fault) -> (Verdict, Stats) {
+    fuz_decompress_header_only_rejected(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_decompress_one_payload_byte_rejected(fault: Fault) -> Verdict {
@@ -4710,8 +4716,8 @@ fn neg_prop_decompress_one_payload_byte_rejected(fault: Fault) -> Verdict {
     prop_decompress_one_payload_byte_rejected(fault).0
 }
 
-fn neg_fuz_decompress_one_payload_byte_rejected(fault: Fault) -> Verdict {
-    fuz_decompress_one_payload_byte_rejected(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_decompress_one_payload_byte_rejected(fault: Fault) -> (Verdict, Stats) {
+    fuz_decompress_one_payload_byte_rejected(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_decompress_two_byte_payload_model(fault: Fault) -> Verdict {
@@ -4722,8 +4728,8 @@ fn neg_prop_decompress_two_byte_payload_model(fault: Fault) -> Verdict {
     prop_decompress_two_byte_payload_model(fault).0
 }
 
-fn neg_fuz_decompress_two_byte_payload_model(fault: Fault) -> Verdict {
-    fuz_decompress_two_byte_payload_model(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_decompress_two_byte_payload_model(fault: Fault) -> (Verdict, Stats) {
+    fuz_decompress_two_byte_payload_model(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_decompress_missing_clear_rejected(fault: Fault) -> Verdict {
@@ -4734,8 +4740,8 @@ fn neg_prop_decompress_missing_clear_rejected(fault: Fault) -> Verdict {
     prop_decompress_missing_clear_rejected(fault).0
 }
 
-fn neg_fuz_decompress_missing_clear_rejected(fault: Fault) -> Verdict {
-    fuz_decompress_missing_clear_rejected(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_decompress_missing_clear_rejected(fault: Fault) -> (Verdict, Stats) {
+    fuz_decompress_missing_clear_rejected(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_decompress_invalid_first_code_rejected(fault: Fault) -> Verdict {
@@ -4746,8 +4752,8 @@ fn neg_prop_decompress_invalid_first_code_rejected(fault: Fault) -> Verdict {
     prop_decompress_invalid_first_code_rejected(fault).0
 }
 
-fn neg_fuz_decompress_invalid_first_code_rejected(fault: Fault) -> Verdict {
-    fuz_decompress_invalid_first_code_rejected(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_decompress_invalid_first_code_rejected(fault: Fault) -> (Verdict, Stats) {
+    fuz_decompress_invalid_first_code_rejected(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_decompress_invalid_first_code_every_value(fault: Fault) -> Verdict {
@@ -4758,8 +4764,8 @@ fn neg_prop_decompress_invalid_first_code_every_value(fault: Fault) -> Verdict {
     prop_decompress_invalid_first_code_every_value(fault).0
 }
 
-fn neg_fuz_decompress_invalid_first_code_every_value(fault: Fault) -> Verdict {
-    fuz_decompress_invalid_first_code_every_value(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_decompress_invalid_first_code_every_value(fault: Fault) -> (Verdict, Stats) {
+    fuz_decompress_invalid_first_code_every_value(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_decompress_zero_header_two_byte_payload_model(fault: Fault) -> Verdict {
@@ -4770,8 +4776,8 @@ fn neg_prop_decompress_zero_header_two_byte_payload_model(fault: Fault) -> Verdi
     prop_decompress_zero_header_two_byte_payload_model(fault).0
 }
 
-fn neg_fuz_decompress_zero_header_two_byte_payload_model(fault: Fault) -> Verdict {
-    fuz_decompress_zero_header_two_byte_payload_model(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_decompress_zero_header_two_byte_payload_model(fault: Fault) -> (Verdict, Stats) {
+    fuz_decompress_zero_header_two_byte_payload_model(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_decompress_two_bytes_rejected(fault: Fault) -> Verdict {
@@ -4782,8 +4788,8 @@ fn neg_prop_decompress_two_bytes_rejected(fault: Fault) -> Verdict {
     prop_decompress_two_bytes_rejected(fault).0
 }
 
-fn neg_fuz_decompress_two_bytes_rejected(fault: Fault) -> Verdict {
-    fuz_decompress_two_bytes_rejected(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_decompress_two_bytes_rejected(fault: Fault) -> (Verdict, Stats) {
+    fuz_decompress_two_bytes_rejected(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_decompress_three_bytes_rejected(fault: Fault) -> Verdict {
@@ -4794,8 +4800,8 @@ fn neg_prop_decompress_three_bytes_rejected(fault: Fault) -> Verdict {
     prop_decompress_three_bytes_rejected(fault).0
 }
 
-fn neg_fuz_decompress_three_bytes_rejected(fault: Fault) -> Verdict {
-    fuz_decompress_three_bytes_rejected(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_decompress_three_bytes_rejected(fault: Fault) -> (Verdict, Stats) {
+    fuz_decompress_three_bytes_rejected(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_compress_output_bound(fault: Fault) -> Verdict {
@@ -4806,8 +4812,8 @@ fn neg_prop_compress_output_bound(fault: Fault) -> Verdict {
     prop_compress_output_bound(fault).0
 }
 
-fn neg_fuz_compress_output_bound(fault: Fault) -> Verdict {
-    fuz_compress_output_bound(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_compress_output_bound(fault: Fault) -> (Verdict, Stats) {
+    fuz_compress_output_bound(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_decompress_output_bound(fault: Fault) -> Verdict {
@@ -4818,8 +4824,8 @@ fn neg_prop_decompress_output_bound(fault: Fault) -> Verdict {
     prop_decompress_output_bound(fault).0
 }
 
-fn neg_fuz_decompress_output_bound(fault: Fault) -> Verdict {
-    fuz_decompress_output_bound(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_decompress_output_bound(fault: Fault) -> (Verdict, Stats) {
+    fuz_decompress_output_bound(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 pub fn build_suite(fault: Fault) -> Suite {
@@ -5212,13 +5218,13 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "drop-last-result-byte")
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "fuzz".into(), ..Meta::new("warrant/lzw/negctl/fuzz/compress/flip-result-bit", "negctl", "compress", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 9] = [("compress_is_at_least_seven_bytes", neg_fuz_compress_is_at_least_seven_bytes), ("compress_one_byte_matches_the_model", neg_fuz_compress_one_byte_matches_the_model), ("compress_two_bytes_match_the_model", neg_fuz_compress_two_bytes_match_the_model), ("round_trip", neg_fuz_round_trip), ("round_trip_of_short_runs", neg_fuz_round_trip_of_short_runs), ("round_trip_of_long_runs", neg_fuz_round_trip_of_long_runs), ("round_trip_of_repeated_byte_pairs", neg_fuz_round_trip_of_repeated_byte_pairs), ("round_trip_after_a_prefix", neg_fuz_round_trip_after_a_prefix), ("compress/output-bound", neg_fuz_compress_output_bound)];
-        let caught: Vec<&str> = attacking("compress", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 9] = [("compress_is_at_least_seven_bytes", neg_fuz_compress_is_at_least_seven_bytes), ("compress_one_byte_matches_the_model", neg_fuz_compress_one_byte_matches_the_model), ("compress_two_bytes_match_the_model", neg_fuz_compress_two_bytes_match_the_model), ("round_trip", neg_fuz_round_trip), ("round_trip_of_short_runs", neg_fuz_round_trip_of_short_runs), ("round_trip_of_long_runs", neg_fuz_round_trip_of_long_runs), ("round_trip_of_repeated_byte_pairs", neg_fuz_round_trip_of_repeated_byte_pairs), ("round_trip_after_a_prefix", neg_fuz_round_trip_after_a_prefix), ("compress/output-bound", neg_fuz_compress_output_bound)];
+        let caught: Vec<&str> = attacking("compress", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "flip-result-bit")
     });
     reg(&mut suite, Meta { fault: "drop-last-result-byte".into(), target: "fuzz".into(), ..Meta::new("warrant/lzw/negctl/fuzz/compress/drop-last-result-byte", "negctl", "compress", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 9] = [("compress_is_at_least_seven_bytes", neg_fuz_compress_is_at_least_seven_bytes), ("compress_one_byte_matches_the_model", neg_fuz_compress_one_byte_matches_the_model), ("compress_two_bytes_match_the_model", neg_fuz_compress_two_bytes_match_the_model), ("round_trip", neg_fuz_round_trip), ("round_trip_of_short_runs", neg_fuz_round_trip_of_short_runs), ("round_trip_of_long_runs", neg_fuz_round_trip_of_long_runs), ("round_trip_of_repeated_byte_pairs", neg_fuz_round_trip_of_repeated_byte_pairs), ("round_trip_after_a_prefix", neg_fuz_round_trip_after_a_prefix), ("compress/output-bound", neg_fuz_compress_output_bound)];
-        let caught: Vec<&str> = attacking("compress", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DropLastResultByte))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 9] = [("compress_is_at_least_seven_bytes", neg_fuz_compress_is_at_least_seven_bytes), ("compress_one_byte_matches_the_model", neg_fuz_compress_one_byte_matches_the_model), ("compress_two_bytes_match_the_model", neg_fuz_compress_two_bytes_match_the_model), ("round_trip", neg_fuz_round_trip), ("round_trip_of_short_runs", neg_fuz_round_trip_of_short_runs), ("round_trip_of_long_runs", neg_fuz_round_trip_of_long_runs), ("round_trip_of_repeated_byte_pairs", neg_fuz_round_trip_of_repeated_byte_pairs), ("round_trip_after_a_prefix", neg_fuz_round_trip_after_a_prefix), ("compress/output-bound", neg_fuz_compress_output_bound)];
+        let caught: Vec<&str> = attacking("compress", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::DropLastResultByte))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "drop-last-result-byte")
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "example".into(), ..Meta::new("warrant/lzw/negctl/example/decompress/flip-result-bit", "negctl", "decompress", "") }, || {
@@ -5267,18 +5273,18 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "fuzz".into(), ..Meta::new("warrant/lzw/negctl/fuzz/decompress/flip-result-bit", "negctl", "decompress", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 19] = [("round_trip", neg_fuz_round_trip), ("round_trip_of_short_runs", neg_fuz_round_trip_of_short_runs), ("round_trip_of_long_runs", neg_fuz_round_trip_of_long_runs), ("round_trip_of_repeated_byte_pairs", neg_fuz_round_trip_of_repeated_byte_pairs), ("round_trip_after_a_prefix", neg_fuz_round_trip_after_a_prefix), ("declared_length_cuts_the_output", neg_fuz_declared_length_cuts_the_output), ("a_huge_declared_length_is_harmless", neg_fuz_a_huge_declared_length_is_harmless), ("decompress_empty_input_rejected", neg_fuz_decompress_empty_input_rejected), ("decompress_one_byte_rejected", neg_fuz_decompress_one_byte_rejected), ("decompress_header_only_rejected", neg_fuz_decompress_header_only_rejected), ("decompress_one_payload_byte_rejected", neg_fuz_decompress_one_payload_byte_rejected), ("decompress_two_byte_payload_model", neg_fuz_decompress_two_byte_payload_model), ("decompress_missing_clear_rejected", neg_fuz_decompress_missing_clear_rejected), ("decompress_invalid_first_code_rejected", neg_fuz_decompress_invalid_first_code_rejected), ("decompress_invalid_first_code_every_value", neg_fuz_decompress_invalid_first_code_every_value), ("decompress_zero_header_two_byte_payload_model", neg_fuz_decompress_zero_header_two_byte_payload_model), ("decompress_two_bytes_rejected", neg_fuz_decompress_two_bytes_rejected), ("decompress_three_bytes_rejected", neg_fuz_decompress_three_bytes_rejected), ("decompress/output-bound", neg_fuz_decompress_output_bound)];
-        let caught: Vec<&str> = attacking("decompress", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 19] = [("round_trip", neg_fuz_round_trip), ("round_trip_of_short_runs", neg_fuz_round_trip_of_short_runs), ("round_trip_of_long_runs", neg_fuz_round_trip_of_long_runs), ("round_trip_of_repeated_byte_pairs", neg_fuz_round_trip_of_repeated_byte_pairs), ("round_trip_after_a_prefix", neg_fuz_round_trip_after_a_prefix), ("declared_length_cuts_the_output", neg_fuz_declared_length_cuts_the_output), ("a_huge_declared_length_is_harmless", neg_fuz_a_huge_declared_length_is_harmless), ("decompress_empty_input_rejected", neg_fuz_decompress_empty_input_rejected), ("decompress_one_byte_rejected", neg_fuz_decompress_one_byte_rejected), ("decompress_header_only_rejected", neg_fuz_decompress_header_only_rejected), ("decompress_one_payload_byte_rejected", neg_fuz_decompress_one_payload_byte_rejected), ("decompress_two_byte_payload_model", neg_fuz_decompress_two_byte_payload_model), ("decompress_missing_clear_rejected", neg_fuz_decompress_missing_clear_rejected), ("decompress_invalid_first_code_rejected", neg_fuz_decompress_invalid_first_code_rejected), ("decompress_invalid_first_code_every_value", neg_fuz_decompress_invalid_first_code_every_value), ("decompress_zero_header_two_byte_payload_model", neg_fuz_decompress_zero_header_two_byte_payload_model), ("decompress_two_bytes_rejected", neg_fuz_decompress_two_bytes_rejected), ("decompress_three_bytes_rejected", neg_fuz_decompress_three_bytes_rejected), ("decompress/output-bound", neg_fuz_decompress_output_bound)];
+        let caught: Vec<&str> = attacking("decompress", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "flip-result-bit")
     });
     reg(&mut suite, Meta { fault: "drop-last-result-byte".into(), target: "fuzz".into(), ..Meta::new("warrant/lzw/negctl/fuzz/decompress/drop-last-result-byte", "negctl", "decompress", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 19] = [("round_trip", neg_fuz_round_trip), ("round_trip_of_short_runs", neg_fuz_round_trip_of_short_runs), ("round_trip_of_long_runs", neg_fuz_round_trip_of_long_runs), ("round_trip_of_repeated_byte_pairs", neg_fuz_round_trip_of_repeated_byte_pairs), ("round_trip_after_a_prefix", neg_fuz_round_trip_after_a_prefix), ("declared_length_cuts_the_output", neg_fuz_declared_length_cuts_the_output), ("a_huge_declared_length_is_harmless", neg_fuz_a_huge_declared_length_is_harmless), ("decompress_empty_input_rejected", neg_fuz_decompress_empty_input_rejected), ("decompress_one_byte_rejected", neg_fuz_decompress_one_byte_rejected), ("decompress_header_only_rejected", neg_fuz_decompress_header_only_rejected), ("decompress_one_payload_byte_rejected", neg_fuz_decompress_one_payload_byte_rejected), ("decompress_two_byte_payload_model", neg_fuz_decompress_two_byte_payload_model), ("decompress_missing_clear_rejected", neg_fuz_decompress_missing_clear_rejected), ("decompress_invalid_first_code_rejected", neg_fuz_decompress_invalid_first_code_rejected), ("decompress_invalid_first_code_every_value", neg_fuz_decompress_invalid_first_code_every_value), ("decompress_zero_header_two_byte_payload_model", neg_fuz_decompress_zero_header_two_byte_payload_model), ("decompress_two_bytes_rejected", neg_fuz_decompress_two_bytes_rejected), ("decompress_three_bytes_rejected", neg_fuz_decompress_three_bytes_rejected), ("decompress/output-bound", neg_fuz_decompress_output_bound)];
-        let caught: Vec<&str> = attacking("decompress", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DropLastResultByte))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 19] = [("round_trip", neg_fuz_round_trip), ("round_trip_of_short_runs", neg_fuz_round_trip_of_short_runs), ("round_trip_of_long_runs", neg_fuz_round_trip_of_long_runs), ("round_trip_of_repeated_byte_pairs", neg_fuz_round_trip_of_repeated_byte_pairs), ("round_trip_after_a_prefix", neg_fuz_round_trip_after_a_prefix), ("declared_length_cuts_the_output", neg_fuz_declared_length_cuts_the_output), ("a_huge_declared_length_is_harmless", neg_fuz_a_huge_declared_length_is_harmless), ("decompress_empty_input_rejected", neg_fuz_decompress_empty_input_rejected), ("decompress_one_byte_rejected", neg_fuz_decompress_one_byte_rejected), ("decompress_header_only_rejected", neg_fuz_decompress_header_only_rejected), ("decompress_one_payload_byte_rejected", neg_fuz_decompress_one_payload_byte_rejected), ("decompress_two_byte_payload_model", neg_fuz_decompress_two_byte_payload_model), ("decompress_missing_clear_rejected", neg_fuz_decompress_missing_clear_rejected), ("decompress_invalid_first_code_rejected", neg_fuz_decompress_invalid_first_code_rejected), ("decompress_invalid_first_code_every_value", neg_fuz_decompress_invalid_first_code_every_value), ("decompress_zero_header_two_byte_payload_model", neg_fuz_decompress_zero_header_two_byte_payload_model), ("decompress_two_bytes_rejected", neg_fuz_decompress_two_bytes_rejected), ("decompress_three_bytes_rejected", neg_fuz_decompress_three_bytes_rejected), ("decompress/output-bound", neg_fuz_decompress_output_bound)];
+        let caught: Vec<&str> = attacking("decompress", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::DropLastResultByte))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "drop-last-result-byte")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "fuzz".into(), ..Meta::new("warrant/lzw/negctl/fuzz/decompress/missing-error", "negctl", "decompress", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 19] = [("round_trip", neg_fuz_round_trip), ("round_trip_of_short_runs", neg_fuz_round_trip_of_short_runs), ("round_trip_of_long_runs", neg_fuz_round_trip_of_long_runs), ("round_trip_of_repeated_byte_pairs", neg_fuz_round_trip_of_repeated_byte_pairs), ("round_trip_after_a_prefix", neg_fuz_round_trip_after_a_prefix), ("declared_length_cuts_the_output", neg_fuz_declared_length_cuts_the_output), ("a_huge_declared_length_is_harmless", neg_fuz_a_huge_declared_length_is_harmless), ("decompress_empty_input_rejected", neg_fuz_decompress_empty_input_rejected), ("decompress_one_byte_rejected", neg_fuz_decompress_one_byte_rejected), ("decompress_header_only_rejected", neg_fuz_decompress_header_only_rejected), ("decompress_one_payload_byte_rejected", neg_fuz_decompress_one_payload_byte_rejected), ("decompress_two_byte_payload_model", neg_fuz_decompress_two_byte_payload_model), ("decompress_missing_clear_rejected", neg_fuz_decompress_missing_clear_rejected), ("decompress_invalid_first_code_rejected", neg_fuz_decompress_invalid_first_code_rejected), ("decompress_invalid_first_code_every_value", neg_fuz_decompress_invalid_first_code_every_value), ("decompress_zero_header_two_byte_payload_model", neg_fuz_decompress_zero_header_two_byte_payload_model), ("decompress_two_bytes_rejected", neg_fuz_decompress_two_bytes_rejected), ("decompress_three_bytes_rejected", neg_fuz_decompress_three_bytes_rejected), ("decompress/output-bound", neg_fuz_decompress_output_bound)];
-        let caught: Vec<&str> = attacking("decompress", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 19] = [("round_trip", neg_fuz_round_trip), ("round_trip_of_short_runs", neg_fuz_round_trip_of_short_runs), ("round_trip_of_long_runs", neg_fuz_round_trip_of_long_runs), ("round_trip_of_repeated_byte_pairs", neg_fuz_round_trip_of_repeated_byte_pairs), ("round_trip_after_a_prefix", neg_fuz_round_trip_after_a_prefix), ("declared_length_cuts_the_output", neg_fuz_declared_length_cuts_the_output), ("a_huge_declared_length_is_harmless", neg_fuz_a_huge_declared_length_is_harmless), ("decompress_empty_input_rejected", neg_fuz_decompress_empty_input_rejected), ("decompress_one_byte_rejected", neg_fuz_decompress_one_byte_rejected), ("decompress_header_only_rejected", neg_fuz_decompress_header_only_rejected), ("decompress_one_payload_byte_rejected", neg_fuz_decompress_one_payload_byte_rejected), ("decompress_two_byte_payload_model", neg_fuz_decompress_two_byte_payload_model), ("decompress_missing_clear_rejected", neg_fuz_decompress_missing_clear_rejected), ("decompress_invalid_first_code_rejected", neg_fuz_decompress_invalid_first_code_rejected), ("decompress_invalid_first_code_every_value", neg_fuz_decompress_invalid_first_code_every_value), ("decompress_zero_header_two_byte_payload_model", neg_fuz_decompress_zero_header_two_byte_payload_model), ("decompress_two_bytes_rejected", neg_fuz_decompress_two_bytes_rejected), ("decompress_three_bytes_rejected", neg_fuz_decompress_three_bytes_rejected), ("decompress/output-bound", neg_fuz_decompress_output_bound)];
+        let caught: Vec<&str> = attacking("decompress", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     suite

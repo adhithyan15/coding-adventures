@@ -2398,7 +2398,7 @@ impl V {
         let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_flip4_is_an_involution("flip4", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_flip4(&[], &[V::__warrant_d202_claim_after_adapter_flip4_is_an_involution("flip4", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_flip4(&[], &[b_a.clone()], fault))], fault)) == b_a.clone()))) {
         Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
         Ok(V::Bool(false)) => CaseEvaluation::Refuted,
-        Ok(_) => CaseEvaluation::Unavailable,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
         Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
         Err(p) => std::panic::resume_unwind(p),
     };
@@ -2490,7 +2490,7 @@ impl V {
         let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_flip4_has_length_four("flip4", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_flip4(&[], &[b_a.clone()], fault)).length() == V::Int(4i128)))) {
         Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
         Ok(V::Bool(false)) => CaseEvaluation::Refuted,
-        Ok(_) => CaseEvaluation::Unavailable,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
         Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
         Err(p) => std::panic::resume_unwind(p),
     };
@@ -2582,7 +2582,7 @@ impl V {
         let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_head2_ignores_the_tail("head2", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_head2(&[], &[V::concat(&V::__warrant_d202_claim_after_adapter_head2_ignores_the_tail("head2", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_head2(&[], &[b_a.clone()], fault)), &V::Bytes(vec![0xff, 0xff]))], fault)) == V::__warrant_d202_claim_after_adapter_head2_ignores_the_tail("head2", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_head2(&[], &[b_a.clone()], fault))))) {
         Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
         Ok(V::Bool(false)) => CaseEvaluation::Refuted,
-        Ok(_) => CaseEvaluation::Unavailable,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
         Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
         Err(p) => std::panic::resume_unwind(p),
     };
@@ -2674,7 +2674,7 @@ impl V {
         let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_head2_has_length_two("head2", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_head2(&[], &[b_a.clone()], fault)).length() == V::Int(2i128)))) {
         Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
         Ok(V::Bool(false)) => CaseEvaluation::Refuted,
-        Ok(_) => CaseEvaluation::Unavailable,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
         Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
         Err(p) => std::panic::resume_unwind(p),
     };
@@ -2768,7 +2768,7 @@ impl V {
         let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_pair_joins_unless_equal("pair", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_pair(&[], &[b_a.clone(), b_b.clone()], fault)) == (if V::Bool(b_a.clone() == b_b.clone()).truthy() { V::err_of(V::Name("LOW".into())) } else { V::Ok(Box::new(V::concat(&b_a.clone(), &b_b.clone()))) })))) {
         Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
         Ok(V::Bool(false)) => CaseEvaluation::Refuted,
-        Ok(_) => CaseEvaluation::Unavailable,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
         Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
         Err(p) => std::panic::resume_unwind(p),
     };
@@ -2862,7 +2862,7 @@ impl V {
         let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_bump1_matches_the_wrapping_model("bump1", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_bump1(&[], &[b_a.clone(), b_k.clone()], fault)) == model_bump1_model(b_a.clone(), b_k.clone())))) {
         Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
         Ok(V::Bool(false)) => CaseEvaluation::Refuted,
-        Ok(_) => CaseEvaluation::Unavailable,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
         Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
         Err(p) => std::panic::resume_unwind(p),
     };
@@ -2956,7 +2956,7 @@ impl V {
         let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_scale1_matches_the_wrapping_model("scale1", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_scale1(&[], &[b_a.clone(), b_k.clone()], fault)) == model_scale1_model(b_a.clone(), b_k.clone())))) {
         Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
         Ok(V::Bool(false)) => CaseEvaluation::Refuted,
-        Ok(_) => CaseEvaluation::Unavailable,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
         Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
         Err(p) => std::panic::resume_unwind(p),
     };
@@ -3050,7 +3050,7 @@ impl V {
         let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_shl1_matches_the_model("shl1", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_shl1(&[], &[b_a.clone(), b_n.clone()], fault)) == model_shl1_model(b_a.clone(), b_n.clone())))) {
         Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
         Ok(V::Bool(false)) => CaseEvaluation::Refuted,
-        Ok(_) => CaseEvaluation::Unavailable,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
         Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
         Err(p) => std::panic::resume_unwind(p),
     };

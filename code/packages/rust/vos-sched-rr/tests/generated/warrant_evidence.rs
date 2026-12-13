@@ -2519,6 +2519,12 @@ fn is_detected(v: &Verdict) -> bool {
     }
 }
 
+/// A fuzz negative-control member with no admitted inputs did not evaluate
+/// its claim and cannot attribute a caught fault (VER04h 6.1, D202a).
+fn is_detected_fuzz(result: &(Verdict, Stats)) -> bool {
+    result.1.admitted > 0 && is_detected(&result.0)
+}
+
 fn seed_of(tag: &str) -> u64 {
     SplitMix64::new(EVIDENCE_SEED ^ fnv1a64(tag.as_bytes())).next_u64()
 }
@@ -4177,8 +4183,8 @@ fn neg_prop_dispatch_det_out(fault: Fault) -> Verdict {
     prop_dispatch_det_out(fault).0
 }
 
-fn neg_fuz_dispatch_det_out(fault: Fault) -> Verdict {
-    fuz_dispatch_det_out(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_dispatch_det_out(fault: Fault) -> (Verdict, Stats) {
+    fuz_dispatch_det_out(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_dispatch_det_img(fault: Fault) -> Verdict {
@@ -4189,8 +4195,8 @@ fn neg_prop_dispatch_det_img(fault: Fault) -> Verdict {
     prop_dispatch_det_img(fault).0
 }
 
-fn neg_fuz_dispatch_det_img(fault: Fault) -> Verdict {
-    fuz_dispatch_det_img(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_dispatch_det_img(fault: Fault) -> (Verdict, Stats) {
+    fuz_dispatch_det_img(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_pointer_kept(fault: Fault) -> Verdict {
@@ -4201,8 +4207,8 @@ fn neg_prop_pointer_kept(fault: Fault) -> Verdict {
     prop_pointer_kept(fault).0
 }
 
-fn neg_fuz_pointer_kept(fault: Fault) -> Verdict {
-    fuz_pointer_kept(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_pointer_kept(fault: Fault) -> (Verdict, Stats) {
+    fuz_pointer_kept(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_rep_init(fault: Fault) -> Verdict {
@@ -4213,8 +4219,8 @@ fn neg_prop_rep_init(fault: Fault) -> Verdict {
     prop_rep_init(fault).0
 }
 
-fn neg_fuz_rep_init(fault: Fault) -> Verdict {
-    fuz_rep_init(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_rep_init(fault: Fault) -> (Verdict, Stats) {
+    fuz_rep_init(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_rep_alpha(fault: Fault) -> Verdict {
@@ -4225,8 +4231,8 @@ fn neg_prop_rep_alpha(fault: Fault) -> Verdict {
     prop_rep_alpha(fault).0
 }
 
-fn neg_fuz_rep_alpha(fault: Fault) -> Verdict {
-    fuz_rep_alpha(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_rep_alpha(fault: Fault) -> (Verdict, Stats) {
+    fuz_rep_alpha(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_insert_rep_lo(fault: Fault) -> Verdict {
@@ -4237,8 +4243,8 @@ fn neg_prop_insert_rep_lo(fault: Fault) -> Verdict {
     prop_insert_rep_lo(fault).0
 }
 
-fn neg_fuz_insert_rep_lo(fault: Fault) -> Verdict {
-    fuz_insert_rep_lo(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_insert_rep_lo(fault: Fault) -> (Verdict, Stats) {
+    fuz_insert_rep_lo(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_insert_rep_hi(fault: Fault) -> Verdict {
@@ -4249,8 +4255,8 @@ fn neg_prop_insert_rep_hi(fault: Fault) -> Verdict {
     prop_insert_rep_hi(fault).0
 }
 
-fn neg_fuz_insert_rep_hi(fault: Fault) -> Verdict {
-    fuz_insert_rep_hi(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_insert_rep_hi(fault: Fault) -> (Verdict, Stats) {
+    fuz_insert_rep_hi(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_remove_rep_lo(fault: Fault) -> Verdict {
@@ -4261,8 +4267,8 @@ fn neg_prop_remove_rep_lo(fault: Fault) -> Verdict {
     prop_remove_rep_lo(fault).0
 }
 
-fn neg_fuz_remove_rep_lo(fault: Fault) -> Verdict {
-    fuz_remove_rep_lo(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_remove_rep_lo(fault: Fault) -> (Verdict, Stats) {
+    fuz_remove_rep_lo(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_remove_rep_hi(fault: Fault) -> Verdict {
@@ -4273,8 +4279,8 @@ fn neg_prop_remove_rep_hi(fault: Fault) -> Verdict {
     prop_remove_rep_hi(fault).0
 }
 
-fn neg_fuz_remove_rep_hi(fault: Fault) -> Verdict {
-    fuz_remove_rep_hi(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_remove_rep_hi(fault: Fault) -> (Verdict, Stats) {
+    fuz_remove_rep_hi(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_dispatch_rep(fault: Fault) -> Verdict {
@@ -4285,8 +4291,8 @@ fn neg_prop_dispatch_rep(fault: Fault) -> Verdict {
     prop_dispatch_rep(fault).0
 }
 
-fn neg_fuz_dispatch_rep(fault: Fault) -> Verdict {
-    fuz_dispatch_rep(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_dispatch_rep(fault: Fault) -> (Verdict, Stats) {
+    fuz_dispatch_rep(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_dispatch_rep_post(fault: Fault) -> Verdict {
@@ -4297,8 +4303,8 @@ fn neg_prop_dispatch_rep_post(fault: Fault) -> Verdict {
     prop_dispatch_rep_post(fault).0
 }
 
-fn neg_fuz_dispatch_rep_post(fault: Fault) -> Verdict {
-    fuz_dispatch_rep_post(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_dispatch_rep_post(fault: Fault) -> (Verdict, Stats) {
+    fuz_dispatch_rep_post(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_insert_safe(fault: Fault) -> Verdict {
@@ -4309,8 +4315,8 @@ fn neg_prop_insert_safe(fault: Fault) -> Verdict {
     prop_insert_safe(fault).0
 }
 
-fn neg_fuz_insert_safe(fault: Fault) -> Verdict {
-    fuz_insert_safe(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_insert_safe(fault: Fault) -> (Verdict, Stats) {
+    fuz_insert_safe(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_remove_safe(fault: Fault) -> Verdict {
@@ -4321,8 +4327,8 @@ fn neg_prop_remove_safe(fault: Fault) -> Verdict {
     prop_remove_safe(fault).0
 }
 
-fn neg_fuz_remove_safe(fault: Fault) -> Verdict {
-    fuz_remove_safe(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_remove_safe(fault: Fault) -> (Verdict, Stats) {
+    fuz_remove_safe(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_dispatch_safe(fault: Fault) -> Verdict {
@@ -4333,8 +4339,8 @@ fn neg_prop_dispatch_safe(fault: Fault) -> Verdict {
     prop_dispatch_safe(fault).0
 }
 
-fn neg_fuz_dispatch_safe(fault: Fault) -> Verdict {
-    fuz_dispatch_safe(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_dispatch_safe(fault: Fault) -> (Verdict, Stats) {
+    fuz_dispatch_safe(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_safety_alpha_build(fault: Fault) -> Verdict {
@@ -4345,8 +4351,8 @@ fn neg_prop_safety_alpha_build(fault: Fault) -> Verdict {
     prop_safety_alpha_build(fault).0
 }
 
-fn neg_fuz_safety_alpha_build(fault: Fault) -> Verdict {
-    fuz_safety_alpha_build(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_safety_alpha_build(fault: Fault) -> (Verdict, Stats) {
+    fuz_safety_alpha_build(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_safety_init(fault: Fault) -> Verdict {
@@ -4357,8 +4363,8 @@ fn neg_prop_safety_init(fault: Fault) -> Verdict {
     prop_safety_init(fault).0
 }
 
-fn neg_fuz_safety_init(fault: Fault) -> Verdict {
-    fuz_safety_init(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_safety_init(fault: Fault) -> (Verdict, Stats) {
+    fuz_safety_init(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 pub fn build_suite(fault: Fault) -> Suite {
@@ -4598,13 +4604,13 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "field-flip")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "fuzz".into(), ..Meta::new("warrant/vos_sched_rr/negctl/fuzz/alpha_w/field-zero", "negctl", "alpha_w", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 13] = [("rep_init", neg_fuz_rep_init), ("rep_alpha", neg_fuz_rep_alpha), ("insert_rep_lo", neg_fuz_insert_rep_lo), ("insert_rep_hi", neg_fuz_insert_rep_hi), ("remove_rep_lo", neg_fuz_remove_rep_lo), ("remove_rep_hi", neg_fuz_remove_rep_hi), ("dispatch_rep", neg_fuz_dispatch_rep), ("dispatch_rep_post", neg_fuz_dispatch_rep_post), ("insert_safe", neg_fuz_insert_safe), ("remove_safe", neg_fuz_remove_safe), ("dispatch_safe", neg_fuz_dispatch_safe), ("safety_alpha_build", neg_fuz_safety_alpha_build), ("safety_init", neg_fuz_safety_init)];
-        let caught: Vec<&str> = attacking("alpha_w", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 13] = [("rep_init", neg_fuz_rep_init), ("rep_alpha", neg_fuz_rep_alpha), ("insert_rep_lo", neg_fuz_insert_rep_lo), ("insert_rep_hi", neg_fuz_insert_rep_hi), ("remove_rep_lo", neg_fuz_remove_rep_lo), ("remove_rep_hi", neg_fuz_remove_rep_hi), ("dispatch_rep", neg_fuz_dispatch_rep), ("dispatch_rep_post", neg_fuz_dispatch_rep_post), ("insert_safe", neg_fuz_insert_safe), ("remove_safe", neg_fuz_remove_safe), ("dispatch_safe", neg_fuz_dispatch_safe), ("safety_alpha_build", neg_fuz_safety_alpha_build), ("safety_init", neg_fuz_safety_init)];
+        let caught: Vec<&str> = attacking("alpha_w", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "field-flip".into(), target: "fuzz".into(), ..Meta::new("warrant/vos_sched_rr/negctl/fuzz/alpha_w/field-flip", "negctl", "alpha_w", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 13] = [("rep_init", neg_fuz_rep_init), ("rep_alpha", neg_fuz_rep_alpha), ("insert_rep_lo", neg_fuz_insert_rep_lo), ("insert_rep_hi", neg_fuz_insert_rep_hi), ("remove_rep_lo", neg_fuz_remove_rep_lo), ("remove_rep_hi", neg_fuz_remove_rep_hi), ("dispatch_rep", neg_fuz_dispatch_rep), ("dispatch_rep_post", neg_fuz_dispatch_rep_post), ("insert_safe", neg_fuz_insert_safe), ("remove_safe", neg_fuz_remove_safe), ("dispatch_safe", neg_fuz_dispatch_safe), ("safety_alpha_build", neg_fuz_safety_alpha_build), ("safety_init", neg_fuz_safety_init)];
-        let caught: Vec<&str> = attacking("alpha_w", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldFlip))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 13] = [("rep_init", neg_fuz_rep_init), ("rep_alpha", neg_fuz_rep_alpha), ("insert_rep_lo", neg_fuz_insert_rep_lo), ("insert_rep_hi", neg_fuz_insert_rep_hi), ("remove_rep_lo", neg_fuz_remove_rep_lo), ("remove_rep_hi", neg_fuz_remove_rep_hi), ("dispatch_rep", neg_fuz_dispatch_rep), ("dispatch_rep_post", neg_fuz_dispatch_rep_post), ("insert_safe", neg_fuz_insert_safe), ("remove_safe", neg_fuz_remove_safe), ("dispatch_safe", neg_fuz_dispatch_safe), ("safety_alpha_build", neg_fuz_safety_alpha_build), ("safety_init", neg_fuz_safety_init)];
+        let caught: Vec<&str> = attacking("alpha_w", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::FieldFlip))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-flip")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "example".into(), ..Meta::new("warrant/vos_sched_rr/negctl/example/cfg_n/field-zero", "negctl", "cfg_n", "") }, || {
@@ -4628,8 +4634,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "fuzz".into(), ..Meta::new("warrant/vos_sched_rr/negctl/fuzz/dispatch_img/field-zero", "negctl", "dispatch_img", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 4] = [("dispatch_det_img", neg_fuz_dispatch_det_img), ("dispatch_rep", neg_fuz_dispatch_rep), ("dispatch_rep_post", neg_fuz_dispatch_rep_post), ("dispatch_safe", neg_fuz_dispatch_safe)];
-        let caught: Vec<&str> = attacking("dispatch_img", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 4] = [("dispatch_det_img", neg_fuz_dispatch_det_img), ("dispatch_rep", neg_fuz_dispatch_rep), ("dispatch_rep_post", neg_fuz_dispatch_rep_post), ("dispatch_safe", neg_fuz_dispatch_safe)];
+        let caught: Vec<&str> = attacking("dispatch_img", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "wrong-ctor".into(), target: "example".into(), ..Meta::new("warrant/vos_sched_rr/negctl/example/dispatch_out/wrong-ctor", "negctl", "dispatch_out", "") }, || {
@@ -4648,8 +4654,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "wrong-ctor")
     });
     reg(&mut suite, Meta { fault: "wrong-ctor".into(), target: "fuzz".into(), ..Meta::new("warrant/vos_sched_rr/negctl/fuzz/dispatch_out/wrong-ctor", "negctl", "dispatch_out", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 3] = [("dispatch_det_out", neg_fuz_dispatch_det_out), ("dispatch_rep", neg_fuz_dispatch_rep), ("dispatch_safe", neg_fuz_dispatch_safe)];
-        let caught: Vec<&str> = attacking("dispatch_out", || runs.iter().find(|(_, f)| is_detected(&f(Fault::WrongCtor))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 3] = [("dispatch_det_out", neg_fuz_dispatch_det_out), ("dispatch_rep", neg_fuz_dispatch_rep), ("dispatch_safe", neg_fuz_dispatch_safe)];
+        let caught: Vec<&str> = attacking("dispatch_out", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::WrongCtor))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "wrong-ctor")
     });
     reg(&mut suite, Meta { fault: "field-flip".into(), target: "example".into(), ..Meta::new("warrant/vos_sched_rr/negctl/example/init/field-flip", "negctl", "init", "") }, || {
@@ -4668,8 +4674,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "field-flip")
     });
     reg(&mut suite, Meta { fault: "field-flip".into(), target: "fuzz".into(), ..Meta::new("warrant/vos_sched_rr/negctl/fuzz/init/field-flip", "negctl", "init", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("rep_init", neg_fuz_rep_init), ("safety_init", neg_fuz_safety_init)];
-        let caught: Vec<&str> = attacking("init", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldFlip))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 2] = [("rep_init", neg_fuz_rep_init), ("safety_init", neg_fuz_safety_init)];
+        let caught: Vec<&str> = attacking("init", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::FieldFlip))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-flip")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "example".into(), ..Meta::new("warrant/vos_sched_rr/negctl/example/insert_img/field-zero", "negctl", "insert_img", "") }, || {
@@ -4688,8 +4694,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "fuzz".into(), ..Meta::new("warrant/vos_sched_rr/negctl/fuzz/insert_img/field-zero", "negctl", "insert_img", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 4] = [("pointer_kept", neg_fuz_pointer_kept), ("insert_rep_lo", neg_fuz_insert_rep_lo), ("insert_rep_hi", neg_fuz_insert_rep_hi), ("insert_safe", neg_fuz_insert_safe)];
-        let caught: Vec<&str> = attacking("insert_img", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 4] = [("pointer_kept", neg_fuz_pointer_kept), ("insert_rep_lo", neg_fuz_insert_rep_lo), ("insert_rep_hi", neg_fuz_insert_rep_hi), ("insert_safe", neg_fuz_insert_safe)];
+        let caught: Vec<&str> = attacking("insert_img", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "wrong-ctor".into(), target: "exhaustive".into(), ..Meta::new("warrant/vos_sched_rr/negctl/exhaustive/insert_out/wrong-ctor", "negctl", "insert_out", "") }, || {
@@ -4703,8 +4709,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "wrong-ctor")
     });
     reg(&mut suite, Meta { fault: "wrong-ctor".into(), target: "fuzz".into(), ..Meta::new("warrant/vos_sched_rr/negctl/fuzz/insert_out/wrong-ctor", "negctl", "insert_out", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 3] = [("insert_rep_lo", neg_fuz_insert_rep_lo), ("insert_rep_hi", neg_fuz_insert_rep_hi), ("insert_safe", neg_fuz_insert_safe)];
-        let caught: Vec<&str> = attacking("insert_out", || runs.iter().find(|(_, f)| is_detected(&f(Fault::WrongCtor))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 3] = [("insert_rep_lo", neg_fuz_insert_rep_lo), ("insert_rep_hi", neg_fuz_insert_rep_hi), ("insert_safe", neg_fuz_insert_safe)];
+        let caught: Vec<&str> = attacking("insert_out", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::WrongCtor))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "wrong-ctor")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "exhaustive".into(), ..Meta::new("warrant/vos_sched_rr/negctl/exhaustive/remove_img/field-zero", "negctl", "remove_img", "") }, || {
@@ -4718,8 +4724,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "fuzz".into(), ..Meta::new("warrant/vos_sched_rr/negctl/fuzz/remove_img/field-zero", "negctl", "remove_img", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 4] = [("pointer_kept", neg_fuz_pointer_kept), ("remove_rep_lo", neg_fuz_remove_rep_lo), ("remove_rep_hi", neg_fuz_remove_rep_hi), ("remove_safe", neg_fuz_remove_safe)];
-        let caught: Vec<&str> = attacking("remove_img", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 4] = [("pointer_kept", neg_fuz_pointer_kept), ("remove_rep_lo", neg_fuz_remove_rep_lo), ("remove_rep_hi", neg_fuz_remove_rep_hi), ("remove_safe", neg_fuz_remove_safe)];
+        let caught: Vec<&str> = attacking("remove_img", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "wrong-ctor".into(), target: "exhaustive".into(), ..Meta::new("warrant/vos_sched_rr/negctl/exhaustive/remove_out/wrong-ctor", "negctl", "remove_out", "") }, || {
@@ -4733,8 +4739,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "wrong-ctor")
     });
     reg(&mut suite, Meta { fault: "wrong-ctor".into(), target: "fuzz".into(), ..Meta::new("warrant/vos_sched_rr/negctl/fuzz/remove_out/wrong-ctor", "negctl", "remove_out", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 3] = [("remove_rep_lo", neg_fuz_remove_rep_lo), ("remove_rep_hi", neg_fuz_remove_rep_hi), ("remove_safe", neg_fuz_remove_safe)];
-        let caught: Vec<&str> = attacking("remove_out", || runs.iter().find(|(_, f)| is_detected(&f(Fault::WrongCtor))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 3] = [("remove_rep_lo", neg_fuz_remove_rep_lo), ("remove_rep_hi", neg_fuz_remove_rep_hi), ("remove_safe", neg_fuz_remove_safe)];
+        let caught: Vec<&str> = attacking("remove_out", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::WrongCtor))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "wrong-ctor")
     });
     suite

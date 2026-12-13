@@ -1331,6 +1331,17 @@ fn counterexample_message(what: &str, env: &[V]) -> String {
 type Admit = fn(&[V]) -> bool;
 type Holds = fn(&[V], Fault) -> bool;
 
+impl V {
+    /// `Some(false)` is Detected, `Some(true)` is NoDetection, and `None`
+    /// is Inconclusive. The public example still uses `truthy()` directly.
+    fn __warrant_d202_example_classify(value: V) -> ::std::option::Option<bool> {
+        match value {
+            V::Bool(false) => ::std::option::Option::Some(false),
+            V::Bool(true) => ::std::option::Option::Some(true),
+            _ => ::std::option::Option::None,
+        }
+    }
+}
 /// Bounded-exhaustive enumeration of the Cartesian product of binder domains.
 pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verdict, Stats) {
     let mut stats = Stats::default();
@@ -1966,6 +1977,12 @@ fn is_detected(v: &Verdict) -> bool {
     }
 }
 
+/// A fuzz negative-control member with no admitted inputs did not evaluate
+/// its claim and cannot attribute a caught fault (VER04h 6.1, D202a).
+fn is_detected_fuzz(result: &(Verdict, Stats)) -> bool {
+    result.1.admitted > 0 && is_detected(&result.0)
+}
+
 fn seed_of(tag: &str) -> u64 {
     SplitMix64::new(EVIDENCE_SEED ^ fnv1a64(tag.as_bytes())).next_u64()
 }
@@ -2203,13 +2220,61 @@ fn model_step_mask(b_crc: V) -> V {
 }
 
 #[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_crc16_empty(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_crc16_empty(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_crc16_empty("crc16_ccitt_false", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_crc16_ccitt_false(&[], &[V::Bytes(Vec::new())], fault)) == V::Fixed(F::U16, 65535i128))
+    }
+}
+
+#[allow(unused_variables)]
 pub fn example_crc16_empty(fault: Fault) -> bool {
-    V::Bool(op_crc16_ccitt_false(&[], &[V::Bytes(Vec::new())], fault) == V::Fixed(F::U16, 65535i128)).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_crc16_empty(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_crc16_check(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_crc16_check(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_crc16_check("crc16_ccitt_false", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_crc16_ccitt_false(&[], &[V::Bytes(vec![0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39])], fault)) == V::Fixed(F::U16, 10673i128))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_crc16_check(fault: Fault) -> bool {
-    V::Bool(op_crc16_ccitt_false(&[], &[V::Bytes(vec![0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39])], fault) == V::Fixed(F::U16, 10673i128)).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_crc16_check(fault, ::std::option::Option::None, &completed).truthy()
 }
 
 const CLAIM_CRC_MODEL_STEP_FORMS_AGREE_NAMES: &[&str] = &["crc"];
@@ -2288,12 +2353,28 @@ fn neg_tab_crc16_singletons(fault: Fault) -> Verdict {
     tab_crc16_singletons(fault).0
 }
 
-fn neg_ex_crc16_empty(fault: Fault) -> Verdict {
-    example_verdict(example_crc16_empty(fault))
+fn neg_ex_crc16_empty(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_crc16_empty(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_crc16_check(fault: Fault) -> Verdict {
-    example_verdict(example_crc16_check(fault))
+fn neg_ex_crc16_check(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_crc16_check(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
 pub fn build_suite(fault: Fault) -> Suite {
@@ -2313,8 +2394,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         (v, Stats::default(), String::new())
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "example".into(), ..Meta::new("warrant/board_vm_protocol/negctl/example/crc16_ccitt_false/flip-result-bit", "negctl", "crc16_ccitt_false", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("crc16_empty", neg_ex_crc16_empty), ("crc16_check", neg_ex_crc16_check)];
-        let caught: Vec<&str> = attacking("crc16_ccitt_false", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 2] = [("crc16_empty", neg_ex_crc16_empty), ("crc16_check", neg_ex_crc16_check)];
+        let caught: Vec<&str> = attacking("crc16_ccitt_false", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("crc16_ccitt_false", Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "flip-result-bit")
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "table".into(), ..Meta::new("warrant/board_vm_protocol/negctl/table/crc16_ccitt_false/flip-result-bit", "negctl", "crc16_ccitt_false", "") }, || {

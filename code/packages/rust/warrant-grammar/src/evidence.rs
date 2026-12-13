@@ -6119,7 +6119,7 @@ fn generate_evidence_harness_with_tables_checked(
             );
             let evaluate = if comp {
                 format!(
-                    "match catch_unwind(AssertUnwindSafe(|| {holds})) {{\n        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,\n        Ok(V::Bool(false)) => CaseEvaluation::Refuted,\n        Ok(_) => CaseEvaluation::Unavailable,\n        Err(p) if p.is::<Unreachable>() => {{ count_unreach(); CaseEvaluation::Skipped }},\n        Err(p) => std::panic::resume_unwind(p),\n    }}"
+                    "match catch_unwind(AssertUnwindSafe(|| {holds})) {{\n        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,\n        Ok(V::Bool(false)) => CaseEvaluation::Refuted,\n        Ok(_non_bool) => CaseEvaluation::Unavailable,\n        Err(p) if p.is::<Unreachable>() => {{ count_unreach(); CaseEvaluation::Skipped }},\n        Err(p) => std::panic::resume_unwind(p),\n    }}"
                 )
             } else {
                 format!(

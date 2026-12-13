@@ -2347,7 +2347,7 @@ impl V {
         let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_preserve_choice("advance", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_advance(&[], &[V::Con("Impl", 0, "Impl", vec![V::Fixed(F::U8, 1i128), V::Fixed(F::U8, 7i128)])], fault)).proj(1).field("choice") == V::Fixed(F::U8, 7i128)))) {
         Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
         Ok(V::Bool(false)) => CaseEvaluation::Refuted,
-        Ok(_) => CaseEvaluation::Unavailable,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
         Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
         Err(p) => std::panic::resume_unwind(p),
     };
@@ -2439,7 +2439,7 @@ impl V {
         let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_preserve_record_choice("preserve_record", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_preserve_record(&[], &[V::Con("Impl", 0, "Impl", vec![V::Fixed(F::U8, 1i128), V::Fixed(F::U8, 9i128)])], fault)).field("choice") == V::Fixed(F::U8, 9i128)))) {
         Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
         Ok(V::Bool(false)) => CaseEvaluation::Refuted,
-        Ok(_) => CaseEvaluation::Unavailable,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
         Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
         Err(p) => std::panic::resume_unwind(p),
     };

@@ -2471,7 +2471,7 @@ panic!("non-exhaustive match")
 })())) {
         Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
         Ok(V::Bool(false)) => CaseEvaluation::Refuted,
-        Ok(_) => CaseEvaluation::Unavailable,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
         Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
         Err(p) => std::panic::resume_unwind(p),
     };

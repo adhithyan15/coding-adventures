@@ -2375,7 +2375,7 @@ impl V {
         let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::to_int(&V::__warrant_d202_claim_after_adapter_tally_matches_the_model("tally", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_tally(&[], &[model_build(b_b0.clone(), b_b1.clone(), b_b2.clone(), b_b3.clone(), b_b4.clone(), b_b5.clone(), b_b6.clone(), b_b7.clone())], fault)).field("n")) == model_ones(b_b0.clone(), b_b1.clone(), b_b2.clone(), b_b3.clone(), b_b4.clone(), b_b5.clone(), b_b6.clone(), b_b7.clone())))) {
         Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
         Ok(V::Bool(false)) => CaseEvaluation::Refuted,
-        Ok(_) => CaseEvaluation::Unavailable,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
         Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
         Err(p) => std::panic::resume_unwind(p),
     };
@@ -2481,7 +2481,7 @@ impl V {
         let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_lowest_matches_the_model("lowest", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_lowest(&[], &[model_build(b_b0.clone(), b_b1.clone(), b_b2.clone(), b_b3.clone(), b_b4.clone(), b_b5.clone(), b_b6.clone(), b_b7.clone())], fault)) == model_low(b_b0.clone(), b_b1.clone(), b_b2.clone(), b_b3.clone(), b_b4.clone(), b_b5.clone(), b_b6.clone(), b_b7.clone())))) {
         Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
         Ok(V::Bool(false)) => CaseEvaluation::Refuted,
-        Ok(_) => CaseEvaluation::Unavailable,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
         Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
         Err(p) => std::panic::resume_unwind(p),
     };
@@ -2587,7 +2587,7 @@ impl V {
         let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_highest_matches_the_model("highest", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_highest(&[], &[model_build(b_b0.clone(), b_b1.clone(), b_b2.clone(), b_b3.clone(), b_b4.clone(), b_b5.clone(), b_b6.clone(), b_b7.clone())], fault)) == model_high(b_b0.clone(), b_b1.clone(), b_b2.clone(), b_b3.clone(), b_b4.clone(), b_b5.clone(), b_b6.clone(), b_b7.clone())))) {
         Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
         Ok(V::Bool(false)) => CaseEvaluation::Refuted,
-        Ok(_) => CaseEvaluation::Unavailable,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
         Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
         Err(p) => std::panic::resume_unwind(p),
     };
