@@ -1545,10 +1545,6 @@ fn finite_positive_or(value: f64, fallback: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use text_native::text_interfaces::{FontQuery, FontResolver, ShapeOptions, TextShaper};
-    const HISTORICAL_CERN_URL: &str = "http://info.cern.ch/hypertext/WWW/TheProject.html";
-    const HISTORICAL_CERN_SOURCE: &[u8] =
-        include_bytes!("../tests/fixtures/cern-theproject-2013.txt");
     use std::cell::RefCell;
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
@@ -1567,6 +1563,11 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn pinned_cern_page_runs_through_venture_cairo_with_readable_links_and_scroll() {
+        use text_native::text_interfaces::{FontQuery, FontResolver, ShapeOptions, TextShaper};
+        const HISTORICAL_CERN_URL: &str = "http://info.cern.ch/hypertext/WWW/TheProject.html";
+        const HISTORICAL_CERN_SOURCE: &[u8] =
+            include_bytes!("../tests/fixtures/cern-theproject-2013.txt");
+
         let fetcher = |requested_url: &str| {
             if requested_url != HISTORICAL_CERN_URL {
                 return Err(format!("unexpected URL {requested_url}"));

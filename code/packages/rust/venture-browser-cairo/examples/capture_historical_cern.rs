@@ -3,16 +3,16 @@
 //!
 //! Usage: `cargo run -p venture-browser-cairo --example capture_historical_cern -- <output-dir>`
 
-use std::{fs, path::PathBuf};
-
-use venture_browser_cairo::CairoBrowserHost;
-use venture_browser_core::BrowserFetchResponse;
-
-const URL: &str = "http://info.cern.ch/hypertext/WWW/TheProject.html";
-const SOURCE: &[u8] = include_bytes!("../tests/fixtures/cern-theproject-2013.txt");
-
 #[cfg(target_os = "linux")]
 fn main() {
+    use std::{fs, path::PathBuf};
+
+    use venture_browser_cairo::CairoBrowserHost;
+    use venture_browser_core::BrowserFetchResponse;
+
+    const URL: &str = "http://info.cern.ch/hypertext/WWW/TheProject.html";
+    const SOURCE: &[u8] = include_bytes!("../tests/fixtures/cern-theproject-2013.txt");
+
     let output = std::env::args_os()
         .nth(1)
         .map(PathBuf::from)
