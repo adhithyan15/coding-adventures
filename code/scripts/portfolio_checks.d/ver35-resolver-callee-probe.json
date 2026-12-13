@@ -1,0 +1,6 @@
+{
+  "description": "VER35ck one owned resolver/callee build: nine IDs, ten catalogs, fixed source/ELF/original-MIR checks and four exact controls, helper before-tools refusals and old public entry compatibility; effects/eligibility remain unresolved.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_resolver_callee_probe.py"]
+  ]
+}

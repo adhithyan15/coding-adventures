@@ -25,6 +25,40 @@ class MirCalleeProbeError(Exception):
     """Fixed refusal without raw source, native bytes, diagnostics or paths."""
 
 
+def _run_controls(*, toolchain, built, driver, old_mir, tool_catalogs, docker):
+    # Only the two owning applications use this fixed private seam. Neither
+    # public entry accepts restored reports, native bytes or source overrides.
+    runtime, projection, matched = {}, None, None
+    try:
+        if (type(driver) is not bytes or _native(built, instrumented=False) != driver
+                or type(tool_catalogs) is not tuple or len(tool_catalogs) not in (3, 10)
+                or any(type(catalog) is not dict or not catalog for catalog in tool_catalogs)
+                or any(catalog != tool_catalogs[0] for catalog in tool_catalogs)):
+            raise MirCalleeProbeError("MIR callee runtime context differs")
+        callees.mir.decode_projection(old_mir, profile="fixed-fixture")
+        for name, fixture in FIXTURES.items():
+            case = "mir-callees-" + name
+            inputs = {"opt/rust/bin/ver35-definition-driver": driver, "input/mir-fixture.rs": fixture}
+            result = compiler._compiler_session(
+                toolchain, lambda root, run, inputs=inputs: _runtime_assets(root, run, inputs, built["tools"]),
+                (case,), docker=docker
+            )
+            if result["tools"] != tool_catalogs[0]:
+                raise MirCalleeProbeError("MIR callee runtime context differs")
+            if name == "valid":
+                payload = _stream(result["cases"][case]["streams"]["artifact"], compiler.MAX_CAPTURE)
+                projection = callees.decode_callees(payload, profile="fixed-fixture")
+                if not projection.definitions or projection.mir.canonical != old_mir:
+                    raise MirCalleeProbeError("MIR callee embedded snapshot differs")
+            elif name == "type-error":
+                payload = _stream(result["cases"][case]["streams"]["stderr"], compiler.MAX_CAPTURE)
+                matched = refusal.require_callee_type_error(payload)
+            runtime[name] = result
+    except (compiler.CompilerError, DefinitionCoverageError, NativeError, CaptureError, callees.CalleeError, callees.mir.ProjectionError, refusal.CalleeRefusalError, KeyError, ValueError, TypeError):
+        raise MirCalleeProbeError("isolated MIR callee controls refused") from None
+    return runtime, projection.describe(), matched.describe()
+
+
 def probe_mir_callees(*, toolchain, metadata_pins, support_pins, source_sha256, docker=None):
     try:
         reference = prior.probe_mir_json_refusal(toolchain=toolchain, metadata_pins=metadata_pins,
@@ -39,31 +73,14 @@ def probe_mir_callees(*, toolchain, metadata_pins, support_pins, source_sha256, 
         old_mir = _stream(legacy["runtime"]["valid"]["cases"]["typed-mir-valid"]["streams"]["artifact"], compiler.MAX_CAPTURE)
     except (prior.MirJSONProbeError, DefinitionCoverageError, CaptureError, NativeError, KeyError, ValueError, TypeError):
         raise MirCalleeProbeError("MIR callee build admission refused") from None
-    runtime, projection, matched = {}, None, None
     try:
-        for name, fixture in FIXTURES.items():
-            case = "mir-callees-" + name
-            inputs = {"opt/rust/bin/ver35-definition-driver": driver, "input/mir-fixture.rs": fixture}
-            result = compiler._compiler_session(
-                toolchain, lambda root, run, inputs=inputs: _runtime_assets(root, run, inputs, built["tools"]),
-                (case,), docker=docker
-            )
-            if any(result["tools"] != previous["tools"] for previous in
-                   (reference["runtime"], legacy["runtime"]["valid"], inventory["runtime"]["valid"])):
-                raise MirCalleeProbeError("MIR callee runtime context differs")
-            if name == "valid":
-                payload = _stream(result["cases"][case]["streams"]["artifact"], compiler.MAX_CAPTURE)
-                projection = callees.decode_callees(payload, profile="fixed-fixture")
-                if not projection.definitions or projection.mir.canonical != old_mir:
-                    raise MirCalleeProbeError("MIR callee embedded snapshot differs")
-            elif name == "type-error":
-                payload = _stream(result["cases"][case]["streams"]["stderr"], compiler.MAX_CAPTURE)
-                matched = refusal.require_callee_type_error(payload)
-            runtime[name] = result
-    except (compiler.CompilerError, CaptureError, callees.CalleeError, refusal.CalleeRefusalError, KeyError, ValueError, TypeError):
+        catalogs = tuple(row["tools"] for row in (reference["runtime"], legacy["runtime"]["valid"], inventory["runtime"]["valid"]))
+    except (KeyError, ValueError, TypeError):
         raise MirCalleeProbeError("isolated MIR callee controls refused") from None
+    runtime, projection, matched = _run_controls(toolchain=toolchain, built=built, driver=driver, old_mir=old_mir,
+                                                tool_catalogs=catalogs, docker=docker)
     return {"schema": "ver35-mir-callee-probe-v1", "reference": reference, "driver": _identity(driver),
-            "runtime": runtime, "projection": projection.describe(), "refusal": matched.describe(),
+            "runtime": runtime, "projection": projection, "refusal": matched,
             "fixtures": {name: _identity(value) for name, value in FIXTURES.items()},
             "source_correspondence": "owned-fixed-fixture", "producer_origin": "not-authenticated",
             "metadata_binding": "not-established", "source_binding": "not-established", "instance_resolution": "not-resolved",

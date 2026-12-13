@@ -36,3 +36,9 @@ and 827/969 file-line context. Capture/measurement for the new source must be
 separately scoped; historical coverage is preserved with its original inputs.
 See [VER35cj](../specs/VER35cj-pinned-native-external-callees.md) and the
 [pure catalog contract](ver35-mir-callees.md). Backlog: #21323, #21184, #21161.
+
+[VER35ck](../specs/VER35ck-single-build-resolver-callees.md) reuses a private
+fixed control assembler for the complete resolver composition. This original
+public entry retains its fourteen frames, serialized data and refusal behavior.
+The seam re-admits native bytes, three agreeing nonempty runtime catalogs and
+original MIR before staging; the new composition supplies exactly ten catalogs.
