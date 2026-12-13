@@ -42,10 +42,21 @@ export interface GraphEdge {
   style?: DiagramStyle;
 }
 
+/** Author-supplied semantic text for non-decorative diagrams. */
+export interface DiagramAccessibility {
+  /** A useful authored name for the figure, distinct from the node count. */
+  title?: string;
+  /** An authored account of the diagram's purpose. Relationships are included separately. */
+  description?: string;
+  /** A concise image alternative. When omitted, the authored title is used. */
+  alt?: string;
+}
+
 export interface GraphDiagram {
   kind: "graph";
   direction: DiagramDirection;
   title?: string;
+  accessibility?: DiagramAccessibility;
   nodes: GraphNode[];
   edges: GraphEdge[];
 }
@@ -125,6 +136,7 @@ export function graphDiagram(
     kind: "graph",
     direction: options?.direction ?? "tb",
     title: options?.title,
+    accessibility: options?.accessibility,
     nodes,
     edges,
   };
@@ -139,7 +151,7 @@ export function resolveStyle(
     stroke: style?.stroke ?? defaults?.stroke ?? "#1f2937",
     strokeWidth: style?.strokeWidth ?? defaults?.strokeWidth ?? 2,
     textColor: style?.textColor ?? defaults?.textColor ?? "#111827",
-    fontSize: style?.fontSize ?? defaults?.fontSize ?? 14,
+    fontSize: style?.fontSize ?? defaults?.fontSize ?? 16,
     cornerRadius: style?.cornerRadius ?? defaults?.cornerRadius ?? 10,
   };
 }

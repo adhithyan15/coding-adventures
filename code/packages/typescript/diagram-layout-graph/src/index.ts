@@ -24,11 +24,11 @@ export interface GraphLayoutOptions {
 const DEFAULTS: Required<GraphLayoutOptions> = {
   margin: 24,
   rankGap: 96,
-  nodeGap: 56,
+  nodeGap: 48,
   titleGap: 48,
   minNodeWidth: 96,
-  nodeHeight: 52,
-  horizontalPadding: 24,
+  nodeHeight: 60,
+  horizontalPadding: 28,
   charWidth: 8,
 };
 

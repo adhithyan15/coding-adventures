@@ -817,9 +817,9 @@ const languageSourceInputRegistryJSON = `
           "decision": "include",
           "scope": "subtree",
           "path_prefix": "tests",
-          "suffixes": [".apkg", ".csv", ".dat", ".js", ".json", ".mil", ".mll", ".msl", ".stdout", ".test", ".toml", ".ts", ".txt", ".wast", ".xls", ".xlsx"],
+          "suffixes": [".apkg", ".csv", ".dat", ".js", ".json", ".mil", ".mll", ".mmd", ".msl", ".stdout", ".test", ".toml", ".ts", ".txt", ".wast", ".xls", ".xlsx"],
           "exact_basenames": ["echo_agent.py"],
-          "reason": "Tracked Rust tests consume reviewed archive, TypeScript proof source, parser, compiler-diff, Mosaic, spreadsheet, subprocess, and WebAssembly fixtures below tests.",
+          "reason": "Tracked Rust tests consume reviewed archive, TypeScript proof source, parser, compiler-diff, Mermaid, Mosaic, spreadsheet, subprocess, and WebAssembly fixtures below tests.",
           "owner": "build-tool-language-source-input-registry-corpus-and-engine-audit"
         }
       ]
@@ -935,6 +935,17 @@ const languageSourceInputRegistryJSON = `
           "owner": "build-tool-language-source-input-registry-corpus-and-engine-audit"
         },
         {
+          "id": "typescript-responsive-blog-fixture-inputs",
+          "role": "resource",
+          "decision": "include",
+          "scope": "subtree",
+          "path_prefix": "fixtures/responsive",
+          "suffixes": [".css", ".html", ".json"],
+          "exact_basenames": [],
+          "reason": "The Blog's Chromium responsive-audit tests read static HTML controls and their route manifests; changing those fixture bytes must invalidate the Blog package hash and test selection.",
+          "owner": "build-tool-site-responsive-fixture-source-input-extension"
+        },
+        {
           "id": "typescript-rust-native-root-inputs",
           "role": "native_companion",
           "decision": "include",
@@ -983,9 +994,9 @@ const languageSourceInputRegistryJSON = `
           "decision": "include",
           "scope": "subtree",
           "path_prefix": "tests",
-          "suffixes": [".csv", ".json", ".lattice", ".md"],
+          "suffixes": [".csv", ".json", ".lattice", ".md", ".mmd"],
           "exact_basenames": [],
-          "reason": "Tracked TypeScript tests consume reviewed CSV, JSON, lattice, and Markdown fixtures below tests.",
+          "reason": "Tracked TypeScript tests consume reviewed CSV, JSON, lattice, Markdown, and Mermaid fixtures below tests.",
           "owner": "build-tool-language-source-input-registry-corpus-and-engine-audit"
         }
       ]
@@ -1027,4 +1038,4 @@ const languageSourceInputRegistryJSON = `
 }
 `
 
-const languageSourceInputRegistryDigest = "6dee5f0867918622de8cb636b2f37e8336663bb77b65bef96fa72ff1bbce70d3"
+const languageSourceInputRegistryDigest = "22871ca6120fd6b5dc1ef7a7454962629993a083ca6578dd797f1e6a0bbc6d6e"
