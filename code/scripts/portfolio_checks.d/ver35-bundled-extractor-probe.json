@@ -1,0 +1,6 @@
+{
+  "description": "VER35dn original19extractor witnesses under sealed source/native roles: exact source/build/alias/staged catalogs, own definition/MIR/SourceMap/extern/structured-refusal data and teardown; no source/effect/origin/coverage/capability authority.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_bundled_extractor_probe.py"]
+  ]
+}

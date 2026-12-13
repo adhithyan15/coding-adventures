@@ -12,3 +12,9 @@ Use a short heredoc with a named base directory and separate log/count outputs.
 This keeps nested calls visible and avoids shell-quoting distractions. Correct
 the observer without restarting the independent owned build or interpreting
 the failed progress command as a failed native frame.
+
+A later checkpoint copied a planned test-session number instead of the ID
+returned by the command tool. The test itself kept running correctly. Persist
+live IDs from the actual tool result, and reconcile observer metadata with the
+active-session inventory before waiting; an invented or stale ID is not proof
+that the intended check completed.
