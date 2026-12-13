@@ -2,8 +2,8 @@
   "schema": "hw-claims-v1",
   "chip": "ingot4",
   "receipts": [
-    {"file": "receipts/blocks.txt", "sha256": "6ccf34e828843229f944f6251ee0d242ed9e22b7469692938b45eb8fe25bb485"},
-    {"file": "receipts/cpu.txt", "sha256": "66f78d7facba28a334eca2e3898ef21226427ec8015ec22c5661a4192e000554"}
+    {"file": "receipts/blocks.txt", "sha256": "2c37babb711cd7199d25b9813d388fc0e682d90b08193f5ac695fcb921fd0aa9"},
+    {"file": "receipts/cpu.txt", "sha256": "e869d3b3a3d778be98f587f803d60163eb5639ac40f1c14aabadc43cff2e6d10"}
   ],
   "claims": [
     {
