@@ -14,7 +14,14 @@ contexts are qualification data; they are not published model artifacts.
 
 Run from a source checkout using Python 3.12 or newer. The CLI uses the
 checkout's fixed graph, config and dataset paths. Dependency source directories
-must be installed or present on `PYTHONPATH`:
+must be installed or present on `PYTHONPATH`. The manifest also declares exact
+editable uv source bindings for these three tracked local projects, keeping
+repository dependency policy distinct from third-party allowlist approval.
+These bindings do not attest installation, confinement or public producer
+qualification. Fresh source-revision labels must name the current commit;
+existing contexts inventory Python source digests and package name/version,
+not full manifest metadata bytes:
+
 
 ```sh
 export PYTHONPATH=code/programs/python/scalar-affine-vm-experiment/src:code/packages/python/neural-graph-vm/src:code/packages/python/neural-network/src:code/packages/python/multi-directed-graph/src

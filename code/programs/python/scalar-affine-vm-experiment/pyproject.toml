@@ -22,5 +22,11 @@ scalar-affine-vm-experiment = "scalar_affine_vm_experiment.cli:main"
 [tool.hatch.build.targets.wheel]
 packages = ["src/scalar_affine_vm_experiment"]
 
+# Keep checkout-only implementation edges explicit; bare names remain publishable metadata.
+[tool.uv.sources]
+coding-adventures-neural-graph-vm = { path = "../../../packages/python/neural-graph-vm", editable = true }
+coding-adventures-neural-network = { path = "../../../packages/python/neural-network", editable = true }
+coding-adventures-multi-directed-graph = { path = "../../../packages/python/multi-directed-graph", editable = true }
+
 [tool.ruff]
 line-length = 160
