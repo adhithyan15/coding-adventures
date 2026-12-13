@@ -1,0 +1,8 @@
+[package]
+name = "coding_adventures_merkle_tree"
+version = "0.1.0"
+edition = "2021"
+description = "Reusable Merkle tree primitive with inclusion proofs (MERKLE00)"
+
+[dev-dependencies]
+coding_adventures_sha256 = { path = "../sha256" }

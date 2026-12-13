@@ -192,6 +192,7 @@ members = [
     "dsp-wavelets",
     "dot-lexer",
     "dot-parser",
+    "merkle-tree",
     "mermaid-lexer",
     "mermaid-parser",
     "mermaid-diagram-ir-json",
