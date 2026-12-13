@@ -1,0 +1,6 @@
+{
+  "description": "VER35bw owned native MIR JSON control: closed fixed mode, original MIR premises and re-admitted ELF/source/tool contexts, direct structured root/span with exact exit/output, no overrides and mandatory cleanup; legacy controls retain weaker status.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_mir_json_probe.py"]
+  ]
+}

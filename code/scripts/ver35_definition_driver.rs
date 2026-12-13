@@ -1213,6 +1213,7 @@ fn main() -> std::process::ExitCode {
     // Inspect at most two mode arguments. Neither a path nor compiler flags
     // come from arguments: only the reviewed closed contexts exist (VER35ai/ak).
     let mut modes = std::env::args_os().skip(1);
+    let mut json_diagnostics = false;
     let context = match (modes.next(), modes.next()) {
         (Some(mode), None) if mode == "loader-fixture" => {
             return run_loader(SourceContext::Fixture)
@@ -1235,6 +1236,14 @@ fn main() -> std::process::ExitCode {
             "/input/mir-fixture.rs",
             Output::Mir,
         )),
+        (Some(mode), None) if mode == "mir-fixture-json" => {
+            json_diagnostics = true;
+            Some((
+                "ver35_definition_fixture",
+                "/input/mir-fixture.rs",
+                Output::Mir,
+            ))
+        }
         (Some(mode), None) if mode == "mir-installed" => {
             Some(("wasm_leb128", "/input/codec/src/lib.rs", Output::Mir))
         }
@@ -1291,7 +1300,7 @@ fn main() -> std::process::ExitCode {
         return std::process::ExitCode::from(4);
     };
     let mut arguments = compiler_arguments(crate_name, source);
-    if matches!(output, Output::Uses(_) | Output::Modules(_)) {
+    if json_diagnostics || matches!(output, Output::Uses(_) | Output::Modules(_)) {
         arguments.push("--error-format=json".to_owned());
     }
     let mut extractor = Extractor {

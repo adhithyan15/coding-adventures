@@ -80,6 +80,7 @@ PROFILES = CASES | {"installed-codec": ("/input/codec/src/lib.rs", "/out/codec.r
                     "typed-mir-valid": ("/input/mir-fixture.rs", "/out/mir-projection.json"),
                     "typed-mir-unsupported": ("/input/mir-fixture.rs", "/out/mir-projection.json"),
                     "typed-mir-type-error": ("/input/mir-fixture.rs", "/out/mir-projection.json"),
+                    "typed-mir-json-type-error": ("/input/mir-fixture.rs", "/out/mir-projection.json"),
                     "typed-mir-definition-budget": ("/input/mir-fixture.rs", "/out/mir-projection.json"),
                     "typed-mir-installed": ("/input/codec/src/lib.rs", "/out/mir-projection.json"),
                     "source-map-installed": ("/input/codec/src/lib.rs", "/out/source-map.json"),
@@ -115,7 +116,7 @@ COVERAGE_RUNS = DEFINITION_RUNS - {"definition-driver-installed"}
 TYPED_MIR_RUNS = frozenset(("typed-mir-valid", "typed-mir-unsupported", "typed-mir-type-error", "typed-mir-definition-budget", "typed-mir-installed"))
 SOURCE_MAP_RUNS = frozenset("source-map-" + name for name in ("valid", "unsupported", "hash-control", "byte-budget", "type-error", "installed"))
 EXTERN_RUNS = frozenset(("extern-valid", "extern-unsupported", "extern-type-error", "extern-installed"))
-DRIVER_RUNS = DEFINITION_RUNS | TYPED_MIR_RUNS | SOURCE_MAP_RUNS | EXTERN_RUNS | LOADER_RUNS | USE_RUNS | MODULE_RUNS | {"fixed-driver-valid", "fixed-driver-type-error"}
+DRIVER_RUNS = DEFINITION_RUNS | TYPED_MIR_RUNS | SOURCE_MAP_RUNS | EXTERN_RUNS | LOADER_RUNS | USE_RUNS | MODULE_RUNS | {"fixed-driver-valid", "fixed-driver-type-error", "typed-mir-json-type-error"}
 
 
 class CompilerError(Exception):
@@ -322,6 +323,8 @@ def _arguments(name, image, case, *, capture="standard"):
 
 
 def _profile_argv(case):
+    if case == "typed-mir-json-type-error":
+        return ("/opt/rust/bin/ver35-definition-driver", "mir-fixture-json")
     if case in {"llvm-coverage-export", "llvm-coverage-lines"}:
         option = "--summary-only" if case == "llvm-coverage-export" else "--skip-functions"
         return ("/opt/coverage/bin/llvm-cov", "export", "--format=lcov", option,
@@ -385,6 +388,14 @@ def _case(case, frame):
         else:
             expected = LLVM_MISSING_REFUSAL if case == "llvm-profile-missing" else LLVM_MALFORMED_REFUSAL
             valid = status == 1 and not stdout and not artifact and stderr == expected
+    elif case == "typed-mir-json-type-error":
+        from ver35_mir_refusal import MirRefusalError, require_mir_type_error
+        valid = status == 1 and not stdout and not artifact
+        if valid:
+            try:
+                require_mir_type_error(stderr)
+            except MirRefusalError:
+                raise CompilerError("structured MIR fixture refusal differed") from None
     elif case in USE_RUNS | MODULE_RUNS:
         family = "use" if case in USE_RUNS else "module"
         if case in (family + "-unsupported", family + "-budget"):
