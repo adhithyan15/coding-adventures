@@ -1,9 +1,10 @@
 # VER35at — Resolved extern-crate declaration data
 
-#21262 is the next bounded receiver under #21256/#21184/#21161, after actual
-installed source-map byte correspondence. An alias is not a resolved crate
-identity. Specify the independent pure data contract before native production;
-do not change the legacy definition inventory schema or certify effects.
+#21262 is a bounded pure receiver under #21256/#21184/#21161, using the admitted
+definition inventory and JSON core. An alias is not a resolved crate identity.
+This standalone delivery specifies the independent data contract; native
+production/installed composition follows separately. Do not change the legacy
+definition inventory schema or certify effects.
 
 ## Context and trust
 
