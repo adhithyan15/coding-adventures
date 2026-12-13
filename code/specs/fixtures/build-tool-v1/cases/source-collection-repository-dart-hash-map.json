@@ -20,7 +20,7 @@
       "mode": "repository_boundary",
       "language": "dart",
       "package_root": "code/packages/dart/hash-map",
-      "boundary_sha256": "1b44e1541a41a80482c939ffc4136d0fd838d14e42e0bc1371f720b93de7a6b0",
+      "boundary_sha256": "8a31f4ba6138be3daa47cd28e05234299017804ec7b3e5cd0b177722ba2df44c",
       "candidates": [
         {
           "path": "code/packages/dart/hash-map/pubspec.yaml",

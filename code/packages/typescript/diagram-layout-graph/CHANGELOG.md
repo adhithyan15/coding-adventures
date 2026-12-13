@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Increase the default node height and horizontal padding for 16px labels; open
+  intra-rank spacing to keep the larger text clear.
 - Migrate test runner from `vitest`/`@vitest/coverage-v8` to `@coding-adventures/test-bootstrap` and `node --test --experimental-test-coverage`.
 
 ## [0.2.0] - 2026-08-13

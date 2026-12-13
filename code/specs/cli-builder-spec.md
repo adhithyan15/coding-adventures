@@ -33,6 +33,8 @@ the root node to an accepting state.
 
 ```mermaid
 flowchart LR
+    accTitle: CLI remote command routing
+    accDescr: The root command enters remote, which selects add, remove, rename, or set-url.
     root[program_root] --> remote
     remote --> add[add <name> <url>]
     remote --> remove[remove <name>]
