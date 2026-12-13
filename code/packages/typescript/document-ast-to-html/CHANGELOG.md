@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Security:** Fixed CodeQL `js/double-escaping` alerts (`#1887`–`#1888`) in
+  `tests/fenced-block.test.ts` by replacing chained `.replaceAll(...)` HTML
+  entity decoding with single-pass `decodeSyntaxSpanText` lookup decoding, and
+  added a double-encoded `&amp;lt;` -> `&lt;` assertion.
 - Code span serialization snapshots annotation fields before validation and
   encoding, ignores custom array iterators, and emits carriage returns as
   character references so browser `textContent` preserves CRLF and lone CR.
