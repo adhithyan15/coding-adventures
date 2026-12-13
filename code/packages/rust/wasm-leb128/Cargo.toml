@@ -2,7 +2,27 @@
 name = "wasm-leb128"
 version = "0.2.0"
 edition = "2021"
+license = "MIT"
+repository = "https://github.com/adhithyan15/coding-adventures"
 description = "LEB128 variable-length integer encoding for WASM binary format. v0.2.0: decode_unsigned/decode_signed now reject a value that overflows the full 64-bit width instead of silently wrapping, and new decode_unsigned_bounded/decode_signed_bounded(max_bits) enforce the same overlong-byte-count and out-of-range-padding-bits rules at any bit width (32, 7, ...), not just 64."
+# VER35b: export the pure library and its assurance data. Host validation
+# targets remain in the monorepo; Cargo removes targets whose files are absent
+# from the export. Missing ASSURANCE.md still blocks release qualification.
+include = [
+    "Cargo.toml",
+    "src/lib.rs",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "ASSURANCE.md",
+    "required_capabilities.json",
+    "effect_certificate.json",
+    "assurance-profile.json",
+    "assurance_report.json",
+    "evidence.bindings",
+    "evidence/test-manifest.json",
+    "evidence/proof-manifest.json",
+]
 
 [dependencies]
 

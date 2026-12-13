@@ -64,7 +64,7 @@ use crate::bridge::TwigRefinementBridge;
 use crate::env::{ScopeStack, TypeEnv};
 use crate::exhaustiveness::check_exhaustiveness;
 use crate::kinds::{annotation_to_refined_type, type_annotation_to_kind, TwigKind};
-use crate::narrowing::extract_narrowing_facts_where;
+use crate::narrowing::{extract_false_branch_facts_where, extract_narrowing_facts_where};
 
 // ---------------------------------------------------------------------------
 // Pass 1 — declaration collection
@@ -458,7 +458,7 @@ fn infer_apply(
 /// (define (f n)
 ///   (if (< n 128)
 ///     (ascii-info n)   ;; true branch: n narrowed to RefinedInt(n < 128)
-///     0))              ;; false branch: n narrowed to RefinedInt(NOT(n < 128))
+///     0))              ;; false branch: atomic complement n >= 128
 /// ```
 ///
 /// The condition is also inferred (to collect errors in it) but its kind
@@ -533,6 +533,10 @@ impl RefinementBridge for ScopedBridge<'_> {
 
     fn narrowing_facts(&self, guard: &Expr) -> Vec<(String, Predicate)> {
         extract_narrowing_facts_where(guard, self.is_builtin)
+    }
+
+    fn false_branch_facts(&self, guard: &Expr) -> Vec<(String, Predicate)> {
+        extract_false_branch_facts_where(guard, self.is_builtin)
     }
 
     fn narrow_kind(&self, kind: &TwigKind, pred: Predicate) -> TwigKind {

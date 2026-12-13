@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `Function.apply` now honors `no_grad()` for implicit graph creation; nested synchronous contexts restore the outer state, and tracked custom forward outputs are detached by copy without mutating aliases or input leaves. Explicit tensor factory and `Parameter` flags are unchanged.
 - Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/run_tests.py`).
 
 ### Added — MX10 benchmark / profiling script
