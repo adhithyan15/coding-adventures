@@ -23,3 +23,10 @@ job. Its previous developer-only PyYAML import was undeclared there. Retain an
 actual denied-import RED; reuse the existing standard-library workflow-block
 helpers and reject unreviewed YAML key/step profiles rather than silently
 assuming a hosted dependency or weakening conditional-step checks.
+
+A registered guard is still ineffective if its required metadata step ignores
+failures. A private `continue-on-error: true` header passed the earlier oracle
+while fifty-two checks remained green. Pin the recognized metadata header, not
+only absence of `if`, and test continue-on-error, conditional and plain-command
+`|| true` controls through the actual oracle. These finite profiles do not prove
+arbitrary shell control-flow behavior or an observed GitHub CI bypass.

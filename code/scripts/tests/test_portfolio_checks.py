@@ -165,10 +165,9 @@ print('required guard imports use declared stdlib/repository closure')
         ci = (pc.REPO_ROOT / ".github/workflows/ci.yml").read_text()
         metadata = workflow_step(ci, "Verify repo-wide metadata contracts")
         header, run = metadata.split("        run: |\n", 1)
-        for line in header.splitlines():
-            if line.startswith("        ") and ":" in line:
-                key = line.split(":", 1)[0].strip().strip("\"'")
-                self.assertNotIn(key, ("if", "<<"))
+        # This required step has no optional header fields in its reviewed
+        # profile. Even valid YAML suppression/conditions require re-review.
+        self.assertEqual(header.strip(), "- name: Verify repo-wide metadata contracts")
         commands = [line.strip() for line in run.splitlines()]
         self.assertEqual(commands.count("python3 code/scripts/portfolio_checks.py"), 1)
         self.assertEqual(commands.count(
