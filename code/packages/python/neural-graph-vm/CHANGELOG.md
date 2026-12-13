@@ -28,3 +28,5 @@ its admission tests and model with Torch validation under one existing required
 Node job/compiler build. Ordinary Python changes do not imply source-bound proof.
 Development host bindings, dependency effect analysis and confinement remain
 manual/incomplete. Integer model checks are not Python/binary64/SAT/CWE proofs.
+
+- Composed CI input selectors retain every distinct predecessor path once, matching the production Go registry loader.
