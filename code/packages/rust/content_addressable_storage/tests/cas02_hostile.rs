@@ -76,7 +76,7 @@ fn hostile_hex_encodings_refuse_closed() {
 #[test]
 fn hostile_value_lengths_refuse_closed() {
     assert!(Digest::new("a", &[]).is_err());
-    assert!(Digest::new("a", &vec![0u8; 65]).is_err());
+    assert!(Digest::new("a", &[0u8; 65]).is_err());
     // A large-but-valid value is accepted (65 bytes is the only refusal).
-    assert!(Digest::new("a", &vec![7u8; 64]).is_ok());
+    assert!(Digest::new("a", &[7u8; 64]).is_ok());
 }
