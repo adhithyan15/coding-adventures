@@ -107,6 +107,8 @@ PROFILES = CASES | {"installed-codec": ("/input/codec/src/lib.rs", "/out/codec.r
                         case: ("/input/unused-version-source", "/out/unused-version-artifact") for case in LLVM_VERSION_RUNS} | {
                         case: ("/input/definition-driver.rs", "/out/unused-coverage-artifact" if case in {"llvm-coverage-export", "llvm-coverage-lines"}
                                else "/out/merged.profdata") for case in LLVM_PROCESS_RUNS}
+INSTALLED_CALLEE_CASE = "mir-callees-installed"
+PROFILES[INSTALLED_CALLEE_CASE] = ("/input/codec/src/lib.rs", "/out/mir-callees.json")
 MIR_CALLEE_RUNS = frozenset("mir-callees-" + name for name in ("valid", "unsupported", "type-error", "definition-budget"))
 PROFILES |= {case: ("/input/mir-fixture.rs", "/out/mir-callees.json") for case in MIR_CALLEE_RUNS}
 UNUSED_SANITIZERS = {f"librustc-stable_rt.{name}.a" for name in
@@ -125,7 +127,7 @@ FIXTURE_JSON_RUNS = frozenset(("source-map-json-type-error", "extern-json-type-e
 FIXTURE_COVERAGE_RUNS = MIR_COVERAGE_RUNS | (SOURCE_MAP_RUNS - {"source-map-installed"}) | (EXTERN_RUNS - {"extern-installed"}) | FIXTURE_JSON_RUNS
 RESOLVER_COVERAGE_RUNS = FIXTURE_COVERAGE_RUNS | (LOADER_RUNS - {"loader-installed"}) | (USE_RUNS - {"use-installed"}) | (MODULE_RUNS - {"module-installed"})
 CALLEE_COVERAGE_RUNS = RESOLVER_COVERAGE_RUNS | MIR_CALLEE_RUNS
-DRIVER_RUNS = MIR_CALLEE_RUNS | DEFINITION_RUNS | TYPED_MIR_RUNS | SOURCE_MAP_RUNS | EXTERN_RUNS | LOADER_RUNS | USE_RUNS | MODULE_RUNS | FIXTURE_JSON_RUNS | {"fixed-driver-valid", "fixed-driver-type-error", "typed-mir-json-type-error"}
+DRIVER_RUNS = {INSTALLED_CALLEE_CASE} | MIR_CALLEE_RUNS | DEFINITION_RUNS | TYPED_MIR_RUNS | SOURCE_MAP_RUNS | EXTERN_RUNS | LOADER_RUNS | USE_RUNS | MODULE_RUNS | FIXTURE_JSON_RUNS | {"fixed-driver-valid", "fixed-driver-type-error", "typed-mir-json-type-error"}
 
 
 class CompilerError(Exception):
@@ -336,6 +338,8 @@ def _arguments(name, image, case, *, capture="standard"):
 
 
 def _profile_argv(case):
+    if case == INSTALLED_CALLEE_CASE:
+        return ("/opt/rust/bin/ver35-definition-driver", "mir-callees-installed")
     if case in MIR_CALLEE_RUNS:
         return ("/opt/rust/bin/ver35-definition-driver", "mir-callees-fixture")
     if case in FIXTURE_JSON_RUNS:
@@ -434,11 +438,11 @@ def _case(case, frame):
         else:
             expected = LLVM_MISSING_REFUSAL if case == "llvm-profile-missing" else LLVM_MALFORMED_REFUSAL
             valid = status == 1 and not stdout and not artifact and stderr == expected
-    elif case in MIR_CALLEE_RUNS:
-        if case == "mir-callees-valid":
+    elif case in MIR_CALLEE_RUNS or case == INSTALLED_CALLEE_CASE:
+        if case in ("mir-callees-valid", INSTALLED_CALLEE_CASE):
             from ver35_mir_callees import CalleeError, decode_callees
             try:
-                decode_callees(artifact, profile="fixed-fixture")
+                decode_callees(artifact, profile="installed-codec" if case == INSTALLED_CALLEE_CASE else "fixed-fixture")
             except CalleeError:
                 raise CompilerError("MIR external definition projection refused") from None
             valid = status == 0 and not stdout and not stderr

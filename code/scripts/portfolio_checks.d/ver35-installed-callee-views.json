@@ -1,0 +1,6 @@
+{
+  "description": "VER35cn original installed callee/source/import/loader/use/module data: complete retained member admission, ten native IDs/fourteen catalogs, six fixed cases and independently decoded streams, old entry compatibility, no cross-invocation ID joins or borrowed callee import policy, strict cleanup/override refusals.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_installed_callee_views.py"]
+  ]
+}

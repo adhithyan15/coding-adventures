@@ -25,3 +25,8 @@ consumer build contexts remain unresolved; capability/release eligibility
 remain unevaluated and F13 is unavailable.
 
 See [VER35bk](../specs/VER35bk-installed-module-views.md).
+
+[VER35cn](../specs/VER35cn-installed-callee-views.md) shares only the private
+five-view admission helper with a separate installed-callee owner. This
+original public41-frame entry keeps its signature, result and refusal behavior.
+Its import policies remain local to their own snapshots.

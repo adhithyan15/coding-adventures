@@ -1371,6 +1371,10 @@ fn main() -> std::process::ExitCode {
                 Output::Callees,
             ))
         }
+        (Some(mode), None) if mode == "mir-callees-installed" => {
+            json_diagnostics = true;
+            Some(("wasm_leb128", "/input/codec/src/lib.rs", Output::Callees))
+        }
         (Some(mode), None) if mode == "mir-installed" => {
             Some(("wasm_leb128", "/input/codec/src/lib.rs", Output::Mir))
         }

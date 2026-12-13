@@ -27,7 +27,8 @@ optional Docker. Admit core/alloc source/export once before tools, retain exact
 original17members; no caller native/source/report/fixture/command. Own fresh
 43-frame full resolver/callee fixtures with one producer build. Re-admit all10
 fixture driver identities, proper production ELF/schema/projection/source and
-all ten original/JSON runtime catalogs; selected build/runtime subset binding
+all ten original/JSON runtime catalogs plus four callee catalogs; selected
+build/runtime subset binding
 still applies. Stage original members/native once; in one immutable input
 image run the five original installed views plus mir-callees-installed:
 49frames total. Require complete cases/argv and matching fixture tool context.

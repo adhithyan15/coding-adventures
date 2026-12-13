@@ -43,6 +43,17 @@ def _states():
             "metadata_loader": "not-covered", "producer_origin": "not-authenticated", "build_receipt": "not-authenticated"}
 
 
+def _decode_views(runtime, sources):
+    # Private fixed admission only; both public owners supply their freshly
+    # admitted original members and actual retained isolated runtime streams.
+    source_map, imports, import_policy, journal, use_projection, use_policy = use_views._decode_views(runtime, sources)
+    payload = _stream(runtime["cases"]["module-installed"]["streams"]["artifact"], modules.MAX_BYTES)
+    projection = modules.decode_module_projection(payload, profile="core-alloc-v1")
+    # Neither standalone extern nor use can clear this snapshot's own imports.
+    module_policy = check_core_imports(projection.use_projection.extern_projection.canonical)
+    return source_map, imports, import_policy, journal, use_projection, use_policy, projection, module_policy
+
+
 def capture_installed_module_views(*, package, version, source_revision, artifact, git_dir, toolchain,
                                   metadata_pins, support_pins, source_sha256, docker=None):
     try:
@@ -63,12 +74,7 @@ def capture_installed_module_views(*, package, version, source_revision, artifac
         if runtime["tools"] != fixed["runtime"]["valid"]["tools"]:
             raise ModuleCaptureError("installed module runtime tool context differs")
         sources = {"/input/codec/" + name: members[name] for name in ("src/lib.rs", "src/capabilities.rs")}
-        source_map, imports, import_policy, journal, use_projection, use_policy = use_views._decode_views(runtime, sources)
-        payload = _stream(runtime["cases"]["module-installed"]["streams"]["artifact"], modules.MAX_BYTES)
-        projection = modules.decode_module_projection(payload, profile="core-alloc-v1")
-        # Neither standalone extern nor standalone use policy can clear this
-        # snapshot's own nested known-import obligations or unknown facts.
-        module_policy = check_core_imports(projection.use_projection.extern_projection.canonical)
+        source_map, imports, import_policy, journal, use_projection, use_policy, projection, module_policy = _decode_views(runtime, sources)
     except (probe.ModuleProbeError, views.ExternCaptureError, compiler.CompilerError, CaptureError, SourceMapError,
             ExternError, ImportPolicyError, LoaderJournalError, UseProjectionError, modules.ModuleProjectionError,
             NativeError, KeyError, ValueError, TypeError):

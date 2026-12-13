@@ -179,6 +179,7 @@ class MirCalleeProbeTests(unittest.TestCase):
                 packet = fixture()
                 if kind == "empty":
                     packet["definitions"] = []
+                    packet["mir"]["external_crates"] = []
                     for body in packet["mir"]["bodies"]:
                         for block in body["blocks"]:
                             if block["callee"] is not None:

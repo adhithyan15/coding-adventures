@@ -19,3 +19,10 @@ fixture shape. Neither failure justified weakening a production receiver.
 The follow-up boundary test also closed over its loop's selected runtime map.
 Although invoked immediately by the mock, Ruff requires explicit per-iteration
 binding; capture `selected=selected` in the lambda before the next lint run.
+
+The installed-callee empty-catalog control initially changed every call to a
+function pointer but left the external-crate table populated. MIR requires
+that table to match referenced external crates exactly, so it correctly
+refused before the application's nonempty-catalog guard. Empty that table too
+and independently admit the packet before claiming that guard is exercised.
+The earlier fixed-callee empty fixture was corrected the same way.
