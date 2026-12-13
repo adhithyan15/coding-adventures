@@ -150,3 +150,52 @@ claims, actual release creation/upload/API readback, public-byte re-download and
 fresh inference, and the Forme episode remain separate incomplete lanes. This
 specification performs none. It introduces no dependency on the optional Python
 HTTP backend and no new generator/certificate framework.
+
+## First bounded runtime unit: local command/inventory admission
+
+Implement only `run_local_command_check(plan_raw, payloads, *, execute) -> bytes`
+in a pure program-local `producer_qualification.py`. This is not yet the full
+producer/export driver: payloads here are controller-selected mechanical bytes,
+not asserted to be the output of the observed command. The next integration
+must consume actual fixed CLI output bytes and verify their receipt/trace/
+oracle/resume/inference relationship before any producer-qualified result.
+
+The plan is canonical ordered ASCII JSON, at most65536 bytes, exact keys
+`format, mode, source_revision, source_files, tool, command, payloads`. Format
+is `NN59-local-command-plan-v1`, mode exactly `LOCAL_DEVELOPMENT`, source a
+nonzero40-lowercase-hex revision. Source files are1..16 sorted unique existing
+context-style `{path, sha256}` identities. Tool is the bounded exact five-field
+record above. Command is exactly `{command_id, argv, cwd_id, selected_tests,
+test_origins}` with command ID `nn59-public-cli-qualification`; argv is exactly
+`-m unittest -v` followed by a nonempty sorted selection of the three full IDs
+specified above. Cwd ID is `nn59-tests`. Test origins are the corresponding
+ordered `{test_id, path, sha256}` records, bound to the supplied source inventory.
+Payloads are the sorted ten `{name, bytes, sha256}` records; actual immutable
+byte-map values must match every record and all existing name/size caps.
+
+`execute` receives only admitted immutable command JSON bytes. It must actually
+be invoked once; it returns exactly `(observation_raw, stdout, stderr, events)`.
+Observation is bounded canonical JSON with exact keys `format, source_revision,
+source_files, tool, test_origins, command`; format is
+`NN59-command-observation-v1`. Its command has the exact ten observation fields
+above. Events are bounded JSON exactly `{format, collected_tests, tests}`,
+format `NN59-local-test-events-v1`; tests are exact `{id, outcome}` records.
+Collected/executed IDs must equal the selected nonempty plan and every outcome
+must be `pass`. Event IDs must match observation executed IDs and raw stdout/
+stderr/events digests must match their observation fields. Source/tool/origin/
+argv/cwd identities must match the independent plan; all record/key/type/depth/
+size limits above apply. Reject zero tests even if process exit0. No observation
+or callback is self-authenticating: a lying executor can forge records.
+
+Return only `NN59-local-command-admission-v1` with immutable literal status
+`LOCAL_DEVELOPMENT`, `publishable: false`, `producer_qualified: false`,
+`descriptor_admitted: false`, `evidence_commit: null`, source/command identity
+and the matched mechanical inventory. There is no evidence-E/descriptor/release
+admission argument or output in this unit. Test attempted mode/field promotion
+and preserve the distinction between actual executor observations and fixtures.
+One focused existing real CLI-oracle test and an actual zero-test command may
+exercise the test controller, labelled local; neither blesses unrelated supplied
+payloads. No new showcase training run is required. Full producer semantics,
+backend qualification, merged foundations/protected CI, E and delivery remain
+separately Unsupported or incomplete. Existing19/4 Warrant suites stay unchanged;
+this admission unit adds no source/SAT/general-CWE proof or new authority.
