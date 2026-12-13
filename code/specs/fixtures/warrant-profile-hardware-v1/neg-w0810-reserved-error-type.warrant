@@ -1,0 +1,4 @@
+-- expect: W0810
+-- span: extract
+warrant m v1 profile hardware
+  error extract = Bad | Worse

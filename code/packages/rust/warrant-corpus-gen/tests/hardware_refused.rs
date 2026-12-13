@@ -133,3 +133,85 @@ fn an_ordinary_document_is_untouched() {
     .unwrap();
     assert!(lower_document(&file).is_ok());
 }
+
+/// The domain resolver, the census and the enumerator are public entry points too (VER04w
+/// 9.1, blocker B1).  A pure document is lowered and costed, then relabelled as a hardware
+/// file by hand (the `profile` field is public): each entry must still refuse it.
+#[test]
+fn the_domain_and_enumeration_entries_refuse_a_relabelled_hardware_file() {
+    use coding_adventures_warrant_corpus_gen::census::census_document;
+    use coding_adventures_warrant_corpus_gen::domains::{
+        claim_domains, resolve_claim, resolve_claim_in,
+    };
+    use coding_adventures_warrant_corpus_gen::enumerate::{enumerate_analysed, enumerate_document};
+    use coding_adventures_warrant_corpus_gen::types::Decls;
+    use coding_adventures_warrant_grammar::domain::DomainEnv;
+    use coding_adventures_warrant_grammar::parser::Profile as DocProfile;
+
+    let src = support::doc_with(
+        " v1",
+        "  claim c:\n    forall a: Bytes<0>, b: Bytes<0>. f(a, b) == f(a, b)\n",
+    );
+    let doc = SourceDocument::admit(src.as_bytes(), SourceLimits::default()).unwrap();
+    let layout = capture_layout(&doc, LayoutLimits::default()).unwrap();
+    let mut file = coding_adventures_warrant_grammar::parser::parse_document(
+        &layout,
+        &doc,
+        ParserLimits::default(),
+    )
+    .unwrap();
+    let profile = Profile::default();
+    let analysis = analyse(&file, &profile).expect("the pure document analyses");
+    let suite = analysis.lowered.suites[0].clone();
+    // Controls: the pure document passes each entry.
+    let env = DomainEnv::new(&file);
+    assert!(claim_domains(&file, &env, "c", 1 << 20).is_ok());
+    assert!(resolve_claim(&file, &env, &suite, 1 << 20).is_ok());
+    assert!(enumerate_document(&file, &profile).is_ok());
+    assert!(census_document(&file, &profile).is_ok());
+
+    file.profile = DocProfile::Hardware;
+    let env = DomainEnv::new(&file);
+    assert_eq!(
+        claim_domains(&file, &env, "c", 1 << 20)
+            .map(|_| ())
+            .unwrap_err()
+            .message,
+        SENTENCE
+    );
+    assert_eq!(
+        resolve_claim(&file, &env, &suite, 1 << 20)
+            .map(|_| ())
+            .unwrap_err()
+            .message,
+        SENTENCE
+    );
+    assert_eq!(
+        resolve_claim_in(&file, &env, &suite, 1 << 20, &Decls::default())
+            .map(|_| ())
+            .unwrap_err()
+            .message,
+        SENTENCE
+    );
+    assert_eq!(
+        enumerate_analysed(&file, &profile, analysis, &mut |_| Ok(()))
+            .map(|_| ())
+            .unwrap_err()
+            .message,
+        SENTENCE
+    );
+    assert_eq!(
+        enumerate_document(&file, &profile)
+            .map(|_| ())
+            .unwrap_err()
+            .message,
+        SENTENCE
+    );
+    assert_eq!(
+        census_document(&file, &profile)
+            .map(|_| ())
+            .unwrap_err()
+            .message,
+        SENTENCE
+    );
+}

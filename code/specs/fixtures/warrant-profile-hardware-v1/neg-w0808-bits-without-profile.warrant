@@ -1,3 +1,4 @@
 -- expect: W0808
+-- span: Bits
 warrant m v1
   model Nibble = Bits<4>

@@ -178,6 +178,259 @@ fn a_pure_file_whose_profile_field_is_edited_is_refused_too() {
     assert!(check_hardware(&file).is_ok());
 }
 
+/// Every construct the profile does not admit is refused by the checker itself
+/// (VER04w 4.3, 3.6), for an AST that did not come from the guarded parser: take each
+/// `neg-w0810-*` fixture, blank its `profile hardware` words so the ordinary parser reads
+/// it, flip the profile field by hand, and ask `check_hardware`.
+#[test]
+fn check_hardware_refuses_every_unadmitted_construct_in_an_ast_it_did_not_parse() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../specs/fixtures/warrant-profile-hardware-v1");
+    let mut refused = 0;
+    let mut skipped = Vec::new();
+    for entry in std::fs::read_dir(&dir).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_string_lossy().to_string();
+        if !name.starts_with("neg-w0810-") {
+            continue;
+        }
+        let src = std::fs::read_to_string(&path).unwrap();
+        let blank = src.replace("profile hardware", &" ".repeat("profile hardware".len()));
+        let doc = SourceDocument::admit(blank.as_bytes(), SourceLimits::default()).unwrap();
+        let layout = capture_layout(&doc, LayoutLimits::default()).unwrap();
+        let Ok(mut file) = parse_document(&layout, &doc, ParserLimits::default()) else {
+            skipped.push(name);
+            continue;
+        };
+        file.profile = Profile::Hardware;
+        let e = check_hardware(&file).expect_err(&name);
+        assert_eq!(e.code, CheckDiag::W0810, "{name}: {e}");
+        assert_eq!(e.code.to_string(), "W0810");
+        refused += 1;
+    }
+    // A `vectors` table needs a pinned file next to the document, so the ordinary parser
+    // cannot read this one text on its own; the parser fixture covers it.
+    assert_eq!(skipped, ["neg-w0810-vectors.warrant"]);
+    assert!(refused >= 19, "only {refused} fixtures reached the checker");
+}
+
+#[test]
+fn check_hardware_refuses_a_hand_built_vectors_table() {
+    use coding_adventures_warrant_grammar::parser::VectorsDecl;
+    let src = "warrant m v1\n  model f(a: Bool) -> Bool = a\n  example e:\n    f(true) == true\n";
+    let doc = SourceDocument::admit(src.as_bytes(), SourceLimits::default()).unwrap();
+    let layout = capture_layout(&doc, LayoutLimits::default()).unwrap();
+    let mut file = parse_document(&layout, &doc, ParserLimits::default()).unwrap();
+    let Some(Declaration::Example(ex)) = file
+        .declarations
+        .iter()
+        .find(|d| matches!(d, Declaration::Example(_)))
+    else {
+        panic!("example")
+    };
+    let holds = ex.body.clone();
+    file.declarations.push(Declaration::Vectors(VectorsDecl {
+        name: "t",
+        source: "x",
+        sha256: "0000000000000000000000000000000000000000000000000000000000000000",
+        rows: 1,
+        columns: Vec::new(),
+        holds,
+        span: (3, 9),
+    }));
+    file.profile = Profile::Hardware;
+    let e = check_hardware(&file).expect_err("refused");
+    assert_eq!((e.code, e.span), (CheckDiag::W0810, (3, 9)));
+}
+
+#[test]
+fn check_hardware_admits_names_that_only_look_reserved_and_the_unreserved_forms() {
+    for src in [
+        "warrant m v1 profile hardware\n  model extracted(a: Bool) -> Bool = a\n",
+        "warrant m v1 profile hardware\n  error E = A | B\n  record R(extract: Bool)\n",
+    ] {
+        with_hardware(src, |file, _| {
+            check_hardware(file).expect(src);
+        });
+    }
+}
+
+/// `warrant m v1 profile hardware extra` is not a hardware document to the ordinary
+/// parser: it fails with W0801 (a bad `profile` clause) before the gate can answer
+/// W0809, and it is refused all the same (VER04w 9.1).
+#[test]
+fn an_extra_word_after_the_profile_clause_is_w0801_through_the_ordinary_entry() {
+    let src = "warrant m v1 profile hardware extra\n  model f(a: Bool) -> Bool = a\n";
+    let doc = SourceDocument::admit(src.as_bytes(), SourceLimits::default()).unwrap();
+    let layout = capture_layout(&doc, LayoutLimits::default()).unwrap();
+    let e = parse_document(&layout, &doc, ParserLimits::default()).expect_err("refused");
+    assert_eq!(e.code(), "W0801");
+}
+
+// ---- the domain resolver (VER04w 9.1, blocker B1) ------------------------------------------
+
+#[test]
+fn the_domain_resolver_records_the_refusal_and_returns_it_from_every_fallible_call() {
+    use coding_adventures_warrant_grammar::domain::{op_post_slot, resolve_binders, DomainEnv};
+    with_hardware(LANE_REFUSAL, |file, _| {
+        let env = DomainEnv::new(file);
+        let Some(Declaration::Model(m)) = file
+            .declarations
+            .iter()
+            .find(|d| matches!(d, Declaration::Model(_)))
+        else {
+            panic!("model")
+        };
+        for _ in 0..2 {
+            let e = env
+                .domain_of_type(&m.params[0].param_type, m.span)
+                .expect_err("refused");
+            expect_codegen(e, "rust-domain");
+            let e = resolve_binders(&env, &m.params, None, 1_000, "f", m.span)
+                .map(|_| ())
+                .expect_err("refused");
+            expect_codegen(e, "rust-domain");
+        }
+        // The post-slot resolver has its own guard (lane rust-evidence): it must refuse
+        // a hardware file even when the environment is handed in by a caller.
+        let e = op_post_slot(&env, file, "f")
+            .map(|_| ())
+            .expect_err("refused");
+        expect_codegen(e, "rust-evidence");
+    });
+    // The same calls on a pure document still work.
+    let src = "warrant m v1\n  model f(a: Bool) -> Bool = a\n";
+    let doc = SourceDocument::admit(src.as_bytes(), SourceLimits::default()).unwrap();
+    let layout = capture_layout(&doc, LayoutLimits::default()).unwrap();
+    let file = parse_document(&layout, &doc, ParserLimits::default()).unwrap();
+    let env = DomainEnv::new(&file);
+    let Declaration::Model(m) = &file.declarations[0] else {
+        panic!()
+    };
+    assert!(resolve_binders(&env, &m.params, None, 1_000, "f", m.span).is_ok());
+    assert!(op_post_slot(&env, &file, "f").is_ok());
+}
+
+// ---- infallible helpers that take a document ----------------------------------------------
+
+/// A pure document with one operation, parsed, checked, and then relabelled as a hardware
+/// file by hand: the AST edit the gate has to survive in the helpers that cannot return an
+/// error.
+fn relabelled<R>(
+    f: impl FnOnce(
+        &WarrantFile<'_>,
+        &WarrantFile<'_>,
+        &coding_adventures_warrant_grammar::checker::CheckedWarrantModule,
+    ) -> R,
+) -> R {
+    let src = "warrant m v1\n  record P(a: U8, b: U8)\n  op h(x: U8) -> (U8, P)\n  labels h:\n    x public\n";
+    let doc = SourceDocument::admit(src.as_bytes(), SourceLimits::default()).unwrap();
+    let layout = capture_layout(&doc, LayoutLimits::default()).unwrap();
+    let pure = parse_document(&layout, &doc, ParserLimits::default()).unwrap();
+    let checked = check_warrant(&pure).expect("checks");
+    let mut hw = pure.clone();
+    hw.profile = Profile::Hardware;
+    f(&pure, &hw, &checked)
+}
+
+#[test]
+fn the_infallible_helpers_fail_closed_for_a_hardware_file() {
+    use coding_adventures_warrant_grammar::corpus::inout_descriptor;
+    use coding_adventures_warrant_grammar::evidence::{
+        tuple1_field_flip_last_eligible, type_mentions,
+    };
+    relabelled(|pure, hw, checked| {
+        let Some(Declaration::Op(op)) = pure
+            .declarations
+            .iter()
+            .find(|d| matches!(d, Declaration::Op(_)))
+        else {
+            panic!("op")
+        };
+        // The pure answers, to show the helpers do something.
+        assert!(tuple1_field_flip_last_eligible(pure, op));
+        assert!(type_mentions(pure, &op.return_type, "P"));
+        assert!(!type_mentions(pure, &op.params[0].param_type, "P"));
+        assert!(inout_descriptor(pure, checked, "h").is_none());
+        // Hardware: not eligible, always "mentions", no descriptor.
+        assert!(!tuple1_field_flip_last_eligible(hw, op));
+        assert!(type_mentions(hw, &op.params[0].param_type, "P"));
+    });
+}
+
+#[test]
+fn inout_descriptor_gives_none_for_a_hardware_file_that_would_have_one() {
+    use coding_adventures_warrant_grammar::corpus::inout_descriptor;
+    let src = "warrant m v1\n  op z(buf: inout Bytes) -> Bytes\n  labels z:\n    buf public\n";
+    let doc = SourceDocument::admit(src.as_bytes(), SourceLimits::default()).unwrap();
+    let layout = capture_layout(&doc, LayoutLimits::default()).unwrap();
+    let pure = parse_document(&layout, &doc, ParserLimits::default()).unwrap();
+    let checked = check_warrant(&pure).expect("checks");
+    assert!(inout_descriptor(&pure, &checked, "z").is_some());
+    let mut hw = pure.clone();
+    hw.profile = Profile::Hardware;
+    assert!(inout_descriptor(&hw, &checked, "z").is_none());
+}
+
+#[test]
+fn a_hardware_model_is_refused_by_the_realizes_binding_lane() {
+    use coding_adventures_warrant_grammar::binding::{
+        validate_realizations, ModelModule, Realization,
+    };
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../specs/fixtures/warrant-profile-algorithm-v1");
+    let ops_src = std::fs::read_to_string(dir.join("bind-ops.warrant")).unwrap();
+    let model_src = std::fs::read_to_string(dir.join("bind-model.warrant")).unwrap();
+    let mut r = BTreeMap::new();
+    r.insert(
+        "nand_gate".to_string(),
+        Realization {
+            module: "logic_gates_model".into(),
+            model: "nand_gate".into(),
+            embedding: "int-by-value".into(),
+            panic_messages: Vec::new(),
+        },
+    );
+    let ops_doc = SourceDocument::admit(ops_src.as_bytes(), SourceLimits::default()).unwrap();
+    let ops_layout = capture_layout(&ops_doc, LayoutLimits::default()).unwrap();
+    let ops_file = parse_document(&ops_layout, &ops_doc, ParserLimits::default()).unwrap();
+    let ops = check_warrant(&ops_file).unwrap();
+    let doc = SourceDocument::admit(model_src.as_bytes(), SourceLimits::default()).unwrap();
+    let layout = capture_layout(&doc, LayoutLimits::default()).unwrap();
+    let mut mfile = parse_document(&layout, &doc, ParserLimits::default()).unwrap();
+    // The control: as an algorithm module it is accepted.
+    let mchecked = check_warrant(&mfile).unwrap();
+    assert!(validate_realizations(&ops, &r, &[ModelModule::new(&mfile, &mchecked)]).is_ok());
+    mfile.profile = Profile::Hardware;
+    let m = ModelModule::new(&mfile, &mchecked);
+    let e = validate_realizations(&ops, &r, &[m]).expect_err("refused");
+    assert_eq!(e.code, CheckDiag::W0809);
+    assert_eq!(e.to_string(), text("realizes-binding"));
+}
+
+// ---- no evidence from a hardware evaluator (VER04w 10) -------------------------------------
+
+#[test]
+fn a_hardware_evaluator_yields_no_example_case() {
+    use coding_adventures_warrant_grammar::codegen::extract_example_case;
+    with_hardware(LANE_REFUSAL, |file, _| {
+        let Some(Declaration::Example(ex)) = file
+            .declarations
+            .iter()
+            .find(|d| matches!(d, Declaration::Example(_)))
+        else {
+            panic!("example")
+        };
+        for mut ev in [
+            Evaluator::new_hardware(file, CodegenLimits::default()),
+            Evaluator::new(file, CodegenLimits::default()),
+        ] {
+            let e = extract_example_case(ex.name, &ex.body, &mut ev).expect_err("refused");
+            expect_codegen(e, "rust-l0");
+        }
+    });
+}
+
 // ---- evaluator ----------------------------------------------------------------------------
 
 #[test]
@@ -337,7 +590,8 @@ fn refuse_in_lane_names_every_lane_of_the_registry() {
             "rust-evidence",
             "corpus-v1",
             "corpus-v2",
-            "realizes-binding"
+            "realizes-binding",
+            "rust-domain"
         ]
     );
     with_hardware(LANE_REFUSAL, |file, _| {

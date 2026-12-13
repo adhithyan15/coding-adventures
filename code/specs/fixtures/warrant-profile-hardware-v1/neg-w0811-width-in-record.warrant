@@ -1,3 +1,4 @@
 -- expect: W0811
+-- span: 0
 warrant m v1 profile hardware
   record R(x: Bits<0>)

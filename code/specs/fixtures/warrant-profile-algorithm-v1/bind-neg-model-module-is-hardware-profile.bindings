@@ -1,4 +1,4 @@
-# expect: W0806
+# expect: W0809
 # ops: bind-ops.warrant
 # model: bind-model-hardware.warrant
 # model-profile: hardware

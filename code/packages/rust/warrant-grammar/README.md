@@ -614,9 +614,13 @@ between the op and the model function under the chosen embedding.  The corpus is
 (1..=16) parses to `TypeExpr::Bits`. Only the Rust lane implements the profile, so
 the default entries refuse it with `W0809` and a lane id (`rust-parse`,
 `rust-check`, `rust-eval`, `rust-l0`, `rust-evidence`, `corpus-v1`, `corpus-v2`,
-`realizes-binding`). Opt in with `parse_hardware_document`, `check_hardware` and
+`realizes-binding`, `rust-domain`). Opt in with `parse_hardware_document`, `check_hardware` and
 `Evaluator::new_hardware`. Other diagnostics: `W0808` (`Bits<` without the
 profile), `W0810` (construct or reserved name not admitted), `W0811` (bad width).
-The checker answers `W0202` for any `Bits` type until slice 3. Fixtures:
+The checker answers `W0202` for any `Bits` type until slice 3, and refuses with
+`W0810` an AST that holds an unadmitted construct or a reserved name even when it
+did not come from the parser. `type_mentions`, `tuple1_field_flip_last_eligible`
+and `inout_descriptor` cannot return an error, so they fail closed for a hardware
+file. Fixtures:
 `code/specs/fixtures/warrant-profile-hardware-v1/`, driven by
 `tests/profile_hardware.rs` and `tests/hardware_lane_gate.rs`.

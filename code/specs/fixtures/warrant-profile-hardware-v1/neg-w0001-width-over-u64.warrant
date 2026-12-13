@@ -1,3 +1,4 @@
 -- expect: W0001
+-- span: 18446744073709551616
 warrant m v1 profile hardware
   model Wide = Bits<18446744073709551616>

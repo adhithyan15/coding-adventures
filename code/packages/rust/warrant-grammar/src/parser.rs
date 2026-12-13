@@ -245,11 +245,12 @@ pub enum Lane {
     CorpusV1,
     CorpusV2,
     RealizesBinding,
+    RustDomain,
 }
 
 impl Lane {
     /// Every lane id, in the order of VER04w 9.2.
-    pub const ALL: [Lane; 8] = [
+    pub const ALL: [Lane; 9] = [
         Lane::RustParse,
         Lane::RustCheck,
         Lane::RustEval,
@@ -258,6 +259,7 @@ impl Lane {
         Lane::CorpusV1,
         Lane::CorpusV2,
         Lane::RealizesBinding,
+        Lane::RustDomain,
     ];
 
     /// The lane id as it appears in the diagnostic (`rust-parse`, ...).
@@ -271,6 +273,7 @@ impl Lane {
             Lane::CorpusV1 => "corpus-v1",
             Lane::CorpusV2 => "corpus-v2",
             Lane::RealizesBinding => "realizes-binding",
+            Lane::RustDomain => "rust-domain",
         }
     }
 }
@@ -1576,16 +1579,19 @@ impl<'a> Parser<'a> {
     fn parse_error_decl(&mut self) -> Result<ErrorDecl<'a>, ParserError> {
         let start_tok = self.expect_word("error")?;
         let start_span = self.token_span_range(start_tok);
-        let (name, _) = self.expect_name()?;
+        let (name, name_span) = self.expect_name()?;
+        self.refuse_reserved_name(name, name_span)?;
         self.expect_symbol("=")?;
 
         let mut variants = Vec::new();
         let (first_var, mut end_span) = self.expect_name()?;
+        self.refuse_reserved_name(first_var, end_span)?;
         variants.push(first_var);
 
         while matches!(self.peek_kind(), Some(LayoutTokenKind::Symbol("|"))) {
             self.advance()?;
             let (v, sp) = self.expect_name()?;
+            self.refuse_reserved_name(v, sp)?;
             variants.push(v);
             end_span = sp;
         }

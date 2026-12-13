@@ -1,3 +1,4 @@
 -- expect: W0810
+-- span: F32
 warrant m v1 profile hardware
   model f(x: F32) -> Bool = true

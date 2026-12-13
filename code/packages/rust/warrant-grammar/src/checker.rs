@@ -234,6 +234,9 @@ pub enum DiagnosticCode {
     /// W0809: a `profile hardware` document reached an entry point that is not the
     /// hardware lane (VER04w section 9).  The full text is the sentence of 9.2.
     W0809,
+    /// W0810: a construct or name the `hardware` profile does not admit
+    /// (VER04w sections 3.6 and 4.3), found in the AST.
+    W0810,
 }
 
 impl fmt::Display for DiagnosticCode {
@@ -261,6 +264,7 @@ impl fmt::Display for DiagnosticCode {
             Self::W0806 => write!(f, "W0806"),
             Self::W0807 => write!(f, "W0807"),
             Self::W0809 => write!(f, "W0809"),
+            Self::W0810 => write!(f, "W0810"),
         }
     }
 }
@@ -732,6 +736,11 @@ impl<'a> Checker<'a> {
         // checker honest for an AST built without it.
         if self.file.profile == Profile::Algorithm {
             check_algorithm_profile(self.file)?;
+        }
+        // Pass 0b (hardware profile, VER04w 4.3 and 3.6): the same restriction
+        // for an AST built without the parser.
+        if self.file.profile == Profile::Hardware {
+            check_hardware_profile(self.file)?;
         }
 
         // Pass 0 (v1 only, E20): no identifier longer than 128 bytes.
@@ -4820,6 +4829,154 @@ fn check_algorithm_profile(file: &WarrantFile<'_>) -> Result<(), CheckerError> {
                 return Err(refuse(DiagnosticCode::W0805, "ensures block", e.span));
             }
             _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// The hardware profile's restrictions over the AST (VER04w 4.3 and 3.6), the
+/// checker's own copy of what the guarded parser already refuses, so that a
+/// `WarrantFile` built or edited by hand cannot sneak a construct past
+/// [`check_hardware`].  Every refusal is W0810.
+///
+/// ```text
+/// op / labels / input / bound / vectors / ensures declarations
+/// F32 / F64 anywhere in a type
+/// bits to_bits extract zext sext as a model, parameter, quantifier binder,
+///   record, variant, constructor, error type, error case or pattern binder
+/// ```
+fn check_hardware_profile(file: &WarrantFile<'_>) -> Result<(), CheckerError> {
+    fn refuse(what: &str, span: (usize, usize)) -> CheckerError {
+        CheckerError {
+            code: DiagnosticCode::W0810,
+            kind: CheckerErrorKind::ProfileRefusal(what.to_string()),
+            span,
+        }
+    }
+    fn name_ok(name: &str, span: (usize, usize)) -> Result<(), CheckerError> {
+        if matches!(name, "bits" | "to_bits" | "extract" | "zext" | "sext") {
+            return Err(refuse("reserved name", span));
+        }
+        Ok(())
+    }
+    fn float_in(t: &TypeExpr<'_>) -> Option<(usize, usize)> {
+        match t {
+            TypeExpr::Named { name, span } if matches!(*name, "F32" | "F64") => Some(*span),
+            TypeExpr::List { inner, .. } | TypeExpr::Option { inner, .. } => float_in(inner),
+            TypeExpr::Result { ok_type, .. } => float_in(ok_type),
+            TypeExpr::Tuple { elems, .. } => elems.iter().find_map(float_in),
+            TypeExpr::Bytes { .. } | TypeExpr::Bits { .. } | TypeExpr::Named { .. } => None,
+        }
+    }
+    fn ty_ok(t: &TypeExpr<'_>) -> Result<(), CheckerError> {
+        match float_in(t) {
+            Some(span) => Err(refuse("float type", span)),
+            None => Ok(()),
+        }
+    }
+    fn params_ok(params: &[Parameter<'_>]) -> Result<(), CheckerError> {
+        for p in params {
+            name_ok(p.name, p.span)?;
+            ty_ok(&p.param_type)?;
+            if let Some(r) = &p.refinement {
+                expr_ok(r)?;
+            }
+        }
+        Ok(())
+    }
+    fn pattern_ok(p: &Pattern<'_>, span: (usize, usize)) -> Result<(), CheckerError> {
+        match p {
+            Pattern::None | Pattern::Wild | Pattern::Bool(_) => Ok(()),
+            Pattern::Some(q) | Pattern::Ok(q) | Pattern::Err(q) => pattern_ok(q, span),
+            Pattern::Tuple(qs) => qs.iter().try_for_each(|q| pattern_ok(q, span)),
+            Pattern::Ctor { name, args } => {
+                if let Some(last) = name.segments.last() {
+                    name_ok(last, span)?;
+                }
+                args.iter().try_for_each(|q| pattern_ok(q, span))
+            }
+        }
+    }
+    fn expr_ok(e: &Expression<'_>) -> Result<(), CheckerError> {
+        match e {
+            Expression::Quantified { binders, body, .. } => {
+                params_ok(binders)?;
+                expr_ok(body)
+            }
+            Expression::Conditional {
+                condition,
+                then_branch,
+                else_branch,
+                ..
+            } => {
+                expr_ok(condition)?;
+                expr_ok(then_branch)?;
+                expr_ok(else_branch)
+            }
+            Expression::Match { target, arms, .. } => {
+                expr_ok(target)?;
+                for a in arms {
+                    pattern_ok(&a.pattern, a.span)?;
+                    expr_ok(&a.body)?;
+                }
+                Ok(())
+            }
+            Expression::Binary { left, right, .. } => {
+                expr_ok(left)?;
+                expr_ok(right)
+            }
+            Expression::Unary { operand, .. } => expr_ok(operand),
+            Expression::Grouped { inner, .. } => expr_ok(inner),
+            Expression::Project { base, .. } => expr_ok(base),
+            Expression::List { elements, .. } | Expression::Tuple { elements, .. } => {
+                elements.iter().try_for_each(expr_ok)
+            }
+            Expression::Reference { args, .. } => {
+                args.iter().flat_map(|l| l.iter()).try_for_each(expr_ok)
+            }
+            Expression::Literal { .. } => Ok(()),
+        }
+    }
+    for decl in &file.declarations {
+        match decl {
+            Declaration::Op(d) => return Err(refuse("op declaration", d.span)),
+            Declaration::Labels(d) => return Err(refuse("labels declaration", d.span)),
+            Declaration::Input(d) => return Err(refuse("input declaration", d.span)),
+            Declaration::Bound(d) => return Err(refuse("bound declaration", d.span)),
+            Declaration::Vectors(d) => return Err(refuse("vectors table", d.span)),
+            Declaration::Ensures(d) => return Err(refuse("ensures block", d.span)),
+            Declaration::Model(m) => {
+                name_ok(m.name, m.span)?;
+                params_ok(&m.params)?;
+                ty_ok(&m.target_type)?;
+                if let Some(b) = &m.body {
+                    expr_ok(b)?;
+                }
+            }
+            Declaration::Error(e) => {
+                name_ok(e.name, e.span)?;
+                for v in &e.variants {
+                    name_ok(v, e.span)?;
+                }
+            }
+            Declaration::Record(r) => {
+                name_ok(r.name, r.span)?;
+                for f in &r.fields {
+                    ty_ok(&f.ty)?;
+                }
+            }
+            Declaration::Variant(v) => {
+                name_ok(v.name, v.span)?;
+                for c in &v.ctors {
+                    name_ok(c.name, c.span)?;
+                    for f in &c.fields {
+                        ty_ok(&f.ty)?;
+                    }
+                }
+            }
+            Declaration::Example(d) => expr_ok(&d.body)?,
+            Declaration::Claim(d) => expr_ok(&d.body)?,
+            Declaration::Assumptions(_) => {}
         }
     }
     Ok(())

@@ -20,7 +20,15 @@
 //! ([`parser::parse_document`], [`checker::check_warrant`], [`codegen::Evaluator::new`],
 //! the L0, evidence and corpus generators) **refuses** a hardware document with
 //! `W0809`, so a forgotten or future entry point refuses instead of accepting
-//! (VER04w 9.1).  [`parser::refuse_in_lane`] is the one shared check.
+//! (VER04w 9.1).  [`parser::refuse_in_lane`] is the one shared check.  The domain
+//! resolver ([`domain::DomainEnv`] and what takes it) and `warrant-corpus-gen`'s
+//! entries refuse the same way.  The few helpers that cannot return an error
+//! (`evidence::type_mentions`, `evidence::tuple1_field_flip_last_eligible`,
+//! `corpus::inout_descriptor`) fail closed for a hardware file: "mentions",
+//! "not eligible", "no descriptor".  Inside this crate, a direct `match` over
+//! `TypeExpr`, `Type` or `EvalValue` has no wildcard arm; a tuple-scrutinee
+//! match, `if let` or `matches!` can still default for a future variant, which
+//! is why slices 3 and 4 must visit each one (VER04w 14).
 
 #[rustfmt::skip]
 mod _parser;

@@ -70,6 +70,8 @@ pub fn inout_descriptor(
     checked: &crate::checker::CheckedWarrantModule,
     op: &str,
 ) -> Option<InoutDescriptor> {
+    // Outside the lane (VER04w 9.1): a hardware document has no descriptor.
+    crate::parser::refuse_in_lane(file, crate::parser::Lane::RustEvidence).ok()?;
     let decl = file.declarations.iter().find_map(|d| match d {
         Declaration::Op(o) if o.name == op => Some(o),
         _ => None,

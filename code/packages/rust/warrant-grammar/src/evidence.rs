@@ -518,6 +518,11 @@ pub(crate) fn ty_of_type<'a>(
 /// (the generator's own depth bound), counts as a mention.  A type already expanded adds
 /// nothing the first expansion did not, so a shared sub-type is walked once (no diamond blow-up); a cycle is a mention.
 pub fn type_mentions(file: &WarrantFile<'_>, t: &TypeExpr<'_>, target: &str) -> bool {
+    // A hardware document is outside this lane (VER04w 9.1): the answer is the
+    // conservative one, "mentions", so no gate built on it can admit the type.
+    if crate::parser::refuse_in_lane(file, crate::parser::Lane::RustEvidence).is_err() {
+        return true;
+    }
     let env = TyEnv::new(file);
     let mut seen = Seen::default();
     mentions_in(&env, t, target, 0, &mut seen)
@@ -527,6 +532,10 @@ pub fn type_mentions(file: &WarrantFile<'_>, t: &TypeExpr<'_>, target: &str) -> 
 /// operation's resolved return type. CC11 uses this same predicate when it admits a natural-pair
 /// successor, so the component checker cannot promise a fault that the writer will reject.
 pub fn tuple1_field_flip_last_eligible(file: &WarrantFile<'_>, op: &OpDecl<'_>) -> bool {
+    // Outside the lane (VER04w 9.1): never eligible, so no mutation is promised.
+    if crate::parser::refuse_in_lane(file, crate::parser::Lane::RustEvidence).is_err() {
+        return false;
+    }
     let env = TyEnv::new(file);
     let v1 = file.version == Version::V1;
     ty_of_type(&op.return_type, &env, v1, op.span, 0)

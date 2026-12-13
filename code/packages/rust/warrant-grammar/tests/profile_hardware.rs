@@ -125,6 +125,26 @@ fn every_document_case_has_its_authored_outcome() {
         } else {
             load_ordinary(&src)
         };
+        // An optional second line `-- span: <text>` pins WHERE the diagnostic points:
+        // the source text covered by the reported byte span must be exactly `<text>`.
+        let want_span = src
+            .lines()
+            .nth(1)
+            .and_then(|l| l.strip_prefix("-- span:"))
+            .map(|t| t.strip_prefix(' ').unwrap_or(t).to_string());
+        if let (Some(text), Err((_, span))) = (&want_span, &got) {
+            let (a, b) = span.unwrap_or_else(|| panic!("{name}: the diagnostic has no span"));
+            assert_eq!(&src[a..b], text.as_str(), "{name}: span text");
+        }
+        assert!(
+            want_span.is_none() || got.is_err(),
+            "{name}: a span is pinned but the case is accepted"
+        );
+        if std::env::var_os("PRINT_SPANS").is_some() {
+            if let Err((c, Some((a, b)))) = &got {
+                println!("SPAN\t{name}\t{c}\t{}", &src[*a..*b]);
+            }
+        }
         let got = got.map(|_| "ok".to_string()).map_err(|(c, _)| c);
         match (&want[..], &got) {
             ("ok", Ok(_)) => {}
@@ -260,6 +280,17 @@ fn a_valid_width_is_kept_exactly_in_the_ast() {
             }
         });
     }
+}
+
+#[test]
+fn leading_zeros_are_the_same_width_as_for_bytes() {
+    let src = "warrant m v1 profile hardware\n  model T = Bits<004>\n";
+    with_hw_file(src, |f| {
+        let Declaration::Model(m) = &f.declarations[0] else {
+            panic!("model")
+        };
+        assert!(matches!(m.target_type, TypeExpr::Bits { width: 4, .. }));
+    });
 }
 
 #[test]

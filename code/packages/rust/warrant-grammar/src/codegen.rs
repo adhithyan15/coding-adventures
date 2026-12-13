@@ -711,6 +711,10 @@ pub struct Evaluator<'a> {
     /// [`Evaluator::new`]: every fallible call returns W0809 before doing any work
     /// (VER04w 9.1).  `None` for every other document and for `new_hardware`.
     refusal: Option<Lane>,
+    /// The document is `profile hardware`, whichever entry built the evaluator
+    /// (including `new_hardware`).  Nothing in the profile contributes evidence
+    /// (VER04w 10), so [`extract_example_case`] refuses when this is set.
+    hardware: bool,
 }
 
 impl<'a> Evaluator<'a> {
@@ -766,6 +770,7 @@ impl<'a> Evaluator<'a> {
             ctors,
             adts,
             refusal,
+            hardware: file.profile == crate::parser::Profile::Hardware,
         }
     }
 
@@ -2420,11 +2425,19 @@ pub struct ExampleCase {
 }
 
 /// Compiles an `ExampleDecl` AST node into an `ExampleCase`.
+///
+/// A hardware-profile evaluator (either entry) is refused with W0809, lane `rust-l0`:
+/// an `ExampleCase` is the input of the L0 and evidence generators, and nothing in
+/// the hardware profile contributes evidence (VER04w 10).  An `ExampleCase` carries
+/// no profile of its own, so this is where the guarantee is enforced.
 pub fn extract_example_case<'a>(
     name: &'a str,
     body: &'a Expression<'a>,
     evaluator: &mut Evaluator<'a>,
 ) -> Result<ExampleCase, CodegenError> {
+    if evaluator.hardware {
+        return Err(CodegenError::unsupported_lane(Lane::RustL0));
+    }
     let span = expr_span(body);
     let (left, right) = match body {
         Expression::Binary {
@@ -3914,6 +3927,7 @@ mod read_copy_guard_tests {
             ctors: HashMap::new(),
             adts: HashMap::new(),
             refusal: None,
+            hardware: false,
         };
         let span = (0, 0);
         let binder_ref = || Expression::Reference {

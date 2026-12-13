@@ -1,4 +1,5 @@
 -- expect: W0810
+-- span: vectors
 warrant m v1 profile hardware
   vectors t:
     source "x"
