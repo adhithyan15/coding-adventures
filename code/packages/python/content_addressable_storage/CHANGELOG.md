@@ -11,6 +11,10 @@ This project adheres to [Semantic Versioning](https://semver.org/).
   keeping `FileBackend` as a backwards-compatible alias.
 - Add the Mac-specific `MacFileBackend` profile (same layout and
   protocol over portable POSIX operations) with its own test module.
+- Harden `MacFileBackend`: non-blocking no-follow opens (a planted FIFO
+  is refused, never blocks), owner-only namespaces, staged-temporary
+  identity check before publication with publish-then-reread (Linux
+  parity), and regression tests for each.
 - Add CAS02's pure `Digest`, explicitly injected `HashAlgorithm`, narrow
   `ObjectBackend`, verified `put`/`get` facade, public `MemoryBackend` and an
   explicitly root-bound, context-managed Linux `LinuxFileBackend`.

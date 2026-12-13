@@ -12,7 +12,10 @@ from __future__ import annotations
 
 import hashlib
 import os
+import stat
+import sys
 import tempfile
+import threading
 import unittest
 
 from coding_adventures_content_addressable_storage.core import (
@@ -131,6 +134,128 @@ class MacFileBackendTests(unittest.TestCase):
         )
 
         self.assertIs(FileBackend, LinuxFileBackend)
+
+    @unittest.skipUnless(hasattr(os, "O_NOFOLLOW"), "no-follow opens only (POSIX)")
+    def test_symlink_at_final_is_refused(self) -> None:
+        # Refusal is mandatory even when the target holds the right bytes:
+        # object paths must never be followed.
+        address = self.algorithm.digest(b"linked")
+        namespace = os.path.join(self.root, "sha256")
+        os.makedirs(namespace, exist_ok=True)
+        outside = os.path.join(self.root, "outside-target")
+        with open(outside, "wb") as handle:
+            handle.write(b"linked")
+        os.symlink(outside, os.path.join(namespace, address.hex))
+        with self._backend() as backend, self.assertRaises(BackendError):
+            backend.read(address)
+
+    def test_read_side_bound_trips_on_planted_object(self) -> None:
+        address = self.algorithm.digest(b"12345")
+        namespace = os.path.join(self.root, "sha256")
+        os.makedirs(namespace, exist_ok=True)
+        with open(os.path.join(namespace, address.hex), "wb") as handle:
+            handle.write(b"12345")
+        with self._backend(limit=4) as backend, self.assertRaises(ObjectTooLarge):
+            backend.read(address)
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "POSIX FIFOs only")
+    def test_fifo_at_final_is_refused_without_hang(self) -> None:
+        address = self.algorithm.digest(b"fifo")
+        namespace = os.path.join(self.root, "sha256")
+        os.makedirs(namespace, exist_ok=True)
+        os.mkfifo(os.path.join(namespace, address.hex))
+        outcome: list[object] = []
+
+        def attempt() -> None:
+            try:
+                with self._backend() as backend:
+                    backend.read(address)
+            except Exception as error:
+                outcome.append(error)
+            else:
+                outcome.append(None)
+
+        worker = threading.Thread(target=attempt, daemon=True)
+        worker.start()
+        worker.join(timeout=10)
+        self.assertFalse(worker.is_alive(), "read blocked on a FIFO")
+        self.assertEqual(len(outcome), 1)
+        self.assertIsInstance(outcome[0], BackendError)
+
+    def test_root_identity_change_is_refused(self) -> None:
+        nested = os.path.join(self.root, "store")
+        os.mkdir(nested)
+        backend = MacFileBackend(nested, max_object_bytes=1 << 20)
+        address = self.algorithm.digest(b"late")
+        os.rename(nested, os.path.join(self.root, "store-moved"))
+        os.mkdir(nested)
+        try:
+            with self.assertRaises(BackendError):
+                backend.read(address)
+        finally:
+            backend.close()
+
+    def test_namespace_path_is_a_file(self) -> None:
+        with open(os.path.join(self.root, "sha256"), "wb") as handle:
+            handle.write(b"not a dir")
+        with self._backend() as backend:
+            address = self.algorithm.digest(b"blocked")
+            with self.assertRaises(BackendError):
+                backend.put_if_absent(address, b"blocked")
+
+    def test_staging_collision_skips_to_free_name(self) -> None:
+        namespace = os.path.join(self.root, "sha256")
+        os.makedirs(namespace, exist_ok=True)
+        for taken in (1, 2):
+            with open(os.path.join(namespace, f".pending-{taken}"), "wb") as handle:
+                handle.write(b"squat")
+        with self._backend() as backend:
+            address = self.algorithm.digest(b"collision")
+            self.assertEqual(backend.put_if_absent(address, b"collision"), b"collision")
+        self.assertTrue(os.path.isfile(os.path.join(namespace, address.hex)))
+
+    def test_staging_exhaustion_fails_closed(self) -> None:
+        namespace = os.path.join(self.root, "sha256")
+        os.makedirs(namespace, exist_ok=True)
+        for taken in range(1, 101):
+            with open(os.path.join(namespace, f".pending-{taken}"), "wb") as handle:
+                handle.write(b"squat")
+        with self._backend() as backend:
+            address = self.algorithm.digest(b"exhausted")
+            with self.assertRaises(BackendError):
+                backend.put_if_absent(address, b"exhausted")
+
+    def test_staged_identity_mismatch_preserves_entry(self) -> None:
+        # Simulate a swapped staged temp: publication must refuse and must
+        # NOT unlink the uncertain entry.
+        from unittest import mock
+
+        address = self.algorithm.digest(b"swapped")
+        namespace = os.path.join(self.root, "sha256")
+        os.makedirs(namespace, exist_ok=True)
+        staged = os.path.join(namespace, ".pending-1")
+        with (
+            self._backend() as backend,
+            mock.patch.object(
+                MacFileBackend,
+                "_linked_identity",
+                staticmethod(lambda path: (0, 0)),
+            ),
+            self.assertRaises(BackendError),
+        ):
+            backend.put_if_absent(address, b"swapped")
+        self.assertTrue(os.path.isfile(staged))
+        with open(staged, "rb") as handle:
+            self.assertEqual(handle.read(), b"swapped")
+        self.assertFalse(os.path.exists(os.path.join(namespace, address.hex)))
+
+    @unittest.skipIf(sys.platform == "win32", "POSIX permission bits only")
+    def test_namespace_dirs_are_owner_only(self) -> None:
+        with self._backend() as backend:
+            cas = VerifiedCAS(backend, self.algorithm)
+            cas.put(b"private")
+        mode = stat.S_IMODE(os.stat(os.path.join(self.root, "sha256")).st_mode)
+        self.assertEqual(mode, 0o700)
 
 
 if __name__ == "__main__":
