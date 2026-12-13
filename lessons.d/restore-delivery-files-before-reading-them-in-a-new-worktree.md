@@ -16,3 +16,12 @@ release-gate fixtures read ct-compare's assurance report outside those sparse
 cones. Focused extern tests passed, but the broader suite and complete registry
 guard remain pending until the full checkout is populated. Do not mask fixture
 imports, stub absent packages or call sparse preparation complete validation.
+
+The later full-checkout attempt exhausted all2,097,152filesystem inodes despite
+6.6GiB of free bytes. Check `df -i` as well as byte capacity before creating
+another large worktree. A trailing `git status` masked the checkout failure's
+exit code; use `set -e` or inspect the mutation result before dependent checks.
+Only18verified ignored/regenerable Python cache files were removed to make room
+for Git's recovery, then sparse patterns were reapplied. The checkout was clean
+and223,754inodes free afterward; broad tests/full registry remain pending until
+merged-worktree cleanup provides enough file capacity. No guard was waived.
