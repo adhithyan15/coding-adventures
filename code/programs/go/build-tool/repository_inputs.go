@@ -443,7 +443,12 @@ var (
 		"code/scripts/tests/test_trig_reference_dart_fixtures.py",
 	}
 
-	rngCorpusPaths                     = []string{"code/specs/fixtures/rng-v1"}
+	rngCorpusPaths                = []string{"code/specs/fixtures/rng-v1"}
+	networkSimulationFixturePaths = []string{
+		"code/specs/fixtures/network-simulation-v1/schema.json",
+		"code/specs/fixtures/network-simulation-v1/cases.json",
+		"code/specs/fixtures/network-simulation-v1/invalid.json",
+	}
 	fenwickTreeContractPaths           = []string{"code/specs/DT06-fenwick-tree.md", "code/specs/fixtures/fenwick-tree-v1"}
 	dt17HashFunctionsPaths             = []string{"code/specs/DT17-hash-functions.md", "code/specs/DT17b-hash-functions-dart-profile.md", "code/specs/fixtures/hash-functions-v1"}
 	microbenchmarkPairsFixturePath     = "code/specs/fixtures/microbenchmark-pairs-v1.json"
@@ -1008,6 +1013,15 @@ const (
 )
 
 var repositoryInputConsumers = []repositoryInputConsumer{
+	// NETSIM-001: the Python deterministic-link tests read these exact shared
+	// schema and conformance vectors. Keep selection and fallback cache inputs
+	// registered together so fixture-only edits cannot reuse stale results.
+	{
+		name: "python/network-stack", language: "python",
+		inputs:  "the deterministic network simulation schema and vectors",
+		matches: isNetworkSimulationFixture,
+		paths:   networkSimulationFixturePaths,
+	},
 	{
 		name:     "unknown/products",
 		language: "unknown",
@@ -3650,6 +3664,8 @@ func repositoryInputsForPackage(packageName string) []string {
 		return inputs
 	}
 	switch packageName {
+	case "python/network-stack":
+		return networkSimulationFixturePaths
 	case "rust/warrant-grammar":
 		return append([]string(nil), warrantGrammarBoardVMCompatPaths...)
 	case "rust/board-vm-ir":
@@ -4463,6 +4479,18 @@ func isLandingPortfolioStats(changed string) bool {
 //	code/specs/rng.md                         → false (prose; the corpus pins behaviour)
 func isRngCorpus(changed string) bool {
 	return strings.HasPrefix(changed, "code/specs/fixtures/rng-v1/")
+}
+
+// isNetworkSimulationFixture selects only the three canonical NETSIM-001
+// fixtures. Keep this file-exact so edits to docs, new fixtures, and adjacent
+// version directories do not silently widen the Python reader relation.
+func isNetworkSimulationFixture(changed string) bool {
+	for _, input := range networkSimulationFixturePaths {
+		if changed == input {
+			return true
+		}
+	}
+	return false
 }
 
 // isFixedPointInput selects only the exact repository-owned inputs consumed by
