@@ -183,6 +183,32 @@ print('required guard imports use declared stdlib/repository closure')
         self.assertEqual(checks["nn59-warrant-ci-guard"].commands,
                          ((*UNITTEST, "test_nn59_warrant_ci_gate.py"),))
 
+    def test_nn59_omission_and_valid_redirect_fail_independent_registration(self) -> None:
+        # Do not restore/invoke a removed guard: the separately-required test
+        # observes the real catalogue loader even when NN59 cannot dispatch.
+        with tempfile.TemporaryDirectory(prefix="nn59-registration-") as temporary:
+            root = Path(temporary)
+            registry = root / pc.REGISTRY_DIR
+            registry.mkdir(parents=True)
+            tests = root / "code/scripts/tests"
+            tests.mkdir()
+            for name in ("test_nn59_warrant_ci_gate.py", "test_other.py"):
+                (tests / name).write_text("# existing target for catalogue admission\n")
+            entry = registry / "nn59-warrant-ci-guard.json"
+            other = {"description": "unrelated valid check", "commands": [[*UNITTEST, "test_other.py"]]}
+            (registry / "other.json").write_text(json.dumps(other))
+            entry.write_text(json.dumps({"description": "NN59", "commands": [[*UNITTEST, "test_nn59_warrant_ci_gate.py"]]}))
+            with patch.object(pc, "REPO_ROOT", root):
+                self.test_nn59_guard_has_exact_canonical_registration()
+                entry.unlink()
+                self.assertEqual(len(pc.load_registry(root)), 1)
+                with self.assertRaisesRegex(AssertionError, "NN59 guard is unregistered"):
+                    self.test_nn59_guard_has_exact_canonical_registration()
+                entry.write_text(json.dumps(other))
+                self.assertEqual(len(pc.load_registry(root)), 2)
+                with self.assertRaises(AssertionError):
+                    self.test_nn59_guard_has_exact_canonical_registration()
+
     def test_nn58_guard_has_exact_canonical_registration(self) -> None:
         assert_nn58_registration(self, pc.REPO_ROOT)
 

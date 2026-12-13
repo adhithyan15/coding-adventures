@@ -7235,6 +7235,18 @@ jobs:
         env:
           WARRANT_COMPILER_ENTRY: ${{ github.workspace }}/code/packages/typescript/warrant-compiler/dist/index.js
         run: node code/packages/python/neural-graph-vm/tests/run_nn58_warrant.mjs
+      - name: Validate NN59 lifecycle Warrant model
+        working-directory: code/programs/python/scalar-affine-vm-experiment
+        run: node tests/validate_warrant.mjs "${{ github.workspace }}/code/packages/typescript/warrant-compiler/dist/index.js"
+      - name: Test NN59 lifecycle model admission
+        working-directory: code/programs/python/scalar-affine-vm-experiment
+        run: node --experimental-test-coverage --test-coverage-include='**/tests/warrant_admission.mjs' tests/test_warrant_admission.mjs "${{ github.workspace }}/code/packages/typescript/warrant-compiler/dist/index.js"
+      - name: Validate NN59 release descriptor Warrant model
+        working-directory: code/programs/python/scalar-affine-vm-experiment
+        run: node tests/validate_release_warrant.mjs "${{ github.workspace }}/code/packages/typescript/warrant-compiler/dist/index.js"
+      - name: Test NN59 release model admission
+        working-directory: code/programs/python/scalar-affine-vm-experiment
+        run: node --experimental-test-coverage --test-coverage-include='**/tests/release_warrant_admission.mjs' tests/test_release_warrant_admission.mjs "${{ github.workspace }}/code/packages/typescript/warrant-compiler/dist/index.js"
 
   # ── Job 17: CI gate ────────────────────────────────────────────
   #

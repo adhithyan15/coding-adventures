@@ -260,3 +260,15 @@ This unit adds no host authority or Warrant/source/SAT/general-CWE proof. Existi
 nineteen-/four-result suites are unchanged and do not model this admission logic;
 that model/source obligation stays incomplete. CWE-20/22/400 evidence here is
 bounded record/logical-name/size rejection testing, not class-wide absence.
+
+
+## Local model CI adoption candidate
+
+Issue #21301 wires the existing primary19 (seed590059) and separate release4
+(seed590060), each128 samples, into the existing shared pinned compiler/model
+job. Four named commands retain separate validators/admission suites, exact
+program cwd/current-job compiler paths and independent required catalogue
+registration. Ordinary Python/config/data changes are not abstract-model source
+proof. This local candidate still needs independent review and fresh actual-main
+promotion/protected CI; it does not qualify producer output, evidence E, release
+bytes, public re-download or Forme. Existing functional BUILD has no Node dependency.

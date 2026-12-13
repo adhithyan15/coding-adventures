@@ -61,3 +61,8 @@
   adapter fault/scope tests, seeded properties/fuzz and bounded Warrant model.
 - Add Python project metadata, source-checkout usage, assurance/CWE limits and
   package-wide BUILD discovery. Public release and Forme delivery remain later.
+
+- Add LOCAL candidate CI wiring for the existing primary19 and separate release4
+  Warrant/admission suites in the shared compiler/model job, with exact selector,
+  independent required registration and command-failure controls. Protected CI,
+  merged-source producer and publication qualification remain pending.
