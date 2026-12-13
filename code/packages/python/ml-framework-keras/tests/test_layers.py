@@ -1,5 +1,7 @@
 """Tests for the layers module."""
 
+import sys
+
 from coding_adventures_test_bootstrap import (
     FuzzOptions,
     PbtOptions,
@@ -389,6 +391,31 @@ class TestEmbedding:
         for value in (10**400, -(10**400)):
             with raises(IndexError):
                 embed(Tensor([value], (1,)))
+
+    def test_oversized_positive_integer_raises_bounded_index_error(self):
+        self._assert_bounded_index_error(10**5000)
+
+    def test_oversized_negative_integer_raises_bounded_index_error(self):
+        self._assert_bounded_index_error(-(10**5000))
+
+    @staticmethod
+    def _assert_bounded_index_error(value: int) -> None:
+        # Range rejection must not decimal-format arbitrary caller integers:
+        # Python's existing digit guard must remain enabled, not be relaxed.
+        guard = sys.get_int_max_str_digits()
+        assert guard == 4300
+        embed = Embedding(4, 2)
+        embed.build((1,))
+        before = list(embed.embeddings.data)
+        try:
+            embed(Tensor([value], (1,)))
+        except IndexError as error:
+            assert len(str(error)) <= 80, "Embedding range diagnostic is unbounded"
+        else:
+            raise AssertionError("out-of-range exact integer was accepted")
+        assert sys.get_int_max_str_digits() == guard
+        assert embed.embeddings.data == before
+        assert embed.embeddings.grad is None
 
     def test_constructor_requires_positive_exact_nonboolean_dimensions(self):
         for dimensions in (
