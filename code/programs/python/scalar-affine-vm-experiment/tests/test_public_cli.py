@@ -140,6 +140,22 @@ def _metrics(weight: Fraction, bias: Fraction, rows: tuple[tuple[float, float], 
     }
 
 
+def _confusion_counts(calls: list[dict[str, object]]) -> list[int]:
+    counts = {"true_negative": 0, "false_positive": 0, "false_negative": 0, "true_positive": 0}
+    for call in calls:
+        target = float(call["target"])
+        prediction = float(call["prediction"])
+        if target == -1.0 and prediction < 0:
+            counts["true_negative"] += 1
+        elif target == -1.0:
+            counts["false_positive"] += 1
+        elif prediction < 0:
+            counts["false_negative"] += 1
+        else:
+            counts["true_positive"] += 1
+    return [counts[name] for name in ("true_negative", "false_positive", "false_negative", "true_positive")]
+
+
 class PublicLifecycleCliTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temp = tempfile.TemporaryDirectory(prefix="nn59-cli-")
@@ -154,12 +170,19 @@ class PublicLifecycleCliTests(unittest.TestCase):
         *,
         instrumented: bool = False,
         mutate_first_target: bool = False,
+        mutate_forward_weight: bool = False,
     ) -> tuple[subprocess.CompletedProcess[str], list[dict[str, object]]]:
         env = _environment()
         step_log = self.root / f"steps-{len(list(self.root.glob('steps-*.json')))}.json"
         env["NN59_TEST_STEP_LOG"] = str(step_log)
+        forward_log = self.root / f"forwards-{len(list(self.root.glob('forwards-*.json')))}.json"
+        compile_log = self.root / f"compiles-{len(list(self.root.glob('compiles-*.json')))}.json"
+        env["NN59_TEST_FORWARD_LOG"] = str(forward_log)
+        env["NN59_TEST_COMPILE_LOG"] = str(compile_log)
         if mutate_first_target:
             env["NN59_TEST_MUTATE_FIRST_TARGET"] = "1"
+        if mutate_forward_weight:
+            env["NN59_TEST_MUTATE_FORWARD_WEIGHT"] = "1"
         command = (
             [sys.executable, str(TEST_ROOT / "instrumented_cli.py"), *argv]
             if instrumented
@@ -175,6 +198,8 @@ class PublicLifecycleCliTests(unittest.TestCase):
             timeout=60,
         )
         calls = json.loads(step_log.read_text(encoding="utf-8")) if step_log.exists() else []
+        self.last_forwards = json.loads(forward_log.read_text(encoding="utf-8")) if forward_log.exists() else []
+        self.last_compilations = json.loads(compile_log.read_text(encoding="utf-8")) if compile_log.exists() else []
         return result, calls
 
     def _assert_metrics_match(self, actual: dict[str, object], expected: dict[str, float | int]) -> None:
@@ -217,6 +242,14 @@ class PublicLifecycleCliTests(unittest.TestCase):
         self.assertEqual(receipt["next_step"], 400)
         self.assertEqual(len(receipt["training_curve"]), 100)
         self.assertEqual(receipt["training_curve"][0]["pre_update_metrics"]["accuracy"], 0.75)
+        first_online = receipt["training_curve"][0]["pre_update_metrics"]
+        self.assertAlmostEqual(first_online["mean_squared_error"], sum(call["loss"] for call in calls[:4]) / 4, delta=1e-12)
+        self.assertEqual(
+            [first_online[name] for name in ("true_negative", "false_positive", "false_negative", "true_positive")],
+            [1, 1, 0, 2],
+        )
+        self.assertEqual(calls[0]["prediction"], 0.0)
+        self.assertEqual(calls[0]["target"], -1.0)
         self.assertEqual(receipt["baseline"]["fitted_class"], -1)
         self.assertEqual(receipt["baseline"]["test"]["accuracy"], 0.5)
         self.assertTrue(receipt["acceptance"]["passed"])
@@ -240,9 +273,38 @@ class PublicLifecycleCliTests(unittest.TestCase):
         self.assertEqual(checkpoint["next_step"], 137)
         self.assertEqual(len(checkpoint["completed_epoch_prefix"]), 34)
         self.assertEqual(checkpoint["partial_epoch_accumulator"]["sample_count"], 1)
+        prefix_result, prefix_calls = self._train(
+            "prefix-137", "--checkpoint-at", "137", instrumented=True
+        )
+        self._require_success(prefix_result, "instrumented 137-step prefix")
+        self.assertEqual(len(prefix_calls), 137)
+        self.assertEqual(
+            (self.run_root / "prefix-137" / "resume-checkpoint.json").read_bytes(),
+            (source_dir / "resume-checkpoint.json").read_bytes(),
+        )
+        for epoch_index, epoch_record in enumerate(checkpoint["completed_epoch_prefix"]):
+            observed = prefix_calls[epoch_index * 4 : epoch_index * 4 + 4]
+            self.assertEqual(epoch_record["epoch"], epoch_index + 1)
+            self.assertAlmostEqual(
+                epoch_record["squared_error_sum"],
+                sum(float(call["loss"]) for call in observed),
+                delta=1e-12,
+            )
+            counts = _confusion_counts(observed)
+            self.assertEqual(
+                [epoch_record[name] for name in ("true_negative", "false_positive", "false_negative", "true_positive")],
+                counts,
+            )
+        partial = checkpoint["partial_epoch_accumulator"]
+        self.assertEqual(partial["epoch"], 35)
+        self.assertAlmostEqual(partial["squared_error_sum"], float(prefix_calls[136]["loss"]), delta=1e-12)
+        self.assertEqual(
+            [partial[name] for name in ("true_negative", "false_positive", "false_negative", "true_positive")],
+            _confusion_counts(prefix_calls[136:137]),
+        )
 
         resumed_context = _context("resumed-run")
-        resume_result, _ = self._invoke(
+        resume_result, resumed_calls = self._invoke(
             [
                 "resume",
                 "--run-root",
@@ -251,7 +313,8 @@ class PublicLifecycleCliTests(unittest.TestCase):
                 "checkpoint-137",
                 "--context-json",
                 resumed_context,
-            ]
+            ],
+            instrumented=True,
         )
         self._require_success(resume_result, "resume")
         resumed_dir = self.run_root / "resumed-run"
@@ -259,6 +322,24 @@ class PublicLifecycleCliTests(unittest.TestCase):
         self.assertEqual(resumed_receipt["training_curve"], receipt["training_curve"])
         self.assertEqual(resumed_receipt["train_metrics"], receipt["train_metrics"])
         self.assertEqual((resumed_dir / "vm-state.json").read_bytes(), state_bytes)
+        self.assertEqual(len(resumed_calls), 263)
+        first_resumed = resumed_calls[0]
+        second_resumed = resumed_calls[1]
+        self.assertEqual(
+            (first_resumed["sample_index"], first_resumed["x"], first_resumed["target"]),
+            (137, -1.0, -1.0),
+        )
+        self.assertEqual(
+            (first_resumed["before_next_sample_index"], first_resumed["after_next_sample_index"]),
+            (137, 138),
+        )
+        self.assertEqual(
+            (second_resumed["sample_index"], second_resumed["x"], second_resumed["target"]),
+            (138, 1.0, 1.0),
+        )
+        uninterrupted_137 = calls[137]
+        for field in ("prediction", "loss", "before_parameters", "after_parameters"):
+            self.assertEqual(first_resumed[field], uninterrupted_137[field])
 
         inference_input = self.root / "inference-input.json"
         inference_input.write_text(
@@ -286,14 +367,67 @@ class PublicLifecycleCliTests(unittest.TestCase):
                 str(inference_root),
                 "--expected-inventory-sha256",
                 expected_inventory,
-            ]
+            ],
+            instrumented=True,
         )
         self._require_success(infer_result, "infer")
         output = json.loads((inference_root / "inference-output.json").read_text(encoding="utf-8"))
+        self.assertEqual(len(self.last_compilations), 1)
+        projected = self.last_compilations[0]
+        self.assertEqual((projected["magic"], projected["version"]), ("CANN", 0))
+        self.assertIsNone(projected["model_id"])
+        self.assertIsNone(projected["training_version"])
+        self.assertEqual(
+            projected["opcodes"],
+            ["LOAD_CONST", "LOAD_INPUT", "LOAD_EDGE_WEIGHT", "MUL", "LOAD_EDGE_WEIGHT", "MUL", "ADD", "STORE_OUTPUT"],
+        )
+        self.assertEqual(
+            [(edge["id"], edge["weight"]) for edge in projected["edges"]],
+            [("00-weight", state["parameters"]["weight"]), ("01-bias", state["parameters"]["bias"]), ("02-output", 1.0)],
+        )
+        self.assertEqual(len(self.last_forwards), 2)
+        self.assertEqual(
+            [forward["outputs"]["y"] for forward in self.last_forwards],
+            [result["score"] for result in json.loads((inference_root / "inference-output.json").read_text(encoding="utf-8"))["results"]],
+        )
         for result, x in zip(output["results"], (-3, 3), strict=True):
             score = weight * x + bias
             self.assertAlmostEqual(result["score"], float(score), delta=1e-12)
             self.assertEqual(result["prediction"], 1 if score >= 0 else -1)
+
+        mutant_root = self.root / "mutant-inference-results"
+        mutant_result, _ = self._invoke(
+            [
+                "infer",
+                "--bundle-root",
+                str(full_dir),
+                "--input-file",
+                str(inference_input),
+                "--output-root",
+                str(mutant_root),
+                "--expected-inventory-sha256",
+                expected_inventory,
+            ],
+            instrumented=True,
+            mutate_forward_weight=True,
+        )
+        self._require_success(mutant_result, "mutant forward inference")
+        mutant_output = json.loads((mutant_root / "inference-output.json").read_text(encoding="utf-8"))
+        expected_scores = [float(weight * x + bias) for x in (-3, 3)]
+        mutant_scores = [result["score"] for result in mutant_output["results"]]
+        self.assertNotEqual(mutant_scores, expected_scores)
+        self.assertTrue(
+            all(
+                abs(actual - expected) > 1e-12
+                for actual, expected in zip(mutant_scores, expected_scores, strict=True)
+            )
+        )
+        self.assertTrue(
+            all(
+                any(edge["id"] == "00-weight" and edge["weight"] == state["parameters"]["weight"] + 0.5 for edge in forward["edges"])
+                for forward in self.last_forwards
+            )
+        )
 
         damaged_bundle = self.root / "damaged-bundle"
         damaged_bundle.mkdir()
