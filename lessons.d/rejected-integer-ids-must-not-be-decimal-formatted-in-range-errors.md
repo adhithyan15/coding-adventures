@@ -14,4 +14,3 @@ Use fixed, bounded error text for rejected integer IDs. Keep the runtime guard
 enabled and test both signs through the public API with IDs above its default
 limit. Check the exception type and message length; an error-path diagnostic
 must not perform an unbounded decimal conversion of the value being rejected.
-
