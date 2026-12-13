@@ -52,7 +52,7 @@
     },
     "torch-embedding-warrant-model": {
       "scope": "job",
-      "description": "NN54 bounded Torch embedding Warrant integer-model validator.",
+      "description": "NN54/NN60 bounded Torch embedding and normalization integer-model validators and admission tests.",
       "packages": [
         "typescript/warrant-compiler"
       ],
@@ -68,7 +68,16 @@
         "code/scripts/tests/test_ci_metadata_consumer_split.py",
         "code/programs/go/build-tool/internal/cigates/torch_embedding_warrant_test.go",
         "code/specs/data/ci-gates.json",
-        ".github/workflows/ci.yml"
+        ".github/workflows/ci.yml",
+        "code/packages/python/ml-framework-torch/ml_framework_torch_normalization.warrant",
+        "code/packages/python/ml-framework-torch/tools/check_normalization_models.mjs",
+        "code/packages/python/ml-framework-torch/tools/normalization_model_contract.mjs",
+        "code/packages/python/ml-framework-torch/tools/test_normalization_models.mjs",
+        "code/packages/python/ml-framework-torch/tools/test_normalization_contract.mjs",
+        "code/specs/NN60-torch-normalization-autograd.md",
+        "code/specs/NN62-normalization-warrant-model-ci.md",
+        "code/scripts/tests/test_normalization_warrant_ci_gate.py",
+        "code/programs/go/build-tool/internal/cigates/normalization_warrant_test.go"
       ]
     },
     "phy00-phy01-fixture-consumers": {

@@ -7167,6 +7167,14 @@ jobs:
       - name: Validate Torch embedding Warrant model
         working-directory: .
         run: node code/scripts/validate_torch_embedding_warrant.mjs
+      - name: Validate normalization Warrant model
+        run: node code/packages/python/ml-framework-torch/tools/check_normalization_models.mjs code/packages/typescript/warrant-compiler/dist/index.js
+      - name: Test normalization model CLI admission
+        run: node code/packages/python/ml-framework-torch/tools/test_normalization_models.mjs code/packages/typescript/warrant-compiler/dist/index.js
+      - name: Test normalization model helper admission
+        env:
+          NN60_WARRANT_COMPILER: ${{ github.workspace }}/code/packages/typescript/warrant-compiler/dist/index.js
+        run: node --test --experimental-test-coverage --test-coverage-include='**/normalization_model_contract.mjs' code/packages/python/ml-framework-torch/tools/test_normalization_contract.mjs
 
   # ── Job 17: CI gate ────────────────────────────────────────────
   #
