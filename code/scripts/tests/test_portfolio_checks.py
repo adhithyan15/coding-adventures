@@ -8,11 +8,22 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import yaml
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import portfolio_checks as pc
 
 UNITTEST = ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p"]
+NN58_CHECK = "nn58-warrant-ci-guard"
+NN58_COMMAND = (*UNITTEST, "test_nn58_warrant_ci_gate.py")
+
+
+def assert_nn58_registration(case: unittest.TestCase, root: Path) -> None:
+    """Pin the exact guard through the production catalogue loader."""
+    checks = {check.name: check for check in pc.load_registry(root)}
+    case.assertIn(NN58_CHECK, checks, "required NN58 wiring guard is unregistered")
+    case.assertEqual(checks[NN58_CHECK].commands, (NN58_COMMAND,))
 
 
 class RegistryTests(unittest.TestCase):
@@ -107,6 +118,43 @@ class RegistryTests(unittest.TestCase):
 
 
 class RealRegistryTests(unittest.TestCase):
+    def test_nn58_guard_has_exact_canonical_registration(self) -> None:
+        assert_nn58_registration(self, pc.REPO_ROOT)
+
+    def test_required_metadata_invokes_the_catalogue_and_independent_guard(self) -> None:
+        ci = yaml.safe_load((pc.REPO_ROOT / ".github/workflows/ci.yml").read_text())
+        metadata = [step for step in ci["jobs"]["contracts"]["steps"]
+                    if step.get("name") == "Verify repo-wide metadata contracts"]
+        self.assertEqual(len(metadata), 1)
+        self.assertNotIn("if", metadata[0])
+        commands = [line.strip() for line in metadata[0]["run"].splitlines()]
+        self.assertEqual(commands.count("python3 code/scripts/portfolio_checks.py"), 1)
+        self.assertEqual(commands.count(
+            "python3 -m unittest discover -s code/scripts/tests -p 'test_portfolio_checks.py'"
+        ), 1)
+
+    def test_nn58_registration_removal_and_valid_target_redirect_are_rejected(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="nn58-registration-") as temporary:
+            root = Path(temporary)
+            registry = root / pc.REGISTRY_DIR
+            registry.mkdir(parents=True)
+            tests = root / "code/scripts/tests"
+            tests.mkdir()
+            for name in ("test_nn58_warrant_ci_gate.py", "test_other.py"):
+                (tests / name).write_text("# existing target for catalogue admission\n")
+            entry = registry / (NN58_CHECK + ".json")
+            entry.write_text(json.dumps({"description": "NN58 wiring guard", "commands": [list(NN58_COMMAND)]}))
+            assert_nn58_registration(self, root)
+            entry.unlink()
+            with self.assertRaises((AssertionError, pc.RegistryError)):
+                assert_nn58_registration(self, root)
+            entry.write_text(json.dumps({"description": "redirected", "commands": [[*UNITTEST, "test_other.py"]]}))
+            # A valid but wrong target is accepted by the generic loader, then
+            # rejected by this separately required exact-registration oracle.
+            self.assertEqual(len(pc.load_registry(root)), 1)
+            with self.assertRaises(AssertionError):
+                assert_nn58_registration(self, root)
+
     def test_real_registry_is_valid_and_covers_the_moved_checks(self) -> None:
         names = {c.name for c in pc.load_registry()}
         self.assertTrue({"benchmark-content-guard", "privacy-lint"} <= names, names)
