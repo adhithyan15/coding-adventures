@@ -31,3 +31,10 @@ file creation or missed a new module. Collect the mutation process's successful
 exit and verify the copied blob premise before starting dependent discovery.
 Retain the early result and rerun the small suite after stable preparation;
 a returned session ID is not a completed file-copy transaction.
+
+A source-navigation observer printed Object.keys on a stored source string,
+expanding every character index and hiding the useful result in truncation.
+Check the stored value's type before inspecting its shape. For text, split
+lines and emit only the selected bounded source window; for records, select
+known small fields. A truncated diagnostic dump is not evidence that its
+unseen dependent result succeeded.
