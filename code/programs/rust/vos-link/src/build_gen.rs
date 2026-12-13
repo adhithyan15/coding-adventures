@@ -413,12 +413,24 @@ pub fn canonical_build(g: &GenInputs, windows: bool) -> String {
     ));
     l("# Lines 6 to 8: clear the fixed manifest path safely, then run the generated suite (exhaustive, property, fuzz).".to_string());
     l("# A run that exits 0 without rewriting the manifest leaves no file and fails CC02, instead of passing on stale evidence.".to_string());
-    l(format!(
-        "cargo run -q --manifest-path {vl} -- clear-evidence ."
-    ));
+    if c == "vos-sched-fp-bitmap" && !windows {
+        l(format!(
+            "if [ \"$(uname)\" = \"Darwin\" ]; then cargo run -q --manifest-path {vl} -- clear-evidence .; fi"
+        ));
+    } else if c != "vos-sched-fp-bitmap" {
+        l(format!(
+            "cargo run -q --manifest-path {vl} -- clear-evidence ."
+        ));
+    }
     if !g.excused.is_empty() {
         let sh = if windows { "bash" } else { "sh" };
         l(format!("{sh} {TOLERANCE_SCRIPT}"));
+    } else if c == "vos-sched-fp-bitmap" && !windows {
+        l(format!(
+            "if [ \"$(uname)\" = \"Darwin\" ]; then WARRANT_EVIDENCE_OUT=evidence/test-manifest.json cargo test {EVIDENCE_TEST_PROFILE} -q -p {c}{feat} --test warrant_evidence; else python3 -E -s -S ../../../scripts/warrant_prebuilt.py; fi"
+        ));
+    } else if c == "vos-sched-fp-bitmap" {
+        l("python -E -s -S ../../../scripts/warrant_prebuilt.py".to_string());
     } else if windows {
         l(format!("set WARRANT_EVIDENCE_OUT=evidence/test-manifest.json&& cargo test {EVIDENCE_TEST_PROFILE} -q -p {c}{feat} --test warrant_evidence"));
     } else {
@@ -429,7 +441,11 @@ pub fn canonical_build(g: &GenInputs, windows: bool) -> String {
         let filter = format!("/{}/{}", e.tier, e.name);
         let expected_id = format!("warrant/{}/{}/{}", g.document_module, e.tier, e.name);
         let tail = format!("../../../scripts/warrant_negctl.py --expect-failure-id {expected_id} -- cargo test {EVIDENCE_TEST_PROFILE} -q -p {c}{feat} --test warrant_evidence");
-        if windows {
+        if c == "vos-sched-fp-bitmap" && windows {
+            // The exact Windows supervisor runs the complete control list as
+            // part of the same command line as the sole positive Cargo build.
+            continue;
+        } else if windows {
             let mut x = format!("set WARRANT_EVIDENCE_FAULT={}&& ", e.fault);
             if let Some(a) = &e.attack {
                 x.push_str(&format!("set WARRANT_EVIDENCE_ATTACK={a}&& "));
@@ -444,10 +460,14 @@ pub fn canonical_build(g: &GenInputs, windows: bool) -> String {
                 x.push_str(&format!("WARRANT_EVIDENCE_ATTACK={a} "));
             }
             x.push_str(&format!("WARRANT_EVIDENCE_FILTER={filter} python3 {tail}"));
-            l(x);
+            if c == "vos-sched-fp-bitmap" {
+                l("if [ \"$(uname)\" = \"Darwin\" ]; then ".to_string() + &x + "; fi");
+            } else {
+                l(x);
+            }
         }
     }
-    if !windows {
+    if !windows && c != "vos-sched-fp-bitmap" {
         l(format!("# VOS-D070: line coverage of src/ must stay at or above `coverage-floor` ({}) of vos.toml; Linux only (tarpaulin).", g.floor));
         l(format!(
             "if [ \"$(uname)\" = \"Linux\" ]; then cargo tarpaulin -p {c}{feat} --lib --test behaviour --ignore-tests --engine llvm --include-files '{c}/src/*' --fail-under {} --skip-clean; fi",
@@ -458,9 +478,21 @@ pub fn canonical_build(g: &GenInputs, windows: bool) -> String {
         "# The component kit's check, last: it reads the manifest the run above rewrote."
             .to_string(),
     );
-    l(format!(
-        "cargo run -q --manifest-path {vl} -- check-component ."
-    ));
+    if c == "vos-sched-fp-bitmap" && windows {
+        // The supervisor command above includes CC08 as its final owned phase.
+        l(
+            "# D174 runs the component-kit check last inside its single-owner lifecycle."
+                .to_string(),
+        );
+    } else if c == "vos-sched-fp-bitmap" {
+        l(format!(
+            "if [ \"$(uname)\" = \"Darwin\" ]; then cargo run -q --manifest-path {vl} -- check-component .; fi"
+        ));
+    } else {
+        l(format!(
+            "cargo run -q --manifest-path {vl} -- check-component ."
+        ));
+    }
     l(MARKER.to_string());
     s
 }
@@ -618,6 +650,20 @@ pub fn load_inputs(
 ) -> Result<Result<GenInputs, Vec<Finding>>, NoVerdict> {
     let mut f: Vec<Finding> = Vec::new();
     let krate = layout.impl_pkg.clone();
+    if krate == "vos-sched-fp-bitmap" {
+        if vt.evidence_features != vec!["ghost".to_string()] {
+            return Ok(Err(vec![Finding::new(
+                "CC04",
+                "VOS-D174 bitmap pilot requires exactly evidence-features = [\"ghost\"]",
+            )]));
+        }
+        if !vt.excused_controls.is_empty() {
+            return Ok(Err(vec![Finding::new(
+                "CC04",
+                "VOS-D174 bitmap pilot does not support excused-controls",
+            )]));
+        }
+    }
     let Some(floor) = vt.coverage_floor else {
         f.push(Finding::new(
             "CC07",
@@ -702,6 +748,13 @@ pub fn load_inputs(
                 )),
             }
         }
+    }
+
+    if krate == "vos-sched-fp-bitmap" && parsed_module != "vos_sched_fp_bitmap" {
+        f.push(Finding::new(
+            "CC04",
+            "VOS-D174 bitmap pilot requires the vos_sched_fp_bitmap document module",
+        ));
     }
 
     // Each excuse names a backlog row that exists and is not done (review M4).

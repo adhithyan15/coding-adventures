@@ -1,0 +1,37 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/sim-gameboy-ppu",
+  "source_digest": "7a389840eb048b73844dd8f3839b469338d88a019a9566f8d0d4301e63269524",
+  "manifest_digest": "049d70c48ec1dc8fe0517de1554b2051047f32990acb2cee30e5655423d50041",
+  "declared_effects": [],
+  "entry_points": [
+    {
+      "name": "validate_step_budget",
+      "signature": "pub fn validate_step_budget(cycles: u64) -> Result<bool, GameBoyPpuError>",
+      "effects": []
+    },
+    {
+      "name": "validate_ppu_timing",
+      "signature": "pub fn validate_ppu_timing(ly: u8, dot: u16, mode: u8) -> Result<bool, GameBoyPpuError>",
+      "effects": []
+    },
+    {
+      "name": "compute_mode3_dots",
+      "signature": "pub fn compute_mode3_dots( scx_fine: u8, sprite_count: u8, window_active: bool, ) -> Result<u16, GameBoyPpuError>",
+      "effects": []
+    },
+    {
+      "name": "advance_scanline_ly",
+      "signature": "pub fn advance_scanline_ly(ly: u8) -> Result<u8, GameBoyPpuError>",
+      "effects": []
+    },
+    {
+      "name": "window_triggers_on_line",
+      "signature": "pub fn window_triggers_on_line( lcd_on: bool, win_enable: bool, ly: u8, wy: u8, wx: u8, ) -> Result<bool, GameBoyPpuError>",
+      "effects": []
+    }
+  ],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}
