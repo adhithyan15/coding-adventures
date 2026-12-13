@@ -25,8 +25,11 @@ ELF/projection/build schema/source hash and all four driver identities. Own
 three separate additional fixed runtime roots: existing MIR JSON and the new
 SourceMap/extern JSON cases. Stage only the retained native driver plus each
 predicate's exact root bytes; SourceMap additionally stages its fixed module.
-Require every new runtime tool catalog to equal the build's and all four
-original valid-fixture catalogs. Independently decode/recheck each structured
+Require every new runtime tool catalog to equal all four original valid-fixture
+catalogs. The existing runtime adapter must independently check its complete
+selected tool set against the build catalog's matching identities; build-only
+development/support resources stay absent. The build catalog is a superset,
+so whole-catalog equality would be an incorrect requirement. Independently decode/recheck each structured
 stderr after transport admission. Complete run:20 actual frames. No report,
 native bytes, command, source-map or fixture override is accepted from callers.
 
