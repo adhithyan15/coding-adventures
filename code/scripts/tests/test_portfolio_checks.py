@@ -158,6 +158,24 @@ print('required guard imports use declared stdlib/repository closure')
                 with patch.object(pc, "REPO_ROOT", root), self.assertRaises(AssertionError):
                     self.test_required_metadata_invokes_the_catalogue_and_independent_guard()
 
+    def test_reciprocal_metadata_activation_rejects_altered_invocations(self) -> None:
+        baseline = (pc.REPO_ROOT / ".github/workflows/ci.yml").read_text()
+        invocation = "          python3 -m unittest discover -s code/scripts/tests -p 'test_ci_metadata_consumer_split.py'\n"
+        self.assertEqual(baseline.count(invocation), 1)
+        controls = {
+            "missing": baseline.replace(invocation, ""),
+            "masked": baseline.replace(invocation, invocation.rstrip() + " || true\n"),
+            "valid redirect": baseline.replace(invocation,
+                invocation.replace("test_ci_metadata_consumer_split.py", "test_nn58_warrant_ci_gate.py")),
+        }
+        for label, source in controls.items():
+            with self.subTest(control=label), tempfile.TemporaryDirectory(prefix="nn58-reciprocal-") as temporary:
+                root = Path(temporary)
+                (root / ".github/workflows").mkdir(parents=True)
+                (root / ".github/workflows/ci.yml").write_text(source)
+                with patch.object(pc, "REPO_ROOT", root), self.assertRaises(AssertionError):
+                    self.test_required_metadata_invokes_the_catalogue_and_independent_guard()
+
     def test_nn58_guard_has_exact_canonical_registration(self) -> None:
         assert_nn58_registration(self, pc.REPO_ROOT)
 
