@@ -1,4 +1,4 @@
-# VER04w — Parent-side bounded read accounting
+# VER04x — Parent-side bounded read accounting
 
 Status: implementation slice; no provider integration or qualification.
 
