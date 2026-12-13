@@ -1116,6 +1116,37 @@ independent expected descriptor bytes/hash, malformed/overlap controls, bounded
 seeded properties/fuzz and scoped branch coverage. This slice does not complete
 HTTP/API preflight, actual merged-source run, publication/re-download or Forme.
 
+### Separate release projection execution and admission
+
+The companion now receives a separate pure injected admission helper and CLI
+with one explicit compiler entry argument. Preserve the primary nineteen-result
+suite/runner unchanged. The new ordered four-result contract is exactly
+`exact_ten_assets`/example, `oversized_descriptor_rejected`/example,
+`admitted_descriptor_is_bounded`/claim, `admitted_total_is_bounded`/claim.
+Evaluate the actual source with seed590060 and128 claim samples; any missing,
+extra, duplicate, renamed, kind-changed, failed, nonfinite or malformed result
+is an admission error. Pin boolean verdicts and outcome/status agreement.
+
+Two actual-source controls must parse/evaluate normally. Mutate the unique
+complete assets model from count==10 to count==11; require the named
+`exact_ten_assets` example-mismatch. Separately mutate the unique complete
+descriptor model upper bound8192 to8193; require the named
+`oversized_descriptor_rejected` example-mismatch. Missing/repeated/unapplied
+anchors, wrong failed names and parser/import/evaluator errors cannot count as
+successful semantic controls. Observe exact options through actual evaluator
+forwarding tests, not a fabricated all-green result oracle.
+
+Qualify the current source and trusted readonly compiler artifact against its
+recorded source/export/build inventory. Reuse unchanged compiler18 evidence by
+verified identity without calling it a new run. Independently evaluate a
+finite model boundary grid around asset count10, descriptor0/1/8192/8193 and
+run0/1/102400/102401, including negative values, in private source-identified
+fixtures outside the admitted four suite. Add actual CLI/admission weakening,
+property/fuzz and scoped pure-helper coverage. None of this binds Warrant to
+Python, proves SAT/typecheck/all integers/resource allocation/CWE absence or
+implements CI, actual producer qualification or publication. Development CLI
+host bindings/effect analysis remain manual and unconfined.
+
 ## Non-goals and limits
 
 This contract does not add a general experiment framework, multiple tasks,
