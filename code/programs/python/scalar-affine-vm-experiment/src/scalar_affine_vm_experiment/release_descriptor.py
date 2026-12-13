@@ -4,6 +4,7 @@ A descriptor is an integrity index of bytes already qualified elsewhere. It
 cannot tell whether those bytes came from training, or authenticate a URL.
 The public boundary accepts only a fixed dict of immutable byte strings.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -13,14 +14,53 @@ import re
 from .lifecycle import ContractError, compact_bytes, parse_json_bytes
 
 CAPS = {
-    "dataset.jsonl": 4096, "run-config.json": 4096, "graph.json": 4096,
-    "resume-checkpoint.json": 32768, "instruction-trace.json": 8192,
-    "vm-state.json": 4096, "inventory.json": 4096, "inference-input.json": 4096,
-    "inference-output.json": 4096, "run_receipt.json": 32768,
+    "dataset.jsonl": 4096,
+    "run-config.json": 4096,
+    "graph.json": 4096,
+    "resume-checkpoint.json": 32768,
+    "instruction-trace.json": 8192,
+    "vm-state.json": 4096,
+    "inventory.json": 4096,
+    "inference-input.json": 4096,
+    "inference-output.json": 4096,
+    "run_receipt.json": 32768,
 }
 KEYS = ("format", "source_revision", "run_id", "tag", "licenses", "assets", "intended_use", "limitations", "producer_evidence")
 LICENSES = {"code_and_bundle": "MIT", "dataset": "CC0-1.0", "blog": "CC-BY-SA-4.0"}
-RECEIPT_KEYS = tuple(("format status run_id context context_sha256 dataset_id dataset_sha256 generator_id generator_source_sha256 partition_ids config_sha256 graph_sha256 model_id parameter_ids sequence_id schedule_version epochs training_steps next_step instruction_trace_sha256 instruction_count vm_executor_id vm_executor_source_sha256 training_curve baseline train_metrics validation_metrics test_metrics checkpoint_sha256 inference_bundle_inventory_sha256 acceptance failure").split())
+RECEIPT_KEYS = (
+    "format",
+    "status",
+    "run_id",
+    "context",
+    "context_sha256",
+    "dataset_id",
+    "dataset_sha256",
+    "generator_id",
+    "generator_source_sha256",
+    "partition_ids",
+    "config_sha256",
+    "graph_sha256",
+    "model_id",
+    "parameter_ids",
+    "sequence_id",
+    "schedule_version",
+    "epochs",
+    "training_steps",
+    "next_step",
+    "instruction_trace_sha256",
+    "instruction_count",
+    "vm_executor_id",
+    "vm_executor_source_sha256",
+    "training_curve",
+    "baseline",
+    "train_metrics",
+    "validation_metrics",
+    "test_metrics",
+    "checkpoint_sha256",
+    "inference_bundle_inventory_sha256",
+    "acceptance",
+    "failure",
+)
 CONTEXT_KEYS = ("format", "run_id", "source_revision", "source_files", "runtime", "packages", "platform")
 PREFIX = "https://github.com/adhithyan15/coding-adventures/blob/"
 
@@ -68,14 +108,24 @@ def _crosslinks(files: dict, source: str, run: str) -> None:
     _require(acceptance["passed"] is True and receipt["failure"] is None, "receipt acceptance failed")
     for key, expected in (("test_accuracy", 1.0), ("minimum_accuracy_delta", 0.25)):
         _require(type(acceptance[key]) in (int, float) and acceptance[key] == expected, "acceptance projection mismatch")
-    for key, name in (("dataset_sha256", "dataset.jsonl"), ("config_sha256", "run-config.json"), ("graph_sha256", "graph.json"), ("instruction_trace_sha256", "instruction-trace.json"), ("checkpoint_sha256", "resume-checkpoint.json"), ("inference_bundle_inventory_sha256", "inventory.json")):
+    for key, name in (
+        ("dataset_sha256", "dataset.jsonl"),
+        ("config_sha256", "run-config.json"),
+        ("graph_sha256", "graph.json"),
+        ("instruction_trace_sha256", "instruction-trace.json"),
+        ("checkpoint_sha256", "resume-checkpoint.json"),
+        ("inference_bundle_inventory_sha256", "inventory.json"),
+    ):
         _require(receipt[key] == _sha(files[name]), "receipt payload digest mismatch")
     inventory = _keys(parse_json_bytes(files["inventory.json"]), ("format", "files"))
     _require(compact_bytes(inventory) == files["inventory.json"] and inventory["format"] == "NN59-inventory-v1", "invalid inventory format")
     _require(type(inventory["files"]) is list and len(inventory["files"]) == 2, "invalid inventory count")
     for record, name in zip(inventory["files"], ("graph.json", "vm-state.json"), strict=True):
         _keys(record, ("name", "bytes", "sha256"))
-        _require(record["name"] == name and type(record["bytes"]) is int and record["bytes"] == len(files[name]) and record["sha256"] == _sha(files[name]), "inventory payload mismatch")
+        _require(
+            record["name"] == name and type(record["bytes"]) is int and record["bytes"] == len(files[name]) and record["sha256"] == _sha(files[name]),
+            "inventory payload mismatch",
+        )
 
 
 def _pairs(pairs: list) -> dict:
@@ -122,6 +172,26 @@ def _decode(raw: bytes) -> dict:
         raise ContractError("invalid descriptor JSON: " + str(exc)) from exc
 
 
+def _metadata(intended_use: object, limitations: object, evidence_url: object, evidence_sha256: object) -> None:
+    for name in ("intended_use", "limitations"):
+        value = {"intended_use": intended_use, "limitations": limitations}[name]
+        try:
+            _require(type(value) is str and 0 < len(value) <= 1024 and len(value.encode("utf-8")) <= 1024, "invalid text field")
+        except UnicodeError as exc:
+            raise ContractError("invalid text encoding") from exc
+    _hex(evidence_sha256, 64)
+    url = evidence_url
+    _require(type(url) is str and len(url) <= len(PREFIX) + 41 + 128 and url.startswith(PREFIX), "evidence URL origin")
+    tail = url[len(PREFIX) :]
+    _require(len(tail) >= 42 and tail[40] == "/", "evidence URL commit/path")
+    _hex(tail[:40], 40)
+    path = tail[41:]
+    _require(
+        len(path) <= 128 and re.fullmatch(r"[A-Za-z0-9_./-]+", path) is not None and all(part not in ("", ".", "..") for part in path.split("/")),
+        "evidence URL path",
+    )
+
+
 def validate_release_descriptor(raw: bytes, files: dict[str, bytes]) -> None:
     """Check the offline envelope only; no producer/model authenticity claim."""
     expected_assets = _files(files)
@@ -136,28 +206,34 @@ def validate_release_descriptor(raw: bytes, files: dict[str, bytes]) -> None:
     for record, expected in zip(assets, expected_assets, strict=True):
         _keys(record, ("name", "bytes", "sha256"))
         _require(type(record["bytes"]) is int and record == expected, "descriptor asset mismatch")
-    for name in ("intended_use", "limitations"):
-        value = doc[name]
-        try:
-            _require(type(value) is str and 0 < len(value.encode("utf-8")) <= 1024, "invalid text field")
-        except UnicodeError as exc:
-            raise ContractError("invalid text encoding") from exc
     evidence = _keys(doc["producer_evidence"], ("url", "sha256"))
-    _hex(evidence["sha256"], 64)
-    url = evidence["url"]
-    _require(type(url) is str and url.startswith(PREFIX), "evidence URL origin")
-    tail = url[len(PREFIX):]
-    _require(len(tail) >= 42 and tail[40] == "/", "evidence URL commit/path")
-    _hex(tail[:40], 40)
-    path = tail[41:]
-    _require(len(path) <= 128 and re.fullmatch(r"[A-Za-z0-9_./-]+", path) is not None and all(part not in ("", ".", "..") for part in path.split("/")), "evidence URL path")
+    _metadata(doc["intended_use"], doc["limitations"], evidence["url"], evidence["sha256"])
     _crosslinks(files, doc["source_revision"], doc["run_id"])
 
 
-def build_release_descriptor(files: dict[str, bytes], *, source_revision: str, run_id: str, intended_use: str, limitations: str, evidence_url: str, evidence_sha256: str) -> bytes:
+def build_release_descriptor(
+    files: dict[str, bytes], *, source_revision: str, run_id: str, intended_use: str, limitations: str, evidence_url: str, evidence_sha256: str
+) -> bytes:
     """Build exact deterministic descriptor bytes, then validate all cross-links."""
     _identity(source_revision, run_id)
-    doc = dict(zip(KEYS, ("NN59-release-v1", source_revision, run_id, "nn59-affine-v1-" + source_revision + "-" + run_id, dict(LICENSES), _files(files), intended_use, limitations, {"url": evidence_url, "sha256": evidence_sha256}), strict=True))
+    _metadata(intended_use, limitations, evidence_url, evidence_sha256)
+    doc = dict(
+        zip(
+            KEYS,
+            (
+                "NN59-release-v1",
+                source_revision,
+                run_id,
+                "nn59-affine-v1-" + source_revision + "-" + run_id,
+                dict(LICENSES),
+                _files(files),
+                intended_use,
+                limitations,
+                {"url": evidence_url, "sha256": evidence_sha256},
+            ),
+            strict=True,
+        )
+    )
     raw = compact_bytes(doc)
     validate_release_descriptor(raw, files)
     return raw

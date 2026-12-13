@@ -144,3 +144,20 @@ counted by the in-process report. None of these checks establishes a class-wide
 CWE absence, all-input proof, source attestation or public release qualification.
 The dataset is CC0-1.0; program code is MIT. Public model distribution and the
 Forme episode require the later merged-source and artifact delivery stage.
+
+## Offline release descriptor envelope
+
+`release_descriptor.build_release_descriptor` constructs deterministic descriptor
+bytes from the ten named immutable byte payloads and explicit source/run/text/
+evidence identities. `validate_release_descriptor(raw, files)` returns `None`
+only when its bounded schema, asset digests and receipt/inventory identity
+projection agree. Neither API performs I/O or mutates the supplied map.
+This is not full run/metric/checkpoint validation, producer authentication or
+release readiness: opaque invalid model payloads can satisfy this envelope.
+The evidence URL is only a lexical repository/commit/path profile. HTTP, actual
+merged-source qualification, publication/re-download and Forme remain absent.
+The companion `release-descriptor.warrant` is UNEXECUTED and unbound to Python;
+it changes neither the existing exact19 model runner nor CI. Its integer
+size/count projection is not SAT, source equivalence or general CWE proof.
+CWE-20/22/400 obligations here cover bounded schema, fixed logical names and
+resource-limit tests only; symlink/TOCTOU/host confinement are external gaps.
