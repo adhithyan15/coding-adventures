@@ -3,7 +3,7 @@
  * they are not a replacement implementation or a claimed source proof.
  */
 import assert from 'node:assert/strict';
-import { readFile, mkdtemp, writeFile, copyFile, rm } from 'node:fs/promises';
+import { readFile, mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -19,7 +19,7 @@ const runner = await readFile(new URL('./validate_warrant.mjs', import.meta.url)
 
 // Each fixture owns all of its temporary files. The actual runner continues to
 // resolve its model relative to itself, exactly as the source-checkout CLI does.
-async function fixture({ source = model, transform = '', runnerSource = runner } = {}) {
+async function fixture({ source = model, transform = '', runnerSource = runner, helperTransform = s => s } = {}) {
   const dir = await mkdtemp(path.join(tmpdir(), 'nn59-admission-'));
   try {
     const testsDir = path.join(dir, 'tests');
@@ -30,7 +30,7 @@ async function fixture({ source = model, transform = '', runnerSource = runner }
     // After the specified refactor the pure helper is part of the actual CLI
     // closure. Before it exists the RED fixtures still exercise the old CLI.
     const helper = new URL('./warrant_admission.mjs', import.meta.url);
-    try { await copyFile(helper, path.join(testsDir, 'warrant_admission.mjs')); }
+    try { await writeFile(path.join(testsDir, 'warrant_admission.mjs'), helperTransform(await readFile(helper, 'utf8'))); }
     catch (error) { if (error.code !== 'ENOENT') throw error; }
     const adapter = `import assert from 'node:assert/strict';
 import { parseWarrant, executeWarrantModule as actual } from ${JSON.stringify(compilerURL)};
@@ -51,10 +51,11 @@ export function executeWarrantModule(module, hosts, options) {
     await rm(dir, { recursive: true });
   }
 }
-function rejected(result) {
+function rejected(result, marker = 'NN59 Warrant admission') {
   assert.equal(result.signal, null, result.stderr);
   assert.notEqual(result.status, 0, 'the actual runner incorrectly accepted the altered suite');
   assert(!result.error, `setup/timeout error is not a semantic rejection: ${result.error}`);
+  assert(result.stderr.includes(marker), `expected ${marker}, received ${result.stderr}`);
 }
 function replaceOnce(source, before, after) {
   assert.equal(source.split(before).length, 2, 'test mutation anchor is unique');
@@ -114,11 +115,22 @@ for (const [name, transform] of resultControls) {
 }
 
 test('actual compiler parse error propagates without mutant credit', async () => {
-  rejected(await fixture({ source: 'this is not a Warrant module' }));
+  rejected(await fixture({ source: replaceOnce(model, 'warrant scalar_affine_vm_experiment', 'invalid scalar_affine_vm_experiment') }), 'WarrantParserError');
 });
 test('actual evaluator exception is not mutant rejection evidence', async () => {
-  rejected(await fixture({ transform: "if (calls === 2) throw new Error('qualification setup failed');" }));
+  rejected(await fixture({ transform: "if (calls === 2) throw new Error('qualification setup failed');" }), 'qualification setup failed');
 });
 test('budget observer rejects an actual runner seed downgrade', async () => {
-  rejected(await fixture({ runnerSource: runner.replace('seed: 590059', 'seed: 1') }));
+  rejected(await fixture({ helperTransform: s => replaceOnce(s, 'seed: 590059', 'seed: 1') }), 'admitted evaluation budget');
+});
+
+test('budget observer rejects an actual helper sample-budget downgrade', async () => {
+  rejected(await fixture({ helperTransform: s => replaceOnce(s, 'claimSamples: 128', 'claimSamples: 1') }), 'admitted evaluation budget');
+});
+
+test('pure admission rejects nontext source and missing evaluator functions before use', async () => {
+  const { validateNN59Warrant } = await import('./warrant_admission.mjs');
+  assert.throws(() => validateNN59Warrant(null, () => {}, () => {}), /source must be text/);
+  assert.throws(() => validateNN59Warrant(model, null, () => {}), /parser and evaluator functions/);
+  assert.throws(() => validateNN59Warrant(model, () => {}, null), /parser and evaluator functions/);
 });

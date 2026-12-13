@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Harden the bounded Warrant runner to exact19 check identities/kinds and strict
+  verdicts, fixed seed/sample budget and the unique named target-model mutant.
+- Separate pure injected evaluator admission from the existing development CLI
+  host boundary. Add real CLI/evaluator regressions for downgraded, malformed,
+  renamed and escaped suites; CI adoption remains separate under #21301.
+
 ## 0.1.0
 
 - Add a fixed NN58 scalar-affine VM training schedule, checkpoint/resume and

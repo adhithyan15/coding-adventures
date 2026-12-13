@@ -109,6 +109,7 @@ uv tool run --from ruff==0.17.7 ruff check src tests
 PYTHONPATH=src:../../../../code/packages/python/neural-graph-vm/src:../../../../code/packages/python/neural-network/src:../../../../code/packages/python/multi-directed-graph/src uv tool run --from coverage==7.10.7 coverage run --branch --source=scalar_affine_vm_experiment -m unittest discover -s tests -p 'test_*.py'
 uv tool run --from coverage==7.10.7 coverage report -m
 node tests/validate_warrant.mjs "$QUALIFIED_WARRANT_COMPILER_ENTRY"
+node tests/test_warrant_admission.mjs "$QUALIFIED_WARRANT_COMPILER_ENTRY"
 ```
 
 Warrant is a separate Node 22 development check, so Python BUILD adds no
@@ -116,7 +117,15 @@ undeclared Node dependency. The runner takes a compiler entry path explicitly
 and never builds or writes inside the shared compiler artifact. Verify its
 receipt/runtime/entry/implementation digests before use. Seed 590059 and 128
 claim samples check a bounded integer partition/scheduler/threshold/affine
-projection; a wrong-target model must fail. This is abstract model evaluation,
+projection. Admission pins all19 identities and kinds (12 examples/seven claims),
+strict verdicts and both evaluation budgets. The unique wrong-target model edit
+must fail `known_negative_target` with an example mismatch, with other checks
+passing; parser/import/evaluator failures cannot supply mutant credit. The
+pure helper accepts injected parser/evaluator functions and performs no host I/O.
+Black-box tests execute the actual CLI/evaluator on isolated temporary fixtures.
+These are separate Node development checks; protected CI adoption is still open
+in #21301. No production capability grant changes. This is not an OS sandbox
+or a generated binding; Node-tool dependency effect analysis remains incomplete. This is abstract model evaluation,
 not SAT, Python source binding, binary64 proof or production training evidence.
 
 | Evidence context | Exercised checks | Limit |
