@@ -56,3 +56,15 @@ independent exact-head security review before push. Host/procfs control,
 immutable staging, unseen ABA/replacement and multi-file atomicity remain trust
 limits; held pins constrain the inode actually read, not universal path history.
 No registry/key/account operation or F13/release qualification.
+
+## Independent delivery
+
+Deliver #21349 on current main, preserving the final reviewed warehouse
+reader/test/documentation bytes from 55ab01de5ac20530c2a2bf23144c98774f71dbbd.
+The original design/spec amendments preceded that implementation. Commit this
+complete delivery specification before copying code. Carry only input-reader
+hardening, its tests/registry/docs/changelog and relevant lessons; no bundled
+producer, package source, compiler command or release-qualification change.
+Re-run all VER35 tests available on main, focused coverage, registry contracts,
+Ruff, full DocShards/lessons and real metadata/support byte comparisons before
+independent exact-head security review and an automatically merging PR.
