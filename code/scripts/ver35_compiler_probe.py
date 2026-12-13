@@ -63,6 +63,7 @@ PROFILES = CASES | {"installed-codec": ("/input/codec/src/lib.rs", "/out/codec.r
                     "installed-codec-mir": ("/input/codec/src/lib.rs", "/out/codec.mir"),
                     "trusted-driver-build": ("/input/fixed-driver.rs", "/out/fixed-driver"),
                     "trusted-definition-driver-build": ("/input/definition-driver.rs", "/out/definition-driver"),
+                    "trusted-definition-coverage-build": ("/input/definition-driver.rs", "/out/definition-driver.coverage"),
                     "definition-driver-valid": ("/input/definition-fixture.rs", "/out/definitions.json"),
                     "definition-driver-unsupported": ("/input/definition-fixture.rs", "/out/definitions.json"),
                     "definition-driver-type-error": ("/input/definition-fixture.rs", "/out/definitions.json"),
@@ -96,7 +97,7 @@ UNUSED_SANITIZERS = {f"librustc-stable_rt.{name}.a" for name in
                      ("tsan", "dfsan", "ubsan", "msan", "safestack", "lsan", "rtsan", "asan")}
 MIR_PREFIX = (b"// WARNING: This output format is intended for human consumers only\n"
               b"// and is subject to change without notice.")
-DRIVER_BUILDS = frozenset(("trusted-driver-build", "trusted-definition-driver-build"))
+DRIVER_BUILDS = frozenset(("trusted-driver-build", "trusted-definition-driver-build", "trusted-definition-coverage-build"))
 DEFINITION_RUNS = frozenset(("definition-driver-valid", "definition-driver-unsupported", "definition-driver-type-error",
                             "definition-driver-argument-error", "definition-driver-installed"))
 TYPED_MIR_RUNS = frozenset(("typed-mir-valid", "typed-mir-unsupported", "typed-mir-type-error", "typed-mir-definition-budget", "typed-mir-installed"))
@@ -225,13 +226,14 @@ def _rustc_argv(case):
         raise CompilerError("runtime driver profile is not a compiler invocation")
     source, output = PROFILES[case]
     native = case in DRIVER_BUILDS | {"native-positive", "native-missing", "installed-validator"}
-    crate = ("ver35_definition_driver" if case == "trusted-definition-driver-build" else
+    crate = ("ver35_definition_driver" if case in {"trusted-definition-driver-build", "trusted-definition-coverage-build"} else
              "ver35_fixed_driver" if case == "trusted-driver-build" else "ver35_native_fixture" if native else "wasm_leb128"
              if case in NOSTD_CASES | {"installed-codec", "installed-codec-mir"} else "ver35_fixed_fixture")
     emit = "--emit=mir" if case in ("mir-valid", "installed-codec-mir") else "--emit=link"
     panic = "panic=unwind" if case in DRIVER_BUILDS else "panic=abort"
+    strip = "strip=none" if case == "trusted-definition-coverage-build" else "strip=symbols"
     extra = ("-C", "linker=/usr/bin/cc", "-C", "linker-features=-lld",
-             "-C", "link-arg=-fuse-ld=bfd", "-C", "strip=symbols") if native else ()
+             "-C", "link-arg=-fuse-ld=bfd", "-C", strip) if native else ()
     if case == "native-missing":
         extra += ("-C", "link-arg=/input/missing.o")
     elif case in NOSTD_CASES:
@@ -248,8 +250,10 @@ def _rustc_argv(case):
                   "--extern", "rustc_interface=/input/compiler-metadata/librustc_interface-2ff20d798a9abd6d.rmeta",
                   "--extern", "rustc_middle=/input/compiler-metadata/librustc_middle-5f5f01726ed1ac24.rmeta",
                   "--extern", "rustc_span=/input/compiler-metadata/librustc_span-7b86c51b47708074.rmeta")
-        if case == "trusted-definition-driver-build":
+        if case in {"trusted-definition-driver-build", "trusted-definition-coverage-build"}:
             extra += ("--extern", "rustc_hir=/input/compiler-metadata/librustc_hir-37dd0a62db566859.rmeta")
+        if case == "trusted-definition-coverage-build":
+            extra += ("-C", "instrument-coverage")
     return ("/opt/rust/bin/rustc", "--edition=2021", "--crate-name", crate, "--crate-type=bin" if native else "--crate-type=rlib",
             emit, "--sysroot", "/opt/rust", "-C", "opt-level=0", "-C", "debuginfo=0",
             "-C", panic, "-C", "metadata=ver35_fixture", *extra, source, "-o", output)

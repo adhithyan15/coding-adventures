@@ -39,6 +39,9 @@ def _profile(profile):
     if profile == "definitions":
         return (DEFINITION_SOURCE, "input/definition-driver.rs", "trusted-definition-driver-build",
                 "ver35-definition-driver-build-v1", "typed-local-definition-extractor")
+    if profile == "definitions-coverage":
+        return (DEFINITION_SOURCE, "input/definition-driver.rs", "trusted-definition-coverage-build",
+                "ver35-definition-coverage-driver-build-v1", "instrumented-local-definition-extractor")
     raise DriverError("trusted driver profile is unsupported")
 
 
@@ -69,9 +72,13 @@ def _stage(toolchain, run, snapshot, support, source, *, profile="fixed"):
 
 def _states(profile="fixed"):
     _, _, _, schema, kind = _profile(profile)
-    return {"schema": schema, "diagnostic_only": True, "driver_kind": kind,
+    result = {"schema": schema, "diagnostic_only": True, "driver_kind": kind,
             "build_receipt": "not-authenticated", "source_correspondence": "not-established",
             "eligibility": "not-evaluated", "capability_verdict": "not-evaluated"}
+    if profile == "definitions-coverage":
+        result.update(instrumentation_request="rust-llvm-line-only-v1", coverage_mapping="not-inspected",
+                      measurement_status="not-measured", production_artifact_relation="distinct-build-profile")
+    return result
 
 
 def build_fixed_driver(*, toolchain, metadata_pins, support_pins, source_sha256, docker=None):
@@ -82,6 +89,11 @@ def build_fixed_driver(*, toolchain, metadata_pins, support_pins, source_sha256,
 def build_definition_driver(*, toolchain, metadata_pins, support_pins, source_sha256, docker=None):
     return _build(toolchain=toolchain, metadata_pins=metadata_pins, support_pins=support_pins,
                   source_sha256=source_sha256, docker=docker, profile="definitions")
+
+
+def build_definition_coverage_driver(*, toolchain, metadata_pins, support_pins, source_sha256, docker=None):
+    return _build(toolchain=toolchain, metadata_pins=metadata_pins, support_pins=support_pins,
+                  source_sha256=source_sha256, docker=docker, profile="definitions-coverage")
 
 
 def _build(*, toolchain, metadata_pins, support_pins, source_sha256, docker, profile):

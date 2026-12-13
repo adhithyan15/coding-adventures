@@ -1,0 +1,6 @@
+{
+  "description": "VER35bm closed separately instrumented trusted producer build: exact source/tool staging, distinct artifact/schema, fixed flag/output differences, production preservation and native/transport/cleanup refusals; no execution or coverage claim.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_coverage_driver_build.py"]
+  ]
+}
