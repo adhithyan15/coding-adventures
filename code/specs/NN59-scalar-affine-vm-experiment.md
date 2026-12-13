@@ -374,15 +374,21 @@ prediction}`; `score` is a finite binary64 decimal/exponent token and
 implementation checks per-file byte limits and row count before decoding,
 then checks model identity and every row before invoking the VM.
 
-The run output directory has exactly these ten permitted logical files:
+The run output directory has exactly these ten permitted logical payload
+files, plus at most one private publisher staging handle during or after
+publication cleanup:
 `dataset.jsonl`, `run-config.json`, `graph.json`, `resume-checkpoint.json`,
 `instruction-trace.json`, `vm-state.json`, `inventory.json`,
 `inference-input.json`, `inference-output.json`, and `run_receipt.json`. Their
 individual bounds are the corresponding limits in the table above and sum to
 exactly 102,400 bytes.
-Any extra, missing, or oversized file makes the run incomplete. The receipt
-is the only completion record and is the final atomic publication; its
-acceptance boolean separately says whether the task target was met.
+Any extra, missing, or oversized logical payload file makes the run
+incomplete. A remaining `.nn59-private-stage-*.tmp` is permitted only when it
+is the single owned handle left by a reported postcommit cleanup failure; it
+is not a logical payload and is not accepted as the receipt. The receipt is
+the only completion record and becomes visible at the atomic no-replace link
+linearization point; its acceptance boolean separately says whether the task
+target was met.
 
 ## Synthetic task and exact rows
 
@@ -677,26 +683,60 @@ fails before writing and never overwrites or merges into it. The adapter
 writes only the exact logical filenames listed in the run-output allowlist
 below. It first writes the bounded non-receipt payload files into that new
 directory, then reads the payload files back through the same scoped
-capability and checks their bytes, limits, digests, and schemas. The complete
-run receipt is serialized and size-checked in memory, then published last using
-one atomic create-only operation at `run_receipt.json`. A receipt is accepted
-only when this complete file exists and all referenced payloads validate. The
-adapter performs no writes after publishing it.
+capability and checks their bytes, limits, digests, and schemas.
 
-If any output create, write, close, readback, digest, or validation operation
-fails before receipt publication, the process returns failure and no
-successful receipt exists. A partial payload or temporary receipt is never
-accepted; the atomic create-only operation exposes either no receipt or the
-whole receipt. If it commits, the operation reports success, and no later
-file operation can invalidate that result. An incomplete directory is
-retained as an incomplete attempt; it is never silently cleaned, reused, or
-overwritten. A retry must use a different caller-supplied `run_id`. The
-narrow output capability grants create/write only beneath the selected run
-root, exclusive creation for the run directory and payload files, atomic
-create-only publication of the receipt, and readback of those new files; it
-grants no overwrite, delete, sibling-path, or general filesystem operation.
-If the selected backend cannot provide these operations, the CLI fails before
-training.
+The adapter publishes the receipt through one deterministic, exclusive
+staging handle named `.nn59-private-stage-<first-16-hex-of-payload-SHA256>.tmp`
+inside the already-created destination directory. It creates that exact name
+with exclusive-create semantics, and uses the returned handle directly
+without resolving or following a caller-controlled path. It writes the complete
+bounded receipt, closes it, reads it back and compares the bytes, then performs
+one same-filesystem atomic no-replace hard-link/create operation from that
+owned staging handle to
+`run_receipt.json`. This atomic link is the publication linearization point:
+before it succeeds, no successful receipt exists; after it succeeds, the
+complete receipt is accepted. The implementation uses no random name, ambient
+randomness, overwrite fallback, or rename that may replace a destination.
+A foreign pre-existing stage name is a collision: it is neither opened,
+overwritten, nor removed. If the backend cannot create the staging file or
+perform the atomic no-replace link on the same filesystem, the CLI fails
+closed without a receipt.
+
+Only the private adapter can discard its own successfully created unpublished
+staging handle, and only while it still owns that handle. This is one bounded
+cleanup operation on that exact private handle, not a general path-delete
+capability. Before the link commits, any write, close, readback, digest,
+validation, link, or cleanup failure returns failure and no successful receipt
+is present; an owned stage that cannot be discarded may remain as one private
+auxiliary file in the incomplete attempt. After the link commits, cleanup of
+the staging handle is best-effort and cannot invalidate or remove the accepted
+receipt. If that cleanup fails, the command reports the completed publication
+as successful and emits a bounded cleanup diagnostic; at most one private
+auxiliary stage can remain. The ten logical payload files remain the public
+artifact set, with at most this one private auxiliary handle. Before the link,
+the staging bytes replace the not-yet-published receipt bytes in the aggregate
+budget; after the link, the receipt and staging names reference the same file,
+not two payload copies. Thus peak payload contents stay within 102,400 bytes
+for a run, excluding filesystem metadata. A later cleanup failure makes no
+power-fail durability claim.
+
+The narrow adapter grants bounded reads, exclusive creation and writes beneath
+the selected new run root, readback of newly created payloads, and the one
+atomic no-replace publication operation. It grants no overwrite, sibling
+access, general path deletion, directory listing, or unrestricted filesystem
+operation. The only discard authority is the private adapter operation over
+the exact stage handle it created before publication; it rejects a symlink,
+foreign inode, or handle not recorded as created by this invocation. Inference
+output uses the
+same deterministic staging, no-replace commit, and owned-handle cleanup
+semantics. If the selected backend cannot provide these operations, the CLI
+fails before training or publishing inference output.
+
+Any output create, write, close, readback, digest, validation, or publication
+operation fails before the linearization point, the process returns failure
+and no successful receipt/result exists. An incomplete directory is retained
+as an incomplete attempt; it is never reused or overwritten. A retry must use
+a different caller-supplied `run_id`.
 
 ## Host capabilities and application boundary
 
@@ -787,9 +827,11 @@ The application package must provide:
   altered-config, duplicate/unknown JSON field, wrong JSON numeric-token type,
   non-finite token, and every byte/count
   boundary and one-over-limit negatives for the listed formats;
-- output-backend tests for disk-full/write/close/readback/atomic-receipt
-  failures, proving no successful receipt appears on failure and no existing
-  run is overwritten;
+- output-backend tests for disk-full/short-write/close/readback/stage-name
+  collision/foreign-stage ownership/precommit link failure/postcommit cleanup
+  failure, proving the linearization-point behavior, no success receipt before
+  commit, no receipt deletion or false failure after commit, no stage overwrite,
+  and no existing run overwrite;
 - recording/denying capability tests for the three mode-specific read
   allowlists, literal context ingestion with no file read, exact bundle and
   inference-input reads, and rejection of sibling/extra files; readback of
