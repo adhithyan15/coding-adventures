@@ -32,6 +32,10 @@ name = "coding_adventures_zeroize"
 version = "0.1.1"
 
 [[package]]
+name = "cpu-lockstep"
+version = "0.1.0"
+
+[[package]]
 name = "drat-check"
 version = "0.1.0"
 
@@ -95,6 +99,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ingot4-isa"
+version = "0.1.0"
+dependencies = [
+ "bit-blaster",
+ "cpu-lockstep",
+ "hw-proof",
+]
+
+[[package]]
 name = "ingot4-netlist"
 version = "0.2.0"
 dependencies = [
@@ -105,12 +118,14 @@ dependencies = [
 
 [[package]]
 name = "ingot4-proofs"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
+ "cpu-lockstep",
  "hnl-aig",
  "hnl-builder",
  "hnl-flat",
  "hw-proof",
+ "ingot4-isa",
  "ingot4-netlist",
  "intel4004-gatelevel",
 ]

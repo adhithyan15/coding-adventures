@@ -355,6 +355,100 @@ the CNF, counts, verdict, control kind). Conflicts, checker work and the certifi
 checked and printed at every run but not committed, so editing the solver does not turn the
 receipt red.
 
+## The whole CPU: one ISA step is one or two clocks (slice 3; VER18 5.6, 12.4; #20806)
+
+Every claim above is about one block. `receipts/cpu.txt` (`gen-cpu`, `check-cpu`) is about the
+CPU: the six blocks wired together by `ingot4_netlist::build_top`, with the fetch phase, the
+instruction register and `HALTED`, **refines** the ISA step model `ingot4-isa` (#20805).
+
+```text
+   for every netlist state s with Boundary(s) and Inv(s), and ANY ROM contents and TEST input:
+
+       s --clock 1--> s_1 --clock 2--> s_2        run 1 or 2 clocks, c = 1 or 2
+       abs(s) ------ step_A(abs(s), bytes, TEST) --> abs(s_c)         the ISA model, once
+
+       and the address on rom_addr is PC at clock 1 and PC + 1 at clock 2
+```
+
+| ingredient | as built |
+|---|---|
+| `step_A` | `ingot4_isa::Isa::step`, wrapped as an `hw_proof::Machine` (`src/cpu_spec.rs`, `Ingot4Machine`); 24 fields: `PC ACC CY R0..R15 stack0..2 sp HALTED` |
+| `Boundary` | the fetch-phase flop is 0 (listed in the row as `bonly=phase0:...`) |
+| `Inv` | the stack pointer is never 3, established again on **this** netlist (`cpu-w8/inv/stack-ptr`, a `/base` and a `/step` row) because the engine's citation rule wants the cited claim to be about the netlist it is cited by |
+| `abs` | wiring only, each flop found **by name** in the flat netlist's symbol table (a renamed flop is a refusal); the stack is rotated: oracle slot `k` is kit slot `(k + 1) mod 3` |
+| `ext` | `[rom_1, 0, test_1]` at clock 1, `[rom_1, rom_2, test_2]` at clock 2: the ROM bytes and `TEST` (active high) are free inputs of each clock |
+| `done_1`, `done_2` | `halted OR length(b1) = 1`, and true; `length` is 2 for `JCN`, `FIM` (even), `JUN`, `JMS` and 1 for everything else, including the undefined bytes |
+| `obs_1`, `obs_2` | `rom_addr` (a memory port, mandatory) is `PC` then `PC + 1`; `cy`, `halted` and `phase` (0 at clock 1, 1 at clock 2) are observed too; `dbg` is ignored here and has its own claim (below) |
+| `Rst`, `Init_A` | the `rst` pin high (this kit's reset is active high; the task text says `rst_n` low); `Init_A` is the ISA model's own reset state (`State::reset`, every field 0) |
+| don't-care `D` | empty: `IR` is a *control* flop. It is a don't-care **in substance**, and what justifies that is the refine row itself: `IR` is free on every boundary state (a stale `IR` read at a boundary is SAT). The second-form reset does **not** see `IR`'s reset value; `reset-all` below does |
+| halted step | the identity on the whole state, `c = 1` (the ISA model's rule; the netlist holds every flop) |
+| inputs | every input is classified (VER18 5.6): `rom_data` is the data input, `rst` the only reset input (`Rst` reads nothing else), `test` a control input; there is no `Env`, so the claim covers every ROM byte and both `TEST` values. The row reads `data=rom_data,reset=rst`, and `Row::supports_isa_equivalence(&["rom_addr"], &["rom_data"], &["rst"])` holds |
+
+Per width (W = 8, the Tiny Tapeout profile, and W = 12), **six rows, emitted together or not at
+all** (VER18 8.8): `inv/stack-ptr/base`, `inv/stack-ptr/step`, `reset` (the second form), `refine`,
+which cites those three, and two rows that say what the refinement does not:
+
+* `reset-all` (`reset`, first form): one `rst` clock clears **every** flop, `IR` included (PF46d
+  section 7). The second-form reset the refinement cites reaches `Boundary`, `Inv` and `Init_A`;
+  none of them reads `IR`, so flipping an `IR` flop's reset value leaves that claim, the invariant
+  and the refinement UNSAT (a test runs it). `reset-all` sees all 113 / 129 flops: flipping any one
+  reset value is SAT (tested for every flop).
+* `dbg/miter` (`comb-equiv`): `dbg = halted ? R[rom_data[3:0]] : ACC`. While halted the pin reads the
+  **same clock's** ROM byte, which an observation of the refinement may not read, so the
+  refinement ignores `dbg` (a swapped debug mux leaves every refine row UNSAT) and this claim
+  states it. It is about the CPU netlist **with its flops cut to inputs** (`cpu_dbg::dbg_cut`:
+  flop `k` becomes bit `k` of a new input port `q`, the same id, every cell unchanged, only `dbg` kept).
+  The row names that derived netlist; a test simulates cut and whole CPU on random states and compares.
+
+The refinement is **monolithic**: one miter, 5,173 AND nodes at W = 8 (5,837 at W = 12), UNSAT with
+a DRAT certificate that `drat-check` accepts, in about a second (see "Measured" below). The opcode-class
+case split of VER18 11.2 was **not needed**. `phase` is observed: 0 at clock 1 and 1 at clock 2.
+
+**`Inv` is decorative for this ISA model.** The refinement is UNSAT with a constant-true `Inv` too
+(a test runs it), so the necessity control of VER18 12.3 (drop the invariant, expect SAT) cannot be
+shown here. That is harmless: the ISA's `sp = 3` clause says what the netlist does at the unreachable
+value, so the two agree there, and the pointer invariant is 1-inductive on this netlist anyway. The
+invariant is stated because VER18 asks and a different `step_A` might need it.
+
+**A separate receipt, with a tighter budget.** `receipts/cpu.txt` is generated under
+`cpu::limits()`: 10,000 conflicts, 2^27 checker work, `max_refine_ands` 8,192, 200 solves, ... each
+a little above what the claims measured (the route budget's 50,000 conflicts and 2^31 work are the
+ceilings, not the need). The header of a receipt prints its budget (`budget reduced ...`), so the
+block receipt, which keeps the route budget, is **byte for byte unchanged**.
+
+**What the tests break** (`tests/cpu.rs`, `tests/cpu_layout.rs`, `tests/cpu_hostile.rs`, `tests/cpu_reset_dbg.rs`, `tests/cpu_sweep.rs`):
+
+* *a wrong abstraction rotation* (the kit's own order, two others): SAT at `(c) abs field ...`; a
+  rotation that is not a permutation is `HW10` before any solver runs;
+* *a mis-wired gate*: every single-gate edit of the cone of `Bad` is caught, or is shown
+  equivalent by the same engine (a surviving mutant is itself an UNSAT with a certificate); the
+  survivors are then compared with the original on every program-reachable state shape (all
+  outputs, `dbg` and `phase` included, and every flop, `IR` included), independently of the claim's
+  own `Boundary` and `Inv`; the counts are in the CHANGELOG;
+* *a swapped `dbg` mux*: invisible to the refinement, SAT in the `dbg` claim; a `phase` pin tied to
+  0 or 1: SAT in the refinement; a stale `IR` read at a boundary (a byte mux swapped): SAT;
+* *a wrong `length(b1)`* (`JUN` one byte, `SRC` two bytes, all one byte): SAT at `(b)` or `(b')`;
+* *a `step_A` that differs on one opcode*: all 29 `ingot4_isa::Defect` rules are SAT at W = 12; at
+  W = 8 two of them (`JcnPageOfCurrent`, `JumpDropsHighNibble`) change only bits above bit 7 and are
+  shown harmless;
+* *hostile receipts*: every field of a refine row altered, a wrong `mach=`, `init=`, `abs=`, a
+  refine row citing a missing or foreign invariant, a missing second-form reset, rows swapped,
+  widened budget: all refused (`HW09` from `check`, `HW10` from the closure).
+
+**The model is independent of the proof.** `tests/cpu_layout.rs` reads the layout from the symbol
+table and compares, on random programs at both widths, the abstract state with `TopCpu` (the
+`hardware-vm` simulator, with the kit's own `oracle_stack` rotation) and with `step_scalar` (the
+ISA model on numbers) at every instruction boundary, and the fetch address at every clock with
+`PC` and `PC + 1`.
+
+**What it does not say.** The ISA model is Rust, not a Warrant machine (`gate.isa-model.rust-not-warrant`);
+the ROM is an over-approximation (free inputs: sound for UNSAT); the reset of the
+async flops is the engine's second form, not a timing statement; the `dbg` pins and the `phase` pin
+are not compared; and `Inv` is, with this ISA model, **not needed** for the refinement to hold: the
+model says what the netlist does at pointer 3 as built (`sp = 3` indexes like 2), and a run with a
+trivial `Inv` is also UNSAT. It is stated because VER18 12.3 asks for it and PF46's own pointer has
+no value 3.
+
 ## Honest status words
 
 The strongest words a row can carry are `checked` (a SAT miter whose DRAT certificate our own
@@ -363,7 +457,7 @@ they assume: the Tseitin encoder, the checker, and that the specification is a f
 of PF46. Nothing here claims more, and a test scans the labels, messages, sources and this
 README for the words the engine forbids (VER18 8.6).
 
-What is **not** covered: the fetch/top level (a later slice); `bmc` claims, and the second form of the reset claim; the specifications are this program's
+What is **not** covered: `bmc` claims; the register-file, stack and PC claims are about the blocks (the whole CPU has its own receipt, above); the specifications are this program's
 reading of PF46, written independently of the netlist but by the same author as the claims;
 the oracle disagreements (PF46 makes the opcodes `0x02..0x0F`, `0xFE`, `0xFF`, `SRC` and `ISZ`
 one-byte no-ops, unlike `intel4004-gatelevel`) are decided by PF46.
@@ -374,6 +468,8 @@ one-byte no-ops, unlike `intel4004-gatelevel`) are decided by PF46.
 cargo run --release -- gen                       # run every claim, write receipts/blocks.txt
 cargo run --release -- check                     # run every claim again, compare byte for byte
 cargo run --release -- check --receipt <path>    # another receipt file
+cargo run --release -- gen-cpu                   # the whole-CPU refinement, receipts/cpu.txt
+cargo run --release -- check-cpu                 # ... and the byte-for-byte check of it
 ```
 
 Exit 0: every gate passed (and the receipt is current). Exit 1: a finding (`HW03` counterexample,
@@ -385,7 +481,10 @@ parsed.
 Measured on the committed receipt, release build, one core: `check` takes about 0.8 s and
 12 MB of resident memory (the largest miter is the 16 x 4 register file's, 1603 AND nodes, 1690
 variables and 4810 clauses, with 875 conflicts and 1.2 million units of checker work; the W = 8
-counter's enumeration of 2^19 patterns is the next cost). The debug build's `check` takes about
+counter's enumeration of 2^19 patterns is the next cost). `check-cpu` takes about 3.4 s and 14 MB (2.3 s measured for the first four rows a width, on a machine of
+unknown relative speed; the two first-form `reset-all` claims cost about 0.4 s each: one DRAT-checked obligation per
+flop). The refinement miters are 5,173 / 5,837 ANDs,
+about 1 s each; the `dbg` miter 1,363 / 1,471 ANDs, about 40 ms. The debug build's `check` takes about
 3.4 s. (The 4 x 2 sibling that was tried first cost 0.4 s more in release.)
 
 ## Tests
@@ -428,6 +527,10 @@ counter's enumeration of 2^19 patterns is the next cost). The debug build's `che
   and rank through the closure; the necessity control above; a pure spec with pop removed is
   caught under the invariant (the claim has teeth); dropping the invariant or the reset from the job
   list refuses the citing claim (`HW10`).
+* `tests/cpu_layout.rs`, `tests/cpu.rs`, `tests/cpu_hostile.rs`, `tests/cpu_reset_dbg.rs`,
+  `tests/cpu_sweep.rs`: the whole-CPU claims above (`cpu_reset_dbg.rs`: `reset-all`, the stale `IR`,
+  `phase`, the `dbg` cut and claim, the printed rung, constant-true `Inv`, `Init_A`). The sweep runs every single-gate edit of the cone of `Bad` at W = 8 (2,594 edits in four
+  shards: 2,536 caught, 58 equivalent and shown to differ only on states no program reaches) and every sixth at W = 12.
 * `tests/pf46_semantics.rs`: the decoder lines re-derived from instruction semantics (see above).
 * `tests/specs.rs`: hand-written rows of PF46 against the models. `tests/words.rs`: forbidden
   words.
