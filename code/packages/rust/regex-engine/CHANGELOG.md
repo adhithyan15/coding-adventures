@@ -2,6 +2,13 @@
 
 ## 0.6.0 — Unreleased
 
+### Structured SafeX compile diagnostics
+
+- Checked compilation now returns stable diagnostic IDs and optional UTF-8 byte
+  spans for invalid syntax, unsupported constructs, and resource-limit refusals.
+  Global configured-ceiling refusals may have no source span. Legacy parser
+  compatibility behavior is unchanged.
+
 ### Checked SafeX compile and boolean runtime
 
 - Added an additive `checked` API with private `CheckedPattern` construction,

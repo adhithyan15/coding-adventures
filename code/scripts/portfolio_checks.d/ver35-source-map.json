@@ -1,0 +1,6 @@
+{
+  "description": "VER35aq pure local SourceMap original/normalized byte correspondence, canonical closed contexts, complete snapshot index accounting and bounded refusal controls; no source or capability receipt.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_source_map.py"]
+  ]
+}
