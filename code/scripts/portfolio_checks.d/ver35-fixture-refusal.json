@@ -1,0 +1,6 @@
+{
+  "description": "VER35bz pure closed SourceMap/extern error data: case-specific fixed source/literal/file, structured root E0308 and direct primary span with inert ambiguity, substitution, privacy and no-host controls; no producer authentication.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_fixture_refusal.py"]
+  ]
+}
