@@ -25,6 +25,7 @@
 
 import { resolve } from "node:path";
 import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { createTranspilerLatticeCompiler } from "@coding-adventures/forme-style-lattice/src/transpiler.ts";
 import { parseActivity, parseOpenPrs, type ActivityContext } from "./activity.ts";
@@ -36,7 +37,9 @@ import { renderPage } from "./render-pages.ts";
 import { loadSiteCss } from "./site-styles.ts";
 import { loadStats } from "./stats.ts";
 
-const here = new URL(".", import.meta.url).pathname;
+// fileURLToPath, not URL.pathname: on Windows the pathname is "/D:/...", which
+// resolve() turns into "D:\D:\..." (it failed the windows-2025 build).
+const here = fileURLToPath(new URL(".", import.meta.url));
 const repoRoot = resolve(here, "../../..");
 const { stats, ci } = loadStats(resolve(repoRoot, "code/sites/data"));
 const lessons = readLessons(repoLessonIo(repoRoot));
