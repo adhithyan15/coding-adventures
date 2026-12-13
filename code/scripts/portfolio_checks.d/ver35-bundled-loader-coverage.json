@@ -1,0 +1,6 @@
+{
+  "description": "VER35dh seven closed sealed-source loader instrumented peers: original owned source/build/native/catalog/journal/finite packet correspondence, opaque profile identity and teardown; physical-read/source/effect/origin/coverage/eligibility gaps retained.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_bundled_loader_coverage.py"]
+  ]
+}

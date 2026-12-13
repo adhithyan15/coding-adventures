@@ -42,3 +42,9 @@ no-budget-plus-intended-denial predicate. Fill the journal to the actual1024
 request boundary while preserving the intended denied request, independently
 admit that packet, then test the owner's budget refusal. Coverage percentages
 alone do not prove a short-circuit guard's intended premise was reached.
+
+The sealed-loader profile fixture called a stream encoder through the ordinary
+statement-probe fixture, which does not define it. That AttributeError prevented
+native-output and empty-profile mutations from reaching admission. Import the
+encoder from its actual statement-coverage fixture module; re-run both intended
+negative controls with the unchanged positive premise and production guards.
