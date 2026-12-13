@@ -21,7 +21,7 @@ before constructing row objects. Sources and manifests use original separate
 64KiB/16KiB/80KiB source-set limits. No cap expands a legacy receiver.
 
 All summary counters canonical unsigned uint32; functions-found1..65536,
-functions-hit<=found; line-found>=1,line-hit<=found; branch-found/hit exactly0.
+functions-hit<=found; line-found>=1,line-hit<=line-found; branch-found/hit exactly0.
 LF/LH count function-group sums, not unique physical DA rows: LF is bounded by
 functions-found * source physical lines (and uint32), never by physical lines
 alone. Keep a positive independently authored overlapping function-group
