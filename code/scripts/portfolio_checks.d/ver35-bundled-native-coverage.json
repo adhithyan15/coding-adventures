@@ -1,0 +1,6 @@
+{
+  "description": "VER35db owned isolated two-source statement LLVM measurement: exact input/profile/tool/staged-context binding, ten explicit positive paths, native refusal controls and independent normalized exports with distinct metrics; mapping/effect/origin/eligibility gaps retained.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_bundled_native_coverage.py"]
+  ]
+}

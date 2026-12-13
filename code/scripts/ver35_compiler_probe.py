@@ -107,6 +107,11 @@ PROFILES = CASES | {"installed-codec": ("/input/codec/src/lib.rs", "/out/codec.r
                         case: ("/input/unused-version-source", "/out/unused-version-artifact") for case in LLVM_VERSION_RUNS} | {
                         case: ("/input/definition-driver.rs", "/out/unused-coverage-artifact" if case in {"llvm-coverage-export", "llvm-coverage-lines"}
                                else "/out/merged.profdata") for case in LLVM_PROCESS_RUNS}
+BUNDLED_LLVM_MERGE = "llvm-profile-merge-statements"
+BUNDLED_LLVM_EXPORTS = frozenset(("llvm-bundled-coverage-export", "llvm-bundled-coverage-lines"))
+LLVM_PROCESS_RUNS |= {BUNDLED_LLVM_MERGE} | BUNDLED_LLVM_EXPORTS
+PROFILES |= {BUNDLED_LLVM_MERGE: ("/input/profiles/statement-categories-valid.profraw", "/out/merged.profdata")} | {
+    case: ("/input/producer-src/main.rs", "/out/unused-bundled-coverage-artifact") for case in BUNDLED_LLVM_EXPORTS}
 CALLEE_CONTEXT_RUNS = frozenset("callee-context-"+name for name in ("valid", "std", "core-alias", "self-alias", "unsupported", "type-error", "definition-budget"))
 CALLEE_CONTEXT_POSITIVES = frozenset("callee-context-"+name for name in ("valid", "std", "core-alias", "self-alias"))
 CALLEE_CONTEXT_INSTALLED_CASE = "callee-context-installed"
@@ -359,6 +364,15 @@ def _arguments(name, image, case, *, capture="standard"):
 
 
 def _profile_argv(case):
+    if case in BUNDLED_LLVM_EXPORTS:
+        option = "--summary-only" if case == "llvm-bundled-coverage-export" else "--skip-functions"
+        return ("/opt/coverage/bin/llvm-cov", "export", "--format=lcov", option,
+                "--instr-profile=/input/merged.profdata", "/input/bundled-definition-driver.coverage",
+                "/input/producer-src/main.rs", "/input/producer-src/statements.rs")
+    if case == BUNDLED_LLVM_MERGE:
+        names = ("valid", "std", "core-alias", "self-alias", "unsupported", "type-error", "definition-budget", "pointer", "sdk-copy", "intrinsic")
+        return ("/opt/coverage/bin/llvm-profdata", "merge", "--failure-mode=any", "--sparse", "--num-threads=1",
+                *("/input/profiles/statement-categories-"+name+".profraw" for name in names), "-o", "/out/merged.profdata")
     if case == INSTALLED_STATEMENT_CASE:
         return ("/opt/rust/bin/ver35-bundled-definition-driver", "statement-categories-installed")
     if case in STATEMENT_RUNS:
@@ -459,10 +473,11 @@ def _case(case, frame):
     if case in LLVM_VERSION_RUNS:
         valid = status == 0 and stdout == LLVM_VERSION and not stderr and not artifact
     elif case in LLVM_PROCESS_RUNS:
-        if case in {"llvm-profile-merge", "llvm-profile-merge-mir", "llvm-profile-merge-fixtures", "llvm-profile-merge-resolver", "llvm-profile-merge-callees"}:
+        if case in {"llvm-profile-merge", "llvm-profile-merge-mir", "llvm-profile-merge-fixtures", "llvm-profile-merge-resolver", "llvm-profile-merge-callees", BUNDLED_LLVM_MERGE}:
             valid = status == 0 and not stdout and not stderr and 0 < len(artifact) <= MAX_CAPTURE
-        elif case in {"llvm-coverage-export", "llvm-coverage-lines"}:
-            limit = 1024 if case == "llvm-coverage-export" else 256*1024
+        elif case in {"llvm-coverage-export", "llvm-coverage-lines"} | BUNDLED_LLVM_EXPORTS:
+            limit = {"llvm-coverage-export": 1024, "llvm-coverage-lines": 256*1024,
+                     "llvm-bundled-coverage-export": 2048, "llvm-bundled-coverage-lines": 512*1024}[case]
             valid = status == 0 and not stderr and not artifact and 0 < len(stdout) <= limit
         else:
             expected = LLVM_MISSING_REFUSAL if case == "llvm-profile-missing" else LLVM_MALFORMED_REFUSAL
