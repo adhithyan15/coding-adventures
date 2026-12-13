@@ -19,7 +19,7 @@ literal is a `u64`.
 2026-12-13: security review applied (F1–F5): the lane gate refuses by default
 and hardware is an explicit opt-in (9.1); a lowering node budget `max_lower_nodes`
 (8.4, 12); range checks before narrowing (4.2); edge behaviour of the provided
-backend methods (8.2); reserved names refused (3.6).
+backend methods (8.2); reserved names refused (3.6). 2026-12-13: security re-review applied (G1: one lowering depth counter across calls; W0813 detail strings; infallible constructors refuse on first fallible call; primitive preconditions documented; reserved names cover constructors and types).
 
 **Numbering note.** The design memo for this work asked for the identifier
 `VER04v`. That identifier was taken on `origin/main` by
@@ -296,8 +296,9 @@ document that declares `profile hardware`**. A pure v1 document may keep using
 them as its own model names, so no existing document changes meaning. A slice-3
 test pins this (a pure v1 document that names a model `extract` still checks).
 
-In a hardware document, a user **model** or **binding** (a `let`, a parameter or
-a quantifier binder) whose name is one of the five is refused with **W0810**
+In a hardware document, a user **model**, **binding** (a `let`, a parameter or
+a quantifier binder), **variant constructor**, or **record or variant type**
+whose name is one of the five is refused with **W0810**
 ("name reserved by the hardware profile"), with a span on the name. The parser's
 existing `DuplicateName` (`W0201`, `parser.rs:106`) does not apply: it fires on
 two declarations of one name, and the builtin forms are not declarations, so
@@ -389,7 +390,7 @@ The registry is VER04i section 2.6.1 ("Diagnostic codes"). This document adds:
 | `W0810` | parsing, checking | a construct the hardware profile does not admit (4.3) |
 | `W0811` | checking | a written width or static argument outside its range or not an integer literal (4.2) |
 | `W0812` | bit-blasting | not bit-blastable: the expression leaves the `Bool`/`Bits` fragment (8.4) |
-| `W0813` | bit-blasting | bit-blast budget exhausted (AND gates or input bits, section 12) |
+| `W0813` | bit-blasting | bit-blast budget exhausted (AND gates, input bits, lowering nodes or lowering depth, section 12) |
 
 `W0814` to `W0819` are **reserved** for #20811 (`machine` and `refines`) and are
 assigned by nothing in this document. The next specification that needs a code
@@ -657,7 +658,13 @@ error**: the provided methods return `Result<Self::V, BlastError>` (the
 primitives stay infallible, as in `BvDomain`). It is never a `debug_assert!`
 and never wrapping arithmetic, because both vanish or mislead in release. The
 lowering never triggers the error for a checked document; the error exists so a
-caller of the public trait cannot reach a panic.
+caller of the **provided methods** cannot reach a panic. The primitives keep
+`BvDomain`'s infallible signatures and document their preconditions instead:
+`slice` needs `lo <= hi < width`, and `constant` needs `1 <= width <= 16` and
+`value < 2^width`. On the `bit-blaster` backend a direct caller who breaks one
+reaches `bv::extract`'s `assert!` and panics. Source text cannot reach that
+panic, because the lowering validates every width, bound and count first (4.2),
+and the Panics row of 13.4 checks it.
 
 **The `bit-blaster` backend** (the implementation `blast_model` uses) overrides
 the provided methods with exactly the calls of the last column of 5.1, names
@@ -737,6 +744,17 @@ lowered**. A breach is **W0813**. Memoizing an inlined call by (model, argument
 identity) is a permitted optimisation; it does not replace the budget, because
 a hostile chain can vary the arguments.
 
+**Lowering depth.** The lowering keeps **one depth counter for the whole
+lowering**, the same way the evaluator keeps one (`codegen.rs:826-838`,
+`self.depth`). It is incremented on entering every node, including each call
+boundary and every node of an inlined body, and decremented on leaving; an
+inlined body is never lowered with a fresh counter. The counter is checked
+before the node is lowered, and a breach (depth over 64) is **W0813** with the
+detail "lowering depth". Without this, a straight chain of models that each
+call the next once would recurse once per model while visiting only a few nodes
+per model, staying far under `max_lower_nodes` until the native stack
+overflowed, which aborts the process and cannot be caught.
+
 Anything else is **W0812** and names the model and the construct. The evaluator
 runs the whole language; the bit-blaster runs this fragment. A model that
 evaluates but cannot be blasted is not an error in the evaluator: `to_nat` is the
@@ -771,7 +789,12 @@ layers:
 
    `check_warrant` and `Evaluator::new` read `file.profile` and refuse when it
    is `Hardware` (lanes `rust-check`, `rust-eval`), so a hardware `WarrantFile`
-   obtained any other way is still refused. The only callers of the `_hardware`
+   obtained any other way is still refused. `Evaluator::new` (`codegen.rs:672`)
+   and `Checker::new` (`checker.rs:622`) are infallible today and keep their
+   signatures: each records the refusal at construction, and its **first
+   fallible call** (`check()`, every `eval*`) returns W0809 before doing any
+   work. Slice 2 tests that no fallible call on such an object does anything
+   but return W0809. The only callers of the `_hardware`
    entries are `warrant-bitblast` and the hardware tests. A forgotten or future
    entry point therefore **refuses** rather than accepts. `refuse_in_lane(file,
    lane) -> Result<(), LaneRefusal>` (in `parser.rs`) is the one shared check
@@ -907,7 +930,7 @@ that is named, and is checked *before* the work it bounds.
 | `max_ands` (counted on `Aig::and_calls`, the work, not the node count) | `1 << 16` | `1 << 20` | the ceiling equals `ingot4-isa`'s `DEFAULT_MAX_ANDS` (`symbolic.rs:36`), so the Ingot-4 step fits |
 | `max_input_bits` | 64 | 160 | Ingot-4 at `W = 12` is 120 state bits plus 17 input bits = 137; 160 is 137 rounded up to a multiple of 32. The nibble ALU is 9. Ingot-8's ISA state is about 173 bits (ING01's register table: 56 + 4 + 14 + 98 + 1), so the 160 ceiling will have to be raised when Ingot-8 comes: a one-constant change |
 | `max_lower_nodes` (one unit per expression node visited, inlined bodies included, checked before each node) | 1,000,000 | 1,000,000 | equal to the evaluator's work budget (`CodegenLimits`, `codegen.rs:128`), so the circuit never accepts what the evaluator refuses; tightened to need: the largest legitimate model (Ingot-4's step) is orders of magnitude below it. Breach is W0813 |
-| lowering depth | 64 | 64 | equal to the evaluator's depth limit (`CodegenLimits`, `codegen.rs:128`): the circuit never accepts what the evaluator refuses |
+| lowering depth (one counter for the whole lowering, call boundaries and inlined bodies included, 8.4) | 64 | 64 | equal to the evaluator's depth limit (`CodegenLimits`, `codegen.rs:128`), which is also counted across calls: the circuit never accepts what the evaluator refuses. Breach is W0813 |
 | evaluator work | 1,000,000 | existing | `CodegenLimits`, unchanged |
 | bit-blast fan-in of a model call | inlined, counted in `max_ands` and `max_lower_nodes` | | models are non-recursive; `max_ands` alone does not bound wiring-only work (8.4) |
 
@@ -1035,20 +1058,30 @@ closure is what catches that.
   at `N = 16`.
 - **Resources:** nesting to the depth limit and one past it; an adder chain that
   crosses `max_ands`; input bits one past `max_input_bits`; and a
-  **wiring-only doubling chain**, about 30 levels, where each model calls the
-  one below it twice and contains no AND gate:
+  **wiring-only fan-out chain** of 10 levels, where each model calls the one
+  below it four times and contains no AND gate:
 
   ```text
-  model m0(x: Bits<8>) -> Bits<8> = x
-  model m1(x: Bits<8>) -> Bits<8> = extract<7,0>(concat(m0(x), m0(x)))
-  model m2(x: Bits<8>) -> Bits<8> = extract<7,0>(concat(m1(x), m1(x)))
-  ...                                   -- through m30
+  model m0(x: Bits<4>) -> Bits<4> = x
+  model m1(x: Bits<4>) -> Bits<4> =
+      extract<3,0>(concat(concat(m0(x), m0(x)), concat(m0(x), m0(x))))
+  ...                                   -- through m10, each calling the level below
   ```
 
-  (each level is pure wiring, so `max_ands` stays at 0 while the visited nodes reach `2^30`). It
-  must return **W0813** promptly: the test's time bound is the repository's
-  per-test limit of about 2 s, and a run that finishes only because memoization
-  is on must still hold with memoization disabled in the test build.
+  Each level adds at most 5 to the lowering depth (`extract`, two `concat`s,
+  the call, the body), so the whole chain stays under the depth limit of 64,
+  while the visited nodes grow by a factor of at least 4 per level and pass
+  `4^10 > 1,000,000`. Every level is pure wiring, so `max_ands` stays at 0. It
+  must return **W0813 with the detail "lowering nodes"**, and the test asserts
+  that detail, so the node budget and not the depth limit is what refused it.
+  The time bound is the repository's per-test limit of about 2 s, and the run
+  must still hold with memoization disabled in the test build. Slice 5 confirms
+  the per-level node and depth counts against the real lowering and adjusts
+  the level count if needed, keeping both properties (under depth 64, over the
+  node budget).
+- **Call depth:** a straight chain of 70 models, each calling the next exactly
+  once (`m_k(x) = m_{k-1}(x)`), must return **W0813 with the detail "lowering
+  depth"** and must not overflow the stack, in both debug and release builds.
 - **Panics:** the panics of `bit-blaster` (`bv.rs:79`, `:373`) and every
   breach of a `Backend` precondition (8.2) must be unreachable from any source
   text, through **both** the `bit-blaster` backend and a `WiringOnly` backend
@@ -1110,7 +1143,8 @@ including `n >= N` for each shift and `N = 1` for `sar` and `sext`.
 - no `match` over `TypeExpr`, `Type` or `EvalValue` in `warrant-grammar` has a
   wildcard arm (the audit of 9.1 layer 3 is recorded in the PR);
 - fixture `reserved-name-model.warrant`: a hardware document with a model named
-  `extract` (and another with a binding named `bits`) gives W0810 on the name;
+  `extract` (and others with a binding named `bits`, a variant constructor named
+  `zext` and a record type named `sext`) gives W0810 on the name;
   the same text without the profile still checks.
 
 ### Slice 3: checker (about 600 + 700)
