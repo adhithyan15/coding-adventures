@@ -134,3 +134,23 @@ test('pure admission rejects nontext source and missing evaluator functions befo
   assert.throws(() => validateNN59Warrant(model, null, () => {}), /parser and evaluator functions/);
   assert.throws(() => validateNN59Warrant(model, () => {}, null), /parser and evaluator functions/);
 });
+
+test('each admitted result position rejects identity/kind substitution through the real evaluator', async () => {
+  const { validateNN59Warrant } = await import('./warrant_admission.mjs');
+  const { parseWarrant, executeWarrantModule } = await import(compilerURL);
+  // Exhaust the finite admission positions, without substituting a fake
+  // evaluator for the actual algebra. These controls change only its results.
+  validateNN59Warrant(model, parseWarrant, executeWarrantModule);
+  for (let index = 0; index < 19; index += 1) {
+    for (const field of ['name', 'kind']) {
+      let calls = 0;
+      const altered = (...args) => {
+        calls += 1;
+        const results = executeWarrantModule(...args);
+        if (calls === 1) results[index][field] = 'unadmitted';
+        return results;
+      };
+      assert.throws(() => validateNN59Warrant(model, parseWarrant, altered), /identity\/kind differs/);
+    }
+  }
+});
