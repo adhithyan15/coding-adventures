@@ -130,6 +130,44 @@ The [declared-package adapter](ci/DECLARED_PACKAGE.md) reads those bytes into
 the standalone CAS through portable injected interfaces and finalizes a
 verified product record. See [`KILN08`](../../../specs/KILN08-verified-output-cas.md).
 
+`--receipt-version 2` selects the bounded
+[`KILN11`](../../../specs/KILN11-native-snapshot-receipts.md) fixture audit
+profile. Default and explicit version `1` retain their exact existing bytes.
+V2 associates a success receipt with held BUILD/source identities, staged
+runner/tool identities, actual initial file modes, ordered effective argv,
+cwd/configuration identities and original products transferred into testing.
+Raw source, argv, environment, configuration and absolute paths are not
+printed. The native application observes its owned bytes/handles; the internal
+portable `nativecapture` component validates and encodes bounded values.
+
+This opt-in profile allows at most 192 KiB of canonical snapshot metadata,
+256 KiB for the complete receipt and 16 MiB aggregate canonical plan/argv
+preimages. It counts before whole encoding and before native child entry;
+larger v1 inputs can refuse v2. Unsupported/repeated versions and missing or
+inconsistent capture facts refuse without a v1/output-adapter fallback.
+The current Python declared-package application continues requesting v1;
+adopting v2/products in that application requires a separate consumer contract.
+
+The snapshot SHA-256 is an audit byte identity, not an action key or proof of
+truth, authenticated execution, determinism, complete reads, reusable outputs
+or cache eligibility. Exact config/cwd identities bind random private paths
+for this run, with no path normalization. Initial modes are observed through
+creation descriptors because requested `0600` permissions can be reduced by
+umask. Later step mutations are not continuous snapshot observation. The
+strict hosted static-tool fixture is independently required as the exact
+`TestSandboxNativeBuildCheck/captured-static-tool` subtest; absence/skip fails
+the existing JSON gate. Local builtin execution or tool preparation alone
+does not qualify that hosted execution requirement.
+
+The hosted sandbox job retains its complete Go test JSON stream for seven
+days as `kiln-native-capture-<OS>-<run>-<attempt>`, even on failure; a missing
+stream fails evidence retention. Review that stream for the exact subtest's
+passing outcome, absence of skips and `KILN11_CAPTURE_VERIFIED` marker. The
+marker reports the fixture's independent checks using facts held in memory;
+the archive does not supply complete raw config/cwd/argv preimages for external
+identity reconstruction. Events can include fixture diagnostics on failure;
+retention adds no separate raw-strace, configuration, source or product files.
+
 The separate [compiler contract experiment](ci/COMPILER_CONTRACT.md) examines
 one fixed Go provider/consumer pair. It compares complete compiler-facing
 archives and consumer context, conditionally avoids a second consumer compile,

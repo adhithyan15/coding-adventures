@@ -1,0 +1,45 @@
+[package]
+name = "play-3d"
+version = "0.1.0"
+edition = "2021"
+description = "Playable Shell 3: unified deterministic 3D host for Labyrinth 3D (2.5D/3D) and 6-DOF Flight Simulator across headless, ASCII, and native window modes"
+license = "MIT"
+
+[workspace]
+
+[lib]
+name = "play_3d"
+path = "src/lib.rs"
+
+[[bin]]
+name = "play-3d"
+path = "src/main.rs"
+
+[[bin]]
+name = "play-labyrinth3d"
+path = "src/bin/play_labyrinth3d.rs"
+
+[[bin]]
+name = "play-flight-sim"
+path = "src/bin/play_flight_sim.rs"
+
+[dependencies]
+cockpit-hud-paint = { path = "../../../packages/rust/cockpit-hud-paint" }
+game-clock = { path = "../../../packages/rust/game-clock" }
+game-flight-sim = { path = "../../../packages/rust/game-flight-sim" }
+game-labyrinth3d = { path = "../../../packages/rust/game-labyrinth3d" }
+math3d = { path = "../../../packages/rust/math3d" }
+paint-instructions = { path = "../../../packages/rust/paint-instructions" }
+paint-vm-ascii = { path = "../../../packages/rust/paint-vm-ascii" }
+pixel-container = { path = "../../../packages/rust/pixel-container" }
+raster3d-soft = { path = "../../../packages/rust/raster3d-soft" }
+render3d-gpu-bridge = { path = "../../../packages/rust/render3d-gpu-bridge", default-features = false }
+terrain-lod = { path = "../../../packages/rust/terrain-lod" }
+window-cadence-input = { path = "../../../packages/rust/window-cadence-input" }
+window-core = { path = "../../../packages/rust/window-core" }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+window-win32 = { path = "../../../packages/rust/window-win32" }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+window-appkit = { path = "../../../packages/rust/window-appkit" }
