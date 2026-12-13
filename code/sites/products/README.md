@@ -276,6 +276,16 @@ commit, so the product mapping appears once this site is on main. A build with
 neither file succeeds and says so on the page. Tests use fixtures
 (`activity.test.ts`, `code/scripts/tests/test_portfolio_activity.py`).
 
+The full feed at `/factory/now-building/` has a fixed size, whatever the window
+holds. `now-building-budget.ts` sets the limits: the 10 most active product
+lines, the 8 newest changes in each, 3 product and 3 spec links per change,
+titles clipped to 120 characters (each row links to the full text), and a byte
+budget per list that drops the oldest rows first. `now-building-size.test.ts`
+renders the page from hostile input (400-character titles of `&`, the largest
+PR numbers, hundreds of rows) and checks it stays under `NOW_BUILDING_MAX_BYTES`
+(44 KiB); the blog's web-quality ceiling for the page (48 KiB) is checked to sit
+just above that bound.
+
 ## Forme stress test (PF-021)
 
 The docs sites double as a stress test of Forme. Numbers below were measured on

@@ -6220,6 +6220,37 @@ name = "daw-mixer"
 version = "0.1.0"
 
 [[package]]
+name = "daw-studio-engine"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "daw-envelope-lfo",
+ "daw-eq-dynamics",
+ "daw-mixer",
+ "daw-time-fx",
+ "daw-timeline",
+ "indian-music-theory",
+ "indian-percussion",
+ "indian-plucked-drone",
+ "indian-wind-bowed-reed",
+ "midi-core",
+ "pcm-audio",
+ "synth-fm-wavetable",
+ "synth-physical-granular",
+ "synth-subtractive",
+]
+
+[[package]]
+name = "daw-studio-ffi"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+ "daw-studio-engine",
+ "pcm-audio",
+]
+
+[[package]]
 name = "daw-time-fx"
 version = "0.1.0"
 
@@ -7764,6 +7795,16 @@ dependencies = [
  "gate-netlist-format",
  "hardware-vm",
  "hnl-builder",
+]
+
+[[package]]
+name = "hnl-verilog"
+version = "0.1.0"
+dependencies = [
+ "coding-adventures-verilog-parser",
+ "hnl-flat",
+ "ingot4-netlist",
+ "parser",
 ]
 
 [[package]]
@@ -13024,6 +13065,18 @@ dependencies = [
  "logic-gates",
  "oscillator",
  "pcm-audio",
+]
+
+[[package]]
+name = "sim-gameboy-ppu"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "palette-indexed",
+ "pixel-container",
+ "z80-simulator",
 ]
 
 [[package]]

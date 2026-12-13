@@ -17,6 +17,8 @@ skip:
 
 NEWLINE           = /\r?\n/
 SEMICOLON         = ";"
+ACCESSIBILITY_TITLE = /accTitle[ \t]*:[^\r\n]*/
+ACCESSIBILITY_DESCRIPTION = /accDescr[ \t]*:[^\r\n]*/
 ARROW             = "-->"
 LINE              = "---"
 EDGE_LABEL        = /\|[^|\r\n]+\|/

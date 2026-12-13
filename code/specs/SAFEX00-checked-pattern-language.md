@@ -283,7 +283,7 @@ claim.
 |---|---|---|
 | Source size | UTF-8 pattern-source bytes, checked before parsing | `PatternTooLarge` |
 | Parse work | Parser transitions, AST nodes, and nesting depth; each is independently counted before visiting or allocation | `ParseStepLimit`, `AstNodeLimit`, or `NestingLimit` |
-| Compiler work | AST visits and emitted instructions; charged before each operation/allocation | `CompileLimit` |
+| Compiler work | AST visits, expanded copies, emitted instructions, and the checked-only emitted-program validation scan; charged in advance before emission | `CompileLimit` |
 | Repetition width | Mandatory minimum and finite maximum numeric bounds, checked before expansion | `RepetitionLimit` |
 | Compiled program memory | Actual or conservative bytes for instructions, class ranges/predicates, capture metadata, and owned tables; checked before growth | `ProgramMemoryLimit` |
 | Input admission/decoding | Input bytes checked before decoding/materializing; decode steps charged before reading scalars. The borrowed `&str` boolean profile owns zero decoded bytes; any future materializing profile charges decoded bytes before allocation | `InputLimit` or `DecodeLimit` |
@@ -304,6 +304,13 @@ included in `max_vm_workspace_bytes`. Any future operation that materializes
 decoded input must enforce `max_decoded_bytes` before allocation. Match work
 includes epsilon closure, failed candidate starts, range comparisons, and
 predicate evaluations.
+
+For the first checked Rust implementation, emitted-program validation is part
+of `max_compile_steps`, not a separate budget. It scans the compiler's private
+output before constructing a checked pattern and charges one unit per emitted
+instruction, per explicit class-range entry in that output, and one fixed
+header unit. See [SAFEX18](SAFEX18-rust-emitted-program-validation.md).
+
 Capture-slot, aggregate-iteration, match-count, and output budgets become
 mandatory before captures, iterators, or replacement are admitted to the
 bounded profile. The memory account includes peak live match state, not only
@@ -319,6 +326,7 @@ The API distinguishes at least:
 - `PatternTooLarge`, `ParseStepLimit`, `AstNodeLimit`, `NestingLimit`,
   `RepetitionLimit`, `CompileLimit`, `ProgramMemoryLimit`;
 - `InputLimit`, `DecodeLimit`, `WorkspaceLimit`;
+- `CompilerInvariant` (`SFX-INT-001`) for invalid checked compiler output;
 - `MatchLimit` / `MatchStateLimit` / `IterationLimit` / `OutputLimit`;
 - invalid input encoding or invalid replacement reference, where applicable.
 

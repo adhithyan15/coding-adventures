@@ -110,6 +110,14 @@ pub struct TypeEnv {
     /// Populated by `register_fn_refinements` during Pass 1.
     pub fn_param_refinements: HashMap<String, Vec<Option<RefinedType>>>,
 
+    /// Declared parameter base kinds for same-program top-level functions.
+    ///
+    /// Each vector has one slot per formal. `None` means the parameter is
+    /// unannotated; `Some(Any)` is an explicit gradual opt-out. Refined
+    /// annotations are retained here as `RefinedInt`, while the call checker
+    /// leaves their proof obligation to `fn_param_refinements`.
+    pub fn_param_kinds: HashMap<String, Vec<Option<TwigKind>>>,
+
     /// Every name the program itself defines at the top level (#18438):
     /// `(define …)`, record / union constructors, predicates and accessors,
     /// and definitions imported from other modules.
@@ -276,6 +284,7 @@ impl TypeEnv {
         // compiler generates, so it does not shadow a builtin: after
         // `(union not (A) (B))`, `(not …)` still runs the builtin `not` and
         // must still narrow.  Hence `globals` only, not `define_global`.
+        self.clear_fn_contracts(&u.name);
         self.globals
             .insert(u.name.clone(), TwigKind::Union(u.name.clone()));
         // Expose each variant constructor + generated symbols.
@@ -312,8 +321,17 @@ impl TypeEnv {
     }
 
     fn define_global(&mut self, name: String, kind: TwigKind) {
+        self.clear_fn_contracts(&name);
         self.user_defined.insert(name.clone());
         self.globals.insert(name, kind);
+    }
+
+    /// A parameter contract belongs to the declaration currently occupying a
+    /// global name. Any replacement, including a generated record/union
+    /// symbol, invalidates both direct-call and refinement metadata.
+    fn clear_fn_contracts(&mut self, name: &str) {
+        self.fn_param_kinds.remove(name);
+        self.fn_param_refinements.remove(name);
     }
 
     /// Does the top-level name `name` still mean the builtin `name`?
@@ -348,8 +366,8 @@ impl TypeEnv {
     /// The `refinements` slice has one entry per parameter — `None` for
     /// parameters that carry no refinement predicate.
     ///
-    /// This method is a no-op (does not store anything) when every entry is
-    /// `None`, since there's nothing for the call-site checker to verify.
+    /// When every entry is `None`, any older same-named contract is removed;
+    /// pass 1's final declaration owns the metadata used by pass 2.
     pub fn register_fn_refinements(
         &mut self,
         fn_name: String,
@@ -358,6 +376,22 @@ impl TypeEnv {
         // Only store the entry when at least one parameter has a refinement.
         if refinements.iter().any(|r| r.is_some()) {
             self.fn_param_refinements.insert(fn_name, refinements);
+        } else {
+            self.fn_param_refinements.remove(&fn_name);
+        }
+    }
+
+    /// Replace a top-level function's parameter-kind contract, or remove it
+    /// when a later definition with the same name is not a lambda.
+    pub fn register_fn_param_kinds(
+        &mut self,
+        fn_name: String,
+        param_kinds: Option<Vec<Option<TwigKind>>>,
+    ) {
+        if let Some(kinds) = param_kinds {
+            self.fn_param_kinds.insert(fn_name, kinds);
+        } else {
+            self.fn_param_kinds.remove(&fn_name);
         }
     }
 }

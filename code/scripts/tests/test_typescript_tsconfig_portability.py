@@ -504,7 +504,8 @@ console.log(prose, nested);
         # +1: mermaid-diagram-image is a compiled package extending the shared
         # config (it sets its own rootDir/outDir, so the inherited counts hold).
         # +1: forme-style-lattice (FM04 9.7) is another such package.
-        self.assertEqual(summary.total_projects, 545)
+        # +1: daw-studio-web is a standalone DAW07 studio session & browser host package.
+        self.assertEqual(summary.total_projects, 546)
         self.assertEqual(summary.shared_projects, 311)
         self.assertEqual(summary.inherited_root_dir, 139)
         self.assertEqual(summary.inherited_out_dir, 142)
@@ -555,8 +556,9 @@ console.log(prose, nested);
         # migrating off vitest onto @coding-adventures/test-bootstrap.
         # +1: TypeScript microbenchmark is an isolated standalone emitter.
         # +1: aes-modes is an isolated standalone emitter (`outDir: ./dist`).
-        self.assertEqual(summary.standalone_emit_projects, 201)
-        self.assertEqual(summary.isolated_standalone_projects, 201)
+        # +1: daw-studio-web is an isolated standalone emitter (`outDir: dist`).
+        self.assertEqual(summary.standalone_emit_projects, 202)
+        self.assertEqual(summary.isolated_standalone_projects, 202)
         self.assertEqual(summary.unbounded_root_projects, 0)
         self.assertEqual(summary.outside_root_inputs, 0)
         # 94: +1 for script-ductus. Nothing the package SHIPS touches a Node
@@ -749,7 +751,8 @@ console.log(prose, nested);
         # +1: board-vm-client locks its shared TypeScript compiler.
         # +1: mermaid-diagram-image locks its own TypeScript compiler.
         # +1: forme-style-lattice (FM04 9.7) locks its compiler and test graph.
-        self.assertEqual(summary.locked_compilers, 557)
+        # +1: daw-studio-web locks its standalone compiler and test-bootstrap graph.
+        self.assertEqual(summary.locked_compilers, 558)
 
 
 if __name__ == "__main__":

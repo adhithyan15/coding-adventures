@@ -1,0 +1,1 @@
+- Refuse Mermaid fences over the 64 KiB UTF-8 source limit before hashing, cache lookup or converter execution; oversized strings are rejected before creating encoded copies.
