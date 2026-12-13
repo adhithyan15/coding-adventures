@@ -439,8 +439,9 @@ Training receives only the validated train partition. Its API has no
 validation/test argument, and the fixed run has no early stopping, metric-based
 checkpoint selection, hyperparameter search, or feedback from held-out rows.
 After the fixed schedule completes and the model state is frozen, a separate
-evaluation call may use validation rows and then test rows. Evaluation uses
-the NN58 stateful inference route and cannot mutate the training state.
+evaluation call may use validation rows and then test rows. It uses the
+frozen-parameter forward bridge described below; it cannot execute training
+updates or mutate the restored training state.
 
 Report mean squared error and threshold accuracy for the model and the
 train-only baseline on train, validation, and test, along with the confusion
@@ -601,12 +602,72 @@ reproducibility claim. The application, not NN58's caller-supplied cursor,
 checks that each actual row is selected from the declared dataset order.
 
 The offline inference bundle contains only the admitted graph description,
-the verified model identity, and an owned data-only parameter snapshot. The
-consumer recompiles the admitted graph with NN58 and restores the matching
-parameters; it does not deserialize code or use the training scheduler. Its
-predictions are compared with the NN58 stateful inference route before any
-public distribution. It requires only this repository's Python packages and
-does not claim browser inference.
+the original NN58 training-model identity, and an owned data-only parameter
+snapshot. In reviewed NN58 source revision
+`5fe8286165694c21d048aae9c7c21fc9a97852c9`, there is no stateful inference
+entry point. `run_neural_bytecode_forward(module, inputs)` is the existing
+public forward API, and it rejects modules with `training_version` set. NN59
+therefore keeps stateful training and frozen-parameter forward inference as
+distinct operations; this contract adds no NN58 API.
+
+Before inference, the application validates the exact original graph bytes,
+compiles that admitted graph with `compile_neural_graph_to_training_bytecode`,
+and restores `vm-state.json` with `restore_neural_training_state`. It requires
+the restored state model ID to equal the original training module's compiler
+model ID, parameter bindings in role order `(w, weight)` then `(b, bias)`, a
+restored parameter map with exactly the IDs `weight` and `bias`, finite
+binary64 parameter values, zero gradient buffers, and terminal cursor 400. These checks
+bind the snapshot to the original graph and run metadata before projection.
+The original model ID remains provenance for the training graph only; it must
+never be assigned to or claimed as the identity of the projected forward
+module.
+
+The inference bridge builds a fresh graph copy with the exact admitted four
+node IDs and three edge endpoints. It copies the validated input, constant,
+weighted-sum and output node descriptions; creates projection-only edge IDs
+`00-weight`, `01-bias`, and `02-output` in that order; sets the `x -> affine`
+and `one -> affine` weights from validated parameter ID/role lookups; omits
+`nn.trainable` and `nn.param` from those copied edges; and retains the
+`affine -> y` unit edge. The fixed edge-ID order places the weight term before
+the bias term in the existing forward compiler. The original training
+snapshot stores its parameter map in sorted ID order (`bias`, `weight`), which
+differs from the binding role order (`w`, `b`); the bridge must use explicit
+`parameters["weight"]` and `parameters["bias"]` lookups, never zip map values
+with graph edges. It does not change the original graph or training state.
+The copied graph compiles through the existing
+`compile_neural_graph_to_bytecode` API to an eight-instruction forward-only
+`CANN` version-0 module (`training_version is None`, `model_id is None`) with
+the observed opcode sequence `LOAD_CONST`, `LOAD_INPUT`, `LOAD_EDGE_WEIGHT`,
+`MUL`, `LOAD_EDGE_WEIGHT`, `MUL`, `ADD`, `STORE_OUTPUT`. It is executed by
+`run_neural_bytecode_forward`. The original 18-instruction training
+module/model ID remain training provenance and are never relabeled as the
+projected module identity. The bridge never computes `w*x+b` in host code,
+deserializes bytecode, invokes the training step on validation/test rows, or
+runs an optimizer.
+
+The existing forward executor has permissive input semantics, no complete
+module validator, and no NN58 finite-intermediate checks. The app accepts no
+caller-supplied bytecode: it constructs the fixed projection only from the
+validated graph and snapshot. It converts each schema-bounded integer input to
+an exact Python `float`, verifies the value is finite, and requires the forward
+module to be forward-only before VM execution. Before writing a result it
+requires the output to be an exact `dict` with only key `y`, an exact Python
+`float` value, and a finite score; non-finite output fails without publishing
+a successful inference result. The training snapshot's serialized bytes and
+values remain unchanged.
+Tests instrument the actual NN58 forward function, assert projected edge
+weights equal the restored parameters and original graph/state bytes remain
+unchanged, and compare the VM output with an independent exact Fraction
+oracle. A test-only owned state with `weight=2`, `bias=1` must return `7` for `x=3`
+and `-5` for `x=-3`; for `x=3`, swapped bindings return `5`, stale zero
+initialization returns `0`, and a missing bias term returns `6`. A wrong-projection-weight mutant must be
+rejected by that oracle. The compiled forward `ADD` reduces a list with Python `sum`, while the training
+VM uses a direct two-operand addition; score parity is checked within a fixed
+local numeric tolerance, not bitwise across those routes;
+this is not a universal bitwise cross-route guarantee. These checks establish
+route use and numeric agreement for this fixture, not source binding or a
+general inference proof. It requires only this repository's Python packages
+and does not claim browser inference.
 
 ### Artifact write failure and no-overwrite behavior
 
@@ -717,7 +778,9 @@ The application package must provide:
   train/validation/test disjointness;
 - a saved-checkpoint fresh-process continuation test at step 137, including
   comparison of captured prefix VM returns with checkpoint accumulators, plus
-  exact offline inference parity;
+  exact offline inference parity using the existing forward-only NN58 VM route,
+  with captured step137/138 calls and stored-prefix accumulators checked against
+  actual training-call returns;
 - malformed, tampered, oversized, wrong-identity, wrong-cursor/order,
   missing/extra/reordered prefix epochs, inconsistent prefix or partial
   counts/sums, cursor-to-prefix mismatch, duplicate-row, leakage,
@@ -738,6 +801,13 @@ The application package must provide:
   derivative/update and is rejected by an independent numerical oracle. This
   is test instrumentation against executable behavior, not a forged-trace
   attestation or source-binding claim;
+- offline inference tests that instrument both `compile_neural_graph_to_bytecode`
+  and `run_neural_bytecode_forward`; require an eight-instruction CANN version-0
+  module with `training_version` and `model_id` null, restored-parameter edge
+  values, and immutable training-state bytes; compare VM outputs to the
+  independent Fraction oracle; require seam outputs 7/5/0/6 for
+  correct/swapped/stale/missing-bias states; verify original graph/state
+  immutability; and detect a wrong projected-weight mutant;
 - a static assertion that the exact compiled instruction trace serializes to
   4,439 bytes under the specified local serializer, plus an 8,192-byte
   pre-publication cap check and one-over-limit rejection;
@@ -753,7 +823,10 @@ checkpoint/inference envelope restore, and logical artifact-name validation.
 Negative controls exercise these boundaries. The explicit 32 KiB checkpoint
 and 16 KiB inference-bundle limits are local parser resource bounds; they do
 not establish CWE-400 resource-exhaustion safety or class-wide absence. Hash checks establish only
-the checked bytes' digest consistency. Warrant validates only its bounded
+the checked bytes' digest consistency. The copied forward-graph route does not
+prove source binding; it combines strict fixture/state validation, execution
+through the existing forward interpreter, and independent numeric oracles.
+Warrant validates only its bounded
 integer model, not Python behavior, VM source binding, binary64 arithmetic,
 security classes, or the actual training run. Property/fuzz budgets do not
 prove all possible inputs safe. No SAT, source-proof, signature, general
