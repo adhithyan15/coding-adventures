@@ -22,3 +22,7 @@ and apply its import formatting before the next validation stage.
 The42-peer capture fixture copied imports from a neighboring test before
 adding its callee helpers. Ruff caught their ordering immediately; apply the
 import sort before running the new fixture suite and measuring coverage.
+
+Renaming the copied native measurement module from resolver to callee also
+changes import ordering relative to the LLVM probe. Run the same import sort
+before focused tests; renamed aliases do not preserve the old sorted block.

@@ -1,0 +1,6 @@
+{
+  "description": "VER35cm42 owned current-source native profiles: fixed literal merge paths/negative controls and independent exports in isolated LLVM roots, strict source/native/tool/library/profile/aggregate/summary context, explicit separate function/file units and unresolved mapping/production/effect/eligibility limits.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_callee_coverage_probe.py"]
+  ]
+}
