@@ -330,6 +330,25 @@ class TestEmbedding:
             with raises(IndexError):
                 embed(Tensor([value], (1,)))
 
+    def _assert_huge_id_has_bounded_range_error(self, value):
+        # A 5001-digit integer exceeds Python's default decimal-format guard.
+        # The public lookup must reject it without formatting the whole ID.
+        embed = tf.keras.layers.Embedding(4, 2)
+        try:
+            embed(Tensor([value], (1,)))
+        except IndexError as exc:
+            message = str(exc)
+            assert "out of range" in message
+            assert len(message) <= 80
+        else:
+            raise AssertionError("Huge exact integer index was accepted")
+
+    def test_positive_5001_digit_index_has_bounded_range_error(self):
+        self._assert_huge_id_has_bounded_range_error(10**5000)
+
+    def test_negative_5001_digit_index_has_bounded_range_error(self):
+        self._assert_huge_id_has_bounded_range_error(-(10**5000))
+
     def test_constructor_requires_positive_non_boolean_integers(self):
         for dimensions in (
             (True, 2),
