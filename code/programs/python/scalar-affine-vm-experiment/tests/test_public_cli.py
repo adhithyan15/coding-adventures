@@ -94,18 +94,37 @@ def _environment() -> dict[str, str]:
     return env
 
 
-def _fraction_state(steps: int) -> tuple[Fraction, Fraction]:
+def _fraction_steps(steps: int) -> list[dict[str, object]]:
+    """Expose the existing fixed rational oracle; never call the VM for truth.
+
+    This is a teaching-task oracle for observed records, not a trainer API.
+    Keeping the exact rational pre/post states makes a wrong loss, prediction or
+    update independently visible even when a final classification still passes.
+    """
     weight = Fraction(0)
     bias = Fraction(0)
     learning_rate = Fraction(1, 100)
+    result = []
     for step in range(steps):
         x_raw, target_raw = STEP_ORDER[step % len(STEP_ORDER)]
         x, target = Fraction(x_raw), Fraction(target_raw)
-        residual = weight * x + bias - target
+        before = {"weight": weight, "bias": bias}
+        prediction = weight * x + bias
+        residual = prediction - target
         derivative = 2 * residual
         weight -= learning_rate * derivative * x
         bias -= learning_rate * derivative
-    return weight, bias
+        result.append({"prediction": prediction, "loss": residual * residual,
+                       "before_parameters": before,
+                       "after_parameters": {"weight": weight, "bias": bias}})
+    return result
+
+
+def _fraction_state(steps: int) -> tuple[Fraction, Fraction]:
+    if steps == 0:
+        return Fraction(0), Fraction(0)
+    final = _fraction_steps(steps)[-1]["after_parameters"]
+    return final["weight"], final["bias"]
 
 
 def _metrics(weight: Fraction, bias: Fraction, rows: tuple[tuple[float, float], ...]) -> dict[str, float | int]:

@@ -170,3 +170,224 @@ def run_local_command_check(plan_raw, payloads, *, execute):
             "payloads": expected_files,
         }
     )
+
+
+# The second unit validates one fixed experiment's observed transitions. It
+# neither advances a VM nor manufactures its output: the exclusive collaborator
+# returns the bytes actually read by its application-side controller. That
+# controller remains trusted; these comparisons are not execution attestation.
+OUTPUT_IDS = ("full", "checkpoint", "prefix", "resume", "infer")
+INSTRUMENT_PATH = "code/programs/python/scalar-affine-vm-experiment/tests/instrumented_cli.py"
+OUTPUT_PLAN_KEYS = ("format", "mode", "source_revision", "source_files", "tool", "context", "inputs", "test_origins", "commands")
+OUTPUT_COMMAND_KEYS = ("command_id", "argv", "cwd_id", "returncode", "stdout", "stderr", "steps", "compilations", "forwards")
+
+
+def _output_parse(raw, cap):
+    """Bound this selected CLI capsule without widening lifecycle JSON limits."""
+    import json
+
+    from .lifecycle import _float_token, _int_token, _reject_constant, _unique_object
+
+    _need(type(raw) is bytes and 0 < len(raw) <= cap, "output JSON byte/type cap")
+    try:
+        text = raw.decode("utf-8", errors="strict")
+        depth = 0
+        string = escaped = False
+        for char in text:
+            if string:
+                if escaped:
+                    escaped = False
+                elif char == "\\":
+                    escaped = True
+                elif char == '"':
+                    string = False
+            elif char == '"':
+                string = True
+            elif char in "[{":
+                depth += 1
+                _need(depth <= 8, "output JSON nesting cap")
+            elif char in "]}":
+                depth -= 1
+                _need(depth >= 0, "output JSON nesting")
+        _need(depth == 0 and not string, "output JSON structure")
+        value = json.loads(text, object_pairs_hook=_unique_object, parse_float=_float_token,
+                           parse_int=_int_token, parse_constant=_reject_constant)
+        def shape(item, level=1):
+            _need(level <= 8, "output JSON shape depth")
+            if type(item) is str:
+                _need(len(item.encode("utf-8")) <= 4096, "output JSON string cap")
+            elif type(item) is list:
+                for child in item:
+                    shape(child, level + 1)
+            elif type(item) is dict:
+                _need(len(item) <= 32 and all(len(k.encode()) <= 128 for k in item), "output JSON object cap")
+                for child in item.values():
+                    shape(child, level + 1)
+        shape(value)
+        _need(compact_bytes(value) == raw, "output noncanonical JSON")
+        return value
+    except (UnicodeError, ValueError, RecursionError) as exc:
+        raise ContractError("output JSON: " + str(exc)) from exc
+
+
+def _output_commands(rows):
+    _need(type(rows) is list and len(rows) == 5, "five lifecycle commands required")
+    for row, name in zip(rows, OUTPUT_IDS, strict=True):
+        _record(row, ("command_id", "argv", "cwd_id"))
+        _need(row["command_id"] == name and row["cwd_id"] == "nn59-root", "lifecycle command/cwd")
+        argv = row["argv"]
+        _need(type(argv) is list and 1 <= len(argv) <= 32, "lifecycle argv count")
+        _need(all(type(v) is str and 0 < len(v.encode("utf-8")) <= 4096 for v in argv), "lifecycle argv token")
+        _need(len(compact_bytes(row)) <= 8192, "lifecycle command cap")
+
+
+def _output_context(plan):
+    from .lifecycle import validate_context
+
+    context = validate_context(compact_bytes(plan["context"]))
+    _need(context["source_revision"] == plan["source_revision"], "planned context revision")
+    _need(context["run_id"] == "full-run" and context["runtime"] == "Python " + plan["tool"]["version"], "planned context runtime/run")
+    sources = {r["path"]: r["sha256"] for r in plan["source_files"]}
+    _need(all(sources.get(r["path"]) == r["sha256"] for r in context["source_files"]), "planned context sources")
+    expected = [{"test_id": TESTS[0], "path": TEST_PATH, "sha256": sources.get(TEST_PATH)},
+                {"test_id": "nn59-instrumented-cli", "path": INSTRUMENT_PATH, "sha256": sources.get(INSTRUMENT_PATH)}]
+    _need(all(r["sha256"] is not None for r in expected), "missing output test sources")
+    _origins(plan["test_origins"], expected)
+    return context
+
+
+def _near(actual, expected, label):
+    import math
+
+    _need(type(actual) is float and math.isfinite(actual) and math.isfinite(expected)
+          and math.isclose(actual, expected, rel_tol=0.0, abs_tol=1e-12), label)
+
+
+def _output_steps(rows, start, stop, sequence, initial, label):
+    from .lifecycle import TRAIN_ROWS
+
+    _need(type(rows) is list and len(rows) == stop - start, label + " call count")
+    previous = initial
+    for index, row in enumerate(rows, start):
+        _record(row, ("sequence_id", "sample_index", "x", "target", "prediction", "loss", "before_next_sample_index", "before_parameters", "after_next_sample_index", "after_parameters"))
+        _, x, target = TRAIN_ROWS[index % 4]
+        _need(type(row["sample_index"]) is int and row["sample_index"] == index
+              and row["sequence_id"] == sequence, label + " cursor/sequence")
+        _need(type(row["before_next_sample_index"]) is int and row["before_next_sample_index"] == index
+              and type(row["after_next_sample_index"]) is int and row["after_next_sample_index"] == index + 1, label + " transition cursor")
+        _need(type(row["x"]) is float and row["x"] == x and type(row["target"]) is float and row["target"] == target, label + " input/target")
+        for key in ("before_parameters", "after_parameters"):
+            _need(type(row[key]) is dict and set(row[key]) == {"weight", "bias"}, label + " parameter keys")
+        before, after = row["before_parameters"], row["after_parameters"]
+        for key in ("weight", "bias"):
+            _near(before[key], previous[key], label + " before_parameters." + key)
+        prediction = before["weight"] * x + before["bias"]
+        residual = prediction - target
+        _near(row["prediction"], prediction, label + " prediction")
+        _near(row["loss"], residual * residual, label + " loss")
+        _near(after["weight"], before["weight"] - 0.01 * 2 * residual * x, label + " after_parameters.weight")
+        _near(after["bias"], before["bias"] - 0.01 * 2 * residual, label + " after_parameters.bias")
+        previous = after
+    return previous
+
+
+def _output_run(files, context, inputs):
+    from .lifecycle import EXECUTOR_ID, RunInputs, TrainingRun, compact_bytes
+    from .release_descriptor import _crosslinks, _files
+
+    inventory = _files(files)
+    _crosslinks(files, context["source_revision"], context["run_id"])
+    receipt = parse_json_bytes(files["run_receipt.json"], 32768)
+    _need(receipt["context"] == context, "captured context differs from plan")
+    actual_inputs = [{"name": n, "bytes": len(files[n]), "sha256": _digest(files[n])} for n in sorted(("dataset.jsonl", "run-config.json", "graph.json"))]
+    _need(actual_inputs == inputs, "captured input bytes differ from plan")
+    run = TrainingRun(RunInputs(files["dataset.jsonl"], files["run-config.json"], files["graph.json"], compact_bytes(context)), files["resume-checkpoint.json"])
+    _need(run.state.next_sample_index == 400 and files["vm-state.json"] == parse_json_bytes(files["resume-checkpoint.json"], 32768)["state_snapshot_utf8"].encode(), "final checkpoint/state binding")
+    _need(files["instruction-trace.json"] == run.trace_raw, "compiled instruction trace")
+    sources = {r["path"]: r["sha256"] for r in context["source_files"]}
+    _need(receipt["model_id"] == run.module.model_id and receipt["sequence_id"] == run.sequence_id
+          and receipt["parameter_ids"] == [b.parameter_id for b in run.module.parameter_bindings], "receipt model/sequence")
+    _need(receipt["vm_executor_id"] == EXECUTOR_ID and receipt["vm_executor_source_sha256"] == sources["code/packages/python/neural-graph-vm/src/neural_graph_vm/__init__.py"]
+          and receipt["generator_source_sha256"] == sources["code/datasets/scalar-threshold-v1/generate.py"], "receipt source/executor")
+    _need(all(type(receipt[k]) is int and receipt[k] == v for k, v in (("epochs", 100), ("training_steps", 400), ("next_step", 400), ("instruction_count", 18)))
+          and receipt["schedule_version"] == "train-order-v1", "receipt schedule")
+    return run, receipt, inventory
+
+
+def run_local_producer_output_check(plan_raw, *, capture):
+    """Bind ONE supplied actual-output capture, retaining strict LOCAL limits.
+
+    Plan identities come from an independent controller; callback data cannot
+    authenticate that controller or its processes. No native service is acquired.
+    This fixed arithmetic observer is not a new training implementation.
+    """
+    from .lifecycle import RunInputs, TrainingRun, infer
+    from .release_descriptor import _files
+
+    plan = _record(_output_parse(plan_raw, 65536), OUTPUT_PLAN_KEYS)
+    _need(plan["format"] == "NN59-local-output-plan-v1" and plan["mode"] == "LOCAL_DEVELOPMENT", "output mode/format")
+    revision = plan["source_revision"]
+    _need(type(revision) is str and re.fullmatch(r"[0-9a-f]{40}", revision) is not None and revision != "0" * 40, "output zero/invalid source")
+    _sources(plan["source_files"])
+    _tool(plan["tool"])
+    context = _output_context(plan)
+    _output_commands(plan["commands"])
+    _need(type(plan["inputs"]) is list and len(plan["inputs"]) == 3, "three input identities")
+    for row, name in zip(plan["inputs"], sorted(("dataset.jsonl", "run-config.json", "graph.json")), strict=True):
+        _record(row, ("name", "bytes", "sha256"))
+        _need(row["name"] == name and type(row["bytes"]) is int and 0 < row["bytes"] <= 4096, "input identity")
+        _hash(row["sha256"])
+    _need(callable(capture), "capture capability required")
+    result = capture(plan_raw)
+    _need(type(result) is tuple and len(result) == 5, "output capture shape")
+    raw, files, prefix_raw, resumed, fresh_inference = result
+    _files(files)
+    _files(resumed)
+    _need(type(prefix_raw) is bytes and 0 < len(prefix_raw) <= 32768
+          and type(fresh_inference) is bytes and 0 < len(fresh_inference) <= 4096, "capture byte caps")
+    observation = _record(_output_parse(raw, 1048576), ("format", "source_revision", "source_files", "tool", "test_origins", "tests", "commands"))
+    _need(observation["format"] == "NN59-local-output-observation-v1", "output observation format")
+    for key in ("source_revision", "source_files", "tool", "test_origins"):
+        _need(observation[key] == plan[key], "captured " + key + " differs")
+    _need(observation["tests"] == [{"id": TESTS[0], "outcome": "pass"}], "output test observation")
+    commands = observation["commands"]
+    _need(type(commands) is list and len(commands) == 5, "captured command count")
+    for row, expected in zip(commands, plan["commands"], strict=True):
+        _record(row, OUTPUT_COMMAND_KEYS)
+        argv = [(_digest(files["inventory.json"]) if token == "<inventory-sha256>" else token) for token in expected["argv"]]
+        _need(row["command_id"] == expected["command_id"] and row["argv"] == argv and row["cwd_id"] == expected["cwd_id"], "captured command/argv/cwd")
+        _need(type(row["returncode"]) is int and row["returncode"] == 0, "captured command failed")
+        for key in ("stdout", "stderr"):
+            _need(type(row[key]) is str and len(row[key].encode()) <= 4096, "captured status cap")
+    run, receipt, inventory = _output_run(files, context, plan["inputs"])
+    final = _output_steps(commands[0]["steps"], 0, 400, run.sequence_id, {"weight": 0.0, "bias": 0.0}, "full")
+    _need(final == dict(run.state.parameters), "final observed state")
+    prefix = TrainingRun(RunInputs(files["dataset.jsonl"], files["run-config.json"], files["graph.json"], compact_bytes(context)), prefix_raw)
+    _need(prefix.state.next_sample_index == 137, "prefix137 cursor")
+    prefix_final = _output_steps(commands[2]["steps"], 0, 137, run.sequence_id, {"weight": 0.0, "bias": 0.0}, "prefix")
+    _need(prefix_final == dict(prefix.state.parameters) and commands[0]["steps"][:137] == commands[2]["steps"], "prefix137 observation/state")
+    resumed_context = dict(context, run_id="resumed-run")
+    resumed_run, resumed_receipt, _ = _output_run(resumed, resumed_context, plan["inputs"])
+    suffix = _output_steps(commands[3]["steps"], 137, 400, run.sequence_id, prefix_final, "resume")
+    _need(suffix == dict(resumed_run.state.parameters) and commands[0]["steps"][137:] == commands[3]["steps"], "resume suffix/state")
+    _need(files["vm-state.json"] == resumed["vm-state.json"]
+          and all(receipt[k] == resumed_receipt[k] for k in ("training_curve", "train_metrics", "validation_metrics", "test_metrics")), "resume metrics/state")
+    bundle = {n: files[n] for n in ("graph.json", "vm-state.json", "inventory.json")}
+    expected_inference = infer(bundle, files["inference-input.json"], _digest(files["inventory.json"]))
+    _need(fresh_inference == expected_inference == files["inference-output.json"], "fresh frozen inference")
+    _need(len(commands[4]["compilations"]) == 1 and len(commands[4]["forwards"]) == 2, "frozen VM observations")
+    projected = commands[4]["compilations"][0]
+    expected_ops = ["LOAD_CONST", "LOAD_INPUT", "LOAD_EDGE_WEIGHT", "MUL", "LOAD_EDGE_WEIGHT", "MUL", "ADD", "STORE_OUTPUT"]
+    expected_edges = [("00-weight", final["weight"]), ("01-bias", final["bias"]), ("02-output", 1.0)]
+    _need(projected["magic"] == "CANN" and projected["version"] == 0 and projected["model_id"] is None
+          and projected["training_version"] is None and projected["opcodes"] == expected_ops
+          and [(e["id"], e["weight"]) for e in projected["edges"]] == expected_edges, "frozen compiled projection")
+    expected_rows = parse_json_bytes(fresh_inference)["results"]
+    input_rows = parse_json_bytes(files["inference-input.json"])["rows"]
+    for observed, actual, request in zip(commands[4]["forwards"], expected_rows, input_rows, strict=True):
+        _need(observed["inputs"] == {"x": float(request["x"])} and observed["outputs"] == {"y": actual["score"]}
+              and observed["opcodes"] == expected_ops and [(e["id"], e["weight"]) for e in observed["edges"]] == expected_edges, "frozen forward observation")
+    return compact_bytes({"format": "NN59-local-output-admission-v1", "status": "LOCAL_DEVELOPMENT",
+                          "publishable": False, "producer_qualified": False, "descriptor_admitted": False,
+                          "evidence_commit": None, "source_revision": revision,
+                          "observation_sha256": _digest(raw), "payloads": inventory})
