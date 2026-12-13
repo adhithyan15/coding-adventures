@@ -24,6 +24,7 @@ class JSONTests(unittest.TestCase):
 
     def test_duplicate_float_exponent_nonfinite_and_invalid_json_refuse(self):
         for payload in (b'{"private":1,"private":2}', b'{"n":0.0}', b"1e999", b"NaN", b"Infinity", b"-Infinity",
+                        b'{"outer":[{"private":1,"private":2}]}',
                         b"\xff", b"{", b"[]trailing", b'"unterminated', b'"bad\x00control"'):
             with self.subTest(payload=payload), self.assertRaises(bounded.JSONError) as error:
                 self.decode(payload)
@@ -41,7 +42,7 @@ class JSONTests(unittest.TestCase):
     def test_limits_cannot_disable_absolute_caps_or_use_boolean_integers(self):
         for name, maximum in (("max_bytes", bounded.MAX_BYTES), ("max_depth", bounded.MAX_DEPTH),
                               ("max_nodes", bounded.MAX_NODES)):
-            for value in (None, True, 0, -1, maximum + 1):
+            for value in (None, True, 0, -1, maximum + 1, 1.0, "1"):
                 with self.subTest(name=name, value=value), self.assertRaises(bounded.JSONError):
                     self.decode(b"{}", **{name: value})
 
@@ -55,6 +56,23 @@ class JSONTests(unittest.TestCase):
             "subprocess.Popen", side_effect=AssertionError("no process")
         ):
             self.assertEqual(self.decode(b'{"a":[1,true,null]}'), {"a": [1, True, None]})
+
+    def test_absolute_depth_and_exact_types_and_schema_boundary(self):
+        self.assertIsInstance(self.decode(b"[" * 32 + b"0" + b"]" * 32, max_depth=32), list)
+        with self.assertRaises(bounded.JSONError):
+            self.decode(b"[" * 33 + b"0" + b"]" * 33, max_depth=32)
+        class MutablePolicyInteger(int):
+            pass
+        class Bytes(bytes):
+            pass
+        for payload, limits in ((Bytes(b"{}"), {}), (b"{}", {"max_depth": MutablePolicyInteger(8)})):
+            with self.assertRaises(bounded.JSONError):
+                self.decode(payload, **limits)
+        # Parsing JSON is deliberately separate from a consumer's string
+        # schema. Valid escapes can decode to values that are not UTF-8 text.
+        value = self.decode(b'{"opaque":"\\ud800"}')
+        with self.assertRaises(UnicodeError):
+            value["opaque"].encode("utf-8")
 
 
 if __name__ == "__main__":
