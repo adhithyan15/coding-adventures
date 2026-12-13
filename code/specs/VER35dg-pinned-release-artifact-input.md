@@ -103,3 +103,23 @@ fail-fast shell and unchanged isolated command lines. Positive and omitted
 helper/tag-source/mixed-revision/nonisolated/failure-masking mutation controls
 must actually fail assertions. Keep existing workflow hygiene/export judge tests
 and original default/compressed archive compatibility. Rerun exact-head review.
+
+## Standalone main delivery
+
+Prerequisite #21356 actually merged at bef9564c5f65bd636a6dcd3e7b84137f12e96457
+after exact-head CI/Books success and two merge reads. This main-based delivery
+closes #21371 only after its own required checks/actual merge. Preserve main's
+existing inspector API: apply only the retained reviewed opener/import/bootstrap
+and three same-main-revision staging edits, with original bounded tests/docs.
+Do not import warehouse compressed-capture, producer, native, source or runtime
+changes. The shared candidate reader and its complete pinned fixture are already
+byte-identical to the reviewed warehouse dependency.
+
+Validate main parser/gates ASTs unchanged outside imports/opener/bootstrap,
+actual original seventeen-member archive default result exact and eight complete
+fixture outcomes/messages exact. Prior warehouse retained-compressed comparison
+remains evidence for that separately warehoused API, not an added main feature.
+Run original gate/archive/F13 and all main VER35 tests, focused adapter/isolated
+entry and workflow controls, registry/Ruff/full Docs/lessons/diff checks, then
+independent exact-head read-only security review before normal push/attached PR
+and protected squash auto-merge. No publish/key/account/F13 qualification action.

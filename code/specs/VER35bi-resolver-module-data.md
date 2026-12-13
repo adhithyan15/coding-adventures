@@ -85,3 +85,12 @@ production and measured native coverage follow separately; do not imply them.
 No executable evasion payload, package qualification, registry, hardware-key,
 account or enrollment operation. F13 unavailable. Parent #21158/#21161/#21184/
 #21286. Existing unknown prefixes and all original trust assumptions remain.
+
+## Standalone delivery
+
+This main-based slice delivers the pure byte receiver after #21358 only.
+Native fixtures, installed views and measured native producer coverage remain
+separate warehouse work under #21289; none is supplied or qualified by this PR.
+The five implementation/documentation/registry/changelog files retain their
+reviewed0b176ba51f bytes. No executor, host provider, package, workflow, gate,
+F13 or publication behavior changes. Consistent invented data grants no authority.
