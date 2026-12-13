@@ -155,6 +155,14 @@ strict hosted static-tool fixture is independently required as the exact
 the existing JSON gate. Local builtin execution or tool preparation alone
 does not qualify that hosted execution requirement.
 
+The separate [compiler contract experiment](ci/COMPILER_CONTRACT.md) examines
+one fixed Go provider/consumer pair. It compares complete compiler-facing
+archives and consumer context, conditionally avoids a second consumer compile,
+and always relinks and executes the changed implementation. Inline, generic,
+constant and layout edits plus a stale-link fingerprint refusal are mandatory
+controls. This trusted-host fixture is not a production cutoff, cache,
+sandbox or Warrant guarantee.
+
 Native checkout/control and caller-tool reads first pin each leaf without
 opening its device driver, require a regular inode and expected snapshot, then
 read only that exact held inode. Parent admission requires trusted kernel

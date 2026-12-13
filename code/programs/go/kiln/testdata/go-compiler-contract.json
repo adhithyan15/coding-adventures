@@ -1,0 +1,14 @@
+{
+  "schema": "kiln-go-contract-fixture/1",
+  "note": "KILN09 fixed reviewed fixture, not an arbitrary-source service. Every edit starts independently from baseline.",
+  "provider": "package provider\n\n//go:noinline\nfunc Scalar(x int) int { return x + 1 }\nfunc Inline(x int) int { return x + 3 }\nfunc Generic[T ~int](x T) T { return x + 4 }\nconst Constant = 5\ntype Layout struct { A int64; B int32; C int32 }\n",
+  "consumer": "package main\n\nimport (\n\t\"kilnfixture/provider\"\n\t\"unsafe\"\n)\n\nfunc main() {\n\tprintln(provider.Scalar(40), provider.Inline(40), provider.Generic(40),\n\t\tprovider.Constant, unsafe.Sizeof(provider.Layout{}))\n}\n",
+  "cases": [
+    {"name": "baseline", "old": "", "new": "", "stderr": "41 43 44 5 16\n"},
+    {"name": "scalar_body", "old": "func Scalar(x int) int { return x + 1 }", "new": "func Scalar(x int) int { return x + 2 }", "stderr": "42 43 44 5 16\n"},
+    {"name": "inline_body", "old": "func Inline(x int) int { return x + 3 }", "new": "func Inline(x int) int { return x + 4 }", "stderr": "41 44 44 5 16\n"},
+    {"name": "generic_body", "old": "func Generic[T ~int](x T) T { return x + 4 }", "new": "func Generic[T ~int](x T) T { return x + 5 }", "stderr": "41 43 45 5 16\n"},
+    {"name": "exported_constant", "old": "const Constant = 5", "new": "const Constant = 6", "stderr": "41 43 44 6 16\n"},
+    {"name": "exported_layout", "old": "type Layout struct { A int64; B int32; C int32 }", "new": "type Layout struct { A int64; B int64; C int32 }", "stderr": "41 43 44 5 24\n"}
+  ]
+}
