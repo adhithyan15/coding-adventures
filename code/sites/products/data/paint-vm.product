@@ -134,7 +134,8 @@
   "builtFrom": [],
   "usedBy": [
     "mosaic",
-    "venture"
+    "venture",
+    "barcodes"
   ],
   "posts": []
 }
