@@ -70,14 +70,14 @@ effects remain unresolved regardless of inventory shape.
 ## Parsing, resource and interface boundary
 
 Bound raw bytes512KiB, JSON depth8 and structural punctuation nodes65536.
-Reuse the existing VER35v strict JSON policy via a shared host-free decoder:
+Reuse the independently merged VER35ay shared host-free JSON decoder:
 duplicate keys, floating/exponent/nonfinite values, malformed/invalid-UTF8 or
 over-budget JSON refuse before schema acceptance. The shared decoder's
 absolute ceilings are16MiB/32depth/100000nodes and integer token4300characters;
 consumer limits must be explicit positive exact integers within those caps.
 The integer cap makes the existing Python3.12 default conversion ceiling an
-explicit invariant. Keep VER35v's existing32depth/20000node limits and schema/
-role/canonicalization behavior; add no static CAS02 profile in this change.
+explicit invariant. This bounded extraction consumes that existing helper;
+diagnostic-store consumer migration and static CAS02 profiles remain separate.
 
 After strict field/type/context checks, require exact canonical bytes. Reject
 alternate whitespace, key/number/string spellings, BOMs, extra lines/data and
@@ -98,7 +98,7 @@ execution to distinguish that authority.
 Acceptance: complete closed-kind/payload fixtures; root/index/parent/context/
 unknown/qualification/type/canonical/JSON/resource refusals; immutable retained
 bytes; pure-core host-service refusal mocks; CLI privacy and exact profile;
-existing diagnostic JSON/CAS02 regressions after helper extraction; lint/docs/
+existing shared JSON regressions; lint/docs/
 lessons/coverage and mandatory independent review. No native producer or actual
 installed inventory is introduced by this receiver slice. Future producer,
 full effects/generated interfaces/independent runtime/Warrant/evidence/policy/
