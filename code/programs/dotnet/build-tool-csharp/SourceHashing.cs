@@ -226,7 +226,7 @@ public static partial class Hasher
     public const string LanguageSourceInputRegistryDigest =
         "7dc603751150b65ac810ff1fa42fa3b49b6129755d3df689e48a89b643d1d41b";
     public const string RepositorySourceInputBoundaryDigest =
-        "648846235819c273726e4d6c3672229152719ca3f7e328021ef77f8974096301";
+        "a57f7af0836c93543bb1c922cea33cb4fbafc0770b342297d1667dd116187208";
 
     private static readonly JsonSerializerOptions RegistryJsonOptions = new()
     {

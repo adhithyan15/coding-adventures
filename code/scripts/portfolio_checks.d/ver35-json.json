@@ -1,0 +1,6 @@
+{
+  "description": "VER35ay standalone bounded pure JSON data receiver: duplicate/numeric/UTF8/grammar/type/byte/depth/structure/token refusal controls; no host backend or authorization.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_json.py"]
+  ]
+}
