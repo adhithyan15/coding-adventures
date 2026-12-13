@@ -35,3 +35,10 @@ A two-source coverage test helper used None to request its default positive
 packet, then passed None as an invalid-input control. That control silently
 became the positive packet. Use a distinct private sentinel for omitted helper
 arguments so explicit None reaches the production boundary unchanged.
+
+A bundled-loader denial control first set budget_exceeded on a short journal.
+The pure receiver correctly refuses that combination before the owner's
+no-budget-plus-intended-denial predicate. Fill the journal to the actual1024
+request boundary while preserving the intended denied request, independently
+admit that packet, then test the owner's budget refusal. Coverage percentages
+alone do not prove a short-circuit guard's intended premise was reached.

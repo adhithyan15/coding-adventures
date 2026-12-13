@@ -1,0 +1,6 @@
+{
+  "description": "VER35df sealed-source original7loader witnesses: exact build/native alias/source bytes/staged catalogs, pure journal/preloaded/denial/budget/source-limit controls and teardown; physical-read/metadata/effect/origin/coverage/eligibility gaps retained.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_bundled_loader_probe.py"]
+  ]
+}
