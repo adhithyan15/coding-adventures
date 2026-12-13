@@ -206,3 +206,30 @@ finite-difference checks, package coverage, Warrant evaluation, and any
 source-equivalence or type-checking lane separately. Do not claim source proof,
 type checking, SAT discharge, broad CWE coverage, or a general normalization
 platform from this contract alone.
+
+## Model runner admission and merged embedding boundary
+
+The normalization runner evaluates only its own model. The merged embedding
+model uses external lookup/scatter hosts and remains validated separately by
+`code/scripts/validate_torch_embedding_warrant.mjs`; preserve its seven checks,
+two seeded claims and both independent faulty-host controls. Calling that model
+with an empty host map is an integration failure, not a rejected mutant.
+
+Normalization admission pins the ten named examples and two named claims in
+`ml_framework_torch_normalization.warrant`, including their kinds. Missing,
+extra, duplicate, renamed, converted or malformed checks fail closed. The
+runner owns fixed seed 20261213 and 128 samples per claim; a compiler collaborator
+receives those exact options and cannot select a smaller caller-supplied budget.
+Model results do not attest that an untrusted compiler honored its budget.
+
+Both deliberate model edits require exactly one mutation anchor, the original
+suite identities/kinds, and failure of the named independent arithmetic example.
+A parser/import/setup error, absent anchor, unapplied edit, unexpected panic or
+only an unrelated failing check is not evidence that the intended defect was
+detected. Pure admission/evaluation helpers receive model text and the compiler
+operations explicitly; filesystem, arguments, imports and output stay in the
+CLI adapter. No CI gate is added here; adoption remains tracked by #21302.
+
+Regressions must execute the actual runner/evaluator, including removal, rename,
+duplicate and claim-to-example downgrade, malformed result and escaped mutant
+cases. Retain the failing integration and admission regressions before repair.
