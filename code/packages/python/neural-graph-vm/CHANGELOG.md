@@ -31,3 +31,4 @@ manual/incomplete. Integer model checks are not Python/binary64/SAT/CWE proofs.
 
 - Composed CI input selectors retain every distinct predecessor path once, matching the production Go registry loader.
 - Independently require the direct portfolio-assurance test invocation so deleting, masking, or redirecting it cannot leave NN58 catalogue registration checks self-activated only.
+- Pin metadata-consumer activation reciprocally through the direct portfolio suite, bounded to one-suite omission, masking, or valid redirect in this existing pair.

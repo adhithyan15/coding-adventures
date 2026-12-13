@@ -188,9 +188,12 @@ print('required guard imports use declared stdlib/repository closure')
         self.assertEqual(header.strip(), "- name: Verify repo-wide metadata contracts")
         commands = [line.strip() for line in run.splitlines()]
         self.assertEqual(commands.count("python3 code/scripts/portfolio_checks.py"), 1)
-        self.assertEqual(commands.count(
-            "python3 -m unittest discover -s code/scripts/tests -p 'test_portfolio_checks.py'"
-        ), 1)
+        # The directly invoked pair pins each other's activation. This is
+        # bounded single-invocation assurance, not combined-removal protection.
+        for pattern in ("test_portfolio_checks.py", "test_ci_metadata_consumer_split.py"):
+            invocation = "python3 -m unittest discover -s code/scripts/tests -p '" + pattern + "'"
+            self.assertEqual(commands.count(invocation), 1,
+                             f"required {pattern} needs one plain unsuppressed invocation")
 
     def test_nn58_registration_removal_and_valid_target_redirect_are_rejected(self) -> None:
         with tempfile.TemporaryDirectory(prefix="nn58-registration-") as temporary:
