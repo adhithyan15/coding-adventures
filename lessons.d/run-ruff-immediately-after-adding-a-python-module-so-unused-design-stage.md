@@ -62,3 +62,8 @@ The JSON/LCOV correspondence fixture copied a `copy` import but constructed
 fresh literal objects for every mutation. Focused Ruff caught the unused
 import before any tests ran. Remove copied imports that the actual fixture
 strategy does not use; do not add artificial deep copies merely to satisfy lint.
+
+The owned JSON export's staged-catalog fault callback closed over its loop's
+stage index. Focused Ruff caught B023 before execution. Bind that index as a
+keyword-only default on each callback, even when today's test calls it before
+the loop advances, so later deferred execution cannot change the injected fault.

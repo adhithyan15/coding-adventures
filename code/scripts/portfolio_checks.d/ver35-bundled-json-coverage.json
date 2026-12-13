@@ -1,0 +1,6 @@
+{
+  "description": "VER35dw owned bounded JSON export for the original ten statement fixtures: same retained source/native/profile across three exports, complete peer/tool/catalog/control/lifecycle admission and original JSON/LCOV data agreement; no origin/effect/eligibility qualification.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_bundled_json_coverage.py"]
+  ]
+}

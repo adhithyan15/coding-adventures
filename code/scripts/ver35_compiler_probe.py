@@ -127,6 +127,9 @@ BUNDLED_LLVM_EXPORTS = frozenset(("llvm-bundled-coverage-export", "llvm-bundled-
 LLVM_PROCESS_RUNS |= {BUNDLED_LLVM_MERGE} | BUNDLED_LLVM_EXPORTS
 PROFILES |= {BUNDLED_LLVM_MERGE: ("/input/profiles/statement-categories-valid.profraw", "/out/merged.profdata")} | {
     case: ("/input/producer-src/main.rs", "/out/unused-bundled-coverage-artifact") for case in BUNDLED_LLVM_EXPORTS}
+BUNDLED_LLVM_JSON_EXPORT = "llvm-bundled-coverage-json"
+LLVM_PROCESS_RUNS |= {BUNDLED_LLVM_JSON_EXPORT}
+PROFILES[BUNDLED_LLVM_JSON_EXPORT] = ("/input/producer-src/main.rs", "/out/unused-bundled-coverage-artifact")
 CALLEE_CONTEXT_RUNS = frozenset("callee-context-"+name for name in ("valid", "std", "core-alias", "self-alias", "unsupported", "type-error", "definition-budget"))
 CALLEE_CONTEXT_POSITIVES = frozenset("callee-context-"+name for name in ("valid", "std", "core-alias", "self-alias"))
 CALLEE_CONTEXT_INSTALLED_CASE = "callee-context-installed"
@@ -439,6 +442,10 @@ def _profile_argv(case):
         extra = ("statement-extra-"+name for name in ("scalar", "enum", "assume"))
         return ("/opt/coverage/bin/llvm-profdata", "merge", "--failure-mode=any", "--sparse", "--num-threads=1",
                 *("/input/profiles/"+name+".profraw" for name in (*names, *extra)), "-o", "/out/merged.profdata")
+    if case == BUNDLED_LLVM_JSON_EXPORT:
+        return ("/opt/coverage/bin/llvm-cov", "export", "--format=text", "--skip-functions",
+                "--instr-profile=/input/merged.profdata", "/input/bundled-definition-driver.coverage",
+                "/input/producer-src/main.rs", "/input/producer-src/statements.rs")
     if case in BUNDLED_LLVM_EXPORTS:
         option = "--summary-only" if case == "llvm-bundled-coverage-export" else "--skip-functions"
         return ("/opt/coverage/bin/llvm-cov", "export", "--format=lcov", option,
@@ -550,10 +557,12 @@ def _case(case, frame):
     elif case in LLVM_PROCESS_RUNS:
         if case in {"llvm-profile-merge", "llvm-profile-merge-mir", "llvm-profile-merge-fixtures", "llvm-profile-merge-resolver", "llvm-profile-merge-callees", BUNDLED_LLVM_MERGE, BUNDLED_LLVM_EXTRA_MERGE, BUNDLED_LLVM_LOADER_MERGE, BUNDLED_LLVM_RESOLVER_MERGE, BUNDLED_LLVM_EXTRACTOR_MERGE, BUNDLED_LLVM_CALLEE_MERGE}:
             valid = status == 0 and not stdout and not stderr and 0 < len(artifact) <= MAX_CAPTURE
-        elif case in {"llvm-coverage-export", "llvm-coverage-lines"} | BUNDLED_LLVM_EXPORTS:
+        elif case in {"llvm-coverage-export", "llvm-coverage-lines", BUNDLED_LLVM_JSON_EXPORT} | BUNDLED_LLVM_EXPORTS:
             limit = {"llvm-coverage-export": 1024, "llvm-coverage-lines": 256*1024,
-                     "llvm-bundled-coverage-export": 2048, "llvm-bundled-coverage-lines": 512*1024}[case]
-            valid = status == 0 and not stderr and not artifact and 0 < len(stdout) <= limit
+                     "llvm-bundled-coverage-export": 2048, "llvm-bundled-coverage-lines": 512*1024,
+                     BUNDLED_LLVM_JSON_EXPORT: 512*1024}[case]
+            valid = ((case != BUNDLED_LLVM_JSON_EXPORT or type(status) is int) and status == 0
+                     and not stderr and not artifact and 0 < len(stdout) <= limit)
         else:
             expected = LLVM_MISSING_REFUSAL if case == "llvm-profile-missing" else LLVM_MALFORMED_REFUSAL
             valid = status == 1 and not stdout and not artifact and stderr == expected
