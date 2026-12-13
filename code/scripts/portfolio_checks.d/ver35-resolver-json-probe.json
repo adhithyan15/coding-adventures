@@ -1,0 +1,6 @@
+{
+  "description": "VER35ce owned fresh resolver primary controls: seven-view native/build/source/runtime binding, fixed root identities, exact status/empty streams/case/argv/catalog and stronger direct-primary stderr checks; no native source change or qualification.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_resolver_json_probe.py"]
+  ]
+}
