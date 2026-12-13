@@ -25,6 +25,20 @@ INPUTS = (
     'code/programs/go/build-tool/internal/cigates/normalization_warrant_test.go',
 )
 
+# Own names are the dispatch boundary. Unrelated model steps can share the
+# compiler job without changing this lane's failure witnesses or admission.
+COMMANDS = {
+    'Validate normalization Warrant model':
+        'node code/packages/python/ml-framework-torch/tools/check_normalization_models.mjs code/packages/typescript/warrant-compiler/dist/index.js',
+    'Test normalization model CLI admission':
+        'node code/packages/python/ml-framework-torch/tools/test_normalization_models.mjs code/packages/typescript/warrant-compiler/dist/index.js',
+    'Test normalization model helper admission':
+        "node --test --experimental-test-coverage --test-coverage-include='**/normalization_model_contract.mjs' code/packages/python/ml-framework-torch/tools/test_normalization_contract.mjs",
+}
+HELPER_ENV = {
+    'NN60_WARRANT_COMPILER': '${{ github.workspace }}/code/packages/typescript/warrant-compiler/dist/index.js',
+}
+
 
 class NormalizationWarrantCI(unittest.TestCase):
     def check_workflow(self, source, oracle):
@@ -92,26 +106,30 @@ class NormalizationWarrantCI(unittest.TestCase):
         self.assertNotIn('continue-on-error', job)
         steps = job['steps']
         command_steps = [s for s in steps if 'run' in s]
-        for needle in ['validate_torch_embedding_warrant.mjs',
-                       'tools/test_normalization_models.mjs', 'tools/check_normalization_models.mjs',
-                       'tools/test_normalization_contract.mjs']:
-            found = [s for s in command_steps if needle in s['run']]
-            self.assertEqual(len(found), 1, needle)
-            self.assertNotIn('if', found[0])
-            self.assertNotIn('continue-on-error', found[0])
+        for name, command in COMMANDS.items():
+            found = [s for s in steps if s.get('name') == name]
+            self.assertEqual(len(found), 1, name)
+            owned = found[0]
+            self.assertEqual(owned.get('run'), command, 'owned command must be plain and exact')
+            expected_keys = {'name', 'run'}
+            if name == 'Test normalization model helper admission':
+                expected_keys.add('env')
+                self.assertEqual(owned.get('env'), HELPER_ENV)
+            self.assertEqual(set(owned), expected_keys,
+                             'owned payload cannot be conditional, masked or redirected')
         self.assertEqual(sum('npm run build' in s['run'] for s in command_steps), 1)
         self.assertEqual(sum('npm ci --ignore-scripts' in s['run'] for s in command_steps), 1)
-        for step in command_steps:
-            if 'tools/test_normalization_contract.mjs' in step['run']:
-                self.assertEqual(step['env']['NN60_WARRANT_COMPILER'],
-                                 '${{ github.workspace }}/code/packages/typescript/warrant-compiler/dist/index.js')
-            elif any(name in step['run'] for name in ('tools/check_normalization_models.mjs', 'tools/test_normalization_models.mjs')):
-                self.assertIn('code/packages/typescript/warrant-compiler/dist/index.js', step['run'])
+        # NN57's independently registered guard validates the Torch step's
+        # exact root command. Preserve its named presence here too.
+        self.assertEqual(sum(s.get('name') == 'Validate Torch embedding Warrant model' for s in steps), 1)
 
     def test_real_validation_commands_propagate_each_failure(self):
         job = yaml.safe_load((ROOT / '.github/workflows/ci.yml').read_text())['jobs']['torch-embedding-warrant-model']
-        commands = [s['run'] for s in job['steps'] if 'run' in s and 'node ' in s['run']]
-        self.assertEqual(len(commands), 4)
+        required = ['Validate Torch embedding Warrant model', *COMMANDS]
+        selected = [s for s in job['steps'] if s.get('name') in required]
+        self.assertEqual([s['name'] for s in selected], required,
+                         'required named payloads must be unique and ordered')
+        commands = [s['run'] for s in selected]
         script = 'set -e\n' + '\n'.join(commands)
         with tempfile.TemporaryDirectory(prefix='nn62-job-') as temp:
             directory = Path(temp)

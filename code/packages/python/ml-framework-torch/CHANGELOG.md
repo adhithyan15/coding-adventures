@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- **Composable model guards** — Dispatch failure controls by the four required named payloads, permit independent additional model steps, and enforce exact normalization commands/helper environment. Reject masked dependency bootstrap commands; retain compatibility and suppression RED evidence.
+
 - **Normalization guard dependency** — Pin the required metadata guard's CI-only PyYAML dependency and qualify its actual catalogue entry in an isolated declared-dependency environment.
 
 - **Normalization model CI** — Run the bounded normalization model, CLI admission tests and direct helper tests after the existing embedding check in the selected pinned-Node job. Register the CI wiring/failure-propagation guard in required metadata checks, with an independently registered guard that detects missing registration. These checks do not establish Python source equivalence or universal CWE absence.

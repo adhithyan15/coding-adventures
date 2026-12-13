@@ -79,11 +79,13 @@ arbitrary shell programs or the complete hosted workflow correct.
 
 ## Dependency composition and promotion
 
-Local validation composes reviewed NN60 runtime 74d02d97a927 and NN57 CI gate
-e0e9c3f96478 on stack base f1b76a5c9be675584be1acf4ad031fdbf4c531fa.
-Only commits after that stack base belong to NN62. Public delivery must use actual
-fresh main after NN57 merges and retain the original NN60 own range while
-excluding dependency merge commits. Any already-public NN58 model steps and
+Reviewed NN60 runtime 74d02d97a927 and NN62 CI 99227a7fd67a remain immutable
+source/evidence inputs. Combined delivery curates only the runtime's 22 owned
+commits, CI's 13 owned commits and subsequent scoped integration repairs after
+an explicit local dependency base. That base contains actual fresh main plus
+only NN57's owned range while its public delivery is pending.
+Public delivery must use actual fresh main after NN57 merges and exclude all
+local dependency/foundation and predecessor commits. Any already-public model steps and
 selectors must be semantically unioned with this adoption; they must never be
 dropped by promotion. Requalification and independent exact-head review are
 required after composition or rebasing.
