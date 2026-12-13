@@ -67,6 +67,31 @@ loss, accuracy = model.evaluate(x_test, y_test)
 predictions = model.predict(x_new)
 ```
 
+### Trainable Embedding Lookup
+
+`tf.keras.layers.Embedding` accepts a one-dimensional tensor of finite,
+integral row indices. Repeated indices add their gradient contributions to the
+same table row; the indices themselves are discrete and have no gradient.
+For example, a tape and optimizer update can train only the selected rows:
+
+```python
+embed = tf.keras.layers.Embedding(input_dim=100, output_dim=8)
+token_ids = tf.constant([5.0, 10.0, 5.0])
+
+with tf.GradientTape() as tape:
+    vectors = embed(token_ids)
+    loss = tf.reduce_sum(vectors)
+
+gradients = tape.gradient(loss, embed.trainable_weights)
+tf.keras.optimizers.SGD(learning_rate=0.1).apply_gradients(
+    zip(gradients, embed.trainable_weights)
+)
+```
+
+The core `no_grad()` context still computes lookup values but does not attach
+an autograd graph. Its tracking state is process-global and is not safe for
+overlapping concurrent thread or async-task contexts.
+
 ### tf.data — Data Pipelines
 
 ```python
@@ -134,12 +159,13 @@ src/ml_framework_tf/
 ## Development
 
 ```bash
-# Run tests
-mise exec -- uv run pytest tests/ -v --tb=short --cov=ml_framework_tf --cov-report=term-missing
+# Run the package's TAP v14 suite (from this package directory)
+PYTHONPATH="src:../test-bootstrap/src:../logic-gates/src:../arithmetic/src:../clock/src:../fp-arithmetic/src:../gpu-core/src:../parallel-execution-engine/src:../compute-unit/src:../cache/src:../device-simulator/src:../compute-runtime/src:../vendor-api-simulators/src:../blas-library/src:../ml-framework-core/src" python3 tests/run_tests.py
 
-# Lint
-mise exec -- uv run ruff check src/ tests/
-
-# Format
-mise exec -- uv run ruff format src/ tests/
+# Lint (from the repository root)
+uvx --from ruff ruff check code/packages/python/ml-framework-tf/src code/packages/python/ml-framework-tf/tests
 ```
+
+The package-local Warrant file is a scalar model oracle. Its manual
+syntax/evaluation check is kept separate from the Python `BUILD` command and
+does not bind or prove the Python implementation.
