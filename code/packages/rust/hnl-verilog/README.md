@@ -119,6 +119,31 @@ is still high the flop must go to 1 at once, and `posedge r or posedge s`
 would not see that. The simulation tests include that exact case, and a test
 that shows the naive form disagreeing with `hnl_flat::Machine`.
 
+## Asynchronous hazards and `strict_async`
+
+HNLF has no time, so a reset such as `x & ~x` (always 0 on paper) is valid. In
+an event simulator, and in silicon, a reconvergent cone feeding `R`, `S` or
+the `DFF_RS` strobe can pulse for zero time, and the `always` block then loads
+`D` with no clock. The simulation equivalence of this crate therefore holds
+for **hazard-free** asynchronous cones only (spec 2.2). For designs headed to
+silicon there is an opt-in check:
+
+```rust
+let opts = WriteOptions { strict_async: true, ..WriteOptions::default() };
+match write_verilog_with(&net, &opts) {
+    Err(VerilogError::AsyncNotHazardFree { flop, pin, why }) => { /* flop Q id, "R" or "S" */ }
+    other => { /* written */ }
+}
+```
+
+With `strict_async` every `R` and `S` must be a constant tie, a primary-input
+bit, or a chain of `BUF`/`NOT` cells from a single input bit, and a `DFF_RS`
+may not take `R` and `S` from the same input bit (releasing both together is a
+race in Verilog and in silicon). It is off by default, and the default output
+is byte-identical with or without the option existing; the Ingot-4 tops pass
+it. Time zero is also unspecified: a flop tied to reset is only forced after
+the first clock edge or an explicit `R`/`S` pulse (spec 2.3).
+
 ## Names: every identifier is escaped
 
 Every identifier, the module name included, is a Verilog escaped identifier:
@@ -142,7 +167,7 @@ So a design may have an output port `rom_addr` **and** a flop symbol
 `\rom_addr ` and `\rom_addr#0 `. A port named `n12` or `hnlf_12` is just a port.
 
 A name that holds a byte that could end or corrupt an escaped identifier
-(whitespace, a control byte, a byte outside `0x21..=0x7E`) is refused with
+(whitespace, a control byte, a byte outside `0x21..=0x7E`, a backslash) is refused with
 `VerilogError::NameNotEscapable`; the HNLF validator already refuses every such
 name, and the writer checks again on its own.
 
@@ -155,6 +180,7 @@ name, and the writer checks again on its own.
 | `WriteOptions::module_name` matches `[A-Za-z_][A-Za-z0-9_.$]*` | `BadModuleName` |
 | the netlist is valid under `limits` (`FlatNetlist::validate_with`) | `Invalid` |
 | every name can be an escaped identifier | `NameNotEscapable` |
+| with `strict_async`: every `R`/`S` is a tie, an input bit or a `BUF`/`NOT` chain from one input bit; `DFF_RS` `R` and `S` are not the same input | `AsyncNotHazardFree` |
 | the text so far never exceeds `max_bytes` (checked after every token) | `OutputTooLarge` |
 
 Time and memory are `O(output)`, and the output is at most `max_bytes`. The
@@ -167,10 +193,11 @@ budget is on the output.
 | Test file | What it checks |
 |---|---|
 | `tests/templates.rs` | every cell and flop kind has exactly its spec line, written from the spec tables |
-| `tests/readback.rs` | text -> the repository's Verilog parser -> an independent importer -> `FlatNetlist`; identity equal; every kind, hostile names, 300 seeded random netlists, both Ingot-4 tops |
-| `tests/simulate.rs` | the parsed module is interpreted (events, `posedge`, non-blocking, `x`) and compared cycle by cycle with `hnl_flat::Machine` under seeded random inputs, including the DFF_RS level case |
+| `tests/readback.rs` | text -> the repository's Verilog parser -> an independent importer -> `FlatNetlist`; identity equal; every kind, hostile names, 300 seeded random netlists, both Ingot-4 tops; the importer is fail-closed (hostile tests for each rejection) |
+| `tests/simulate.rs` | the parsed module is run by a glitch-free settle-then-fire evaluator (not a pulse model; `posedge`, non-blocking, `x`) and compared cycle by cycle with `hnl_flat::Machine` under seeded random inputs, the DFF_RS level case, directed R/S sequences between clock edges, a vector-bit clock, and all 64 vectors of the all-cells netlist |
+| `tests/strict.rs` | `strict_async` refuses the glitch example and a shared `DFF_RS` input, accepts inputs, `BUF`/`NOT` chains and ties, and both Ingot-4 tops pass |
 | `tests/golden.rs` | the Ingot-4 W=8 and W=12 Verilog, byte for byte |
-| `tests/mutation.rs` | flipping one cell kind, pin, flop kind or symbol changes the text and breaks equality with the original |
+| `tests/mutation.rs` | flipping one cell kind, pin, flop kind or symbol **in the netlist** changes the text and breaks equality with the original (the mapping is injective; the templates are checked by the simulation) |
 | `tests/hostile.rs` | every refusal path, names that would break out of an escaped identifier, the output budget, netlists at the default limits |
 
 The repository's Verilog parser has no rule for escaped identifiers or for a
@@ -180,8 +207,9 @@ plain ones first, and the writer never emits a bit-select in an expression
 That translation **checks the escaping rules itself**: it rejects any
 unescaped identifier, a bad terminator, a backslash anywhere else.
 
-**Not yet** (slice 2): Verilator `--lint-only -Wall`, and a Yosys equivalence
-check of the emitted Verilog against the HNLF design. Until they land, say
+**Not yet** (slice 2, spec section 11): Verilator `--lint-only -Wall`, an
+Icarus event simulation, and a Yosys equivalence check of the emitted Verilog
+against an independent gold model. Until they land, say
 "written and read back", not "equivalent".
 
 ## Regenerating the golden files

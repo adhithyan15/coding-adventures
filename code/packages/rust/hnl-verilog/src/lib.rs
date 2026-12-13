@@ -44,6 +44,9 @@
 //! * **Bounded.** The netlist is checked against [`hnl_flat::Limits`] before
 //!   any output, and the output against `WriteOptions::max_bytes` while it is
 //!   produced. A failure is a [`VerilogError`], never a panic.
+//! * **Opt-in hazard check.** `WriteOptions::strict_async` refuses any
+//!   asynchronous `R`/`S` that is not a tie, an input bit, or a `BUF`/`NOT`
+//!   chain from one input bit (spec 2.2). Off by default.
 //! * **No recursion, no `unsafe`, no third-party dependency.** The only
 //!   dependency is `hnl-flat`.
 //!
@@ -61,10 +64,11 @@ mod emit;
 mod error;
 mod names;
 mod options;
+mod strict;
 
 pub use capabilities::PureCapabilities;
 pub use emit::{write_verilog, write_verilog_with};
-pub use error::VerilogError;
+pub use error::{Hazard, VerilogError};
 pub use options::{WriteOptions, MAX_BYTES_CEILING, MAX_BYTES_DEFAULT};
 
 /// The version token on the first line of every file, `// hnl-verilog 1`.

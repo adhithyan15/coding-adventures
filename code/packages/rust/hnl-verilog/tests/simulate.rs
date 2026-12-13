@@ -1,7 +1,9 @@
 //! # Differential simulation: emitted Verilog against `hnl_flat::Machine`
 //!
 //! The emitted text is parsed, and the parsed module is run by the small
-//! event-driven evaluator in `tests/common/mod.rs` ([`Interp`]). Its outputs
+//! settle-then-fire evaluator in `tests/common/mod.rs` ([`Interp`]): one
+//! legal, glitch-free schedule of the IEEE 1364 event rules, not a model of
+//! pulses (spec section 7). Its outputs
 //! and flop state are compared, cycle by cycle, with `hnl_flat::Machine`,
 //! the executable form of hnl-flat spec 1.5.
 //!
@@ -29,8 +31,8 @@
 mod common;
 
 use common::{
-    all_flops, ingot4_top, net_from, parse_module, random_net, Dir, Expr, Interp, Item, Module,
-    Rng, Stmt, V,
+    all_cells, all_flops, ingot4_top, net_from, parse_module, random_net, Dir, Expr, Interp, Item,
+    Module, Rng, Stmt, V,
 };
 use hnl_flat::{FlatNetlist, Machine};
 use hnl_verilog::write_verilog;
@@ -86,6 +88,14 @@ impl<'m> Dut<'m> {
             regs,
             clock_name,
         }
+    }
+
+    /// An input change with **no clock edge**: drive `u`, run events, and
+    /// return the outputs. The clock stays low (see [`Dut::drive`]).
+    fn event(&mut self, u: &[bool]) -> Vec<V> {
+        self.drive(u);
+        self.it.run_events();
+        self.outputs()
     }
 
     fn drive(&mut self, u: &[bool]) {
@@ -349,4 +359,196 @@ fn the_stored_value_survives_a_clock_edge_with_no_reset_or_set() {
         assert_eq!(dut.cycle(&u), want);
     }
     assert_eq!(dut.state(), vec![Some(false)]); // second edge loaded d = 0
+}
+
+// ------------------------------------------------- directed async sequences
+//
+// `compare` always changes the inputs and then clocks, so an asynchronous
+// pin is only ever seen *with* an edge. These sequences change R and S
+// **between** edges, one pin at a time, and compare after every step.
+//
+// `Machine` has no "change the inputs without a clock" call. Its step 1 is
+// the asynchronous update `Q := q_eff`, so an input change with no edge is
+// modelled the way the spec defines it: read the outputs (which show
+// `q_eff`) and store them as the new state. That is only valid when the
+// netlist has one flop and its output is that flop, which `Seq::new` checks.
+
+/// One step of a directed sequence; both carry `[clk, r, s, d]`.
+#[derive(Clone, Copy)]
+enum Step {
+    /// Inputs change, no clock edge.
+    Event([bool; 4]),
+    /// Inputs held, then one clock pulse.
+    Edge([bool; 4]),
+}
+
+/// Run `steps` on a single-flop netlist in both models; every step compares
+/// the outputs and the stored state. Returns the machine's output after
+/// each step, for the caller's own assertions.
+fn run_steps(net: &FlatNetlist, steps: &[Step]) -> Vec<bool> {
+    assert_eq!(net.flops.len(), 1, "directed sequences are single-flop");
+    assert_eq!(net.outputs[0].bits, vec![net.first_flop_id() as u32]);
+    let text = write_verilog(net).unwrap();
+    let module = parse_module(&text).unwrap();
+    let mut dut = Dut::new(net, &module);
+    let mut mach = Machine::new(net).unwrap();
+    dut.start();
+    let mut trace = Vec::new();
+    for (i, step) in steps.iter().enumerate() {
+        let (want, got) = match *step {
+            Step::Event(u) => {
+                let q_eff = mach.outputs(&u).unwrap();
+                mach.set_state(&q_eff).unwrap();
+                (q_eff, dut.event(&u))
+            }
+            Step::Edge(u) => (mach.step(&u).unwrap(), dut.cycle(&u)),
+        };
+        let want_v: Vec<V> = want.iter().map(|&b| Some(b)).collect();
+        assert_eq!(got, want_v, "step {i}: outputs differ\n{text}");
+        let want_state: Vec<V> = mach.state().iter().map(|&b| Some(b)).collect();
+        assert_eq!(dut.state(), want_state, "step {i}: state differs\n{text}");
+        trace.push(want[0]);
+    }
+    trace
+}
+
+fn ev(r: bool, s: bool) -> Step {
+    Step::Event([false, r, s, false])
+}
+
+#[test]
+fn an_r_pulse_with_no_clock_resets_and_the_reset_persists() {
+    let net = single_flop("DFF_R");
+    let t = run_steps(
+        &net,
+        &[
+            ev(false, false),
+            Step::Edge([false, false, false, true]), // load q = 1
+            ev(false, false),                        // q = 1 is visible
+            ev(true, false),                         // R pulse, no edge: q = 0
+            ev(false, false),                        // R released: still 0
+            Step::Edge([false, false, false, true]), // R low, d = 1: sees 0, loads 1
+            ev(false, false),                        // the load happened: q = 1
+        ],
+    );
+    assert_eq!(t, vec![false, false, true, false, false, false, true]);
+}
+
+#[test]
+fn an_s_pulse_with_no_clock_sets_and_the_set_persists() {
+    let net = single_flop("DFF_S");
+    let t = run_steps(
+        &net,
+        &[
+            ev(false, false),
+            Step::Edge([false, false, false, false]), // load q = 0
+            ev(false, false),                         // q = 0 is visible
+            ev(false, true),                          // S pulse, no edge: q = 1
+            ev(false, false),                         // S released: still 1
+            Step::Edge([false, false, false, false]), // S low, d = 0: sees 1, loads 0
+            ev(false, false),                         // the load happened: q = 0
+        ],
+    );
+    assert_eq!(t, vec![false, false, false, true, true, true, false]);
+}
+
+/// Every legal way through the `DFF_RS` pin states, one pin per event.
+/// Releasing R and S in the **same** event is deliberately absent: it is a
+/// race in Verilog and in silicon (spec 2.2). Whichever of the two the
+/// simulator sees last decides, and `Machine`'s answer (S wins, `q = 1`)
+/// holds only if the strobe is evaluated after R falls.
+#[test]
+fn dff_rs_async_orders_with_separate_events_agree_with_the_machine() {
+    let net = single_flop("DFF_RS");
+    let (lo, hi) = (false, true);
+    // (name, [(r, s)] events)
+    // (name, (r, s) events, the value the pins leave behind)
+    type Order = (&'static str, Vec<(bool, bool)>, bool);
+    let orders: [Order; 6] = [
+        // S, then R; release R first (the strobe sets), then S.
+        (
+            "S R, rel R, rel S",
+            vec![(lo, hi), (hi, hi), (lo, hi), (lo, lo)],
+            true,
+        ),
+        // S, then R; release S first (R still wins), then R.
+        (
+            "S R, rel S, rel R",
+            vec![(lo, hi), (hi, hi), (hi, lo), (lo, lo)],
+            false,
+        ),
+        // R, then S; release R first (the strobe sets), then S.
+        (
+            "R S, rel R, rel S",
+            vec![(hi, lo), (hi, hi), (lo, hi), (lo, lo)],
+            true,
+        ),
+        // R, then S; release S first, then R.
+        (
+            "R S, rel S, rel R",
+            vec![(hi, lo), (hi, hi), (hi, lo), (lo, lo)],
+            false,
+        ),
+        ("S only", vec![(lo, hi), (lo, lo)], true),
+        ("R only", vec![(hi, lo), (lo, lo)], false),
+    ];
+    for (name, evs, want) in orders {
+        for start_q in [false, true] {
+            let mut steps = vec![ev(lo, lo), Step::Edge([false, false, false, start_q])];
+            steps.extend(evs.iter().map(|&(r, s)| ev(r, s)));
+            // A later clock with R and S low sees the persisted value
+            // before it loads D = !start_q.
+            steps.push(Step::Edge([false, false, false, !start_q]));
+            let t = run_steps(&net, &steps);
+            assert_eq!(t[t.len() - 2], want, "{name}, start {start_q}");
+            assert_eq!(t[t.len() - 1], want, "{name}, start {start_q}: persists");
+        }
+    }
+}
+
+#[test]
+fn a_clock_that_is_one_bit_of_a_vector_input_port() {
+    // `p` is a 3-bit input: p[0] = d (id 2), p[1] = clock (id 3), p[2] = r
+    // (id 4). The sensitivity list therefore names the unpacked bit
+    // `p@1`, not a port.
+    let net = net_from("hnlf 1 vclk 1 3 1 1 1 0 0\ni p 3\no q 1 5\nf DFF_R 2 3 4\nend\n");
+    let text = write_verilog(&net).unwrap();
+    assert!(
+        text.contains("always @(posedge \\p@1 or posedge \\p@2 )"),
+        "{text}"
+    );
+    for seed in 0..20u64 {
+        compare(
+            &net,
+            &text,
+            seed,
+            60,
+            [(1, 2), (1, 6), (5, 6)][(seed % 3) as usize],
+        );
+    }
+}
+
+#[test]
+fn every_input_combination_of_all_cells_agrees_with_the_machine() {
+    // 6 input bits (clk, rst, x[0..4]): all 64 vectors, in Gray-code order
+    // and then in plain order, so every cell sees every one of its input
+    // patterns after an arbitrary previous value. There are no flops, so no
+    // clock is driven and every input bit is an ordinary input.
+    let net = all_cells();
+    let text = write_verilog(&net).unwrap();
+    let module = parse_module(&text).unwrap();
+    let mut dut = Dut::new(&net, &module);
+    let mut mach = Machine::new(&net).unwrap();
+    dut.start();
+    let ib = net.input_bits() as usize;
+    assert_eq!(ib, 6);
+    let orders = (0..64u32)
+        .map(|n| n ^ (n >> 1))
+        .chain(0..64)
+        .collect::<Vec<_>>();
+    for n in orders {
+        let u: Vec<bool> = (0..ib).map(|b| n >> b & 1 == 1).collect();
+        let want: Vec<V> = mach.step(&u).unwrap().into_iter().map(Some).collect();
+        assert_eq!(dut.cycle(&u), want, "u = {u:?}");
+    }
 }

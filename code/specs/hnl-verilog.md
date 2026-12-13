@@ -92,8 +92,11 @@ For the cell with output id `y` and input ids `a b c d` in file order:
 
 The `MUX2` pin order is the trap: the pins are `A B S` in file order, so the
 select is the **third** id and the Verilog condition is that id. A swapped
-mapping would still synthesise and would be wrong on every select. The
-mutation tests (§8) include exactly this swap.
+mapping would still synthesise and would be wrong on every select. What
+catches a swapped template is the **differential simulation** (§7), which
+runs the text against `Machine` on all 64 input vectors of the all-cells
+netlist; the mutation tests (§8) only show that the netlist-to-text mapping
+is injective (see there), not that any one template is right.
 
 `&`, `|` and `^` are associative, so the chained forms are unambiguous.
 Inversions are written `~( … )` with explicit parentheses, never `~&`, `~|`
@@ -170,11 +173,65 @@ is not".
   must run a reset sequence, as the format already requires of proofs.
 - *Non-blocking assignment.* Every flop assignment is `<=`, so all flops
   sample the values from before the edge, simultaneously (§1.5 step 2).
-- *Zero delay and glitches.* The Verilog has no delays, matching the zero-
-  delay model. The glitch warning of hnl-flat §6 applies to the emitted
-  design unchanged: a combinational `R` or `S` path glitches in silicon,
-  and `posedge r` on a glitching wire is an asynchronous event. The writer
-  cannot fix that, and does not claim to.
+- *Strobe cost.* The strobe puts an AND and a NOT on **every** `DFF_RS`
+  set path (`h = s & ~r`). hnl-flat §6 advises keeping R and S paths to a
+  single inverter at most; the strobe goes against that advice. It is benign
+  when R and S are independent signals (two different input bits, or a tie),
+  because each of them is then glitch-free on its own and the AND/NOT of two
+  independent glitch-free signals only moves `h` when one of them moves.
+  `strict_async` (below) checks the independence it relies on.
+- *Zero delay and glitches.* The Verilog has no delays, matching the
+  zero-delay model, and the equivalence with §1.5 is therefore a statement
+  about **hazard-free asynchronous cones**, not about every valid HNLF file.
+  See "Hazards on asynchronous cones" below.
+
+#### Hazards on asynchronous cones
+
+In an IEEE 1364 event simulator a combinational cone that feeds `R`, `S` or
+the `DFF_RS` strobe `h` can show a zero-width pulse while its inputs settle,
+even when its zero-delay value never leaves 0. The `always @(posedge ck or
+posedge r ...)` block then runs, finds `r` back at 0, and takes `q <= d` with
+no clock edge. A valid HNLF file in which `R` is constantly 0 and yet the
+Verilog can load D:
+
+```
+hnlf 1 g 3 3 1 1 1 2 0
+i clk 1
+i x 1
+i d 1
+o q 1 5
+f DFF_R 4 2 7
+c NOT 3
+c AND2 3 6
+end
+```
+
+(`R = x & ~x`: when `x` rises the AND may see the new `x` before the NOT has
+updated.) The same pulse is a real glitch in silicon. Therefore:
+
+- **Event-simulation equivalence holds only when every R and S cone is
+  hazard-free.** The differential simulation of §7 uses a glitch-free
+  schedule and so cannot see this class of difference; neither can HNLF,
+  which has no time.
+- **Releasing R and S of a `DFF_RS` together is a race, in Verilog and in
+  silicon.** If both fall in the same instant, whether the flop ends at 0 or
+  at 1 depends on which the simulator (or the gate network) sees last.
+  §1.5's table gives 1 (set wins once R is gone); a real device may glitch.
+  The tests do not exercise a simultaneous release.
+- **`WriteOptions::strict_async` (opt-in, default off).** With it set, the
+  writer refuses (`VerilogError::AsyncNotHazardFree { flop, pin, why }`,
+  naming the flop's Q id and the pin `R` or `S`) any `R` or `S` that is not
+  one of: a constant tie (id 0 or 1, possibly through `BUF`/`NOT`); a
+  primary-input bit; or a chain of `BUF`/`NOT` cells from a **single**
+  primary-input bit. For `DFF_RS` it also refuses when `R` and `S` trace to
+  the *same* input bit (`why: SharedSource`, reported on `S`), which would
+  release both together. (HNLF already forbids a flop output on `R`/`S`,
+  §1.4.) The check is a bounded walk down `BUF`/`NOT` chains, `O(C)` per
+  pin. With the option off the output is byte-identical to what it was
+  before the option existed, so the committed goldens are unchanged; both
+  Ingot-4 tops pass strict mode. The default stays off because HNLF
+  legitimately allows richer reset logic, and refusing it is a policy for
+  netlists headed to silicon, not a property of the format.
 
 ### 2.3 Tied-off asynchronous pins
 
@@ -192,9 +249,18 @@ assign \#0 = 1'b0;
 
 Only the asynchronous pins use these wires; a `D` or a cell input that reads
 id 0 or 1 uses the literal. A wire that is never driven from `0` to `1` makes
-`posedge` never fire (`R` = id 0: the flop is a plain `DFF` in behaviour);
-`R` = id 1 is a wire that rises from `x` to 1 at time zero, which IEEE 1364
-counts as a rising edge, so the flop is held at 0 from the start.
+`posedge` never fire (`R` = id 0: the flop is a plain `DFF` in behaviour).
+
+**Time zero is not specified.** A wire tied to 1 (`R` = id 1) is *not*
+guaranteed to force the flop at the start of a simulation. Whether a net that
+is constant from time zero produces an `x`-to-1 event is a time-zero race
+that IEEE 1364 does not settle: Icarus treats the tie as a constant with no
+event, and Verilator has no `x`-to-1 edge unless run with
+`--x-initial-edge`. So: before the first clock edge (or an explicit 0-to-1
+pulse on `R`/`S`) the simulated value of a flop is **unspecified**. After
+synthesis a tied pin is a constant and the flop behaves as §1.5 says. A
+testbench that compares against `Machine` (slice 2) must clock once, or
+pulse `R`/`S`, before it starts comparing.
 
 ## 3. Names (normative)
 
@@ -298,6 +364,26 @@ Symbols are used as wire names because they are the human names that
 `from_netlist` already gives every flop (§1.7), and because the read-back
 needs them: the HNLF identity includes the symbols, so a Verilog file that
 dropped them could not be read back to the same identity.
+
+### 3.4 Names and the back-end tools
+
+Escaped identifiers are legal Verilog, but the tools after Verilog are less
+forgiving:
+
+- **Case.** Names that differ only by case (`Q` and `q`, `\a#1 ` and
+  `\A#1 `) are distinct in Verilog and collide in case-insensitive back-end
+  tools (an LVS comparison, some DEF/GDS flows). HNLF allows both, and so
+  does the writer. A fabrication profile must refuse, or rename, such pairs.
+- **Special characters.** `.`, `$`, `#` and `@` in a port or net name are
+  hazards in Tcl, SDC and DEF (substitution, hierarchy separators, comment
+  syntax). The generated names of §3.2 use `#` and `@` on purpose; the
+  tapeout profile should restrict **port** names to `[A-Za-z0-9_]`, the only
+  names that cross the chip boundary into constraint files.
+- **Backslash.** A backslash is the character that starts an escaped
+  identifier. The HNLF grammar cannot spell one, and the writer's own
+  escapability check also refuses it (a name containing `\` is
+  `NameNotEscapable`), so the rule of §8 holds for the writer even if the
+  HNLF validator were weakened.
 
 ## 4. The file, section by section (normative)
 
@@ -429,6 +515,7 @@ pub struct WriteOptions {
     pub limits: hnl_flat::Limits,   // default: Limits::default()
     pub max_bytes: u64,             // default: 64 MiB, ceiling 1 GiB
     pub module_name: Option<String>,// default: the HNLF top name
+    pub strict_async: bool,         // default: false (section 2.2)
 }
 ```
 
@@ -443,7 +530,11 @@ pub struct WriteOptions {
    output is produced. The writer never trusts that a value "came from
    `read`".
 4. Every name against the escapability rule of §3.1 (`NameNotEscapable`).
-5. Emission, which checks the output size after every line against
+   The rule is: at least one byte, every byte in 0x21 to 0x7E, **and no
+   backslash** (§3.4).
+5. With `strict_async`, every `R` and `S` against the hazard rule of §2.2
+   (`AsyncNotHazardFree`).
+6. Emission, which checks the output size after every line against
    `max_bytes` (`OutputTooLarge`), so a value just under the count limits
    cannot make the writer build a buffer far over the budget before failing.
 
@@ -484,9 +575,15 @@ review a table lookup.
   ended by one space or newline; every other word is a keyword). The second
   limitation is one more reason for §1's rule that every operand is a scalar.
 - *Differential simulation.* The parsed text is interpreted by a small
-  event-driven Verilog evaluator written for the tests (continuous
-  assignments, `posedge` blocks, non-blocking assignment, x initial values),
-  and its outputs and flop state are compared, cycle by cycle, with
+  Verilog evaluator written for the tests (continuous assignments, `posedge`
+  blocks, non-blocking assignment, `x` initial values). It is a **glitch-free
+  settle-then-fire** evaluator: after every input change all continuous
+  assignments are settled completely, then the blocks that saw a rising edge
+  fire together. That is one legal schedule of the IEEE 1364 rules, with
+  time-zero edges (`x`-to-1, 0-to-`x`) treated as present. It does **not**
+  model zero-width pulses or `x` propagation through races, so it cannot see
+  the hazards of §2.2 or the time-zero ambiguity of §2.3; an Icarus
+  event-simulation vote is planned for slice 2 (§11). Its outputs and flop state are compared, cycle by cycle, with
   `hnl_flat::Machine` (the executable §1.5) under seeded random inputs,
   including random reset and set pulses. This is where the §2.2
   level-versus-edge argument is exercised. Because the writer emits no power-up
@@ -494,7 +591,16 @@ review a table lookup.
   leaves the inputs at `x`, so the first cycle sees an asserted reset or set
   as a rising edge, as `Machine`'s first step applies `q_eff`. A test also
   rewrites a `DFF_RS` block to the naive `posedge r or posedge s` form and
-  requires the evaluator to disagree with the machine.
+  requires the evaluator to disagree with the machine. Besides random
+  stimulus (every step an input change followed by an edge), directed
+  sequences on single-flop netlists change `R` and `S` **between** edges: an
+  `R` pulse and an `S` pulse with no clock and the persisted value across a
+  later edge; every ordering of `S`/`R` assertion and release for `DFF_RS`
+  (except the simultaneous release, a documented race); a clock that is one
+  bit of a vector input; and all 64 input vectors of the all-cells netlist.
+  `Machine` has no "inputs change, no edge" call, so the tests model it as
+  the spec defines step 1 (`Q := q_eff`): read the outputs and store them as
+  the state.
 - *Golden files.* The Verilog of the Ingot-4 tops at W = 8 and W = 12 is
   committed and compared byte for byte.
 - *Hostile input and mutation.* §8.
@@ -503,12 +609,12 @@ review a table lookup.
 
 - That a real tool agrees. The slice-1 parser is the repository's own, and
   its evaluator is ours; both could share a misreading of Verilog with the
-  writer's author. Slice 2 therefore adds two *external* votes: **Verilator**
-  (`--lint-only -Wall`, which must be clean apart from the documented
-  `UNUSED` waiver for unread input bits) and a **Yosys equivalence check**,
-  `read_verilog` of the emitted file against the HNLF design imported to
-  Yosys, `equiv_make; equiv_simple; equiv_status -assert` (or the `miter`
-  flow with `sat -tempinduct`). That second one is the M4 vote of hnl-flat §6.
+  writer's author. Slice 2 therefore adds *external* votes, listed in full
+  in §11: **Verilator** lint, an **Icarus** event simulation, and a **Yosys
+  equivalence check** of the emitted file against an independent gold model.
+  That last one is the M4 vote of hnl-flat §6. A naive
+  `equiv_make; equiv_simple; equiv_status -assert` will *not* handle
+  `$adff`/`$dffsr`; the recipe is in §11.
 - The Yosys `stat` cell and flop counts that PF46 §12 wants.
 
 Until slice 2 lands, a claim that rests on the Verilog text must say "written
@@ -532,10 +638,23 @@ These follow hnl-flat §7 where they apply to a writer.
 - **Hostile input:** every refusal path of §6; netlists at the count
   ceilings of the options; names that would break out of an escaped
   identifier (a space, a newline, a NUL, a non-ASCII byte, a backslash) are
-  refused before any byte is written.
+  refused before any byte is written. The backslash is refused both by
+  `FlatNetlist::validate_with` (the HNLF grammar) and by the writer's own
+  escapability check (§3.4). The read-back importer is **fail-closed**: an
+  assignment to an unknown name, an input bit or a `reg`, an unrecognised
+  concatenation on a left-hand side, a strobe whose number is not its flop's
+  Q id, and a duplicate strobe or output definition are all errors, each with
+  a hostile test.
 - **Mutation sanity:** for each cell kind and each flop kind, replacing it
-  in the netlist by another (including the `MUX2` pin swap) changes the
-  emitted text and breaks read-back equality with the original.
+  in the *netlist* by another (including the `MUX2` pin swap) changes the
+  emitted text and breaks read-back equality with the original. These tests
+  mutate the netlist, **not the writer**: they show the netlist-to-text
+  mapping is injective, not that any template is right. That is what the
+  differential simulation (§7) shows.
+- **Strict mode:** `strict_async` refuses the glitch example of §2.2 and
+  accepts it by default; accepts an input-driven `R`, a `NOT`/`BUF` chain
+  of an input and a tie; refuses a `DFF_RS` with `R` and `S` from the same
+  input bit; both Ingot-4 tops pass.
 - Lint-clean: `cargo fmt --check`, `cargo clippy -D warnings` natively and
   for `x86_64-pc-windows-gnu`, the capability analyzer, and the effect
   certificate.
@@ -563,3 +682,63 @@ These follow hnl-flat §7 where they apply to a writer.
    fixed width (a canonical-form change, `hnl-verilog 2`).
 3. **Unused input bits.** Declared for stability (§4.3); a lint waiver is a
    slice-2 decision.
+
+## 11. Slice 2: what the external votes must cover
+
+Slice 1 is "written, read back, simulated". Slice 2 is the independent vote.
+For it to count it must cover **all** of the following; a vote that covers
+less must say which part it omits.
+
+1. **An independent gold model.** Built from HNLF *without sharing the
+   writer's templates*: a direct transition system of hnl-flat §1.5 (for
+   instance emitted by a second tool), or via `hnl-aig`. Comparing the
+   writer to a model built by the same author from the same table proves
+   little.
+2. **Per-flop equivalence from a free initial state.** After
+   `proc; async2sync` (or `clk2fflogic`), compare next-state and outputs for
+   every flop from an unconstrained initial state, so the result does not
+   depend on a power-up convention.
+3. **Structure assertions** on the Yosys result: flop count equals `F`; the
+   expected flop types (`$dff`, `$adff`, `$dffsr`); no `$dlatch`, `$aldff`
+   or `$sr`; exactly one "Complex async reset" warning per `DFF_RS` (the
+   strobe form of §2.2); and `check -assert` clean.
+4. **A corpus beyond the Ingot-4 tops.** The tops use only `DFF_R` on a bare
+   input. The corpus must also contain an `all_flops` netlist (every flop
+   kind, pins on inputs, on cells, and tied), an `all_cells` netlist, and
+   seeded random netlists with hostile names.
+5. **An Icarus event-simulation vote** covering the three things the slice-1
+   evaluator cannot: the glitch example of §2.2 (the vote should show
+   Verilog and `Machine` disagreeing on it, and `strict_async` refusing it),
+   the time-zero behaviour of §2.3 (the testbench clocks once, or pulses
+   `R`/`S`, before comparing), and the directed asynchronous sequences of §7
+   run as real events with real zero-delay scheduling.
+6. **Verilator**: `--lint-only -Wall` clean apart from the documented
+   `UNUSED` waiver for unread input bits and the expected `SYNCASYNCNET`
+   lint (a net used both as an asynchronous control and as data), and a
+   run with `--x-initial-edge` to confirm the §2.3 reading.
+7. **Post-mapping equivalence** with the sky130 library (`$dffsr` maps to
+   `dfbbp`; a `DFF_R` or `DFF_S` to the reset or set flop), and a record of
+   what OpenLane does with the escaped names (§3.4, §10.1).
+8. **Provenance.** The vote's record stores the SHA-256 of the Verilog file
+   **alongside** the `hnlf-sha256` of its header, so a result is bound to the
+   exact bytes that were checked, and not to a header that could be stale.
+
+**Sketch of the Yosys recipe (the slice-2 plan; not yet run).** The
+combinational `equiv_make; equiv_simple; equiv_status -assert` of a first
+reading does not work with asynchronous flops: `equiv_*` would see `$adff`
+and `$dffsr` cells it cannot prove by combinational SAT. The sketch:
+
+```
+read_verilog hnl.v ; proc ; flatten ; rename top gold   # gold: independent model
+read_verilog gold_from_hnlf.v ; proc ; flatten ; rename top gate
+async2sync          # (or clk2fflogic) turn async controls into logic
+equiv_make gold gate eq
+equiv_simple -undef
+equiv_induct        # flops: induction over the matched state bits
+equiv_struct        # match flops structurally before the SAT step
+equiv_status -assert
+```
+
+The exact commands are to be settled when it is run; the point recorded here
+is that `async2sync`/`clk2fflogic` is required before the SAT step and that
+flops need `equiv_induct`/`equiv_struct`.

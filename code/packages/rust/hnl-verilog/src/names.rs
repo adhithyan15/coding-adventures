@@ -47,7 +47,14 @@ pub(crate) fn is_hnlf_name(name: &str, max_len: u64) -> bool {
 
 /// Can `name` be written as an escaped identifier without it ending early or
 /// being corrupted? Every byte must be printable ASCII and not whitespace
-/// (0x21 to 0x7E), and there must be at least one byte.
+/// (0x21 to 0x7E), there must be at least one byte, and the byte must not be
+/// a backslash.
+///
+/// A backslash inside an escaped identifier is legal Verilog, but it is the
+/// character that *starts* one; every reader that scans for escapes (and
+/// every human) is safer if it never appears inside one, and the HNLF name
+/// grammar cannot spell it anyway. Refusing it here makes spec 8 true of the
+/// writer alone, not only of `validate_with`.
 ///
 /// This is deliberately **not** the HNLF grammar: it is the *Verilog* side of
 /// the question. Whitespace ends an escaped identifier, so one inside a name
@@ -57,7 +64,10 @@ pub(crate) fn is_hnlf_name(name: &str, max_len: u64) -> bool {
 /// refuses all of these, and this check is the writer's own, so neither
 /// check's weakening can silently open the other.
 pub(crate) fn is_escapable(name: &str) -> bool {
-    !name.is_empty() && name.bytes().all(|c| (0x21..=0x7E).contains(&c))
+    !name.is_empty()
+        && name
+            .bytes()
+            .all(|c| (0x21..=0x7E).contains(&c) && c != b'\\')
 }
 
 /// Check every name the writer will print (spec section 3.1): the top, the
@@ -217,11 +227,12 @@ mod tests {
 
     #[test]
     fn escapable_is_printable_ascii_without_whitespace() {
-        for ok in ["a", "a.b$c", "#1", "a@b", "\\", "~", "!", "wire"] {
+        for ok in ["a", "a.b$c", "#1", "a@b", "~", "!", "wire"] {
             assert!(is_escapable(ok), "{ok:?}");
         }
         for bad in [
-            "", " ", "a b", "a\tb", "a\nb", "a\rb", "\u{0}", "\u{1f}", "\u{7f}", "é", "a\u{a0}",
+            "", " ", "\\", "a\\b", "a b", "a\tb", "a\nb", "a\rb", "\u{0}", "\u{1f}", "\u{7f}", "é",
+            "a\u{a0}",
         ] {
             assert!(!is_escapable(bad), "{bad:?}");
         }

@@ -1,13 +1,14 @@
 //! # The emitter: fixed templates, fixed order (spec sections 2 and 4)
 //!
-//! `write_verilog_with` does five things, in this order, each before the work
+//! `write_verilog_with` does six things, in this order, each before the work
 //! it protects (spec section 6):
 //!
 //! 1. check the options (`limits`, `max_bytes`, `module_name`);
 //! 2. validate the netlist under the limits;
 //! 3. check that every name can be an escaped identifier;
-//! 4. compute the HNLF identity for the header;
-//! 5. print the sections.
+//! 4. with `strict_async`, check that every `R`/`S` is hazard-free;
+//! 5. compute the HNLF identity for the header;
+//! 6. print the sections.
 //!
 //! ## How the text is built
 //!
@@ -77,6 +78,11 @@ pub fn write_verilog_with(net: &FlatNetlist, opts: &WriteOptions) -> Result<Stri
 
     // 3. The names, against the Verilog side of the question.
     check_all_escapable(net, module)?;
+
+    // 3b. Opt-in: the asynchronous pins must be hazard-free (spec 2.2).
+    if opts.strict_async {
+        crate::strict::check(net)?;
+    }
 
     // 4. The identity of the exact design being written.
     let hnlf = write(net).map_err(VerilogError::Invalid)?;

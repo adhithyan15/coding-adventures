@@ -5,6 +5,18 @@ All notable changes to the `hnl-verilog` package will be documented in this file
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] - review fixes
+
+### Added
+- `WriteOptions::strict_async` (default `false`) and `VerilogError::AsyncNotHazardFree { flop, pin, why }` with `Hazard::{Cone, SharedSource}`: an opt-in check that every `R`/`S` is a constant tie, a primary-input bit or a `BUF`/`NOT` chain from one input bit, and that a `DFF_RS` does not take `R` and `S` from the same input bit. The default output (and the goldens) is byte-identical.
+- Tests: `tests/strict.rs`; directed asynchronous sequences in `tests/simulate.rs` (R and S pulses with no clock, every `DFF_RS` assert/release order except the documented simultaneous release, a clock that is a bit of a vector port, all 64 vectors of `all_cells`); hostile tests for each fail-closed importer rejection in `tests/readback.rs`.
+
+### Changed
+- `is_escapable` also refuses a backslash, so spec section 8 holds for the writer alone.
+- Test importer is fail-closed: assignments to an unknown name, an input bit or a `reg`, an unrecognised left-hand concatenation, a strobe number that is not its flop's Q id, and duplicate strobe/output definitions are errors.
+- Test evaluator: a `0 -> x` edge counts as rising; its documentation says it is a glitch-free settle-then-fire evaluator.
+- Spec (`code/specs/hnl-verilog.md`): hazards on asynchronous cones (section 2.2), time zero unspecified (2.3), strobe cost against hnl-flat section 6, naming hazards for back-end tools (3.4), honest wording of the evaluator and of the mutation tests (7, 8, 2.1), and a slice-2 section (11) listing what the external votes must cover, with a corrected Yosys sketch.
+
 ## [0.1.0] - slice 1 (issue #20809)
 
 ### Added

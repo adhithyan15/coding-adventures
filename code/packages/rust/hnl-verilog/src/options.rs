@@ -1,6 +1,6 @@
 //! # Options and the output budget (spec section 6)
 //!
-//! The writer has three knobs and every one of them can only make it *more*
+//! The writer has four knobs and every one of them can only make it *more*
 //! careful or rename the module:
 //!
 //! | Field | Default | Meaning |
@@ -8,6 +8,17 @@
 //! | `limits` | `Limits::default()` | the netlist must be valid under these (hnl-flat 3.1) |
 //! | `max_bytes` | 64 MiB | the Verilog text may not be longer than this |
 //! | `module_name` | the HNLF `top` | the name on the `module` line |
+//! | `strict_async` | `false` | refuse any `R`/`S` that is not hazard-free (spec 2.2) |
+//!
+//! ## Why `strict_async` is opt-in
+//!
+//! HNLF is a *zero-delay* format: a reset that is the AND of two inputs is
+//! perfectly valid. An event simulator, though, may show a zero-width pulse
+//! on such a reconvergent cone, and the `always @(posedge ck or posedge r)`
+//! block then loads `D` with no clock. A fabricated chip has the same hazard
+//! with real glitches. `strict_async` turns the hazard into an error for
+//! callers who are heading to silicon; it is off by default so that the
+//! output (and the committed goldens) for every other caller is unchanged.
 //!
 //! ## Why there is a budget on the *output*
 //!
@@ -37,6 +48,12 @@ pub struct WriteOptions {
     /// The module name; `None` uses the netlist's `top`. A name given here
     /// must satisfy the HNLF name grammar.
     pub module_name: Option<String>,
+    /// Refuse a netlist whose asynchronous `R` or `S` pin is not provably
+    /// glitch-free: each must be a constant tie, a primary-input bit, or a
+    /// chain of `BUF`/`NOT` cells from a **single** primary-input bit; and a
+    /// `DFF_RS` must not take `R` and `S` from the same input bit. Failing
+    /// is [`crate::VerilogError::AsyncNotHazardFree`]. Default `false`.
+    pub strict_async: bool,
 }
 
 impl Default for WriteOptions {
@@ -45,6 +62,7 @@ impl Default for WriteOptions {
             limits: Limits::default(),
             max_bytes: MAX_BYTES_DEFAULT,
             module_name: None,
+            strict_async: false,
         }
     }
 }

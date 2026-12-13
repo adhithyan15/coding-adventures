@@ -335,3 +335,130 @@ fn both_ingot4_tops_read_back() {
         assert_eq!(write_verilog(&back).unwrap(), text, "W={w}");
     }
 }
+
+// ---------------------------------------------------------------- fail-closed
+
+/// A small writer output with every shape the importer must police: a
+/// vector input (unpack line), a `DFF_RS` (strobe), a cell and an output.
+fn base_text() -> String {
+    // Inputs: clk 2, v 3..=4 (v@0, v@1), s 5; flop (DFF_RS d=3 clk=2 r=4
+    // s=5) id 6; cell NOT of the flop, id 7.
+    let net = net_from(
+        "hnlf 1 h 3 4 1 1 1 1 0\ni clk 1\ni v 2\ni s 1\no y 1 7\nf DFF_RS 3 2 4 5\nc NOT 6\nend\n",
+    );
+    write_verilog(&net).unwrap()
+}
+
+/// Apply one textual edit and require that it changed something (so a typo
+/// in the test cannot turn a hostile case into a pass).
+fn edited(from: &str, to: &str) -> String {
+    let t = base_text();
+    assert!(t.contains(from), "the edit target {from:?} is not in\n{t}");
+    t.replacen(from, to, 1)
+}
+
+fn must_refuse(text: &str, needle: &str) {
+    match read_back(text) {
+        Ok(_) => panic!("the importer accepted:\n{text}"),
+        Err(e) => assert!(e.contains(needle), "{e:?} lacks {needle:?}\n{text}"),
+    }
+}
+
+#[test]
+fn the_importer_accepts_the_unedited_base() {
+    read_back(&base_text()).unwrap();
+}
+
+#[test]
+fn the_importer_refuses_an_assign_to_an_unknown_name() {
+    // An extra line driving a name nobody declared.
+    let t = edited("  // outputs\n", "  assign \\ghost = 1'b0;\n  // outputs\n");
+    must_refuse(&t, "unknown name");
+}
+
+#[test]
+fn the_importer_refuses_an_assign_to_an_input_bit() {
+    // A scalar input and a vector bit on the left-hand side.
+    must_refuse(
+        &edited("  // outputs\n", "  assign \\s = 1'b0;\n  // outputs\n"),
+        "input bit",
+    );
+    must_refuse(
+        &edited("  // outputs\n", "  assign \\v@0 = 1'b0;\n  // outputs\n"),
+        "input bit",
+    );
+}
+
+#[test]
+fn the_importer_refuses_an_assign_to_a_reg() {
+    must_refuse(
+        &edited("  // outputs\n", "  assign \\#6 = 1'b0;\n  // outputs\n"),
+        "reg",
+    );
+}
+
+#[test]
+fn the_importer_refuses_an_unrecognised_left_concatenation() {
+    // The unpack of a vector port is the only concatenation on a left-hand
+    // side; one driven by a literal (or by an unknown port) is refused.
+    must_refuse(
+        &edited(
+            "  // outputs\n",
+            "  assign {\\v@1 , \\v@0 } = 1'b0;\n  // outputs\n",
+        ),
+        "concatenation",
+    );
+    must_refuse(
+        &edited(
+            "  // outputs\n",
+            "  assign {\\v@1 , \\v@0 } = \\nosuch ;\n  // outputs\n",
+        ),
+        "unknown port",
+    );
+}
+
+#[test]
+fn the_importer_requires_the_strobe_number_to_be_the_flops_q_id() {
+    // The strobe wire and its uses are renamed together to `#7s`, which is
+    // the Q id of nothing: the importer must notice the flop is `#6`.
+    let t = base_text().replace("#6s", "#7s");
+    assert!(t.contains("#7s") && !t.contains("#6s"));
+    must_refuse(&t, "strobe");
+}
+
+#[test]
+fn the_importer_refuses_a_strobe_defined_twice() {
+    let t = base_text();
+    let line = t
+        .lines()
+        .find(|l| l.starts_with("  assign \\#6s "))
+        .expect("the strobe definition")
+        .to_string();
+    let twice = t.replacen(&line, &format!("{line}\n{line}"), 1);
+    must_refuse(&twice, "twice");
+}
+
+#[test]
+fn the_importer_refuses_an_output_assigned_twice() {
+    let t = base_text();
+    let line = t
+        .lines()
+        .find(|l| l.starts_with("  assign \\y "))
+        .expect("the output assign")
+        .to_string();
+    must_refuse(&t.replacen(&line, &format!("{line}\n{line}"), 1), "twice");
+}
+
+#[test]
+fn the_importer_refuses_a_second_unpack_of_the_same_port() {
+    let t = base_text();
+    let line = t
+        .lines()
+        .find(|l| l.starts_with("  assign {"))
+        .expect("the unpack line")
+        .to_string();
+    must_refuse(
+        &t.replacen(&line, &format!("{line}\n{line}"), 1),
+        "already named",
+    );
+}

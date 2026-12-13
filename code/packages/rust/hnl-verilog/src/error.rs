@@ -50,11 +50,32 @@ pub enum VerilogError {
         /// At most 32 bytes of the name, escaped to printable ASCII.
         token: String,
     },
+    /// `WriteOptions::strict_async` is set and an asynchronous pin of a flop
+    /// is not provably glitch-free (spec 2.2). Nothing was written.
+    AsyncNotHazardFree {
+        /// The flop's Q id (the id its output has in the HNLF file).
+        flop: u32,
+        /// The pin: `"R"` or `"S"`.
+        pin: &'static str,
+        /// Which rule it broke.
+        why: Hazard,
+    },
     /// The Verilog text would be longer than `WriteOptions::max_bytes`.
     OutputTooLarge {
         /// The budget that was exceeded.
         limit: u64,
     },
+}
+
+/// Why `strict_async` refused a pin (spec 2.2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hazard {
+    /// The pin is driven by a cell other than `BUF`/`NOT`: a cone that can
+    /// glitch. (HNLF already refuses a flop output on `R` or `S`.)
+    Cone,
+    /// A `DFF_RS` takes `R` and `S` from the same input bit, so one input
+    /// change releases both together: a race in Verilog and in silicon.
+    SharedSource,
 }
 
 impl VerilogError {
@@ -90,6 +111,13 @@ impl fmt::Display for VerilogError {
                     f,
                     "{what} name cannot be written as an escaped identifier: '{token}'"
                 )
+            }
+            VerilogError::AsyncNotHazardFree { flop, pin, why } => {
+                let why = match why {
+                    Hazard::Cone => "driven by logic other than BUF/NOT of one input",
+                    Hazard::SharedSource => "R and S come from the same input bit",
+                };
+                write!(f, "flop {flop} pin {pin} is not hazard-free: {why}")
             }
             VerilogError::OutputTooLarge { limit } => {
                 write!(f, "Verilog output would exceed {limit} bytes")
@@ -127,6 +155,16 @@ mod tests {
             VerilogError::Invalid(invalid),
             VerilogError::not_escapable("symbol", &long),
             VerilogError::OutputTooLarge { limit: 9 },
+            VerilogError::AsyncNotHazardFree {
+                flop: 12,
+                pin: "R",
+                why: Hazard::Cone,
+            },
+            VerilogError::AsyncNotHazardFree {
+                flop: 12,
+                pin: "S",
+                why: Hazard::SharedSource,
+            },
         ];
         for e in all {
             let m = e.to_string();
@@ -146,6 +184,13 @@ mod tests {
         assert!(VerilogError::OutputTooLarge { limit: 9 }
             .to_string()
             .contains('9'));
+        let h = VerilogError::AsyncNotHazardFree {
+            flop: 12,
+            pin: "S",
+            why: Hazard::Cone,
+        }
+        .to_string();
+        assert!(h.contains("flop 12") && h.contains("pin S"), "{h}");
         assert!(VerilogError::not_escapable("port", "a b")
             .to_string()
             .contains("port"));

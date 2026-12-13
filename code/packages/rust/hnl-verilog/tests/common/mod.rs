@@ -13,9 +13,12 @@
 //!   scanner first replaces each escaped identifier by a plain one, **after
 //!   checking the escaping rules itself** (see [`shim`]).
 //! * [`import`]: [`Module`] -> `FlatNetlist`, the inverse of the writer.
-//! * [`Interp`]: an event-driven evaluator of a [`Module`] (continuous
-//!   assignments, `posedge` blocks, non-blocking assignment, three-valued
-//!   logic), compared against `hnl_flat::Machine` by the simulation tests.
+//! * [`Interp`]: a glitch-free **settle-then-fire** evaluator of a
+//!   [`Module`] (continuous assignments, `posedge` blocks, non-blocking
+//!   assignment, three-valued logic), compared against `hnl_flat::Machine`
+//!   by the simulation tests. It is one legal schedule of the IEEE 1364
+//!   rules, not a model of zero-width pulses or of `x` propagation through
+//!   races; an Icarus vote is planned for slice 2 (spec sections 7 and 10).
 //!
 //! The module also holds a seeded netlist generator ([`random_net`]) with
 //! hostile names, used by the read-back, simulation and mutation tests.
@@ -509,7 +512,12 @@ pub fn import(m: &Module) -> Result<FlatNetlist, String> {
     // Vector inputs: the unpack assigns give the bit names.
     let mut unpacked_names: Vec<String> = Vec::new();
     for item in &m.items {
-        if let Item::Assign(Lhs::Concat(names), Expr::Name(port)) = item {
+        if let Item::Assign(Lhs::Concat(names), rhs) = item {
+            // Fail closed: the only concatenation the writer puts on a
+            // left-hand side is the unpacking of a vector input port.
+            let Expr::Name(port) = rhs else {
+                return Err("a concatenation on the left of something that is not a port".into());
+            };
             let mut start = 2u32;
             let mut found = None;
             for p in &inputs {
@@ -519,6 +527,9 @@ pub fn import(m: &Module) -> Result<FlatNetlist, String> {
                 start += p.width;
             }
             let (start, width) = found.ok_or("unpack of an unknown port")?;
+            if names.iter().any(|n| id_of.contains_key(n)) {
+                return Err("unpack of a bit that is already named".into());
+            }
             if width < 2 || names.len() != width as usize {
                 return Err("unpack width mismatch".into());
             }
@@ -609,7 +620,12 @@ pub fn import(m: &Module) -> Result<FlatNetlist, String> {
                 Expr::Bin(Op::And, v) if v.len() == 2 => match (&v[0], &v[1]) {
                     (Expr::Name(s), Expr::Not(r)) => match &**r {
                         Expr::Name(r) => {
-                            strobe_defs.insert(l.clone(), (s.clone(), r.clone()));
+                            if strobe_defs
+                                .insert(l.clone(), (s.clone(), r.clone()))
+                                .is_some()
+                            {
+                                return Err(format!("strobe {l:?} is defined twice"));
+                            }
                         }
                         _ => return Err("strobe reset operand".into()),
                     },
@@ -625,13 +641,28 @@ pub fn import(m: &Module) -> Result<FlatNetlist, String> {
             if list.len() != bits.1 as usize {
                 return Err(format!("output {l:?} has the wrong width"));
             }
-            out_bits.insert(l.clone(), list);
-        } else if id_of.contains_key(l) && id_of[l] >= c0 {
-            let j = (id_of[l] - c0) as usize;
-            if j != cells.len() {
-                return Err("cells are assigned out of declaration order".into());
+            if out_bits.insert(l.clone(), list).is_some() {
+                return Err(format!("output {l:?} is assigned twice"));
             }
-            cells.push(import_cell(rhs, &operands)?);
+        } else {
+            // Fail closed: every other assignment must drive a cell wire.
+            // An unknown name, an input bit or a `reg` on the left is not
+            // something the writer emits, so it is an error and not a line
+            // to skip.
+            match id_of.get(l) {
+                None => return Err(format!("assignment to unknown name {l:?}")),
+                Some(&id) if id < q0 => {
+                    return Err(format!("assignment to input bit {l:?}"));
+                }
+                Some(&id) if id < c0 => return Err(format!("assignment to reg {l:?}")),
+                Some(&id) => {
+                    let j = (id - c0) as usize;
+                    if j != cells.len() {
+                        return Err("cells are assigned out of declaration order".into());
+                    }
+                    cells.push(import_cell(rhs, &operands)?);
+                }
+            }
         }
     }
     if cells.len() != cell_wires.len() {
@@ -716,6 +747,14 @@ pub fn import(m: &Module) -> Result<FlatNetlist, String> {
                 }
                 if lit(then)? || !lit(then2)? {
                     return Err("DFF_RS forced values".into());
+                }
+                // The strobe's number is the Q id of the flop that uses it
+                // (spec 3: `#ns`), and `k` is this flop's position.
+                if *h != format!("#{}s", q0 + k as u32) {
+                    return Err(format!(
+                        "strobe {h:?} is not this flop's (Q id {})",
+                        q0 + k as u32
+                    ));
                 }
                 let (s, r2) = strobe_defs.get(h).ok_or("unknown strobe")?;
                 if r2 != r {
@@ -875,7 +914,12 @@ fn v_xor(a: V, b: V) -> V {
     }
 }
 
-/// An event-driven evaluator of one [`Module`].
+/// A settle-then-fire evaluator of one [`Module`]: after every input change
+/// all continuous assignments are settled *completely*, and only then are
+/// the `always` blocks whose edge was seen fired, together. Real event
+/// simulators interleave these, which is where zero-width pulses come from
+/// (spec 2.2); this evaluator can never show one. Edges that exist at time
+/// zero (`x -> 1`, `0 -> x`) are treated as present.
 ///
 /// It knows exactly the constructs the writer emits and nothing else.
 /// Semantics (IEEE 1364): nets and regs start at `x`; a continuous
@@ -990,7 +1034,10 @@ impl<'m> Interp<'m> {
     /// edges relative to the values this call read. Returns true if any block
     /// ran.
     fn fire(&mut self) -> bool {
-        let rose = |prev: V, now: V| prev != Some(true) && now == Some(true);
+        // IEEE 1364 posedge: 0->1, 0->x and x->1 (not x->0, not 1->anything).
+        let rose = |prev: V, now: V| {
+            (prev != Some(true) && now == Some(true)) || (prev == Some(false) && now.is_none())
+        };
         let mut commits: Vec<(String, V)> = Vec::new();
         let mut ran = false;
         for it in &self.m.items {
