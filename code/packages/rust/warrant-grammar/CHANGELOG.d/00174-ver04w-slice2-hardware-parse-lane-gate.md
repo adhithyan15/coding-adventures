@@ -28,3 +28,9 @@ wildcard arms over `TypeExpr`, `Type` and `EvalValue` are gone, but the
 tuple-scrutinee, `if let` and `matches!` wildcards in `checker.rs` and
 `codegen.rs` are **not** behind the lane gate for `check_hardware` and
 `new_hardware`; VER04w section 14 lists them for slices 3 and 4.
+
+Security round: `check_hardware`'s profile walk caps its own depth at 4,096
+levels (W0602), so a hand-built AST of any depth is refused before it can
+exhaust the stack (VER04w section 12). `op_post_slot` also refuses when the
+`DomainEnv` it is handed was built from a hardware document, even if the file
+passed alongside it is pure.

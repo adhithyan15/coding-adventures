@@ -4874,34 +4874,58 @@ fn check_hardware_profile(file: &WarrantFile<'_>) -> Result<(), CheckerError> {
             None => Ok(()),
         }
     }
-    fn params_ok(params: &[Parameter<'_>]) -> Result<(), CheckerError> {
+    // How deep the walk may go before it refuses (W0602).  The parser builds a
+    // left-associative chain such as `a + a + ... + a` in a loop, so its
+    // `max_depth` does not bound the *tree* depth of that chain; only its node
+    // limit does (65,536 by default).  A recursive walk over such a chain
+    // would follow it all the way down.  This cap keeps the pass's stack use
+    // bounded whatever the AST, including one built by hand with no parser
+    // limits at all.  4,096 is far above any hardware model a person writes
+    // (a 4,096-term chain is a page of `+`), and far below a stack overflow.
+    //
+    //   depth 0 at a declaration's top expression, +1 per expression or
+    //   pattern level; refuse when a step would exceed the cap.
+    const MAX_WALK_DEPTH: usize = 4_096;
+    fn deeper(depth: usize, span: (usize, usize)) -> Result<usize, CheckerError> {
+        if depth >= MAX_WALK_DEPTH {
+            return Err(CheckerError {
+                code: DiagnosticCode::W0602,
+                kind: CheckerErrorKind::DepthBudgetExceeded,
+                span,
+            });
+        }
+        Ok(depth + 1)
+    }
+    fn params_ok(params: &[Parameter<'_>], depth: usize) -> Result<(), CheckerError> {
         for p in params {
             name_ok(p.name, p.span)?;
             ty_ok(&p.param_type)?;
             if let Some(r) = &p.refinement {
-                expr_ok(r)?;
+                expr_ok(r, depth)?;
             }
         }
         Ok(())
     }
-    fn pattern_ok(p: &Pattern<'_>, span: (usize, usize)) -> Result<(), CheckerError> {
+    fn pattern_ok(p: &Pattern<'_>, span: (usize, usize), depth: usize) -> Result<(), CheckerError> {
+        let d = deeper(depth, span)?;
         match p {
             Pattern::None | Pattern::Wild | Pattern::Bool(_) => Ok(()),
-            Pattern::Some(q) | Pattern::Ok(q) | Pattern::Err(q) => pattern_ok(q, span),
-            Pattern::Tuple(qs) => qs.iter().try_for_each(|q| pattern_ok(q, span)),
+            Pattern::Some(q) | Pattern::Ok(q) | Pattern::Err(q) => pattern_ok(q, span, d),
+            Pattern::Tuple(qs) => qs.iter().try_for_each(|q| pattern_ok(q, span, d)),
             Pattern::Ctor { name, args } => {
                 if let Some(last) = name.segments.last() {
                     name_ok(last, span)?;
                 }
-                args.iter().try_for_each(|q| pattern_ok(q, span))
+                args.iter().try_for_each(|q| pattern_ok(q, span, d))
             }
         }
     }
-    fn expr_ok(e: &Expression<'_>) -> Result<(), CheckerError> {
+    fn expr_ok(e: &Expression<'_>, depth: usize) -> Result<(), CheckerError> {
+        let d = deeper(depth, body_span(e))?;
         match e {
             Expression::Quantified { binders, body, .. } => {
-                params_ok(binders)?;
-                expr_ok(body)
+                params_ok(binders, d)?;
+                expr_ok(body, d)
             }
             Expression::Conditional {
                 condition,
@@ -4909,31 +4933,32 @@ fn check_hardware_profile(file: &WarrantFile<'_>) -> Result<(), CheckerError> {
                 else_branch,
                 ..
             } => {
-                expr_ok(condition)?;
-                expr_ok(then_branch)?;
-                expr_ok(else_branch)
+                expr_ok(condition, d)?;
+                expr_ok(then_branch, d)?;
+                expr_ok(else_branch, d)
             }
             Expression::Match { target, arms, .. } => {
-                expr_ok(target)?;
+                expr_ok(target, d)?;
                 for a in arms {
-                    pattern_ok(&a.pattern, a.span)?;
-                    expr_ok(&a.body)?;
+                    pattern_ok(&a.pattern, a.span, d)?;
+                    expr_ok(&a.body, d)?;
                 }
                 Ok(())
             }
             Expression::Binary { left, right, .. } => {
-                expr_ok(left)?;
-                expr_ok(right)
+                expr_ok(left, d)?;
+                expr_ok(right, d)
             }
-            Expression::Unary { operand, .. } => expr_ok(operand),
-            Expression::Grouped { inner, .. } => expr_ok(inner),
-            Expression::Project { base, .. } => expr_ok(base),
+            Expression::Unary { operand, .. } => expr_ok(operand, d),
+            Expression::Grouped { inner, .. } => expr_ok(inner, d),
+            Expression::Project { base, .. } => expr_ok(base, d),
             Expression::List { elements, .. } | Expression::Tuple { elements, .. } => {
-                elements.iter().try_for_each(expr_ok)
+                elements.iter().try_for_each(|x| expr_ok(x, d))
             }
-            Expression::Reference { args, .. } => {
-                args.iter().flat_map(|l| l.iter()).try_for_each(expr_ok)
-            }
+            Expression::Reference { args, .. } => args
+                .iter()
+                .flat_map(|l| l.iter())
+                .try_for_each(|x| expr_ok(x, d)),
             Expression::Literal { .. } => Ok(()),
         }
     }
@@ -4947,10 +4972,10 @@ fn check_hardware_profile(file: &WarrantFile<'_>) -> Result<(), CheckerError> {
             Declaration::Ensures(d) => return Err(refuse("ensures block", d.span)),
             Declaration::Model(m) => {
                 name_ok(m.name, m.span)?;
-                params_ok(&m.params)?;
+                params_ok(&m.params, 0)?;
                 ty_ok(&m.target_type)?;
                 if let Some(b) = &m.body {
-                    expr_ok(b)?;
+                    expr_ok(b, 0)?;
                 }
             }
             Declaration::Error(e) => {
@@ -4974,11 +4999,11 @@ fn check_hardware_profile(file: &WarrantFile<'_>) -> Result<(), CheckerError> {
                     }
                 }
             }
-            Declaration::Example(d) => expr_ok(&d.body)?,
-            Declaration::Claim(d) => expr_ok(&d.body)?,
+            Declaration::Example(d) => expr_ok(&d.body, 0)?,
+            Declaration::Claim(d) => expr_ok(&d.body, 0)?,
             Declaration::Assumptions(AssumptionsDecl::Environment { rows, .. }) => {
                 for row in rows {
-                    expr_ok(&row.expr)?;
+                    expr_ok(&row.expr, 0)?;
                 }
             }
             Declaration::Assumptions(AssumptionsDecl::Platform { .. }) => {}

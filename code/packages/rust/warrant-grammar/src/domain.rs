@@ -735,6 +735,11 @@ pub fn op_post_slot<'a>(
     op: &str,
 ) -> Result<Option<OpPostSlot>, CodegenError> {
     crate::parser::refuse_in_lane(file, crate::parser::Lane::RustEvidence)?;
+    // The environment was built from a document too, and the caller may pair
+    // one built from a hardware document with a pure `file`; refuse on either.
+    if let Some(r) = env.refusal {
+        return Err(r.into());
+    }
     let Some(decl) = file.declarations.iter().find_map(|d| match d {
         Declaration::Op(o) if o.name == op => Some(o),
         _ => None,

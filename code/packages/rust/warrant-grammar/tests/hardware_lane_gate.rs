@@ -258,6 +258,54 @@ fn the_checker_walker_finds_a_banned_name_inside_every_expression_form() {
     assert_eq!(checked, 15);
 }
 
+/// The walker's own depth cap (4,096 levels, W0602): a hand-built AST has no parser
+/// limits, so a chain of `not not not ... e` can be as deep as memory allows.  The
+/// walk must refuse it instead of following it down the stack.  The bottom of each
+/// chain holds a reserved quantifier binder, so W0810 proves the walk reached the
+/// bottom and W0602 proves it stopped at the cap.  Run on a thread with a large
+/// stack so the test's own construction and drop are not what is measured.
+#[test]
+fn the_checker_walker_refuses_a_hand_built_chain_deeper_than_its_cap() {
+    use coding_adventures_warrant_grammar::parser::{Expression, UnaryOp};
+    fn hardware_file_with_chain(depth: usize) -> WarrantFile<'static> {
+        let src: &'static str = "warrant m v1\n  model f(a: Bool) -> Bool = a\n  claim c:\n    forall extract: Bool. extract == extract\n";
+        let doc = Box::leak(Box::new(
+            SourceDocument::admit(src.as_bytes(), SourceLimits::default()).unwrap(),
+        ));
+        let layout = Box::leak(Box::new(capture_layout(doc, LayoutLimits::default()).unwrap()));
+        let mut file = parse_document(layout, doc, ParserLimits::default()).unwrap();
+        for d in &mut file.declarations {
+            if let Declaration::Claim(c) = d {
+                let mut e = c.body.clone();
+                for _ in 0..depth {
+                    e = Expression::Unary {
+                        op: UnaryOp::Not,
+                        operand: Box::new(e),
+                        span: (0, 4),
+                    };
+                }
+                c.body = e;
+            }
+        }
+        file.profile = Profile::Hardware;
+        file
+    }
+    std::thread::Builder::new()
+        .stack_size(256 * 1024 * 1024)
+        .spawn(|| {
+            // 4,000 levels of `not`: under the cap, the walk reaches the reserved binder.
+            let e = check_hardware(&hardware_file_with_chain(4_000)).expect_err("refused");
+            assert_eq!(e.code, CheckDiag::W0810, "{e}");
+            // 100,000 levels: refused at the cap with W0602, before the binder.
+            let e = check_hardware(&hardware_file_with_chain(100_000)).expect_err("refused");
+            assert_eq!(e.code, CheckDiag::W0602, "{e}");
+            assert!(matches!(e.kind, CheckerErrorKind::DepthBudgetExceeded));
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
 #[test]
 fn check_hardware_walks_the_rows_of_an_environment_assumption() {
     use coding_adventures_warrant_grammar::parser::{AssumptionsDecl, EnvironmentRow};
@@ -397,6 +445,16 @@ fn the_domain_resolver_records_the_refusal_and_returns_it_from_every_fallible_ca
             .map(|_| ())
             .expect_err("refused");
         expect_codegen(e, "rust-evidence");
+        // A caller that pairs the hardware environment with a *pure* file is refused
+        // too: the guard checks the environment's recorded refusal as well.
+        let src = "warrant m v1\n  model f(a: Bool) -> Bool = a\n";
+        let doc = SourceDocument::admit(src.as_bytes(), SourceLimits::default()).unwrap();
+        let layout = capture_layout(&doc, LayoutLimits::default()).unwrap();
+        let pure = parse_document(&layout, &doc, ParserLimits::default()).unwrap();
+        let e = op_post_slot(&env, &pure, "f")
+            .map(|_| ())
+            .expect_err("refused");
+        expect_codegen(e, "rust-domain");
     });
     // The same calls on a pure document still work.
     let src = "warrant m v1\n  model f(a: Bool) -> Bool = a\n";

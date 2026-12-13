@@ -943,6 +943,7 @@ that is named, and is checked *before* the work it bounds.
 | `max_lower_nodes` (one unit per expression node visited, inlined bodies included, checked before each node) | 1,000,000 | 1,000,000 | equal to the evaluator's work budget (`CodegenLimits`, `codegen.rs:128`), so the circuit never accepts what the evaluator refuses; tightened to need: the largest legitimate model (Ingot-4's step) is orders of magnitude below it. Breach is W0813 |
 | lowering depth (one counter for the whole lowering, call boundaries and inlined bodies included, 8.4) | 64 | 64 | equal to the evaluator's depth limit (`CodegenLimits`, `codegen.rs:128`), which is also counted across calls: the circuit never accepts what the evaluator refuses. Breach is W0813 |
 | evaluator work | 1,000,000 | existing | `CodegenLimits`, unchanged |
+| checker hardware-profile walk depth (`check_hardware_profile`, one level per expression or pattern node) | 4,096 | 4,096 | the parser builds left-associative chains in a loop, so its `max_depth` does not bound tree depth (only `max_nodes` does); a hand-built AST has no parser limit at all. 4,096 is a page of `+` terms, far above any hardware model a person writes and far below a stack overflow. Breach is W0602 (`DepthBudgetExceeded`) |
 | bit-blast fan-in of a model call | inlined, counted in `max_ands` and `max_lower_nodes` | | models are non-recursive; `max_ands` alone does not bound wiring-only work (8.4) |
 
 W0811 is the width cap's own code, the way `MAX_FIXED_WIDTH = 4096`
