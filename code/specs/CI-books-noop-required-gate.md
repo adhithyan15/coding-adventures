@@ -265,10 +265,11 @@ Related open issues inspected on 2026-12-12: [#18010](https://github.com/adhithy
 (broad required-PR processing target). None is closed or causally diagnosed by
 this contract. The inspected CODEOWNERS has no Books workflow/spec match;
 protected release-signoff/Warrant sources remain out of scope. The rejected
-two-static-job prototype is preserved only as unpublished local history and
-is not qualified for publication. Prior lessons about cancellation-aware
-required gates and PR/push context separation still apply; this contract does
-not add authenticated supersession.
+two-static-job prototype is not used by the final workflow; its intermediate
+commits remain in this branch's history, which is now remotely advertised.
+Those intermediate commits are not qualified as a hosted release. Prior
+lessons about cancellation-aware required gates and PR/push context separation
+still apply; this contract does not add authenticated supersession.
 
 Official sources, inspected 2026-12-12:
 
