@@ -358,3 +358,7 @@ E null. No generated enforcement, source/SAT/general CWE/native/public claim
 is added. Existing19+4 Warrant projections do not model this installed profile.
 The installed test controller requires explicit `NN59_INSTALLED_PROFILE` JSON
 and exact `NN59_LOCAL_SOURCE_REVISION`, alongside the ordinary source suite.
+When `NN59_INSTALLED_PROFILE` is absent, only the new installed test classes are
+reported as unselected skips; all checkout tests still run. That source-only
+result does not qualify an installed artifact. An explicit invalid profile
+fails setup. Qualified installed runs select the profile and require no skips.

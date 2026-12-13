@@ -479,3 +479,12 @@ namespace limits. Existing19+4 Warrant models do not prove installed bindings.
 Spec first, actual unsupported-format public-entry RED, independent Fraction and
 VM controls, exact/one-over/property/fuzz/coverage and clean stopped independent
 review precede acceptance; universal proof is not a prerequisite to LOCAL work.
+
+The two new installed test classes are an explicit controller lane. If
+`NN59_INSTALLED_PROFILE` is absent, ordinary checkout discovery reports those
+classes as named skips and still executes all existing checkout tests. This is
+not installed qualification. An explicitly present empty/invalid selection fails
+setup, never silently falls back. Actual installed qualification supplies the
+profile and requires every installed test and all three existing oracle bodies
+to execute/pass; skipped required oracles, expected failures and unexpected
+successes are not pass outcomes.
