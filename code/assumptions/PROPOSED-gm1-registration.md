@@ -5,7 +5,9 @@ or pinned files has changed.** `catalogue-v1.json`, `buckets-v1.json`,
 `evidence-kinds.json` and `non-claims.json` are byte-identical to `main`, so no report's
 catalogue pin (AC-14) changes and the release gate behaves as before.
 
-Drafted 2026-11-25. Sources: [VER32](../specs/VER32-proof-interchange-format.md) 9.2 and 11
+Drafted 2026-11-25; revised 2026-12-07 to carry the owner's bucket decisions of 2026-11-23
+(VER11a section 16.2, Q5 and Q7), which the owner confirmed on 2026-12-07 (see "Bucket
+decisions this revision carries"). Sources: [VER32](../specs/VER32-proof-interchange-format.md) 9.2 and 11
 (PIF-016a), [VER33](../specs/VER33-warrant-algorithm-definition-language.md) 9.1 (ADL-006a),
 [VER11a](../specs/VER11a-lean4-proof-kernel.md) 11.2 (the `kernel.*` ids),
 [VER34](../specs/VER34-constraint-vm-smt-solver.md) 6.7 (`tcb.vcgen.claim-faithful`), and
@@ -16,7 +18,7 @@ Drafted 2026-11-25. Sources: [VER32](../specs/VER32-proof-interchange-format.md)
 | File | What it is |
 |---|---|
 | `catalogue-v2.proposed.json` | `catalogue-v1.json` with its 84 entries byte-for-byte unchanged, plus 13 appended entries (97). Same schema name, `ver13-assumption-catalogue-v1`. |
-| `buckets-v2.proposed.json` | `buckets-v1.json` with `revision: 2` and the 13 new ids bucketed (97). The 84 existing entries are unchanged. **Marker:** `decided.by` reads `PROPOSED - requires owner signature` (the schema has no other free field, and the gate refuses an unsigned file anyway). |
+| `buckets-v2.proposed.json` | `buckets-v1.json` with `revision: 2` and the 13 new ids bucketed (97). Of the 84 existing entries, two move from (c) to (b) (VER11a Q7, below); the other 82 are unchanged. **Marker:** `decided.by` reads `PROPOSED - requires owner signature` (the schema has no other free field, and the gate refuses an unsigned file anyway). |
 
 When applied, the contents of `catalogue-v2.proposed.json` replace `catalogue-v1.json` (the file
 name never changes, VER13 5.2) and those of `buckets-v2.proposed.json` replace
@@ -25,13 +27,13 @@ mistaken for a signed file.
 
 ## Diff summary
 
-Added ids, with the bucket each proposes and how it closes. No existing id changes bucket,
-layer or text; no bucket moves.
+Added ids, with the bucket each proposes and how it closes. No existing id changes layer or
+text. Two existing ids change bucket; they are listed after this table.
 
 | Id | Layer | Proposed | Closed by |
 |---|---|---|---|
 | `kernel.checker.correct` | `wir` | (c) | Independent agreement per claim: Lean's kernel at the pin (PIF-010) and our second checker (KRN-019); VER11a Q6, route R1 |
-| `kernel.logic.consistent` | `wir` | (c), open | Owner decision on VER11a Q5 (proposed (a), a mathematical floor). Status `floor`, no discharge, floor flag true. **Registered as (c): this proposal does not decide Q5** |
+| `kernel.logic.consistent` | `wir` | (a), floor | Owner decision on VER11a Q5 (2026-11-23, confirmed 2026-12-07): a mathematical floor that nothing can discharge (Goedel). Status `floor`, no discharge, floor flag true, so rung 5's "every non-floor (a) id discharged" does not wait for it |
 | `spec.goal.faithful` | `spec` | (b) | Signature on the `pif-signoff 1` goal lines and `goals-sha256` (VER31 13.1) |
 | `pif.reader.correct` | `wir` | (c) | A second reader (KRN-019) and the Lean replay harness (PIF-010) each read the same PIF bytes; not a test campaign |
 | `pif.prelude.faithful` | `spec` | (b) | Signature on the PIF prelude digest, read through the printer |
@@ -44,7 +46,28 @@ layer or text; no bucket moves.
 | `adl.wir-abi.faithful` | `wir` | (b) | Signature on the encoding file digest. Opened at A3; registered now because PIF-016a names it |
 | `tcb.vcgen.claim-faithful` | `wir` | (c) | Retiring the DRAT route or a kernel-reconstructed proof. Opened at A1; registered now because ADL-006a and PIF-016d name it |
 
-Counts after: 97 ids, (a) 35 (unchanged), (b) 10 (was 5), (c) 52 (was 44).
+### Bucket decisions this revision carries
+
+VER11a section 16.2 records three owner decisions of 2026-11-23 that take effect only "through
+the VER31 mechanism": a VER31 section 3.4 amendment and an owner-signed revision of the bucket
+file. Earlier drafts of this proposal left them out and registered `kernel.logic.consistent` as
+(c), open (VER31 follow-up item V3). On 2026-12-07 the owner confirmed the decisions, so revision
+2 carries them; nothing changes until the owner signs it.
+
+| Id | Was | Proposed | Decision |
+|---|---|---|---|
+| `kernel.logic.consistent` *(new)* | not registered | (a), floor | VER11a Q5: the programme's one mathematical floor. With (c), no claim whose footprint uses the logic axioms could ever be `proved` |
+| `wir.cost.step-model` | (c) | (b) | VER11a Q7: what a "step" costs is a definition a person accepts, closed by the signed statement sign-off. Its catalogue entry (discharge by replacement at `mc` and `gate`) is unchanged |
+| `wir.memory.provenance-model` | (c) | (b) | VER11a Q7: what an "address" means is a definition a person accepts, closed by the signed statement sign-off. Its catalogue entry is unchanged |
+
+Not carried: VER11a Q3's `src.rust.lean-semantics.faithful` has no catalogue entry yet; it is
+registered as (b) at K-M2. Q8's `spec.goal.faithful` is already in the table above as (b).
+
+Effect today: none. No statement sign-off exists, so a (b) id stays open exactly as a (c) id
+does, and both block `proved`. After signing, a (b) id closes only when a verified statement
+sign-off for the package lists it (`release_gate.claim_rung`).
+
+Counts after: 97 ids, (a) 36 (was 35), (b) 12 (was 5), (c) 49 (was 44).
 
 Choices a reviewer should know about:
 
@@ -77,7 +100,10 @@ Choices a reviewer should know about:
    `buckets-v1.json`, then edit `decided` to name the owner and the signing date
    (`"by": "owner"`). Sign those exact bytes:
    `ssh-keygen -Y sign -f <hardware key> -n coding-adventures-buckets code/assumptions/buckets-v1.json`
-   and commit the resulting `buckets-v1.json.sig`. **The signature covers the exact bytes of
+   and commit the resulting `buckets-v1.json.sig`. In the same PR, render the
+   signed file in VER31 section 3.5 (the AB-2 check compares the two): the 13 new rows, and the
+   new bucket and rationale of `wir.cost.step-model` and `wir.memory.provenance-model`. VER31
+   section 3.4 requires a bucket move to amend that section and the bucket file together. **The signature covers the exact bytes of
    `buckets-v1.json`**: revision 2, all 97 ids, each id's bucket and floor flag, and
    `decided`. It does *not* cover `buckets-v2.proposed.json`, whose marker makes its bytes
    differ. The gate refuses a revision lower than the highest ever on `main` (revision 1 today),
@@ -100,10 +126,10 @@ The proposal is checked with the repository's own checker functions
 
 | Check | Result on the proposal |
 |---|---|
-| `release_gate.load_buckets(buckets-v2.proposed.json, catalogue-v2.proposed.json)` | OK: revision 2, 97 ids, (a) 35, (b) 10, (c) 52 |
+| `release_gate.load_buckets(buckets-v2.proposed.json, catalogue-v2.proposed.json)` | OK: revision 2, 97 ids, (a) 36, (b) 12, (c) 49; `kernel.logic.consistent` is an (a) floor |
 | Identity, graph, shape and backlog-reference rules | no findings |
 | Evidence-kind definitions (every named kind defined) | no findings |
-| Structure check with the live family list | **13 entries fail only on `family`** (below) |
+| Structure check with the live family list | **9 of the 13 new entries fail, only on `family`** (below); the four in `spec` and `tcb` pass |
 | Structure check with the five families added in memory | no findings |
 
 ### Why it does not validate yet

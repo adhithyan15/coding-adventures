@@ -1,0 +1,1 @@
+- Registered the site in the build-tool language source-input registry (`typescript-products-site-authored-inputs`), fixing `HASH_PACKAGE_FAILED "unknown/products"`; `products.test.ts` fails with instructions when a `.product` file is not registered.

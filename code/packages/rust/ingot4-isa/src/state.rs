@@ -127,7 +127,28 @@ impl<V: Clone + std::fmt::Debug> State<V> {
         }
     }
 
-    /// Check every field's width against PC width `w`.
+    /// Refuse a state whose register list or stack list has the wrong length.
+    ///
+    /// The total field count alone is not enough: `16 + 3` and `17 + 2` both give 24 fields,
+    /// and the width-by-position check below would then pass a state the step cannot read
+    /// (it pairs registers two at a time and indexes slot 2). So `check` tests the split next, before any width.
+    pub fn check_slots(&self) -> Result<(), IsaError> {
+        for (what, expected, got) in [
+            ("regs", REGISTERS, self.regs.len()),
+            ("stack", STACK_SLOTS, self.stack.len()),
+        ] {
+            if got != expected {
+                return Err(IsaError::SlotCount {
+                    what,
+                    expected,
+                    got,
+                });
+            }
+        }
+        Ok(())
+    }
+
+    /// Check every field's width against PC width `w` (after `check_slots`).
     pub fn check<D: BvDomain<V = V>>(&self, d: &D, w: usize) -> Result<(), IsaError> {
         let widths = field_widths(w);
         let fields = self.fields();
@@ -137,6 +158,7 @@ impl<V: Clone + std::fmt::Debug> State<V> {
                 got: fields.len(),
             });
         }
+        self.check_slots()?;
         for (i, v) in fields.into_iter().enumerate() {
             let got = d.width(v);
             if got != widths[i] {

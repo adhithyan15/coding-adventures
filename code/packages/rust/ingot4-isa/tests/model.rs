@@ -388,6 +388,51 @@ fn bad_widths_and_shapes_are_refused_not_panicked() {
             got: 0
         })
     ));
+    // The right total of 24 fields but the wrong split between registers and slots (found by
+    // the security review: before the split was checked, both of these panicked in the step).
+    let reg = d.constant(field_widths(12)[3], 0);
+    let mut seventeen = good.clone(); // 17 registers, 2 slots
+    seventeen.regs.push(reg);
+    seventeen.stack.pop();
+    let mut no_regs = good.clone(); // 0 registers, 19 slots
+    let mut all: Vec<Vec<u64>> = std::mem::take(&mut no_regs.regs);
+    all.append(&mut no_regs.stack);
+    no_regs.stack = all;
+    for (bad, what, expected, got) in [(&seventeen, "regs", 16, 17), (&no_regs, "regs", 16, 0)] {
+        let want = IsaError::SlotCount {
+            what,
+            expected,
+            got,
+        };
+        assert_eq!(bad.check_slots(), Err(want.clone()));
+        assert_eq!(bad.check(&d, 12), Err(want.clone()));
+        assert_eq!(
+            isa.step(&mut d, bad, &b8, &b8, &b1).err(),
+            Some(want.clone())
+        );
+        assert_eq!(
+            want.to_string(),
+            format!("a state has {expected} {what} entries, got {got}")
+        );
+    }
+    assert_eq!(seventeen.fields().len(), FIELD_COUNT);
+    assert_eq!(no_regs.fields().len(), FIELD_COUNT);
+    // 16 registers and 2 slots: the total (23) is refused first, and `check_slots` alone
+    // names the stack.
+    let mut two_slots = good.clone();
+    two_slots.stack.pop();
+    assert!(matches!(
+        two_slots.check(&d, 12),
+        Err(IsaError::FieldCount { got: 23, .. })
+    ));
+    assert_eq!(
+        two_slots.check_slots(),
+        Err(IsaError::SlotCount {
+            what: "stack",
+            expected: 3,
+            got: 2
+        })
+    );
     // The state of the wrong PC width for the model.
     let narrow = State::<Vec<u64>>::reset(&mut d, 8);
     assert!(isa.step(&mut d, &narrow, &b8, &b8, &b1).is_err());
@@ -558,6 +603,18 @@ fn lane_packing_refuses_what_would_shift_out_of_range() {
     );
     // Exactly 64 is fine, and a full 64-bit width round-trips.
     assert_eq!(unpack_states(&packed, 64).unwrap().len(), 64);
+    // A mis-split state is refused, not zero-filled or truncated.
+    let mut split = packed.clone();
+    let extra = split.stack.pop().unwrap();
+    split.regs.push(extra);
+    assert_eq!(
+        unpack_states(&split, 64).err(),
+        Some(IsaError::SlotCount {
+            what: "regs",
+            expected: 16,
+            got: 17
+        })
+    );
     let l = lanes_of(64, &[u64::MAX, 0, 1 << 63]).unwrap();
     assert_eq!(values_of(&l, 3).unwrap(), vec![u64::MAX, 0, 1 << 63]);
 }

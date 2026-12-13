@@ -160,7 +160,7 @@ describe("markdown pipeline", () => {
     const out = renderBlocks(prepared.blocks, context);
     expect(out).toContain('<h2 id="1-overview">1. Overview <a class="anchor" href="#1-overview"');
     expect(out).toContain('<h3 id="11-sub">');
-    expect(out).toContain('<figcaption>go</figcaption><pre tabindex="0"><code class="language-go">fmt.Println("&lt;hi&gt;")');
+    expect(out).toContain('<figcaption>go</figcaption><pre tabindex="0" role="region" aria-label="go code sample, scrolls horizontally"><code class="language-go">fmt.Println("&lt;hi&gt;")');
     expect(out).toContain("<figcaption>text</figcaption>");
     expect(out).toContain('<div class="table-scroll" role="region" aria-label="Table 1" tabindex="0"><table>');
     expect(out).not.toMatch(/<script|<img|javascript:/);
@@ -169,6 +169,14 @@ describe("markdown pipeline", () => {
     expect(out).toContain("and an escape and a bad.");   // the escaping and unsafe links keep their text, lose their link
     expect(out).not.toContain("etc/passwd");
     expect(renderBlocks(prepared.blocks, context)).toBe(out);   // deterministic
+  });
+  it("binds qualified grammar spans through the shared safe renderer", () => {
+    const source = '```ts\nconst value = "<ok>";\n```\n';
+    const out = renderBlocks(parseSource("code.md", source).children, { sourcePath: "code.md", pages: new Map() });
+    expect(out).toContain('<figcaption>ts</figcaption><pre tabindex="0" role="region" aria-label="ts code sample, scrolls horizontally"><code class="language-ts"><span class="syntax-keyword">const</span>');
+    expect(out).toContain('<span class="syntax-string">&quot;&lt;ok&gt;&quot;</span>');
+    expect(out).not.toContain("<script>");
+    expect(out).toContain('tabindex="0" role="region"');
   });
 });
 
@@ -276,6 +284,8 @@ describe("Built with Forme generator", () => {
 describe("generators against the real repository", () => {
   const io = gitRepoIo(repoRoot);
   it("counts the CLI spec files exactly as git does", () => {
+    // The oracle greps the WHOLE repository, not findSpecs' SPEC_PATHSPECS: if a
+    // spec ever lands outside those trees, the counts differ and this fails.
     const grepped = execFileSync(gitExecutable(), ["grep", "-l", "-F", '"cli_builder_spec_version"', "--", ":(glob)**/*.json"], { cwd: repoRoot, encoding: "utf8", maxBuffer: 1 << 28 }).split("\n").filter(Boolean);
     const scan = findSpecs(io);
     expect(scan.specs.length + scan.rejected.length).toBe(grepped.length);

@@ -118,5 +118,43 @@
     "mosaic"
   ],
   "usedBy": [],
-  "posts": []
+  "posts": [],
+  "screenshots": [
+    {
+      "src": "code/sites/products/data/screenshots/venture/imported-css-and-inline.png",
+      "alt": "A 240 by 120 pixel capture: a maroon heading made of placeholder glyphs above a wrapped paragraph whose last words are a blue underlined link.",
+      "caption": "Block and inline layout with an imported stylesheet: the heading colour comes from a CSS file pulled in by @import, the paragraph wraps across lines, and the link is blue and underlined. The text is drawn with the fixtures' synthetic font, so the letter shapes are placeholders: this is a layout check, not a legible page.",
+      "width": 240,
+      "height": 120,
+      "commit": "044b94d0c72",
+      "command": "cd code/packages/rust && cargo run -p venture-browser-visual-fixtures --example capture -- target/venture-visuals/default default # the picture is initial-full.png"
+    },
+    {
+      "src": "code/sites/products/data/screenshots/venture/inline-images.png",
+      "alt": "A 240 by 120 pixel capture: a small magenta and cyan checkerboard image sitting inline in a line of text, and a bordered box reading 'missing' where an image failed to load.",
+      "caption": "Inline images: a decoded GIF sits in the line of text, and a missing image falls back to its alt text in a box of the declared size. The text is drawn with the fixtures' synthetic font, so the letter shapes are placeholders: this is a layout check, not a legible page.",
+      "width": 240,
+      "height": 120,
+      "commit": "044b94d0c72",
+      "command": "cd code/packages/rust && cargo run -p venture-browser-visual-fixtures --example capture -- target/venture-visuals/default default # the picture is image-full.png"
+    },
+    {
+      "src": "code/sites/products/data/screenshots/venture/grid-areas.png",
+      "alt": "A 240 by 120 pixel capture of a grid: a red bar across the top left, a green block below it, and a tall blue column on the right.",
+      "caption": "CSS grid with named areas: a header spanning two columns, a main area under it and a side column, separated by gaps. The text is drawn with the fixtures' synthetic font, so the letter shapes are placeholders: this is a layout check, not a legible page.",
+      "width": 240,
+      "height": 120,
+      "commit": "044b94d0c72",
+      "command": "cd code/packages/rust && cargo run -p venture-browser-visual-fixtures --example capture -- target/venture-visuals/grid grid # the picture is initial-full.png"
+    },
+    {
+      "src": "code/sites/products/data/screenshots/venture/positioned.png",
+      "alt": "A 240 by 120 pixel capture: a green box with a blue box clipped at its right edge, and a red box fixed to the top right corner.",
+      "caption": "Positioned content: a fixed red box pinned to the top right, and a blue absolutely positioned box clipped by its green container's overflow. The text is drawn with the fixtures' synthetic font, so the letter shapes are placeholders: this is a layout check, not a legible page.",
+      "width": 240,
+      "height": 120,
+      "commit": "044b94d0c72",
+      "command": "cd code/packages/rust && cargo run -p venture-browser-visual-fixtures --example capture -- target/venture-visuals/positioned positioned # the picture is initial-full.png"
+    }
+  ]
 }

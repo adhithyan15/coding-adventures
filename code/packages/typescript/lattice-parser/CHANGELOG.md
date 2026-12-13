@@ -4,6 +4,11 @@ All notable changes to this package will be documented in this file.
 
 ## Unreleased
 
+### Fixed
+
+- No source change. Parse trees now carry token offsets from lattice-lexer;
+  nothing in the grammar changed (#21009).
+
 ### Changed
 
 - Migrated test runner from Vitest (`vitest`, `@vitest/coverage-v8`) to

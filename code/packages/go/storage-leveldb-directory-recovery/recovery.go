@@ -57,37 +57,48 @@ type Discovery struct {
 // listing, binds live tables, and selects the WAL basenames needed by the
 // manifest. It performs no WAL opens or data reads.
 func Discover(directory Directory, comparatorName string, limits storageleveldbheldversionrecovery.Limits) (Discovery, error) {
+	discovery, _, err := DiscoverWithFileNames(directory, comparatorName, limits)
+	return discovery, err
+}
+
+// DiscoverWithFileNames recovers CURRENT and its manifest, performs exactly
+// one root listing, binds live tables, and selects the WAL basenames needed by
+// the manifest. It performs no WAL opens or data reads. On success, names is a
+// detached copy of every admitted basename in directory listing order,
+// including names not selected by either catalog. On refusal, it returns zero
+// Discovery and a nil names slice.
+func DiscoverWithFileNames(directory Directory, comparatorName string, limits storageleveldbheldversionrecovery.Limits) (Discovery, []string, error) {
 	if absent(directory) {
-		return Discovery{}, ErrNilDirectory
+		return Discovery{}, nil, ErrNilDirectory
 	}
 	manifest, err := storageleveldbcurrentrecovery.Recover(directory, comparatorName, limits)
 	if err != nil {
-		return Discovery{}, err
+		return Discovery{}, nil, err
 	}
 	entries, err := directory.ReadDir(".")
 	if err != nil {
-		return Discovery{}, err
+		return Discovery{}, nil, err
 	}
 	names := make([]string, 0, len(entries))
 	for _, entry := range entries {
 		if absent(entry) {
-			return Discovery{}, ErrNilDirectoryEntry
+			return Discovery{}, nil, ErrNilDirectoryEntry
 		}
 		name := entry.Name()
 		if !validBasename(name) {
-			return Discovery{}, ErrInvalidEntryBasename
+			return Discovery{}, nil, ErrInvalidEntryBasename
 		}
 		names = append(names, name)
 	}
 	tables, err := storageleveldbtablecatalog.Bind(manifest.Snapshot.Files, names)
 	if err != nil {
-		return Discovery{}, err
+		return Discovery{}, nil, err
 	}
 	logs, err := storageleveldbwalcatalog.Select(names, manifest.Snapshot.Counters.LogNumber, manifest.Snapshot.Counters.PrevLogNumber)
 	if err != nil {
-		return Discovery{}, err
+		return Discovery{}, nil, err
 	}
-	return Discovery{Manifest: manifest, Tables: tables, Logs: logs}, nil
+	return Discovery{Manifest: manifest, Tables: tables, Logs: logs}, names, nil
 }
 
 // Recover reads CURRENT and its held manifest, obtains one root listing,

@@ -54,6 +54,22 @@ export interface RepoIo {
 export function gitRepoIo(repoRoot: string): RepoIo {
   const root = resolve(repoRoot);
   let listing: string[] | null = null;
+  // Each distinct grep is run once per `RepoIo`, like the listing above: one
+  // build is one snapshot of the repository, and a page that asks the same
+  // question twice (the docs render, then the determinism check that renders
+  // again) should not pay for `git grep` twice.  On a slow CI runner one
+  // repository-wide grep has cost over a minute.
+  const greps = new Map<string, readonly string[]>();
+  const runGrep = (pattern: string, pathspecs: readonly string[], ignoreCase: boolean): readonly string[] => {
+    const args = ["grep", "-l", "-z", "-I", "-E", ...(ignoreCase ? ["-i"] : []), "-e", pattern, "--", ...pathspecs.map(spec => `:(glob)${spec}`)];
+    try {
+      return execFileSync(gitExecutable(), args, { cwd: root, encoding: "utf8", maxBuffer: 1 << 28 }).split("\0").filter(name => name !== "").sort();
+    } catch (error) {
+      // `git grep` exits 1 when nothing matches, which is an answer, not a failure.
+      if ((error as { status?: number }).status === 1) return [];
+      throw error;
+    }
+  };
   return {
     files: () => {
       listing ??= execFileSync(gitExecutable(), ["ls-files", "-z"], { cwd: root, encoding: "utf8", maxBuffer: 1 << 29 })
@@ -62,14 +78,13 @@ export function gitRepoIo(repoRoot: string): RepoIo {
     },
     read: path => readRegularFile(root, path),
     grep: (pattern, pathspecs, ignoreCase) => {
-      const args = ["grep", "-l", "-z", "-I", "-E", ...(ignoreCase ? ["-i"] : []), "-e", pattern, "--", ...pathspecs.map(spec => `:(glob)${spec}`)];
-      try {
-        return execFileSync(gitExecutable(), args, { cwd: root, encoding: "utf8", maxBuffer: 1 << 28 }).split("\0").filter(name => name !== "").sort();
-      } catch (error) {
-        // `git grep` exits 1 when nothing matches, which is an answer, not a failure.
-        if ((error as { status?: number }).status === 1) return [];
-        throw error;
+      const key = JSON.stringify([pattern, pathspecs, ignoreCase]);
+      let found = greps.get(key);
+      if (found === undefined) {
+        found = Object.freeze(runGrep(pattern, pathspecs, ignoreCase));
+        greps.set(key, found);
       }
+      return found;
     },
   };
 }
@@ -248,10 +263,22 @@ export interface SpecScan {
   readonly rejected: readonly string[];
 }
 
+/**
+ * Where CLI specs are searched for: the three trees that hold code (see the
+ * repository's project structure: `code/programs`, `code/packages`,
+ * `code/specs`).  Not every JSON file: about 96% of the repository's JSON files
+ * (217,000 of 227,000) are the human-language corpus under `code/learning`,
+ * none of them a CLI spec, and reading them all made one scan cost a minute on
+ * a busy CI runner.  The docs test still greps the *whole* repository and
+ * requires the same count, so a spec added anywhere else fails the build
+ * instead of silently going uncounted.
+ */
+export const SPEC_PATHSPECS: readonly string[] = ["code/programs/**/*.json", "code/packages/**/*.json", "code/specs/**/*.json"];
+
 export function findSpecs(io: RepoIo): SpecScan {
   const specs: SpecFile[] = [];
   const rejected: string[] = [];
-  for (const path of io.grep('"cli_builder_spec_version"', ["**/*.json"], false)) {
+  for (const path of io.grep('"cli_builder_spec_version"', SPEC_PATHSPECS, false)) {
     let parsed: unknown;
     try { parsed = JSON.parse(io.read(path)); } catch { rejected.push(path); continue; }
     const top = parsed as Record<string, unknown> | null;

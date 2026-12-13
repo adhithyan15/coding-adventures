@@ -2,6 +2,13 @@
 
 All notable changes to this package will be documented in this file.
 
+## [Unreleased]
+
+### Added
+
+- GitHub Pages deployment workflow (`.github/workflows/deploy-crypto.yml`) that builds the app and publishes `dist/` to the `crypto/` subdirectory of the `gh-pages` branch, with a `Live demo` link in the README (https://adhithyan15.github.io/coding-adventures/crypto/)
+- Path filters cover the app and every local `file:` dependency in its install chain (`lattice-transpiler`, its lattice/parser/lexer/grammar-tools/cli-builder/state-machine/directed-graph dependencies, `atbash-cipher`, `caesar-cipher`) so changes to any of them redeploy the demo
+
 ## [0.1.0] - 2026-03-29
 
 ### Added

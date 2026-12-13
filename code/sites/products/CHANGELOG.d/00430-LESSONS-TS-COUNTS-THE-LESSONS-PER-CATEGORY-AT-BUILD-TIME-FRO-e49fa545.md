@@ -1,0 +1,1 @@
+- `lessons.ts` counts the lessons per category at build time from `git ls-files lessons.d` and each file's `category:` line, so no lesson number is typed by hand.

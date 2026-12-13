@@ -137,7 +137,10 @@ func markerRepo(t *testing.T, base, change map[string]string) ChangeStatuses {
 	write(change)
 	git("add", "-A")
 	git("commit", "-qm", "change")
-	_, statuses := GetChangedFilesWithStatus(repo, "base")
+	_, statuses, err := GetChangedFilesWithStatus(repo, "base")
+	if err != nil {
+		t.Fatalf("GetChangedFilesWithStatus: %v", err)
+	}
 	return statuses
 }
 

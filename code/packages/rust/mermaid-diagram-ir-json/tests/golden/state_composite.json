@@ -1,0 +1,197 @@
+{
+  "schema_version": 1,
+  "bridge": {
+    "name": "mermaid-diagram-ir-json",
+    "version": "0.1.0"
+  },
+  "parser": {
+    "name": "mermaid-parser",
+    "version": "0.172.0",
+    "mermaid_compat": "11.16.1"
+  },
+  "source": {
+    "bytes": 251,
+    "sha256": "d49113445acbdfa61634d1ca47fe0f280ec907499c702aee139e39596ed6ad88"
+  },
+  "status": "ok",
+  "family": "state",
+  "diagram": {
+    "kind": "graph",
+    "direction": "lr",
+    "nodes": [
+      {
+        "id": "__state_start_0",
+        "label": {
+          "text": ""
+        },
+        "shape": "ellipse",
+        "sourceShape": "ellipse"
+      },
+      {
+        "id": "Idle",
+        "label": {
+          "text": "Idle"
+        },
+        "shape": "rounded_rect",
+        "sourceShape": "rounded_rect",
+        "style": {
+          "fill": "#f00"
+        }
+      },
+      {
+        "id": "__state_start_1",
+        "label": {
+          "text": ""
+        },
+        "shape": "ellipse",
+        "sourceShape": "ellipse"
+      },
+      {
+        "id": "Work",
+        "label": {
+          "text": "Work"
+        },
+        "shape": "rounded_rect",
+        "sourceShape": "rounded_rect"
+      },
+      {
+        "id": "__state_end_2",
+        "label": {
+          "text": ""
+        },
+        "shape": "ellipse",
+        "sourceShape": "ellipse"
+      },
+      {
+        "id": "Pick",
+        "label": {
+          "text": ""
+        },
+        "shape": "diamond",
+        "sourceShape": "diamond"
+      },
+      {
+        "id": "__state_note_0",
+        "label": {
+          "text": "waiting"
+        },
+        "shape": "rect",
+        "sourceShape": "note",
+        "style": {
+          "fill": "#fff7cc",
+          "stroke": "#a16207",
+          "textColor": "#713f12",
+          "cornerRadius": 0
+        }
+      },
+      {
+        "id": "__state_end_3",
+        "label": {
+          "text": ""
+        },
+        "shape": "ellipse",
+        "sourceShape": "ellipse"
+      }
+    ],
+    "edges": [
+      {
+        "from": {
+          "node": "__state_start_0"
+        },
+        "to": {
+          "node": "Idle"
+        },
+        "kind": "directed",
+        "sourceKind": "directed"
+      },
+      {
+        "from": {
+          "node": "Idle"
+        },
+        "to": {
+          "node": "Busy"
+        },
+        "label": {
+          "text": "start"
+        },
+        "kind": "directed",
+        "sourceKind": "directed"
+      },
+      {
+        "from": {
+          "node": "__state_start_1"
+        },
+        "to": {
+          "node": "Work"
+        },
+        "kind": "directed",
+        "sourceKind": "directed"
+      },
+      {
+        "from": {
+          "node": "Work"
+        },
+        "to": {
+          "node": "__state_end_2"
+        },
+        "kind": "directed",
+        "sourceKind": "directed"
+      },
+      {
+        "from": {
+          "node": "Busy"
+        },
+        "to": {
+          "node": "Pick"
+        },
+        "kind": "directed",
+        "sourceKind": "directed"
+      },
+      {
+        "from": {
+          "node": "Idle"
+        },
+        "to": {
+          "node": "__state_note_0"
+        },
+        "kind": "undirected",
+        "sourceKind": "note_association",
+        "style": {
+          "stroke": "#a16207",
+          "strokeWidth": 1.5
+        }
+      },
+      {
+        "from": {
+          "node": "Pick"
+        },
+        "to": {
+          "node": "__state_end_3"
+        },
+        "kind": "directed",
+        "sourceKind": "directed"
+      }
+    ],
+    "groups": [
+      {
+        "id": "Busy",
+        "label": {
+          "text": "Busy"
+        },
+        "nodeIds": [
+          "__state_start_1",
+          "Work",
+          "__state_end_2"
+        ],
+        "regions": [
+          [
+            "__state_start_1",
+            "Work",
+            "__state_end_2"
+          ]
+        ]
+      }
+    ],
+    "hideEmptyDescriptions": false
+  }
+}

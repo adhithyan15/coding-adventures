@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
-import pytest
-from conftest import approx_equal, approx_list
+from typing import TYPE_CHECKING
+
+from conftest import approx_equal, approx_list, register_classes
 
 from blas_library import Matrix, Side, Transpose, Vector, VulkanBlas
 
-
-@pytest.fixture
-def blas() -> VulkanBlas:
-    return VulkanBlas()
+if TYPE_CHECKING:
+    from coding_adventures_test_bootstrap import Suite
 
 
 class TestVulkanProperties:
@@ -117,3 +116,16 @@ class TestVulkanLevel3:
             Transpose.NO_TRANS, Transpose.NO_TRANS, 1.0, identity, a, 0.0, c
         )
         assert approx_list(result.data, [5.0, 6.0, 7.0, 8.0])
+
+
+def register(suite: Suite) -> None:
+    """Register all Vulkan BLAS tests on ``suite``."""
+    register_classes(
+        suite,
+        "vulkan",
+        TestVulkanProperties,
+        TestVulkanLevel1,
+        TestVulkanLevel2,
+        TestVulkanLevel3,
+        make_args=lambda: (VulkanBlas(),),
+    )

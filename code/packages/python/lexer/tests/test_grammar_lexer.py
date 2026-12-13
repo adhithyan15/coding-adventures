@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
+from _harness import fixture, parametrize, raises
 from grammar_tools import TokenDefinition, TokenGrammar, parse_token_grammar
 
 from lexer.grammar_lexer import GrammarLexer, LexerContext
@@ -36,7 +36,7 @@ from lexer.tokenizer import Lexer, LexerConfig, LexerError, Token, TokenType
 GRAMMARS_DIR = Path(__file__).parent.parent.parent.parent.parent / "grammars"
 
 
-@pytest.fixture()
+@fixture
 def python_grammar() -> TokenGrammar:
     """Load and parse the python.tokens grammar file.
 
@@ -48,7 +48,7 @@ def python_grammar() -> TokenGrammar:
     return parse_token_grammar(tokens_path.read_text())
 
 
-@pytest.fixture()
+@fixture
 def python_config(python_grammar: TokenGrammar) -> LexerConfig:
     """Create a LexerConfig with the same keywords as python.tokens.
 
@@ -311,11 +311,11 @@ class TestGrammarLexerErrors:
 
     def test_unexpected_character(self, python_grammar: TokenGrammar) -> None:
         """Characters not in any pattern should raise LexerError."""
-        with pytest.raises(LexerError, match="Unexpected character"):
+        with raises(LexerError, match="Unexpected character"):
             grammar_tokenize("@", python_grammar)
 
     def test_unexpected_character_hash(self, python_grammar: TokenGrammar) -> None:
-        with pytest.raises(LexerError, match="Unexpected character"):
+        with raises(LexerError, match="Unexpected character"):
             grammar_tokenize("#", python_grammar)
 
     def test_error_position(self, python_grammar: TokenGrammar) -> None:
@@ -393,7 +393,7 @@ class TestGrammarLexerMatchesHandWritten:
         '"a" "b"',
     ]
 
-    @pytest.mark.parametrize("source", COMPARISON_INPUTS)
+    @parametrize("source", COMPARISON_INPUTS)
     def test_tokens_match(
         self,
         source: str,
@@ -636,7 +636,7 @@ class TestCustomGrammar:
             ],
             keywords=[],
         )
-        with pytest.raises(LexerError, match="Unexpected character"):
+        with raises(LexerError, match="Unexpected character"):
             GrammarLexer("abc", grammar).tokenize()
 
 
@@ -843,7 +843,7 @@ class TestReservedKeywords:
             ],
             reserved_keywords=["class", "import"],
         )
-        with pytest.raises(LexerError, match="Reserved keyword 'class'"):
+        with raises(LexerError, match="Reserved keyword 'class'"):
             GrammarLexer("class", grammar).tokenize()
 
     def test_reserved_keyword_import(self) -> None:
@@ -857,7 +857,7 @@ class TestReservedKeywords:
             ],
             reserved_keywords=["class", "import"],
         )
-        with pytest.raises(LexerError, match="Reserved keyword 'import'"):
+        with raises(LexerError, match="Reserved keyword 'import'"):
             GrammarLexer("import", grammar).tokenize()
 
     def test_non_reserved_word_passes(self) -> None:
@@ -895,7 +895,7 @@ class TestReservedKeywords:
         tokens = GrammarLexer("if", grammar).tokenize()
         assert tokens[0].type == TokenType.KEYWORD
         # Reserved keyword errors
-        with pytest.raises(LexerError, match="Reserved keyword 'class'"):
+        with raises(LexerError, match="Reserved keyword 'class'"):
             GrammarLexer("class", grammar).tokenize()
 
 
@@ -916,7 +916,7 @@ class TestIndentationMode:
     - Rejects tab characters in leading whitespace
     """
 
-    @pytest.fixture()
+    @fixture
     def indent_grammar(self) -> TokenGrammar:
         """A minimal grammar with indentation mode enabled."""
         return TokenGrammar(
@@ -1078,13 +1078,13 @@ class TestIndentationMode:
     def test_tab_in_indentation_raises(self, indent_grammar: TokenGrammar) -> None:
         """Tab characters in leading whitespace are rejected."""
         source = "a:\n\tb\n"
-        with pytest.raises(LexerError, match="Tab character"):
+        with raises(LexerError, match="Tab character"):
             GrammarLexer(source, indent_grammar).tokenize()
 
     def test_inconsistent_dedent_raises(self, indent_grammar: TokenGrammar) -> None:
         """Inconsistent indentation raises LexerError."""
         source = "a:\n    b:\n        c\n   d\n"  # 3 spaces doesn't match
-        with pytest.raises(LexerError, match="Indentation level"):
+        with raises(LexerError, match="Indentation level"):
             GrammarLexer(source, indent_grammar).tokenize()
 
     def test_empty_input_indentation_mode(
@@ -1124,12 +1124,11 @@ class TestStarlarkLexer:
     handle a real-world grammar with all extensions active?
     """
 
-    @pytest.fixture()
+    @fixture
     def starlark_grammar(self) -> TokenGrammar:
         """Load the starlark.tokens grammar file."""
         tokens_path = GRAMMARS_DIR / "starlark" / "starlark.tokens"
-        if not tokens_path.exists():
-            pytest.skip("starlark.tokens not found")
+        assert tokens_path.exists(), f"Grammar file not found: {tokens_path}"
         return parse_token_grammar(tokens_path.read_text())
 
     def test_simple_assignment(self, starlark_grammar: TokenGrammar) -> None:
@@ -1161,7 +1160,7 @@ class TestStarlarkLexer:
         self, starlark_grammar: TokenGrammar,
     ) -> None:
         """Reserved keywords like 'class' cause lex errors in Starlark."""
-        with pytest.raises(LexerError, match="Reserved keyword 'class'"):
+        with raises(LexerError, match="Reserved keyword 'class'"):
             GrammarLexer("class Foo:\n    pass\n", starlark_grammar).tokenize()
 
     def test_string_literals(self, starlark_grammar: TokenGrammar) -> None:
@@ -1265,7 +1264,7 @@ class TestLexerContext:
         grammar = _make_group_grammar()
         lexer = GrammarLexer("x", grammar)
         ctx = LexerContext(lexer, "x", 1)
-        with pytest.raises(ValueError, match="Unknown pattern group"):
+        with raises(ValueError, match="Unknown pattern group"):
             ctx.push_group("nonexistent")
 
     def test_pop_group_records_action(self) -> None:
@@ -1995,7 +1994,7 @@ class TestF10ModeTransitions:
             "  on CLOSE -> pop\n"
         )
         # Inside the region, `!` (a default token) must NOT match.
-        with pytest.raises(LexerError):
+        with raises(LexerError):
             grammar_tokenize("<a!>", grammar)
         # A well-formed region tokenizes; after `>` we pop back to default
         # where `!` is valid again.

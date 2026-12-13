@@ -7,6 +7,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- Port test suite off `pytest` / `pytest-cov` onto zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/run_tests.py`).
+
 ### Fixed
 
 - Added `BUILD_windows`. The Unix `BUILD` calls `.venv/bin/python`, which does not

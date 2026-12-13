@@ -70,6 +70,13 @@ lexer.go:42: [CAP001] undeclared capability: fs:read:* (os.ReadFile call) — ad
 main.go:7: [CAP002] banned construct: import "C" (CGo)
 ```
 
+Findings within each scope are ordered by normalized source path, physical byte
+offset, source namespace, alias rank among equivalent namespace/path keys, and
+semantic fields. Relative sources precede absolute sources when normalized
+path and offset match. These internal identity fields do not change displayed
+file names or line numbers. Distinct source events on the same displayed line
+remain separate.
+
 ## Capability Detection Rules
 
 ### Import-level rules
@@ -128,6 +135,46 @@ its regular `go.mod`.
 `AnalyzeDir` keeps its existing function signature and returns the all-scope
 result. The CLI has no partial-scope mode: both scopes must pass. `--verbose`
 prints authorized detections from both scopes.
+
+### Bounded private helper summaries (A1)
+
+The analyzer can carry a proven network acquisition through eligible direct
+calls to private package-level helpers. A helper is eligible only when it is
+source-present, non-generic, non-variadic, type-correct in its scope, and called
+through a direct identifier that resolves to that exact Go object. The analyzer
+first inventories every helper reference across admitted production, internal
+test, and external test contexts. It then propagates the complete acquisition
+token—scope, source file, byte offset, handle kind, action, exact target, and
+result position—through supported parameters and result positions. Precision
+is discharged per typed use after every caller and use obligation is classified.
+
+This is bounded flow analysis, not general pointer or call-graph analysis.
+Exported helpers such as `OpenSession`, indirect or selector calls, function
+values, generic or variadic helpers, recursive calls, caller-owned connections,
+unknown or mixed origins, mutable or escaping storage, unsupported results,
+cross-scope uses, closures, goroutines, `defer`, `t.Cleanup`, callbacks, and
+helper-mediated `bufio`/`io` adapters remain coarse. The `DialTCP` to exported
+`OpenSession` edge and owner fields/readers are outside A1. Existing direct
+`net.Listener.Accept` behavior is unchanged; A1 does not transfer an accepted
+connection through a helper or create a new acquisition grant. Coarse `net:*:*`
+findings remain non-authorizable.
+
+The seven per-scope summary limits are 128 bodies, 4,096 caller-inventory
+entries, 512 direct callsites, 4,096 tracked object uses, 32 slots per body,
+8 forwarding hops per token path, and 65,536 transfer-work units. Separate
+scratch caps allow 65,536 origin-state slot/token pairs and 65,536 result-use
+index entries per source scope. Exceeding any limit disables affected A1
+precision and reports a deterministic nonpassing diagnostic while retaining
+recognized acquisitions and coarse findings. The five additive limits (bodies,
+caller inventory, direct callsites, tracked uses, and transfer work) aggregate
+across checker contexts owned by the same source scope. Production and tests
+remain separate owners; tracked slots stay per body and forwarding hops per
+token path.
+
+Findings retain the deterministic order described above, with helper-origin and
+token fields used as semantic tie keys. `//line` directives do not change
+physical ordering. Distinct uses on one line remain separate events even when
+their rendered lines are equal.
 
 ### Special patterns
 
@@ -257,6 +304,10 @@ provenance.
 - Call-level and import-level rules are tested individually
 - All 5 banned construct categories tested individually
 - Integration tests via the scoped APIs and `AnalyzeDir` on real temporary packages
+
+## Current qualification status
+
+The A1 change is the open #20942 successor based on analyzer #20918, which is merged to `main`. No terminal current-head CI qualification has been observed for #20942; its required checks remain pending. Parent PR #20918 Windows job 146029892308 reported the analyzer built; that result applies to the parent source, not this refreshed #20942 candidate. An earlier four-package run on source/tests `132bb67e` measured 84.9% statement coverage overall (83.0% for the analyzer), below the repository's 95% library target; that measurement does not qualify this refreshed current-main candidate. No coverage threshold, SDK adoption, runtime jail, release tier, formal proof, or scanner PASS is claimed. The Board VM SDK's exported owner handoff, fields, readers, callbacks, accepted-connection transfers, and helper-mediated adapters require separately reviewed A2/B work and a fresh exact-source all-scope scan before any SDK adoption claim.
 
 ## Dependencies
 

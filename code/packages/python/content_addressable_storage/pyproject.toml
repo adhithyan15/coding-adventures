@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "coding-adventures-content-addressable-storage"
 version = "0.1.0"
-description = "Generic content-addressable storage (CAS) with pluggable backend and SHA-1 integrity verification"
+description = "Reusable verified opaque-object CAS with explicit hash/backend binding and legacy SHA-1 compatibility"
 requires-python = ">=3.12"
 license = "MIT"
 authors = [{ name = "Adhithya Rajasekaran" }]

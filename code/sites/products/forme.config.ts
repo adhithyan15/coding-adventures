@@ -43,7 +43,7 @@ const config: PipelineConfig = {
     { id: "parse", stage: parseProduct, config: {} },
     { id: "resolve-assets", stage: resolveAssetRefsFs, config: { root: "data", persistIdentities: true } },
     { id: "route", stage: router, config: { routeTemplate: "/{slug}/index.html" } },
-    { id: "render", stage: renderProducts, config: { cssPath: "products.css", pagesDir: "data/pages", waybackPath: "data/wayback.collection", statsDir: "../data", packagesLine: PACKAGES_LINE, repoRoot: "../../..", repoStateDigest: repoStateDigest("../../..") } },
+    { id: "render", stage: renderProducts, config: { cssPath: "products.css", latticePaths: ["tokens.lattice"], pagesDir: "data/pages", waybackPath: "data/wayback.collection", statsDir: "../data", packagesLine: PACKAGES_LINE, repoRoot: "../../..", repoStateDigest: repoStateDigest("../../..") } },
     { id: "load-assets", stage: loadAssetsFs, config: { root: "data" } },
     {
       id: "emit",

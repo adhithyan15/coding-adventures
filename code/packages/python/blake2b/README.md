@@ -83,7 +83,7 @@ BLAKE2Xb, and BLAKE3 are intentionally not included — see the
 ## Running the tests
 
 ```bash
-.venv/bin/python -m pytest tests/ -v
+PYTHONPATH="src:../test-bootstrap/src" python3 tests/test_blake2b.py
 ```
 
 Tests cross-validate every one-shot and streaming path against

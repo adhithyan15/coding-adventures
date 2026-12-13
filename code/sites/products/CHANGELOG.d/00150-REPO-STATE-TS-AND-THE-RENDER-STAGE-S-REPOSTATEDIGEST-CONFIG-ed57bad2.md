@@ -1,0 +1,1 @@
+- `repo-state.ts` and the render stage's `repoStateDigest` config: Forme's incremental cache otherwise republished stale pages after an edit to a file the render stage reads outside its inputs (lesson recorded). `stress.ts` re-measures the stress-test numbers in the README.

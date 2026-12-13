@@ -11,6 +11,10 @@ from pathlib import Path
 
 PACKAGE = Path(__file__).resolve().parents[1]
 SOURCE = PACKAGE / "recovery.go"
+PHYSICAL_PACKAGE = Path(os.environ.get("GO_PACKAGE", PACKAGE)).resolve()
+PHYSICAL_SOURCE = PHYSICAL_PACKAGE / "recovery.go"
+TEST_SOURCE = PHYSICAL_PACKAGE / "recovery_test.go"
+DRAFT_TEST = PACKAGE / "recovery_test.go"
 GO = os.environ.get("GO", "go")
 
 
@@ -23,10 +27,10 @@ def mutation(name: str, old: str, new: str, test: str, marker: str) -> None:
         mutated = root / "recovery.go"
         overlay = root / "overlay.json"
         mutated.write_text(source.replace(old, new, 1), encoding="utf-8")
-        overlay.write_text(json.dumps({"Replace": {str(SOURCE): str(mutated)}}), encoding="utf-8")
+        overlay.write_text(json.dumps({"Replace": {str(PHYSICAL_SOURCE): str(mutated), str(TEST_SOURCE): str(DRAFT_TEST)}}), encoding="utf-8")
         result = subprocess.run(
             [GO, "test", f"-overlay={overlay}", "-count=1", "-run", f"^{test}$", "."],
-            cwd=PACKAGE,
+            cwd=PHYSICAL_PACKAGE,
             text=True,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
@@ -40,15 +44,15 @@ def mutation(name: str, old: str, new: str, test: str, marker: str) -> None:
 
 mutation(
     "manifest-refusal-stops-before-listing",
-    "if err != nil {\n\t\treturn Discovery{}, err\n\t}\n\tentries, err := directory.ReadDir(\".\")",
-    "if false {\n\t\treturn Discovery{}, err\n\t}\n\tentries, err := directory.ReadDir(\".\")",
+    "if err != nil {\n\t\treturn Discovery{}, nil, err\n\t}\n\tentries, err := directory.ReadDir(\".\")",
+    "if false {\n\t\treturn Discovery{}, nil, err\n\t}\n\tentries, err := directory.ReadDir(\".\")",
     "TestRecoverManifestRefusalStopsBeforeListing",
     "listing=",
 )
 mutation(
     "table-binding-refusal-precedes-WAL-selection",
-    "if err != nil {\n\t\treturn Discovery{}, err\n\t}\n\tlogs, err := storageleveldbwalcatalog.Select",
-    "if false {\n\t\treturn Discovery{}, err\n\t}\n\tlogs, err := storageleveldbwalcatalog.Select",
+    "if err != nil {\n\t\treturn Discovery{}, nil, err\n\t}\n\tlogs, err := storageleveldbwalcatalog.Select",
+    "if false {\n\t\treturn Discovery{}, nil, err\n\t}\n\tlogs, err := storageleveldbwalcatalog.Select",
     "TestLiveTableBindingRefusalPrecedesWALOpen",
     "Recover=",
 )
@@ -58,4 +62,27 @@ mutation(
     'entries, err := directory.ReadDir(".")\n\tif err == nil { _, _ = directory.ReadDir(".") }',
     "TestDiscoverReturnsDetachedCatalogWithoutWALReads",
     "events=",
+)
+
+
+mutation(
+    "file-name-api-lists-once",
+    'entries, err := directory.ReadDir(".")',
+    'entries, err := directory.ReadDir(".")\n\tif err == nil { _, _ = directory.ReadDir(".") }',
+    "TestDiscoverWithFileNamesPreservesFullListingAndCatalog",
+    "ReadDir calls=2",
+)
+mutation(
+    "file-name-api-preserves-unbound-names",
+    "return Discovery{Manifest: manifest, Tables: tables, Logs: logs}, names, nil",
+    "return Discovery{Manifest: manifest, Tables: tables, Logs: logs}, nil, nil",
+    "TestDiscoverWithFileNamesPreservesFullListingAndCatalog",
+    "names=[]",
+)
+mutation(
+    "file-name-api-refusal-does-not-publish-partial-names",
+    "return Discovery{}, nil, ErrInvalidEntryBasename",
+    "return Discovery{}, names, ErrInvalidEntryBasename",
+    "TestDiscoverWithFileNamesRefusalReturnsNoNames",
+    "DiscoverWithFileNames=",
 )

@@ -7,14 +7,18 @@ CSS all transpile correctly through the entire stack.
 
 from __future__ import annotations
 
-import pytest
+import re
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import Any
 
-from lattice_transpiler import __version__, transpile_lattice
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 from lattice_ast_to_css.errors import (
     LatticeError,
     UndefinedMixinError,
     UndefinedVariableError,
 )
+from lattice_transpiler import __version__, transpile_lattice
 
 
 # ===========================================================================
@@ -224,15 +228,15 @@ class TestFormatting:
 
 class TestErrors:
     def test_undefined_variable(self) -> None:
-        with pytest.raises(UndefinedVariableError):
+        with _raises(UndefinedVariableError):
             transpile_lattice("h1 { color: $nope; }")
 
     def test_undefined_mixin(self) -> None:
-        with pytest.raises(UndefinedMixinError):
+        with _raises(UndefinedMixinError):
             transpile_lattice("h1 { @include nope; }")
 
     def test_all_errors_are_lattice_error(self) -> None:
-        with pytest.raises(LatticeError):
+        with _raises(LatticeError):
             transpile_lattice("h1 { color: $undefined; }")
 
 
@@ -293,3 +297,53 @@ class TestStressTests:
         assert "@include" not in css
         assert "@function" not in css
         assert "@return" not in css
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    match: str | None = None,
+) -> Iterator[None]:
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all lattice-transpiler tests into a deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("Test") and isinstance(obj, type):
+            for mname, member in obj.__dict__.items():
+                if mname.startswith("test_") and callable(member):
+
+                    def _call(cls: type[Any] = obj, method_name: str = mname) -> None:
+                        getattr(cls(), method_name)()
+
+                    suite.add(f"{name}.{mname}", _wrap(_call))
+        elif name.startswith("test_") and callable(obj):
+            suite.add(name, _wrap(obj))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

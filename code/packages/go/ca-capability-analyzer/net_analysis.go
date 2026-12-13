@@ -4,6 +4,7 @@
 package main
 
 import (
+	"fmt"
 	"go/ast"
 	"go/constant"
 	"go/token"
@@ -19,15 +20,25 @@ type typedFileSet struct {
 	tests      map[string]*types.Info
 }
 
-func typeCheckNetScopes(prod, tests *sourceScope, bundle *typeExportBundle, module string) (map[string]*types.Info, map[string]*types.Info, []string, []string) {
+type netTypedContext struct {
+	name     string
+	files    map[string]*ast.File
+	infos    map[string]*types.Info
+	owners   map[string]string
+	complete bool
+}
+
+func typeCheckNetScopes(prod, tests *sourceScope, bundle *typeExportBundle, module string) (map[string]*types.Info, map[string]*types.Info, []string, []string, []netTypedContext) {
 	prodInfo := make(map[string]*types.Info)
 	testInfo := make(map[string]*types.Info)
 	var prodErrors, testErrors []string
+	var internalErrors, externalErrors []string
+	var contexts []netTypedContext
 	baseImporter := bundle.importer(prod.fset)
 	prodFiles := sortedASTFiles(prod.files)
 	if len(prodFiles) == 0 {
 		prodErrors = append(prodErrors, "net type resolution failed: package has no production Go files")
-		return prodInfo, testInfo, prodErrors, testErrors
+		return prodInfo, testInfo, prodErrors, testErrors, contexts
 	}
 	prodName := prodFiles[0].Name.Name
 	prodInfoAll := newTypesInfo()
@@ -37,11 +48,14 @@ func typeCheckNetScopes(prod, tests *sourceScope, bundle *typeExportBundle, modu
 		prodErrors = append(prodErrors, err.Error())
 	}
 	if prodPkg != nil {
+		context := netTypedContext{name: "production", files: make(map[string]*ast.File), infos: make(map[string]*types.Info), owners: make(map[string]string), complete: err == nil && len(prodErrors) == 0}
 		for name, file := range prod.files {
 			if file.Name.Name == prodName {
 				prodInfo[name] = prodInfoAll
+				context.files[name], context.infos[name], context.owners[name] = file, prodInfoAll, "production"
 			}
 		}
+		contexts = append(contexts, context)
 	}
 
 	internalFiles := make([]*ast.File, 0)
@@ -56,43 +70,73 @@ func typeCheckNetScopes(prod, tests *sourceScope, bundle *typeExportBundle, modu
 	if len(internalFiles) > 0 {
 		combined := append(append([]*ast.File(nil), prodFiles...), internalFiles...)
 		info := newTypesInfo()
-		cfg := types.Config{Importer: baseImporter, Sizes: sizesFor(bundle), GoVersion: bundle.Manifest.Context.LanguageVersion, Error: func(err error) { testErrors = append(testErrors, err.Error()) }}
-		if _, checkErr := cfg.Check(module+"#internal-tests", prod.fset, combined, info); checkErr != nil && len(testErrors) == 0 {
-			testErrors = append(testErrors, checkErr.Error())
+		cfg := types.Config{Importer: baseImporter, Sizes: sizesFor(bundle), GoVersion: bundle.Manifest.Context.LanguageVersion, Error: func(err error) { internalErrors = append(internalErrors, err.Error()) }}
+		if _, checkErr := cfg.Check(module+"#internal-tests", prod.fset, combined, info); checkErr != nil && len(internalErrors) == 0 {
+			internalErrors = append(internalErrors, checkErr.Error())
+		}
+		context := netTypedContext{name: "internal-tests", files: make(map[string]*ast.File), infos: make(map[string]*types.Info), owners: make(map[string]string), complete: len(internalErrors) == 0 && len(prodErrors) == 0}
+		for name, file := range prod.files {
+			if file.Name.Name == prodName {
+				context.files[name], context.infos[name], context.owners[name] = file, info, "production"
+				testInfo[name] = info
+			}
 		}
 		for name := range tests.files {
 			if tests.files[name].Name.Name == prodName {
 				testInfo[name] = info
+				context.files[name], context.infos[name], context.owners[name] = tests.files[name], info, "tests"
 			}
 		}
+		contexts = append(contexts, context)
 	}
 	if len(externalFiles) > 0 {
 		if prodPkg == nil || module == "" {
-			testErrors = append(testErrors, "external test package cannot bind to the production module")
+			externalErrors = append(externalErrors, "external test package cannot bind to the production module")
 		} else {
 			info := newTypesInfo()
 			cfg := types.Config{
 				Importer:  moduleImporter{module: module, packageValue: exportedPackageView(prodPkg), fallback: baseImporter},
 				Sizes:     sizesFor(bundle),
 				GoVersion: bundle.Manifest.Context.LanguageVersion,
-				Error:     func(err error) { testErrors = append(testErrors, err.Error()) },
+				Error:     func(err error) { externalErrors = append(externalErrors, err.Error()) },
 			}
-			if _, checkErr := cfg.Check(module+"_test", prod.fset, externalFiles, info); checkErr != nil && len(testErrors) == 0 {
-				testErrors = append(testErrors, checkErr.Error())
+			if _, checkErr := cfg.Check(module+"_test", prod.fset, externalFiles, info); checkErr != nil && len(externalErrors) == 0 {
+				externalErrors = append(externalErrors, checkErr.Error())
 			}
+			context := netTypedContext{name: "external-tests", files: make(map[string]*ast.File), infos: make(map[string]*types.Info), owners: make(map[string]string), complete: len(externalErrors) == 0 && len(prodErrors) == 0}
 			for name := range tests.files {
 				if tests.files[name].Name.Name != prodName {
 					testInfo[name] = info
+					context.files[name], context.infos[name], context.owners[name] = tests.files[name], info, "tests"
 				}
 			}
+			contexts = append(contexts, context)
 		}
 	}
 	if len(prodErrors) > 0 && (hasNetImport(tests.files) || len(internalFiles)+len(externalFiles) > 0) {
-		testErrors = append(testErrors, "production type resolution failed; test package cannot be checked")
+		message := "production type resolution failed; test package cannot be checked"
+		if len(internalFiles) > 0 {
+			internalErrors = append(internalErrors, message)
+		}
+		if len(externalFiles) > 0 {
+			externalErrors = append(externalErrors, message)
+		}
 	}
+	for index := range contexts {
+		switch contexts[index].name {
+		case "production":
+			contexts[index].complete = contexts[index].complete && len(prodErrors) == 0
+		case "internal-tests":
+			contexts[index].complete = contexts[index].complete && len(internalErrors) == 0 && len(prodErrors) == 0
+		case "external-tests":
+			contexts[index].complete = contexts[index].complete && len(externalErrors) == 0 && len(prodErrors) == 0
+		}
+	}
+	testErrors = append(testErrors, internalErrors...)
+	testErrors = append(testErrors, externalErrors...)
 	sort.Strings(prodErrors)
 	sort.Strings(testErrors)
-	return prodInfo, testInfo, prodErrors, testErrors
+	return prodInfo, testInfo, prodErrors, testErrors, contexts
 }
 
 type moduleImporter struct {
@@ -222,7 +266,14 @@ func coarseNetFinding(fset *token.FileSet, files map[string]*ast.File) []Detecte
 					break
 				}
 			}
-			out = append(out, DetectedCapability{File: name, Line: line, Capability: "net:*:*", Evidence: "unresolved net operation requires offline type exports"})
+			anchor := token.Pos(0)
+			for _, spec := range file.Imports {
+				if unquoteImportPath(spec.Path.Value) == "net" {
+					anchor = spec.Pos()
+					break
+				}
+			}
+			out = append(out, DetectedCapability{File: name, Line: line, Capability: "net:*:*", Evidence: "unresolved net operation requires offline type exports", source: physicalSourcePosition(name, fset, anchor)})
 		}
 	}
 	return out
@@ -396,9 +447,16 @@ func mayHaveNetEffect(name string) bool {
 
 type netOperation struct {
 	action   string
+	target   string
 	line     int
 	cap      CapabilityString
 	evidence string
+}
+
+type originUseTokenKey struct {
+	token  acquisitionToken
+	file   string
+	offset int
 }
 
 type handleOrigin string
@@ -413,7 +471,40 @@ const (
 // separate dials, listeners, and explicit name lookups. It intentionally keeps
 // unknown methods, unrecognized net APIs, and escaped handles coarse.
 func classifyNetOperations(scope *sourceScope, infos map[string]*types.Info) []DetectedCapability {
+	return classifyNetOperationsWithFlow(scope, infos, buildHelperOriginFlow(scope, infos))
+}
+
+func classifyNetOperationsWithFlow(scope *sourceScope, infos map[string]*types.Info, helperFlow *helperOriginFlow) []DetectedCapability {
 	var result []DetectedCapability
+	factsByUseToken := make(map[originUseTokenKey][]helperOriginFact, len(helperFlow.facts))
+	for _, fact := range helperFlow.facts {
+		key := originUseTokenKey{token: fact.Token, file: fact.Use.file, offset: fact.Use.offset}
+		factsByUseToken[key] = append(factsByUseToken[key], fact)
+	}
+	for key := range factsByUseToken {
+		facts := factsByUseToken[key]
+		sort.Slice(facts, func(i, j int) bool {
+			if facts[i].Function.scope != facts[j].Function.scope {
+				return facts[i].Function.scope < facts[j].Function.scope
+			}
+			if facts[i].Function.packagePath != facts[j].Function.packagePath {
+				return facts[i].Function.packagePath < facts[j].Function.packagePath
+			}
+			if facts[i].Function.file != facts[j].Function.file {
+				return facts[i].Function.file < facts[j].Function.file
+			}
+			if facts[i].Function.offset != facts[j].Function.offset {
+				return facts[i].Function.offset < facts[j].Function.offset
+			}
+			if facts[i].ParameterOrdinal != facts[j].ParameterOrdinal {
+				return facts[i].ParameterOrdinal < facts[j].ParameterOrdinal
+			}
+			return facts[i].ResultOrdinal < facts[j].ResultOrdinal
+		})
+		factsByUseToken[key] = facts
+	}
+	scope.analysisErrors = append(scope.analysisErrors, helperFlow.errors...)
+	result = append(result, helperFlow.coarseFindings...)
 	for name, file := range scope.files {
 		if isGeneratedCapabilityFile(name) {
 			continue
@@ -442,14 +533,14 @@ func classifyNetOperations(scope *sourceScope, infos map[string]*types.Info) []D
 			if fn == nil {
 				if selector, ok := call.Fun.(*ast.SelectorExpr); ok && mayHaveNetEffect(selector.Sel.Name) {
 					line := scope.fset.Position(call.Pos()).Line
-					result = append(result, DetectedCapability{File: name, Line: line, Capability: "net:*:*", Evidence: "unresolved network method call"})
+					result = append(result, DetectedCapability{File: name, Line: line, Capability: "net:*:*", Evidence: "unresolved network method call", source: physicalSourcePosition(name, scope.fset, call.Pos())})
 				}
 				return true
 			}
 			if methodExpr {
 				if fn.Pkg() != nil && fn.Pkg().Path() == "net" && !pureNetFunction(fn.Name()) && !pureNetMethod(fn.Name()) && (netOperationMethodName(fn.Name()) || knownNetHandleMethod(fn.Name())) {
 					line := scope.fset.Position(call.Pos()).Line
-					result = append(result, DetectedCapability{File: name, Line: line, Capability: "net:*:*", Evidence: "net method expression has an explicit receiver and remains coarse"})
+					result = append(result, DetectedCapability{File: name, Line: line, Capability: "net:*:*", Evidence: "net method expression has an explicit receiver and remains coarse", source: physicalSourcePosition(name, scope.fset, call.Pos())})
 				}
 				return true
 			}
@@ -461,16 +552,27 @@ func classifyNetOperations(scope *sourceScope, infos map[string]*types.Info) []D
 			line := scope.fset.Position(call.Pos()).Line
 			if fn.Pkg() == nil || fn.Pkg().Path() != "net" {
 				if selector, ok := call.Fun.(*ast.SelectorExpr); ok && netOperationMethodName(selector.Sel.Name) {
-					result = append(result, DetectedCapability{File: name, Line: line, Capability: "net:*:*", Evidence: "network-like method receiver is not statically classified"})
+					keys := findingOriginKeys(helperFlow, factsByUseToken, scope.fset, scope.name, name, selector.X, info, "receiver", -1)
+					result = append(result, DetectedCapability{File: name, Line: line, Capability: "net:*:*", Evidence: "network-like method receiver is not statically classified", source: physicalSourcePosition(name, scope.fset, call.Pos()), orderToken: keys})
 				}
 				return true
 			}
-			if op, known := classifyNetCall(fn, receiver, call, info, origins, line); known {
+			helperOrigin := originUnknown
+			if selector, ok := call.Fun.(*ast.SelectorExpr); ok {
+				helperOrigin = helperFlow.originForReceiver(name, selector.X, scope.fset)
+			}
+			if op, known := classifyNetCall(fn, receiver, call, info, origins, helperOrigin, line); known {
 				if op.cap != "" {
-					result = append(result, DetectedCapability{File: name, Line: line, Capability: op.cap, Evidence: op.evidence})
+					keys := acquisitionFindingOrderKey(scope.fset, scope.name, name, call, info)
+					result = append(result, DetectedCapability{File: name, Line: line, Capability: op.cap, Evidence: op.evidence, source: physicalSourcePosition(name, scope.fset, call.Pos()), orderToken: keys})
 				}
 			} else {
-				result = append(result, DetectedCapability{File: name, Line: line, Capability: "net:*:*", Evidence: "unclassified net operation"})
+				var receiverExpr ast.Expr
+				if selector, ok := call.Fun.(*ast.SelectorExpr); ok {
+					receiverExpr = selector.X
+				}
+				keys := findingOriginKeys(helperFlow, factsByUseToken, scope.fset, scope.name, name, receiverExpr, info, "receiver", -1)
+				result = append(result, DetectedCapability{File: name, Line: line, Capability: "net:*:*", Evidence: "unclassified net operation", source: physicalSourcePosition(name, scope.fset, call.Pos()), orderToken: keys})
 			}
 			return true
 		})
@@ -501,7 +603,7 @@ func classifyNetOperations(scope *sourceScope, infos map[string]*types.Info) []D
 				return true
 			}
 			line := scope.fset.Position(sel.Pos()).Line
-			result = append(result, DetectedCapability{File: name, Line: line, Capability: "net:*:*", Evidence: "net operation used as a function value"})
+			result = append(result, DetectedCapability{File: name, Line: line, Capability: "net:*:*", Evidence: "net operation used as a function value", source: physicalSourcePosition(name, scope.fset, sel.Pos())})
 			return true
 		})
 		// Dot-imported net functions have no SelectorExpr. A function value
@@ -516,7 +618,7 @@ func classifyNetOperations(scope *sourceScope, infos map[string]*types.Info) []D
 				return true
 			}
 			line := scope.fset.Position(ident.Pos()).Line
-			result = append(result, DetectedCapability{File: name, Line: line, Capability: "net:*:*", Evidence: "net operation used as a function value"})
+			result = append(result, DetectedCapability{File: name, Line: line, Capability: "net:*:*", Evidence: "net operation used as a function value", source: physicalSourcePosition(name, scope.fset, ident.Pos())})
 			return true
 		})
 		// Unresolved I/O on typed network handles remains coarse. Acquired
@@ -535,7 +637,10 @@ func classifyNetOperations(scope *sourceScope, infos map[string]*types.Info) []D
 				return true
 			}
 			method := selector.Sel.Name
-			origin := originOfExpr(selector.X, info, origins)
+			origin := helperFlow.originForReceiver(name, selector.X, scope.fset)
+			if origin == originUnknown {
+				origin = originOfExpr(selector.X, info, origins)
+			}
 			if knownNetHandleMethod(method) && origin != originUnknown {
 				return true
 			}
@@ -545,7 +650,8 @@ func classifyNetOperations(scope *sourceScope, infos map[string]*types.Info) []D
 			}
 			if knownNetHandleMethod(method) {
 				line := scope.fset.Position(call.Pos()).Line
-				result = append(result, DetectedCapability{File: name, Line: line, Capability: "net:*:*", Evidence: "network handle has unresolved origin or operation"})
+				keys := findingOriginKeys(helperFlow, factsByUseToken, scope.fset, scope.name, name, selector.X, info, "receiver", -1)
+				result = append(result, DetectedCapability{File: name, Line: line, Capability: "net:*:*", Evidence: "network handle has unresolved origin or operation", source: physicalSourcePosition(name, scope.fset, call.Pos()), orderToken: keys})
 			}
 			return true
 		})
@@ -557,20 +663,207 @@ func classifyNetOperations(scope *sourceScope, infos map[string]*types.Info) []D
 			if !ok {
 				return true
 			}
-			for _, arg := range call.Args {
-				if !isNetHandleType(info.TypeOf(arg)) {
+			for _, use := range netHandleArgumentUses(call, info) {
+				if use.resultOrdinal < 0 && !helperFlow.budgetExceeded && helperFlow.precisionAllowed && helperFlow.supportedArgs[call][use.argumentOrdinal] {
 					continue
 				}
-				if isKnownIOAdapter(call, info, origins) && originOfExpr(arg, info, origins) != originUnknown {
+				if use.resultOrdinal < 0 && !use.variadicSpread && isKnownIOAdapter(call, info, origins) && originOfExpr(use.expression, info, origins) != originUnknown {
 					continue
 				}
-				line := scope.fset.Position(arg.Pos()).Line
-				result = append(result, DetectedCapability{File: name, Line: line, Capability: "net:*:*", Evidence: "network handle escapes to an unclassified call"})
+				ordinal := use.formalOrdinal
+				evidence := "network handle escapes to an unclassified call"
+				if use.resultOrdinal >= 0 {
+					ordinal = use.resultOrdinal
+					evidence = fmt.Sprintf("tuple result ordinal %d passed as a network handle remains coarse", use.resultOrdinal)
+				} else if use.variadicSpread {
+					evidence = "network handle slice escapes through a variadic spread"
+				}
+				line := scope.fset.Position(use.expression.Pos()).Line
+				keys := findingOriginKeys(helperFlow, factsByUseToken, scope.fset, scope.name, name, use.expression, info, "argument", ordinal)
+				result = append(result, DetectedCapability{File: name, Line: line, Capability: "net:*:*", Evidence: evidence, source: physicalSourcePosition(name, scope.fset, use.expression.Pos()), orderToken: keys, orderOrdinal: ordinal})
 			}
 			return true
 		})
 	}
 	return result
+}
+
+type netHandleArgumentUse struct {
+	argumentOrdinal int
+	resultOrdinal   int
+	formalOrdinal   int
+	expression      ast.Expr
+	variadicSpread  bool
+}
+
+// netHandleArgumentUses derives source obligations independently of the A1
+// proof map. It includes interface-assignable concrete values and each handle
+// slot expanded from a multi-result expression.
+func expandedCallResultTypes(expression ast.Expr, info *types.Info) []types.Type {
+	if info == nil || expression == nil {
+		return nil
+	}
+	if tuple, ok := info.TypeOf(expression).(*types.Tuple); ok {
+		results := make([]types.Type, tuple.Len())
+		for index := range results {
+			results[index] = tuple.At(index).Type()
+		}
+		return results
+	}
+	call, ok := expression.(*ast.CallExpr)
+	if !ok {
+		return nil
+	}
+	functionType := info.TypeOf(call.Fun)
+	if functionType == nil {
+		return nil
+	}
+	signature, _ := functionType.Underlying().(*types.Signature)
+	if signature == nil || signature.Results().Len() < 2 {
+		return nil
+	}
+	results := make([]types.Type, signature.Results().Len())
+	for index := range results {
+		results[index] = signature.Results().At(index).Type()
+	}
+	return results
+}
+
+func netHandleArgumentUses(call *ast.CallExpr, info *types.Info) []netHandleArgumentUse {
+	if call == nil || info == nil {
+		return nil
+	}
+	var signature *types.Signature
+	if functionType := info.TypeOf(call.Fun); functionType != nil {
+		signature, _ = functionType.Underlying().(*types.Signature)
+	}
+	formalTypeForArgument := func(argumentOrdinal int) (types.Type, bool) {
+		if signature == nil || signature.Params().Len() == 0 {
+			return nil, false
+		}
+		last := signature.Params().Len() - 1
+		if !signature.Variadic() {
+			if argumentOrdinal < signature.Params().Len() {
+				return signature.Params().At(argumentOrdinal).Type(), false
+			}
+			return nil, false
+		}
+		lastType := signature.Params().At(last).Type()
+		if call.Ellipsis.IsValid() && argumentOrdinal == len(call.Args)-1 {
+			return lastType, true
+		}
+		if argumentOrdinal < last {
+			return signature.Params().At(argumentOrdinal).Type(), false
+		}
+		if slice, ok := lastType.Underlying().(*types.Slice); ok {
+			return slice.Elem(), false
+		}
+		return nil, false
+	}
+	actualCouldBeHandle := func(actual, formal types.Type, spread bool) bool {
+		if actual == nil {
+			return isNetHandleType(formal)
+		}
+		if isNetHandleType(actual) {
+			return true
+		}
+		if formal != nil && isNetHandleType(formal) && types.AssignableTo(actual, formal) {
+			return true
+		}
+		if spread && formal != nil {
+			if slice, ok := formal.Underlying().(*types.Slice); ok && isNetHandleType(slice.Elem()) && types.AssignableTo(actual, formal) {
+				return true
+			}
+		}
+		return false
+	}
+	var uses []netHandleArgumentUse
+	seen := make(map[[2]int]bool)
+	add := func(argumentOrdinal, resultOrdinal, formalOrdinal int, expression ast.Expr, spread bool) {
+		key := [2]int{argumentOrdinal, resultOrdinal}
+		if seen[key] {
+			return
+		}
+		seen[key] = true
+		uses = append(uses, netHandleArgumentUse{argumentOrdinal: argumentOrdinal, resultOrdinal: resultOrdinal, formalOrdinal: formalOrdinal, expression: expression, variadicSpread: spread})
+	}
+	if len(call.Args) == 1 {
+		resultTypes := expandedCallResultTypes(call.Args[0], info)
+		if len(resultTypes) > 1 {
+			for resultOrdinal, resultType := range resultTypes {
+				formalOrdinal := resultOrdinal
+				formal, spread := formalTypeForArgument(formalOrdinal)
+				if actualCouldBeHandle(resultType, formal, spread) {
+					add(0, resultOrdinal, formalOrdinal, call.Args[0], spread)
+				}
+			}
+			return uses
+		}
+	}
+	for argumentOrdinal, expression := range call.Args {
+		formal, spread := formalTypeForArgument(argumentOrdinal)
+		if actualCouldBeHandle(info.TypeOf(expression), formal, spread) {
+			add(argumentOrdinal, -1, argumentOrdinal, expression, spread)
+		}
+	}
+	return uses
+}
+
+func acquisitionFindingOrderKey(fset *token.FileSet, scope, file string, call *ast.CallExpr, info *types.Info) []findingOriginKey {
+	if token, ok := acquisitionTokenForCall(scope, file, call, info, fset); ok {
+		return []findingOriginKey{{present: true, scope: token.scope, file: normalizedFindingPath(token.file), offset: token.offset, kind: token.kind, action: token.action, target: token.target, resultOrdinal: token.resultOrdinal, parameterOrdinal: -1, role: "acquisition"}}
+	}
+	return nil
+}
+
+func findingOriginKeys(flow *helperOriginFlow, facts map[originUseTokenKey][]helperOriginFact, fset *token.FileSet, scope, file string, receiver ast.Expr, info *types.Info, role string, useOrdinal int) []findingOriginKey {
+	if flow != nil && receiver != nil && isNetHandleType(info.TypeOf(receiver)) {
+		tokens := sortedAcquisitionTokens(flow.tokensForExpr(receiver, info, scope, file))
+		if len(tokens) != 0 {
+			keys := make([]findingOriginKey, 0, len(tokens))
+			useOffset := physicalSourceOffset(fset, receiver.Pos())
+			for _, token := range tokens {
+				base := findingOriginKey{present: true, scope: token.scope, file: normalizedFindingPath(token.file), offset: token.offset, kind: token.kind, action: token.action, target: token.target, resultOrdinal: token.resultOrdinal, parameterOrdinal: -1, helperResultOrdinal: -1, useOrdinal: useOrdinal, role: role, useFile: normalizedFindingPath(file), useOffset: useOffset}
+				matchingFacts := facts[originUseTokenKey{token: token, file: file, offset: useOffset}]
+				if len(matchingFacts) == 0 {
+					keys = append(keys, base)
+					continue
+				}
+				for _, fact := range matchingFacts {
+					key := base
+					key.helperScope, key.helperPackage, key.helperFile, key.helperOffset = fact.Function.scope, fact.Function.packagePath, normalizedFindingPath(fact.Function.file), fact.Function.offset
+					key.parameterOrdinal, key.helperResultOrdinal = fact.ParameterOrdinal, fact.ResultOrdinal
+					keys = append(keys, key)
+				}
+			}
+			return keys
+		}
+	}
+	return nil
+}
+
+func originForTokenSet(tokens helperTokenSet, unknown bool) (handleOrigin, bool) {
+	if unknown || len(tokens) == 0 {
+		return originUnknown, false
+	}
+	origin := handleOrigin("")
+	for tokenValue := range tokens {
+		candidate := originUnknown
+		switch tokenValue.action {
+		case "connect":
+			candidate = originConnect
+		case "listen":
+			candidate = originListen
+		default:
+			return originUnknown, false
+		}
+		if origin == "" {
+			origin = candidate
+		} else if origin != candidate {
+			return originUnknown, false
+		}
+	}
+	return origin, origin != originUnknown
 }
 
 func resolvedNetFunction(expr ast.Expr, info *types.Info) (*types.Func, types.Type, bool) {
@@ -591,7 +884,7 @@ func resolvedNetFunction(expr ast.Expr, info *types.Info) (*types.Func, types.Ty
 	return nil, nil, false
 }
 
-func classifyNetCall(fn *types.Func, receiver types.Type, call *ast.CallExpr, info *types.Info, origins map[types.Object]handleOrigin, line int) (netOperation, bool) {
+func classifyNetCall(fn *types.Func, receiver types.Type, call *ast.CallExpr, info *types.Info, origins map[types.Object]handleOrigin, helperOrigin handleOrigin, line int) (netOperation, bool) {
 	name := fn.Name()
 	if pureNetFunction(name) || pureNetMethod(name) {
 		return netOperation{}, true
@@ -602,6 +895,12 @@ func classifyNetCall(fn *types.Func, receiver types.Type, call *ast.CallExpr, in
 	sig, _ := fn.Type().(*types.Signature)
 	isMethod := sig != nil && sig.Recv() != nil
 	if isMethod {
+		originForReceiver := func(expression ast.Expr) handleOrigin {
+			if helperOrigin != originUnknown {
+				return helperOrigin
+			}
+			return originOfExpr(expression, info, origins)
+		}
 		switch name {
 		case "Dial", "DialContext":
 			if !isNetNamedType(receiver, "Dialer") {
@@ -619,7 +918,7 @@ func classifyNetCall(fn *types.Func, receiver types.Type, call *ast.CallExpr, in
 			}
 			return dnsOperation(call, info, line, name, true)
 		case "Accept":
-			if originOfExpr(call.Fun.(*ast.SelectorExpr).X, info, origins) == originListen {
+			if originForReceiver(call.Fun.(*ast.SelectorExpr).X) == originListen {
 				return netOperation{}, true
 			}
 			return netOperation{}, false
@@ -629,7 +928,7 @@ func classifyNetCall(fn *types.Func, receiver types.Type, call *ast.CallExpr, in
 			return netOperation{}, false
 		case "Read", "Write", "Close", "Addr", "LocalAddr", "RemoteAddr", "SetDeadline", "SetReadDeadline", "SetWriteDeadline", "ReadFrom":
 			selector, _ := call.Fun.(*ast.SelectorExpr)
-			if selector != nil && originOfExpr(selector.X, info, origins) != originUnknown {
+			if selector != nil && originForReceiver(selector.X) != originUnknown {
 				return netOperation{}, true
 			}
 			return netOperation{}, false
@@ -680,7 +979,7 @@ func networkOperation(action string, call *ast.CallExpr, info *types.Info, line 
 	}
 	target := host + ":" + port
 	capability := CapabilityString("net:" + action + ":" + target)
-	return netOperation{action: action, line: line, cap: capability, evidence: "net." + name + " " + action + " call"}, true
+	return netOperation{action: action, target: target, line: line, cap: capability, evidence: "net." + name + " " + action + " call"}, true
 }
 
 func staticAddressParts(expr ast.Expr, info *types.Info) (string, string, bool) {
@@ -735,7 +1034,7 @@ func dnsOperation(call *ast.CallExpr, info *types.Info, line int, name string, m
 	if !ok {
 		host = "*"
 	}
-	return netOperation{action: "dns", line: line, cap: CapabilityString("net:dns:" + host), evidence: "net." + name + " DNS lookup"}, true
+	return netOperation{action: "dns", target: host, line: line, cap: CapabilityString("net:dns:" + host), evidence: "net." + name + " DNS lookup"}, true
 }
 
 func stringConstant(expr ast.Expr, info *types.Info) (string, bool) {

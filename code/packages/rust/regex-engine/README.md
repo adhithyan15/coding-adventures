@@ -1,5 +1,30 @@
 # regex-engine — zero-dependency, linear-time regex (`is_match` core)
 
+## Checked SafeX compile and boolean execution
+
+The additive `regex_engine::checked` module exposes a separate typed path:
+`CheckedPattern::compile(source, CompileLimits::default())`, followed by
+`CheckedPattern::is_match(text, mode, limits) -> Result<bool, MatchError>`.
+The checked v0 grammar is case-sensitive and accepts scalar literals, explicit
+scalar-range classes, grouping, alternation, greedy repetition, dot, and
+`^`/`$`. It rejects shorthand classes, Unicode properties, word boundaries,
+inline flags, lazy quantifiers, lookaround, backreferences, and unknown escapes.
+Invalid syntax, unsupported syntax, and exhausted compile or runtime budgets
+remain distinct typed errors.
+
+Boolean execution exposes `MatchMode::FullMatch` and `MatchMode::Search`. The
+runtime checks UTF-8 input bytes before decoding, uses an independent scalar
+decode budget and VM work budget, bounds live threads and VM workspace, and
+returns `Ok(false)` only after a completed no-match. Its borrowed `&str` path
+does not build a second input string, character vector, or offset vector. The
+`MatchLimits::default()` profile is finite; callers may choose smaller limits.
+The decoded-storage budget is currently unused for this borrowed-input API.
+
+This slice does not qualify captures, match extents, iteration, or replacement.
+It makes no exhaustive-language or cross-language safety claim. The pre-existing
+`Regex` and `RegexBuilder` APIs remain the compatibility profile and are not
+covered by the checked boundary.
+
 A from-scratch regular-expression engine covering the subset the Engram
 flashcard search needs, built so the Engram stack needs no third-party regex
 crate (zero-dependency policy). This first release ships the **`is_match`**

@@ -1,4 +1,9 @@
-from binary_search_tree import BSTNode, BinarySearchTree
+from __future__ import annotations
+
+from collections.abc import Callable
+
+from binary_search_tree import BinarySearchTree, BSTNode
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 
 def populated() -> BinarySearchTree[int]:
@@ -68,3 +73,32 @@ def test_validation_catches_bad_shape_and_size() -> None:
 
     assert not bad_order.is_valid()
     assert not bad_size.is_valid()
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _body(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _body
+
+
+def build_suite() -> Suite:
+    """Register all binary search tree tests on a deterministic TAP v14 Suite."""
+    suite = Suite()
+    for fn in (
+        test_insert_search_and_delete_work,
+        test_from_sorted_array_builds_balanced_tree,
+        test_empty_and_edge_cases,
+        test_duplicate_and_single_child_delete,
+        test_validation_catches_bad_shape_and_size,
+    ):
+        suite.add(fn.__name__, _wrap(fn))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

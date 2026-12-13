@@ -109,7 +109,7 @@ enum RepositorySourceInputBoundaryProjection {
     private static let embeddedJSON = #"""
         {
           "schema_version": 1,
-          "language_source_input_registry_sha256": "812b64a02199082e549b368d4e0ec8a30319d8dd56e16e83fa689f9c5f5c294d",
+          "language_source_input_registry_sha256": "7dc603751150b65ac810ff1fa42fa3b49b6129755d3df689e48a89b643d1d41b",
           "boundaries": [
             {
               "id": "dart-hash-map-v1-corpus-input",
@@ -193,12 +193,9 @@ enum RepositorySourceInputBoundaryProjection {
               "applies_to": {
                 "exact_roots": [
                   "code/packages/python/assembler",
-                  "code/packages/python/blas-library",
                   "code/packages/python/ca-capability-analyzer",
                   "code/packages/python/clock",
-                  "code/packages/python/clr-simulator",
                   "code/packages/python/device-simulator",
-                  "code/packages/python/dsp-wavelets",
                   "code/packages/python/gpu-core",
                   "code/packages/python/grammar-tools",
                   "code/packages/python/indian-music-theory",
@@ -207,13 +204,7 @@ enum RepositorySourceInputBoundaryProjection {
                   "code/packages/python/indian-wind-bowed-reed",
                   "code/packages/python/intel4004-simulator",
                   "code/packages/python/intel8008-gatelevel",
-                  "code/packages/python/intel8008-simulator",
                   "code/packages/python/jit-compiler",
-                  "code/packages/python/jvm-simulator",
-                  "code/packages/python/lexer",
-                  "code/packages/python/logic-gates",
-                  "code/packages/python/music-analysis",
-                  "code/packages/python/simulator-protocol",
                   "code/packages/python/state-machine",
                   "code/packages/python/synth-fm-wavetable",
                   "code/packages/python/synth-physical-granular",
@@ -872,6 +863,8 @@ enum RepositorySourceInputBoundaryProjection {
                   "code/packages/typescript/matrix-rust-napi",
                   "code/programs/java/conduit-hello",
                   "code/programs/mosaic/task-app/host/web",
+                  "code/programs/rust/ingot4-golden",
+                  "code/programs/rust/ingot4-proofs",
                   "code/programs/rust/ircd",
                   "code/programs/rust/vos-capacity-probe",
                   "code/programs/rust/vos-link",
@@ -1303,6 +1296,7 @@ enum RepositorySourceInputBoundaryProjection {
                   "code/packages/typescript/forme-stage",
                   "code/packages/typescript/forme-style-cli",
                   "code/packages/typescript/forme-style-ir",
+                  "code/packages/typescript/forme-style-lattice",
                   "code/packages/typescript/forme-style-orchestrator",
                   "code/packages/typescript/forme-style-theme",
                   "code/packages/typescript/forme-style-to-css",
@@ -1379,8 +1373,10 @@ enum RepositorySourceInputBoundaryProjection {
                   "code/packages/typescript/lisp-lexer",
                   "code/packages/typescript/lisp-parser",
                   "code/packages/typescript/logic-gates",
+                  "code/packages/typescript/macsyma-lexer",
                   "code/packages/typescript/macsyma-runtime",
                   "code/packages/typescript/markov-chain",
+                  "code/packages/typescript/mermaid-diagram-image",
                   "code/packages/typescript/mini-sqlite",
                   "code/packages/typescript/mosaic-ir-to-layout",
                   "code/packages/typescript/multi-directed-graph",

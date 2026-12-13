@@ -1176,15 +1176,16 @@ fn resolve_operand(
 /// `0..params.len()`.  `run` relies on this: it seeds those registers from the
 /// incoming call arguments.  Pass `&[]` for a function that takes no arguments.
 /// If a CIR op's width suffix is a narrow unsigned width the compiled tier can
-/// represent (`_u8`/`_u16`/`_u32`), return the bit-width its result must be
+/// represent (`_u4`/`_u8`/`_u16`/`_u32`), return the bit-width its result must be
 /// masked to.  `_i64`/`_u64`/`_i32`/bool/… and anything else return `None` (full
-/// machine width).  `u4` is not in the CIR allowlist, so a `u4`-typed op never
-/// reaches the JIT — it specialises to the generic path and runs on the
-/// interpreter tier (vm-core), which masks it; the observable wrap is identical.
+/// machine width). Nib's `u4` operations use four bits even though their
+/// function parameters and returns use the common integer carrier ABI.
 /// Signed narrow types are intentionally not masked (two's-complement wrap needs
 /// sign-extension; the LANG-FULL frontends use the unsigned widths).
 fn narrow_width_bits(op: &str) -> Option<u8> {
-    if op.ends_with("_u8") {
+    if op.ends_with("_u4") {
+        Some(4)
+    } else if op.ends_with("_u8") {
         Some(8)
     } else if op.ends_with("_u16") {
         Some(16)
@@ -2037,6 +2038,20 @@ mod tests {
     fn u16_and_u32_wrap_in_compiled_jit() {
         assert_eq!(run_binop("add_u16", 60000, 10000), 70000 & 0xFFFF); // 4464
         assert_eq!(run_binop("mul_u32", 0x1_0000, 0x1_0000), 0);        // 2^32 & 0xFFFF_FFFF
+    }
+
+    #[test]
+    fn u4_arithmetic_masks_at_the_compiled_boundary() {
+        // Check the shared mask beyond the source-level addition canary:
+        // subtraction also exercises a negative intermediate, multiplication
+        // values much larger than a nibble. The oracle uses Euclidean modulo.
+        for a in 0_i64..16 {
+            for b in 0_i64..16 {
+                assert_eq!(run_binop("add_u4", a, b), (a + b) % 16);
+                assert_eq!(run_binop("sub_u4", a, b), (a - b).rem_euclid(16));
+                assert_eq!(run_binop("mul_u4", a, b), (a * b) % 16);
+            }
+        }
     }
 
     #[test]

@@ -6,7 +6,14 @@ end-to-end programs that demonstrate how real Java expressions compile to
 JVM bytecode.
 """
 
-import pytest
+from __future__ import annotations
+
+import re
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import Any
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 from jvm_bytecode_disassembler import disassemble_method_body
 
 from jvm_simulator.simulator import (
@@ -87,9 +94,9 @@ class TestEncodeIconst:
 
     def test_iconst_out_of_range_raises(self) -> None:
         """Values outside signed short range still raise ValueError."""
-        with pytest.raises(ValueError, match="outside signed short range"):
+        with _raises(ValueError, match="outside signed short range"):
             encode_iconst(32768)
-        with pytest.raises(ValueError, match="outside signed short range"):
+        with _raises(ValueError, match="outside signed short range"):
             encode_iconst(-32769)
 
 
@@ -176,12 +183,12 @@ class TestAssembleJvm:
 
     def test_missing_operand_raises(self) -> None:
         """Opcodes that need operands raise ValueError if missing."""
-        with pytest.raises(ValueError, match="requires an operand"):
+        with _raises(ValueError, match="requires an operand"):
             assemble_jvm((JVMOpcode.BIPUSH,))
 
     def test_missing_offset_raises(self) -> None:
         """Branch opcodes raise ValueError if missing offset."""
-        with pytest.raises(ValueError, match="requires an offset"):
+        with _raises(ValueError, match="requires an offset"):
             assemble_jvm((JVMOpcode.GOTO,))
 
 
@@ -318,7 +325,7 @@ class TestLdc:
             assemble_jvm((JVMOpcode.LDC, 5), (JVMOpcode.RETURN,)),
             constants=[42],
         )
-        with pytest.raises(RuntimeError, match="Constant pool index"):
+        with _raises(RuntimeError, match="Constant pool index"):
             sim.run()
 
     def test_ldc_trace_description(self) -> None:
@@ -415,14 +422,14 @@ class TestIloadIstore:
         """Loading from an uninitialized local raises RuntimeError."""
         sim = JVMSimulator()
         sim.load(assemble_jvm((JVMOpcode.ILOAD_0,), (JVMOpcode.RETURN,)))
-        with pytest.raises(RuntimeError, match="not been initialized"):
+        with _raises(RuntimeError, match="not been initialized"):
             sim.run()
 
     def test_istore_underflow_raises(self) -> None:
         """Storing from an empty stack raises RuntimeError."""
         sim = JVMSimulator()
         sim.load(assemble_jvm((JVMOpcode.ISTORE_0,), (JVMOpcode.RETURN,)))
-        with pytest.raises(RuntimeError, match="Stack underflow"):
+        with _raises(RuntimeError, match="Stack underflow"):
             sim.run()
 
 
@@ -499,7 +506,7 @@ class TestArithmetic:
                 (JVMOpcode.RETURN,),
             )
         )
-        with pytest.raises(RuntimeError, match="division by zero"):
+        with _raises(RuntimeError, match="division by zero"):
             sim.run()
 
     def test_iadd_trace(self) -> None:
@@ -524,7 +531,7 @@ class TestArithmetic:
         """Arithmetic on empty stack raises RuntimeError."""
         sim = JVMSimulator()
         sim.load(assemble_jvm((JVMOpcode.IADD,), (JVMOpcode.RETURN,)))
-        with pytest.raises(RuntimeError, match="Stack underflow"):
+        with _raises(RuntimeError, match="Stack underflow"):
             sim.run()
 
     def test_isub_negative_result(self) -> None:
@@ -898,7 +905,7 @@ class TestErrors:
         """An unknown opcode byte should raise RuntimeError."""
         sim = JVMSimulator()
         sim.load(bytes([0xFF]))  # 0xFF is not a valid JVM opcode
-        with pytest.raises(RuntimeError, match="Unknown JVM opcode"):
+        with _raises(RuntimeError, match="Unknown JVM opcode"):
             sim.step()
 
     def test_step_after_halt_raises(self) -> None:
@@ -906,21 +913,21 @@ class TestErrors:
         sim = JVMSimulator()
         sim.load(assemble_jvm((JVMOpcode.RETURN,)))
         sim.run()
-        with pytest.raises(RuntimeError, match="halted"):
+        with _raises(RuntimeError, match="halted"):
             sim.step()
 
     def test_pc_past_end_raises(self) -> None:
         """PC past bytecode end should raise RuntimeError."""
         sim = JVMSimulator()
         sim.load(b"")
-        with pytest.raises(RuntimeError, match="past end of bytecode"):
+        with _raises(RuntimeError, match="past end of bytecode"):
             sim.step()
 
     def test_ireturn_empty_stack_raises(self) -> None:
         """ireturn on empty stack should raise RuntimeError."""
         sim = JVMSimulator()
         sim.load(assemble_jvm((JVMOpcode.IRETURN,)))
-        with pytest.raises(RuntimeError, match="Stack underflow"):
+        with _raises(RuntimeError, match="Stack underflow"):
             sim.run()
 
     def test_if_icmpeq_underflow_raises(self) -> None:
@@ -932,7 +939,7 @@ class TestErrors:
                 (JVMOpcode.IF_ICMPEQ, 3),
             )
         )
-        with pytest.raises(RuntimeError, match="Stack underflow"):
+        with _raises(RuntimeError, match="Stack underflow"):
             sim.run()
 
     def test_load_resets_state(self) -> None:
@@ -1194,7 +1201,7 @@ class TestDisassembledMethodFacade:
         sim = JVMSimulator()
         sim.load_method(method)
 
-        with pytest.raises(RuntimeError, match="No JVM host is configured"):
+        with _raises(RuntimeError, match="No JVM host is configured"):
             sim.step()
 
 
@@ -1241,7 +1248,7 @@ class TestPop:
     def test_pop_stack_underflow_raises(self) -> None:
         sim = JVMSimulator()
         sim.load(bytes([0x57, 0xB1]))  # pop on empty stack, return
-        with pytest.raises(RuntimeError, match="Stack underflow"):
+        with _raises(RuntimeError, match="Stack underflow"):
             sim.step()
 
 
@@ -1350,7 +1357,7 @@ class TestIfeqIfne:
     def test_ifeq_stack_underflow_raises(self) -> None:
         sim = JVMSimulator()
         sim.load(bytes([0x99, 0x00, 0x03, 0xB1]))  # ifeq with empty stack
-        with pytest.raises(RuntimeError, match="Stack underflow"):
+        with _raises(RuntimeError, match="Stack underflow"):
             sim.step()
 
 
@@ -1582,7 +1589,7 @@ class TestInvokestatic:
         )
         sim = JVMSimulator()  # no host
         sim.load_method(method)
-        with pytest.raises(RuntimeError, match="No JVM host is configured for invokestatic"):
+        with _raises(RuntimeError, match="No JVM host is configured for invokestatic"):
             sim.step()
 
 
@@ -1652,7 +1659,7 @@ class TestArrayOps:
         bytecode += bytes([0xAC])
         sim = JVMSimulator()
         sim.load(bytes(bytecode))
-        with pytest.raises(RuntimeError, match="ArrayIndexOutOfBoundsException"):
+        with _raises(RuntimeError, match="ArrayIndexOutOfBoundsException"):
             sim.run()
 
     def test_iastore_out_of_bounds_raises(self) -> None:
@@ -1665,5 +1672,55 @@ class TestArrayOps:
         bytecode += bytes([0xB1])
         sim = JVMSimulator()
         sim.load(bytes(bytecode))
-        with pytest.raises(RuntimeError, match="ArrayIndexOutOfBoundsException"):
+        with _raises(RuntimeError, match="ArrayIndexOutOfBoundsException"):
             sim.run()
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    match: str | None = None,
+) -> Iterator[None]:
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all JVM simulator tests into a deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("Test") and isinstance(obj, type):
+            for mname, member in obj.__dict__.items():
+                if mname.startswith("test_") and callable(member):
+
+                    def _call(cls: type[Any] = obj, method_name: str = mname) -> None:
+                        getattr(cls(), method_name)()
+
+                    suite.add(f"{name}.{mname}", _wrap(_call))
+        elif name.startswith("test_") and callable(obj):
+            suite.add(name, _wrap(obj))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

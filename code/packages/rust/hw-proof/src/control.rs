@@ -260,7 +260,8 @@ pub fn conj_controls(
             Some(_) => killed += 1,
             None => {
                 return Err(hw06(format!(
-                    "the control for compared group {name} is UNSAT: that group is not really compared (vacuous miter)"
+                    "the control for compared group {} is UNSAT: that group is not really compared (vacuous miter)",
+                    echo(name)
                 )))
             }
         }

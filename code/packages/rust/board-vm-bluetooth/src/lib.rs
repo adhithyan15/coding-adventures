@@ -266,6 +266,8 @@ mod macos_core_bluetooth;
 pub mod macos_core_bluetooth;
 #[cfg(any(target_os = "macos", test))]
 mod notification_queue;
+#[cfg(any(target_os = "macos", test))]
+mod write_flight;
 
 #[cfg(target_os = "macos")]
 pub use macos_core_bluetooth::{

@@ -30,10 +30,10 @@ JIT / AOT path
     → any Compile<Vec<CIRInstr>>    (Intel 4004 backend, …)
     → Option<Vec<u8>>
 
-Compiled-language path  (Nib, Brainfuck, Algol-60)
-  IrProgram
-    → IrProgramOptimizer::optimize()  (NOP stripping)
-    → any Compile<IrProgram>          (WASM, JVM, …)
+Generic path  (any caller-defined IR type)
+  IR
+    → any Optimizer<IR>   (optional)
+    → any Compile<IR>
     → Option<Vec<u8>>
 ```
 
@@ -43,7 +43,7 @@ Compiled-language path  (Nib, Brainfuck, Algol-60)
 
 | Module | Key items |
 |--------|-----------|
-| [`optimizer`] | `Optimizer<IR>` trait, `CIROptimizer` impl, `IrProgramOptimizer` |
+| [`optimizer`] | `Optimizer<IR>` trait, `CIROptimizer` impl |
 | [`codegen`]   | `CodeGenerator<IR, Assembly>` trait (LANG20), `CodeGeneratorRegistry` |
 | [`pipeline`]  | `Compile<IR>` trait, `CodegenPipeline<IR>`, `CodegenResult<IR>` |
 | [`registry`]  | `BackendRegistry` |
@@ -106,8 +106,6 @@ use codegen_core::{CIRInstr, CIROperand, CIROptimizer, Backend};
 | Crate | Role |
 |-------|------|
 | `jit-core` | `CIRInstr`, `Backend`, `CIROptimizer` |
-| `compiler-ir` | `IrProgram`, `IrInstruction`, `IrOp` |
-| `ir-optimizer` | `IrOptimizer` (NOP stripping) |
 
 ---
 

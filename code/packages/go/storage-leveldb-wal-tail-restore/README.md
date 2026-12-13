@@ -21,5 +21,25 @@ imply durability. On any error the recovered data is withheld and the exact
 underlying error is returned unchanged. No appends are performed by this
 package.
 
+`RestoreWithBudget` adds a conservative per-file decoded-operation cap and an
+exact retained-entry cap. The latter is a remaining allowance supplied by a
+caller that has already accounted for earlier runs. Both caps are checked
+after clean recovery and before the first truncate or sync. Physical, semantic,
+and operation-limit errors keep their lower precedence. A retained-entry
+refusal returns `ErrRetainedEntryLimit`, a zero recovered result, and
+`StageNoEffects`; reads may already have occurred, but the file is never
+truncated or synced. Zero admits empty files and empty batches.
+
+The maintained `FuzzRestoreWithBudget` target checks the operation refusal,
+successful clean and torn-tail effects, and the receipt against bounded input.
+The named mutation runner checks that both budget guards precede mutation.
+
 Run `sh BUILD` for native coverage, race, and vet checks. `sh BUILD_windows`
 contains the corresponding Windows build-plan commands.
+
+The bounded repair target and maintained controls are:
+
+```sh
+go test -run=^$ -fuzz=FuzzRestoreWithBudget -fuzztime=100000x -parallel=1
+python3 tools/check_mutations.py
+```

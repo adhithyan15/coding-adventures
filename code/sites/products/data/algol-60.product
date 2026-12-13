@@ -1,0 +1,122 @@
+{
+  "slug": "algol-60",
+  "name": "ALGOL 60",
+  "line": "Languages & Compilers",
+  "status": "Prototype",
+  "evidence": [
+    {
+      "badge": "Tested",
+      "path": "code/packages/rust/algol-iir-compiler",
+      "note": "910 tests pass in this crate: 881 unit, 5 AOT smoke, 14 backend-compatibility and 10 JIT end-to-end; the full run takes about 8 minutes"
+    },
+    {
+      "badge": "Cross-backend",
+      "path": "code/packages/rust/lang-aot/tests/lang_matrix.rs",
+      "note": "557 ALGOL 60 rows on this branch, each declared on 7 backends (none on BEAM), 3,899 declared cells; by row count it is the largest language in the matrix, ahead of Python's 138"
+    },
+    {
+      "badge": "Cross-backend",
+      "path": "code/specs/LANG-VM-FEATURE-COVERAGE.md",
+      "note": "the coverage spec records that ALGOL is deliberately not pinned and that its own table figure (292 rows) is a stale snapshot"
+    },
+    {
+      "badge": "Mirror",
+      "path": "code/packages/go/algol-lexer",
+      "note": "lexers and parsers for ALGOL 60 exist in several languages; the Rust compiler lane is the one that feeds the matrix"
+    }
+  ],
+  "pitch": "A growing subset of ALGOL 60, including call by name, switches and dynamic arrays, compiled to the shared IIR and run on seven backends.",
+  "why": "ALGOL 60 is the ancestor of most of the languages we use, and it is not a small language: nested blocks, procedures that can be called before they are declared, switches, and call by name, which re-evaluates an argument expression every time the parameter is read. Jensen's device, summing a term while the loop variable changes inside it, depends on that. That makes ALGOL the hardest test of the shared backend design, and it has the most rows in the execution matrix, 557 on this branch, because each new feature adds programs that must give the same answer on every backend. Those programs have caught real backend bugs, such as a JVM stack limit that broke captured 3-D and 4-D arrays.",
+  "how": [
+    "A grammar-driven lexer and parser (code/grammars/algol/algol60.tokens and algol60.grammar) read the Revised Report syntax.",
+    "algol-iir-compiler lowers the supported subset to IIR. Typed procedures become sibling functions and calls become IIR calls. Call by name compiles to a specialised copy of the callee per call site, so each read re-runs the caller's expression. Arrays are bounds-checked allocations with row-major indexing; 'own' variables are module globals that keep their value between calls.",
+    "Integer, real (f64), boolean and string values are supported, with the standard functions abs, sign, entier and the usual mathematical set; integers widen to real through a shared conversion.",
+    "Programs run on the VM, the JIT, and native, LLVM, WASM, JVM and CLR code generation. A program's value becomes its exit status, and print(...) writes literal strings."
+  ],
+  "demo": {
+    "kind": "none",
+    "href": "",
+    "label": ""
+  },
+  "commands": [
+    {
+      "cmd": "cd code/packages/rust && printf 'begin\\n  integer result, i;\\n  integer procedure sum(k, lo, hi, term); value lo, hi; integer k, lo, hi, term;\\n  begin integer s; s := 0;\\n    for k := lo step 1 until hi do s := s + term;\\n    sum := s\\n  end;\\n  result := sum(i, 1, 10, i * i)\\nend\\n' > /tmp/jensen.alg && cargo run -q --offline -p lang-aot --bin lang-aot -- /tmp/jensen.alg -o /tmp/jensen && /tmp/jensen; echo exit=$?",
+      "expected": "Prints exit=129. Jensen's device sums i*i for i from 1 to 10, which is 385; a process exit status keeps only the low 8 bits, and 385 mod 256 is 129."
+    },
+    {
+      "cmd": "cd code/packages/rust && cargo test --offline -p algol-iir-compiler --test aot_smoke --test jit_e2e --test backend_compat",
+      "expected": "Three test binaries pass: 5 aot_smoke, 14 backend_compat and 10 jit_e2e; 0 failed. These are the fast subset of the crate's tests."
+    },
+    {
+      "cmd": "cd code/packages/rust && cargo test --offline -p algol-iir-compiler",
+      "expected": "881 unit tests, then 5, 14 and 10 in the integration binaries, all passed, 0 failed. It took about 8 minutes on this machine."
+    },
+    {
+      "cmd": "F=code/packages/rust/lang-aot/tests/lang_matrix.rs; S=$(grep -n 'const PROGRAMS' $F | head -1 | cut -d: -f1); E=$(awk -v s=\"$S\" 'NR>s && /^\\];/{print NR; exit}' $F); awk -v s=\"$S\" -v e=\"$E\" 'NR>s && NR<e' $F | grep -c 'lang: Language::Algol60'",
+      "expected": "Prints 557, run from the repository root: the number of ALGOL 60 rows declared in the matrix's PROGRAMS table. The coverage spec's own table still says 292."
+    }
+  ],
+  "limitations": [
+    "This is a subset of ALGOL 60, not the whole Report. Array and string formal parameters are value-only, and recursive call-by-name dispatch is refused with an explicit error. The README calls the real-number output paths conservative: runtime real values are printed only where the compiler can prove an exact form.",
+    "No ALGOL row declares the BEAM backend. The coverage spec records that 277 of the then 292 rows already run correctly on real Erlang, and that promoting them is the ALGOL owner's decision (backlog VM-064), so BEAM is the one systematic hole in the matrix.",
+    "The documented figure is out of date. LANG-VM-FEATURE-COVERAGE.md says 292 rows and 2,044 cells; the source declares 557 rows and 3,899 cells. The spec deliberately does not pin ALGOL, so nothing catches the drift.",
+    "The full unfiltered matrix is not run as one plain CI command; the spec lists enabling it as open item VM-025. Counts here are source declarations, not executions on every host.",
+    "The matrix's CLR column needs ilasm, which was not installed where these commands were run.",
+    "Program results are mostly integers returned as an exit status (mod 256) or literal strings, so the demonstration scale is small. There is no ALGOL REPL or browser playground.",
+    "A separate, older Python lane compiles ALGOL to WASM (PL03/PL04); this page covers the Rust lane only."
+  ],
+  "timeline": [
+    {
+      "pr": 566,
+      "date": "2026-04-06",
+      "note": "ALGOL 60 lexer and parser in eight languages, with the grammar files."
+    },
+    {
+      "pr": 932,
+      "date": "2026-04-20",
+      "note": "PL03: the Python ALGOL 60 to WASM compiler lane."
+    },
+    {
+      "pr": 1009,
+      "date": "2026-04-21",
+      "note": "Scalar call-by-name parameters in the older compiler lane."
+    },
+    {
+      "pr": 5125,
+      "date": "2026-06-07",
+      "note": "The Rust ALGOL IIR compiler's first slice, putting ALGOL on the shared LANG VM chain."
+    },
+    {
+      "pr": 5403,
+      "date": "2026-06-11",
+      "note": "The matrix spec that brings ALGOL, with five other languages, to every non-BEAM backend."
+    },
+    {
+      "pr": 17796,
+      "date": "2026-10-20",
+      "note": "Fixes the JVM max_stack and x86-64 argument limits that blocked ALGOL arrays in the matrix."
+    }
+  ],
+  "paths": [
+    "code/packages/rust/algol-iir-compiler",
+    "code/packages/rust/algol-lexer",
+    "code/packages/rust/algol-parser",
+    "code/packages/rust/lang-aot",
+    "code/grammars/algol/algol60.tokens",
+    "code/grammars/algol/algol60.grammar",
+    "code/specs/algol_lexer.md",
+    "code/specs/algol_parser.md",
+    "code/specs/PL03-algol60-wasm-compiler.md",
+    "code/specs/PL04-algol60-full-wasm-runtime.md",
+    "code/specs/LANG-VM-FEATURE-COVERAGE.md",
+    "code/specs/LANG-PLATFORM-MATRIX.md"
+  ],
+  "builtFrom": [
+    "grammar-engine",
+    "lang-platform"
+  ],
+  "usedBy": [],
+  "posts": [
+    "2026-12-12-eight-backends-one-answer"
+  ]
+}

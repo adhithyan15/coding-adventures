@@ -157,6 +157,89 @@ func TestRecoverEmptyBatchDoesNotAdvanceSequence(t *testing.T) {
 	}
 }
 
+func TestRecoverWithEntryLimitAdmitsEmptyFileAtZero(t *testing.T) {
+	source := &traceReader{}
+	got, err := RecoverWithEntryLimit(source, 0, testLimits(), 0)
+	if err != nil || !reflect.DeepEqual(got, Recovered{}) || len(source.calls) != 0 {
+		t.Fatalf("zero-budget empty recovery=(%+v,%v), reads=%v", got, err, source.calls)
+	}
+	emptyBatch := fullFrame(t, 0, writeBatch(0))
+	got, err = RecoverWithEntryLimit(&traceReader{data: emptyBatch}, int64(len(emptyBatch)), testLimits(), 0)
+	if err != nil || !reflect.DeepEqual(got, Recovered{}) {
+		t.Fatalf("zero-budget empty batch=(%+v,%v)", got, err)
+	}
+}
+
+func TestRecoverWithEntryLimitRejectsOversizedBatchWithoutPrefix(t *testing.T) {
+	payload := writeBatch(4,
+		batchOperation{kind: byte(storageleveldbwritebatch.Put), key: []byte("a"), value: []byte("1")},
+		batchOperation{kind: byte(storageleveldbwritebatch.Put), key: []byte("b"), value: []byte("2")},
+		batchOperation{kind: byte(storageleveldbwritebatch.Delete), key: []byte("c")},
+	)
+	image := fullFrame(t, 0, payload)
+	source := &traceReader{data: image}
+	got, err := RecoverWithEntryLimit(source, int64(len(image)), testLimits(), 2)
+	if err != ErrEntryLimit || !reflect.DeepEqual(got, Recovered{}) {
+		t.Fatalf("oversized batch=(%+v,%v), want zero result and ErrEntryLimit", got, err)
+	}
+	if len(source.calls) != 1 {
+		t.Fatalf("oversized batch reads=%v, want one record", source.calls)
+	}
+}
+
+func TestRecoverWithEntryLimitRejectsCumulativeOverflowAndKeepsLegacyUnbounded(t *testing.T) {
+	first := fullFrame(t, 0, writeBatch(10, batchOperation{kind: byte(storageleveldbwritebatch.Put), key: []byte("first"), value: []byte("one")}))
+	second := fullFrame(t, int64(len(first)), writeBatch(11, batchOperation{kind: byte(storageleveldbwritebatch.Put), key: []byte("second"), value: []byte("two")}))
+	image := append(append([]byte(nil), first...), second...)
+	source := &traceReader{data: image}
+	got, end, err := RecoverForAppendWithEntryLimit(source, int64(len(image)), testLimits(), 1)
+	if err != ErrEntryLimit || end != 0 || !reflect.DeepEqual(got, Recovered{}) {
+		t.Fatalf("cumulative overflow=(%+v,end=%d,err=%v), want zero result/end", got, end, err)
+	}
+	legacy, err := Recover(&traceReader{data: image}, int64(len(image)), testLimits())
+	if err != nil || legacy.Run.Len() != 2 || !legacy.HasSequence || legacy.LastSequence != 11 {
+		t.Fatalf("legacy recovery changed: (%+v,%v)", legacy, err)
+	}
+}
+
+func TestRecoverWithEntryLimitChargesRepeatedInternalKeyOperations(t *testing.T) {
+	operation := batchOperation{kind: byte(storageleveldbwritebatch.Put), key: []byte("same"), value: []byte("value")}
+	first := fullFrame(t, 0, writeBatch(5, operation))
+	second := fullFrame(t, int64(len(first)), writeBatch(5, operation))
+	image := append(append([]byte(nil), first...), second...)
+	bounded, err := RecoverWithEntryLimit(&traceReader{data: image}, int64(len(image)), testLimits(), 1)
+	if err != ErrEntryLimit || !reflect.DeepEqual(bounded, Recovered{}) {
+		t.Fatalf("repeated-key budget=(%+v,%v), want refusal without prefix", bounded, err)
+	}
+	legacy, err := Recover(&traceReader{data: image}, int64(len(image)), testLimits())
+	if err != nil || legacy.Run.Len() != 1 {
+		t.Fatalf("legacy repeated-key recovery=(%+v,%v), want one deduplicated internal key", legacy, err)
+	}
+}
+
+func TestRecoverWithEntryLimitValidatesBatchBeforeBudget(t *testing.T) {
+	valid := fullFrame(t, 0, writeBatch(5, batchOperation{kind: byte(storageleveldbwritebatch.Put), key: []byte("prior"), value: []byte("private")}))
+	invalid := fullFrame(t, int64(len(valid)), writeBatch(7, batchOperation{kind: 0x7f, key: []byte("bad")}))
+	image := append(append([]byte(nil), valid...), invalid...)
+	source := &traceReader{data: image}
+	got, err := RecoverWithEntryLimit(source, int64(len(image)), testLimits(), 1)
+	if err != storageleveldbwritebatch.ErrUnknownKind || !reflect.DeepEqual(got, Recovered{}) {
+		t.Fatalf("invalid batch precedence=(%+v,%v), want WriteBatch validation error", got, err)
+	}
+	if len(source.calls) != 1 {
+		t.Fatalf("invalid batch reads=%v, want only its containing record", source.calls)
+	}
+}
+
+func TestRecoverWithEntryLimitPreservesRawReadError(t *testing.T) {
+	deviceErr := errors.New("bounded replay device failure")
+	source := &traceReader{failError: deviceErr}
+	got, end, err := RecoverForAppendWithEntryLimit(source, storageleveldblogfragment.BlockBytes, testLimits(), 0)
+	if err != deviceErr || end != 0 || !reflect.DeepEqual(got, Recovered{}) {
+		t.Fatalf("raw bounded read error=(%+v,end=%d,err=%v)", got, end, err)
+	}
+}
+
 func TestRecoverForAppendUsesLastAdmittedPhysicalRecord(t *testing.T) {
 	high := fullFrame(t, 0, writeBatch(20, batchOperation{kind: byte(storageleveldbwritebatch.Put), key: []byte("key"), value: []byte("high")}))
 	lower := fullFrame(t, int64(len(high)), writeBatch(3, batchOperation{kind: byte(storageleveldbwritebatch.Put), key: []byte("lower"), value: []byte("still admitted")}))
@@ -347,6 +430,60 @@ func FuzzRecover(f *testing.F) {
 		})
 		if err != nil && !reflect.DeepEqual(got, Recovered{}) {
 			t.Fatalf("refusal leaked recovered prefix: %+v, %v", got, err)
+		}
+	})
+}
+
+func FuzzRecoverWithEntryLimit(f *testing.F) {
+	f.Add(uint8(0), uint8(0), false)
+	f.Add(uint8(3), uint8(3), false)
+	f.Add(uint8(4), uint8(1), false)
+	f.Add(uint8(2), uint8(7), true)
+	f.Fuzz(func(t *testing.T, rawCount, rawBudget uint8, invalidSpan bool) {
+		count := int(rawCount % 8)
+		budget := uint64(rawBudget % 9)
+		sequence := uint64(16)
+		if invalidSpan {
+			if count < 2 {
+				count = 2
+			}
+			sequence = internalkey.MaxSequence
+		}
+		operations := make([]batchOperation, count)
+		for index := range operations {
+			operations[index] = batchOperation{
+				kind:  byte(storageleveldbwritebatch.Put),
+				key:   []byte{byte('a' + index%2)},
+				value: []byte{byte(index)},
+			}
+		}
+		image := fullFrame(t, 0, writeBatch(sequence, operations...))
+		legacy, legacyErr := Recover(bytes.NewReader(image), int64(len(image)), testLimits())
+		bounded, boundedErr := RecoverWithEntryLimit(bytes.NewReader(image), int64(len(image)), testLimits(), budget)
+		appendBounded, appendEnd, appendErr := RecoverForAppendWithEntryLimit(bytes.NewReader(image), int64(len(image)), testLimits(), budget)
+		if invalidSpan {
+			if legacyErr == nil ||
+				boundedErr != legacyErr || appendErr != legacyErr ||
+				!reflect.DeepEqual(bounded, Recovered{}) ||
+				!reflect.DeepEqual(appendBounded, Recovered{}) || appendEnd != 0 {
+				t.Fatalf("invalid sequence span results legacy=(%+v,%v), bounded=(%+v,%v), append=(%+v,%d,%v)", legacy, legacyErr, bounded, boundedErr, appendBounded, appendEnd, appendErr)
+			}
+			return
+		}
+		if legacyErr != nil {
+			t.Fatalf("generated valid batch refused by legacy recovery: %v", legacyErr)
+		}
+		if uint64(count) > budget {
+			if boundedErr != ErrEntryLimit || appendErr != ErrEntryLimit ||
+				!reflect.DeepEqual(bounded, Recovered{}) ||
+				!reflect.DeepEqual(appendBounded, Recovered{}) || appendEnd != 0 {
+				t.Fatalf("over-budget results bounded=(%+v,%v), append=(%+v,%d,%v)", bounded, boundedErr, appendBounded, appendEnd, appendErr)
+			}
+			return
+		}
+		if boundedErr != nil || appendErr != nil || appendEnd != int64(len(image)) ||
+			!reflect.DeepEqual(bounded, legacy) || !reflect.DeepEqual(appendBounded, legacy) {
+			t.Fatalf("admitted results legacy=(%+v,%v), bounded=(%+v,%v), append=(%+v,%d,%v)", legacy, legacyErr, bounded, boundedErr, appendBounded, appendEnd, appendErr)
 		}
 	})
 }

@@ -118,6 +118,5 @@ All return new bitsets without modifying operands:
 ## Development
 
 ```bash
-uv venv && uv pip install -e ".[dev]"
-.venv/bin/python -m pytest tests/ -v
+PYTHONPATH="src:../test-bootstrap/src" python3 tests/test_bitset.py
 ```

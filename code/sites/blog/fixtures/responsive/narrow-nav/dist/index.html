@@ -1,0 +1,17 @@
+<!doctype html>
+<!-- PF02a negative-control fixture "narrow-nav".
+A nav whose items are nowrap and together wider than a phone: triggers
+uncontained inside the nav and page-overflow at 320px, but fits at 1280px.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>body{margin:0;font:16px/1.5 sans-serif}nav{display:flex;white-space:nowrap}nav a{display:block;flex:none;width:140px;padding:8px}</style>
+<title>fixture: narrow-nav</title>
+</head>
+<body>
+<nav><a href="#a">Alpha</a><a href="#b">Bravo</a><a href="#c">Charlie</a><a href="#d">Delta</a></nav>
+<h1>Narrow nav</h1>
+</body>
+</html>

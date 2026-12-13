@@ -1,6 +1,6 @@
 """Tests for embed_debug_info() — platform dispatch."""
 
-import pytest
+from _harness import raises
 
 from debug_sidecar.writer import DebugSidecarWriter
 from native_debug_info.embed import embed_debug_info
@@ -63,12 +63,12 @@ class TestEmbedDebugInfo:
 
     def test_unknown_target_raises(self, minimal_elf64):
         artifact = _Artifact("amiga")
-        with pytest.raises(ValueError, match="unsupported target"):
+        with raises(ValueError, match="unsupported target"):
             embed_debug_info(minimal_elf64, artifact, _sidecar())
 
     def test_empty_target_raises(self, minimal_elf64):
         artifact = _Artifact("")
-        with pytest.raises(ValueError, match="unsupported target"):
+        with raises(ValueError, match="unsupported target"):
             embed_debug_info(minimal_elf64, artifact, _sidecar())
 
     def test_case_insensitive_target(self, minimal_elf64):

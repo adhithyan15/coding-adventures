@@ -119,6 +119,90 @@ fn const_bool_true_lowers_to_lda_1() {
     assert_eq!(bytes, vec![0x01, 0x00, 0x01, 0x00, 0x00, 0x00]);
 }
 
+/// An exactly integral `f64` literal (BASIC's `LET A = 5` emits
+/// `const_f64 5.0`) lowers identically to the integer `5`.
+#[test]
+fn integral_float_const_lowers_like_int() {
+    let cir = vec![
+        ci("const_f64", Some("v"), vec![CIROperand::Float(5.0)], "f64"),
+        ci("ret_f64", None, vec![CIROperand::Var("v".into())], "f64"),
+    ];
+    let bytes = compile(&ctx("five", &[], "f64"), &cir).expect("lowering");
+    assert_eq!(bytes, vec![0x01, 0x00, 0x05, 0x00, 0x00, 0x00]);
+    // Negative integral floats use the same two's-complement 16-bit path.
+    let neg = vec![ci("const_f64", Some("v"), vec![CIROperand::Float(-1.0)], "f64")];
+    assert_eq!(&compile(&ctx("m", &[], "f64"), &neg).unwrap()[..3], &[0x01, 0xff, 0xff]);
+}
+
+/// The GE-225 lane is integer-only: fractional / non-finite / huge
+/// float literals must be rejected explicitly, never truncated.
+#[test]
+fn non_integral_float_const_is_rejected_not_truncated() {
+    for v in [2.5, f64::NAN, f64::INFINITY, -0.25] {
+        let cir = vec![ci("const_f64", Some("v"), vec![CIROperand::Float(v)], "f64")];
+        match compile(&ctx("f", &[], "f64"), &cir) {
+            Err(BackendError::InvalidOperand(m)) => {
+                assert!(m.contains("not integral"), "{m}");
+            }
+            other => panic!("{v}: expected InvalidOperand, got {other:?}"),
+        }
+    }
+    let big = vec![ci("const_f64", Some("v"), vec![CIROperand::Float(1.0e9)], "f64")];
+    assert!(matches!(
+        compile(&ctx("f", &[], "f64"), &big),
+        Err(BackendError::ImmediateOutOfRange(_))
+    ));
+}
+
+/// f64 ops that are not exact under integer semantics are refused with a
+/// message naming the op, never lowered as integer ops.
+#[test]
+fn inexact_f64_ops_are_rejected_by_name() {
+    for op in ["div_f64", "mul_f64", "mod_f64", "pow_f64", "sqrt_f64", "cast_f64_i64"] {
+        let cir = vec![
+            ci("const_f64", Some("a"), vec![CIROperand::Float(7.0)], "f64"),
+            ci("const_f64", Some("b"), vec![CIROperand::Float(2.0)], "f64"),
+            ci(op, Some("c"), vec![CIROperand::Var("a".into()), CIROperand::Var("b".into())], "f64"),
+        ];
+        match compile(&ctx("f", &[], "f64"), &cir) {
+            Err(BackendError::InvalidOperand(m)) | Err(BackendError::UnsupportedOp(m)) => {
+                assert!(m.contains("integer-only") || m.contains(op), "{op}: {m}");
+            }
+            other => panic!("{op}: expected rejection, got {other:?}"),
+        }
+    }
+    let cir = vec![ci(
+        "div_f64",
+        Some("c"),
+        vec![CIROperand::Var("a".into()), CIROperand::Var("b".into())],
+        "f64",
+    )];
+    match compile(&ctx("f", &[], "f64"), &cir) {
+        Err(BackendError::InvalidOperand(m)) => {
+            assert_eq!(m, "f64 div is not supported on the integer-only GE-225 lane")
+        }
+        other => panic!("{other:?}"),
+    }
+    // f64-typed builtin results would be the placeholder 0: refused too.
+    let cir = vec![ci("call_builtin", Some("r"), vec![CIROperand::Var("sqr".into())], "f64")];
+    assert!(matches!(
+        compile(&ctx("f", &[], "f64"), &cir),
+        Err(BackendError::InvalidOperand(_))
+    ));
+}
+
+/// Exact f64 ops (add on integral values) still lower.
+#[test]
+fn integral_f64_add_still_lowers() {
+    let cir = vec![
+        ci("const_f64", Some("a"), vec![CIROperand::Float(3.0)], "f64"),
+        ci("const_f64", Some("b"), vec![CIROperand::Float(4.0)], "f64"),
+        ci("add_f64", Some("c"), vec![CIROperand::Var("a".into()), CIROperand::Var("b".into())], "f64"),
+        ci("ret_f64", None, vec![CIROperand::Var("c".into())], "f64"),
+    ];
+    assert!(compile(&ctx("f", &[], "f64"), &cir).is_ok());
+}
+
 /// `const a=3; const b=4; add c, a, b; ret c` → 21 bytes.
 #[test]
 fn trivial_add_is_twentyone_bytes() {

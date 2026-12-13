@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- PF02: make `body` a centred block (`display: block` + auto margins) instead of a shrink-to-fit `inline-block`, which grew to the widest `<pre>` line and caused page-level horizontal overflow on phones. `body` now wraps long tokens (`overflow-wrap: anywhere`); `pre` scrolls inside itself (`overflow-x: auto`) and keeps its line breaks.
+
 - Migrate test suite from Vitest to `@coding-adventures/test-bootstrap` and
   native `node --test` with `--experimental-transform-types` and
   `--experimental-test-coverage`.

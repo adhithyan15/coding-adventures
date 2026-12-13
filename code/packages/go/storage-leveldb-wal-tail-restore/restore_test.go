@@ -81,6 +81,12 @@ func putBatch(sequence uint64) []byte {
 	return append(batch, 1, 1, 'k', 1, 'v')
 }
 
+func putBatchValue(sequence uint64, value byte) []byte {
+	batch := emptyBatch(sequence)
+	binary.LittleEndian.PutUint32(batch[8:12], 1)
+	return append(batch, 1, 1, 'k', 1, value)
+}
+
 func batchWithLargeValue(sequence uint64, valueLength int) []byte {
 	batch := emptyBatch(sequence)
 	binary.LittleEndian.PutUint32(batch[8:12], 1)
@@ -95,8 +101,12 @@ func batchWithLargeValue(sequence uint64, valueLength int) []byte {
 }
 
 func fullFrame(t *testing.T, payload []byte) []byte {
+	return fullFrameAt(t, 0, payload)
+}
+
+func fullFrameAt(t *testing.T, offset int64, payload []byte) []byte {
 	t.Helper()
-	frame, err := storageleveldblogfragment.Encode(0, storageleveldblogfragment.Full, payload)
+	frame, err := storageleveldblogfragment.Encode(offset, storageleveldblogfragment.Full, payload)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -295,6 +305,179 @@ func TestLostSyncAcknowledgementStillRequiresRetrySync(t *testing.T) {
 	if count(device.events, "sync") != 2 {
 		t.Fatalf("retry skipped durability barrier: %v", device.events)
 	}
+}
+
+func TestRestoreWithBudgetExactCapsCleanAndTorn(t *testing.T) {
+	budget := Budget{MaxOperationsPerFile: 1, MaxRetainedEntries: 1}
+	accepted := fullFrame(t, putBatch(7))
+	for name, image := range map[string][]byte{
+		"clean": accepted,
+		"torn":  append(append([]byte(nil), accepted...), fragmentedTornTail(t, int64(len(accepted)), 0, []byte("unfinished"))...),
+	} {
+		t.Run(name, func(t *testing.T) {
+			device := &memoryDevice{working: append([]byte(nil), image...), durable: append([]byte(nil), image...)}
+			got, receipt, err := RestoreWithBudget(device, int64(len(image)), limits(), budget)
+			if err != nil || got.Run.Len() != 1 || !got.HasSequence || got.LastSequence != 7 {
+				t.Fatalf("bounded restore=(%+v,%+v,%v)", got, receipt, err)
+			}
+			wantOffset := int64(len(accepted))
+			wantTruncated := name == "torn"
+			if !wantTruncated {
+				wantOffset = int64(len(image))
+			}
+			if receipt != (Receipt{Stage: StageReady, AppendOffset: wantOffset, Truncated: wantTruncated}) {
+				t.Fatalf("receipt=%+v", receipt)
+			}
+			if count(device.events, "truncate") != btoi(wantTruncated) || count(device.events, "sync") != 1 {
+				t.Fatalf("effects=%v", device.events)
+			}
+		})
+	}
+}
+
+func TestRestoreWithBudgetZeroAdmitsEmptyInputs(t *testing.T) {
+	budget := Budget{}
+	for name, image := range map[string][]byte{
+		"empty file":  nil,
+		"empty batch": fullFrame(t, emptyBatch(0)),
+	} {
+		t.Run(name, func(t *testing.T) {
+			device := &memoryDevice{working: append([]byte(nil), image...), durable: append([]byte(nil), image...)}
+			got, receipt, err := RestoreWithBudget(device, int64(len(image)), limits(), budget)
+			if err != nil || got.Run.Len() != 0 || got.HasSequence || receipt != (Receipt{Stage: StageReady, AppendOffset: int64(len(image))}) {
+				t.Fatalf("zero-budget restore=(%+v,%+v,%v)", got, receipt, err)
+			}
+			if count(device.events, "truncate") != 0 || count(device.events, "sync") != 1 {
+				t.Fatalf("zero-budget effects=%v", device.events)
+			}
+		})
+	}
+}
+
+func TestRestoreWithBudgetRefusalsHaveNoMutationEffects(t *testing.T) {
+	image := fullFrame(t, putBatch(3))
+	for name, test := range map[string]struct {
+		budget Budget
+		want   error
+	}{
+		"operation count":  {budget: Budget{MaxOperationsPerFile: 0, MaxRetainedEntries: 1}, want: storageleveldbwalfilerecovery.ErrEntryLimit},
+		"retained entries": {budget: Budget{MaxOperationsPerFile: 1, MaxRetainedEntries: 0}, want: ErrRetainedEntryLimit},
+	} {
+		t.Run(name, func(t *testing.T) {
+			device := &memoryDevice{working: append([]byte(nil), image...), durable: append([]byte(nil), image...)}
+			got, receipt, err := RestoreWithBudget(device, int64(len(image)), limits(), test.budget)
+			if err != test.want || !reflect.DeepEqual(got, storageleveldbwalfilerecovery.Recovered{}) || receipt != (Receipt{Stage: StageNoEffects}) {
+				t.Fatalf("refusal=(%+v,%+v,%v), want %v", got, receipt, err, test.want)
+			}
+			if count(device.events, "truncate") != 0 || count(device.events, "sync") != 0 {
+				t.Fatalf("budget refusal mutated device: %v", device.events)
+			}
+		})
+	}
+}
+
+func TestRestoreWithBudgetChargesOperationsButChecksExactRetainedRun(t *testing.T) {
+	first := fullFrame(t, putBatchValue(9, 'a'))
+	second := fullFrameAt(t, int64(len(first)), putBatchValue(9, 'b'))
+	image := append(append([]byte(nil), first...), second...)
+	device := &memoryDevice{working: append([]byte(nil), image...), durable: append([]byte(nil), image...)}
+	got, receipt, err := RestoreWithBudget(device, int64(len(image)), limits(), Budget{MaxOperationsPerFile: 2, MaxRetainedEntries: 1})
+	if err != nil || receipt != (Receipt{Stage: StageReady, AppendOffset: int64(len(image))}) || got.Run.Len() != 1 {
+		t.Fatalf("repeated identical internal key=(%+v,%+v,%v)", got, receipt, err)
+	}
+	entry, ok := got.Run.EntryAt(0)
+	if !ok || string(entry.Value) != "b" {
+		t.Fatalf("detached retained entry=%+v ok=%t", entry, ok)
+	}
+
+	operationLimited := &memoryDevice{working: append([]byte(nil), image...), durable: append([]byte(nil), image...)}
+	got, receipt, err = RestoreWithBudget(operationLimited, int64(len(image)), limits(), Budget{MaxOperationsPerFile: 1, MaxRetainedEntries: 1})
+	if err != storageleveldbwalfilerecovery.ErrEntryLimit || !reflect.DeepEqual(got, storageleveldbwalfilerecovery.Recovered{}) || receipt != (Receipt{Stage: StageNoEffects}) {
+		t.Fatalf("conservative operation refusal=(%+v,%+v,%v)", got, receipt, err)
+	}
+	if count(operationLimited.events, "truncate") != 0 || count(operationLimited.events, "sync") != 0 {
+		t.Fatalf("operation refusal mutated: %v", operationLimited.events)
+	}
+
+	entryLimited := &memoryDevice{working: append([]byte(nil), image...), durable: append([]byte(nil), image...)}
+	got, receipt, err = RestoreWithBudget(entryLimited, int64(len(image)), limits(), Budget{MaxOperationsPerFile: 2, MaxRetainedEntries: 0})
+	if err != ErrRetainedEntryLimit || !reflect.DeepEqual(got, storageleveldbwalfilerecovery.Recovered{}) || receipt != (Receipt{Stage: StageNoEffects}) {
+		t.Fatalf("exact retained refusal=(%+v,%+v,%v)", got, receipt, err)
+	}
+	if count(entryLimited.events, "truncate") != 0 || count(entryLimited.events, "sync") != 0 {
+		t.Fatalf("entry refusal mutated: %v", entryLimited.events)
+	}
+}
+
+func TestRestoreWithBudgetPreservesReadAndSemanticErrorOrder(t *testing.T) {
+	image := fullFrame(t, emptyBatch(0))
+	device := &memoryDevice{working: image, durable: append([]byte(nil), image...), readErr: errInjected}
+	got, receipt, err := RestoreWithBudget(device, int64(len(image)), limits(), Budget{})
+	if got.HasSequence || err != errInjected || receipt != (Receipt{Stage: StageNoEffects}) {
+		t.Fatalf("raw read refusal=(%+v,%+v,%v)", got, receipt, err)
+	}
+	if count(device.events, "truncate") != 0 || count(device.events, "sync") != 0 {
+		t.Fatalf("read refusal mutated: %v", device.events)
+	}
+
+	malformed := make([]byte, 12)
+	binary.LittleEndian.PutUint32(malformed[8:], 1)
+	malformedImage := fullFrame(t, malformed)
+	legacyErr := error(nil)
+	_, _, legacyErr = storageleveldbwalfilerecovery.RecoverForAppend(bytes.NewReader(malformedImage), int64(len(malformedImage)), limits())
+	if legacyErr == nil {
+		t.Fatal("malformed WriteBatch fixture was accepted")
+	}
+	device = &memoryDevice{working: malformedImage, durable: append([]byte(nil), malformedImage...)}
+	got, receipt, err = RestoreWithBudget(device, int64(len(malformedImage)), limits(), Budget{MaxOperationsPerFile: 0})
+	if err != legacyErr || !reflect.DeepEqual(got, storageleveldbwalfilerecovery.Recovered{}) || receipt != (Receipt{Stage: StageNoEffects}) {
+		t.Fatalf("malformed batch must precede cap=(%+v,%+v,%v), legacy=%v", got, receipt, err, legacyErr)
+	}
+	if count(device.events, "truncate") != 0 || count(device.events, "sync") != 0 {
+		t.Fatalf("semantic refusal mutated: %v", device.events)
+	}
+}
+
+func FuzzRestoreWithBudget(f *testing.F) {
+	f.Add(uint8(0), uint8(0), false)
+	f.Add(uint8(1), uint8(1), false)
+	f.Add(uint8(5), uint8(4), true)
+	f.Add(uint8(7), uint8(7), false)
+	f.Fuzz(func(t *testing.T, rawOperations, rawBudget uint8, torn bool) {
+		operationsCount := int(rawOperations % 8)
+		budgetCount := uint64(rawBudget % 9)
+		batch := emptyBatch(12)
+		binary.LittleEndian.PutUint32(batch[8:], uint32(operationsCount))
+		for index := range operationsCount {
+			batch = append(batch, 1, 1, byte('a'+index%4), 1, byte('A'+index%4))
+		}
+		accepted := fullFrame(t, batch)
+		image := append([]byte(nil), accepted...)
+		if torn {
+			image = append(image, fragmentedTornTail(t, int64(len(image)), 0, []byte("unfinished"))...)
+		}
+		device := &memoryDevice{working: append([]byte(nil), image...), durable: append([]byte(nil), image...)}
+		got, receipt, err := RestoreWithBudget(device, int64(len(image)), limits(), Budget{MaxOperationsPerFile: budgetCount, MaxRetainedEntries: uint64(operationsCount)})
+		if uint64(operationsCount) > budgetCount {
+			if err != storageleveldbwalfilerecovery.ErrEntryLimit || !reflect.DeepEqual(got, storageleveldbwalfilerecovery.Recovered{}) || receipt != (Receipt{Stage: StageNoEffects}) {
+				t.Fatalf("over operation cap=(%+v,%+v,%v)", got, receipt, err)
+			}
+			if count(device.events, "truncate") != 0 || count(device.events, "sync") != 0 {
+				t.Fatalf("over-cap effects=%v", device.events)
+			}
+			return
+		}
+		if err != nil || got.Run.Len() != operationsCount || count(device.events, "sync") != 1 || count(device.events, "truncate") != btoi(torn) {
+			t.Fatalf("within-cap=(%+v,%+v,%v) effects=%v", got, receipt, err, device.events)
+		}
+	})
+}
+
+func btoi(value bool) int {
+	if value {
+		return 1
+	}
+	return 0
 }
 
 func count(events []string, value string) int {

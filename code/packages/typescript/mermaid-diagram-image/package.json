@@ -1,0 +1,32 @@
+{
+  "name": "@coding-adventures/mermaid-diagram-image",
+  "version": "0.1.0",
+  "description": "Turns an MD04 Mermaid diagram-IR envelope into a validated static SVG image, alt text and a relationship summary (MD05)",
+  "type": "module",
+  "main": "src/index.ts",
+  "scripts": {
+    "build": "node node_modules/typescript/bin/tsc",
+    "test": "node node_modules/typescript/bin/tsc -p tsconfig.test.json && node --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=dist-test/tests/** --test-coverage-exclude=tests/** --test-coverage-lines=95 --test dist-test/tests/*.test.js",
+    "test:coverage": "node node_modules/typescript/bin/tsc -p tsconfig.test.json && node --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=dist-test/tests/** --test-coverage-exclude=tests/** --test-coverage-lines=95 --test dist-test/tests/*.test.js"
+  },
+  "keywords": [
+    "mermaid",
+    "diagram",
+    "svg",
+    "forme"
+  ],
+  "author": "Adhithya Rajasekaran",
+  "license": "MIT",
+  "dependencies": {
+    "@coding-adventures/diagram-ir": "file:../diagram-ir",
+    "@coding-adventures/diagram-layout-graph": "file:../diagram-layout-graph",
+    "@coding-adventures/diagram-to-paint": "file:../diagram-to-paint",
+    "@coding-adventures/paint-instructions": "file:../paint-instructions",
+    "@coding-adventures/paint-vm-svg": "file:../paint-vm-svg",
+    "@coding-adventures/sha256": "file:../sha256"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.0.0"
+  }
+}

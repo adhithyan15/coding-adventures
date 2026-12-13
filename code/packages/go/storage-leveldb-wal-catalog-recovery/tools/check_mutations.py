@@ -53,3 +53,53 @@ mutation(
     "TestRecoverOpenAndCloseTypedFailures",
     "stage 3",
 )
+
+mutation(
+    "enforce-opened-file-byte-budget-before-replay",
+    "if size > budget.MaxFileBytes {",
+    "if false {",
+    "TestRecoverWithBudgetFileAndTotalBytesRefuseBeforeReplay",
+    "FileError =",
+)
+mutation(
+    "enforce-cumulative-descriptor-byte-budget",
+    "if size > budget.MaxTotalBytes-admittedBytes {",
+    "if false {",
+    "TestRecoverWithBudgetFileAndTotalBytesRefuseBeforeReplay",
+    "FileError =",
+)
+mutation(
+    "enforce-per-file-operation-guard",
+    "storageleveldbwalfilerecovery.RecoverWithEntryLimit(file, fileSize, limits, budget.MaxOperationsPerFile)",
+    "storageleveldbwalfilerecovery.Recover(file, fileSize, limits)",
+    "TestRecoverWithBudgetUsesPerFileOperationGuardAndValidatesBeforeIt",
+    "FileError =",
+)
+mutation(
+    "enforce-exact-aggregate-retained-entry-bound",
+    "if entries > budget.MaxRetainedEntries-retainedEntries {",
+    "if false {",
+    "TestRecoverWithBudgetCountsActualRetainedEntriesAcrossRuns",
+    "FileError =",
+)
+mutation(
+    "enforce-selected-file-count-before-order-and-effects",
+    "if budget != nil && uint64(len(logs)) > budget.MaxSelectedFiles {",
+    "if false {",
+    "TestRecoverWithBudgetSelectedFileCountPreflight",
+    "strict zero selected-file cap=",
+)
+mutation(
+    "report-exact-captured-descriptor-bytes",
+    "DescriptorBytes: admittedBytes,",
+    "DescriptorBytes: 0,",
+    "TestRecoverWithBudgetAndUsageReportsExactCapturedTotals",
+    "bounded usage result=",
+)
+mutation(
+    "withhold-partial-usage-on-later-open-refusal",
+    "return Recovered{}, Usage{}, &FileError{Log: log, Stage: StageOpen, Err: err}",
+    "return Recovered{}, Usage{SelectedFiles: uint64(len(logs))}, &FileError{Log: log, Stage: StageOpen, Err: err}",
+    "TestRecoverWithBudgetAndUsageReturnsZeroOnRefusalAfterPrefix",
+    "second-file open refusal=",
+)

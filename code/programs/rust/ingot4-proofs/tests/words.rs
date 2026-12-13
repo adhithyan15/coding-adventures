@@ -40,7 +40,7 @@ fn every_label_and_id_is_clean() {
             matches!(
                 hw_proof::rung_of(r),
                 hw_proof::Rung::Checked | hw_proof::Rung::Exhaustive
-            ) || r.inv.is_some()
+            ) || (r.inv.is_some() && hw_proof::rung_of(r) == hw_proof::Rung::Tested)
         );
     }
 }

@@ -5,6 +5,7 @@ All notable changes to `ml-framework-keras` will be documented in this file.
 ## [Unreleased]
 
 - Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/run_tests.py`).
+- Pin the classification integration test's initial weights so it verifies learning without random ReLU shutdowns.
 
 ## [0.1.0] - 2026-03-20
 

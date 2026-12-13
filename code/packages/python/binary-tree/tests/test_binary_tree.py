@@ -1,4 +1,9 @@
+from __future__ import annotations
+
+from collections.abc import Callable
+
 from binary_tree import BinaryTree, BinaryTreeNode
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 
 def test_level_order_round_trip() -> None:
@@ -71,3 +76,33 @@ def test_with_root_and_ascii_render() -> None:
     assert "left" in ascii_tree
     assert "right" in ascii_tree
     assert repr(tree) == "BinaryTree(root='root', size=3)"
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _body(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _body
+
+
+def build_suite() -> Suite:
+    """Register all binary tree tests on a deterministic TAP v14 Suite."""
+    suite = Suite()
+    for fn in (
+        test_level_order_round_trip,
+        test_shape_queries_work,
+        test_traversals_work,
+        test_full_complete_and_perfect_tree,
+        test_empty_tree,
+        test_with_root_and_ascii_render,
+    ):
+        suite.add(fn.__name__, _wrap(fn))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

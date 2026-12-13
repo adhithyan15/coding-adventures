@@ -1,3 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../intel-4004-packager -e ../wasm-leb128 -e ../wasm-types -e ../wasm-module-encoder -e ".[dev]" --quiet
-.venv/bin/python -m pytest tests/ -v --cov=code_packager --cov-report=term-missing
+# build-tool: deps=python/test-bootstrap,python/intel-4004-packager,python/wasm-leb128,python/wasm-types,python/wasm-module-encoder
+PYTHONPATH="src:../test-bootstrap/src:../intel-4004-packager/src:../wasm-leb128/src:../wasm-types/src:../wasm-module-encoder/src" python3 tests/run_tests.py

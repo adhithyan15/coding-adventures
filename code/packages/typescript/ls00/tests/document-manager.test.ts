@@ -11,7 +11,7 @@
  *   - Error handling for non-open documents
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { DocumentManager } from "../src/document-manager.js";
 import type { Range } from "../src/types.js";
 

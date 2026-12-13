@@ -14,9 +14,9 @@ describe("landing model", () => {
     expect(model.paths).toHaveLength(4);
     expect(model.doors).toHaveLength(3);
     expect(model.lines.items).toHaveLength(7);
-    expect(model.demos.items).toHaveLength(6);
+    expect(model.demos.items).toHaveLength(5);
     expect(model.wayback.items).toHaveLength(6);
-    expect(model.labs).toHaveLength(17);
+    expect(model.labs).toHaveLength(16);
     expect(model.forme.pipeline).toHaveLength(6);
     expect(model.site.ogImage).toBe("assets/og.jpg");
   });
@@ -46,7 +46,7 @@ describe("landing renderer", () => {
     expect(output).toContain('id="forme"');
     expect(output).toContain("forme-asset:preview");
     expect(output).not.toContain("<script");
-    expect(output.match(/class="lab-card/g)).toHaveLength(17);
+    expect(output.match(/class="lab-card/g)).toHaveLength(16);
   });
 
   it("keeps every existing anchor and links the three doors", () => {

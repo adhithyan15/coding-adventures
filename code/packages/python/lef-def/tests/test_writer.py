@@ -1,7 +1,14 @@
 """Tests for LEF/DEF emission."""
 
-from pathlib import Path
+from __future__ import annotations
 
+import inspect
+import tempfile
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 from lef_def import (
     CellLef,
     Component,
@@ -280,3 +287,34 @@ def test_full_lef_def_workflow_for_adder4(tmp_path: Path):
     assert (tmp_path / "tech.lef").exists()
     assert (tmp_path / "cells.lef").exists()
     assert (tmp_path / "adder4.def").exists()
+
+
+def _wrap(fn: Callable[..., Any]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a test function (providing ``tmp_path`` if requested) to ``Suite``."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            params = inspect.signature(fn).parameters
+            if "tmp_path" in params:
+                with tempfile.TemporaryDirectory() as tmp_dir:
+                    fn(tmp_path=Path(tmp_dir))
+            else:
+                fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all LEF/DEF writer tests into a deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("test_") and callable(obj):
+            suite.add(name, _wrap(obj))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

@@ -1230,13 +1230,17 @@ unpaired. Checked against the code on this branch (`git grep` of each port's
 `git diff` invocation):
 
 - **Go**'s output format complies today: `git diff --no-renames
-  --name-status -z` (`internal/gitdiff/gitdiff.go`). Its failure behaviour
-  does **not** yet: `parseNameStatus` returns `nil, nil` for a truncated
-  record or empty path (and for an empty diff), `GetChangedFilesWithStatus`
-  returns `nil` when Git fails, and `main.go` (the `Git diff unavailable`
-  branch) then falls back to the hash-based cache. A pre-activation item: for
-  an active site that path must select every active site or refuse, or use
-  the full §10 site hash as its key, as §11.1 requires.
+  --name-status -z` (`internal/gitdiff/gitdiff.go`). Its failure *detection*
+  now does too: `parseNameStatus` returns an error for a truncated record, an
+  empty path or a stray NUL, `GetChangedFilesWithStatus` returns
+  `(nil, nil, err)` when Git fails, and an empty diff is a distinct,
+  successful `([]string{}, ChangeStatuses{}, nil)` that selects nothing. (An
+  unknown status letter is still accepted.) Its failure *behaviour* does
+  **not** yet comply: on an error `main.go` (the `Git diff unavailable`
+  branch) still falls back to the hash-based cache, now with a loud `ERROR:`
+  line. A pre-activation item: for an active site that path must select every
+  active site or refuse, or use the full §10 site hash as its key, as §11.1
+  requires.
 - **Swift** passes `--name-only -z`, so its paths are raw and NUL-delimited,
   but it omits `--no-renames`, so a rename reports only the new path and the
   old owner is not selected (§11.2). It needs `--no-renames` before it may
