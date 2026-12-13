@@ -640,12 +640,38 @@ impl FileBackend {
             }
             Ok(_) => {}
         }
+        // The lstat above only classifies the fast paths. Authority comes
+        // from the no-follow open plus the fstat of the opened descriptor:
+        // a symlink swapped in after lstat refuses at open instead of
+        // being followed, and a FIFO swapped in opens non-blocking
+        // (unix) only to be refused here as non-regular.
+        let file = match open_object_file(path) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => {
+                return Err(ReadError::Backend(BackendError::with_cause(
+                    "object open failed",
+                    Box::new(e),
+                )));
+            }
+            Ok(file) => file,
+        };
+        match file.metadata() {
+            Err(e) => {
+                return Err(ReadError::Backend(BackendError::with_cause(
+                    "object stat failed",
+                    Box::new(e),
+                )));
+            }
+            Ok(meta) if !meta.file_type().is_file() => {
+                return Err(ReadError::Backend(BackendError::new(
+                    "object is not a regular file",
+                )));
+            }
+            Ok(_) => {}
+        }
         // Bounded streaming read: no stat-then-read gap for a concurrent
         // writer to grow through. At most max+1 bytes are ever allocated,
         // and the bound trips with the witnessed size.
-        let file = fs::File::open(path).map_err(|e| {
-            ReadError::Backend(BackendError::with_cause("object open failed", Box::new(e)))
-        })?;
         let mut limited = file.take(self.max_bytes.saturating_add(1) as u64);
         let mut out = Vec::new();
         limited.read_to_end(&mut out).map_err(|e| {
@@ -663,6 +689,37 @@ impl FileBackend {
     fn io_error(operation: &str, error: std::io::Error) -> PutError {
         PutError::Backend(BackendError::with_cause(operation, Box::new(error)))
     }
+}
+
+/// Extra open flags refusing symlink-following and FIFO blocking, by
+/// platform. Stable kernel ABIs (Linux O_NOFOLLOW 0o400000 / O_NONBLOCK
+/// 0o4000, macOS O_NOFOLLOW 0x100 / O_NONBLOCK 0x4); zero elsewhere,
+/// where the pre-open lstat check plus facade re-hash carry the refusal
+/// instead (same documented delta as the Go lane's non-unix fallback).
+/// The unix unit tests below prove the flags engage: a zeroed or wrong
+/// constant follows the test symlink or blocks on the test FIFO and
+/// fails them (the FIFO test caught 0x10, macOS O_SHLOCK, during
+/// development).
+#[cfg(target_os = "linux")]
+const OBJECT_OPEN_FLAGS: i32 = 0o400000 | 0o4000;
+#[cfg(target_os = "macos")]
+const OBJECT_OPEN_FLAGS: i32 = 0x100 | 0x4;
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+#[allow(dead_code)]
+const OBJECT_OPEN_FLAGS: i32 = 0;
+
+#[cfg(unix)]
+fn open_object_file(path: &Path) -> std::io::Result<fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(OBJECT_OPEN_FLAGS)
+        .open(path)
+}
+
+#[cfg(not(unix))]
+fn open_object_file(path: &Path) -> std::io::Result<fs::File> {
+    fs::File::open(path)
 }
 
 /// Read-path failures: the bound or the provider, nothing else.
@@ -846,5 +903,63 @@ pub fn open_backend(
         _ => Err(OpenError::UnknownProfile(format!(
             "unknown backend profile: \"{profile}\"."
         ))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static SCRATCH_SEQ: AtomicU64 = AtomicU64::new(0);
+
+    fn scratch(tag: &str) -> PathBuf {
+        let seq = SCRATCH_SEQ.fetch_add(1, Ordering::SeqCst);
+        let dir = std::env::temp_dir().join(format!("rs_cas02_{tag}_{}_{seq}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// Proves O_NOFOLLOW engages: opening a symlink through the object
+    /// opener must fail. A zeroed or wrong flag constant would follow the
+    /// link and fail this test. Unix-only: other platforms document the
+    /// plain-open fallback.
+    #[cfg(unix)]
+    #[test]
+    fn object_open_refuses_symlinks() {
+        let dir = scratch("nofollow");
+        let target = dir.join("target");
+        fs::write(&target, b"secret").unwrap();
+        let link = dir.join("link");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        assert!(
+            open_object_file(&link).is_err(),
+            "symlink open must refuse (ELOOP)"
+        );
+    }
+
+    /// Proves the open does not block on FIFOs: a wrong (zero) O_NONBLOCK
+    /// constant would hang the opener, tripping the watchdog instead of
+    /// hanging the suite. Unix-only; mkfifo ships with macOS and Linux.
+    #[cfg(unix)]
+    #[test]
+    fn object_open_does_not_block_on_fifo() {
+        let dir = scratch("fifo-open");
+        let fifo = dir.join("fifo");
+        let status = std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .expect("mkfifo present on unix CI");
+        assert!(status.success(), "mkfifo failed");
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(open_object_file(&fifo).is_ok());
+        });
+        assert!(
+            rx.recv_timeout(std::time::Duration::from_secs(10))
+                .unwrap_or(false),
+            "open blocked on FIFO"
+        );
     }
 }
