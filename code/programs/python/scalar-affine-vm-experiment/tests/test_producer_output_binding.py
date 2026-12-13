@@ -258,3 +258,23 @@ class CapturedProducerOutputTests(unittest.TestCase):
                 bundle["run_receipt.json"] = compact_bytes(receipt)
             with self.subTest(field=field), self.assertRaisesRegex(ValueError, "observed online metrics|frozen metrics"):
                 run_local_producer_output_check(compact_bytes(self.plan), capture=lambda _: self.changed(files=files, resumed=resumed))
+
+    def test_frozen_observation_records_and_test_event_are_closed(self):
+        def projection_extra(obs):
+            obs["commands"][4]["compilations"][0]["unreviewed"] = False
+        def forward_identity(obs):
+            obs["commands"][4]["forwards"][0]["model_id"] = "forged-model"
+        def test_event_order(obs):
+            obs["tests"][0] = dict(reversed(list(obs["tests"][0].items())))
+        for edit in (projection_extra, forward_identity, test_event_order):
+            with self.subTest(control=edit.__name__), self.assertRaises(ValueError):
+                run_local_producer_output_check(compact_bytes(self.plan), capture=lambda _: self.changed(edit))
+
+    def test_receipt_dataset_and_generator_identities_are_bound(self):
+        for field in ("dataset_id", "generator_id"):
+            files = dict(self.actual[1])
+            receipt = json.loads(files["run_receipt.json"])
+            receipt[field] = "unrelated-id"
+            files["run_receipt.json"] = compact_bytes(receipt)
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, "dataset/generator identity"):
+                run_local_producer_output_check(compact_bytes(self.plan), capture=lambda _: self.changed(files=files))
