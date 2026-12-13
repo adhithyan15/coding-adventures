@@ -2,6 +2,13 @@
 
 ## 0.6.0 — Unreleased
 
+### Structured SafeX compile diagnostics
+
+- Checked compilation now returns stable diagnostic IDs and optional UTF-8 byte
+  spans for invalid syntax, unsupported constructs, and resource-limit refusals.
+  Global configured-ceiling refusals may have no source span. Legacy parser
+  compatibility behavior is unchanged.
+
 ### Checked SafeX compile and boolean runtime
 
 - Added an additive `checked` API with private `CheckedPattern` construction,
@@ -15,6 +22,18 @@
   remain typed errors with no legacy-engine fallback.
 - Captures, extents, iteration, and replacement remain outside the checked v0
   runtime until their own resource accounting is implemented.
+
+### SafeX evidence development
+
+- Added a test-only bounded AST/input enumerator and independent denotational
+  evaluator, then compared every declared AST/input/mode row against the
+  checked compile and boolean APIs. This establishes bounded-domain agreement
+  only; selected classes, full grammar, all inputs, and assurance-report claims
+  remain outside this evidence.
+- Added an independent source grammar recognizer and a codepoint-addressed
+  40-token fixture for bounded `T^0` through `T^3` source checks. It exposes
+  parser acceptance gaps on the current baseline and is not a passing
+  conformance claim yet.
 
 Adds **`replace_all`** and the match **iterators** — the last engine capability
 before engram-core can point its media-tag `replace_all` at this engine and drop

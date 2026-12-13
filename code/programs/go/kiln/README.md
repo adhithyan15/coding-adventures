@@ -6,12 +6,15 @@ implementation, built up one spec at a time.
 
 ## What is here today
 
-- `internal/key` - the canonical **action key** encoder of
+- The standalone [`action-key`](../../../packages/go/action-key/README.md)
+  brick, composed through the `internal/key` compatibility facade - the
+  canonical **action key** encoder of
   [KILN02](../../../specs/KILN02-key-encoding.md) (key schema 1). A key is
   `SHA-256(preimage)`, where the preimage is a length-framed, section-named,
   bytewise-sorted encoding of everything that could change a build result.
   The encoder validates strictly and refuses (never repairs) non-canonical
-  input.
+  input. Protocol computation lives in the reusable pure module; vector JSON
+  conformance and native vector-file loading remain internal to Kiln.
 - Golden vectors at
   [`code/specs/fixtures/kiln/key-vectors-v1.json`](../../../specs/fixtures/kiln/key-vectors-v1.json)
   that any implementation must reproduce.
@@ -56,7 +59,8 @@ whole tree and `**/*.log` ignores logs at any depth. `.git` is always skipped.
 
 It uses the Go standard library plus in-repo modules (wired with `replace`);
 it never depends on third-party modules. The in-repo modules are the shared
-grammar lexer and parser, which Kiln uses instead of hand-written scanners
+grammar lexer and parser, which Kiln uses instead of hand-written scanners,
+and the pure action-key protocol brick
 (KILN04 section 4.9). Those modules may themselves depend only on the standard
 library or other in-repo modules. A CI check (`TestNoThirdPartyDependencies`, in `deps_test.go`)
 enforces it: `go list -deps` filtered to non-standard, non-repo paths must be

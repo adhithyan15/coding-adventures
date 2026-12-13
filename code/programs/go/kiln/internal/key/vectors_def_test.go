@@ -259,7 +259,7 @@ func TestGenerateVectors(t *testing.T) {
 
 // mustRecipe builds a one-file legacy recipe, panicking on the impossible.
 func mustRecipe(contents []byte, name string) []byte {
-	r, err := LegacyRecipeFiles([]NamedFile{{name, contents}})
+	r, err := LegacyRecipeFiles([]NamedFile{{Name: name, Contents: contents}})
 	if err != nil {
 		panic(err)
 	}
