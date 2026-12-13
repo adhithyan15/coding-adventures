@@ -188,6 +188,11 @@ class NN58WarrantCI(unittest.TestCase):
             with self.subTest(replacement=replacement), self.assertRaises(AssertionError):
                 model_command_steps(source.replace(anchor, replacement))
 
+    def test_composed_consumed_paths_are_unique(self):
+        data = json.loads((ROOT / 'code/specs/data/ci-gates.json').read_text())
+        paths = data['gates']['torch-embedding-warrant-model']['paths']
+        self.assertEqual(len(paths), len(set(paths)), 'duplicate consumed path glob')
+
     def test_consumed_paths_select_existing_gate(self):
         data = json.loads((ROOT / 'code/specs/data/ci-gates.json').read_text())
         paths = data['gates']['torch-embedding-warrant-model']['paths']
