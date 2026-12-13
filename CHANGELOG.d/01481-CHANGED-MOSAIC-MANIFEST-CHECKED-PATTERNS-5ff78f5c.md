@@ -8,3 +8,7 @@ errors; compile failures and match budget exhaustion propagate as distinct
 replaced by the local engine; `regex` remains dev-only for an end-of-input
 compatibility oracle. This integrates the checked engine at one manifest
 boundary; the old regex engine was already non-backtracking.
+
+Refreshed 25 standalone Mosaic Cargo locks for the new transitive local
+`regex-engine` dependency; all pinned registry package versions remain
+unchanged.
