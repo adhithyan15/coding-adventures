@@ -65,6 +65,36 @@ class TorchEmbeddingWarrantCIGateTests(unittest.TestCase):
         finally:
             self.ci = original
 
+    def test_dependency_header_oracle_rejects_unsupported_mapping_forms(self) -> None:
+        # These bounded YAML inputs preserve the canonical run command. The
+        # registered observer must reject extra fields, not merely one spelling.
+        original = self.ci
+        marker = "      - name: Install Python contract dependencies\n"
+        fields = (
+            '        "if": false\n',
+            '        "continue-on-error": true\n',
+            r'        "\x69f": false' + '\n',
+            r'        "\u0069f": false' + '\n',
+            r'        "\x63ontinue-on-error": true' + '\n',
+            '        <<: {if: false}\n',
+            '        env: &bootstrap_condition {if: false}\n        <<: *bootstrap_condition\n',
+            '        "if": true\n        "if": false\n',
+            '        timeout-minutes: 1\n',
+        )
+        for field in fields:
+            for position in ('before', 'after'):
+                with self.subTest(field=field, position=position):
+                    if position == 'before':
+                        self.ci = original.replace(marker, marker + field)
+                    else:
+                        command = "        run: python3 -m pip install --disable-pip-version-check --quiet jsonschema==4.26.0 PyYAML==6.0.3\n"
+                        self.ci = original.replace(command, command + field)
+                    try:
+                        with self.assertRaises(AssertionError):
+                            self.test_normalization_guard_declares_yaml_dependency()
+                    finally:
+                        self.ci = original
+
     def test_normalization_guard_runs_on_required_metadata_path(self) -> None:
         contracts = job(self.ci, "contracts")
         metadata = contracts.split("      - name: Verify repo-wide metadata contracts\n", 1)[1]
