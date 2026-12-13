@@ -212,7 +212,7 @@ class _LayerNormFunction(Function):
 def _finite_real_float(value: Real, name: str) -> float:
     """Normalize a supported scalar without formatting hostile huge values."""
     if isinstance(value, bool) or not isinstance(value, Real):
-        raise ValueError(f"{name} must be a finite real number")
+        raise ValueError(f"{name} must be a finite real number")  # noqa: TRY004 -- NN60 requires ValueError for constructor types.
     try:
         normalized = float(value)
     except (OverflowError, TypeError, ValueError):

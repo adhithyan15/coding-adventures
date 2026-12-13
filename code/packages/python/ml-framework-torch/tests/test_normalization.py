@@ -680,12 +680,12 @@ class TestNormalizationNumericBoundary:
     def test_epsilon_rejects_conversion_overflow_with_value_error(self) -> None:
         for layer in (BatchNorm1d, LayerNorm):
             for value in (2**4096, -(2**4096)):
-                _expect_value_error(lambda: layer(2, eps=value), "epsilon overflow")
+                _expect_value_error(lambda layer=layer, value=value: layer(2, eps=value), "epsilon overflow")
 
     def test_epsilon_rejects_positive_fraction_underflow(self) -> None:
         for layer in (BatchNorm1d, LayerNorm):
             _expect_value_error(
-                lambda: layer(2, eps=Fraction(1, 2**4096)),
+                lambda layer=layer: layer(2, eps=Fraction(1, 2**4096)),
                 "positive epsilon rounds to zero",
             )
 
@@ -694,7 +694,7 @@ class TestNormalizationNumericBoundary:
             2**4096, -(2**4096), Fraction(-1, 2**4096),
             Fraction(2**4096 + 1, 2**4096),
         ):
-            _expect_value_error(lambda: BatchNorm1d(2, momentum=value), "momentum range")
+            _expect_value_error(lambda value=value: BatchNorm1d(2, momentum=value), "momentum range")
         # These two rationals round inside the closed interval, but their
         # original exact values lie outside it. A conversion-first mutant loses
         # the distinction; zero and one themselves must remain accepted.
@@ -704,7 +704,7 @@ class TestNormalizationNumericBoundary:
     def test_fraction_momentum_bounds_do_not_round_into_acceptance(self) -> None:
         for value in (Fraction(-1, 2**4096), Fraction(2**4096 + 1, 2**4096)):
             _expect_value_error(
-                lambda: BatchNorm1d(2, momentum=value), "original rational momentum"
+                lambda value=value: BatchNorm1d(2, momentum=value), "original rational momentum"
             )
 
     def test_supported_fractions_are_normalized_and_constant_forward_is_finite(self) -> None:
@@ -731,11 +731,11 @@ class TestNormalizationNumericBoundary:
                 if exponent <= 1023:
                     assert math.isfinite(layer(2, eps=large).eps)
                 else:
-                    _expect_value_error(lambda: layer(2, eps=large), "large epsilon")
+                    _expect_value_error(lambda layer=layer, large=large: layer(2, eps=large), "large epsilon")
                 if exponent <= 1074:
                     assert layer(2, eps=small).eps > 0
                 else:
-                    _expect_value_error(lambda: layer(2, eps=small), "small epsilon")
+                    _expect_value_error(lambda layer=layer, small=small: layer(2, eps=small), "small epsilon")
 
     def test_unsupported_conversion_and_non_real_inputs_are_value_errors(self) -> None:
         class OverflowConversion(float):
@@ -749,7 +749,7 @@ class TestNormalizationNumericBoundary:
         for value in (True, False, None, "0.1", 1j, math.nan, math.inf, -math.inf,
                       OverflowConversion(0.5), NonFiniteConversion(0.5)):
             for layer in (BatchNorm1d, LayerNorm):
-                _expect_value_error(lambda: layer(2, eps=value), "epsilon type/conversion")
+                _expect_value_error(lambda layer=layer, value=value: layer(2, eps=value), "epsilon type/conversion")
             _expect_value_error(
-                lambda: BatchNorm1d(2, momentum=value), "momentum type/conversion"
+                lambda value=value: BatchNorm1d(2, momentum=value), "momentum type/conversion"
             )
