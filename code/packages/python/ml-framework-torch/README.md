@@ -128,7 +128,9 @@ The runner admits exactly ten normalization examples and two claims, with fixed
 model edits to fail their named arithmetic examples. It rejects missing, renamed,
 duplicate or converted checks and refuses panic/setup errors as mutant evidence.
 Run `node tools/test_normalization_models.mjs /path/to/warrant-compiler/dist/index.js`
-for its actual-CLI admission regressions. Embedding is validated separately by
+for its actual-CLI admission regressions. For measured pure-helper coverage, set
+`NN60_WARRANT_COMPILER=/path/to/warrant-compiler/dist/index.js` and run
+`node --test --experimental-test-coverage --test-coverage-include="**/normalization_model_contract.mjs" tools/test_normalization_contract.mjs`. Embedding is validated separately by
 the hosted validator above; its merged seven checks and both host controls are
 retained, and are never evaluated with normalization's empty host map. With the `PYTHONPATH` from `BUILD`, run
 `python3 tools/check_normalization_negative_controls.py` to check that the public

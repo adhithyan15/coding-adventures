@@ -52,7 +52,10 @@ The pure `tools/normalization_model_contract.mjs` consumes injected compiler
 functions and model text. It pins all twelve identities/kinds, fixed claim
 options, unique edits and named arithmetic failures. Actual CLI tests parse
 fixtures before invoking the runner, so fixture syntax failures do not masquerade
-as suite admission rejection. A forged compiler transcript still cannot establish
+as suite admission rejection. Direct collaborator-boundary probes also measure
+the pure helper using Node 22 built-in line/branch/function coverage, separately
+from Python normalization coverage and the CLI filesystem/process boundary.
+A forged compiler transcript still cannot establish
 compiler honesty, actual sample execution or source equivalence.
 
 The source-checkout CLI manually reads one normalization model, imports the
