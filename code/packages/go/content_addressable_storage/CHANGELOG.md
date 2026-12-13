@@ -1,5 +1,16 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- CAS02 pure core (`cas02.go`): `Digest`, `HashAlgorithm`,
+  `ObjectBackend`, `VerifiedCAS`, `MemoryBackend` and the
+  `InvalidDigest`/`MissingObject`/`CorruptObject`/`BackendError`/
+  `ObjectTooLarge` error taxonomy, per
+  `code/specs/CAS02-reusable-verified-object-store.md`. Legacy SHA-1
+  facade untouched.
+
 ## [0.1.0] - 2026-04-12
 
 ### Added
