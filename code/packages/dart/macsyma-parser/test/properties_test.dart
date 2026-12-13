@@ -82,8 +82,11 @@ Gen<String> hostileMacsyma(int minLen, int maxLen) {
     'é',
     '🎉',
   ];
-  return Gen.list(minLen, maxLen, smallInt(0, pieces.length - 1))
-      .map((idx) => idx.map((i) => pieces[i]).join());
+  return Gen.list(
+    minLen,
+    maxLen,
+    smallInt(0, pieces.length - 1),
+  ).map((idx) => idx.map((i) => pieces[i]).join());
 }
 
 /// Every token in [node], in tree order.
