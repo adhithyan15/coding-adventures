@@ -1073,6 +1073,42 @@ unsupported claims. Qualify deterministic assets, existing route checks and
 PF02a accessibility/mobile behavior. No browser inference, Mac measurement or
 completed publication is implied by this specification.
 
+### First offline descriptor helper slice
+
+Implement only pure `release_descriptor.py` construction/strict validation of
+this descriptor against an exact dict of the ten logical names to immutable
+bytes. Public APIs are `build_release_descriptor(files, *, source_revision,
+run_id, intended_use, limitations, evidence_url, evidence_sha256) -> bytes`
+and `validate_release_descriptor(raw, files) -> None`. Neither mutates inputs
+nor reads paths, discovers sources, executes a model or acquires host services.
+Reject unknown/missing names, non-bytes/empty/oversized payloads before hashing.
+The descriptor uses the ordered keys above, sorted asset records and existing
+compact ASCII JSON encoding. Reject duplicate/unknown keys, noncanonical
+encoding, nonfinite/floating byte counts, bool-as-int, wrong counts/types,
+invalid UTF-8, nesting beyond six levels and oversize bytes before decoding.
+Evidence URL must be `https://github.com/adhithyan15/coding-adventures/blob/`
+plus a full lowercase40-hex evidence commit and a nonempty plain relative
+ASCII path of at most128 bytes without empty/dot/dotdot segments or query/
+fragment/escapes. Its commit need not equal source; no network/evidence read
+or authentication occurs in this slice. Text fields retain the1024-byte cap.
+
+Check the receipt's format/status/run/context source identity and passing
+acceptance, checkpoint digest and inventory digest. Check inventory's exact
+two graph/state records against supplied bytes and descriptor assets. These
+are overlapping identity/projection checks, not full receipt/metric/graph/
+checkpoint validation or producer qualification; opaque payload contents can
+still be invalid. Existing complete acceptance remains mandatory upstream.
+No filesystem object is accepted: symlink/TOCTOU/ownership confinement remains
+the later host boundary's obligation, while CWE-22-style hostile logical names
+are rejected here. CWE-20 is tested for this byte/schema boundary; size/depth
+caps address bounded CWE-400 inputs without proving resource-class absence.
+Add a companion package-local Warrant integer size/count projection, separate
+from the existing exact19 suite; Python/source binding and SAT remain incomplete
+unless independently executed evidence discharges them. Preserve actual RED,
+independent expected descriptor bytes/hash, malformed/overlap controls, bounded
+seeded properties/fuzz and scoped branch coverage. This slice does not complete
+HTTP/API preflight, actual merged-source run, publication/re-download or Forme.
+
 ## Non-goals and limits
 
 This contract does not add a general experiment framework, multiple tasks,
