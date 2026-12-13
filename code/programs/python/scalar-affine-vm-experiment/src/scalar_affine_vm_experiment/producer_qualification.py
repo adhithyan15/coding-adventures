@@ -305,13 +305,14 @@ def _output_steps(rows, start, stop, sequence, initial, label):
 
 
 def _output_run(files, context, inputs):
-    from .lifecycle import EXECUTOR_ID, RunInputs, TrainingRun, compact_bytes
+    from .lifecycle import DATASET_ID, EXECUTOR_ID, GENERATOR_ID, RunInputs, TrainingRun, compact_bytes
     from .release_descriptor import _crosslinks, _files
 
     inventory = _files(files)
     _crosslinks(files, context["source_revision"], context["run_id"])
     receipt = parse_json_bytes(files["run_receipt.json"], 32768)
     _need(receipt["context"] == context, "captured context differs from plan")
+    _need(receipt["dataset_id"] == DATASET_ID and receipt["generator_id"] == GENERATOR_ID, "receipt dataset/generator identity")
     actual_inputs = [{"name": n, "bytes": len(files[n]), "sha256": _digest(files[n])} for n in sorted(("dataset.jsonl", "run-config.json", "graph.json"))]
     _need(actual_inputs == inputs, "captured input bytes differ from plan")
     run = TrainingRun(RunInputs(files["dataset.jsonl"], files["run-config.json"], files["graph.json"], compact_bytes(context)), files["resume-checkpoint.json"])
@@ -413,6 +414,8 @@ def run_local_producer_output_check(plan_raw, *, capture):
     _origins(observation["test_origins"], plan["test_origins"])
     for key in ("source_revision", "source_files", "tool", "test_origins"):
         _need(observation[key] == plan[key], "captured " + key + " differs")
+    _need(type(observation["tests"]) is list and len(observation["tests"]) == 1, "output test observation count")
+    _record(observation["tests"][0], ("id", "outcome"))
     _need(observation["tests"] == [{"id": TESTS[0], "outcome": "pass"}], "output test observation")
     commands = observation["commands"]
     _need(type(commands) is list and len(commands) == 5, "captured command count")
@@ -444,16 +447,34 @@ def run_local_producer_output_check(plan_raw, *, capture):
     expected_inference = infer(bundle, files["inference-input.json"], _digest(files["inventory.json"]))
     _need(fresh_inference == expected_inference == files["inference-output.json"], "fresh frozen inference")
     _need(len(commands[4]["compilations"]) == 1 and len(commands[4]["forwards"]) == 2, "frozen VM observations")
+    for command in commands:
+        for key in ("compilations", "forwards"):
+            _need(type(command[key]) is list and len(command[key]) <= 16, "frozen diagnostic cardinality")
+        for compiled in command["compilations"]:
+            _record(compiled, ("magic", "version", "model_id", "training_version", "edges", "opcodes"))
+            _need(type(compiled["edges"]) is list and len(compiled["edges"]) == 3, "compiled edge count")
+            for edge in compiled["edges"]:
+                _record(edge, ("id", "from_node", "to_node", "weight"))
+        for forward in command["forwards"]:
+            _record(forward, ("model_id", "training_version", "inputs", "outputs", "edges", "opcodes"))
+            _record(forward["inputs"], ("x",))
+            _record(forward["outputs"], ("y",))
+            _need(type(forward["edges"]) is list and len(forward["edges"]) == 3, "forward edge count")
+            for edge in forward["edges"]:
+                _record(edge, ("id", "weight"))
     projected = commands[4]["compilations"][0]
     expected_ops = ["LOAD_CONST", "LOAD_INPUT", "LOAD_EDGE_WEIGHT", "MUL", "LOAD_EDGE_WEIGHT", "MUL", "ADD", "STORE_OUTPUT"]
     expected_edges = [("00-weight", final["weight"]), ("01-bias", final["bias"]), ("02-output", 1.0)]
-    _need(projected["magic"] == "CANN" and projected["version"] == 0 and projected["model_id"] is None
+    _need(projected["magic"] == "CANN" and type(projected["version"]) is int and projected["version"] == 0 and projected["model_id"] is None
           and projected["training_version"] is None and projected["opcodes"] == expected_ops
           and [(e["id"], e["weight"]) for e in projected["edges"]] == expected_edges, "frozen compiled projection")
     expected_rows = parse_json_bytes(fresh_inference)["results"]
     input_rows = parse_json_bytes(files["inference-input.json"])["rows"]
     for observed, actual, request in zip(commands[4]["forwards"], expected_rows, input_rows, strict=True):
-        _need(observed["inputs"] == {"x": float(request["x"])} and observed["outputs"] == {"y": actual["score"]}
+        _near(observed["inputs"]["x"], float(request["x"]), "frozen observed input")
+        _near(observed["outputs"]["y"], actual["score"], "frozen observed score")
+        _need(observed["model_id"] is None and observed["training_version"] is None
+              and observed["inputs"] == {"x": float(request["x"])} and observed["outputs"] == {"y": actual["score"]}
               and observed["opcodes"] == expected_ops and [(e["id"], e["weight"]) for e in observed["edges"]] == expected_edges, "frozen forward observation")
     return compact_bytes({"format": "NN59-local-output-admission-v1", "status": "LOCAL_DEVELOPMENT",
                           "publishable": False, "producer_qualified": False, "descriptor_admitted": False,
