@@ -1,0 +1,87 @@
+-- DAW07 / VER04h -- Confined C-ABI FFI Boundary Safety Contracts.
+--
+-- Warrant v1 specification for rust/daw-studio-ffi.
+-- Covers NULL pointer rejection (CWE-476), bounded buffer lengths (CWE-400 /
+-- CWE-190), disjoint stereo output range validation (CWE-787 / CWE-125),
+-- and frame / JSON byte bounds (CWE-20).
+
+warrant daw_studio_ffi v1
+  error FfiStatus = NULL_POINTER | INVALID_ARGUMENT | LIMIT_EXCEEDED | OVERLAPPING_BUFFERS | INVALID_UTF8 | ENGINE_ERROR | PANIC_CAUGHT
+
+  model u64_max_int() -> Int = to_nat(18446744073709551615u64)
+  model range_end_int(start: U64, byte_len: U64) -> Int = to_nat(start) + to_nat(byte_len)
+  model ranges_disjoint(a_start: U64, a_len: U64, b_start: U64, b_len: U64) -> Bool = range_end_int(a_start, a_len) <= to_nat(b_start) or range_end_int(b_start, b_len) <= to_nat(a_start)
+
+  op check_non_null(addr: U64) -> Result<U64, FfiStatus>
+  op check_stereo_frames(frames: U64) -> Result<U64, FfiStatus>
+  op check_project_bytes(byte_len: U64) -> Result<U64, FfiStatus>
+  op check_no_overlap(a_start: U64, a_len: U64, b_start: U64, b_len: U64) -> Result<Bool, FfiStatus>
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels check_non_null:
+    addr public
+  labels check_stereo_frames:
+    frames public
+  labels check_project_bytes:
+    byte_len public
+  labels check_no_overlap:
+    a_start public
+    a_len public
+    b_start public
+    b_len public
+
+  input check_non_null.addr:
+    hostile
+    rejects addr == 0u64 with FfiStatus.NULL_POINTER
+    ensures no_panic, terminates
+
+  input check_stereo_frames.frames:
+    hostile
+    rejects frames == 0u64 or frames > 65536u64 with FfiStatus.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input check_project_bytes.byte_len:
+    hostile
+    rejects byte_len < 2u64 or byte_len > 4194304u64 with FfiStatus.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input check_no_overlap.a_start:
+    hostile
+    ensures no_panic, terminates
+  input check_no_overlap.a_len:
+    hostile
+    ensures no_panic, terminates
+  input check_no_overlap.b_start:
+    hostile
+    ensures no_panic, terminates
+  input check_no_overlap.b_len:
+    hostile
+    ensures no_panic, terminates
+
+  bound check_non_null:
+    steps <= 64
+    depth <= 4
+  bound check_stereo_frames:
+    steps <= 64
+    depth <= 4
+  bound check_project_bytes:
+    steps <= 64
+    depth <= 4
+  bound check_no_overlap:
+    steps <= 64
+    depth <= 4
+
+  example reject_null:
+    check_non_null(0u64) == Err(FfiStatus.NULL_POINTER)
+  example accept_frames_512:
+    check_stereo_frames(512u64) == Ok(512u64)
+  example reject_frames_over:
+    check_stereo_frames(65537u64) == Err(FfiStatus.LIMIT_EXCEEDED)
+  example reject_overlap:
+    check_no_overlap(1000u64, 128u64, 1064u64, 128u64) == Err(FfiStatus.OVERLAPPING_BUFFERS)
+  example accept_disjoint:
+    check_no_overlap(1000u64, 128u64, 1128u64, 128u64) == Ok(true)
