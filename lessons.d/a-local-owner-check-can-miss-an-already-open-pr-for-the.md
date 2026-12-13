@@ -7,7 +7,7 @@ category: CI & GitHub Actions
 While preparing a Books required-check repair, the local worktree and live-agent
 inventory did not reveal an active author. A related PR, #21403, had already
 been open since 16:35 UTC with the same runner-backed gate change; this repair
-branch began later at 20:53 UTC. Because the open-PR and file-ownership search
+PR was opened later at 20:53 UTC. Because the open-PR and file-ownership search
 was omitted, two branches edited the same workflow, contract test, and
 specification. The overlap created avoidable merge conflicts and a redundant
 production diff. This was an incomplete coordination check, not a platform
