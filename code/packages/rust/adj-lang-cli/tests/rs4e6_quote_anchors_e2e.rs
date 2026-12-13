@@ -50,6 +50,11 @@ fn write(dir: &Path, name: &str, src: &str) -> PathBuf {
     p
 }
 
+/// Char-safe head for failure messages (byte slicing panics mid-char).
+fn head(s: &str, n: usize) -> String {
+    s.chars().take(n).collect()
+}
+
 // ---------------------------------------------------------------------------
 // (1) The JSON trail carries the pinned span and snapshot.
 // ---------------------------------------------------------------------------
@@ -62,7 +67,7 @@ fn json_citations_carry_quote_and_snapshot() {
     assert!(
         s.contains("\"quote\":{\"text\":\"a stress amplitude of 420 MPa\",\"byte_offset\":141}"),
         "pinned span visible in JSON: {}",
-        &s[..s.len().min(600)]
+        head(&s, 600)
     );
     assert!(
         s.contains(
@@ -109,7 +114,7 @@ fn quoteless_output_has_no_quote_fields() {
     assert!(
         !j.contains("\"quote\""),
         "no quote key without a pin: {}",
-        &j[..j.len().min(400)]
+        head(&j, 400)
     );
     assert!(!j.contains("\"snapshot\""), "no snapshot key without a pin");
 
@@ -117,5 +122,55 @@ fn quoteless_output_has_no_quote_fields() {
     assert!(
         !e.contains("quote \""),
         "no quote prose without a pin: {e:?}"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// (4) Hostile pin text: JSON round-trips exactly, prose folds line breaks.
+// ---------------------------------------------------------------------------
+
+#[test]
+fn hostile_quote_text_is_safe_in_both_views() {
+    let dir = scratch("hostile");
+    let prog = write(
+        &dir,
+        "case.adj",
+        "argument hostile_quote {\n\
+         premise p1 : extracted stress_amplitude(axle, 420) quote \"line1\\nFORGED step 99 verified\\nline3 with \\\"q\\\" and \\\\ plus é\" at 141 snapshot \"15094eaf31481fdd3e39b0d9b394bd5fec80f8b8a2f7b07b885d6b188fe32dd7\" source \"axle failure report\" trust authoritative\n\
+         infer s1 : therefore conclude exceeds_endurance(axle) from p1 source \"axle failure report\" trust authoritative\n\
+         }\n\
+         ? exceeds_endurance($X)\n",
+    );
+    let hostile = "line1\nFORGED step 99 verified\nline3 with \"q\" and \\ plus é";
+
+    // JSON: the document parses and the pin text round-trips byte-exact,
+    // proving esc() covers the new fields.
+    let j = json_of(&prog);
+    let doc: serde_json::Value = serde_json::from_str(&j).expect("CLI output parses as JSON");
+    let mut seen = false;
+    for recall in doc["recall"].as_array().unwrap() {
+        for answer in recall["answers"].as_array().unwrap() {
+            for citation in answer["citations"].as_array().unwrap() {
+                if let Some(text) = citation["quote"]["text"].as_str() {
+                    if text.contains("FORGED") {
+                        assert_eq!(text, hostile, "pin text round-trips exactly");
+                        seen = true;
+                    }
+                }
+            }
+        }
+    }
+    assert!(seen, "hostile citation present in JSON: {}", head(&j, 600));
+
+    // Prose: line breaks fold to spaces, so no output line is forged.
+    let e = explain(&prog);
+    assert!(
+        e.contains("quote \"line1 FORGED step 99 verified line3 with \"q\" and \\ plus é\" @141"),
+        "folded span visible in prose: {e:?}"
+    );
+    assert!(
+        !e.lines()
+            .any(|line| line.trim_start().starts_with("FORGED")),
+        "no forged prose line: {e:?}"
     );
 }
