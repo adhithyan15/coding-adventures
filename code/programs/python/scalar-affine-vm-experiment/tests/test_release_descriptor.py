@@ -321,12 +321,16 @@ class DescriptorTests(unittest.TestCase):
 
     def test_cardinality_rejection_has_bounded_helper_allocation(self):
         import tracemalloc
+
         files, options = fixture()
         raw = build_release_descriptor(files, **options)  # Warm fixed metadata paths.
         # Caller storage is deliberately outside measurement. The probe cares
         # about bounded admission work, not any particular set/list algorithm.
         oversized = {str(index): b"x" for index in range(50_000)}
-        for label, api in (("build", lambda: build_release_descriptor(oversized, **options)), ("validate", lambda: validate_release_descriptor(raw, oversized))):
+        for label, api in (
+            ("build", lambda: build_release_descriptor(oversized, **options)),
+            ("validate", lambda: validate_release_descriptor(raw, oversized)),
+        ):
             with self.subTest(api=label):
                 tracemalloc.start()
                 try:

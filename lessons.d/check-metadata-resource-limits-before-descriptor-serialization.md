@@ -12,3 +12,11 @@ caps too. Recording a patched serializer call provides a deterministic boundary
 oracle; elapsed time or successful rejection after allocation does not establish
 that input validation happened first. This is bounded interface evidence, not
 proof of class-wide resource safety or a sandbox.
+
+Apply the same order to container cardinality. Independent review found that
+copying every supplied key into a set before checking exactly ten keys allocated
+about8.39MB for a caller-preallocated200,000-key map. Two public-API regressions
+then measured about2.10MB for50,000 keys against a coarse262,144-byte helper-only
+budget. Check exact dict type and length before input-sized copies or iteration.
+Exclude caller allocation from the probe; do not claim timing, total process
+memory or allocator/platform independence from this bounded observation.

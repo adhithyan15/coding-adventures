@@ -89,7 +89,7 @@ def _identity(source: object, run: object) -> None:
 
 
 def _files(files: object) -> list[dict]:
-    _require(type(files) is dict and set(files) == set(CAPS), "exact ten byte assets required")
+    _require(type(files) is dict and len(files) == 10 and set(files) == set(CAPS), "exact ten byte assets required")
     for name, cap in CAPS.items():
         _require(type(files[name]) is bytes and 0 < len(files[name]) <= cap, "asset type/size violation")
     _require(sum(len(raw) for raw in files.values()) <= 102400, "run aggregate exceeds cap")
