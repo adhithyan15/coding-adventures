@@ -1218,6 +1218,16 @@ Every scoped rule is inclusion-only. A registry rule MUST NOT mask a primary
 source or metadata input. Exact generated-component pruning is the only v1
 exclusion mechanism and always runs before selector matching.
 
+Test-resource selectors MUST cover every extension that a package's test
+sources read or embed below the selected test subtree. A fixture-only edit must
+change the owning package digest, and the normal changed-path selector must
+still choose that package. This includes language-neutral formats such as
+Mermaid `.mmd` files when tests consume them: the TypeScript
+`mermaid-diagram-image` tests read `.mmd` fixtures, and Rust
+`mermaid-diagram-ir-json` tests embed `.mmd` golden inputs. A registry's test
+resource suffix list is a cache-input contract, not a list limited to the
+language's source-code suffixes.
+
 This registry is deliberately package-root relative. It MUST NOT widen a
 package digest to ambient ancestor directories or use a broad selector to
 recover files hidden by generated-component pruning. Exact consumed workspace

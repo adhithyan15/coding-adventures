@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Tokenize flowchart `accTitle:` and `accDescr:` statements as typed metadata lines.
+
 ## 0.93.0
 
 - Tokenize quoted labels on solid, dotted, and thick Block links.
