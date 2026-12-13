@@ -45,7 +45,8 @@ bytes). Each command record is exactly `{command_id, tool_id, argv, cwd_id,
 returncode, selected_tests, executed_tests, stdout_sha256, stderr_sha256,
 observations_sha256}`: at most32 argv tokens, each at most4096 UTF-8 bytes,
 and at most8192 bytes for that command's compact record. Logical command/tool/
-cwd IDs are bounded ASCII identifiers; actual selected paths are controller
+cwd IDs are ASCII identifiers of at most64 bytes; return codes are signed
+32-bit integer tokens. Actual selected paths are controller
 bindings, not core-discovered authority. Tool records are exactly `{name,
 version, abi, platform, sha256}`, at most8, with48-byte names/64-byte version,
 ABI and platform strings and canonical64-hex digests. Reject unknown/duplicate
