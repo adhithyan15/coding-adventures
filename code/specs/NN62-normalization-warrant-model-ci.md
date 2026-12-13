@@ -119,11 +119,20 @@ blindly regenerating unrelated constraints or claiming whole-YAML parsing.
 Owned normalization steps remain unique, ordered, unconditional and exactly
 bound to their commands and sole current-job compiler environment. Preserve all
 existing Torch/compiler/model steps, selector inputs, activation and independent
-required observers. Reject missing/duplicate/renamed/conditional/masked/quoted/
-escaped/merge/alias/unexpected owned fields, wrong command/cwd/compiler/env and
+required observers. Reject missing/duplicate/renamed/conditional/masked owned payloads, quoted or
+escaped conditions/unexpected fields, merge/alias representations, wrong command/cwd/compiler/env and
 unreviewed scalar forms. Valid independent named model steps may coexist. The
 registered observer must import/run using only the declared standard library
 and repository helpers; no ambient parser fallback. These bounded text profiles
 and controlled failure propagation are not a general YAML/shell engine or a
 whole-workflow/source/CWE proof. Runtime, model, compiler and numerical evidence
 retain their unchanged exact-input scope.
+
+Supported single/double-quoted scalar spellings that decode to canonical root,
+job, name, mapping keys, commands and compiler values remain positive. Pair
+those shapes with wrong compiler/cwd/body controls that reach owned semantic
+assertions. Unsupported alias/flow/merge shapes have an explicit unsupported
+profile diagnostic and are never credited as wrong-compiler semantic failures.
+The private legacy YAML parser may verify fixture truth without becoming a
+hosted/runtime dependency; actual registered checks must pass while yaml imports
+are denied. Public job/step helpers retain their existing API.
