@@ -1,0 +1,6 @@
+{
+  "description": "VER35bc pure bounded preloaded parser source journal: original-byte identities, closed text/binary/exists/cwd records, denied reads, budget prefixes and finite read predicate; no authenticated loader or release verdict.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_loader_journal.py"]
+  ]
+}
