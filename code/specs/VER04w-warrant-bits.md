@@ -99,7 +99,7 @@ These override the design memo wherever they differ.
    TypeScript raises `UnsupportedProfile` and the Python oracle says "the only
    profile is `algorithm`". Both already refuse a `profile hardware` header.
    Aligning their wording with the Rust W0809 text is a follow-up issue,
-   `TODO(issue)` (the owner replaces this marker with the issue number).
+   #21391.
 4. **Deferred:** the `x[hi:lo]` bracket sugar and `0b` binary literals
    (section 16.1).
 5. **The Ingot-4 Warrant machine is written at `W = 12` only** (section 15.3).
@@ -660,7 +660,7 @@ refuses any profile it does not know. No non-Rust file needs to change for the
 gate to hold, and this document changes none. Their wording differs from 9.2;
 aligning TypeScript's `UnsupportedProfile` text and the Python oracle's "the
 only profile is `algorithm`" with the Rust W0809 sentence is a follow-up,
-**`TODO(issue)`**, recorded here so it is not forgotten and deliberately not
+**#21391**, recorded here so it is not forgotten and deliberately not
 done in this lane. Until it lands, the guarantee is "refused", not "refused with
 one wording".
 
@@ -970,7 +970,7 @@ a decision recorded for #20811, not a limitation of `Bits<N>`.
 
 ### 16.2 Open
 
-1. **The follow-up for non-Rust wording.** `TODO(issue)`: TypeScript's
+1. **The follow-up for non-Rust wording.** #21391: TypeScript's
    `UnsupportedProfile` and the Python oracle's "the only profile is
    `algorithm`" are refusals but do not say "unsupported in this lane".
    Aligning them is a change to non-Rust packages and is a separate issue the
