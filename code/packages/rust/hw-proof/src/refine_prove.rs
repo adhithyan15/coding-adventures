@@ -274,6 +274,20 @@ pub(crate) fn plan(
             ),
         ));
     }
+    // Input ports are bounded like output ports (`max_refine_ports`): every input of a
+    // memory-observing claim must be declared, and each declaration is matched against the
+    // netlist's ports, so the work of the classification is ports times declarations. Both
+    // forms check it, before any list is scanned.
+    if cut.input_ports.len() > limits.max_refine_ports {
+        return Err(hw(
+            Code::Hw01,
+            format!(
+                "the netlist has {} input ports, over the limit {}",
+                cut.input_ports.len(),
+                limits.max_refine_ports
+            ),
+        ));
+    }
     // The netlist's own graph is bounded before anything copies it (the unrolling and the
     // `Symbolic` domain clone it).
     if cut.aig.num_ands() > limits.max_refine_ands {
@@ -700,6 +714,29 @@ pub(crate) fn plan(
                         format!(
                             "input port {} is not classified: declare it data_input (the cut memory's data), reset_input (a pin Rst reads) or control_input (anything else), because the memory-port rule is checked against the declared data inputs only (VER18 5.6)",
                             echo(&p.name)
+                        ),
+                    ));
+                }
+            }
+        }
+        // A reset input of a memory-observing claim is ONE bit. Classes are given per port,
+        // and the row lists reset ports by name: were `rst` two bits wide, `Rst = rst[0] |
+        // rst[1]` would pass the guard and the row would still say `reset=rst`, while the
+        // refinement never saw `rst[1] = 1` (a TEST-like pin hidden in the reset port). One
+        // bit per named reset pin keeps "the consumer named the reset pin" meaning exactly
+        // one input bit whose value the refinement may leave out.
+        if has_memory {
+            for name in &rf.reset_inputs {
+                let Some(pi) = cut.input_ports.iter().position(|p| p.name == *name) else {
+                    continue; // refused above
+                };
+                let bits = map_idx[pi].iter().flatten().count();
+                if bits > 1 {
+                    return Err(hw(
+                        Code::Hw10,
+                        format!(
+                            "reset input {} is {bits} bits wide: in a claim that observes a memory port a reset input is one bit, so that naming it names exactly the input the refinement may leave out (VER18 5.6)",
+                            echo(name)
                         ),
                     ));
                 }

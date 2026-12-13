@@ -792,6 +792,11 @@ memory byte (that is what decoding is); the specification's identity is the row'
 that observes no memory port is exempt from this rule: it is "correct given supplied bytes" and may
 assume what it likes about the bytes.
 
+A declared reset input of a memory-observing refinement MUST be one bit wide, and the netlist's
+input ports are bounded by the same limit as its output ports (`max_refine_ports`): classes are
+given per port and the row names reset ports, so a wider reset port could hide a second pin behind
+the name a consumer checks.
+
 **The consumer MUST name the memory's ports and the reset pins, and check the absence of `Env`.** The engine cannot
 know which input *is* the memory's data; only the client that cites the row does. A row is a basis
 for `gate.isa-equivalence` only if (a) the client names at least one memory port and the row

@@ -30,7 +30,7 @@
 //! | `max_refine_ands` | AND nodes of the unrolled `refine` miter (K copies of the cut, the spec step, the cones) | 2^22 |
 //! | `max_obs_ports` | netlist output ports a `refine` claim observes (one conjunct control each) | 64 |
 //! | `max_cases` | specification classes a `refine` claim witnesses (one non-vacuity solve each) | 256 |
-//! | `max_refine_ports` | output ports of a netlist a `refine` claim must classify | 4096 |
+//! | `max_refine_ports` | output ports, and input ports, of a netlist a `refine` claim must classify | 4096 |
 //! | `max_refine_solves` | solves one `refine` or second-form claim may need (non-vacuity witnesses, the proof, the first-kill candidates, one control per conjunct) | 4096 |
 //!
 //! One more bound is a constant, not a field, because nothing should ever want it larger:
@@ -115,7 +115,8 @@ pub struct Limits {
     pub max_obs_ports: usize,
     /// At most this many specification classes a `refine` claim witnesses.
     pub max_cases: usize,
-    /// At most this many output ports in a netlist a `refine` claim classifies.
+    /// At most this many output ports, and this many input ports, in a netlist a `refine`
+    /// claim (or its second form) classifies.
     pub max_refine_ports: usize,
     /// At most this many solves in one `refine` or second-form claim (counted before the first).
     pub max_refine_solves: usize,

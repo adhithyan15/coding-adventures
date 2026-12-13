@@ -543,9 +543,9 @@ fn an_rst_that_reads_the_data_input_is_refused_at_gen_time() {
 /// * The real ROM byte declared a *control* input (the PoC as written): **refused at gen time
 ///   (`HW10`)**, since `Rst` may read reset inputs only.
 /// * The real ROM byte declared a *reset* input (the only declaration under which `Rst` may
-///   read it): the engine cannot know that `rom` is the ROM byte, so `gen` succeeds; the row
-///   says `data=spare,reset=rom+rst` and is **refused by the predicate**, twice over, for a
-///   consumer that names `rom` as the data and `rst` as the reset.
+///   read it): **refused at gen time (`HW10`)**, since a reset input of a memory-observing
+///   claim is one bit and the ROM byte is wider. (Before that rule the row was emitted, said
+///   `data=spare,reset=rom+rst`, and only the predicate refused it.)
 #[test]
 fn the_env_moved_into_rst_with_the_rom_misdeclared_is_refused_by_the_predicate() {
     let net = toy_cpu(ToyNet::AddrXorRomSpareRomReset);
@@ -578,27 +578,20 @@ fn the_env_moved_into_rst_with_the_rom_misdeclared_is_refused_by_the_predicate()
         Some(Code::Hw10)
     );
 
-    // The strongest misdeclaration left: rom is a "reset" pin.
+    // The strongest misdeclaration left was: rom is a "reset" pin (`gen` succeeded, the row
+    // said `data=spare,reset=rom+rst` and only the predicate refused it). A reset input of a
+    // memory-observing claim is now one bit, so the eight-bit ROM byte cannot be one, and the
+    // claim is refused at gen time (security re-review, LOW: a wide reset port hid a pin).
     let r = start().data_input("spare").reset_input("rom");
+    finding(prove_alone(&net, &r), "reset input rom is");
     let j = jobs_under(&net, &p, &r, &rst);
-    let g = gen("toy", &Limits::default(), &j).expect("the misdeclared claim is provable");
-    let row = refine_row(&g.rows);
-    assert_eq!(row.label, hw_proof::labels::LABEL_REFINE_OBS);
-    assert!(row.env.is_none(), "there is no Env to refuse it by");
-    let iface = row.iface.as_deref().unwrap();
-    assert!(iface.contains(",data=spare,reset=rom+rst,mem=1"), "{iface}");
-    // The consumer names the ROM byte and the reset pin: refused on both counts.
-    assert!(!row.supports_isa_equivalence(&["addr"], &["rom"], &["rst"]));
-    // Refused on the data input alone, and on the reset list alone.
-    assert!(!row.supports_isa_equivalence(&["addr"], &["rom"], &["rom", "rst"]));
-    assert!(!row.supports_isa_equivalence(&["addr"], &["spare"], &["rst"]));
-    // The consumer names nothing: refused (this was `true` before the fix).
-    assert!(!row.supports_isa_equivalence(&["addr"], &[], &[]));
-    assert!(!row.supports_isa_equivalence(&[], &[], &[]));
-    // What the row does prove is a statement about every value of `spare` (which nothing
-    // reads) while neither `rst` nor `rom` "resets". Only a consumer that names those very
-    // pins gets it: the predicate protects exactly what the consumer names.
-    assert!(row.supports_isa_equivalence(&["addr"], &["spare"], &["rst", "rom"]));
+    assert_eq!(
+        gen("toy", &Limits::default(), &j)
+            .map(|g| g.text)
+            .unwrap_err()
+            .code(),
+        Some(Code::Hw10)
+    );
 
     // Declared honestly (`rom` is the data input), the same claim is refused at gen time:
     // `Rst` reads the data input and the address cone holds it.
@@ -862,4 +855,33 @@ fn reset_input_is_the_third_class_and_the_row_lists_it() {
         .as_deref()
         .unwrap()
         .contains(",data=,reset=,mem=0"));
+}
+
+/// The input ports of the netlist are bounded by `max_refine_ports`, like its output ports,
+/// before any declaration is matched against them (security re-review, INFO: the
+/// classification costs ports times declarations). Both forms check it.
+#[test]
+fn the_input_ports_are_bounded_like_the_output_ports() {
+    let net = toy_cpu(ToyNet::Good);
+    let p = ToyParts::good();
+    let r = base(&p, None).data_input("rom").reset_input("rst");
+    let tight = Limits {
+        max_refine_ports: 1,
+        ..Limits::default()
+    };
+    for got in [
+        hw_proof::prove(&Claim::refine(REFINE, &r, INV, RESET2), &net, &tight),
+        hw_proof::prove(&Claim::reset_second_form_of(RESET2, &r), &net, &tight),
+    ] {
+        match got {
+            Err(Failure::Finding { code, message, .. }) => {
+                assert_eq!(code, Code::Hw01);
+                assert!(
+                    message.contains("input ports, over the limit 1"),
+                    "{message}"
+                );
+            }
+            other => panic!("expected HW01, got {other:?}"),
+        }
+    }
 }

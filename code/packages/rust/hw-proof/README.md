@@ -48,7 +48,7 @@ let r = Refinement::new(&isa, include_str!("toy.rs"), 2)         // K = 2
     .observe("acc")
     .ignore_output("ph")                                        // every port is classified
     .data_input("rom")                                          // the cut memory's data pins
-    .reset_input("rst");                                        // the pin(s) Rst reads; a TEST pin would be control_input
+    .reset_input("rst");                                        // the pin(s) Rst reads, one bit each; a TEST pin would be control_input
 
 let jobs = vec![
     Job { claim: Claim::invariant("gate/c/inv", src, &rst).with_conjunct("z_low", &z_is_0)
