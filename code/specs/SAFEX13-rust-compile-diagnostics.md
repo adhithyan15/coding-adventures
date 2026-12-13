@@ -8,12 +8,18 @@ It defines stable diagnostics for checked compilation only. It does not qualify
 matching, establish all-input language conformance, or change the legacy
 `Regex` parser's compatibility behavior.
 
+Checked compilation also validates its emitted private VM program before
+constructing `CheckedPattern`, as specified by
+[`SAFEX18`](SAFEX18-rust-emitted-program-validation.md). That validator may
+return the additional internal category below; it does not reinterpret valid
+source as malformed.
+
 ## Public result shape
 
-`CompileError` keeps its typed category (`InvalidPattern`, `Unsupported`, or
-`ResourceLimitExceeded`) and carries a stable `DiagnosticId` plus an optional
-`SourceSpan`. A span is a half-open UTF-8 byte interval into the exact source
-passed to `CheckedPattern::compile`. Syntax and unsupported-construct errors
+`CompileError` keeps its typed category (`InvalidPattern`, `Unsupported`,
+`ResourceLimitExceeded`, or `CompilerInvariant`) and carries a stable
+`DiagnosticId` plus an optional `SourceSpan`. A span is a half-open UTF-8 byte
+interval into the exact source passed to `CheckedPattern::compile`. Syntax and unsupported-construct errors
 must carry a span. A resource error caused only by a global configured ceiling
 may carry no span; a source-local resource error should carry the triggering
 source span when that location is known without additional scanning.
@@ -55,14 +61,23 @@ The stable mapping follows the closed catalog in SAFEX00:
 | `SFX-LIM-002` | Parse steps, AST nodes, or nesting ceiling; `ResourceLimitExceeded` |
 | `SFX-LIM-003` | Mandatory minimum or finite maximum repetition ceiling; `ResourceLimitExceeded` |
 | `SFX-LIM-004` | Compile steps, instruction count, program storage ceiling, or refusal of checked limit configurations above implementation hard caps; `ResourceLimitExceeded` |
+| `SFX-INT-001` | Emitted checked program violates a private structural invariant; `CompilerInvariant` |
 
 The IDs for accepted constructs in SAFEX00 identify language constructs, not
-errors. A successful compile has no diagnostic ID. This implementation slice
-covers the rejection/resource IDs above; runtime IDs (`SFX-LIM-005` and
-`SFX-LIM-006`) belong to the separately metered execution API.
+errors. A successful compile has no diagnostic ID. Checked compilation uses
+the rejection/resource IDs above and the emitted-program internal ID
+`SFX-INT-001`; runtime IDs (`SFX-LIM-005` and `SFX-LIM-006`) belong to the
+separately metered execution API.
 An unsupported checked limit configuration is rejected before source
 inspection, maps to `SFX-LIM-004`, and has no source span because no source
 token caused the refusal.
+
+`CompilerInvariant` has no source span and owns no allocated message text.
+Its display uses fixed text. It is distinct from `InvalidPattern`,
+`Unsupported`, and `ResourceLimitExceeded`, and callers must not convert it to
+`NoMatch` or retry a legacy engine. Adding this enum variant requires downstream
+exhaustive matches to handle the new category. The public error need not expose
+which individual private check failed.
 
 Within rejected forms, an ASCII digit escape is `SFX-REJ-001`; lookaround
 prefixes are `SFX-REJ-002`; recursion, subroutine, conditional, embedded-code,
