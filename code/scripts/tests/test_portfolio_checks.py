@@ -130,7 +130,7 @@ class DenyYaml:
             raise ImportError('undeclared yaml dependency denied')
 sys.meta_path.insert(0, DenyYaml())
 sys.path[:0] = [str(root / 'code/scripts'), str(root / 'code/scripts/tests')]
-for name in ['test_nn58_warrant_ci_gate.py', 'test_portfolio_checks.py']:
+for name in ['test_nn58_warrant_ci_gate.py', 'test_nn59_warrant_ci_gate.py', 'test_portfolio_checks.py']:
     runpy.run_path(str(root / 'code/scripts/tests' / name), run_name='registration_probe')
 print('required guard imports use declared stdlib/repository closure')
 """
@@ -175,6 +175,13 @@ print('required guard imports use declared stdlib/repository closure')
                 (root / ".github/workflows/ci.yml").write_text(source)
                 with patch.object(pc, "REPO_ROOT", root), self.assertRaises(AssertionError):
                     self.test_required_metadata_invokes_the_catalogue_and_independent_guard()
+
+    def test_nn59_guard_has_exact_canonical_registration(self) -> None:
+        # This already-required suite is independent of NN59's own dispatch.
+        checks = {check.name: check for check in pc.load_registry(pc.REPO_ROOT)}
+        self.assertIn("nn59-warrant-ci-guard", checks, "required NN59 guard is unregistered")
+        self.assertEqual(checks["nn59-warrant-ci-guard"].commands,
+                         ((*UNITTEST, "test_nn59_warrant_ci_gate.py"),))
 
     def test_nn58_guard_has_exact_canonical_registration(self) -> None:
         assert_nn58_registration(self, pc.REPO_ROOT)
