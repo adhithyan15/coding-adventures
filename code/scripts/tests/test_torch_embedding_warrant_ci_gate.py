@@ -35,6 +35,21 @@ class TorchEmbeddingWarrantCIGateTests(unittest.TestCase):
             (ROOT / "code/specs/data/ci-gates.json").read_text(encoding="utf-8")
         )
 
+    def test_normalization_guard_runs_on_required_metadata_path(self) -> None:
+        contracts = job(self.ci, "contracts")
+        metadata = contracts.split("      - name: Verify repo-wide metadata contracts\n", 1)[1]
+        metadata = metadata.split("\n      - name:", 1)[0]
+        self.assertNotIn("        if:", metadata)
+        self.assertNotIn("continue-on-error", metadata)
+        self.assertIn("          python3 code/scripts/portfolio_checks.py\n", metadata)
+        registration = json.loads(
+            (ROOT / "code/scripts/portfolio_checks.d/normalization-warrant-ci.json").read_text()
+        )
+        self.assertEqual(registration["commands"], [[
+            "-m", "unittest", "discover", "-s", "code/scripts/tests", "-p",
+            "test_normalization_warrant_ci_gate.py",
+        ]])
+
     def test_registry_selects_model_and_validator_inputs(self) -> None:
         gate = self.registry["gates"].get(GATE_ID)
         self.assertIsNotNone(gate, "model gate is missing from the production registry")
