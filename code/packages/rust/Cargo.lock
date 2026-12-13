@@ -12258,6 +12258,8 @@ name = "regex-engine"
 version = "0.6.0"
 dependencies = [
  "regex",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
