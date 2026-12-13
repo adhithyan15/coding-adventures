@@ -28,6 +28,17 @@ pub enum IsaError {
         /// How many were given.
         got: usize,
     },
+    /// The state has the right number of fields in all, but the wrong split between registers
+    /// and stack slots (17 registers and 2 slots also make 24 fields). The step reads exactly
+    /// 16 registers and 3 slots, so any other split is refused before it can index past one.
+    SlotCount {
+        /// `"regs"` or `"stack"`.
+        what: &'static str,
+        /// How many there must be.
+        expected: usize,
+        /// How many were given.
+        got: usize,
+    },
     /// More than 64 cases were given to a single bit-sliced evaluation.
     TooManyLanes {
         /// How many were given.
@@ -52,6 +63,11 @@ impl fmt::Display for IsaError {
             IsaError::FieldCount { expected, got } => {
                 write!(f, "a state has {expected} fields, got {got}")
             }
+            IsaError::SlotCount {
+                what,
+                expected,
+                got,
+            } => write!(f, "a state has {expected} {what} entries, got {got}"),
             IsaError::TooManyLanes { got } => {
                 write!(f, "{got} cases do not fit in 64 lanes")
             }

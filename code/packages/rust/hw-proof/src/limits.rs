@@ -30,8 +30,17 @@
 //! | `max_refine_ands` | AND nodes of the unrolled `refine` miter (K copies of the cut, the spec step, the cones) | 2^22 |
 //! | `max_obs_ports` | netlist output ports a `refine` claim observes (one conjunct control each) | 64 |
 //! | `max_cases` | specification classes a `refine` claim witnesses (one non-vacuity solve each) | 256 |
-//! | `max_refine_ports` | output ports of a netlist a `refine` claim must classify | 4096 |
+//! | `max_refine_ports` | output ports, and input ports, of a netlist a `refine` claim must classify | 4096 |
 //! | `max_refine_solves` | solves one `refine` or second-form claim may need (non-vacuity witnesses, the proof, the first-kill candidates, one control per conjunct) | 4096 |
+//!
+//! One more bound is a constant, not a field, because nothing should ever want it larger:
+//! [`MAX_ENUM_WORK`] caps the work of one enumeration, measured as 64-lane words times
+//! (AND nodes + port bits + 1), plus 64 lanes of (port bits + input bits + 8) per word when a
+//! native form is cross-checked. `enum_bits` alone does not bound time: 30 input bits are 2^24
+//! words, and at `max_ands` = 2^19 that is about 10^13 node evaluations. A block within
+//! `enum_bits` but over the work budget is simply not enumerated (the SAT path still runs, and
+//! a claim that needs enumeration is refused with `HW10`); `enumerate` itself refuses it
+//! (`HW01`) as a second line of defence.
 //!
 //! The miter is additionally refused before solving when its CNF has more variables than the
 //! checker's default `max_vars` (2^20): the checker would reject the proof, so the obligation
@@ -45,6 +54,12 @@ pub const ROUTE_MAX_CONFLICTS: u64 = 50_000;
 pub const ROUTE_MAX_CHECK_WORK: u64 = 1 << 31;
 /// The largest enumeration: 30 AIG input bits (VER18 5.1, `MAX_ENUM_BITS`).
 pub const MAX_ENUM_BITS: u32 = 30;
+/// The most work one enumeration may do: 2^30 node evaluations of a 64-lane word (about a
+/// second in a release build). Measured need: the largest enumeration in this crate's tests is a
+/// 9-bit adder (2^3 words); the Ingot-4 block proofs enumerate at most 13 bits. A 12-bit
+/// ripple adder (25 bits, about 10^8 work) fits; a 14-bit one (29 bits, about 1.7 * 10^9) does
+/// not.
+pub const MAX_ENUM_WORK: u64 = 1 << 30;
 /// The most control candidates tried (VER18 7.2).
 pub const MAX_CANDIDATES: usize = 256;
 /// The hard ceiling of `max_ands`.
@@ -100,7 +115,8 @@ pub struct Limits {
     pub max_obs_ports: usize,
     /// At most this many specification classes a `refine` claim witnesses.
     pub max_cases: usize,
-    /// At most this many output ports in a netlist a `refine` claim classifies.
+    /// At most this many output ports, and this many input ports, in a netlist a `refine`
+    /// claim (or its second form) classifies.
     pub max_refine_ports: usize,
     /// At most this many solves in one `refine` or second-form claim (counted before the first).
     pub max_refine_solves: usize,

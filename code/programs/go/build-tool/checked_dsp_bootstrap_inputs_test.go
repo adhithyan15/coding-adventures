@@ -100,7 +100,7 @@ func TestDSPFiltersBootstrapChangesSelectTheirConsumers(t *testing.T) {
 		t.Fatalf("the mutated Windows graph must resolve: %v", err)
 	}
 	if withoutGraph.HasEdge("python/test-bootstrap", "python/dsp-filters") {
-		t.Fatal("removing the Windows-only annotation must remove the bootstrap edge")
+		t.Fatal("removing the Windows-only annotation must remove the direct bootstrap edge")
 	}
 	for _, source := range []struct{ language, path string }{
 		{"python", "code/packages/python/test-bootstrap/src/coding_adventures_test_bootstrap/pbt.py"},
@@ -125,8 +125,12 @@ func TestDSPFiltersBootstrapChangesSelectTheirConsumers(t *testing.T) {
 				t.Fatalf("resolve mutated Windows Python roots: %v", err)
 			}
 			withoutAffected := affectedForGraphWithTriggers(withoutGraph, withoutTriggers, withoutRoots, nil, false)
-			if withoutAffected[consumer] {
-				t.Fatal("Python filters must not be selected after its Windows-only edge is removed")
+			// DSP filters remains a prerequisite of independently selected
+			// dsp-stft and music-analysis; selection closure must retain it.
+			for _, selected := range []string{"python/dsp-stft", "python/music-analysis", "python/dsp-filters"} {
+				if !withoutAffected[selected] {
+					t.Errorf("Windows bootstrap change must retain independently selected %s (affected %v)", selected, withoutAffected)
+				}
 			}
 		}
 	}

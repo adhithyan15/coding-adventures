@@ -15,7 +15,7 @@ These tests exercise the simulator end-to-end:
   9. MOVC table lookup via @A+DPTR
 """
 
-import pytest
+from _harness import raises
 from intel8051_simulator.state import SFR_ACC, SFR_B
 
 from intel8051_gatelevel import Intel8051GateLevelSimulator
@@ -23,7 +23,6 @@ from intel8051_gatelevel import Intel8051GateLevelSimulator
 HALT = 0xA5
 
 
-@pytest.fixture
 def sim():
     return Intel8051GateLevelSimulator()
 
@@ -471,7 +470,7 @@ class TestMiscInstructions:
         assert trace.mnemonic == "HALT"
 
     def test_load_too_large_raises(self, sim):
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             sim.load(bytes(65537))
 
     def test_get_state_after_load(self, sim):

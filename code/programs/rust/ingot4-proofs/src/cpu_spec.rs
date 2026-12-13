@@ -531,5 +531,10 @@ impl CpuParts {
             .observe("phase")
             .ignore_output("dbg")
             .data_input("rom_data")
+            // Every other input is classified: `rst` is the only pin `Rst` reads, and `test`
+            // (the TEST pin a conditional jump samples) is a control input, held by no
+            // assumption, so the claim covers both of its values.
+            .reset_input("rst")
+            .control_input("test")
     }
 }

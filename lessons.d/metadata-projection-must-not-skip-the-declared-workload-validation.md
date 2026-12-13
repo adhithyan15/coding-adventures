@@ -1,3 +1,7 @@
+---
+category: Security boundaries
+---
+
 # Metadata projection must not skip the declared workload validation
 
 A report API can intentionally return only its numerical core while still

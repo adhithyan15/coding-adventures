@@ -109,6 +109,8 @@ var mosaicRepositoryGlobs = []string{
 
 // Declared input path sets, one per predicate in this file. They mirror the
 // predicates exactly (see TestRepositoryInputPathsAgreeWithPredicates).
+const caAssuranceCompileInputPath = "code/specs/data/weakness-registry-v1.json"
+
 var (
 	nativePerlBuildPaths = []string{
 		"code/scripts/check-perl-extension-windows.ps1",
@@ -122,9 +124,32 @@ var (
 		"code/scripts/ct_compare_conformance.py",
 		"code/scripts/tfv.py",
 	}
-	ctCompareCorpusPaths          = []string{"code/specs/fixtures/ct-compare-v1/cases.json"}
-	boardVMProtocolVectorsPath    = "code/fixtures/board-vm/protocol/v1/frames.tsv"
-	boardVMProtocolReferencePath  = "code/fixtures/board-vm/protocol/v1/reference.py"
+	ctCompareCorpusPaths              = []string{"code/specs/fixtures/ct-compare-v1/cases.json"}
+	boardVMProtocolVectorsPath        = "code/fixtures/board-vm/protocol/v1/frames.tsv"
+	boardVMProtocolReferencePath      = "code/fixtures/board-vm/protocol/v1/reference.py"
+	boardVMBluetoothWriteControlPaths = []string{
+		".cargo/config.toml",
+		"code/packages/rust/.cargo/config.toml",
+		"code/packages/rust/Cargo.lock",
+		"code/packages/rust/Cargo.toml",
+		"code/packages/rust/board-vm-bluetooth/BUILD",
+		"code/scripts/board_vm_bluetooth_write_controls.py",
+		"code/scripts/tests/test_board_vm_bluetooth_write_controls.py",
+		"code/scripts/warrant_negctl.py",
+	}
+	// These refusal-only leaf paths are appended to the exported selector path
+	// list, but stay out of the rootless required hash list above. Kiln v1
+	// handles them as an absent empty-tree, present file, or directory tree.
+	boardVMBluetoothOptionalRefusalPaths = []string{
+		".cargo/config",
+		"code/packages/rust/.cargo/config",
+		"rust-toolchain",
+		"rust-toolchain.toml",
+	}
+	boardVMBluetoothWriteControlRoutePaths = append(
+		append([]string(nil), boardVMBluetoothWriteControlPaths...),
+		boardVMBluetoothOptionalRefusalPaths...,
+	)
 	javaBoardVMProtocolInputPaths = []string{
 		"code/specs/BVM12-java-board-vm-protocol-foundation.md",
 		"code/specs/BVM01-board-vm-protocol.md",
@@ -420,7 +445,12 @@ var (
 		"code/scripts/tests/test_trig_reference_dart_fixtures.py",
 	}
 
-	rngCorpusPaths                     = []string{"code/specs/fixtures/rng-v1"}
+	rngCorpusPaths                = []string{"code/specs/fixtures/rng-v1"}
+	networkSimulationFixturePaths = []string{
+		"code/specs/fixtures/network-simulation-v1/schema.json",
+		"code/specs/fixtures/network-simulation-v1/cases.json",
+		"code/specs/fixtures/network-simulation-v1/invalid.json",
+	}
 	fenwickTreeContractPaths           = []string{"code/specs/DT06-fenwick-tree.md", "code/specs/fixtures/fenwick-tree-v1"}
 	dt17HashFunctionsPaths             = []string{"code/specs/DT17-hash-functions.md", "code/specs/DT17b-hash-functions-dart-profile.md", "code/specs/fixtures/hash-functions-v1"}
 	microbenchmarkPairsFixturePath     = "code/specs/fixtures/microbenchmark-pairs-v1.json"
@@ -478,6 +508,10 @@ var (
 		"code/specs/fixed-point.warrant",
 	}...), rustWorkspaceCargoInputs...)
 	fixedPointReporterTreePaths  = append(append([]string{}, fixedPointSourceTreePaths...), fixedPointEvidenceTreePaths...)
+	// caAssuranceCompileInputPaths is the exact registry file compiled into
+	// rust/ca-assurance-report by include_str!. Runtime lane loading is a
+	// separate reader contract and is intentionally not broadened here.
+	caAssuranceCompileInputPaths = []string{caAssuranceCompileInputPath}
 	fixedPointWarrantIRTreePaths = append([]string{}, fixedPointSourceTreePaths...)
 	fixedPointReporterInputs     = append(append([]string{}, fixedPointReporterFileInputs...), fixedPointReporterTreePaths...)
 	fixedPointWarrantIRInputs    = append(append([]string{}, fixedPointWarrantIRFileInputs...), fixedPointWarrantIRTreePaths...)
@@ -985,6 +1019,15 @@ const (
 )
 
 var repositoryInputConsumers = []repositoryInputConsumer{
+	// NETSIM-001: the Python deterministic-link tests read these exact shared
+	// schema and conformance vectors. Keep selection and fallback cache inputs
+	// registered together so fixture-only edits cannot reuse stale results.
+	{
+		name: "python/network-stack", language: "python",
+		inputs:  "the deterministic network simulation schema and vectors",
+		matches: isNetworkSimulationFixture,
+		paths:   networkSimulationFixturePaths,
+	},
 	{
 		name:     "unknown/products",
 		language: "unknown",
@@ -1016,6 +1059,12 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		matches:   isBoardVMProtocolCorpusInput,
 		paths:     boardVMProtocolEvidencePaths,
 		treePaths: boardVMProtocolEvidenceTreePaths,
+	},
+	{
+		name: "rust/board-vm-bluetooth", language: "rust",
+		inputs:  "the native macOS write-waiter mutation controller and shared bounded process supervisor",
+		matches: isBoardVMBluetoothWriteControlInput,
+		paths:   boardVMBluetoothWriteControlRoutePaths,
 	},
 	{
 		name:     "java/board-vm-protocol",
@@ -3017,9 +3066,9 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	{
 		name:      "rust/ca-assurance-report",
 		language:  "rust",
-		inputs:    "the Warrant lane inputs plus fixed-point package evidence consumed by its assurance sandbox",
+		inputs:    "the Warrant lane inputs, fixed-point evidence and compiled weakness registry consumed by its assurance sandbox",
 		matches:   isFixedPointReporterInput,
-		paths:     append(append([]string{}, warrantAssurancePaths...), fixedPointReporterInputs...),
+		paths:     caAssuranceReporterRepositoryInputs(),
 		treePaths: fixedPointReporterTreePaths,
 	},
 	{
@@ -3381,6 +3430,20 @@ func isBoardVMProtocolVectorsInput(changed string) bool {
 	return changed == boardVMProtocolVectorsPath || changed == boardVMProtocolReferencePath
 }
 
+func isBoardVMBluetoothWriteControlInput(changed string) bool {
+	for _, input := range boardVMBluetoothWriteControlPaths {
+		if changed == input {
+			return true
+		}
+	}
+	for _, input := range boardVMBluetoothOptionalRefusalPaths {
+		if changed == input || strings.HasPrefix(changed, input+"/") {
+			return true
+		}
+	}
+	return false
+}
+
 func isBoardVMResponseExchangeInput(changed string) bool {
 	return changed == boardVMResponseExchangesPath
 }
@@ -3480,7 +3543,12 @@ func isGoRV32IBranchDepthInput(changed string) bool {
 
 // repositoryInputsForPackage returns exact repository-relative files that
 // package tests read and that must participate in the fallback cache key.
+// Absence-sensitive BLE refusal paths are intentionally excluded here because
+// their bytes are added by the root-aware BLE hash dispatcher only when present.
 func repositoryInputsForPackage(packageName string) []string {
+	if packageName == "rust/board-vm-bluetooth" {
+		return append([]string(nil), boardVMBluetoothWriteControlPaths...)
+	}
 	if packageName == "python/warrant-oracle" {
 		// Its bounded CRC checker runs Cargo from a temporary mirror, so it must
 		// pass this repository linker configuration explicitly with --config.
@@ -3602,6 +3670,8 @@ func repositoryInputsForPackage(packageName string) []string {
 		return inputs
 	}
 	switch packageName {
+	case "python/network-stack":
+		return networkSimulationFixturePaths
 	case "rust/warrant-grammar":
 		return append([]string(nil), warrantGrammarBoardVMCompatPaths...)
 	case "rust/board-vm-ir":
@@ -3798,9 +3868,25 @@ func isUnderExactInputTree(changed, root string) bool {
 	return changed == root || strings.HasPrefix(changed, root+"/")
 }
 
+func caAssuranceReporterFileInputs() []string {
+	inputs := append([]string{}, warrantAssurancePaths...)
+	inputs = append(inputs, caAssuranceCompileInputPaths...)
+	return append(inputs, fixedPointReporterFileInputs...)
+}
+
+func caAssuranceReporterRepositoryInputs() []string {
+	inputs := caAssuranceReporterFileInputs()
+	return append(inputs, fixedPointReporterTreePaths...)
+}
+
+func isCaAssuranceCompileInput(changed string) bool {
+	return changed == caAssuranceCompileInputPath
+}
+
 func isFixedPointReporterInput(changed string) bool {
 	return isWarrantAssuranceInput(changed) || isFixedPointPackageFile(changed) ||
-		changed == "code/specs/fixed-point.warrant" || isRustWorkspaceCargoInput(changed)
+		changed == "code/specs/fixed-point.warrant" || isRustWorkspaceCargoInput(changed) ||
+		isCaAssuranceCompileInput(changed)
 }
 
 func isFixedPointWarrantIRInput(changed string) bool {
@@ -4415,6 +4501,18 @@ func isLandingPortfolioStats(changed string) bool {
 //	code/specs/rng.md                         → false (prose; the corpus pins behaviour)
 func isRngCorpus(changed string) bool {
 	return strings.HasPrefix(changed, "code/specs/fixtures/rng-v1/")
+}
+
+// isNetworkSimulationFixture selects only the three canonical NETSIM-001
+// fixtures. Keep this file-exact so edits to docs, new fixtures, and adjacent
+// version directories do not silently widen the Python reader relation.
+func isNetworkSimulationFixture(changed string) bool {
+	for _, input := range networkSimulationFixturePaths {
+		if changed == input {
+			return true
+		}
+	}
+	return false
 }
 
 // isFixedPointInput selects only the exact repository-owned inputs consumed by

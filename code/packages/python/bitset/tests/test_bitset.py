@@ -15,9 +15,23 @@ Tests are organized into groups matching the Rust reference implementation:
   - Edge case tests
 """
 
-import pytest
+from __future__ import annotations
+
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import Any
 
 from bitset import Bitset, BitsetError
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
+
+
+@contextmanager
+def _raises(exc_type: type[BaseException]) -> Iterator[None]:
+    try:
+        yield
+    except exc_type:
+        return
+    raise AssertionError(f"expected {exc_type.__name__} to be raised")
 
 
 # =========================================================================
@@ -129,7 +143,7 @@ class TestConstructorFromInteger:
         assert bs.test(5)
 
     def test_from_integer_negative_raises(self) -> None:
-        with pytest.raises(BitsetError):
+        with _raises(BitsetError):
             Bitset.from_integer(-1)
 
     def test_from_integer_very_large(self) -> None:
@@ -184,13 +198,13 @@ class TestConstructorFromBinaryStr:
         assert bs.to_binary_str() == "0001"
 
     def test_from_binary_str_invalid(self) -> None:
-        with pytest.raises(BitsetError):
+        with _raises(BitsetError):
             Bitset.from_binary_str("102")
-        with pytest.raises(BitsetError):
+        with _raises(BitsetError):
             Bitset.from_binary_str("abc")
-        with pytest.raises(BitsetError):
+        with _raises(BitsetError):
             Bitset.from_binary_str("10 01")
-        with pytest.raises(BitsetError):
+        with _raises(BitsetError):
             Bitset.from_binary_str("1.0")
 
     def test_from_binary_str_long(self) -> None:
@@ -906,3 +920,47 @@ class TestEdgeCases:
             s = bs1.to_binary_str()
             bs2 = Bitset.from_binary_str(s)
             assert bs1 == bs2
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _body(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _body
+
+
+def build_suite() -> Suite:
+    """Register all pure-Python bitset tests on a deterministic TAP v14 Suite."""
+    suite = Suite()
+    classes: tuple[type[Any], ...] = (
+        TestConstructorNew,
+        TestConstructorFromInteger,
+        TestConstructorFromBinaryStr,
+        TestSingleBitOps,
+        TestBulkOps,
+        TestOperatorOverloads,
+        TestCountingAndQuery,
+        TestIteration,
+        TestConversions,
+        TestEquality,
+        TestRepr,
+        TestContains,
+        TestEdgeCases,
+    )
+    for test_cls in classes:
+        for name, member in test_cls.__dict__.items():
+            if name.startswith("test_") and callable(member):
+
+                def _call(cls: type[Any] = test_cls, method_name: str = name) -> None:
+                    getattr(cls(), method_name)()
+
+                suite.add(f"{test_cls.__name__}.{name}", _wrap(_call))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

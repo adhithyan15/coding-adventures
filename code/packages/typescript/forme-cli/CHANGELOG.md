@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- `bootstrap.mjs` now builds a local dependency in a development install when
+  one of its `exports` targets points into `./dist/` and it has a `build`
+  script (`exportsBuiltOutput`). Node resolves the `import` condition to the
+  compiled file, so without a build the site's config failed to load in a
+  fresh checkout. `diagram-layout-graph` and `diagram-to-paint`, which the
+  products site reaches through `mermaid-diagram-image`, are the first such
+  dependencies. Frozen installs already built every package.
+
 - Raise the inline content bundle read bound (`--content-inline-fd`) from
   128 MiB to 384 MiB so a base64-encoded site up to the 256 MiB
   `forme-emit-site-fs` cap can be deployed inline.

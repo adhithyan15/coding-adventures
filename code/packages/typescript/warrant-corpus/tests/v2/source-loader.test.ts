@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -19,7 +19,7 @@ function runSource(
   edges: Array<{ parent: string; specifier: string; target: string }>,
   bootstrapText = `const m = await import(process.env.TEST_ENTRY); console.log(m.answer());\n`,
 ): { status: number | null; stdout: string; stderr: string } {
-  const dir = mkdtempSync(join(tmpdir(), "warrant-v2-loader-"));
+  const dir = mkdtempSync(join(realpathSync(tmpdir()), "warrant-v2-loader-"));
   try {
     const source = join(dir, "source");
     const bootstrap = join(dir, "bootstrap.mjs");
@@ -38,7 +38,7 @@ function runSource(
       files: rows,
       edges: edges.map((edge) => ({ parent: new URL(edge.parent, root).href, specifier: edge.specifier, target: edge.target.startsWith("node:") ? edge.target : new URL(edge.target, root).href })),
     };
-    const result = spawnSync(process.execPath, [...FLAGS, loader, bootstrap], {
+    const result = spawnSync(process.execPath, [...FLAGS, pathToFileURL(loader).href, bootstrap], {
       encoding: "utf8",
       env: { ...process.env, WARRANT_V2_SOURCE_MAP: JSON.stringify(map), TEST_ENTRY: entry, TEST_TARGET: new URL("hidden.ts", root).href },
     });
@@ -68,7 +68,7 @@ test("source loader rejects an undeclared in-root edge before importing its targ
 });
 
 test("source loader refuses a mapped file whose bytes drift before evaluation", () => {
-  const dir = mkdtempSync(join(tmpdir(), "warrant-v2-loader-drift-"));
+  const dir = mkdtempSync(join(realpathSync(tmpdir()), "warrant-v2-loader-drift-"));
   try {
     const source = join(dir, "source");
     const bootstrap = join(dir, "bootstrap.mjs");
@@ -81,7 +81,7 @@ test("source loader refuses a mapped file whose bytes drift before evaluation", 
     const root = `${pathToFileURL(source).href}/`;
     const entry = new URL("main.ts", root).href;
     const map = { bootstrap: pathToFileURL(bootstrap).href, root, entry, files: [{ url: entry, sha256: sha("export function answer() { return 0; }\n") }], edges: [] };
-    const result = spawnSync(process.execPath, [...FLAGS, loader, bootstrap], {
+    const result = spawnSync(process.execPath, [...FLAGS, pathToFileURL(loader).href, bootstrap], {
       encoding: "utf8",
       env: { ...process.env, WARRANT_V2_SOURCE_MAP: JSON.stringify(map), TEST_ENTRY: entry, TEST_TARGET: new URL("hidden.ts", root).href },
     });

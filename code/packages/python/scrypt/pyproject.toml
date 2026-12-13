@@ -7,13 +7,7 @@ requires-python = ">=3.11"
 dependencies = ["coding-adventures-hmac", "coding-adventures-sha256", "coding-adventures-pbkdf2"]
 
 [project.optional-dependencies]
-dev = ["pytest", "pytest-cov"]
-
-[tool.pytest.ini_options]
-addopts = "--cov=coding_adventures_scrypt --cov-report=term-missing"
-markers = [
-    "slow: marks tests as slow (deselect with '-m \"not slow\"')",
-]
+dev = []
 
 [build-system]
 requires = ["hatchling"]

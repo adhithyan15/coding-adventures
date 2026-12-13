@@ -836,6 +836,7 @@ export function createSvgVM(): PaintVM<SvgContext> {
  * The output is a complete `<svg>` element with:
  *   - xmlns="http://www.w3.org/2000/svg"
  *   - width and height from scene
+ *   - A matching viewBox and explicit aspect-ratio preservation for CSS sizing
  *   - A <rect> background fill if scene.background is not "transparent"
  *   - A <defs> section (present only if gradients, filters, or clips are used)
  *   - All instruction elements in painter's-algorithm order
@@ -857,7 +858,8 @@ export function renderToSvgString(scene: PaintScene): string {
  * Assemble the final SVG string from the accumulated context.
  *
  * The SVG structure is:
- *   <svg xmlns="..." width="W" height="H">
+ *   <svg xmlns="..." width="W" height="H" viewBox="0 0 W H"
+ *        preserveAspectRatio="xMidYMid meet">
  *     <defs>...</defs>          ← only if defs are non-empty
  *     <rect ... fill="bg"/>     ← background fill (if not transparent)
  *     <element/>                ← instruction elements
@@ -869,10 +871,16 @@ export function assembleSvg(scene: PaintScene, ctx: SvgContext): string {
   // Validate they are finite numbers to prevent NaN/Infinity producing malformed SVG.
   const w = safeNum(scene.width, "scene.width");
   const h = safeNum(scene.height, "scene.height");
+  // The viewport and scene use the same coordinate system. A CSS width change
+  // then scales the entire scene instead of cropping fixed-size coordinates.
+  // SVG forbids negative viewBox dimensions; zero is a valid empty viewport.
+  if (scene.width < 0 || scene.height < 0) {
+    throw new RangeError("SVG scene dimensions must be non-negative");
+  }
 
   const parts: string[] = [];
   parts.push(
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}">`,
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="xMidYMid meet">`,
   );
 
   if (ctx.defs.length > 0) {

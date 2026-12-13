@@ -1,0 +1,1 @@
+- The docs and lessons readers refuse symbolic links (`safe-read.ts`).

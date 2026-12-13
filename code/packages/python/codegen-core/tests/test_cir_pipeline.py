@@ -9,6 +9,9 @@ from __future__ import annotations
 
 from typing import Any
 
+from _harness import register_module_tests
+from coding_adventures_test_bootstrap import Suite, run_main
+
 from codegen_core import CIRInstr, CodegenPipeline, CodegenResult
 from codegen_core.optimizer import cir_optimizer
 from codegen_core.optimizer.cir_optimizer import CIROptimizer
@@ -188,3 +191,14 @@ class TestCodegenPipelineOptimizer:
         # unused should be gone
         dests = [i.dest for i in optimized]
         assert "unused" not in dests
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all cir_pipeline tests into ``suite``."""
+    register_module_tests(suite, "cir_pipeline", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

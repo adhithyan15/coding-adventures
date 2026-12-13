@@ -1,6 +1,27 @@
-import pytest
+from __future__ import annotations
+
+import re
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 from beam_vm_simulator import BeamVMSimulator
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException], *, match: str | None = None
+) -> Iterator[None]:
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and re.search(match, str(exc)) is None:
+            raise AssertionError(
+                f"exception {str(exc)!r} did not match {match!r}"
+            ) from exc
+        return
+    raise AssertionError(f"expected {exc_type.__name__} to be raised")
 
 TAG_U = 0
 TAG_I = 1
@@ -106,7 +127,7 @@ def test_simulate_simple_main_function() -> None:
 
 
 def test_step_without_load_raises() -> None:
-    with pytest.raises(RuntimeError, match="No BEAM module"):
+    with _raises(RuntimeError, match="No BEAM module"):
         BeamVMSimulator().step()
 
 
@@ -114,7 +135,7 @@ def test_step_after_halt_raises() -> None:
     simulator = BeamVMSimulator()
     result = simulator.execute(_build_addition_beam())
     assert result.ok
-    with pytest.raises(RuntimeError, match="halted"):
+    with _raises(RuntimeError, match="halted"):
         simulator.step()
 
 
@@ -238,3 +259,34 @@ def test_call_ext_only_halts_immediately() -> None:
     result = BeamVMSimulator().execute(beam)
     assert result.ok
     assert result.final_state.x_registers[0] == 5
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _body(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _body
+
+
+def build_suite() -> Suite:
+    """Register all BEAM VM simulator tests on a deterministic TAP v14 Suite."""
+    suite = Suite()
+    for fn in (
+        test_simulate_simple_main_function,
+        test_step_without_load_raises,
+        test_step_after_halt_raises,
+        test_max_steps_exceeded_on_infinite_loop,
+        test_call_and_return_to_helper,
+        test_call_only_and_y_register_moves,
+        test_call_ext_only_halts_immediately,
+    ):
+        suite.add(fn.__name__, _wrap(fn))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

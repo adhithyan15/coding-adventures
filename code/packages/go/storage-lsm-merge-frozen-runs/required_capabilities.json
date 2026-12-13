@@ -1,0 +1,7 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "go/storage-lsm-merge-frozen-runs",
+  "capabilities": [],
+  "justification": "The cursor reads immutable in-memory runs through local internal-key and memtable packages."
+}

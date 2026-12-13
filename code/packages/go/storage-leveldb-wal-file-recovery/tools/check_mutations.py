@@ -68,8 +68,16 @@ mutation(
 
 mutation(
     "semantic-refusal-withholds-physical-position",
-    "span, err := storageleveldbwalbatchapply.Apply(&memtable, record.Bytes, limits.MaxOperations, limits.MaxFieldBytes)\n\t\tif err != nil {\n\t\t\treturn Recovered{}, 0, err\n\t\t}",
-    "span, err := storageleveldbwalbatchapply.Apply(&memtable, record.Bytes, limits.MaxOperations, limits.MaxFieldBytes)\n\t\tif err != nil {\n\t\t\treturn Recovered{}, record.Offset, err\n\t\t}",
+    "prepared, err := storageleveldbwalbatchapply.Prepare(record.Bytes, limits.MaxOperations, limits.MaxFieldBytes)\n\t\tif err != nil {\n\t\t\treturn Recovered{}, 0, err\n\t\t}",
+    "prepared, err := storageleveldbwalbatchapply.Prepare(record.Bytes, limits.MaxOperations, limits.MaxFieldBytes)\n\t\tif err != nil {\n\t\t\treturn Recovered{}, record.Offset, err\n\t\t}",
     "TestRecoverReportAndRecordRefusalsReturnZeroAndStopReads",
     "late semantic refusal=",
+)
+
+mutation(
+    "entry-budget-refuses-before-install",
+    "if batchEntries > remainingEntries {",
+    "if false {",
+    "TestRecoverWithEntryLimitRejectsOversizedBatchWithoutPrefix",
+    "oversized batch=",
 )

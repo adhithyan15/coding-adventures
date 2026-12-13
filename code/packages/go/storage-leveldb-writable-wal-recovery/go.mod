@@ -4,11 +4,13 @@ go 1.26
 
 require (
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-held-wal-writer v0.0.0
+	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-log-fragment v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-catalog v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-catalog-recovery v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-file-recovery v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-tail-restore v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-writable-wal-open v0.0.0
+	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-write-batch v0.0.0
 )
 
 require (
@@ -23,7 +25,6 @@ require (
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-length-prefixed v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-log-block-cursor v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-log-durable-append v0.0.0 // indirect
-	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-log-fragment v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-log-read-block v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-log-reassembly v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-log-record-plan v0.0.0 // indirect
@@ -34,7 +35,6 @@ require (
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-sequence-span v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-varint v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-batch-apply v0.0.0 // indirect
-	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-write-batch v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-lsm-internal-key v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-lsm-versioned-memtable v0.0.0 // indirect
 )

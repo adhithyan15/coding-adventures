@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/run_tests.py`).
 - NN49 extends the separate required interchange runner to native C: thirty
   directed pairs, 78 actual children, six native lanes and zero bindings, with
   full baseline/return comparisons through 3002. Exact-head CI/merge pending.

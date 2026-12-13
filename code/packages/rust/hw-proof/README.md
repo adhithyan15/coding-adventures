@@ -43,11 +43,12 @@ let r = Refinement::new(&isa, include_str!("toy.rs"), 2)         // K = 2
         .control(&[3, 4, 5, 9, 10]))                            // every other flop
     .boundary("phase0", &phase_is_0)                            // Boundary: listed one by one
     .inv(&z_is_0).inv(&lat_clear_in_phase_0)                    // Inv: proved by the invariant claim
-    .rst(&rst_input)
+    .rst(&rst_input)                                            // reads reset inputs only
     .observe_memory("addr")                                     // (d) is mandatory for it
     .observe("acc")
     .ignore_output("ph")                                        // every port is classified
-    .data_input("rom");                                         // the cut memory's data pins
+    .data_input("rom")                                          // the cut memory's data pins
+    .reset_input("rst");                                        // the pin(s) Rst reads, one bit each; a TEST pin would be control_input
 
 let jobs = vec![
     Job { claim: Claim::invariant("gate/c/inv", src, &rst).with_conjunct("z_low", &z_is_0)
@@ -59,7 +60,8 @@ let receipt = gen("c", &Limits::default(), &jobs)?;
 
 // A client that needs the ROM address to have been observed asks for it by name:
 let refine_row = receipt.rows.iter().find(|r| r.id == "gate/c/refine").unwrap();
-assert!(refine_row.supports_isa_equivalence(&["addr"]));   // read from the row's iface, not its label
+// ... which input is the memory's data, and which pins are reset (a row under an `Env` is never a basis):
+assert!(refine_row.supports_isa_equivalence(&["addr"], &["rom"], &["rst"]));  // read from the row's iface, not its label
 ```
 
 The refine row is emitted only if the invariant and the second-form reset are in the same job list,
@@ -69,8 +71,43 @@ example: a 2-clock accumulator CPU with an external ROM, a phase flop and an add
 What is checked structurally (each `HW10`, before any solver call): completeness and coverage of
 `abs`; no D bit in the cone of `abs`; causality of `done_k` and `ext` (clocks up to k) and of
 `obs_k` (clocks before k); `Init_A` reads no input; the cone of a memory output port holds no data
-input of the same clock; `Env` and `Rst` read only inputs, `Boundary` and `Inv` only state; every
-output port classified (`observe_memory`, `observe`, `ignore_output`).
+input of the same clock; `Env` and `Rst` read only inputs, and, when a memory port is observed, `Rst`
+reads only declared reset inputs and `Env` no bit of a declared data input (in the refine claim and
+in its second-form reset claim); `Boundary` and `Inv` read only state; every
+output port classified (`observe_memory`, `observe`, `ignore_output`); and, when a memory port is
+observed, every input port classified exactly once (`data_input`, `reset_input` or `control_input`;
+the clock pin is exempt).
+
+`Row::supports_isa_equivalence(required_memory, required_data, required_reset)` is the consumer-side
+contract (VER18 5.6). It is true only for a `refine` row labelled `LABEL_REFINE_OBS` that is consistent,
+did not fold to a constant, observed every name in `required_memory` as a memory port, lists every
+name in `required_data` in its `data=`, has a `reset=` list **exactly equal** to `required_reset`, and
+carries **no `Env`** (an `Env` can pin the very data input the memory-port rule exists to expose).
+**All three lists must be non-empty**: an empty one answers `false`, because only the consumer knows
+which pins are the cut memory's address and data and which are reset, and a row taken at its own word
+could have declared a spare pin. It is per-row: it
+does not resolve citations, so it is meaningful only on rows produced by `gen` or accepted by `check`.
+The engine checks the netlist side only against the data inputs a claim declares, which is why every
+input must be classified. A claim that observes no memory port may declare `control_input`s (they are
+validated) but need not.
+
+**What a passing row means.** For every value of every input other than the named reset pins, at
+every clock (every ROM content, every level of every control pin), with the reset pins where `Rst` is
+false, the netlist refines the machine of the row's `spec`. No claimant-supplied predicate narrows
+those inputs:
+
+| predicate | may read | why it cannot narrow a data input |
+|---|---|---|
+| `Env` | non-data inputs | a data bit in its cone is `HW10` at gen time; and any `Env` at all makes the predicate false |
+| `Rst` | declared reset inputs only | the refinement assumes `NOT Rst`, so `Rst` is an `Env` in disguise (`rst \| rom[3]`, `rst \| test`): any non-reset bit in its cone is `HW10`, in the refine claim and the second form; the reset inputs are in the row (`reset=`) and must equal the consumer's list |
+| `Boundary`, `Inv` | state bits | assumed at the start of an instruction, re-proved at its end (b) and after reset (second form) |
+| `done`, `ext`, `obs`, `step`, `Init_A` | the ROM byte, causally | compared, never assumed; an input with no `done_k` violates (a). They are the specification (`spec` digest) |
+| class predicates | the ROM byte | non-vacuity witnesses only |
+
+The row carries the digest of `Rst` and the names of the inputs it may read; that its cone stays
+within them is enforced by the engine in `gen` and again in `check`, which rebuilds the claim. What
+is left to the consumer is the function: `Rst` may be any satisfiable, falsifiable function of the
+named reset pins (for one one-bit pin: its polarity).
 
 Honest limits of slice 3:
 
@@ -78,7 +115,7 @@ Honest limits of slice 3:
   are witnessed non-vacuous (`HW07` if one is empty) but the miter is not split; the toy design fits
   the default budget (`max_refine_ands` 2^21).
 - A claim with no `observe_memory` port builds and its row carries `LABEL_REFINE_NO_OBS`; it is not a
-  basis for `gate.isa-equivalence` (`Row::supports_isa_equivalence(required)`, which also reads the
+  basis for `gate.isa-equivalence` (`Row::supports_isa_equivalence`, which also reads the
   memory port names from the row's `iface`, so a claim that declared `acc` its memory port and
   ignored the address is not a basis for `addr`; and is false for a row whose obligation folded to a
   constant).
@@ -133,11 +170,15 @@ It depends on `hnl-flat`, `hnl-aig`, `bit-blaster`, `cdcl-sat`, `drat-check` and
    adder with a one-point trojan). A claim written once (`comb`, `step`, `with_env`) is not
    affected.
 
-   **Enumeration has no wall-clock budget.** `enum_bits` (at most 30) bounds the patterns, not
-   the time. Measured here on the ripple adder with a native form (whole `prove`, including the
-   SAT proof and the controls): 17 input bits 17 ms, 21 bits 0.26 s, 23 bits 1.1 s in release
-   (13.8 s in a debug build); the cost doubles with each bit, so a 30-bit block is two minutes
-   or more even for a small design. Lower `enum_bits` to bound the time.
+   **Enumeration has a work budget.** `enum_bits` (at most 30) bounds the patterns, not the
+   time, so one enumeration is also capped at `limits::MAX_ENUM_WORK` = 2^30 units: 64-lane
+   words times (AND nodes + port bits + 1), plus 64 lanes of (port bits + input bits + 8) per word
+   when a native form is cross-checked, about a second in release. A block within
+   `enum_bits` but over the budget is treated as above `enum_bits` (SAT path only; a two-form or
+   native claim is `HW10`), and `enumerate` called directly refuses it (`HW01`). A 12-bit ripple
+   adder (25 bits, about 10^8 units) is enumerated, a 14-bit one (29 bits, about 1.7 * 10^9)
+   is not (`tests/enum_work.rs`). Measured on the ripple adder with a native form (whole
+   `prove`): 17 input bits 17 ms, 21 bits 0.26 s, 23 bits 1.1 s in release (13.8 s debug).
 6. **Sabotage controls** (7): a one-edit mutation of the netlist (or a flipped specification
    group) must come back SAT *and* replay, for the claim and for each compared group. A control
    that comes back UNSAT fails the run (`HW06`). `Env` and `Inv` are rebuilt for every control;
@@ -254,7 +295,7 @@ the chip client's slice-1 rows have none of it and stay byte-identical. `kind` i
 `reset`, `invariant-base`, `invariant-step`, `bmc`, `step-equiv` (a comb-equiv claim cannot be stated under an invariant, so it has no slice 2 kind),
 and, from slice 3, `reset-second-form` and `refine`. The `iface` of the last two is
 `K=<n>,boundary=<h>,bonly=<name>:<h>[+..],inv=<h>,abs=<h>,rst=<h>[,env=<h>],init=<h>,mach=<h>`, and for
-`refine` also `,ext=<h>,done=<h>[,obs=<h>],memory=<names>,optional=<names>,ignored=<names>,data=<names>,mem=<m>`. `iface` is
+`refine` also `,ext=<h>,done=<h>[,obs=<h>],memory=<names>,optional=<names>,ignored=<names>,data=<names>,reset=<names>,mem=<m>`. `iface` is
 `K=<n>[,env=..][,inv=..][,rst=..]` where `inv` is the digest of the **sorted conjunct cone
 digests** and `rst` the cone digest of `Rst`. Example, a `bmc(3)` row (digests shortened):
 
@@ -335,7 +376,7 @@ ordinary name. The price: a word glued to other letters with no separator is a d
 | `cone_digest` | iterative; one hash per cone node, memoised in a table of the cone's size | `max_ands` |
 | `solve_cnf` | `max_conflicts` conflicts | `Limits` (50,000 at most) |
 | `drat-check` | `Limits::default()`: 2^20 variables, 2^32 work | not raisable |
-| `enumerate` | 2^enum_bits patterns, 64 per word | `enum_bits` at most 30 |
+| `enumerate` | 2^enum_bits patterns, 64 per word; words * (ANDs + port bits + 1, + 64 * (port bits + input bits + 8) with a native form) at most 2^30 | `enum_bits` at most 30, `MAX_ENUM_WORK` |
 | `mutate::catalogue` | at most `max_candidates` candidates | `Limits` (256 at most) |
 | `control` | one solve per candidate, then one per compared group | `max_candidates`, group count |
 | `receipt::check_job_list` | one ordered-map insertion per claim id and per planned row id (two per conjunct of an invariant claim) | job list, conjuncts given |

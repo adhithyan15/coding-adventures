@@ -1,3 +1,7 @@
+---
+category: Security boundaries
+---
+
 # Validate projected metadata before dropping it
 
 Some report readers return a core analysis object and intentionally omit

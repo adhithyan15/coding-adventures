@@ -84,6 +84,11 @@ Slice 3 client (#20806, VER18 5.6, 12.4): the whole-CPU step refinement.
 - Security: the success lines of `gen`, `check`, `gen-cpu` and `check-cpu` (`wrote ...`, `... is current`) now escape
   the receipt path with `show`, as the error lines already did, so a newline or an escape sequence in `--receipt`
   cannot forge a report line or drive the terminal (test `a_receipt_path_with_control_characters_is_escaped_in_the_report`).
+- Input classification (hw-proof's security fix for refine claims): the refinement declares `.reset_input("rst")` and
+  `.control_input("test")` next to `.data_input("rom_data")`, with no `Env`. The refine rows' `iface` gains
+  `reset=rst`, so every spec digest changed. The verdicts and CNF hashes are the same. The tests call the
+  three-list `supports_isa_equivalence(memory, data, reset)` and check that another data input, a reset list of
+  `rst` and `test`, or `test` alone is refused.
 - `receipts/cpu.txt`: 12 rows, all `checked`. Refine: 5,173 AND nodes (W = 8) and 5,837 (W = 12), UNSAT with
   DRAT accepted, 4,198 and 4,218 conflicts, about 1 s each, 13 MB. No case split. `gen-cpu` takes about 3.4 s on
   this machine (2.3 s was measured before `reset-all` and `dbg`, on a machine of unknown relative speed; `reset-all` is
@@ -108,6 +113,11 @@ Slice 3 client (#20806, VER18 5.6, 12.4): the whole-CPU step refinement.
   `src/capabilities.rs` whose header carries a status word the words test forbids in sources.
 
 ## 0.4.0
+
+Security review at push (INFO items taken): `stack_mod_native` no longer indexes past the three
+slots on a push at `ptr = 3` (outside the invariant, never compared; it now writes no slot, as the
+bit-vector form does), and `tests/words.rs` accepts a row with `inv` only at rung `tested` (read
+alone). Receipt: only the `spec` source digests of the ten rows citing `stack_inv.rs` changed.
 
 Review fixes (slice 2):
 
@@ -205,6 +215,11 @@ Slice #20802: `step-equiv` claims for the sequential blocks.
   text (crate description, headers, BUILD comment, VER18 14.3) brought up to date.
 
 ## 0.1.0
+
+Security review at push: the `wrote <path>` and `<path> is current` success lines escape the
+receipt path through the same `show()` as every error line (a newline, ESC or bidi override in
+`--receipt` reached stdout raw); a test pins it and fails without the fix. The capability file now
+says that only `..` is refused and absolute paths are the caller's choice.
 
 Review round 1: the sabotage sweep is the whole catalogue (514/372/24, all caught, asserted
 equal to the total); each block's module is the netlist top (`module ingot4_alu`, no wrapper);

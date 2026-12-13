@@ -102,11 +102,11 @@ func TestImportLocalName_NotPresent(t *testing.T) {
 	}
 }
 
-// ── importLine edge cases ─────────────────────────────────────────────────────
+// ── importSpecPosition edge cases ─────────────────────────────────────────────
 
-// TestImportLine_NotFound verifies that importLine returns 0 when the import
-// is not present in the file.
-func TestImportLine_NotFound(t *testing.T) {
+// TestImportSpecPosition_NotFound verifies that a missing import has no AST
+// position, so physical ordering metadata uses the explicit zero-offset case.
+func TestImportSpecPosition_NotFound(t *testing.T) {
 	src := `package foo
 import "fmt"
 `
@@ -115,9 +115,9 @@ import "fmt"
 	if err != nil {
 		t.Fatal(err)
 	}
-	line := importLine(fset, f, "os") // "os" not imported
-	if line != 0 {
-		t.Errorf("expected 0 for missing import, got %d", line)
+	position := importSpecPosition(f, "os") // "os" not imported
+	if position != token.NoPos {
+		t.Errorf("expected token.NoPos for missing import, got %v", position)
 	}
 }
 

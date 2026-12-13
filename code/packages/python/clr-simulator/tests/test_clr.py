@@ -15,10 +15,22 @@ mirrors the instruction categories:
     9. Error cases
 """
 
-import struct
+from __future__ import annotations
 
-import pytest
+import inspect
+import struct
+from collections.abc import Callable, Iterable
+from typing import Any
+
 from clr_bytecode_disassembler import CLRInstruction, CLRMethodBody
+from coding_adventures_test_bootstrap import (
+    PASS,
+    Ctx,
+    HarnessVerdict,
+    Suite,
+    expect,
+    run_main,
+)
 
 from clr_simulator.simulator import (
     CEQ_BYTE,
@@ -33,14 +45,20 @@ from clr_simulator.simulator import (
 )
 
 # ===================================================================
-# Fixtures
+# Test harness helpers
 # ===================================================================
 
 
-@pytest.fixture
-def sim() -> CLRSimulator:
-    """Create a fresh CLR simulator for each test."""
-    return CLRSimulator()
+def _parametrize(
+    arg_name: str, values: Iterable[Any]
+) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
+    cases = list(values)
+
+    def _decorator(fn: Callable[..., Any]) -> Callable[..., Any]:
+        fn._parametrize = (arg_name, cases)  # type: ignore[attr-defined]
+        return fn
+
+    return _decorator
 
 
 # ===================================================================
@@ -56,7 +74,7 @@ class TestLdcI4ShortForms:
     most commonly used constants in real programs.
     """
 
-    @pytest.mark.parametrize("value", range(9))
+    @_parametrize("value", range(9))
     def test_ldc_i4_short_forms(self, sim: CLRSimulator, value: int) -> None:
         """Each ldc.i4.N pushes the corresponding integer N onto the stack."""
         bytecode = assemble_clr(encode_ldc_i4(value), (CLROpcode.RET,))
@@ -215,7 +233,7 @@ class TestLdcI4:
 class TestLocalVariablesShortForms:
     """Test ldloc.0-3 and stloc.0-3 (single-byte local access)."""
 
-    @pytest.mark.parametrize("slot", range(4))
+    @_parametrize("slot", range(4))
     def test_stloc_short_form(self, sim: CLRSimulator, slot: int) -> None:
         """stloc.N stores the top of stack into local variable N."""
         bytecode = assemble_clr(
@@ -227,7 +245,7 @@ class TestLocalVariablesShortForms:
         sim.run()
         assert sim.locals[slot] == 42
 
-    @pytest.mark.parametrize("slot", range(4))
+    @_parametrize("slot", range(4))
     def test_ldloc_short_form(self, sim: CLRSimulator, slot: int) -> None:
         """ldloc.N pushes the value of local variable N onto the stack."""
         bytecode = assemble_clr(
@@ -394,8 +412,7 @@ class TestArithmetic:
             (CLROpcode.RET,),
         )
         sim.load(bytecode)
-        with pytest.raises(ZeroDivisionError, match="DivideByZeroException"):
-            sim.run()
+        expect(sim.run).to_raise(ZeroDivisionError, "DivideByZeroException")
 
     def test_div_negative_truncation(self, sim: CLRSimulator) -> None:
         """Division truncates toward zero (C-style), not toward negative infinity."""
@@ -1021,40 +1038,34 @@ class TestErrorCases:
         bytecode = assemble_clr((CLROpcode.RET,))
         sim.load(bytecode)
         sim.run()
-        with pytest.raises(RuntimeError, match="halted"):
-            sim.step()
+        expect(sim.step).to_raise(RuntimeError, "halted")
 
     def test_unknown_opcode(self, sim: CLRSimulator) -> None:
         """Unknown opcodes raise ValueError."""
         sim.load(bytes([0xFF]))  # Not a valid opcode
-        with pytest.raises(ValueError, match="Unknown CLR opcode"):
-            sim.step()
+        expect(sim.step).to_raise(ValueError, "Unknown CLR opcode")
 
     def test_unknown_two_byte_opcode(self, sim: CLRSimulator) -> None:
         """Unknown two-byte opcodes raise ValueError."""
         sim.load(bytes([0xFE, 0xFF]))
-        with pytest.raises(ValueError, match="Unknown two-byte opcode"):
-            sim.step()
+        expect(sim.step).to_raise(ValueError, "Unknown two-byte opcode")
 
     def test_pc_beyond_bytecode(self, sim: CLRSimulator) -> None:
         """PC beyond bytecode length raises RuntimeError."""
         sim.load(b"")
-        with pytest.raises(RuntimeError, match="beyond the end"):
-            sim.step()
+        expect(sim.step).to_raise(RuntimeError, "beyond the end")
 
     def test_ldloc_uninitialized(self, sim: CLRSimulator) -> None:
         """Loading an uninitialized local raises RuntimeError."""
         bytecode = assemble_clr(encode_ldloc(0), (CLROpcode.RET,))
         sim.load(bytecode)
-        with pytest.raises(RuntimeError, match="uninitialized"):
-            sim.step()
+        expect(sim.step).to_raise(RuntimeError, "uninitialized")
 
     def test_ldloc_s_uninitialized(self, sim: CLRSimulator) -> None:
         """Loading an uninitialized local via ldloc.s raises RuntimeError."""
         bytecode = assemble_clr(encode_ldloc(10), (CLROpcode.RET,))
         sim.load(bytecode)
-        with pytest.raises(RuntimeError, match="uninitialized"):
-            sim.step()
+        expect(sim.step).to_raise(RuntimeError, "uninitialized")
 
     def test_load_resets_state(self, sim: CLRSimulator) -> None:
         """Loading a new program resets all state."""
@@ -1080,8 +1091,7 @@ class TestErrorCases:
     def test_incomplete_two_byte_opcode(self, sim: CLRSimulator) -> None:
         """Incomplete two-byte opcode (just 0xFE at end) raises ValueError."""
         sim.load(bytes([0xFE]))
-        with pytest.raises(ValueError, match="Incomplete two-byte opcode"):
-            sim.step()
+        expect(sim.step).to_raise(ValueError, "Incomplete two-byte opcode")
 
     def test_brfalse_with_null(self, sim: CLRSimulator) -> None:
         """brfalse.s treats null as false (0) and branches."""
@@ -1260,3 +1270,64 @@ def test_execute_disassembled_method_body_with_host_call() -> None:
 
     assert host.messages == ["Hello, world!"]
     assert [trace.opcode for trace in traces] == ["ldstr", "call", "ret"]
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all clr-simulator tests into ``suite``."""
+    for name, obj in list(globals().items()):
+        if name.startswith("test_") and callable(obj):
+            suite.add(f"clr/{name}", _wrap(obj))
+        elif name.startswith("Test") and isinstance(obj, type):
+            for method_name, method in list(obj.__dict__.items()):
+                if not (method_name.startswith("test_") and callable(method)):
+                    continue
+                params = getattr(method, "_parametrize", None)
+                sig = inspect.signature(method)
+                needs_sim = "sim" in sig.parameters
+                if params is not None:
+                    arg_name, values = params
+                    for val in values:
+                        def _run_param(
+                            cls: type[Any] = obj,
+                            mname: str = method_name,
+                            use_sim: bool = needs_sim,
+                            aname: str = arg_name,
+                            aval: Any = val,
+                        ) -> None:
+                            inst = cls()
+                            kwargs: dict[str, Any] = {aname: aval}
+                            if use_sim:
+                                kwargs["sim"] = CLRSimulator()
+                            getattr(inst, mname)(**kwargs)
+
+                        suite.add(f"clr/{name}.{method_name}_{val}", _wrap(_run_param))
+                else:
+                    def _run_plain(
+                        cls: type[Any] = obj,
+                        mname: str = method_name,
+                        use_sim: bool = needs_sim,
+                    ) -> None:
+                        inst = cls()
+                        if use_sim:
+                            getattr(inst, mname)(CLRSimulator())
+                        else:
+                            getattr(inst, mname)()
+
+                    suite.add(f"clr/{name}.{method_name}", _wrap(_run_plain))
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

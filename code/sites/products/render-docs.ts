@@ -30,6 +30,8 @@ import { slugify } from "@coding-adventures/forme-doc-heading-anchors";
 import { GENERATORS, type GeneratedPage, type RepoIo, type SiteInventory } from "./docs-generators.ts";
 import { githubUrl, prepareBlocks, renderBlocks, type LinkContext, type PageHeading, type PreparedPart } from "./docs-markdown.ts";
 import type { DocEntry } from "./docs-model.ts";
+import type { DiagramProvider } from "@coding-adventures/mermaid-diagram-image";
+import { createSiteDiagrams, diagramAssetRoutes } from "./diagrams.ts";
 import type { ProductModel } from "./model.ts";
 import { BASE, SITE_ORIGIN, attr, document, html } from "./site-shell.ts";
 
@@ -45,6 +47,17 @@ export interface DocsPage {
 /** The URL path (without `index.html`) of a product's docs home or one of its pages. */
 export function docsHref(product: string, slug: string | null): string {
   return `${BASE}/products/${product}/docs/${slug === null ? "" : `${slug}/`}`;
+}
+
+/**
+ * Routes of the diagram images the docs pages publish (MD05).  Rendering is the only
+ * way to know them (a route is the hash of the drawn SVG), so this renders the docs
+ * once; the build verifier and the route tests use it to state the expected route set.
+ */
+export function diagramRoutes(models: readonly ProductModel[], io: RepoIo): string[] {
+  const diagrams = createSiteDiagrams(io);
+  renderDocs(models, io, { routes: [], docs: [] }, "", diagrams);
+  return diagramAssetRoutes(diagrams);
 }
 
 /** The route of a docs page, as the router/emitter names it. */
@@ -78,7 +91,7 @@ interface PreparedPage {
  * Render the docs sites of every product that has a `docs` list.  `io` reads
  * the repository; `inventory` is what the generators may say about this site.
  */
-export function renderDocs(models: readonly ProductModel[], io: RepoIo, inventory: SiteInventory, css: string): DocsPage[] {
+export function renderDocs(models: readonly ProductModel[], io: RepoIo, inventory: SiteInventory, css: string, diagrams?: DiagramProvider): DocsPage[] {
   // Phase 1: prepare every page.
   const prepared = new Map<string, PreparedPage>();
   for (const product of models) {
@@ -130,7 +143,7 @@ export function renderDocs(models: readonly ProductModel[], io: RepoIo, inventor
     pages.push(renderIndex(product, css));
     product.docs.forEach((entry, index) => {
       const page = prepared.get(`${product.slug}/${entry.slug}`)!;
-      pages.push(renderPage(page, index, byPath, css));
+      pages.push(renderPage(page, index, byPath, css, diagrams));
     });
   }
   return pages;
@@ -183,7 +196,7 @@ function renderIndex(product: ProductModel, css: string): DocsPage {
   };
 }
 
-function renderPage(page: PreparedPage, index: number, byPath: LinkContext["pages"], css: string): DocsPage {
+function renderPage(page: PreparedPage, index: number, byPath: LinkContext["pages"], css: string, diagrams: DiagramProvider | undefined): DocsPage {
   const { product, entry } = page;
   const toc = page.headings.filter(h => h.level <= 3);
   const tocHtml = toc.length < 2 ? "" : `<nav class="doc-toc" aria-label="On this page"><p class="doc-toc-title">On this page</p><ol>${toc.map(h =>
@@ -193,8 +206,8 @@ function renderPage(page: PreparedPage, index: number, byPath: LinkContext["page
   if (page.generated !== null) {
     content = page.generated.html;
   } else {
-    content = page.parts.map(part => {
-      const context: LinkContext = { sourcePath: part.part.path, pages: byPath };
+    content = page.parts.map((part, partIndex) => {
+      const context: LinkContext = { sourcePath: part.part.path, pages: byPath, diagrams, idPrefix: `p${partIndex}` };
       const lead = part.part.heading === null ? "" : (() => {
         const heading = page.headings.find(h => h.level === 2 && h.text === part.part.heading)!;
         return `<h2 id="${attr(heading.id)}">${html(heading.text)} <a class="anchor" href="#${attr(heading.id)}" aria-label="Link to this section">#</a></h2>`;

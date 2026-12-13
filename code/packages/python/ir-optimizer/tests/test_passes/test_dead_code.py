@@ -16,8 +16,6 @@ We test:
 
 from __future__ import annotations
 
-import pytest
-
 from compiler_ir import IDGenerator, IrImmediate, IrInstruction, IrLabel, IrProgram, IrRegister
 from compiler_ir.opcodes import IrOp
 from ir_optimizer.passes import DeadCodeEliminator

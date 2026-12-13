@@ -1,5 +1,16 @@
 # Changelog — codegen-core (Rust)
 
+## [0.2.0] — 2026-12-09
+
+### Removed (breaking)
+
+- `IrProgramOptimizer` (and `codegen_core::optimizer::IrProgramOptimizer`),
+  the `Optimizer<IrProgram>` wrapper over `ir_optimizer::IrOptimizer`.
+- Dependencies on `compiler-ir` and `ir-optimizer`. The generic
+  `Optimizer<IR>` trait, `CIROptimizer` adapter and pipeline are unchanged.
+
+Part of LANG106 phase 1 (retire the compiler-IR route).
+
 ## [0.1.0] — 2026-04-28
 
 ### Added

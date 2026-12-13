@@ -96,6 +96,7 @@ func TestWarrantCorpusV2FixtureSelectsGeneratorAndOracle(t *testing.T) {
 		{Name: "rust/warrant-corpus-gen", Language: "rust"},
 		{Name: "python/warrant-oracle", Language: "python"},
 		{Name: "rust/warrant-grammar", Language: "rust"},
+		{Name: "rust/board-vm-bluetooth", Language: "rust"},
 		{Name: "rust/board-vm-client", Language: "rust"},
 		{Name: "rust/vos-pool-any", Language: "rust"},
 		{Name: "rust/vos-pool-bitmap", Language: "rust"},
@@ -405,6 +406,7 @@ func TestWarrantCorpusV2FixtureSelectsGeneratorAndOracle(t *testing.T) {
 	wantCRCConsumers := map[string]bool{
 		"python/warrant-oracle":      true,
 		"rust/warrant-grammar":       true,
+		"rust/board-vm-bluetooth":    true,
 		"rust/board-vm-protocol":     true,
 		"rust/board-vm-ir":           true,
 		"rust/board-vm-client":       true,
@@ -423,6 +425,7 @@ func TestWarrantCorpusV2FixtureSelectsGeneratorAndOracle(t *testing.T) {
 	}
 	wantRustSupervisor := map[string]bool{
 		"rust/warrant-grammar":     true,
+		"rust/board-vm-bluetooth":  true,
 		"rust/board-vm-protocol":   true,
 		"rust/board-vm-ir":         true,
 		"rust/board-vm-client":     true,

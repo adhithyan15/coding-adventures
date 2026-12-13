@@ -8,7 +8,6 @@ This is where we prove that McCarthy's 1960 Lisp actually runs.
 
 from __future__ import annotations
 
-import pytest
 from lisp_compiler import run_lisp
 from lisp_vm import NIL
 

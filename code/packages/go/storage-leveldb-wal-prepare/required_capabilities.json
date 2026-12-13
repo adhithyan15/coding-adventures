@@ -1,0 +1,20 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "go/storage-leveldb-wal-prepare",
+  "capabilities": [
+    {
+      "category": "fs",
+      "action": "create",
+      "target": "one canonical successor WAL basename in the caller-provided LevelDB directory",
+      "justification": "The caller-supplied Directory callback exclusively creates only the canonical next WAL name composed by the rotation planner."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "the created WAL file and its caller-provided directory metadata",
+      "justification": "The caller-supplied callbacks sync the new WAL file and then its containing directory."
+    }
+  ],
+  "justification": "Preparation delegates a single exclusive WAL create and its ordered durability syncs through a caller-held directory interface; it does not accept caller-selected paths."
+}

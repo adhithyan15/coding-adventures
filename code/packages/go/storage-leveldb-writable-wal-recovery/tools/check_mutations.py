@@ -12,7 +12,12 @@ GO = os.environ.get("GO", "go")
 
 mutations = [
     ("newest-log-selection", 'activeLog := logs[len(logs)-1]', 'activeLog := logs[0]', "TestRecoverReplaysPrefixAndOpensNewestOnce", 'opened "000001.log"'),
-    ("restore-failure-close", '\t\t_ = active.Close()\n', '\t\t_ = error(nil)\n', "TestRecoverRefusesBeforeIOAndCleansRestoreFailure", "closes=0"),
+    ("restore-failure-close", 'if err != nil {\n\t\t_ = active.Close()\n\t\treturn Recovered{}, receipt, err\n\t}', 'if err != nil {\n\t\treturn Recovered{}, receipt, err\n\t}', "TestRecoverRefusesBeforeIOAndCleansRestoreFailure", "closes=0"),
+    ("selected-file-count-precedes-prefix-open", 'if budget != nil && uint64(len(logs)) > budget.MaxSelectedFiles {', 'if false {', "TestRecoverWithBudgetPreflightOrderAndNoOpen", "selected count preflight"),
+    ("active-file-size-refuses-before-read", 'if size > budget.MaxFileBytes {', 'if false {', "TestRecoverWithBudgetActiveFileLimitRefusesBeforeRead", "active byte refusal"),
+    ("cumulative-size-uses-prefix-held-stat-accounting", 'if size > budget.MaxTotalBytes-prefixUsage.DescriptorBytes {', 'if false {', "TestRecoverWithBudgetCumulativeBytesUsePrefixUsage", "cumulative byte refusal"),
+    ("active-run-gets-exact-remaining-entry-budget", 'remainingEntries := budget.MaxRetainedEntries - prefixUsage.RetainedEntries', 'remainingEntries := budget.MaxRetainedEntries', "TestRecoverWithBudgetThreadsRemainingEntriesIntoActiveRestore", "remaining-entry refusal"),
+    ("active-run-gets-per-file-operation-budget", 'MaxOperationsPerFile: budget.MaxOperationsPerFile,', 'MaxOperationsPerFile: uint64(limits.MaxOperations),', "TestRecoverWithBudgetActiveOperationLimitRefusesBeforeMutation", "active operation refusal"),
 ]
 
 def run(test, overlay):

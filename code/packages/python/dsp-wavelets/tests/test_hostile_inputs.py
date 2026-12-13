@@ -13,7 +13,7 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
-import pytest
+from _harness import raises
 
 from dsp_wavelets import (
     MAX_SAMPLES,
@@ -38,106 +38,106 @@ from dsp_wavelets import (
 
 
 def test_empty_inputs_rejected() -> None:
-    with pytest.raises(EmptySignalError):
+    with raises(EmptySignalError):
         dwt([])
-    with pytest.raises(EmptySignalError):
+    with raises(EmptySignalError):
         idwt([], [1.0])
-    with pytest.raises(EmptySignalError):
+    with raises(EmptySignalError):
         idwt([1.0], [])
-    with pytest.raises(EmptySignalError):
+    with raises(EmptySignalError):
         dwt_1d([])
-    with pytest.raises(EmptySignalError):
+    with raises(EmptySignalError):
         idwt_1d([], output_length=4)
-    with pytest.raises(EmptySignalError):
+    with raises(EmptySignalError):
         dwt_2d([], 1, 1)
-    with pytest.raises(EmptySignalError):
+    with raises(EmptySignalError):
         idwt_2d([], 1, 1)
-    with pytest.raises(EmptySignalError):
+    with raises(EmptySignalError):
         wavedec([])
-    with pytest.raises(EmptySignalError):
+    with raises(EmptySignalError):
         swt([])
-    with pytest.raises(EmptySignalError):
+    with raises(EmptySignalError):
         iswt([])
-    with pytest.raises(EmptySignalError):
+    with raises(EmptySignalError):
         iswt([([], [])])
-    with pytest.raises(EmptySignalError):
+    with raises(EmptySignalError):
         cwt([], [1.0])
 
 
 def test_invalid_parameters_rejected() -> None:
     # Invalid levels
-    with pytest.raises(InvalidParamError, match="levels must be > 0"):
+    with raises(InvalidParamError, match="levels must be > 0"):
         dwt_1d([1.0] * 8, levels=0)
-    with pytest.raises(InvalidParamError, match="exceeds MAX_WAVELET_LEVELS"):
+    with raises(InvalidParamError, match="exceeds MAX_WAVELET_LEVELS"):
         dwt_1d([1.0] * 8, levels=MAX_WAVELET_LEVELS + 1)
-    with pytest.raises(InvalidParamError, match="level must be > 0"):
+    with raises(InvalidParamError, match="level must be > 0"):
         wavedec([1.0] * 8, level=0)
-    with pytest.raises(InvalidParamError, match="exceeds MAX_WAVELET_LEVELS"):
+    with raises(InvalidParamError, match="exceeds MAX_WAVELET_LEVELS"):
         wavedec([1.0] * 8, level=MAX_WAVELET_LEVELS + 1)
-    with pytest.raises(InvalidParamError, match="level must be > 0"):
+    with raises(InvalidParamError, match="level must be > 0"):
         swt([1.0] * 8, level=0)
-    with pytest.raises(InvalidParamError, match="exceeds MAX_WAVELET_LEVELS"):
+    with raises(InvalidParamError, match="exceeds MAX_WAVELET_LEVELS"):
         swt([1.0] * 8, level=MAX_WAVELET_LEVELS + 1)
-    with pytest.raises(InvalidParamError, match="exceeds MAX_WAVELET_LEVELS"):
+    with raises(InvalidParamError, match="exceeds MAX_WAVELET_LEVELS"):
         iswt([([1.0], [1.0])] * (MAX_WAVELET_LEVELS + 1))
-    with pytest.raises(InvalidParamError, match="exceeds MAX_WAVELET_LEVELS"):
+    with raises(InvalidParamError, match="exceeds MAX_WAVELET_LEVELS"):
         waverec([[1.0]] * (MAX_WAVELET_LEVELS + 2))
 
     # 2D invalid dims
-    with pytest.raises(InvalidParamError, match="dimensions must be > 0"):
+    with raises(InvalidParamError, match="dimensions must be > 0"):
         dwt_2d([1.0], 0, 1)
-    with pytest.raises(InvalidParamError, match="dimensions must be > 0"):
+    with raises(InvalidParamError, match="dimensions must be > 0"):
         dwt_2d([1.0], 1, 0)
-    with pytest.raises(InvalidParamError, match="size mismatch"):
+    with raises(InvalidParamError, match="size mismatch"):
         dwt_2d([1.0, 2.0], 2, 2)  # 2 elements instead of 4
 
     # IDWT invalid params
-    with pytest.raises(InvalidCoefficientsError, match="equal lengths"):
+    with raises(InvalidCoefficientsError, match="equal lengths"):
         idwt([1.0, 2.0], [1.0])
-    with pytest.raises(InvalidParamError, match="target_len"):
+    with raises(InvalidParamError, match="target_len"):
         idwt([1.0], [1.0], target_len=0)
-    with pytest.raises(InvalidParamError, match="output_length"):
+    with raises(InvalidParamError, match="output_length"):
         idwt_1d([1.0, 2.0], output_length=0)
 
 
 def test_signal_too_short_rejected() -> None:
-    with pytest.raises(SignalTooShortError):
+    with raises(SignalTooShortError):
         dwt_1d([1.0, 2.0], levels=3)  # len 2 too short for level 3 (min 4)
-    with pytest.raises(SignalTooShortError):
+    with raises(SignalTooShortError):
         wavedec([1.0, 2.0], level=3)
 
 
 def test_cwe20_nan_and_inf_fail_closed() -> None:
     for bad in [float("nan"), float("inf"), float("-inf")]:
-        with pytest.raises(InvalidParamError, match="non-finite"):
+        with raises(InvalidParamError, match="non-finite"):
             dwt([1.0, bad])
-        with pytest.raises(InvalidCoefficientsError, match="non-finite"):
+        with raises(InvalidCoefficientsError, match="non-finite"):
             idwt([1.0, bad], [1.0, 1.0])
-        with pytest.raises(InvalidCoefficientsError, match="non-finite"):
+        with raises(InvalidCoefficientsError, match="non-finite"):
             idwt([1.0, 1.0], [1.0, bad])
-        with pytest.raises(InvalidParamError, match="non-finite"):
+        with raises(InvalidParamError, match="non-finite"):
             dwt_1d([1.0, bad, 2.0, 3.0])
-        with pytest.raises(InvalidCoefficientsError, match="non-finite"):
+        with raises(InvalidCoefficientsError, match="non-finite"):
             idwt_1d([1.0, bad], output_length=2)
-        with pytest.raises(InvalidParamError, match="non-finite"):
+        with raises(InvalidParamError, match="non-finite"):
             dwt_2d([1.0, bad, 0.0, 0.0], 2, 2)
-        with pytest.raises(InvalidCoefficientsError, match="non-finite"):
+        with raises(InvalidCoefficientsError, match="non-finite"):
             idwt_2d([1.0, bad, 0.0, 0.0], 2, 2)
-        with pytest.raises(InvalidParamError, match="non-finite"):
+        with raises(InvalidParamError, match="non-finite"):
             wavedec([1.0, bad, 2.0, 3.0])
-        with pytest.raises(InvalidCoefficientsError, match="non-finite"):
+        with raises(InvalidCoefficientsError, match="non-finite"):
             waverec([[1.0, bad], [1.0, 1.0]])
-        with pytest.raises(InvalidParamError, match="non-finite"):
+        with raises(InvalidParamError, match="non-finite"):
             swt([1.0, bad, 2.0, 3.0])
-        with pytest.raises(InvalidCoefficientsError, match="non-finite"):
+        with raises(InvalidCoefficientsError, match="non-finite"):
             iswt([([1.0, bad], [1.0, 1.0])])
-        with pytest.raises(InvalidCoefficientsError, match="non-finite"):
+        with raises(InvalidCoefficientsError, match="non-finite"):
             iswt([([1.0, 1.0], [1.0, 1.0]), ([1.0, bad], [1.0, 1.0])])
-        with pytest.raises(InvalidCoefficientsError, match="non-finite"):
+        with raises(InvalidCoefficientsError, match="non-finite"):
             iswt([([1.0, 1.0], [1.0, 1.0]), ([1.0, 1.0], [1.0, bad])])
-        with pytest.raises(InvalidParamError, match="non-finite"):
+        with raises(InvalidParamError, match="non-finite"):
             cwt([1.0, bad], [1.0])
-        with pytest.raises(InvalidParamError, match="positive and finite"):
+        with raises(InvalidParamError, match="positive and finite"):
             cwt([1.0, 1.0], [bad])
 
 
@@ -151,27 +151,27 @@ def test_cwe400_bounds_rejection() -> None:
             return self._size
 
     huge = FakeHugeSequence(MAX_SAMPLES + 1)
-    with pytest.raises(InvalidParamError, match="exceeds MAX_SAMPLES"):
+    with raises(InvalidParamError, match="exceeds MAX_SAMPLES"):
         dwt(huge)
-    with pytest.raises(InvalidParamError, match="exceeds MAX_SAMPLES"):
+    with raises(InvalidParamError, match="exceeds MAX_SAMPLES"):
         idwt([1.0], [1.0], target_len=MAX_SAMPLES + 1)
-    with pytest.raises(InvalidParamError, match="exceeds MAX_SAMPLES"):
+    with raises(InvalidParamError, match="exceeds MAX_SAMPLES"):
         dwt_1d(huge)
-    with pytest.raises(InvalidParamError, match="exceeds MAX_SAMPLES"):
+    with raises(InvalidParamError, match="exceeds MAX_SAMPLES"):
         dwt_2d(huge, 1, MAX_SAMPLES + 1)
-    with pytest.raises(InvalidParamError, match="exceeds MAX_SAMPLES"):
+    with raises(InvalidParamError, match="exceeds MAX_SAMPLES"):
         wavedec(huge)
-    with pytest.raises(InvalidParamError, match="exceeds MAX_SAMPLES"):
+    with raises(InvalidParamError, match="exceeds MAX_SAMPLES"):
         swt(huge)
-    with pytest.raises(InvalidParamError, match="exceeds MAX_SAMPLES"):
+    with raises(InvalidParamError, match="exceeds MAX_SAMPLES"):
         iswt([(huge, huge)])
-    with pytest.raises(InvalidParamError, match="exceeds MAX_SAMPLES"):
+    with raises(InvalidParamError, match="exceeds MAX_SAMPLES"):
         waverec([huge, [1.0]])
-    with pytest.raises(InvalidParamError, match="exceeds MAX_SAMPLES"):
+    with raises(InvalidParamError, match="exceeds MAX_SAMPLES"):
         cwt(huge, [1.0])
 
     huge_scales = FakeHugeSequence(MAX_SCALES + 1)
-    with pytest.raises(InvalidParamError, match="exceeds MAX_SCALES"):
+    with raises(InvalidParamError, match="exceeds MAX_SCALES"):
         cwt([1.0], huge_scales)
 
 

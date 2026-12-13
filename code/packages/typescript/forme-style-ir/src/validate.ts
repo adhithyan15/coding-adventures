@@ -651,6 +651,15 @@ function validatePropertyValue(
     case "display":
       checkEnum(value, ["block", "inline", "inline-block", "none"], kind, path, errors);
       return;
+    case "overflow-x":
+      checkEnum(value, ["visible", "auto"], kind, path, errors);
+      return;
+    case "overflow-wrap":
+      checkEnum(value, ["normal", "anywhere"], kind, path, errors);
+      return;
+    case "margin-inline":
+      checkEnum(value, ["auto", "zero"], kind, path, errors);
+      return;
 
     // FontStack | TokenRef
     case "font-family":

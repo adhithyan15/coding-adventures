@@ -17,3 +17,15 @@ precede the declared file size when replay quietly stops at a torn tail. Empty
 valid batches count as complete physical records but do not advance the
 sequence high-water. Any error returns a zero `Recovered` and zero end; this
 read-only API does not truncate or sync the source.
+
+`RecoverWithEntryLimit` and `RecoverForAppendWithEntryLimit` add a per-file
+budget charged by the number of operations in each fully validated WriteBatch.
+This is a conservative upper bound on retained entries because repeated keys
+may collapse in the memtable. A zero budget accepts an empty file or empty
+batches and refuses the first nonempty batch. The refusal returns no recovered
+prefix, and record plus WriteBatch validation errors keep precedence over the
+budget check. Existing recovery functions remain unbounded by this new budget.
+The result does not expose its charged-operation total. A future aggregate
+catalog can count actual retained entries across admitted files, or expose and
+propagate charged-operation totals if it promises a stronger cross-file
+operation budget.

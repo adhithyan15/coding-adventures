@@ -368,12 +368,12 @@ function measureNode(node: LayoutNode, maxWidth: number, measurer: TextMeasurer)
     return { w: r.width, h: r.height };
   }
   if (node.content !== null && node.content.kind === "image") {
-    const w = node.width.kind === "fixed" ? node.width.value : maxWidth;
+    const w = node.width !== null && node.width.kind === "fixed" ? node.width.value : maxWidth;
     return { w, h: w };
   }
   // Container: use its fixed size if known, else a nominal width
-  const w = node.width.kind === "fixed" ? node.width.value : maxWidth;
-  const h = node.height.kind === "fixed" ? node.height.value : 0;
+  const w = node.width !== null && node.width.kind === "fixed" ? node.width.value : maxWidth;
+  const h = node.height !== null && node.height.kind === "fixed" ? node.height.value : 0;
   return { w, h };
 }
 
@@ -535,7 +535,7 @@ export function layout_grid(
   // ── Resolve container width ───────────────────────────────────────────────
   const constrainedW = constraints.maxWidth ?? 0;
   let containerWidth: number;
-  if (container.width.kind === "fixed") {
+  if (container.width !== null && container.width.kind === "fixed") {
     containerWidth = container.width.value;
   } else {
     containerWidth = constrainedW;
@@ -584,7 +584,7 @@ export function layout_grid(
 
   // For rows: available height is either fixed or unconstrained
   const constrainedH = constraints.maxHeight;
-  const innerHeight = container.height.kind === "fixed"
+  const innerHeight = container.height !== null && container.height.kind === "fixed"
     ? container.height.value - padding.top - padding.bottom
     : (constrainedH !== undefined ? constrainedH - padding.top - padding.bottom : 0);
 
@@ -658,7 +658,7 @@ export function layout_grid(
   // ── Step 7: Return container PositionedNode ───────────────────────────────
 
   const containerHeight =
-    container.height.kind === "fixed"
+    container.height !== null && container.height.kind === "fixed"
       ? container.height.value
       : totalRowSize + padding.top + padding.bottom;
 

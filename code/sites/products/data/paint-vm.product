@@ -1,0 +1,140 @@
+{
+  "slug": "paint-vm",
+  "name": "Paint VM",
+  "line": "Interfaces & Apps",
+  "status": "Prototype",
+  "evidence": [
+    {
+      "badge": "Tested",
+      "path": "code/packages/typescript/paint-vm-svg",
+      "note": "the TypeScript dispatch-table VM (paint-vm, 45 tests) and its SVG backend (93 tests) pass"
+    },
+    {
+      "badge": "Tested",
+      "path": "code/packages/rust/paint-vm-runtime",
+      "note": "the shared Rust contract (PaintRenderer, backend descriptor, capability set, scene-requirement analysis and backend selection) has 4 passing tests and no README"
+    },
+    {
+      "badge": "Cross-backend",
+      "path": "code/packages/rust/paint-vm-cairo",
+      "note": "Rust pixel backends implement the same PaintRenderer trait and declare their own maturity tier in code: Cairo, Skia and WGPU are Tier 1, Direct2D and GDI are Tier 2 (Windows only), Vulkan, OpenGL, Mesa and OpenCL are Tier 0 scaffolds"
+    },
+    {
+      "badge": "Cross-language",
+      "path": "code/packages/python/paint-instructions",
+      "note": "the paint-instructions IR exists in 11 languages (C#, Dart, F#, Go, Haskell, Java, Kotlin, Perl, Python, Rust, TypeScript), and a text-mode backend, paint-vm-ascii, in the same 11"
+    },
+    {
+      "badge": "Planned",
+      "path": "code/specs/P2D09-paint-vm-backend-convergence.md",
+      "note": "the convergence contract (any backend that satisfies a scene's requirements is interchangeable, proven by one shared fixture suite) is a specification; its own gap table lists the cross-backend golden suite as still to build"
+    }
+  ],
+  "pitch": "One list of drawing instructions, many renderers: producers emit a paint scene and the VM picks a backend that can draw it faithfully.",
+  "why": "A barcode, a Mermaid diagram, an HTML page, a game frame and a UI component all end up as the same thing, a scene of rectangles, paths, glyph runs, images, clips, groups and layers (P2D00), and none of them should know whether the pixels came from SVG, a canvas, Cairo, Skia, Direct2D, Metal or a terminal. P2D01 treats the renderer the way the bytecode VM in this repository treats opcodes: each instruction kind maps to a handler, a backend registers its handlers, and the VM routes. The decision that matters is where the choice is made. P2D09 puts it in the VM layer and not in each producer: every Rust backend reports a descriptor with its platform, acceleration, maturity tier and a capability set in which each feature is Unsupported, Degraded or Supported, and the runtime analyses a scene's requirements, rejects a backend that cannot satisfy them, and by default refuses degraded output and inexact text unless the caller opts in. A backend therefore may not pretend to support what it drops. The repository's own convergence table is blunt about how far that has got.",
+  "how": [
+    "paint-instructions defines the scene: a width and height and a list of instructions (rect, line, ellipse, path, glyph run, group, clip, gradient, image, layer). Text shaping, layout and font resolution stay above the scene; a glyph run is pre-shaped.",
+    "The TypeScript paint-vm is a framework with no handlers of its own. A backend registers one handler per instruction kind; execute redraws a scene, patch repaints only what changed between two scenes, and export renders offscreen into a PixelContainer. An instruction with no handler raises UnknownInstructionError, which is the intended failure. paint-vm-svg, paint-vm-canvas and paint-vm-ascii are the TypeScript backends.",
+    "In Rust, paint-vm-runtime defines PaintRenderer, PaintBackendDescriptor and PaintBackendCapabilities. A registry holds the backends; select_backend analyses the scene, drops backends whose capabilities do not cover it, and picks the lowest-ranked of the rest according to a preference (named backend, GPU, CPU, deterministic, native platform). Default options refuse degraded rendering and require exact text. A shared GPU core, paint-vm-gpu-core, tessellates scenes for the GPU backends.",
+    "The producers are separate crates that emit scenes: html-to-paint and layout-to-paint, diagram-to-paint (Mermaid-style diagrams), the barcode crates (QR, Code 39, Code 128, EAN-13, PDF417 and others), mosaic-emit-paint (the Paint emitter of the Mosaic UI language), venture-browser-core, the Flash display-list and SWF shape converters, and games such as game-flight-sim, game-monster-rpg and lunar-lander.",
+    "Go has its own raster, GDI and Metal paint backends, and Python and Go have native Metal and PNG bindings."
+  ],
+  "demo": {
+    "kind": "none",
+    "href": "",
+    "label": ""
+  },
+  "commands": [
+    {
+      "cmd": "cd code/packages/rust && cargo test --offline -p paint-instructions -p paint-vm-runtime -p paint-vm-ascii -p paint-vm-gpu-core",
+      "expected": "Every test binary reports ok. Per crate on this run: paint-instructions 23, paint-vm-runtime 4 (selects_lowest_rank_compatible_backend, rejects_backend_that_cannot_satisfy_scene, render_auto_uses_selected_backend, analyzes_nested_scene_requirements), paint-vm-ascii 5, paint-vm-gpu-core 37; 0 failed."
+    },
+    {
+      "cmd": "cd code/packages/rust && cargo test --offline -p paint-vm-cairo -p paint-vm-skia -p paint-vm-wgpu",
+      "expected": "Every test binary reports ok on Linux: paint-vm-cairo 11, paint-vm-skia 10, paint-vm-wgpu 12 passed; 0 failed. The GDI and Direct2D backends refuse to compile off Windows with a message pointing at Cairo or Metal, so they were not run."
+    },
+    {
+      "cmd": "cd code/packages/rust && cargo test --offline -p layout-to-paint -p html-to-paint -p diagram-to-paint",
+      "expected": "Every test binary reports ok: layout-to-paint 45, html-to-paint 21, diagram-to-paint 94 passed; 0 failed."
+    },
+    {
+      "cmd": "cd code/packages/typescript/paint-vm-svg && for d in ../pixel-container ../paint-instructions ../paint-vm .; do (cd $d && npm ci --silent); done && (cd ../paint-instructions && npm run build --silent) && (cd ../paint-vm && npm run build --silent) && npm run build --silent && npm test",
+      "expected": "paint-vm reports 45 tests passed and paint-vm-svg 93 tests passed, 0 failed (run separately with npm test in each directory)."
+    }
+  ],
+  "limitations": [
+    "Most Rust backends are thin. Counting #[test] attributes, paint-vm-opengl, paint-vm-vulkan, paint-vm-mesa and paint-vm-opencl have 6 each and declare themselves Tier 0 scaffolds, and P2D09 says their real API paths (context setup, draw or kernel dispatch, readback) are still to do. Cairo has 11 passing tests, Skia 10 and WGPU 12.",
+    "paint-vm-runtime has no README and no CHANGELOG, though it holds the contract the other Rust backends are meant to meet.",
+    "There is no shared fixture suite that renders the same scenes on every backend and compares them. P2D09 specifies one (basic rects through html_smoke, with exact, tolerant and golden comparison) and its gap table lists it as open; no crate that runs it was found. Backend equivalence on this page is therefore a design goal, not a measurement.",
+    "Text is the weakest area. P2D09 records Cairo and Skia glyphs as degraded until real shaping is connected and Metal text as partial. A CoreGraphics backend does not exist as a Rust crate, and no paint-vm-coregraphics directory was found.",
+    "Known holes from P2D09's own table: GDI has no gradients and Direct2D gradients were still a convergence target; layer filters and blend modes are missing on most backends; Cairo and Skia lack complete SVG arc lowering.",
+    "Direct2D, GDI and Metal need Windows or macOS and were not run for this page. No pixel output from any backend was inspected.",
+    "TypeScript paint-vm-canvas needs a browser canvas and was not run. The TypeScript backends are SVG, canvas and ASCII only; the GPU and native backends exist only in Rust (and Go for raster, GDI and Metal).",
+    "There are no rendering benchmarks."
+  ],
+  "timeline": [
+    {
+      "pr": 487,
+      "date": "2026-04-03",
+      "note": "P2D00 and P2D01: the PaintInstructions IR and the dispatch-table PaintVM specs."
+    },
+    {
+      "pr": 488,
+      "date": "2026-04-03",
+      "note": "The TypeScript packages: paint-instructions, paint-vm, paint-vm-svg and paint-vm-canvas."
+    },
+    {
+      "pr": 1711,
+      "date": "2026-04-29",
+      "note": "GDI arc rendering and the P2D09 backend convergence spec."
+    },
+    {
+      "pr": 1721,
+      "date": "2026-04-29",
+      "note": "paint-vm-runtime and backend scaffolds for the remaining Rust renderers."
+    },
+    {
+      "pr": 1726,
+      "date": "2026-04-29",
+      "note": "The shared GPU tessellation core, paint-vm-gpu-core."
+    },
+    {
+      "pr": 2706,
+      "date": "2026-05-11",
+      "note": "Cairo on macOS, and Skia and Cairo wired to the 1D barcode pipeline (P2D10)."
+    }
+  ],
+  "paths": [
+    "code/packages/typescript/paint-instructions",
+    "code/packages/typescript/paint-vm",
+    "code/packages/typescript/paint-vm-svg",
+    "code/packages/typescript/paint-vm-canvas",
+    "code/packages/rust/paint-instructions",
+    "code/packages/rust/paint-vm-runtime",
+    "code/packages/rust/paint-vm-gpu-core",
+    "code/packages/rust/paint-vm-cairo",
+    "code/packages/rust/paint-vm-skia",
+    "code/packages/rust/paint-vm-wgpu",
+    "code/packages/rust/paint-vm-direct2d",
+    "code/packages/rust/paint-vm-gdi",
+    "code/packages/rust/paint-vm-vulkan",
+    "code/packages/rust/paint-vm-opengl",
+    "code/packages/rust/paint-vm-ascii",
+    "code/packages/rust/layout-to-paint",
+    "code/packages/rust/html-to-paint",
+    "code/packages/rust/diagram-to-paint",
+    "code/packages/rust/mosaic-emit-paint",
+    "code/packages/rust/venture-browser-core",
+    "code/specs/P2D00-paint-instructions.md",
+    "code/specs/P2D01-paint-vm.md",
+    "code/specs/P2D06-paint-vm-native-backends.md",
+    "code/specs/P2D09-paint-vm-backend-convergence.md",
+    "code/specs/P2D10-paint-vm-cairo-skia-barcode.md"
+  ],
+  "builtFrom": [],
+  "usedBy": [
+    "mosaic",
+    "venture"
+  ],
+  "posts": []
+}

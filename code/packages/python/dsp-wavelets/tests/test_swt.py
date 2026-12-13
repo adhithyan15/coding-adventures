@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 
-import pytest
+from _harness import raises
 
 from dsp_wavelets.boundary import Periodic
 from dsp_wavelets.errors import InvalidCoefficientsError
@@ -41,5 +41,5 @@ def test_swt_iswt_multilevel_db2() -> None:
 
 def test_iswt_mismatched_subbands() -> None:
     # Subband lengths mismatch
-    with pytest.raises(InvalidCoefficientsError):
+    with raises(InvalidCoefficientsError):
         iswt([([1.0, 2.0], [1.0])], wavelet="haar")

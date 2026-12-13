@@ -62,6 +62,22 @@ fn measured<T>(f: impl FnOnce() -> T) -> (T, usize, f64) {
     (r, PEAK.load(Relaxed).saturating_sub(base), secs)
 }
 
+/// The time bar for a run whose unavoidable work (`floor`, timed on the same
+/// machine and the same input) is known: 2 s, or 4 times the floor on a runner
+/// so slow that the floor alone uses more than half a second.
+///
+/// Why not a plain 2 s: wall-clock time depends on the machine. A shared CI
+/// runner under memory pressure took 5.9 s for the ceiling symbol view that
+/// takes 0.9 s here, while running the ceiling chain faster than here. The
+/// property worth pinning on every machine is "a small constant times the
+/// work that cannot be avoided". A quadratic path breaks it by orders of
+/// magnitude, and a full-byte sort on the names (13-20 s at the ceiling) by
+/// about one. The 2 s target still holds on
+/// reference hardware, where `4 * floor` is below it.
+fn time_bar(floor: f64) -> f64 {
+    2.0_f64.max(4.0 * floor)
+}
+
 /// `f` flops (`DFF_RS`), `c` cells of `kind` chained on their predecessors,
 /// `ib` input bits (clock first), `ob` output bits.
 fn design(ib: u32, ob: usize, f: u32, c: u32, kind: CellKind) -> FlatNetlist {
@@ -338,13 +354,43 @@ fn the_ceiling_symbol_view_stays_inside_the_time_bar() {
         })
         .collect();
     assert_eq!(n.symbols.len(), 5_242_880);
+    // The floor: the least any symbol view must do on this machine, timed on
+    // the same 1.3 GB of names. It reads every name word once and sorts one
+    // 16-byte key per symbol. A first, untimed pass pages the names in, so
+    // the floor and the view are both timed on warm memory, not on the cost
+    // of building the fixture.
+    let floor_pass = || {
+        let mut keys: Vec<(u64, u32)> = n
+            .symbols
+            .iter()
+            .enumerate()
+            .map(|(k, s)| {
+                let (words, _) = s.name.as_bytes().as_chunks::<8>();
+                let h = words.iter().fold(u64::from(s.bit), |h, w| {
+                    h.wrapping_add(u64::from_le_bytes(*w))
+                });
+                (h.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ k as u64, k as u32)
+            })
+            .collect();
+        keys.sort_unstable();
+        std::hint::black_box(&keys);
+    };
+    floor_pass();
+    // Noise only ever lengthens a sample, so the least of three errs strict.
+    let floor = (0..3)
+        .map(|_| measured(floor_pass).2)
+        .fold(f64::INFINITY, f64::min);
     let (r, heap, secs) = measured(|| {
         StateSymbols::new(&n, &ImportLimits::CEILING).map(|t| t.get(&n.symbols[77].name, 0))
     });
     println!(
-        "ceiling symbol view: {:.1} MB heap, {secs:.2} s",
+        "ceiling symbol view: {:.1} MB heap, {secs:.2} s (floor {floor:.2} s)",
         heap as f64 / 1e6
     );
     assert_eq!(r.unwrap(), Ok(77));
-    assert!(secs < 2.0 && heap < 256_000_000, "{secs} s, {heap} B");
+    assert!(heap < 256_000_000, "{heap} B");
+    assert!(
+        secs < time_bar(floor),
+        "{secs} s against a floor of {floor} s"
+    );
 }

@@ -1,5 +1,2 @@
-uv venv --quiet --clear
-uv pip install --no-deps -e ../trig --quiet
-uv pip install --no-deps -e ../point2d --quiet
-uv pip install -e ".[dev]" --quiet
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/test-bootstrap,python/trig,python/point2d
+PYTHONPATH="src:../test-bootstrap/src:../trig/src:../point2d/src" python3 tests/run_tests.py

@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-import pytest
+from _harness import assert_raises, register_module_tests
+from coding_adventures_test_bootstrap import Suite, run_main
 
 from code_packager import CodeArtifact, Target, UnsupportedTargetError, WasmPackager
 
@@ -53,8 +54,7 @@ class TestWasmPackager:
         assert self.p.file_extension(Target.wasm()) == ".wasm"
 
     def test_wrong_target_raises(self, linux_artifact):
-        with pytest.raises(UnsupportedTargetError):
-            self.p.pack(linux_artifact)
+        assert_raises(UnsupportedTargetError, lambda: self.p.pack(linux_artifact))
 
     def test_empty_exports_uses_main(self):
         a = CodeArtifact(
@@ -66,3 +66,14 @@ class TestWasmPackager:
         result = self.p.pack(a)
         # With empty exports list, packager falls back to "main"
         assert b"main" in result
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all wasm tests into ``suite``."""
+    register_module_tests(suite, "wasm", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

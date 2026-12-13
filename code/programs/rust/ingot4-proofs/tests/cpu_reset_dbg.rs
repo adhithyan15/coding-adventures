@@ -403,7 +403,9 @@ fn the_stack_pointer_invariant_is_not_needed_by_this_isa_model() {
             .observe("halted")
             .observe("phase")
             .ignore_output("dbg")
-            .data_input("rom_data");
+            .data_input("rom_data")
+            .reset_input("rst")
+            .control_input("test");
         refine(w, net, &r).expect("a constant-true Inv also holds");
     }
 }
