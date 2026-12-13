@@ -19,7 +19,9 @@ ml-framework-core
     └── Functions       (differentiable ops: Add, MatMul, ReLU, ...)
 ```
 
-`ml-framework-core` handles all the math — tensors, autograd, and differentiable operations. This package adds the high-level abstractions that make building neural networks ergonomic.
+`ml-framework-core` provides tensors, the autograd engine, and shared
+differentiable operations. This package adds high-level layers and their
+layer-specific forward and backward formulas.
 
 ## Quick Start
 
@@ -86,6 +88,26 @@ class MyModel(torch.nn.Module):
 | `Embedding(vocab, dim)` | Token embedding lookup |
 | `Flatten()` | Reshape to 2-D |
 | `Sequential(*layers)` | Chain layers in order |
+
+### Normalization gradients
+
+`BatchNorm1d(features)` accepts a non-empty `(batch, features)` tensor and uses
+population variance over the batch while training. It updates `running_mean`
+and `running_var` once per training forward using `momentum`; evaluation uses
+those stored values and does not update them. `LayerNorm(features)` normalizes
+each row independently and behaves the same in training and evaluation.
+
+Both layers connect their inputs, `weight`, and `bias` to the shared autograd
+engine. Backward accumulates affine gradients across rows. For LayerNorm, the
+weight-scaled upstream gradient is formed before reducing over the feature
+axis; applying a vector weight after those reductions gives incorrect input
+gradients. A training-mode BatchNorm call inside `no_grad()` still updates its
+running statistics while returning an output without an autograd edge.
+
+The scoped rules and limits are in
+[NN60](../../../specs/NN60-torch-normalization-autograd.md). The current
+`Module.state_dict()` contains registered parameters only; it is not a full
+training-resume checkpoint and does not include BatchNorm's running buffers.
 
 ### Training an Embedding
 

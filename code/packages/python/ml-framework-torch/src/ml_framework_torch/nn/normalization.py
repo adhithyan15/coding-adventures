@@ -88,7 +88,7 @@ class _BatchNorm1dFunction(Function):
         return Tensor(output, x.shape, device=x.device)
 
     def backward(self, grad_output: Tensor) -> tuple[Tensor | None, ...]:
-        _, weight_tensor, _ = self.saved_tensors
+        input_tensor, weight_tensor, bias_tensor = self.saved_tensors
         normalized = self.saved_metadata["normalized"]
         weight_snapshot = self.saved_metadata["weight"]
         rows = self.saved_metadata["rows"]
@@ -122,15 +122,14 @@ class _BatchNorm1dFunction(Function):
                         grad * weight_snapshot[col] * inverse_std[col]
                     )
 
-        device = grad_output.device
         return (
-            Tensor(grad_x, grad_output.shape, device=device)
+            Tensor(grad_x, grad_output.shape, device=input_tensor.device)
             if self._input_requires_grad[0]
             else None,
             Tensor(grad_weight, weight_tensor.shape, device=weight_tensor.device)
             if self._input_requires_grad[1]
             else None,
-            Tensor(grad_bias, weight_tensor.shape, device=weight_tensor.device)
+            Tensor(grad_bias, bias_tensor.shape, device=bias_tensor.device)
             if self._input_requires_grad[2]
             else None,
             None,
@@ -170,7 +169,7 @@ class _LayerNormFunction(Function):
         return Tensor(output, x.shape, device=x.device)
 
     def backward(self, grad_output: Tensor) -> tuple[Tensor | None, ...]:
-        _, weight_tensor, _ = self.saved_tensors
+        input_tensor, weight_tensor, bias_tensor = self.saved_tensors
         normalized = self.saved_metadata["normalized"]
         weight_snapshot = self.saved_metadata["weight"]
         rows = self.saved_metadata["rows"]
@@ -196,15 +195,14 @@ class _LayerNormFunction(Function):
                 grad_weight[col] += grad_output.data[index] * normalized[index]
                 grad_bias[col] += grad_output.data[index]
 
-        device = grad_output.device
         return (
-            Tensor(grad_x, grad_output.shape, device=device)
+            Tensor(grad_x, grad_output.shape, device=input_tensor.device)
             if self._input_requires_grad[0]
             else None,
             Tensor(grad_weight, weight_tensor.shape, device=weight_tensor.device)
             if self._input_requires_grad[1]
             else None,
-            Tensor(grad_bias, weight_tensor.shape, device=weight_tensor.device)
+            Tensor(grad_bias, bias_tensor.shape, device=bias_tensor.device)
             if self._input_requires_grad[2]
             else None,
             None,
