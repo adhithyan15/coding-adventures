@@ -71,6 +71,7 @@ identity data, not source attestation. A context-size/closure excess reports
 Reuse `PublicLifecycleCliTests`' real CLI/Fraction oracle/resume/inference
 contract and its wrong-target/wrong-update controls. The selected plan must
 identify these existing tests (plus applicable affected checks) by full IDs:
+prefix each method below with `test_public_cli.PublicLifecycleCliTests.`.
 `test_train_resume_and_offline_inference_match_independent_oracles`,
 `test_wrong_vm_target_mutant_fails_the_independent_state_oracle`, and
 `test_wrong_vm_update_mutant_fails_independent_fraction_state_oracle`.
