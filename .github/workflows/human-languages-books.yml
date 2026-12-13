@@ -1129,8 +1129,8 @@ jobs:
     # requests it exists to gate. `build` is the job that proves the books are
     # sound; `publish` merely moves the result it produced.
     needs: [detect, build, bash_compat, windows_shard_boundary]
-    # Always admit this short roll-up so no-op PRs run the real verifier and
-    # event-dependent check name; the runnerless optimization is withdrawn.
+    # A skipped job left its dynamic name unevaluated, losing the required
+    # context. Keep runner-backed verification for no-ops too; see #21402.
     if: always()
     runs-on: ubuntu-latest
     steps:

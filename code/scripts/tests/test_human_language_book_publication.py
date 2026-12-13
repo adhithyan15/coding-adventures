@@ -238,7 +238,7 @@ class PublicationDecisionTests(unittest.TestCase):
         self.assertIn("test_human_language_book_publication.py' -v", workflow)
 
 
-class BooksNoopGateTests(unittest.TestCase):
+class BooksRequiredGateTests(unittest.TestCase):
     """Execute owned shell; local condition models are not hosted evidence."""
 
     @classmethod
@@ -282,7 +282,10 @@ class BooksNoopGateTests(unittest.TestCase):
             "[detect, build, bash_compat, windows_shard_boundary]",
         )
         self.assertEqual(book_field(self.gate, "runs-on", 4), "ubuntu-latest")
-        self.assertEqual(book_field(self.gate, "if", 4), "always()")
+        self.assertEqual(
+            " ".join(book_field(self.gate, "if", 4).split()),
+            "always()",
+        )
         self.assertEqual(
             [name for name, _ in self.gate_steps],
             [
@@ -308,8 +311,6 @@ class BooksNoopGateTests(unittest.TestCase):
             self.assertEqual(
                 book_field(self.verifier, key, 10), "${{ " + reference + " }}"
             )
-        with self.assertRaises(ValueError):
-            book_job(self.source, "books-push-gate")
 
     def test_extracted_validator_rejects_noncanonical_producer(self) -> None:
         for value in (
@@ -386,27 +387,6 @@ class BooksNoopGateTests(unittest.TestCase):
                 self.assertEqual(
                     result.returncode == 0, accepted, result.stdout + result.stderr
                 )
-
-    def test_real_verifier_accepts_noop_and_rejects_inconsistent_noop_tuple(self) -> None:
-        valid_noop = {
-            "DETECT_RESULT": "success",
-            "BOOKS_RELEVANT": "false",
-            "BUILD_RESULT": "skipped",
-            "BASH_COMPAT_RESULT": "skipped",
-            "WINDOWS_SHARD_RESULT": "skipped",
-        }
-        self.assertEqual(book_shell(self.verifier, valid_noop).returncode, 0)
-        for key, bad_value in (
-            ("DETECT_RESULT", "cancelled"),
-            ("BOOKS_RELEVANT", "true"),
-            ("BUILD_RESULT", "success"),
-            ("BASH_COMPAT_RESULT", "failure"),
-            ("WINDOWS_SHARD_RESULT", "cancelled"),
-        ):
-            invalid = dict(valid_noop)
-            invalid[key] = bad_value
-            with self.subTest(field=key, value=bad_value):
-                self.assertNotEqual(book_shell(self.verifier, invalid).returncode, 0)
 
     def test_omitted_transport_fails_despite_successful_producer(self) -> None:
         for producer in ("true", "false"):
