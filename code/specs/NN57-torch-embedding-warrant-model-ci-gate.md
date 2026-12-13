@@ -19,6 +19,7 @@ includes the `typescript/warrant-compiler` package and these explicit inputs:
 `code/packages/typescript/tsconfig.base.json`,
 `code/scripts/validate_torch_embedding_warrant.mjs`,
 `code/scripts/tests/test_torch_embedding_warrant_ci_gate.py`,
+`code/scripts/tests/test_ci_metadata_consumer_split.py`,
 `code/programs/go/build-tool/internal/cigates/torch_embedding_warrant_test.go`,
 `code/specs/data/ci-gates.json`, and `.github/workflows/ci.yml`. It includes valid
 `*.warrant` model files under the Torch package, including additions, deletions,
@@ -45,6 +46,23 @@ pending result, and malformed selector state fail closed. When unselected,
 skipped or successful is acceptable, while unexpected failure remains a
 failure. Existing exact-head, complete-plan, and always-run behavior is
 preserved.
+
+The named `Validate Torch embedding Warrant model` step must occur exactly
+once, run unconditionally from the repository root, and contain only the plain
+`node code/scripts/validate_torch_embedding_warrant.mjs` command. Step-level
+conditions, error suppression, alternate directories and shell suffixes are
+outside this bounded accepted profile. Execute its actual shell with a child
+returning 17; that failure must propagate. The existing shared job may contain
+other model steps using the same current-job compiler; do not restrict its
+total command count or introduce dependencies on unpublished model lanes.
+
+The already required, independently registered metadata-consumer checker must
+require the exact Torch guard discovery command in the unconditional metadata
+step. Require its plain, unique invocation, no conditional/error-suppressing
+metadata header, and no shell control-flow wrapper around the catalogue.
+Regression controls remove/mask the invocation and skip/mask the payload;
+retain their actual acceptance failures before repairing the guards. These
+stdlib text-profile checks are not a general YAML or arbitrary-shell proof.
 
 ## Regression scope
 
