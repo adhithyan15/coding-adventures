@@ -50,6 +50,27 @@
         ".github/workflows/neural-framework.yml"
       ]
     },
+    "torch-embedding-warrant-model": {
+      "scope": "job",
+      "description": "NN54 bounded Torch embedding Warrant integer-model validator.",
+      "packages": [
+        "typescript/warrant-compiler"
+      ],
+      "paths": [
+        "code/packages/python/ml-framework-torch/**/*.warrant",
+        "code/specs/NN54-torch-embedding-bounded-warrant.md",
+        "code/specs/NN57-torch-embedding-warrant-model-ci-gate.md",
+        "code/specs/ct-compare.warrant",
+        "code/specs/fixtures/warrant-syntax-v1/cases.json",
+        "code/packages/typescript/tsconfig.base.json",
+        "code/scripts/validate_torch_embedding_warrant.mjs",
+        "code/scripts/tests/test_torch_embedding_warrant_ci_gate.py",
+        "code/scripts/tests/test_ci_metadata_consumer_split.py",
+        "code/programs/go/build-tool/internal/cigates/torch_embedding_warrant_test.go",
+        "code/specs/data/ci-gates.json",
+        ".github/workflows/ci.yml"
+      ]
+    },
     "phy00-phy01-fixture-consumers": {
       "scope": "job",
       "description": "PHY00/PHY01 generated fixtures and their two Dart consumers.",
