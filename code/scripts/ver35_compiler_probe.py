@@ -324,7 +324,7 @@ def _rustc_argv(case):
 def _capture_mode(profiles, capture):
     # Separate closed selectors preserve the four/nine-case surfaces. The new
     # wider surfaces grant no installed or compiler-execution entry.
-    if type(capture) is not str or capture not in {"standard", "definition-coverage", "mir-coverage", "fixture-coverage", "resolver-coverage", "callee-coverage", "statement-coverage", "statement-extra-coverage", "bundled-loader-coverage", "bundled-resolver-coverage", "bundled-extractor-coverage"}:
+    if type(capture) is not str or capture not in {"standard", "definition-coverage", "mir-coverage", "fixture-coverage", "resolver-coverage", "callee-coverage", "statement-coverage", "statement-extra-coverage", "bundled-loader-coverage", "bundled-resolver-coverage", "bundled-extractor-coverage", "bundled-callee-coverage"}:
         raise CompilerError("compiler capture mode is unsupported")
     allowed = {"standard": (), "definition-coverage": COVERAGE_RUNS,
                "mir-coverage": MIR_COVERAGE_RUNS, "fixture-coverage": FIXTURE_COVERAGE_RUNS,
@@ -332,7 +332,8 @@ def _capture_mode(profiles, capture):
                "statement-coverage": STATEMENT_RUNS, "statement-extra-coverage": STATEMENT_EXTRA_RUNS,
                "bundled-loader-coverage": LOADER_RUNS - {"loader-installed"},
                "bundled-resolver-coverage": (USE_RUNS | MODULE_RUNS) - {"use-installed", "module-installed"},
-               "bundled-extractor-coverage": FIXTURE_COVERAGE_RUNS}[capture]
+               "bundled-extractor-coverage": FIXTURE_COVERAGE_RUNS,
+               "bundled-callee-coverage": MIR_CALLEE_RUNS | CALLEE_CONTEXT_RUNS}[capture]
     if capture != "standard" and not set(profiles) <= allowed:
         raise CompilerError("compiler capture mode is unsupported")
 
@@ -864,7 +865,8 @@ def _compiler_session(toolchain, bundle, profiles, *, docker=None, capture="stan
                       "statement-extra-coverage": "ver35-instrumented-extra-statement-session-v1",
                       "bundled-loader-coverage": "ver35-instrumented-bundled-loader-session-v1",
                       "bundled-resolver-coverage": "ver35-instrumented-bundled-resolver-session-v1",
-                      "bundled-extractor-coverage": "ver35-instrumented-bundled-extractor-session-v1"}[capture]
+                      "bundled-extractor-coverage": "ver35-instrumented-bundled-extractor-session-v1",
+                      "bundled-callee-coverage": "ver35-instrumented-bundled-callee-session-v1"}[capture]
             result.update(schema=schema, capture_mode=capture, coverage_profiles=coverage)
         return result
     except (CoverageFrameError, ToolError, CandidateError, outer.ProbeError, UnicodeError, OSError, RuntimeError, ValueError, TypeError, tarfile.TarError):

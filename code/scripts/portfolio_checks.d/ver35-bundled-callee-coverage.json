@@ -1,0 +1,6 @@
+{
+  "description": "VER35dr eleven original sealed callee/context peers: source/native/build/catalog and full ordinary-packet correspondence, own production reference/policies/refusals, bounded opaque profiles and teardown; no measured coverage or capability authority.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_bundled_callee_coverage.py"]
+  ]
+}

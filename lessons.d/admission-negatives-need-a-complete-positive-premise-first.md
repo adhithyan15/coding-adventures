@@ -56,3 +56,22 @@ the original source digest and exact three source-member bytes in the fixture;
 the positive owner then checks the full admitted native/build/tool identities.
 Assert both mocked owners receive the one actual application's argument set.
 Never weaken the production context comparison to equate unlike handoffs.
+
+A callee peer fixture copied the extractor peer tests but retained the old
+ExtractorDocker base-class name after switching its original fixture module.
+Ruff cannot resolve arbitrary runtime module attributes, so discovery refused
+before any test ran. Use the defining module's actual CalleeDocker class and
+run focused discovery before treating copied controls as evidence or starting
+live captures. The next discovery run also exposed an old exception class and
+a catalog re-export assumed to exist on the new fixture module. Import RUNTIME/
+TOOLS from their defining driver fixture and use the actual production error
+class; audit all copied module attributes together, not one failing name at a
+time. No production admission or old helper needs to change.
+
+A changed-context peer control appended a function inventory row without a
+body/unavailable partition entry. The pure MIR receiver correctly refused the
+incomplete packet before finite correspondence. Mutate a bounded existing
+statement count instead, then independently admit the combined packet, original
+body/import obligations and its own policy before testing peer equality. This
+exercises the intended guard without weakening the pure receiver or inventing
+an unrelated incomplete function surface.
