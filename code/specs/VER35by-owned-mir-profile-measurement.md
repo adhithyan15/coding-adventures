@@ -33,7 +33,8 @@ stage the missing path. Supply a separate retained alias valid.profraw of
 definition-driver-valid only for the unchanged mixed negative command. The
 positive command consumes exactly nine named profiles and never that alias.
 Alias bytes count toward image reservations/limits and introduce no new input
-source or permission. No native parser runs on the host.
+source or permission. No LLVM profile/ELF-coverage parser runs on the host;
+existing bounded passive ELF loader projection remains host-side admission.
 
 Separate summary and line roots receive only the owned merged profile, raw
 instrumented ELF and retained producer source. Use existing fixed summary and

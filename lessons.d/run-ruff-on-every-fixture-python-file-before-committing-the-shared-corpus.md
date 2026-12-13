@@ -26,5 +26,9 @@ VER35aj: the repository enables RUF007. Use itertools.pairwise for adjacent
 ordering checks instead of slicing/zip; the first targeted lint pass caught
 the older idiom before tests or review.
 
+VER35by: import sorting follows module names rather than local aliases. Keep
+ver35_llvm_probe before ver35_mir_coverage even when the latter is called
+capture; the first lint pass caught the reversed production import pair.
+
 VER35ak: adding CLI privacy controls changed the import block again;
 contextlib sorts before copy. Recheck lint after late fixture additions.

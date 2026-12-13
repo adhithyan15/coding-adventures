@@ -1,0 +1,6 @@
+{
+  "description": "VER35by owned nine-profile measurement: exact closed MIR capture/schema/source/ELF/LLVM/runtime/profile budgets, positive nine-path merger with unchanged negative controls, bounded summary/detail correspondence and cleanup; no effects or release qualification.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_mir_coverage_probe.py"]
+  ]
+}

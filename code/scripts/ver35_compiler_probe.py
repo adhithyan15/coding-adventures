@@ -62,7 +62,7 @@ MODULE_RUNS = frozenset("module-" + name for name in ("valid", "std", "ambiguous
 LLVM_VERSION_RUNS = {"llvm-profdata-version": "llvm-profdata", "llvm-cov-version": "llvm-cov"}
 LLVM_VERSION = b"LLVM (http://llvm.org/):\n  LLVM version 23.1.5-rust-1.100.0-stable\n  Optimized build.\n"
 LLVM_PROCESS_RUNS = frozenset(("llvm-profile-merge", "llvm-profile-malformed", "llvm-profile-missing",
-                               "llvm-profile-mixed", "llvm-coverage-export", "llvm-coverage-lines"))
+                               "llvm-profile-mixed", "llvm-coverage-export", "llvm-coverage-lines", "llvm-profile-merge-mir"))
 LLVM_MALFORMED_REFUSAL = (b"warning: /input/profiles/malformed.profraw: unrecognized instrumentation profile encoding format\n"
                           b"error: no profile can be merged\n")
 LLVM_MISSING_REFUSAL = b"error: /input/profiles/missing.profraw: No such file or directory\n"
@@ -334,7 +334,10 @@ def _profile_argv(case):
         return ("/opt/coverage/bin/llvm-cov", "export", "--format=lcov", option,
                 "--instr-profile=/input/merged.profdata", "/input/definition-driver.coverage", "/input/definition-driver.rs")
     if case in LLVM_PROCESS_RUNS:
-        names = {"llvm-profile-merge": ("valid", "unsupported", "type-error", "argument-error"),
+        names = {"llvm-profile-merge-mir": ("definition-driver-valid", "definition-driver-unsupported", "definition-driver-type-error",
+                                           "definition-driver-argument-error", "typed-mir-valid", "typed-mir-unsupported",
+                                           "typed-mir-type-error", "typed-mir-definition-budget", "typed-mir-json-type-error"),
+                 "llvm-profile-merge": ("valid", "unsupported", "type-error", "argument-error"),
                  "llvm-profile-malformed": ("malformed",), "llvm-profile-missing": ("missing",),
                  "llvm-profile-mixed": ("valid", "malformed")}[case]
         return ("/opt/coverage/bin/llvm-profdata", "merge", "--failure-mode=any", "--sparse", "--num-threads=1",
@@ -384,7 +387,7 @@ def _case(case, frame):
     if case in LLVM_VERSION_RUNS:
         valid = status == 0 and stdout == LLVM_VERSION and not stderr and not artifact
     elif case in LLVM_PROCESS_RUNS:
-        if case == "llvm-profile-merge":
+        if case in {"llvm-profile-merge", "llvm-profile-merge-mir"}:
             valid = status == 0 and not stdout and not stderr and 0 < len(artifact) <= MAX_CAPTURE
         elif case in {"llvm-coverage-export", "llvm-coverage-lines"}:
             limit = 1024 if case == "llvm-coverage-export" else 256*1024
