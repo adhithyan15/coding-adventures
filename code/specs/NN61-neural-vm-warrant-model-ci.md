@@ -166,3 +166,17 @@ suite and credit that diagnostic as activation protection. Limit this claim to
 the reviewed relevant observer route, not all GitHub CI execution or arbitrary
 YAML/shell representations. All distinct consumed inputs and named model payloads
 remain required; the metadata observer is already a selected consumed input.
+
+## Finite reciprocal activation pair
+
+The direct portfolio assurance suite must also pin exactly one canonical plain,
+unsuppressed `test_ci_metadata_consumer_split.py` invocation. The already direct
+metadata suite pins portfolio activation; this reciprocal pin establishes the
+requested finite pair against one-suite omission, masking or valid target
+redirection. Retain actual source-derived baseline and all three controls before
+the fix, without manually restoring the omitted suite.
+
+This contract covers these two existing directly invoked suites and the reviewed
+plain command profile. It does not protect every checker, combined removal of
+both suites, arbitrary shell/YAML rewrites, or whole hosted CI execution. Preserve
+all valid existing metadata commands, consumed selectors and model payloads.
