@@ -47,3 +47,46 @@ test('new CLI actually evaluates four exact results and both named semantic cont
  assert.equal(report.mutants[0][0].name,'exact_ten_assets');assert.equal(report.mutants[0][0].passed,false);
  assert.equal(report.mutants[1][1].name,'oversized_descriptor_rejected');assert.equal(report.mutants[1][1].passed,false);
 });
+
+test('actual evaluator responses reject missing/extra/duplicate/renamed/kind/verdict weakening',async()=>{
+ const transforms=[`return [];`,`return null;`,`return {};`,`results.pop();`,`results.push(structuredClone(results[0]));`];
+ for(let i=0;i<4;i++)for(const change of [
+  `results[${i}].name='renamed';`, `results[${i}]=structuredClone(results[0]);`,
+  `results[${i}].kind=${i<2?"'claim'":"'example'"};`, `results[${i}].passed=NaN;`,
+  `results[${i}].verdict.status='unknown';`, `results[${i}].extra=Infinity;`,
+  `results[${i}].verdict=null;`,
+ ]) {if(change===`results[0]=structuredClone(results[0]);`)continue;transforms.push(change);}
+ for(const transform of transforms)reject(await fixture({transform}));
+});
+
+test('actual semantic mutants cannot be escaped, redirected or confused with setup failure',async()=>{
+ for(const transform of [
+  `if(calls===2)results[0].verdict.code='parse-error';`,
+  `if(calls===3)results[1].verdict.detail='wrong failure';`,
+  `if(calls===2){results[0].passed=true;results[0].verdict={outcome:'pass',status:'pass'};}`,
+  `if(calls===3){results[1].passed=true;results[1].verdict={outcome:'pass',status:'pass'};}`,
+  `if(calls===2){results[0].passed=true;results[0].verdict={outcome:'pass',status:'pass'};results[1].passed=false;results[1].verdict={outcome:'fail',status:'fail',code:'example-mismatch',detail:'expected true, got false'};}`,
+ ])reject(await fixture({transform}));
+ for(const source of [model.replace('count == 10','count == 9'),model+'\n  model assets_admitted(count: Int) -> Bool = count == 10\n'])reject(await fixture({source}));
+ for(const needle of ['seed:590060','claimSamples:128'])reject(await fixture({helperTransform:s=>s.replace(needle,needle.startsWith('seed')?'seed:1':'claimSamples:1')}),'release evaluation budget');
+});
+
+test('pure admission guards handle real results and explicit parser/evaluator errors',async()=>{
+ const {admitReleaseResults,validateReleaseWarrant}=await import(helperURL);
+ const api=await import(compilerURL);
+ const report=validateReleaseWarrant(model,api.parseWarrant,api.executeWarrantModule);
+ for(const witness of [2,NaN,null])assert.throws(()=>admitReleaseResults(report.good,witness),/invalid witness/);
+ for(const bad of [null,[],{},undefined,Infinity])assert.throws(()=>admitReleaseResults(bad),/four results/);
+ for(const bad of [null,[],{},'result']) {const data=structuredClone(report.good);data[0]=bad;assert.throws(()=>admitReleaseResults(data),/keys/);}
+ for(const source of [null,42])assert.throws(()=>validateReleaseWarrant(source,api.parseWarrant,api.executeWarrantModule),/text/);
+ assert.throws(()=>validateReleaseWarrant(model,null,api.executeWarrantModule),/parser/);
+ assert.throws(()=>validateReleaseWarrant(model,api.parseWarrant,null),/evaluator/);
+ assert.throws(()=>validateReleaseWarrant(model,()=>{throw Error('parse diagnostic');},api.executeWarrantModule),/parse diagnostic/);
+ assert.throws(()=>validateReleaseWarrant(model,api.parseWarrant,()=>{throw Error('evaluation diagnostic');}),/evaluation diagnostic/);
+ // Deterministic result-position/property corpus: all wrong result identities
+ // must reject, and the caller's original actual report remains unchanged.
+ const before=JSON.stringify(report);let seed=590060;
+ for(let i=0;i<128;i++){seed=(Math.imul(seed,1664525)+1013904223)>>>0;const rows=structuredClone(report.good);rows[seed%4].name+='_'+seed;assert.throws(()=>admitReleaseResults(rows),/identity/);}
+ assert.equal(JSON.stringify(report),before);
+ for(const rows of [report.mutants[0],report.mutants[1]])assert.throws(()=>admitReleaseResults(rows),/keys|verdict/);
+});

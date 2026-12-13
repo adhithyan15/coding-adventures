@@ -1,4 +1,4 @@
--- Offline release-size integer projection only. UNEXECUTED and not source-bound.
+-- Offline release-size integer projection only. Locally executed; not source-bound.
 -- This companion is separate from NN59's existing exact19 runner admission.
 -- Parser/digest correctness, Python behavior, producer evidence, HTTP, SAT and
 -- general CWE absence remain independent incomplete obligations.

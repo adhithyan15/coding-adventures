@@ -156,8 +156,24 @@ This is not full run/metric/checkpoint validation, producer authentication or
 release readiness: opaque invalid model payloads can satisfy this envelope.
 The evidence URL is only a lexical repository/commit/path profile. HTTP, actual
 merged-source qualification, publication/re-download and Forme remain absent.
-The companion `release-descriptor.warrant` is UNEXECUTED and unbound to Python;
+The companion `release-descriptor.warrant` has a separate locally executed
+four-result admission suite (seed590060/128), two named semantic controls and
+a finite independent boundary grid. It remains unbound to Python;
 it changes neither the existing exact19 model runner nor CI. Its integer
 size/count projection is not SAT, source equivalence or general CWE proof.
 CWE-20/22/400 obligations here cover bounded schema, fixed logical names and
 resource-limit tests only; symlink/TOCTOU/host confinement are external gaps.
+
+Run the separate release projection with an explicit qualified compiler entry:
+
+```sh
+node tests/validate_release_warrant.mjs "$QUALIFIED_WARRANT_COMPILER_ENTRY"
+node --experimental-test-coverage --test-coverage-include='**/tests/release_warrant_admission.mjs' tests/test_release_warrant_admission.mjs "$QUALIFIED_WARRANT_COMPILER_ENTRY"
+```
+
+The primary nineteen-result suite retains seed590059/128 unchanged. The new
+runner is not CI-adopted and adds no Node dependency to Python BUILD. Its
+four integer-model results do not establish Python/source/resource/CWE proof;
+SAT/typecheck, signed evidence, actual producer qualification and public delivery
+remain incomplete. Development runner filesystem/import bindings are manual;
+whole dependency effect analysis and host confinement remain unavailable.
