@@ -117,8 +117,22 @@ print(embedding.weight.data)
 The shared `ml-framework-core` `Function.apply` path honors `no_grad()`;
 its synchronous, process-global context semantics are specified in
 [NN53](../../../specs/NN53-gradient-tracking-context.md).
-NN52's Warrant file has three illustrative integer-bound examples only; it does
-not cover this layer's public operation, gradients, or source equivalence.
+The package Warrant now gives a bounded, one-coordinate integer model of lookup
+and scatter-add in [NN54](../../../specs/NN54-torch-embedding-bounded-warrant.md).
+Its local evaluator check is run explicitly with the TypeScript Warrant compiler:
+
+```sh
+npm --prefix code/packages/typescript/warrant-compiler ci --ignore-scripts
+npm --prefix code/packages/typescript/warrant-compiler run build
+node code/scripts/validate_torch_embedding_warrant.mjs
+```
+
+The check runs ground examples and seeded PROPERTY claims against an independent
+host adapter, then checks that last-write-wins and wrong-row mutants are caught.
+It does not run in this Python package's `BUILD` or CI today. It is abstract
+integer evaluator evidence only: it does not prove Python source equivalence,
+cover floating-point behavior, or replace the package's tensor and autograd
+tests.
 
 ### Loss Functions
 
