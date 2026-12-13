@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from test_ci_metadata_consumer_split import step as workflow_step
@@ -136,6 +137,26 @@ print('required guard imports use declared stdlib/repository closure')
         result = subprocess.run([sys.executable, "-I", "-c", code], cwd=pc.REPO_ROOT,
                                 capture_output=True, text=True, check=False, timeout=10)
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_metadata_failure_suppression_is_rejected_by_actual_oracle(self) -> None:
+        baseline = (pc.REPO_ROOT / ".github/workflows/ci.yml").read_text()
+        anchor = "      - name: Verify repo-wide metadata contracts\n"
+        self.assertEqual(baseline.count(anchor), 1)
+        controls = {
+            "continue-on-error": baseline.replace(anchor, anchor + "        continue-on-error: true\n"),
+            "conditional": baseline.replace(anchor, anchor + "        if: false\n"),
+            "catalogue-or-true": baseline.replace(
+                "          python3 code/scripts/portfolio_checks.py\n",
+                "          python3 code/scripts/portfolio_checks.py || true\n",
+            ),
+        }
+        for name, source in controls.items():
+            with self.subTest(control=name), tempfile.TemporaryDirectory(prefix="nn58-metadata-") as temporary:
+                root = Path(temporary)
+                (root / ".github/workflows").mkdir(parents=True)
+                (root / ".github/workflows/ci.yml").write_text(source)
+                with patch.object(pc, "REPO_ROOT", root), self.assertRaises(AssertionError):
+                    self.test_required_metadata_invokes_the_catalogue_and_independent_guard()
 
     def test_nn58_guard_has_exact_canonical_registration(self) -> None:
         assert_nn58_registration(self, pc.REPO_ROOT)
