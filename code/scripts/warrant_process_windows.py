@@ -22,13 +22,21 @@ _BOOL = ct.c_int32
 _WORD = ct.c_uint16
 _HANDLE_LIST = 0x00020002
 _JOB_LIST = 0x0002000D
-_DETACHED_PROCESS = 0x00000008
+_PSEUDOCONSOLE = 0x00020016
 _CREATE_NEW_PROCESS_GROUP = 0x00000200
 _CREATE_UNICODE_ENVIRONMENT = 0x00000400
 _EXTENDED_STARTUPINFO_PRESENT = 0x00080000
+_GENERIC_WRITE = 0x40000000
+_FILE_SHARE_READ_WRITE = 0x00000003
+_OPEN_EXISTING = 3
+_INVALID_HANDLE_VALUE = ct.c_void_p(-1).value
 _MAX_WCHARS = 32767
 _WAIT_TIMEOUT = 258
 _INFINITE = 0xFFFFFFFF
+
+
+class _Coord(ct.Structure):
+    _fields_ = [("X", ct.c_short), ("Y", ct.c_short)]
 
 
 class _StartupInfo(ct.Structure):
@@ -76,6 +84,19 @@ class _Win32:
         signatures = {
             "CompareStringOrdinal": (ct.c_int, [wide, ct.c_int, wide, ct.c_int, _BOOL]),
             "GetHandleInformation": (_BOOL, [_HANDLE, ct.POINTER(_DWORD)]),
+            "CreatePipe": (
+                _BOOL,
+                [ct.POINTER(_HANDLE), ct.POINTER(_HANDLE), pointer, _DWORD],
+            ),
+            "CreateFileW": (
+                _HANDLE,
+                [wide, _DWORD, _DWORD, pointer, _DWORD, _DWORD, _HANDLE],
+            ),
+            "CreatePseudoConsole": (
+                ct.c_int32,
+                [_Coord, _HANDLE, _HANDLE, _DWORD, ct.POINTER(_HANDLE)],
+            ),
+            "ClosePseudoConsole": (None, [_HANDLE]),
             "InitializeProcThreadAttributeList": (
                 _BOOL,
                 [pointer, _DWORD, _DWORD, ct.POINTER(size)],
@@ -190,6 +211,8 @@ class _Process:
         self.stderr = stderr
         self._handle = None
         self._initial_thread = None
+        self._pseudo_console = None
+        self._pseudo_console_input = None
         self.pid = None
         self.returncode = None
 
@@ -257,6 +280,25 @@ class _Process:
 
     def close(self):
         with ExitStack() as releases:
+            if self._pseudo_console_input is not None:
+
+                def close_pseudo_console_input():
+                    handle = self._pseudo_console_input
+                    self._api.check(
+                        self._api.CloseHandle(handle),
+                        "CloseHandle(pseudo console input)",
+                    )
+                    self._pseudo_console_input = None
+
+                releases.callback(close_pseudo_console_input)
+            if self._pseudo_console is not None:
+
+                def close_pseudo_console():
+                    handle = self._pseudo_console
+                    self._pseudo_console = None
+                    self._api.ClosePseudoConsole(handle)
+
+                releases.callback(close_pseudo_console)
             if self._handle is not None:
 
                 def close_process():
@@ -271,77 +313,151 @@ class _Process:
             releases.callback(self.stdout.close)
 
 
+def _close_pseudo_console(api, h_pc, w_in_handle):
+    """Tear down a ConPTY before closing its supervisor input pipe endpoint."""
+    try:
+        if h_pc is not None:
+            api.ClosePseudoConsole(h_pc)
+    finally:
+        if w_in_handle is not None:
+            api.check(
+                api.CloseHandle(w_in_handle),
+                "CloseHandle(pseudo console input write)",
+            )
+
+
+def _create_pseudo_console(api):
+    """Create an isolated ConPTY and close its setup endpoints before launch."""
+    r_in = _HANDLE()
+    w_in = _HANDLE()
+    api.check(
+        api.CreatePipe(ct.byref(r_in), ct.byref(w_in), None, 0),
+        "CreatePipe(pseudo console input)",
+    )
+    r_in_handle = r_in.value
+    w_in_handle = w_in.value
+    h_pc = _HANDLE()
+    h_nul = None
+    try:
+        with ExitStack() as endpoints:
+            endpoints.callback(
+                lambda: api.check(
+                    api.CloseHandle(r_in_handle),
+                    "CloseHandle(pseudo console input read)",
+                )
+            )
+            h_nul = api.CreateFileW(
+                r"\\.\NUL",
+                _GENERIC_WRITE,
+                _FILE_SHARE_READ_WRITE,
+                None,
+                _OPEN_EXISTING,
+                0,
+                None,
+            )
+            if h_nul is None or h_nul == _INVALID_HANDLE_VALUE:
+                api.check(False, "CreateFileW(NUL)")
+            endpoints.callback(
+                lambda: api.check(
+                    api.CloseHandle(h_nul), "CloseHandle(pseudo console nul)"
+                )
+            )
+            hr = api.CreatePseudoConsole(
+                _Coord(80, 25), r_in_handle, h_nul, 0, ct.byref(h_pc)
+            )
+            if hr != 0 or not h_pc.value:
+                raise OSError(
+                    f"CreatePseudoConsole failed (HRESULT=0x{hr & 0xFFFFFFFF:08x})"
+                )
+    except BaseException:
+        _close_pseudo_console(api, h_pc.value or None, w_in_handle)
+        raise
+    return h_pc.value, w_in_handle
+
+
 def _create_in_job(api, job, stdio, process, command, cwd, environment):
-    """Keep both attribute arrays alive through creation, including on 64-bit Windows."""
+    """Keep all attribute values alive through creation, including on 64-bit Windows."""
     flags = _DWORD()
     api.check(
         api.GetHandleInformation(job, ct.byref(flags)), "GetHandleInformation(job)"
     )
     if flags.value & 1:
         raise ValueError("supervisor Job handle must not be inheritable")
-    size = ct.c_size_t()
-    probe = api.InitializeProcThreadAttributeList(None, 2, 0, ct.byref(size))
-    if probe or api.last_error() != 122 or not 0 < size.value <= 1024 * 1024:
-        raise OSError("failed to size two process creation attributes")
-    storage = ct.create_string_buffer(size.value)
-    api.check(
-        api.InitializeProcThreadAttributeList(storage, 2, 0, ct.byref(size)),
-        "InitializeProcThreadAttributeList",
-    )
+    h_pc, w_in_handle = _create_pseudo_console(api)
     try:
-        jobs = (_HANDLE * 1)(job)
-        handles = (_HANDLE * 3)(*stdio)
-        for attribute, array in ((_JOB_LIST, jobs), (_HANDLE_LIST, handles)):
-            api.check(
-                api.UpdateProcThreadAttribute(
-                    storage, 0, attribute, array, ct.sizeof(array), None, None
-                ),
-                "UpdateProcThreadAttribute",
-            )
-        startup = _StartupInfoEx()
-        startup.StartupInfo.cb = ct.sizeof(startup)
-        startup.StartupInfo.dwFlags = 0x100  # STARTF_USESTDHANDLES
-        (
-            startup.StartupInfo.hStdInput,
-            startup.StartupInfo.hStdOutput,
-            startup.StartupInfo.hStdError,
-        ) = stdio
-        startup.lpAttributeList = ct.addressof(storage)
-        info = _ProcessInfo()
-        # The child receives its explicit stdio handles without inheriting
-        # a console. Job admission and all later member checks still apply.
-        creation_flags = (
-            _EXTENDED_STARTUPINFO_PRESENT
-            | _CREATE_UNICODE_ENVIRONMENT
-            | _CREATE_NEW_PROCESS_GROUP
-            | _DETACHED_PROCESS
+        size = ct.c_size_t()
+        probe = api.InitializeProcThreadAttributeList(None, 3, 0, ct.byref(size))
+        if probe or api.last_error() != 122 or not 0 < size.value <= 1024 * 1024:
+            raise OSError("failed to size three process creation attributes")
+        storage = ct.create_string_buffer(size.value)
+        api.check(
+            api.InitializeProcThreadAttributeList(storage, 3, 0, ct.byref(size)),
+            "InitializeProcThreadAttributeList",
         )
         try:
-            api.check(
-                api.CreateProcessW(
-                    process.args[0],
-                    ct.create_unicode_buffer(command),
-                    None,
-                    None,
-                    True,
-                    creation_flags,
-                    environment,
-                    cwd,
-                    ct.byref(startup),
-                    ct.byref(info),
-                ),
-                "CreateProcessW(JOB_LIST)",
+            jobs = (_HANDLE * 1)(job)
+            handles = (_HANDLE * 3)(*stdio)
+            for attribute, value_ptr, value_size in (
+                (_JOB_LIST, jobs, ct.sizeof(jobs)),
+                (_HANDLE_LIST, handles, ct.sizeof(handles)),
+                (_PSEUDOCONSOLE, h_pc, ct.sizeof(_HANDLE)),
+            ):
+                api.check(
+                    api.UpdateProcThreadAttribute(
+                        storage, 0, attribute, value_ptr, value_size, None, None
+                    ),
+                    "UpdateProcThreadAttribute",
+                )
+            startup = _StartupInfoEx()
+            startup.StartupInfo.cb = ct.sizeof(startup)
+            startup.StartupInfo.dwFlags = 0x100  # STARTF_USESTDHANDLES
+            (
+                startup.StartupInfo.hStdInput,
+                startup.StartupInfo.hStdOutput,
+                startup.StartupInfo.hStdError,
+            ) = stdio
+            startup.lpAttributeList = ct.addressof(storage)
+            info = _ProcessInfo()
+            # Isolate console access via the supervisor-owned ConPTY while
+            # strictly bounding inherited handles via HANDLE_LIST.
+            creation_flags = (
+                _EXTENDED_STARTUPINFO_PRESENT
+                | _CREATE_UNICODE_ENVIRONMENT
+                | _CREATE_NEW_PROCESS_GROUP
             )
+            try:
+                api.check(
+                    api.CreateProcessW(
+                        process.args[0],
+                        ct.create_unicode_buffer(command),
+                        None,
+                        None,
+                        True,
+                        creation_flags,
+                        environment,
+                        cwd,
+                        ct.byref(startup),
+                        ct.byref(info),
+                    ),
+                    "CreateProcessW(JOB_LIST)",
+                )
+            finally:
+                # Transfer ownership even if a Python interrupt arrived on return
+                # from the native call. The surrounding rollback then uses the
+                # process handle (and the caller retains a live Job).
+                process._handle = info.hProcess
+                process._initial_thread = info.hThread
+                process.pid = info.dwProcessId
+                if process._handle is not None:
+                    process._pseudo_console = h_pc
+                    process._pseudo_console_input = w_in_handle
+                    h_pc = None
+                    w_in_handle = None
+                process._close_initial_thread()
         finally:
-            # Transfer ownership even if a Python interrupt arrived on return
-            # from the native call. The surrounding rollback then uses the
-            # process handle (and the caller retains a live Job).
-            process._handle = info.hProcess
-            process._initial_thread = info.hThread
-            process.pid = info.dwProcessId
-            process._close_initial_thread()
+            api.DeleteProcThreadAttributeList(storage)
     finally:
-        api.DeleteProcThreadAttributeList(storage)
+        _close_pseudo_console(api, h_pc, w_in_handle)
 
 
 def _pipe(readers, writers):

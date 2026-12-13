@@ -5,6 +5,7 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -67,6 +68,7 @@ class Kernel:
         self.attributes = {}
         self.deleted = 0
         self.closed = []
+        self.closed_pseudo_consoles = []
         self.launches = []
         self.killed = []
         self.signaled = False
@@ -84,19 +86,50 @@ class Kernel:
         flags._obj.value = int(self.fail == "inheritable")
         return self.fail != "gethandle"
 
+    def CreatePipe(self, read_handle, write_handle, attributes, buffer_size):
+        assert attributes is None and buffer_size == 0
+        if self.fail == "pipe":
+            return False
+        read_handle._obj.value = 60
+        write_handle._obj.value = 61
+        return True
+
+    def CreateFileW(
+        self, path, access, share, security, creation, flags, template
+    ):
+        assert path == r"\\.\NUL" and security is None
+        if self.fail == "nul":
+            return wp._INVALID_HANDLE_VALUE
+        return 62
+
+    def CreatePseudoConsole(self, size, h_input, h_output, flags, pseudo_console):
+        assert (size.X, size.Y) == (80, 25)
+        assert h_input == 60 and h_output == 62 and flags == 0
+        if self.fail == "pseudoconsole":
+            return -2147467259  # E_FAIL
+        pseudo_console._obj.value = 70
+        return 0
+
+    def ClosePseudoConsole(self, pseudo_console):
+        self.closed_pseudo_consoles.append(pseudo_console)
+
     def InitializeProcThreadAttributeList(self, storage, count, flags, size):
-        assert count == 2 and flags == 0
+        assert count == 3 and flags == 0
         size._obj.value = 128
         if storage is None:
             return self.fail == "probe"
         return self.fail != "initialize"
 
     def UpdateProcThreadAttribute(
-        self, storage, flags, key, array, size, previous, returned
+        self, storage, flags, key, value, size, previous, returned
     ):
         assert flags == 0 and previous is None and returned is None
-        assert size == len(array) * ct.sizeof(ct.c_void_p)
-        self.attributes[key] = (ct.addressof(storage), list(array))
+        if key == wp._PSEUDOCONSOLE:
+            assert size == ct.sizeof(wp._HANDLE)
+            self.attributes[key] = (ct.addressof(storage), value)
+        else:
+            assert size == len(value) * ct.sizeof(ct.c_void_p)
+            self.attributes[key] = (ct.addressof(storage), list(value))
         return self.fail != key
 
     def DeleteProcThreadAttributeList(self, storage):
@@ -123,6 +156,7 @@ class Kernel:
         assert self.attributes == {
             0x2000D: (view.lpAttributeList, [900]),
             0x20002: (view.lpAttributeList, [10, 11, 12]),
+            0x20016: (view.lpAttributeList, 70),
         }
         assert [
             view.StartupInfo.hStdInput,
@@ -169,7 +203,8 @@ class CreationContract(unittest.TestCase):
         kernel = Kernel()
         process = self.launch(kernel)
         self.assertEqual(kernel.deleted, 1)
-        self.assertEqual(kernel.closed, [30])
+        self.assertEqual(kernel.closed, [62, 60, 30])
+        self.assertEqual(kernel.closed_pseudo_consoles, [])
         self.assertEqual(process.pid, 50)
         self.assertEqual(
             kernel.launches,
@@ -178,7 +213,7 @@ class CreationContract(unittest.TestCase):
                     process.args[0],
                     subprocess.list2cmdline(process.args),
                     True,
-                    0x00080608,  # Extended startup, Unicode, new group, detached.
+                    0x00080600,  # Extended startup, Unicode, new group (ConPTY via attributes).
                     r"D:\working dir",
                     b"env",
                 )
@@ -193,7 +228,8 @@ class CreationContract(unittest.TestCase):
         process.close()
         process.close()
         self.assertTrue(process.stdout.closed and process.stderr.closed)
-        self.assertEqual(kernel.closed, [30, 40])
+        self.assertEqual(kernel.closed, [62, 60, 30, 40, 61])
+        self.assertEqual(kernel.closed_pseudo_consoles, [70])
         self.assertEqual(process.poll(), 259)
 
     def test_signalled_process_handle_release_keeps_pipe_readers_alive(self):
@@ -201,7 +237,7 @@ class CreationContract(unittest.TestCase):
         process = self.launch(kernel)
         with self.assertRaisesRegex(ValueError, "unsignalled"):
             process.release_signalled_process_handle()
-        self.assertEqual(kernel.closed, [30])
+        self.assertEqual(kernel.closed, [62, 60, 30])
         kernel.signaled = True
         kernel.exit_code = 0
         self.assertEqual(process.poll(), 0)
@@ -211,10 +247,12 @@ class CreationContract(unittest.TestCase):
         self.assertEqual(process.poll(), 0)
         self.assertFalse(process.stdout.closed)
         self.assertFalse(process.stderr.closed)
-        self.assertEqual(kernel.closed, [30, 40])
+        self.assertEqual(kernel.closed, [62, 60, 30, 40])
+        self.assertEqual(kernel.closed_pseudo_consoles, [])
         process.close()
         self.assertTrue(process.stdout.closed and process.stderr.closed)
-        self.assertEqual(kernel.closed, [30, 40])
+        self.assertEqual(kernel.closed, [62, 60, 30, 40, 61])
+        self.assertEqual(kernel.closed_pseudo_consoles, [70])
 
     def test_signalled_process_handle_close_failure_preserves_ownership(self):
         kernel = Kernel()
@@ -236,27 +274,50 @@ class CreationContract(unittest.TestCase):
         self.assertFalse(process.stderr.closed)
         kernel.CloseHandle = close
         process.close()
-        self.assertEqual(kernel.closed, [30, 40])
+        self.assertEqual(kernel.closed, [62, 60, 30, 40, 61])
+        self.assertEqual(kernel.closed_pseudo_consoles, [70])
 
     def test_missing_job_or_attribute_support_refuses_before_launch(self):
-        for stage in [
-            "gethandle",
-            "inheritable",
-            "probe",
-            "initialize",
-            wp._JOB_LIST,
-            wp._HANDLE_LIST,
-            "create",
-        ]:
+        expected_closed = {
+            "gethandle": [],
+            "inheritable": [],
+            "pipe": [],
+            "nul": [60, 61],
+            "pseudoconsole": [62, 60, 61],
+            "probe": [62, 60, 61],
+            "initialize": [62, 60, 61],
+            wp._JOB_LIST: [62, 60, 61],
+            wp._HANDLE_LIST: [62, 60, 61],
+            wp._PSEUDOCONSOLE: [62, 60, 61],
+            "create": [62, 60, 61],
+        }
+        for stage in expected_closed:
             with self.subTest(stage=stage):
                 kernel = Kernel(stage)
                 with self.assertRaises((OSError, ValueError)):
                     self.launch(kernel)
                 self.assertEqual(len(kernel.launches), int(stage == "create"))
-                self.assertEqual(kernel.closed, [])
+                self.assertEqual(kernel.closed, expected_closed[stage])
+                self.assertEqual(
+                    kernel.closed_pseudo_consoles,
+                    [70]
+                    if stage
+                    in (
+                        "probe",
+                        "initialize",
+                        wp._JOB_LIST,
+                        wp._HANDLE_LIST,
+                        wp._PSEUDOCONSOLE,
+                        "create",
+                    )
+                    else [],
+                )
                 self.assertEqual(
                     kernel.deleted,
-                    int(stage in (wp._JOB_LIST, wp._HANDLE_LIST, "create")),
+                    int(
+                        stage
+                        in (wp._JOB_LIST, wp._HANDLE_LIST, wp._PSEUDOCONSOLE, "create")
+                    ),
                 )
 
     def test_respects_native_env_order_and_utf16_limit(self):
@@ -650,7 +711,8 @@ time.sleep(90)
         kernel.OpenProcess.argtypes = [wp._DWORD, wp._BOOL, wp._DWORD]
         kernel.OpenProcess.restype = wp._HANDLE
         api = wp._Win32()
-        with tempfile.TemporaryDirectory() as folder:
+        folder = tempfile.mkdtemp()
+        try:
             owner = subprocess.Popen(
                 [sys.executable, "-I", "-c", owner_script, str(SCRIPTS), child_script],
                 cwd=folder,
@@ -689,3 +751,97 @@ time.sleep(90)
                     if api.WaitForSingleObject(handle, 0) == 258:
                         api.TerminateProcess(handle, 1)
                     api.CloseHandle(handle)
+        finally:
+            cleanup_deadline = time.monotonic() + 2.0
+            while True:
+                try:
+                    shutil.rmtree(folder)
+                    break
+                except PermissionError:
+                    if time.monotonic() >= cleanup_deadline:
+                        raise
+                    time.sleep(0.02)
+
+    def test_two_level_cui_chain_completes_without_job_conhost_and_preserves_raw_pipes(self):
+        import warrant_prebuilt as d174
+
+        child_code = (
+            "import subprocess, sys; "
+            "subprocess.check_call([sys.executable, '-I', '-S', '-c', "
+            "\"import sys; sys.stdout.buffer.write(b'raw\\\\n\\\\r\\\\n'); "
+            "sys.stderr.buffer.write(b'err\\\\n')\"])"
+        )
+        observed_counts = []
+        orig_counts = d174._job_process_counts
+
+        def record_counts(job):
+            counts = orig_counts(job)
+            observed_counts.append(counts)
+            return counts
+
+        env = {"SystemRoot": os.environ["SystemRoot"]}
+        with (
+            tempfile.TemporaryDirectory() as work,
+            mock.patch.object(d174, "_job_process_counts", side_effect=record_counts),
+        ):
+            code, stdout, stderr, error, timed_out, overflow, clean = d174._run_windows(
+                [sys.executable, "-I", "-S", "-c", child_code],
+                cwd=Path(work),
+                env=env,
+                deadline=time.monotonic() + 15.0,
+            )
+        self.assertEqual(code, 0)
+        self.assertEqual(stdout, b"raw\n\r\n")
+        self.assertEqual(stderr, b"err\n")
+        self.assertIsNone(error)
+        self.assertFalse(timed_out)
+        self.assertFalse(overflow)
+        self.assertTrue(clean)
+        self.assertEqual(observed_counts, [(2, 0)])
+
+    def test_conout_flood_does_not_block_and_parent_console_is_isolated(self):
+        import warrant_prebuilt as d174
+
+        parent_win = ct.WinDLL("kernel32", use_last_error=True).GetConsoleWindow()
+        child_code = (
+            "import ctypes; "
+            "f = open('CONOUT$', 'w'); f.write('X' * 262144); f.close(); "
+            "print(ctypes.WinDLL('kernel32').GetConsoleWindow() or 0)"
+        )
+        env = {"SystemRoot": os.environ["SystemRoot"]}
+        with tempfile.TemporaryDirectory() as work:
+            code, stdout, _stderr, error, timed_out, overflow, clean = d174._run_windows(
+                [sys.executable, "-I", "-S", "-c", child_code],
+                cwd=Path(work),
+                env=env,
+                deadline=time.monotonic() + 15.0,
+            )
+        self.assertEqual(code, 0)
+        self.assertIsNone(error)
+        self.assertFalse(timed_out)
+        self.assertFalse(overflow)
+        self.assertTrue(clean)
+        child_win = int(stdout.decode("ascii").strip())
+        self.assertNotEqual(child_win, 0)
+        if parent_win:
+            self.assertNotEqual(child_win, parent_win)
+
+    def test_escaped_background_child_is_still_refused(self):
+        import warrant_prebuilt as d174
+
+        child_code = (
+            "import subprocess, sys; "
+            "subprocess.Popen([sys.executable, '-I', '-S', '-c', 'import time; time.sleep(30)'])"
+        )
+        env = {"SystemRoot": os.environ["SystemRoot"]}
+        _code, _stdout, _stderr, error, timed_out, overflow, clean = d174._run_windows(
+            [sys.executable, "-I", "-S", "-c", child_code],
+            cwd=Path.cwd(),
+            env=env,
+            deadline=time.monotonic() + 15.0,
+        )
+        self.assertFalse(timed_out)
+        self.assertFalse(overflow)
+        self.assertFalse(clean)
+        self.assertIn("total=2 active=1", error or "")
+        self.assertIn("image=python.exe state=running", error or "")
