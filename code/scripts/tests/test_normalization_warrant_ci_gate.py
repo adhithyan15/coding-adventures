@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import random
 import subprocess
 import tempfile
 import unittest
@@ -278,6 +279,19 @@ class NormalizationWarrantCI(unittest.TestCase):
                 _model_profile(altered)
         # Unsupported representations are tracked separately from wrong-compiler
         # and numeric semantic failures; no general YAML equivalence is claimed.
+
+    def test_scalar_roundtrip_property_and_unsupported_profile_fuzz(self):
+        rng = random.Random(62021362)
+        alphabet = "abc XYZ012:#/_-" + chr(92) + chr(34) + chr(39)
+        for _ in range(64):
+            value = ''.join(rng.choice(alphabet) for _ in range(rng.randrange(25)))
+            self.assertEqual(_scalar(json.dumps(value)), value)
+            self.assertEqual(_scalar("'" + value.replace("'", "''") + "'"), value)
+            with self.assertRaises(UnsupportedNormalizationProfile):
+                _scalar('*alias' + str(rng.randrange(10000)))
+        for raw in (chr(34), chr(39)):
+            with self.subTest(raw=raw), self.assertRaises(UnsupportedNormalizationProfile):
+                _scalar(raw)
 
     def test_command_dispatch_allows_an_additional_independent_model(self):
         source = (ROOT / '.github/workflows/ci.yml').read_text()
