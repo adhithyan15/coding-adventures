@@ -1,4 +1,4 @@
-# Changed Mosaic manifest shape checks to bounded SafeX patterns
+### Changed Mosaic manifest shape checks to bounded SafeX patterns
 
 The six fixed patterns for package/component names and host asset/effect paths
 are compiled once through `regex-engine::checked` and run with finite compile
