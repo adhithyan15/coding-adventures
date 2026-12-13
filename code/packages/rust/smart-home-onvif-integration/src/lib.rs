@@ -1131,7 +1131,7 @@ impl<T: OnvifSoapTransport> OnvifClient<T> {
         body: &str,
         credentials: &OnvifCredentials,
     ) -> Result<XmlElement, OnvifError> {
-        let mut nonce = [0u8; 20];
+        let mut nonce: [u8; 20] = core::array::from_fn(|_| u8::default());
         OsRng.fill_bytes(&mut nonce);
         let created = Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true);
         let envelope = Zeroizing::new(

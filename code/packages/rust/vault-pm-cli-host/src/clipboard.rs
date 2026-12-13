@@ -564,12 +564,15 @@ impl ClipboardClearRequest {
         {
             return Err(CliHostError::InvalidClipboardClearRequest);
         }
-        let mut delay = [0_u8; 4];
-        delay.copy_from_slice(&bytes[5..9]);
-        let mut salt = [0_u8; 32];
-        salt.copy_from_slice(&bytes[9..41]);
-        let mut digest = [0_u8; 32];
-        digest.copy_from_slice(&bytes[41..73]);
+        let delay: [u8; 4] = bytes[5..9]
+            .try_into()
+            .map_err(|_| CliHostError::InvalidClipboardClearRequest)?;
+        let salt: [u8; 32] = bytes[9..41]
+            .try_into()
+            .map_err(|_| CliHostError::InvalidClipboardClearRequest)?;
+        let digest: [u8; 32] = bytes[41..73]
+            .try_into()
+            .map_err(|_| CliHostError::InvalidClipboardClearRequest)?;
         Self::new(u32::from_be_bytes(delay), salt, digest)
     }
 }
@@ -616,7 +619,8 @@ pub fn copy_and_schedule_clear(
     // Wipe-on-drop even in this process. The salt alone is not secret, but the
     // pair (salt, digest) is secret-equivalent for a low-entropy value, and
     // this process has no reason to keep either after the child has them.
-    let mut salt = Zeroizing::new([0_u8; 32]);
+    let mut salt: Zeroizing<[u8; 32]> =
+        Zeroizing::new(core::array::from_fn(|_| u8::default()));
     super::OsEntropy.fill(salt.as_mut_slice())?;
     let request = ClipboardClearRequest::new(
         clear_after_seconds,
