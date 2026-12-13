@@ -16,10 +16,18 @@ The normalization model executes ten integer examples and two bounded claims
 model mutants. The CLI admission suite contains 15 tests and direct helper suite
 13 tests. Their compiler input must be the compiler built in the same job.
 
+The normalization CI contract suite must itself execute on required CI. Register
+it in the canonical portfolio catalogue consumed by the unconditional repository
+metadata step. The independently existing, already-registered Torch CI guard
+must require that exact catalogue command and the metadata catalogue invocation.
+Retain a registration RED before wiring and an actual private catalogue-removal
+negative control showing the registered guard rejects the omission. Execute the
+new catalogue entry through the production portfolio loader and runner.
+
 ## Selected inputs
 
 The registry selects the normalization Warrant, CLI, pure helper, both admission
-test files, NN60 and this specification, the CI contract tests and Go selector
+test files, NN60 and this specification, the CI contract tests, its portfolio registration and Go selector
 tests. Existing compiler package selection covers all compiler source, manifest,
 lock and tsconfig inputs; explicit syntax fixture and shared tsconfig paths remain
 selected. Deleted or renamed consumed paths must select too. Ordinary Torch
