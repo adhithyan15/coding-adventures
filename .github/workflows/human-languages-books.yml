@@ -1120,10 +1120,8 @@ jobs:
           keep_files: true
 
   books-gate:
-    # Keep the required pull-request context distinct from the push context.
-    # Otherwise a faster main/branch push can satisfy protection while the
-    # pull-request all-books build is still running.
-    name: ${{ github.event_name == 'pull_request' && 'Human Languages Books gate' || 'Human Languages Books push gate' }}
+    # Keep a literal, PR-only required context distinct from publication events.
+    name: Human Languages Books gate
     # `publish` is deliberately NOT a dependency. It only ever runs on a push to
     # main, so requiring it would make this gate un-satisfiable on the pull
     # requests it exists to gate. `build` is the job that proves the books are
@@ -1132,7 +1130,59 @@ jobs:
     # Only a validated, non-cancelled no-op can avoid another runner request.
     # Every inconsistent or missing result still reaches the shell verifier.
     if: >-
-      always() && !(
+      always() && github.event_name == 'pull_request' && !(
+        !cancelled() &&
+        needs.detect.result == 'success' &&
+        needs.detect.outputs.books == 'false' &&
+        needs.build.result == 'skipped' &&
+        needs.bash_compat.result == 'skipped' &&
+        needs.windows_shard_boundary.result == 'skipped'
+      )
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify the required book work succeeded
+        id: verify
+        if: always()
+        shell: bash
+        env:
+          DETECT_RESULT: ${{ needs.detect.result }}
+          BOOKS_RELEVANT: ${{ needs.detect.outputs.books }}
+          BUILD_RESULT: ${{ needs.build.result }}
+          BASH_COMPAT_RESULT: ${{ needs.bash_compat.result }}
+          WINDOWS_SHARD_RESULT: ${{ needs.windows_shard_boundary.result }}
+        run: |
+          set -euo pipefail
+          echo "detect=$DETECT_RESULT relevant=$BOOKS_RELEVANT build=$BUILD_RESULT bash_compat=$BASH_COMPAT_RESULT windows_shard=$WINDOWS_SHARD_RESULT"
+
+          if [ "$DETECT_RESULT" != "success" ]; then
+            echo "::error::Human-language book change detection did not succeed."
+            exit 1
+          fi
+
+          case "$BOOKS_RELEVANT:$BUILD_RESULT:$BASH_COMPAT_RESULT:$WINDOWS_SHARD_RESULT" in
+            true:success:success:success)
+              echo "The required all-books build, Bash checks, and Windows shard boundary passed."
+              ;;
+            false:skipped:skipped:skipped)
+              echo "No book inputs changed; the all-books build, Bash checks, and Windows shard check were legitimately skipped."
+              ;;
+            *)
+              echo "::error::Unexpected books gate state: relevant=$BOOKS_RELEVANT build=$BUILD_RESULT bash_compat=$BASH_COMPAT_RESULT windows_shard=$WINDOWS_SHARD_RESULT"
+              exit 1
+              ;;
+          esac
+
+      - name: Reject cancellation or missing book verification
+        if: ${{ always() && (cancelled() || steps.verify.outcome != 'success') }}
+        shell: bash
+        run: exit 1
+
+  books-push-gate:
+    # Push and dispatch retain their own literal context and cannot satisfy PR protection.
+    name: Human Languages Books push gate
+    needs: [detect, build, bash_compat, windows_shard_boundary]
+    if: >-
+      always() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && !(
         !cancelled() &&
         needs.detect.result == 'success' &&
         needs.detect.outputs.books == 'false' &&

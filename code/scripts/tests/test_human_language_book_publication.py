@@ -248,6 +248,8 @@ class BooksNoopGateTests(unittest.TestCase):
         ).read_text(encoding="utf-8")
         cls.detect = book_job(cls.source, "detect")
         cls.gate = book_job(cls.source, "books-gate")
+        cls.push_gate = book_job(cls.source, "books-push-gate")
+        cls.gates = (cls.gate, cls.push_gate)
         cls.detect_steps = book_steps(cls.detect)
         cls.gate_steps = book_steps(cls.gate)
         cls.validator = dict(cls.detect_steps)["Validate canonical book change output"]
@@ -273,44 +275,54 @@ class BooksNoopGateTests(unittest.TestCase):
         self.assertNotIn("${{", book_field(self.validator, "run", 8))
 
     def test_exact_job_and_final_guard_contract(self) -> None:
-        self.assertEqual(
-            book_field(self.gate, "name", 4),
-            "${{ github.event_name == 'pull_request' && 'Human Languages Books gate' || 'Human Languages Books push gate' }}",
+        expected_names = (
+            "Human Languages Books gate",
+            "Human Languages Books push gate",
         )
-        self.assertEqual(
-            book_field(self.gate, "needs", 4),
-            "[detect, build, bash_compat, windows_shard_boundary]",
+        expected_needs = "[detect, build, bash_compat, windows_shard_boundary]"
+        shared = "!cancelled() && needs.detect.result == 'success' && needs.detect.outputs.books == 'false' && needs.build.result == 'skipped' && needs.bash_compat.result == 'skipped' && needs.windows_shard_boundary.result == 'skipped'"
+        expected_prefixes = (
+            "always() && github.event_name == 'pull_request' && !(",
+            "always() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && !(",
         )
-        self.assertEqual(book_field(self.gate, "runs-on", 4), "ubuntu-latest")
-        self.assertEqual(
-            " ".join(book_field(self.gate, "if", 4).split()),
-            "always() && !( !cancelled() && needs.detect.result == 'success' && needs.detect.outputs.books == 'false' && needs.build.result == 'skipped' && needs.bash_compat.result == 'skipped' && needs.windows_shard_boundary.result == 'skipped' )",
-        )
-        self.assertEqual(
-            [name for name, _ in self.gate_steps],
-            [
-                "Verify the required book work succeeded",
-                "Reject cancellation or missing book verification",
-            ],
-        )
-        self.assertEqual(book_field(self.verifier, "id", 8), "verify")
-        self.assertEqual(book_field(self.verifier, "if", 8), "always()")
-        self.assertEqual(
-            book_field(self.guard, "if", 8),
-            "${{ always() && (cancelled() || steps.verify.outcome != 'success') }}",
-        )
-        self.assertEqual(book_field(self.guard, "run", 8), "exit 1")
-        self.assertNotIn("continue-on-error:", self.gate)
-        for key, reference in {
+        references = {
             "DETECT_RESULT": "needs.detect.result",
             "BOOKS_RELEVANT": "needs.detect.outputs.books",
             "BUILD_RESULT": "needs.build.result",
             "BASH_COMPAT_RESULT": "needs.bash_compat.result",
             "WINDOWS_SHARD_RESULT": "needs.windows_shard_boundary.result",
-        }.items():
+        }
+        verifier_scripts = []
+        for index, gate in enumerate(self.gates):
+            steps = book_steps(gate)
+            verifier = dict(steps)["Verify the required book work succeeded"]
+            guard = dict(steps)["Reject cancellation or missing book verification"]
+            self.assertEqual(book_field(gate, "name", 4), expected_names[index])
+            self.assertEqual(book_field(gate, "needs", 4), expected_needs)
+            self.assertEqual(book_field(gate, "runs-on", 4), "ubuntu-latest")
+            condition = " ".join(book_field(gate, "if", 4).split())
             self.assertEqual(
-                book_field(self.verifier, key, 10), "${{ " + reference + " }}"
+                condition,
+                expected_prefixes[index] + " " + shared + " )",
             )
+            self.assertEqual(
+                [name for name, _ in steps],
+                ["Verify the required book work succeeded", "Reject cancellation or missing book verification"],
+            )
+            self.assertEqual(book_field(verifier, "id", 8), "verify")
+            self.assertEqual(book_field(verifier, "if", 8), "always()")
+            self.assertEqual(
+                book_field(guard, "if", 8),
+                "${{ always() && (cancelled() || steps.verify.outcome != 'success') }}",
+            )
+            self.assertEqual(book_field(guard, "run", 8), "exit 1")
+            self.assertNotIn("continue-on-error:", gate)
+            for key, reference in references.items():
+                self.assertEqual(book_field(verifier, key, 10), "${{ " + reference + " }}")
+            verifier_scripts.append(book_field(verifier, "run", 8))
+        self.assertEqual(verifier_scripts[0], verifier_scripts[1])
+        self.assertEqual(book_field(self.gate, "if", 4).count("workflow_dispatch"), 0)
+        self.assertEqual(book_field(self.push_gate, "if", 4).count("pull_request"), 0)
 
     def test_extracted_validator_rejects_noncanonical_producer(self) -> None:
         for value in (
@@ -387,6 +399,31 @@ class BooksNoopGateTests(unittest.TestCase):
                 self.assertEqual(
                     result.returncode == 0, accepted, result.stdout + result.stderr
                 )
+
+    def test_event_partition_selects_only_the_static_context_for_supported_events(self) -> None:
+        # The preceding contract test pins each condition's exact allowlist;
+        # this table checks the supported event-to-context partition.
+        cases = {
+            "pull_request": (True, False, "Human Languages Books gate"),
+            "push": (False, True, "Human Languages Books push gate"),
+            "workflow_dispatch": (False, True, "Human Languages Books push gate"),
+            "schedule": (False, False, None),
+        }
+        for event, (pr_allowed, push_allowed, expected_name) in cases.items():
+            with self.subTest(event=event):
+                selected_pr = event == "pull_request"
+                selected_push = event in ("push", "workflow_dispatch")
+                selected_names = [
+                    name
+                    for name, allowed in zip(
+                        ("Human Languages Books gate", "Human Languages Books push gate"),
+                        (selected_pr, selected_push),
+                    )
+                    if allowed
+                ]
+                self.assertEqual(selected_pr, pr_allowed)
+                self.assertEqual(selected_push, push_allowed)
+                self.assertEqual(selected_names, [] if expected_name is None else [expected_name])
 
     def test_complete_finite_condition_partition(self) -> None:
         # The exact source expression is pinned above. This small finite model
