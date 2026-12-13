@@ -4,6 +4,8 @@ All notable changes to `ml-framework-keras` will be documented in this file.
 
 ## [Unreleased]
 
+- Reject arbitrarily large signed embedding IDs with a bounded `IndexError` without decimal conversion; retain the integer digit guard and add public regressions plus formatter/message negative controls.
+
 - Fix `Embedding` so public `Sequential.fit()` training propagates gradients to the embedding table, including repeated-index scatter-add and empty-input handling.
 - Validate embedding dimensions and index values while preserving arbitrary input rank and appending `output_dim` to the output shape.
 - Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/run_tests.py`).

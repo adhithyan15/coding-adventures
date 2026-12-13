@@ -44,6 +44,8 @@ history = model.fit(x_train, y_train, epochs=10, batch_size=32,
 `Embedding` accepts integer IDs with any tensor shape. It appends the vector
 width to that shape, and repeated IDs accumulate their contributions into the
 same table row during backpropagation.
+Out-of-range exact integer IDs raise a bounded `IndexError`, including IDs too
+large for Python decimal conversion; the existing integer digit guard stays enabled.
 
 ```python
 from ml_framework_keras import Sequential

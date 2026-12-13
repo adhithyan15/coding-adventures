@@ -398,6 +398,58 @@ class TestEmbedding:
     def test_oversized_negative_integer_raises_bounded_index_error(self):
         self._assert_bounded_index_error(-(10**5000))
 
+    def test_oversized_integer_regressions_reject_old_formatter(self):
+        original_validate = layers_module._validate_embedding_indices
+        observed_signs: list[bool] = []
+
+        def old_formatter(indices, input_dim):
+            for value in indices.data:
+                if type(value) is int and (value < 0 or value >= input_dim):
+                    observed_signs.append(value > 0)
+                    raise IndexError(
+                        f"Embedding index {value} out of range [0, {input_dim})"
+                    )
+            return original_validate(indices, input_dim)
+
+        try:
+            layers_module._validate_embedding_indices = old_formatter
+            for regression in (
+                self.test_oversized_positive_integer_raises_bounded_index_error,
+                self.test_oversized_negative_integer_raises_bounded_index_error,
+            ):
+                # The intended failure is the old decimal conversion, not an
+                # import/setup error or merely any exception from the test.
+                with raises(ValueError, match=r"Exceeds the limit \(4300 digits\)"):
+                    regression()
+        finally:
+            layers_module._validate_embedding_indices = original_validate
+        assert observed_signs == [True, False]
+        assert sys.get_int_max_str_digits() == 4300
+
+    def test_oversized_integer_regressions_reject_unbounded_error_message(self):
+        original_validate = layers_module._validate_embedding_indices
+        observed_signs: list[bool] = []
+
+        def oversized_message(indices, input_dim):
+            for value in indices.data:
+                if type(value) is int and (value < 0 or value >= input_dim):
+                    observed_signs.append(value > 0)
+                    raise IndexError("X" * 81)
+            return original_validate(indices, input_dim)
+
+        try:
+            layers_module._validate_embedding_indices = oversized_message
+            for regression in (
+                self.test_oversized_positive_integer_raises_bounded_index_error,
+                self.test_oversized_negative_integer_raises_bounded_index_error,
+            ):
+                with raises(AssertionError, match="Embedding range diagnostic is unbounded"):
+                    regression()
+        finally:
+            layers_module._validate_embedding_indices = original_validate
+        assert observed_signs == [True, False]
+        assert sys.get_int_max_str_digits() == 4300
+
     @staticmethod
     def _assert_bounded_index_error(value: int) -> None:
         # Range rejection must not decimal-format arbitrary caller integers:
