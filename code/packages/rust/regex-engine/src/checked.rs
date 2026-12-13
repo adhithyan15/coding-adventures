@@ -77,6 +77,7 @@ pub enum DiagnosticId {
     ParseLimit,
     RepeatLimit,
     CompileLimit,
+    CompilerInvariant,
 }
 
 impl DiagnosticId {
@@ -92,6 +93,7 @@ impl DiagnosticId {
             Self::ParseLimit => "SFX-LIM-002",
             Self::RepeatLimit => "SFX-LIM-003",
             Self::CompileLimit => "SFX-LIM-004",
+            Self::CompilerInvariant => "SFX-INT-001",
         }
     }
 }
@@ -125,6 +127,9 @@ pub enum CompileError {
         resource: CompileResource,
         diagnostic_id: DiagnosticId,
         span: Option<SourceSpan>,
+    },
+    CompilerInvariant {
+        diagnostic_id: DiagnosticId,
     },
 }
 
@@ -168,6 +173,13 @@ impl fmt::Display for CompileError {
                     diagnostic_id.as_str()
                 )
             }
+            Self::CompilerInvariant { diagnostic_id } => {
+                write!(
+                    f,
+                    "{}: checked compiler invariant violated",
+                    diagnostic_id.as_str()
+                )
+            }
         }
     }
 }
@@ -180,6 +192,7 @@ impl CompileError {
             Self::InvalidPattern { diagnostic_id, .. }
             | Self::Unsupported { diagnostic_id, .. }
             | Self::ResourceLimitExceeded { diagnostic_id, .. } => *diagnostic_id,
+            Self::CompilerInvariant { diagnostic_id } => *diagnostic_id,
         }
     }
 
@@ -188,6 +201,7 @@ impl CompileError {
             Self::InvalidPattern { span, .. }
             | Self::Unsupported { span, .. }
             | Self::ResourceLimitExceeded { span, .. } => *span,
+            Self::CompilerInvariant { .. } => None,
         }
     }
 }
@@ -370,25 +384,18 @@ impl CheckedPattern {
             limits.max_compile_steps,
             limits.max_instructions,
         )
-        .map_err(|error| match error {
-            crate::program::CheckedCompileError::Instructions => {
-                limit(CompileResource::Instructions)
-            }
-            crate::program::CheckedCompileError::CompileSteps => {
-                limit(CompileResource::CompileSteps)
-            }
-            crate::program::CheckedCompileError::Invalid(_error) => CompileError::InvalidPattern {
-                message: "checked compiler rejected a validated AST".into(),
-                start: 0,
-                end: source.len(),
-                diagnostic_id: DiagnosticId::SourceSyntax,
-                span: Some(SourceSpan {
-                    start_byte: 0,
-                    end_byte: source.len(),
-                }),
-            },
-        })?;
+        .map_err(map_checked_compile_error)?;
         Ok(Self { program })
+    }
+}
+
+fn map_checked_compile_error(error: crate::program::CheckedCompileError) -> CompileError {
+    match error {
+        crate::program::CheckedCompileError::Instructions => limit(CompileResource::Instructions),
+        crate::program::CheckedCompileError::CompileSteps => limit(CompileResource::CompileSteps),
+        crate::program::CheckedCompileError::Invariant => CompileError::CompilerInvariant {
+            diagnostic_id: DiagnosticId::CompilerInvariant,
+        },
     }
 }
 
@@ -619,12 +626,12 @@ mod tests {
             }
         );
         let compile_exact = CompileLimits {
-            max_compile_steps: 5,
+            max_compile_steps: 11,
             ..CompileLimits::default()
         };
         assert!(CheckedPattern::compile("a", compile_exact).is_ok());
         let compile_below = CompileLimits {
-            max_compile_steps: 4,
+            max_compile_steps: 10,
             ..CompileLimits::default()
         };
         assert_eq!(
@@ -635,6 +642,40 @@ mod tests {
                 span: None,
             }
         );
+        let repeated_class_exact = CompileLimits {
+            max_compile_steps: 24,
+            ..CompileLimits::default()
+        };
+        assert!(CheckedPattern::compile("[a-b]{2,3}", repeated_class_exact).is_ok());
+        let repeated_class_below = CompileLimits {
+            max_compile_steps: 23,
+            ..CompileLimits::default()
+        };
+        assert!(matches!(
+            CheckedPattern::compile("[a-b]{2,3}", repeated_class_below),
+            Err(CompileError::ResourceLimitExceeded {
+                resource: CompileResource::CompileSteps,
+                diagnostic_id: DiagnosticId::CompileLimit,
+                span: None,
+            })
+        ));
+        let zero_copy_exact = CompileLimits {
+            max_compile_steps: 10,
+            ..CompileLimits::default()
+        };
+        assert!(CheckedPattern::compile("a{0}", zero_copy_exact).is_ok());
+        let zero_copy_below = CompileLimits {
+            max_compile_steps: 9,
+            ..CompileLimits::default()
+        };
+        assert!(matches!(
+            CheckedPattern::compile("a{0}", zero_copy_below),
+            Err(CompileError::ResourceLimitExceeded {
+                resource: CompileResource::CompileSteps,
+                diagnostic_id: DiagnosticId::CompileLimit,
+                span: None,
+            })
+        ));
         let instruction_exact = CompileLimits {
             max_instructions: 4,
             ..CompileLimits::default()
@@ -1210,5 +1251,18 @@ mod tests {
         let error = CheckedPattern::compile("abc", source_limit).unwrap_err();
         assert_eq!(error.diagnostic_id(), DiagnosticId::SourceBytesLimit);
         assert_eq!(error.source_span(), None);
+    }
+
+    #[test]
+    fn compiler_invariant_is_a_span_free_internal_diagnostic() {
+        let error = map_checked_compile_error(crate::program::CheckedCompileError::Invariant);
+        assert_eq!(error.diagnostic_id(), DiagnosticId::CompilerInvariant);
+        assert_eq!(error.diagnostic_id().as_str(), "SFX-INT-001");
+        assert_eq!(error.source_span(), None);
+        assert_eq!(
+            error.to_string(),
+            "SFX-INT-001: checked compiler invariant violated"
+        );
+        assert!(matches!(error, CompileError::CompilerInvariant { .. }));
     }
 }
