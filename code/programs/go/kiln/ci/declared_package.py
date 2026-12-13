@@ -61,8 +61,8 @@ def render_build(recipe, names):
 
 # Host bindings: these commands prepare a trusted developer checkout. They do
 # not replace Kiln's frozen-input checks or claim hostile-host confinement.
-def regular_bytes(path, limit=MAX_FILE, require_mode=None):
-    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+def regular_bytes(path, limit=MAX_FILE, require_mode=None, *, dir_fd=None):
+    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=dir_fd)
     with os.fdopen(fd, "rb") as stream:
         before = os.fstat(stream.fileno())
         if (not stat.S_ISREG(before.st_mode) or before.st_size > limit
@@ -316,6 +316,51 @@ def component_source_paths(package, capabilities):
     return dict(sorted(paths.items()))
 
 
+def ci_source_paths(directory=None):
+    """Discover the owned adapter/helper closure without another file roster."""
+    directory = Path(__file__).resolve().parent if directory is None else directory
+    if directory.absolute() != directory.resolve(strict=True) or not directory.is_dir():
+        raise ValueError("CI source root must be a real unaliased directory")
+    paths = {}
+
+    def failed_walk(error):
+        raise error
+
+    for current, children, filenames in os.walk(directory, followlinks=False, onerror=failed_walk):
+        current = Path(current)
+        if any((current / child).is_symlink() for child in children):
+            raise ValueError("CI source subtree must not be a symlink")
+        for filename in filenames:
+            if filename.endswith(".py"):
+                path = current / filename
+                paths[path.relative_to(directory).as_posix()] = path
+                if len(paths) > 4096:
+                    raise ValueError("CI source inventory limit exceeded")
+    return dict(sorted(paths.items()))
+
+
+def output_implementation():
+    """Bind CAS before the pure consumer imports its public value types."""
+    cas_implementation()
+    directory = Path(__file__).resolve().parent
+    expected = directory / "output_results.py"
+    name = "output_results"
+    cached = sys.modules.get(name)
+    if name in sys.modules:
+        if type(cached) is not types.ModuleType:
+            raise ValueError("selected output consumer has an unexpected cached entry")
+        fields = vars(cached)
+        if (_cas_spec(fields.get("__spec__"), name, directory) != expected
+                or fields.get("__file__") != str(expected)):
+            raise ValueError("selected output consumer cache has a foreign origin")
+    source = str(directory)
+    sys.path[:] = [source] + [value for value in sys.path if value != source]
+    spec = importlib.machinery.PathFinder.find_spec(name, [source])
+    if _cas_spec(spec, name, directory) != expected or spec.submodule_search_locations is not None:
+        raise ValueError("selected output consumer has a foreign origin")
+    return importlib.import_module(name)
+
+
 def cas_source_paths():
     cas_implementation()  # Refuse ambient API-module collisions separately.
     return component_source_paths(CAS_SOURCE_ROOT / CAS_PACKAGE_NAME,
@@ -329,6 +374,14 @@ def store_component_sources(root, sources):
         "schema": "kiln-component-source/1", "component": "python/content_addressable_storage",
         "source_patterns": [f"src/{CAS_PACKAGE_NAME}/**/*.py", "required_capabilities.json"],
         "objects": objects,
+    }))
+
+
+def store_ci_sources(root, sources):
+    objects = {name: store_object(root, data) for name, data in sorted(sources.items())}
+    return store_object(root, canonical({
+        "schema": "kiln-component-source/1", "component": "go/kiln/ci",
+        "source_patterns": ["**/*.py"], "objects": objects,
     }))
 
 
@@ -362,6 +415,8 @@ def prepare(repo, destination, archive, state, files, kiln):
     stage_bytes = {name: regular_bytes(path, 64 << 20) for name, path in stage_paths.items()}
     component_paths = cas_source_paths()
     component_bytes = {name: regular_bytes(path) for name, path in component_paths.items()}
+    ci_paths = ci_source_paths()
+    ci_bytes = {name: regular_bytes(path) for name, path in ci_paths.items()}
     # mkdir without exist_ok avoids overwriting a prior run or unrelated work.
     destination.mkdir(mode=0o700)
     source_root = destination / "source"
@@ -426,9 +481,16 @@ def prepare(repo, destination, archive, state, files, kiln):
     for name, path in component_paths.items():
         if regular_bytes(path) != component_bytes[name]:
             raise ValueError("CAS component source changed during preparation")
+    if ci_source_paths() != ci_paths:
+        raise ValueError("CI source inventory changed during preparation")
+    for name, path in ci_paths.items():
+        if regular_bytes(path) != ci_bytes[name]:
+            raise ValueError("CI source changed during preparation")
     stages = {name: store_object(cas, data) for name, data in stage_bytes.items()}
     stages["cas"] = store_component_sources(cas, component_bytes)
+    stages["ci"] = store_ci_sources(cas, ci_bytes)
     manifest["cas_component_sha256"] = stages["cas"]
+    manifest["ci_component_sha256"] = stages["ci"]
     manifest["executor_sha256"] = stages["executor"]
     graph = core.action_graph(recipe, inputs, {name: pin["sha256"] for name, pin in pins.items()},
                               "linux/amd64", stages)
@@ -441,10 +503,130 @@ def prepare(repo, destination, archive, state, files, kiln):
     return manifest
 
 
+def real_directory(path):
+    """Bind an explicit stable-host directory, never an implicit filesystem."""
+    if path.absolute() != path.resolve(strict=True):
+        raise ValueError("transport directory must not contain source aliases")
+    return os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+
+
+class ExportedOutputs:
+    """The selected native ordinal transport, not a portable filesystem API.
+
+    The native writer and this reader own separate held-root scopes. This host
+    adapter assumes the trusted cooperative host specified by KILN07/KILN08;
+    it is not confinement against a hostile host changing ancestors at will.
+    """
+
+    def __init__(self, directory, outputs):
+        self.fd = real_directory(directory)
+        self.names = {row["path"]: (f"{index:06d}.blob", row["size"])
+                      for index, row in enumerate(outputs)}
+        try:
+            expected = {ordinal for ordinal, _ in self.names.values()}
+            actual = set()
+            with os.scandir(self.fd) as entries:
+                for entry in entries:
+                    if len(actual) >= len(expected) or not entry.is_file(follow_symlinks=False):
+                        raise ValueError("native export has extra or nonregular entries")
+                    actual.add(entry.name)
+            if actual != expected:
+                raise ValueError("native export ordinal set does not match the receipt")
+        except BaseException:
+            self.close()
+            raise
+
+    def __enter__(self):
+        return self
+
+    def close(self):
+        if self.fd is not None:
+            fd, self.fd = self.fd, None
+            os.close(fd)
+
+    def __exit__(self, *_):
+        self.close()
+
+    def read(self, logical_name, max_bytes):
+        if self.fd is None:
+            raise ValueError("native export source is closed")
+        ordinal, size = self.names[logical_name]
+        if type(max_bytes) is not int or not 0 <= size <= max_bytes:
+            raise ValueError("native export exceeds the explicit byte bound")
+        before = os.stat(ordinal, dir_fd=self.fd, follow_symlinks=False)
+        if not stat.S_ISREG(before.st_mode) or before.st_size != size:
+            raise ValueError("native export type or size does not match the receipt")
+        return regular_bytes(ordinal, max_bytes, dir_fd=self.fd)
+
+
+def publish_products(destination, data):
+    """A completed private file becomes visible at one no-replace commit.
+
+    Postcommit auxiliary cleanup cannot undo that decision or report the valid
+    result as an aborted transaction. This is not an fsync/crash guarantee.
+    """
+    root = real_directory(destination)
+    pending, owned, committed = ".products.pending", None, False
+    try:
+        fd = os.open(pending, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
+                     0o600, dir_fd=root)
+        try:
+            owned = os.fstat(fd)
+            if os.write(fd, data) != len(data):
+                raise OSError("short products-file write")
+        finally:
+            os.close(fd)
+        os.link(pending, "products.json", src_dir_fd=root, dst_dir_fd=root, follow_symlinks=False)
+        committed = True
+    finally:
+        if owned is not None:
+            try:
+                current = os.stat(pending, dir_fd=root, follow_symlinks=False)
+                if (current.st_dev, current.st_ino) == (owned.st_dev, owned.st_ino):
+                    os.unlink(pending, dir_fd=root)
+            except OSError:
+                pass  # Only auxiliary owned state; never remove a replacement.
+        try:
+            os.close(root)
+        except OSError:
+            if not committed:
+                raise
+
+
+def store_products(destination, manifest, native, raw_receipt):
+    """Assemble selected adapters; portable ingestion receives only ports."""
+    library, _ = cas_implementation()
+    results = output_implementation()
+    algorithm = library.HashAlgorithm("sha256", 32, lambda payload: hashlib.sha256(payload).digest())
+    root = destination / "cas"
+    root.mkdir(mode=0o700, exist_ok=True)
+    expected = [results.ExpectedOutput(row["path"], row["size"],
+                                      library.Digest.from_hex("sha256", row["sha256"]))
+                for row in native["outputs"]]
+    with library.FileBackend(root, max_object_bytes=128 << 20) as backend:
+        cas = library.VerifiedCAS(backend, algorithm)
+        with ExportedOutputs(destination / "exports", native["outputs"]) as source:
+            results.store_outputs(expected, source, cas, algorithm,
+                                  results.OutputLimits(256, 256, 16 << 20, 64 << 20))
+        products = canonical({
+            "schema": "kiln-pilot-products/2", "graph": manifest["graph_sha256"],
+            "native_receipt_sha256": digest(raw_receipt),
+            "outputs": native["outputs"], "output_blobs_available": True,
+        })
+        address = cas.put(products)
+        if cas.get(address) != products:
+            raise ValueError("product record readback did not match its bytes")
+    # All fallible provider close operations precede the file commit point.
+    publish_products(destination, products)
+
+
 def execute(kiln, destination, manifest):
     if digest(regular_bytes(kiln, 64 << 20)) != manifest["executor_sha256"]:
         raise ValueError("Kiln executor changed after preparation")
-    argv = [str(kiln), "build", "--check", "--root", str(destination / "source"), "--package", "bitset"]
+    exports = destination / "exports"
+    exports.mkdir(mode=0o700)
+    argv = [str(kiln), "build", "--check", "--root", str(destination / "source"),
+            "--package", "bitset", "--export-dir", str(exports)]
     for name, pin in sorted(manifest["tools"].items()):
         argv.extend(["--tool", f"{name}={pin['sha256']}@{pin['path']}"])
     timed_out = False
@@ -465,35 +647,42 @@ def execute(kiln, destination, manifest):
     if result.returncode:
         raise ValueError("native Kiln build failed; retained kiln.stderr: "
                          + result.stderr.decode("utf-8", errors="replace")[-2000:])
+    if len(result.stdout) > 256 << 10:
+        raise ValueError("native receipt exceeds its byte limit")
     native = decode(result.stdout)
     core.exact(native, ("schema", "package", "target", "build_steps", "test_steps", "tools", "outputs"))
     if (native["schema"] != "kiln.native-run.v1" or native["package"] != "bitset"
             or native["target"] != "bitset" or type(native["build_steps"]) is not int
             or native["build_steps"] != 1 or type(native["test_steps"]) is not int
             or native["test_steps"] != 1 or not isinstance(native["outputs"], list)
-            or not isinstance(native["tools"], list)):
+            or len(native["outputs"]) > 256 or not isinstance(native["tools"], list)):
         raise ValueError("invalid native receipt identity or phase counts")
+    # This selected Go profile has only ASCII identifiers, so Go's compact v1
+    # encoding has the same literal form here. Keep its exact ordered schema.
+    if (tuple(native) != ("schema", "package", "target", "build_steps", "test_steps", "tools", "outputs")
+            or result.stdout != json.dumps(native, separators=(",", ":"), ensure_ascii=False).encode() + b"\n"):
+        raise ValueError("native receipt is not one complete canonical v1 line")
     output_names = []
     for output in native["outputs"]:
         core.exact(output, ("path", "size", "sha256"))
-        if (not isinstance(output["sha256"], str) or not core.HEX.fullmatch(output["sha256"])
+        if (tuple(output) != ("path", "size", "sha256") or not isinstance(output["path"], str)
+                or not isinstance(output["sha256"], str) or not core.HEX.fullmatch(output["sha256"])
                 or type(output["size"]) is not int or not 0 < output["size"] <= 16 << 20):
             raise ValueError("invalid native output digest or size")
         output_names.append(output["path"])
-    if sorted(output_names) != manifest["outputs"]:
+    if output_names != sorted(manifest["outputs"]):
         raise ValueError("native receipt did not contain the declared outputs")
     tool_facts = {}
     for tool in native["tools"]:
         core.exact(tool, ("name", "sha256"))
-        if not isinstance(tool["name"], str) or tool["name"] in tool_facts:
+        if (tuple(tool) != ("name", "sha256") or not isinstance(tool["name"], str)
+                or tool["name"] in tool_facts):
             raise ValueError("invalid or duplicate native receipt tool")
         tool_facts[tool["name"]] = tool["sha256"]
-    if tool_facts != {name: pin["sha256"] for name, pin in manifest["tools"].items()}:
+    if (list(tool_facts) != sorted(tool_facts)
+            or tool_facts != {name: pin["sha256"] for name, pin in manifest["tools"].items()}):
         raise ValueError("native receipt tool identities do not match the plan")
-    store_object(destination / "cas", canonical({
-        "schema": "kiln-pilot-products/1", "graph": manifest["graph_sha256"],
-        "outputs": native["outputs"], "output_blobs_available": False,
-    }))
+    store_products(destination, manifest, native, result.stdout)
     return native
 
 
