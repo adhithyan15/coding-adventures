@@ -328,6 +328,22 @@ fn a_receipt_path_with_control_characters_is_escaped_in_the_report() {
     let (c, s) = cpus();
     let raw = |out: &[String]| out.iter().any(|l| l.chars().any(char::is_control));
     let (code, out, err) = run_cpu_with(&Cmd::GenCpu(path.clone()), c, s);
+    if cfg!(windows) {
+        // Windows refuses control characters in a file name, so `gen-cpu` cannot write the
+        // file. The refusal names the path too, and it must be escaped in the same way.
+        assert_eq!((code, out.is_empty()), (2, true), "{out:?} {err:?}");
+        assert!(
+            !raw(&err),
+            "a control character reached the report: {err:?}"
+        );
+        assert!(
+            err.iter()
+                .any(|l| l.contains("\\nconflicts 0 OK\\u{1b}[2J")),
+            "{err:?}"
+        );
+        let _ = fs::remove_dir_all(&d);
+        return;
+    }
     assert_eq!((code, err.is_empty()), (0, true), "{err:?}");
     assert!(
         !raw(&out),

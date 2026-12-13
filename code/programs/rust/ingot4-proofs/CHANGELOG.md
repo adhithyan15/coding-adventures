@@ -89,6 +89,7 @@ Slice 3 client (#20806, VER18 5.6, 12.4): the whole-CPU step refinement.
   `reset=rst`, so every spec digest changed. The verdicts and CNF hashes are the same. The tests call the
   three-list `supports_isa_equivalence(memory, data, reset)` and check that another data input, a reset list of
   `rst` and `test`, or `test` alone is refused.
+- Windows: `a_receipt_path_with_control_characters_is_escaped_in_the_report` cannot create a file named with a newline or an escape there (Windows forbids characters 1–31 in names). On Windows the test checks the refusal instead: a non-zero exit, and the path escaped in the error line.
 - `receipts/cpu.txt`: 12 rows, all `checked`. Refine: 5,173 AND nodes (W = 8) and 5,837 (W = 12), UNSAT with
   DRAT accepted, 4,198 and 4,218 conflicts, about 1 s each, 13 MB. No case split. `gen-cpu` takes about 3.4 s on
   this machine (2.3 s was measured before `reset-all` and `dbg`, on a machine of unknown relative speed; `reset-all` is

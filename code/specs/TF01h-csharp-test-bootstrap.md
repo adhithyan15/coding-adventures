@@ -1,6 +1,6 @@
 # TF01h — C# Bootstrap Harness (L0), TFV v1 AST, and Run Protocol
 
-**Status:** Draft (spec-first delivery).
+**Status:** Draft (spec-first; normative requirements, not implementation or test evidence).
 
 **Parent:** [TF01 — The bootstrap harness (L0), TFV, and the run protocol](TF01-bootstrap-harness.md), [TF00](TF00-portable-test-framework.md), [VER00 §7.1–7.3](VER00-verified-shipping-program.md), [VER05g](VER05g-csharp-pbt-engine.md), [VER06h](VER06h-csharp-fuzz-engine.md). Plan: [polyglot-testing-tooling](VER-BACKLOG.d/polyglot-testing-tooling.md), item `PT-CS-L0`.
 
@@ -15,6 +15,8 @@ This specification defines the C# lane of the Level 0 bootstrap harness (`test-b
 3. **Full backward compatibility.** Every existing public type and member in `CodingAdventures.TestBootstrap.Prng`, `Pbt`, `Fuzz`, `CorpusJson`, and `Tfv` (`TfvValidator`, `InvalidTfvException`) preserves its exact signature and behavior so `fsharp/test-bootstrap` and existing tests continue compiling and passing unchanged.
 4. **Shared PRNG and FNV-1a.** TF01 §5.1–5.2 reuses `CodingAdventures.TestBootstrap.Prng.SplitMix64` (`NextU64`, `Bounded`, `Fnv1a64`, `SubSeed`) rather than introducing a duplicate PRNG implementation.
 5. **Clean Coverlet boundary.** The standalone self-corpus CLI lives in `cli/CodingAdventures.TestBootstrap.Cli.csproj`. It is excluded from the library `.csproj` (`<Compile Remove="cli\**\*.cs" />`, etc.) and is not referenced by `CodingAdventures.TestBootstrap.Tests.csproj`, so Coverlet measures `CodingAdventures.TestBootstrap` directly against the 95% line-coverage threshold.
+
+6. **Repository input selection follows evaluated SDK Compile items.** The C# consumer's Go repository-input selector must follow the shared `test-bootstrap` project Compile set. Under pinned Linux .NET SDK 10.0.404, the observed default `**/*.cs` glob includes `.cs`, `.cS`, `.Cs`, and `.CS`; compare these suffixes using ASCII case-insensitive rules. Apply ASCII-case-insensitive root-only `tests` and `cli` removals and SDK `bin` and `obj` exclusions. Hidden directories are excluded at any depth while hidden source filenames remain included; nested `tests`, `cli`, `bin`, and `obj` directories remain included. Treat this as a Linux SDK contract that requires actual SDK evaluation before implementation acceptance; it makes no native-Windows or non-ASCII case-folding claim.
 
 ---
 
