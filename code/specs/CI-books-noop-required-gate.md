@@ -5,10 +5,10 @@
 Implemented locally with extracted-shell and workflow-contract checks; native
 GitHub scheduling, required-context and rollout qualification remain pending.
 Baseline: `270a073790b73404b7c93518df48e0ad2c4e1d80`, file
-`.github/workflows/human-languages-books.yml`. This contract changes only the
-detector's output validation and the final `books-gate` admission/verdict. It
-removes the final Ubuntu runner request for a proven irrelevant change; it does
-not remove the detector, selected work, or the required check context.
+`.github/workflows/human-languages-books.yml`. This contract validates the
+detector output and controls event-scoped required-check admission/verdicts. It
+removes the final Ubuntu runner request for a proven irrelevant pull request;
+it does not remove the detector, selected work, or the required check context.
 
 The measured motivating case had detector success, `books=false`, and all
 three worker jobs skipped, followed by another runnerless gate request. This
@@ -18,14 +18,25 @@ latency target is established by this specification.
 
 ## Preserved workflow boundary
 
-Keep job ID `books-gate`, its `ubuntu-latest` runner for admitted executions,
-and its exact name expression:
+Keep pull-request job ID `books-gate` and add a distinct push-context job ID.
+Use literal YAML names with no expression interpolation:
 
 ```yaml
-name: ${{ github.event_name == 'pull_request' && 'Human Languages Books gate' || 'Human Languages Books push gate' }}
+name: Human Languages Books gate
 ```
 
-Keep `needs: [detect, build, bash_compat, windows_shard_boundary]`. Publication
+```yaml
+name: Human Languages Books push gate
+```
+
+The PR roll-up is eligible only for `pull_request`. The push-context roll-up
+is eligible only for `push` or `workflow_dispatch`, matching current triggers.
+These allowlists are disjoint; unsupported events are ineligible for both
+contexts. Each job keeps `ubuntu-latest` for admitted executions. A skipped
+no-op PR roll-up is intended to expose the literal PR required-check name; this
+source change alone does not prove GitHub emits or accepts that context.
+
+Both roll-ups keep `needs: [detect, build, bash_compat, windows_shard_boundary]`. Publication
 and `publication_preflight` remain outside this verdict's dependencies. A
 push-context check must never substitute for the pull-request required check.
 
@@ -87,11 +98,12 @@ matches `FALSE`; such a value must never qualify for job skipping. The
 
 ## Supported job and step conditions
 
-Replace only the gate job's `if` with this predicate:
+Both roll-ups use the existing no-op predicate guarded by their event
+allowlist. The PR job condition is:
 
 ```yaml
 if: >-
-  always() && !(
+  always() && github.event_name == 'pull_request' && !(
     !cancelled() &&
     needs.detect.result == 'success' &&
     needs.detect.outputs.books == 'false' &&
@@ -100,6 +112,12 @@ if: >-
     needs.windows_shard_boundary.result == 'skipped'
   )
 ```
+
+The push-context job uses the same predicate with an explicit
+`(github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&`
+event guard inside the outer `always()`. Only the corresponding event's
+literal-name job can be eligible. Preserve the predicate's validation and
+no-op tuple semantics exactly in both definitions.
 
 The direct `needs.detect.outputs.books` reference and all four dependencies
 are mandatory. `always()` overrides the implicit success dependency filter;
@@ -121,7 +139,7 @@ skip; it must not become an unconditional fallback or hide an inconsistent
 worker result. Do not weaken any failure, cancelled, skipped, missing or
 malformed case currently rejected by this verifier.
 
-Append this as the LAST step in the gate job:
+Append this as the LAST step in each roll-up job:
 
 ```yaml
 - name: Reject cancellation or missing book verification
