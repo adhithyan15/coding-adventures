@@ -57,7 +57,7 @@ def with_gate(lines: list[str]) -> list[str]:
 
 
 def all_pass() -> dict[str, str]:
-    return {name: "pass" for name in mod.REQUIRED}
+    return {name: "pass" for name in (*mod.REQUIRED, *mod.REQUIRED_SUBTESTS)}
 
 
 class AssertScript(unittest.TestCase):
@@ -85,6 +85,28 @@ class AssertScript(unittest.TestCase):
         del outcomes["TestSandboxRealStrace"]
         problems = mod.check(stream(outcomes))
         self.assertTrue(any("did not run" in p for p in problems), problems)
+
+    def test_native_capture_subtest_is_required_independently_of_parent(self) -> None:
+        name, = mod.REQUIRED_SUBTESTS
+        self.assertEqual(name, "TestSandboxNativeBuildCheck/captured-static-tool")
+        for outcome in (None, "skip", "fail"):
+            with self.subTest(outcome=outcome):
+                outcomes = all_pass()
+                self.assertEqual(outcomes["TestSandboxNativeBuildCheck"], "pass")
+                if outcome is None:
+                    del outcomes[name]
+                else:
+                    outcomes[name] = outcome
+                problems = mod.check(stream(outcomes))
+                self.assertTrue(any(name in problem for problem in problems), problems)
+
+    def test_native_capture_subtest_enters_static_checked_fixture(self) -> None:
+        source = (REPO / "code/programs/go/kiln/sandbox_native_build_linux_amd64_test.go").read_text(encoding="utf-8")
+        self.assertIn('t.Run("captured-static-tool"', source)
+        self.assertIn('"-run=^TestNativeSnapshotFixtureHelper$"', source)
+        self.assertIn('"CGO_ENABLED": "0"', source)
+        self.assertIn('"--- SKIP:"', source)
+        self.assertIn('"KILN11_CAPTURE_VERIFIED"', source)
 
     def test_an_unnamed_sandbox_test_fails(self) -> None:
         outcomes = all_pass()

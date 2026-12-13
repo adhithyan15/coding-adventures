@@ -42,6 +42,21 @@ func hiddenPrivatePaths(configName string) bool {
 func main() {
   if len(os.Args) < 2 { os.Exit(31) }
   switch os.Args[1] {
+  case "capture-build":
+    if len(os.Args) != 4 || !hiddenPrivatePaths("build-001.json") { os.Exit(51) }
+    input, err := os.ReadFile(os.Args[2])
+    if err != nil || string(input) != "capture frozen input" { os.Exit(52) }
+    if err := os.WriteFile(os.Args[3], input, 0600); err != nil { os.Exit(53) }
+    if err := os.WriteFile(os.Args[2], []byte("build copy mutation"), 0600); err != nil { os.Exit(54) }
+  case "capture-test":
+    if len(os.Args) != 5 || !hiddenPrivatePaths("test-000.json") { os.Exit(55) }
+    output, err := os.ReadFile(os.Args[2])
+    if err != nil || string(output) != "capture frozen input" { os.Exit(56) }
+    input, err := os.ReadFile(os.Args[3])
+    if err != nil || string(input) != "capture frozen input" { os.Exit(57) }
+    extra, err := os.ReadFile(os.Args[4])
+    if err != nil || string(extra) != "capture test-only input" { os.Exit(58) }
+    if err := os.Remove(os.Args[2]); err != nil { os.Exit(59) }
   case "build":
     if len(os.Args) != 8 { os.Exit(31) }
     if !hiddenPrivatePaths("build-000.json") { os.Exit(47) }
@@ -128,6 +143,17 @@ func TestSandboxNativeBuildCheck(t *testing.T) {
 	}
 	t.Run("builtin-only", func(t *testing.T) { runNativeBuiltinBuildCheck(t, cli, base, home) })
 	t.Run("pinned-static-tool", func(t *testing.T) { runNativeStaticToolBuildCheck(t, cli, tool, toolBytes, base, home) })
+	t.Run("captured-static-tool", func(t *testing.T) {
+		// The helper's test binary itself becomes the staged native runner.
+		// Build it statically without changing other sandbox test profiles.
+		cmd := exec.Command(goPath, "test", "-count=1", "-v", "-timeout=2m", "-run=^TestNativeSnapshotFixtureHelper$", ".")
+		cmd.Env = setEnvValues(os.Environ(), map[string]string{"CGO_ENABLED": "0", "GOTOOLCHAIN": "local", "KILN_CAPTURE_STRICT_TOOL": tool})
+		out, err := cmd.CombinedOutput()
+		if err != nil || strings.Contains(string(out), "--- SKIP:") || !strings.Contains(string(out), "KILN11_CAPTURE_VERIFIED") {
+			t.Fatalf("strict captured tool fixture failed or did not execute: %v\n%s", err, out)
+		}
+		t.Log(string(out))
+	})
 }
 
 func runNativeBuiltinBuildCheck(t *testing.T, cli, base, home string) {
