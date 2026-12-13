@@ -1,0 +1,6 @@
+{
+  "description": "VER35cc owned nineteen-profile isolated measurement: source/LLVM/build/ELF/context admission, exact capture/schema/argv/cardinality/budgets, fixed merge and negative processing controls, distinct summary/file metrics and cleanup; no qualification.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_fixture_coverage_probe.py"]
+  ]
+}
