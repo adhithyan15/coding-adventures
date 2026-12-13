@@ -1475,8 +1475,10 @@ makes `Bad_step` SAT with `ptr = 2`, `push = 1`.
                     1 for everything else, including 0x21 0x23 ... (SRC) and the other unimplemented
                     opcodes, which PF46 section 4.3 says decode as NOP
    step_A         = the Rust ISA model (#20805):
-                    LDM, LD, XCH, ADD, SUB, IAC, CMA, TCS, CLC, NOP, HLT, FIM, JCN, JUN, JMS, BBL
-   halted step    = identity on the whole state                                   (to confirm against PF46)
+                    NOP, HLT, JCN, FIM, JUN, JMS, ADD, SUB, LD, XCH, BBL, LDM,
+                    CLB, CLC, IAC, CMC, CMA, RAL, RAR, TCC, TCS      (21 opcodes, 163 bytes)
+   halted step    = identity on the whole state, consumed = 0, clocks c = 1       (settled: ISA-ingot4-step-model.md
+                    section 3, checked against the netlist for all 256 rom_data values by ingot4-isa)
 ```
 
 Details that the netlist and the ISA model MUST settle before the claim is stated, and the claim
@@ -1494,7 +1496,7 @@ exposes if they differ (each is a place the spec is not final):
   lock-step harness already treats such programs as harness errors.
 
 The case split of section 11.2 would be: `halted`, then one case per implemented instruction class
-(16 opcodes, with `NOP` including the unimplemented encodings), a partition of the 9-bit space
+(21 opcodes, with `NOP` including the unimplemented encodings), a partition of the 9-bit space
 `(halted, b1)`, whose coverage is both enumerated (512 patterns, `domain: full`) and SAT.
 
 ### 12.4.1 The mid state
