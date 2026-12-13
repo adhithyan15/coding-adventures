@@ -76,7 +76,8 @@ use crate::induct::{
 use crate::labels::{CollapseReason, LABEL_REFINE_NO_OBS, LABEL_REFINE_OBS, LABEL_SAT_DRAT};
 use crate::limits::Limits;
 use crate::miter::{
-    cone_digest, ensure_same_domain, groups_digest, predicate_edge, set_digest, Encoded,
+    cone_digest, ensure_same_domain, extends, groups_digest, nodes_are_ordered, predicate_edge,
+    set_digest, Encoded,
 };
 use crate::mutate::{
     apply, catalogue_in, catalogue_in_reserving, cone_of_flops, cone_of_flops_and,
@@ -498,8 +499,20 @@ pub(crate) fn plan(
                 "more data input declarations than the netlist has input ports",
             ));
         }
+        // Control inputs are bounded the same way, and the two lists together may not exceed
+        // the number of ports: every port is declared at most once, so a longer list repeats
+        // or invents a name, and the scans below are bounded by the netlist, not the claimant.
+        if rf.control_inputs.len() > cut.input_ports.len()
+            || rf.data_inputs.len() + rf.control_inputs.len() > cut.input_ports.len()
+        {
+            return Err(hw(
+                Code::Hw10,
+                "more control input declarations than the netlist has input ports (a port declared twice, or as both data and control?)",
+            ));
+        }
         let map_idx = port_map(cut)?;
         let mut data_idx: HashSet<usize> = HashSet::new();
+        let mut data_names: HashSet<&str> = HashSet::new();
         for name in &rf.data_inputs {
             let Some(pi) = cut.input_ports.iter().position(|p| p.name == *name) else {
                 return Err(hw(
@@ -511,6 +524,14 @@ pub(crate) fn plan(
                 ));
             };
             id_token("a data input name", name)?;
+            // By name as well as by bit: a port with no primary-input bit (the clock pin)
+            // has no bit to collide on.
+            if !data_names.insert(name.as_str()) {
+                return Err(hw(
+                    Code::Hw10,
+                    format!("data input {} is declared twice", echo(name)),
+                ));
+            }
             for k in map_idx[pi].iter().flatten() {
                 if !data_idx.insert(*k) {
                     return Err(hw(
@@ -520,7 +541,63 @@ pub(crate) fn plan(
                 }
             }
         }
+        // Control inputs: the other half of the classification (VER18 5.6). A declared name
+        // must exist, be declared once, and not also be a data input.
+        let mut control_names: HashSet<&str> = HashSet::new();
+        for name in &rf.control_inputs {
+            if !cut.input_ports.iter().any(|p| p.name == *name) {
+                return Err(hw(
+                    Code::Hw10,
+                    format!(
+                        "control input {} is declared but the netlist has no such input",
+                        echo(name)
+                    ),
+                ));
+            }
+            id_token("a control input name", name)?;
+            if data_names.contains(name.as_str()) {
+                return Err(hw(
+                    Code::Hw10,
+                    format!(
+                        "input port {} is declared both a data input and a control input",
+                        echo(name)
+                    ),
+                ));
+            }
+            if !control_names.insert(name.as_str()) {
+                return Err(hw(
+                    Code::Hw10,
+                    format!("control input {} is declared twice", echo(name)),
+                ));
+            }
+        }
         let has_memory = obs.iter().any(|p| p.memory);
+        // A claim that observes a memory port must classify EVERY input port, as every output
+        // port is classified. The memory-port rule below is checked against the declared data
+        // inputs only; were an input left unclassified, a claim could declare a spare pin the
+        // data input and let the real ROM byte pass as an unnamed input (the row would say
+        // `data=spare`, and an `Env` could pin the real byte to 0). A port with no
+        // primary-input bit (the clock pin: it reads 0 in every `SpecIo`) carries no value
+        // and is exempt. A claim that observes no memory port is not required to classify
+        // (its row is never an ISA-equivalence basis), but what it does declare is checked
+        // above, so a typo is still refused.
+        if has_memory {
+            for (pi, p) in cut.input_ports.iter().enumerate() {
+                if map_idx[pi].iter().all(Option::is_none) {
+                    continue;
+                }
+                if !data_names.contains(p.name.as_str()) && !control_names.contains(p.name.as_str())
+                {
+                    return Err(hw(
+                        Code::Hw10,
+                        format!(
+                            "input port {} is not classified: declare it data_input (the cut memory's data) or control_input (anything else), because the memory-port rule is checked against the declared data inputs only (VER18 5.6)",
+                            echo(&p.name)
+                        ),
+                    ));
+                }
+            }
+        }
         if has_memory && data_idx.is_empty() {
             return Err(hw(
                 Code::Hw10,
@@ -1090,6 +1167,59 @@ impl Rb {
         let init_v = machine.init_s(&mut sym, &abs0).map_err(machine_failed)?;
         let init_e: Edge = one(&init_v, "Init_A")?;
         domain_ok(&sym, sym_id)?;
+
+        // The claim's code has run, for the last time in this build; nothing it built is
+        // trusted yet. The four checks of `Miter::build` and the transition builder, before
+        // anything walks the graph:
+        //
+        //  1. it added no free variable (an extra input would be existentially quantified);
+        //  2. the netlist's part of the graph is untouched (the cut's edges index into it);
+        //  3. every node it added reads only nodes below itself;
+        //  4. every edge it handed back names a node of this graph.
+        //
+        // Through the public `BvDomain` API none of these can fail (the domain only appends
+        // AND nodes, and `domain_ok` has checked its identity); this is the builder's own
+        // check of what it is about to trust, kept in step with the other builders.
+        let expected = n_i + n_s + (clocks - 1) * n_i;
+        if sym.aig().num_inputs() != expected {
+            return Err(hw(
+                Code::Hw10,
+                format!(
+                    "the obligation has {} free variables, expected {expected} input and state bits",
+                    sym.aig().num_inputs()
+                ),
+            ));
+        }
+        if !extends(sym.aig(), &cut.aig) {
+            return Err(hw(
+                Code::Hw10,
+                "the claim replaced the netlist's part of the obligation's graph",
+            ));
+        }
+        let nodes = sym.aig().num_nodes();
+        let foreign = env0
+            .iter()
+            .chain([&rst0, &init_e])
+            .chain(bnd_s.iter())
+            .chain(inv_s.iter())
+            .chain(done_e.iter())
+            .chain(case_e.iter())
+            .chain(
+                ext_k
+                    .iter()
+                    .flatten()
+                    .chain(obs_k.iter().flatten())
+                    .chain(step_v.iter())
+                    .chain(step_probe.iter())
+                    .flat_map(|v| v.bits.iter()),
+            )
+            .any(|e| e.node() >= nodes);
+        if foreign || !nodes_are_ordered(sym.aig(), cut.aig.num_nodes()) {
+            return Err(hw(
+                Code::Hw10,
+                "the claim used an edge that is not a node of the obligation's graph (an edge of a foreign AIG?)",
+            ));
+        }
 
         // The claim's code has run, for the last time in this build. Everything it built is
         // built through `BvDomain`, whose operations only append AND nodes to the graph the
@@ -2308,6 +2438,211 @@ mod tests {
         hnl_flat::from_netlist(&b.finish().unwrap()).unwrap()
     }
 
+    // ---- the four structural checks of `Rb::build` (VER18 5.6, INFO hardening) ----------
+    //
+    // A claimant's `Machine` is generic over `BvDomain`, which only appends AND nodes, so no
+    // public machine can reach these refusals. `MachineObj` is crate-private and `Symbolic`
+    // exposes `aig_mut` to the crate, so a hostile one can: it is the builder's own check of
+    // what it is about to trust, and it is tested the way `Ob::build`'s is.
+
+    use crate::claim::{Pred, SpecIo};
+    use crate::domain::BvDomain;
+    use crate::refine::{Machine, R};
+
+    /// A one-field machine that holds its state; it observes nothing.
+    struct Holder;
+    impl Machine for Holder {
+        fn fields(&self) -> Vec<FieldDef> {
+            vec![FieldDef::new("x", 1)]
+        }
+        fn step<D: BvDomain>(
+            &self,
+            _: &mut D,
+            a: &[D::V],
+            _: &[D::V],
+        ) -> Result<Vec<D::V>, String> {
+            Ok(a.to_vec())
+        }
+        fn init<D: BvDomain>(&self, d: &mut D, _: &[D::V]) -> Result<D::V, String> {
+            Ok(d.constant(1, 1))
+        }
+        fn ext<D: BvDomain>(
+            &self,
+            _: &mut D,
+            _: usize,
+            _: &[SpecIo<D::V>],
+        ) -> Result<Vec<D::V>, String> {
+            Ok(Vec::new())
+        }
+        fn done<D: BvDomain>(
+            &self,
+            d: &mut D,
+            _: usize,
+            _: &[D::V],
+            _: &[SpecIo<D::V>],
+        ) -> Result<D::V, String> {
+            Ok(d.constant(1, 1))
+        }
+        fn obs<D: BvDomain>(
+            &self,
+            _: &mut D,
+            _: usize,
+            _: &[D::V],
+            _: &[SpecIo<D::V>],
+        ) -> Result<Vec<D::V>, String> {
+            Ok(Vec::new())
+        }
+    }
+
+    /// A constant predicate (state-only and input-only at once).
+    struct Const(u128);
+    impl Pred for Const {
+        fn eval<D: BvDomain>(&self, d: &mut D, _: &SpecIo<D::V>) -> D::V {
+            d.constant(1, self.0)
+        }
+    }
+
+    /// What the hostile `Init_A` does to the graph.
+    #[derive(Clone, Copy)]
+    enum Tamper {
+        ExtraVariable,
+        ReplaceGraph,
+        ForeignEdge,
+        UnorderedNode,
+    }
+
+    /// [`Holder`], except that `Init_A` tampers with the symbolic domain.
+    struct Hostile(Tamper);
+    impl MachineObj for Hostile {
+        fn fields(&self) -> Vec<FieldDef> {
+            Machine::fields(&Holder)
+        }
+        fn cases(&self) -> Vec<String> {
+            Vec::new()
+        }
+        fn step_s(&self, d: &mut Symbolic, a: &[BitVec], e: &[BitVec]) -> R<Vec<BitVec>> {
+            Machine::step(&Holder, d, a, e)
+        }
+        fn step_c(&self, d: &mut Concrete, a: &[Lanes], e: &[Lanes]) -> R<Vec<Lanes>> {
+            Machine::step(&Holder, d, a, e)
+        }
+        fn init_s(&self, d: &mut Symbolic, _: &[BitVec]) -> R<BitVec> {
+            // A graph with more nodes than the miter's, whose edges are therefore foreign.
+            let mut other = d.aig().clone();
+            let (x, y) = (other.input(), other.input());
+            let far = other.and(x, y);
+            Ok(match self.0 {
+                Tamper::ExtraVariable => {
+                    let e = d.aig_mut().input();
+                    BitVec { bits: vec![e] }
+                }
+                Tamper::ReplaceGraph => {
+                    let mut g = Aig::new();
+                    let a = g.input();
+                    g.input();
+                    *d.aig_mut() = g;
+                    BitVec { bits: vec![a] }
+                }
+                Tamper::ForeignEdge => BitVec { bits: vec![far] },
+                Tamper::UnorderedNode => {
+                    // An AND whose operand is an edge past the node table.
+                    let bad = d.aig_mut().and(far, x);
+                    BitVec { bits: vec![bad] }
+                }
+            })
+        }
+        fn init_c(&self, d: &mut Concrete, a: &[Lanes]) -> R<Lanes> {
+            Machine::init(&Holder, d, a)
+        }
+        fn ext_s(&self, d: &mut Symbolic, k: usize, i: &[SpecIo<BitVec>]) -> R<Vec<BitVec>> {
+            Machine::ext(&Holder, d, k, i)
+        }
+        fn ext_c(&self, d: &mut Concrete, k: usize, i: &[SpecIo<Lanes>]) -> R<Vec<Lanes>> {
+            Machine::ext(&Holder, d, k, i)
+        }
+        fn done_s(
+            &self,
+            d: &mut Symbolic,
+            k: usize,
+            a: &[BitVec],
+            i: &[SpecIo<BitVec>],
+        ) -> R<BitVec> {
+            Machine::done(&Holder, d, k, a, i)
+        }
+        fn done_c(&self, d: &mut Concrete, k: usize, a: &[Lanes], i: &[SpecIo<Lanes>]) -> R<Lanes> {
+            Machine::done(&Holder, d, k, a, i)
+        }
+        fn obs_s(
+            &self,
+            d: &mut Symbolic,
+            k: usize,
+            a: &[BitVec],
+            i: &[SpecIo<BitVec>],
+        ) -> R<Vec<BitVec>> {
+            Machine::obs(&Holder, d, k, a, i)
+        }
+        fn obs_c(
+            &self,
+            d: &mut Concrete,
+            k: usize,
+            a: &[Lanes],
+            i: &[SpecIo<Lanes>],
+        ) -> R<Vec<Lanes>> {
+            Machine::obs(&Holder, d, k, a, i)
+        }
+        fn case_s(
+            &self,
+            d: &mut Symbolic,
+            j: usize,
+            a: &[BitVec],
+            i: &[SpecIo<BitVec>],
+        ) -> R<BitVec> {
+            Machine::case(&Holder, d, j, a, i)
+        }
+        fn case_c(&self, d: &mut Concrete, j: usize, a: &[Lanes], i: &[SpecIo<Lanes>]) -> R<Lanes> {
+            Machine::case(&Holder, d, j, a, i)
+        }
+    }
+
+    #[test]
+    fn a_machine_that_tampers_with_the_graph_is_hw10_in_the_obligation_builder() {
+        let net = design(false);
+        let cut = import(&net).unwrap();
+        let lim = Limits::default();
+        let (one, zero) = (Const(1), Const(0));
+        let rf = Refinement::new(&Holder, "holder", 1)
+            .abs(AbsMap::new().field("x", &[0]))
+            .boundary("b", &one)
+            .inv(&one)
+            .rst(&zero)
+            .ignore_output("o");
+        let pl = plan(&rf, &cut, &lim, true).unwrap();
+        // The honest machine builds.
+        assert!(Rb::build(&rf, &pl, true, &cut, RMode::Real, &lim).is_ok());
+        for (t, needle) in [
+            (Tamper::ExtraVariable, "free variables"),
+            (Tamper::ReplaceGraph, "replaced the netlist's part"),
+            (Tamper::ForeignEdge, "not a node of the obligation's graph"),
+            (
+                Tamper::UnorderedNode,
+                "not a node of the obligation's graph",
+            ),
+        ] {
+            let hostile = Hostile(t);
+            let mut bad = Refinement::new(&Holder, "holder", 1)
+                .abs(AbsMap::new().field("x", &[0]))
+                .boundary("b", &one)
+                .inv(&one)
+                .rst(&zero)
+                .ignore_output("o");
+            bad.machine = &hostile;
+            let e = Rb::build(&bad, &pl, true, &cut, RMode::Real, &lim)
+                .err()
+                .expect("the tampering is refused");
+            assert_eq!(e.code(), Some(Code::Hw10), "{e}");
+            assert!(e.to_string().contains(needle), "{e}");
+        }
+    }
     /// A first-kill candidate that is not an edit of the netlist, or that changes its
     /// interface, is an internal error, not a candidate that is left out.
     #[test]

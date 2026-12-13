@@ -172,7 +172,8 @@ fn a_mismatched_iface_between_the_refine_row_and_what_it_cites_is_refused() {
         .observe_memory("addr")
         .observe("acc")
         .ignore_output("ph")
-        .data_input("rom");
+        .data_input("rom")
+        .control_input("rst");
     let jobs = vec![
         inv_job(&net, &p),
         reset_job(&net, &r_other),
@@ -198,7 +199,8 @@ fn a_mismatched_iface_between_the_refine_row_and_what_it_cites_is_refused() {
         .observe_memory("addr")
         .observe("acc")
         .ignore_output("ph")
-        .data_input("rom");
+        .data_input("rom")
+        .control_input("rst");
     let jobs = vec![
         inv_job(&net, &p),
         reset_job(&net, &r_abs),
@@ -236,7 +238,8 @@ fn a_mismatched_iface_between_the_refine_row_and_what_it_cites_is_refused() {
         .observe_memory("addr")
         .observe("acc")
         .ignore_output("ph")
-        .data_input("rom");
+        .data_input("rom")
+        .control_input("rst");
     let jobs = vec![
         inv_job(&net, &p),
         reset_job(&net, &r_env),
@@ -259,7 +262,8 @@ fn a_mismatched_iface_between_the_refine_row_and_what_it_cites_is_refused() {
         .observe_memory("addr")
         .observe("acc")
         .ignore_output("ph")
-        .data_input("rom");
+        .data_input("rom")
+        .control_input("rst");
     let jobs = vec![
         inv_job(&net, &p),
         reset_job(&net, &r_rst),
@@ -350,7 +354,7 @@ fn a_no_observation_claim_closes_but_is_not_an_isa_basis() {
     let g = gen("toy", &Limits::default(), &jobs).unwrap();
     let row = g.rows.iter().find(|r| r.id == REFINE).unwrap();
     assert_eq!(row.label, hw_proof::labels::LABEL_REFINE_NO_OBS);
-    assert!(!row.supports_isa_equivalence(&["addr"]));
+    assert!(!row.supports_isa_equivalence(&["addr"], &["rom"]));
     assert!(
         g.text.contains("not_a_basis_for_gate.isa-equivalence"),
         "{}",
@@ -467,7 +471,8 @@ fn every_inv_conjunct_is_necessary() {
             .observe_memory("addr")
             .observe("acc")
             .ignore_output("ph")
-            .data_input("rom");
+            .data_input("rom")
+            .control_input("rst");
         if zlow {
             r = r.inv(&p.zlow);
         }
@@ -541,7 +546,8 @@ fn a_boundary_that_does_not_separate_mid_states_from_boundaries_is_sat() {
         .observe_memory("addr")
         .observe("acc")
         .ignore_output("ph")
-        .data_input("rom");
+        .data_input("rom")
+        .control_input("rst");
     let e = prove(
         &Claim::refine(REFINE, &r, INV, RESET2),
         &net,
@@ -567,7 +573,8 @@ fn boundary_only_conjuncts_are_listed_individually_and_each_has_a_control() {
         .observe_memory("addr")
         .observe("acc")
         .ignore_output("ph")
-        .data_input("rom");
+        .data_input("rom")
+        .control_input("rst");
     let rep = prove(
         &Claim::refine(REFINE, &r, INV, RESET2),
         &net,
@@ -630,7 +637,8 @@ fn a_conjunct_control_whose_guard_is_unreachable_is_hw06_and_k_1_has_no_mid_obli
         .observe_memory("addr")
         .observe("acc")
         .ignore_output("ph")
-        .data_input("rom");
+        .data_input("rom")
+        .control_input("rst");
     let rep = prove(
         &Claim::refine(REFINE, &r1, INV, RESET2),
         &net,

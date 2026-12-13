@@ -47,7 +47,8 @@ let r = Refinement::new(&isa, include_str!("toy.rs"), 2)         // K = 2
     .observe_memory("addr")                                     // (d) is mandatory for it
     .observe("acc")
     .ignore_output("ph")                                        // every port is classified
-    .data_input("rom");                                         // the cut memory's data pins
+    .data_input("rom")                                          // the cut memory's data pins
+    .control_input("rst");                                      // every other input is classified too
 
 let jobs = vec![
     Job { claim: Claim::invariant("gate/c/inv", src, &rst).with_conjunct("z_low", &z_is_0)
@@ -59,7 +60,8 @@ let receipt = gen("c", &Limits::default(), &jobs)?;
 
 // A client that needs the ROM address to have been observed asks for it by name:
 let refine_row = receipt.rows.iter().find(|r| r.id == "gate/c/refine").unwrap();
-assert!(refine_row.supports_isa_equivalence(&["addr"]));   // read from the row's iface, not its label
+// ... and which input is the memory's data (a row stated under an `Env` is never a basis):
+assert!(refine_row.supports_isa_equivalence(&["addr"], &["rom"]));  // read from the row's iface, not its label
 ```
 
 The refine row is emitted only if the invariant and the second-form reset are in the same job list,
@@ -70,7 +72,19 @@ What is checked structurally (each `HW10`, before any solver call): completeness
 `abs`; no D bit in the cone of `abs`; causality of `done_k` and `ext` (clocks up to k) and of
 `obs_k` (clocks before k); `Init_A` reads no input; the cone of a memory output port holds no data
 input of the same clock; `Env` and `Rst` read only inputs, `Boundary` and `Inv` only state; every
-output port classified (`observe_memory`, `observe`, `ignore_output`).
+output port classified (`observe_memory`, `observe`, `ignore_output`); and, when a memory port is
+observed, every input port classified exactly once (`data_input` or `control_input`; the clock pin is
+exempt).
+
+`Row::supports_isa_equivalence(required_memory, required_data)` is the consumer-side contract (VER18
+5.6). It is true only for a `refine` row labelled `LABEL_REFINE_OBS` that is consistent, did not fold to
+a constant, observed every name in `required_memory` as a memory port, lists every name in
+`required_data` in its `data=` (and lists at least one), and carries **no `Env`** (an `Env` can pin
+the very data input the memory-port rule exists to expose). It is per-row: it does not resolve
+citations, so it is meaningful only on rows produced by `gen` or accepted by `check`. The engine
+checks the netlist side only against the data inputs a claim declares, which is why every input must
+be classified; only the consumer knows which input is the memory's data, which is why it names it.
+A claim that observes no memory port may declare `control_input`s (they are validated) but need not.
 
 Honest limits of slice 3:
 
@@ -78,7 +92,7 @@ Honest limits of slice 3:
   are witnessed non-vacuous (`HW07` if one is empty) but the miter is not split; the toy design fits
   the default budget (`max_refine_ands` 2^21).
 - A claim with no `observe_memory` port builds and its row carries `LABEL_REFINE_NO_OBS`; it is not a
-  basis for `gate.isa-equivalence` (`Row::supports_isa_equivalence(required)`, which also reads the
+  basis for `gate.isa-equivalence` (`Row::supports_isa_equivalence`, which also reads the
   memory port names from the row's `iface`, so a claim that declared `acc` its memory port and
   ignored the address is not a basis for `addr`; and is false for a row whose obligation folded to a
   constant).

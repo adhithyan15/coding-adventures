@@ -120,6 +120,7 @@ fn refinement_of<'a, M: Machine>(m: &'a M, p: &'a ToyParts, src: &str) -> Refine
         .observe("acc")
         .ignore_output("ph")
         .data_input("rom")
+        .control_input("rst")
 }
 
 /// A refine claim cites a second-form reset claim built from ANOTHER machine, with the same
@@ -223,7 +224,8 @@ fn the_machine_digest_does_not_depend_on_k() {
         .observe_memory("addr")
         .observe("acc")
         .ignore_output("ph")
-        .data_input("rom");
+        .data_input("rom")
+        .control_input("rst");
     let a = hw_proof::prove(
         &Claim::reset_second_form_of(RESET2, &r2),
         &net,
@@ -298,7 +300,8 @@ fn a_row_that_ignored_the_address_is_not_an_isa_basis_for_the_address() {
         .observe_memory("acc")
         .ignore_output("addr")
         .ignore_output("ph")
-        .data_input("rom");
+        .data_input("rom")
+        .control_input("rst");
     let jobs = vec![inv_job(&net, &p), reset_job(&net, &r), refine_job(&net, &r)];
     let g = gen("toy", &Limits::default(), &jobs).unwrap();
     let row = &g.rows[row_at(&g.rows, REFINE)];
@@ -309,10 +312,10 @@ fn a_row_that_ignored_the_address_is_not_an_isa_basis_for_the_address() {
         "{iface}"
     );
     assert!(
-        !row.supports_isa_equivalence(&["addr"]),
+        !row.supports_isa_equivalence(&["addr"], &["rom"]),
         "the address was ignored"
     );
-    assert!(row.supports_isa_equivalence(&["acc"]));
+    assert!(row.supports_isa_equivalence(&["acc"], &["rom"]));
     // The honest claim on the same netlist is found out.
     let honest = p.refinement();
     let e = prove(
@@ -337,12 +340,12 @@ fn the_port_names_of_the_row_are_in_clear_and_sorted() {
         iface.ends_with(",memory=addr,optional=acc,ignored=ph,data=rom,mem=1"),
         "{iface}"
     );
-    assert!(row.supports_isa_equivalence(&["addr"]));
+    assert!(row.supports_isa_equivalence(&["addr"], &["rom"]));
     assert!(
-        !row.supports_isa_equivalence(&["acc"]),
+        !row.supports_isa_equivalence(&["acc"], &["rom"]),
         "acc is optional, not memory"
     );
-    assert!(!row.supports_isa_equivalence(&["addr", "acc"]));
+    assert!(!row.supports_isa_equivalence(&["addr", "acc"], &["rom"]));
 }
 
 // ------------------------------------------------------------------------ S3 --
@@ -378,8 +381,8 @@ fn a_hand_relabelled_no_obs_row_is_not_an_isa_basis_and_not_checked() {
     let k = row_at(&rows, REFINE);
     assert_eq!(rows[k].label, LABEL_REFINE_NO_OBS);
     rows[k].label = LABEL_REFINE_OBS.to_string();
-    assert!(!rows[k].supports_isa_equivalence(&["addr"]));
-    assert!(!rows[k].supports_isa_equivalence(&[]));
+    assert!(!rows[k].supports_isa_equivalence(&["addr"], &["rom"]));
+    assert!(!rows[k].supports_isa_equivalence(&[], &["rom"]));
     assert_eq!(rows[k].render().unwrap_err().code(), Some(Code::Hw10));
     assert_ne!(rungs(&rows)[k], Rung::Checked);
     // And the other way: a row that observed memory with the no-observation label.
@@ -387,7 +390,7 @@ fn a_hand_relabelled_no_obs_row_is_not_an_isa_basis_and_not_checked() {
     let k = row_at(&rows, REFINE);
     rows[k].label = LABEL_REFINE_NO_OBS.to_string();
     assert_eq!(rows[k].render().unwrap_err().code(), Some(Code::Hw10));
-    assert!(!rows[k].supports_isa_equivalence(&["addr"]));
+    assert!(!rows[k].supports_isa_equivalence(&["addr"], &["rom"]));
 }
 
 #[test]
@@ -486,11 +489,11 @@ fn the_k_ext_done_and_mem_parts_belong_to_the_right_kind() {
 fn a_constant_folded_refine_row_is_never_an_isa_basis() {
     let mut rows = good_rows();
     let k = row_at(&rows, REFINE);
-    assert!(rows[k].supports_isa_equivalence(&["addr"]));
+    assert!(rows[k].supports_isa_equivalence(&["addr"], &["rom"]));
     rows[k].collapsed = Collapsed::Reason(hw_proof::labels::CollapseReason::ConstantFold);
-    assert!(!rows[k].supports_isa_equivalence(&["addr"]));
+    assert!(!rows[k].supports_isa_equivalence(&["addr"], &["rom"]));
     rows[k].collapsed = Collapsed::Reason(hw_proof::labels::CollapseReason::PropagationOnly);
-    assert!(rows[k].supports_isa_equivalence(&["addr"]));
+    assert!(rows[k].supports_isa_equivalence(&["addr"], &["rom"]));
 }
 
 // ------------------------------------------------------------------------ S4 --
@@ -515,7 +518,8 @@ fn a_dont_care_bit_read_by_inv_or_boundary_is_refused() {
         .observe_memory("addr")
         .observe("acc")
         .ignore_output("ph")
-        .data_input("rom");
+        .data_input("rom")
+        .control_input("rst");
     for e in [
         prove(
             &Claim::refine(REFINE, &r, INV, RESET2),
@@ -547,7 +551,8 @@ fn a_dont_care_bit_read_by_inv_or_boundary_is_refused() {
         .observe_memory("addr")
         .observe("acc")
         .ignore_output("ph")
-        .data_input("rom");
+        .data_input("rom")
+        .control_input("rst");
     let e = prove(
         &Claim::refine(REFINE, &r, INV, RESET2),
         &net,
@@ -616,7 +621,8 @@ fn env_is_asserted_at_the_second_clock_too() {
         .observe_memory("addr")
         .observe("acc")
         .ignore_output("ph")
-        .data_input("rom");
+        .data_input("rom")
+        .control_input("rst");
     let rep = prove(
         &Claim::refine(REFINE, &with_env, INV, RESET2),
         &net,
@@ -791,7 +797,8 @@ fn the_first_kill_candidates_are_in_the_cone_of_bad() {
         .observe("acc")
         .ignore_output("ph")
         .ignore_output("dbg")
-        .data_input("rom");
+        .data_input("rom")
+        .control_input("rst");
     let rep = prove(
         &Claim::refine(REFINE, &r, INV, RESET2),
         &net,
@@ -873,7 +880,8 @@ fn a_hostile_port_name_never_reaches_a_message_raw() {
             .observe_memory("addr")
             .observe("acc")
             .observe(&name)
-            .data_input("rom");
+            .data_input("rom")
+            .control_input("rst");
         // Not declared at all: the netlist's name is in the "not classified" message.
         let undeclared = Refinement::new(&p.isa, TOY_SRC, 2)
             .abs(toy_abs())
@@ -883,7 +891,8 @@ fn a_hostile_port_name_never_reaches_a_message_raw() {
             .rst(&p.rst)
             .observe_memory("addr")
             .observe("acc")
-            .data_input("rom");
+            .data_input("rom")
+            .control_input("rst");
         for r in [&r, &undeclared] {
             for (second, claim) in [
                 (false, Claim::refine(REFINE, r, INV, RESET2)),
@@ -1023,6 +1032,7 @@ fn with_abs<'a>(p: &'a ToyParts, abs: AbsMap) -> Refinement<'a> {
         .observe("acc")
         .ignore_output("ph")
         .data_input("rom")
+        .control_input("rst")
 }
 
 /// A map with more entries than the netlist has state bits is refused before any scan.
@@ -1165,7 +1175,8 @@ fn the_env_id_is_checked_in_the_plan_and_the_spec_digest_covers_every_name() {
             .observe_memory("addr")
             .observe("acc")
             .ignore_output("ph")
-            .data_input("rom");
+            .data_input("rom")
+            .control_input("rst");
         let e = prove(
             &Claim::refine(REFINE, &r, INV, RESET2),
             &net,
@@ -1196,7 +1207,8 @@ fn the_env_id_is_checked_in_the_plan_and_the_spec_digest_covers_every_name() {
         .observe_memory("addr")
         .observe("acc")
         .ignore_output("ph")
-        .data_input("rom");
+        .data_input("rom")
+        .control_input("rst");
     assert_ne!(base, spec_of(&other_src));
     let other_class = Refinement::new(&p.isa, TOY_SRC, 2)
         .abs(toy_abs())
@@ -1207,7 +1219,8 @@ fn the_env_id_is_checked_in_the_plan_and_the_spec_digest_covers_every_name() {
         .observe("addr")
         .observe("acc")
         .ignore_output("ph")
-        .data_input("rom");
+        .data_input("rom")
+        .control_input("rst");
     assert_ne!(base, spec_of(&other_class));
     let again = spec_of(&p.refinement());
     assert_eq!(base, again, "deterministic");

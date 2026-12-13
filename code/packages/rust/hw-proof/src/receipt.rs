@@ -651,18 +651,43 @@ fn dash<T: ToString>(v: &Option<T>) -> String {
 impl Row {
     /// Whether this row may be cited for `gate.isa-equivalence` (VER18 5.6): a `refine` row
     /// that observed its memory ports (the [`LABEL_REFINE_OBS`](crate::labels::LABEL_REFINE_OBS)
-    /// label) **and** observed each of `required_memory` as a memory port. A row without
-    /// memory observations says "correct given supplied bytes" and is never a basis for ISA
-    /// equivalence, whatever else it proves.
+    /// label), observed each of `required_memory` as a memory port, **declared each of
+    /// `required_data` as a data input**, and was proved under **no environment assumption**.
+    /// A row without memory observations says "correct given supplied bytes" and is never a
+    /// basis for ISA equivalence, whatever else it proves.
     ///
-    /// The names are read from the row's own `iface` (`memory=`), not from its label: a claim
-    /// that declared `acc` its memory port and ignored the real address output has the label
-    /// but not the port a client such as `rom_addr` needs. The row must also tell one story
-    /// ([`Row::render`] would print it: the label, `mem`, `K` and the grammar agree, it cites
-    /// what it states), and a row whose obligation folded to a constant (nothing was left to
-    /// prove) is never a basis. `required_memory` empty asks only that at least one memory
-    /// port was observed.
-    pub fn supports_isa_equivalence(&self, required_memory: &[&str]) -> bool {
+    /// The names are read from the row's own `iface` (`memory=`, `data=`), not from its label:
+    /// a claim that declared `acc` its memory port and ignored the real address output has the
+    /// label but not the port a client such as `rom_addr` needs. The row must also tell one
+    /// story ([`Row::render`] would print it: the label, `mem`, `K` and the grammar agree, it
+    /// cites what it states), and a row whose obligation folded to a constant (nothing was
+    /// left to prove) is never a basis. `required_memory` empty asks only that at least one
+    /// memory port was observed.
+    ///
+    /// Why `required_data` (the memory-port rule, VER18 5.6): the engine proves that the cone
+    /// of each memory port holds no *declared* data input, so the rule is only as good as the
+    /// declaration. A claim that declared a spare pin its data input would pass the rule while
+    /// the real ROM byte reached the address. The engine now refuses a claim that leaves an
+    /// input unclassified, but a consumer must still say which input **is** the cut memory's
+    /// data (`rom`, `rom_data`): this predicate is true only when the row's `data=` list is
+    /// non-empty and contains every name in `required_data`.
+    ///
+    /// Why no environment: an `Env` narrows the inputs the obligation ranges over, and it can
+    /// pin exactly the data input whose dependence the rule exists to expose (`rom[2:0] = 0`
+    /// makes `addr = pc xor rom` look independent of the ROM). `ISA equivalence` quantifies
+    /// over every ROM content, so a row stated under an `Env` is refused here, whether the
+    /// environment shows in the row's `env` field or in the `env=` part of its `iface`. (A
+    /// claimant that wants a basis for ISA equivalence states the machine without an `Env`.)
+    ///
+    /// **Scope.** This is a per-row predicate. It does not resolve citations: it never looks
+    /// at the invariant or reset rows the row cites (their `env` is checked for agreement by
+    /// the citation closure, not here). It is meaningful only on rows produced by
+    /// [`gen`](crate::gen) or accepted by [`check`](crate::check), which have resolved them.
+    pub fn supports_isa_equivalence(
+        &self,
+        required_memory: &[&str],
+        required_data: &[&str],
+    ) -> bool {
         let Some(iface) = self.iface.as_deref() else {
             return false;
         };
@@ -672,15 +697,23 @@ impl Row {
                 self.collapsed,
                 Collapsed::Reason(CollapseReason::ConstantFold)
             )
+            || self.env.is_some()
+            || iface_part(iface, "env").is_some()
             || iface_grammar(iface).is_err()
             || self.consistent().is_err()
         {
             return false;
         }
-        let memory: Vec<&str> = iface_part(iface, "memory")
-            .map(|m| m.split('+').filter(|n| !n.is_empty()).collect())
-            .unwrap_or_default();
-        !memory.is_empty() && required_memory.iter().all(|r| memory.contains(r))
+        let names = |part: &str| -> Vec<&str> {
+            iface_part(iface, part)
+                .map(|m| m.split('+').filter(|n| !n.is_empty()).collect())
+                .unwrap_or_default()
+        };
+        let (memory, data) = (names("memory"), names("data"));
+        !memory.is_empty()
+            && required_memory.iter().all(|r| memory.contains(r))
+            && !data.is_empty()
+            && required_data.iter().all(|r| data.contains(r))
     }
 
     /// The fields of a row must tell one story (VER18 8.2): the method and `k` follow from the

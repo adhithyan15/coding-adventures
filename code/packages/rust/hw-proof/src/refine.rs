@@ -86,6 +86,18 @@
 //!                                 but the claim states it
 //! ```
 //!
+//! ## Input ports are classified too
+//!
+//! The memory-port rule (the cone of a memory port holds no data input of its own clock) is
+//! checked against the inputs the claim *declares* with [`Refinement::data_input`]. If the
+//! claim could leave an input unmentioned, it could declare a spare pin the data input, keep
+//! the real ROM byte unnamed (and pin it with an `Env`), and the rule would pass over a
+//! combinational loop through the memory. So, exactly as for outputs, a claim that observes a
+//! memory port must declare **every** input port once: `data_input` (the cut memory's data) or
+//! [`Refinement::control_input`] (anything else). The pure clock pin is exempt. The receipt
+//! row is unchanged: the control set is the input ports minus the row's `data=` list. A client
+//! that cites the row checks `data=` itself ([`crate::Row::supports_isa_equivalence`]).
+//!
 //! The label of the row says what the claim is: with at least one `observe_memory` it is
 //! `LABEL_REFINE_OBS`; without, `LABEL_REFINE_NO_OBS` ("correct given supplied bytes"), and
 //! such a row is not a basis for `gate.isa-equivalence` ([`crate::Row::supports_isa_equivalence`]).
@@ -449,6 +461,7 @@ pub struct Refinement<'a> {
     pub(crate) rst: Option<Constraint<'a>>,
     pub(crate) ports: Vec<(String, PortClass)>,
     pub(crate) data_inputs: Vec<String>,
+    pub(crate) control_inputs: Vec<String>,
 }
 
 impl<'a> Refinement<'a> {
@@ -467,6 +480,7 @@ impl<'a> Refinement<'a> {
             rst: None,
             ports: Vec::new(),
             data_inputs: Vec::new(),
+            control_inputs: Vec::new(),
         }
     }
 
@@ -556,6 +570,22 @@ impl<'a> Refinement<'a> {
     /// a memory port must declare at least one.
     pub fn data_input(mut self, port: &str) -> Refinement<'a> {
         self.data_inputs.push(port.to_string());
+        self
+    }
+
+    /// Declare input port `port` a **control input**: an input that is not the cut memory's
+    /// data (a TEST pin, a reset, an interrupt line). It is the other half of the input
+    /// classification of VER18 5.6: a claim that observes a memory port must declare every
+    /// input port of the netlist exactly once, as [`Refinement::data_input`] or as this
+    /// (`HW10` otherwise: an unclassified port, a port declared both ways or twice, a name
+    /// the netlist does not have). The pure clock pin is exempt: it carries no value.
+    ///
+    /// The control set is not written in the receipt: it is the input ports minus the
+    /// `data=` list of the row's `iface`, so it is derivable and the row grammar is
+    /// unchanged. A claim that observes **no** memory port is not required to classify its
+    /// inputs, but any `control_input` it does declare is still checked (a typo is refused).
+    pub fn control_input(mut self, port: &str) -> Refinement<'a> {
+        self.control_inputs.push(port.to_string());
         self
     }
 

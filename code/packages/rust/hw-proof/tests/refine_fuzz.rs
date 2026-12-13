@@ -187,7 +187,8 @@ fn random_claim_shapes_agree_with_the_explicit_state_oracle() {
                     .observe_memory("addr")
                     .observe("acc")
                     .ignore_output("ph")
-                    .data_input("rom");
+                    .data_input("rom")
+                    .control_input("rst");
                 if inv_z {
                     r = r.inv(&p.zlow);
                 }

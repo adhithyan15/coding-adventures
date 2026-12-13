@@ -48,6 +48,10 @@ pub enum ToyNet {
     AddrZero,
     /// `addr = (pc + phase) xor rom[2:0]`: the ROM byte of the same clock in the address cone.
     AddrXorRom,
+    /// As [`ToyNet::AddrXorRom`], plus a spare input pin `spare` that nothing reads: the netlist of
+    /// the data-input misdeclaration test (the real ROM byte is declared a control input, or an
+    /// `Env` pins it, and `spare` is declared the data input).
+    AddrXorRomSpare,
     /// `addr = (pc + phase) xor lat`: the latched payload in the address (a state bit).
     AddrXorLat,
     /// `phase` is sticky: once 1, it stays 1 (the instruction never finishes).
@@ -110,6 +114,7 @@ pub fn toy_cpu_hnl(v: ToyNet) -> Netlist {
     let clk = b.input_bit("clk");
     let rst = b.input_bit("rst");
     let rom = b.input("rom", 4);
+    let _spare = (v == ToyNet::AddrXorRomSpare).then(|| b.input_bit("spare"));
     let pc = b.wires("pc", 3);
     let acc = b.wires("acc", 3);
     let phase = b.wire("phase");
@@ -192,7 +197,9 @@ pub fn toy_cpu_hnl(v: ToyNet) -> Netlist {
     let addr_good = half_inc(&mut b, &pc, phase);
     let addr: Vec<Sig> = match v {
         ToyNet::AddrZero => vec![zero, zero, zero],
-        ToyNet::AddrXorRom => (0..3).map(|k| b.xor(addr_good[k], rom[k])).collect(),
+        ToyNet::AddrXorRom | ToyNet::AddrXorRomSpare => {
+            (0..3).map(|k| b.xor(addr_good[k], rom[k])).collect()
+        }
         ToyNet::AddrXorLat => (0..3).map(|k| b.xor(addr_good[k], lat[k])).collect(),
         _ => addr_good,
     };
@@ -457,6 +464,7 @@ impl ToyParts {
             .observe("acc")
             .ignore_output("ph")
             .data_input("rom")
+            .control_input("rst")
     }
 }
 

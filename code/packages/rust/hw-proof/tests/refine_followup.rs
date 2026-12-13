@@ -82,7 +82,8 @@ fn a_refine_bad_that_folds_is_labelled_constant_fold() {
         .inv(&t)
         .rst(&rstp)
         .observe_memory("o")
-        .data_input("in");
+        .data_input("in")
+        .control_input("rst");
     let claim = Claim::refine("gate/t/refine", &r, "gate/t/inv", "gate/t/reset2");
     let rep = prove(&claim, &net, &Limits::default()).expect("the claim holds");
     let row = &rep.rows[0];
@@ -94,7 +95,7 @@ fn a_refine_bad_that_folds_is_labelled_constant_fold() {
     // (A standalone `prove` row cites nothing, so it is no basis whatever its collapse; the
     // ConstantFold arm of `supports_isa_equivalence` is tested on a cited row in
     // `refine_review::a_constant_folded_refine_row_is_never_an_isa_basis`.)
-    assert!(!row.supports_isa_equivalence(&["o"]));
+    assert!(!row.supports_isa_equivalence(&["o"], &["in"]));
 }
 
 /// The toy (a real design) does not fold.
@@ -243,7 +244,8 @@ fn cone_run(dbg: bool, dq: bool) -> hw_proof::Report {
         .inv(&t)
         .rst(&rstp)
         .observe_memory("o")
-        .data_input("in");
+        .data_input("in")
+        .control_input("rst");
     if dbg {
         r = r.ignore_output("dbg");
     }
@@ -353,7 +355,8 @@ fn a_machine_that_changes_after_the_obligation_is_built_is_refused_in_the_contro
             .observe_memory("addr")
             .observe("acc")
             .ignore_output("ph")
-            .data_input("rom");
+            .data_input("rom")
+            .control_input("rst");
         let res = prove(
             &Claim::refine("gate/toy/refine", &r, "gate/toy/inv", "gate/toy/reset2"),
             &net,

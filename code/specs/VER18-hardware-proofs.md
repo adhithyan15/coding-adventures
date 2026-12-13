@@ -744,6 +744,28 @@ return a byte that determines the very address it is read at). The structural ch
 memory-address output over the AIG inputs MUST NOT contain that clock's data inputs, or the claim is
 refused (`HW10`).
 
+**Every input port MUST be classified (soundness requirement).** The netlist-side check above is
+only as good as the list of data inputs it is run against. A claim that observes at least one
+memory port MUST therefore classify **every input port** of the netlist, exactly once, as a *data
+input* (a pin the cut memory drives) or a *control input* (anything else: a TEST pin, a reset, an
+interrupt line), exactly as every output port is classified. A port left unclassified, declared
+both ways, declared twice, or not in the netlist is refused (`HW10`). The pure clock pin carries no
+value and is exempt. Without this rule a claim could declare a spare pin its data input, leave the
+real ROM byte unnamed, and pin that byte with an `Env`: the memory-port rule would pass over a
+combinational loop through the memory. The control set is not written in the receipt row: it is the
+input ports minus the `data=` list of the row's `iface`, so the row grammar is unchanged. A claim
+that observes no memory port need not classify its inputs (its row is "correct given supplied
+bytes" and is never a basis), but any control input it declares is still validated.
+
+**The consumer MUST check the data inputs and the absence of `Env`.** The engine cannot know which
+input *is* the memory's data; only the client that cites the row does. A row is a basis for
+`gate.isa-equivalence` only if (a) it observed each memory port the client requires, (b) its
+`data=` list is non-empty and contains each data input the client requires (for Ingot-4: the ROM
+data bus), and (c) it carries no `Env`: an `Env` narrows the inputs the obligation ranges over, and
+can pin exactly the data input whose combinational path to a memory port the rule exists to expose.
+`Row::supports_isa_equivalence(required_memory, required_data)` is this predicate. It is per-row: it
+does not resolve citations, and is meaningful only on rows produced by `gen` or accepted by `check`.
+
 **The cut at the memory ports in general** (RAM, I/O, later chips) follows the same rule: a port the
 core drives is an *output* `o` and part of `obs_k`; a port the core reads is a *free input* `i_k`.
 The memory model is a verified-by-inspection byte array, outside the claim.
