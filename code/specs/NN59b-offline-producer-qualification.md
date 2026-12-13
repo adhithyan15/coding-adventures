@@ -199,3 +199,82 @@ payloads. No new showcase training run is required. Full producer semantics,
 backend qualification, merged foundations/protected CI, E and delivery remain
 separately Unsupported or incomplete. Existing19/4 Warrant suites stay unchanged;
 this admission unit adds no source/SAT/general-CWE proof or new authority.
+
+## Second bounded runtime unit: local captured-output binding
+
+`run_local_producer_output_check(plan_raw, *, capture) -> bytes` consumes one
+explicit capture collaborator, called once with admitted immutable plan bytes.
+There is no separately supplied payload-map argument. The collaborator returns
+exactly `(observation_raw, files, checkpoint137_raw, resumed_files, inference_raw)`:
+actual selected CLI observations, the actual complete ten-file map read from its
+exclusive full-run output, the selected137 checkpoint, the resumed ten-file map,
+and the fresh frozen-inference bytes. A collaborator can still lie; this binds
+records and semantic relationships, not honest backend/source execution.
+
+Before adding bounds, an existing positive public-CLI oracle was measured using
+real nonzero local source `2ceaff563839ad33beb35b4e49ac3f047edc5f8e`:
+14 source records, contexts2905–2911 bytes, ten files43643 bytes, receipt23420,
+checkpoint13540, trace4439, full400-call observations145996, prefix13749626 and
+remaining26396371 bytes. Eight child-command observations total321061 bytes.
+These are LOCAL measurement bytes, not publishable producer artifacts. The new
+unit retains the4096 context/16 source/ten-file caps and bounds its canonical
+observation capsule at1MiB before decode; no truncation or fallback inventory.
+
+The canonical plan is at most65536 bytes and has exact ordered keys `format,
+mode, source_revision, source_files, tool, context, inputs, test_origins, commands`.
+Format is `NN59-local-output-plan-v1`, mode `LOCAL_DEVELOPMENT`, revision nonzero.
+The existing source/tool contracts apply. Context passes existing validation,
+matches the expected revision/runtime and its complete source inventory is a
+matching subset of independently selected plan records. Inputs are the sorted
+three `{name, bytes, sha256}` records for dataset/config/graph. Test origins pin
+the existing positive public-CLI test and instrumented CLI source bytes from the
+plan inventory. Missing actual closure or size excess is unsupported, never
+reduced. The five ordered command IDs are `full`, `checkpoint`, `prefix`, `resume`,
+`infer`; each plan record is exactly `{command_id, argv, cwd_id}`, cwd
+`nn59-root`,32 tokens at most4096 UTF-8 bytes each and8192 compact-record bytes.
+These are selected controller bindings, not core filesystem authority. The infer
+plan uses one literal `<inventory-sha256>` token, replaced only by the verified
+captured inventory digest when comparing actual argv. Contexts use the existing
+full-run/checkpoint-137/prefix-137/resumed-run test procedure; every supplied
+literal context must equal its expected run-ID projection.
+
+Observation keys are exactly `format, source_revision, source_files, tool,
+test_origins, tests, commands`; format `NN59-local-output-observation-v1`. The
+single expected existing public-CLI test ID must have outcome `pass`. Command
+records are exactly `{command_id, argv, cwd_id, returncode, stdout, stderr, steps,
+compilations, forwards}`. Exact order/argv/cwd and zero integer return codes must
+match the independent plan. Stdout/stderr are reversible UTF-8 text of at most4096
+bytes each for this fixed CLI, retained separately by the controller as raw
+bytes; their canonical capsule digest binds these records. This narrower status
+profile does not alter the first command unit's larger raw-stream limits.
+Actual tests/loaded source/tool origins still need a conforming controller;
+matching labels are not attestations. Unknown fields and malformed/nonfinite/
+oversized observations reject through the existing bounded JSON parser.
+
+Reuse descriptor ten-file/crosslink helpers without creating a descriptor or E;
+existing context/dataset/config/graph admission and checkpoint restoration
+without retraining; existing frozen `infer`. Bind receipt context, all hashes,
+model/executor/sequence/cursor, final checkpoint snapshot and VM-state; all400
+ordered actual steps and the137-prefix/263-suffix relationship; online/frozen
+metrics and the actual fresh inference output/compiled forward projection.
+Arithmetic admission is a fixed observed-affine transition validator, not a
+trainer API. Every prediction, loss and before/after weight/bias field is finite
+and checked at the existing1e-12 absolute tolerance, with exact cursor/order and
+state chaining. Static instruction bytes are not a substitute for actual calls.
+
+Extend only the existing test-side fixed-affine Fraction recurrence to expose
+400 expected pre-state/prediction/loss/post-state records independently of VM or
+TrainingRun expected-value calls. The old evidence covered final rational state
+and selected metrics; it is not silently upgraded to all400 arithmetic checks.
+Retain six single-field numeric tamper controls plus wrong target/update,
+missing/reordered call, resume and inference drift, with recomputed enclosing
+observations so the intended semantic observer rejects rather than an unrelated
+hash/setup check. Include capture-A/context-or-payload-B, every file position,
+source/tool/test identities, malformed/capped data and one actual existing-CLI
+local integration. A missing new API regression is feature absence.
+
+Return only local diagnostic identity/digest decisions: status `LOCAL_DEVELOPMENT`,
+`publishable`, `producer_qualified`, `descriptor_admitted` all false, E null. The
+complete semantic capsule and exact source/test bytes determine reuse. No new
+trainer, dataset, descriptor, output asset, capability grant, HTTP binding or
+public producer/release/Forme/source/SAT/CWE/platform claim is added.
