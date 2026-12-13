@@ -1215,13 +1215,20 @@ inventory at most 4,096 files/128 MiB, TAP lines at most 1 MiB and 65,536
 lines per stream, and each captured stream at most 64 MiB. Exceeding any cap
 fails before controls run.
 
-On Windows, request a detached launch (`DETACHED_PROCESS`) for each
-supervised process so it starts without an inherited console. The
-`CREATE_NO_WINDOW` flag alone can still leave a console host in the Job, as
-observed with the existing launcher. Keep the explicit stdio handles, atomic
-Job assignment, and process-group flag. A process can allocate a console
-later. Console hosts receive the same membership and lifetime checks as other
-processes.
+On Windows, attach each supervised process to a freshly created, supervisor-owned
+ConPTY pseudo-console (`CreatePseudoConsole` with a non-inheritable input pipe
+kept open until teardown and `\\.\NUL` output, passed via
+`PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE`, launch flags
+`EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT | CREATE_NEW_PROCESS_GROUP`,
+without `DETACHED_PROCESS` or `CREATE_NO_WINDOW`) so the child starts without
+inheriting the supervisor's console and does not force Windows to spawn a
+`conhost.exe` inside the child Job across multi-level console subprocesses.
+Keep explicit stdio handles via `PROC_THREAD_ATTRIBUTE_HANDLE_LIST`, atomic Job
+assignment via `PROC_THREAD_ATTRIBUTE_JOB_LIST`, and fail closed if ConPTY
+setup or attribute initialization fails. A child that explicitly allocates or
+spawns a new console (`AllocConsole` or `CREATE_NEW_CONSOLE`) places that
+console host inside the child Job, where it still receives the same membership
+and lifetime checks as other processes.
 
 The supervisor retains the private Job object and observes its accounting; a
 signalled harness root is not itself proof that its Job is empty.
