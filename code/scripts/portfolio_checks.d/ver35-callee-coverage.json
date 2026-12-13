@@ -1,0 +1,6 @@
+{
+  "description": "VER35cl42 closed opaque instrumented peers: fresh production/instrumented build and ten native IDs, complete root/support/denied-file identities, exact ordinary status/streams/catalog/argv correspondence, strict selector/profile/lifecycle refusals; unmeasured and unqualified.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_callee_coverage.py"]
+  ]
+}

@@ -18,3 +18,7 @@ coverage or requesting review.
 The native callee transport addition also needed Ruff's multiline import
 format for the new fixed-refusal helper. Run the installed lint immediately
 and apply its import formatting before the next validation stage.
+
+The42-peer capture fixture copied imports from a neighboring test before
+adding its callee helpers. Ruff caught their ordering immediately; apply the
+import sort before running the new fixture suite and measuring coverage.
