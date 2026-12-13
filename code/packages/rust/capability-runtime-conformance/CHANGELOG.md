@@ -4,6 +4,20 @@
 
 ### Fixed
 
+- Suppress Docker client configuration's HTTP/HTTPS/FTP/ALL/NO proxy defaults,
+  in both cases, using unset-only `--env NAME` directives with the cleared
+  client environment. Keep the child environment audit strict and preserve
+  owner configuration and daemon selection. A real-container regression uses
+  a private synthetic proxy configuration; no proxy values are logged.
+- Report the exit status and a bounded Docker error classification when the
+  synthetic proxy probe fails. Keep both raw output streams private.
+- Preserve the probe's `env` basename so multicall coreutils runs the
+  environment applet rather than the `test` applet.
+- Normalize the exported container rootfs to traversable directories (0755)
+  and read/execute-only payloads (0555). A restrictive host umask or a 0700
+  source executable previously prevented uid 65534 from starting the test.
+  Reject symlinks and special files; preserve source bytes and permissions,
+  the private 0700 host staging parent, and all sandbox restrictions.
 - No weak randomness. `random_hex()` no longer falls back to a clock/address
   mix when `getrandom` fails or reads short; it returns an error. The private
   directory creation reports NOT-LIVE `RCG013` ("no OS randomness"), and a

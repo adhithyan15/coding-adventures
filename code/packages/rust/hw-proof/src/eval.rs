@@ -118,9 +118,11 @@ pub(crate) fn check_out_shape(
         (Kind::Comb, None) => Ok(()),
         (Kind::Comb, Some(_)) => Err(hw10("a comb-equiv specification returns a next state")),
         (Kind::Step, None) => Err(hw10("a step-equiv specification returns no next state")),
-        (Kind::Reset | Kind::ResetSecondForm | Kind::Invariant | Kind::Bmc, _) => Err(hw10(
-            "a reset, invariant or bmc claim has no specification output to compare",
-        )),
+        (Kind::Reset | Kind::ResetSecondForm | Kind::Invariant | Kind::Bmc | Kind::Refine, _) => {
+            Err(hw10(
+                "a reset, invariant, bmc or refine claim has no specification output to compare",
+            ))
+        }
         (Kind::Step, Some(w)) if w == cut.s.len() => Ok(()),
         (Kind::Step, Some(w)) => Err(hw10(format!(
             "the specification's next state is {w} bits, the netlist has {} state bits",

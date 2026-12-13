@@ -465,12 +465,28 @@ fn prov(p: &Provenance) -> String {
         })
         .collect::<Vec<_>>()
         .join(",");
+    // #14979: the pinned verbatim span rides with its citation — omitted
+    // entirely when the clause carries none, so quoteless output stays
+    // byte-for-byte unchanged.
+    let quote = match (p.quote.text(), p.quote.byte_offset()) {
+        (Some(text), Some(at)) => {
+            format!(
+                ",\"quote\":{{\"text\":\"{}\",\"byte_offset\":{at}}}",
+                esc(text)
+            )
+        }
+        (Some(text), None) => format!(",\"quote\":{{\"text\":\"{}\"}}", esc(text)),
+        (None, _) => String::new(),
+    };
+    let snapshot = match &p.snapshot {
+        Some(h) => format!(",\"snapshot\":\"{}\"", h.as_hex()),
+        None => String::new(),
+    };
     format!(
-        "\"source\":\"{}\",\"locator\":{},\"trust\":\"{}\",\"corroborations\":[{}]",
+        "\"source\":\"{}\",\"locator\":{},\"trust\":\"{}\",\"corroborations\":[{corro}]{quote}{snapshot}",
         esc(&p.source),
         loc,
         trust(&p.trust_tier),
-        corro
     )
 }
 

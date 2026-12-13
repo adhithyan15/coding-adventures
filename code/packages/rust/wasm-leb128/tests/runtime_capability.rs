@@ -1,7 +1,7 @@
 //! VER08b runtime capability conformance for `wasm-leb128`.
 //!
 //! `required_capabilities.json` declares `"capabilities": []` (pure
-//! computation).  This test proves it at run time: the *full public API* --
+//! computation).  This test exercises a finite set of free-function paths --
 //! both encoders, both plain decoders and both bounded decoders, including the
 //! `max_bits > 64` rejection (SEC-006) -- is exercised inside a process that has
 //! been sandboxed, mechanically from that manifest, to the minimal armed
