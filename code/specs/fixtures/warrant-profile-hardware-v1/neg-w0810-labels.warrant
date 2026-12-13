@@ -1,0 +1,4 @@
+-- expect: W0810
+warrant m v1 profile hardware
+  labels eq:
+    a.contents secret

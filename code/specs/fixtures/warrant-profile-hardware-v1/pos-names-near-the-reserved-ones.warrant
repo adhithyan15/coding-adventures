@@ -1,0 +1,10 @@
+-- expect: ok
+warrant m v1 profile hardware
+  -- Record fields and capitalised or longer names are not reserved: only the exact
+  -- lower-case names of the five builtins are, and only as models, bindings,
+  -- constructors and types (spec 3.6).
+  record Pair(bits: U8, extract: U8)
+  model Bits_ok(a: U8) -> U8 = a
+  model bits2(a: U8) -> U8 = a
+  model driver(a: U8) -> U8 = a
+  record R(driver: U8)

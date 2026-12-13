@@ -1,0 +1,3 @@
+-- expect: W0810
+warrant m v1 profile hardware
+  model f(x: F32) -> Bool = true

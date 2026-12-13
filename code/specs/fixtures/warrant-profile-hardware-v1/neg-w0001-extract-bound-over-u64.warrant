@@ -1,0 +1,3 @@
+-- expect: W0001
+warrant m v1 profile hardware
+  model f(a: U8) -> U8 = extract<99999999999999999999,0>(a)

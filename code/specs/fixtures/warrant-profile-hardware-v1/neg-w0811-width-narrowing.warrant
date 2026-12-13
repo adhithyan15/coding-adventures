@@ -1,0 +1,4 @@
+-- expect: W0811
+warrant m v1 profile hardware
+  -- 4294967297 = 2^32 + 1 would wrap to 1 if narrowed with `as`.
+  model Wide = Bits<4294967297>

@@ -1,0 +1,4 @@
+-- expect: W0811
+warrant m v1 profile hardware
+  error E = A
+  model f(a: Bool) -> Result<Bits<99>, E> = true

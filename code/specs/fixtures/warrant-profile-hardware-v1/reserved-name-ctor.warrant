@@ -1,0 +1,3 @@
+-- expect: W0810
+warrant m v1 profile hardware
+  variant V = zext | Other

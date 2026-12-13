@@ -1,0 +1,3 @@
+-- expect: W0808
+warrant m v1
+  model f(a: Option<Bits<4>>) -> Bool = true

@@ -1,0 +1,4 @@
+-- expect: W0810
+warrant m v1 profile hardware
+  ensures f:
+    result == 0
