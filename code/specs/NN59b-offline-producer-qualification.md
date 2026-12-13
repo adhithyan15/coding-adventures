@@ -299,3 +299,20 @@ before implementation; no record is dropped. Existing context16/4096, first-unit
 source16, tool/command limits and application grants remain unchanged. Source
 and import/backend attestation beyond this declared selected inventory remains
 incomplete; supplied matching records cannot establish that larger claim.
+
+### Captured inference container and numeric-kind boundary
+
+The second unit's ordinary malformed JSON containers must raise its declared
+`ContractError`: validate `compilations` and `forwards` list types before `len`
+or indexing. Null, boolean and integer containers are not observations. Retain
+six actual unexpected-TypeError regressions (both fields times null/true/0)
+before repair; a parser/setup rejection is not the intended observer.
+
+Frozen compiled/forward edge weights admit finite JSON integer or float tokens
+with the exact expected numeric value. Thus integer1 and float1.0 are equivalent
+representations of the fixed unit edge; boolean true is never a numeric weight.
+Reject boolean-as-number before Python equality, without imposing a new
+float-only rule or widening the existing exact projection comparison. Retain
+actual compiled and forward boolean-unit-edge false-admission regressions and
+integer1 compatibility positives before repair. Existing scalar step/input,
+version/cursor and old JSON profiles remain unchanged.
