@@ -23,7 +23,10 @@ other numeric types are rejected. Each index is either an exact Python integer
 or a finite integral Python float. Booleans and other value types raise
 `TypeError`; fractional and non-finite floats raise `ValueError`. Finite
 integral values outside `[0, input_dim)` raise `IndexError`. Arbitrarily large
-Python integers are range-checked without converting them to float. The layer
+Python integers are range-checked without converting them to float. Rejected
+indices raise `IndexError` with a bounded diagnostic (at most 80 characters)
+that never decimal-formats the rejected value or an arbitrary-size dimension.
+The integer-to-string digit guard remains enabled and unchanged. The layer
 adds no batch-rank restriction, arbitrary vocabulary cap, or output-size cap.
 
 An input tensor with no elements is valid. Its output contains no values and
