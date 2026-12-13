@@ -513,6 +513,10 @@ def _installed_commands(plan, context):
 def _installed_observation(observation, plan):
     """Consume event/origin bytes; external artifact references are hash-only."""
     _record(observation["installed"], INSTALLED_KEYS)
+    inputs = observation["installed"]["input_files"]
+    _need(type(inputs) is list and len(inputs) == 3, "installed observed input bindings")
+    for binding in inputs:
+        _record(binding, ("name", "path"))
     _need(observation["installed"] == plan["installed"], "installed binding/reference mismatch")
     events = _record(observation["events"], ("format", "collected_tests", "tests"))
     _need(events["format"] == "NN59-local-test-events-v1" and events["collected_tests"] == list(TESTS), "installed collected tests")
@@ -525,6 +529,7 @@ def _installed_observation(observation, plan):
     sources = {r["path"]: r["sha256"] for r in plan["source_files"]}
     for index, (row, expected) in enumerate(zip(commands, plan["commands"], strict=True)):
         _record(row, INSTALLED_OBS_KEYS)
+        _record(row["env"], tuple(expected["env"]))
         for key in INSTALLED_ID_KEYS:
             if key != "argv":
                 _need(row[key] == expected[key], "installed observed " + key)

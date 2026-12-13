@@ -363,7 +363,7 @@ class InstalledProducerOutputTests(unittest.TestCase):
                 self._refuse(lambda o, field=field, value=value: o["commands"][0].update({field: value}), "installed observed " + field)
         self._bad_plan(lambda p: p["commands"][0]["env"].update(NN59_TEST_MUTATE_FIRST_TARGET="1"), "record type/count")
         self._bad_plan(lambda p: p["commands"][0]["env"].update(PATH="/other"), "installed environment")
-        self._refuse(lambda o: o["commands"][0]["env"].update(PYTHONPATH="/checkout"), "installed observed env")
+        self._refuse(lambda o: o["commands"][0]["env"].update(PYTHONPATH="/checkout"), "record type/count")
         for field, value in (("artifact_manifest_sha256", "a" * 64), ("qualification_sha256", "b" * 64), ("site_root", "/foreign")):
             with self.subTest(binding=field):
                 self._refuse(lambda o, field=field, value=value: o["installed"].update({field: value}), "installed binding/reference mismatch")
@@ -403,6 +403,27 @@ class InstalledProducerOutputTests(unittest.TestCase):
         self._refuse(lambda o: o["commands"][4]["forwards"][0]["inputs"].update(x=-3.0), "frozen observed input")
         self._refuse(lambda o: o["commands"].reverse(), "installed observed command_id")
         self._refuse(lambda o: o["commands"][0].update(returncode=True), "captured command failed")
+
+    def test_command_identity_cap_exact_and_one_over_excludes_trace_arrays(self):
+        def boundary(plan, extra):
+            largest = max(len(compact_bytes(row)) for row in plan["commands"])
+            new_length = len(plan["installed"]["cwd"]) + 8192 - largest + extra
+            self.assertLessEqual(new_length, 4096)
+            path = "/" + "n" * (new_length - 1)
+            plan["installed"]["cwd"] = path
+            for row in plan["commands"]:
+                row["cwd"] = path
+            self.assertEqual(max(len(compact_bytes(row)) for row in plan["commands"]), 8192 + extra)
+        exact = copy.deepcopy(self.plan)
+        boundary(exact, 0)
+        called = []
+        def observed(_):
+            called.append(1)
+            raise RuntimeError("exact identity admitted to capture")
+        with self.assertRaisesRegex(RuntimeError, "exact identity admitted to capture"):
+            run_local_producer_output_check(compact_bytes(exact), capture=observed)
+        self.assertEqual(called, [1])
+        self._bad_plan(lambda plan: boundary(plan, 1), "installed command identity cap")
 
     def test_seeded_physical_profile_property_and_bounded_parser_fuzz(self):
         rng = random.Random(590068)
