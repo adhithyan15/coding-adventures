@@ -316,3 +316,58 @@ float-only rule or widening the existing exact projection comparison. Retain
 actual compiled and forward boolean-unit-edge false-admission regressions and
 integer1 compatibility positives before repair. Existing scalar step/input,
 version/cursor and old JSON profiles remain unchanged.
+
+
+## Installed CLI three-input bindings (LOCAL #21367)
+
+Train and resume additionally accept exactly `--dataset-file`, `--config-file`,
+and `--graph-file`. All three must be present together or all absent. Absence
+preserves the existing checkout defaults byte for byte. Presence is tested
+against `None`, before any reads: an explicitly empty string is invalid and must
+never fall back to a checkout path. Repeating any selector is rejected as
+ambiguous. Infer retains its existing explicit bundle/input contract.
+
+At the outer application boundary, each selected path binds exactly one logical
+input to the existing `_read_bounded` / `_ReadScope` bridge, with `MAX_INPUT`
+4096 bytes per input. Ancestor pinning, no symlink following, regular-file,
+identity and size checks remain unchanged. No root selector, directory listing,
+wildcard, sibling, write, discovery, process or environment grant is added to
+reusable code. The manifest names three caller-selected exact read resources
+as alternatives to the fixed checkout resources. Interface generation,
+independent effects and OS confinement remain unsupported gaps. The resulting
+three raw byte strings enter the existing `RunInputs` and `TrainingRun`; no
+trainer, schema, numeric rule, context/output cap or release asset changes.
+
+Before implementation retain both an actual old-wheel no-flag missing-input
+observation and a regression expecting successful explicit bindings against
+that wheel. An argparse unknown-option exit is feature absence, not a numeric
+negative control. Retain boundary checks for every partial subset, explicit
+empty values, repeated selectors, malformed and oversized inputs, nonregular
+files, symlinks and selected-resource attenuation, with no output commit on
+pre-input rejection. Deterministic generated cases have recorded seeds/bounds.
+
+An explicitly injected test execution profile may reuse the existing three
+`PublicLifecycleCliTests` oracle bodies. It binds an absolute private installed
+interpreter, `-B -I`, a neutral cwd and whitelisted environment without
+`PYTHONPATH`, `PYTHONHOME` or checkout bootstrap. Train/resume append the three
+exact physical input flags; test-only instrumentation executes by an explicitly
+selected file and imports the installed packages. Retain full physical argv,
+cwd/environment, stdout/stderr, VM calls and module origins. Freeze real
+nonzero source contexts separately from legacy zero-context fixtures. Compare
+instrumented and plain execution,400 ordered updates/2400 Fraction fields,
+checkpoint137/resumed263 and fresh frozen inference; wrong-target/update
+controls must reach their independent arithmetic observer.
+
+A changed application requires a newly built noneditable app wheel and a fresh
+private runtime. Providers may reuse wheels only after exact source/metadata
+identity checks. Record source/tool/wheel/RECORD/runtime identities separately
+from executions. The limited source-built CPython3.13.17 ZIP-wheel profile is
+not full stdlib, resolver, native backend or platform qualification. Keep actual
+optional-module and trust gaps visible.
+
+These captures are LOCAL developer evidence only. Preserve the existing
+`NN59-local-output-plan-v1` argv/admission contract unchanged: never strip new
+flags or isolation prefixes to fit it, widen its caps, or call the installed
+profile admitted by v1. A later installed admission variant needs its own spec
+and RED. This increment has no public producer, descriptor, evidence E, release,
+Forme, source/SAT, general CWE or hardware claim; public gates remain separate.
