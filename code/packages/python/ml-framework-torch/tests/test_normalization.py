@@ -1,8 +1,91 @@
 """Tests for normalization layers (BatchNorm1d, LayerNorm)."""
 
-from ml_framework_core import Tensor
+import math
+
+from ml_framework_core import Tensor, no_grad
 
 from ml_framework_torch.nn.normalization import BatchNorm1d, LayerNorm
+
+
+def _close_vector(actual: list[float], expected: list[float], tolerance: float) -> None:
+    assert len(actual) == len(expected)
+    for index, (value, target) in enumerate(zip(actual, expected, strict=True)):
+        assert abs(value - target) <= tolerance, (
+            f"coordinate {index}: got {value}, expected {target}"
+        )
+
+
+def _batch_norm_reference(
+    x: list[float],
+    weight: list[float],
+    bias: list[float],
+    upstream: list[float],
+    eps: float,
+    training: bool,
+    running_mean: list[float],
+    running_var: list[float],
+) -> tuple[list[float], list[float]]:
+    rows, features = len(x) // len(weight), len(weight)
+    means = [0.0] * features
+    variances = [0.0] * features
+    if training:
+        for row in range(rows):
+            for col in range(features):
+                means[col] += x[row * features + col] / rows
+        for row in range(rows):
+            for col in range(features):
+                delta = x[row * features + col] - means[col]
+                variances[col] += delta * delta / rows
+    else:
+        means = running_mean.copy()
+        variances = running_var.copy()
+    normalized = [0.0] * len(x)
+    output = [0.0] * len(x)
+    for row in range(rows):
+        for col in range(features):
+            index = row * features + col
+            normalized[index] = (x[index] - means[col]) / math.sqrt(
+                variances[col] + eps
+            )
+            output[index] = weight[col] * normalized[index] + bias[col]
+    return output, normalized
+
+
+def _layer_norm_reference(
+    x: list[float], weight: list[float], bias: list[float], eps: float
+) -> tuple[list[float], list[float], list[float]]:
+    rows, features = len(x) // len(weight), len(weight)
+    normalized = [0.0] * len(x)
+    inverse_stds = [0.0] * rows
+    output = [0.0] * len(x)
+    for row in range(rows):
+        start = row * features
+        values = x[start : start + features]
+        mean = sum(values) / features
+        variance = sum((value - mean) ** 2 for value in values) / features
+        inverse_stds[row] = 1.0 / math.sqrt(variance + eps)
+        for col in range(features):
+            index = start + col
+            normalized[index] = (x[index] - mean) * inverse_stds[row]
+            output[index] = weight[col] * normalized[index] + bias[col]
+    return output, normalized, inverse_stds
+
+
+def _finite_difference(
+    values: list[float], loss, step: float = 1e-5
+) -> list[float]:
+    result: list[float] = []
+    for index, value in enumerate(values):
+        plus = values.copy()
+        minus = values.copy()
+        plus[index] = value + step
+        minus[index] = value - step
+        result.append((loss(plus) - loss(minus)) / (2 * step))
+    return result
+
+
+def _weighted_loss(output: list[float], upstream: list[float]) -> float:
+    return sum(value * grad for value, grad in zip(output, upstream, strict=True))
 
 
 class TestBatchNorm1d:
@@ -139,3 +222,198 @@ class TestLayerNorm:
         r = repr(LayerNorm(512))
         assert "LayerNorm" in r
         assert "512" in r
+
+
+class TestNormalizationAutograd:
+    def test_batch_norm_training_input_and_affine_gradients(self) -> None:
+        initial_x = [1.0, -2.0, 3.0, 0.0, 2.0, 5.0]
+        initial_weight = [1.7, -0.6]
+        initial_bias = [0.25, -1.2]
+        upstream = [0.5, -1.0, 2.0, 0.25, -0.75, 1.5]
+        eps, momentum = 1e-4, 0.3
+        initial_mean, initial_var = [0.2, -0.4], [1.3, 0.8]
+
+        layer = BatchNorm1d(2, eps=eps, momentum=momentum)
+        layer.weight.data = initial_weight.copy()
+        layer.bias.data = initial_bias.copy()
+        layer.running_mean = Tensor(initial_mean.copy(), (2,))
+        layer.running_var = Tensor(initial_var.copy(), (2,))
+        x = Tensor.from_list(
+            [initial_x[:2], initial_x[2:4], initial_x[4:]], requires_grad=True
+        )
+
+        result = layer(x)
+        _, normalized = _batch_norm_reference(
+            initial_x,
+            initial_weight,
+            initial_bias,
+            upstream,
+            eps,
+            True,
+            initial_mean,
+            initial_var,
+        )
+        try:
+            result.backward(Tensor.from_list([upstream[:2], upstream[2:4], upstream[4:]]))
+        except RuntimeError as exc:
+            raise AssertionError(f"BatchNorm public backward did not reach leaves: {exc}") from exc
+
+        assert x.grad is not None, "BatchNorm input gradient is missing"
+        assert layer.weight.grad is not None, "BatchNorm weight gradient is missing"
+        assert layer.bias.grad is not None, "BatchNorm bias gradient is missing"
+
+        rows, features = 3, 2
+        grad_x = [0.0] * len(initial_x)
+        grad_weight = [0.0] * features
+        grad_bias = [0.0] * features
+        inv_std = [0.0] * features
+        for col in range(features):
+            mean_g = sum(upstream[row * features + col] for row in range(rows)) / rows
+            mean_gz = sum(
+                upstream[row * features + col] * normalized[row * features + col]
+                for row in range(rows)
+            ) / rows
+            mean = sum(initial_x[row * features + col] for row in range(rows)) / rows
+            variance = sum(
+                (initial_x[row * features + col] - mean) ** 2 for row in range(rows)
+            ) / rows
+            inv_std[col] = 1.0 / math.sqrt(variance + eps)
+            for row in range(rows):
+                index = row * features + col
+                grad_x[index] = initial_weight[col] * inv_std[col] * (
+                    upstream[index] - mean_g - normalized[index] * mean_gz
+                )
+                grad_weight[col] += upstream[index] * normalized[index]
+                grad_bias[col] += upstream[index]
+
+        for actual, expected in (
+            (x.grad.data, grad_x),
+            (layer.weight.grad.data, grad_weight),
+            (layer.bias.grad.data, grad_bias),
+        ):
+            _close_vector(actual, expected, 1e-10)
+
+        def loss_x(candidate: list[float]) -> float:
+            y, _ = _batch_norm_reference(
+                candidate, initial_weight, initial_bias, upstream, eps, True,
+                initial_mean, initial_var
+            )
+            return _weighted_loss(y, upstream)
+
+        def loss_weight(candidate: list[float]) -> float:
+            y, _ = _batch_norm_reference(
+                initial_x, candidate, initial_bias, upstream, eps, True,
+                initial_mean, initial_var
+            )
+            return _weighted_loss(y, upstream)
+
+        def loss_bias(candidate: list[float]) -> float:
+            y, _ = _batch_norm_reference(
+                initial_x, initial_weight, candidate, upstream, eps, True,
+                initial_mean, initial_var
+            )
+            return _weighted_loss(y, upstream)
+
+        _close_vector(x.grad.data, _finite_difference(initial_x, loss_x), 2e-8)
+        _close_vector(
+            layer.weight.grad.data, _finite_difference(initial_weight, loss_weight), 2e-8
+        )
+        _close_vector(
+            layer.bias.grad.data, _finite_difference(initial_bias, loss_bias), 2e-8
+        )
+
+        # One training call updates population running statistics exactly once.
+        for col in range(features):
+            mean = sum(initial_x[row * features + col] for row in range(rows)) / rows
+            variance = sum(
+                (initial_x[row * features + col] - mean) ** 2 for row in range(rows)
+            ) / rows
+            assert abs(layer.running_mean.data[col] - ((1 - momentum) * initial_mean[col] + momentum * mean)) < 1e-12
+            assert abs(layer.running_var.data[col] - ((1 - momentum) * initial_var[col] + momentum * variance)) < 1e-12
+
+    def test_batch_norm_evaluation_uses_fixed_running_statistics(self) -> None:
+        values = [1.0, -2.0, 3.0, 0.0, 2.0, 5.0]
+        weight, bias = [1.7, -0.6], [0.25, -1.2]
+        upstream = [0.5, -1.0, 2.0, 0.25, -0.75, 1.5]
+        eps = 1e-4
+        running_mean, running_var = [0.2, -0.4], [1.3, 0.8]
+        layer = BatchNorm1d(2, eps=eps)
+        layer.eval()
+        layer.weight.data = weight.copy()
+        layer.bias.data = bias.copy()
+        layer.running_mean = Tensor(running_mean.copy(), (2,))
+        layer.running_var = Tensor(running_var.copy(), (2,))
+        x = Tensor.from_list([values[:2], values[2:4], values[4:]], requires_grad=True)
+        result = layer(x)
+        _, normalized = _batch_norm_reference(
+            values, weight, bias, upstream, eps, False, running_mean, running_var
+        )
+        try:
+            result.backward(Tensor.from_list([upstream[:2], upstream[2:4], upstream[4:]]))
+        except RuntimeError as exc:
+            raise AssertionError(f"BatchNorm eval backward did not reach leaves: {exc}") from exc
+        assert x.grad is not None
+        assert layer.weight.grad is not None
+        assert layer.bias.grad is not None
+
+        expected_x = [0.0] * len(values)
+        expected_weight = [0.0, 0.0]
+        expected_bias = [0.0, 0.0]
+        for row in range(3):
+            for col in range(2):
+                index = row * 2 + col
+                expected_x[index] = upstream[index] * weight[col] / math.sqrt(
+                    running_var[col] + eps
+                )
+                expected_weight[col] += upstream[index] * normalized[index]
+                expected_bias[col] += upstream[index]
+        _close_vector(x.grad.data, expected_x, 1e-10)
+        _close_vector(layer.weight.grad.data, expected_weight, 1e-10)
+        _close_vector(layer.bias.grad.data, expected_bias, 1e-10)
+        assert layer.running_mean.data == running_mean
+        assert layer.running_var.data == running_var
+
+    def test_layer_norm_nonuniform_weight_backward_matches_exact_oracle(self) -> None:
+        # Exact rational NN60 fixture: nonuniform gamma is essential to catch
+        # moving gamma outside the per-row input-gradient reductions.
+        values = [0.0, -4.0, 2.0, 0.0]
+        weight, bias = [2.0, -1.0], [0.5, -0.25]
+        upstream = [1.0, 2.0, -1.0, 3.0]
+        eps = 105.0 / 16.0
+        layer = LayerNorm(2, eps=eps)
+        layer.weight.data = weight.copy()
+        layer.bias.data = bias.copy()
+        x = Tensor.from_list([[0.0, -4.0], [2.0, 0.0]], requires_grad=True)
+        result = layer(x)
+        try:
+            result.backward(Tensor.from_list([[1.0, 2.0], [-1.0, 3.0]]))
+        except RuntimeError as exc:
+            raise AssertionError(f"LayerNorm public backward did not reach leaves: {exc}") from exc
+        assert x.grad is not None, "LayerNorm input gradient is missing"
+        assert layer.weight.grad is not None, "LayerNorm weight gradient is missing"
+        assert layer.bias.grad is not None, "LayerNorm bias gradient is missing"
+
+        expected_x = [840.0 / 2197.0, -840.0 / 2197.0, 210.0 / 1331.0, -210.0 / 1331.0]
+        expected_weight = [36.0 / 143.0, -332.0 / 143.0]
+        expected_bias = [0.0, 5.0]
+        _close_vector(x.grad.data, expected_x, 1e-12)
+        _close_vector(layer.weight.grad.data, expected_weight, 1e-12)
+        _close_vector(layer.bias.grad.data, expected_bias, 1e-12)
+        for row in range(2):
+            assert abs(sum(x.grad.data[row * 2 : row * 2 + 2])) <= 1e-12
+
+        def loss_x(candidate: list[float]) -> float:
+            output, _, _ = _layer_norm_reference(candidate, weight, bias, eps)
+            return _weighted_loss(output, upstream)
+
+        def loss_weight(candidate: list[float]) -> float:
+            output, _, _ = _layer_norm_reference(values, candidate, bias, eps)
+            return _weighted_loss(output, upstream)
+
+        def loss_bias(candidate: list[float]) -> float:
+            output, _, _ = _layer_norm_reference(values, weight, candidate, eps)
+            return _weighted_loss(output, upstream)
+
+        _close_vector(x.grad.data, _finite_difference(values, loss_x), 2e-8)
+        _close_vector(layer.weight.grad.data, _finite_difference(weight, loss_weight), 2e-8)
+        _close_vector(layer.bias.grad.data, _finite_difference(bias, loss_bias), 2e-8)
