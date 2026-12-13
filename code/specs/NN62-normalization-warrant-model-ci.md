@@ -56,6 +56,27 @@ binary64 equivalence, SAT proofs, hardware measurements or universal CWE absence
 Development manifest/helper generation, whole-program dependency analysis and
 source confinement remain incomplete. No new host capability is granted.
 
+## Composable owned-payload profile
+
+Count and dispatch the named Torch embedding payload and the three named
+normalization payloads, rather than counting all Node commands in the shared
+job. A valid additional independent model step is permitted; this is a grammar
+compatibility control, not evidence that another model was implemented or run.
+Retain the existing independent NN57 Torch guard and its exact root payload.
+
+Each owned normalization step must be unique, unconditional and use its exact
+plain command. Reject missing, duplicate, renamed, wrong, masked or conditional
+owned payloads. Preserve the canonical helper step name and its sole
+`NN60_WARRANT_COMPILER` environment entry pointing to the current-job compiler.
+Failure injection dispatches only the four required named payloads in their
+actual workflow order; exit 17 must stop that composed shell at each target.
+
+The declared Python bootstrap must likewise be one unconditional plain pinned
+install command, without a shell suffix that masks failure. Retain an actual
+valid-extra-step rejection and any accepted masked-bootstrap regression before
+repairing these existing oracles. These bounded text/YAML profiles do not prove
+arbitrary shell programs or the complete hosted workflow correct.
+
 ## Dependency composition and promotion
 
 Local validation composes reviewed NN60 runtime 74d02d97a927 and NN57 CI gate
