@@ -141,3 +141,12 @@ Retain actual checker acceptance RED for the private `continue-on-error: true`
 metadata-step mutation before fixing the oracle. The unchanged baseline must
 pass; continue-on-error, conditional and exact-command-suppression controls must
 produce assertion failures rather than setup errors.
+
+## Composed selector uniqueness
+
+Combining independently reviewed model inputs must retain each distinct consumed
+path exactly once. Duplicate path globs are rejected by the production Go registry
+loader; the required NN58 observer also checks uniqueness so the Python metadata
+lane cannot report a composed registry as valid before selection starts. Retain
+the actual composed Go loader failure and a committed observer regression before
+removing duplicate entries; never remove a distinct predecessor input.
