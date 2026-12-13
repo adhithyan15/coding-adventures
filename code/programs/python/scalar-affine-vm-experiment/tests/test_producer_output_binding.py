@@ -516,4 +516,5 @@ class CapturedProducerOutputTests(unittest.TestCase):
     def test_frozen_projection_edge_endpoints_match_the_fixed_graph(self):
         def edit(obs):
             obs["commands"][4]["compilations"][0]["edges"][0]["from_node"] = "one"
+
         self.refuse(self.changed(edit), "frozen compiled projection")

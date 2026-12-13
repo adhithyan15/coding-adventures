@@ -520,6 +520,7 @@ def run_local_producer_output_check(plan_raw, *, capture):
     projected = commands[4]["compilations"][0]
     expected_ops = ["LOAD_CONST", "LOAD_INPUT", "LOAD_EDGE_WEIGHT", "MUL", "LOAD_EDGE_WEIGHT", "MUL", "ADD", "STORE_OUTPUT"]
     expected_edges = [("00-weight", final["weight"]), ("01-bias", final["bias"]), ("02-output", 1.0)]
+    projected_edges = [("00-weight", "x", "affine", final["weight"]), ("01-bias", "one", "affine", final["bias"]), ("02-output", "affine", "y", 1.0)]
     _need(
         projected["magic"] == "CANN"
         and type(projected["version"]) is int
@@ -527,7 +528,7 @@ def run_local_producer_output_check(plan_raw, *, capture):
         and projected["model_id"] is None
         and projected["training_version"] is None
         and projected["opcodes"] == expected_ops
-        and [(e["id"], e["weight"]) for e in projected["edges"]] == expected_edges,
+        and [(e["id"], e["from_node"], e["to_node"], e["weight"]) for e in projected["edges"]] == projected_edges,
         "frozen compiled projection",
     )
     expected_rows = parse_json_bytes(fresh_inference)["results"]
