@@ -2,7 +2,18 @@
 
 ## 0.1.0
 
-- Add a fixed scalar-affine NN58 training, checkpoint/resume, and offline
-  inference lifecycle with bounded data-only artifacts.
-- Add deterministic synthetic threshold data and independent integration
-  oracles for VM execution and resume behavior.
+- Add a fixed NN58 scalar-affine VM training schedule, checkpoint/resume and
+  offline frozen-parameter forward bridge with role-based parameter lookup.
+- Add deterministic CC0 synthetic threshold rows, exact compact byte formats,
+  bounded closed-schema parsers, immutable run identities and receipt-last output.
+- Publish through a deterministic invocation-owned private stage, pinned new
+  output directory and create-only atomic link. Retain accepted success after
+  alias cleanup/diagnostic failures; refuse foreign stages and existing outputs.
+- Declare exact mode reads, new payload readback and owner-only private alias
+  release with the existing capability taxonomy. Record generated binding,
+  independent effect analysis and enforcement gaps explicitly.
+- Add Fraction-backed public CLI oracles, fresh-process resume137, executable
+  faulty update/target/projection controls, byte/count and malformed matrices,
+  adapter fault/scope tests, seeded properties/fuzz and bounded Warrant model.
+- Add Python project metadata, source-checkout usage, assurance/CWE limits and
+  package-wide BUILD discovery. Public release and Forme delivery remain later.

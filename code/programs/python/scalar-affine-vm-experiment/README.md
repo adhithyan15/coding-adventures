@@ -1,24 +1,137 @@
 # Scalar-affine VM experiment
 
 This program demonstrates one fixed, synthetic ADALINE-style threshold task
-using the existing NN58 scalar training VM. The sign rule itself solves these
-rows; training demonstrates a reproducible VM lifecycle and says nothing
-about real-world generalization or the need for learning.
+using the existing NN58 scalar training VM. The sign rule already solves
+these rows; training demonstrates a reproducible VM lifecycle and says
+nothing about real-world generalization or the need for learning.
 
-From the repository root, run the fixed 400-step training schedule:
+The [NN59 contract](../../../specs/NN59-scalar-affine-vm-experiment.md)
+fixes eight rows, four train rows in a repeated order, 100 epochs, learning
+rate 0.01 and 400 VM updates. Score zero predicts `+1`; the train-majority
+baseline breaks a class-count tie toward `-1`. Epoch-one online accuracy is
+3/4, while separate frozen post-epoch accuracy is 4/4. Test fixtures and test
+contexts are qualification data; they are not published model artifacts.
+
+Run from a source checkout using Python 3.12 or newer. The CLI uses the
+checkout's fixed graph, config and dataset paths. Dependency source directories
+must be installed or present on `PYTHONPATH`:
 
 ```sh
-PYTHONPATH=code/programs/python/scalar-affine-vm-experiment/src:code/packages/python/neural-graph-vm/src:code/packages/python/neural-network/src:code/packages/python/multi-directed-graph/src python3 -m scalar_affine_vm_experiment train --run-root /tmp/nn59-runs --context-json '{"format":"NN59-context-v1","run_id":"demo","source_revision":"0000000000000000000000000000000000000000","source_files":[{"path":"code/datasets/scalar-threshold-v1/generate.py","sha256":"0000000000000000000000000000000000000000000000000000000000000000"},{"path":"code/packages/python/neural-graph-vm/src/neural_graph_vm/__init__.py","sha256":"0000000000000000000000000000000000000000000000000000000000000000"},{"path":"code/programs/python/scalar-affine-vm-experiment/src/scalar_affine_vm_experiment/__main__.py","sha256":"0000000000000000000000000000000000000000000000000000000000000000"}],"runtime":"Python 3.12","packages":[{"name":"multi-directed-graph","version":"0.1.0"},{"name":"neural-graph-vm","version":"0.1.0"},{"name":"neural-network","version":"0.1.0"},{"name":"scalar-affine-vm-experiment","version":"0.1.0"}],"platform":"linux-x86_64"}'
+export PYTHONPATH=code/programs/python/scalar-affine-vm-experiment/src:code/packages/python/neural-graph-vm/src:code/packages/python/neural-network/src:code/packages/python/multi-directed-graph/src
+mkdir -p /tmp/nn59-runs
 ```
 
-The context values above are placeholders for a compact invocation example;
-real runs supply their source/tool identity values explicitly. They are labels
-and digests, not runtime source attestation. A complete run writes an immutable
-run directory and publishes `run_receipt.json` last. A checkpointed run can be
-continued in a fresh process with the CLI's `resume` mode and a new run ID.
+The caller supplies a compact context as one literal argument. Include source
+revision, exact digests for the generator, every application Python file and
+the local runtime dependency closure, Python/package versions and platform.
+See `validate_context` and `tests/test_public_cli.py::_source_inventory` for
+the closed schema. This caller-side example builds a real identity list from
+the checkout; the application does not acquire these host services itself:
 
-Offline inference consumes the completed run's `graph.json`, `vm-state.json`,
-and `inventory.json`, plus the inventory digest recorded by the receipt. The
-inference command executes the existing NN58 forward compiler/interpreter on a
-fresh frozen-parameter graph projection. No network, browser runtime, external
-data, host-side optimizer, or accelerator is used.
+```sh
+python3 - <<'PY' > /tmp/nn59-context.json
+import hashlib, json, platform, subprocess, sys, tomllib
+from pathlib import Path
+app = Path('code/programs/python/scalar-affine-vm-experiment')
+roots = [app, *(Path('code/packages/python') / name for name in
+    ('neural-graph-vm', 'neural-network', 'multi-directed-graph'))]
+paths = {Path('code/datasets/scalar-threshold-v1/generate.py')}
+for root in roots:
+    paths.update((root / 'src').rglob('*.py'))
+packages = [tomllib.loads((root / 'pyproject.toml').read_text())['project'] for root in roots]
+context = dict(format='NN59-context-v1', run_id='demo',
+    source_revision=subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip(),
+    source_files=[dict(path=path.as_posix(), sha256=hashlib.sha256(path.read_bytes()).hexdigest())
+        for path in sorted(paths)],
+    runtime=f'Python {platform.python_version()}',
+    packages=sorted([dict(name=p['name'], version=p['version']) for p in packages], key=lambda p:p['name']),
+    platform=f'{sys.platform}-{platform.machine()}')
+print(json.dumps(context, separators=(',', ':'), ensure_ascii=True), end='')
+PY
+python3 -m scalar_affine_vm_experiment train --run-root /tmp/nn59-runs --context-json "$(cat /tmp/nn59-context.json)"
+```
+
+Context identities are supplied labels and digests, not independent source
+attestation. The complete run creates ten bounded files in a new directory
+and publishes `run_receipt.json` last. Existing IDs are refused before VM
+updates. To stop at step 137, add `--checkpoint-at 137` to `train`, using a
+fresh ID. To continue, supply a context with another fresh ID:
+
+```sh
+python3 -m scalar_affine_vm_experiment resume --run-root /tmp/nn59-runs --source-run-id demo-checkpoint --context-json "$NEW_CONTEXT"
+```
+
+Offline inference reads exactly `graph.json`, `vm-state.json`, and
+`inventory.json` under the selected bundle directory, plus the selected input
+file. Take the inventory digest from the completed receipt or release record:
+
+```sh
+python3 -m scalar_affine_vm_experiment infer --bundle-root /tmp/nn59-runs/demo --input-file /tmp/nn59-runs/demo/inference-input.json --output-root /tmp/nn59-inference-new --expected-inventory-sha256 "$INVENTORY_SHA256"
+```
+
+The output root must be new; its parent and the run root must already exist.
+The inference command validates the original training graph and restored
+state, maps parameters by ID and role, builds a fresh frozen graph and runs
+the existing eight-op NN58 forward compiler/interpreter. Its forward module
+identity is separate from original model provenance. It never calls the
+training step for held-out rows or changes the original graph/state. The
+legacy forward VM's `sum` arithmetic can differ in final binary64 bits from
+training arithmetic; integration tests use an explicit 1e-12 numerical oracle
+tolerance and require offline-path parity for the exercised values.
+
+Publication uses one deterministic SHA-derived private stage and a pinned
+0700 output directory. A successful no-replace same-directory hard link is
+the commit point. Precommit failures leave no accepted receipt/result.
+Postcommit alias-cleanup or output-stream failures retain success; a bounded
+diagnostic and one private alias may remain. Accepted contents are never
+mutated or deleted. Incomplete attempts are retained and cannot be reused.
+Symlink ancestors are refused. Directory pinning survives parent replacement,
+but identity-check then unlink cannot exclude a concurrent process with the
+same authority: that mutation is outside the controlled-namespace assumption.
+Unsupported native primitives fail closed. No power-fail durability or
+cross-platform result is claimed.
+
+`required_capabilities.json` declares exact per-invocation logical resources;
+angle-bracket parameters are bound to selected IDs/roots/digest, not wildcard
+filesystem grants. The private read binding has no write/list/widen operation,
+and the owner-stage token exposes no general delete(path). These are manually
+written application adapters. Generated Python consumer bindings, independent
+whole-dependency effect analysis, OS confinement and signed enforcement are
+explicit unsupported gaps. Capability tests exercise actual adapter denials
+and mode reads; they do not fill those gaps.
+
+From this package directory, the BUILD recipe runs all Python tests. For
+local verification with pinned tools:
+
+```sh
+PYTHONPATH=src:../../../../code/packages/python/neural-graph-vm/src:../../../../code/packages/python/neural-network/src:../../../../code/packages/python/multi-directed-graph/src python3 -m unittest discover -s tests -p 'test_*.py'
+uv tool run --from ruff==0.17.7 ruff check src tests
+PYTHONPATH=src:../../../../code/packages/python/neural-graph-vm/src:../../../../code/packages/python/neural-network/src:../../../../code/packages/python/multi-directed-graph/src uv tool run --from coverage==7.10.7 coverage run --branch --source=scalar_affine_vm_experiment -m unittest discover -s tests -p 'test_*.py'
+uv tool run --from coverage==7.10.7 coverage report -m
+node tests/validate_warrant.mjs "$QUALIFIED_WARRANT_COMPILER_ENTRY"
+```
+
+Warrant is a separate Node 22 development check, so Python BUILD adds no
+undeclared Node dependency. The runner takes a compiler entry path explicitly
+and never builds or writes inside the shared compiler artifact. Verify its
+receipt/runtime/entry/implementation digests before use. Seed 590059 and 128
+claim samples check a bounded integer partition/scheduler/threshold/affine
+projection; a wrong-target model must fail. This is abstract model evaluation,
+not SAT, Python source binding, binary64 proof or production training evidence.
+
+| Evidence context | Exercised checks | Limit |
+| --- | --- | --- |
+| CWE-20 | Closed schemas, strict finite numeric kinds, source IDs, malformed UTF-8/JSON, graph roles, checkpoint prefix/cursor, inventory and inference mutations | Fixed formats and selected inputs |
+| CWE-400 | Byte preflight, exact limits and one-over reads, generated output caps, 512 seeded malformed-byte cases | Local bounds, not resource-exhaustion safety |
+| CWE-59/73/367 | No-follow ancestors, fixed names, independent read bindings, pinned-parent replacement and foreign stage controls | Controlled namespace; same-authority races excluded |
+| CWE-703/754 | Short/no-progress writes, close/readback/link failures, fstat orphans, postcommit cleanup and stream faults | Exercised native/fake failures; no power-fail guarantee |
+| Numerical behavior | Fraction oracle, all 400 actual VM updates, fresh-process resume137, forward projection and wrong-update/weight/target controls | Binary64 tolerance, local CPU reference |
+
+Additional reproducible budgets are seed 590021 for 1,000 cursor cases and
+seed 590137 for 64 checkpoint/resume and changed-partition cases. Coverage
+reports scope lifecycle lines/branches separately from the adapter and include
+uncovered defensive branches; subprocess CLI execution is not automatically
+counted by the in-process report. None of these checks establishes a class-wide
+CWE absence, all-input proof, source attestation or public release qualification.
+The dataset is CC0-1.0; program code is MIT. Public model distribution and the
+Forme episode require the later merged-source and artifact delivery stage.
