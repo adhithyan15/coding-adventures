@@ -840,6 +840,71 @@ jobs:
           # flags, so empty appends none.
           targets: ${{ matrix.platform == 'macos' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
 
+      - name: Make unzip available to Flutter (Windows)
+        if: matrix.platform == 'windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          runner_temp="$(cygpath -u -- "$RUNNER_TEMP")"
+          if ! command -v unzip >/dev/null 2>&1; then
+            umask 077
+            shim_dir="$(mktemp -d "$runner_temp/engram-unzip.XXXXXXXX")"
+            cat > "$shim_dir/unzip" <<'SH'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          if (( $# != 5 )) || [[ "$1" != "-q" || "$2" != "-o" || "$4" != "-d" ]]; then
+            echo "unzip shim accepts only: -q -o ARCHIVE -d DESTINATION" >&2
+            exit 2
+          fi
+          archive_win="$(cygpath -w -- "$3")"
+          destination_win="$(cygpath -w -- "$5")"
+          ENGRAM_UNZIP_ARCHIVE="$archive_win" ENGRAM_UNZIP_DESTINATION="$destination_win" \
+            powershell.exe -NoProfile -NonInteractive -Command '
+              $ErrorActionPreference = "Stop"
+              try {
+                Expand-Archive -LiteralPath $env:ENGRAM_UNZIP_ARCHIVE -DestinationPath $env:ENGRAM_UNZIP_DESTINATION -Force
+                exit 0
+              } catch {
+                [Console]::Error.WriteLine($_)
+                exit 1
+              }
+            '
+          SH
+            chmod 700 "$shim_dir/unzip"
+            export PATH="$shim_dir:$PATH"
+            # GITHUB_PATH affects following steps; export also makes the shim
+            # visible to this step's command lookup and smoke check.
+            cygpath -w -- "$shim_dir" >> "$GITHUB_PATH"
+            if [[ "$(command -v unzip)" != "$shim_dir/unzip" ]]; then
+              echo "the temporary unzip shim is not first on PATH" >&2
+              exit 1
+            fi
+          fi
+
+          command -v unzip
+
+          # Exercise the extraction path even when the Flutter SDK is cached.
+          umask 077
+          smoke_dir="$(mktemp -d "$runner_temp/engram-unzip-smoke.XXXXXXXX")"
+          trap 'rm -rf -- "$smoke_dir"' EXIT
+          mkdir -p "$smoke_dir/source" "$smoke_dir/output"
+          printf 'engram unzip smoke\n' > "$smoke_dir/source/sentinel.txt"
+          archive_win="$(cygpath -w -- "$smoke_dir/smoke.zip")"
+          source_win="$(cygpath -w -- "$smoke_dir/source/sentinel.txt")"
+          ENGRAM_SMOKE_ARCHIVE="$archive_win" ENGRAM_SMOKE_SOURCE="$source_win" \
+            powershell.exe -NoProfile -NonInteractive -Command '
+              $ErrorActionPreference = "Stop"
+              try {
+                Compress-Archive -LiteralPath $env:ENGRAM_SMOKE_SOURCE -DestinationPath $env:ENGRAM_SMOKE_ARCHIVE -Force
+                exit 0
+              } catch {
+                [Console]::Error.WriteLine($_)
+                exit 1
+              }
+            '
+          unzip -q -o "$smoke_dir/smoke.zip" -d "$smoke_dir/output"
+          cmp "$smoke_dir/source/sentinel.txt" "$smoke_dir/output/sentinel.txt"
+
       - name: Set up Flutter
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
