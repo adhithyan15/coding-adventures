@@ -27,6 +27,8 @@ describe("probe source", () => {
     expect(() => new Function(`return ${expression};`)).not.toThrow();
     expect(expression).toContain("__name");
     expect(expression).toContain('"minFont":12');
+    expect(() => buildProbeExpression({ ...options, minFont: Number.NaN })).toThrow(TypeError);
+    expect(() => buildProbeExpression({ ...options, maxDetailsPerKind: "</script>" as unknown as number })).toThrow(TypeError);
   });
   it("references no module-level identifier (only the DOM and its parameter)", () => {
     const source = probe.toString();
