@@ -69,7 +69,11 @@ comment in the code says why.
 | `collect_adts`, `inout_admissible`, `slot_shape`, `output` bound, `rejects`, `record_field`, binding `error_normalization` | arm: `Bits` is plain data / not a `Result` |
 | `resolve_type`, `TypeExpr::Bits` | real checking: W0808 outside the profile, W0811 for a bad width, else `Type::Bits` |
 
-No `match` over `Type` in `checker.rs` or `binding.rs` has a wildcard arm.
+The only `match` over `Type` in `checker.rs` or `binding.rs` that keeps a wildcard
+arm is a "wildcard right" row above (`Type::fixed`, `is_assignable_to`, `common_type`
+and the hint and projection sites listed there), each with its comment. Every
+other `match` over `Type` lists `Type::Bits(_)` by name, so a future `Type` variant
+fails to compile there rather than falling through.
 
 ## Spec notes (VER04w edited in this change)
 
@@ -81,3 +85,24 @@ No `match` over `Type` in `checker.rs` or `binding.rs` has a wildcard arm.
 - 6: a shift whose amount is a `Bits` value is the section-6 W0301, which wins over
   the "count must be a literal" W0811.
 - 14: a note that `to_int` is not overloaded on `Bits`.
+
+## Review fixes
+
+- `bits::extract` is total at `hi = u32::MAX`: the field width is computed in `u64`
+  (`hi - lo + 1` is `2^32` there and overflowed `u32`). Edge tests at `u32::MAX` for
+  every public function of `bits.rs` (`extract`, `BitsTy::{extract, concat,
+  extend_to, contains, new}`, `mask`, the shifts, `bit`, `concat`, `sext`,
+  `to_bits` over the `i128` range).
+- `check_hardware` refuses a `profile hardware` AST whose `version` is not `v1`
+  with W0801 (VER04w 2 and 4.2: a profile requires `v1`); the parser already did.
+- Spec: VER04w Status lists slices 1 to 3; 4.4 says W0808 is raised by parsing and
+  checking; 4.1 says a checker-raised W0811 on a static argument spans the whole
+  call (`Width` carries no span); VER04i's W0808 to W0813 row says what is
+  implemented.
+- README: the `sum_of` example is a complete document with its body on one line;
+  `tests/bits_checker.rs` parses and checks it, and checks that the spec's 3.1
+  example is byte-for-byte the fixture `pos-nibble-alu.warrant`.
+- Fixtures: `neg-w0301-match-ok-pattern-on-bits`, `neg-w0301-match-err-pattern-on-bits`.
+- A very long `+` chain still overflows a small thread stack in the parser (about
+  678 terms on a 2 MB debug thread); that predates this slice and is tracked
+  separately.

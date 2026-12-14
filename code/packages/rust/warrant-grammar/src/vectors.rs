@@ -96,7 +96,10 @@ pub const MAX_NESTING: usize = tfv::MAX_DEPTH;
 pub enum Shape {
     Bool,
     /// An integer in `min..=max`: a fixed-width type, a `Nat`, an `Int`.
-    Int { min: i128, max: i128 },
+    Int {
+        min: i128,
+        max: i128,
+    },
     Bytes,
     BytesN(u64),
     Opt(Box<Shape>),
@@ -187,8 +190,8 @@ pub fn read_fixture(root: &Path, rel: &str, max_bytes: u64) -> Result<Vec<u8>, S
     let mut last = None;
     for (i, seg) in segments.iter().enumerate() {
         path.push(seg);
-        let md = fs::symlink_metadata(&path)
-            .map_err(|_| format!("fixture {rel:?} does not exist"))?;
+        let md =
+            fs::symlink_metadata(&path).map_err(|_| format!("fixture {rel:?} does not exist"))?;
         if md.file_type().is_symlink() {
             return Err(format!("fixture {rel:?} passes through a symlink"));
         }
@@ -215,7 +218,12 @@ pub fn read_fixture(root: &Path, rel: &str, max_bytes: u64) -> Result<Vec<u8>, S
         use std::os::unix::fs::OpenOptionsExt;
         #[cfg(target_os = "linux")]
         options.custom_flags(0o4000); // O_NONBLOCK
-        #[cfg(any(target_os = "macos", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd"))]
+        #[cfg(any(
+            target_os = "macos",
+            target_os = "freebsd",
+            target_os = "openbsd",
+            target_os = "netbsd"
+        ))]
         options.custom_flags(0x4); // O_NONBLOCK
     }
     let file = options
@@ -346,7 +354,11 @@ pub fn check_value(v: &Value, shape: &Shape, depth: usize) -> Result<(), String>
         (Shape::List(_), _) => wrong("a list (L<n> ...)"),
         (Shape::Tuple(parts), Value::List(items)) => {
             if items.len() != parts.len() {
-                return Err(format!("expected {} components, found {}", parts.len(), items.len()));
+                return Err(format!(
+                    "expected {} components, found {}",
+                    parts.len(),
+                    items.len()
+                ));
             }
             parts
                 .iter()
@@ -427,17 +439,33 @@ pub fn load_table(
     if shapes.len() != decl.columns.len() {
         return Err(err(
             DiagnosticCode::W0710,
-            format!("table {}: {} column shapes for {} columns", decl.name, shapes.len(), decl.columns.len()),
+            format!(
+                "table {}: {} column shapes for {} columns",
+                decl.name,
+                shapes.len(),
+                decl.columns.len()
+            ),
             span,
         ));
     }
     // The parser already enforces these; a hand-built declaration must not
     // be able to skip them.
     if !valid_table_path(decl.source) {
-        return Err(integrity(format!("table {}: source path breaks the path rules", decl.name), span));
+        return Err(integrity(
+            format!("table {}: source path breaks the path rules", decl.name),
+            span,
+        ));
     }
-    if decl.sha256.len() != 64 || !decl.sha256.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
-        return Err(integrity(format!("table {}: sha256 is not 64 lowercase hex digits", decl.name), span));
+    if decl.sha256.len() != 64
+        || !decl
+            .sha256
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    {
+        return Err(integrity(
+            format!("table {}: sha256 is not 64 lowercase hex digits", decl.name),
+            span,
+        ));
     }
     let bytes = read_fixture(root, decl.source, MAX_TABLE_FILE_BYTES)
         .map_err(|m| integrity(format!("table {}: {m}", decl.name), span))?;
@@ -445,7 +473,10 @@ pub fn load_table(
     let digest = sha256_hex(&bytes);
     if digest != decl.sha256 {
         return Err(integrity(
-            format!("table {}: the file's SHA-256 does not match the pin", decl.name),
+            format!(
+                "table {}: the file's SHA-256 does not match the pin",
+                decl.name
+            ),
             span,
         ));
     }
@@ -454,21 +485,30 @@ pub fn load_table(
     let lines = record_lines(text);
     if lines != decl.rows {
         return Err(integrity(
-            format!("table {}: the file has {lines} records, the document pins {}", decl.name, decl.rows),
+            format!(
+                "table {}: the file has {lines} records, the document pins {}",
+                decl.name, decl.rows
+            ),
             span,
         ));
     }
     if max_line_tokens(text) > MAX_ROW_TOKENS {
         return Err(err(
             DiagnosticCode::W0602,
-            format!("table {}: a record has more than {MAX_ROW_TOKENS} tokens", decl.name),
+            format!(
+                "table {}: a record has more than {MAX_ROW_TOKENS} tokens",
+                decl.name
+            ),
             span,
         ));
     }
     if has_big_map(text) {
         return Err(err(
             DiagnosticCode::W0709,
-            format!("table {}: a map with more than one entry has no Warrant type", decl.name),
+            format!(
+                "table {}: a map with more than one entry has no Warrant type",
+                decl.name
+            ),
             span,
         ));
     }
@@ -479,20 +519,34 @@ pub fn load_table(
         } else {
             DiagnosticCode::W0708
         };
-        err(code, format!("table {}: malformed TFV, {e}", decl.name), span)
+        err(
+            code,
+            format!("table {}: malformed TFV, {e}", decl.name),
+            span,
+        )
     })?;
     // `record_lines` counted exactly the lines `parse_file` turns into records,
     // so this cannot differ; it is checked rather than assumed because a panic
     // (or a silently wrong count) in the tool would be worse than dead code.
     if rows.len() as u64 != decl.rows {
         return Err(integrity(
-            format!("table {}: the file has {} records, the document pins {}", decl.name, rows.len(), decl.rows),
+            format!(
+                "table {}: the file has {} records, the document pins {}",
+                decl.name,
+                rows.len(),
+                decl.rows
+            ),
             span,
         ));
     }
     for row in &rows {
-        check_row(row, shapes)
-            .map_err(|m| err(DiagnosticCode::W0710, format!("table {}: {m}", decl.name), span))?;
+        check_row(row, shapes).map_err(|m| {
+            err(
+                DiagnosticCode::W0710,
+                format!("table {}: {m}", decl.name),
+                span,
+            )
+        })?;
     }
     Ok(LoadedTable {
         name: decl.name.to_string(),
@@ -519,7 +573,9 @@ pub fn expected_column<'a>(holds: &'a Expression<'_>, columns: &[String]) -> Opt
     fn bare<'b>(e: &'b Expression<'_>, columns: &[String]) -> Option<&'b str> {
         match e {
             Expression::Grouped { inner, .. } => bare(inner, columns),
-            Expression::Reference { name, args: None, .. } if name.segments.len() == 1 => {
+            Expression::Reference {
+                name, args: None, ..
+            } if name.segments.len() == 1 => {
                 let n = name.segments[0];
                 columns.iter().any(|c| c == n).then_some(n)
             }
@@ -556,8 +612,12 @@ pub fn is_constant_output(table: &LoadedTable, holds: &Expression<'_>) -> bool {
         return false;
     }
     let first = table.rows[0].field(col);
-    table.rows.iter().skip(1).all(|r| match (first, r.field(col)) {
-        (Some(a), Some(b)) => tfv::values_equal(a, b),
-        _ => false,
-    })
+    table
+        .rows
+        .iter()
+        .skip(1)
+        .all(|r| match (first, r.field(col)) {
+            (Some(a), Some(b)) => tfv::values_equal(a, b),
+            _ => false,
+        })
 }

@@ -19,7 +19,9 @@ fn all_shapes() -> Vec<SlotShape<char>> {
     }
     for len in 2..=4usize {
         for n in 0..BASE.len().pow(len as u32) {
-            let cs: Vec<char> = (0..len).map(|i| BASE[(n / BASE.len().pow(i as u32)) % BASE.len()]).collect();
+            let cs: Vec<char> = (0..len)
+                .map(|i| BASE[(n / BASE.len().pow(i as u32)) % BASE.len()])
+                .collect();
             shapes.push(SlotShape::Tuple(cs.clone()));
             shapes.push(SlotShape::ResultTuple(cs));
         }
@@ -32,7 +34,11 @@ fn all_posts() -> Vec<Vec<char>> {
     let mut out = Vec::new();
     for k in 1..=4usize {
         for n in 0..BASE.len().pow(k as u32) {
-            out.push((0..k).map(|i| BASE[(n / BASE.len().pow(i as u32)) % BASE.len()]).collect());
+            out.push(
+                (0..k)
+                    .map(|i| BASE[(n / BASE.len().pow(i as u32)) % BASE.len()])
+                    .collect(),
+            );
         }
     }
     out
@@ -71,13 +77,20 @@ fn the_resolver_agrees_with_the_brute_force_enumerator_everywhere() {
     for posts in all_posts() {
         for shape in all_shapes() {
             let got = resolve_post_slot(&posts, &shape);
-            assert_eq!(got, brute_force(&posts, &shape), "{posts:?} against {shape:?}");
+            assert_eq!(
+                got,
+                brute_force(&posts, &shape),
+                "{posts:?} against {shape:?}"
+            );
             total += 1;
             matched += usize::from(got.is_some());
         }
     }
     // The universe is not degenerate: both outcomes occur, many times.
-    assert!(matched > 100 && total - matched > 100, "{matched} of {total}");
+    assert!(
+        matched > 100 && total - matched > 100,
+        "{matched} of {total}"
+    );
 }
 
 #[test]
@@ -98,7 +111,10 @@ fn the_remaining_component_count_is_n_minus_k() {
     assert_eq!(s4, Some(PostSlot::S4 { h: 2 }));
 }
 
-fn parse<R>(src: &str, f: impl FnOnce(&coding_adventures_warrant_grammar::parser::WarrantFile) -> R) -> R {
+fn parse<R>(
+    src: &str,
+    f: impl FnOnce(&coding_adventures_warrant_grammar::parser::WarrantFile) -> R,
+) -> R {
     let doc = SourceDocument::admit(src.as_bytes(), SourceLimits::default()).expect("admit");
     let layout = capture_layout(&doc, LayoutLimits::default()).expect("layout");
     let file = parse_document(&layout, &doc, ParserLimits::default()).expect("parse");
@@ -109,11 +125,18 @@ fn parse<R>(src: &str, f: impl FnOnce(&coding_adventures_warrant_grammar::parser
 fn the_parsed_shape_marks_inout_parameters_and_keeps_the_ensures_rows() {
     let src = "warrant t v1\n  op f(a: U8, b: inout Bytes, c: inout Nat | c > 1) -> (Nat, Bytes, Nat)\n  ensures f:\n    len(result.1) == len(b)\n    result.0 == a\n";
     parse(src, |file| {
-        let Declaration::Op(op) = &file.declarations[0] else { panic!("op") };
+        let Declaration::Op(op) = &file.declarations[0] else {
+            panic!("op")
+        };
         let flags: Vec<bool> = op.params.iter().map(|p| p.inout).collect();
         assert_eq!(flags, [false, true, true]);
-        assert!(op.params[2].refinement.is_some(), "the refinement binds to the pre-state");
-        let Declaration::Ensures(e) = &file.declarations[1] else { panic!("ensures") };
+        assert!(
+            op.params[2].refinement.is_some(),
+            "the refinement binds to the pre-state"
+        );
+        let Declaration::Ensures(e) = &file.declarations[1] else {
+            panic!("ensures")
+        };
         assert_eq!(e.op, "f");
         assert_eq!(e.rows.len(), 2);
     });
@@ -121,23 +144,35 @@ fn the_parsed_shape_marks_inout_parameters_and_keeps_the_ensures_rows() {
 
 #[test]
 fn an_alias_named_inout_is_not_a_mode() {
-    parse("warrant t v1\n  model inout = U8\n  op f(x: inout) -> U8\n", |file| {
-        let Declaration::Op(op) = &file.declarations[1] else { panic!("op") };
-        assert!(!op.params[0].inout);
-    });
+    parse(
+        "warrant t v1\n  model inout = U8\n  op f(x: inout) -> U8\n",
+        |file| {
+            let Declaration::Op(op) = &file.declarations[1] else {
+                panic!("op")
+            };
+            assert!(!op.params[0].inout);
+        },
+    );
 }
 
 #[test]
 fn debug_output_of_a_parameter_without_inout_is_the_pre_wx_g_text() {
     // The two v0 specifications' hashes (tests/v0_compat.rs) are hashes of this text.
     parse("warrant t\n  op f(x: U8) -> U8\n", |file| {
-        let Declaration::Op(op) = &file.declarations[0] else { panic!("op") };
+        let Declaration::Op(op) = &file.declarations[0] else {
+            panic!("op")
+        };
         let text = format!("{:?}", op.params[0]);
-        assert!(text.starts_with("Parameter { name: \"x\", param_type: Named"), "{text}");
+        assert!(
+            text.starts_with("Parameter { name: \"x\", param_type: Named"),
+            "{text}"
+        );
         assert!(!text.contains("inout"), "{text}");
     });
     parse("warrant t v1\n  op f(x: inout U8) -> U8\n", |file| {
-        let Declaration::Op(op) = &file.declarations[0] else { panic!("op") };
+        let Declaration::Op(op) = &file.declarations[0] else {
+            panic!("op")
+        };
         assert!(format!("{:?}", op.params[0]).contains("inout: true"));
     });
 }
@@ -155,7 +190,10 @@ fn the_corpus_descriptor_names_the_inout_parameters_and_the_slot() {
         let b = d("b").unwrap();
         assert_eq!((b.inout, b.post_slot), (vec!["out".to_string()], "S3"));
         let c = d("c").unwrap();
-        assert_eq!((c.inout, c.post_slot), (vec!["q".to_string(), "r".to_string()], "S4"));
+        assert_eq!(
+            (c.inout, c.post_slot),
+            (vec!["q".to_string(), "r".to_string()], "S4")
+        );
         assert_eq!(d("d"), None, "no inout parameter, no descriptor");
         assert_eq!(d("nope"), None);
     });

@@ -640,7 +640,9 @@ reserved only in a hardware document. `src/bits.rs` holds the value semantics
 (total `u32` functions, checked against a `u128` reference); the evaluator and the
 circuit builder come in slices 4 and 5.
 
+A model body starts on the line of its `=`; the two-line form is `W0001`.
+
 ```text
-model sum_of(a: Bits<4>, b: Bits<4>, cin: Bool) -> Bits<4> =
-  extract<3,0>(zext<5>(a) + zext<5>(b) + (if cin then bits<5>(1) else bits<5>(0)))
+warrant adder v1 profile hardware
+  model sum_of(a: Bits<4>, b: Bits<4>, cin: Bool) -> Bits<4> = extract<3,0>(zext<5>(a) + zext<5>(b) + (if cin then bits<5>(1) else bits<5>(0)))
 ```

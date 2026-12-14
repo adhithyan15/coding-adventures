@@ -175,7 +175,12 @@ fn every_document_case_has_its_authored_outcome() {
         codes.insert(want);
         seen += 1;
     }
-    assert!(failures.is_empty(), "{} case(s):\n{}", failures.len(), failures.join("\n"));
+    assert!(
+        failures.is_empty(),
+        "{} case(s):\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
     assert!(seen >= 170, "the corpus shrank: {seen} document cases");
     // At least one positive and one negative per diagnostic this slice adds.
     for code in ["ok", "W0001", "W0301", "W0808", "W0810", "W0811"] {

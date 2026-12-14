@@ -396,7 +396,10 @@ pub enum CheckerErrorKind {
     TooManyArms,
     /// WX-E: a table, or a document's tables together, declare more rows than the
     /// tool profile allows.
-    TableRows { rows: u64, limit: u64 },
+    TableRows {
+        rows: u64,
+        limit: u64,
+    },
     /// WX-E: a table with `rows 0`, or whose `holds` calls no operation.
     VacuousTable(String),
     /// WX-E: a column the `holds` expression never mentions.
@@ -420,7 +423,10 @@ pub enum CheckerErrorKind {
     /// WX-G: a rule of VER04k section 4.2 or 4.3 (W0713); the text says which.
     Postcondition(String),
     /// WX-G: an `ensures` block with more than [`MAX_ENSURES_ROWS`] rows.
-    TooManyEnsuresRows { len: usize, limit: usize },
+    TooManyEnsuresRows {
+        len: usize,
+        limit: usize,
+    },
     /// WX-F: a driver inconsistent with its operation (W0711); the text says
     /// which rule of VER04k 3.3 (or 3.4 rule 5) failed.
     DriverInconsistency(String),
@@ -832,9 +838,26 @@ impl<'a> Checker<'a> {
         if self.file.profile == Profile::Algorithm {
             check_algorithm_profile(self.file)?;
         }
-        // Pass 0b (hardware profile, VER04w 4.3 and 3.6): the same restriction
+        // Pass 0b (hardware profile, VER04w 2, 4.3 and 3.6): the same restriction
         // for an AST built without the parser.
         if self.file.profile == Profile::Hardware {
+            // A profile requires `v1` (VER04w 2; the parser's rule, W0801 "a profile on
+            // a v0 document").  `version` and `profile` are public fields, so a hand-built
+            // `Version::V0` hardware document would otherwise check: its v0 rules (for
+            // instance the v0 `match` and the legacy fixed-width literals) are not the
+            // ones section 3.5 was written against.
+            //
+            //   warrant t v1 profile hardware     parses, checks
+            //   file.version = Version::V0        W0801 here, before any pass reads a body
+            if self.file.version != Version::V1 {
+                return Err(CheckerError {
+                    code: DiagnosticCode::W0801,
+                    kind: CheckerErrorKind::ProfileRefusal(
+                        "a profile requires a `v1` document".to_string(),
+                    ),
+                    span: self.file.span,
+                });
+            }
             check_hardware_profile(self.file)?;
         }
 
@@ -1053,10 +1076,7 @@ impl<'a> Checker<'a> {
                     if self.ensures.insert(en.op.to_string(), en).is_some() {
                         return Err(CheckerError {
                             code: DiagnosticCode::W0201,
-                            kind: CheckerErrorKind::DuplicateContract(format!(
-                                "ensures {}",
-                                en.op
-                            )),
+                            kind: CheckerErrorKind::DuplicateContract(format!("ensures {}", en.op)),
                             span: en.span,
                         });
                     }
@@ -1748,10 +1768,7 @@ impl<'a> Checker<'a> {
     /// rows (W0602), the operation has no parameter called `result` (W0203), no
     /// row calls an operation or quantifies (W0713), and each row is a `Bool`
     /// over the parameters (the pre-state) and `result` (W0301).
-    fn typecheck_ensures(
-        &mut self,
-        ops: &BTreeMap<String, CheckedOp>,
-    ) -> Result<(), CheckerError> {
+    fn typecheck_ensures(&mut self, ops: &BTreeMap<String, CheckedOp>) -> Result<(), CheckerError> {
         let blocks: Vec<&'a EnsuresDecl<'a>> = self.ensures.values().copied().collect();
         for en in blocks {
             self.charge_work(en.span)?;
@@ -1974,7 +1991,10 @@ impl<'a> Checker<'a> {
             if v.rows == 0 {
                 return Err(CheckerError {
                     code: DiagnosticCode::W0601,
-                    kind: CheckerErrorKind::VacuousTable(format!("table {} declares no rows", v.name)),
+                    kind: CheckerErrorKind::VacuousTable(format!(
+                        "table {} declares no rows",
+                        v.name
+                    )),
                     span: v.span,
                 });
             }
@@ -2046,11 +2066,8 @@ impl<'a> Checker<'a> {
         }
 
         // Labels
-        let label_list: Vec<(String, &'a LabelsDecl<'a>)> = self
-            .labels
-            .iter()
-            .map(|(k, v)| (k.clone(), *v))
-            .collect();
+        let label_list: Vec<(String, &'a LabelsDecl<'a>)> =
+            self.labels.iter().map(|(k, v)| (k.clone(), *v)).collect();
         for (op_name, lbl) in &label_list {
             let op: &'a OpDecl<'a> = *self.operations.get(op_name).ok_or(CheckerError {
                 code: DiagnosticCode::W0401,
@@ -2085,8 +2102,11 @@ impl<'a> Checker<'a> {
                 if row.name.segments.len() == 2 {
                     let proj = row.name.segments[1];
                     let record_field = if self.file.version == Version::V1 {
-                        let static_names: Vec<String> =
-                            op.static_params.iter().map(|sp| sp.name.to_string()).collect();
+                        let static_names: Vec<String> = op
+                            .static_params
+                            .iter()
+                            .map(|sp| sp.name.to_string())
+                            .collect();
                         let pty = op
                             .params
                             .iter()
@@ -2095,8 +2115,7 @@ impl<'a> Checker<'a> {
                         match pty {
                             Some(t) => match self.resolve_type(&t, &static_names)? {
                                 Type::Adt(n) => self.adts.get(&n).is_some_and(|a| {
-                                    a.is_record
-                                        && a.ctors[0].fields.iter().any(|(f, _)| f == proj)
+                                    a.is_record && a.ctors[0].fields.iter().any(|(f, _)| f == proj)
                                 }),
                                 Type::Bool
                                 | Type::Int
@@ -2684,9 +2703,10 @@ impl<'a> Checker<'a> {
                 )))
             }),
             (Type::Adt(name), ProjKey::Field(f)) => {
-                let adt = self.adts.get(name).ok_or_else(|| {
-                    err(CheckerErrorKind::NoSuchField(format!("{name}.{f}")))
-                })?;
+                let adt = self
+                    .adts
+                    .get(name)
+                    .ok_or_else(|| err(CheckerErrorKind::NoSuchField(format!("{name}.{f}"))))?;
                 if !adt.is_record {
                     return Err(err(CheckerErrorKind::ProjectNonRecord(name.clone())));
                 }
@@ -3515,9 +3535,7 @@ impl<'a> Checker<'a> {
             match widths {
                 [Width::Named(n)] => FixedTy::from_name(n)
                     .ok_or_else(|| mismatch("fixed-width type argument", (*n).to_string())),
-                [Width::Literal(n)] => {
-                    Err(mismatch("fixed-width type argument", format!("{n}")))
-                }
+                [Width::Literal(n)] => Err(mismatch("fixed-width type argument", format!("{n}"))),
                 other => Err(CheckerError {
                     code: DiagnosticCode::W0301,
                     kind: CheckerErrorKind::ArityMismatch {
@@ -3601,9 +3619,11 @@ impl<'a> Checker<'a> {
                     return self.typecheck_bits_overload(name, *n, list, env, allow_ops, span);
                 }
                 match x.fixed() {
-                    Some(f) if name == "to_int" || !f.signed() => {
-                        Ok(if name == "to_int" { Type::Int } else { Type::Nat })
-                    }
+                    Some(f) if name == "to_int" || !f.signed() => Ok(if name == "to_int" {
+                        Type::Int
+                    } else {
+                        Type::Nat
+                    }),
                     _ => Err(mismatch(
                         if name == "to_int" {
                             "fixed-width operand"
@@ -5021,7 +5041,9 @@ fn ensures_row_violation(row: &Expression<'_>, ops: &HashSet<&str>) -> Option<&'
             if args.is_some() && name.segments.len() == 1 && ops.contains(name.segments[0]) {
                 return Some("call an operation");
             }
-            args.iter().flatten().find_map(|a| ensures_row_violation(a, ops))
+            args.iter()
+                .flatten()
+                .find_map(|a| ensures_row_violation(a, ops))
         }
         Expression::Binary { left, right, .. } => {
             ensures_row_violation(left, ops).or_else(|| ensures_row_violation(right, ops))
@@ -5037,8 +5059,12 @@ fn ensures_row_violation(row: &Expression<'_>, ops: &HashSet<&str>) -> Option<&'
         } => ensures_row_violation(condition, ops)
             .or_else(|| ensures_row_violation(then_branch, ops))
             .or_else(|| ensures_row_violation(else_branch, ops)),
-        Expression::Match { target, arms, .. } => ensures_row_violation(target, ops)
-            .or_else(|| arms.iter().find_map(|a| ensures_row_violation(&a.body, ops))),
+        Expression::Match { target, arms, .. } => {
+            ensures_row_violation(target, ops).or_else(|| {
+                arms.iter()
+                    .find_map(|a| ensures_row_violation(&a.body, ops))
+            })
+        }
         Expression::List { elements, .. } | Expression::Tuple { elements, .. } => {
             elements.iter().find_map(|e| ensures_row_violation(e, ops))
         }
@@ -5589,8 +5615,10 @@ pub fn check_warrant<'a>(file: &'a WarrantFile<'a>) -> Result<CheckedWarrantModu
 /// `profile hardware` document (VER04w 9.1).  Callers: `warrant-bitblast` and the
 /// hardware tests.
 ///
-/// In slice 2 a `Bits<N>` type in the document is answered with W0202, "not yet
-/// implemented in this version" (the WX-D2 precedent); slice 3 gives it its rules.
+/// A `Bits<N>` type is typed by the rules of VER04w 3.5 and 4.2 (a bad width is
+/// W0811, a width relation is W0301).  A hardware AST whose `version` is not `v1` is
+/// W0801, as the parser refuses the header, and a `Bits` type under any other
+/// `profile` is W0808.
 pub fn check_hardware<'a>(file: &'a WarrantFile<'a>) -> Result<CheckedWarrantModule, CheckerError> {
     Checker::new_hardware(file, CheckerLimits::default()).check()
 }

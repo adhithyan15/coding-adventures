@@ -23,7 +23,7 @@ use coding_adventures_warrant_grammar::checker::{
 };
 use coding_adventures_warrant_grammar::layout::{capture_layout, LayoutLimits};
 use coding_adventures_warrant_grammar::parser::{
-    parse_document, parse_hardware_document, Declaration, ParserLimits, Profile, TypeExpr,
+    parse_document, parse_hardware_document, Declaration, ParserLimits, Profile, TypeExpr, Version,
     WarrantFile,
 };
 use coding_adventures_warrant_grammar::source::{SourceDocument, SourceLimits};
@@ -279,6 +279,44 @@ fn a_hardware_ast_relabelled_to_another_profile_is_still_refused() {
 }
 
 #[test]
+fn a_hardware_ast_that_is_not_v1_is_refused() {
+    // VER04w 2: a profile requires `v1`.  `version` is a public field, so a hardware
+    // document edited to `v0` would otherwise check under the v0 rules (the v0
+    // `match`, the legacy fixed-width literals) that section 3.5 was not written for.
+    // It is W0801, the parser's code for "a profile on a v0 document".
+    for body in ["zext<8>(a + bits<4>(1))", "zext<8>(a)"] {
+        let src = hw(&[&format!("model f(a: Bits<4>) -> Bits<8> = {body}")]);
+        with_file(&src, true, |mut file| {
+            check_hardware(&file).expect("v1 checks");
+            file.version = Version::V0;
+            let e = check_hardware(&file).expect_err("v0 hardware AST");
+            assert_eq!(e.code, D::W0801, "{body}");
+            assert!(
+                matches!(&e.kind, K::ProfileRefusal(m) if m == "a profile requires a `v1` document"),
+                "{e}"
+            );
+            // The ordinary entry refuses a hardware document before it looks at the
+            // version (the lane gate, W0809).
+            assert_eq!(check_warrant(&file).expect_err("gate").code, D::W0809);
+        });
+    }
+}
+
+#[test]
+fn a_v0_ast_cannot_reach_the_v0_match_with_a_bits_scrutinee() {
+    // `typecheck_match` (the v0 `match`) has a `Bits` arm that no document reaches:
+    // `Bits` needs the hardware profile (W0808 otherwise) and the hardware profile
+    // needs `v1` (W0801).  Both ways in are closed, whichever field is edited.
+    let src = hw(&["model f(a: Bits<4>) -> Nat = match a with _ -> 1"]);
+    with_file(&src, true, |mut file| {
+        file.version = Version::V0;
+        assert_eq!(check_hardware(&file).expect_err("v0").code, D::W0801);
+        file.profile = Profile::Pure;
+        assert_eq!(check_hardware(&file).expect_err("v0 pure").code, D::W0808);
+    });
+}
+
+#[test]
 fn a_hand_built_width_is_range_checked_again() {
     let src = hw(&["model f(a: Bits<4>) -> Bits<4> = a"]);
     for bad in [0u32, 17, 32, 64, u32::MAX] {
@@ -409,6 +447,8 @@ fn a_bits_scrutinee_is_opaque_to_match() {
         "Some(x) -> 1 | _ -> 2",
         "true -> 1 | _ -> 2",
         "(x, y) -> 1 | _ -> 2",
+        "Ok(x) -> 1 | _ -> 2",
+        "Err(x) -> 1 | _ -> 2",
     ] {
         let e = err(&[&format!("model f(a: Bits<4>) -> Nat = match a with {pat}")]);
         assert_eq!(e.code, D::W0301, "{pat}");
@@ -453,7 +493,10 @@ fn a_bits_alias_cycle_and_unknown_name_are_still_reported() {
 #[test]
 fn the_depth_budget_still_applies() {
     // A left-associated chain of `+` is `n` levels deep; past the checker's depth
-    // limit (64) it is W0602, as for any other type, and never a stack overflow.
+    // limit (64) it is W0602, as for any other type.  Only 20 and 100 terms are
+    // tested: a much longer chain (about 678 terms on a 2 MB debug thread) overflows
+    // the *parser's* stack before the checker runs, which predates `Bits<N>` and is
+    // tracked separately; this test makes no claim about it.
     let chain = |terms: usize| {
         let mut body = String::from("a");
         for _ in 1..terms {
@@ -473,4 +516,47 @@ fn error_kind_carries_the_whole_message() {
         matches!(&e.kind, K::BitsRule(m) if m == "multiplication on Bits is not in the hardware profile")
     );
     assert_eq!(e.code, D::W0301);
+}
+
+// ── The documentation examples are run through the real parser and checker ───────
+//
+// A specification or README snippet that no tool has read is a guess (it was W0001
+// once: a `model` body on the line after its `=`).  So the examples are extracted
+// from the files themselves and checked.
+
+fn fenced_block_after(text: &str, marker: &str) -> String {
+    let at = text
+        .find(marker)
+        .unwrap_or_else(|| panic!("marker `{marker}` not found"));
+    let rest = &text[at..];
+    let open = rest.find("```text\n").expect("a ```text block") + "```text\n".len();
+    let body = &rest[open..];
+    body[..body.find("```").expect("closing fence")].to_string()
+}
+
+fn repo_file(rel: &str) -> String {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../..");
+    std::fs::read_to_string(root.join(rel)).unwrap_or_else(|e| panic!("{rel}: {e}"))
+}
+
+#[test]
+fn the_readme_example_parses_and_checks() {
+    let readme =
+        std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("README.md"))
+            .expect("README.md");
+    let doc = fenced_block_after(&readme, "### `Bits<N>` in the checker");
+    check(&doc).unwrap_or_else(|e| panic!("README example rejected: {e}\n{doc}"));
+}
+
+#[test]
+fn the_spec_example_of_3_1_is_byte_for_byte_the_fixture() {
+    let spec = repo_file("code/specs/VER04w-warrant-bits.md");
+    let doc = fenced_block_after(&spec, "### 3.1 A complete example");
+    let fixture =
+        repo_file("code/specs/fixtures/warrant-profile-hardware-v1/pos-nibble-alu.warrant");
+    let fixture = fixture
+        .strip_prefix("-- expect: ok\n")
+        .expect("expect line");
+    assert_eq!(doc, fixture);
+    check(&doc).unwrap_or_else(|e| panic!("spec 3.1 example rejected: {e}"));
 }

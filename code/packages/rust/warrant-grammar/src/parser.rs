@@ -792,7 +792,11 @@ impl<'a> Expression<'a> {
     /// of a reference (a column of a `vectors` table, a parameter of an
     /// operation's bound).  Patterns bind fresh names, which the checker has
     /// already kept distinct from every name in scope.
-    pub fn mentioned_names(&self, names: &std::collections::HashSet<&str>, out: &mut std::collections::BTreeSet<String>) {
+    pub fn mentioned_names(
+        &self,
+        names: &std::collections::HashSet<&str>,
+        out: &mut std::collections::BTreeSet<String>,
+    ) {
         match self {
             Expression::Reference { name, args, .. } => {
                 if let Some(first) = name.segments.first() {
@@ -1952,7 +1956,10 @@ impl<'a> Parser<'a> {
                 return Err(ParserError::new(ParserErrorKind::DuplicateName, Some(span)));
             }
             if fields.len() == MAX_FIELDS {
-                return Err(ParserError::new(ParserErrorKind::UnexpectedToken, Some(span)));
+                return Err(ParserError::new(
+                    ParserErrorKind::UnexpectedToken,
+                    Some(span),
+                ));
             }
             fields.push(FieldDecl { name, ty, span });
             if matches!(self.peek_kind(), Some(LayoutTokenKind::Symbol(","))) {
@@ -2053,10 +2060,16 @@ impl<'a> Parser<'a> {
                     // The lexer keeps an unterminated quote as a Text token whose
                     // range lacks the closing quote.
                     if end - start != text.len() + 2 {
-                        return Err(ParserError::new(ParserErrorKind::UnexpectedToken, Some(span)));
+                        return Err(ParserError::new(
+                            ParserErrorKind::UnexpectedToken,
+                            Some(span),
+                        ));
                     }
                     if !valid_table_path(text) {
-                        return Err(ParserError::new(ParserErrorKind::TableIntegrity, Some(span)));
+                        return Err(ParserError::new(
+                            ParserErrorKind::TableIntegrity,
+                            Some(span),
+                        ));
                     }
                     Ok(text)
                 }
@@ -2076,11 +2089,17 @@ impl<'a> Parser<'a> {
                 let tok = self.advance()?.unwrap();
                 let span = self.token_span_range(tok);
                 if raw.len() < 3 || !raw.starts_with("b\"") || !raw.ends_with('"') {
-                    return Err(ParserError::new(ParserErrorKind::UnexpectedToken, Some(span)));
+                    return Err(ParserError::new(
+                        ParserErrorKind::UnexpectedToken,
+                        Some(span),
+                    ));
                 }
                 let hex = &raw[2..raw.len() - 1];
                 if hex.len() != 64 || !hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
-                    return Err(ParserError::new(ParserErrorKind::TableIntegrity, Some(span)));
+                    return Err(ParserError::new(
+                        ParserErrorKind::TableIntegrity,
+                        Some(span),
+                    ));
                 }
                 Ok(hex)
             }
@@ -2104,7 +2123,10 @@ impl<'a> Parser<'a> {
                     && (n == "0" || !n.starts_with('0'));
                 match (plain, n.parse::<u64>()) {
                     (true, Ok(v)) => Ok(v),
-                    _ => Err(ParserError::new(ParserErrorKind::UnexpectedToken, Some(span))),
+                    _ => Err(ParserError::new(
+                        ParserErrorKind::UnexpectedToken,
+                        Some(span),
+                    )),
                 }
             }
             Some(_) => Err(ParserError::new(
@@ -2150,7 +2172,10 @@ impl<'a> Parser<'a> {
                 return Err(ParserError::new(ParserErrorKind::DuplicateName, Some(span)));
             }
             if columns.len() == MAX_FIELDS {
-                return Err(ParserError::new(ParserErrorKind::UnexpectedToken, Some(span)));
+                return Err(ParserError::new(
+                    ParserErrorKind::UnexpectedToken,
+                    Some(span),
+                ));
             }
             columns.push(ColumnDecl {
                 name: cname,
@@ -2189,7 +2214,10 @@ impl<'a> Parser<'a> {
         self.parse_parameter_list(true)
     }
 
-    fn parse_parameter_list(&mut self, allow_inout: bool) -> Result<Vec<Parameter<'a>>, ParserError> {
+    fn parse_parameter_list(
+        &mut self,
+        allow_inout: bool,
+    ) -> Result<Vec<Parameter<'a>>, ParserError> {
         let mut params = Vec::new();
         params.push(self.parse_parameter(allow_inout)?);
         while matches!(self.peek_kind(), Some(LayoutTokenKind::Symbol(","))) {

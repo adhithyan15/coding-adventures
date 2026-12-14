@@ -67,9 +67,10 @@ fn differential(ty: &PTy, max_len: usize, sample: usize) -> usize {
     let masks: Vec<u64> = patterns
         .iter()
         .map(|p| {
-            vals.iter()
-                .enumerate()
-                .fold(0u64, |m, (i, v)| if matches(p, v) { m | (1 << i) } else { m })
+            vals.iter().enumerate().fold(
+                0u64,
+                |m, (i, v)| if matches(p, v) { m | (1 << i) } else { m },
+            )
         })
         .collect();
     let mut compared = 0;
@@ -144,9 +145,10 @@ fn bool_by_option_bool_every_sequence_up_to_four_arms() {
         let masks: Vec<u64> = patterns
             .iter()
             .map(|p| {
-                vals.iter()
-                    .enumerate()
-                    .fold(0u64, |m, (i, v)| if matches(p, v) { m | (1 << i) } else { m })
+                vals.iter().enumerate().fold(
+                    0u64,
+                    |m, (i, v)| if matches(p, v) { m | (1 << i) } else { m },
+                )
             })
             .collect();
         let mut count = 0;
@@ -195,7 +197,11 @@ fn results_error_cases_and_nested_options() {
 #[test]
 fn variants_with_fields_and_records() {
     // variant V = A(Bool, Bool) | B(Option<Bool>) | C   x   record (Bool)
-    let v = PTy::Data(vec![vec![bool_ty(), bool_ty()], vec![opt(bool_ty())], vec![]]);
+    let v = PTy::Data(vec![
+        vec![bool_ty(), bool_ty()],
+        vec![opt(bool_ty())],
+        vec![],
+    ]);
     let r = PTy::Data(vec![vec![bool_ty()]]);
     let ty = PTy::Tuple(vec![v, r]);
     assert_eq!(values(&ty).unwrap().len(), (4 + 3 + 1) * 2);

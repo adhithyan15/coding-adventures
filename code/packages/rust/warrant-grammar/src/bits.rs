@@ -258,11 +258,23 @@ pub fn sar(ty: BitsTy, a: u32, n: u64) -> u32 {
 ///
 /// Precondition (checked by [`BitsTy::extract`]): `lo <= hi < N`.  Total anyway: a
 /// reversed or oversized pair gives `0` or a masked value, never a panic.
+///
+/// The field width `hi - lo + 1` is computed in `u64`: in `u32` it would wrap to `0`
+/// (and panic in a debug build) at `hi = u32::MAX, lo = 0`, the one pair whose width
+/// is `2^32`.  A width that does not fit a `u32` is "at least 32 bits", and
+/// [`mask`] already maps every such width to all ones.
+///
+/// ```text
+///   extract(a, u32::MAX, 0)    == a            (width 2^32: keep everything)
+///   extract(a, 2, 5)           == 0            (hi < lo)
+///   extract(a, 9, u32::MAX)    == 0            (lo >= 32: nothing left)
+/// ```
 pub fn extract(a: u32, hi: u32, lo: u32) -> u32 {
     if hi < lo || lo >= u32::BITS {
         return 0;
     }
-    (a >> lo) & mask(hi - lo + 1)
+    let field = u64::from(hi) - u64::from(lo) + 1; // 1 ..= 2^32, no overflow in u64
+    (a >> lo) & mask(u32::try_from(field).unwrap_or(u32::MAX))
 }
 
 /// `concat(a, b)`: `a * 2^B + b`.  `a` is the **high** part; `low` is the type of `b`.
@@ -647,5 +659,95 @@ mod tests {
         assert_eq!(bit_not(t, 0), 0xffff);
         assert_eq!(extract(0xffff, 15, 0), 0xffff);
         assert!(bit(t, 0x8000, 15) && !bit(t, 0x8000, 16));
+    }
+
+    // ── Overflow edges: every public function at the ends of its argument types ──
+
+    #[test]
+    fn extract_is_total_at_the_ends_of_u32() {
+        // hi - lo + 1 == 2^32: wraps to 0 in u32 (a debug-build panic), all ones here.
+        assert_eq!(extract(0xabcd, u32::MAX, 0), 0xabcd);
+        // hi < lo.
+        assert_eq!(extract(0xabcd, 3, 4), 0);
+        assert_eq!(extract(0xabcd, 0, u32::MAX), 0);
+        // lo = u32::MAX with hi = u32::MAX: `lo >= 32`, nothing is left.
+        assert_eq!(extract(0xabcd, u32::MAX, u32::MAX), 0);
+        assert_eq!(extract(u32::MAX, u32::MAX, 32), 0);
+        // The widest field that still starts inside the word.
+        assert_eq!(extract(u32::MAX, u32::MAX, 1), u32::MAX >> 1);
+        assert_eq!(extract(u32::MAX, 31, 31), 1);
+    }
+
+    #[test]
+    fn type_level_bounds_do_not_overflow() {
+        let t = ty(16);
+        assert_eq!(t.extract(u32::MAX, 0), None);
+        assert_eq!(t.extract(u32::MAX, u32::MAX), None);
+        assert_eq!(t.extract(0, u32::MAX), None);
+        assert_eq!(t.extract(15, 0).map(BitsTy::width), Some(16));
+        assert_eq!(t.concat(t), None); // 16 + 16 > cap, and no u32 overflow
+        assert_eq!(t.extend_to(u32::MAX), None);
+        assert_eq!(t.extend_to(0), None);
+        assert_eq!(t.extend_to(16).map(BitsTy::width), Some(16));
+        assert_eq!(ty(1).extend_to(u32::MAX), None);
+        assert!(!t.contains(u64::MAX));
+        assert!(t.contains(0xffff) && !t.contains(0x1_0000));
+        assert_eq!(checked_width(u64::MAX), None);
+        assert_eq!(checked_bound(u64::MAX), None);
+        assert_eq!(checked_bound(u64::from(u32::MAX)), None);
+        assert_eq!(BitsTy::new(0), None);
+        assert_eq!(BitsTy::new(u32::MAX), None);
+    }
+
+    #[test]
+    fn mask_never_shifts_by_the_host_width() {
+        assert_eq!(mask(0), 0);
+        assert_eq!(mask(31), 0x7fff_ffff);
+        assert_eq!(mask(32), u32::MAX);
+        assert_eq!(mask(33), u32::MAX);
+        assert_eq!(mask(u32::MAX), u32::MAX);
+    }
+
+    #[test]
+    fn value_functions_survive_non_canonical_and_extreme_arguments() {
+        let t = ty(16);
+        // Non-canonical operands (above 2^N) and u32::MAX: masked, no overflow panic.
+        assert_eq!(add(t, u32::MAX, u32::MAX), 0xfffe);
+        assert_eq!(sub(t, 0, u32::MAX), 1);
+        assert_eq!(bit_and(t, u32::MAX, u32::MAX), 0xffff);
+        assert_eq!(bit_or(t, u32::MAX, 0), 0xffff);
+        assert_eq!(bit_xor(t, u32::MAX, 0), 0xffff);
+        assert_eq!(bit_not(t, u32::MAX), 0);
+        // Shift counts and bit indices at and beyond the u32 and u64 ranges.
+        for n in [15, 16, 31, 32, 33, u64::from(u32::MAX), 1 << 32, u64::MAX] {
+            let out_of_range = n >= 16;
+            assert_eq!(shr(t, u32::MAX, n) == 0, out_of_range, "shr {n}");
+            assert_eq!(shl(t, u32::MAX, n) == 0, out_of_range, "shl {n}");
+            if n >= 15 {
+                assert_eq!(sar(t, 0x8000, n), 0xffff, "sar {n}");
+            }
+            assert_eq!(sar(t, 0x7fff, n) >> 15, 0, "sar {n}");
+            assert_eq!(bit(t, u32::MAX, n), !out_of_range, "bit {n}");
+        }
+        assert_eq!(sar(ty(1), 1, u64::MAX), 1);
+        assert_eq!(sar(ty(1), 0, u64::MAX), 0);
+        assert_eq!(sar(ty(1), u32::MAX, 0), 1);
+        // concat at the widest legal split, with a non-canonical low half.
+        assert_eq!(concat(0xff, u32::MAX, ty(8)), 0xffff);
+        assert_eq!(concat(0xffff, 0xffff, ty(16)), 0xffff_ffff);
+        // sext / zext at the cap and from one bit.
+        assert_eq!(sext(u32::MAX, ty(1), t), 0xffff);
+        assert_eq!(sext(u32::MAX, t, t), 0xffff);
+        assert_eq!(zext(u32::MAX), u32::MAX);
+        // Order and to_nat accept the whole u32 range.
+        assert!(ult(0, u32::MAX) && ule(u32::MAX, u32::MAX));
+        assert!(ugt(u32::MAX, 0) && uge(u32::MAX, u32::MAX));
+        assert_eq!(to_nat(u32::MAX), u64::from(u32::MAX));
+        // to_bits takes the whole i128 range (rem_euclid, never an overflowing negate).
+        assert_eq!(to_bits(t, i128::MIN), 0);
+        assert_eq!(to_bits(t, i128::MAX), 0xffff);
+        assert_eq!(to_bits(ty(1), -1), 1);
+        assert_eq!(to_bits(t, -1), 0xffff);
+        assert_eq!(to_bits(t, 1 << 64), 0);
     }
 }

@@ -74,7 +74,10 @@ fn tuple_types_record_and_variant_declarations_parse() {
     // An arity-8 tuple and a 32-field record are the largest allowed.
     accepts("warrant t v1\n  model P = (U8, U8, U8, U8, U8, U8, U8, U8)\n");
     let fields: Vec<String> = (0..32).map(|i| format!("f{i}: U8")).collect();
-    accepts(&format!("warrant t v1\n  record R({})\n", fields.join(", ")));
+    accepts(&format!(
+        "warrant t v1\n  record R({})\n",
+        fields.join(", ")
+    ));
     // The shapes of the parsed declarations.
     run(
         "warrant t v1\n  record R(a: U8, b: (Bool, Nat))\n  variant V = A | B(x: U8)\n",
@@ -114,11 +117,20 @@ fn declaration_rejects() {
     rejects("warrant t v1\n  variant V = A(x: U8, x: U8) | B\n", "W0201");
     // Size limits: 33 fields, 257 constructors.
     let fields: Vec<String> = (0..33).map(|i| format!("f{i}: U8")).collect();
-    rejects(&format!("warrant t v1\n  record R({})\n", fields.join(", ")), "W0001");
+    rejects(
+        &format!("warrant t v1\n  record R({})\n", fields.join(", ")),
+        "W0001",
+    );
     let ctors: Vec<String> = (0..257).map(|i| format!("C{i}")).collect();
-    rejects(&format!("warrant t v1\n  variant V = {}\n", ctors.join(" | ")), "W0001");
+    rejects(
+        &format!("warrant t v1\n  variant V = {}\n", ctors.join(" | ")),
+        "W0001",
+    );
     let ctors: Vec<String> = (0..256).map(|i| format!("C{i}")).collect();
-    accepts(&format!("warrant t v1\n  variant V = {}\n", ctors.join(" | ")));
+    accepts(&format!(
+        "warrant t v1\n  variant V = {}\n",
+        ctors.join(" | ")
+    ));
     // Malformed shapes.
     rejects("warrant t v1\n  record R()\n", "W0001");
     rejects("warrant t v1\n  record R(a)\n", "W0001");
@@ -144,10 +156,18 @@ fn tuple_literals_and_projections_parse_with_the_right_shape() {
         assert!(matches!(&elements[0], Expression::Tuple { .. }));
     });
     // `(e)` stays parenthesisation.
-    lhs(&ex(" v1", "(1)"), |e| assert!(matches!(e, Expression::Grouped { .. })));
+    lhs(&ex(" v1", "(1)"), |e| {
+        assert!(matches!(e, Expression::Grouped { .. }))
+    });
     // t.0 on a name is a qualified name; on a call, a postfix projection.
     lhs(&ex(" v1", "t.0"), |e| {
-        assert!(matches!(e, Expression::Project { key: ProjKey::Index(0), .. }));
+        assert!(matches!(
+            e,
+            Expression::Project {
+                key: ProjKey::Index(0),
+                ..
+            }
+        ));
     });
     lhs(&ex(" v1", "r.field"), |e| {
         let Expression::Reference { name, .. } = e else {
@@ -160,10 +180,19 @@ fn tuple_literals_and_projections_parse_with_the_right_shape() {
             panic!("project")
         };
         assert_eq!(*key, ProjKey::Index(0));
-        assert!(matches!(&**base, Expression::Reference { args: Some(_), .. }));
+        assert!(matches!(
+            &**base,
+            Expression::Reference { args: Some(_), .. }
+        ));
     });
     lhs(&ex(" v1", "f(x).field"), |e| {
-        assert!(matches!(e, Expression::Project { key: ProjKey::Field("field"), .. }));
+        assert!(matches!(
+            e,
+            Expression::Project {
+                key: ProjKey::Field("field"),
+                ..
+            }
+        ));
     });
     // Chains and tuples of projections.
     lhs(&ex(" v1", "f(x).1.name.0"), |e| {
@@ -171,10 +200,22 @@ fn tuple_literals_and_projections_parse_with_the_right_shape() {
             panic!("project")
         };
         assert_eq!(*key, ProjKey::Index(0));
-        assert!(matches!(&**base, Expression::Project { key: ProjKey::Field("name"), .. }));
+        assert!(matches!(
+            &**base,
+            Expression::Project {
+                key: ProjKey::Field("name"),
+                ..
+            }
+        ));
     });
     lhs(&ex(" v1", "(a, b).1"), |e| {
-        assert!(matches!(e, Expression::Project { key: ProjKey::Index(1), .. }));
+        assert!(matches!(
+            e,
+            Expression::Project {
+                key: ProjKey::Index(1),
+                ..
+            }
+        ));
     });
     accepts(&ex(" v1", "t.0.1"));
     accepts(&ex(" v1", "(1, 2, 3, 4, 5, 6, 7, 8)"));
@@ -252,17 +293,27 @@ fn matches_doc(header: &str, arms: &str) -> String {
 
 #[test]
 fn nested_patterns_parse() {
-    let pats = arm_patterns(&matches_doc(" v1", "Ok((v, n)) -> 1 | Err(E.X) -> 2 | Err(_) -> 3"));
+    let pats = arm_patterns(&matches_doc(
+        " v1",
+        "Ok((v, n)) -> 1 | Err(E.X) -> 2 | Err(_) -> 3",
+    ));
     assert_eq!(pats.len(), 3);
-    assert!(matches!(&pats[0], Pattern::Ok(q) if matches!(&**q, Pattern::Tuple(t) if t.len() == 2)));
+    assert!(
+        matches!(&pats[0], Pattern::Ok(q) if matches!(&**q, Pattern::Tuple(t) if t.len() == 2))
+    );
     assert!(matches!(&pats[1], Pattern::Err(q)
         if matches!(&**q, Pattern::Ctor { name, args } if name.segments == ["E", "X"] && args.is_empty())));
     assert!(matches!(&pats[2], Pattern::Err(q) if matches!(&**q, Pattern::Wild)));
-    let pats = arm_patterns(&matches_doc(" v1", "Some(Circle(r)) -> 1 | Some(_) -> 2 | None -> 3"));
+    let pats = arm_patterns(&matches_doc(
+        " v1",
+        "Some(Circle(r)) -> 1 | Some(_) -> 2 | None -> 3",
+    ));
     assert!(matches!(&pats[0], Pattern::Some(q)
         if matches!(&**q, Pattern::Ctor { name, args } if name.segments == ["Circle"] && args.len() == 1)));
     let pats = arm_patterns(&matches_doc(" v1", "(true, _) -> 1 | (false, Red) -> 2"));
-    assert!(matches!(&pats[0], Pattern::Tuple(t) if matches!(t[0], Pattern::Bool(true)) && matches!(t[1], Pattern::Wild)));
+    assert!(
+        matches!(&pats[0], Pattern::Tuple(t) if matches!(t[0], Pattern::Bool(true)) && matches!(t[1], Pattern::Wild))
+    );
     // `_` may repeat; a bare NAME is a Ctor with no arguments (binder or constructor).
     let pats = arm_patterns(&matches_doc(" v1", "(_, _, x) -> 1"));
     assert!(matches!(&pats[0], Pattern::Tuple(t) if t.len() == 3));
@@ -275,7 +326,10 @@ fn nested_patterns_parse() {
 #[test]
 fn pattern_rejects() {
     rejects(&matches_doc(" v1", "(x) -> 1"), "W0001");
-    rejects(&matches_doc(" v1", "(a, b, c, d, e, f, g, h, i) -> 1"), "W0001");
+    rejects(
+        &matches_doc(" v1", "(a, b, c, d, e, f, g, h, i) -> 1"),
+        "W0001",
+    );
     rejects(&matches_doc(" v1", "C() -> 1"), "W0001");
     rejects(&matches_doc(" v1", "Some -> 1"), "W0001");
     rejects(&matches_doc(" v1", "1 -> 1"), "W0001");
@@ -298,7 +352,11 @@ fn every_wxa_construct_is_w0101_in_a_v0_document_and_accepted_in_v1() {
     for (v1_text, _) in &cases {
         let v0 = format!("warrant t\n  {v1_text}\n");
         let v1 = format!("warrant t v1\n  {v1_text}\n");
-        assert_eq!(verdict(&v0), ("W0101", ParserErrorKind::V1ConstructInV0), "{v0}");
+        assert_eq!(
+            verdict(&v0),
+            ("W0101", ParserErrorKind::V1ConstructInV0),
+            "{v0}"
+        );
         accepts(&v1);
     }
     for expr in ["(1, 2)", "t.0", "f(x).0", "f(x).name", "(a, b).1"] {

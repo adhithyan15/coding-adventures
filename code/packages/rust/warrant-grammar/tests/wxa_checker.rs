@@ -87,13 +87,19 @@ fn tuples_are_structural_and_typed_componentwise() {
         "model n(a: U8) -> Pair = (a, a)",
     ]);
     // Projection by position.
-    assert_eq!(body_type(&["model m(p: (U8, Bool)) -> Bool = p.1"]), Type::Bool);
+    assert_eq!(
+        body_type(&["model m(p: (U8, Bool)) -> Bool = p.1"]),
+        Type::Bool
+    );
     assert_eq!(
         body_type(&["model m(p: ((U8, U8), Bool)) -> U8 = p.0.1"]),
         Type::U8
     );
     assert_eq!(
-        body_type(&["model f(a: U8) -> (U8, Bool) = (a, true)", "model m(a: U8) -> U8 = f(a).0"]),
+        body_type(&[
+            "model f(a: U8) -> (U8, Bool) = (a, true)",
+            "model m(a: U8) -> U8 = f(a).0"
+        ]),
         Type::U8
     );
     // Equality is structural and type directed.
@@ -111,20 +117,32 @@ fn records_and_variants_are_nominal_with_positional_constructors() {
         body_type(&["model m(a: U8) -> Shape = Rect(a, a)"]),
         Type::Adt("Shape".into())
     );
-    assert_eq!(body_type(&["model m(a: U8) -> Shape = Empty"]), Type::Adt("Shape".into()));
+    assert_eq!(
+        body_type(&["model m(a: U8) -> Shape = Empty"]),
+        Type::Adt("Shape".into())
+    );
     // Field projection on a binder (`r.a`) and on a call (`f(x).a`).
     assert_eq!(body_type(&["model m(r: R) -> U8 = r.a"]), Type::U8);
     assert_eq!(
-        body_type(&["model f(a: U8) -> R = R(a, true)", "model m(a: U8) -> Bool = f(a).b"]),
+        body_type(&[
+            "model f(a: U8) -> R = R(a, true)",
+            "model m(a: U8) -> Bool = f(a).b"
+        ]),
         Type::Bool
     );
     // Nested records: a chain of fields.
     assert_eq!(
-        body_type(&["record Outer(inner: R, n: Nat)", "model m(o: Outer) -> Bool = o.inner.b"]),
+        body_type(&[
+            "record Outer(inner: R, n: Nat)",
+            "model m(o: Outer) -> Bool = o.inner.b"
+        ]),
         Type::Bool
     );
     // Per-argument subtyping as in v0: Nat <= Int and Bytes<N> <= Bytes.
-    ok(&["record I(x: Int, y: Bytes)", "model m(n: Nat) -> I = I(n, b\"00\")"]);
+    ok(&[
+        "record I(x: Int, y: Bytes)",
+        "model m(n: Nat) -> I = I(n, b\"00\")",
+    ]);
     // Equality of constructed values.
     ok(&["model m(a: U8) -> Bool = R(a, true) == R(a, false)"]);
     // Nominal: two records with identical fields are different types.
@@ -141,7 +159,9 @@ fn records_and_variants_are_nominal_with_positional_constructors() {
 #[test]
 fn match_binds_nested_patterns_and_unifies_arm_types() {
     assert_eq!(
-        body_type(&["model m(s: Shape) -> Nat = match s with Circle(r) -> 1 | Rect(_, h) -> 2 | Empty -> 3"]),
+        body_type(&[
+            "model m(s: Shape) -> Nat = match s with Circle(r) -> 1 | Rect(_, h) -> 2 | Empty -> 3"
+        ]),
         Type::Nat,
         "literal arms take the target's Nat"
     );
@@ -157,12 +177,16 @@ fn match_binds_nested_patterns_and_unifies_arm_types() {
     ok(&["model m(n: Option<Nat>) -> Nat = match n with None -> 0 | Some(_) -> 1"]);
     // The binders of an arm are in scope in its body with the right types.
     assert_eq!(
-        body_type(&["model m(o: Option<(U8, Bool)>) -> U8 = match o with Some((x, _)) -> x | None -> 0u8"]),
+        body_type(&[
+            "model m(o: Option<(U8, Bool)>) -> U8 = match o with Some((x, _)) -> x | None -> 0u8"
+        ]),
         Type::U8
     );
     // Nat and Int arms unify to Int.
     assert_eq!(
-        body_type(&["model m(b: Bool, n: Nat, i: Int) -> Int = match b with true -> n | false -> i"]),
+        body_type(&[
+            "model m(b: Bool, n: Nat, i: Int) -> Int = match b with true -> n | false -> i"
+        ]),
         Type::Int
     );
 }
@@ -196,13 +220,29 @@ fn constructor_arity_and_field_types_are_checked() {
     rejects(
         &["model m(a: U8) -> R = R(a)"],
         D::W0301,
-        |k| matches!(k, K::ArityMismatch { expected: 2, actual: 1 }),
+        |k| {
+            matches!(
+                k,
+                K::ArityMismatch {
+                    expected: 2,
+                    actual: 1
+                }
+            )
+        },
         "R(a)",
     );
     rejects(
         &["model m(a: U8) -> R = R(a, true, a)"],
         D::W0301,
-        |k| matches!(k, K::ArityMismatch { expected: 2, actual: 3 }),
+        |k| {
+            matches!(
+                k,
+                K::ArityMismatch {
+                    expected: 2,
+                    actual: 3
+                }
+            )
+        },
         "R(a, true, a)",
     );
     // A wrong field type.
@@ -216,7 +256,15 @@ fn constructor_arity_and_field_types_are_checked() {
     rejects(
         &["model m(a: U8) -> Shape = Circle"],
         D::W0301,
-        |k| matches!(k, K::ArityMismatch { expected: 1, actual: 0 }),
+        |k| {
+            matches!(
+                k,
+                K::ArityMismatch {
+                    expected: 1,
+                    actual: 0
+                }
+            )
+        },
         "Circle",
     );
     rejects(
@@ -289,7 +337,11 @@ fn recursive_types_are_cycles() {
         assert!(matches!(e.kind, K::CyclicDependency(_)), "{decls:?}");
     }
     // The same types without recursion are fine, including a diamond.
-    ok(&["record A(x: U8)", "record B(a: A, a2: A)", "record C(b: B, b2: B)"]);
+    ok(&[
+        "record A(x: U8)",
+        "record B(a: A, a2: A)",
+        "record C(b: B, b2: B)",
+    ]);
     // The cycle names its members.
     let (e, _) = err(&["record A(b: B)", "record B(a: Option<A>)"]);
     let K::CyclicDependency(path) = e.kind else {
@@ -308,9 +360,13 @@ fn exhaustiveness_and_redundancy_are_w0301() {
     nonexhaustive(&["model m(o: Option<U8>) -> Nat = match o with Some(x) -> 1"]);
     nonexhaustive(&["model m(s: Shape) -> Nat = match s with Circle(r) -> 1 | Empty -> 3"]);
     nonexhaustive(&["model m(b: Bool) -> Nat = match b with true -> 1"]);
-    nonexhaustive(&["model m(p: (Bool, Bool)) -> Nat = match p with (true, _) -> 1 | (false, true) -> 2"]);
+    nonexhaustive(&[
+        "model m(p: (Bool, Bool)) -> Nat = match p with (true, _) -> 1 | (false, true) -> 2",
+    ]);
     nonexhaustive(&["model m(r: Result<U8, E>) -> Nat = match r with Ok(x) -> 1 | Err(E.A) -> 2"]);
-    nonexhaustive(&["model m(o: Option<Option<U8>>) -> Nat = match o with None -> 0 | Some(None) -> 1"]);
+    nonexhaustive(&[
+        "model m(o: Option<Option<U8>>) -> Nat = match o with None -> 0 | Some(None) -> 1",
+    ]);
     nonexhaustive(&["model m(r: R) -> Nat = match r with R(_, true) -> 1"]);
     // A redundant arm: a repeated arm, an arm after a wildcard, an arm covered
     // by earlier arms jointly.
@@ -363,20 +419,58 @@ fn match_pattern_typing_errors() {
     incompatible(&["model m(b: Bool) -> Nat = match b with true -> 1 | false -> true"]);
     // An unknown constructor with arguments.
     let (e, _) = err(&["model m(o: Option<U8>) -> Nat = match o with None -> 1 | Zzz(x) -> 2"]);
-    assert_eq!((e.code, matches!(e.kind, K::UnboundConstructor(_))), (D::W0202, true));
+    assert_eq!(
+        (e.code, matches!(e.kind, K::UnboundConstructor(_))),
+        (D::W0202, true)
+    );
     // An unknown error case.
-    let (e, _) = err(&["model m(r: Result<U8, E>) -> Nat = match r with Ok(x) -> 1 | Err(E.C) -> 2 | Err(_) -> 3"]);
-    assert_eq!((e.code, matches!(e.kind, K::UnboundConstructor(_))), (D::W0202, true));
+    let (e, _) = err(&[
+        "model m(r: Result<U8, E>) -> Nat = match r with Ok(x) -> 1 | Err(E.C) -> 2 | Err(_) -> 3",
+    ]);
+    assert_eq!(
+        (e.code, matches!(e.kind, K::UnboundConstructor(_))),
+        (D::W0202, true)
+    );
     // Wrong constructor arity in a pattern.
     let (e, _) = err(&["model m(s: Shape) -> Nat = match s with Circle(a, b) -> 1 | _ -> 2"]);
-    assert_eq!(e.kind, K::ArityMismatch { expected: 1, actual: 2 });
+    assert_eq!(
+        e.kind,
+        K::ArityMismatch {
+            expected: 1,
+            actual: 2
+        }
+    );
     let (e, _) = err(&["model m(s: Shape) -> Nat = match s with Rect(a) -> 1 | _ -> 2"]);
-    assert_eq!(e.kind, K::ArityMismatch { expected: 2, actual: 1 });
+    assert_eq!(
+        e.kind,
+        K::ArityMismatch {
+            expected: 2,
+            actual: 1
+        }
+    );
     // A nullary constructor in a pattern with arguments, a field-carrying one bare.
     let (e, _) = err(&["model m(s: Shape) -> Nat = match s with Empty(x) -> 1 | _ -> 2"]);
-    assert!(matches!(e.kind, K::ArityMismatch { expected: 0, actual: 1 }), "{e:?}");
+    assert!(
+        matches!(
+            e.kind,
+            K::ArityMismatch {
+                expected: 0,
+                actual: 1
+            }
+        ),
+        "{e:?}"
+    );
     let (e, _) = err(&["model m(s: Shape) -> Nat = match s with Circle -> 1 | _ -> 2"]);
-    assert!(matches!(e.kind, K::ArityMismatch { expected: 1, actual: 0 }), "{e:?}");
+    assert!(
+        matches!(
+            e.kind,
+            K::ArityMismatch {
+                expected: 1,
+                actual: 0
+            }
+        ),
+        "{e:?}"
+    );
 }
 
 #[test]
@@ -392,7 +486,10 @@ fn binders_may_not_spell_constructors_and_may_not_repeat() {
         assert!(matches!(e.kind, K::ShadowedBinding(_)), "{line}");
     }
     let (e, _) = err(&["claim c:", "  forall Rect: U8. true"]);
-    assert_eq!((e.code, matches!(e.kind, K::ShadowedBinding(_))), (D::W0203, true));
+    assert_eq!(
+        (e.code, matches!(e.kind, K::ShadowedBinding(_))),
+        (D::W0203, true)
+    );
     // A pattern variable repeated in one pattern, or shadowing a model, an
     // operation, a built-in or an outer binder.
     for line in [
@@ -464,12 +561,20 @@ fn composites_are_invariant_and_unordered() {
         "model m(a: R, b: R) -> Bool = a <= b",
         "model m(a: Shape, b: Shape) -> Bool = a > b",
     ] {
-        rejects(&[body], D::W0301, |k| matches!(k, K::TypeMismatch { .. }), &body[body.find("= ").unwrap() + 2..]);
+        rejects(
+            &[body],
+            D::W0301,
+            |k| matches!(k, K::TypeMismatch { .. }),
+            &body[body.find("= ").unwrap() + 2..],
+        );
     }
     // Equality needs the same type: tuple vs record, record vs record.
     let (e, _) = err(&["model m(a: (U8, Bool), r: R) -> Bool = a == r"]);
     assert_eq!(e.code, D::W0301);
-    let (e, _) = err(&["record Q(a: U8, b: Bool)", "model m(q: Q, r: R) -> Bool = q == r"]);
+    let (e, _) = err(&[
+        "record Q(a: U8, b: Bool)",
+        "model m(q: Q, r: R) -> Bool = q == r",
+    ]);
     assert_eq!(e.code, D::W0301);
 }
 
@@ -483,13 +588,19 @@ fn error_types_are_not_value_types() {
 fn work_and_arm_budgets_are_w0602() {
     // More than 256 arms.
     let arms: Vec<String> = (0..257).map(|_| "_ -> 1".to_string()).collect();
-    let line = format!("model m(b: Bool) -> Nat = match b with {}", arms.join(" | "));
+    let line = format!(
+        "model m(b: Bool) -> Nat = match b with {}",
+        arms.join(" | ")
+    );
     let (e, _) = err(&[&line]);
     assert_eq!((e.code, e.kind), (D::W0602, K::TooManyArms));
     // 256 arms are accepted by the arm limit (they are redundant after the
     // first, which is the other diagnostic).
     let arms: Vec<String> = (0..256).map(|_| "_ -> 1".to_string()).collect();
-    let line = format!("model m(b: Bool) -> Nat = match b with {}", arms.join(" | "));
+    let line = format!(
+        "model m(b: Bool) -> Nat = match b with {}",
+        arms.join(" | ")
+    );
     let (e, _) = err(&[&line]);
     assert_eq!(e.kind, K::RedundantArm);
     // A record type that expands to 2^30 shape nodes exhausts the work budget
@@ -503,7 +614,10 @@ fn work_and_arm_budgets_are_w0602() {
     let (e, _) = err(&refs);
     assert_eq!(e.code, D::W0602, "{e:?}");
     // A diamond of that depth is fine without a match (linear cycle check).
-    let refs: Vec<&str> = decls[..decls.len() - 1].iter().map(String::as_str).collect();
+    let refs: Vec<&str> = decls[..decls.len() - 1]
+        .iter()
+        .map(String::as_str)
+        .collect();
     ok(&refs);
 }
 

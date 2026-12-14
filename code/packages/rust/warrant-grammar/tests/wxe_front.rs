@@ -129,16 +129,12 @@ fn vectors_is_w0101_in_a_v0_document_and_a_name_elsewhere() {
 #[test]
 fn the_section_5_7_syntax_rejects() {
     // A missing sha256 line: the next word is `rows`.
-    let src = T::new().text().replace(&format!("    sha256 b\"{PIN}\"\n"), "");
+    let src = T::new()
+        .text()
+        .replace(&format!("    sha256 b\"{PIN}\"\n"), "");
     assert_eq!(parse_err(&src).code(), "W0001");
     // sha256 that is not 32 bytes: one digit short, one pair too long, odd, empty.
-    for sha in [
-        &PIN[..62],
-        &PIN[..63],
-        &format!("{PIN}ab"),
-        &PIN[..30],
-        "",
-    ] {
+    for sha in [&PIN[..62], &PIN[..63], &format!("{PIN}ab"), &PIN[..30], ""] {
         let mut t = T::new();
         t.sha = format!("b\"{sha}\"");
         let e = t.parse_err();
@@ -146,7 +142,11 @@ fn the_section_5_7_syntax_rejects() {
         assert_eq!(e.code(), "W0708");
     }
     // Uppercase or non-hex digits in the pin.
-    for sha in [PIN.to_uppercase(), format!("{}g", &PIN[..63]), PIN.replace('a', "A")] {
+    for sha in [
+        PIN.to_uppercase(),
+        format!("{}g", &PIN[..63]),
+        PIN.replace('a', "A"),
+    ] {
         let mut t = T::new();
         t.sha = format!("b\"{sha}\"");
         assert_eq!(t.parse_err().code(), "W0708", "{sha}");
@@ -190,7 +190,15 @@ fn the_section_5_7_syntax_rejects() {
         assert_eq!(t.parse_err().code(), "W0001", "{source}");
     }
     // `rows`: not an integer, with a suffix, signed, with a leading zero, huge.
-    for rows in ["x", "1.5", "5u8", "-1", "007", "99999999999999999999999", "0x10"] {
+    for rows in [
+        "x",
+        "1.5",
+        "5u8",
+        "-1",
+        "007",
+        "99999999999999999999999",
+        "0x10",
+    ] {
         let mut t = T::new();
         t.rows = rows.into();
         assert_eq!(t.parse_err().code(), "W0001", "{rows}");
@@ -201,10 +209,10 @@ fn the_section_5_7_syntax_rejects() {
     assert_eq!(t.parse_err().code(), "W0001");
     let src = T::new().text().replace("    holds digest(msg) == md\n", "");
     assert_eq!(parse_err(&src).code(), "W0001");
-    let src = T::new()
-        .text()
-        .replace("    rows 3\n", "")
-        .replace("    column msg: Bytes\n", "    column msg: Bytes\n    rows 3\n");
+    let src = T::new().text().replace("    rows 3\n", "").replace(
+        "    column msg: Bytes\n",
+        "    column msg: Bytes\n    rows 3\n",
+    );
     assert_eq!(parse_err(&src).code(), "W0001");
     // A table that is not indented, or has no colon.
     let src = T::new().text().replace("vectors t1:", "vectors t1");
@@ -227,9 +235,8 @@ fn a_duplicate_column_is_w0201_and_too_many_columns_are_a_syntax_error() {
     assert_eq!(e.kind(), ParserErrorKind::DuplicateName);
     assert_eq!(e.code(), "W0201");
     // 32 columns are the cap (as for a record), 33 are not.
-    let cols = |n: usize| -> String {
-        (0..n).map(|i| format!("    column c{i}: Bool\n")).collect()
-    };
+    let cols =
+        |n: usize| -> String { (0..n).map(|i| format!("    column c{i}: Bool\n")).collect() };
     let src = |n: usize| {
         format!(
             "warrant t v1\n  op digest(m: Bytes) -> Bytes<4>\n  labels digest:\n    m public\n  vectors t1:\n    source \"a.tfv\"\n    sha256 b\"{PIN}\"\n    rows 1\n{}    holds c0\n",
@@ -244,10 +251,20 @@ fn a_duplicate_column_is_w0201_and_too_many_columns_are_a_syntax_error() {
 
 #[test]
 fn the_path_rules_as_a_predicate() {
-    for ok in ["a", "a.tfv", "dir/sub/file-1_2.tfv", "A/B", "sha256-cavs-v1/short.tfv", "a..b"] {
+    for ok in [
+        "a",
+        "a.tfv",
+        "dir/sub/file-1_2.tfv",
+        "A/B",
+        "sha256-cavs-v1/short.tfv",
+        "a..b",
+    ] {
         assert!(valid_table_path(ok), "{ok}");
     }
-    for bad in ["", "/", "/a", "a/", "a//b", ".", "..", "a/./b", "a/../b", "a/.../b", "...", "a\\b", "a b", "a\0b", "é"] {
+    for bad in [
+        "", "/", "/a", "a/", "a//b", ".", "..", "a/./b", "a/../b", "a/.../b", "...", "a\\b", "a b",
+        "a\0b", "é",
+    ] {
         assert!(!valid_table_path(bad), "{bad:?}");
     }
     assert!(valid_table_path(&"a".repeat(MAX_PATH_BYTES)));
@@ -295,15 +312,30 @@ fn row_budgets_are_w0602() {
         )
     };
     let head = "warrant t v1\n  op digest(m: Bytes) -> Bytes<4>\n  labels digest:\n    m public\n";
-    let ok = format!("{head}{}{}{}", table("a", 100_000), table("b", 100_000), table("c", 50_000));
+    let ok = format!(
+        "{head}{}{}{}",
+        table("a", 100_000),
+        table("b", 100_000),
+        table("c", 50_000)
+    );
     check(&ok).expect("250,000 rows");
-    let over = format!("{head}{}{}{}", table("a", 100_000), table("b", 100_000), table("c", 50_001));
+    let over = format!(
+        "{head}{}{}{}",
+        table("a", 100_000),
+        table("b", 100_000),
+        table("c", 50_001)
+    );
     let e = check(&over).expect_err("250,001 rows");
     assert_eq!(e.code, DiagnosticCode::W0602);
-    assert!(matches!(e.kind, CheckerErrorKind::TableRows { limit, .. } if limit == MAX_DOCUMENT_ROWS));
+    assert!(
+        matches!(e.kind, CheckerErrorKind::TableRows { limit, .. } if limit == MAX_DOCUMENT_ROWS)
+    );
     // A sum that would overflow a u64 saturates and is refused, not wrapped.
     let huge = format!("{head}{}{}", table("a", u64::MAX), table("b", u64::MAX));
-    assert_eq!(check(&huge).expect_err("saturates").code, DiagnosticCode::W0602);
+    assert_eq!(
+        check(&huge).expect_err("saturates").code,
+        DiagnosticCode::W0602
+    );
 }
 
 #[test]
@@ -320,9 +352,18 @@ fn an_empty_or_vacuous_table_is_w0601() {
     // ... a model that calls no operation does not help either.
     let src = T::new()
         .text()
-        .replace("  vectors", "  model same(a: Bytes) -> Bytes = a\n  vectors")
-        .replace("digest(msg) == md", "same(msg) == same(msg) and len(md) == 4");
-    assert_eq!(check(&src).expect_err("vacuous").code, DiagnosticCode::W0601);
+        .replace(
+            "  vectors",
+            "  model same(a: Bytes) -> Bytes = a\n  vectors",
+        )
+        .replace(
+            "digest(msg) == md",
+            "same(msg) == same(msg) and len(md) == 4",
+        );
+    assert_eq!(
+        check(&src).expect_err("vacuous").code,
+        DiagnosticCode::W0601
+    );
 }
 
 #[test]
@@ -368,7 +409,10 @@ fn a_column_with_a_symbolic_width_has_no_decoding() {
     // ... also nested.
     t.columns = vec!["column msg: Bytes", "column md: List<Option<Bytes<n>>>"];
     assert_eq!(t.check_err().code, DiagnosticCode::W0710);
-    t.columns = vec!["column msg: Bytes", "column md: (Bool, Result<Bytes<n>, E>)"];
+    t.columns = vec![
+        "column msg: Bytes",
+        "column md: (Bool, Result<Bytes<n>, E>)",
+    ];
     assert_eq!(t.check_err().code, DiagnosticCode::W0710);
 }
 
