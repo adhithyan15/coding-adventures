@@ -1,0 +1,19 @@
+{
+  "schema": "warrant-assurance-profile-v1",
+  "name": "gba-hardware-bridge",
+  "kind": "transform",
+  "rows": {
+    "326": {
+      "applicability": "excluded",
+      "reason": "no keys: the package takes and generates no key material; operands are bounded GBA MMIO addresses, PRAM/VRAM/OAM payloads, tile/sprite indices, and blend coefficients"
+    },
+    "327": {
+      "applicability": "excluded",
+      "reason": "pure graphics and hardware-bridge transform: package decodes GBA MMIO/PRAM/VRAM/OAM and lowers to tilemap2d, sprite-oam, paint-batch-tiles, and pixel-container only, no cipher, hash or MAC"
+    },
+    "407": {
+      "applicability": "excluded",
+      "reason": "bounded work per call: MMIO/PRAM/VRAM/OAM accesses are O(1), pipeline sync and 240x160 rendering are bounded by fixed GBA hardware sizes (128 OAM slots, 4 BGs, 240x160 LCD), and ARM7TDMI execution is bounded by MAX_BRIDGE_STEPS = 1000000"
+    }
+  }
+}

@@ -167,6 +167,7 @@ mosaic primitive-kernel loader     (resolves dependencies, links components)
    not things that are *meant* wrong.
 3. **One error per cause.** Each variant of `ManifestError` corresponds to
    exactly one kind of mistake the author made.
-4. **No transitive deps.** This crate depends only on `serde`, `toml`,
-   and `regex` — nothing in the Mosaic stack reaches into it for anything
-   beyond loading manifests.
+4. **Small direct deps.** This crate uses `serde`, `toml`, and the local
+   `regex-engine` for bounded manifest shape checks. The third-party `regex`
+   crate remains a dev-only oracle; nothing in the Mosaic stack reaches into
+   the manifest crate for anything beyond loading manifests.
