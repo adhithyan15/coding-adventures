@@ -1,0 +1,25 @@
+{
+  "schema": "hnl-verilog-votes 1",
+  "name": "rand_8",
+  "role": "seeded random netlist, hostile names, hazard-free R/S pins",
+  "hnlf_sha256": "0cdedd6fa91faad2243ce2772d3944047c65ca3348a7a758b043dba90a492655",
+  "verilog_header_hnlf_sha256": "0cdedd6fa91faad2243ce2772d3944047c65ca3348a7a758b043dba90a492655",
+  "verilog_sha256": "477f8a92cbc2c012ab3264e895b7017bfec68a5457184c39a46b0cc7d538bda7",
+  "gold_sha256": "33fe3a78eda5fbc6c1a31344e5a0b11f21c64e826d4bf57a2a8e856b4f293314",
+  "testbench_sha256": "8f1964763ccad58af559c9a3ca4a4f1b21d7243e37d48a8a38966aab677861ff",
+  "xedge_testbench_sha256": "none",
+  "strict_async": "accepted",
+  "tools": {
+    "yosys": "Yosys 0.33 (git sha1 2584903a060)",
+    "iverilog": "Icarus Verilog version 12.0 (stable) ()",
+    "verilator": "Verilator 5.020 2024-01-01 rev (Debian 5.020-1)",
+    "sky130_liberty_sha256": "ec0e1067a35c8bf20b11e58d1e8ac53326067e4dac84a125cc1b917a3518d0d9"
+  },
+  "votes": {
+    "yosys_equiv": {"outcome": "pass", "detail": "all 10 matched pairs (ports and flop q_eff) proven by induction from a free initial state"},
+    "yosys_structure": {"outcome": "pass", "detail": "6 flops (1 dff, 3 adff, 2 dffsr), no dlatch/aldff/sr, 2 Complex async reset warnings, check -assert clean"},
+    "icarus_sim": {"outcome": "pass", "detail": "401 event-by-event comparisons with hnl_flat::Machine, 0 mismatches"},
+    "verilator_lint": {"outcome": "pass", "detail": "--lint-only -Wall: UNUSEDSIGNAL x14 (only the documented UNUSEDSIGNAL and SYNCASYNCNET are allowed)"},
+    "sky130_postmap": {"outcome": "pass", "detail": "mapped netlist equivalent to the gold model; flops: none; escaped-name wires kept by write_verilog: 29"}
+  }
+}

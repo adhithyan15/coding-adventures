@@ -71,3 +71,10 @@ Python wiring tests pin the registry, detect output, one job, and roll-up
 dependency, then execute the actual roll-up shell for selected, unselected,
 and malformed-result cases. This gate is only model-conformance evidence and
 must not be described as source equivalence or implementation proof.
+
+## NN61 compatible batching
+
+NN61 extends this stable gate/job/output with the separate NN58 profile. One
+compiler build/test executes Torch validation, NN58 admission tests and NN58
+validation. Either profile input selects the whole job; no model may skip.
+NN61 lists the added exact consumed paths and bounded evidence.
