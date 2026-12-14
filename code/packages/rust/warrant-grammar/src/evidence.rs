@@ -46,8 +46,8 @@ use crate::codegen::{
 use crate::driver::{validate_driver_consistency, validate_driver_record_strings, NEEDY_FAULTS};
 use crate::fixed::{self, FixedTy};
 use crate::parser::{
-    valid_table_path, BinaryOp, Declaration, EnsuresDecl, Expression, Literal, OpDecl, Parameter,
-    Pattern, ProjKey, TypeExpr, UnaryOp, Version, WarrantFile, Width,
+    refuse_in_lane, valid_table_path, BinaryOp, Declaration, EnsuresDecl, Expression, Lane,
+    Literal, OpDecl, Parameter, Pattern, ProjKey, TypeExpr, UnaryOp, Version, WarrantFile, Width,
 };
 use crate::vectors::{self, LoadedTable, Shape as ColShape};
 
@@ -486,7 +486,7 @@ impl<'a> TyEnv<'a> {
                 self.has_composite(inner, depth + 1)
             }
             TypeExpr::Result { ok_type, .. } => self.has_composite(ok_type, depth + 1),
-            TypeExpr::Bytes { .. } => false,
+            TypeExpr::Bytes { .. } | TypeExpr::Bits { .. } => false,
         }
     }
 }
@@ -518,6 +518,11 @@ pub(crate) fn ty_of_type<'a>(
 /// (the generator's own depth bound), counts as a mention.  A type already expanded adds
 /// nothing the first expansion did not, so a shared sub-type is walked once (no diamond blow-up); a cycle is a mention.
 pub fn type_mentions(file: &WarrantFile<'_>, t: &TypeExpr<'_>, target: &str) -> bool {
+    // A hardware document is outside this lane (VER04w 9.1): the answer is the
+    // conservative one, "mentions", so no gate built on it can admit the type.
+    if crate::parser::refuse_in_lane(file, crate::parser::Lane::RustEvidence).is_err() {
+        return true;
+    }
     let env = TyEnv::new(file);
     let mut seen = Seen::default();
     mentions_in(&env, t, target, 0, &mut seen)
@@ -527,6 +532,10 @@ pub fn type_mentions(file: &WarrantFile<'_>, t: &TypeExpr<'_>, target: &str) -> 
 /// operation's resolved return type. CC11 uses this same predicate when it admits a natural-pair
 /// successor, so the component checker cannot promise a fault that the writer will reject.
 pub fn tuple1_field_flip_last_eligible(file: &WarrantFile<'_>, op: &OpDecl<'_>) -> bool {
+    // Outside the lane (VER04w 9.1): never eligible, so no mutation is promised.
+    if crate::parser::refuse_in_lane(file, crate::parser::Lane::RustEvidence).is_err() {
+        return false;
+    }
     let env = TyEnv::new(file);
     let v1 = file.version == Version::V1;
     ty_of_type(&op.return_type, &env, v1, op.span, 0)
@@ -552,7 +561,8 @@ fn mentions_in<'a>(
         return true;
     }
     match t {
-        TypeExpr::Bytes { .. } => false,
+        // `Bits<N>` is a scalar: it names no record, variant or error type.
+        TypeExpr::Bytes { .. } | TypeExpr::Bits { .. } => false,
         TypeExpr::List { inner, .. } | TypeExpr::Option { inner, .. } => {
             mentions_in(env, inner, target, depth + 1, seen)
         }
@@ -653,6 +663,10 @@ fn ty_of_type_in<'a>(
             Ok(Ty::BytesN(*n))
         }
         TypeExpr::Bytes { .. } => Err(unsupported("a symbolic width in a binder type", span)),
+        // A hardware document never reaches the evidence generator (its entries
+        // refuse it with W0809); a hand-built AST that carries `Bits` is refused here
+        // by name, as the lane rule of VER04w section 10 wants.
+        TypeExpr::Bits { .. } => Err(unsupported("a Bits type (the hardware profile)", span)),
         TypeExpr::Named { name, .. } => {
             if v1 {
                 if let Some(f) = FixedTy::from_name(name) {
@@ -1902,7 +1916,13 @@ fn ty_of_op_param<'a>(p: &Parameter<'a>, v1: bool, env: &TyEnv<'a>) -> Result<Ty
             width: Some(Width::Named(_)),
             ..
         } => Ok(Ty::BytesN(0)),
-        _ => ty_of(p, v1, env),
+        TypeExpr::Bytes { .. }
+        | TypeExpr::List { .. }
+        | TypeExpr::Option { .. }
+        | TypeExpr::Result { .. }
+        | TypeExpr::Named { .. }
+        | TypeExpr::Tuple { .. }
+        | TypeExpr::Bits { .. } => ty_of(p, v1, env),
     }
 }
 
@@ -2378,14 +2398,23 @@ fn unsigned_of(rt: &str) -> String {
 fn v1_ret(t: &TypeExpr<'_>) -> Option<RetV1> {
     let fixed = |t: &TypeExpr<'_>| match t {
         TypeExpr::Named { name, .. } => FixedTy::from_name(name),
-        _ => None,
+        TypeExpr::Bytes { .. }
+        | TypeExpr::List { .. }
+        | TypeExpr::Option { .. }
+        | TypeExpr::Result { .. }
+        | TypeExpr::Tuple { .. }
+        | TypeExpr::Bits { .. } => None,
     };
     match t {
         TypeExpr::Named { name: "Bool", .. } => Some(RetV1::Bool),
         TypeExpr::Named { name: "Nat", .. } => Some(RetV1::Nat),
         TypeExpr::Option { inner, .. } => fixed(inner).map(RetV1::Opt),
         TypeExpr::Result { ok_type, .. } => fixed(ok_type).map(RetV1::Res),
-        other => fixed(other).map(RetV1::Fixed),
+        other @ TypeExpr::Bytes { .. }
+        | other @ TypeExpr::List { .. }
+        | other @ TypeExpr::Named { .. }
+        | other @ TypeExpr::Tuple { .. }
+        | other @ TypeExpr::Bits { .. } => fixed(other).map(RetV1::Fixed),
     }
 }
 
@@ -3404,7 +3433,12 @@ fn env_cases_of(t: &TypeExpr<'_>, env: &TyEnv<'_>) -> Vec<String> {
             .get(err_name)
             .map(|v| v.iter().map(|c| c.to_string()).collect())
             .unwrap_or_default(),
-        _ => Vec::new(),
+        TypeExpr::Bytes { .. }
+        | TypeExpr::List { .. }
+        | TypeExpr::Option { .. }
+        | TypeExpr::Named { .. }
+        | TypeExpr::Tuple { .. }
+        | TypeExpr::Bits { .. } => Vec::new(),
     }
 }
 
@@ -3431,7 +3465,7 @@ fn uses_composites<'a>(file: &WarrantFile<'a>, env: &TyEnv<'a>) -> bool {
                         .get(name)
                         .is_some_and(|a| non_scalar(a, env, depth + 1))
             }
-            TypeExpr::Bytes { .. } => false,
+            TypeExpr::Bytes { .. } | TypeExpr::Bits { .. } => false,
         }
     }
     fn walk<'a>(e: &Expression<'a>, env: &TyEnv<'a>) -> bool {
@@ -4821,6 +4855,7 @@ pub fn plan_evidence_registrations(
     options: &EvidenceOptions,
     context: crate::evidence::state_roles::EvidenceSourceContext<'_, '_, '_>,
 ) -> Result<EvidenceRegistrationPlan, CodegenError> {
+    refuse_in_lane(file, Lane::RustEvidence)?;
     // Driver exercise checks can visit every expression once per driven operation.
     // The raw source size bounds the number of tokens/nodes visited in each scan.
     // Charge those scans before performing the first one, including on error paths.
@@ -4963,6 +4998,7 @@ pub fn load_document_tables(
     file: &WarrantFile<'_>,
     root: &Path,
 ) -> Result<Vec<LoadedTable>, CodegenError> {
+    refuse_in_lane(file, Lane::RustEvidence)?;
     let env = TyEnv::new(file);
     let mut out: Vec<LoadedTable> = Vec::new();
     let table_count = file
@@ -5043,6 +5079,7 @@ pub fn compile_rust_evidence_harness_with_tables(
     options: &EvidenceOptions,
     tables: &TableSet<'_>,
 ) -> Result<String, CodegenError> {
+    refuse_in_lane(file, Lane::RustEvidence)?;
     if !bindings.state_roles.is_empty() {
         return Err(unsupported(
             "D005b2 role bindings require the source-pinned generation entry point",
@@ -5117,6 +5154,7 @@ pub fn compile_rust_evidence_harness_with_source_context(
     tables: &TableSet<'_>,
     context: crate::evidence::state_roles::EvidenceSourceContext<'_, '_, '_>,
 ) -> Result<String, CodegenError> {
+    refuse_in_lane(file, Lane::RustEvidence)?;
     let matches_bindings = options.package_crate == bindings.manifest.package
         && options.spec_path == bindings.spec
         && options.seed == bindings.seed
@@ -5216,6 +5254,7 @@ fn generate_evidence_harness_with_tables_checked(
     checked: Option<&CheckedWarrantModule>,
     state_role_plan: Option<&crate::evidence::state_roles::CheckedStateRolePlan>,
 ) -> Result<String, CodegenError> {
+    refuse_in_lane(file, Lane::RustEvidence)?;
     let _ = state_role_plan;
     // Everything spliced into generated Rust source as code must be an
     // identifier; the spec path lands inside a string literal and must not be
@@ -5849,9 +5888,12 @@ fn generate_evidence_harness_with_tables_checked(
         // driven operation are marked for the re-chunking relation
         // (same bytes, new split). The mark changes nothing but pairing:
         // domains, sizes and draws delegate to `List<Bytes>` exactly.
-        let calls_driver = called
-            .iter()
-            .any(|o| manifest.bindings.get(*o).is_some_and(|b| b.driver.is_some()));
+        let calls_driver = called.iter().any(|o| {
+            manifest
+                .bindings
+                .get(*o)
+                .is_some_and(|b| b.driver.is_some())
+        });
         if calls_driver {
             for t in tys.iter_mut() {
                 if matches!(t, Ty::List(inner) if **inner == Ty::Bytes) {
