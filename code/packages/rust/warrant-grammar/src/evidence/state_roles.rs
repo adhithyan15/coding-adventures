@@ -287,6 +287,7 @@ pub fn derive_checked_state_roles(
     context: EvidenceSourceContext<'_, '_, '_>,
     expected_spec_sha256: &str,
 ) -> Result<CheckedStateRolePlan, CodegenError> {
+    crate::parser::refuse_in_lane(file, crate::parser::Lane::RustEvidence)?;
     if !bindings.state_roles.is_empty() && file.version != Version::V1 {
         return Err(refused("D005b2 roles are v1-only", file.span));
     }

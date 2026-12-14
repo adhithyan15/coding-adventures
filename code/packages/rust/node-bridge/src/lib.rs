@@ -815,9 +815,12 @@ pub fn wrap_data<T>(env: napi_env, this: napi_value, data: T) {
 /// that boxed data and is only valid while the wrapped object lives; the caller
 /// must not outlive it or use a mismatched `T`.
 pub unsafe fn unwrap_data<T>(env: napi_env, this: napi_value) -> *const T {
-    let mut ptr: *mut c_void = ptr::null_mut();
-    check_status(napi_unwrap(env, this, &mut ptr), "napi_unwrap");
-    assert!(!ptr.is_null(), "napi_unwrap returned a null data pointer");
+    let mut ptr = std::mem::MaybeUninit::<*mut c_void>::uninit();
+    check_status(napi_unwrap(env, this, ptr.as_mut_ptr()), "napi_unwrap");
+    let ptr = ptr.assume_init();
+    if ptr.is_null() {
+        panic!("napi_unwrap returned a null data pointer");
+    }
     ptr as *const T
 }
 
@@ -828,9 +831,12 @@ pub unsafe fn unwrap_data<T>(env: napi_env, this: napi_value) -> *const T {
 /// that boxed data mutably; the caller must ensure no other references exist,
 /// must not outlive the wrapped object, and must use the correct `T`.
 pub unsafe fn unwrap_data_mut<T>(env: napi_env, this: napi_value) -> *mut T {
-    let mut ptr: *mut c_void = ptr::null_mut();
-    check_status(napi_unwrap(env, this, &mut ptr), "napi_unwrap");
-    assert!(!ptr.is_null(), "napi_unwrap returned a null data pointer");
+    let mut ptr = std::mem::MaybeUninit::<*mut c_void>::uninit();
+    check_status(napi_unwrap(env, this, ptr.as_mut_ptr()), "napi_unwrap");
+    let ptr = ptr.assume_init();
+    if ptr.is_null() {
+        panic!("napi_unwrap returned a null data pointer");
+    }
     ptr as *mut T
 }
 

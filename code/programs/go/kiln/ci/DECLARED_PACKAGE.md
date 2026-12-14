@@ -62,6 +62,39 @@ reconciles the source and runs `record --resolve`. Recipe conflicts also
 require the chosen recipe via `--recipe FILE`. Never resolve by timestamps,
 filename order, deleting history or editing hashes by hand.
 
+## Describe a supplied checkpoint
+
+The additive pure `change_shards.checkpoint` API takes an exact built-in dict
+of logical shard names to exact immutable bytes, an exact package string and
+two explicit positive-integer output budgets:
+
+```python
+descriptor_bytes, snapshot_bytes = checkpoint(
+    shards, package,
+    max_snapshot_bytes=snapshot_budget,
+    max_descriptor_bytes=descriptor_budget,
+)
+```
+
+Here all inputs and budgets are caller-supplied values, not filesystem paths
+or implicit services. The caller acquires bounded bytes and keeps its dict
+stable during the call. The helper admits/captures entries once, performs full
+existing replay, and returns a canonical `kiln-change-checkpoint/1` descriptor
+plus byte-identical existing `compact` output. The descriptor lists every
+supplied shard's sorted name, size and SHA-256 and the snapshot's exact size
+and SHA-256. Notes and formatting affect provenance through exact shard bytes.
+
+Both complete-output budgets, including LF, are checked through standard JSON
+serializer counting before complete snapshot allocation. Per-token/sorting
+allocations, replay objects and identity-encoding scratch remain outside these
+output budgets; they do not cap peak memory. A failure returns no result pair.
+The inventory is complete only for the supplied dict, not every possible Git
+branch or project history. Preserve every original shard and keep generated
+bytes uncommitted. No writer, loader, CAS transfer, ancestry shortcut or cache
+permission is added. The existing `compact` command and generated build
+manifest are unchanged. See [KILN12](../../../../specs/KILN12-change-checkpoint-descriptor.md)
+for exact input types, bounds, byte rules and authority limits.
+
 ## Execute
 
 Use Linux/amd64 with KILN05's required namespace/sandbox support, a static Kiln
@@ -165,6 +198,8 @@ not a substitute for the hosted native result.
 ```sh
 python3 -m unittest discover -s code/scripts/tests -p test_kiln_declared_package.py
 python3 -m unittest discover -s code/scripts/tests -p test_kiln_output_results.py
+test -f code/scripts/tests/test_kiln_change_checkpoint.py
+python3 -m unittest discover -s code/scripts/tests -p test_kiln_change_checkpoint.py
 cd code/programs/go/kiln
 go test -count=1 -cover ./testdata/declared-package-tool
 go vet ./testdata/declared-package-tool

@@ -368,7 +368,11 @@ describe("docs pages", () => {
       expect(page.html).not.toContain("<script");
       expect(page.html).not.toMatch(/\son[a-z]+=/);
       expect(page.html).not.toMatch(/<(?:img|iframe|object)\b/);
-      expect(page.html.match(/<link\b[^>]*>/g)).toEqual(['<link rel="canonical" href="' + page.canonicalUrl + '">']);
+      // The only links are the inline data: favicon (no request) and the canonical URL.
+      const links = page.html.match(/<link\b[^>]*>/g)!;
+      expect(links).toHaveLength(2);
+      expect(links[0]).toMatch(/^<link rel="icon" href="data:image\/svg\+xml,%3Csvg [^"<>]*%3C\/svg%3E">$/);
+      expect(links[1]).toBe('<link rel="canonical" href="' + page.canonicalUrl + '">');
     }
     expect(renderDocs([kiln], io, { routes: [], docs: [] }, "").map(p => p.html)).toEqual(pages.map(p => p.html));
   });

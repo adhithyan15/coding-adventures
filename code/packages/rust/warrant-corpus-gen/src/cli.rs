@@ -49,7 +49,9 @@ use std::io::Write;
 use std::path::Path;
 
 use coding_adventures_warrant_grammar::layout::{capture_layout, LayoutLimits};
-use coding_adventures_warrant_grammar::parser::{parse_document, ParserLimits};
+use coding_adventures_warrant_grammar::parser::{
+    parse_document, Lane, LaneRefusal, ParserErrorKind, ParserLimits,
+};
 use coding_adventures_warrant_grammar::source::{SourceDocument, SourceLimits};
 
 use crate::error::{code, GenError};
@@ -183,8 +185,23 @@ fn go(a: &Args, err: &mut dyn Write) -> Result<String, Failure> {
         .map_err(|e| GenError::new(code::CHECK, "--warrant", format!("{e:?}")))?;
     let layout = capture_layout(&doc, LayoutLimits::default())
         .map_err(|e| GenError::new(code::CHECK, "--warrant", format!("{e:?}")))?;
-    let file = parse_document(&layout, &doc, ParserLimits::default())
-        .map_err(|e| GenError::new(code::CHECK, "--warrant", format!("{e:?}")))?;
+    let file = parse_document(&layout, &doc, ParserLimits::default()).map_err(|e| {
+        // The ordinary parser refuses a `profile hardware` document at its header, naming
+        // its own lane (`rust-parse`).  The generator is the `corpus-v2` lane, and says so:
+        // the same W0809 sentence, the same `level` refusal as the library entry (VER04w 9.3).
+        if e.kind() == ParserErrorKind::UnsupportedLane {
+            GenError::new(
+                code::LEVEL,
+                "--warrant",
+                LaneRefusal {
+                    lane: Lane::CorpusV2,
+                }
+                .to_string(),
+            )
+        } else {
+            GenError::new(code::CHECK, "--warrant", format!("{e:?}"))
+        }
+    })?;
     let corpus = generate(&GenInput {
         file: &file,
         spec_path: &a.warrant,

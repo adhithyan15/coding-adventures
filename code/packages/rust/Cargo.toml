@@ -1613,4 +1613,6 @@ members = [
   "sim-nes-ppu",
   "sim-nes-apu-mappers",
   "gba-hardware-bridge",
+  "sim-gba-ppu-dma",
+  "sim-gba-audio-timer",
 ]

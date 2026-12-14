@@ -730,6 +730,7 @@ pub fn claim_domains(
     claim: &str,
     budget: u64,
 ) -> Result<(Vec<Domain>, u64), GenError> {
+    crate::lower::refuse_hardware(file)?;
     let (params, body, span) = claim_parts(file, claim)
         .ok_or_else(|| GenError::new(code::W0701, claim, "the claim is not in the document"))?;
     let owned: Vec<_> = params.into_iter().cloned().collect();
@@ -751,6 +752,7 @@ pub fn resolve_claim(
     suite: &LoweredSuite,
     budget: u64,
 ) -> Result<SuiteDomains, GenError> {
+    crate::lower::refuse_hardware(file)?;
     resolve_claim_in(file, env, suite, budget, &Decls::default())
 }
 
@@ -767,6 +769,7 @@ pub fn resolve_claim_in(
     budget: u64,
     decls: &Decls,
 ) -> Result<SuiteDomains, GenError> {
+    crate::lower::refuse_hardware(file)?;
     let at = |e: GenError| e.at(&suite.claim);
     let (params, body, span) = claim_parts(file, &suite.claim).ok_or_else(|| {
         GenError::new(

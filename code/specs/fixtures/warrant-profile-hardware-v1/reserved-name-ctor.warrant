@@ -1,0 +1,4 @@
+-- expect: W0810
+-- span: zext
+warrant m v1 profile hardware
+  variant V = zext | Other
