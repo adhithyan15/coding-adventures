@@ -28,7 +28,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 # their binaries run or our writes redirected.
 if [ $# -ge 1 ]; then
   W=$1
-  mkdir -p "$W" || exit 1
+  mkdir -p -- "$W" || exit 1
   if [ -L "$W" ] || [ ! -d "$W" ] || [ ! -O "$W" ] || [ -n "$(find "$W" -maxdepth 0 -perm /022 2>/dev/null)" ]; then
     echo "votes.sh: refusing $W: it must be a directory we own, not a symlink, and not group/other-writable" >&2
     exit 2
@@ -38,18 +38,37 @@ else
 fi
 
 # Paths are pasted into Yosys command strings: allow only a plain character set.
-SAFE='^[A-Za-z0-9_./+-]+$'
-printf '%s\n' "$W" "$HERE" | grep -Eq "$SAFE" || { echo "votes.sh: unsafe characters in a path" >&2; exit 2; }
+# A shell glob, not grep: grep matches per line, so a path with an embedded
+# newline would pass a line-based check.  The path must also be absolute, so a
+# leading "-" can never be read as an option.
+safe_path() {
+  case $1 in
+    /*) ;;
+    *) return 1 ;;
+  esac
+  case $1 in
+    *[!A-Za-z0-9_./+-]*) return 1 ;;
+  esac
+  return 0
+}
+W=$(cd -- "$W" && pwd) || exit 1
+LC_ALL=C safe_path "$W" && LC_ALL=C safe_path "$HERE" || { echo "votes.sh: unsafe characters in a path" >&2; exit 2; }
 
 # The one liberty file this vote is pinned to (spec 11.1).  A different file is
 # not used: the sky130 vote is recorded omitted.
 SKY130_SHA256=ec0e1067a35c8bf20b11e58d1e8ac53326067e4dac84a125cc1b917a3518d0d9
 SKY_REASON="the sky130 liberty file was not available to this run (SKY130_LIB unset)"
 if [ -n "${SKY130_LIB:-}" ]; then
-  if ! printf '%s\n' "$SKY130_LIB" | grep -Eq "$SAFE" || [ ! -f "$SKY130_LIB" ]; then
-    SKY_REASON="SKY130_LIB is not a plain readable file path"; SKY130_LIB=
-  elif [ "$(sha256sum "$SKY130_LIB" | cut -d' ' -f1)" != "$SKY130_SHA256" ]; then
+  # Copy the file into the private work directory first and hash the copy:
+  # Yosys reads the liberty many times later, so hashing the original would
+  # leave a window in which it could be swapped after the check.
+  if [ ! -f "$SKY130_LIB" ] || ! cp -- "$SKY130_LIB" "$W/sky130.lib"; then
+    SKY_REASON="SKY130_LIB is not a readable file"; SKY130_LIB=
+  elif [ "$(sha256sum -- "$W/sky130.lib" | cut -d' ' -f1)" != "$SKY130_SHA256" ]; then
     SKY_REASON="SKY130_LIB does not match the pinned SHA-256 $SKY130_SHA256, so it was not used"; SKY130_LIB=
+    rm -f -- "$W/sky130.lib"
+  else
+    SKY130_LIB=$W/sky130.lib
   fi
 fi
 
