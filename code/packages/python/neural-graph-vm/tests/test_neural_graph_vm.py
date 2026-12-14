@@ -718,8 +718,8 @@ def test_nn58_caller_adjacent_state_and_terminal_preflight_preserve_continuation
         for candidate, sequence, cursor in cases:
             writes.clear()
             before = repr(candidate)
-            _expect_rejected(lambda: run_step(module, candidate, x=1.5, target=0.5,
-                                             sequence_id=sequence, sample_index=cursor),
+            _expect_rejected(lambda candidate=candidate, sequence=sequence, cursor=cursor: run_step(
+                module, candidate, x=1.5, target=0.5, sequence_id=sequence, sample_index=cursor),
                              "invalid caller or adjacent state field must reject")
             assert writes == [], "all schema preflight failures precede interpreter writes"
             assert repr(candidate) == before, "failed preflight must preserve every stored field"
