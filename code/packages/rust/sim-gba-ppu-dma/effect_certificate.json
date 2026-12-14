@@ -1,0 +1,42 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/sim-gba-ppu-dma",
+  "source_digest": "1b2aa04ffb0b9e987551ec6b79e4d8eb7e59ff6da078e6dbf8d07fda643b733c",
+  "manifest_digest": "b5338dca506f357b75946ef3654902e74e73813f0b9b6424695701817db56819",
+  "declared_effects": [],
+  "entry_points": [
+    {
+      "name": "validate_step_cycles",
+      "signature": "pub const fn validate_step_cycles(cycles: u32) -> Result<bool, GbaError>",
+      "effects": []
+    },
+    {
+      "name": "validate_mmio_alignment",
+      "signature": "pub const fn validate_mmio_alignment(addr: u32, width: usize) -> Result<bool, GbaError>",
+      "effects": []
+    },
+    {
+      "name": "validate_video_mode",
+      "signature": "pub const fn validate_video_mode(mode: u8) -> Result<bool, GbaError>",
+      "effects": []
+    },
+    {
+      "name": "validate_scanline_dot",
+      "signature": "pub const fn validate_scanline_dot(vcount: u16, dot: u16) -> Result<bool, GbaError>",
+      "effects": []
+    },
+    {
+      "name": "validate_dma_word_count",
+      "signature": "pub const fn validate_dma_word_count(channel: usize, raw_count: u32) -> Result<u32, GbaError>",
+      "effects": []
+    },
+    {
+      "name": "validate_framebuffer_bytes",
+      "signature": "pub const fn validate_framebuffer_bytes(fb_bytes: usize) -> Result<bool, GbaError>",
+      "effects": []
+    }
+  ],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}
