@@ -43,6 +43,18 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("flutter-version: '3.44.0'", ci)
         self.assertEqual(workflow.count("subosito/flutter-action@"), workflow.count("flutter-version:"))
 
+    def test_windows_unzip_bootstrap_is_scoped_and_precedes_flutter(self) -> None:
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        bootstrap_name = "Make unzip available to Flutter (Windows)"
+        bootstrap = _step(workflow, bootstrap_name)
+
+        self.assertIn("if: matrix.platform == 'windows'", bootstrap)
+        self.assertIn("cygpath -w --", bootstrap)
+        self.assertIn("Expand-Archive -LiteralPath $env:ENGRAM_UNZIP_ARCHIVE", bootstrap)
+        self.assertIn(">> \"$GITHUB_PATH\"", bootstrap)
+        self.assertIn("Compress-Archive", bootstrap)
+        self.assertLess(workflow.index(f"- name: {bootstrap_name}"), workflow.index("- name: Set up Flutter"))
+
 
 def _step(workflow: str, name: str) -> str:
     """The text of one workflow step, from its ``- name:`` to the next one.

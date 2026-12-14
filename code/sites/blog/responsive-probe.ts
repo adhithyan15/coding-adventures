@@ -26,8 +26,9 @@
  *   scroll-region-... a box that scrolls sideways (code, tables) is allowed by
  *                     PF02, but only when a keyboard user can focus it and
  *                     assistive tech can name it.
- *   small-text        text whose RENDERED size is under 12px, after applying any
- *                     ancestor `transform: scale()` / CSS `zoom`.
+ *   small-text        text whose RENDERED size is under 12px (16px for a
+ *                     diagram figure caption), after applying ancestor scale
+ *                     and CSS `zoom`.
  *   document-level    viewport meta, disabled zoom, stylesheets that did not load.
  *   image-distorted   an <img> whose box has a different aspect ratio than the
  *                     picture, with no object-fit to crop/contain it.
@@ -264,9 +265,12 @@ export function probe(opts: ProbeOptions): ProbeOutput {
       }
       const fontSize = parseFloat(style(p).fontSize);
       const rendered = fontSize * scale;
-      if (rendered < opts.minFont) {
+      // Diagram titles and full-size links are reader-facing figure content.
+      // Enforce the MD03/MD05 16px floor without raising PF02's global threshold.
+      const minimum = p.closest("figure.diagram figcaption") === null ? opts.minFont : Math.max(opts.minFont, 16);
+      if (rendered < minimum) {
         smallParents.add(p);
-        add("small-text", { selector: describe(p), fontSize, scale: Math.round(scale * 100) / 100, rendered: Math.round(rendered * 10) / 10 });
+        add("small-text", { selector: describe(p), fontSize, scale: Math.round(scale * 100) / 100, rendered: Math.round(rendered * 10) / 10, minimum });
       }
     }
   }

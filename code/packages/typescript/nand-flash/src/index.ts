@@ -74,8 +74,8 @@ export class NANDFlash {
   readonly #pagesPerBlock: number;
   readonly #pageSizeBytes: number;
   readonly #maxEraseCycles: number | null;
-  readonly #pages: Uint8Array[][];
-  readonly #programmed: boolean[][];
+  readonly #pages: Uint8Array[];
+  readonly #programmed: boolean[];
   readonly #eraseCounts: number[];
 
   constructor(options: NANDFlashOptions) {
@@ -104,12 +104,9 @@ export class NANDFlash {
     this.#pagesPerBlock = pagesPerBlock;
     this.#pageSizeBytes = pageSizeBytes;
     this.#maxEraseCycles = maxEraseCycles;
-    this.#pages = Array.from({ length: blockCount }, () =>
-      Array.from({ length: pagesPerBlock }, () => new Uint8Array(pageSizeBytes).fill(0xff)),
-    );
-    this.#programmed = Array.from({ length: blockCount }, () =>
-      Array.from({ length: pagesPerBlock }, () => false),
-    );
+    const totalPages = blockCount * pagesPerBlock;
+    this.#pages = Array.from({ length: totalPages }, () => new Uint8Array(pageSizeBytes).fill(0xff));
+    this.#programmed = Array.from({ length: totalPages }, () => false);
     this.#eraseCounts = Array.from({ length: blockCount }, () => 0);
   }
 
@@ -132,17 +129,21 @@ export class NANDFlash {
     return page;
   }
 
-  /** Return a copy so callers cannot mutate device state through a read. */
-  read(block: number, page: number): Uint8Array {
+  #pageOffset(block: number, page: number): number {
     const b = this.#checkBlock(block);
     const p = this.#checkPage(page);
-    return this.#pages[b][p].slice();
+    return b * this.#pagesPerBlock + p;
+  }
+
+  /** Return a copy so callers cannot mutate device state through a read. */
+  read(block: number, page: number): Uint8Array {
+    const offset = this.#pageOffset(block, page);
+    return this.#pages[offset].slice();
   }
 
   /** Program one full page, consuming its program marker even for all-FF data. */
   program(block: number, page: number, data: Uint8Array): void {
-    const b = this.#checkBlock(block);
-    const p = this.#checkPage(page);
+    const offset = this.#pageOffset(block, page);
     if (
       !ArrayBuffer.isView(data) ||
       Object.getPrototypeOf(data) !== Uint8Array.prototype
@@ -165,7 +166,7 @@ export class NANDFlash {
     if (inputLength !== this.#pageSizeBytes) {
       throw new PayloadError("page data must match page_size_bytes");
     }
-    if (this.#programmed[b][p]) {
+    if (this.#programmed[offset]) {
       throw new ProgramError("page has already been programmed since erase");
     }
 
@@ -174,10 +175,10 @@ export class NANDFlash {
     const next = new Uint8Array(this.#pageSizeBytes);
     for (let index = 0; index < this.#pageSizeBytes; index += 1) {
       // Erased bytes are FF, so this mask applies only one-to-zero changes.
-      next[index] = this.#pages[b][p][index] & payload[index];
+      next[index] = this.#pages[offset][index] & payload[index];
     }
-    this.#pages[b][p] = next;
-    this.#programmed[b][p] = true;
+    this.#pages[offset] = next;
+    this.#programmed[offset] = true;
   }
 
   /** Erase every page in one block, incrementing only its cycle counter. */
@@ -189,19 +190,27 @@ export class NANDFlash {
     ) {
       throw new EraseLimitError("block erase limit reached");
     }
-    this.#pages[b] = Array.from({ length: this.#pagesPerBlock }, () =>
-      new Uint8Array(this.#pageSizeBytes).fill(0xff),
-    );
-    this.#programmed[b] = Array.from({ length: this.#pagesPerBlock }, () => false);
+    const base = b * this.#pagesPerBlock;
+    for (let p = 0; p < this.#pagesPerBlock; p += 1) {
+      this.#pages[base + p] = new Uint8Array(this.#pageSizeBytes).fill(0xff);
+      this.#programmed[base + p] = false;
+    }
     this.#eraseCounts[b] += 1;
   }
 
   /** Return fresh nested arrays and lowercase hex page strings. */
   snapshot(): NANDFlashSnapshot {
+    const pages: string[][] = [];
+    const programmed: boolean[][] = [];
+    for (let b = 0; b < this.#blockCount; b += 1) {
+      const base = b * this.#pagesPerBlock;
+      pages.push(this.#pages.slice(base, base + this.#pagesPerBlock).map((page) => bytesToHex(page)));
+      programmed.push(this.#programmed.slice(base, base + this.#pagesPerBlock));
+    }
     return {
-      pages: this.#pages.map((block) => block.map((page) => bytesToHex(page))),
+      pages,
       erase_counts: [...this.#eraseCounts],
-      programmed: this.#programmed.map((block) => [...block]),
+      programmed,
     };
   }
 }

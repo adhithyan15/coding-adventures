@@ -234,11 +234,17 @@ DiagramConstraint
 ```text
 GraphDiagram
   direction: "lr" | "rl" | "tb" | "bt"?
+  accessibility: DiagramAccessibility?
   nodes: list<GraphNode>
   edges: list<GraphEdge>
   clusters: list<GraphCluster>
   lanes: list<GraphLane>
   constraints: list<DiagramConstraint>
+
+DiagramAccessibility
+  title: authored figure name?
+  description: authored purpose summary?
+  alt: concise image alternative?
 
 GraphNode
   id: string

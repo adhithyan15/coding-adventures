@@ -2493,6 +2493,31 @@ fn lower_cmp_op(op: CmpOp) -> EngineCmpOp {
 ///
 /// Duplicate keys **within one row block** are the same clean error they are anywhere
 /// else (`source` twice in one block is a typo, not an override of itself).
+/// Apply one pinned quote to a provenance, fail-closed.
+///
+/// Both the table-row path and the envelope path funnel through here so the
+/// two stay identical by construction: the snapshot must parse to a 64-char
+/// SHA-256 and the text must carry visible content, else
+/// [`LowerError::MalformedQuotePin`]. A pin that names a snapshot but
+/// carries no checkable text is malformed, not a silent partial.
+fn apply_quote_pin(
+    prov: &Provenance,
+    text: &str,
+    byte_offset: usize,
+    snapshot_hex: &str,
+) -> Result<Provenance, LowerError> {
+    let hash = ContentHash::from_hex(snapshot_hex).ok_or(LowerError::MalformedQuotePin {
+        reason: "snapshot must be a 64-character lowercase SHA-256 hex string",
+    })?;
+    let with = prov.clone().with_quote(text, Some(byte_offset), Some(hash));
+    if with.quote.is_unmigrated() {
+        return Err(LowerError::MalformedQuotePin {
+            reason: "quote text has no visible content to anchor",
+        });
+    }
+    Ok(with)
+}
+
 fn row_provenance(
     table: &Provenance,
     row_annotations: &[Annotation],
@@ -2543,20 +2568,7 @@ fn row_provenance(
                 // A row may pin its OWN span (RS-4 PR-D4). Same fail-closed
                 // well-formedness checks as the envelope path; a row that does
                 // not pin simply inherits whatever the table envelope pinned.
-                let hash = ContentHash::from_hex(snapshot_hex).ok_or({
-                    LowerError::MalformedQuotePin {
-                        reason: "snapshot must be a 64-character lowercase SHA-256 hex string",
-                    }
-                })?;
-                let with = prov
-                    .clone()
-                    .with_quote(text.clone(), Some(*byte_offset), Some(hash));
-                if with.quote.is_unmigrated() {
-                    return Err(LowerError::MalformedQuotePin {
-                        reason: "quote text has no visible content to anchor",
-                    });
-                }
-                prov = with;
+                prov = apply_quote_pin(&prov, text, *byte_offset, snapshot_hex)?;
             }
         }
     }
@@ -2640,19 +2652,7 @@ fn annotations_to_provenance(annotations: &[Annotation]) -> Result<Provenance, L
     // program's snapshot bundle is resolvable — a hand-authored offset that
     // doesn't verify is caught there, not silently trusted.
     if let Some((text, byte_offset, snapshot_hex)) = quote_pin {
-        let hash = ContentHash::from_hex(&snapshot_hex).ok_or(LowerError::MalformedQuotePin {
-            reason: "snapshot must be a 64-character lowercase SHA-256 hex string",
-        })?;
-        let with = prov.clone().with_quote(text, Some(byte_offset), Some(hash));
-        // `with_quote` degrades a blank/invisible span to `Unmigrated`. A pin
-        // that names a snapshot but carries no checkable text is malformed, not
-        // a silent partial — refuse it.
-        if with.quote.is_unmigrated() {
-            return Err(LowerError::MalformedQuotePin {
-                reason: "quote text has no visible content to anchor",
-            });
-        }
-        prov = with;
+        prov = apply_quote_pin(&prov, &text, byte_offset, &snapshot_hex)?;
     }
 
     Ok(prov)
@@ -6051,6 +6051,47 @@ contributes 1000000 from answer == 3 / 10 to opt_a
             "the verbatim span is carried through"
         );
         assert!(prov.snapshot.is_some(), "and the snapshot hash is pinned");
+    }
+
+    #[test]
+    fn quote_pin_helper_accepts_a_well_formed_pin() {
+        let hex = "0".repeat(64);
+        let out = apply_quote_pin(&Provenance::unattributed(), "amp", 3, &hex).unwrap();
+        assert!(!out.quote.is_unmigrated());
+    }
+
+    #[test]
+    fn quote_pin_helper_rejects_malformed_pins() {
+        let base = Provenance::unattributed();
+        for bad in [
+            String::from("nothex"),
+            "0".repeat(63),
+            "0".repeat(65),
+            String::new(),
+        ] {
+            assert!(
+                apply_quote_pin(&base, "amp", 0, &bad).is_err(),
+                "must refuse snapshot {bad:?}"
+            );
+        }
+        let hex = "0".repeat(64);
+        for bad_text in ["", "   ", "\n\t "] {
+            assert!(
+                apply_quote_pin(&base, bad_text, 0, &hex).is_err(),
+                "must refuse text {bad_text:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn quote_pin_helper_normalizes_case_and_whitespace_like_from_hex() {
+        // Documents current behavior, not endorsement: from_hex trims and
+        // lowercases, so uppercase and padded snapshots are accepted while
+        // the error text still says "lowercase". Reconcile as follow-up.
+        let upper = "AB".repeat(32);
+        assert!(apply_quote_pin(&Provenance::unattributed(), "amp", 0, &upper).is_ok());
+        let padded = format!("  {}  ", "0".repeat(64));
+        assert!(apply_quote_pin(&Provenance::unattributed(), "amp", 0, &padded).is_ok());
     }
 
     #[test]

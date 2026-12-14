@@ -1,0 +1,7 @@
+{
+  "$schema": "../../../specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "go/pcm-audio",
+  "capabilities": [],
+  "justification": "Pure computation over caller-supplied audio samples, format metadata, and RIFF/WAVE byte slices. No filesystem, network, clock, randomness, process, or native backend is used."
+}

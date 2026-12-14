@@ -75,6 +75,25 @@ fn envelope_is_versioned_and_hashed() {
 }
 
 #[test]
+fn flowchart_accessibility_metadata_reaches_the_wire_ir() {
+    let (_, v) = go(
+        "flowchart LR\naccTitle: CLI remote command routing\naccDescr: The root selects a remote operation.\nA --> B\n",
+    );
+    assert_eq!(v["diagram"]["accessibility"]["title"], "CLI remote command routing");
+    assert_eq!(v["diagram"]["accessibility"]["description"], "The root selects a remote operation.");
+}
+
+#[test]
+fn hostile_accessibility_text_stays_data_in_the_wire_ir() {
+    let (_, v) = go(
+        "flowchart LR\naccTitle: <img src=x onerror=alert(1)>\naccDescr: javascript: and & remain plain text\nA --> B\n",
+    );
+    assert_eq!(v["diagram"]["accessibility"]["title"], "<img src=x onerror=alert(1)>");
+    assert_eq!(v["diagram"]["accessibility"]["description"], "javascript: and & remain plain text");
+    assert!(!v["diagram"]["accessibility"]["title"].as_str().unwrap().contains("\\u003c"));
+}
+
+#[test]
 fn sha256_is_of_the_exact_bytes() {
     // sha256("abc") appears only if the hash covers the raw input; use a known
     // vector through an input that fails parsing but is still hashed.

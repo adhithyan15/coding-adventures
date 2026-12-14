@@ -14,4 +14,6 @@ PR #21166 repeated this with a level-one heading: filename-shape and local link
 checks passed, but the exact-head CI document rebuilder rejected the entry.
 Correct both the heading level and the filename digest (hash the complete
 `### ...` line), then run the actual `npm run check:doc-shards` command before
-pushing. Focused checks are not a substitute for the document-plan validator.
+pushing. Even a lowercase commit-hash prefix is not the heading digest; the
+shard contract rejects it. Focused checks are not a substitute for the
+document-plan validator.
