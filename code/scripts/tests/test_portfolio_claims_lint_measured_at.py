@@ -57,7 +57,7 @@ class MeasuredAtFieldTests(unittest.TestCase):
                 )
 
     def test_refuses_a_malformed_sha(self):
-        for sha in ("338e83", "338E8379456", "g38e8379456", "a" * 41, 338):
+        for sha in ("338e83", "338E8379456", "g38e8379456", "a" * 41, 338, "338e8379456\n"):
             with self.subTest(sha=sha):
                 self.assertEqual(
                     findings({**GOOD, "sha": sha}),
@@ -65,7 +65,7 @@ class MeasuredAtFieldTests(unittest.TestCase):
                 )
 
     def test_refuses_a_malformed_date(self):
-        for date in ("2026-12-1", "14/12/2026", "", None):
+        for date in ("2026-12-1", "14/12/2026", "", None, "2026-12-14\n", "２０２６-12-14"):
             with self.subTest(date=date):
                 self.assertEqual(
                     findings({**GOOD, "date": date}), ["t.product: [PC-02] measuredAt.date must be YYYY-MM-DD"]

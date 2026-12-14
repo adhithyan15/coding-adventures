@@ -50,8 +50,8 @@
       "expected": "Exit code 0. Prints four lines: (%o1) 3*x^2*sin(x) + x^3*cos(x), (%o2) (1 + x)*(x - 1)*(1 + x^2), (%o3) 1 and (%o4) (x - 1)*exp(x). Runs the Python reference lane; run from the repository root."
     },
     {
-      "cmd": "cd code/packages/python/symbolic-vm && PYTHONPATH=\"src:$(ls -d ../*/src | paste -sd: -)\" python3 tests/run_tests.py | tail -1",
-      "expected": "Exit code 0 (the test runner's own status; the pipe shows the last line). Last line: ok 1824 - test_phase34_weierstrass/test_cos_two_plus_cos_closes. The run prints one TAP line per test and no line beginning not ok."
+      "cmd": "cd code/packages/python/symbolic-vm && PYTHONPATH=\"src:$(ls -d ../*/src | paste -sd: -)\" bash -o pipefail -c 'python3 tests/run_tests.py | tail -1'",
+      "expected": "Exit code 0; pipefail makes it the test runner's own status, not tail's. Last line: ok 1824 - test_phase34_weierstrass/test_cos_two_plus_cos_closes. The runner prints one TAP line per test and exits non-zero if any test fails."
     },
     {
       "cmd": "cd code/packages/rust/macsyma-runtime && cargo test --locked",

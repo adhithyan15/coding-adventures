@@ -82,6 +82,11 @@ COMMIT_RE = re.compile(r"^[0-9a-f]{7,40}$")
 # last checked.  A record without it falls back to the seed snapshot date, so a
 # stamp earlier than that would only make the page look staler.
 SEED_SNAPSHOT_DATE = "2026-11-30"
+# Whole-string, ASCII-only patterns for the stamp, so the lint agrees exactly
+# with model.ts: Python's ``$`` also matches before a trailing newline and
+# ``\d`` matches non-ASCII digits, and JavaScript's do neither.
+MEASURED_SHA_RE = re.compile(r"[0-9a-f]{7,40}")
+MEASURED_DATE_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 DOC_KEYS = {"slug", "title", "source", "description", "sections"}
 DOC_PART_KEYS = {"path", "heading", "sections"}
 
@@ -282,9 +287,9 @@ def _check_measured_at(value: object, bad: Callable[[str, str], None]) -> None:
         bad("PC-02", "measuredAt must be an object with exactly sha, date")
         return
     sha, date = value["sha"], value["date"]
-    if not (isinstance(sha, str) and COMMIT_RE.match(sha)):
+    if not (isinstance(sha, str) and MEASURED_SHA_RE.fullmatch(sha)):
         bad("PC-02", "measuredAt.sha must be 7 to 40 lowercase hex digits")
-    if not (isinstance(date, str) and DATE_RE.match(date)):
+    if not (isinstance(date, str) and MEASURED_DATE_RE.fullmatch(date)):
         bad("PC-02", "measuredAt.date must be YYYY-MM-DD")
     elif date < SEED_SNAPSHOT_DATE:
         bad("PC-02", f"measuredAt.date must not be earlier than the seed snapshot {SEED_SNAPSHOT_DATE}")
