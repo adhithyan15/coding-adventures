@@ -13114,6 +13114,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "sim-gba-ppu-dma"
+version = "0.1.0"
+dependencies = [
+ "arm7tdmi-simulator",
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "paint-palette-blend",
+ "palette-indexed",
+ "pixel-container",
+ "sprite-oam",
+]
+
+[[package]]
 name = "sim-nes-apu-mappers"
 version = "0.1.0"
 dependencies = [

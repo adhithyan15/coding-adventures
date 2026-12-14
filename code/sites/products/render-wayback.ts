@@ -23,7 +23,7 @@
  * Rendering is a pure function of the model, so the output is deterministic.
  */
 
-import { BASE, REPO_URL, SITE_ORIGIN, attr, document, html } from "./site-shell.ts";
+import { BASE, REPO_URL, SITE_ORIGIN, attr, document, html, statusGlyph } from "./site-shell.ts";
 import type { WaybackCollection, WaybackEntry, WaybackSection } from "./wayback-model.ts";
 import { WAYBACK_ROUTE, waybackEntries } from "./wayback-model.ts";
 
@@ -130,7 +130,7 @@ function card(entry: WaybackEntry, level: 2 | 3 | 4): string {
     entry.spec === null ? "" : `<p class="links">Spec: ${pathLink(entry.spec)}</p>`,
     entry.product === null ? "" : `<p class="links">Product page: <a href="${BASE}/products/${attr(entry.product)}/">${html(entry.product)}</a></p>`,
   ].join("");
-  return `<li class="card" id="${attr(entry.id)}"><${h}>${html(entry.name)}</${h}><p class="meta"><span class="badge status-${entry.status.toLowerCase()}"><span class="sr-only">Status: </span>${html(entry.status)}</span>${year}</p>
+  return `<li class="card" id="${attr(entry.id)}"><${h}>${html(entry.name)}</${h}><p class="meta"><span class="badge status-${entry.status.toLowerCase()}">${statusGlyph(entry.status)}<span class="sr-only">Status: </span>${html(entry.status)}</span>${year}</p>
 <p>${html(entry.what)}</p>${demo}${note}${links}${sources(entry.sources)}</li>`;
 }
 
