@@ -1,5 +1,16 @@
 # NIB04 — Nib on the LANG VM AOT chain
 
+> **Superseded in part by NIB00 revision 0.2.0 ("Normative semantics (v1)").**
+> Where this document disagrees with NIB00, NIB00 wins. In particular: Nib v1 has
+> **no `while` loop** (only constant-bound `for`; `while` is refused as
+> `nib.E25-not-in-v1`), **no `let mut`** (a plain `let` is already assignable, N7),
+> and **no `print` builtin** (`print(x)` is an unknown function,
+> `nib.E10-unknown-function`). The rows and sections below that mention `while`,
+> `let mut`, `print`, strings, arrays, closures or generics describe an abandoned
+> plan, not Nib v1. Also stale: the claim that NIB00 specifies `while`, strings,
+> arrays, ASCII or generics. NIB00 section "Implementation status" lists current
+> frontend behaviour.
+
 **Status:** Draft — 2026-05-20
 **Depends on:** NIB00, LANG43, LANG44, LANG75
 **Related:** the lang-aot driver (PR #3673)

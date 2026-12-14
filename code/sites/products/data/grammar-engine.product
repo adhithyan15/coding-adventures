@@ -105,7 +105,11 @@
     "twig",
     "warrant",
     "proof-kernel",
-    "lang-platform"
+    "lang-platform",
+    "mermaid",
+    "sql"
   ],
-  "posts": []
+  "posts": [
+    "2026-12-13-grammar-files-as-lego-bricks"
+  ]
 }

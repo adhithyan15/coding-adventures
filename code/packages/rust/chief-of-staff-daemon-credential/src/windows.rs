@@ -409,8 +409,12 @@ fn verify_owner_acl(raw: HANDLE) -> Result<(), CredentialFileError> {
         return Err(CredentialFileError::InsecurePermissions);
     }
 
-    let mut ace_pointer: *mut c_void = null_mut();
-    if unsafe { GetAce(dacl, 0, &mut ace_pointer) } == 0 || ace_pointer.is_null() {
+    let mut ace_pointer = std::mem::MaybeUninit::<*mut c_void>::uninit();
+    if unsafe { GetAce(dacl, 0, ace_pointer.as_mut_ptr()) } == 0 {
+        return Err(CredentialFileError::AccessFailed);
+    }
+    let ace_pointer = unsafe { ace_pointer.assume_init() };
+    if ace_pointer.is_null() {
         return Err(CredentialFileError::AccessFailed);
     }
     let ace = ace_pointer.cast::<ACCESS_ALLOWED_ACE>();
