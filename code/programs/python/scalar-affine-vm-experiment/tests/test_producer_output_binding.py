@@ -11,6 +11,7 @@ import json
 import os
 import random
 import selectors
+import shlex
 import stat
 import sys
 import subprocess
@@ -659,6 +660,58 @@ class InstalledPlanPreflightTests(unittest.TestCase):
 
 
 class InstalledRuntimeProbeRegressionTests(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == "linux", "installed profile pin is Linux")
+    def test_timed_out_probe_terminates_same_group_descendant(self):
+        with tempfile.TemporaryDirectory(prefix="nn59-probe-timeout-") as directory:
+            marker = Path(directory) / "child-state"
+            child = (
+                "import pathlib,signal,sys,time; "
+                f"p=pathlib.Path({str(marker)!r}); "
+                "p.write_text('started:'+str(__import__('os').getpid())); "
+                "signal.signal(signal.SIGTERM,lambda *_:(p.write_text('terminated'),sys.exit(0))); "
+                "time.sleep(60)"
+            )
+            executable = Path(directory) / "python-wrapper"
+            executable.write_text(
+                "#!/bin/sh\n"
+                + shlex.quote(sys.executable) + " -c " + shlex.quote(child) + " &\nwait\n"
+            )
+            executable.chmod(0o755)
+            try:
+                with self.assertRaisesRegex(ValueError, "timed out"):
+                    _probe_selected_interpreter(executable, ROOT)
+                state = marker.read_text() if marker.exists() else "missing"
+                self.assertEqual(state, "terminated", "timed-out probe left a same-group child running")
+            finally:
+                if marker.exists() and marker.read_text().startswith("started:"):
+                    try:
+                        os.kill(int(marker.read_text().split(":", 1)[1]), 15)
+                    except ProcessLookupError:
+                        pass
+
+    def test_probe_rejects_malformed_json_output(self):
+        with tempfile.TemporaryDirectory(prefix="nn59-probe-malformed-") as directory:
+            executable = Path(directory) / "malformed-python"
+            executable.write_text("#!/bin/sh\nprintf '%s\\n' 'not-json'\n")
+            executable.chmod(0o755)
+            with self.assertRaisesRegex(ValueError, "malformed"):
+                _probe_selected_interpreter(executable, ROOT)
+
+    def test_captured_runtime_binding_detects_resolved_path_change(self):
+        with tempfile.TemporaryDirectory(prefix="nn59-probe-path-") as directory:
+            selected = Path(directory) / "selected-python"
+            replacement = Path(directory) / "replacement-python"
+            source = "#!/bin/sh\nprintf '%s\\n' '{\"abi\":\"cpython-313\",\"name\":\"cpython\",\"platform\":\"linux\",\"purelib\":\"/tmp/site-packages\",\"version\":\"3.13.17\"}'\n"
+            selected.write_text(source)
+            replacement.write_text(source)
+            selected.chmod(0o755)
+            replacement.chmod(0o755)
+            runtime = _probe_selected_interpreter(selected, ROOT)
+            selected.unlink()
+            selected.symlink_to(replacement)
+            with self.assertRaisesRegex(ValueError, "path changed"):
+                _assert_selected_executable_identity(runtime)
+
     def test_probe_rejects_output_overflow_with_a_fixed_limit(self):
         with tempfile.TemporaryDirectory(prefix="nn59-probe-overflow-") as directory:
             executable = Path(directory) / "noisy-python"
