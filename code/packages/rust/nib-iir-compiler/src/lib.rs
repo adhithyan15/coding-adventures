@@ -219,8 +219,8 @@ impl Compiler {
     ) -> Result<(), CompileError> {
         // Collect module-scoped `const`s first, so a function body that
         // references one resolves to its folded value (see `compile_primary`).
-        self.consts = collect_consts(root)?;
-        let static_inits = collect_static_inits(root, &self.consts)?;
+        self.consts = collect_consts(root, types)?;
+        let static_inits = collect_static_inits(root, &self.consts, types)?;
         self.statics = static_inits
             .iter()
             .map(|init| (init.name.clone(), init.ty.clone()))
@@ -1406,7 +1406,10 @@ struct StaticInit {
 /// LANG-FULL N10 folds deterministic integer/boolean expressions at compile
 /// time, so a const reference in a function body compiles to a plain `const`
 /// instruction and needs no runtime storage.
-fn collect_consts(root: &GrammarASTNode) -> Result<HashMap<String, i64>, CompileError> {
+fn collect_consts(
+    root: &GrammarASTNode,
+    types: &HashMap<usize, NibType>,
+) -> Result<HashMap<String, i64>, CompileError> {
     let mut consts = HashMap::new();
     for decl in child_nodes(root) {
         // A `const_decl` may be wrapped in a generic `top_decl` node.
@@ -1434,8 +1437,15 @@ fn collect_consts(root: &GrammarASTNode) -> Result<HashMap<String, i64>, Compile
             .into_iter()
             .find(|n| is_expr_rule(&n.rule_name))
             .ok_or_else(|| CompileError::Unsupported(format!("const `{name}` missing value")))?;
-        let value = const_expr_value(value_expr, &consts, declared.as_ref())
-            .map_err(|msg| CompileError::Unsupported(format!("const `{name}`: {msg}")))?;
+        let value = const_expr_value(
+            value_expr,
+            &ConstCx {
+                vals: &consts,
+                types,
+            },
+            declared.as_ref(),
+        )
+        .map_err(|msg| CompileError::Unsupported(format!("const `{name}`: {msg}")))?;
         consts.insert(name, value);
     }
     Ok(consts)
@@ -1447,6 +1457,7 @@ fn collect_consts(root: &GrammarASTNode) -> Result<HashMap<String, i64>, Compile
 fn collect_static_inits(
     root: &GrammarASTNode,
     consts: &HashMap<String, i64>,
+    types: &HashMap<usize, NibType>,
 ) -> Result<Vec<StaticInit>, CompileError> {
     let mut statics = Vec::new();
     for decl in child_nodes(root) {
@@ -1480,18 +1491,43 @@ fn collect_static_inits(
             .into_iter()
             .find(|n| is_expr_rule(&n.rule_name))
             .ok_or_else(|| CompileError::Unsupported(format!("static `{name}` missing value")))?;
-        let value = const_expr_value(value_expr, consts, declared.as_ref())
-            .map_err(|msg| CompileError::Unsupported(format!("static `{name}`: {msg}")))?;
+        let value = const_expr_value(
+            value_expr,
+            &ConstCx {
+                vals: consts,
+                types,
+            },
+            declared.as_ref(),
+        )
+        .map_err(|msg| CompileError::Unsupported(format!("static `{name}`: {msg}")))?;
         statics.push(StaticInit { name, ty, value });
     }
     Ok(statics)
 }
 
+/// What a constant fold needs besides the expression: the values of the
+/// consts folded so far, and the types the checker recorded for every node.
+///
+/// Folding used to apply the *declared* type of the const or static to every
+/// literal in its initialiser.  With `const K: bool = 3 == 12;` that squashed
+/// `3` and `12` to `bool` (1 and 1) before comparing, so `K` was true.  NIB00
+/// N1 types the two literals of a comparison as `u8` (the declared type only
+/// applies to the comparison's *result*), so each node now folds at the type
+/// the checker recorded for it, and the declared type is only the fallback.
+struct ConstCx<'a> {
+    vals: &'a HashMap<String, i64>,
+    types: &'a HashMap<usize, NibType>,
+}
+
 fn const_expr_value(
     expr: &GrammarASTNode,
-    consts: &HashMap<String, i64>,
+    consts: &ConstCx<'_>,
     declared: Option<&NibType>,
 ) -> Result<i64, String> {
+    // The type the checker recorded for THIS node wins over the type the
+    // position declares (see `ConstCx`): that is what makes the operands of
+    // a comparison fold at their own type and only the result at `bool`.
+    let declared = lookup_node_type(expr, consts.types).or(declared);
     if let Some(v) = parse_const_literal(expr) {
         return Ok(fold_width(v, declared));
     }
@@ -1516,7 +1552,7 @@ fn const_expr_value(
 
 fn fold_single_const_child(
     node: &GrammarASTNode,
-    consts: &HashMap<String, i64>,
+    consts: &ConstCx<'_>,
     declared: Option<&NibType>,
 ) -> Result<i64, String> {
     child_nodes(node)
@@ -1528,7 +1564,7 @@ fn fold_single_const_child(
 
 fn fold_const_chain(
     node: &GrammarASTNode,
-    consts: &HashMap<String, i64>,
+    consts: &ConstCx<'_>,
     declared: Option<&NibType>,
 ) -> Result<i64, String> {
     let mut iter = node.children.iter();
@@ -1625,7 +1661,7 @@ fn fold_const_binary(
 
 fn fold_const_unary(
     node: &GrammarASTNode,
-    consts: &HashMap<String, i64>,
+    consts: &ConstCx<'_>,
     declared: Option<&NibType>,
 ) -> Result<i64, String> {
     let inner = child_nodes(node)
@@ -1647,7 +1683,7 @@ fn fold_const_unary(
 
 fn fold_const_primary(
     node: &GrammarASTNode,
-    consts: &HashMap<String, i64>,
+    consts: &ConstCx<'_>,
     declared: Option<&NibType>,
 ) -> Result<i64, String> {
     if let Some(v) = parse_const_literal(node) {
@@ -1661,6 +1697,7 @@ fn fold_const_primary(
     }
     if let Some(name) = direct_name(node) {
         return consts
+            .vals
             .get(&name)
             .copied()
             .ok_or_else(|| format!("unknown const `{name}` in const-expression"));
@@ -2526,8 +2563,12 @@ mod tests {
         let err =
             compile_source("const N: u8 = f(); fn f() -> u8 { return 1; }", "test").unwrap_err();
         let msg = format!("{err:?}");
+        // NIB00 N9: the type checker refuses any call in an initialiser as
+        // `nib.E24-nonconst-init` before lowering is reached; the folder's own
+        // "calls are not const-expressions" stays as a backstop for ASTs that
+        // reach `compile_typed` unchecked.
         assert!(
-            msg.contains("calls are not const-expressions"),
+            msg.contains("nib.E24-nonconst-init"),
             "expected a clear const call error; got {msg}"
         );
     }
