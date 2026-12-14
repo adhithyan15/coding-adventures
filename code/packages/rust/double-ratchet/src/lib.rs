@@ -274,10 +274,8 @@ fn kdf_rk(rk: &[u8; 32], dh_out: &[u8]) -> Result<([u8; 32], [u8; 32]), RatchetE
         hkdf(rk, dh_out, b"WhisperRatchet", 64, HashAlgorithm::Sha256)
             .map_err(|_| RatchetError::KdfError)?,
     );
-    let mut new_rk = [0u8; 32];
-    let mut new_ck = [0u8; 32];
-    new_rk.copy_from_slice(&okm[..32]);
-    new_ck.copy_from_slice(&okm[32..]);
+    let new_rk: [u8; 32] = okm[..32].try_into().map_err(|_| RatchetError::KdfError)?;
+    let new_ck: [u8; 32] = okm[32..].try_into().map_err(|_| RatchetError::KdfError)?;
     Ok((new_rk, new_ck))
 }
 
@@ -308,13 +306,11 @@ fn kdf_ck(ck: &[u8; 32]) -> Result<([u8; 32], [u8; 32]), RatchetError> {
 /// ```
 fn expand_message_key(mk: &[u8; 32]) -> Result<([u8; 32], [u8; 12]), RatchetError> {
     let okm = Zeroizing::new(
-        hkdf(&[0u8; 32], mk, b"WhisperMessageKeys", 44, HashAlgorithm::Sha256)
+        hkdf(&[], mk, b"WhisperMessageKeys", 44, HashAlgorithm::Sha256)
             .map_err(|_| RatchetError::KdfError)?,
     );
-    let mut enc_key = [0u8; 32];
-    let mut iv = [0u8; 12];
-    enc_key.copy_from_slice(&okm[..32]);
-    iv.copy_from_slice(&okm[32..44]);
+    let enc_key: [u8; 32] = okm[..32].try_into().map_err(|_| RatchetError::KdfError)?;
+    let iv: [u8; 12] = okm[32..44].try_into().map_err(|_| RatchetError::KdfError)?;
     Ok((enc_key, iv))
 }
 

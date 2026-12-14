@@ -504,7 +504,7 @@ impl<E: EntropySource> WebSocketClient<E> {
         mut entropy: E,
     ) -> Result<Self, WebSocketRuntimeError> {
         validate_client_options(&options)?;
-        let mut nonce = [0_u8; 16];
+        let mut nonce: [u8; 16] = core::array::from_fn(|_| u8::default());
         entropy.fill(&mut nonce)?;
         let handshake = build_client_request(host, target, nonce)?;
         let mut connection = tcp_client::connect(host, port, options.tcp)?;
