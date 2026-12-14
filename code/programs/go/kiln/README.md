@@ -159,6 +159,22 @@ strict hosted static-tool fixture is independently required as the exact
 the existing JSON gate. Local builtin execution or tool preparation alone
 does not qualify that hosted execution requirement.
 
+The internal pure `nativeaction.MapNativeAction(prepared, products, phase)`
+can map a completed native capture to a KILN02 semantics-version-3 build or
+test audit key. Its current scope is deliberately builtin-only: any declared
+tool, tool step, action identity or configuration refuses. This restriction
+does not prove that ambient tools or host state are closed. It does not add a
+CLI caller, receipt field, or cache lookup, restore or skip authority. The
+mapping contract and known-answer vector are in
+[`KILN13`](../../../specs/KILN13-native-action-mapping.md).
+
+The recipe binds run-specific cwd and effective-argv identities byte-exactly;
+there is no path normalization or path-independent key claim. Source and test
+product inputs bind original bytes, and test products use the retained original
+product identity rather than a writable test copy. These semantics-3 keys are
+audit mappings only: they do not qualify all hosts, tools, or workloads for
+cache reuse or authenticate producer observations.
+
 The hosted sandbox job retains its complete Go test JSON stream for seven
 days as `kiln-native-capture-<OS>-<run>-<attempt>`, even on failure; a missing
 stream fails evidence retention. Review that stream for the exact subtest's
