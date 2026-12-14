@@ -1,6 +1,6 @@
 # KILN13 — Native snapshot to KILN02 action mapping
 
-Status: Design contract; implementation pending. This specification does not activate a cache consumer or runtime behavior.
+Status: builtin-only pure mapper implemented; application activation remains separate. This specification does not activate a cache consumer or runtime behavior.
 
 ## Contract
 
