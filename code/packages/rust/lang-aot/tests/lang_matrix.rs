@@ -16826,7 +16826,9 @@ fn feature_coverage_doc_counts_match_programs_source() {
         // NativeAot / Llvm / Wasm / Jvm cells each row was run on), and
         // #18428's two dynamic string-length rows on Vm and Jit (4 cells).
         (Language::Twig, 79, 511),
-        (Language::Nib, 26, 208),
+        // Nib: 26 original rows plus #21472/#21474's eleven parenthesised
+        // sub-expression and for-loop-variable rows, all eight columns.
+        (Language::Nib, 37, 296),
         (Language::Brainfuck, 6, 48),
         (Language::DartmouthBasic, 52, 416),
         (Language::Oct, 12, 96),
@@ -30405,7 +30407,7 @@ fn portable_text_stdout_nib_beam_corpus() {
         assert_cell(Beam, program, result);
         executed += 1;
     }
-    assert_eq!(executed, 26);
+    assert_eq!(executed, 37);
     eprintln!("Nib BEAM corpus: {executed} programs executed");
 }
 
