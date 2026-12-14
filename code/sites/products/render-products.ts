@@ -405,7 +405,7 @@ function liveNow(models: readonly ProductModel[]): string {
   const chips = live.length === 0
     ? `<p class="empty">Nothing is Live yet.</p>`
     : `<ul class="live-chips">${live.map(model => `<li><a href="${BASE}/products/${attr(model.slug)}/">${html(model.name)}</a></li>`).join("")}</ul>`;
-  const counts = STATUSES.map(status => [status, models.filter(model => model.status === status).length] as const);
+  const counts = STATUSES.map(status => [status, models.filter(model => model.status === status).length] as const).filter(([, n]) => n > 0); // a "0 Spec" pill is noise
   return `<section class="live-now" aria-labelledby="live-now-title"><h2 id="live-now-title">Live now <span class="line-count"><span class="sr-only">${live.length} products</span><span aria-hidden="true">${live.length}</span></span></h2>
     ${chips}
     <ul class="status-counts" aria-label="Products by status">${counts.map(([status, n]) => `<li class="badge status status-${status.toLowerCase()}">${statusGlyph(status)}${n} ${html(status)}</li>`).join("")}</ul></section>`;

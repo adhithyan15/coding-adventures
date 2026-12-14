@@ -490,7 +490,10 @@ describe("catalog: live now, counts and status-first cards", () => {
     for (const status of STATUSES) {
       const n = models.filter(model => model.status === status).length;
       total += n;
-      expect(liveSection).toContain(`class="badge status status-${lowerStatus(status)}"><span class="status-glyph" aria-hidden="true">${STATUS_GLYPHS[status]}</span>${n} ${status}</li>`);
+      const pill = `class="badge status status-${lowerStatus(status)}"><span class="status-glyph" aria-hidden="true">${STATUS_GLYPHS[status]}</span>${n} ${status}</li>`;
+      // A status nobody has right now gets no "0 Spec" pill.
+      if (n > 0) expect(liveSection).toContain(pill);
+      else expect(liveSection).not.toContain(`status-${lowerStatus(status)}"><span`);
     }
     expect(total).toBe(models.length);
     // A catalog with one more Live product shows one more chip and a bigger count.
