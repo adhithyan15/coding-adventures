@@ -1,6 +1,6 @@
 [package]
 name = "ingot4-proofs"
-version = "0.5.0"
+version = "0.6.0"
 edition = "2021"
 description = "First chip client of the hardware-proof engine (VER18): checks the Ingot-4 ALU, instruction decoder, JCN condition, program counter, accumulator + carry, return stack and register file netlists against PF46 with a SAT miter (DRAT certificate), a full enumeration where the block is small enough, and sabotage controls; gen writes the committed receipt, check regenerates it byte for byte"
 license = "MIT"
@@ -18,6 +18,7 @@ path = "src/main.rs"
 # A standalone cargo root, like the other programs under code/programs/rust (see
 # ingot4-golden and vos-model-sat): every dependency is an in-repository path crate.
 [dependencies]
+coding_adventures_sha256 = { path = "../../../packages/rust/sha256" }
 hw-proof = { path = "../../../packages/rust/hw-proof" }
 hnl-flat = { path = "../../../packages/rust/hnl-flat", features = ["hnl"] }
 hnl-builder = { path = "../../../packages/rust/hnl-builder" }
