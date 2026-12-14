@@ -4767,7 +4767,10 @@ dependencies = [
 name = "coding_adventures_content_addressable_storage"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "coding_adventures_sha1",
+ "coding_adventures_sha256",
+ "serde_json",
 ]
 
 [[package]]
@@ -7309,6 +7312,22 @@ version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "gba-hardware-bridge"
+version = "0.1.0"
+dependencies = [
+ "arm7tdmi-simulator",
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "paint-batch-tiles",
+ "paint-palette-blend",
+ "palette-indexed",
+ "pixel-container",
+ "sprite-oam",
+ "tilemap2d",
 ]
 
 [[package]]
@@ -10636,6 +10655,7 @@ version = "0.1.0"
 dependencies = [
  "mosaic-app-runtime",
  "regex",
+ "regex-engine",
  "serde",
  "serde_json",
  "toml 0.8.23",
@@ -13066,6 +13086,19 @@ dependencies = [
  "logic-gates",
  "oscillator",
  "pcm-audio",
+]
+
+[[package]]
+name = "sim-gameboy-apu-mbc"
+version = "0.1.0"
+dependencies = [
+ "audio-mixer-realtime",
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "pcm-audio",
+ "sim-gameboy-ppu",
+ "z80-simulator",
 ]
 
 [[package]]

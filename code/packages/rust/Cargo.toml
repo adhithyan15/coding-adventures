@@ -827,6 +827,7 @@ members = [
     "sim-discrete-arcade-logic",
     "sim-crt-vector-beam",
     "sim-gameboy-ppu",
+    "sim-gameboy-apu-mbc",
     "game-clock",
     "game-input-frame",
     "game-pong",
@@ -1611,4 +1612,5 @@ members = [
   "synth-subtractive",
   "sim-nes-ppu",
   "sim-nes-apu-mappers",
+  "gba-hardware-bridge",
 ]

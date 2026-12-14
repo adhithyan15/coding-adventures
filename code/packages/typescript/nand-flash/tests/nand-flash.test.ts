@@ -414,4 +414,17 @@ describe("NANDFlash", () => {
       expect(device.snapshot()).toEqual(before);
     }
   });
+
+  it("rejects prototype-pollution keys on read, program, and eraseBlock without mutating Object.prototype", () => {
+    const device = new NANDFlash({ blockCount: 2, pagesPerBlock: 2, pageSizeBytes: 4 });
+    const data = new Uint8Array([1, 2, 3, 4]);
+    for (const bad of ["__proto__", "constructor", "prototype"]) {
+      assert.throws(() => device.read(bad as unknown as number, 0), AddressError);
+      assert.throws(() => device.read(0, bad as unknown as number), AddressError);
+      assert.throws(() => device.program(bad as unknown as number, 0, data), AddressError);
+      assert.throws(() => device.program(0, bad as unknown as number, data), AddressError);
+      assert.throws(() => device.eraseBlock(bad as unknown as number), AddressError);
+    }
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+  });
 });

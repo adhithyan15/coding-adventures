@@ -1,0 +1,7 @@
+{
+  "$schema": "../../../specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "go/dsp-conv",
+  "capabilities": [],
+  "justification": "DSP04 1-D, 2-D, and separable convolution and image filter kernels. Pure Go computation over caller-supplied slices and IEEE-754 bytes; zero OS, filesystem, network, reflection, or unsafe access."
+}

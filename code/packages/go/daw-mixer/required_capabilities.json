@@ -1,0 +1,7 @@
+{
+  "$schema": "../../../specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "go/daw-mixer",
+  "capabilities": [],
+  "justification": "Pure deterministic studio mixing, acyclic bus routing, automation interpolation, and true-peak limiting/metering over caller-supplied slices. No filesystem, network, process, environment, or unsafe access."
+}

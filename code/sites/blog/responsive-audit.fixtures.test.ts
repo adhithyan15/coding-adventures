@@ -9,10 +9,14 @@
  * tests are SKIPPED and a NOT_RUN notice is printed - they are never reported
  * as passing.
  */
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, beforeAll, afterAll } from "vitest";
 import { createNodeHost, createPlaywrightDriver, runAudit, type BrowserDriver } from "./responsive-audit.js";
 import { AUDIT_CONTEXTS, type FindingKind, type Report, type RouteResult } from "./responsive-audit-core.js";
+import { BAD_DIAGRAM_CAPTION_HTML } from "./responsive-caption-fixture.js";
 
 const chromePath = process.env.CHROME_PATH;
 const haveChrome = chromePath !== undefined && chromePath !== "";
@@ -20,7 +24,7 @@ if (!haveChrome) {
   console.warn("PF02a negative controls: NOT_RUN - CHROME_PATH is not set; these tests are skipped, not passed.");
 }
 
-const fixtureDir = (name: string): string => fileURLToPath(new URL(`./fixtures/responsive/${name}/dist`, import.meta.url));
+const fixtureDir = (name: string): string => fileURLToPath(new URL(`./fixtures/responsive/${name}/site`, import.meta.url));
 const manifestPath = (name: string): string => fileURLToPath(new URL(`./fixtures/responsive/${name}/manifest.json`, import.meta.url));
 
 const PAGES = ["clean", "wide-child", "clipped", "missing-css", "narrow-nav", "small-text", "zoom-disabled", "scroll-region", "dark-only-overflow"] as const;
@@ -99,6 +103,25 @@ describe.skipIf(!haveChrome)("responsive audit negative controls (real Chrome)",
     const rendered = small.findings.filter((f) => f.kind === "small-text" && f.context === "light-portrait").map((f) => f.detail.rendered);
     expect(rendered).toEqual(expect.arrayContaining([9, 6.4]));
   });
+
+  it("rejects 12px diagram captions using the 16px figure-only floor", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "forme-responsive-caption-"));
+    try {
+      writeFileSync(join(dir, "index.html"), BAD_DIAGRAM_CAPTION_HTML);
+      const captionReport = await runAudit({ mounts: [{ dir, dest: "diagram-caption" }], allowMissingManifest: true, bounds: { concurrency: 1 } }, createNodeHost(), driver);
+      const captionRoute = captionReport.routes.find((result) => result.url === "/coding-adventures/diagram-caption/");
+      expect(captionReport.verdict).toBe("FAIL");
+      expect(captionRoute?.evidenceCounts["small-text"]?.["light-portrait@320x800"]).toBe(2);
+      const captionFindings = captionRoute!.findings.filter((finding) => finding.kind === "small-text" && finding.context === "light-portrait" && finding.width === 320);
+      expect(captionFindings).toHaveLength(2);
+      expect(captionFindings.map((finding) => finding.detail)).toEqual(expect.arrayContaining([
+        expect.objectContaining({ rendered: 12, minimum: 16, selector: expect.stringContaining("figure.diagram") }),
+        expect.objectContaining({ rendered: 12, minimum: 16, selector: expect.stringContaining("figure.diagram") }),
+      ]));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
 
   it("detects disabled zoom", () => {
     expect(route("zoom-disabled").counts["zoom-disabled"]).toEqual({ "320": 2 });
