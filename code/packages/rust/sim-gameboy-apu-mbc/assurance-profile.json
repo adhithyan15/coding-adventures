@@ -1,0 +1,19 @@
+{
+  "schema": "warrant-assurance-profile-v1",
+  "name": "simulation",
+  "kind": "transform",
+  "rows": {
+    "326": {
+      "applicability": "excluded",
+      "reason": "no keys: the package takes and generates no key material; operands are bounded APU/timer registers, cartridge ROM/RAM bytes, sample rates, and cycle counts [attestation not machine-checked by any tool]"
+    },
+    "327": {
+      "applicability": "excluded",
+      "reason": "pure simulation: package implements Game Boy DMG APU synthesis, hardware timers, MBC memory mapping, and console bus bridging only, no cipher, hash or MAC [attestation not machine-checked by any tool]"
+    },
+    "407": {
+      "applicability": "excluded",
+      "reason": "bounded work per call: APU/timer/bus stepping is capped by MAX_STEP_CYCLES, sample rates are bounded to 8_000..=192_000 Hz, and cartridge ROM/RAM sizes are bounded to <= 8 MiB / <= 128 KiB [attestation not machine-checked by any tool]"
+    }
+  }
+}

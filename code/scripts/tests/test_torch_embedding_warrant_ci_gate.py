@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import textwrap
 import unittest
@@ -34,6 +35,98 @@ class TorchEmbeddingWarrantCIGateTests(unittest.TestCase):
         cls.registry = json.loads(
             (ROOT / "code/specs/data/ci-gates.json").read_text(encoding="utf-8")
         )
+
+    def test_normalization_guard_runs_without_unapproved_yaml(self) -> None:
+        code = """import sys, unittest
+class DenyYaml:
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname == 'yaml' or fullname.startswith('yaml.'):
+            raise ImportError('unapproved yaml dependency denied')
+sys.meta_path.insert(0, DenyYaml())
+suite = unittest.defaultTestLoader.discover('code/scripts/tests', pattern='test_normalization_warrant_ci_gate.py')
+result = unittest.TextTestRunner().run(suite)
+raise SystemExit(not result.wasSuccessful())
+"""
+        result = subprocess.run([sys.executable, '-S', '-c', code], cwd=ROOT,
+                                capture_output=True, text=True, check=False, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_normalization_guard_keeps_approved_python_bootstrap(self) -> None:
+        contracts = job(self.ci, "contracts")
+        marker = "      - name: Install Python contract dependencies\n"
+        self.assertEqual(contracts.count(marker), 1, "bootstrap needs its unique canonical name")
+        dependency_step = contracts.split(
+            marker, 1
+        )[1].split("\n      - name:", 1)[0]
+        # Whitelist the entire logical mapping, including fields after run.
+        # Ignore only whole-line comments/blank lines between named steps;
+        # quoted/encoded keys, aliases, merges and duplicates remain visible.
+        logical_lines = [line for line in (marker + dependency_step).splitlines()
+                         if line.strip() and not line.lstrip().startswith("#")]
+        self.assertEqual(
+            logical_lines,
+            [marker.rstrip("\n"),
+             ("        run: python3 -m pip install --disable-pip-version-check --quiet "
+              "jsonschema==4.26.0")],
+            "bootstrap accepts only its canonical name and plain pinned run command",
+        )
+        self.assertLess(contracts.index("Install Python contract dependencies"),
+                        contracts.index("Verify repo-wide metadata contracts"))
+
+    def test_normalization_dependency_oracle_rejects_masked_bootstrap(self) -> None:
+        original = self.ci
+        command = "run: python3 -m pip install --disable-pip-version-check --quiet jsonschema==4.26.0"
+        self.ci = original.replace(command, command + " || true")
+        try:
+            with self.assertRaises(AssertionError):
+                self.test_normalization_guard_keeps_approved_python_bootstrap()
+        finally:
+            self.ci = original
+
+    def test_dependency_header_oracle_rejects_unsupported_mapping_forms(self) -> None:
+        # These bounded YAML inputs preserve the canonical run command. The
+        # registered observer must reject extra fields, not merely one spelling.
+        original = self.ci
+        marker = "      - name: Install Python contract dependencies\n"
+        fields = (
+            '        "if": false\n',
+            '        "continue-on-error": true\n',
+            r'        "\x69f": false' + '\n',
+            r'        "\u0069f": false' + '\n',
+            r'        "\x63ontinue-on-error": true' + '\n',
+            '        <<: {if: false}\n',
+            '        env: &bootstrap_condition {if: false}\n        <<: *bootstrap_condition\n',
+            '        "if": true\n        "if": false\n',
+            '        timeout-minutes: 1\n',
+        )
+        for field in fields:
+            for position in ('before', 'after'):
+                with self.subTest(field=field, position=position):
+                    if position == 'before':
+                        self.ci = original.replace(marker, marker + field)
+                    else:
+                        command = "        run: python3 -m pip install --disable-pip-version-check --quiet jsonschema==4.26.0\n"
+                        self.ci = original.replace(command, command + field)
+                    try:
+                        with self.assertRaises(AssertionError):
+                            self.test_normalization_guard_keeps_approved_python_bootstrap()
+                    finally:
+                        self.ci = original
+
+    def test_normalization_guard_runs_on_required_metadata_path(self) -> None:
+        contracts = job(self.ci, "contracts")
+        metadata = contracts.split("      - name: Verify repo-wide metadata contracts\n", 1)[1]
+        metadata = metadata.split("\n      - name:", 1)[0]
+        self.assertNotIn("        if:", metadata)
+        self.assertNotIn("continue-on-error", metadata)
+        self.assertIn("          python3 code/scripts/portfolio_checks.py\n", metadata)
+        registration = json.loads(
+            (ROOT / "code/scripts/portfolio_checks.d/normalization-warrant-ci.json").read_text()
+        )
+        self.assertEqual(registration["commands"], [[
+            "-m", "unittest", "discover", "-s", "code/scripts/tests", "-p",
+            "test_normalization_warrant_ci_gate.py",
+        ]])
 
     def test_registry_selects_model_and_validator_inputs(self) -> None:
         gate = self.registry["gates"].get(GATE_ID)

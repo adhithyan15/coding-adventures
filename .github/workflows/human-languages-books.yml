@@ -1129,17 +1129,9 @@ jobs:
     # requests it exists to gate. `build` is the job that proves the books are
     # sound; `publish` merely moves the result it produced.
     needs: [detect, build, bash_compat, windows_shard_boundary]
-    # Only a validated, non-cancelled no-op can avoid another runner request.
-    # Every inconsistent or missing result still reaches the shell verifier.
-    if: >-
-      always() && !(
-        !cancelled() &&
-        needs.detect.result == 'success' &&
-        needs.detect.outputs.books == 'false' &&
-        needs.build.result == 'skipped' &&
-        needs.bash_compat.result == 'skipped' &&
-        needs.windows_shard_boundary.result == 'skipped'
-      )
+    # A skipped job left its dynamic name unevaluated, losing the required
+    # context. Keep runner-backed verification for no-ops too; see #21402.
+    if: always()
     runs-on: ubuntu-latest
     steps:
       - name: Verify the required book work succeeded
