@@ -6,3 +6,8 @@ description = "Generic content-addressable storage with pluggable backends"
 
 [dependencies]
 coding_adventures_sha1 = { path = "../sha1" }
+
+[dev-dependencies]
+coding_adventures_sha256 = { path = "../sha256" }
+serde_json = "1"
+base64 = "0.22"

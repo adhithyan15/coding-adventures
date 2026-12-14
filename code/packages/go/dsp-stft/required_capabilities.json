@@ -1,0 +1,7 @@
+{
+  "$schema": "../../../specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "go/dsp-stft",
+  "capabilities": [],
+  "justification": "DSP05 Short-Time Fourier Transform, inverse STFT, spectrograms, mel filterbanks, MFCCs, and matrix/graph lowering helpers. Pure Go computation with embedded iterative FFT/DCT over caller-supplied slices and IEEE-754 bytes; zero OS, filesystem, network, reflection, or unsafe access."
+}
