@@ -243,14 +243,19 @@ class CIGateRegistryTests(unittest.TestCase):
         ):
             self.assertIn(f"host: {host}", body)
             self.assertIn(f"os: {runner}", body)
-        # macOS is a deferred host until the native desktop app ships, so it
-        # must not be an ACTIVE matrix entry. The workflow keeps the entry as a
-        # comment (with the re-enable steps), so only uncommented lines count.
+        # macOS is a deferred host until the native desktop app ships, so the
+        # matrix must be EXACTLY the two supported (host, runner) pairs. The
+        # workflow keeps the disabled macOS entry as a comment, so only
+        # uncommented lines count. Pinning the exact set, rather than searching
+        # for one forbidden spelling, also catches any other unreviewed host.
         active = "\n".join(
             line for line in body.splitlines() if not line.lstrip().startswith("#")
         )
-        self.assertNotIn("host: macos", active)
-        self.assertNotIn("macos-latest", active)
+        self.assertEqual(
+            re.findall(r"^\s*-\s*host:\s*(\S+)\s*\n\s*os:\s*(\S+)\s*$", active, re.M),
+            [("linux", "ubuntu-24.04"), ("windows", "windows-latest")],
+        )
+        self.assertEqual(active.count("host:"), 2)
         self.assertIn("test_forme_spec_map.py", body)
         self.assertIn("build-products", body)
         self.assertIn("quality:release", body)
