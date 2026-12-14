@@ -137,15 +137,17 @@ explicit unsupported gaps. Capability tests exercise actual adapter denials
 and mode reads; they do not fill those gaps.
 
 From this package directory, the BUILD recipe runs all Python tests. For
-local verification with pinned tools. The two local admission integrations
-require the controller to supply the exact source revision; export it before
-the source suite (it remains a supplied identity, not source attestation):
+local verification with pinned tools, the source-suite runner reads the
+current commit ID directly from Git and supplies it to the local test
+controller. If `NN59_LOCAL_SOURCE_REVISION` is already set, the runner requires
+it to match that Git value. The ID names the checked-out commit; it does not
+attest a dirty tree. Consumed source files are separately included by exact
+working-byte hash, and the result remains local development evidence:
 
 ```sh
-export NN59_LOCAL_SOURCE_REVISION="$(git rev-parse HEAD)"
-PYTHONPATH=src:../../../../code/packages/python/neural-graph-vm/src:../../../../code/packages/python/neural-network/src:../../../../code/packages/python/multi-directed-graph/src python3 -m unittest discover -s tests -p 'test_*.py'
+PYTHONPATH=src:../../../../code/packages/python/neural-graph-vm/src:../../../../code/packages/python/neural-network/src:../../../../code/packages/python/multi-directed-graph/src python3 tests/run_tests.py
 uv tool run --from ruff==0.17.7 ruff check src tests
-PYTHONPATH=src:../../../../code/packages/python/neural-graph-vm/src:../../../../code/packages/python/neural-network/src:../../../../code/packages/python/multi-directed-graph/src uv tool run --from coverage==7.10.7 coverage run --branch --source=scalar_affine_vm_experiment -m unittest discover -s tests -p 'test_*.py'
+PYTHONPATH=src:../../../../code/packages/python/neural-graph-vm/src:../../../../code/packages/python/neural-network/src:../../../../code/packages/python/multi-directed-graph/src NN59_LOCAL_SOURCE_REVISION="$(git rev-parse HEAD)" uv tool run --from coverage==7.10.7 coverage run --branch --source=scalar_affine_vm_experiment tests/run_tests.py
 uv tool run --from coverage==7.10.7 coverage report -m
 node tests/validate_warrant.mjs "$QUALIFIED_WARRANT_COMPILER_ENTRY"
 node tests/test_warrant_admission.mjs "$QUALIFIED_WARRANT_COMPILER_ENTRY"
@@ -357,7 +359,7 @@ those sidecars or attest a controller. All result flags remain LOCAL false,
 E null. No generated enforcement, source/SAT/general CWE/native/public claim
 is added. Existing19+4 Warrant projections do not model this installed profile.
 The installed test controller requires explicit `NN59_INSTALLED_PROFILE` JSON
-and exact `NN59_LOCAL_SOURCE_REVISION`, alongside the ordinary source suite.
+and receives the same verified Git revision binding from the test runner.
 The installed controller refuses before starting a subprocess on non-Linux
 hosts, matching the installed profile's Linux pin; pure plan preflight remains
 available on every host.
