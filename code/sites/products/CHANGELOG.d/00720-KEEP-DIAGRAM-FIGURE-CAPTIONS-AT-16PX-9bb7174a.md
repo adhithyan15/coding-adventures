@@ -1,0 +1,1 @@
+- Set diagram figure captions to 16 CSS pixels, with a default-zoom browser check for the computed title and full-size link. MD05 records the same readability floor.

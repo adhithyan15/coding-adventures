@@ -7,9 +7,10 @@ description = "Parser and validator for mosaic-package.toml manifests (UI29 §4.
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 toml  = "0.8"
-regex = "1"
+regex-engine = { path = "../regex-engine" }
 
 [dev-dependencies]
 # Pins EnvironmentAxis::wire_name to the runtime's Environment keys (UI48 §7.5).
 mosaic-app-runtime = { path = "../mosaic-app-runtime" }
+regex = "1"
 serde_json = "1"

@@ -269,7 +269,10 @@ These are gaps the *next slice* must handle or extend the TS IR for:
 7. **`classes`**: TS has none; the state parser resolves `classDef` into
    `style` directly, so `classes` is usually empty.
 8. **Links/callbacks**: rejected, not transported.
-9. **Title/accessibility**: the state parser can fill them; flowchart never does.
+9. **Title/accessibility**: state preserves the parser's fields; flowchart now
+   accepts single-line `accTitle:` and `accDescr:` statements and transports
+   them through the same typed `accessibility` extension. Values must be
+   non-empty; each declaration may appear at most once.
 
 ## Strings, security, validation
 
@@ -302,7 +305,9 @@ Markdown rendering, no entity decoding and no escaping beyond JSON.
 ### Known parser limits
 
 The flowchart parser (`parse_to_diagram`) understands header, four shapes
-(`[]`, `()`, `(())`, `{}`), `-->` and `---` with an optional `|label|`.
+(`[]`, `()`, `(())`, `{}`), `-->` and `---` with an optional `|label|`, and
+single-line `accTitle:` / `accDescr:` metadata. Multiline accessibility
+descriptions remain unsupported in flowcharts.
 `subgraph ... end`, `classDef`, `style`, `class`, `linkStyle`, `click`,
 `direction` are **not** implemented, and the parser does not reject some of
 them: it reads `subgraph` and `end` as ordinary node ids. The bridge therefore

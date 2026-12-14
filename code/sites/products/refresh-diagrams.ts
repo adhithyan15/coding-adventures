@@ -21,10 +21,10 @@
  */
 
 import type { BlockNode } from "@coding-adventures/document-ast";
-import { MAX_SOURCE_BYTES, readEnvelope, sourceSha256 } from "@coding-adventures/mermaid-diagram-image";
+import { boundedSourceSha256, DEFAULT_BOUNDS, MAX_SOURCE_BYTES, readEnvelope } from "@coding-adventures/mermaid-diagram-image";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, statSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { dirname, isAbsolute, resolve } from "node:path";
+import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DIAGRAM_CACHE_DIR, envelopePath } from "./diagrams.ts";
 import { parseSource } from "./docs-markdown.ts";
@@ -32,6 +32,7 @@ import { parseProductModel } from "./model.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, "../../..");
+export type ReadChunk = (descriptor: number, buffer: Buffer, offset: number, length: number, position: number | null) => number;
 
 /** Every Mermaid fence under these blocks, in document order, found with an explicit stack. */
 export function mermaidFences(blocks: readonly BlockNode[]): string[] {
@@ -87,53 +88,180 @@ export function envelopeProblem(text: string, hash: string): string | null {
   return null;
 }
 
-function run(check: boolean): number {
+function notFound(error: unknown): boolean {
+  return typeof error === "object" && error !== null && "code" in error && (error as { code?: unknown }).code === "ENOENT";
+}
+
+function refuseCachePath(path: string, expected: "directory" | "file"): void {
+  const info = lstatSync(path);
+  if (info.isSymbolicLink()) {
+    throw new Error(`refusing symbolic link in Mermaid cache ${expected}: ${path}`);
+  }
+  if (expected === "directory" ? !info.isDirectory() : !info.isFile()) {
+    throw new Error(`refusing non-regular Mermaid cache ${expected}: ${path}`);
+  }
+}
+
+/**
+ * Check cache ancestors from the checkout root down. The path-based checks
+ * reject links already present; they do not make concurrent ancestor swaps
+ * race-free.
+ */
+function ensureCacheParents(repoRoot: string, file: string, create: boolean): boolean {
+  const root = resolve(repoRoot);
+  const target = resolve(file);
+  const fromRoot = relative(root, target);
+  if (fromRoot === "" || fromRoot === ".." || fromRoot.startsWith(`..${sep}`) || isAbsolute(fromRoot)) {
+    throw new Error("Mermaid cache path escapes the repository root");
+  }
+  refuseCachePath(root, "directory");
+  const parentParts = dirname(fromRoot).split(sep).filter(part => part !== "" && part !== ".");
+  let current = root;
+  for (const component of parentParts) {
+    current = join(current, component);
+    try {
+      lstatSync(current);
+    } catch (error) {
+      if (!notFound(error)) throw error;
+      if (!create) return false;
+      try { mkdirSync(current); } catch (createError) {
+        if (!(typeof createError === "object" && createError !== null && "code" in createError && (createError as { code?: unknown }).code === "EEXIST")) throw createError;
+      }
+    }
+    refuseCachePath(current, "directory");
+  }
+  return true;
+}
+
+function cacheTargetExistsAsRegularFile(file: string): boolean {
+  try {
+    refuseCachePath(file, "file");
+    return true;
+  } catch (error) {
+    if (notFound(error)) return false;
+    throw error;
+  }
+}
+
+/**
+ * Read one already-open cache descriptor, rejecting oversized files before
+ * reading and bounding growth to one overflow byte beyond the canonical limit.
+ */
+export function readBoundedEnvelopeDescriptor(
+  descriptor: number,
+  file: string,
+  readChunk: ReadChunk = (fd, buffer, offset, length, position) => readSync(fd, buffer, offset, length, position),
+): string {
+  const limit = DEFAULT_BOUNDS.maxEnvelopeBytes;
+  const initialSize = fstatSync(descriptor).size;
+  if (initialSize > limit) throw new Error(`Mermaid cache file is larger than ${limit} bytes: ${file}`);
+
+  const chunks: Buffer[] = [];
+  let totalBytes = 0;
+  while (totalBytes <= limit) {
+    const buffer = Buffer.alloc(Math.min(64 * 1024, limit + 1 - totalBytes));
+    const bytesRead = readChunk(descriptor, buffer, 0, buffer.length, null);
+    if (bytesRead === 0) break;
+    totalBytes += bytesRead;
+    if (totalBytes > limit) throw new Error(`Mermaid cache file grew beyond ${limit} bytes while reading: ${file}`);
+    chunks.push(buffer.subarray(0, bytesRead));
+  }
+
+  const finalSize = fstatSync(descriptor).size;
+  if (finalSize !== totalBytes) throw new Error(`Mermaid cache file changed while reading: ${file}`);
+  return Buffer.concat(chunks, totalBytes).toString("utf8");
+}
+
+/** Read one bounded cache entry without following a symlinked target or parent. */
+export function readEnvelopeCache(
+  repoRoot: string,
+  file: string,
+  readChunk: ReadChunk = (fd, buffer, offset, length, position) => readSync(fd, buffer, offset, length, position),
+): string | null {
+  if (!ensureCacheParents(repoRoot, file, false) || !cacheTargetExistsAsRegularFile(file)) return null;
+  const noFollow = constants.O_NOFOLLOW ?? 0;
+  const descriptor = openSync(file, constants.O_RDONLY | noFollow);
+  try {
+    if (!fstatSync(descriptor).isFile()) throw new Error(`refusing non-regular Mermaid cache file: ${file}`);
+    return readBoundedEnvelopeDescriptor(descriptor, file, readChunk);
+  } finally {
+    closeSync(descriptor);
+  }
+}
+
+/**
+ * Publish a new envelope only. Each missing parent is created after its parent
+ * has been checked, and the final name must be absent and is opened exclusively
+ * with no-follow flags. Existing entries are never truncated or replaced.
+ */
+export function writeEnvelopeCache(repoRoot: string, file: string, text: string): void {
+  ensureCacheParents(repoRoot, file, true);
+  if (cacheTargetExistsAsRegularFile(file)) throw new Error(`refusing to replace existing Mermaid cache file: ${file}`);
+  const noFollow = constants.O_NOFOLLOW ?? 0;
+  const descriptor = openSync(file, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | noFollow, 0o644);
+  try {
+    if (!fstatSync(descriptor).isFile()) throw new Error(`refusing non-regular Mermaid cache file: ${file}`);
+    writeFileSync(descriptor, text);
+  } finally {
+    closeSync(descriptor);
+  }
+}
+
+export function runRefreshDiagrams(
+  check: boolean,
+  sourceEntries?: readonly { readonly path: string; readonly source: string }[],
+): number {
   // Resolved lazily: `--check` spawns nothing, so it must not need the binary.
   let executable: string | null = null;
   let problems = 0;
-  for (const path of docSources()) {
-    for (const source of mermaidFences(parseSource(path, readFileSync(resolve(repoRoot, path), "utf8")).children)) {
-      const hash = sourceSha256(source);
-      const file = resolve(repoRoot, envelopePath(hash));
-      if (existsSync(file)) {
-        let problem: string | null;
-        try { problem = envelopeProblem(readFileSync(file, "utf8"), hash); } catch (error) { problem = `unreadable: ${(error as Error).message}`; }
-        if (problem === null) { console.log(`ok       ${path} ${hash.slice(0, 12)}`); continue; }
-        console.log(`STALE    ${path} ${hash.slice(0, 12)}: cached envelope is not a usable envelope for this text (${problem})`);
-        problems += 1;
-        continue;
-      }
-      if (check) { console.log(`MISSING  ${path} ${hash.slice(0, 12)}`); problems += 1; continue; }
-      if (new TextEncoder().encode(source).length > MAX_SOURCE_BYTES) {
-        console.log(`REFUSED  ${path} ${hash.slice(0, 12)}: diagram source is larger than ${MAX_SOURCE_BYTES} bytes`);
-        problems += 1;
-        continue;
-      }
-      executable ??= resolveExecutable(process.env.MERMAID_TO_DIAGRAM_IR);
-      let stdout: string;
-      try {
-        stdout = execFileSync(executable, [], { input: source, encoding: "utf8", maxBuffer: 1 << 24, timeout: SPAWN_TIMEOUT_MS });
-      } catch (error) {
-        // Exit 1 (error) and 2 (unsupported) still print an envelope on stdout; show it.
-        stdout = String((error as { stdout?: unknown }).stdout ?? "");
-        if (stdout === "") throw new Error(`could not run ${executable}: ${(error as Error).message}`);
-      }
-      // Never write what the page renderer would refuse: run the renderer's own
-      // validator (schema, bounds, ids, hash binding), not just a status check.
-      const refusal = envelopeProblem(stdout, hash);
-      if (refusal !== null) {
-        console.log(`REFUSED  ${path} ${hash.slice(0, 12)}: ${refusal}`);
-        problems += 1;
-        continue;
-      }
-      mkdirSync(resolve(repoRoot, DIAGRAM_CACHE_DIR), { recursive: true });
-      writeFileSync(file, stdout);
-      console.log(`wrote    ${path} ${hash.slice(0, 12)}`);
+  const entries = sourceEntries ?? docSources().flatMap(path =>
+    mermaidFences(parseSource(path, readFileSync(resolve(repoRoot, path), "utf8")).children).map(source => ({ path, source })),
+  );
+  for (const { path, source } of entries) {
+    const hash = boundedSourceSha256(source);
+    if (hash === null) {
+      console.log(`REFUSED  ${path}: diagram source is larger than ${MAX_SOURCE_BYTES} bytes`);
+      problems += 1;
+      continue;
     }
+    const file = resolve(repoRoot, envelopePath(hash));
+    let cached: string | null;
+    try { cached = readEnvelopeCache(repoRoot, file); } catch (error) {
+      console.log(`STALE    ${path} ${hash.slice(0, 12)}: cached envelope is not a usable envelope for this text (unreadable: ${(error as Error).message})`);
+      problems += 1;
+      continue;
+    }
+    if (cached !== null) {
+      const problem = envelopeProblem(cached, hash);
+      if (problem === null) { console.log(`ok       ${path} ${hash.slice(0, 12)}`); continue; }
+      console.log(`STALE    ${path} ${hash.slice(0, 12)}: cached envelope is not a usable envelope for this text (${problem})`);
+      problems += 1;
+      continue;
+    }
+    if (check) { console.log(`MISSING  ${path} ${hash.slice(0, 12)}`); problems += 1; continue; }
+    executable ??= resolveExecutable(process.env.MERMAID_TO_DIAGRAM_IR);
+    let stdout: string;
+    try {
+      stdout = execFileSync(executable, [], { input: source, encoding: "utf8", maxBuffer: 1 << 24, timeout: SPAWN_TIMEOUT_MS });
+    } catch (error) {
+      // Exit 1 (error) and 2 (unsupported) still print an envelope on stdout; show it.
+      stdout = String((error as { stdout?: unknown }).stdout ?? "");
+      if (stdout === "") throw new Error(`could not run ${executable}: ${(error as Error).message}`);
+    }
+    // Never write what the page renderer would refuse: run the renderer's own
+    // validator (schema, bounds, ids, hash binding), not just a status check.
+    const refusal = envelopeProblem(stdout, hash);
+    if (refusal !== null) {
+      console.log(`REFUSED  ${path} ${hash.slice(0, 12)}: ${refusal}`);
+      problems += 1;
+      continue;
+    }
+    writeEnvelopeCache(repoRoot, file, stdout);
+    console.log(`wrote    ${path} ${hash.slice(0, 12)}`);
   }
   return problems;
 }
 
 if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  process.exit(run(process.argv.includes("--check")) === 0 ? 0 : 1);
+  process.exit(runRefreshDiagrams(process.argv.includes("--check")) === 0 ? 0 : 1);
 }

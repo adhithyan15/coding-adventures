@@ -3,7 +3,7 @@
  *
  * An image `alt` cannot explain a graph, so we produce two texts from the IR:
  *
- *   alt        one short, deterministic sentence ("State diagram: 4 states, 4 transitions.")
+ *   alt        authored alt/title, with count-only text reserved for non-release previews
  *   relations  one plain-text sentence fragment per edge, in IR order, plus a
  *              line for every node with no connections
  *
@@ -28,10 +28,20 @@ function plural(count: number, noun: string): string {
 
 /** The short text alternative for the `<img>`. */
 export function describeAlt(family: "flowchart" | "state", diagram: GraphDiagram): string {
+  const authoredAlt = diagram.accessibility?.alt?.trim();
+  if (authoredAlt) return authoredAlt;
+  const authoredTitle = semanticTitle(diagram);
+  if (authoredTitle) return authoredTitle;
   const things = family === "state" ? ["state", "transition"] : ["node", "connection"];
   const head = family === "state" ? "State diagram" : "Flowchart";
   const title = diagram.title !== undefined && diagram.title.trim() !== "" ? ` "${diagram.title.trim()}"` : "";
   return `${head}${title}: ${plural(diagram.nodes.length, things[0]!)}, ${plural(diagram.edges.length, things[1]!)}.`;
+}
+
+/** Authored accessible title takes precedence over a visible Mermaid title. */
+export function semanticTitle(diagram: GraphDiagram): string | null {
+  const title = diagram.accessibility?.title?.trim() || diagram.title?.trim();
+  return title || null;
 }
 
 /**
@@ -57,4 +67,10 @@ export function describeRelations(diagram: GraphDiagram): string[] {
     if (!touched.has(node.id)) lines.push(`${nodeName(node)} (no connections)`);
   }
   return lines;
+}
+
+/** A short authored description, or a sentence made from every graph relation. */
+export function describeDescription(diagram: GraphDiagram, relations = describeRelations(diagram)): string {
+  const authored = diagram.accessibility?.description?.trim();
+  return authored || `Relationships: ${relations.join(". ")}.`;
 }
