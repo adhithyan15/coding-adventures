@@ -698,7 +698,7 @@ mod linux {
     /// container ring do) has already proved the OS source works, so a failure
     /// here means it broke mid-run; stopping with a panic is the fail-closed
     /// outcome (the `ScratchDir` guards still clean up while unwinding).
-    fn random_nonce(tag: &str) -> String {
+    fn random_run_id(tag: &str) -> String {
         match random_hex() {
             Ok(hex) => format!("{tag}-{hex}"),
             Err(error) => panic!("{error}: refusing to continue with a predictable nonce"),
@@ -835,7 +835,7 @@ mod linux {
         let mut failures: Vec<String> = Vec::new();
 
         // ---- the real run: both rings ----
-        let nonce = random_nonce("main");
+        let nonce = random_run_id("main");
         let main_json;
         let main_pass;
         let observed;
@@ -988,7 +988,7 @@ mod linux {
         }
         // env-leak: a launcher that leaks a variable the manifest does not name.
         if config.rings.controls {
-            let nonce = random_nonce("env");
+            let nonce = random_run_id("env");
             let leak = runner.run(&nonce, true, None, &[("RCG_CANARY", "leaked")], true);
             let (enforced, observed_env, ids) = match leak {
                 Ok(outcome) => {
@@ -1043,7 +1043,7 @@ mod linux {
         }
         // known gap: vDSO time is invisible to both rings.
         if config.rings.controls {
-            let nonce = random_nonce("gap");
+            let nonce = random_run_id("gap");
             let detected = match runner.run(&nonce, true, Some(sabotage::TIME_VDSO), &[], true) {
                 Ok(outcome) => {
                     if let Some(why) = trace_problem(&outcome) {
@@ -1254,7 +1254,7 @@ mod linux {
             trace_problems: Vec::new(),
         };
         // Full: filter on + strace.
-        let nonce = random_nonce("full");
+        let nonce = random_run_id("full");
         if let Ok(outcome) = runner.run(&nonce, true, Some(control.name), &[], true) {
             if let Some(why) = trace_problem(&outcome) {
                 result.trace_problems.push(("full", why));
@@ -1271,7 +1271,7 @@ mod linux {
         }
         // Observe-only: filter off, strace on. The attempt must go through
         // (the process survives) AND the observer must still flag it.
-        let nonce = random_nonce("obs");
+        let nonce = random_run_id("obs");
         if let Ok(outcome) = runner.run(&nonce, false, Some(control.name), &[], true) {
             if let Some(why) = trace_problem(&outcome) {
                 result.trace_problems.push(("observe-only", why));
@@ -1283,7 +1283,7 @@ mod linux {
                 && !judgement.killed_by_sigsys;
         }
         // Enforce-only: filter on, no strace.
-        let nonce = random_nonce("enf");
+        let nonce = random_run_id("enf");
         if let Ok(outcome) = runner.run(&nonce, true, Some(control.name), &[], false) {
             result.enforce_only = outcome.status == ChildStatus::Signaled(SIGSYS)
                 && !outcome.stdout.contains("SABOTAGE-SURVIVED");
@@ -1436,7 +1436,7 @@ mod linux {
         if !tar.map(|s| s.success()).unwrap_or(false) {
             return not_live("tar failed".into());
         }
-        let nonce = random_nonce("c");
+        let nonce = random_run_id("c");
         let image = format!("rcg-{nonce}:1");
         match docker_ok(&docker, &["import", &tar_path.to_string_lossy(), &image]) {
             Ok(out) if out.status.success() => {}
@@ -1692,7 +1692,7 @@ mod linux {
                 .status()
                 .unwrap()
                 .success());
-            let image = format!("rcg-proxy-{}:1", random_nonce("test"));
+            let image = format!("rcg-proxy-{}:1", random_run_id("test"));
             assert!(run(&[
                 "import".into(),
                 archive.to_string_lossy().into(),
@@ -1727,7 +1727,7 @@ mod linux {
                 &policy,
                 &profile.to_string_lossy(),
                 &image,
-                &format!("rcg-proxy-{}", random_nonce("run")),
+                &format!("rcg-proxy-{}", random_run_id("run")),
                 &["/rcg/env".into()],
             );
             let output = run(&args);

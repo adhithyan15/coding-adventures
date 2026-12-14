@@ -1226,6 +1226,8 @@ else.
 
 ### 8.8 How rows flow into `ca-assurance-report`
 
+*As built: section 14.6 (#20808). Where it differs, 14.6 wins: the label is `checked`, the certificate is the CNF digest, and the row states a rung the reader recomputes.*
+
 An emitter in `ingot4-proofs` (#20808, after the receipts exist) converts rows into the evidence
 manifest that `ca-assurance-report` reads, one **claim row** per evidence id. The VER01 claim row has
 the shape
@@ -1317,7 +1319,7 @@ enumeration. The emitter writes only the manifest fields of VER01; it MUST NOT w
 
 ### 9.2 Proposed new ids (proposals only)
 
-Regeneration of the catalogue and signing happen later (#20808; signing is an owner action). Each is
+Regeneration of the catalogue and signing happen later (signing is an owner action). #20808 wrote these nine ids as an unsigned proposal, `code/assumptions/ingot4-ids.proposed.json` (section 14.6). Each is
 proposed in VER13's entry schema form; the text below is the content, not an edit.
 
 | Proposed id | Meaning | Used by | Discharge |
@@ -2035,6 +2037,129 @@ sections 8.4 and 12 in these ways:
 * **Rungs.** A `full` enumeration with a native form ranks `exhaustive`; an enumeration restricted by an `Env` or `Inv` ranks `tested` (the engine's `rung_of`); this client has no restricted row.
 * **Controls.** The first-kill control of every row was the first catalogue candidate; a sweep of the whole catalogue (514 ALU, 372 decoder, 24 JCN, 99 PC W = 8, 151 PC W = 12, 20 accumulator, 246 stack W = 8, 318 stack W = 12, 1052 register file, 156 `model/stack-d3-w3` and 109 `model/regfile-4x1` single-edit mutants) is part of the tests; every mutant is caught except one equivalent mutant per stack (the stuck-at-1 of `NOT sp0` in `at_last`, which only matters at the unreachable pointer value 3, where the increment is 0 anyway).
 * **Specification provenance.** The decoder's control-line names and `alu_op` assignments are defined by PF46d section 4 and the header of `ingot4-netlist/src/decoder.rs`; PF46 section 4 has no control-line table. The test `tests/pf46_semantics.rs` re-derives the lines from instruction semantics.
+
+### 14.6 Implementation notes for the evidence emitter (`ingot4-proofs` 0.6.0, #20808)
+
+Section 8.8 sketched the emitter; this is what was built, and where it differs.
+
+* **Where.** `src/evidence.rs` in `ingot4-proofs` translates the committed receipts into
+  `evidence/hw-claims.json` (`gen-evidence`, and `check-evidence` which regenerates it from the
+  receipts in memory and compares byte for byte). The reading side is
+  `ca-assurance-report --check-hw-claims <file> --repo-root <root> --package-dir <pkg> --receipts <files>`
+  (`src/hardware.rs`): it checks every row and prints
+  the table. Both run in the program's `BUILD`, after `check` and `check-cpu`. The manifest records the
+  SHA-256 of each receipt it was made from, so a receipt that changes without `gen-evidence` is red.
+  It re-proves nothing: the receipts are what `check` and `check-cpu` establish.
+* **One claim row per receipt row**, not per claim: 48 rows for the two Ingot-4 receipts (36 + 12). Each
+  carries `method` (`enumerated`, `sat-drat`, `induction(k)`), `domain`, `rung`, `cites`, `assumptions`
+  and the `exhaustive` or `proof` block of 8.8. The row's `evidence` is its own id.
+* **The generator label is `checked`, never `proved` (resolves HQ2 at the manifest level).** 8.8 and 2.4
+  had the emitter write `proof.label = "proved"` for the report grammar. The manifest does not: its label
+  is `checked` (or `bounded(N)`), and the reader refuses the word `proved` in a rung, label, method or
+  kind. The Python release gate (`release_gate.py`) still accepts only `proved`, `proved-to-isa`,
+  `proved-to-gate-level` and `bounded(N)` as generator labels, so a gate that reads these rows needs the
+  VER31 amendment HQ2 recommended (a `checked` label); nothing here edits the gate.
+* **The row carries its rung, and two implementations must agree.** 8.8 said the emitter MUST NOT write
+  the computed rung. The manifest does write one (the emitter computes it from the receipt, `evidence::rungs`,
+  the same rule as `hw_proof::rungs`), and `hardware::check_hw_claims` recomputes it from the row's own
+  method, domain, proof block and cited rows with separate code and refuses a manifest where the two
+  differ, so an edited rung or method is detected. The gate's computed rung stays the authority for a
+  release; this check is the hardware side's own.
+* **The certificate is the CNF digest (HQ3, as chosen).** `proof.certificate` is `cnf:sha256:<hex>`, the
+  digest of the obligation's CNF, which the receipt already commits. The DRAT-file digest of 8.8
+  (`drat:sha256:`) depends on `cdcl-sat`; a committed file holding it would go red on every solver edit and
+  could not be regenerated from receipts alone. That a DRAT proof of that CNF was accepted by `drat-check`
+  is what `check` establishes on every build.
+* **Assumptions are computed from the kind, not typed per row** (`evidence::assumptions`, section 9.3):
+  every row `gate.model.is-netlist`, `gate.primitives.correct`; a SAT or induction row also the four
+  `tcb.*` ids (`tcb.drat.checker-correct`, `tcb.bitblast.encoding-correct`, `tcb.hnl.from-netlist-correct`,
+  `tcb.hw-proof.control-faithful`); a row of a module with state also `gate.sequential.ideal-dff`,
+  `gate.single-clock-domain`, `gate.reset.async-controls-state-independent`; a `reset` or `refine` row also
+  `gate.reset.single-clock`; a `refine` row also `gate.clocking.bounded-cycles-per-instruction`,
+  `gate.isa-equivalence`, `gate.isa-model.matches-oracles`, `gate.isa-model.rust-not-warrant`,
+  `gate.memory.abstraction`, `gate.rom.latency-zero`. A module is treated as combinational only if it is one
+  of the three known ones; anything else is sequential (more assumptions, the safe direction).
+  `gate.isa-equivalence` is listed on a `refine` row because 9.3 lists it; the `refine` row is also the
+  evidence that would discharge it, so only the catalogue may say it is discharged.
+* **Ids not in the catalogue are an unsigned proposal.** The nine ids of 9.2 are written to
+  `code/assumptions/ingot4-ids.proposed.json` (see `PROPOSED-ingot4-hardware-ids.md` there): status
+  `assumed` or `floor`, a proposed bucket each, never `discharged`. `--check-hw-claims` accepts an id that is
+  in `catalogue-v1.json` or in that file, reports the latter as **open and unsigned** on every row that uses
+  them, and refuses any other id. The signed files are unchanged. The per-id buckets are a proposal for the
+  owner's signature.
+* **Review amendments: the reader verifies the receipts, not only the manifest (#20808 review).** A
+  manifest can be edited consistently (domain, method, case count and rung together), so
+  `--check-hw-claims` now reads the receipt files too. `src/hardware_receipts.rs` is a second,
+  independently written, strict and bounded receipt parser (it shares no code with the emitter). The
+  reader reads each pinned receipt file (see "The receipt set is pinned" below; a plain file, size-capped,
+  no symlink), checks its SHA-256,
+  requires the manifest's rows to be the receipt rows in order, each exactly once and each naming its own
+  file in `receipt`, and re-derives symbol, method, domain, kind, case count, CNF certificate,
+  certificate kind, label and cites from the receipt line; any difference is a refusal. A manifest that
+  lists no receipt is refused.
+* **Kind fixes method; bmc is bounded.** `invariant-base` and `invariant-step` rows are `induction(k)`;
+  `reset`, `reset-second-form`, `refine` and `bmc` rows are `sat-drat`; `block` and `step-equiv` rows are
+  `enumerated` or `sat-drat`. `kind == bmc` if and only if the label is `bounded(N)`, so a bmc row cannot
+  be labelled `checked` and no other row can hide a lower rung behind a bound. `N` and `k` are at least 1
+  with no sign and no leading zero. The emitter refuses the same rows (and a kind outside the list).
+* **Minimum assumptions.** A row must list a superset of the 9.3 groups for its kind, method and module
+  (BASE; SAT for a non-enumeration; SEQUENTIAL unless the module is `ingot4_alu`, `ingot4_decoder` or
+  `ingot4_jcn_taken`; RESET for a reset row; RESET and REFINE for a refine row). It may list more, never
+  fewer.
+* **Citation closure.** A `step-equiv` row cites each invariant base with its step (same id up to `/base`
+  and `/step`) and exactly one `reset` row; a `refine` row the same with one `reset-second-form` row. Every
+  cited row has the citing row's module and chip, and no other kind may be cited. The emitter's `rungs`
+  enforces the same rule.
+* **The receipt set is pinned by the caller, and the reader's result depends on `check` (second review
+  round).** The reader re-runs no proof. What it establishes is: *the manifest says exactly what these
+  receipt files say*. What makes a receipt file true is `check` (for `receipts/blocks.txt`) and `check-cpu`
+  (for `receipts/cpu.txt`) regenerating it byte for byte, re-solving every SAT instance and re-checking
+  every DRAT proof. The reader's guarantee therefore holds **only for receipt files that `check` and
+  `check-cpu` regenerated in the same run, on the same checkout**, and for no other file.
+  A reader that took the list of receipt files from the manifest did not have that property: a manifest
+  could list `receipts/blocks-v2.txt`, a sibling file with one row edited to `domain full`, point its rows
+  at it and state `exhaustive` where the real receipt says `tested`; or list only one receipt and drop the
+  other's rows. Both passed, and `check` never looked at the sibling file. So:
+  * `--receipts <file,file,...>` is **required** and names the receipt set, relative to `--package-dir`, in
+    manifest order. The names are plain relative names (no `.`, `..` or empty component), each once. The
+    reader opens these files and no others.
+  * The manifest's `receipts` list MUST equal the pinned list exactly: same names, same order, same count.
+  * The manifest's rows MUST be every row of every pinned receipt, in order, each once.
+  * **What a release gate MUST run**, in this order, in the chip client's directory, in one run on one
+    checkout (the client's `BUILD` is exactly this):
+    1. `ingot4-proofs check` (no `--receipt` override): `receipts/blocks.txt` is what a proof run writes.
+    2. `ingot4-proofs check-cpu` (no override): `receipts/cpu.txt` likewise.
+    3. `ingot4-proofs check-evidence`: `evidence/hw-claims.json` is the translation of those two files.
+    4. `ca-assurance-report --check-hw-claims evidence/hw-claims.json --repo-root <repository root>
+       --package-dir . --receipts receipts/blocks.txt,receipts/cpu.txt`.
+
+    A gate that runs step 4 alone, or with a `--receipts` list other than the files steps 1 and 2
+    verified, has shown nothing about the hardware. An edit made consistently to a pinned receipt and to
+    the manifest passes steps 3 and 4 by design and is red at step 1 or 2.
+* **One trust root, explicit and strictly above the package.** `--repo-root <dir>` is **required** and is
+  the only place the catalogue, the evidence-kinds and non-claims files and the unsigned proposal are read
+  from; `--package-dir <dir>` is **required** and is where the receipt names resolve. Nothing is
+  discovered: an earlier draft fell back to the working directory (its nearest ancestor holding a
+  catalogue, or `.`), so a package that shipped its own `code/assumptions` was its own trust root when the
+  reader ran from inside it, and its proposed ids could be presented as signed. The root MUST be a strict
+  ancestor of the package (root equal to package is refused), the manifest MUST lie inside the package,
+  and a `code/assumptions` directory (or a catalogue or proposal) in the package itself, or anywhere
+  between the manifest and the root, is refused.
+  The manifest, receipts, catalogue, evidence-kinds, non-claims and proposal must be regular files: a
+  symlink, reparse point or special file is refused. The reader checks descendant directories
+  below the pinned package and repository roots, opens the leaf without following links on Unix
+  and Windows, verifies the handle type and parses the bounded bytes read from it. The caller
+  must run the gate against a trusted checkout whose directory entries are stable throughout all
+  four steps. On Unix the leaf is opened without blocking on a FIFO. The catalogue
+  is not pinned by digest here (a pin would go red on every signed edit; the signed file is the owner's).
+  `BUILD` and `BUILD_windows` pass all three flags.
+* **One spelling of a number, in both readers.** A number in a receipt (`cases`, `k`, `bounded`) is ASCII
+  digits with no sign and no leading zero (`0` itself excepted) in the emitter's parser and in the
+  reader's; `+5`, `007` and `01` are refused by both, and a `k` or `bounded` past 32 bits is refused rather
+  than read as absent. Two parsers that must agree must first agree on which texts are receipts.
+* **Ceiling.** No row is above `checked`, and a SAT or induction row must list the two open `tcb.*` ids of
+  the encoder and the checker or it is refused. Of the 48 rows, 8 are enumerations (seven `exhaustive`, one restricted and `tested`) and 40 are
+  `checked` (30 `sat-drat`, 10 `induction(1)`).
 
 ## 15. Amendments to other specifications
 

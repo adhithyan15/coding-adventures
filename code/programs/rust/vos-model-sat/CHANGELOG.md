@@ -4,6 +4,10 @@ All notable changes to this package are documented here.
 
 ## [0.2.0] - Unreleased
 
+### Fixed
+
+- **Lock file:** the `Cargo.lock` gains `libc` 0.2.191 (the version the shared workspace lock pins), because `ca-assurance-report` now depends on `libc` on unix for its no-follow file open (#20808). Nothing else changes; `cargo test --locked` had refused to update the lock file on Windows.
+
 ### Changed (VOS-040c, VOS31 section 10)
 
 - `vos.toml` is read by the kit's shared parser (`vos-shape-check`, new path dependency), replacing

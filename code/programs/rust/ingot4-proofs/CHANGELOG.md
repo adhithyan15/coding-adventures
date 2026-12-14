@@ -1,5 +1,68 @@
 # Changelog
 
+## 0.6.0 (review fixes, round 3)
+
+Second security review of the evidence path (#20808). No verb and no byte of `receipts/` or `evidence/` changes.
+
+- `BUILD` and `BUILD_windows`: `--check-hw-claims` gets `--receipts receipts/blocks.txt,receipts/cpu.txt`. The
+  reader no longer lets the manifest choose its receipt files: it opens the pinned files only, and they are the
+  two files `check` and `check-cpu` regenerate on the lines above. `--repo-root`, `--package-dir` and
+  `--receipts` are all required by the reader now; the comment says why the four lines (`check`, `check-cpu`,
+  `check-evidence`, `--check-hw-claims`) belong together and in that order.
+- `README.md`: a new subsection, "What the reader's answer rests on, and what a release gate must run": the
+  reader re-runs no proof, its result holds only for receipts that `check` and `check-cpu` regenerated in the same
+  run, the attacks the pinned list refuses, and the four commands a gate must run (with no `--receipt` override).
+  The example command has the new flag.
+- `src/evidence.rs`: module documentation only (the three links of the chain and their order). The emitter
+  already had the one-spelling rule for numbers that the reader now shares.
+- Measured again (`-C instrument-coverage -Z coverage-options=branch`, `tests/evidence.rs`): `src/evidence.rs`
+  98.4% lines, 96.6% branches.
+
+## 0.6.0 (review fixes, round 2)
+
+- `tests/evidence.rs` and a unit test in `src/evidence.rs` close the mutants the first round left alive: `bounded 0` on a
+  non-bmc row, a row that names an `inv` or a `reset` and cites nothing, a cited row that itself cites (reached with
+  the citing row first), and the plain-token charset taken on its own (`"` and `\`, which `token_ok` already
+  keeps out of every receipt word, and the 256-byte cap). Every rule of the emitter (kind list, kind and method,
+  bmc if and only if bounded, bounded N >= 1, the minimum assumptions, the `rungs` closure, the token charset,
+  one spelling of a number) was reverted one at a time and the evidence tests fail each time. Measured coverage of
+  `src/evidence.rs`: 98.4% lines, 95.5% branches.
+
+## 0.6.0 (review fixes)
+
+Review fixes for the evidence emitter (#20808).
+
+- `src/evidence.rs`: a value copied into the manifest (id, module, domain, kind, inv, reset, collapsed, each
+  cite) is a plain token (`[A-Za-z0-9_./:+-]`, at most 256 bytes), the reader's rule; the kind must be a known
+  kind and must fit the method; `kind bmc` needs `bounded N >= 1` and no other kind may carry `bounded`; numbers
+  have one spelling (no sign, no leading zero); `rungs` enforces the citation closure (a step-equiv row cites
+  each invariant base with its step and one reset row, a refine row the same with the second-form reset, all of
+  its own module and chip).
+- `BUILD` and `BUILD_windows`: `--check-hw-claims` gets `--repo-root ../../../.. --package-dir .`, so the reader
+  has one explicit trust root and finds the receipts.
+- `tests/evidence.rs`: tests for each of the above.
+
+## 0.6.0
+
+Release-gate evidence (#20808, VER18 8.8 and 14.6): the receipts as assurance claim rows.
+
+- `src/evidence.rs`: reads both committed receipts (`parse_receipt`, a strict reader of the row grammar of
+  VER18 8.2), computes each row's method (`enumerated`, `sat-drat`, `induction(k)`), rung (`exhaustive` for a
+  full enumeration, `tested` for a restricted one, `checked` for a SAT or induction row, citations resolved to
+  the weakest cited row, never above `checked`) and assumptions (VER18 9.3, from the row's kind), and renders
+  `evidence/hw-claims.json` deterministically. The label of a SAT row is `checked`; the certificate is the
+  digest of the obligation's CNF (solver-independent).
+- `src/cli.rs`: `gen-evidence` and `check-evidence` (`--manifest <path>`, default `evidence/hw-claims.json`);
+  `check-evidence` regenerates from the committed receipts and compares byte for byte, exit 0 current, 1 stale
+  or untranslatable, 2 file trouble. `run_evidence` is the testable entry. No proof is re-run.
+- `evidence/hw-claims.json`: 48 rows (8 enumerations: 7 `exhaustive`, 1 `tested`; 40 `checked`: 30 `sat-drat`,
+  10 `induction(1)`), recording the SHA-256 of each receipt.
+- `BUILD` and `BUILD_windows`: `check-evidence`, then `ca-assurance-report --check-hw-claims`.
+- `tests/evidence.rs` (17 tests): byte-for-byte staleness, tamper and hostile-input refusals, rung and method
+  mapping, citations, assumption groups, the command line.
+- New dependency: `coding_adventures_sha256` (in-repository path crate) for the receipt digests.
+- `receipts/blocks.txt` and `receipts/cpu.txt` are byte for byte unchanged.
+
 ## 0.5.0
 
 Slice 3 client (#20806, VER18 5.6, 12.4): the whole-CPU step refinement.
