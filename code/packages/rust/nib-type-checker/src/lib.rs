@@ -84,8 +84,7 @@ impl Checker {
         self.collect_function_signatures(root);
         self.collect_const_declarations(root);
         self.collect_static_declarations(root);
-        self.check_const_initializers(root);
-        self.check_static_initializers(root);
+        self.check_global_initializers(root);
         for decl in child_nodes(root) {
             if decl.rule_name == "fn_decl" {
                 self.check_function(decl);
@@ -156,43 +155,107 @@ impl Checker {
         }
     }
 
-    fn check_const_initializers(&mut self, root: &GrammarASTNode) {
+    /// Check every `const` and `static` initialiser in DECLARATION ORDER
+    /// (NIB00 N9: an initialiser may use only `const`s declared *earlier in the
+    /// file*, so the order is part of the meaning).  `earlier` is the table of
+    /// those consts: it grows as the walk passes each `const`.
+    fn check_global_initializers(&mut self, root: &GrammarASTNode) {
+        let mut earlier: HashMap<String, NibType> = HashMap::new();
         for decl in child_nodes(root) {
             if let Some(const_decl) = const_decl_node(decl) {
-                self.check_global_initializer(const_decl, "const");
+                self.check_global_initializer(const_decl, "const", &earlier);
+                let name = first_name(const_decl).unwrap_or_default();
+                if let Some(ty) = self.consts.get(&name) {
+                    earlier.insert(name, ty.clone());
+                }
+            } else if let Some(static_decl) = static_decl_node(decl) {
+                self.check_global_initializer(static_decl, "static", &earlier);
             }
         }
     }
 
-    fn check_static_initializers(&mut self, root: &GrammarASTNode) {
-        for decl in child_nodes(root) {
-            if let Some(static_decl) = static_decl_node(decl) {
-                self.check_global_initializer(static_decl, "static");
-            }
-        }
-    }
-
-    /// A `const` / `static` initialiser is typed against the declared type
-    /// (NIB00 N9): `Want::Value(declared, E02, ..)`.  Only constants may be used
-    /// in it, so the environment is the const table.
-    fn check_global_initializer(&mut self, decl: &GrammarASTNode, kind: &str) {
+    /// A `const` / `static` initialiser.  Two stages, in this order:
+    ///
+    /// 1. **Is it a constant expression?** (N9)  Walk it left to right.  Any
+    ///    call is `nib.E24-nonconst-init` *whatever the callee* (`main()`,
+    ///    `nosuch()`, a void function, a call with the wrong arity: never E22,
+    ///    E10, E23 or E07).  A name that resolves to no global at all is
+    ///    `nib.E09-unknown-name`; a name that is a `static`, or a `const` not
+    ///    yet declared, is E24.  The first violation in source order wins.
+    /// 2. **Does it have the declared type?** (E02, E01, ...) -- only for an
+    ///    initialiser that passed stage 1, typed against the declared type
+    ///    with the earlier consts as the whole environment.
+    fn check_global_initializer(
+        &mut self,
+        decl: &GrammarASTNode,
+        kind: &str,
+        earlier: &HashMap<String, NibType>,
+    ) {
         let name = first_name(decl).unwrap_or_default();
         let declared = child_nodes(decl)
             .into_iter()
             .find(|node| node.rule_name == "type")
             .and_then(parse_type)
             .unwrap_or(NibType::U4);
-        if let Some(expr) = child_nodes(decl)
+        let Some(expr) = child_nodes(decl)
             .into_iter()
             .find(|node| node.rule_name == "expr")
-        {
-            let env = self.consts.clone();
-            self.infer_expr(
-                expr,
-                &env,
-                Want::Value(declared, E02, format!("{kind} `{name}`")),
-            );
+        else {
+            return;
+        };
+        if self.scan_initializer(expr, earlier) {
+            return;
         }
+        self.infer_expr(
+            expr,
+            earlier,
+            Want::Value(declared, E02, format!("{kind} `{name}`")),
+        );
+    }
+
+    /// Stage 1 of [`check_global_initializer`](Self::check_global_initializer).
+    /// Returns true if a refusal was reported.
+    fn scan_initializer(
+        &mut self,
+        node: &GrammarASTNode,
+        earlier: &HashMap<String, NibType>,
+    ) -> bool {
+        if node.rule_name == "call_expr" {
+            self.error(
+                format!("{E24}: a call cannot appear in a const or static initialiser"),
+                node,
+            );
+            return true;
+        }
+        if node.rule_name == "primary" {
+            let name = node.children.iter().find_map(|c| match c {
+                ASTNodeOrToken::Token(t) if t.effective_type_name() == "NAME" => {
+                    Some(t.value.clone())
+                }
+                _ => None,
+            });
+            if let Some(name) = name {
+                if is_reserved_name(&name) {
+                    self.error(format!("{E26}: `{name}` is a reserved word"), node);
+                    return true;
+                }
+                if earlier.contains_key(&name) {
+                    return false;
+                }
+                if self.consts.contains_key(&name) || self.statics.contains_key(&name) {
+                    self.error(
+                        format!("{E24}: `{name}` is not a const declared earlier"),
+                        node,
+                    );
+                } else {
+                    self.error(format!("{E09}: unknown name `{name}`"), node);
+                }
+                return true;
+            }
+        }
+        child_nodes(node)
+            .into_iter()
+            .any(|child| self.scan_initializer(child, earlier))
     }
 
     fn check_function(&mut self, fn_decl: &GrammarASTNode) {
@@ -220,6 +283,10 @@ impl Checker {
     /// name of a function.  Without this refusal `let f: u4 = 3; f(200)` would
     /// be accepted although the name now means two things.
     fn reject_function_name_local(&mut self, name: &str, node: &GrammarASTNode) {
+        if is_reserved_name(name) {
+            self.error(format!("{E26}: `{name}` is a reserved word"), node);
+            return;
+        }
         if self.fns.contains_key(name) {
             self.error(
                 format!("{E12}: local `{name}` shadows the function `{name}`"),
@@ -275,6 +342,10 @@ impl Checker {
             }
             "assign_stmt" => {
                 let name = first_name(stmt).unwrap_or_else(|| "<unknown>".to_string());
+                if is_reserved_name(&name) {
+                    self.error(format!("{E26}: `{name}` is a reserved word"), stmt);
+                    return;
+                }
                 let expr = child_nodes(stmt)
                     .into_iter()
                     .find(|node| node.rule_name == "expr");
@@ -299,7 +370,7 @@ impl Checker {
                 {
                     let want = match ret_ty {
                         Some(t) => Want::Value(t.clone(), E05, "return value".to_string()),
-                        None => Want::Any,
+                        None => Want::VoidReturn,
                     };
                     self.infer_expr(expr, env, want);
                 }
@@ -315,10 +386,21 @@ impl Checker {
                     .find(|node| node.rule_name == "type")
                     .and_then(parse_type)
                     .unwrap_or(NibType::U4);
-                for bound in child_nodes(stmt)
-                    .into_iter()
-                    .filter(|node| node.rule_name == "expr")
-                {
+                // N8: a bool loop variable is E19 and the bounds are then not
+                // checked (one violation, one id).
+                let bounds: Vec<&GrammarASTNode> = if var_ty == NibType::Bool {
+                    self.error(
+                        format!("{E19}: a `for` variable cannot be bool (`{var}`)"),
+                        stmt,
+                    );
+                    Vec::new()
+                } else {
+                    child_nodes(stmt)
+                        .into_iter()
+                        .filter(|node| node.rule_name == "expr")
+                        .collect()
+                };
+                for bound in bounds {
                     self.infer_expr(
                         bound,
                         env,
@@ -409,6 +491,12 @@ impl Checker {
                     }
                     // Default rule: a literal-only expression with nothing
                     // else to go on is a u8.
+                    // N10: a value returned from a void function is E05 and
+                    // none of its tokens is range-checked (`return 300;`).
+                    Want::VoidReturn => {
+                        self.error(format!("{E05}: a void function returns no value"), node);
+                        return None;
+                    }
                     Want::Any | Want::Statement => (NibType::U8, "operand".to_string()),
                 };
                 self.type_lit(&lit, &ty, &what);
@@ -422,6 +510,10 @@ impl Checker {
                 }
             },
             Side::Typed(t) => {
+                if matches!(want, Want::VoidReturn) {
+                    self.error(format!("{E05}: a void function returns no value"), node);
+                    return None;
+                }
                 if let Want::Value(w, id, what) = want {
                     if t != w {
                         self.error(format!("{id}: {what} expects {w:?}, got {t:?}"), node);
@@ -672,6 +764,10 @@ impl Checker {
             ASTNodeOrToken::Token(t) if t.effective_type_name() == "NAME" => Some(t.value.clone()),
             _ => None,
         }) {
+            if is_reserved_name(&name) {
+                self.error(format!("{E26}: `{name}` is a reserved word"), node);
+                return Side::Failed;
+            }
             return match env.get(&name) {
                 Some(t) => Side::Typed(t.clone()),
                 None => {
@@ -698,6 +794,10 @@ impl Checker {
         env: &HashMap<String, NibType>,
     ) -> Side<'a> {
         let name = first_name(node).unwrap_or_default();
+        if is_reserved_name(&name) {
+            self.error(format!("{E26}: `{name}` is a reserved word"), node);
+            return Side::Failed;
+        }
         let args: Vec<&GrammarASTNode> = child_nodes(node)
             .into_iter()
             .find(|child| child.rule_name == "arg_list")
@@ -936,7 +1036,17 @@ const E09: &str = "nib.E09-unknown-name";
 const E10: &str = "nib.E10-unknown-function";
 const E12: &str = "nib.E12-duplicate-local";
 const E22: &str = "nib.E22-call-main";
+const E19: &str = "nib.E19-for-var-type";
 const E23: &str = "nib.E23-void-value";
+const E24: &str = "nib.E24-nonconst-init";
+const E26: &str = "nib.E26-syntax";
+
+/// Names the lexer does not reserve but NIB00 N15 does ("also reserved in
+/// v1"): the type names and the two loop words Nib refuses.  Using one as a
+/// name is `nib.E26-syntax`, never an unknown-name error.
+fn is_reserved_name(name: &str) -> bool {
+    matches!(name, "break" | "continue" | "u4" | "u8" | "bcd" | "bool")
+}
 
 /// Wording shared by the operand-level refusals (E02 operand pair, E03
 /// operator domain, E01 literal beside a sibling), kept from the checker's
@@ -954,6 +1064,9 @@ enum Want {
     Any,
     /// An expression statement: like `Any`, but a void call is allowed.
     Statement,
+    /// The value of `return e;` in a void function: any value is
+    /// `nib.E05-return-type` (N10), a void call is E23 as everywhere.
+    VoidReturn,
 }
 
 /// A literal-only subtree (an "MLS") waiting for a type: the operand nodes it
@@ -1461,6 +1574,116 @@ mod tests {
         assert!(
             found.contains(&("eq_expr".to_string(), NibType::Bool)),
             "{found:?}"
+        );
+    }
+
+    // -- finding: initialisers are checked for constness first (N9) ---------
+
+    #[test]
+    fn a_call_or_non_const_name_in_an_initialiser_is_e24() {
+        let m = " fn main() -> u8 { return 0; }";
+        for src in [
+            "static a: u8 = 1; static b: u8 = a;",
+            "fn f() -> u8 { return 1; } static a: u8 = f();",
+            "static a: u8 = main();",
+            "static a: u8 = nosuch();",
+            "static a: u8 = 1; static b: u8 = a + 1;",
+            "fn v() { } static a: u8 = v();",
+            "fn k(x: u8) -> u8 { return x; } const K: u8 = k();",
+            "fn k(x: u8) -> u8 { return x; } static a: u8 = k(1, 2);",
+            "const K: u8 = L; const L: u8 = 1;",
+            "static s: bool = true; const K: bool = s;",
+        ] {
+            assert_refused(&format!("{src}{m}"), "nib.E24-nonconst-init");
+        }
+        // Earlier consts are fine, in expressions and as operands.
+        assert_accepted(&format!(
+            "const A: u8 = 1; const B: u8 = A + 1; static s: u8 = B + A;{m}"
+        ));
+    }
+
+    #[test]
+    fn a_name_that_resolves_to_nothing_in_an_initialiser_is_e09() {
+        // N9: "A bare name that resolves to nothing is nib.E09-unknown-name".
+        assert_refused(
+            "static b: u8 = a + 1; fn main() -> u8 { return 0; }",
+            "nib.E09-unknown-name",
+        );
+    }
+
+    #[test]
+    fn constness_is_checked_before_the_type_of_an_initialiser() {
+        // E24 wins over E02 / E01 / E22 / E10 / E23 / E07 in the same initialiser.
+        assert_refused(
+            "static a: bool = main(); fn main() -> u8 { return 0; }",
+            "nib.E24-nonconst-init",
+        );
+        assert_refused(
+            "static s: u8 = 1; static a: u4 = s + 300; fn main() -> u8 { return 0; }",
+            "nib.E24-nonconst-init",
+        );
+        // A constant initialiser of the wrong type is still E02.
+        assert_refused(
+            "const K: u8 = true; fn main() -> u8 { return 0; }",
+            "nib.E02-type-mismatch",
+        );
+    }
+
+    // -- finding: exact ids for return / for / reserved words ---------------
+
+    #[test]
+    fn a_value_returned_from_a_void_function_is_e05_not_range_checked() {
+        let m = " fn main() -> u8 { return 0; }";
+        assert_refused(
+            &format!("fn f() {{ return 300; }}{m}"),
+            "nib.E05-return-type",
+        );
+        assert_refused(&format!("fn f() {{ return 3; }}{m}"), "nib.E05-return-type");
+        assert_refused(
+            &format!("fn f() {{ return true; }}{m}"),
+            "nib.E05-return-type",
+        );
+        assert_refused(
+            &format!("fn f(a: u8) {{ return a; }}{m}"),
+            "nib.E05-return-type",
+        );
+        // E23, not E05, for a void call (N1 / N10).
+        assert_refused(
+            &format!("fn g() {{ }} fn f() {{ return g(); }}{m}"),
+            "nib.E23-void-value",
+        );
+    }
+
+    #[test]
+    fn a_bool_loop_variable_is_e19_and_its_bounds_are_not_checked() {
+        let m = " return 0; }";
+        assert_refused(
+            &format!("fn main() -> u8 {{ for i: bool in 0..1 {{ }} {m}"),
+            "nib.E19-for-var-type",
+        );
+        assert_refused(
+            &format!("fn main() -> u8 {{ for i: bool in false..true {{ }} {m}"),
+            "nib.E19-for-var-type",
+        );
+        assert_accepted(&format!("fn main() -> u8 {{ for i: u4 in 0..3 {{ }} {m}"));
+    }
+
+    #[test]
+    fn break_continue_and_type_names_are_reserved_e26() {
+        for body in [
+            "for i: u8 in 0..3 { break; } return 0;",
+            "for i: u8 in 0..3 { continue; } return 0;",
+            "break; return 0;",
+        ] {
+            assert_refused(&format!("fn main() -> u8 {{ {body} }}"), "nib.E26-syntax");
+        }
+        assert_refused(
+            "fn main() -> u8 { let break: u8 = 1; return 0; }",
+            "nib.E26-syntax",
+        );
+        assert_refused(
+            "const K: u8 = break; fn main() -> u8 { return 0; }",
+            "nib.E26-syntax",
         );
     }
 }

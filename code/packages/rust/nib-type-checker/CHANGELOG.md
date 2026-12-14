@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Review fixes, each pinned by a unit test: a `const`/`static` initialiser is
+  checked for constness BEFORE its type (NIB00 N9), in declaration order, so
+  any call (`main()`, `nosuch()`, a void or wrong-arity call) and any name that
+  is a `static` or a not-yet-declared `const` is `nib.E24-nonconst-init`
+  (never E22, E10, E23, E07 or E02); a name that resolves to nothing at all
+  stays `nib.E09-unknown-name`, as N9 says.  `return 300;` in a void function
+  is `nib.E05-return-type` (no range check, `E23` for a void call).  A `bool`
+  `for` variable is `nib.E19-for-var-type` and its bounds are not checked.
+  `break`, `continue` and the type names used as a name are `nib.E26-syntax`
+  (N15).  `*`, `/`, `%` are still accepted: refusing them (E25) is the D3
+  removal, #21486.
+
 - Rewrite expression typing to follow NIB00 N1 and N2-N5 (checked against the
   `nib-semantics` reference checker, not depended on): a literal-only operand
   takes its SIBLING's type first, then the position's expected type, then the
