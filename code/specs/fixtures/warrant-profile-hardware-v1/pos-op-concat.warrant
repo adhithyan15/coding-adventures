@@ -1,0 +1,5 @@
+-- expect: ok
+warrant m v1 profile hardware
+  model f(a: Bits<4>, b: Bits<4>) -> Bits<8> = concat(a, b)
+  model g(a: Bits<9>, b: Bits<7>) -> Bits<16> = concat(a, b)
+  model h(a: Bits<1>) -> Bits<2> = concat(a, a)

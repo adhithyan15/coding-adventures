@@ -1425,6 +1425,7 @@ pub fn validate_bindings(
                 | Type::I16
                 | Type::I32
                 | Type::I64
+                | Type::Bits(_)
                 | Type::Bytes
                 | Type::FixedBytes(_)
                 | Type::FixedBytesParam(_)

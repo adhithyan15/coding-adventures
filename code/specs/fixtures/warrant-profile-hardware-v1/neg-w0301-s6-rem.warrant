@@ -1,0 +1,4 @@
+-- expect: W0301
+-- message: division on Bits is not in the hardware profile
+warrant m v1 profile hardware
+  model f(a: Bits<4>, b: Bits<4>) -> Bits<4> = rem(a, b)

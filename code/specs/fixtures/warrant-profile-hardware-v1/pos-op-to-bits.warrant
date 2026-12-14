@@ -1,0 +1,8 @@
+-- expect: ok
+warrant m v1 profile hardware
+  model a(x: Nat) -> Bits<4> = to_bits<4>(x)
+  model b(x: Int) -> Bits<4> = to_bits<4>(x)
+  model c(x: U8) -> Bits<4> = to_bits<4>(x)
+  model d(x: I64) -> Bits<16> = to_bits<16>(x)
+  model e() -> Bits<4> = to_bits<4>(19)
+  model f() -> Bits<4> = to_bits<4>(-1)
