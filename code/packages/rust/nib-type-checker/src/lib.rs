@@ -126,32 +126,6 @@ impl Checker {
         }
     }
 
-    /// Type a call expression `NAME ( args )`: the result is the callee's
-    /// declared return type, and every argument expression is inferred with
-    /// the matching parameter type as its expected width (so `f(200 + 100)`
-    /// to a `u8` parameter wraps like any other u8 arithmetic).
-    fn infer_call(
-        &mut self,
-        node: &GrammarASTNode,
-        env: &HashMap<String, NibType>,
-    ) -> Option<NibType> {
-        let name = first_name(node)?;
-        let (params, ret) = self.fns.get(&name).cloned().unwrap_or_default();
-        if let Some(arg_list) = child_nodes(node)
-            .into_iter()
-            .find(|child| child.rule_name == "arg_list")
-        {
-            for (index, arg) in child_nodes(arg_list)
-                .into_iter()
-                .filter(|child| is_expr_rule(&child.rule_name))
-                .enumerate()
-            {
-                self.infer_expr(arg, env, params.get(index));
-            }
-        }
-        ret.filter(is_value_type)
-    }
-
     fn collect_const_declarations(&mut self, root: &GrammarASTNode) {
         for decl in child_nodes(root) {
             let Some(const_decl) = const_decl_node(decl) else {
@@ -184,57 +158,35 @@ impl Checker {
 
     fn check_const_initializers(&mut self, root: &GrammarASTNode) {
         for decl in child_nodes(root) {
-            let Some(const_decl) = const_decl_node(decl) else {
-                continue;
-            };
-            let name = first_name(const_decl).unwrap_or_else(|| "<unknown>".to_string());
-            let declared = child_nodes(const_decl)
-                .into_iter()
-                .find(|node| node.rule_name == "type")
-                .and_then(parse_type)
-                .unwrap_or(NibType::U4);
-            let expr = child_nodes(const_decl)
-                .into_iter()
-                .find(|node| node.rule_name == "expr");
-            if let Some(expr) = expr {
-                let env = self.consts.clone();
-                if let Some(actual) = self.infer_expr(expr, &env, Some(&declared)) {
-                    if actual != declared {
-                        self.error(
-                            format!("const `{name}` expects {:?}, got {:?}", declared, actual),
-                            expr,
-                        );
-                    }
-                }
+            if let Some(const_decl) = const_decl_node(decl) {
+                self.check_global_initializer(const_decl);
             }
         }
     }
 
     fn check_static_initializers(&mut self, root: &GrammarASTNode) {
         for decl in child_nodes(root) {
-            let Some(static_decl) = static_decl_node(decl) else {
-                continue;
-            };
-            let name = first_name(static_decl).unwrap_or_else(|| "<unknown>".to_string());
-            let declared = child_nodes(static_decl)
-                .into_iter()
-                .find(|node| node.rule_name == "type")
-                .and_then(parse_type)
-                .unwrap_or(NibType::U4);
-            let expr = child_nodes(static_decl)
-                .into_iter()
-                .find(|node| node.rule_name == "expr");
-            if let Some(expr) = expr {
-                let env = self.consts.clone();
-                if let Some(actual) = self.infer_expr(expr, &env, Some(&declared)) {
-                    if actual != declared {
-                        self.error(
-                            format!("static `{name}` expects {:?}, got {:?}", declared, actual),
-                            expr,
-                        );
-                    }
-                }
+            if let Some(static_decl) = static_decl_node(decl) {
+                self.check_global_initializer(static_decl);
             }
+        }
+    }
+
+    /// A `const` / `static` initialiser is typed against the declared type
+    /// (NIB00 N9): `Want::Value(declared, E02)`.  Only constants may be used
+    /// in it, so the environment is the const table.
+    fn check_global_initializer(&mut self, decl: &GrammarASTNode) {
+        let declared = child_nodes(decl)
+            .into_iter()
+            .find(|node| node.rule_name == "type")
+            .and_then(parse_type)
+            .unwrap_or(NibType::U4);
+        if let Some(expr) = child_nodes(decl)
+            .into_iter()
+            .find(|node| node.rule_name == "expr")
+        {
+            let env = self.consts.clone();
+            self.infer_expr(expr, &env, Want::Value(declared, E02));
         }
     }
 
@@ -243,6 +195,7 @@ impl Checker {
         env.extend(self.statics.clone());
         // Seed the env with the parameters' declared types so their uses type.
         for (name, ty) in extract_params(fn_decl) {
+            self.reject_function_name_local(&name, fn_decl);
             env.insert(name, ty);
         }
         // The declared return type is the context for every `return <expr>`.
@@ -255,6 +208,18 @@ impl Checker {
             .find(|node| node.rule_name == "block")
         {
             self.check_block(block, &mut env, ret_ty.as_ref());
+        }
+    }
+
+    /// NIB00 E12: a local (parameter, `let`, loop variable) may not take the
+    /// name of a function.  Without this refusal `let f: u4 = 3; f(200)` would
+    /// be accepted although the name now means two things.
+    fn reject_function_name_local(&mut self, name: &str, node: &GrammarASTNode) {
+        if self.fns.contains_key(name) {
+            self.error(
+                format!("{E12}: local `{name}` shadows the function `{name}`"),
+                node,
+            );
         }
     }
 
@@ -284,24 +249,18 @@ impl Checker {
         match stmt.rule_name.as_str() {
             "let_stmt" => {
                 let name = first_name(stmt).unwrap_or_else(|| "<unknown>".to_string());
+                self.reject_function_name_local(&name, stmt);
                 let declared = child_nodes(stmt)
                     .into_iter()
                     .find(|node| node.rule_name == "type")
                     .and_then(parse_type)
                     .unwrap_or(NibType::U4);
-                let expr = child_nodes(stmt)
+                if let Some(expr) = child_nodes(stmt)
                     .into_iter()
-                    .find(|node| node.rule_name == "expr");
-                if let Some(expr) = expr {
-                    // The declared type is the context for the RHS (E2).
-                    if let Some(actual) = self.infer_expr(expr, env, Some(&declared)) {
-                        if actual != declared {
-                            self.error(
-                                format!("let `{name}` expects {:?}, got {:?}", declared, actual),
-                                expr,
-                            );
-                        }
-                    }
+                    .find(|node| node.rule_name == "expr")
+                {
+                    // The declared type is the context for the RHS (N1, N7).
+                    self.infer_expr(expr, env, Want::Value(declared.clone(), E02));
                 }
                 env.insert(name, declared);
             }
@@ -312,37 +271,32 @@ impl Checker {
                     .find(|node| node.rule_name == "expr");
                 if let Some(expected) = env.get(&name).cloned() {
                     if let Some(expr) = expr {
-                        if let Some(actual) = self.infer_expr(expr, env, Some(&expected)) {
-                            if actual != expected {
-                                self.error(
-                                    format!(
-                                        "assignment to `{name}` expects {:?}, got {:?}",
-                                        expected, actual
-                                    ),
-                                    expr,
-                                );
-                            }
-                        }
+                        self.infer_expr(expr, env, Want::Value(expected, E02));
                     }
                 } else {
-                    self.error(format!("unknown variable `{name}`"), stmt);
+                    self.error(format!("{E09}: unknown variable `{name}`"), stmt);
                 }
             }
             "return_stmt" => {
                 // The function's declared return type is the context, so
-                // `return 6 * 7` in a `-> u8` fn types the `6 * 7` as u8 (E2).
+                // `return 6 * 7` in a `-> u8` fn types the `6 * 7` as u8.
                 if let Some(expr) = child_nodes(stmt)
                     .into_iter()
                     .find(|node| node.rule_name == "expr")
                 {
-                    self.infer_expr(expr, env, ret_ty);
+                    let want = match ret_ty {
+                        Some(t) => Want::Value(t.clone(), E05),
+                        None => Want::Any,
+                    };
+                    self.infer_expr(expr, env, want);
                 }
             }
             "for_stmt" => {
-                // `for NAME : type in lo .. hi block` — the loop variable's
+                // `for NAME : type in lo .. hi block` -- the loop variable's
                 // declared type is the context for both range bounds and is in
                 // scope for the body.
                 let var = first_name(stmt).unwrap_or_else(|| "<loopvar>".to_string());
+                self.reject_function_name_local(&var, stmt);
                 let var_ty = child_nodes(stmt)
                     .into_iter()
                     .find(|node| node.rule_name == "type")
@@ -352,7 +306,7 @@ impl Checker {
                     .into_iter()
                     .filter(|node| node.rule_name == "expr")
                 {
-                    self.infer_expr(bound, env, Some(&var_ty));
+                    self.infer_expr(bound, env, Want::Value(var_ty.clone(), E02));
                 }
                 let mut body_env = env.clone();
                 body_env.insert(var, var_ty);
@@ -363,138 +317,438 @@ impl Checker {
                     self.check_block(body, &mut body_env, ret_ty);
                 }
             }
-            "if_stmt" => {
+            "if_stmt" | "while_stmt" => {
                 // Recurse into branch blocks so their statements are typed too.
                 for child in child_nodes(stmt) {
                     if child.rule_name == "block" {
                         let mut branch_env = env.clone();
                         self.check_block(child, &mut branch_env, ret_ty);
                     } else if child.rule_name == "expr" {
-                        // The condition is a boolean predicate.
-                        self.infer_expr(child, env, Some(&NibType::Bool));
+                        // The condition is a boolean predicate (E04).
+                        self.infer_expr(child, env, Want::Value(NibType::Bool, E04));
                     }
+                }
+            }
+            "expr_stmt" => {
+                // A bare expression (in practice a call): a void call is fine.
+                if let Some(expr) = child_nodes(stmt)
+                    .into_iter()
+                    .find(|node| node.rule_name == "expr")
+                {
+                    self.infer_expr(expr, env, Want::Statement);
                 }
             }
             _ => {}
         }
     }
 
-    /// Infer the type of an expression node, **bidirectionally**: `expected`
-    /// is the type the surrounding context wants this expression to have (the
-    /// declared type of the `let`/`assign`/`for` binding, or the function's
-    /// return type). LANG-FULL E2 needs this: a bare integer literal has no
-    /// intrinsic width, so `6 * 7` in `fn … -> u8 { return 6 * 7 }` must be
-    /// `u8` (→ wraps at 0xFF, stays 42), **not** `u4` inferred from the
-    /// operands' magnitude (which would wrap `42 & 0xF = 10`). The expected
-    /// type flows *down* through the arithmetic/bitwise levels to the literals,
-    /// which adopt it (when it is a numeric width that fits); only a truly
-    /// unconstrained literal falls back to the magnitude heuristic.
+    // ------------------------------------------------------------------
+    // Expression typing -- NIB00 N1 (sibling typing) and N2-N5 (operators)
+    // ------------------------------------------------------------------
+    //
+    // The rule that matters most is N1: an integer literal has no type of its
+    // own.  A *literal-only* operand (a maximal literal-only subtree, "MLS")
+    // takes the type of its SIBLING operand first, then the type the position
+    // expects, then the default `u8`.  The checker therefore does NOT push the
+    // expected type down into an operator's operands: in `f() + 1 == 2` the
+    // expected type of the whole condition is `bool`, which says nothing about
+    // the `1`; its sibling `f()` (u8) does.  An earlier version pushed the
+    // expected type down and fell back to "<= 15 means u4" for the literal,
+    // which refused valid programs (`U8 vs U4`) and left arithmetic untyped
+    // (so it was never masked).
+    //
+    // `eval` types an expression bottom-up and returns a [`Side`]: either a
+    // concrete type, or a literal-only subtree still waiting for its type.
+    // `combine` applies one operator to two sides; `finish` applies what the
+    // surrounding position expects.
+
     fn infer_expr(
         &mut self,
         node: &GrammarASTNode,
         env: &HashMap<String, NibType>,
-        expected: Option<&NibType>,
+        want: Want,
     ) -> Option<NibType> {
-        let key = node as *const GrammarASTNode as usize;
-        if let Some(existing) = self.types.get(&key) {
-            return Some(existing.clone());
-        }
+        let side = self.eval(node, env);
+        self.finish(node, side, want)
+    }
 
-        let inferred = match node.rule_name.as_str() {
-            "expr" | "or_expr" | "and_expr" | "eq_expr" | "cmp_expr" | "bitwise_expr" => {
-                child_nodes(node)
-                    .first()
-                    .and_then(|child| self.infer_expr(child, env, expected))
+    /// Apply what a position wants to an evaluated expression (N1 steps 1-3).
+    fn finish(&mut self, node: &GrammarASTNode, side: Side, want: Want) -> Option<NibType> {
+        match side {
+            Side::Failed => None,
+            Side::Lit(lit) => {
+                let ty = match want {
+                    Want::Value(NibType::Bool, id) => {
+                        self.error(format!("{id}: a number where a bool is required"), node);
+                        return None;
+                    }
+                    Want::Value(t, _) => t,
+                    // Default rule: a literal-only expression with nothing
+                    // else to go on is a u8.
+                    Want::Any | Want::Statement => NibType::U8,
+                };
+                self.type_lit(&lit, &ty);
+                Some(ty)
             }
-            "unary_expr" => self.infer_unary_expr(node, env, expected),
-            "add_expr" | "shift_expr" | "mul_expr" => {
-                let operands = child_nodes(node);
-                // The expected width flows to BOTH operands (an arithmetic op
-                // preserves width), so `200 + 100 : u8` types each literal u8.
-                let left = operands
-                    .first()
-                    .and_then(|child| self.infer_expr(child, env, expected));
-                let right = operands
-                    .get(1)
-                    .and_then(|child| self.infer_expr(child, env, expected));
-                match (left, right) {
-                    (Some(a), Some(b)) if a == b && is_numeric(&a) => Some(a),
-                    (Some(a), None) => Some(a),
-                    // An arithmetic op preserves width, so one typed operand
-                    // types the whole expression (`1 - a()` as well as
-                    // `a() - 1`); with neither typed, the context's numeric
-                    // width applies.  Leaving the node untyped silently
-                    // dropped the narrow wrap hint in the lowering.
-                    (None, Some(b)) => Some(b),
-                    (None, None) => expected.filter(|ty| is_numeric(ty)).cloned(),
-                    (Some(a), Some(b)) => {
-                        self.error(
-                            format!("binary expression type mismatch: {:?} vs {:?}", a, b),
-                            node,
-                        );
-                        None
+            Side::Typed(NibType::Void) => match want {
+                Want::Statement => None,
+                _ => {
+                    self.error(format!("{E23}: a void call has no value"), node);
+                    None
+                }
+            },
+            Side::Typed(t) => {
+                if let Want::Value(w, id) = want {
+                    if t != w {
+                        self.error(format!("{id}: expected {w:?}, found {t:?}"), node);
+                        return None;
+                    }
+                }
+                Some(t)
+            }
+        }
+    }
+
+    fn record(&mut self, node: &GrammarASTNode, side: &Side) {
+        if let Side::Typed(t) = side {
+            if *t != NibType::Void {
+                self.types.insert(node_key(node), t.clone());
+            }
+        }
+    }
+
+    /// Evaluate an operand: like `eval`, but a void call is E23 here.
+    fn eval_operand<'a>(
+        &mut self,
+        node: &'a GrammarASTNode,
+        env: &HashMap<String, NibType>,
+    ) -> Side<'a> {
+        match self.eval(node, env) {
+            Side::Typed(NibType::Void) => {
+                self.error(format!("{E23}: a void call has no value"), node);
+                Side::Failed
+            }
+            other => other,
+        }
+    }
+
+    fn eval<'a>(&mut self, node: &'a GrammarASTNode, env: &HashMap<String, NibType>) -> Side<'a> {
+        if is_lit(node) {
+            return Side::Lit(Lit {
+                nodes: vec![node],
+                ops: Vec::new(),
+            });
+        }
+        let side = match node.rule_name.as_str() {
+            "or_expr" | "and_expr" | "eq_expr" | "cmp_expr" | "add_expr" | "shift_expr"
+            | "mul_expr" | "bitwise_expr" => self.eval_chain(node, env),
+            "unary_expr" => self.eval_unary(node, env),
+            "primary" => self.eval_primary(node, env),
+            "call_expr" => self.eval_call(node, env),
+            // `expr` and any other single-child wrapper.
+            _ => match child_nodes(node).as_slice() {
+                [only] => self.eval(only, env),
+                _ => {
+                    self.error(
+                        format!("unsupported expression node `{}`", node.rule_name),
+                        node,
+                    );
+                    Side::Failed
+                }
+            },
+        };
+        self.record(node, &side);
+        side
+    }
+
+    /// A left-associative operator chain `x0 op1 x1 op2 x2 ...`.  Each step is
+    /// one binary operator whose left side is everything before it, exactly
+    /// the binary tree the reference checker builds, so chains of ANY length
+    /// are typed operator by operator (never "the first two operands only").
+    fn eval_chain<'a>(
+        &mut self,
+        node: &'a GrammarASTNode,
+        env: &HashMap<String, NibType>,
+    ) -> Side<'a> {
+        let operands = child_nodes(node);
+        let ops: Vec<Option<Op>> = node
+            .children
+            .iter()
+            .filter_map(|c| match c {
+                ASTNodeOrToken::Token(t) => Some(op_of(&t.value, t.effective_type_name())),
+                ASTNodeOrToken::Node(_) => None,
+            })
+            .collect();
+        if operands.len() == 1 && ops.is_empty() {
+            return self.eval(operands[0], env);
+        }
+        if ops.len() + 1 != operands.len() {
+            self.error("malformed operator chain", node);
+            return Side::Failed;
+        }
+        let mut acc = self.eval_operand(operands[0], env);
+        for (i, op) in ops.iter().enumerate() {
+            let rhs = self.eval_operand(operands[i + 1], env);
+            acc = match op {
+                Some(op) => self.combine(node, *op, acc, rhs),
+                None => {
+                    self.error("unknown operator", node);
+                    Side::Failed
+                }
+            };
+        }
+        acc
+    }
+
+    /// One binary operator over two sides (NIB00 N1 sibling rule, id
+    /// precedence: operator domain E03 before operand pair E02).
+    fn combine<'a>(
+        &mut self,
+        node: &'a GrammarASTNode,
+        op: Op,
+        left: Side<'a>,
+        right: Side<'a>,
+    ) -> Side<'a> {
+        if matches!(op, Op::LogAnd | Op::LogOr) {
+            let both_bool = matches!(left, Side::Typed(NibType::Bool))
+                && matches!(right, Side::Typed(NibType::Bool));
+            if matches!(left, Side::Failed) || matches!(right, Side::Failed) {
+                return Side::Failed;
+            }
+            if !both_bool {
+                self.error(format!("{E03}: `&&` and `||` take two bool operands"), node);
+                return Side::Failed;
+            }
+            return Side::Typed(NibType::Bool);
+        }
+        let operand_ty = match (left, right) {
+            (Side::Failed, _) | (_, Side::Failed) => return Side::Failed,
+            (Side::Typed(a), Side::Typed(b)) => {
+                for t in [&a, &b] {
+                    if !in_domain(op, t) {
+                        self.error(format!("{E03}: operator not defined on {t:?}"), node);
+                        return Side::Failed;
+                    }
+                }
+                if a != b {
+                    self.error(format!("{E02}: operands differ: {a:?} and {b:?}"), node);
+                    return Side::Failed;
+                }
+                a
+            }
+            // One literal-only operand takes its sibling's type (N1 rule 1).
+            (Side::Typed(t), Side::Lit(l)) | (Side::Lit(l), Side::Typed(t)) => {
+                if !in_domain(op, &t) {
+                    self.error(format!("{E03}: operator not defined on {t:?}"), node);
+                    return Side::Failed;
+                }
+                if t == NibType::Bool {
+                    self.error(format!("{E02}: a number compared with a bool"), node);
+                    return Side::Failed;
+                }
+                self.type_lit(&l, &t);
+                t
+            }
+            // Two literal-only operands.  Arithmetic of two of them is itself
+            // literal-only (still waiting for a type); only a comparison gets
+            // a result, and then neither side types the other: both default
+            // to u8 (N1 rule 3).
+            (Side::Lit(mut l), Side::Lit(r)) => {
+                if !is_comparison(op) {
+                    l.nodes.extend(r.nodes);
+                    l.ops.extend(r.ops);
+                    l.ops.push((op, node));
+                    return Side::Lit(l);
+                }
+                self.type_lit(&l, &NibType::U8);
+                self.type_lit(&r, &NibType::U8);
+                NibType::U8
+            }
+        };
+        Side::Typed(if is_comparison(op) {
+            NibType::Bool
+        } else {
+            operand_ty
+        })
+    }
+
+    fn eval_unary<'a>(
+        &mut self,
+        node: &'a GrammarASTNode,
+        env: &HashMap<String, NibType>,
+    ) -> Side<'a> {
+        let Some(inner) = child_nodes(node)
+            .into_iter()
+            .find(|child| is_expr_rule(&child.rule_name))
+        else {
+            self.error("empty unary expression", node);
+            return Side::Failed;
+        };
+        match unary_op(node) {
+            Some('!') => {
+                // `!` takes a bool; a number operand is E03 (N5).
+                self.infer_expr(inner, env, Want::Value(NibType::Bool, E03));
+                Side::Typed(NibType::Bool)
+            }
+            Some('~') => match self.eval_operand(inner, env) {
+                Side::Typed(t) if matches!(t, NibType::U4 | NibType::U8) => Side::Typed(t),
+                Side::Typed(_) => {
+                    self.error(format!("{E03}: `~` needs a u4 or u8 operand"), node);
+                    Side::Failed
+                }
+                other => other,
+            },
+            _ => self.eval(inner, env),
+        }
+    }
+
+    fn eval_primary<'a>(
+        &mut self,
+        node: &'a GrammarASTNode,
+        env: &HashMap<String, NibType>,
+    ) -> Side<'a> {
+        for child in &node.children {
+            if let ASTNodeOrToken::Token(t) = child {
+                if t.value == "true" || t.value == "false" {
+                    return Side::Typed(NibType::Bool);
+                }
+            }
+        }
+        // A call is a `call_expr` child.  Type it from the callee's signature,
+        // never by scanning for a NAME token (which would pick up an
+        // *argument's* type).
+        let children = child_nodes(node);
+        if let Some(call) = children.iter().find(|c| c.rule_name == "call_expr") {
+            return self.eval(call, env);
+        }
+        // Parentheses contain an `expr` child.
+        if let Some(inner) = children.iter().find(|c| c.rule_name == "expr") {
+            return self.eval(inner, env);
+        }
+        if let Some(name) = node.children.iter().find_map(|c| match c {
+            ASTNodeOrToken::Token(t) if t.effective_type_name() == "NAME" => Some(t.value.clone()),
+            _ => None,
+        }) {
+            return match env.get(&name) {
+                Some(t) => Side::Typed(t.clone()),
+                None => {
+                    self.error(format!("{E09}: unknown name `{name}`"), node);
+                    Side::Failed
+                }
+            };
+        }
+        if let [only] = children.as_slice() {
+            return self.eval(only, env);
+        }
+        self.error("unsupported primary expression", node);
+        Side::Failed
+    }
+
+    /// A call `NAME ( args )`: the result is the callee's declared return type
+    /// (a void callee gives `Typed(Void)`), the argument count must match
+    /// (E07) and every argument is checked against its parameter type (E08,
+    /// with the parameter type as the literal's expected width, so
+    /// `f(200 + 100)` to a `u8` parameter wraps like any other u8 arithmetic).
+    fn eval_call<'a>(
+        &mut self,
+        node: &'a GrammarASTNode,
+        env: &HashMap<String, NibType>,
+    ) -> Side<'a> {
+        let name = first_name(node).unwrap_or_default();
+        let args: Vec<&GrammarASTNode> = child_nodes(node)
+            .into_iter()
+            .find(|child| child.rule_name == "arg_list")
+            .map(|list| {
+                child_nodes(list)
+                    .into_iter()
+                    .filter(|child| is_expr_rule(&child.rule_name))
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        // `print(x)` is the compiler's one built-in (a void call).
+        if name == "print" && !self.fns.contains_key("print") {
+            for arg in args {
+                self.infer_expr(arg, env, Want::Any);
+            }
+            return Side::Typed(NibType::Void);
+        }
+        let Some((params, ret)) = self.fns.get(&name).cloned() else {
+            self.error(format!("{E10}: unknown function `{name}`"), node);
+            for arg in args {
+                self.infer_expr(arg, env, Want::Any);
+            }
+            return Side::Failed;
+        };
+        if name == "main" {
+            self.error(format!("{E22}: `main` cannot be called"), node);
+            return Side::Failed;
+        }
+        if args.len() != params.len() {
+            self.error(
+                format!(
+                    "{E07}: `{name}` takes {} arguments, got {}",
+                    params.len(),
+                    args.len()
+                ),
+                node,
+            );
+            for arg in args {
+                self.infer_expr(arg, env, Want::Any);
+            }
+            return Side::Failed;
+        }
+        for (arg, param) in args.into_iter().zip(params) {
+            self.infer_expr(arg, env, Want::Value(param, E08));
+        }
+        Side::Typed(ret.unwrap_or(NibType::Void))
+    }
+
+    /// N1 steps 2-3 for a literal-only subtree: give type `t` to every node
+    /// of it, check each operator is defined on `t` (E03) and each literal
+    /// token fits `t` (E01).
+    fn type_lit(&mut self, lit: &Lit, t: &NibType) {
+        for (op, node) in &lit.ops {
+            if !in_domain(*op, t) {
+                self.error(format!("{E03}: operator not defined on {t:?}"), node);
+            }
+        }
+        for node in &lit.nodes {
+            self.type_lit_tree(node, t);
+        }
+    }
+
+    fn type_lit_tree(&mut self, node: &GrammarASTNode, t: &NibType) {
+        self.types.insert(node_key(node), t.clone());
+        if is_chain_rule(&node.rule_name) {
+            for child in &node.children {
+                if let ASTNodeOrToken::Token(tok) = child {
+                    if let Some(op) = op_of(&tok.value, tok.effective_type_name()) {
+                        if !in_domain(op, t) {
+                            self.error(format!("{E03}: operator not defined on {t:?}"), node);
+                        }
                     }
                 }
             }
-            "call_expr" => self.infer_call(node, env),
-            "primary" => {
-                // A call is a `call_expr` child of `primary`: type it from the
-                // callee's signature, never by scanning for a NAME token
-                // (which would pick up an *argument's* type).
-                if let Some(call) = child_nodes(node)
-                    .into_iter()
-                    .find(|child| child.rule_name == "call_expr")
-                {
-                    self.infer_expr(call, env, expected)
-                } else {
-                    // Parentheses contain an `expr` child. Route it through the
-                    // checker rather than the literal-only primary helper so every
-                    // nested expression receives a stable type annotation.
-                    child_nodes(node)
-                        .into_iter()
-                        .find(|child| child.rule_name == "expr")
-                        .and_then(|child| self.infer_expr(child, env, expected))
-                        .or_else(|| infer_primary(node, env, expected))
-                }
-            }
-            "type" => parse_type(node),
-            _ => {
-                let children = child_nodes(node);
-                if children.len() == 1 {
-                    self.infer_expr(children[0], env, expected)
-                } else {
-                    infer_primary(node, env, expected)
-                }
-            }
-        };
-
-        if let Some(ref ty) = inferred {
-            self.types.insert(key, ty.clone());
         }
-        inferred
-    }
-
-    fn infer_unary_expr(
-        &mut self,
-        node: &GrammarASTNode,
-        env: &HashMap<String, NibType>,
-        expected: Option<&NibType>,
-    ) -> Option<NibType> {
-        let inner = child_nodes(node)
-            .into_iter()
-            .find(|child| is_expr_rule(&child.rule_name))?;
-        let op = node.children.iter().find_map(|child| match child {
-            ASTNodeOrToken::Token(token) => Some(token),
-            ASTNodeOrToken::Node(_) => None,
-        });
-
-        match op.map(|token| (token.value.as_str(), token.effective_type_name())) {
-            Some(("!", _)) | Some((_, "BANG")) => {
-                self.infer_expr(inner, env, None);
-                Some(NibType::Bool)
+        for child in &node.children {
+            match child {
+                ASTNodeOrToken::Node(inner) => self.type_lit_tree(inner, t),
+                ASTNodeOrToken::Token(tok) => {
+                    let kind = tok.effective_type_name();
+                    if kind == "INT_LIT" || kind == "HEX_LIT" {
+                        let value = literal_value(&tok.value);
+                        if value > max_of(t) {
+                            self.error(
+                                format!("{E01}: literal {} does not fit {t:?}", tok.value),
+                                node,
+                            );
+                        }
+                    } else if tok.value == "~" && *t == NibType::Bcd {
+                        self.error(format!("{E03}: `~` is not defined on bcd"), node);
+                    }
+                }
             }
-            Some(("~", _)) | Some((_, "TILDE")) => self.infer_expr(inner, env, expected),
-            _ => self.infer_expr(inner, env, expected),
         }
     }
 
@@ -611,68 +865,220 @@ fn parse_type(node: &GrammarASTNode) -> Option<NibType> {
     }
 }
 
-fn infer_primary(
-    node: &GrammarASTNode,
-    env: &HashMap<String, NibType>,
-    expected: Option<&NibType>,
-) -> Option<NibType> {
-    for child in &node.children {
-        match child {
-            ASTNodeOrToken::Token(token) if token.value == "true" || token.value == "false" => {
-                return Some(NibType::Bool);
-            }
-            ASTNodeOrToken::Token(token) if token.effective_type_name() == "INT_LIT" => {
-                let value: i64 = token.value.parse().ok()?;
-                return Some(literal_width(value, expected));
-            }
-            ASTNodeOrToken::Token(token) if token.effective_type_name() == "HEX_LIT" => {
-                let value = i64::from_str_radix(token.value.trim_start_matches("0x"), 16).ok()?;
-                return Some(literal_width(value, expected));
-            }
-            ASTNodeOrToken::Token(token) if token.effective_type_name() == "NAME" => {
-                if let Some(found) = env.get(&token.value) {
-                    return Some(found.clone());
-                }
-            }
-            ASTNodeOrToken::Node(inner) => {
-                if let Some(found) = infer_primary(inner, env, expected) {
-                    return Some(found);
-                }
-            }
-            _ => {}
-        }
-    }
-    None
+// ---------------------------------------------------------------------------
+// Refusal ids (NIB00 section "the refusal catalogue").  Messages begin with the
+// catalogue id so callers and tests can match on it.
+// ---------------------------------------------------------------------------
+const E01: &str = "nib.E01-literal-range";
+const E02: &str = "nib.E02-type-mismatch";
+const E03: &str = "nib.E03-operator-type";
+const E04: &str = "nib.E04-condition-not-bool";
+const E05: &str = "nib.E05-return-type";
+const E07: &str = "nib.E07-arity";
+const E08: &str = "nib.E08-arg-type";
+const E09: &str = "nib.E09-unknown-name";
+const E10: &str = "nib.E10-unknown-function";
+const E12: &str = "nib.E12-duplicate-local";
+const E22: &str = "nib.E22-call-main";
+const E23: &str = "nib.E23-void-value";
+
+/// What a position expects of an expression.
+#[derive(Debug, Clone)]
+enum Want {
+    /// Exactly this type; a mismatch is refused with this id.
+    Value(NibType, &'static str),
+    /// Any value; a literal-only expression defaults to `u8`.
+    Any,
+    /// An expression statement: like `Any`, but a void call is allowed.
+    Statement,
 }
 
-/// The type of an integer literal under bidirectional inference. When the
-/// context supplies an `expected` numeric width that the value fits, the
-/// literal adopts it (so `6` in a `u8` context is `u8`, not `u4`). Otherwise
-/// it falls back to the magnitude heuristic (`≤15 → u4`, else `u8`) — the
-/// behaviour of an unconstrained literal before E2.
-fn literal_width(value: i64, expected: Option<&NibType>) -> NibType {
-    match expected {
-        Some(NibType::U4) if (0..=0xF).contains(&value) => NibType::U4,
-        Some(NibType::U8) if (0..=0xFF).contains(&value) => NibType::U8,
-        Some(NibType::Bcd) if (0..=9).contains(&value) => NibType::Bcd,
-        // No usable context (or the value doesn't fit it — a separate width
-        // check elsewhere reports that): fall back to the magnitude heuristic.
+/// A literal-only subtree (an "MLS") waiting for a type: the operand nodes it
+/// is made of, plus the operators already folded into it (a prefix of a chain
+/// such as the `1 + 2` of `1 + 2 + x`).
+struct Lit<'a> {
+    nodes: Vec<&'a GrammarASTNode>,
+    ops: Vec<(Op, &'a GrammarASTNode)>,
+}
+
+/// One side of a binary operator after evaluation.
+enum Side<'a> {
+    Typed(NibType),
+    Lit(Lit<'a>),
+    /// An error was already reported; stay quiet downstream.
+    Failed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Op {
+    Add,
+    Sub,
+    WrapAdd,
+    SatAdd,
+    Mul,
+    Div,
+    Mod,
+    And,
+    Or,
+    Xor,
+    Shl,
+    Shr,
+    Eq,
+    Ne,
+    Lt,
+    Gt,
+    Le,
+    Ge,
+    LogAnd,
+    LogOr,
+}
+
+fn op_of(value: &str, kind: &str) -> Option<Op> {
+    Some(match (value, kind) {
+        ("+", _) | (_, "PLUS") => Op::Add,
+        ("-", _) | (_, "MINUS") => Op::Sub,
+        ("+%", _) | (_, "WRAP_ADD") => Op::WrapAdd,
+        ("+?", _) | (_, "SAT_ADD") => Op::SatAdd,
+        ("*", _) | (_, "STAR") => Op::Mul,
+        ("/", _) | (_, "SLASH") => Op::Div,
+        ("%", _) | (_, "PERCENT") => Op::Mod,
+        ("&", _) | (_, "AMP") => Op::And,
+        ("|", _) | (_, "PIPE") => Op::Or,
+        ("^", _) | (_, "CARET") => Op::Xor,
+        ("<<", _) | (_, "SHL") => Op::Shl,
+        (">>", _) | (_, "SHR") => Op::Shr,
+        ("==", _) | (_, "EQ_EQ") => Op::Eq,
+        ("!=", _) | (_, "NEQ") => Op::Ne,
+        ("<", _) | (_, "LT") => Op::Lt,
+        (">", _) | (_, "GT") => Op::Gt,
+        ("<=", _) | (_, "LEQ") => Op::Le,
+        (">=", _) | (_, "GEQ") => Op::Ge,
+        ("&&", _) | (_, "LAND") => Op::LogAnd,
+        ("||", _) | (_, "LOR") => Op::LogOr,
+        _ => return None,
+    })
+}
+
+/// The operator domain of N2-N5: may `op` be applied to operands of type `t`?
+fn in_domain(op: Op, t: &NibType) -> bool {
+    match op {
+        Op::Add | Op::SatAdd => *t != NibType::Bool,
+        Op::Sub
+        | Op::WrapAdd
+        | Op::Mul
+        | Op::Div
+        | Op::Mod
+        | Op::And
+        | Op::Or
+        | Op::Xor
+        | Op::Shl
+        | Op::Shr => matches!(t, NibType::U4 | NibType::U8),
+        Op::Eq | Op::Ne => true,
+        Op::Lt | Op::Gt | Op::Le | Op::Ge | Op::LogAnd | Op::LogOr => *t != NibType::Bool,
+    }
+}
+
+fn is_comparison(op: Op) -> bool {
+    matches!(op, Op::Eq | Op::Ne | Op::Lt | Op::Gt | Op::Le | Op::Ge)
+}
+
+fn is_chain_rule(name: &str) -> bool {
+    matches!(
+        name,
+        "or_expr"
+            | "and_expr"
+            | "eq_expr"
+            | "cmp_expr"
+            | "add_expr"
+            | "shift_expr"
+            | "mul_expr"
+            | "bitwise_expr"
+    )
+}
+
+fn node_key(node: &GrammarASTNode) -> usize {
+    node as *const GrammarASTNode as usize
+}
+
+/// The leading `!` / `~` of a `unary_expr`, if any.
+fn unary_op(node: &GrammarASTNode) -> Option<char> {
+    node.children.iter().find_map(|child| match child {
+        ASTNodeOrToken::Token(t) if t.value == "!" || t.effective_type_name() == "BANG" => {
+            Some('!')
+        }
+        ASTNodeOrToken::Token(t) if t.value == "~" || t.effective_type_name() == "TILDE" => {
+            Some('~')
+        }
+        _ => None,
+    })
+}
+
+/// Is `node` literal-only: built from integer literals, `~` and the
+/// arithmetic / bitwise / shift operators alone (N1)?  A comparison, `&&`,
+/// `||`, `!`, a name or a call makes an expression non-literal.
+fn is_lit(node: &GrammarASTNode) -> bool {
+    match node.rule_name.as_str() {
+        "primary" => {
+            let literal_token = node.children.iter().any(|c| match c {
+                ASTNodeOrToken::Token(t) => {
+                    matches!(t.effective_type_name(), "INT_LIT" | "HEX_LIT")
+                }
+                ASTNodeOrToken::Node(_) => false,
+            });
+            if literal_token {
+                return true;
+            }
+            let children = child_nodes(node);
+            match children.as_slice() {
+                [only] if only.rule_name == "expr" => is_lit(only),
+                _ => false,
+            }
+        }
+        "unary_expr" => match unary_op(node) {
+            Some('!') => false,
+            _ => child_nodes(node)
+                .into_iter()
+                .find(|c| is_expr_rule(&c.rule_name))
+                .is_some_and(is_lit),
+        },
+        "call_expr" => false,
+        name if is_chain_rule(name) => {
+            let operands = child_nodes(node);
+            let ops_literal = node.children.iter().all(|c| match c {
+                ASTNodeOrToken::Token(t) => op_of(&t.value, t.effective_type_name())
+                    .is_some_and(|op| !is_comparison(op) && !matches!(op, Op::LogAnd | Op::LogOr)),
+                ASTNodeOrToken::Node(_) => true,
+            });
+            ops_literal && operands.iter().all(|c| is_lit(c))
+        }
         _ => {
-            if value <= 15 {
-                NibType::U4
-            } else {
-                NibType::U8
-            }
+            let children = child_nodes(node);
+            matches!(children.as_slice(), [only] if is_lit(only))
         }
     }
 }
 
-fn is_value_type(ty: &NibType) -> bool {
-    !matches!(ty, NibType::Void)
+/// The value of an integer literal token, saturating (a literal too large for
+/// every type is E01 whatever its exact size).
+fn literal_value(text: &str) -> u64 {
+    let digits: String = text.chars().filter(|c| *c != '_').collect();
+    let parsed = match digits
+        .strip_prefix("0x")
+        .or_else(|| digits.strip_prefix("0X"))
+    {
+        Some(hex) => u64::from_str_radix(hex, 16),
+        None => digits.parse::<u64>(),
+    };
+    parsed.unwrap_or(u64::MAX)
 }
 
-fn is_numeric(ty: &NibType) -> bool {
-    matches!(ty, NibType::U4 | NibType::U8 | NibType::Bcd)
+fn max_of(t: &NibType) -> u64 {
+    match t {
+        NibType::U4 => 15,
+        NibType::U8 => 255,
+        NibType::Bcd => 9,
+        NibType::Bool | NibType::Void => 1,
+    }
 }
 
 #[cfg(test)]
@@ -709,7 +1115,7 @@ mod tests {
             result
                 .errors
                 .iter()
-                .any(|err| err.message.contains("static `small` expects")),
+                .any(|err| err.message.contains("nib.E01-literal-range")),
             "expected static width error, got {:?}",
             result.errors
         );
@@ -729,7 +1135,7 @@ mod tests {
             result
                 .errors
                 .iter()
-                .any(|err| err.message.contains("const `small` expects")),
+                .any(|err| err.message.contains("nib.E01-literal-range")),
             "expected const width error, got {:?}",
             result.errors
         );
@@ -764,5 +1170,234 @@ mod tests {
     fn check_source_accepts_parenthesized_shift_chains() {
         let result = check_source("fn main() -> u8 { return (1 << 6) >> 1; }");
         assert!(result.ok, "expected success, got {:?}", result.errors);
+    }
+
+    // -- helpers -----------------------------------------------------------
+
+    /// Assert the checker refuses `src` and that the FIRST diagnostic carries
+    /// the NIB00 catalogue id the reference interpreter gives.
+    fn assert_refused(src: &str, id: &str) {
+        let result = check_source(src);
+        assert!(!result.ok, "expected {id} for {src}, but it was accepted");
+        assert!(
+            result
+                .errors
+                .first()
+                .is_some_and(|e| e.message.contains(id)),
+            "expected {id} for {src}, got {:?}",
+            result.errors
+        );
+    }
+
+    fn assert_accepted(src: &str) {
+        let result = check_source(src);
+        assert!(result.ok, "{src}: {:?}", result.errors);
+    }
+
+    // -- finding: literals take their sibling's type (NIB00 N1) -------------
+
+    #[test]
+    fn a_literal_takes_its_sibling_type_under_a_comparison() {
+        let f = "fn f() -> u8 { return 1; } ";
+        for body in [
+            "if f() + 1 == 2 { return 1; } return 0;",
+            "if 1 + f() == 2 { return 1; } return 0;",
+            "if f() << 1 == 2 { return 1; } return 0;",
+            "let b: bool = f() == 1; if b { return 1; } return 0;",
+            "let b: bool = f() + 200 == 201; if b { return 1; } return 0;",
+            "let x: u8 = 144; if x == f() + f() { return 1; } return 0;",
+            "if 4 == f() + 10 { return 1; } return 0;",
+            "let x: u4 = 0; if x == 15 + 1 { return 1; } return 0;", // #21503
+            "let x: u8 = 15; if x < ~0 { return 1; } return 0;",     // #21504
+        ] {
+            // (the u4 / ~0 programs do not call `f`; it is simply unused)
+            assert_accepted(&format!("{f}fn main() -> u8 {{ {body} }}"));
+        }
+        assert_accepted("fn t() -> bool { return 1 < 2; } fn main() -> u8 { return 0; }");
+    }
+
+    #[test]
+    fn a_comparison_has_type_bool() {
+        assert_accepted("fn main() { let a: u8 = 1; let b: bool = a == 1; }");
+        // `let r: u4 = x == y` is E02: the comparison is a bool, not its operand type.
+        assert_refused(
+            "fn main() { let x: u4 = 0; let y: u4 = 0; let r: u4 = x == y; }",
+            "nib.E02-type-mismatch",
+        );
+        assert_refused(
+            "fn main() -> u8 { let a: u8 = 1; return a == 1; }",
+            "nib.E05-return-type",
+        );
+    }
+
+    #[test]
+    fn operator_chains_of_any_length_are_typed_step_by_step() {
+        // #21519: `a + b + c` used to look at the first two operands only.
+        assert_accepted(
+            "fn main() { let a: u8 = 1; let b: u8 = 2; let c: u8 = 3; let d: u8 = 4; let r: u8 = a + b + c + d; }",
+        );
+        // A later operand of the wrong type is now seen.
+        assert_refused(
+            "fn main() { let a: u8 = 1; let b: u8 = 2; let c: u4 = 3; let r: u8 = a + b + c; }",
+            "nib.E02-type-mismatch",
+        );
+        assert_accepted("fn main() { let a: u8 = 5; let r: u8 = 1 - 2 + a; }");
+        // && / || / bitwise chains check every operand.
+        assert_refused(
+            "fn main() { let a: bool = true; let r: bool = a && a && 1; }",
+            "nib.E03-operator-type",
+        );
+    }
+
+    #[test]
+    fn two_literal_operands_of_a_comparison_default_to_u8() {
+        // N1 rule 3: neither literal types the other, both are u8.
+        assert_accepted("fn main() { let b: bool = 200 == 200; }");
+        assert_refused("fn main() { let a: u4 = 16; }", "nib.E01-literal-range");
+    }
+
+    #[test]
+    fn literal_range_and_operator_domains_are_refused() {
+        assert_refused(
+            "fn main() { let x: u4 = 0; if x == 16 { } }",
+            "nib.E01-literal-range",
+        );
+        assert_refused(
+            "fn main() { let a: bcd = 5; let b: bcd = a - 1; }",
+            "nib.E03-operator-type",
+        );
+        assert_refused("fn main() { let b: bcd = ~0; }", "nib.E03-operator-type");
+        assert_refused(
+            "fn main() { let t: bool = true; let u: u8 = t + 1; }",
+            "nib.E03-operator-type",
+        );
+        assert_refused(
+            "fn main() { let t: bool = true; if t == 1 { } }",
+            "nib.E02-type-mismatch",
+        );
+        assert_refused("fn main() { if 1 + 1 { } }", "nib.E04-condition-not-bool");
+        assert_refused(
+            "fn f() -> bool { return 1; } fn main() {}",
+            "nib.E05-return-type",
+        );
+    }
+
+    // -- finding 5: E12, a local that shadows a function --------------------
+
+    #[test]
+    fn a_local_may_not_shadow_a_function_name() {
+        let f = "fn f(n: u8) -> u8 { return n; } ";
+        assert_refused(
+            &format!("{f}fn main() -> u8 {{ let f: u4 = 3; return f(200) + 100; }}"),
+            "nib.E12-duplicate-local",
+        );
+        assert_refused(
+            &format!("{f}fn g(f: u8) -> u8 {{ return f; }} fn main() -> u8 {{ return 0; }}"),
+            "nib.E12-duplicate-local",
+        );
+        assert_refused(
+            &format!("{f}fn main() -> u8 {{ for f: u8 in 0..3 {{ }} return 0; }}"),
+            "nib.E12-duplicate-local",
+        );
+    }
+
+    // -- finding 6: calls (E07, E08, E10, E22, E23) --------------------------
+
+    #[test]
+    fn a_call_with_the_wrong_number_of_arguments_is_refused() {
+        let f = "fn f(n: u8) -> u8 { return n; } ";
+        assert_refused(
+            &format!("{f}fn main() -> u8 {{ return f(1, 2); }}"),
+            "nib.E07-arity",
+        );
+        assert_refused(
+            &format!("{f}fn main() -> u8 {{ return f(); }}"),
+            "nib.E07-arity",
+        );
+        assert_accepted(&format!("{f}fn main() -> u8 {{ return f(1); }}"));
+    }
+
+    #[test]
+    fn a_call_argument_must_have_the_parameter_type() {
+        assert_refused(
+            "fn f(n: bool) -> u8 { return 1; } fn main() -> u8 { return f(1 + 1); }",
+            "nib.E08-arg-type",
+        );
+        assert_refused(
+            "fn f(n: u4) -> u8 { return 1; } fn main() -> u8 { let x: u8 = 3; return f(x); }",
+            "nib.E08-arg-type",
+        );
+        // A literal argument takes the parameter type, so range is E01.
+        assert_refused(
+            "fn f(n: u4) -> u8 { return 1; } fn main() -> u8 { return f(300); }",
+            "nib.E01-literal-range",
+        );
+        assert_accepted("fn f(n: u8) -> u8 { return n; } fn main() -> u8 { return f(3 - 5); }");
+    }
+
+    #[test]
+    fn an_unknown_callee_is_refused() {
+        assert_refused(
+            "fn main() -> u8 { return g(1); }",
+            "nib.E10-unknown-function",
+        );
+        assert_refused(
+            "const K: u8 = 1; fn main() -> u8 { return K(1); }",
+            "nib.E10-unknown-function",
+        );
+    }
+
+    #[test]
+    fn main_cannot_be_called() {
+        assert_refused("fn main() -> u8 { return main(); }", "nib.E22-call-main");
+    }
+
+    #[test]
+    fn a_void_call_has_no_value() {
+        assert_refused(
+            "fn v() { } fn main() -> u8 { return v() + 1; }",
+            "nib.E23-void-value",
+        );
+        assert_refused(
+            "fn v() { } fn main() -> u8 { let x: u8 = v(); return x; }",
+            "nib.E23-void-value",
+        );
+        // As a statement a void call is fine.
+        assert_accepted("fn v() { } fn main() -> u8 { v(); return 0; }");
+    }
+
+    #[test]
+    fn recorded_types_include_calls_and_comparison_chains() {
+        let result = check_source(
+            "fn f() -> u8 { return 1; } fn main() -> u8 { if f() + 1 == 2 { return 1; } return 0; }",
+        );
+        assert!(result.ok, "{:?}", result.errors);
+        // Every `add_expr` with an operator is a u8; the `eq_expr` is a bool.
+        fn walk(
+            n: &GrammarASTNode,
+            types: &HashMap<usize, NibType>,
+            out: &mut Vec<(String, NibType)>,
+        ) {
+            if matches!(n.rule_name.as_str(), "add_expr" | "eq_expr")
+                && n.children
+                    .iter()
+                    .any(|c| matches!(c, ASTNodeOrToken::Token(_)))
+            {
+                out.push((n.rule_name.clone(), types[&node_key(n)].clone()));
+            }
+            for c in child_nodes(n) {
+                walk(c, types, out);
+            }
+        }
+        let mut found = Vec::new();
+        walk(&result.typed_ast.root, &result.typed_ast.types, &mut found);
+        assert!(
+            found.contains(&("add_expr".to_string(), NibType::U8)),
+            "{found:?}"
+        );
+        assert!(
+            found.contains(&("eq_expr".to_string(), NibType::Bool)),
+            "{found:?}"
+        );
     }
 }

@@ -2,6 +2,33 @@
 
 ## Unreleased
 
+- Rewrite expression typing to follow NIB00 N1 and N2-N5 (checked against the
+  `nib-semantics` reference checker, not depended on): a literal-only operand
+  takes its SIBLING's type first, then the position's expected type, then the
+  default `u8`; the expected type is no longer pushed into an operator's
+  operands.  Fixes valid programs refused as "U8 vs U4" (`if f() + 1 == 2`,
+  `1 + f() == 2`, `f() << 1 == 2`, `let b: bool = f() + 200 == 201`), #21503
+  (`x == 15 + 1` beside a u4) and #21504 (`x < ~0` beside a u8), and the
+  #21502 shapes where the call is the right operand (`x == f() + f()`,
+  `4 == f() + 10`, `f() +? 10`).  Every operand of a chain of any length is
+  typed (#21519), a comparison has type `bool`, and `while` bodies and
+  expression statements are now checked too.
+- Calls: arity (E07), argument type (E08), unknown callee (E10), `main()`
+  (E22) and a void call used as a value (E23) are refused with the catalogue
+  id at the start of the message (`nib.E07-arity: ...`).  `print` stays the
+  compiler's one built-in.
+- A local (parameter, `let`, `for` variable) that shadows a function name is
+  `nib.E12-duplicate-local`.
+- New refusals follow from the stricter typing: literal range `nib.E01`,
+  operator domains `nib.E03` (`-`, `+%`, bit operators and shifts on `bcd`;
+  arithmetic on `bool`), `if`/`while` condition `nib.E04`, `return` type
+  `nib.E05`, unknown name `nib.E09`.  Programs that relied on the old laxness
+  (`let r: u4 = x == y`, `+%` on `bcd`, a `bool` returned from a `-> u8`
+  function) were invalid per NIB00 and their tests were corrected.
+- Remaining divergences from the reference checker: `while`, `*`, `/`, `%`
+  are accepted (E25); a `return <value>` in a void function is not refused
+  (E05); a `for` variable of type `bool` (E19), E15/E16 call-graph limits,
+  E24 initialiser checks and `main` signature checks (E20/E21) are not done.
 - Fix #21502: a call expression had no type, so `a() - b()` (and any
   arithmetic with a call operand) was left untyped and the lowering fell back
   to the unmasked `i64` hint; a u8 subtraction going below zero gave -10 instead

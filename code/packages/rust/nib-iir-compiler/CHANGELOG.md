@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Tests for the stricter type checker: `sibling_typing_gives_every_narrow_op_its_width_hint`
+  and `saturating_add_of_a_call_result_clamps_at_the_type_maximum` pin the
+  width hint on `f() + 1 == 2`, a call on the right of a comparison, `x == 15 + 1`
+  (#21503) and chains (#21519).  `parenthesised_operands_in_every_operator_position_use_both_variables`
+  now returns `bool` from the comparison cases (a comparison is a `bool`;
+  `-> u8` was `nib.E05-return-type`).  No `*` or `/` in new tests (NIB00 E25).
 - Pin the narrow-width wrap contract (#21502, #21512): unit tests assert every
   narrow `add`/`sub`/`mul`/`shl` carries its `u8`/`u4` hint, including
   arithmetic over call results.  `tests/jit_e2e.rs` gains a test that compiles

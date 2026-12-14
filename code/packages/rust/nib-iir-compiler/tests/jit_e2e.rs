@@ -167,7 +167,7 @@ fn compiled_jit_wraps_narrow_arithmetic_and_shifts() {
         // u4 arithmetic wraps at 16, not 256.
         ("fn main() -> u4 { let r: u4 = 3 - 5; return r; }", 14),
         ("fn main() -> u4 { let r: u4 = 15 + 3; return r; }", 2),
-        ("fn main() -> u4 { let r: u4 = 9 * 3; return r; }", 11),
+        ("fn main() -> u4 { let r: u4 = 12 +% 9; return r; }", 5),
         // (The #21502 call-result subtraction cannot be compiled by the generic
         // JIT -- calls and module statics are interpreter-tier -- so it is covered
         // by the lowering unit tests and the lang_matrix rows instead.)

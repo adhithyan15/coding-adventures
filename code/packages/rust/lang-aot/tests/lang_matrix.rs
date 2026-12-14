@@ -1549,7 +1549,7 @@ const PROGRAMS: &[Prog] = &[
     Prog {
         lang: Language::Nib,
         ext: "nib",
-        src: "fn main() -> u8 { let a: u8 = 7; let b: u8 = 3; return a == (b + 4); }",
+        src: "fn main() -> u8 { let a: u8 = 7; let b: u8 = 3; if a == (b + 4) { return 1; } return 0; }",
         expect: Expect::Exit(1),
         backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
         release: None,
@@ -1908,61 +1908,62 @@ const PROGRAMS: &[Prog] = &[
         release: None,
         case: None,
     },
-    // Nib — #21502 again, but through a division so the 8-bit exit status cannot hide
-    // the bug: 246 / 2 = 123, whereas the unwrapped -10 / 2 = -5 exits as 251.
+    // Nib — #21502 again, compared at full width so the 8-bit exit status cannot hide it:
+    // the unwrapped -10 is not 246.
     Prog {
         lang: Language::Nib,
         ext: "nib",
-        src: "static s: u8 = 0; fn a() -> u8 { s = s + 1; return s; } fn b() -> u8 { s = s + 10; return s; } fn main() -> u8 { return (a() - b()) / 2; }",
-        expect: Expect::Exit(123),
+        src: "static s: u8 = 0; fn a() -> u8 { s = s + 1; return s; } fn b() -> u8 { s = s + 10; return s; } fn main() -> u8 { if a() - b() == 246 { return 7; } return 9; }",
+        expect: Expect::Exit(7),
         backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
         release: None,
         case: None,
     },
-    // Nib — #21512 -- `A +% B` of two u8 consts is 300 mod 256 = 44. The compiled JIT's
-    // constant folder used full i64 arithmetic and produced 300; halving gives 22
-    // (the unwrapped value would exit as 150).
+    // Nib — Narrow wrap rows (#21512 shapes). These run through the interpreter on the Jit
+    // column (`run_jit` uses `execute_with_jit`, #21482), so they make no claim about
+    // compiled JIT code; that is `nib-iir-compiler/tests/jit_e2e.rs` and the optimizer
+    // unit test. `A +% B` is 300 mod 256 = 44, compared at full width.
     Prog {
         lang: Language::Nib,
         ext: "nib",
-        src: "const A: u8 = 200; const B: u8 = 100; fn main() -> u8 { return (A +% B) / 2; }",
-        expect: Expect::Exit(22),
+        src: "const A: u8 = 200; const B: u8 = 100; fn main() -> u8 { if A +% B == 44 { return 7; } return 9; }",
+        expect: Expect::Exit(7),
         backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
         release: None,
         case: None,
     },
-    // Nib — #21512 -- plain `+` wraps exactly like `+%` on a narrow type.
+    // Nib — plain `+` wraps exactly like `+%` on a narrow type.
     Prog {
         lang: Language::Nib,
         ext: "nib",
-        src: "const A: u8 = 200; const B: u8 = 100; fn main() -> u8 { return (A + B) / 2; }",
-        expect: Expect::Exit(22),
+        src: "const A: u8 = 200; const B: u8 = 100; fn main() -> u8 { if A + B == 44 { return 7; } return 9; }",
+        expect: Expect::Exit(7),
         backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
         release: None,
         case: None,
     },
-    // Nib — #21512 -- `0 - 1` in a u8 is 255; halved it is 127 (unwrapped: -1 / 2 = 0).
+    // Nib — `0 - 1` bound to a u8 is 255.
     Prog {
         lang: Language::Nib,
         ext: "nib",
-        src: "fn main() -> u8 { return (0 - 1) / 2; }",
-        expect: Expect::Exit(127),
+        src: "fn main() -> u8 { let r: u8 = 0 - 1; if r == 255 { return 7; } return 9; }",
+        expect: Expect::Exit(7),
         backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
         release: None,
         case: None,
     },
-    // Nib — #21512 -- `3 - 5` bound to a u8 is 254; halved it is 127 (unwrapped -2 / 2 = -1).
+    // Nib — `3 - 5` bound to a u8 is 254.
     Prog {
         lang: Language::Nib,
         ext: "nib",
-        src: "fn main() -> u8 { let r: u8 = 3 - 5; return r / 2; }",
-        expect: Expect::Exit(127),
+        src: "fn main() -> u8 { let r: u8 = 3 - 5; if r == 254 { return 7; } return 9; }",
+        expect: Expect::Exit(7),
         backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
         release: None,
         case: None,
     },
-    // Nib — #21512 -- `1 << 8` in a u8 shifts the bit out entirely, so `r == 0`. The
-    // 8-bit exit status could not tell 256 from 0, so branch on the value instead.
+    // Nib — `1 << 8` in a u8 shifts the bit out entirely, so `r == 0`. Six columns:
+    // LLVM and native AOT do not lower `shl`.
     Prog {
         lang: Language::Nib,
         ext: "nib",
@@ -1972,12 +1973,174 @@ const PROGRAMS: &[Prog] = &[
         release: None,
         case: None,
     },
-    // Nib — #21512 -- u4 wraps at 16, not 256: `3 - 5` is 14 and `15 + 3` is 2.
+    // Nib — u4 wraps at 16, not 256: `3 - 5` is 14 and `15 + 3` is 2.
     Prog {
         lang: Language::Nib,
         ext: "nib",
-        src: "fn main() -> u4 { let r: u4 = 3 - 5; let q: u4 = 15 + 3; return r - q; }",
-        expect: Expect::Exit(12),
+        src: "fn main() -> u8 { let r: u4 = 3 - 5; let q: u4 = 15 + 3; if r - q == 12 { return 7; } return 9; }",
+        expect: Expect::Exit(7),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — literals take their sibling's type (NIB00 N1): `f() + 1 == 2` with `f` a u8
+    // is valid, and so are the mirrored and shifted forms. The checker used to push
+    // the `bool` expectation into the arithmetic and refuse them ("U8 vs U4").
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn f() -> u8 { return 1; } fn main() -> u8 { if f() + 1 == 2 { return 1; } return 0; }",
+        expect: Expect::Exit(1),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — literal on the left: `1 + f() == 2`.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn f() -> u8 { return 1; } fn main() -> u8 { if 1 + f() == 2 { return 1; } return 0; }",
+        expect: Expect::Exit(1),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — a shift of a call result under a comparison: `f() << 1 == 2`. Six columns (`shl`).
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn f() -> u8 { return 1; } fn main() -> u8 { if f() << 1 == 2 { return 1; } return 0; }",
+        expect: Expect::Exit(1),
+        backends: &[Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — a comparison bound to a `bool` let.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn f() -> u8 { return 1; } fn main() -> u8 { let b: bool = f() == 1; if b { return 1; } return 0; }",
+        expect: Expect::Exit(1),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — a literal beyond u4 range under a comparison binds to its u8 sibling.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn f() -> u8 { return 1; } fn main() -> u8 { let b: bool = f() + 200 == 201; if b { return 1; } return 0; }",
+        expect: Expect::Exit(1),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — #21502, call on the right: 200 + 200 = 400 wraps to 144 in a u8.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn f() -> u8 { return 200; } fn main() -> u8 { let x: u8 = 144; if x == f() + f() { return 1; } return 0; }",
+        expect: Expect::Exit(1),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — same in u4: 9 + 9 = 18 wraps to 2.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn f() -> u4 { return 9; } fn main() -> u8 { let x: u4 = 2; if x == f() + f() { return 1; } return 0; }",
+        expect: Expect::Exit(1),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — call under a literal comparison: 250 + 10 = 260 wraps to 4.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn f() -> u8 { return 250; } fn main() -> u8 { if 4 == f() + 10 { return 1; } return 0; }",
+        expect: Expect::Exit(1),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — saturating add of a call result clamps at 255.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn f() -> u8 { return 250; } fn main() -> u8 { let r: u8 = f() +? 10; if r == 255 { return 1; } return 0; }",
+        expect: Expect::Exit(1),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — saturating add of a u4 call result clamps at 15.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn f() -> u4 { return 9; } fn main() -> u8 { let r: u4 = f() +? 10; if r == 15 { return 1; } return 0; }",
+        expect: Expect::Exit(1),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — #21503 -- `15 + 1` beside a u4 variable is a u4 sum, 0.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn main() -> u8 { let x: u4 = 0; if x == 15 + 1 { return 1; } return 0; }",
+        expect: Expect::Exit(1),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — #21504 -- `~0` beside a u8 variable is 255.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn main() -> u8 { let x: u8 = 15; if x < ~0 { return 1; } return 0; }",
+        expect: Expect::Exit(1),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — #21519 -- a three-operand chain wraps at every step: 200 + 100 + 100 = 400 = 144.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn main() -> u8 { let a: u8 = 200; let b: u8 = 100; let c: u8 = 100; let r: u8 = a + b + c; if r == 144 { return 1; } return 0; }",
+        expect: Expect::Exit(1),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — #21519 -- a literal prefix takes the variable's type: 1 - 2 + 5 = 4 in a u8.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn main() -> u8 { let a: u8 = 5; let r: u8 = 1 - 2 + a; if r == 4 { return 1; } return 0; }",
+        expect: Expect::Exit(1),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — #21519 -- u4 chain: 9 + 9 + 9 = 27 = 11.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn main() -> u8 { let a: u4 = 9; let b: u4 = 9; let c: u4 = 9; let r: u4 = a + b + c; if r == 11 { return 1; } return 0; }",
+        expect: Expect::Exit(1),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — arithmetic inside a call argument takes the parameter type: 3 - 5 = 254.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn g(n: u8) -> u8 { return n; } fn main() -> u8 { if g(3 - 5) == 254 { return 7; } return 9; }",
+        expect: Expect::Exit(7),
         backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
         release: None,
         case: None,
@@ -16915,7 +17078,7 @@ fn feature_coverage_doc_counts_match_programs_source() {
         (Language::Twig, 79, 511),
         // Nib: 26 original rows plus #21472/#21474's eleven parenthesised
         // sub-expression and for-loop-variable rows, all eight columns.
-        (Language::Nib, 45, 358),
+        (Language::Nib, 61, 484),
         (Language::Brainfuck, 6, 48),
         (Language::DartmouthBasic, 52, 416),
         (Language::Oct, 12, 96),
@@ -30494,7 +30657,7 @@ fn portable_text_stdout_nib_beam_corpus() {
         assert_cell(Beam, program, result);
         executed += 1;
     }
-    assert_eq!(executed, 45);
+    assert_eq!(executed, 61);
     eprintln!("Nib BEAM corpus: {executed} programs executed");
 }
 

@@ -2148,8 +2148,8 @@ mod tests {
                 "u4",
             ),
             (
-                "fn main() -> u4 { let r: u4 = 9 * 3; return r; }",
-                "mul",
+                "fn main() -> u4 { let r: u4 = 12 +% 9; return r; }",
+                "add",
                 "u4",
             ),
             (
@@ -2205,6 +2205,80 @@ mod tests {
             arith_hints(src, "main"),
             vec![("sub".to_string(), "u8".to_string())]
         );
+    }
+
+    #[test]
+    fn sibling_typing_gives_every_narrow_op_its_width_hint() {
+        // NIB00 N1: a literal takes its SIBLING's type first.  Each program
+        // below is valid per the reference checker; the (op, hint) list is the
+        // arithmetic the lowering must mask.
+        let f = "fn f() -> u8 { return 1; } ";
+        for (src, want) in [
+            // The comparison is `bool`, but the addition under it is a u8 add.
+            (format!("{f}fn main() -> u8 {{ if f() + 1 == 2 {{ return 1; }} return 0; }}"), vec![("add", "u8")]),
+            (format!("{f}fn main() -> u8 {{ if 1 + f() == 2 {{ return 1; }} return 0; }}"), vec![("add", "u8")]),
+            (format!("{f}fn main() -> u8 {{ if f() << 1 == 2 {{ return 1; }} return 0; }}"), vec![("shl", "u8")]),
+            (format!("{f}fn main() -> u8 {{ let b: bool = f() + 200 == 201; if b {{ return 1; }} return 0; }}"), vec![("add", "u8")]),
+            // A call on the RIGHT of a comparison (finding: only the first
+            // operand used to be typed).
+            (
+                "fn f() -> u8 { return 200; } fn main() -> u8 { let x: u8 = 144; if x == f() + f() { return 1; } return 0; }".to_string(),
+                vec![("add", "u8")],
+            ),
+            (
+                "fn f() -> u4 { return 9; } fn main() -> u8 { let x: u4 = 2; if x == f() + f() { return 1; } return 0; }".to_string(),
+                vec![("add", "u4")],
+            ),
+            (
+                "fn f() -> u8 { return 250; } fn main() -> u8 { if 4 == f() + 10 { return 1; } return 0; }".to_string(),
+                vec![("add", "u8")],
+            ),
+            // #21503: `15 + 1` beside a u4 variable is a u4 sum.
+            (
+                "fn main() -> u8 { let x: u4 = 0; if x == 15 + 1 { return 1; } return 0; }".to_string(),
+                vec![("add", "u4")],
+            ),
+            // #21519: every step of a chain, not the first two operands.
+            (
+                "fn main() -> u8 { let a: u8 = 1; let b: u8 = 2; let c: u8 = 3; let d: u8 = 4; let r: u8 = a + b - c + d; return r; }".to_string(),
+                vec![("add", "u8"), ("sub", "u8"), ("add", "u8")],
+            ),
+            (
+                "fn main() -> u8 { let a: u8 = 5; let r: u8 = 1 - 2 + a; return r; }".to_string(),
+                vec![("sub", "u8"), ("add", "u8")],
+            ),
+        ] {
+            let want: Vec<(String, String)> = want
+                .into_iter()
+                .map(|(o, h)| (o.to_string(), h.to_string()))
+                .collect();
+            assert_eq!(arith_hints(&src, "main"), want, "{src}");
+        }
+    }
+
+    #[test]
+    fn saturating_add_of_a_call_result_clamps_at_the_type_maximum() {
+        // `+?` reads the node's type for its MAX; an untyped call operand used
+        // to leave it at the u8 default even for a u4.
+        for (src, max) in [
+            (
+                "fn f() -> u4 { return 9; } fn main() -> u8 { let r: u4 = f() +? 10; return 0; }",
+                15,
+            ),
+            (
+                "fn f() -> u8 { return 250; } fn main() -> u8 { let r: u8 = f() +? 10; return 0; }",
+                255,
+            ),
+        ] {
+            let m = compile_source(src, "test").expect("ok");
+            let main = m.functions.iter().find(|f| f.name == "main").unwrap();
+            assert!(
+                main.instructions
+                    .iter()
+                    .any(|i| i.op == "const" && i.srcs == vec![Operand::Int(max)]),
+                "{src}: no clamp constant {max}"
+            );
+        }
     }
 
     #[test]
@@ -2848,15 +2922,17 @@ mod tests {
         // (source, op that must appear, variables the whole program must read
         // through that op).
         let cases = [
-            ("(a + b) & c", "and"),
-            ("a + (b & c)", "and"),
-            ("a == (b + 4)", "cmp_eq"),
-            ("~(a & b)", "and"),
-            ("!(a == b)", "cmp_eq"),
+            ("(a + b) & c", "and", "u8"),
+            ("a + (b & c)", "and", "u8"),
+            // A comparison is a `bool`: returning one from a `-> u8` function is
+            // `nib.E05-return-type`, so these functions return `bool`.
+            ("a == (b + 4)", "cmp_eq", "bool"),
+            ("~(a & b)", "and", "u8"),
+            ("!(a == b)", "cmp_eq", "bool"),
         ];
-        for (expr, op) in cases {
+        for (expr, op, ret) in cases {
             let src = format!(
-                "fn main() -> u8 {{ let a: u8 = 6; let b: u8 = 3; let c: u8 = 2; return {expr}; }}"
+                "fn main() -> {ret} {{ let a: u8 = 6; let b: u8 = 3; let c: u8 = 2; return {expr}; }}"
             );
             let m = compile_source(&src, "test").unwrap_or_else(|e| panic!("{expr}: {e:?}"));
             let ins = &m.functions[0].instructions;
