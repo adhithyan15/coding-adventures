@@ -550,6 +550,8 @@ reusable.
 
 ### 6.1 The goal
 
+The Nib-on-Ingot-4 instance of this section (the narrow-width frontend mode, `ingot-legalize` v0, the module emitter in `intel4004-backend`, the `ingot4-backend` image gate, and the statics decision) is specified in [ING02](ING02-nib-iir-ingot4.md). The other historical backends (Nib subset matrix, priority order, slices H0-H13) are in [ING03](ING03-nib-on-historical-backends.md).
+
 Every Ingot chip gets an **IIR backend**, so that a program in *any* language
 that compiles to IIR (Route B, LANG106) can be compiled for *any* Ingot chip
 that can host it, and is refused with a precise diagnostic when it cannot. No

@@ -17,12 +17,12 @@ use coding_adventures_warrant_grammar::binding::{
     EMBEDDINGS, MAX_PANIC_TEMPLATES,
 };
 use coding_adventures_warrant_grammar::checker::{
-    check_warrant, CheckedWarrantModule, CheckerErrorKind, DiagnosticCode,
+    check_hardware, check_warrant, CheckedWarrantModule, CheckerErrorKind, DiagnosticCode,
 };
 use coding_adventures_warrant_grammar::layout::{capture_layout, LayoutLimits};
 use coding_adventures_warrant_grammar::parser::{
-    parse_document, Declaration, OpDecl, Parameter, ParserErrorKind, ParserLimits, Profile,
-    TypeExpr, Version, WarrantFile,
+    parse_document, parse_hardware_document, Declaration, OpDecl, Parameter, ParserErrorKind,
+    ParserLimits, Profile, TypeExpr, Version, WarrantFile,
 };
 use coding_adventures_warrant_grammar::source::{SourceDocument, SourceLimits};
 
@@ -117,9 +117,22 @@ fn every_binding_case_has_its_authored_outcome() {
         let model_doc =
             SourceDocument::admit(model_src.as_bytes(), SourceLimits::default()).unwrap();
         let model_layout = capture_layout(&model_doc, LayoutLimits::default()).unwrap();
-        let model_file =
-            parse_document(&model_layout, &model_doc, ParserLimits::default()).unwrap();
-        let model_checked = check_warrant(&model_file).expect("model document checks");
+        // `# model-profile: hardware` (VER04w slice 2): the model module is a
+        // `profile hardware` document, so it is loaded through the explicit
+        // hardware entry points; the ordinary ones refuse it with W0809.
+        let hardware_model = text
+            .lines()
+            .any(|l| l.trim() == "# model-profile: hardware");
+        let (model_file, model_checked) = if hardware_model {
+            let f = parse_hardware_document(&model_layout, &model_doc, ParserLimits::default())
+                .unwrap();
+            let c = check_hardware(&f).expect("hardware model document checks");
+            (f, c)
+        } else {
+            let f = parse_document(&model_layout, &model_doc, ParserLimits::default()).unwrap();
+            let c = check_warrant(&f).expect("model document checks");
+            (f, c)
+        };
         let model = ModelModule::new(&model_file, &model_checked);
 
         let got: Result<(), String> = match parse_evidence_bindings(&text) {

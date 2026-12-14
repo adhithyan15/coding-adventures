@@ -215,8 +215,12 @@ fn verify_directory_acl(raw: HANDLE) -> Result<(), SecretFileError> {
     let count = unsafe { acl_information.assume_init() }.AceCount;
     let sid_offset = size_of::<ACCESS_ALLOWED_ACE>() - size_of::<u32>();
     for index in 0..count {
-        let mut ace_pointer: *mut c_void = null_mut();
-        if unsafe { GetAce(dacl, index, &mut ace_pointer) } == 0 || ace_pointer.is_null() {
+        let mut ace_pointer = std::mem::MaybeUninit::<*mut c_void>::uninit();
+        if unsafe { GetAce(dacl, index, ace_pointer.as_mut_ptr()) } == 0 {
+            return Err(SecretFileError::AccessFailed);
+        }
+        let ace_pointer = unsafe { ace_pointer.assume_init() };
+        if ace_pointer.is_null() {
             return Err(SecretFileError::AccessFailed);
         }
         // The header first, through a raw pointer: the type and size say
@@ -445,8 +449,12 @@ fn verify_owner_acl(raw: HANDLE) -> Result<(), SecretFileError> {
     {
         return Err(SecretFileError::InsecurePermissions);
     }
-    let mut ace_pointer: *mut c_void = null_mut();
-    if unsafe { GetAce(dacl, 0, &mut ace_pointer) } == 0 || ace_pointer.is_null() {
+    let mut ace_pointer = std::mem::MaybeUninit::<*mut c_void>::uninit();
+    if unsafe { GetAce(dacl, 0, ace_pointer.as_mut_ptr()) } == 0 {
+        return Err(SecretFileError::AccessFailed);
+    }
+    let ace_pointer = unsafe { ace_pointer.assume_init() };
+    if ace_pointer.is_null() {
         return Err(SecretFileError::AccessFailed);
     }
     let ace = unsafe { &*ace_pointer.cast::<ACCESS_ALLOWED_ACE>() };

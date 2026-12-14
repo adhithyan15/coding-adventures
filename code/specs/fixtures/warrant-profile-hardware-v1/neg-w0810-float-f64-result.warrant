@@ -1,0 +1,4 @@
+-- expect: W0810
+-- span: F64
+warrant m v1 profile hardware
+  model f(x: Bool) -> F64 = 0
