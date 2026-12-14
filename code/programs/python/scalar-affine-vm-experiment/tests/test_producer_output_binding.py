@@ -10,8 +10,12 @@ import hashlib
 import json
 import os
 import random
+import selectors
+import stat
 import sys
 import subprocess
+import tempfile
+import time
 import tracemalloc
 import unittest
 from pathlib import Path
@@ -47,6 +51,117 @@ def read_ten(path):
             raise AssertionError("actual CLI member cap: " + name)
         result[name] = raw
     return result
+
+
+_RUNTIME_PROBE = (
+    "import json,sys,sysconfig; "
+    "print(json.dumps({'name':sys.implementation.name,"
+    "'version':'.'.join(map(str,sys.version_info[:3])),"
+    "'abi':sys.implementation.cache_tag,'platform':sys.platform,"
+    "'purelib':sysconfig.get_path('purelib')},sort_keys=True,separators=(',',':')))"
+)
+
+
+def _probe_selected_interpreter(executable, cwd):
+    """Bind runtime fields to the exact file later used for installed commands."""
+    resolved = Path(executable).resolve(strict=True)
+    before = resolved.stat()
+    if not stat.S_ISREG(before.st_mode) or not before.st_mode & 0o111:
+        raise ValueError("selected executable is not a regular executable")
+    before_bytes = resolved.read_bytes()
+    identity = {
+        "path": str(resolved),
+        "mode": stat.S_IMODE(before.st_mode),
+        "sha256": sha(before_bytes),
+    }
+    process = subprocess.Popen(
+        [str(resolved), "-I", "-B", "-c", _RUNTIME_PROBE],
+        cwd=str(Path(cwd).resolve(strict=True)),
+        env={"PATH": "/usr/bin:/bin", "LC_ALL": "C.UTF-8"},
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        bufsize=0,
+        shell=False,
+    )
+    selector = selectors.DefaultSelector()
+    streams = {process.stdout: (4096, bytearray()), process.stderr: (1024, bytearray())}
+    deadline = time.monotonic() + 5
+    try:
+        for stream in streams:
+            selector.register(stream, selectors.EVENT_READ)
+        while selector.get_map():
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise ValueError("selected executable runtime probe timed out")
+            events = selector.select(remaining)
+            if not events:
+                raise ValueError("selected executable runtime probe timed out")
+            for key, _ in events:
+                limit, captured = streams[key.fileobj]
+                chunk = os.read(key.fd, limit + 1 - len(captured))
+                if not chunk:
+                    selector.unregister(key.fileobj)
+                    key.fileobj.close()
+                    continue
+                captured.extend(chunk)
+                if len(captured) > limit:
+                    raise ValueError("selected executable runtime probe exceeded bounds")
+        returncode = process.wait(timeout=max(0, deadline - time.monotonic()))
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise ValueError("selected executable runtime probe failed") from error
+    finally:
+        selector.close()
+        if process.poll() is None:
+            process.kill()
+        process.wait()
+        for stream in streams:
+            if not stream.closed:
+                stream.close()
+    stdout = bytes(streams[process.stdout][1])
+    if returncode != 0:
+        raise ValueError("selected executable runtime probe failed")
+    try:
+        def unique_object(pairs):
+            result = {}
+            for key, value in pairs:
+                if key in result:
+                    raise ValueError("duplicate probe field")
+                result[key] = value
+            return result
+        observed = json.loads(stdout, object_pairs_hook=unique_object)
+    except (UnicodeDecodeError, ValueError) as error:
+        raise ValueError("selected executable runtime probe was malformed") from error
+    if (not isinstance(observed, dict)
+            or set(observed) != {"abi", "name", "platform", "purelib", "version"}
+            or observed["name"] != "cpython"
+            or not isinstance(observed["version"], str)
+            or not isinstance(observed["abi"], str)
+            or not isinstance(observed["platform"], str)
+            or not isinstance(observed["purelib"], str)
+            or not Path(observed["purelib"]).is_absolute()
+            or not observed["version"]
+            or not observed["abi"]
+            or not observed["platform"]):
+        raise ValueError("selected executable runtime probe schema was invalid")
+    after = resolved.stat()
+    after_bytes = resolved.read_bytes()
+    if (stat.S_IMODE(after.st_mode) != identity["mode"]
+            or sha(after_bytes) != identity["sha256"]
+            or len(after_bytes) != len(before_bytes)):
+        raise ValueError("selected executable changed during runtime probe")
+    return {**identity, **observed}
+
+
+def _assert_selected_executable_identity(runtime):
+    executable = Path(runtime["path"]).resolve(strict=True)
+    metadata = executable.stat()
+    raw = executable.read_bytes()
+    if (not stat.S_ISREG(metadata.st_mode)
+            or not metadata.st_mode & 0o111
+            or stat.S_IMODE(metadata.st_mode) != runtime["mode"]
+            or sha(raw) != runtime["sha256"]):
+        raise ValueError("selected executable identity changed during installed capture")
 
 
 def actual_controller(profile=None, artifact_reference=None):
@@ -196,6 +311,17 @@ def installed_controller(profile, artifact_reference):
     The independently selected profile/bindings exist before callback execution.
     """
     revision = os.environ["NN59_LOCAL_SOURCE_REVISION"]
+    runtime = _probe_selected_interpreter(profile.executable, profile.cwd)
+    runtime_label = "Python " + runtime["version"]
+    if runtime_label != profile.runtime:
+        raise ValueError("selected executable runtime does not match profile expectation")
+    if (runtime["version"], runtime["abi"], runtime["platform"]) != (
+            "3.13.17", "cpython-313", "linux"):
+        raise ValueError("selected executable runtime does not match installed profile pin")
+    profile = cli_tests.InstalledCliProfile(
+        Path(runtime["path"]), profile.cwd, profile.inputs,
+        profile.source_revision, runtime_label, profile.captures,
+    )
     case = cli_tests.PublicLifecycleCliTests(TESTS[0].split(".")[-1])
     case.execution_profile = profile
     case.setUp()
@@ -211,7 +337,7 @@ def installed_controller(profile, artifact_reference):
     origin_specs = [(test, TEST_PATH) for test in TESTS] + [("nn59-instrumented-cli", INSTRUMENT_PATH), ("nn59-local-output-controller", CONTROLLER_PATH)]
     origins = [{"test_id": test, "path": path, "sha256": sha((ROOT / path).read_bytes())} for test, path in origin_specs]
     installed = {"format": "NN59-installed-zip-profile-v1", "executable": str(profile.executable), "cwd": str(profile.cwd),
-                     "site_root": str(profile.executable.parent.parent / "lib/python3.13/site-packages"),
+                     "site_root": runtime["purelib"],
                      "instrumenter": str(cli_tests.TEST_ROOT / "instrumented_cli.py"), "log_root": str(case.root),
                      "input_files": [{"name": n, "path": str(p)} for n, p in sorted(zip(("dataset.jsonl", "run-config.json", "graph.json"), profile.inputs, strict=True))],
                      "artifact_manifest_sha256": artifact_reference["artifact_manifest_sha256"], "qualification_sha256": artifact_reference["qualification_sha256"]}
@@ -240,7 +366,7 @@ def installed_controller(profile, artifact_reference):
     commands = [{"command_id": name, "test_id": TESTS[0], "purpose": purpose, "argv": argv, "cwd": str(profile.cwd), "env": environment(purpose)}
                 for name, purpose, argv in zip(names, purposes, argv_rows, strict=True)]
     plan = {"format": "NN59-local-installed-output-plan-v1", "mode": "LOCAL_DEVELOPMENT", "source_revision": revision, "source_files": sources,
-                "tool": {"name": "python", "version": "3.13.17", "abi": "cpython-313", "platform": "linux", "sha256": sha(profile.executable.read_bytes())},
+                "tool": {"name": "python", "version": runtime["version"], "abi": runtime["abi"], "platform": runtime["platform"], "sha256": runtime["sha256"]},
                 "context": context, "inputs": [{"name": r["name"], "bytes": len(Path(r["path"]).read_bytes()), "sha256": sha(Path(r["path"]).read_bytes())} for r in installed["input_files"]],
                 "test_origins": origins, "commands": commands, "installed": installed}
     captured = []
@@ -251,6 +377,13 @@ def installed_controller(profile, artifact_reference):
             for test_id in TESTS:
                 selected = case if test_id == TESTS[0] else cli_tests.PublicLifecycleCliTests(test_id.split(".")[-1])
                 selected.execution_profile = profile
+                original_invoke = selected._invoke
+                def identity_checked_invoke(*args, _invoke=original_invoke, **kwargs):
+                    _assert_selected_executable_identity(runtime)
+                    result = _invoke(*args, **kwargs)
+                    _assert_selected_executable_identity(runtime)
+                    return result
+                selected._invoke = identity_checked_invoke
                 result = unittest.TestResult()
                 selected.run(result)
                 outcome = "pass" if result.testsRun == 1 and not any((result.failures, result.errors, result.skipped, result.expectedFailures, result.unexpectedSuccesses)) else "fail"
@@ -260,6 +393,7 @@ def installed_controller(profile, artifact_reference):
             result, _ = case._invoke(["infer", "--bundle-root", str(full), "--input-file", str(full / "inference-input.json"),
                                      "--output-root", str(case.root / "exact-asset-infer"), "--expected-inventory-sha256", sha((full / "inventory.json").read_bytes())], instrumented=True)
             case._require_success(result, "installed exact captured-asset inference")
+            _assert_selected_executable_identity(runtime)
             original_teardown()
             records = []
             for command in commands:
@@ -469,11 +603,22 @@ class InstalledPlanPreflightTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
+        # This fixture exercises the pure plan validator, not a runtime claim.
+        # Its mocked probe identity cannot feed an installed admission result.
         profile = cli_tests.InstalledCliProfile(Path(sys.executable).absolute(), Path("/fixture/neutral"),
                                                 (ROOT / "code/datasets/scalar-threshold-v1/rows.jsonl", APP / "run-config.json", APP / "graph.json"),
                                                 os.environ["NN59_LOCAL_SOURCE_REVISION"], "Python 3.13.17", Path("/fixture/captures"))
-        cls.plan, callback, _ = actual_controller(profile, {"artifact_manifest_sha256": "a" * 64, "qualification_sha256": "b" * 64})
+        resolved = Path(sys.executable).resolve(strict=True)
+        probe_fixture = {
+            "path": str(resolved), "mode": stat.S_IMODE(resolved.stat().st_mode),
+            "sha256": sha(resolved.read_bytes()), "name": "cpython",
+            "version": "3.13.17", "abi": "cpython-313", "platform": "linux",
+            "purelib": "/fixture/site-packages",
+        }
+        with patch("test_producer_output_binding._probe_selected_interpreter", return_value=probe_fixture):
+            cls.plan, callback, _ = actual_controller(profile, {"artifact_manifest_sha256": "a" * 64, "qualification_sha256": "b" * 64})
         cls.addClassCleanup(callback.close)
+
 
     def _bad_plan(self, edit, marker):
         plan = copy.deepcopy(self.plan)
@@ -514,6 +659,28 @@ class InstalledPlanPreflightTests(unittest.TestCase):
 
 
 class InstalledRuntimeProbeRegressionTests(unittest.TestCase):
+    def test_probe_rejects_output_overflow_with_a_fixed_limit(self):
+        with tempfile.TemporaryDirectory(prefix="nn59-probe-overflow-") as directory:
+            executable = Path(directory) / "noisy-python"
+            executable.write_text("#!/bin/sh\nprintf '%05000d' 1\n")
+            executable.chmod(0o755)
+            with self.assertRaisesRegex(ValueError, "exceeded bounds"):
+                _probe_selected_interpreter(executable, ROOT)
+
+    def test_captured_runtime_binding_detects_selected_file_change(self):
+        with tempfile.TemporaryDirectory(prefix="nn59-probe-identity-") as directory:
+            executable = Path(directory) / "reported-python"
+            executable.write_text(
+                "#!/bin/sh\nprintf '%s\\n' '{\"abi\":\"cpython-313\",\"name\":\"cpython\","
+                "\"platform\":\"linux\",\"purelib\":\"/tmp/site-packages\",\"version\":\"3.13.17\"}'\n"
+            )
+            executable.chmod(0o755)
+            runtime = _probe_selected_interpreter(executable, ROOT)
+            _assert_selected_executable_identity(runtime)
+            executable.write_text(executable.read_text() + "# changed after probe\n")
+            with self.assertRaisesRegex(ValueError, "identity changed"):
+                _assert_selected_executable_identity(runtime)
+
     def test_controller_refuses_31317_label_for_a_different_selected_interpreter(self):
         executable = Path(sys.executable).resolve(strict=True)
         direct = subprocess.run(
