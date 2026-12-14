@@ -172,6 +172,15 @@ from its child environment while retaining ordinary process inputs. The
 runner's own repository root comes from its resolved file path; it must not
 accept a caller-selected alternate root.
 
+The test controller's temporary Git fixtures follow the same isolation rule.
+Every Git subprocess started by the local runner tests must receive a child
+environment with all `GIT_*` names removed case-insensitively. A regression
+must select an alternate temporary caller repository through ambient
+`GIT_DIR`/`GIT_WORK_TREE`, create a second temporary fixture, and prove that
+the fixture commit is created in its own directory while the caller's HEAD,
+config and working tree remain unchanged. The test must not use the shared
+checkout as the redirected caller repository.
+
 `NN59_LOCAL_SOURCE_REVISION` identifies the checked-out commit only. It does
 not attest that a dirty working tree equals that commit. The local controller
 records hashes for its consumed source files, including changed working-tree
