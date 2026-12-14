@@ -22,6 +22,10 @@ type writer struct {
 	err error
 }
 
+// The same closed writer counts first and emits second. In count mode b is
+// nil, so no complete recipe is retained. The numeric count describes encoded
+// bytes, not Go allocator capacity or total process memory.
+
 func (w *writer) put(p []byte) {
 	if w.err != nil {
 		return
@@ -122,6 +126,11 @@ func findSource(files []nativecapture.SourceFile, path string) (nativecapture.So
 	return nativecapture.SourceFile{}, false
 }
 
+// All values below are borrowed from Complete's owned snapshot. A source mode
+// belongs to a phase, while its content identity belongs to the shared source
+// table. Product identities describe original bytes and their modes describe
+// the initial test copy. Keeping both roles prevents Exec's one bit from
+// erasing the full mode recorded in the recipe.
 func recipe(w *writer, s nativecapture.Snapshot, phase string, p nativecapture.Phase) {
 	w.raw(`{"schema":1,"profile":`)
 	w.quoted(s.Profile)
@@ -206,6 +215,10 @@ func add(total *uint64, n uint64) bool {
 	return true
 }
 
+// MapNativeAction returns one audit key and retains no caller-owned objects.
+// Prepare established the plan/handoff joins; Complete validates the original
+// product association once. Neither operation proves that supplied facts are
+// true. This mapper must never be used as cache or execution-skip authority.
 func MapNativeAction(prepared *nativecapture.Prepared, products []nativecapture.ProductInput, phase string) ([32]byte, error) {
 	var zero [32]byte
 	if phase != "build" && phase != "test" {
@@ -266,6 +279,9 @@ func MapNativeAction(prepared *nativecapture.Prepared, products []nativecapture.
 		}
 	}
 
+	// No complete recipe or action digest copy exists until BOTH encoded
+	// budgets pass. The fixed framing overhead is derived from KILN02; each
+	// file row adds a length-framed path, two tags and a framed 32-byte digest.
 	counter := &writer{}
 	recipe(counter, s, phase, selected)
 	counter.raw("\n")
@@ -294,6 +310,9 @@ func MapNativeAction(prepared *nativecapture.Prepared, products []nativecapture.
 		return zero, fmt.Errorf("preimage size")
 	}
 
+	// The emission pass uses the very same field order and escaping routine.
+	// Snapshot values cannot change during this synchronous call; concurrent
+	// mutation of products is forbidden by the caller ownership contract.
 	emitter := &writer{b: make([]byte, 0, int(rlen))}
 	recipe(emitter, s, phase, selected)
 	emitter.raw("\n")
