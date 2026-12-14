@@ -241,6 +241,20 @@ Two things are deliberately **allowed**:
 Bumping either version changes every key, which empties the ledger. That is
 deliberate: it is the only safe response to a change in meaning.
 
+- **Under semantics version 3** ([KILN13](KILN13-native-action-mapping.md) native builtin-only mapping), the
+  unchanged schema-1 encoding is used only for actions admitted by the
+  KILN13 mapping contract. That contract requires the KILN11
+  `kiln.native-snapshot.v1` profile `linux-amd64-static-owned-snapshot/1`,
+  Linux/amd64, and a tool-free plan whose steps in both phases are all
+  builtins. It defines `Recipe`, `Inputs` and `Reads`, with empty `Consumed`,
+  `Tools` and `Env`, in KILN13. This is a mapping qualification rule; generic
+  `actionkey.Validate`, `Preimage` and `Key` remain unchanged and do not
+  enforce semantics-specific profile restrictions. An arbitrary schema-1
+  `Action` with semantics 3 that is accepted by those generic APIs is not
+  thereby a KILN13-qualified native mapping. Semantics 3 conveys no cache,
+  restore, skip, host observation, tooling/environment closure or release
+  authority. The snapshot digest is not the action key.
+
 ## 6. Golden vectors
 
 `code/specs/fixtures/kiln/key-vectors-v1.json` lists actions with their
