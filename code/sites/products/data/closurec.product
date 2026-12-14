@@ -41,8 +41,8 @@
   },
   "commands": [
     {
-      "cmd": "cd code/programs/rust/closurec && printf 'var x = 1 + 2;\\nconsole.log(x);\\n' > /tmp/in.js && for l in WHITESPACE_ONLY SIMPLE ADVANCED; do cargo run --offline -q -- --compilation_level $l --js /tmp/in.js; done",
-      "expected": "Exit code 0, three lines of output. WHITESPACE_ONLY prints var x=1+2;console.log(x); and SIMPLE prints var x=3;console.log(x); (the constant is folded). ADVANCED prints console.log(3); (the variable is inlined away). The first run compiles the workspace and takes a few minutes. The input path /tmp/in.js is an example; any writable path works."
+      "cmd": "cd code/programs/rust/closurec && IN=$(mktemp --suffix=.js) && printf 'var x = 1 + 2;\\nconsole.log(x);\\n' > \"$IN\" && for l in WHITESPACE_ONLY SIMPLE ADVANCED; do cargo run --offline -q -- --compilation_level $l --js \"$IN\"; done",
+      "expected": "Exit code 0, three lines of output. WHITESPACE_ONLY prints var x=1+2;console.log(x); and SIMPLE prints var x=3;console.log(x); (the constant is folded). ADVANCED prints console.log(3); (the variable is inlined away). The first run compiles the workspace and takes a few minutes."
     },
     {
       "cmd": "cd code/programs/rust/closurec && cargo test --offline --test oracle_manifest",
@@ -116,5 +116,7 @@
     "cli-builder"
   ],
   "usedBy": [],
-  "posts": ["2026-12-16-post-mortem-the-loop-that-stalled"]
+  "posts": [
+    "2026-12-16-post-mortem-the-loop-that-stalled"
+  ]
 }
