@@ -362,8 +362,11 @@ It resolves the selected executable and records its mode and SHA-256, then
 probes that same absolute path with a fixed `-I -B -c` invocation, no shell,
 five-second timeout, and bounded stdout/stderr. On Linux it starts a fresh
 process session and terminates the probe process group after completion or
-rejection, so ordinary same-group descendants do not leak. The probe reads the
-running CPython version, cache tag, platform, and `purelib`; the controller
+rejection, so ordinary same-group descendants do not leak. It waits a bounded
+time after TERM, sends KILL to remaining group members, and fails closed if the
+group or child does not stop within the cleanup bound. A kernel-stuck or
+deliberately detached process can outlast this local cleanup; this is not a
+sandbox. The probe reads the running CPython version, cache tag, platform, and `purelib`; the controller
 checks the profile expectation and the installed lane's CPython 3.13.17,
 `cpython-313`, Linux pin before creating a plan. It rechecks executable mode,
 resolved path, and bytes before and after every installed command. This binds
