@@ -2,37 +2,78 @@
   "slug": "nibble-4",
   "name": "Ingot-4",
   "line": "Machines",
-  "status": "Spec",
+  "status": "Prototype",
   "evidence": [
     {
       "badge": "Tested",
+      "path": "code/programs/rust/ingot4-golden",
+      "note": "The golden Nib corpus G1 to G7, G5e and U1, which every Ingot-4 run is compared against"
+    },
+    {
+      "badge": "Cross-backend",
+      "path": "code/packages/rust/cpu-lockstep",
+      "note": "N-way lock-step harness: the behavioural simulator, the Ingot-4 netlist and intel4004-gatelevel are compared instruction by instruction; a control test shows an injected gate mutation is caught (a mutation sweep also reports survivors, which it does not hide)"
+    },
+    {
+      "badge": "Cross-backend",
+      "path": "code/packages/rust/ingot4-oracles",
+      "note": "Three-way lock-step with the Ingot-4 netlist as an oracle, with its own mutation tests"
+    },
+    {
+      "badge": "Tested",
+      "path": "code/packages/rust/ingot4-netlist",
+      "note": "The six blocks and the top-level CPU as gate netlists, checked against the 4004 oracles"
+    },
+    {
+      "badge": "Tested",
+      "path": "code/programs/rust/ingot4-proofs",
+      "note": "Checked rung (not proved): ALU and decoder exhaustive, SAT miters with DRAT certificates, sabotage controls, reset and whole-CPU step refinement. The DRAT checker is our own and is not verified; no external checker has run"
+    },
+    {
+      "badge": "Tested",
+      "path": "code/packages/rust/ingot4-isa",
+      "note": "The Ingot-4 instruction-set step model, checked against both 4004 oracles and the netlist"
+    },
+    {
+      "badge": "Planned",
+      "path": "code/packages/rust/hnl-verilog",
+      "note": "Structural Verilog writer merged (M4 slice 1). The Verilator, Yosys and Icarus external votes are in progress and have not reported"
+    },
+    {
+      "badge": "Planned",
+      "path": "code/specs/PF46-ingot-4-cpu.md",
+      "note": "Tiny Tapeout package not started; FPGA not attempted. Submission needs the owner's account, fee and acceptance of terms"
+    },
+    {
+      "badge": "Tested",
       "path": "code/packages/python/nibble4-netlist",
-      "note": "Python lane, frozen: six block netlists (ALU, accumulator and carry, register file, program counter, return stack, decoder) with tests that compare each block to its intel4004-gatelevel counterpart on our own simulator; not an external check"
+      "note": "Python lane, frozen (superseded by the Rust ingot4-netlist): six block netlists tested against intel4004-gatelevel on our own simulator; not an external check"
     },
     {
       "badge": "Tested",
       "path": "code/packages/python/hardware-vm",
-      "note": "Python lane, frozen: executable flip-flops and an HNL netlist simulator that the block tests run on"
+      "note": "Python lane, frozen: executable flip-flops and an HNL netlist simulator. The live simulator is the Rust hardware-vm crate"
     },
     {
       "badge": "Planned",
       "path": "code/packages/python/real-fpga-export",
-      "note": "the practical FPGA route is HIR to Verilog plus a yosys and nextpnr driver; nothing has been synthesised for Ingot-4 yet"
+      "note": "the practical FPGA route is HIR to Verilog plus a yosys and nextpnr driver; nothing has been synthesised for Ingot-4 yet (Python lane, frozen)"
     },
     {
       "badge": "Planned",
       "path": "code/packages/python/sky130-pdk",
-      "note": "a Tiny Tapeout submission (sky130 through OpenLane) is a plan that needs the owner's account, fee and terms; it is not a fact"
+      "note": "a Tiny Tapeout submission (sky130 through OpenLane) is a plan that needs the owner's account, fee and terms; it is not a fact (Python lane, frozen)"
     }
   ],
   "pitch": "Our own 4-bit CPU, the first of the Ingot family: built only from our own gates, to be run by our own simulator on programs from our own compiler, with the goal that every claim is checked by machine.",
-  "why": "Every ingredient of a computer exists in this repository except the last link: logic gates, adders, an ALU, a gate-level 4004 simulator, the Nib compiler and a chain of hardware tools. What is missing is a CPU that exists as a netlist, a wiring list of gates and flip-flops that a tool could turn into an FPGA configuration or a chip layout. Ingot-4 is that CPU, the bottom rung of a ladder of chips (Ingot-8, an 8080-class chip, and on towards RISC-V) that each force one new verification technique. The story is NAND gate, adder, ALU, netlist, then a Nib program running on it, with every step ours. The working name Nibble-4 is retired: the owner chose Ingot-4 on 2026-12-07; a trademark check on the name is still an owner action. It executes a 4004-compatible instruction subset; it is not a clone of the Intel part. Ingot-4 cannot host an operating system: it has no RAM, a three-entry return stack and no interrupts. What is built now is the mechanism by which a netlist is bound to an instruction-set model and to a published contract that software proofs can cite.",
+  "why": "Every ingredient of a computer exists in this repository except the last link: logic gates, adders, an ALU, a gate-level 4004 simulator, the Nib compiler and a chain of hardware tools. What is missing is a CPU that exists as a netlist, a wiring list of gates and flip-flops that a tool could turn into an FPGA configuration or a chip layout. Ingot-4 is that CPU, the bottom rung of a ladder of chips (Ingot-8, an 8080-class chip, and on towards RISC-V) that each force one new verification technique. The story is NAND gate, adder, ALU, netlist, then a Nib program running on it, with every step ours. The working name Nibble-4 is retired: the owner chose Ingot-4 on 2026-12-07; a trademark check on the name is still an owner action. It executes a 4004-compatible instruction subset; it is not a clone of the Intel part. Ingot-4 cannot host an operating system: it has no RAM, a three-entry return stack and no interrupts. What is built now is a CPU that exists as a netlist, runs the golden Nib programs, and is checked against its instruction-set model at the checked rung. The published contract that software proofs can cite is milestone M3 and is not started.",
   "how": [
-    "Specifications. PF46 (code/specs/PF46-ingot-4-cpu.md) specifies the chip and ING00 (code/specs/ING00-ingot-cpu-family.md) specifies the family, the guarantee chain, the reusable Rust chip kit and the quality gates every crate must meet (including a gate that shows whole vulnerability classes impossible, using the weakness registry; none of the new Rust crates has met it yet). Tracking is in GitHub: the epic is issue #20816 (https://github.com/adhithyan15/coding-adventures/issues/20816).",
+    "Specifications. PF46 (code/specs/PF46-ingot-4-cpu.md) specifies the chip, PF46d (code/specs/PF46d-ingot-4-top-level.md) the top-level netlist, ISA-ingot4-step-model.md the instruction-set step model, and ING00 (code/specs/ING00-ingot-cpu-family.md) the family and its guarantee chain. Tracking is in GitHub: the epic is issue #20816 (https://github.com/adhithyan15/coding-adventures/issues/20816).",
     "The instruction set is measured, not guessed. It follows what the Nib compiler emits, re-measured on 2026-12-07 after the compiler fixes landed. Version 1 is 21 opcodes. Core (16): LDM, LD, XCH, ADD, SUB, IAC, CMA, CLC, CMC, TCC, FIM, JCN, JUN, JMS, BBL and HLT. For the bitwise AND lowering (3): CLB, RAL and RAR. Free riders (2): NOP and TCS. Unimplemented opcodes decode as NOP.",
-    "The machine is byte-serial: each clock reads one byte, with a one-bit phase register for two-byte instructions, so an instruction takes one or two clocks, with no pipeline and no microcode. State is the accumulator, a carry bit, sixteen 4-bit registers, a program counter, a three-entry return stack and a halt bit. Program memory is external for Tiny Tapeout (8-bit program counter) and the FPGA profile uses a 12-bit counter.",
-    "What exists today is the Python lane, now frozen: executable flip-flops and an HNL netlist simulator in hardware-vm, and six block netlists in nibble4-netlist, each tested against its gate-level counterpart in intel4004-gatelevel (the ALU exhaustively per operation, the decoder over all 256 bytes, the others over seeded random sequences). It is superseded by a Rust kit that is in progress and is not on main yet.",
-    "Roadmap, all in Rust. M1, Ingot-4 runs: netlist format flatten and rules (#21016), cycle-accurate HNL simulator (#21017), netlist builder (#21018), the six blocks (#21019), the top-level core (#20797), the three-way lock-step harness (#20807). M2, Ingot-4 checked: AIG lowering, proof engine, reset proof, invariants and whole-chip refinement (#20799 to #20808). M3, the published instruction-set contract (#20810 to #20813, #21020, #21021). M4, structural Verilog, Verilator and Yosys votes, and the Tiny Tapeout package (#20809, #21022). Hardware claims will stop at the checked rung; proved needs the checker itself verified (#20814)."
+    "The machine is byte-serial: each clock reads one byte, with a one-bit phase register for two-byte instructions, so an instruction takes one or two clocks, with no pipeline and no microcode. State is the accumulator, a carry bit, sixteen 4-bit registers, a program counter, a three-entry return stack and a halt bit. Program memory is external in the Tiny Tapeout profile (8-bit program counter). The FPGA profile uses a 12-bit counter with its program ROM inside the FPGA; that profile is planned.",
+    "What is on main, in Rust. The netlist format (gate-netlist-format, with flatten and the validator rules R8 to R13; hnl-flat for the canonical flat format) and the HNL simulator (hardware-vm). The netlist builder (hnl-builder), the six blocks and the top-level CPU (ingot4-netlist). The three-way lock-step harness on the golden corpus (cpu-lockstep, ingot4-oracles, ingot4-golden). Checks at the checked rung: the AIG import (hnl-aig), the proof engine (hw-proof), the instruction-set model (ingot4-isa) and the Ingot-4 proofs (ingot4-proofs). The whole-CPU step refinement of the netlist against the ISA model is on main. The evidence-rows manifest (PR #21343) is still in CI, so its rows are pending.",
+    "The Python lane (nibble4-netlist, hardware-vm) is frozen. It remains in the repository; new work goes to the Rust crates.",
+    "Status by milestone. M1, Ingot-4 runs: done. M2, Ingot-4 checked: on main, with the evidence manifest pending. M3, the published instruction-set contract: the Bits<N> Warrant profile spec (PR #21397) is in CI, and its parser slice is written and reviewed but not yet pushed; the machine and refinement contract (#20811), the HNL binding (#20812), the VER29 contract linking (#20813), the Ingot-4 ISA as a Warrant machine (#21020) and the first software consumer (#21021) are not started. M4, fab-ready: the structural Verilog writer is merged (PR #21378); the external Verilator, Yosys and Icarus votes are in progress; the Tiny Tapeout package (issue #21022) is not started."
   ],
   "demo": {
     "kind": "none",
@@ -41,13 +82,20 @@
   },
   "commands": [],
   "limitations": [
-    "Pending, not built: the Rust kit crates (netlist builder, Rust HNL simulator, AIG lowering, proof engine, lock-step crate, Verilog writer), the top-level CPU netlist, the lock-step harness, every proof, structural Verilog and the Tiny Tapeout package. This page's status is Spec for that reason, although the Python-lane blocks exist and are tested.",
-    "No Nib program has run on an Ingot-4 netlist yet. The three-way comparison of the behavioural simulator, our netlist and the gate-level simulator is the next step, not a result. The golden-program expectations in PF46 were measured on the behavioural simulator only.",
-    "Block equivalence is checked on our own simulators only. No external oracle such as yosys or Verilator has run on the design, and no SAT or DRAT proof has been produced.",
-    "Even when the proofs exist, hardware claims will be at the checked rung at most, because the DRAT checker and the bit-blasting encoding are not themselves verified.",
+    "Pending: the evidence-rows manifest (PR #21343) is still in CI, and the M3 Warrant profile spec (PR #21397) is in CI. Neither is on main.",
+    "The external votes have not reported. Verilator, Yosys and Icarus are in progress for the structural Verilog. The Python lane's tests are not external checks.",
+    "Hardware claims stop at the checked rung, never proved. The DRAT checker and the bit-blasting encoding are not themselves verified (issue #20814 is open), and every check so far runs on our own simulators and our own checker.",
+    "The Nib compiler's old route (compiler-IR) produces the Ingot-4 images. The new IIR route runs Nib on several backends but cannot yet compile the golden programs for the Intel 4004 or Ingot-4 (issue #21114).",
+    "No FPGA or Tiny Tapeout run has been attempted. Both need tools not installed in the audit environment and, for silicon, the owner's account, fee and acceptance of terms. Cell counts for a fabricated design may differ from our estimates.",
     "Version 1 has no data RAM, no interrupts and no I/O instructions, so it cannot host an operating system. Program memory is external in the Tiny Tapeout profile.",
-    "FPGA and Tiny Tapeout are plans. Neither has been attempted: both need tools not installed in the audit environment and, for silicon, the owner's account, fee and acceptance of terms. Cell counts for a fabricated design may differ.",
-    "The name Ingot has not had a trademark check, which is an owner action. The licence is MIT for every crate, chip and the Tiny Tapeout package (owner decision, 2026-12-07)."
+    "The name Ingot has not had a trademark check, which is an owner action.",
+    "Why Ingot-4 is not a full Intel 4004: the goal is a small, fully checked chip, not a clone. The instruction set follows what the Nib compiler emits (PF46 section 1, goal G2, and section 4). Version 1 implements 21 opcodes: 20 Intel 4004 instructions plus HLT, which the 4004 does not have.",
+    "Why Ingot-4 is not a full Intel 4004: it leaves out 26 of the 46 4004 instructions. SRC, RDM and WRM would need at least 64 flip-flops of RAM and an address register, so they are a later profile (PF46 section 4.3, tier C). The other 23 are left out because nothing in our stack emits them (tier D).",
+    "Why Ingot-4 is not a full Intel 4004: there are no 4001, 4002 or 4003 support chips, no data RAM or RAM status characters, no I/O instructions and no interrupts (PF46 section 1 and section 7.1).",
+    "Why Ingot-4 is not a full Intel 4004: program memory is off-chip. On Tiny Tapeout an on-chip ROM would be larger than the CPU, so the chip drives an 8-bit address and reads each instruction byte from input pins (PF46 section 7.2).",
+    "Why Ingot-4 is not a full Intel 4004: the timing is one clock per byte, so an instruction takes one or two clocks, where the 4004 uses 8 clock phases per byte. There is no cycle, electrical or pinout equivalence (PF46 sections 1, 4.2 and 6.1).",
+    "Why Ingot-4 is not a full Intel 4004: its pins are not the 4004's. Separate 8-bit address and instruction buses fit Tiny Tapeout's 8 dedicated inputs, 8 dedicated outputs and 8 bidirectional pins (PF46 section 7.3).",
+    "Why Ingot-4 is not a full Intel 4004: two deliberate differences. Unimplemented opcodes decode as NOP (PF46 section 4.3). The TEST condition is active high, where the real 4004 test pin is active low (PF46 section 4.2)."
   ],
   "timeline": [
     {
@@ -84,18 +132,129 @@
       "pr": 21025,
       "date": "2026-12-08",
       "note": "Merged: ING00 Ingot family spec, rename to Ingot-4, 21-opcode version 1 and quality gates."
+    },
+    {
+      "pr": 21062,
+      "date": "2026-12-09",
+      "note": "Merged: cycle-accurate HNL simulator with flip-flops in Rust (hardware-vm)."
+    },
+    {
+      "pr": 21102,
+      "date": "2026-12-09",
+      "note": "Merged: netlist builder, sub-modules and width-generic datapath library in Rust (hnl-builder)."
+    },
+    {
+      "pr": 21110,
+      "date": "2026-12-10",
+      "note": "Merged: HNLF canonical flat netlist format, strict reader and canonical writer (hnl-flat)."
+    },
+    {
+      "pr": 21112,
+      "date": "2026-12-10",
+      "note": "Merged: conversions between HNL and HNLF (hnl-flat)."
+    },
+    {
+      "pr": 21109,
+      "date": "2026-12-10",
+      "note": "Merged: the six Ingot-4 blocks as gate netlists, checked against the 4004 oracles (ingot4-netlist)."
+    },
+    {
+      "pr": 21113,
+      "date": "2026-12-10",
+      "note": "Merged: Ingot-4 top-level CPU netlist and ROM-fed harness (ingot4-netlist)."
+    },
+    {
+      "pr": 21111,
+      "date": "2026-12-11",
+      "note": "Merged: N-way lock-step harness and the Ingot-4 golden corpus (cpu-lockstep)."
+    },
+    {
+      "pr": 21121,
+      "date": "2026-12-11",
+      "note": "Merged: three-way lock-step with the Ingot-4 netlist as an oracle (ingot4-oracles)."
+    },
+    {
+      "pr": 21122,
+      "date": "2026-12-12",
+      "note": "Merged: import an HNLF netlist as a cut and-inverter graph (hnl-aig)."
+    },
+    {
+      "pr": 21123,
+      "date": "2026-12-12",
+      "note": "Merged: chip-generic proof engine with equivalence checks, DRAT certificates and sabotage controls (hw-proof)."
+    },
+    {
+      "pr": 21124,
+      "date": "2026-12-12",
+      "note": "Merged: ALU, decoder and JCN checked against PF46 with SAT and DRAT, exhaustive checks and sabotage controls (ingot4-proofs)."
+    },
+    {
+      "pr": 21167,
+      "date": "2026-12-12",
+      "note": "Merged: program counter and accumulator and carry step-equivalence claims (ingot4-proofs)."
+    },
+    {
+      "pr": 21193,
+      "date": "2026-12-12",
+      "note": "Merged: return stack and register file step-equivalence claims (ingot4-proofs)."
+    },
+    {
+      "pr": 21206,
+      "date": "2026-12-12",
+      "note": "Merged: reset, one-induction invariant and bounded model-checking claims with citation closure (hw-proof)."
+    },
+    {
+      "pr": 21239,
+      "date": "2026-12-12",
+      "note": "Merged: reset claims, the stack-pointer invariant and the stack under it (ingot4-proofs)."
+    },
+    {
+      "pr": 21266,
+      "date": "2026-12-13",
+      "note": "Merged: Ingot-4 ISA step model, checked against both 4004 oracles and the netlist (ingot4-isa)."
+    },
+    {
+      "pr": 21319,
+      "date": "2026-12-13",
+      "note": "Merged: refine claims and the second form of reset (hw-proof)."
+    },
+    {
+      "pr": 21320,
+      "date": "2026-12-13",
+      "note": "Merged: whole-CPU step refinement of the Ingot-4 netlist against its ISA model, at the checked rung (ingot4-proofs)."
+    },
+    {
+      "pr": 21378,
+      "date": "2026-12-13",
+      "note": "Merged: structural Verilog writer for HNL netlists (hnl-verilog, M4 slice 1)."
     }
   ],
   "paths": [
+    "code/programs/rust/ingot4-golden",
+    "code/programs/rust/ingot4-proofs",
+    "code/packages/rust/ingot4-netlist",
+    "code/packages/rust/ingot4-isa",
+    "code/packages/rust/ingot4-oracles",
+    "code/packages/rust/cpu-lockstep",
+    "code/packages/rust/hardware-vm",
+    "code/packages/rust/hnl-builder",
+    "code/packages/rust/gate-netlist-format",
+    "code/packages/rust/hnl-flat",
+    "code/packages/rust/hnl-aig",
+    "code/packages/rust/hw-proof",
+    "code/packages/rust/hnl-verilog",
     "code/packages/python/nibble4-netlist",
     "code/packages/python/hardware-vm",
-    "code/packages/python/gate-netlist-format",
     "code/packages/rust/intel4004-simulator",
+    "code/packages/rust/intel4004-gatelevel",
     "code/packages/rust/nib-compiler",
     "code/specs/PF46-ingot-4-cpu.md",
+    "code/specs/PF46d-ingot-4-top-level.md",
     "code/specs/ING00-ingot-cpu-family.md",
+    "code/specs/ISA-ingot4-step-model.md",
     "code/specs/gate-netlist-format.md",
-    "code/specs/hardware-vm.md",
+    "code/specs/hnl-flat-format.md",
+    "code/specs/hnl-verilog.md",
     "code/specs/07d-intel4004-simulator.md",
     "code/specs/07d2-intel4004-gatelevel.md"
   ],
