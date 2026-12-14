@@ -100,5 +100,9 @@
   "usedBy": [
     "nibble-4"
   ],
-  "posts": ["2026-12-20-small-languages-as-historical-snapshots"]
+  "posts": ["2026-12-20-small-languages-as-historical-snapshots"],
+  "measuredAt": {
+    "sha": "0822dfc28cb",
+    "date": "2026-12-09"
+  }
 }

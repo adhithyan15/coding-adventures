@@ -154,5 +154,9 @@
   "usedBy": [],
   "posts": [
     "2026-12-09-hamurabi-on-a-pdp-8"
-  ]
+  ],
+  "measuredAt": {
+    "sha": "338e8379456",
+    "date": "2026-12-14"
+  }
 }

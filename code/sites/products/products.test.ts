@@ -50,6 +50,12 @@ describe("product model", () => {
   it("requires limitations below Live", () => {
     expect(() => parseProductModel({ ...raw("kiln"), limitations: [] })).toThrow(/non-empty for status Prototype/);
     expect(() => parseProductModel({ ...raw("lattice"), limitations: [] })).not.toThrow();
+    const stamp = { sha: "338e8379456", date: "2026-12-14" };
+    expect(parseProductModel({ ...raw("lattice"), measuredAt: stamp }).measuredAt).toEqual(stamp);
+    expect(() => parseProductModel({ ...raw("lattice"), measuredAt: { ...stamp, by: "me" } })).toThrow(/measuredAt has unknown key|measuredAt/);
+    expect(() => parseProductModel({ ...raw("lattice"), measuredAt: { sha: "338E837", date: stamp.date } })).toThrow(/sha must be 7 to 40 lowercase hex/);
+    expect(() => parseProductModel({ ...raw("lattice"), measuredAt: { sha: stamp.sha, date: "14/12/2026" } })).toThrow(/date must be YYYY-MM-DD/);
+    expect(() => parseProductModel({ ...raw("lattice"), measuredAt: { sha: stamp.sha, date: "2026-11-29" } })).toThrow(/earlier than the seed snapshot/);
   });
 
   it("rejects unsafe links, paths and unknown fields", () => {
@@ -120,7 +126,7 @@ describe("renderer", () => {
     for (const id of ["why", "how", "try-it", "evidence", "not-done", "lego", "timeline", "source", "posts"]) {
       expect(page).toContain(`id="${id}-title"`);
     }
-    expect(page).toContain("As of <code>c4b6c10cded</code>");
+    expect(page).toContain(`As of <a href="https://github.com/adhithyan15/coding-adventures/commit/${kiln.measuredAt.sha}"><code>${kiln.measuredAt.sha}</code></a>`);
     expect(page.split('id="why"')[0].match(/Evidence: <\/span>Tested/g)).toHaveLength(1); // hero shows each badge once
     expect(page).toContain("Built with <a");
     expect(page).not.toContain("<script");
@@ -252,7 +258,31 @@ describe("at a glance strip", () => {
     }
     expect(html.match(/glance-label">[^<]*<span class="sr-only"> evidence/g)).toHaveLength(kinds.length);
     expect(html).toContain(`<strong class="glance-value">${kiln.limitations.length}</strong><span class="glance-label">known ${kiln.limitations.length === 1 ? "gap" : "gaps"}`);
-    expect(html).toContain(`${MEASURED_AT.date}</strong><span class="glance-label">Measured at <code>${MEASURED_AT.sha}</code>`);
+    expect(html).toContain(`${kiln.measuredAt.date}</strong><span class="glance-label">Measured at <code>${kiln.measuredAt.sha}</code>`);
+  });
+
+  it("stamps each page with its own measurement, falling back to the seed snapshot", () => {
+    // Kiln was re-measured in the third pass; Lattice still rests on the seed numbers.
+    const lattice = models.find(m => m.slug === "lattice")!;
+    expect(raw("lattice").measuredAt).toBeUndefined();
+    expect(lattice.measuredAt).toEqual(MEASURED_AT);
+    expect(kiln.measuredAt.date > MEASURED_AT.date).toBe(true);
+    for (const model of [kiln, lattice]) {
+      const full = page0(model);
+      const page = strip(full);
+      expect(page).toContain(`${model.measuredAt.date}</strong><span class="glance-label">Measured at <code>${model.measuredAt.sha}</code>`);
+      expect(full).toContain(`<p class="asof">As of <a href="https://github.com/adhithyan15/coding-adventures/commit/${model.measuredAt.sha}"><code>${model.measuredAt.sha}</code></a>, ${model.measuredAt.date}.</p>`);
+    }
+  });
+
+  it("never stamps a page earlier than the newest work it cites", () => {
+    // A record that cites a pull request merged after its stamp was edited
+    // without being re-measured, so its "As of" line would understate it.
+    for (const model of models) {
+      for (const entry of model.timeline) {
+        expect(`${model.slug} #${entry.pr} ${entry.date}`).toBe(`${model.slug} #${entry.pr} ${entry.date <= model.measuredAt.date ? entry.date : `after ${model.measuredAt.date}`}`);
+      }
+    }
   });
 
   it("links every cell to a section that exists on the page", () => {

@@ -139,5 +139,9 @@
     "grammar-engine"
   ],
   "usedBy": [],
-  "posts": ["2026-12-03-swapping-the-engine-kiln"]
+  "posts": ["2026-12-03-swapping-the-engine-kiln"],
+  "measuredAt": {
+    "sha": "338e8379456",
+    "date": "2026-12-14"
+  }
 }

@@ -262,5 +262,9 @@
     "nib"
   ],
   "usedBy": [],
-  "posts": []
+  "posts": [],
+  "measuredAt": {
+    "sha": "2b108aeffdf",
+    "date": "2026-12-14"
+  }
 }

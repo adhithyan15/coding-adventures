@@ -153,5 +153,9 @@
   ],
   "posts": [
     "2026-12-10-evidence-that-computes-itself"
-  ]
+  ],
+  "measuredAt": {
+    "sha": "338e8379456",
+    "date": "2026-12-14"
+  }
 }
