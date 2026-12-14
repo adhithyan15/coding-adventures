@@ -1,0 +1,44 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/play-flash",
+  "capabilities": [
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "*",
+      "justification": "Reads a user-supplied .swf file (--swf, capped at 16 MiB) or recorded UI11b input stream (--replay-stream, capped at 4 MiB) as bounded regular files."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "*",
+      "justification": "Writes a recorded UI11b deterministic input stream (--record-stream, capped at 4 MiB) to a user-supplied path."
+    },
+    {
+      "category": "fs",
+      "action": "create",
+      "target": "*",
+      "justification": "Creates the output file when --record-stream is specified by the user."
+    },
+    {
+      "category": "stdin",
+      "action": "read",
+      "target": "*",
+      "justification": "Reads bounded scripted or interactive commands from an injected BufRead stream."
+    },
+    {
+      "category": "stdout",
+      "action": "write",
+      "target": "*",
+      "justification": "Writes the ASCII viewport, SHA-256 scene and PCM digests, corpus verification results, audio meter, and error diagnostics to stdout/stderr."
+    },
+    {
+      "category": "env",
+      "action": "read",
+      "target": "*",
+      "justification": "Reads process command-line arguments via std::env::args_os()."
+    }
+  ],
+  "justification": "Playable Flash SWF shell driving flash-player-host, swf-conformance-corpus, paint-vm-ascii, window-cadence-input, and audio-mixer-realtime. Built-in corpus, --demo, and --verify-corpus modes operate purely in memory; filesystem access occurs only for explicit --swf, --record-stream, or --replay-stream paths under strict byte caps, with zero network or subprocess execution."
+}

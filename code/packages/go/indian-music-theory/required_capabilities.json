@@ -1,0 +1,7 @@
+{
+  "$schema": "../../../specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "go/indian-music-theory",
+  "capabilities": [],
+  "justification": "Pure in-memory Indian classical music theory, 22-Shruti exact rational math, Scala .scl parsing/export, Melakarta/Raga/Tala models, deterministic Tihai solver, and microtonal MPE byte export. No filesystem, network, clock, randomness, or process access needed."
+}

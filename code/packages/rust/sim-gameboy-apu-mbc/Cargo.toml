@@ -1,0 +1,35 @@
+[package]
+name = "sim-gameboy-apu-mbc"
+version = "0.1.0"
+edition = "2021"
+description = "Game Boy (LR35902 / DMG) 4-channel APU, hardware timers (DIV/TIMA/TMA/TAC), hardened cartridge loader with MBC1/MBC2/MBC3 (RTC)/MBC5, and integrated console bus with Z80 bridge (GAME28b)"
+license = "MIT"
+
+[dependencies]
+sim-gameboy-ppu = { path = "../sim-gameboy-ppu" }
+pcm-audio = { path = "../pcm-audio" }
+audio-mixer-realtime = { path = "../audio-mixer-realtime" }
+z80-simulator = { path = "../z80-simulator" }
+
+[dev-dependencies]
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
+coding_adventures_sha256 = { path = "../sha256" }
+capability-runtime-conformance = { path = "../capability-runtime-conformance" }
+
+[[test]]
+name = "conformance"
+path = "tests/conformance.rs"
+
+[[test]]
+name = "hostile_inputs"
+path = "tests/hostile_inputs.rs"
+
+[[test]]
+name = "microbenchmarks"
+path = "tests/microbenchmarks.rs"
+harness = false
+
+[[test]]
+name = "runtime_capability"
+path = "tests/runtime_capability.rs"
+harness = false

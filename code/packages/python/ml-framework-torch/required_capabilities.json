@@ -3,5 +3,5 @@
   "version": 1,
   "package": "python/ml-framework-torch",
   "capabilities": [],
-  "justification": "Pure computation. No filesystem, network, process, or environment access needed."
+  "justification": "Python src runtime is pure computation. Development-only model CLI/tests use manual filesystem, module-import, stdout and subprocess adapters outside the wheel; those adapters are not covered by this empty runtime manifest. Generated tool bindings, whole-dependency analysis and OS confinement remain incomplete."
 }
