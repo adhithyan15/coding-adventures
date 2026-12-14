@@ -9,7 +9,9 @@ Before constructing an installed command plan, resolve the selected
 executable, record its path, mode and digest, and query that same path with a
 fixed bounded subprocess invocation. Derive the reported runtime fields from
 that query, compare them with the profile's declared pin, and recheck path and
-file identity around each command. On Linux, use an owned process group and
+file identity around each command. Reject non-Linux hosts before starting a
+probe process when the installed profile is Linux-pinned; keep pure plan
+preflight available there. On Linux, use an owned process group and
 terminate same-group children on completion or rejection so a timed-out probe
 does not leave a running descendant. Keep the group leader unreaped while
 deciding whether a same-group process still exists; that pins the process-group

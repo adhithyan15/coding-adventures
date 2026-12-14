@@ -358,6 +358,9 @@ E null. No generated enforcement, source/SAT/general CWE/native/public claim
 is added. Existing19+4 Warrant projections do not model this installed profile.
 The installed test controller requires explicit `NN59_INSTALLED_PROFILE` JSON
 and exact `NN59_LOCAL_SOURCE_REVISION`, alongside the ordinary source suite.
+The installed controller refuses before starting a subprocess on non-Linux
+hosts, matching the installed profile's Linux pin; pure plan preflight remains
+available on every host.
 It resolves the selected executable and records its mode and SHA-256, then
 probes that same absolute path with a fixed `-I -B -c` invocation, no shell,
 five-second timeout, and bounded stdout/stderr. On Linux it starts a fresh

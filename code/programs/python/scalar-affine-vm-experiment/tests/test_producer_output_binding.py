@@ -159,6 +159,8 @@ def _clean_probe_process_group(process):
 
 def _probe_selected_interpreter(executable, cwd):
     """Bind runtime fields to the exact file later used for installed commands."""
+    if sys.platform != "linux":
+        raise ValueError("installed runtime probing is supported only on Linux")
     selected = Path(executable)
     resolved = selected.resolve(strict=True)
     before = resolved.stat()
@@ -776,6 +778,10 @@ class InstalledPlanPreflightTests(unittest.TestCase):
 
 
 
+@unittest.skipUnless(
+    sys.platform == "linux",
+    "installed profile runtime probe requires Linux process-group controls",
+)
 class InstalledRuntimeProbeRegressionTests(unittest.TestCase):
     def test_clean_probe_does_not_signal_an_unowned_or_empty_process_group(self):
         with tempfile.TemporaryDirectory(prefix="nn59-probe-clean-group-") as directory:
