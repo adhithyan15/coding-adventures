@@ -114,6 +114,26 @@ func TestProductsDataPathsAreRepositoryInputs(t *testing.T) {
 	}
 }
 
+// The Nibble-4 product cites these exact specifications in its evidence and
+// prose. Keep them as explicit positives so a new product reference cannot
+// silently outgrow the products docs input list.
+func TestIngotAndHNLSpecsAreProductsRepositoryInputs(t *testing.T) {
+	paths := []string{
+		"code/specs/PF46d-ingot-4-top-level.md",
+		"code/specs/ISA-ingot4-step-model.md",
+		"code/specs/hnl-flat-format.md",
+		"code/specs/hnl-verilog.md",
+	}
+	for _, path := range paths {
+		if !isProductsDocsInput(path) {
+			t.Errorf("product-referenced document %q is not a products repository input", path)
+		}
+	}
+	if isProductsDocsInput(paths[0] + ".bak") {
+		t.Errorf("nonexistent lookalike document must not be a products repository input")
+	}
+}
+
 // withProductsConsumer adds the products site to an expected consumer set when
 // the path is one of its inputs. Several specs and data files are both another
 // package's input and evidence the products site links, so both are selected.
