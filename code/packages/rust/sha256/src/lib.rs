@@ -386,7 +386,7 @@ impl Sha256Hasher {
             compress(&mut state, block);
         }
 
-        let mut digest = [0u8; 32];
+        let mut digest: [u8; 32] = core::array::from_fn(|_| u8::default());
         for (index, word) in state.iter().enumerate() {
             digest[index * 4..index * 4 + 4].copy_from_slice(&word.to_be_bytes());
         }

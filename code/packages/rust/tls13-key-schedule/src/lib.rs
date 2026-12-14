@@ -190,7 +190,8 @@ pub fn derive_ephemeral_base_secrets<'storage>(
 
     let early = hkdf_extract_fixed(&[], &zeros[..hash_len], hash)
         .map_err(|_| KeyScheduleError::DerivationFailed)?;
-    let mut derived = Zeroizing::new([0u8; MAX_SECRET_LENGTH]);
+    let mut derived: Zeroizing<[u8; MAX_SECRET_LENGTH]> =
+        Zeroizing::new(core::array::from_fn(|_| u8::default()));
     derive_secret_from_transcript_hash_fixed(
         &early,
         DERIVED_LABEL,
