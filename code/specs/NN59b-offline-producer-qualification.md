@@ -401,6 +401,31 @@ nonempty absolute POSIX data strings at most4096 UTF-8 bytes, without empty,
 are exactly three ordered `{name, path}` records in logical-name order
 `dataset.jsonl, graph.json, run-config.json`. Digests are nonzero SHA-256.
 
+The test controller must derive the runtime record from the selected executable.
+It first resolves and hashes the executable bytes, records the resolved path and
+mode, and invokes that exact path with a fixed argument vector using no shell,
+an explicit minimal environment, no stdin, a fixed cwd, and a short timeout.
+The probe emits one bounded JSON record containing the interpreter name,
+`sys.version_info`, `sys.implementation.cache_tag`, and `sys.platform`. The
+controller accepts only the exact schema and canonical values, then derives
+the profile runtime string and `tool.version`, ABI and platform from that
+record. The selected profile's declared version remains an expectation: it must
+equal the probe result, including the existing CPython3.13.17 / `cpython-313` /
+`linux` installed-profile requirement. A caller label, test-process version,
+wheel metadata, executable hash, or executable path alone does not establish
+the selected interpreter's reported runtime.
+
+The resolved executable path and SHA-256 must be the same for the probe and all
+five profile commands. Re-read and compare its bytes and mode after the probe
+and after execution. Refuse on a symlink or non-regular target, changed bytes or
+mode, nonzero probe exit, timeout, oversized or malformed output, unexpected
+fields, wrong runtime, or disagreement with the selected profile expectation.
+Regression controls use a real interpreter with a different version and
+independent direct-runtime observation, plus malformed, oversized, timeout,
+path-change and digest-change controls. This is honest binding of a local test
+controller to one selected executable, not attestation against a hostile
+executable or proof of an authentic system runtime.
+
 Primary command identity records have exact ordered keys `command_id, test_id,
 purpose, argv, cwd, env`. Five primary IDs stay full/checkpoint/prefix/resume/infer.
 Each binds the positive test ID and its unique stable purpose respectively
