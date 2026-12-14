@@ -2135,6 +2135,26 @@ const PROGRAMS: &[Prog] = &[
         release: None,
         case: None,
     },
+    // Nib — #21519 -- the THIRD operand of a chain is typed too: `(200 + 100)` is a literal-only subtree typed u8 like its sibling, so it wraps to 44 before the saturating add: 0 +? 0 +? 44 = 44 (a third operand nobody visited stayed 300 and clamped to 255).
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn main() -> u8 { let a: u8 = 0; let b: u8 = 0; let r: u8 = a +? b +? (200 + 100); if r == 44 { return 1; } return 0; }",
+        expect: Expect::Exit(1),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — #21519 -- the same at u4: `(15 + 1)` wraps to 0 before the saturating add: 1 +? 1 +? 0 = 2 (an unvisited third operand stayed 16 and clamped to 15).
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn main() -> u8 { let a: u4 = 1; let b: u4 = 1; let r: u4 = a +? b +? (15 + 1); if r == 2 { return 1; } return 0; }",
+        expect: Expect::Exit(1),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
     // Nib — arithmetic inside a call argument takes the parameter type: 3 - 5 = 254.
     Prog {
         lang: Language::Nib,
@@ -17078,7 +17098,7 @@ fn feature_coverage_doc_counts_match_programs_source() {
         (Language::Twig, 79, 511),
         // Nib: 26 original rows plus #21472/#21474's eleven parenthesised
         // sub-expression and for-loop-variable rows, all eight columns.
-        (Language::Nib, 61, 484),
+        (Language::Nib, 63, 500),
         (Language::Brainfuck, 6, 48),
         (Language::DartmouthBasic, 52, 416),
         (Language::Oct, 12, 96),
@@ -30657,7 +30677,7 @@ fn portable_text_stdout_nib_beam_corpus() {
         assert_cell(Beam, program, result);
         executed += 1;
     }
-    assert_eq!(executed, 61);
+    assert_eq!(executed, 63);
     eprintln!("Nib BEAM corpus: {executed} programs executed");
 }
 
