@@ -14,8 +14,8 @@ import selectors
 import shlex
 import signal
 import stat
-import sys
 import subprocess
+import sys
 import tempfile
 import time
 import tracemalloc
@@ -766,15 +766,14 @@ class InstalledPlanPreflightTests(unittest.TestCase):
                 run_local_producer_output_check(b"\xff" + raw[rng.randrange(len(raw)):], capture=lambda _: self.fail("invalid bytes must not capture"))
 
     def test_unsupported_controller_host_refuses_before_subprocess_creation(self):
-        with patch("test_producer_output_binding.sys.platform", "darwin"):
-            with patch("test_producer_output_binding.subprocess.Popen") as spawn:
-                refusal = None
-                try:
-                    _probe_selected_interpreter(sys.executable, ROOT)
-                except ValueError as error:
-                    refusal = str(error)
-                self.assertFalse(spawn.called, "unsupported host created a runtime probe process")
-                self.assertEqual(refusal, "installed runtime probing is supported only on Linux")
+        with patch("test_producer_output_binding.sys.platform", "darwin"), patch("test_producer_output_binding.subprocess.Popen") as spawn:
+            refusal = None
+            try:
+                _probe_selected_interpreter(sys.executable, ROOT)
+            except ValueError as error:
+                refusal = str(error)
+            self.assertFalse(spawn.called, "unsupported host created a runtime probe process")
+            self.assertEqual(refusal, "installed runtime probing is supported only on Linux")
 
 
 
