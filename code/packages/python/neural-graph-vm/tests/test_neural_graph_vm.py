@@ -644,6 +644,108 @@ def test_nn58_compiler_rejects_duplicate_parameter_ids_and_graph_mutation_isolat
         raise AssertionError("output edge annotations must be rejected")
 
 
+def test_nn58_stored_cursor_schema_is_preflighted_independently_of_equality():
+    import neural_graph_vm
+
+    module = _nn58_api("compile_neural_graph_to_training_bytecode")(_nn58_graph())
+    state = _nn58_api("create_neural_training_state")(
+        module, learning_rate=0.125, sequence_id="stored-schema")
+    run_step = _nn58_api("run_neural_bytecode_training_step")
+    maximum = 2**31 - 1
+    cases = [(replace(state, next_sample_index=cursor), "stored-schema", caller)
+             for cursor, caller in ((False, 0), (True, 1), (0.0, 0), (1.0, 1),
+                                    (-1, -1), (maximum + 1, maximum + 1), ("0", 0), (None, 0))]
+    cases.extend((replace(state, sequence_id=sequence), sequence, 0)
+                 for sequence in ("", "has\0nul", "é", "a" * 65, None, False))
+    writes = []
+    observations = []
+    original_write = neural_graph_vm._write_finite
+
+    def observe_write(*args):
+        writes.append(args)
+        return original_write(*args)
+
+    neural_graph_vm._write_finite = observe_write
+    try:
+        for forged, sequence, caller in cases:
+            writes.clear()
+            before = repr(forged)
+            rejected = False
+            try:
+                run_step(module, forged, x=1.5, target=0.5,
+                         sequence_id=sequence, sample_index=caller)
+            except (TypeError, ValueError):
+                rejected = True
+            observations.append((type(forged.next_sample_index).__name__,
+                                 repr(forged.next_sample_index), rejected, len(writes)))
+            assert repr(forged) == before, "rejected ingress must not mutate caller state"
+    finally:
+        neural_graph_vm._write_finite = original_write
+    assert all(rejected and writes == 0 for _, _, rejected, writes in observations), observations
+
+
+def test_nn58_caller_adjacent_state_and_terminal_preflight_preserve_continuation():
+    import neural_graph_vm
+
+    module = _nn58_api("compile_neural_graph_to_training_bytecode")(_nn58_graph())
+    create_state = _nn58_api("create_neural_training_state")
+    run_step = _nn58_api("run_neural_bytecode_training_step")
+    state = create_state(module, learning_rate=0.125, sequence_id="preflight")
+    maximum = 2**31 - 1
+    cases = [(state, "preflight", value) for value in (False, True, 0.0, 1.0, -1, maximum + 1)]
+    cases.extend((state, sequence, 0) for sequence in ("", "has\0nul", "é", "a" * 65, None, False))
+    cases.extend((replace(state, learning_rate=value), "preflight", 0)
+                 for value in (False, 1, 0.0, -0.1, float("nan"), float("inf")))
+    cases.extend((bad_state, "preflight", 0) for bad_state in (
+        replace(state, model_id="0" * 64),
+        replace(state, parameters={"weight": False, "bias": 0.0}),
+        replace(state, parameters={"weight": 0.0}),
+        replace(state, gradient_buffers={"weight": 0.0, "bias": 1}),
+        replace(state, gradient_buffers={"weight": 0.0, "bias": 0.0, "extra": 0.0}),
+    ))
+    terminal = create_state(module, learning_rate=0.125, sequence_id="preflight",
+                            next_sample_index=maximum)
+    cases.append((terminal, "preflight", maximum))
+    writes = []
+    original_write = neural_graph_vm._write_finite
+
+    def observe_write(*args):
+        writes.append(args)
+        return original_write(*args)
+
+    neural_graph_vm._write_finite = observe_write
+    try:
+        for candidate, sequence, cursor in cases:
+            writes.clear()
+            before = repr(candidate)
+            _expect_rejected(lambda: run_step(module, candidate, x=1.5, target=0.5,
+                                             sequence_id=sequence, sample_index=cursor),
+                             "invalid caller or adjacent state field must reject")
+            assert writes == [], "all schema preflight failures precede interpreter writes"
+            assert repr(candidate) == before, "failed preflight must preserve every stored field"
+    finally:
+        neural_graph_vm._write_finite = original_write
+
+    # Independent valid controls prevent an always-rejecting preflight from satisfying the test.
+    before = repr(state)
+    first, next_state = run_step(module, state, x=1.5, target=0.5,
+                                sequence_id="preflight", sample_index=0)
+    assert first["prediction"] == 0.875
+    assert next_state.next_sample_index == 1 and type(next_state.next_sample_index) is int
+    assert repr(state) == before
+    resumed = _nn58_api("restore_neural_training_state")(
+        module, _nn58_api("serialize_neural_training_state")(module, next_state))
+    assert run_step(module, resumed, x=1.0, target=0.25, sequence_id="preflight", sample_index=1) == \
+        run_step(module, next_state, x=1.0, target=0.25, sequence_id="preflight", sample_index=1)
+    penultimate = replace(state, next_sample_index=maximum - 1)
+    _, completed = run_step(module, penultimate, x=1.5, target=0.5,
+                           sequence_id="preflight", sample_index=maximum - 1)
+    assert completed.next_sample_index == maximum
+    _expect_rejected(lambda: run_step(module, completed, x=1.5, target=0.5,
+                                     sequence_id="preflight", sample_index=maximum),
+                     "a successful penultimate step must stop at the terminal sentinel")
+
+
 def _wrap(fn: Callable[[], object]) -> Callable[[Ctx], HarnessVerdict]:
     def _run(_ctx: Ctx) -> HarnessVerdict:
         try:
