@@ -146,7 +146,16 @@ sample index. Sequence IDs are non-empty ASCII strings of at most 64 bytes;
 sample indices are integers (not booleans) in `[0, 2^31-1]`. The value
 `2^31-1` is a terminal sentinel: restore may accept it, but a train-step call
 at that position is rejected before VM execution or state mutation, because
-incrementing would exceed the supported range. State creation
+incrementing would exceed the supported range. Each train-step call validates
+the stored state sequence ID and next sample index independently of the caller
+metadata before cursor equality checks and before any interpreter writes. A
+publicly constructed or dataclass-replaced state is not trusted merely because
+its cursor compares equal to a valid caller integer: stored booleans and float
+values (including `False`, `True`, `0.0`, and `1.0`) must be rejected. The
+caller sequence and cursor receive the same schema validation independently.
+Invalid stored or caller metadata leaves parameter values, gradient buffers,
+and continuation metadata unchanged. Valid state at cursor `2^31-2` may
+advance once to the terminal sentinel; the next call must reject. State creation
 copies values; it does not retain references to
 the graph, module's source objects, or caller-owned dictionaries. Returned
 snapshots are detached copies.
