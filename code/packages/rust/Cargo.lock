@@ -13071,6 +13071,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "sim-gameboy-apu-mbc"
+version = "0.1.0"
+dependencies = [
+ "audio-mixer-realtime",
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "pcm-audio",
+ "sim-gameboy-ppu",
+ "z80-simulator",
+]
+
+[[package]]
 name = "sim-gameboy-ppu"
 version = "0.1.0"
 dependencies = [
