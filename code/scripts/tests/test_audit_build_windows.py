@@ -694,7 +694,7 @@ class ScalarAffineWindowsDiscoveryTest(unittest.TestCase):
             "cmd passes POSIX single quotes literally; this is the zero-test negative control",
         )
 
-    def test_windows_build_override_uses_native_path_and_glob_syntax(self) -> None:
+    def test_windows_build_override_uses_native_paths_and_revision_runner(self) -> None:
         package = self.package
         selected = audit.effective_build_file(package, audit.WINDOWS_CANDIDATES)
         self.assertEqual(
@@ -704,8 +704,9 @@ class ScalarAffineWindowsDiscoveryTest(unittest.TestCase):
         )
         command = selected.read_text(encoding="utf-8")
         self.assertIn('PYTHONPATH=src;', command)
-        self.assertIn('-p "test_*.py"', command)
-        self.assertNotIn("-p 'test_*.py'", command)
+        self.assertIn("tests/run_tests.py", command.replace("\\", "/"))
+        runner = (package / "tests" / "run_tests.py").read_text(encoding="utf-8")
+        self.assertIn('pattern="test_*.py"', runner)
 
 
 if __name__ == "__main__":
