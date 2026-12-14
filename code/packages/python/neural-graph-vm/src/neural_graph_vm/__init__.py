@@ -315,11 +315,12 @@ def run_neural_bytecode_training_step(
     _validate_nn58_module(module)
     if not isinstance(state, NeuralTrainingState) or state.model_id != module.model_id:
         raise ValueError("training state belongs to another model")
+    _validate_sequence_cursor(state.sequence_id, state.next_sample_index)
+    _validate_sequence_cursor(sequence_id, sample_index)
     _validate_float(x, "x")
     _validate_float(target, "target")
     if sequence_id != state.sequence_id or sample_index != state.next_sample_index:
         raise ValueError("sample cursor does not match training state")
-    _validate_sequence_cursor(sequence_id, sample_index)
     if sample_index >= _NN58_MAX_CURSOR:
         raise ValueError("terminal sample cursor cannot be advanced")
     _validate_float(state.learning_rate, "learning_rate")

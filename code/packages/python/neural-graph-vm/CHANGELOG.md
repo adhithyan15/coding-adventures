@@ -13,6 +13,7 @@
 
 ### Fixed
 
+- Validate stored training-state sequence/cursor metadata independently of caller equality before VM writes, rejecting forged boolean/float cursors while preserving valid continuation and terminal boundaries.
 - Declare test-bootstrap as a direct build dependency and invoke the migrated TAP suites for multi-directed-graph and neural-network with their required source paths.
 
 ## NN61 model admission and CI
