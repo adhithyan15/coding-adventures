@@ -15,7 +15,7 @@
       "note": "cargo test for the BACnet/IP and Kodi integrations passes, run for this page: 8 and 6 unit tests"
     }
   ],
-  "pitch": "A local-first smart home runtime in Rust: one normalized model of bridges, devices and commands, with dozens of protocol adapters behind it and every command going through authorization and an audit trail.",
+  "pitch": "A local-first smart home runtime in Rust: one normalized model of bridges, devices and commands, with dozens of protocol adapters behind it, all tested so far against fakes rather than real devices.",
   "why": "Home automation platforms are usually a pile of per-vendor integrations that each hold their own credentials and decide for themselves what a command may do. The repository's smart home work treats the durable thing as a supervised stream of facts and commands (device event, normalized state, policy, command, audited side effect), so a lamp, a camera and a building controller can share one registry, one authorization path and one audit journal. It is also the device side of the Chief of Staff agent: an agent calls typed smart_home tools, and the runtime, not the agent, decides what is allowed.",
   "how": [
     "smart-home-core defines protocol-neutral types for bridges, devices, entities, state, events, commands and capabilities. smart-home-runtime owns the registry, authorization decisions, an event bus, pairing sessions, command routing, optimistic and desired state, and supervision.",
@@ -103,8 +103,12 @@
     "code/packages/rust/hue-core",
     "code/packages/rust/chief-of-staff-smart-home-tools"
   ],
-  "builtFrom": ["capability-security"],
-  "usedBy": ["chief-of-staff"],
+  "builtFrom": [
+    "capability-security"
+  ],
+  "usedBy": [
+    "chief-of-staff"
+  ],
   "posts": [],
   "measuredAt": {
     "sha": "338e8379456",

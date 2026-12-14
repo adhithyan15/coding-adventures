@@ -13,14 +13,9 @@
       "badge": "Tested",
       "path": "code/packages/rust/visicalc-mosaic-app",
       "note": "cargo test -p visicalc-mosaic-app passes: 17 unit tests, run for this page, including a shared 16-step presentation contract run against the real engine"
-    },
-    {
-      "badge": "Cross-backend",
-      "path": "code/programs/typescript/visicalc-webcomp",
-      "note": "the same spreadsheet engine backs a React app, a static HTML page, a Web Component page, an Electron shell and a Deno desktop app; these front ends were not each run for this page"
     }
   ],
-  "pitch": "A VisiCalc-style spreadsheet whose calculation engine is written in Rust and whose screen is generated from Mosaic components, running in the browser from the same engine you can also drive natively.",
+  "pitch": "A VisiCalc-style spreadsheet whose calculation engine is written in Rust: a small grid runs in the browser today, and a fuller Mosaic reference app on the same engine runs locally.",
   "why": "VisiCalc is the program that made a personal computer worth buying, and a spreadsheet is a good stress test for a UI system: a grid that scrolls, cells that edit in place, a formula bar, keyboard navigation, files that open and save. Here it is the reference application for Mosaic, the component language that compiles to many hosts. The point is that the interface is generated and the behaviour lives once, in Rust, so a web page, a desktop shell and a native app do not each reimplement formula evaluation.",
   "how": [
     "spreadsheet-core is a headless Rust engine. It parses formulas, tracks dependencies between cells and recalculates in dependency order, and it supports structural edits (insert and delete rows and columns, with references shifted or turned into #REF!), cut, copy, paste, fill, sort, find and replace, cross-sheet references, number formats and save and load.",
@@ -47,7 +42,6 @@
   "limitations": [
     "The deployed page is the HTML demo on the Rust engine, with a fixed 5 by 5 grid in index.html. The full Mosaic reference app (React host, 100 by 26 workbook, open and save through file effects) is built and packaged by CI as release artifacts and runs locally, but it is not what the hosted page serves.",
     "It is VisiCalc-style, not VisiCalc. The engine follows Excel conventions (Excel-style error codes, number format codes, cross-sheet references) rather than the 1979 program's commands, and no test checks behaviour against the original.",
-    "The hosted page could not be fetched from the environment this page was written in, so its availability rests on the deploy workflow and the site's list of deployed routes, not on a live check.",
     "The Mosaic app's own documentation lists remaining work: responsive physical scrolling with sticky headers, full workbook commands, and native acceptance. Its current slice shows a limited window of rows, and it models one 100 by 26 sheet.",
     "The Electron, Deno, Web Component and static HTML variants share the engine but are separate programs; this page ran the engine and the Mosaic adapter tests, not each front end."
   ],
@@ -106,9 +100,13 @@
     ".github/workflows/deploy-visicalc.yml",
     ".github/workflows/release-visicalc.yml"
   ],
-  "builtFrom": ["mosaic"],
+  "builtFrom": [
+    "mosaic"
+  ],
   "usedBy": [],
-  "posts": ["2026-12-09-why-were-replacing-electron"],
+  "posts": [
+    "2026-12-09-why-were-replacing-electron"
+  ],
   "measuredAt": {
     "sha": "338e8379456",
     "date": "2026-12-14"
