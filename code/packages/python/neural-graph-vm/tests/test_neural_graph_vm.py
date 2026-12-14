@@ -647,7 +647,7 @@ def test_nn58_compiler_rejects_duplicate_parameter_ids_and_graph_mutation_isolat
 def test_nn58_stored_cursor_schema_is_preflighted_independently_of_equality():
     import neural_graph_vm
 
-    module = _nn58_api("compile_neural_graph_to_training_bytecode")(_nn58_graph())
+    module = _nn58_api("compile_neural_graph_to_training_bytecode")(_nn58_graph(0.75, -0.25))
     state = _nn58_api("create_neural_training_state")(
         module, learning_rate=0.125, sequence_id="stored-schema")
     run_step = _nn58_api("run_neural_bytecode_training_step")
@@ -687,7 +687,7 @@ def test_nn58_stored_cursor_schema_is_preflighted_independently_of_equality():
 def test_nn58_caller_adjacent_state_and_terminal_preflight_preserve_continuation():
     import neural_graph_vm
 
-    module = _nn58_api("compile_neural_graph_to_training_bytecode")(_nn58_graph())
+    module = _nn58_api("compile_neural_graph_to_training_bytecode")(_nn58_graph(0.75, -0.25))
     create_state = _nn58_api("create_neural_training_state")
     run_step = _nn58_api("run_neural_bytecode_training_step")
     state = create_state(module, learning_rate=0.125, sequence_id="preflight")
