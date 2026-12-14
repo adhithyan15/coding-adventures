@@ -291,12 +291,20 @@ Uint8List decode(String input, Alphabet alphabet) {
     }
     // And the padding must be exactly what the body's length calls for:
     // 2 leftover symbols need 2 pads, 3 need 1.
+    //
+    // PROOF (both arms below are unreachable): padCount is 1 or 2 here
+    // (3+ threw above) and bodyLen + padCount is a multiple of 4 (just
+    // checked), so bodyLen % 4 is 3 when padCount is 1 and 2 when
+    // padCount is 2 — the `_` arm never matches, and `expected` always
+    // equals padCount. Kept to mirror the reference rung-for-rung.
     final expected = switch (bodyLen % 4) {
       2 => 2,
       3 => 1,
+      // coverage:ignore-line
       _ => throw InvalidPadding(offset: bodyLen),
     };
     if (padCount != expected) {
+      // coverage:ignore-line
       throw InvalidPadding(offset: bodyLen);
     }
   } else if (alphabet.padded && bodyLen % 4 != 0) {
