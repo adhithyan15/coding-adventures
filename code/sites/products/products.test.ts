@@ -4,7 +4,8 @@ import { describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
 import { buildReport, describeOutput, reportJson } from "./build-report.ts";
 import { existsAtHead, lintProduct, loadWordlist } from "./claims.ts";
-import { LINES, lineId, parseProductModel, type ProductModel } from "./model.ts";
+import { LINES, MEASURED_AT, STATUSES, STATUS_MEANINGS, lineId, parseProductModel, type ProductModel } from "./model.ts";
+import { BASE, SITE_ORIGIN, STATUS_GLYPHS, document } from "./site-shell.ts";
 import { renderCatalog, renderProductPage } from "./render-products.ts";
 import { fileURLToPath } from "node:url";
 
@@ -146,6 +147,134 @@ describe("renderer", () => {
     // A product that has a page must never be listed as still in progress.
     const pending = [...page.matchAll(/Product pages in progress: ([^<]*)\./g)].flatMap(m => m[1].split(", "));
     for (const model of models) expect(pending).not.toContain(model.slug);
+  });
+});
+
+describe("header navigation (PF02)", () => {
+  const css = "body{color:#000}";
+  const catalog = renderCatalog(models, css);
+  const hrefsIn = (markup: string) => [...markup.matchAll(/<a [^>]*href="([^"]+)"/g)].map(match => match[1]);
+
+  it("offers every link inline and in a CSS-only disclosure, so none is unreachable on a phone", () => {
+    expect(catalog).toContain('<details class="nav-menu"><summary>Menu</summary><nav class="nav-panel"');
+    const inline = catalog.match(/<nav class="nav-inline"[\s\S]*?<\/nav>/)![0];
+    const panel = catalog.match(/<nav class="nav-panel"[\s\S]*?<\/nav>/)![0];
+    expect(hrefsIn(panel)).toEqual(hrefsIn(inline));
+    expect(hrefsIn(panel)).toHaveLength(5);
+    expect(catalog).not.toMatch(/<script\b/);
+  });
+
+  it("marks the current section with aria-current=page in both navs", () => {
+    const current = (html: string) => [...html.matchAll(/<a href="[^"]*" aria-current="page">([^<]+)<\/a>/g)].map(match => match[1]);
+    expect(current(catalog)).toEqual(["Products", "Products"]);
+    expect(current(renderProductPage(kiln, models, css))).toEqual(["Products", "Products"]);
+    const factory = document({ title: "t", description: "d", canonical: `${SITE_ORIGIN}${BASE}/factory/playbook/`, css: "", body: "<main></main>" });
+    expect(current(factory)).toEqual(["How it's built", "How it's built"]);
+    const lookalike = document({ title: "t", description: "d", canonical: `${SITE_ORIGIN}${BASE}/productsx/`, css: "", body: "<main></main>" });
+    expect(lookalike).not.toContain("aria-current");
+  });
+
+  it("keeps labels on one line and styles the current link beyond colour", async () => {
+    const sheet = await readFile(new URL("./products.css", import.meta.url), "utf8");
+    expect(sheet).toMatch(/\.site-header nav a \{[^}]*white-space: nowrap/);
+    expect(sheet).toMatch(/\[aria-current="page"\][^}]*font-weight: 800[^}]*text-decoration: underline/);
+    // The shell's own classes survive the per-page CSS slicer.
+    const sliced = document({ title: "t", description: "d", canonical: "https://example.test/", css: sheet, body: "<main></main>" });
+    for (const name of [".nav-menu summary", ".nav-panel", ".nav-inline"]) expect(sliced).toContain(name);
+  });
+
+  it("adds the favicon, theme colours and view transitions to every page", async () => {
+    expect(catalog).toMatch(/<link rel="icon" href="data:image\/svg\+xml,%3Csvg[^"]*CA%3C\/text%3E%3C\/svg%3E/);
+    expect(catalog).toContain('<meta name="theme-color" content="#fbfaf6" media="(prefers-color-scheme: light)">');
+    expect(catalog).toContain('<meta name="theme-color" content="#101816" media="(prefers-color-scheme: dark)">');
+    const sheet = await readFile(new URL("./products.css", import.meta.url), "utf8");
+    const sliced = document({ title: "t", description: "d", canonical: "https://example.test/", css: sheet, body: "<main></main>" });
+    expect(sliced).toContain("@media (prefers-reduced-motion:no-preference){@view-transition{navigation:auto}}");
+  });
+});
+
+describe("status badges and key (WCAG 1.4.1)", () => {
+  it("gives each status its own aria-hidden glyph, with the word kept as text", () => {
+    const seen = new Set<string>();
+    for (const status of STATUSES) {
+      const model = models.find(item => item.status === status) ?? { ...kiln, status };
+      const page = renderProductPage(model, models, "");
+      const glyph = STATUS_GLYPHS[status];
+      expect(page).toContain(`<li class="badge status status-${status.toLowerCase()}"><span class="status-glyph" aria-hidden="true">${glyph}</span><span class="sr-only">Status: </span>${status}</li>`);
+      seen.add(glyph);
+    }
+    expect(seen.size).toBe(STATUSES.length);
+  });
+
+  it("tints the badge with a fill in the stylesheet", async () => {
+    const sheet = await readFile(new URL("./products.css", import.meta.url), "utf8");
+    expect(sheet).toMatch(/\.badge\.status-live[^{]*\.badge\.status-spec \{ background: color-mix\(in srgb, currentColor 12%, transparent\)/);
+  });
+
+  it("explains all five statuses in a key on the catalog", () => {
+    const page = renderCatalog(models, "");
+    expect(page).toContain('id="status-key"');
+    const key = page.match(/<section class="status-key"[\s\S]*?<\/section>/)![0];
+    for (const status of STATUSES) {
+      expect(key).toContain(`status-${status.toLowerCase()}"><span class="status-glyph" aria-hidden="true">${STATUS_GLYPHS[status]}</span>${status}</span>`);
+      expect(key).toContain(STATUS_MEANINGS[status]);
+    }
+  });
+});
+
+describe("at a glance strip", () => {
+  const css = "";
+  const page0 = (model: ProductModel) => renderProductPage(model, models, css, undefined, null, fakeAssets(model));
+  const strip = (page: string) => page.match(/<section class="glance"[\s\S]*?<\/section>/)![0];
+
+  it("sits directly under the hero, before the first section", () => {
+    for (const model of models) {
+      const page = page0(model);
+      expect(page.match(/class="glance"/g)).toHaveLength(1);
+      const at = page.indexOf('<section class="glance"');
+      expect(page.lastIndexOf("</header>", at)).toBeGreaterThan(page.indexOf("<article>"));
+      expect(page.slice(page.lastIndexOf("</header>", at), at).trim()).toBe("</header>");
+      expect(at).toBeLessThan(page.indexOf('id="why"'));
+    }
+  });
+
+  it("shows the status, a count per evidence kind, the known gaps and when it was measured", () => {
+    const html = strip(page0(kiln));
+    expect(html).toContain('class="status-glyph" aria-hidden="true"');
+    expect(html).toContain(">Status</span>");
+    const kinds = [...new Set(kiln.evidence.map(e => e.badge))];
+    for (const kind of kinds) {
+      const count = kiln.evidence.filter(e => e.badge === kind).length;
+      expect(html).toContain(`<strong class="glance-value">${count}</strong><span class="glance-label">${kind}<span class="sr-only"> evidence ${count === 1 ? "item" : "items"}</span></span>`);
+    }
+    expect(html.match(/glance-label">[^<]*<span class="sr-only"> evidence/g)).toHaveLength(kinds.length);
+    expect(html).toContain(`<strong class="glance-value">${kiln.limitations.length}</strong><span class="glance-label">known ${kiln.limitations.length === 1 ? "gap" : "gaps"}`);
+    expect(html).toContain(`${MEASURED_AT.date}</strong><span class="glance-label">Measured at <code>${MEASURED_AT.sha}</code>`);
+  });
+
+  it("links every cell to a section that exists on the page", () => {
+    for (const model of models) {
+      const page = page0(model);
+      for (const [, href] of strip(page).matchAll(/<a class="glance-link" href="([^"]+)"/g)) {
+        if (href.startsWith("#")) expect(page).toContain(`id="${href.slice(1)}"`);
+        else expect(href).toBe(`${BASE}/products/#status-key`);
+      }
+    }
+    const withGaps = strip(page0(kiln));
+    expect(withGaps).toContain('<a class="glance-link" href="#not-done">');
+  });
+
+  it("does not link to a limitations section a product without gaps does not have", () => {
+    const none = { ...kiln, limitations: [] };
+    const page = page0(none);
+    expect(page).not.toContain('id="not-done"');
+    expect(strip(page)).not.toContain("#not-done");
+    expect(strip(page)).toContain('<div class="glance-link"><strong class="glance-value">0</strong><span class="glance-label">known gaps</span></div>');
+  });
+
+  it("reflows to two columns at the narrowest width", async () => {
+    const sheet = await readFile(new URL("./products.css", import.meta.url), "utf8");
+    expect(sheet).toMatch(/\.glance-grid \{[^}]*repeat\(auto-fit, minmax\(min\(100%, 8\.5rem\), 1fr\)\)/);
   });
 });
 
