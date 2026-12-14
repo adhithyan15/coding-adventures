@@ -2,7 +2,7 @@
 
 > Tracking: #21484 (this revision), epic #21471.
 >
-> **Revision 0.2.1 (2026-12-14): review revision.** Closes an independent review of
+> **Revision 0.2.2 (2026-12-14): review revisions.** 0.2.1 closes an independent review of
 > 0.2.0: literal typing is now an algorithm (N1), one id-precedence rule decides
 > which refusal a violation gets, the E25 list is closed, lexical rules and
 > implementation limits are stated (N15, N16), and the result of a run includes the
@@ -525,7 +525,10 @@ parse tree is never split: `(15 + 1)`, `~0` and `1 << 4` are each one MLS.
 If the chosen T is `bool` (a `bool` sibling, or a `bool` expectation) the MLS has
 no integer type. It is refused with the id the surrounding position gives (next
 subsection) and none of its tokens is range-checked. If the sibling is a void call
-("no value"), the id is `nib.E23-void-value` and the literal is not reported.
+("no value"), the id is `nib.E23-void-value` and the literal is not reported. If
+the expected type is "no value" (a `return` with a value in a void function, N10),
+the id is `nib.E05-return-type` and none of its tokens is range-checked: for
+example `fn f() { return 300; } fn main() -> u8 { return 0; }` is E05, not E01.
 
 *Step 2: one type for the whole MLS.* T is given to every literal token and every
 operator inside the MLS. The MLS is evaluated entirely in T, so its arithmetic
@@ -1158,7 +1161,7 @@ size or count may cause E27.
 | Statements in one block | at least 1024 |
 | Identifier length | at least 64 characters |
 | Source size | at least 1 MiB |
-| Digits in one literal (before the E01 range check) | at least 32 |
+| Digits in one literal | not limited separately: a literal too large for every type is always `nib.E01` (N1); source size bounds its length |
 
 (The earlier Rust frontend's parser refuses beyond a nesting of 200; that is within
 the rule, since 200 is at least 64.) A test for E27 cannot name one input that
@@ -1564,8 +1567,8 @@ document; the work is tracked in GitHub Issues.
      bare codes (`statics-over-budget`, `bcd-arith-unspecified`).
   5. **RAM size.** ING02 line 87 says 160 bytes; the language limit is 128 bytes
      (N12).
-  6. **Shifts (if 14a accepted).** ING02 refuses shifts in v0, so Example 2 (which needs `hi`/`lo`, and
-     in its 0.2.0 form `>>`) cannot run on Ingot-4 until ING02 admits shifts or the
+  6. **Shifts.** ING02 refuses shifts in v0, so Example 2 (which needs `>>` in its
+     0.2.0 form, and `hi`/`lo` if 14a accepted) cannot run on Ingot-4 until ING02 admits shifts or the
      conversions.
   7. **Corpus row B5** ("all 256 pairs") cannot loop to the top value of its type
      (N8); it needs the top value tested outside the loop.
@@ -1588,3 +1591,4 @@ document; the work is tracked in GitHub Issues.
 | 0.1.0   | 2026-04-12 | Initial specification draft  |
 | 0.2.0   | 2026-12-14 | Normative semantics (N1 to N14), refusal catalogue, corrected examples, RAM fixed at 128 bytes, `bcd` operators fixed, implementation status |
 | 0.2.1   | 2026-12-14 | Review revision: literal typing algorithm and id precedence (N1), closed E25 list and E22 for all calls of `main` (N13, N10), scope and namespace rules (N7), lexical rules (N15), implementation limits and fuel (N16), observables (N11), companion-document conflicts, hardware corrections; owner-pending proposals 14a (conversion built-ins) and 14b (mixed precedence, E28) in N17 |
+| 0.2.2   | 2026-12-14 | Second and third review rounds: acyclic-only call depth (E15 wins over E16), built-ins in the global function namespace (if 14a accepted), lexical errors win over E25, the six extra keywords carved out of `nib.tokens` until #21486, global visibility in bodies, the `for`-variable bound in E18, limited-quantity list, E05 for a literal returned from a void function, ING02 follow-ups 8 to 10, complete single-violation examples |
