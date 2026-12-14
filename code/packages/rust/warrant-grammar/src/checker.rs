@@ -4714,6 +4714,29 @@ fn ident_pattern(pat: &Pattern<'_>) -> Result<(), CheckerError> {
 }
 
 fn ident_expr(expr: &Expression<'_>) -> Result<(), CheckerError> {
+    ident_expr_at(expr, 0)
+}
+
+/// How deep the identifier pass may recurse before it refuses (W0602).
+///
+/// The pass is a plain recursion over the tree, so a tree of any depth costs
+/// that much stack.  The parser already bounds the trees it builds (its
+/// `max_depth`, 64, covers operator and postfix chains too: issue #21525), so
+/// this cap only matters for a hand-built AST; it is the parser's *ceiling*
+/// (128) with room to spare, small enough to be safe in a debug build on a
+/// 2 MB stack (about 3 KB a frame there).
+const MAX_IDENT_DEPTH: usize = 256;
+
+fn ident_expr_at(expr: &Expression<'_>, depth: usize) -> Result<(), CheckerError> {
+    if depth >= MAX_IDENT_DEPTH {
+        return Err(CheckerError {
+            code: DiagnosticCode::W0602,
+            kind: CheckerErrorKind::DepthBudgetExceeded,
+            span: body_span(expr),
+        });
+    }
+    let depth = depth + 1;
+    let ident_expr = |e: &Expression<'_>| ident_expr_at(e, depth);
     match expr {
         Expression::Quantified { binders, body, .. } => {
             binders.iter().try_for_each(ident_param)?;
@@ -4744,7 +4767,7 @@ fn ident_expr(expr: &Expression<'_>) -> Result<(), CheckerError> {
         Expression::Grouped { inner, .. } => ident_expr(inner),
         Expression::Literal { .. } => Ok(()),
         Expression::List { elements, .. } | Expression::Tuple { elements, .. } => {
-            elements.iter().try_for_each(ident_expr)
+            elements.iter().try_for_each(&ident_expr)
         }
         Expression::Reference {
             name,
@@ -4754,7 +4777,7 @@ fn ident_expr(expr: &Expression<'_>) -> Result<(), CheckerError> {
         } => {
             ident_qname(name)?;
             widths.iter().try_for_each(|w| ident_width(w, *span))?;
-            args.iter().flatten().try_for_each(ident_expr)
+            args.iter().flatten().try_for_each(&ident_expr)
         }
         Expression::Project { base, key, span } => {
             if let ProjKey::Field(f) = key {
@@ -4877,15 +4900,16 @@ fn check_hardware_profile(file: &WarrantFile<'_>) -> Result<(), CheckerError> {
     // How deep the walk may go before it refuses (W0602).  The parser builds a
     // left-associative chain such as `a + a + ... + a` in a loop, so its
     // `max_depth` does not bound the *tree* depth of that chain; only its node
-    // limit does (65,536 by default).  A recursive walk over such a chain
-    // would follow it all the way down.  This cap keeps the pass's stack use
-    // bounded whatever the AST, including one built by hand with no parser
-    // limits at all.  4,096 is far above any hardware model a person writes
-    // (a 4,096-term chain is a page of `+`), and far below a stack overflow.
+    // limit does (65,536 by default).  The parser now bounds that tree depth
+    // too (issue #21525), so a parsed AST is never deeper than its `max_depth`
+    // (64, ceiling 128).  A recursive walk over a hand-built AST has no parser
+    // behind it, so this cap keeps the pass's stack use bounded regardless.
+    // 256 is twice the parser's ceiling, and at about 3 KB a debug frame it
+    // is under 1 MB: it fits a 2 MB stack, which the old 4,096 did not.
     //
     //   depth 0 at a declaration's top expression, +1 per expression or
     //   pattern level; refuse when a step would exceed the cap.
-    const MAX_WALK_DEPTH: usize = 4_096;
+    const MAX_WALK_DEPTH: usize = 256;
     fn deeper(depth: usize, span: (usize, usize)) -> Result<usize, CheckerError> {
         if depth >= MAX_WALK_DEPTH {
             return Err(CheckerError {

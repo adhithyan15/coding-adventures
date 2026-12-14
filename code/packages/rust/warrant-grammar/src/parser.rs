@@ -1012,6 +1012,62 @@ impl<'a> Parser<'a> {
         self.depth = self.depth.saturating_sub(1);
     }
 
+    /// The depth of the tree `Binary { left, right }` would have, refused with
+    /// `RecursionDepth` when it passes `max_depth` (issue #21525).
+    ///
+    /// # Why the call-depth guard is not enough
+    ///
+    /// `enter_depth` counts *calls*.  A left-associative chain is built in a
+    /// `while` loop, which makes no calls: `a + a + a + ...` folds each new
+    /// term over the tree built so far, so N terms are an N-level tree while
+    /// the call depth never moves.  Every pass that later walks the tree
+    /// recursively (the checker's, the hardware profile's, the AST's own
+    /// `Drop`) follows it all the way down and can abort the process on a
+    /// small stack.  Bounding the *tree* depth where the tree is built bounds
+    /// every one of those walks at once.
+    ///
+    /// ```text
+    ///   left_depth      depth of the tree built so far (a leaf is 1)
+    ///   right           the operand about to be attached beside it
+    ///   result          1 + max(left_depth, depth(right))
+    /// ```
+    ///
+    /// The limit is the same `max_depth` as for nested forms (default 64), the
+    /// checker's own depth budget (VER04d section 7), so a chain the parser
+    /// accepts is never one the checker's recursion limit would refuse.  The
+    /// depth of `right` is measured by [`expression_depth`], which stops
+    /// descending as soon as it passes the limit, so the measurement is itself
+    /// bounded in both time and stack.
+    fn joined_depth(
+        &self,
+        left_depth: usize,
+        right: &Expression<'a>,
+    ) -> Result<usize, ParserError> {
+        let limit = self.limits.max_depth;
+        let deeper = left_depth.max(expression_depth(right, limit)) + 1;
+        if deeper > limit {
+            return Err(ParserError::new(
+                ParserErrorKind::RecursionDepth,
+                self.current_raw_span(),
+            ));
+        }
+        Ok(deeper)
+    }
+
+    /// The depth of a finished operand, or `RecursionDepth` if it is already
+    /// past the limit (an operand is a tree built by nested forms).
+    fn operand_depth(&self, e: &Expression<'a>) -> Result<usize, ParserError> {
+        let limit = self.limits.max_depth;
+        let d = expression_depth(e, limit);
+        if d > limit {
+            return Err(ParserError::new(
+                ParserErrorKind::RecursionDepth,
+                self.current_raw_span(),
+            ));
+        }
+        Ok(d)
+    }
+
     fn count_node(&mut self) -> Result<(), ParserError> {
         self.nodes_allocated += 1;
         if self.nodes_allocated > self.limits.max_nodes {
@@ -2730,10 +2786,12 @@ impl<'a> Parser<'a> {
     // Disjunction: left associative 'or'
     fn parse_disjunction(&mut self) -> Result<Expression<'a>, ParserError> {
         let mut left = self.parse_conjunction()?;
+        let mut left_depth = self.operand_depth(&left)?;
 
         while matches!(self.peek_kind(), Some(LayoutTokenKind::Word("or"))) {
             self.advance()?;
             let right = self.parse_conjunction()?;
+            left_depth = self.joined_depth(left_depth, &right)?;
             let sp_start = self.expr_span(&left).0;
             let sp_end = self.expr_span(&right).1;
             self.count_node()?;
@@ -2751,10 +2809,12 @@ impl<'a> Parser<'a> {
     // Conjunction: left associative 'and'
     fn parse_conjunction(&mut self) -> Result<Expression<'a>, ParserError> {
         let mut left = self.parse_comparison()?;
+        let mut left_depth = self.operand_depth(&left)?;
 
         while matches!(self.peek_kind(), Some(LayoutTokenKind::Word("and"))) {
             self.advance()?;
             let right = self.parse_comparison()?;
+            left_depth = self.joined_depth(left_depth, &right)?;
             let sp_start = self.expr_span(&left).0;
             let sp_end = self.expr_span(&right).1;
             self.count_node()?;
@@ -2806,6 +2866,9 @@ impl<'a> Parser<'a> {
             }
 
             self.count_node()?;
+            // A comparison adds one level over its deeper operand.
+            let left_depth = self.operand_depth(&left)?;
+            self.joined_depth(left_depth, &right)?;
             Ok(Expression::Binary {
                 op: bin_op,
                 left: Box::new(left),
@@ -2820,6 +2883,7 @@ impl<'a> Parser<'a> {
     // Sum: left associative + -
     fn parse_sum(&mut self) -> Result<Expression<'a>, ParserError> {
         let mut left = self.parse_product()?;
+        let mut left_depth = self.operand_depth(&left)?;
 
         while let Some(op) = match self.peek_kind() {
             Some(LayoutTokenKind::Symbol("+")) => Some(BinaryOp::Add),
@@ -2828,6 +2892,7 @@ impl<'a> Parser<'a> {
         } {
             self.advance()?;
             let right = self.parse_product()?;
+            left_depth = self.joined_depth(left_depth, &right)?;
             let sp_start = self.expr_span(&left).0;
             let sp_end = self.expr_span(&right).1;
             self.count_node()?;
@@ -2845,10 +2910,12 @@ impl<'a> Parser<'a> {
     // Product: left associative *
     fn parse_product(&mut self) -> Result<Expression<'a>, ParserError> {
         let mut left = self.parse_unary()?;
+        let mut left_depth = self.operand_depth(&left)?;
 
         while matches!(self.peek_kind(), Some(LayoutTokenKind::Symbol("*"))) {
             self.advance()?;
             let right = self.parse_unary()?;
+            left_depth = self.joined_depth(left_depth, &right)?;
             let sp_start = self.expr_span(&left).0;
             let sp_end = self.expr_span(&right).1;
             self.count_node()?;
@@ -3107,6 +3174,10 @@ impl<'a> Parser<'a> {
     /// t.00 t.0u8  syntax errors
     /// ```
     fn parse_projections(&mut self, mut e: Expression<'a>) -> Result<Expression<'a>, ParserError> {
+        // Each projection wraps the tree built so far in one more node, so a
+        // `.0.0.0...` chain is a loop-built tree like a `+` chain (see
+        // `joined_depth`): it is bounded the same way, by counting levels.
+        let mut depth = self.operand_depth(&e)?;
         loop {
             let Some(dot_tok) = self.peek() else {
                 return Ok(e);
@@ -3145,6 +3216,13 @@ impl<'a> Parser<'a> {
                 _ => return Ok(e),
             };
             self.count_node()?;
+            depth += 1;
+            if depth > self.limits.max_depth {
+                return Err(ParserError::new(
+                    ParserErrorKind::RecursionDepth,
+                    Some(next),
+                ));
+            }
             self.advance()?;
             self.advance()?;
             let start = self.expr_span(&e).0;
@@ -3287,6 +3365,52 @@ impl<'a> Parser<'a> {
             TypeExpr::Bits { span, .. } => *span,
         }
     }
+}
+
+/// The depth of `e` as a tree (a leaf is 1), counted only up to `cap + 1`.
+///
+/// The walk never descends past level `cap + 1`, so its stack use is bounded
+/// by the cap whatever the tree, and it returns `cap + 1` for "too deep"
+/// without measuring how much deeper.  It is what lets the parser's operator
+/// loops enforce the depth limit (see `Parser::joined_depth`) without a
+/// quadratic re-measurement of the whole tree on every step: the left side's
+/// depth is carried along, and only each new operand is measured.
+fn expression_depth(e: &Expression<'_>, cap: usize) -> usize {
+    fn go(e: &Expression<'_>, level: usize, cap: usize) -> usize {
+        // `level` is this node's own depth.  Past the cap nothing deeper
+        // matters, and not descending is what bounds the recursion.
+        if level > cap {
+            return level;
+        }
+        let below = |children: &mut dyn Iterator<Item = &Expression<'_>>| {
+            children
+                .map(|c| go(c, level + 1, cap))
+                .max()
+                .unwrap_or(level)
+        };
+        match e {
+            Expression::Literal { .. } => level,
+            Expression::Quantified { body, .. } => go(body, level + 1, cap),
+            Expression::Conditional {
+                condition,
+                then_branch,
+                else_branch,
+                ..
+            } => below(&mut [&**condition, &**then_branch, &**else_branch].into_iter()),
+            Expression::Match { target, arms, .. } => {
+                below(&mut std::iter::once(&**target).chain(arms.iter().map(|a| &a.body)))
+            }
+            Expression::Binary { left, right, .. } => below(&mut [&**left, &**right].into_iter()),
+            Expression::Unary { operand, .. } => go(operand, level + 1, cap),
+            Expression::Grouped { inner, .. } => go(inner, level + 1, cap),
+            Expression::Project { base, .. } => go(base, level + 1, cap),
+            Expression::List { elements, .. } | Expression::Tuple { elements, .. } => {
+                below(&mut elements.iter())
+            }
+            Expression::Reference { args, .. } => below(&mut args.iter().flat_map(|a| a.iter())),
+        }
+    }
+    go(e, 1, cap)
 }
 
 /// Parses an admitted source document and layout token stream into a Warrant AST.

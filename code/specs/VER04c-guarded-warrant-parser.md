@@ -41,6 +41,12 @@ Parsing untrusted or adversarial specifications requires strict structural bound
 2. **Recursion Depth Guard (`max_depth`):** Default 64; hard ceiling 128. Every recursive call
    decrements the available depth. Reaching 0 rejects immediately with `ParserErrorKind::RecursionDepth`.
    This provably prevents call-stack exhaustion (CWE-674) regardless of grammar nesting.
+   The same limit bounds the depth of the *tree* the parser builds, not only its call depth: a
+   left-associative binary-operator chain (`a + a + ...`, `and`, `or`, `*`) or a postfix
+   projection chain (`.0.0.0`) is folded in a loop that makes no calls, so each loop tracks the
+   resulting tree depth (a leaf is 1) and refuses with `RecursionDepth` when it passes
+   `max_depth`. A chain of exactly `max_depth` levels is accepted, one more is refused (issue
+   #21525). Every later recursive walk and the AST's own `Drop` are bounded by this.
 3. **Parse Work Budget (`max_parse_work`):** Default 3 * token_count; hard ceiling 3,145,728.
    Every step advances a work counter. Exceeding work rejects with `ParserErrorKind::Work`.
 
