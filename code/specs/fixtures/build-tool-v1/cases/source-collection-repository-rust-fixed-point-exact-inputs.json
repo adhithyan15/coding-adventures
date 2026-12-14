@@ -20,7 +20,7 @@
       "mode": "repository_boundary",
       "language": "rust",
       "package_root": "code/packages/rust/fixed-point",
-      "boundary_sha256": "7557a002d154b60c79df312d789005d1082b92abb247000cdaeeb81f7ec125ff",
+      "boundary_sha256": "614b80d5da2e8692053bd48d7002a83bbf3317ba4c7c2988684f16e8339e480e",
       "candidates": [
         {
           "path": ".cargo/config.toml",

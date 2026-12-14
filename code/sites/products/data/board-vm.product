@@ -17,7 +17,7 @@
     {
       "badge": "Cross-language",
       "path": "code/packages/ruby/board_vm",
-      "note": "Ruby and Python bridges and C/C++ protocol ports speak the same wire protocol; the Rust core owns the logic so bridges stay thin"
+      "note": "Ruby and Python bridges, a TypeScript client, a Java codec and C and C++ protocol ports speak the same wire protocol; the shared protocol corpus (150 rows in code/fixtures/board-vm/protocol/v1/frames.tsv) is consumed by more than one lane, and the Rust core owns the logic so bridges stay thin"
     },
     {
       "badge": "Planned",
@@ -32,7 +32,8 @@
     "The blink program is 36 bytes. Handles, stack depth and types are validated fail-closed.",
     "board-vm sim runs the REPL against a simulated board built from the loopback harness. It speaks the real protocol and runs the real runtime; only the pins are fake, and every pin change is printed.",
     "Eject packages the module with its capability and boot metadata. Today that means embedding the bytecode in firmware or storing it on the device, not native code.",
-    "Scale of the codebase: 28 board-vm Rust crates, a Ruby gem, a Python native extension and C/C++ protocol ports, under specs BVM00 to BVM07 and BVM10. The core landed on 2026-05-05 and fixes continued through 2026-11-29."
+    "Scale of the codebase: 29 board-vm Rust crates (counted as board-vm* directories with a Cargo.toml under code/packages/rust), a Ruby gem, a Python native extension, a TypeScript client, a Java codec and C/C++ protocol ports, under specs BVM00 to BVM07, BVM09 to BVM13 and others. The core landed on 2026-05-05.",
+    "The non-Rust SDK lanes are deliberately narrow. The TypeScript client is a bounded codec and HELLO/PING session (#20899); the Java lane is a bounded codec with strict limits (#20935). C# (BVM13, #21316) and Go (BVM04d, #21335) have contracts only; their implementations are not on main. A CRC-16 corpus fixture gives every lane one exact oracle (#20858)."
   ],
   "demo": {
     "kind": "none",
@@ -42,15 +43,15 @@
   "commands": [
     {
       "cmd": "cd code/packages/rust && printf 'caps\\nblink\\nstop\\nquit\\n' | cargo run -q -p board-vm-cli --bin board-vm -- sim",
-      "expected": "Needs no hardware (sim arrived in #20589). Recorded before that PR merged: it connects to sim://loopback, caps lists 6 capabilities (gpio.open, gpio.write, gpio.read, gpio.close, time.sleep_ms, program.ram_exec), and blink uploads program_id=1 (bytes=36, crc32=0xBAD6949E), then prints [sim] D13 open Output, D13 HIGH, sleep 250 ms, D13 LOW and a run line with instructions=12 elapsed_ms=250. stop reports Stopped."
+      "expected": "Needs no hardware (sim arrived in #20589). Run for this page on current main: exit 0; it connects to sim://loopback, caps lists 6 capabilities (gpio.open, gpio.write, gpio.read, gpio.close, time.sleep_ms, program.ram_exec), and blink uploads program_id=1 (bytes=36, crc32=0xBAD6949E), then prints [sim] D13 open Output, D13 HIGH, sleep 250 ms, D13 LOW and a run line with instructions=12 elapsed_ms=250. stop reports Stopped."
     },
     {
-      "cmd": "cd code/packages/rust && cargo run -q -p board-vm-cli --bin board-vm -- eject blink --out /tmp/blink.rs --boot-policy run-if-no-host",
-      "expected": "Writes a Rust constants file for embedding in firmware and prints one line: program_id=1, bytes=36, crc32=0xBAD6949E, required_capabilities=[0x0001,0x0002,0x0010], boot_policy=2. Needs no board. Recorded on the #20589 branch; that code is now on main."
+      "cmd": "cd code/packages/rust && cargo run -q -p board-vm-cli --bin board-vm -- eject blink --out \"$(mktemp -d)/blink.rs\" --boot-policy run-if-no-host",
+      "expected": "Exit 0. Writes a Rust constants file for embedding in firmware and prints one line: program_id=1, bytes=36, crc32=0xBAD6949E, required_capabilities=[0x0001,0x0002,0x0010], boot_policy=2. Needs no board. Run for this page on current main."
     },
     {
       "cmd": "cd code/packages/rust && cargo test --offline -p board-vm-cli -p board-vm-loopback -p board-vm-eject",
-      "expected": "Every test binary reports ok. Recorded on the #20589 branch: 50 CLI unit tests plus 5 simulated-session tests, 3 loopback and 7 eject tests, 0 failures. The audit that preceded this page measured ir 89, protocol 14, runtime 54 and CLI 48 on main."
+      "expected": "Every test binary reports ok. Run for this page on current main: board-vm-cli 54 unit tests plus 5 simulated-session tests, board-vm-loopback 10, board-vm-eject 7, 0 failures. board-vm-ir (98) and board-vm-runtime (71) were also run and pass."
     }
   ],
   "limitations": [
@@ -58,7 +59,9 @@
     "Eject is bytecode today. The 36-byte blink program is wrapped for embedding, but lowering to native code that removes the interpreter (true AOT) is specified and not built.",
     "Eject only knows the blink program; it cannot yet capture a REPL session as a program.",
     "There is no browser demo and no WASM build yet.",
-    "Firmware cross-builds, the Ruby and Python bridge tests and Miri were not run for this page."
+    "Firmware cross-builds, the Ruby and Python bridge tests and Miri were not run for this page.",
+    "The TypeScript and Java lanes cover framing, HELLO and PING only, not upload, RUN or peripheral helpers. The C# and Go lanes are specifications. The Java, TypeScript and Ruby results above come from the pull request descriptions and were not run for this page.",
+    "board-vm-browser is a native adapter around the loopback board and exposes no WASM bindings or hosted page."
   ],
   "timeline": [
     {
@@ -77,11 +80,6 @@
       "note": "The CLI blink eject command."
     },
     {
-      "pr": 2545,
-      "date": "2026-05-09",
-      "note": "TCP endpoint transport."
-    },
-    {
       "pr": 20396,
       "date": "2026-11-29",
       "note": "Enforce slice fuel independently of counter totals."
@@ -90,6 +88,26 @@
       "pr": 20589,
       "date": "2026-12-01",
       "note": "Merged: sim:// simulated board and board-vm sim, the hardware-free demo."
+    },
+    {
+      "pr": 20858,
+      "date": "2026-12-03",
+      "note": "A portable CRC-16 corpus covering all 256 one-byte messages, qualified for SDK lanes."
+    },
+    {
+      "pr": 20935,
+      "date": "2026-12-04",
+      "note": "A bounded Java protocol codec."
+    },
+    {
+      "pr": 21316,
+      "date": "2026-12-13",
+      "note": "BVM13: the bounded C# codec and SDK input contract (specification)."
+    },
+    {
+      "pr": 21335,
+      "date": "2026-12-13",
+      "note": "BVM04d: the bounded Go codec and session contract (specification)."
     }
   ],
   "paths": [
@@ -105,7 +123,13 @@
     "code/packages/c/board-vm-protocol",
     "code/specs/BVM00-board-vm-architecture.md",
     "code/specs/BVM05-board-vm-blink-mvp.md",
-    "code/specs/BVM10-board-vm-verification-profiles.md"
+    "code/specs/BVM10-board-vm-verification-profiles.md",
+    "code/packages/typescript/board-vm-client",
+    "code/packages/java/board-vm-protocol",
+    "code/fixtures/board-vm/protocol/v1",
+    "code/specs/BVM04d-go-board-vm-client-03a.md",
+    "code/specs/BVM12-java-board-vm-protocol-foundation.md",
+    "code/specs/BVM13-csharp-board-vm-protocol-foundation.md"
   ],
   "builtFrom": [],
   "usedBy": [],

@@ -106,7 +106,10 @@
     "warrant",
     "proof-kernel",
     "lang-platform",
-    "mermaid"
+    "mermaid",
+    "sql"
   ],
-  "posts": ["2026-12-13-grammar-files-as-lego-bricks"]
+  "posts": [
+    "2026-12-13-grammar-files-as-lego-bricks"
+  ]
 }
