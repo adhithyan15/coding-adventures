@@ -1,0 +1,25 @@
+{
+  "schema": "hnl-verilog-votes 1",
+  "name": "glitch",
+  "role": "the hazard example of spec 2.2: R = x & ~x (strict_async refuses it)",
+  "hnlf_sha256": "e5e9d290c9ba457b35be1e9fe55ebdbef9b277f7911d90757dba13d9b6074da0",
+  "verilog_header_hnlf_sha256": "e5e9d290c9ba457b35be1e9fe55ebdbef9b277f7911d90757dba13d9b6074da0",
+  "verilog_sha256": "bab2da83db71372038a397d45b1a6279abeeee73fb21d70ffceb9208707e6b2c",
+  "gold_sha256": "8d4c3830813078360447da79785b80ad31d0f003050f24816dc659a42aa6f614",
+  "testbench_sha256": "99268984db8594f59bd585838ce948d5fcb83e343600f08fadf37c69b6a9d841",
+  "xedge_testbench_sha256": "none",
+  "strict_async": "refused: flop 5 pin R is not hazard-free: driven by logic other than BUF/NOT of one input",
+  "tools": {
+    "yosys": "Yosys 0.33 (git sha1 2584903a060)",
+    "iverilog": "Icarus Verilog version 12.0 (stable) ()",
+    "verilator": "Verilator 5.020 2024-01-01 rev (Debian 5.020-1)",
+    "sky130_liberty_sha256": "ec0e1067a35c8bf20b11e58d1e8ac53326067e4dac84a125cc1b917a3518d0d9"
+  },
+  "votes": {
+    "yosys_equiv": {"outcome": "pass", "detail": "all 2 matched pairs (ports and flop q_eff) proven by induction from a free initial state"},
+    "yosys_structure": {"outcome": "pass", "detail": "1 flops (0 dff, 1 adff, 0 dffsr), no dlatch/aldff/sr, 0 Complex async reset warnings, check -assert clean"},
+    "icarus_sim": {"outcome": "not-reproduced", "detail": "0 of 7 checks disagree: this Icarus schedules R = x & ~x without a pulse, so it does not show the hazard (strict_async still refuses the netlist)"},
+    "verilator_lint": {"outcome": "pass", "detail": "--lint-only -Wall: no warnings(only the documented UNUSEDSIGNAL and SYNCASYNCNET are allowed)"},
+    "sky130_postmap": {"outcome": "pass", "detail": "mapped netlist equivalent to the gold model; flops: dfxtp_1 x1 ; escaped-name wires kept by write_verilog: 2"}
+  }
+}
