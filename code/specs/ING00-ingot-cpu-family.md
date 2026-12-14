@@ -290,6 +290,9 @@ declares the profile; every other Warrant lane (Python, TypeScript, Go, ...)
 ignoring a claim it cannot check. This keeps the digest-equal cross-lane
 guarantee of the existing Warrant corpus intact.
 
+The normative text for item 1 (`Bits<N>`) and for the profile gate is
+[VER04w](VER04w-warrant-bits.md).
+
 ---
 
 ## 6. Assumptions and evidence (proposals)

@@ -1,0 +1,44 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/hnl-verilog-votes",
+  "capabilities": [
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "*",
+      "justification": "gen/record/check read regular files from two directories named on the command line (the work directory written by gen and votes.sh, and the committed results directory). File names are a fixed grammar: a corpus design name ([a-z0-9_]+) plus a fixed suffix, or tools.txt and entries.txt; no file name comes from the command line."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "*",
+      "justification": "gen writes the generated Verilog, gold model, testbenches and mutants into the --out directory; record writes results/<design>.json. Same fixed file-name grammar; nothing is written outside those two directories and no existing file is read back and executed."
+    },
+    {
+      "category": "fs",
+      "action": "create",
+      "target": "*",
+      "justification": "gen and record create the --out and --results directories (create_dir_all) when they do not exist."
+    },
+    {
+      "category": "fs",
+      "action": "list",
+      "target": "*",
+      "justification": "check lists the results directory only to refuse a stray file next to the records; it reads no listed file that is not a record of a corpus design."
+    },
+    {
+      "category": "env",
+      "action": "read",
+      "target": "*",
+      "justification": "Reads the command line (std::env::args): the subcommand and the --out, --work and --results directories. No environment variable is read."
+    },
+    {
+      "category": "stdout",
+      "action": "write",
+      "target": "*",
+      "justification": "Prints one line per design and any error."
+    }
+  ],
+  "justification": "A host gen/record/check program: generates Verilog, a gold model and testbenches for a fixed in-source corpus and checks committed SHA-256 records. No network, no subprocess (votes.sh, which runs the external tools, is a separate POSIX script, not part of this crate), no unsafe code."
+}

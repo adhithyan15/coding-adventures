@@ -7189,7 +7189,7 @@ jobs:
   # NN54's Warrant covers a bounded integer model only; this job validates that
   # model and the compiler used to evaluate it, not Torch source equivalence.
   torch-embedding-warrant-model:
-    name: Torch embedding Warrant model
+    name: Bounded neural Warrant models
     needs: detect
     if: needs.detect.outputs.run_torch_embedding_warrant_model == 'true'
     runs-on: ubuntu-latest
@@ -7227,6 +7227,14 @@ jobs:
         env:
           NN60_WARRANT_COMPILER: ${{ github.workspace }}/code/packages/typescript/warrant-compiler/dist/index.js
         run: node --test --experimental-test-coverage --test-coverage-include='**/normalization_model_contract.mjs' code/packages/python/ml-framework-torch/tools/test_normalization_contract.mjs
+      - name: Test NN58 model admission
+        env:
+          WARRANT_COMPILER_ENTRY: ${{ github.workspace }}/code/packages/typescript/warrant-compiler/dist/index.js
+        run: node --experimental-test-coverage --test-coverage-include='**/nn58_warrant_contract.mjs' --test code/packages/python/neural-graph-vm/tests/test_nn58_warrant.mjs
+      - name: Validate NN58 scalar VM Warrant model
+        env:
+          WARRANT_COMPILER_ENTRY: ${{ github.workspace }}/code/packages/typescript/warrant-compiler/dist/index.js
+        run: node code/packages/python/neural-graph-vm/tests/run_nn58_warrant.mjs
 
   # ── Job 17: CI gate ────────────────────────────────────────────
   #

@@ -617,8 +617,9 @@ review a table lookup.
   `$adff`/`$dffsr`; the recipe is in §11.
 - The Yosys `stat` cell and flop counts that PF46 §12 wants.
 
-Until slice 2 lands, a claim that rests on the Verilog text must say "written
-and read back", not "equivalent".
+Slice 2 has landed (section 11.1): a claim that rests on the Verilog text may now
+say "checked equivalent to the independent gold model by Yosys, by induction from a
+free initial state, on the recorded corpus", never "proved".
 
 ## 8. Quality gates
 
@@ -723,22 +724,62 @@ less must say which part it omits.
    **alongside** the `hnlf-sha256` of its header, so a result is bound to the
    exact bytes that were checked, and not to a header that could be stale.
 
-**Sketch of the Yosys recipe (the slice-2 plan; not yet run).** The
-combinational `equiv_make; equiv_simple; equiv_status -assert` of a first
-reading does not work with asynchronous flops: `equiv_*` would see `$adff`
-and `$dffsr` cells it cannot prove by combinational SAT. The sketch:
+### 11.1 What was run (slice 2, `code/programs/rust/hnl-verilog-votes`)
 
-```
-read_verilog hnl.v ; proc ; flatten ; rename top gold   # gold: independent model
-read_verilog gold_from_hnlf.v ; proc ; flatten ; rename top gate
-async2sync          # (or clk2fflogic) turn async controls into logic
-equiv_make gold gate eq
-equiv_simple -undef
-equiv_induct        # flops: induction over the matched state bits
-equiv_struct        # match flops structurally before the SAT step
-equiv_status -assert
-```
+The votes are run **locally** by `votes.sh` (the CI image has none of the
+tools) and recorded in `results/<design>.json`; CI runs `check`, which
+regenerates the writer's output, the gold model and the testbenches in memory
+and fails if any SHA-256 no longer matches the record. Words used: "checked".
 
-The exact commands are to be settled when it is run; the point recorded here
-is that `async2sync`/`clk2fflogic` is required before the SAT step and that
-flops need `equiv_induct`/`equiv_struct`.
+Tools: Yosys 0.33 (git sha1 2584903a060), Icarus Verilog 12.0 (stable),
+Verilator 5.020 2024-01-01 (Debian 5.020-1), all from the Ubuntu archive;
+sky130 liberty `sky130_fd_sc_hd__tt_025C_1v80.lib` (SHA-256
+`ec0e1067a35c8bf20b11e58d1e8ac53326067e4dac84a125cc1b917a3518d0d9`) from the
+OpenROAD-flow-scripts repository, `flow/platforms/sky130hd/lib/`.
+
+Corpus (22 designs): both Ingot-4 tops, `all_cells`, `all_flops`, eight seeded
+random netlists with hostile names, four directed designs, `glitch`, five
+time-zero designs.
+
+| Item | Outcome |
+|---|---|
+| 1 gold model | built from the `hnl-aig` cut as plain synchronous registers (no asynchronous `always`, no strobe); only the flop wire *names* are shared with the writer |
+| 2 per-flop equivalence | **checked, 22 of 22**: `proc; flatten; async2sync; equiv_make; equiv_simple -undef; equiv_induct; equiv_status -assert`; induction over the matched state, no initial-state constraint; the number of matched `$equiv` cells equals output bits plus flops (so the flops were matched, not skipped) |
+| 3 structure | **checked, 22 of 22**: flop count, `$dff`/`$adff`/`$dffsr` counts, no `$dlatch`/`$aldff`/`$sr`/`$dlatchsr`, one `Complex async reset` warning per `DFF_RS`, `check -assert` clean |
+| negative control | every text mutant (`mux_swap`, `and_to_or`, `d_inverted`, `reset_value`, `set_value`) is rejected by the same equivalence and by the Icarus testbench |
+| 4 corpus | as above |
+| 5 Icarus | **checked on every design `strict_async` accepts** (events one input bit at a time, compared with `Machine` after each, from the first clock edge on). Time zero: Icarus leaves a flop with a tied pin at `x` until the first clock, as 2.3 says. Directed asynchronous sequences: no disagreement. **The glitch example did not disagree in Icarus 12.0** (see below). Designs whose `R`/`S` cone `strict_async` refuses (`rand_1`, `rand_5`, `rand_7`) are `omitted` from the event simulation and voted on by Yosys only |
+| 6 Verilator | `--lint-only -Wall` clean apart from `UNUSEDSIGNAL` and `SYNCASYNCNET`, plus `SYMRSVDWORD` on the `rand_*` designs (below). `--x-initial-edge`: confirmed on the `tz_*` designs with a no-delay testbench: without the option a flop whose `S` is tied to 1 reads 0 at time zero, with it reads 1 |
+| 7 sky130 | **checked, 22 of 22** after Yosys `synth -flatten; dfflibmap; abc` with the liberty file, equivalent to the same gold model by the same induction. Mapping: `DFF` to `dfxtp_1`, `DFF_R` to `dfrtp_1`, `DFF_S` to `dfstp_2`, `DFF_RS` to `dfbbp_1`. `write_verilog -noattr` keeps escaped names (for example `\#6 `). **OpenLane itself was not run** (no OpenROAD, no Docker): only the Yosys synthesis step of its flow is recorded, so what OpenLane does to escaped names after that step is still open |
+| 8 provenance | `results/<name>.json` holds the Verilog SHA-256 beside the header `hnlf-sha256`, the gold and testbench SHA-256s, tool versions and each outcome |
+
+### 11.2 Findings of the first run (spec changes in this revision)
+
+1. **The glitch example is not reproduced by Icarus 12.0.** `R = x & ~x` in
+   the writer's output (and in four hand variants tried) never makes the
+   `always` block run: Icarus propagates the `NOT` before it re-evaluates the
+   `AND`. Section 2.2's sentence "can show a zero-width pulse" stands as a
+   statement about IEEE 1364 and about silicon, not about Icarus; the vote is
+   recorded `not-reproduced`, not `pass`. `strict_async` refuses the netlist,
+   which is checked in Rust on every `check`. Nothing in the writer is wrong;
+   the claim "the vote should show Verilog and `Machine` disagreeing" of item
+   5 is hereby relaxed to "or record that the simulator does not".
+2. **The gold model is a cycle model and cannot be driven through an
+   asynchronous pulse.** It has no memory of an `R` pulse that starts and ends
+   between two clock edges, which `Machine` (with `Q := q_eff` between events)
+   and the writer's Verilog both have. So the event testbench drives only the
+   writer's module; the gold model is voted on by Yosys.
+3. **Verilator `SYMRSVDWORD`**: the hostile names `and`, `xor`, `not`, `buf`
+   ... trip a Verilator style warning about C++ reserved words. It concerns
+   names only and is waived for the `rand_*` designs, nowhere else.
+4. **Verilator 5.020 aborts** ("Encountered process that should've been
+   resumed at an earlier simulation time") when `--x-initial-edge` is combined
+   with `--timing`, even on a six-line example. The time-zero run therefore
+   uses a testbench with no delays (finish at time zero, print from a `final`
+   block), which isolates the initial edge exactly.
+5. **A flop wire's name pairs the two sides** after `async2sync`; this is why
+   the gold model borrows the writer's flop names (3.3). It is a convention of
+   the vote, not of the writer.
+
+The Yosys recipe of the first reading (the sketch that stood here) is replaced
+by the script above; `equiv_struct` was not needed.
