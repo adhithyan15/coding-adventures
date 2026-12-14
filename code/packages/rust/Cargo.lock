@@ -7314,6 +7314,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "gba-hardware-bridge"
+version = "0.1.0"
+dependencies = [
+ "arm7tdmi-simulator",
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "paint-batch-tiles",
+ "paint-palette-blend",
+ "palette-indexed",
+ "pixel-container",
+ "sprite-oam",
+ "tilemap2d",
+]
+
+[[package]]
 name = "gc-core"
 version = "0.37.0"
 
@@ -10638,6 +10654,7 @@ version = "0.1.0"
 dependencies = [
  "mosaic-app-runtime",
  "regex",
+ "regex-engine",
  "serde",
  "serde_json",
  "toml 0.8.23",

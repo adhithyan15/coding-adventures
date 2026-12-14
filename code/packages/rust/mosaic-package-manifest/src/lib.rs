@@ -390,6 +390,15 @@ pub enum ManifestError {
     /// It is interpolated into the generated build file, so an unshaped value is
     /// build-script injection rather than merely an odd filename.
     InvalidHostEffectTarget(String),
+    /// A crate-owned manifest shape pattern could not be compiled under its
+    /// checked source and compiler budgets.
+    RegexCompileError { rule: String, message: String },
+    /// A field exceeded the checked matcher budget while testing a fixed shape.
+    RegexMatchError {
+        rule: String,
+        resource: ManifestRegexMatchResource,
+        message: String,
+    },
     /// A `[host_effects]` entry used `*` as its backend.
     ///
     /// `[host_assets]` accepts `*` because copying one file to every backend is
@@ -412,6 +421,18 @@ pub enum ManifestError {
     /// A `[host_effects].files` entry names a backend with no handler, so the
     /// emitter would copy and compile a file nothing calls into.
     HostEffectFileWithoutHandler { backend: String, source: String },
+}
+
+/// Match-time budget or infrastructure category for a checked manifest rule.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ManifestRegexMatchResource {
+    InputBytes,
+    DecodeSteps,
+    MatchSteps,
+    LiveThreads,
+    WorkingMemoryBytes,
+    Accounting,
+    Allocation,
 }
 
 impl std::fmt::Display for ManifestError {
@@ -502,6 +523,16 @@ impl std::fmt::Display for ManifestError {
                 "invalid `[host_effects]` target `{value}` (must be a relative \
                  file path of plain name segments, with no `..` component)"
             ),
+            Self::RegexCompileError { rule, message } => {
+                write!(f, "could not compile checked manifest pattern `{rule}`: {message}")
+            }
+            Self::RegexMatchError {
+                rule,
+                resource,
+                message,
+            } => {
+                write!(f, "checked manifest pattern `{rule}` hit {resource:?}: {message}")
+            }
             Self::HostEffectWildcardBackend { section } => write!(
                 f,
                 "`[host_effects].{section}` used `*` as a backend; one handler \
@@ -636,43 +667,124 @@ struct RawKernel {
 }
 
 // ---------------------------------------------------------------------------
-// Validation regexes
+// Checked manifest shape patterns
 // ---------------------------------------------------------------------------
 //
-// These three regexes encode the entire shape contract.  They are compiled
-// at first use via a tiny manual `OnceLock` — no `lazy_static!`, no
-// `once_cell` — so the dep tree stays at exactly {serde, toml, regex}.
+// These constant patterns encode the shape contract. They are compiled once
+// under finite SafeX budgets. A failure stays a ManifestError; it is never
+// treated as a non-match or retried through another engine.
 
-use regex::Regex;
+use regex_engine::checked::{
+    CheckedPattern, CompileError, CompileLimits, MatchError, MatchLimits, MatchMode,
+};
 use std::sync::OnceLock;
 
-fn kebab_case_re() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    // Kebab-case: lowercase letter start, then lowercase-alphanumeric, with
-    // hyphens between segments.  Each segment must also start with a letter
-    // (so `a-1b` is fine but `a--b` and `a-1` would each be wrong — the
-    // second segment `1` would fail the segment-starts-with-letter rule).
-    RE.get_or_init(|| Regex::new(r"^[a-z][a-z0-9]*(-[a-z][a-z0-9]*)*$").unwrap())
+const MANIFEST_COMPILE_LIMITS: CompileLimits = CompileLimits {
+    max_source_bytes: 256,
+    max_parse_steps: 2_048,
+    max_ast_nodes: 512,
+    max_nesting: 16,
+    max_capture_groups: 32,
+    max_repeat: 512,
+    max_compile_steps: 4_096,
+    max_instructions: 512,
+    max_program_bytes: 262_144,
+};
+
+const MANIFEST_MATCH_LIMITS: MatchLimits = MatchLimits {
+    max_input_bytes: 1_048_576,
+    max_decode_steps: 1_048_576,
+    max_decoded_bytes: 0,
+    max_match_steps: 1_000_000,
+    max_live_threads: 4_096,
+    max_working_memory_bytes: 4_194_304,
+};
+
+fn compile_manifest_pattern(
+    source: &str,
+    rule: &'static str,
+    limits: CompileLimits,
+) -> Result<CheckedPattern, ManifestError> {
+    CheckedPattern::compile(source, limits).map_err(|error: CompileError| {
+        ManifestError::RegexCompileError {
+            rule: rule.to_string(),
+            message: error.to_string(),
+        }
+    })
 }
 
-fn pascal_case_re() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    // PascalCase: uppercase letter start, then any alphanumerics.
-    // (We do *not* require an internal uppercase — `A` is valid PascalCase.)
-    RE.get_or_init(|| Regex::new(r"^[A-Z][a-zA-Z0-9]*$").unwrap())
+fn cached_manifest_pattern(
+    cache: &'static OnceLock<Result<CheckedPattern, String>>,
+    source: &'static str,
+    rule: &'static str,
+) -> Result<&'static CheckedPattern, ManifestError> {
+    cache
+        .get_or_init(|| {
+            compile_manifest_pattern(source, rule, MANIFEST_COMPILE_LIMITS)
+                .map_err(|error| error.to_string())
+        })
+        .as_ref()
+        .map_err(|message| ManifestError::RegexCompileError {
+            rule: rule.to_string(),
+            message: message.clone(),
+        })
 }
 
-fn host_effect_kind_re() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
+fn manifest_pattern_matches(
+    pattern: &CheckedPattern,
+    rule: &'static str,
+    value: &str,
+    limits: MatchLimits,
+) -> Result<bool, ManifestError> {
+    pattern
+        .is_match(value, MatchMode::FullMatch, limits)
+        .map_err(|error: MatchError| {
+            let resource = match error {
+                MatchError::InputTooLarge { .. } => ManifestRegexMatchResource::InputBytes,
+                MatchError::DecodeLimitExceeded { .. } => ManifestRegexMatchResource::DecodeSteps,
+                MatchError::MatchLimitExceeded { .. } => ManifestRegexMatchResource::MatchSteps,
+                MatchError::MatchStateLimitExceeded { .. } => {
+                    ManifestRegexMatchResource::LiveThreads
+                }
+                MatchError::WorkingMemoryLimitExceeded { .. } => {
+                    ManifestRegexMatchResource::WorkingMemoryBytes
+                }
+                MatchError::CounterOverflow => ManifestRegexMatchResource::Accounting,
+                MatchError::AllocationFailed { .. } => ManifestRegexMatchResource::Allocation,
+            };
+            ManifestError::RegexMatchError {
+                rule: rule.to_string(),
+                resource,
+                message: error.to_string(),
+            }
+        })
+}
+
+fn kebab_case_re() -> Result<&'static CheckedPattern, ManifestError> {
+    static RE: OnceLock<Result<CheckedPattern, String>> = OnceLock::new();
+    cached_manifest_pattern(&RE, r"^[a-z][a-z0-9]*(-[a-z][a-z0-9]*)*$", "kebab-case")
+}
+
+fn pascal_case_re() -> Result<&'static CheckedPattern, ManifestError> {
+    static RE: OnceLock<Result<CheckedPattern, String>> = OnceLock::new();
+    cached_manifest_pattern(&RE, r"^[A-Z][a-zA-Z0-9]*$", "PascalCase")
+}
+
+fn host_effect_kind_re() -> Result<&'static CheckedPattern, ManifestError> {
+    static RE: OnceLock<Result<CheckedPattern, String>> = OnceLock::new();
     // A kind is written into generated source as a string literal (the set a
     // router checks), so it gets the same treatment as `install`: a shape with
     // no quote, backslash or newline in it. Dotted segments, as in
     // `files.save`; camelCase, as in Engram's `importAnki`.
-    RE.get_or_init(|| Regex::new(r"^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)*$").unwrap())
+    cached_manifest_pattern(
+        &RE,
+        r"^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)*$",
+        "host-effect-kind",
+    )
 }
 
-fn host_effect_symbol_re() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
+fn host_effect_symbol_re() -> Result<&'static CheckedPattern, ManifestError> {
+    static RE: OnceLock<Result<CheckedPattern, String>> = OnceLock::new();
     // `install` is interpolated VERBATIM into generated source as a call
     // expression -- `installProbeEffects(mosaicHost);` in C++, the equivalent in
     // four other languages. Without a shape, TOML's `\"` and `\n` escape the
@@ -686,13 +798,15 @@ fn host_effect_symbol_re() -> &'static Regex {
     //
     // Dotted and double-coloned segments are allowed because Kotlin, Dart and
     // C# name qualified symbols that way.
-    RE.get_or_init(|| {
-        Regex::new(r"^[A-Za-z_][A-Za-z0-9_]*([.:]{1,2}[A-Za-z_][A-Za-z0-9_]*)*$").unwrap()
-    })
+    cached_manifest_pattern(
+        &RE,
+        r"^[A-Za-z_][A-Za-z0-9_]*([.:]{1,2}[A-Za-z_][A-Za-z0-9_]*)*$",
+        "host-effect-symbol",
+    )
 }
 
-fn host_effect_include_re() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
+fn host_effect_include_re() -> Result<&'static CheckedPattern, ManifestError> {
+    static RE: OnceLock<Result<CheckedPattern, String>> = OnceLock::new();
     // The same reasoning one slot over: `include` lands inside `#include "..."`,
     // so a `"` plus a newline rewrites the translation unit.
     //
@@ -701,11 +815,15 @@ fn host_effect_include_re() -> &'static Regex {
     // (`effects.h`), a dotted import (`com.example.Effects`), and Dart's
     // `package:` scheme. `..` is excluded separately, since the regex cannot
     // express "no dot-dot component" without becoming unreadable.
-    RE.get_or_init(|| Regex::new(r"^[A-Za-z0-9_][A-Za-z0-9_.:/-]*$").unwrap())
+    cached_manifest_pattern(
+        &RE,
+        r"^[A-Za-z0-9_][A-Za-z0-9_./:\-]*$",
+        "host-effect-include",
+    )
 }
 
-fn manifest_target_path_re() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
+fn manifest_target_path_re() -> Result<&'static CheckedPattern, ManifestError> {
+    static RE: OnceLock<Result<CheckedPattern, String>> = OnceLock::new();
     // `target` is interpolated into the generated BUILD FILE, not only used as
     // a destination path -- Qt space-joins the targets into
     // `target_sources(App PRIVATE ...)`. Without a shape that is CMake
@@ -731,9 +849,11 @@ fn manifest_target_path_re() -> &'static Regex {
     // becomes executable JavaScript on line 1 of the emitted app. Fixing only
     // the section whose sink happened to be a BUILD file would have been the
     // wrong half of the job.
-    RE.get_or_init(|| {
-        Regex::new(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*(/[A-Za-z0-9_][A-Za-z0-9_.-]*)*$").unwrap()
-    })
+    cached_manifest_pattern(
+        &RE,
+        r"^[A-Za-z0-9_][A-Za-z0-9_.\-]*(/[A-Za-z0-9_][A-Za-z0-9_.\-]*)*$",
+        "manifest-target-path",
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -930,7 +1050,7 @@ fn validate_package(raw: RawPackage) -> Result<PackageMeta, ManifestError> {
     let license = require(raw.license, "package", "license")?;
 
     // Structural checks.
-    if !kebab_case_re().is_match(&name) {
+    if !manifest_pattern_matches(kebab_case_re()?, "kebab-case", &name, MANIFEST_MATCH_LIMITS)? {
         return Err(ManifestError::InvalidPackageName(name));
     }
     // Strict SemVer, by the same parser a dependency's requirement is
@@ -966,7 +1086,8 @@ fn validate_components(raw: RawComponents) -> Result<ComponentsSection, Manifest
     // distinguishes it from "I have nothing to export."
     let exports = require(raw.exports, "components", "exports")?;
     for name in &exports {
-        if !pascal_case_re().is_match(name) {
+        if !manifest_pattern_matches(pascal_case_re()?, "PascalCase", name, MANIFEST_MATCH_LIMITS)?
+        {
             return Err(ManifestError::InvalidComponentName(name.clone()));
         }
     }
@@ -986,7 +1107,12 @@ fn validate_dependencies(
     // string they wrote; `VersionReq::parse` on a value from a parsed
     // manifest cannot fail.
     for (dep_name, requirement) in &raw {
-        if !kebab_case_re().is_match(dep_name) {
+        if !manifest_pattern_matches(
+            kebab_case_re()?,
+            "kebab-case",
+            dep_name,
+            MANIFEST_MATCH_LIMITS,
+        )? {
             return Err(ManifestError::InvalidPackageName(dep_name.clone()));
         }
         match VersionReq::parse(requirement) {
@@ -1017,8 +1143,12 @@ fn validate_host_assets(raw: Option<RawHostAssets>) -> Result<HostAssetsSection,
         let source = require_non_empty(file.source, "host_assets.files", "source")?;
         let target = require_non_empty(file.target, "host_assets.files", "target")?;
         for (label, value) in [("source", &source), ("target", &target)] {
-            if !manifest_target_path_re().is_match(value)
-                || value.split('/').any(|part| part == "..")
+            if !manifest_pattern_matches(
+                manifest_target_path_re()?,
+                "manifest-target-path",
+                value,
+                MANIFEST_MATCH_LIMITS,
+            )? || value.split('/').any(|part| part == "..")
             {
                 return Err(ManifestError::InvalidHostAssetPath {
                     field: label.to_string(),
@@ -1089,8 +1219,12 @@ fn validate_host_effects(raw: Option<RawHostEffects>) -> Result<HostEffectsSecti
                 // invariant -- no `..`, nothing absolute, no second colon --
                 // actually hold.
                 let rest = include.strip_prefix("package:").unwrap_or(&include);
-                if !host_effect_include_re().is_match(&include)
-                    || rest.contains(':')
+                if !manifest_pattern_matches(
+                    host_effect_include_re()?,
+                    "host-effect-include",
+                    &include,
+                    MANIFEST_MATCH_LIMITS,
+                )? || rest.contains(':')
                     || rest.starts_with('/')
                     || rest.split('/').any(|part| part == "..")
                 {
@@ -1101,7 +1235,12 @@ fn validate_host_effects(raw: Option<RawHostEffects>) -> Result<HostEffectsSecti
             None => None,
         };
         let install = require_non_empty(handler.install, "host_effects.handlers", "install")?;
-        if !host_effect_symbol_re().is_match(&install) {
+        if !manifest_pattern_matches(
+            host_effect_symbol_re()?,
+            "host-effect-symbol",
+            &install,
+            MANIFEST_MATCH_LIMITS,
+        )? {
             return Err(ManifestError::InvalidHostEffectSymbol(install));
         }
         let kinds = match handler.kinds {
@@ -1112,7 +1251,13 @@ fn validate_host_effects(raw: Option<RawHostEffects>) -> Result<HostEffectsSecti
                 }
                 let mut seen = HashSet::with_capacity(kinds.len());
                 for kind in &kinds {
-                    if !host_effect_kind_re().is_match(kind) || !seen.insert(kind.as_str()) {
+                    if !manifest_pattern_matches(
+                        host_effect_kind_re()?,
+                        "host-effect-kind",
+                        kind,
+                        MANIFEST_MATCH_LIMITS,
+                    )? || !seen.insert(kind.as_str())
+                    {
                         return Err(ManifestError::InvalidHostEffectKind(kind.clone()));
                     }
                 }
@@ -1135,8 +1280,12 @@ fn validate_host_effects(raw: Option<RawHostEffects>) -> Result<HostEffectsSecti
         reject_wildcard_backend(&backend, "files")?;
         let source = require_non_empty(file.source, "host_effects.files", "source")?;
         let target = require_non_empty(file.target, "host_effects.files", "target")?;
-        if !manifest_target_path_re().is_match(&target)
-            || target.split('/').any(|part| part == "..")
+        if !manifest_pattern_matches(
+            manifest_target_path_re()?,
+            "manifest-target-path",
+            &target,
+            MANIFEST_MATCH_LIMITS,
+        )? || target.split('/').any(|part| part == "..")
         {
             return Err(ManifestError::InvalidHostEffectTarget(target));
         }
@@ -1279,17 +1428,32 @@ version = "1"
 
     #[test]
     fn app_identity_is_validated() {
-        for name in ["\"\"", "\"two\\nlines\"", &format!("\"{}\"", "x".repeat(65))] {
+        for name in [
+            "\"\"",
+            "\"two\\nlines\"",
+            &format!("\"{}\"", "x".repeat(65)),
+        ] {
             assert!(matches!(
                 parse(&app_manifest(&format!("display-name = {name}"))),
                 Err(ManifestError::InvalidDisplayName(_))
             ));
         }
-        for identifier in ["trestle", "dev..trestle", "dev.trestle app", "dev.trestle/x", ".dev.trestle"] {
-            assert!(matches!(
-                parse(&app_manifest(&format!("bundle-identifier = \"{identifier}\""))),
-                Err(ManifestError::InvalidBundleIdentifier(_))
-            ), "{identifier}");
+        for identifier in [
+            "trestle",
+            "dev..trestle",
+            "dev.trestle app",
+            "dev.trestle/x",
+            ".dev.trestle",
+        ] {
+            assert!(
+                matches!(
+                    parse(&app_manifest(&format!(
+                        "bundle-identifier = \"{identifier}\""
+                    ))),
+                    Err(ManifestError::InvalidBundleIdentifier(_))
+                ),
+                "{identifier}"
+            );
         }
         assert!(parse(&app_manifest("bundle-identifier = \"com.example.my-app2\"")).is_ok());
     }
@@ -1314,10 +1478,22 @@ size-class = "compact"
 version = "1"
 "#;
         let pkg = parse(src).expect("manifest valid");
-        let names: Vec<&str> = pkg.app.layouts.iter().map(|rule| rule.variant.as_str()).collect();
-        assert_eq!(names, ["touch", "compact"], "order is the order written, not alphabetical");
+        let names: Vec<&str> = pkg
+            .app
+            .layouts
+            .iter()
+            .map(|rule| rule.variant.as_str())
+            .collect();
+        assert_eq!(
+            names,
+            ["touch", "compact"],
+            "order is the order written, not alphabetical"
+        );
         let bad = src.replace("pointer = \"coarse\"", "pointer = \"mouse\"");
-        assert!(matches!(parse(&bad), Err(ManifestError::InvalidLayoutRule(_))));
+        assert!(matches!(
+            parse(&bad),
+            Err(ManifestError::InvalidLayoutRule(_))
+        ));
     }
 
     #[test]
@@ -2084,7 +2260,10 @@ handlers = [ { backend = "compose", install = "installProbeEffects" } ]
                 "\n[host_effects]\nhandlers = [ {{ backend = \"compose\", install = \"installProbeEffects\", kinds = {kinds} }} ]\n"
             )))
             .expect_err(kinds);
-            assert!(matches!(err, ManifestError::InvalidHostEffectKind(_)), "{kinds}: {err:?}");
+            assert!(
+                matches!(err, ManifestError::InvalidHostEffectKind(_)),
+                "{kinds}: {err:?}"
+            );
         }
     }
 
@@ -2568,6 +2747,199 @@ handlers = [
         assert!(
             parse(&source).is_ok(),
             "Dart's package: form must still parse"
+        );
+    }
+}
+
+#[cfg(test)]
+mod checked_pattern_tests {
+    use super::*;
+
+    #[test]
+    fn checked_shape_patterns_accept_and_reject_the_same_examples() {
+        let rules = [
+            (
+                "kebab-case",
+                kebab_case_re().expect("static pattern compiles"),
+                &["a", "a-b", "mosaic-package"][..],
+                &["", "a--b", "a-1", "name\n"][..],
+            ),
+            (
+                "PascalCase",
+                pascal_case_re().expect("static pattern compiles"),
+                &["A", "Mosaic1"][..],
+                &["", "mosaic", "Name-Other"][..],
+            ),
+            (
+                "host-effect-kind",
+                host_effect_kind_re().expect("static pattern compiles"),
+                &["files.save", "importAnki"][..],
+                &["9kind", "bad-kind", "has space"][..],
+            ),
+            (
+                "host-effect-symbol",
+                host_effect_symbol_re().expect("static pattern compiles"),
+                &["installA", "Host::install", "Host.install"][..],
+                &["9install", "Host:::install", "bad symbol"][..],
+            ),
+            (
+                "host-effect-include",
+                host_effect_include_re().expect("static pattern compiles"),
+                &[
+                    "effects.h",
+                    "com.example.Effects",
+                    "package:engram/effects.dart",
+                ][..],
+                &["", "../secret.h", "has space.h"][..],
+            ),
+            (
+                "manifest-target-path",
+                manifest_target_path_re().expect("static pattern compiles"),
+                &["a.cpp", "src/main-app.ts", "test/tst_app.qml"][..],
+                &["", "/etc/passwd", "../secret", "a//b"][..],
+            ),
+        ];
+
+        for (rule, pattern, accepted, rejected) in rules {
+            for value in accepted {
+                assert!(
+                    manifest_pattern_matches(pattern, rule, value, MANIFEST_MATCH_LIMITS)
+                        .expect("a bounded static-pattern match completes"),
+                    "{rule} should accept {value:?}"
+                );
+            }
+            for value in rejected {
+                assert!(
+                    !manifest_pattern_matches(pattern, rule, value, MANIFEST_MATCH_LIMITS)
+                        .expect("a bounded static-pattern match completes"),
+                    "{rule} should reject {value:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn full_match_agrees_with_the_rust_regex_oracle_at_end_of_input() {
+        let pairs = [
+            (
+                "kebab-case",
+                r"^[a-z][a-z0-9]*(-[a-z][a-z0-9]*)*$",
+                r"^[a-z][a-z0-9]*(-[a-z][a-z0-9]*)*$",
+                kebab_case_re().expect("static pattern compiles"),
+                &["mosaic-package", "a-b", "a-1", "mosaic-package\n"][..],
+            ),
+            (
+                "PascalCase",
+                r"^[A-Z][a-zA-Z0-9]*$",
+                r"^[A-Z][a-zA-Z0-9]*$",
+                pascal_case_re().expect("static pattern compiles"),
+                &["A", "Mosaic1", "mosaic", "Mosaic1\n"][..],
+            ),
+            (
+                "host-effect-kind",
+                r"^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)*$",
+                r"^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)*$",
+                host_effect_kind_re().expect("static pattern compiles"),
+                &["files.save", "importAnki", "bad-kind", "files.save\n"][..],
+            ),
+            (
+                "host-effect-symbol",
+                r"^[A-Za-z_][A-Za-z0-9_]*([.:]{1,2}[A-Za-z_][A-Za-z0-9_]*)*$",
+                r"^[A-Za-z_][A-Za-z0-9_]*([.:]{1,2}[A-Za-z_][A-Za-z0-9_]*)*$",
+                host_effect_symbol_re().expect("static pattern compiles"),
+                &[
+                    "installA",
+                    "Host::install",
+                    "Host:::install",
+                    "Host.install\n",
+                ][..],
+            ),
+            (
+                "host-effect-include",
+                r"^[A-Za-z0-9_][A-Za-z0-9_.:/-]*$",
+                r"^[A-Za-z0-9_][A-Za-z0-9_./:\-]*$",
+                host_effect_include_re().expect("static pattern compiles"),
+                &[
+                    "effects.h",
+                    "package:engram/effects.dart",
+                    "a-b.h",
+                    "a-b.h\n",
+                ][..],
+            ),
+            (
+                "manifest-target-path",
+                r"^[A-Za-z0-9_][A-Za-z0-9_.-]*(/[A-Za-z0-9_][A-Za-z0-9_.-]*)*$",
+                r"^[A-Za-z0-9_][A-Za-z0-9_.\-]*(/[A-Za-z0-9_][A-Za-z0-9_.\-]*)*$",
+                manifest_target_path_re().expect("static pattern compiles"),
+                &[
+                    "src/main-app.ts",
+                    "a/b",
+                    "a//b",
+                    "../secret",
+                    "main-app.ts\n",
+                ][..],
+            ),
+        ];
+
+        for (rule, legacy_source, checked_source, checked, values) in pairs {
+            let old = regex::Regex::new(legacy_source).expect("legacy rule compiles");
+            let direct_checked =
+                compile_manifest_pattern(checked_source, rule, MANIFEST_COMPILE_LIMITS)
+                    .expect("checked rule compiles");
+            for value in values {
+                let actual = manifest_pattern_matches(checked, rule, value, MANIFEST_MATCH_LIMITS)
+                    .expect("bounded full match completes");
+                assert_eq!(actual, old.is_match(value), "legacy {rule}: {value:?}");
+                assert_eq!(
+                    actual,
+                    manifest_pattern_matches(&direct_checked, rule, value, MANIFEST_MATCH_LIMITS,)
+                        .expect("direct checked match completes"),
+                    "cached and direct checked {rule}: {value:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn checked_compile_and_match_limits_remain_errors() {
+        let tiny_compile = CompileLimits {
+            max_source_bytes: 0,
+            ..MANIFEST_COMPILE_LIMITS
+        };
+        assert!(matches!(
+            compile_manifest_pattern("a", "test-rule", tiny_compile),
+            Err(ManifestError::RegexCompileError { ref rule, .. }) if rule == "test-rule"
+        ));
+
+        let checked = compile_manifest_pattern(r"^[a-z]+$", "test-rule", MANIFEST_COMPILE_LIMITS)
+            .expect("test rule compiles");
+        let tiny_match = MatchLimits {
+            max_input_bytes: 0,
+            ..MANIFEST_MATCH_LIMITS
+        };
+        assert!(matches!(
+            manifest_pattern_matches(&checked, "test-rule", "a", tiny_match),
+            Err(ManifestError::RegexMatchError {
+                ref rule,
+                resource: ManifestRegexMatchResource::InputBytes,
+                ..
+            }) if rule == "test-rule"
+        ));
+        let tiny_work = MatchLimits {
+            max_match_steps: 0,
+            ..MANIFEST_MATCH_LIMITS
+        };
+        assert!(matches!(
+            manifest_pattern_matches(&checked, "test-rule", "a", tiny_work),
+            Err(ManifestError::RegexMatchError {
+                ref rule,
+                resource: ManifestRegexMatchResource::MatchSteps,
+                ..
+            }) if rule == "test-rule"
+        ));
+        assert!(
+            !manifest_pattern_matches(&checked, "test-rule", "!", MANIFEST_MATCH_LIMITS)
+                .expect("completed non-match is not an error")
         );
     }
 }
