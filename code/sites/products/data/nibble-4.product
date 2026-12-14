@@ -35,9 +35,9 @@
       "note": "The Ingot-4 instruction-set step model, checked against both 4004 oracles and the netlist"
     },
     {
-      "badge": "Planned",
+      "badge": "Tested",
       "path": "code/packages/rust/hnl-verilog",
-      "note": "Structural Verilog writer merged (M4 slice 1). The Verilator, Yosys and Icarus external votes are in progress and have not reported"
+      "note": "Structural Verilog writer (M4 slice 1): written, read back by our own Verilog parser and simulated against the netlist on our own tools. The external Verilator, Yosys and Icarus votes are in progress and have not reported"
     },
     {
       "badge": "Planned",
@@ -85,7 +85,7 @@
     "Pending: the evidence-rows manifest (PR #21343) is still in CI, and the M3 Warrant profile spec (PR #21397) is in CI. Neither is on main.",
     "The external votes have not reported. Verilator, Yosys and Icarus are in progress for the structural Verilog. The Python lane's tests are not external checks.",
     "Hardware claims stop at the checked rung, never proved. The DRAT checker and the bit-blasting encoding are not themselves verified (issue #20814 is open), and every check so far runs on our own simulators and our own checker.",
-    "The Nib compiler's old route (compiler-IR) produces the Ingot-4 images. The new IIR route runs Nib on several backends but cannot yet compile the golden programs for the Intel 4004 or Ingot-4 (issue #21114).",
+    "The Nib compiler's old route (compiler-IR) produces the Ingot-4 images. The new IIR route (nib-iir-compiler through lang-aot) runs Nib programs on native code, LLVM, WebAssembly, the JVM, the CLR, BEAM, the bytecode VM, the JIT and RISC-V, but cannot yet compile the golden programs for the Intel 4004 or Ingot-4 (issue #21114).",
     "No FPGA or Tiny Tapeout run has been attempted. Both need tools not installed in the audit environment and, for silicon, the owner's account, fee and acceptance of terms. Cell counts for a fabricated design may differ from our estimates.",
     "Version 1 has no data RAM, no interrupts and no I/O instructions, so it cannot host an operating system. Program memory is external in the Tiny Tapeout profile.",
     "The name Ingot has not had a trademark check, which is an owner action.",
