@@ -360,14 +360,18 @@ The installed test controller requires explicit `NN59_INSTALLED_PROFILE` JSON
 and exact `NN59_LOCAL_SOURCE_REVISION`, alongside the ordinary source suite.
 It resolves the selected executable and records its mode and SHA-256, then
 probes that same absolute path with a fixed `-I -B -c` invocation, no shell,
-five-second timeout, and bounded stdout/stderr. The probe reads the running
-CPython version, cache tag, platform, and `purelib`; the controller checks the
-profile expectation and the installed lane's CPython 3.13.17,
-`cpython-313`, Linux pin before creating a plan. It rechecks executable mode
-and bytes before and after every installed command. This binds the observed
-runtime fields and command path to the selected executable bytes. It relies on
-the operating system and executable's own runtime report; it does not attest
-interpreter provenance, build inputs, or general source identity.
+five-second timeout, and bounded stdout/stderr. On Linux it starts a fresh
+process session and terminates the probe process group after completion or
+rejection, so ordinary same-group descendants do not leak. The probe reads the
+running CPython version, cache tag, platform, and `purelib`; the controller
+checks the profile expectation and the installed lane's CPython 3.13.17,
+`cpython-313`, Linux pin before creating a plan. It rechecks executable mode,
+resolved path, and bytes before and after every installed command. This binds
+the observed runtime fields and command path to the selected executable bytes.
+Process-group cleanup does not contain an executable that deliberately
+detaches children. The controller relies on the operating system and
+executable's own runtime report; it does not attest interpreter provenance,
+build inputs, or general source identity.
 When `NN59_INSTALLED_PROFILE` is absent, only the new installed test classes are
 reported as unselected skips; all checkout tests still run. That source-only
 result does not qualify an installed artifact. An explicit invalid profile

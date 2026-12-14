@@ -6,12 +6,16 @@ the executable comes from a separate path. A passing artifact test then
 describes neither the selected executable nor a verified runtime.
 
 Before constructing an installed command plan, resolve the selected
-executable, record its mode and digest, and query that same path with a fixed
-bounded subprocess invocation. Derive the reported runtime fields from that
-query, compare them with the profile's declared pin, and recheck the executable
-identity around each command. Retain a negative test that selects a real
-different interpreter and proves the controller rejects the mismatched pin.
+executable, record its path, mode and digest, and query that same path with a
+fixed bounded subprocess invocation. Derive the reported runtime fields from
+that query, compare them with the profile's declared pin, and recheck path and
+file identity around each command. On Linux, use an owned process group and
+terminate same-group children on completion or rejection so a timed-out probe
+does not leave a running descendant. Retain a negative test that selects a real
+different interpreter and proves the controller rejects the mismatched pin,
+plus path-change and descendant-cleanup controls.
 
 This binds the report to the selected file bytes and observed process output.
-It does not independently establish who built that executable or attest its
-runtime claims; those limits belong in the qualification record.
+It does not contain a deliberately detached child or establish who built that
+executable or attest its runtime claims; those limits belong in the
+qualification record.

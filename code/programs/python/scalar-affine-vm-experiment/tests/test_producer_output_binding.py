@@ -12,6 +12,7 @@ import os
 import random
 import selectors
 import shlex
+import signal
 import stat
 import sys
 import subprocess
@@ -65,7 +66,8 @@ _RUNTIME_PROBE = (
 
 def _probe_selected_interpreter(executable, cwd):
     """Bind runtime fields to the exact file later used for installed commands."""
-    resolved = Path(executable).resolve(strict=True)
+    selected = Path(executable)
+    resolved = selected.resolve(strict=True)
     before = resolved.stat()
     if not stat.S_ISREG(before.st_mode) or not before.st_mode & 0o111:
         raise ValueError("selected executable is not a regular executable")
@@ -84,6 +86,7 @@ def _probe_selected_interpreter(executable, cwd):
         stderr=subprocess.PIPE,
         bufsize=0,
         shell=False,
+        start_new_session=os.name == "posix",
     )
     selector = selectors.DefaultSelector()
     streams = {process.stdout: (4096, bytearray()), process.stderr: (1024, bytearray())}
@@ -113,8 +116,28 @@ def _probe_selected_interpreter(executable, cwd):
         raise ValueError("selected executable runtime probe failed") from error
     finally:
         selector.close()
-        if process.poll() is None:
-            process.kill()
+        if os.name == "posix":
+            try:
+                os.killpg(process.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+            else:
+                if process.poll() is None:
+                    try:
+                        process.wait(timeout=0.25)
+                    except subprocess.TimeoutExpired:
+                        pass
+                time.sleep(0.05)
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+        elif process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=0.25)
+            except subprocess.TimeoutExpired:
+                process.kill()
         process.wait()
         for stream in streams:
             if not stream.closed:
@@ -147,15 +170,18 @@ def _probe_selected_interpreter(executable, cwd):
         raise ValueError("selected executable runtime probe schema was invalid")
     after = resolved.stat()
     after_bytes = resolved.read_bytes()
-    if (stat.S_IMODE(after.st_mode) != identity["mode"]
+    if (str(selected.resolve(strict=True)) != identity["path"]
+            or stat.S_IMODE(after.st_mode) != identity["mode"]
             or sha(after_bytes) != identity["sha256"]
             or len(after_bytes) != len(before_bytes)):
-        raise ValueError("selected executable changed during runtime probe")
+        raise ValueError("selected executable path or bytes changed during runtime probe")
     return {**identity, **observed}
 
 
 def _assert_selected_executable_identity(runtime):
     executable = Path(runtime["path"]).resolve(strict=True)
+    if str(executable) != runtime["path"]:
+        raise ValueError("selected executable path changed during installed capture")
     metadata = executable.stat()
     raw = executable.read_bytes()
     if (not stat.S_ISREG(metadata.st_mode)

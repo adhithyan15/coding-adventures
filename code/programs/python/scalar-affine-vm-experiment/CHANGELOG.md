@@ -10,9 +10,9 @@
   exact captured ±4 inference, three existing installed oracle bodies and
   named physical/event/origin/numeric denials plus seed590068 finite campaigns.
 - Probe the selected installed Python executable through a bounded no-shell
-  invocation, enforce the declared runtime pin, and bind each command to the
-  observed executable path/mode/hash. Preserve the limitation that the runtime
-  reports its own identity and is not externally attested.
+  invocation, enforce the declared runtime pin, clean up the probe process
+  group, and bind each command to the observed resolved path/mode/hash. Preserve
+  the limits on detached descendants and external runtime attestation.
 
 - Add all-or-none `--dataset-file`, `--config-file`, `--graph-file` bindings to
   train/resume, preserving checkout defaults and the existing4096-byte exact
