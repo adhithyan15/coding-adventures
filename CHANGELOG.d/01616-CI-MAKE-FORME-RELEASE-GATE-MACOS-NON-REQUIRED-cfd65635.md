@@ -9,3 +9,5 @@
   Darwin in the ordinary `build` job and the daily full build. FM00 (FM-B072
   section and decision log) and the forme-shell-desktop README/CHANGELOG are
   updated to match; re-promoting macOS is a two-line change documented there.
+- `test_ci_gate_registry.py` now pins the two-host matrix and asserts macOS is
+  not an active matrix entry (the disabled entry is kept as a comment).

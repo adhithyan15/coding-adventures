@@ -239,11 +239,18 @@ class CIGateRegistryTests(unittest.TestCase):
         body = self._job_body("forme-release-platform")
         for host, runner in (
             ("linux", "ubuntu-24.04"),
-            ("macos", "macos-latest"),
             ("windows", "windows-latest"),
         ):
             self.assertIn(f"host: {host}", body)
             self.assertIn(f"os: {runner}", body)
+        # macOS is a deferred host until the native desktop app ships, so it
+        # must not be an ACTIVE matrix entry. The workflow keeps the entry as a
+        # comment (with the re-enable steps), so only uncommented lines count.
+        active = "\n".join(
+            line for line in body.splitlines() if not line.lstrip().startswith("#")
+        )
+        self.assertNotIn("host: macos", active)
+        self.assertNotIn("macos-latest", active)
         self.assertIn("test_forme_spec_map.py", body)
         self.assertIn("build-products", body)
         self.assertIn("quality:release", body)
