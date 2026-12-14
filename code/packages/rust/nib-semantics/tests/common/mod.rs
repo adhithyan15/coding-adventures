@@ -28,10 +28,9 @@ pub fn accept(src: &str) -> TypedProgram {
 pub fn run_full(src: &str) -> (u8, BTreeMap<String, u8>) {
     let p = accept(src);
     match run(&p, 10_000_000) {
-        Outcome::Finished { r, statics } => (
-            r.n,
-            statics.into_iter().map(|(k, v)| (k, v.n)).collect(),
-        ),
+        Outcome::Finished { r, statics } => {
+            (r.n, statics.into_iter().map(|(k, v)| (k, v.n)).collect())
+        }
         Outcome::OutOfFuel => panic!("out of fuel:\n{src}"),
     }
 }

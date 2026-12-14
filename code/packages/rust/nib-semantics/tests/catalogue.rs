@@ -252,13 +252,18 @@ fn e12_duplicate_local() {
 fn e13_assign_const() {
     expect_all(
         E13AssignConst,
-        &[S::F("const K: u8 = 1; fn main() -> u8 { K = 2; return 0; }")],
+        &[S::F(
+            "const K: u8 = 1; fn main() -> u8 { K = 2; return 0; }",
+        )],
     );
 }
 
 #[test]
 fn e14_assign_loop_var() {
-    expect_all(E14AssignLoopVar, &[S::B("for i: u8 in 0..3 { i = 1; } return 0;")]);
+    expect_all(
+        E14AssignLoopVar,
+        &[S::B("for i: u8 in 0..3 { i = 1; } return 0;")],
+    );
 }
 
 #[test]
@@ -347,7 +352,10 @@ fn e18_for_bound_nonconst() {
 
 #[test]
 fn e19_for_var_type() {
-    expect_all(E19ForVarType, &[S::B("for i: bool in false..true { } return 0;")]);
+    expect_all(
+        E19ForVarType,
+        &[S::B("for i: bool in false..true { } return 0;")],
+    );
 }
 
 #[test]
@@ -365,7 +373,10 @@ fn e20_no_main() {
 
 #[test]
 fn e21_main_signature() {
-    expect_all(E21MainSignature, &[S::F("fn main(x: u8) -> u8 { return x; }")]);
+    expect_all(
+        E21MainSignature,
+        &[S::F("fn main(x: u8) -> u8 { return x; }")],
+    );
 }
 
 #[test]
@@ -499,7 +510,11 @@ fn e26_syntax() {
         ],
     );
     // Invalid UTF-8 is E26 as well (N15).
-    for bad in [&b"fn main() -> u8 { return 0; }\xff"[..], &b"\xc3\x28"[..], &b"\xf0\x28\x8c\x28"[..]] {
+    for bad in [
+        &b"fn main() -> u8 { return 0; }\xff"[..],
+        &b"\xc3\x28"[..],
+        &b"\xf0\x28\x8c\x28"[..],
+    ] {
         assert_eq!(check_bytes(bad).unwrap_err().id, E26Syntax);
     }
 }
@@ -508,22 +523,45 @@ fn e26_syntax() {
 fn e27_limit() {
     // The catalogue's own test: a million `(`, `0`, a million `)`.
     let n = 1_000_000;
-    let src = format!("fn main() -> u8 {{ return {}0{}; }}", "(".repeat(n), ")".repeat(n));
+    let src = format!(
+        "fn main() -> u8 {{ return {}0{}; }}",
+        "(".repeat(n),
+        ")".repeat(n)
+    );
     let r = check(&src).map(|_| ()).map_err(|r| r.id);
     assert_eq!(r, Err(E27Limit));
     // Each documented limit is reached with E27, never E26 or a panic.
-    let deep_blocks = format!("fn main() -> u8 {{ {} return 0; {} }}", "if true {".repeat(200), "}".repeat(200));
+    let deep_blocks = format!(
+        "fn main() -> u8 {{ {} return 0; {} }}",
+        "if true {".repeat(200),
+        "}".repeat(200)
+    );
     assert_eq!(refusal_of(&deep_blocks), E27Limit);
-    assert_eq!(refusal_of(&body(&format!("return {}true;", "!".repeat(5000)))), E27Limit);
     assert_eq!(
-        refusal_of(&body(&format!("return {}0{};", "f(".repeat(500), ")".repeat(500)))),
+        refusal_of(&body(&format!("return {}true;", "!".repeat(5000)))),
+        E27Limit
+    );
+    assert_eq!(
+        refusal_of(&body(&format!(
+            "return {}0{};",
+            "f(".repeat(500),
+            ")".repeat(500)
+        ))),
         E27Limit
     );
     let long_name = "a".repeat(nib_semantics::limits::MAX_IDENTIFIER_LEN + 1);
-    assert_eq!(refusal_of(&body(&format!("let {long_name}: u8 = 1; return 0;"))), E27Limit);
+    assert_eq!(
+        refusal_of(&body(&format!("let {long_name}: u8 = 1; return 0;"))),
+        E27Limit
+    );
     let big = "x".repeat(nib_semantics::limits::MAX_SOURCE_BYTES + 1);
     assert_eq!(refusal_of(&big), E27Limit);
     assert_eq!(check_bytes(big.as_bytes()).unwrap_err().id, E27Limit);
+    // Too large *and* not UTF-8: the size limit is reported, not E26.
+    let mut huge = vec![0xFFu8; nib_semantics::limits::MAX_SOURCE_BYTES + 1];
+    assert_eq!(check_bytes(&huge).unwrap_err().id, E27Limit);
+    huge.truncate(10);
+    assert_eq!(check_bytes(&huge).unwrap_err().id, E26Syntax);
     let mut many_fns = String::new();
     for i in 0..=nib_semantics::limits::MAX_FUNCTIONS {
         many_fns.push_str(&format!("fn f{i}() {{ }}\n"));
@@ -537,18 +575,26 @@ fn e27_limit() {
     let many_locals: String = (0..=nib_semantics::limits::MAX_LOCALS)
         .map(|i| format!("let v{i}: u8 = 0;"))
         .collect();
-    assert_eq!(refusal_of(&body(&format!("{many_locals} return 0;"))), E27Limit);
+    assert_eq!(
+        refusal_of(&body(&format!("{many_locals} return 0;"))),
+        E27Limit
+    );
     let many_params: String = (0..=nib_semantics::limits::MAX_LOCALS)
         .map(|i| format!("p{i}: u8"))
         .collect::<Vec<_>>()
         .join(", ");
     assert_eq!(
-        refusal_of(&format!("fn f({many_params}) {{ }} fn main() -> u8 {{ return 0; }}")),
+        refusal_of(&format!(
+            "fn f({many_params}) {{ }} fn main() -> u8 {{ return 0; }}"
+        )),
         E27Limit
     );
     let stmts = "1;".repeat(nib_semantics::limits::MAX_STATEMENTS_PER_BLOCK + 1);
     assert_eq!(refusal_of(&body(&format!("{stmts} return 0;"))), E27Limit);
-    let ops = format!("return 1{};", "+1".repeat(nib_semantics::limits::MAX_OPERATORS_PER_EXPR + 1));
+    let ops = format!(
+        "return 1{};",
+        "+1".repeat(nib_semantics::limits::MAX_OPERATORS_PER_EXPR + 1)
+    );
     assert_eq!(refusal_of(&body(&ops)), E27Limit);
 }
 
@@ -642,7 +688,7 @@ fn n17_is_not_implemented() {
         "fn main() -> u8 { let a: u8 = 1; let b: u8 = 6; let c: u8 = 3; return a + b & c; }",
     );
     assert_eq!(r, 3); // 1 + (6 & 3) = 1 + 2
-    // 14a: `lo`, `hi`, `widen`, `digit` are ordinary names today.
+                      // 14a: `lo`, `hi`, `widen`, `digit` are ordinary names today.
     accept("fn lo() { } fn main() -> u8 { return 0; }");
     accept("const hi: u8 = 1; fn main() -> u8 { return hi; }");
     accept("fn main() -> u8 { let digit: u8 = 1; return digit; }");

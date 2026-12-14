@@ -31,9 +31,9 @@
 //! levels are left-associative.
 
 use crate::ast::*;
+use crate::lexer::{Tk, Token};
 use crate::limits::*;
 use crate::refusal::{Refusal, RefusalId};
-use crate::lexer::{Tk, Token};
 
 type PResult<T> = Result<T, Refusal>;
 
@@ -137,7 +137,9 @@ pub(crate) fn parse(src: &str, toks: &[Token]) -> PResult<Program> {
             Item::Global(g) if g.is_const => n_consts += 1,
             Item::Global(_) => n_statics += 1,
         }
-        if n_fns > MAX_FUNCTIONS || n_consts > MAX_GLOBALS_PER_KIND || n_statics > MAX_GLOBALS_PER_KIND
+        if n_fns > MAX_FUNCTIONS
+            || n_consts > MAX_GLOBALS_PER_KIND
+            || n_statics > MAX_GLOBALS_PER_KIND
         {
             return Err(Refusal::no_pos(
                 RefusalId::E27Limit,

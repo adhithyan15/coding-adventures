@@ -263,7 +263,12 @@ impl<'p> Machine<'p> {
                 }
             }
             Stmt::For {
-                ty, lo, hi, slot, body, ..
+                ty,
+                lo,
+                hi,
+                slot,
+                body,
+                ..
             } => {
                 // N8: both bounds are constant; `lo` then `hi` are evaluated
                 // once, before the first iteration.  The range is half-open and
@@ -354,8 +359,19 @@ impl<'p> Machine<'p> {
     /// the left already decides (N5).
     fn eval_chain(&mut self, top: ExprId, frame: &mut Vec<Value>) -> Result<Value, Halt> {
         let p = self.p;
-        let mut spine: Vec<(BinOp, ExprId)> = Vec::new();
-        let mut cur = top;
+        let ExprKind::Bin(op, l, r) = p.exprs[top as usize].kind else {
+            unreachable!("eval_chain is only called on binary nodes")
+        };
+        // Fast path (the common case): the left operand is not itself a binary
+        // node, so there is no spine to collect and no allocation.
+        if !matches!(p.exprs[l as usize].kind, ExprKind::Bin(..)) {
+            let acc = self.eval(l, frame)?;
+            self.tick()?;
+            return self.step(op, acc, r, frame);
+        }
+        // Slow path: collect the left spine, then fold upwards.
+        let mut spine: Vec<(BinOp, ExprId)> = vec![(op, r)];
+        let mut cur = l;
         while let ExprKind::Bin(op, l, r) = p.exprs[cur as usize].kind {
             spine.push((op, r));
             cur = l;
@@ -363,29 +379,41 @@ impl<'p> Machine<'p> {
         let mut acc = self.eval(cur, frame)?;
         for &(op, r) in spine.iter().rev() {
             self.tick()?;
-            acc = match op {
-                // The right operand is not evaluated at all if the left decides.
-                BinOp::LogAnd => {
-                    if acc.n == 0 {
-                        acc
-                    } else {
-                        self.eval(r, frame)?
-                    }
-                }
-                BinOp::LogOr => {
-                    if acc.n == 1 {
-                        acc
-                    } else {
-                        self.eval(r, frame)?
-                    }
-                }
-                _ => {
-                    let rhs = self.eval(r, frame)?;
-                    apply(op, acc, rhs)
-                }
-            };
+            acc = self.step(op, acc, r, frame)?;
         }
         Ok(acc)
+    }
+
+    /// One link of a chain: combine the already-evaluated left value `acc`
+    /// with the right operand `r` under `op`.
+    fn step(
+        &mut self,
+        op: BinOp,
+        acc: Value,
+        r: ExprId,
+        frame: &mut Vec<Value>,
+    ) -> Result<Value, Halt> {
+        Ok(match op {
+            // The right operand is not evaluated at all if the left decides.
+            BinOp::LogAnd => {
+                if acc.n == 0 {
+                    acc
+                } else {
+                    self.eval(r, frame)?
+                }
+            }
+            BinOp::LogOr => {
+                if acc.n == 1 {
+                    acc
+                } else {
+                    self.eval(r, frame)?
+                }
+            }
+            _ => {
+                let rhs = self.eval(r, frame)?;
+                apply(op, acc, rhs)
+            }
+        })
     }
 }
 

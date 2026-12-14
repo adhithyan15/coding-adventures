@@ -161,10 +161,10 @@ fn in_domain(op: BinOp, t: Ty) -> bool {
         Sub | AddWrap | And | Or | Xor | Shl | Shr => matches!(t, Ty::U4 | Ty::U8),
         // `==` and `!=` accept all four types (N5).
         Eq | Ne => true,
-        // Ordering comparisons: numbers and bcd, never bool (N5).
-        Lt | Gt | Le | Ge => t != Ty::Bool,
-        // Handled before this function is reached.
-        LogAnd | LogOr => t == Ty::Bool,
+        // Ordering comparisons: numbers and bcd, never bool (N5).  `&&` and
+        // `||` never reach this function (`combine` handles them first); if
+        // they did, "not a bool" is the right answer for them as well.
+        Lt | Gt | Le | Ge | LogAnd | LogOr => t != Ty::Bool,
     }
 }
 
@@ -259,11 +259,11 @@ pub(crate) fn check_program(prog: crate::ast::Program) -> CResult<TypedProgram> 
 
     // ---- 3. function bodies (N7, N8, N10) -------------------------------
     c.edges = vec![BTreeSet::new(); fns.len()];
-    for fi in 0..fns.len() {
+    for (fi, f) in fns.iter_mut().enumerate() {
         c.cur_fn = fi;
-        let mut body = std::mem::take(&mut fns[fi].body);
-        c.check_function(&mut fns[fi], &mut body)?;
-        fns[fi].body = body;
+        let mut body = std::mem::take(&mut f.body);
+        c.check_function(f, &mut body)?;
+        f.body = body;
     }
 
     // ---- 4. call graph (E15, E16) ---------------------------------------
@@ -547,39 +547,48 @@ impl Checker {
         }
     }
 
+    /// Type an operand that must have a value of any type.  `Want::Any`
+    /// already refuses a void call (E23), so the `None` case cannot happen;
+    /// it is mapped to the same refusal rather than to a panic.
+    fn value(&mut self, id: ExprId) -> CResult<Ty> {
+        let pos = self.exprs[id as usize].pos;
+        self.expr(id, Want::Any)?
+            .ok_or_else(|| err(E23VoidValue, pos, "a void call has no value"))
+    }
+
     /// A node that is not literal-only.
     fn expr_nonlit(&mut self, id: ExprId) -> CResult<Option<Ty>> {
         let pos = self.exprs[id as usize].pos;
         // Pull out what we need so the arena can be mutated below.
         enum Shape {
-            Bool,
+            Constant(Ty),
             Name(String),
             Call,
             Not(ExprId),
             BitNot(ExprId),
             Bin,
-            Int,
         }
         let shape = match &self.exprs[id as usize].kind {
-            ExprKind::Bool(_) => Shape::Bool,
+            // Integer literals are always literal-only and never get here; the
+            // arm exists so the match is exhaustive and answers sensibly.
+            ExprKind::Bool(_) => Shape::Constant(Ty::Bool),
+            ExprKind::Int(_) => Shape::Constant(Ty::U8),
             ExprKind::Name { name, .. } => Shape::Name(name.clone()),
             ExprKind::Call { .. } => Shape::Call,
             ExprKind::Not(x) => Shape::Not(*x),
             ExprKind::BitNot(x) => Shape::BitNot(*x),
             ExprKind::Bin(..) => Shape::Bin,
-            ExprKind::Int(_) => Shape::Int,
         };
         match shape {
-            Shape::Bool => Ok(Some(Ty::Bool)),
-            // Cannot happen: Int nodes are always literal-only.
-            Shape::Int => Ok(Some(Ty::U8)),
+            Shape::Constant(t) => Ok(Some(t)),
             Shape::Name(name) => {
                 let Some((v, ty, kind)) = self.lookup_var(&name) else {
                     return Err(err(E09UnknownName, pos, format!("unknown name `{name}`")));
                 };
                 if let Some(gi) = self.init_of {
                     // N9: only consts declared earlier may be used here.
-                    let ok = matches!(v, Var::Global(g) if (g as usize) < gi) && kind == VarKind::Const;
+                    let ok =
+                        matches!(v, Var::Global(g) if (g as usize) < gi) && kind == VarKind::Const;
                     if !ok {
                         return Err(err(
                             E24NonconstInit,
@@ -629,7 +638,11 @@ impl Checker {
         // N17-14A: the built-ins `lo hi widen digit` would be resolved here.
         // Functions only: a const or static called like a function is E10 (N7).
         let Some(&fi) = self.fn_by_name.get(&name) else {
-            return Err(err(E10UnknownFunction, pos, format!("unknown function `{name}`")));
+            return Err(err(
+                E10UnknownFunction,
+                pos,
+                format!("unknown function `{name}`"),
+            ));
         };
         // N10: any call of `main`, from anywhere, is E22.
         if name == "main" {
@@ -640,7 +653,11 @@ impl Checker {
             return Err(err(
                 E07Arity,
                 pos,
-                format!("`{name}` takes {} arguments, got {}", params.len(), args.len()),
+                format!(
+                    "`{name}` takes {} arguments, got {}",
+                    params.len(),
+                    args.len()
+                ),
             ));
         }
         // Arguments are typed in order; each must be exactly the parameter type
@@ -679,10 +696,7 @@ impl Checker {
         } else {
             // `Want::Any` rejects a void call here (E23): `g() + 1` is E23 and
             // the literal is not reported (N1).
-            match self.expr(cur, Want::Any)? {
-                Some(t) => Side::Typed(t),
-                None => unreachable!("Want::Any never yields a void type"),
-            }
+            Side::Typed(self.value(cur)?)
         };
         let mut result = None;
         for &nid in spine.iter().rev() {
@@ -693,10 +707,7 @@ impl Checker {
             let right = if self.exprs[r as usize].lit {
                 Side::Lit(r)
             } else {
-                match self.expr(r, Want::Any)? {
-                    Some(t) => Side::Typed(t),
-                    None => unreachable!("Want::Any never yields a void type"),
-                }
+                Side::Typed(self.value(r)?)
             };
             let t = self.combine(nid, op, left, right)?;
             self.exprs[nid as usize].ty = Some(t);
@@ -780,7 +791,11 @@ impl Checker {
                 Ty::U8
             }
         };
-        Ok(if is_comparison(op) { Ty::Bool } else { operand_ty })
+        Ok(if is_comparison(op) {
+            Ty::Bool
+        } else {
+            operand_ty
+        })
     }
 
     /// N1 steps 2 and 3 for a literal-only subtree: give type `t` to every node
@@ -860,10 +875,7 @@ impl Checker {
                         // A back edge: any cycle, reachable from `main` or not,
                         // is E15 (N10), and then E16 is not reported.
                         1 => {
-                            return Err(Refusal::no_pos(
-                                E15Recursion,
-                                "the call graph has a cycle",
-                            ))
+                            return Err(Refusal::no_pos(E15Recursion, "the call graph has a cycle"))
                         }
                         _ => {}
                     }
