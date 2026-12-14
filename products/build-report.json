@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "pipeline": "coding-adventures-products",
   "reproducible": true,
-  "contentId": "sha256:9e2fd07489a69f2af0028e1a74901b9797897d4c2c99bcb3a51d640849fea9e2",
+  "contentId": "sha256:135eedc49cee03197295a428fd16bc12e0c7cda973ddbd2a48dc91cd80c4856d",
   "stages": [
     {
       "id": "source",
@@ -41,8 +41,8 @@
     },
     {
       "path": "factory/index.html",
-      "bytes": 58243,
-      "sha256": "38881ffee92b66042e7b1303e5b1f23604cc67c4d61b545d7040018e2e46659c"
+      "bytes": 58264,
+      "sha256": "d25cfe26b23d2ab7a0c42f013f51ada515e33fe3be7e1f8c9dc3279b1713e8c9"
     },
     {
       "path": "factory/lessons/index.html",
@@ -51,8 +51,8 @@
     },
     {
       "path": "factory/now-building/index.html",
-      "bytes": 38665,
-      "sha256": "a3593a21488b87303f9c60e5c3bfb36166eb06594f2c5015d1ae698b62b3c38c"
+      "bytes": 37996,
+      "sha256": "aabef392d217f9301f587dc6d6c97fb4ebc437923f9474c8402e702cccd407a6"
     },
     {
       "path": "factory/playbook/index.html",
