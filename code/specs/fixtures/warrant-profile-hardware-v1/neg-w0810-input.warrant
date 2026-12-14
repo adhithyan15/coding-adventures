@@ -1,0 +1,6 @@
+-- expect: W0810
+-- span: input
+warrant m v1 profile hardware
+  input eq.a:
+    hostile
+    ensures no_panic
