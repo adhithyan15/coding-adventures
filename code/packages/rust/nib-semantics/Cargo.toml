@@ -1,0 +1,10 @@
+[package]
+name = "nib-semantics"
+version = "0.1.0"
+edition = "2021"
+description = "Independent reference interpreter for the Nib language, implementing NIB00 directly (check + run)."
+
+# No dependencies at all, on purpose.  This crate is the oracle every Nib
+# backend is compared with, so it must share no code with any compiler, with
+# the IIR, or with the grammar-driven nib-lexer / nib-parser.  See README.md.
+[dependencies]
