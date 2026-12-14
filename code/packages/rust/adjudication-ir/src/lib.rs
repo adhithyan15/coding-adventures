@@ -65,6 +65,12 @@ use std::collections::{HashMap, HashSet};
 
 use logic_core::Term;
 
+mod endpoint_evidence;
+
+pub use endpoint_evidence::{
+    endpoint_bits, try_endpoint_bits, EndpointError, ENDPOINT_SENTINEL, KIND_COUNT, RELATION_COUNT,
+};
+
 // ===========================================================================
 // Identifiers
 // ===========================================================================
