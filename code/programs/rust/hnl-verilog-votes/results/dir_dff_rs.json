@@ -1,0 +1,26 @@
+{
+  "schema": "hnl-verilog-votes 1",
+  "name": "dir_dff_rs",
+  "role": "directed: every order of S/R assertion and release (never a simultaneous release)",
+  "hnlf_sha256": "c31e7a9921cf11684666c86fdb1853cfe730406c2db01d84e42feb00c7acc289",
+  "verilog_header_hnlf_sha256": "c31e7a9921cf11684666c86fdb1853cfe730406c2db01d84e42feb00c7acc289",
+  "verilog_sha256": "0d6356ff8a5b6c18a81f2bac08db7314dac6b1c574cdd228b90963f80697e072",
+  "gold_sha256": "e287a0b0d582b98338b048315ec7f4b653d0de48e9d208a149a845f647dab57a",
+  "testbench_sha256": "210280fb92eb09877d964288851acdf4bdbb1397f88e3eee8a8bd64a30e6d75f",
+  "xedge_testbench_sha256": "none",
+  "strict_async": "accepted",
+  "tools": {
+    "yosys": "Yosys 0.33 (git sha1 2584903a060)",
+    "iverilog": "Icarus Verilog version 12.0 (stable) ()",
+    "verilator": "Verilator 5.020 2024-01-01 rev (Debian 5.020-1)",
+    "sky130_liberty_sha256": "ec0e1067a35c8bf20b11e58d1e8ac53326067e4dac84a125cc1b917a3518d0d9"
+  },
+  "votes": {
+    "yosys_equiv": {"outcome": "pass", "detail": "all 2 matched pairs (ports and flop q_eff) proven by induction from a free initial state"},
+    "yosys_structure": {"outcome": "pass", "detail": "1 flops (0 dff, 0 adff, 1 dffsr), no dlatch/aldff/sr, 1 Complex async reset warnings, check -assert clean"},
+    "yosys_mutants": {"outcome": "pass", "detail": "3 of 3 mutants rejected by the equivalence: d_inverted reset_value set_value"},
+    "icarus_sim": {"outcome": "pass", "detail": "129 event-by-event comparisons with hnl_flat::Machine, 0 mismatches"},
+    "verilator_lint": {"outcome": "pass", "detail": "--lint-only -Wall: no warnings(only the documented UNUSEDSIGNAL and SYNCASYNCNET are allowed)"},
+    "sky130_postmap": {"outcome": "pass", "detail": "mapped netlist equivalent to the gold model; flops: dfbbp_1 x1 ; escaped-name wires kept by write_verilog: 1"}
+  }
+}
