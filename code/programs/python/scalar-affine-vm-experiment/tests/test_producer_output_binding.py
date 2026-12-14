@@ -763,6 +763,13 @@ class InstalledPlanPreflightTests(unittest.TestCase):
             with self.subTest(fuzz=case), self.assertRaises(ValueError):
                 run_local_producer_output_check(b"\xff" + raw[rng.randrange(len(raw)):], capture=lambda _: self.fail("invalid bytes must not capture"))
 
+    def test_unsupported_controller_host_refuses_before_subprocess_creation(self):
+        with patch("test_producer_output_binding.sys.platform", "darwin"):
+            with patch("test_producer_output_binding.subprocess.Popen") as spawn:
+                with self.assertRaisesRegex(ValueError, "Linux"):
+                    _probe_selected_interpreter(sys.executable, ROOT)
+                spawn.assert_not_called()
+
 
 class InstalledRuntimeProbeRegressionTests(unittest.TestCase):
     def test_clean_probe_does_not_signal_an_unowned_or_empty_process_group(self):
