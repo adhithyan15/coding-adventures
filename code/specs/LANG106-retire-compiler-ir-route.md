@@ -201,6 +201,9 @@ For each Route-A wrapper, its programs and tests must pass through
 | `{brainfuck,nib}-clr-compiler` | `iir-to-cil-bytecode` |
 | `{brainfuck,nib}-wasm-compiler` | `iir-to-wasm` |
 
+The design, acceptance procedure and slice plan for the `nib-compiler` (4004) row are in
+[ING02](ING02-nib-iir-ingot4.md) (issue #21114).
+
 **Parity rule:** each wrapper's existing test programs become `lang-aot`
 tests (one test per language and target pair). A program the IIR route
 cannot compile yet becomes an expected-failure row that names the exact
