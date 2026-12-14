@@ -4766,7 +4766,10 @@ dependencies = [
 name = "coding_adventures_content_addressable_storage"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "coding_adventures_sha1",
+ "coding_adventures_sha256",
+ "serde_json",
 ]
 
 [[package]]
@@ -13065,6 +13068,19 @@ dependencies = [
  "logic-gates",
  "oscillator",
  "pcm-audio",
+]
+
+[[package]]
+name = "sim-gameboy-apu-mbc"
+version = "0.1.0"
+dependencies = [
+ "audio-mixer-realtime",
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "pcm-audio",
+ "sim-gameboy-ppu",
+ "z80-simulator",
 ]
 
 [[package]]

@@ -1,0 +1,7 @@
+{
+  "$schema": "../../../specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "go/dsp-complex",
+  "capabilities": [],
+  "justification": "Pure computation over caller-supplied float32 and byte slices representing interleaved complex signals. No filesystem, network, clock, randomness, process, or native backend is used."
+}
