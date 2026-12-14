@@ -6,7 +6,7 @@
   "evidence": [
     {
       "badge": "Conformance",
-      "path": "code/specs/fixtures/hamurabi-v1/cases.json",
+      "path": "code/specs/GAME01-hamurabi-mainframe-sim.md",
       "note": "Hamurabi has a shared fixture of 31 cases (counted from the file for this page) and a package in each of 18 language directories under code/packages; the backlog's 2026-11-17 audit says the Rust and OCaml packages do not read this fixture, so parity across lanes was not run for this page"
     },
     {
@@ -118,7 +118,6 @@
     "code/specs/SWF00-flash-runtime-roadmap.md",
     "code/specs/hamurabi.warrant",
     "code/specs/gba-hardware-bridge.warrant",
-    "code/specs/fixtures/hamurabi-v1/cases.json",
     "code/packages/rust/hamurabi",
     "code/packages/rust/lunar-lander",
     "code/packages/rust/game-clock",

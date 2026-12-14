@@ -128,7 +128,6 @@
     "code/packages/java/board-vm-protocol",
     "code/fixtures/board-vm/protocol/v1",
     "code/specs/BVM04d-go-board-vm-client-03a.md",
-    "code/specs/BVM12-java-board-vm-protocol-foundation.md",
     "code/specs/BVM13-csharp-board-vm-protocol-foundation.md"
   ],
   "builtFrom": [],

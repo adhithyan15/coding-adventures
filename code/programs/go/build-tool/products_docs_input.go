@@ -227,7 +227,6 @@ var productsDocsPaths = []string{
 	// DAW/music records, plus refreshed board-vm, kiln, proof-kernel, twig
 	// and warrant records.
 	"code/specs/BVM04d-go-board-vm-client-03a.md",
-	"code/specs/BVM12-java-board-vm-protocol-foundation.md",
 	"code/specs/BVM13-csharp-board-vm-protocol-foundation.md",
 	"code/specs/DAW01-envelope-lfo-modulation.md",
 	"code/specs/DAW02-studio-mixer-and-buses.md",
@@ -280,7 +279,6 @@ var productsDocsPaths = []string{
 	"code/specs/data/pif/adl-order.pif",
 	"code/specs/data/vos30-capacity-results.json",
 	"code/specs/daw-studio-engine.warrant",
-	"code/specs/fixtures/hamurabi-v1/cases.json",
 	"code/specs/gba-hardware-bridge.warrant",
 	"code/specs/hamurabi.warrant",
 	"code/specs/vos-sched-fp-bitmap.warrant",
