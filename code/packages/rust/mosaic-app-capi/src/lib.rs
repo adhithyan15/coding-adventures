@@ -243,6 +243,9 @@ pub mod bridge {
     }
 
     unsafe fn finish(output: *mut MosaicBuffer, result: Result<Vec<u8>, Failure>) -> MosaicStatus {
+        if output.is_null() {
+            return MosaicStatus::InvalidArgument;
+        }
         match result {
             Ok(bytes) => {
                 ptr::write(output, into_buffer(bytes));
