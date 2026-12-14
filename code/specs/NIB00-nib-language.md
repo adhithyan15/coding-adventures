@@ -1,5 +1,7 @@
 # NIB00 — Nib Language Specification
 
+> Tracking: #21484 (this revision), epic #21471.
+>
 > **Revision 0.2.0 (2026-12-14): normative semantics.** The section "Normative
 > semantics (v1)" and the "Refusal catalogue" make this spec exact enough to build
 > an independent reference interpreter. Where the older prose below is looser, the
@@ -1001,33 +1003,32 @@ companion libraries.
 
 Revision 0.2.0 is a specification change only. The table lists where the Rust
 frontend and the backends differ from the normative section as of the audit of
-2026-12-14 (506 probes over 8 backends). Issue numbers are to be added by the
-owner; rows are identified by the defect description. "All backends" means the
+2026-12-14 (506 probes over 8 backends). Rows are identified by the defect description and the Issue column. "All backends" means the
 frontend decides, so every backend inherits the behaviour.
 
 | # | Spec rule | What the implementation does today | Issue |
 |---|-----------|------------------------------------|-------|
-| S1 | N6 parentheses | A parenthesised expression keeps only its first variable: `(a + b)` over variables gives `a`; `(a+b)&c`, `a + (b & c)`, `a == (b+4)`, `~(a & b)` and `!(x == 4)` are all wrong, silently, on all backends. | |
-| S2 | N3 `bcd` | `bcd` `+` never decimal-adjusts; `+?` does not clamp at 9 (`9 +? 9` folds to 18; the dynamic path gives 10); bcd statics and bcd loop saturation are wrong. Silent on all backends. | |
-| S3 | N7 scope | A `for` variable overwrites an outer variable of the same name (nested `for i` in `for i`; `let i` then `for i`). Silent on all backends. | |
-| S4 | N10 if/else returns | `if { return } else { return }` generates invalid output on LLVM, JVM, CLR and BEAM. | |
-| S5 | N10 void calls | A void call as a statement is invalid on LLVM, WASM and CLR. | |
-| S6 | N4 shifts | `<<` and `>>` are rejected by the LLVM backend (op not in its whitelist). | |
-| S7 | N5 `bool` values | A `bool` return, static or argument produced from a comparison fails on LLVM and WASM. | |
-| S8 | N1, N5 `bool` | `true` and `false` fail in expression position; `let b: bool = x > y` is rejected because comparisons are typed with the operand type. | |
-| S9 | N11 entry | A void `main` yields a garbage exit code (native, LLVM), no exit code (WASM) or a link error (JVM, BEAM harness). A program with no `main` is accepted by the frontend and dies in the backend or by signal on native. | |
-| S10 | N1 lexing | `$`, `#`, `@`, `"`, NUL, control bytes, a BOM, non-ASCII identifiers, a string or array type, and a very large source panic with "Nib tokenization failed" instead of returning `nib.E26-syntax`. | |
-| S11 | N10 call checks | Accepted but must be refused: return-type mismatch; missing return on a path; wrong arity (too many arguments silently runs); unknown function or variable (fails only at link or VM time); argument-type mismatch; `u4` compared with `u8`; integer used as a condition, with `!` or with `&&`/`\|\|`. The checker's `return` arm discards the type. | |
-| S12 | N10 recursion and depth | Direct and indirect recursion, `main` calling itself (native then segfaults), and call chains of depth 3 and 5 are accepted. | |
-| S13 | N12 statics | 170 `u8` statics (340 nibbles) are accepted; no static-size check exists. | |
-| S14 | N8 bounds | A `for` bound that is a parameter, `let`, `static` or call is accepted. | |
-| S15 | N1 literals | `let a: u8 = 256`, `300`, `return 300;`, `bcd = 15`, `for i: u4 in 0..16` and `for i: u8 in 0..256` are accepted (the raw VM holds 256 or 300 in a `u8`; the exit code hides it with `& 0xFF`). | |
-| S16 | N7, N11 duplicates | Duplicate `fn`, parameter, `let`, `static`, and `const`-versus-`static` names are accepted; so is assignment to a `const`. | |
-| S17 | N3 `bcd` operators | `-`, `+%` and `&` on `bcd` are accepted. | |
-| S18 | N11 `main` signature | `main(x: u8)` is accepted. | |
-| S19 | N13 not in v1 | `while`, `*`, `/` and `print(...)` are accepted by the frontend and by the grammar file (`while_stmt`); `lang_matrix` tests `*`. Decision D3: remove them. `/` by zero currently traps or raises SIGFPE on each backend. | |
-| S20 | Examples | The old examples 1 to 3 were rejected by the real type checker (bcd operands to a `u4` result; `u8` result of `(x & 0xF0) >> 4` assigned to `u4`; `u8 + bcd`), and example 3's comment said 45 for `0..9` (the sum is 36). Examples 4 and 5 failed on several backends because of S5. Corrected in this revision. | |
-| S21 | Tests | `lang_matrix` asserts exit codes only (`& 0xFF`), uses almost only constant results, and has no negative test for any refusal. The JIT column falls back to the interpreter for many shapes. | |
+| S1 | N6 parentheses | A parenthesised expression keeps only its first variable: `(a + b)` over variables gives `a`; `(a+b)&c`, `a + (b & c)`, `a == (b+4)`, `~(a & b)` and `!(x == 4)` are all wrong, silently, on all backends. | #21472 |
+| S2 | N3 `bcd` | `bcd` `+` never decimal-adjusts; `+?` does not clamp at 9 (`9 +? 9` folds to 18; the dynamic path gives 10); bcd statics and bcd loop saturation are wrong. Silent on all backends. | #21473 |
+| S3 | N7 scope | A `for` variable overwrites an outer variable of the same name (nested `for i` in `for i`; `let i` then `for i`). Silent on all backends. | #21474 |
+| S4 | N10 if/else returns | `if { return } else { return }` generates invalid output on LLVM, JVM, CLR and BEAM. | #21475 |
+| S5 | N10 void calls | A void call as a statement is invalid on LLVM, WASM and CLR. | #21476 |
+| S6 | N4 shifts | `<<` and `>>` are rejected by the LLVM backend (op not in its whitelist). | #21477 |
+| S7 | N5 `bool` values | A `bool` return, static or argument produced from a comparison fails on LLVM and WASM. | #21478 |
+| S8 | N1, N5 `bool` | `true` and `false` fail in expression position; `let b: bool = x > y` is rejected because comparisons are typed with the operand type. | #21479 |
+| S9 | N11 entry | A void `main` yields a garbage exit code (native, LLVM), no exit code (WASM) or a link error (JVM, BEAM harness). A program with no `main` is accepted by the frontend and dies in the backend or by signal on native. | #21480 |
+| S10 | N1 lexing | `$`, `#`, `@`, `"`, NUL, control bytes, a BOM, non-ASCII identifiers, a string or array type, and a very large source panic with "Nib tokenization failed" instead of returning `nib.E26-syntax`. | #21040 |
+| S11 | N10 call checks | Accepted but must be refused: return-type mismatch; missing return on a path; wrong arity (too many arguments silently runs); unknown function or variable (fails only at link or VM time); argument-type mismatch; `u4` compared with `u8`; integer used as a condition, with `!` or with `&&`/`\|\|`. The checker's `return` arm discards the type. | #21481 |
+| S12 | N10 recursion and depth | Direct and indirect recursion, `main` calling itself (native then segfaults), and call chains of depth 3 and 5 are accepted. | #21425, #21454 |
+| S13 | N12 statics | 170 `u8` statics (340 nibbles) are accepted; no static-size check exists. | #21486, #21424 |
+| S14 | N8 bounds | A `for` bound that is a parameter, `let`, `static` or call is accepted. | #21481, #21486 |
+| S15 | N1 literals | `let a: u8 = 256`, `300`, `return 300;`, `bcd = 15`, `for i: u4 in 0..16` and `for i: u8 in 0..256` are accepted (the raw VM holds 256 or 300 in a `u8`; the exit code hides it with `& 0xFF`). | #21481 |
+| S16 | N7, N11 duplicates | Duplicate `fn`, parameter, `let`, `static`, and `const`-versus-`static` names are accepted; so is assignment to a `const`. | #21481 |
+| S17 | N3 `bcd` operators | `-`, `+%` and `&` on `bcd` are accepted. | #21481 |
+| S18 | N11 `main` signature | `main(x: u8)` is accepted. | #21480, #21481 |
+| S19 | N13 not in v1 | `while`, `*`, `/` and `print(...)` are accepted by the frontend and by the grammar file (`while_stmt`); `lang_matrix` tests `*`. Decision D3: remove them. `/` by zero currently traps or raises SIGFPE on each backend. | #21486 |
+| S20 | Examples | The old examples 1 to 3 were rejected by the real type checker (bcd operands to a `u4` result; `u8` result of `(x & 0xF0) >> 4` assigned to `u4`; `u8 + bcd`), and example 3's comment said 45 for `0..9` (the sum is 36). Examples 4 and 5 failed on several backends because of S5. Corrected in this revision. | #21483 |
+| S21 | Tests | `lang_matrix` asserts exit codes only (`& 0xFF`), uses almost only constant results, and has no negative test for any refusal. The JIT column falls back to the interpreter for many shapes. | #21482 |
 
 Earlier plan table (phases 1 to 8 of the Python stack) is withdrawn from this
 document; the work is tracked in GitHub Issues.
