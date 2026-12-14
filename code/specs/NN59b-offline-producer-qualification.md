@@ -402,9 +402,12 @@ are exactly three ordered `{name, path}` records in logical-name order
 `dataset.jsonl, graph.json, run-config.json`. Digests are nonzero SHA-256.
 
 The test controller must derive the runtime record from the selected executable.
-It first resolves and hashes the executable bytes, records the resolved path and
-mode, and invokes that exact path with a fixed argument vector using no shell,
-an explicit minimal environment, no stdin, a fixed cwd, and a short timeout.
+The controller host must be Linux; an unsupported host refuses before creating
+the probe process, while pure installed-plan preflight remains available. On a
+supported host it first resolves and hashes the executable bytes, records the
+resolved path and mode, and invokes that exact path with a fixed argument
+vector using no shell, an explicit minimal environment, no stdin, a fixed cwd,
+and a short timeout.
 The probe emits one bounded JSON record containing the interpreter name,
 `sys.version_info`, `sys.implementation.cache_tag`, and `sys.platform`. The
 controller accepts only the exact schema and canonical values, then derives
