@@ -4766,7 +4766,10 @@ dependencies = [
 name = "coding_adventures_content_addressable_storage"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "coding_adventures_sha1",
+ "coding_adventures_sha256",
+ "serde_json",
 ]
 
 [[package]]
