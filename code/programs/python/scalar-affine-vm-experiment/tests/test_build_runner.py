@@ -2,6 +2,7 @@
 
 import hashlib
 import io
+import os
 import subprocess
 import tempfile
 import unittest
@@ -62,6 +63,46 @@ class BuildRunnerTests(unittest.TestCase):
         ):
             resolve_source_revision(self.repo_root, {})
 
+    def test_git_dir_cannot_redirect_revision_probe_to_another_repository(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            local = root / "local"
+            alternate = root / "alternate"
+            local.mkdir()
+            alternate.mkdir()
+            local_revision = self._commit_fixture(local, "local.py", b"local\n")
+            alternate_revision = self._commit_fixture(alternate, "alternate.py", b"alternate\n")
+            self.assertNotEqual(local_revision, alternate_revision)
+
+            with patch.dict(
+                "os.environ",
+                {"GIT_DIR": str(alternate / ".git"), "GIT_WORK_TREE": str(alternate)},
+            ):
+                observed = resolve_source_revision(local, {})
+            self.assertEqual(observed, local_revision)
+
+    def test_git_probe_removes_git_environment_names_case_insensitively(self) -> None:
+        expected = resolve_source_revision(self.repo_root, {})
+        ordinary_environment = {
+            key: value for key, value in os.environ.items() if not key.upper().startswith("GIT_")
+        }
+        real_run = subprocess.run
+
+        def check_child_environment(*args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
+            child_environment = kwargs.get("env")
+            self.assertIsInstance(child_environment, dict)
+            self.assertFalse(
+                any(key.upper().startswith("GIT_") for key in child_environment),
+                "the Git probe child environment must not contain Git redirection variables",
+            )
+            return real_run(*args, **kwargs)
+
+        with patch.dict("os.environ", ordinary_environment, clear=True):
+            os.environ["GIT_TRACE"] = "1"
+            os.environ["git_trace"] = "1"
+            with patch("run_tests.subprocess.run", side_effect=check_child_environment):
+                self.assertEqual(resolve_source_revision(self.repo_root, {}), expected)
+
     def test_dirty_consumed_and_unrelated_files_do_not_masquerade_as_commit_bytes(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -101,6 +142,24 @@ class BuildRunnerTests(unittest.TestCase):
         ):
             self.assertEqual(main(), 2)
         self.assertIn("discovery selected zero tests", error_output.getvalue())
+
+    def _commit_fixture(self, root: Path, filename: str, content: bytes) -> str:
+        def git(*args: str) -> str:
+            return subprocess.run(
+                ["git", "-C", str(root), *args],
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=5,
+            ).stdout.strip()
+
+        git("init", "--quiet")
+        git("config", "user.name", "NN59 test")
+        git("config", "user.email", "nn59@example.invalid")
+        (root / filename).write_bytes(content)
+        git("add", filename)
+        git("commit", "--quiet", "-m", filename)
+        return git("rev-parse", "--verify", "HEAD^{commit}")
 
 
 if __name__ == "__main__":
