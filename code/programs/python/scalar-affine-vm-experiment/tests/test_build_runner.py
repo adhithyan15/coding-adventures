@@ -1,15 +1,14 @@
 """BUILD front-door contract for the local source-test controller."""
 
-from pathlib import Path
 import hashlib
 import io
 import subprocess
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from run_tests import main, resolve_source_revision
-
 
 APP_ROOT = Path(__file__).resolve().parents[1]
 
@@ -52,14 +51,16 @@ class BuildRunnerTests(unittest.TestCase):
 
     def test_runner_rejects_malformed_git_output(self) -> None:
         result = subprocess.CompletedProcess([], 0, stdout="not-a-commit\n", stderr="")
-        with patch("run_tests.subprocess.run", return_value=result):
-            with self.assertRaisesRegex(RuntimeError, "valid lowercase commit ID"):
-                resolve_source_revision(self.repo_root, {})
+        with patch("run_tests.subprocess.run", return_value=result), self.assertRaisesRegex(
+            RuntimeError, "valid lowercase commit ID"
+        ):
+            resolve_source_revision(self.repo_root, {})
 
     def test_runner_rejects_missing_git(self) -> None:
-        with patch("run_tests.subprocess.run", side_effect=FileNotFoundError):
-            with self.assertRaisesRegex(RuntimeError, "cannot read exact local source revision"):
-                resolve_source_revision(self.repo_root, {})
+        with patch("run_tests.subprocess.run", side_effect=FileNotFoundError), self.assertRaisesRegex(
+            RuntimeError, "cannot read exact local source revision"
+        ):
+            resolve_source_revision(self.repo_root, {})
 
     def test_dirty_consumed_and_unrelated_files_do_not_masquerade_as_commit_bytes(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -94,9 +95,11 @@ class BuildRunnerTests(unittest.TestCase):
     def test_runner_fails_closed_on_zero_discovery(self) -> None:
         empty = unittest.TestSuite()
         error_output = io.StringIO()
-        with patch("run_tests.unittest.defaultTestLoader.discover", return_value=empty):
-            with patch("run_tests.sys.stderr", error_output):
-                self.assertEqual(main(), 2)
+        with (
+            patch("run_tests.unittest.defaultTestLoader.discover", return_value=empty),
+            patch("run_tests.sys.stderr", error_output),
+        ):
+            self.assertEqual(main(), 2)
         self.assertIn("discovery selected zero tests", error_output.getvalue())
 
 
