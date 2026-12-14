@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Pin the narrow-width wrap contract (#21502, #21512): unit tests assert every
+  narrow `add`/`sub`/`mul`/`shl` carries its `u8`/`u4` hint, including
+  arithmetic over call results.  `tests/jit_e2e.rs` gains a test that compiles
+  every function and runs `main` through `JITCore::execute`, asserting
+  `exec_count > 0`, so the compiled (not interpreted) tier is proven to wrap.
+  The lowering itself needed no change: the fix is the checker typing calls
+  (nib-type-checker) and the JIT constant folder masking (jit-core).
 - Fix a silent wrong-result bug: a parenthesised expression over variables
   (`(a + b)`, `a + (b & c)`, `~(a & b)`, `!(x == 4)`) compiled to just its
   first variable, because `compile_primary` resolved a primary through a

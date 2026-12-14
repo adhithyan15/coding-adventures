@@ -98,3 +98,85 @@ fn nib_jit_if_else() {
         "Nib if 1==1 should take the then branch and return 100 via JIT; got: {v:?}"
     );
 }
+
+// ---------------------------------------------------------------------------
+// Narrow-width wrapping on the *compiled* JIT path (issues #21502 / #21512)
+// ---------------------------------------------------------------------------
+//
+// `execute_with_jit` compiles every FullyTyped function but then runs `main`
+// through the interpreter, so the tests above never observe compiled code.
+// `JITCore::execute` is the call that dispatches to the compiled binary once a
+// function is in the cache.  The helper below compiles every function by hand,
+// runs `main` through `execute`, and insists (via `cache_stats().exec_count`)
+// that compiled code really ran -- otherwise a "pass" could just be the
+// interpreter, which already masks narrow ops.
+
+fn run_nib_compiled(source: &str) -> i64 {
+    let mut module = compile_source(source, "nib_jit_wrap").expect("Nib source must compile");
+    let mut vm = VMCore::new();
+    let backend = GenericCirJit::new();
+    let error_handle = backend.error_handle();
+    let mut jit = JITCore::new(&mut vm, Box::new(backend));
+
+    let names: Vec<String> = module.functions.iter().map(|f| f.name.clone()).collect();
+    for name in &names {
+        let compiled = jit
+            .compile(&mut vm, &module, name)
+            .expect("compile must not error");
+        assert!(
+            compiled,
+            "function {name:?} must be JIT-compiled for this test"
+        );
+    }
+
+    let value = jit
+        .execute(&mut vm, &mut module, "main", &[])
+        .expect("compiled execution must succeed")
+        .expect("main returns a value");
+    if let Some(e) = error_handle.lock().unwrap().clone() {
+        panic!("GenericCirJit error: {e}");
+    }
+
+    let stats = jit.cache_stats();
+    let main_stats = stats.get("main").expect("main must be in the JIT cache");
+    let exec_count: u64 = main_stats["exec_count"]
+        .parse()
+        .expect("exec_count is numeric");
+    assert!(
+        exec_count > 0,
+        "main must have run as compiled code, stats: {main_stats:?}"
+    );
+    value.as_i64().expect("integer result")
+}
+
+#[test]
+fn compiled_jit_wraps_narrow_arithmetic_and_shifts() {
+    let cases: &[(&str, i64)] = &[
+        // #21512 repros: wide results from narrow ops must be reduced mod 2^8.
+        (
+            "const A: u8 = 200; const B: u8 = 100; fn main() -> u8 { return A +% B; }",
+            44,
+        ),
+        (
+            "const A: u8 = 200; const B: u8 = 100; fn main() -> u8 { return A + B; }",
+            44,
+        ),
+        ("fn main() -> u8 { return 0 - 1; }", 255),
+        ("fn main() -> u8 { let r: u8 = 3 - 5; return r; }", 254),
+        ("fn main() -> u8 { let r: u8 = 1 << 8; return r; }", 0),
+        // u4 arithmetic wraps at 16, not 256.
+        ("fn main() -> u4 { let r: u4 = 3 - 5; return r; }", 14),
+        ("fn main() -> u4 { let r: u4 = 15 + 3; return r; }", 2),
+        ("fn main() -> u4 { let r: u4 = 9 * 3; return r; }", 11),
+        // (The #21502 call-result subtraction cannot be compiled by the generic
+        // JIT -- calls and module statics are interpreter-tier -- so it is covered
+        // by the lowering unit tests and the lang_matrix rows instead.)
+    ];
+    for (src, want) in cases {
+        assert_eq!(
+            run_nib_compiled(src),
+            *want,
+            "compiled JIT result for {src}"
+        );
+    }
+}

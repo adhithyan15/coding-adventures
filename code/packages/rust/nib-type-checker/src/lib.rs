@@ -50,6 +50,7 @@ pub fn check(root: GrammarASTNode) -> TypeCheckResult<TypedAst> {
         types: HashMap::new(),
         consts: HashMap::new(),
         statics: HashMap::new(),
+        fns: HashMap::new(),
     };
     checker.check_program(&root);
     let ok = checker.errors.is_empty();
@@ -68,10 +69,19 @@ struct Checker {
     types: HashMap<usize, NibType>,
     consts: HashMap<String, NibType>,
     statics: HashMap<String, NibType>,
+    /// Declared signatures of the module's functions: name -> (parameter
+    /// types, return type).  A call expression takes the callee's declared
+    /// return type, and each argument is checked against its parameter type
+    /// as the expected width.  Without this a call had NO type, so the
+    /// arithmetic around it (`a() - b()`) fell back to the unmasked `i64`
+    /// hint and a u8 subtraction going below zero produced -10 instead of
+    /// 246 (#21502).
+    fns: HashMap<String, (Vec<NibType>, Option<NibType>)>,
 }
 
 impl Checker {
     fn check_program(&mut self, root: &GrammarASTNode) {
+        self.collect_function_signatures(root);
         self.collect_const_declarations(root);
         self.collect_static_declarations(root);
         self.check_const_initializers(root);
@@ -87,6 +97,59 @@ impl Checker {
                 }
             }
         }
+    }
+
+    fn collect_function_signatures(&mut self, root: &GrammarASTNode) {
+        for decl in child_nodes(root) {
+            let fn_decl = if decl.rule_name == "fn_decl" {
+                Some(decl)
+            } else if decl.rule_name == "top_decl" {
+                child_nodes(decl)
+                    .into_iter()
+                    .find(|inner| inner.rule_name == "fn_decl")
+            } else {
+                None
+            };
+            let Some(fn_decl) = fn_decl else { continue };
+            let Some(name) = first_name(fn_decl) else {
+                continue;
+            };
+            let params = extract_params(fn_decl)
+                .into_iter()
+                .map(|(_, ty)| ty)
+                .collect();
+            let ret = child_nodes(fn_decl)
+                .into_iter()
+                .find(|node| node.rule_name == "type")
+                .and_then(parse_type);
+            self.fns.insert(name, (params, ret));
+        }
+    }
+
+    /// Type a call expression `NAME ( args )`: the result is the callee's
+    /// declared return type, and every argument expression is inferred with
+    /// the matching parameter type as its expected width (so `f(200 + 100)`
+    /// to a `u8` parameter wraps like any other u8 arithmetic).
+    fn infer_call(
+        &mut self,
+        node: &GrammarASTNode,
+        env: &HashMap<String, NibType>,
+    ) -> Option<NibType> {
+        let name = first_name(node)?;
+        let (params, ret) = self.fns.get(&name).cloned().unwrap_or_default();
+        if let Some(arg_list) = child_nodes(node)
+            .into_iter()
+            .find(|child| child.rule_name == "arg_list")
+        {
+            for (index, arg) in child_nodes(arg_list)
+                .into_iter()
+                .filter(|child| is_expr_rule(&child.rule_name))
+                .enumerate()
+            {
+                self.infer_expr(arg, env, params.get(index));
+            }
+        }
+        ret.filter(is_value_type)
     }
 
     fn collect_const_declarations(&mut self, root: &GrammarASTNode) {
@@ -357,6 +420,13 @@ impl Checker {
                 match (left, right) {
                     (Some(a), Some(b)) if a == b && is_numeric(&a) => Some(a),
                     (Some(a), None) => Some(a),
+                    // An arithmetic op preserves width, so one typed operand
+                    // types the whole expression (`1 - a()` as well as
+                    // `a() - 1`); with neither typed, the context's numeric
+                    // width applies.  Leaving the node untyped silently
+                    // dropped the narrow wrap hint in the lowering.
+                    (None, Some(b)) => Some(b),
+                    (None, None) => expected.filter(|ty| is_numeric(ty)).cloned(),
                     (Some(a), Some(b)) => {
                         self.error(
                             format!("binary expression type mismatch: {:?} vs {:?}", a, b),
@@ -364,18 +434,28 @@ impl Checker {
                         );
                         None
                     }
-                    _ => None,
                 }
             }
+            "call_expr" => self.infer_call(node, env),
             "primary" => {
-                // Parentheses contain an `expr` child. Route it through the
-                // checker rather than the literal-only primary helper so every
-                // nested expression receives a stable type annotation.
-                child_nodes(node)
+                // A call is a `call_expr` child of `primary`: type it from the
+                // callee's signature, never by scanning for a NAME token
+                // (which would pick up an *argument's* type).
+                if let Some(call) = child_nodes(node)
                     .into_iter()
-                    .find(|child| child.rule_name == "expr")
-                    .and_then(|child| self.infer_expr(child, env, expected))
-                    .or_else(|| infer_primary(node, env, expected))
+                    .find(|child| child.rule_name == "call_expr")
+                {
+                    self.infer_expr(call, env, expected)
+                } else {
+                    // Parentheses contain an `expr` child. Route it through the
+                    // checker rather than the literal-only primary helper so every
+                    // nested expression receives a stable type annotation.
+                    child_nodes(node)
+                        .into_iter()
+                        .find(|child| child.rule_name == "expr")
+                        .and_then(|child| self.infer_expr(child, env, expected))
+                        .or_else(|| infer_primary(node, env, expected))
+                }
             }
             "type" => parse_type(node),
             _ => {
@@ -585,6 +665,10 @@ fn literal_width(value: i64, expected: Option<&NibType>) -> NibType {
             }
         }
     }
+}
+
+fn is_value_type(ty: &NibType) -> bool {
+    !matches!(ty, NibType::Void)
 }
 
 fn is_numeric(ty: &NibType) -> bool {

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Fix #21502: a call expression had no type, so `a() - b()` (and any
+  arithmetic with a call operand) was left untyped and the lowering fell back
+  to the unmasked `i64` hint; a u8 subtraction going below zero gave -10 instead
+  of 246 on BEAM/CLR/JIT/JVM/VM/WASM.  The checker now records every function's
+  signature, types a call as the callee's declared return type, and infers each
+  argument with the parameter type as its expected width.  A binary arithmetic
+  node with one typed operand takes that type, and with none takes the context's
+  numeric width.
 - Type-check `shift_expr` with the same numeric operand and result rules as
   additive and multiplicative expressions.
 - Record the type of parenthesized nested expressions, preserving their narrow

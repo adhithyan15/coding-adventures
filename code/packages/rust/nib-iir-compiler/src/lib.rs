@@ -424,7 +424,12 @@ impl Compiler {
                         // compiler, and the AOT backends.
                         self.emit_to(
                             out,
-                            IIRInstr::new("mov", Some(self.slot(&name)), vec![Operand::Var(v)], "any"),
+                            IIRInstr::new(
+                                "mov",
+                                Some(self.slot(&name)),
+                                vec![Operand::Var(v)],
+                                "any",
+                            ),
                         );
                     }
                 }
@@ -2108,6 +2113,100 @@ mod tests {
         }
     }
 
+    /// The narrow width of every arithmetic/shift op, by op name, in `main`
+    /// (the IIR contract: the op's `type_hint` is the width every backend
+    /// masks to, so a missing hint is a silent wrong result).
+    fn arith_hints(src: &str, fn_name: &str) -> Vec<(String, String)> {
+        let m = compile_source(src, "test").expect("ok");
+        let f = m.functions.iter().find(|f| f.name == fn_name).expect("fn");
+        f.instructions
+            .iter()
+            .filter(|i| matches!(i.op.as_str(), "add" | "sub" | "mul" | "shl" | "shr"))
+            .map(|i| (i.op.clone(), i.type_hint.clone()))
+            .collect()
+    }
+
+    #[test]
+    fn narrow_arithmetic_and_shifts_carry_the_width_hint() {
+        // #21512 shapes: every narrow op must carry its width so the compiled
+        // JIT / wasm / jvm / ... masks it.
+        for (src, op, hint) in [
+            ("fn main() -> u8 { return 0 - 1; }", "sub", "u8"),
+            (
+                "fn main() -> u8 { let r: u8 = 3 - 5; return r; }",
+                "sub",
+                "u8",
+            ),
+            (
+                "fn main() -> u8 { let r: u8 = 1 << 8; return r; }",
+                "shl",
+                "u8",
+            ),
+            (
+                "fn main() -> u4 { let r: u4 = 3 - 5; return r; }",
+                "sub",
+                "u4",
+            ),
+            (
+                "fn main() -> u4 { let r: u4 = 9 * 3; return r; }",
+                "mul",
+                "u4",
+            ),
+            (
+                "const A: u8 = 200; const B: u8 = 100; fn main() -> u8 { return A +% B; }",
+                "add",
+                "u8",
+            ),
+        ] {
+            assert_eq!(
+                arith_hints(src, "main"),
+                vec![(op.to_string(), hint.to_string())],
+                "{src}"
+            );
+        }
+    }
+
+    #[test]
+    fn arithmetic_on_call_results_carries_the_width_hint() {
+        // #21502: `a() - b()` has two calls as operands.  A call used to have no
+        // type at all, so the subtraction fell back to the unmasked `i64` hint
+        // and went to -10 instead of 246 on every backend that trusts the hint.
+        let src = "static s: u8 = 0; \
+                   fn a() -> u8 { s = s + 1; return s; } \
+                   fn b() -> u8 { s = s + 10; return s; } \
+                   fn main() -> u8 { return a() - b(); }";
+        assert_eq!(
+            arith_hints(src, "main"),
+            vec![("sub".to_string(), "u8".to_string())]
+        );
+        // One call operand and one literal / variable, on either side.
+        for src in [
+            "fn f() -> u8 { return 1; } fn main() -> u8 { return f() - 2; }",
+            "fn f() -> u8 { return 1; } fn main() -> u8 { return 2 - f(); }",
+            "fn f() -> u8 { return 1; } fn main() -> u8 { let x: u8 = 2; return x - f(); }",
+        ] {
+            assert_eq!(
+                arith_hints(src, "main"),
+                vec![("sub".to_string(), "u8".to_string())],
+                "{src}"
+            );
+        }
+        // The callee's *return* type decides the width, not an argument's:
+        // `g(x)` takes a u4 and returns u8, so `g(x) - g(x)` is a u8 subtraction.
+        let src = "fn g(n: u4) -> u8 { return 200; } \
+                   fn main() -> u8 { let x: u4 = 3; return g(x) - g(x); }";
+        assert_eq!(
+            arith_hints(src, "main"),
+            vec![("sub".to_string(), "u8".to_string())]
+        );
+        // Arithmetic inside an argument is typed from the parameter.
+        let src = "fn g(n: u8) -> u8 { return n; } fn main() -> u8 { return g(3 - 5); }";
+        assert_eq!(
+            arith_hints(src, "main"),
+            vec![("sub".to_string(), "u8".to_string())]
+        );
+    }
+
     #[test]
     fn double_bitwise_not_is_identity() {
         // `~~x` nests two unary_exprs → `not(not(x))`. Two `not` ops must be emitted
@@ -2789,7 +2888,8 @@ mod tests {
         .unwrap();
         let ins = &m.functions[0].instructions;
         assert!(
-            ins.iter().any(|i| i.op == "const" && i.srcs == vec![Operand::Int(7)]),
+            ins.iter()
+                .any(|i| i.op == "const" && i.srcs == vec![Operand::Int(7)]),
             "B must fold to 7; got {ins:?}"
         );
     }
@@ -2807,7 +2907,8 @@ mod tests {
         assert_eq!(var_reads(ret), vec!["i".to_string()], "outer i restored");
         let cmp = ins.iter().find(|i| i.op == "cmp_lt").unwrap();
         assert_ne!(
-            var_reads(cmp)[0], "i",
+            var_reads(cmp)[0],
+            "i",
             "loop guard must test the loop's own slot, not the outer `i`"
         );
         // No write to the outer `i` after its `let`.
