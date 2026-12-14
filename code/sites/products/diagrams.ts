@@ -58,8 +58,13 @@ export function cachedEnvelopes(io: Pick<RepoIo, "read">): MermaidIrSource {
 }
 
 /** The provider this site builds with.  `requireDiagrams`: an undrawable fence fails the build. */
-export function createSiteDiagrams(io: Pick<RepoIo, "read">, requireDiagrams = true): DiagramProvider {
-  return createDiagramProvider({ irSource: cachedEnvelopes(io), assetBase: `${BASE}${DIAGRAM_ROUTE_DIR}`, requireDiagrams });
+export function createSiteDiagrams(io: Pick<RepoIo, "read">, requireDiagrams = true, requireAccessibleDiagrams = true): DiagramProvider {
+  return createDiagramProvider({
+    irSource: cachedEnvelopes(io),
+    assetBase: `${BASE}${DIAGRAM_ROUTE_DIR}`,
+    requireDiagrams,
+    requireAccessibleDiagrams,
+  });
 }
 
 /** Routes of every image the provider has produced, sorted (for route inventories). */

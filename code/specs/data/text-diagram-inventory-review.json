@@ -1,0 +1,12 @@
+{
+  "formatVersion": 1,
+  "converted": [],
+  "upgradedExisting": [
+    {
+      "path": "code/specs/cli-builder-spec.md",
+      "sourceSha256": "6b6a0de04ed874e587618b9c04c33cdac464bd7b534990f1ca10c627bb93b605",
+      "consumer": "Products Mermaid image provider pilot; Rust parser to MD04 to Diagram IR to Paint VM SVG"
+    }
+  ],
+  "excluded": []
+}

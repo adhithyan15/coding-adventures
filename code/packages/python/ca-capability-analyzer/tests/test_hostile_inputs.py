@@ -232,3 +232,37 @@ def test_cross_stack_real_music_packages_pass_strict() -> None:
         if pkg_dir.is_dir():
             rep = analyze_package(pkg_dir, strict=True)
             assert rep.passed, f"{name} failed: {rep.render_text()}"
+
+
+def test_cross_stack_real_phase3_music_packages_pass_strict() -> None:
+    py_pkgs_dir = Path(__file__).resolve().parents[2]
+    phase3_packages = (
+        "daw-envelope-lfo",
+        "daw-mixer",
+        "midi-core",
+        "daw-timeline",
+        "daw-eq-dynamics",
+        "daw-time-fx",
+        "synth-subtractive",
+        "synth-fm-wavetable",
+        "synth-physical-granular",
+        "indian-music-theory",
+        "indian-plucked-drone",
+        "indian-wind-bowed-reed",
+        "indian-percussion",
+    )
+    for name in phase3_packages:
+        pkg_dir = py_pkgs_dir / name
+        assert pkg_dir.is_dir(), f"missing Phase 3 Python package: {pkg_dir}"
+        rep = analyze_package(pkg_dir, strict=True)
+        assert rep.passed, f"python/{name} failed: {rep.render_text()}"
+        assert not rep.capabilities_declared, (
+            f"python/{name}: {rep.capabilities_declared}"
+        )
+        assert not rep.capabilities_detected, (
+            f"python/{name}: {rep.capabilities_detected}"
+        )
+        assert not rep.undeclared_capabilities, (
+            f"python/{name}: {rep.undeclared_capabilities}"
+        )
+        assert len(rep.findings) == 0, f"python/{name}: {rep.findings}"

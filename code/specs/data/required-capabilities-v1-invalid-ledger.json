@@ -376,7 +376,6 @@
     "code/packages/rust/chief-of-staff-daemon-policy/required_capabilities.json": "a02caa5e1889552b522d644ce1ace593e70e07c6912958537f7909de90790c0a",
     "code/packages/rust/chief-of-staff-vault-secret-store/required_capabilities.json": "3ba15c651e42d10756a33d0c262c201ad5652dd182fd1b51440e373fecfeb97d",
     "code/packages/rust/conduit-capi/required_capabilities.json": "ec04e7e96c42ce0b44fb3468e5acafa3de90f07a4595dd9fcdc739a19881234d",
-    "code/packages/rust/content_addressable_storage/required_capabilities.json": "4ba93fb924f0044c6b0a887e2ae61e8381fb77fb0a9feef47d3e787bca474530",
     "code/packages/rust/correlation-vector/required_capabilities.json": "82589a72a6f7a42ceb3623eae23b5f933309673ff73a05bab857fefc8a7b98c2",
     "code/packages/rust/derive-repl/required_capabilities.json": "ce129a8a40da90720a25b4d2e10d1e08baf5ffdf6610bc2b12d7ce2409072c4e",
     "code/packages/rust/document-ast-to-layout/required_capabilities.json": "731d848d942f3bac4a5778b89c508dc84f74b41ad3eb9730b36059c9ad38f299",

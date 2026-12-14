@@ -55,6 +55,7 @@ const svg = renderToSvgString(
     paintRect(20, 20, 200, 100, { fill: "#3b82f6", corner_radius: 8 }),
     paintEllipse(400, 200, 80, 80, { fill: "#ef4444", stroke: "#b91c1c", stroke_width: 2 }),
   ]),
+  { title: "Sales by quarter", description: "Values rise each quarter." },
 );
 
 // Browser
