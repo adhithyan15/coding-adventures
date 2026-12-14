@@ -165,6 +165,13 @@ must not trust a label or invent a revision. It must preserve the separate,
 explicitly selected `NN59_INSTALLED_PROFILE` input and must fail if discovery
 selects zero tests.
 
+The Git probe must be bound to the repository containing the runner. Git
+environment variables can redirect even a `git -C <root>` command to another
+repository, so the probe must remove all `GIT_*` variables case-insensitively
+from its child environment while retaining ordinary process inputs. The
+runner's own repository root comes from its resolved file path; it must not
+accept a caller-selected alternate root.
+
 `NN59_LOCAL_SOURCE_REVISION` identifies the checked-out commit only. It does
 not attest that a dirty working tree equals that commit. The local controller
 records hashes for its consumed source files, including changed working-tree
