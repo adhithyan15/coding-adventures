@@ -1,0 +1,116 @@
+-- GAME26 -- GBA Hardware Bridge: Memory-mapped I/O, PRAM, VRAM, OAM, and ARM7TDMI bridge
+-- lowering GBA hardware state into tilemap2d, sprite-oam, palette-indexed,
+-- paint-batch-tiles, paint-palette-blend, and pixel-container.
+--
+-- Warrant document for gba-hardware-bridge (VER04j and VER04m: state=explicit).
+-- Formal verification contract for pure bounds and hardware resource guards.
+
+warrant gba_hardware_bridge v1
+  error GbaBridgeError = UnalignedAccess | InvalidMmioAddress | InvalidPramAddress | InvalidVramAddress | InvalidOamAddress | InvalidBusAddress | InvalidBgIndex | InvalidOamSlot | InvalidBlendCoeff | StepLimitExceeded | InvalidFrameBuffer | BufferTooSmall | InvalidKeyMask | PipelineError
+
+  model Unit = Bool
+
+  model valid_gba_steps(steps: Nat) -> Bool = steps >= 1 and steps <= 1000000
+  model valid_bg_index(bg: Nat) -> Bool = bg < 4
+  model valid_oam_slot(slot: Nat) -> Bool = slot < 128
+  model valid_blend_coeff(coeff: Nat) -> Bool = coeff <= 16
+  model valid_mmio_offset(offset: Nat) -> Bool = offset < 1024
+
+  op validate_gba_steps(steps: Nat) -> Result<Bool, GbaBridgeError>
+  op validate_bg_index(bg: Nat) -> Result<Bool, GbaBridgeError>
+  op validate_oam_slot(slot: Nat) -> Result<Bool, GbaBridgeError>
+  op validate_blend_coeff(coeff: Nat) -> Result<Bool, GbaBridgeError>
+  op validate_mmio_offset(offset: Nat) -> Result<Bool, GbaBridgeError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels validate_gba_steps:
+    steps public
+  labels validate_bg_index:
+    bg public
+  labels validate_oam_slot:
+    slot public
+  labels validate_blend_coeff:
+    coeff public
+  labels validate_mmio_offset:
+    offset public
+
+  input validate_gba_steps.steps:
+    hostile
+    ensures no_panic, terminates
+  input validate_bg_index.bg:
+    hostile
+    ensures no_panic, terminates
+  input validate_oam_slot.slot:
+    hostile
+    ensures no_panic, terminates
+  input validate_blend_coeff.coeff:
+    hostile
+    ensures no_panic, terminates
+  input validate_mmio_offset.offset:
+    hostile
+    ensures no_panic, terminates
+
+  bound validate_gba_steps:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_bg_index:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_oam_slot:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_blend_coeff:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_mmio_offset:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+
+  example gba_steps_min:
+    validate_gba_steps(1) == Ok(true)
+  example gba_steps_max:
+    validate_gba_steps(1000000) == Ok(true)
+  example gba_steps_zero:
+    validate_gba_steps(0) == Err(GbaBridgeError.StepLimitExceeded)
+  example gba_steps_over:
+    validate_gba_steps(1000001) == Err(GbaBridgeError.StepLimitExceeded)
+  example bg_first:
+    validate_bg_index(0) == Ok(true)
+  example bg_last:
+    validate_bg_index(3) == Ok(true)
+  example bg_out_of_range:
+    validate_bg_index(4) == Err(GbaBridgeError.InvalidBgIndex)
+  example oam_first:
+    validate_oam_slot(0) == Ok(true)
+  example oam_last:
+    validate_oam_slot(127) == Ok(true)
+  example oam_out_of_range:
+    validate_oam_slot(128) == Err(GbaBridgeError.InvalidOamSlot)
+  example blend_max:
+    validate_blend_coeff(16) == Ok(true)
+  example blend_over:
+    validate_blend_coeff(17) == Err(GbaBridgeError.InvalidBlendCoeff)
+  example mmio_max:
+    validate_mmio_offset(1023) == Ok(true)
+  example mmio_over:
+    validate_mmio_offset(1024) == Err(GbaBridgeError.InvalidMmioAddress)
+
+  claim validate_gba_steps_agrees:
+    forall steps: Nat. validate_gba_steps(steps) == (if valid_gba_steps(steps) then Ok(true) else Err(GbaBridgeError.StepLimitExceeded))
+  claim validate_bg_index_agrees:
+    forall bg: Nat. validate_bg_index(bg) == (if valid_bg_index(bg) then Ok(true) else Err(GbaBridgeError.InvalidBgIndex))
+  claim validate_oam_slot_agrees:
+    forall slot: Nat. validate_oam_slot(slot) == (if valid_oam_slot(slot) then Ok(true) else Err(GbaBridgeError.InvalidOamSlot))
+  claim validate_blend_coeff_agrees:
+    forall coeff: Nat. validate_blend_coeff(coeff) == (if valid_blend_coeff(coeff) then Ok(true) else Err(GbaBridgeError.InvalidBlendCoeff))
+  claim validate_mmio_offset_agrees:
+    forall offset: Nat. validate_mmio_offset(offset) == (if valid_mmio_offset(offset) then Ok(true) else Err(GbaBridgeError.InvalidMmioAddress))

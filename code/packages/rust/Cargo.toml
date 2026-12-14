@@ -1612,4 +1612,5 @@ members = [
   "synth-subtractive",
   "sim-nes-ppu",
   "sim-nes-apu-mappers",
+  "gba-hardware-bridge",
 ]
