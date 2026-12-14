@@ -4740,6 +4740,7 @@ dependencies = [
  "coding_adventures_warrant_grammar",
  "coding_adventures_warrant_ir",
  "drat-check",
+ "libc",
 ]
 
 [[package]]

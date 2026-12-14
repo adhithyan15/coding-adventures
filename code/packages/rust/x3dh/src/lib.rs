@@ -290,9 +290,8 @@ pub fn x3dh_send(
     let dh3 = Zeroizing::new(x25519(&ek_secret, &bundle.signed_prekey));
 
     // KM = F ‖ DH1 ‖ DH2 ‖ DH3 [‖ DH4]
-    // Salt = 0x00 × 32 per Signal X3DH spec §3.3 (salt is all-zeros, length = HashLen).
+    // Salt = 0x00 × 32 per Signal X3DH spec §3.3 (hkdf(&[], ...) expands to HashLen zeros per RFC 5869 §2.2).
     // The 0xFF padding belongs in the IKM prefix only.
-    let salt = [0u8; 32];
     let mut ikm = Zeroizing::new(Vec::with_capacity(32 * 5));
     ikm.extend_from_slice(&[0xFFu8; 32]); // F prefix — Signal spec §3.3
     ikm.extend_from_slice(&*dh1);
@@ -305,12 +304,11 @@ pub fn x3dh_send(
     }
 
     let okm = Zeroizing::new(
-        hkdf(&salt, &ikm, b"WhisperText", 32, HashAlgorithm::Sha256)
+        hkdf(&[], &ikm, b"WhisperText", 32, HashAlgorithm::Sha256)
             .map_err(|_| X3DHError::KdfError)?,
     );
 
-    let mut shared_key = [0u8; 32];
-    shared_key.copy_from_slice(&okm);
+    let shared_key: [u8; 32] = okm.as_slice().try_into().map_err(|_| X3DHError::KdfError)?;
 
     Ok(X3DHOutput { shared_key, ephemeral_public: ek_pub })
 }
@@ -331,8 +329,7 @@ pub fn x3dh_receive(
     let dh2 = Zeroizing::new(x25519(&receiver_ik.x25519_secret, sender_ek_pub));
     let dh3 = Zeroizing::new(x25519(&receiver_spk.secret, sender_ek_pub));
 
-    // Salt = 0x00 × 32 per Signal X3DH spec §3.3.
-    let salt = [0u8; 32];
+    // Salt = 0x00 × 32 per Signal X3DH spec §3.3 (hkdf(&[], ...) expands to HashLen zeros per RFC 5869 §2.2).
     let mut ikm = Zeroizing::new(Vec::with_capacity(32 * 5));
     ikm.extend_from_slice(&[0xFFu8; 32]); // F prefix
     ikm.extend_from_slice(&*dh1);
@@ -345,12 +342,11 @@ pub fn x3dh_receive(
     }
 
     let okm = Zeroizing::new(
-        hkdf(&salt, &ikm, b"WhisperText", 32, HashAlgorithm::Sha256)
+        hkdf(&[], &ikm, b"WhisperText", 32, HashAlgorithm::Sha256)
             .map_err(|_| X3DHError::KdfError)?,
     );
 
-    let mut shared_key = [0u8; 32];
-    shared_key.copy_from_slice(&okm);
+    let shared_key: [u8; 32] = okm.as_slice().try_into().map_err(|_| X3DHError::KdfError)?;
     Ok(shared_key)
 }
 

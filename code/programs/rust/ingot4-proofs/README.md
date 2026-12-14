@@ -449,6 +449,96 @@ model says what the netlist does at pointer 3 as built (`sp = 3` indexes like 2)
 trivial `Inv` is also UNSAT. It is stated because VER18 12.3 asks for it and PF46's own pointer has
 no value 3.
 
+## Release-gate evidence: the receipts as assurance claim rows (VER18 8.8, 14.6; #20808)
+
+The receipts say what each obligation reached. The release gate reads *claims*. `src/evidence.rs`
+translates the one into the other, deterministically, and the translation is committed as
+`evidence/hw-claims.json`:
+
+```text
+  receipts/blocks.txt  --+
+                         +--> gen-evidence --> evidence/hw-claims.json --> ca-assurance-report --check-hw-claims
+  receipts/cpu.txt    ---+       (check-evidence regenerates it and compares byte for byte)
+```
+
+```bash
+cargo run --release -- gen-evidence     # write evidence/hw-claims.json from the committed receipts
+cargo run --release -- check-evidence   # regenerate in memory, compare byte for byte (HW09-style: first differing line)
+cargo run --manifest-path ../../../packages/rust/Cargo.toml -p coding_adventures_ca_assurance_report -- \
+  --check-hw-claims evidence/hw-claims.json --repo-root ../../../.. --package-dir . \
+  --receipts receipts/blocks.txt,receipts/cpu.txt
+```
+
+**One claim row per receipt row** (48 for the two receipts), each with:
+
+| Field | Meaning |
+|---|---|
+| `method` | `enumerated` (a `domain: full` or restricted enumeration), `sat-drat` (miter, reset, refine), `induction(1)` (the base and step of an invariant) |
+| `rung` | `exhaustive` (full enumeration), `tested` (restricted enumeration), `checked` (a DRAT certificate accepted by our own `drat-check`). A row that cites others ranks no higher than its weakest cited row. Nothing is above `checked` |
+| `cites` | the rows a step claim or a refinement rests on |
+| `assumptions` | catalogue ids from VER18 section 9.3, all open: the encoder and checker ids (`tcb.bitblast.encoding-correct`, `tcb.drat.checker-correct`) on every certificate-backed row, `gate.*` ids by kind, and for the refinement rows `gate.isa-model.rust-not-warrant` and the memory, ROM and clocking ids |
+| `exhaustive` / `proof` | the enumeration's case count, or the SAT row's label (`checked`), the digest of its CNF and whether the miter collapsed |
+
+The count: 8 enumerations (7 `exhaustive`, 1 `tested`), 30 `sat-drat` and 10 `induction(1)` rows, the
+last 40 all `checked`.
+
+The manifest records the SHA-256 of each receipt it was made from, so a receipt that changes without
+`gen-evidence` makes `check-evidence` fail, and a hand-edited rung, method or assumption makes
+`ca-assurance-report --check-hw-claims` fail: it recomputes every rung from the row's own method, domain,
+proof block and citations, refuses an assumption id that is in neither the signed catalogue nor the unsigned
+proposal `code/assumptions/ingot4-ids.proposed.json`, and refuses a certificate-backed row that omits the two
+open tool-trust ids. The nine ids of the proposal are reported on every row that uses them as **open and
+unsigned**; signing them is the owner's step (`code/assumptions/PROPOSED-ingot4-hardware-ids.md`).
+
+The reader does not trust the manifest alone: it reads `receipts/blocks.txt` and `receipts/cpu.txt` with its own,
+separately written parser, checks their SHA-256 and requires every row to equal its receipt line (so a manifest
+edited consistently, domain and method and rung together, is refused). It also requires a kind to use its method
+(`bmc` only with `bounded(N)`), at least the minimum assumptions of the row's kind and module, a closed citation
+set, and reads the signed catalogue and the unsigned proposal only from the explicit `--repo-root`. The emitter
+refuses the same rows itself.
+
+### What the reader's answer rests on, and what a release gate must run
+
+The reader re-runs no proof. A receipt file is text; what makes it true is `check` (for
+`receipts/blocks.txt`) and `check-cpu` (for `receipts/cpu.txt`) regenerating it byte for byte, which
+re-solves every SAT instance and re-checks every DRAT proof. So the reader's result means something
+**only for receipt files that those two verbs regenerated in the same run, on the same checkout**.
+
+That is why the reader does not let the manifest choose its receipts. The caller pins them with
+`--receipts`, and the manifest's own list must equal the pinned list exactly:
+
+```text
+  attack                                                   why it fails
+  ------------------------------------------------------   ---------------------------------------------
+  add receipts/blocks-v2.txt with a row edited to          the manifest lists a file that is not pinned;
+  `domain full`, point the manifest and its rows at it     `check` never regenerates blocks-v2.txt
+  list only receipts/blocks.txt and drop the cpu rows      the manifest lists fewer files than are pinned
+  keep the list, drop some rows                            every row of every pinned receipt must appear
+  edit receipts/blocks.txt itself, consistently            the reader agrees with it; `check` is red
+```
+
+The last line is the point: an edit of a pinned receipt is caught by `check` or `check-cpu`, never by
+the reader. The four steps are one unit. A release gate that relies on `evidence/hw-claims.json` must
+run, in this order and from this directory, exactly what `BUILD` runs:
+
+```bash
+cargo run --locked --release -q -- check            # re-proves; receipts/blocks.txt byte for byte
+cargo run --locked --release -q -- check-cpu        # re-proves; receipts/cpu.txt byte for byte
+cargo run --locked --release -q -- check-evidence   # the manifest is the translation of those two files
+cargo run --locked -q --manifest-path ../../../packages/rust/Cargo.toml -p coding_adventures_ca_assurance_report -- \
+  --check-hw-claims evidence/hw-claims.json --repo-root ../../../.. --package-dir . \
+  --receipts receipts/blocks.txt,receipts/cpu.txt
+```
+
+with no `--receipt` override on `check` or `check-cpu` (they must verify the files that `--receipts`
+names), and with all three reader flags present: none has a default. `--repo-root` is the one trust
+root. It must be strictly above `--package-dir`, and a `code/assumptions` directory in this package or
+between it and the root is refused, so the package cannot supply the catalogue it is judged by.
+
+The certificate is the digest of the obligation's CNF, not of the DRAT file: the DRAT digest depends on
+`cdcl-sat`'s source (VER18 8.1), so a committed file holding it would go red on every solver edit. That a DRAT
+proof of that CNF was accepted is what `check` and `check-cpu` establish on every build.
+
 ## Honest status words
 
 The strongest words a row can carry are `checked` (a SAT miter whose DRAT certificate our own
@@ -470,6 +560,8 @@ cargo run --release -- check                     # run every claim again, compar
 cargo run --release -- check --receipt <path>    # another receipt file
 cargo run --release -- gen-cpu                   # the whole-CPU refinement, receipts/cpu.txt
 cargo run --release -- check-cpu                 # ... and the byte-for-byte check of it
+cargo run --release -- gen-evidence              # receipts -> evidence/hw-claims.json (assurance claim rows)
+cargo run --release -- check-evidence            # ... and the byte-for-byte check of it (no proof is re-run)
 ```
 
 Exit 0: every gate passed (and the receipt is current). Exit 1: a finding (`HW03` counterexample,
@@ -494,6 +586,7 @@ about 1 s each; the `dbg` miter 1,363 / 1,471 ANDs, about 40 ms. The debug build
   replayed independently; a specification with one op's carry inverted (every op, 1 to 12) is
   caught by SAT and by enumeration, which agree on the failing pattern and on exactly 512 failing
   patterns; the same for a decoder with `halt` inverted; a wrong native form is `HW08`.
+* `tests/evidence.rs`: the committed manifest is exactly the translation of the committed receipts; every row is a claim row in receipt order; a changed receipt makes the manifest stale; no forbidden word and no rung above `checked`; the method and rung of every row against its receipt line; citations rank a row with its weakest cited row; the assumption groups of VER18 9.3; hostile receipt lines, truncated receipts and inconsistent citations are refused; the two command-line verbs, their exit codes and the usage line.
 * `tests/differential.rs`: the ALU native form against `intel4004-gatelevel` (the whole CPU as the
   oracle, one instruction per ALU op) on all 8192 inputs; the decoder's `next_phase` against the
   oracle's instruction length. The oracle exposes no ALU function and its decoder flags are not
