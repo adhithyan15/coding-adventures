@@ -317,6 +317,111 @@ fn scripted_frame_cap_and_undefined_opcode_fail_cleanly() {
         .step_gba_frame_with_keys(0)
         .expect_err("undefined opcode");
     assert!(matches!(undef_err, GbaHostError::Bus(GbaBusError::Cpu(_))));
+
+    // Unsupported Thumb SWI reports exact Thumb instruction PC (pc - 2)
+    let mut thumb_swi_rom = vec![0u8; MIN_GBA_ROM_BYTES + 16];
+    thumb_swi_rom[0..4].copy_from_slice(&0xEA00_002Eu32.to_le_bytes()); // B 0x0800_00C0
+    thumb_swi_rom[HEADER_FIXED_UNIT_ADDR] = 0x96;
+    thumb_swi_rom[HEADER_CHECKSUM_ADDR] =
+        compute_gba_header_checksum(&thumb_swi_rom).expect("csum");
+    thumb_swi_rom[0xC0..0xC4].copy_from_slice(&0xE28F_0001u32.to_le_bytes()); // ADD R0, PC, #1
+    thumb_swi_rom[0xC4..0xC8].copy_from_slice(&0xE12F_FF10u32.to_le_bytes()); // BX R0
+    thumb_swi_rom[0xC8..0xCA].copy_from_slice(&0xDF99u16.to_le_bytes()); // SWI 0x99
+    let ts_cart = GbaCartridge::from_rom(&thumb_swi_rom).expect("thumb swi cart");
+    let mut ts_host = GbaShellHost::new("thumb-swi", ts_cart, 32_768, None).expect("host");
+    let ts_err = ts_host
+        .step_gba_frame_with_keys(0)
+        .expect_err("unsupported thumb swi");
+    assert_eq!(
+        ts_err,
+        GbaHostError::Bus(GbaBusError::Cpu(
+            arm7tdmi_simulator::Arm7TdmiError::UnsupportedException {
+                immediate: 0x99,
+                pc: 0x0800_00C8,
+            }
+        ))
+    );
+}
+
+#[test]
+fn cwe835_swi_cpufastset_and_immediate_dma_amplification_are_cycle_bounded() {
+    // 1. Adversarial SWI 0x0C (CpuFastSet) loop with max 0x10000 words
+    let mut swi_rom = vec![0u8; MIN_GBA_ROM_BYTES + 32];
+    swi_rom[0..4].copy_from_slice(&0xEA00_002Eu32.to_le_bytes()); // B 0x0800_00C0
+    swi_rom[HEADER_FIXED_UNIT_ADDR] = 0x96;
+    swi_rom[HEADER_CHECKSUM_ADDR] = compute_gba_header_checksum(&swi_rom).expect("csum");
+    let swi_code: [u32; 5] = [
+        0xE3A0_0302, // MOV R0, #0x0800_0000
+        0xE3A0_1402, // MOV R1, #0x0200_0000
+        0xE3A0_2801, // MOV R2, #0x10000
+        0xEF00_000C, // SWI 0x0C (CpuFastSet)
+        0xEAFF_FFFD, // B 0x0800_00CC
+    ];
+    for (idx, word) in swi_code.iter().enumerate() {
+        let off = 0xC0 + idx * 4;
+        swi_rom[off..off + 4].copy_from_slice(&word.to_le_bytes());
+    }
+    let cart_a = GbaCartridge::from_rom(&swi_rom).expect("swi cart");
+    let mut host_a = GbaShellHost::new("swi-dos", cart_a, 32_768, None).expect("host a");
+    host_a.step_gba_frame_with_keys(0).expect("bounded swi");
+    let sum_a = host_a
+        .summary(
+            RunMode::Run,
+            PresentationMode::Headless,
+            80,
+            24,
+            false,
+            None,
+        )
+        .expect("sum a");
+    assert_eq!(sum_a.master_cycles, 280_896);
+    assert!(
+        sum_a.dma_bytes <= 600_000,
+        "SWI 0x0C loop amplified to {} bytes in one frame",
+        sum_a.dma_bytes
+    );
+
+    // 2. Adversarial STRB immediate DMA3 loop via 0x0400_00DF
+    let mut dma_rom = vec![0u8; MIN_GBA_ROM_BYTES + 64];
+    dma_rom[0..4].copy_from_slice(&0xEA00_002Eu32.to_le_bytes()); // B 0x0800_00C0
+    dma_rom[HEADER_FIXED_UNIT_ADDR] = 0x96;
+    dma_rom[HEADER_CHECKSUM_ADDR] = compute_gba_header_checksum(&dma_rom).expect("csum");
+    let dma_code: [u32; 11] = [
+        0xE3A0_0301, // MOV R0, #0x0400_0000
+        0xE280_00DC, // ADD R0, R0, #0xDC -> 0x0400_00DC
+        0xE3A0_1302, // MOV R1, #0x0800_0000
+        0xE500_1008, // STR R1, [R0, #-8] -> DMA3SAD
+        0xE3A0_2402, // MOV R2, #0x0200_0000
+        0xE500_2004, // STR R2, [R0, #-4] -> DMA3DAD
+        0xE3A0_3901, // MOV R3, #0x4000
+        0xE1C0_30B0, // STRH R3, [R0, #0] -> DMA3CNT_L = 0x4000
+        0xE3A0_4084, // MOV R4, #0x84
+        0xE5C0_4003, // STRB R4, [R0, #3] -> 0x0400_00DF (Enable | 32-bit | Immediate)
+        0xEAFF_FFFD, // B 0x0800_00E4
+    ];
+    for (idx, word) in dma_code.iter().enumerate() {
+        let off = 0xC0 + idx * 4;
+        dma_rom[off..off + 4].copy_from_slice(&word.to_le_bytes());
+    }
+    let cart_b = GbaCartridge::from_rom(&dma_rom).expect("dma cart");
+    let mut host_b = GbaShellHost::new("dma-dos", cart_b, 32_768, None).expect("host b");
+    host_b.step_gba_frame_with_keys(0).expect("bounded dma");
+    let sum_b = host_b
+        .summary(
+            RunMode::Run,
+            PresentationMode::Headless,
+            80,
+            24,
+            false,
+            None,
+        )
+        .expect("sum b");
+    assert_eq!(sum_b.master_cycles, 280_896);
+    assert!(
+        sum_b.dma_bytes >= 65_536 && sum_b.dma_bytes <= 600_000,
+        "STRB immediate DMA3 must run and remain bounded, got {} bytes",
+        sum_b.dma_bytes
+    );
 }
 
 #[test]

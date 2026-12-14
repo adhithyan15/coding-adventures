@@ -536,24 +536,27 @@ impl GbaBusMemory {
         }
     }
 
-    /// Write an 8-bit value to the 32-bit GBA address space.
-    ///
-    /// Returns `true` if `HALTCNT` (`0x0400_0301`) was written to enter low-power halt.
-    pub fn write_u8(&mut self, addr: u32, val: u8, halted_out: &mut bool) {
+    /// Write an 8-bit value to the 32-bit GBA address space, returning any
+    /// immediate DMA bytes triggered by MMIO writes.
+    pub fn write_u8(&mut self, addr: u32, val: u8, halted_out: &mut bool) -> u64 {
         match addr >> 24 {
             0x02 => {
                 let off = (addr as usize) & (EWRAM_SIZE - 1);
                 self.ewram[off] = val;
+                0
             }
             0x03 => {
                 let off = (addr as usize) & (IWRAM_SIZE - 1);
                 self.iwram[off] = val;
+                0
             }
             0x04 => {
                 if addr == 0x0400_0300 {
                     self.postflg = val & 1;
+                    0
                 } else if addr == 0x0400_0301 {
                     *halted_out = true;
+                    0
                 } else {
                     let aligned = addr & !1;
                     let cur = self.read_mmio_u16_lenient(aligned);
@@ -562,7 +565,7 @@ impl GbaBusMemory {
                     } else {
                         (cur & 0x00FF) | (u16::from(val) << 8)
                     };
-                    let _ = self.write_mmio_u16_lenient(aligned, next);
+                    self.write_mmio_u16_lenient(aligned, next)
                 }
             }
             0x05 => {
@@ -570,15 +573,18 @@ impl GbaBusMemory {
                     .sys
                     .ppu
                     .write_pram_u8((addr as usize) & (PRAM_SIZE - 1), val);
+                0
             }
             0x06 => {
                 let _ = self.sys.ppu.write_vram_u8(map_vram_offset(addr), val);
+                0
             }
             0x0E..=0x0F => {
                 let off = (addr as usize) & (SRAM_SIZE - 1);
                 self.sram[off] = val;
+                0
             }
-            _ => {}
+            _ => 0,
         }
     }
 
@@ -1108,7 +1114,7 @@ impl GbaConsoleBus {
         let pc = self.cpu.registers.pc;
         let thumb = (self.cpu.cpsr & CPSR_T) != 0;
         let mut dma_bytes = 0u64;
-        if thumb {
+        let base_cycles = if thumb {
             if (pc & 1) != 0 {
                 return Err(GbaBusError::Cpu(Arm7TdmiError::MisalignedFetch {
                     pc,
@@ -1118,7 +1124,7 @@ impl GbaConsoleBus {
             let raw = self.mem.read_u16_aligned(pc);
             self.cpu.registers.pc = pc.wrapping_add(2);
             self.execute_thumb_bus(raw, pc, &mut dma_bytes)?;
-            Ok((2, dma_bytes))
+            2u32
         } else {
             if (pc & 3) != 0 {
                 return Err(GbaBusError::Cpu(Arm7TdmiError::MisalignedFetch {
@@ -1129,8 +1135,12 @@ impl GbaConsoleBus {
             let raw = self.mem.read_u32_aligned(pc);
             self.cpu.registers.pc = pc.wrapping_add(4);
             self.execute_arm_bus(raw, pc, &mut dma_bytes)?;
-            Ok((4, dma_bytes))
-        }
+            4u32
+        };
+        // Charge bus-stall cycles proportional to DMA / CpuSet transfers so a loop
+        // cannot amplify memory bandwidth beyond GBA frame cycle bounds (CWE-835).
+        let stall = dma_bytes.min(u64::from(GBA_FRAME_CYCLES)) as u32;
+        Ok((base_cycles.saturating_add(stall), dma_bytes))
     }
 
     fn execute_swi(&mut self, imm: u32, dma_bytes: &mut u64) -> Result<(), GbaBusError> {
@@ -1227,10 +1237,13 @@ impl GbaConsoleBus {
                 }
                 Ok(())
             }
-            _ => Err(GbaBusError::Cpu(Arm7TdmiError::UnsupportedException {
-                immediate: imm,
-                pc: self.cpu.registers.pc.wrapping_sub(4),
-            })),
+            _ => {
+                let instr_width = if (self.cpu.cpsr & CPSR_T) != 0 { 2 } else { 4 };
+                Err(GbaBusError::Cpu(Arm7TdmiError::UnsupportedException {
+                    immediate: imm,
+                    pc: self.cpu.registers.pc.wrapping_sub(instr_width),
+                }))
+            }
         }
     }
 
@@ -1357,8 +1370,9 @@ impl GbaConsoleBus {
             let value = arm_store_operand(&self.cpu, rd, pc);
             if byte {
                 let mut halted = self.cpu.halted;
-                self.mem.write_u8(address, value as u8, &mut halted);
+                let db = self.mem.write_u8(address, value as u8, &mut halted);
                 self.cpu.halted = halted;
+                *dma_bytes = dma_bytes.saturating_add(db);
             } else {
                 let db = self.mem.write_u32_aligned(address, value);
                 *dma_bytes = dma_bytes.saturating_add(db);
@@ -1537,8 +1551,9 @@ impl GbaConsoleBus {
         if byte {
             let old = u32::from(self.mem.read_u8(address));
             let mut halted = self.cpu.halted;
-            self.mem.write_u8(address, replacement as u8, &mut halted);
+            let db = self.mem.write_u8(address, replacement as u8, &mut halted);
             self.cpu.halted = halted;
+            *dma_bytes = dma_bytes.saturating_add(db);
             write_reg(&mut self.cpu, rd, old)?;
         } else {
             let old = self
@@ -1649,9 +1664,11 @@ impl GbaConsoleBus {
             }
             2 => {
                 let mut halted = self.cpu.halted;
-                self.mem
+                let db = self
+                    .mem
                     .write_u8(addr, read_reg(&self.cpu, rd)? as u8, &mut halted);
                 self.cpu.halted = halted;
+                *dma_bytes = dma_bytes.saturating_add(db);
             }
             3 => {
                 let v = sign_extend(u32::from(self.mem.read_u8(addr)), 8);
@@ -1705,9 +1722,11 @@ impl GbaConsoleBus {
             write_reg(&mut self.cpu, rd, v)?;
         } else if byte {
             let mut halted = self.cpu.halted;
-            self.mem
+            let db = self
+                .mem
                 .write_u8(addr, read_reg(&self.cpu, rd)? as u8, &mut halted);
             self.cpu.halted = halted;
+            *dma_bytes = dma_bytes.saturating_add(db);
         } else if halfword {
             let db = self
                 .mem
@@ -1799,25 +1818,25 @@ impl GbaConsoleBus {
         let start = if pop { sp } else { sp.wrapping_sub(count * 4) };
         let mut idx = 0u32;
         if pop {
-            let mut values = [0u32; 9];
-            for (reg, slot) in values.iter_mut().take(8).enumerate() {
+            let mut values = [0u32; 8];
+            for (reg, slot) in values.iter_mut().enumerate() {
                 if (list & (1 << reg)) != 0 {
                     *slot = self.mem.read_u32_aligned(start.wrapping_add(idx * 4));
                     idx += 1;
                 }
             }
-            if ext {
-                values[idx as usize] = self.mem.read_u32_aligned(start.wrapping_add(idx * 4));
-            }
-            let mut pop_idx = 0usize;
-            for reg in 0..8 {
+            let pc_val = if ext {
+                self.mem.read_u32_aligned(start.wrapping_add(idx * 4))
+            } else {
+                0
+            };
+            for (reg, &val) in values.iter().enumerate() {
                 if (list & (1 << reg)) != 0 {
-                    write_reg(&mut self.cpu, reg, values[pop_idx])?;
-                    pop_idx += 1;
+                    write_reg(&mut self.cpu, reg, val)?;
                 }
             }
             if ext {
-                write_pc_preserve(&mut self.cpu, values[pop_idx]);
+                write_pc_preserve(&mut self.cpu, pc_val);
             }
             write_reg(&mut self.cpu, 13, sp.wrapping_add(count * 4))?;
         } else {

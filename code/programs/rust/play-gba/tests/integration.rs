@@ -637,3 +637,44 @@ fn ascii_renderer_bounds_and_cwe835_tight_loop_roms_complete_cleanly() {
         .expect("bounded loop frame");
     assert_eq!(host.bus().mem.total_cycles(), 280_896);
 }
+
+#[test]
+fn thumb_push_pop_preserves_non_contiguous_registers_and_pc() {
+    let mut rom = vec![0u8; 0x100];
+    // Entry B 0x0800_00C0
+    rom[0..4].copy_from_slice(&0xEA00_002Eu32.to_le_bytes());
+    rom[HEADER_FIXED_UNIT_ADDR] = 0x96;
+    rom[HEADER_CHECKSUM_ADDR] = compute_gba_header_checksum(&rom).expect("csum");
+
+    // 0x00C0: ADD R0, PC, #1; BX R0 (enter Thumb at 0x0800_00C8)
+    rom[0xC0..0xC4].copy_from_slice(&0xE28F_0001u32.to_le_bytes());
+    rom[0xC4..0xC8].copy_from_slice(&0xE12F_FF10u32.to_le_bytes());
+
+    let thumb_words: [(usize, u16); 12] = [
+        (0xC8, 0x2255), // MOV R2, #0x55
+        (0xCA, 0x24AB), // MOV R4, #0xAB
+        (0xCC, 0xF000), // BL prefix -> 0x00DC
+        (0xCE, 0xF806), // BL suffix
+        (0xD0, 0x2577), // MOV R5, #0x77
+        (0xD2, 0xDF00), // SWI 0 (halt)
+        (0xD4, 0x46C0), // NOP
+        (0xD6, 0x46C0), // NOP
+        (0xDC, 0xB514), // PUSH {R2, R4, LR}
+        (0xDE, 0x2200), // MOV R2, #0
+        (0xE0, 0x2400), // MOV R4, #0
+        (0xE2, 0xBD14), // POP {R2, R4, PC}
+    ];
+    for (off, hw) in thumb_words {
+        rom[off..off + 2].copy_from_slice(&hw.to_le_bytes());
+    }
+
+    let cart = GbaCartridge::from_rom(&rom).expect("thumb cart");
+    let mut host = GbaShellHost::new("thumb-pop", cart, 32_768, None).expect("host");
+    host.step_gba_frame_with_keys(0).expect("step");
+
+    let st = host.bus().cpu_state();
+    assert!(st.halted);
+    assert_eq!(st.registers.common_r0_r7[2], 0x55);
+    assert_eq!(st.registers.common_r0_r7[4], 0xAB);
+    assert_eq!(st.registers.common_r0_r7[5], 0x77);
+}
