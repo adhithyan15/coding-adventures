@@ -64,6 +64,99 @@ _RUNTIME_PROBE = (
 )
 
 
+def _wait_probe_without_reaping(process, deadline):
+    """Observe child exit while its PID still pins the probe process group."""
+    if os.name != "posix" or not hasattr(os, "WNOWAIT"):
+        try:
+            return process.wait(timeout=max(0, deadline - time.monotonic()))
+        except subprocess.TimeoutExpired:
+            return None
+    while True:
+        try:
+            result = os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+        except ChildProcessError as error:
+            raise ValueError("selected executable probe child was reaped unexpectedly") from error
+        if result is not None and result.si_pid:
+            return result
+        if time.monotonic() >= deadline:
+            return None
+        time.sleep(min(0.01, max(0, deadline - time.monotonic())))
+
+
+def _probe_group_has_live_members(group_id):
+    """Check Linux process-group members without mistaking a zombie for work."""
+    proc = Path("/proc")
+    if not proc.is_dir():
+        return True
+    try:
+        entries = list(proc.iterdir())
+    except OSError:
+        return True
+    for entry in entries:
+        if not entry.name.isdecimal():
+            continue
+        try:
+            record = (entry / "stat").read_text()
+            tail = record[record.rfind(")") + 2:].split()
+            if len(tail) >= 3 and tail[0] not in {"Z", "X"} and int(tail[2]) == group_id:
+                return True
+        except (OSError, ValueError):
+            continue
+    return False
+
+
+def _wait_probe_group_empty(group_id, timeout):
+    deadline = time.monotonic() + timeout
+    while _probe_group_has_live_members(group_id):
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(min(0.01, max(0, deadline - time.monotonic())))
+    return True
+
+
+def _clean_probe_process_group(process):
+    """Stop same-group descendants while the unreaped leader pins its PGID."""
+    if os.name != "posix":
+        if process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=0.25)
+            except subprocess.TimeoutExpired:
+                process.kill()
+        try:
+            process.wait(timeout=1)
+        except subprocess.TimeoutExpired as error:
+            raise ValueError("selected executable probe process did not stop") from error
+        return
+
+    exited = _wait_probe_without_reaping(process, time.monotonic() + 0.25)
+    if exited is None or _probe_group_has_live_members(process.pid):
+        try:
+            os.killpg(process.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        exited = _wait_probe_without_reaping(process, time.monotonic() + 0.25)
+        time.sleep(0.05)
+        if exited is None or _probe_group_has_live_members(process.pid):
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            exited = _wait_probe_without_reaping(process, time.monotonic() + 1)
+            if not _wait_probe_group_empty(process.pid, 1):
+                try:
+                    process.wait(timeout=1)
+                except subprocess.TimeoutExpired as error:
+                    raise ValueError("selected executable probe child did not exit after bounded kill") from error
+                raise ValueError("selected executable probe process group did not stop")
+    if exited is None:
+        raise ValueError("selected executable probe process did not stop within cleanup bound")
+    try:
+        process.wait(timeout=1)
+    except subprocess.TimeoutExpired as error:
+        raise ValueError("selected executable probe child could not be reaped") from error
+
+
 def _probe_selected_interpreter(executable, cwd):
     """Bind runtime fields to the exact file later used for installed commands."""
     selected = Path(executable)
@@ -111,37 +204,23 @@ def _probe_selected_interpreter(executable, cwd):
                 captured.extend(chunk)
                 if len(captured) > limit:
                     raise ValueError("selected executable runtime probe exceeded bounds")
-        returncode = process.wait(timeout=max(0, deadline - time.monotonic()))
+        exit_observation = _wait_probe_without_reaping(process, deadline)
+        if exit_observation is None:
+            raise ValueError("selected executable runtime probe timed out")
+        if os.name == "posix" and hasattr(os, "WNOWAIT"):
+            returncode = 0 if exit_observation.si_code == os.CLD_EXITED and exit_observation.si_status == 0 else 1
+        else:
+            returncode = exit_observation
     except (OSError, subprocess.TimeoutExpired) as error:
         raise ValueError("selected executable runtime probe failed") from error
     finally:
         selector.close()
-        if os.name == "posix":
-            try:
-                os.killpg(process.pid, signal.SIGTERM)
-            except ProcessLookupError:
-                pass
-            else:
-                if process.poll() is None:
-                    try:
-                        process.wait(timeout=0.25)
-                    except subprocess.TimeoutExpired:
-                        pass
-                time.sleep(0.05)
-                try:
-                    os.killpg(process.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
-        elif process.poll() is None:
-            process.terminate()
-            try:
-                process.wait(timeout=0.25)
-            except subprocess.TimeoutExpired:
-                process.kill()
-        process.wait()
-        for stream in streams:
-            if not stream.closed:
-                stream.close()
+        try:
+            _clean_probe_process_group(process)
+        finally:
+            for stream in streams:
+                if not stream.closed:
+                    stream.close()
     stdout = bytes(streams[process.stdout][1])
     if returncode != 0:
         raise ValueError("selected executable runtime probe failed")
