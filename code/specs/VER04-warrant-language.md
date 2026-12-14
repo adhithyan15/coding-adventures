@@ -531,6 +531,11 @@ and source span. Cross-language adoption remains owned by package parity.
   W0801 to W0805) and a `realizes` binding field (W0806, W0807). A document
   without the profile clause means exactly what this specification says; the
   rules above are unchanged. (ADL-001a.)
+- 2026-12-13 note: [VER04w](VER04w-warrant-bits.md) specifies a second opt-in
+  profile, `warrant NAME v1 profile hardware`, with a fixed-width bit-vector type
+  `Bits<N>` (`1 <= N <= 16`) and diagnostics W0808 to W0813. Only the Rust lane
+  implements it; every other reader refuses it. A document without the clause
+  means exactly what this specification says. (Specification only; #20810.)
 
 ## 11. Grammar artifacts and syntax-corpus staging (P006)
 

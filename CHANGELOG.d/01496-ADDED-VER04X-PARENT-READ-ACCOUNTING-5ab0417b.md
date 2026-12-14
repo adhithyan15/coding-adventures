@@ -1,0 +1,3 @@
+### Added VER04x parent-side read accounting
+
+Added VER04x and a private parent-side accounting value for bounded stdout/stderr reads. Its validation controls reject int, bytes, and str subclasses where exact built-in values are required. The value separates observed byte counts from retained prefixes, hashes retained bytes incrementally, records EOF separately from terminal read errors, preserves sticky failure facts, and returns immutable snapshots. Added literal finite controls for binary prefixes, cap arbitration, retries, malformed events, and terminal streams. This slice performs no I/O and does not integrate or qualify a capture provider.
