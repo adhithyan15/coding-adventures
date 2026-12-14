@@ -4720,9 +4720,11 @@ fn ident_expr(expr: &Expression<'_>) -> Result<(), CheckerError> {
 /// How deep the identifier pass may recurse before it refuses (W0602).
 ///
 /// The pass is a plain recursion over the tree, so a tree of any depth costs
-/// that much stack.  The parser already bounds the trees it builds (its
-/// `max_depth`, 64, covers operator and postfix chains too: issue #21525), so
-/// this cap only matters for a hand-built AST; it is the parser's *ceiling*
+/// that much stack.  The parser already bounds the trees it builds: every
+/// expression it returns is at most its `max_depth` deep (64 by default,
+/// ceiling 128), whether built by nesting, by an operator or postfix chain, or
+/// by a wrapper such as `=>`, `if`, `match`, `not` or a call (issue #21525).
+/// So this cap only matters for a hand-built AST; it is the parser's *ceiling*
 /// (128) with room to spare, small enough to be safe in a debug build on a
 /// 2 MB stack (about 3 KB a frame there).
 const MAX_IDENT_DEPTH: usize = 256;
@@ -4900,10 +4902,13 @@ fn check_hardware_profile(file: &WarrantFile<'_>) -> Result<(), CheckerError> {
     // How deep the walk may go before it refuses (W0602).  The parser builds a
     // left-associative chain such as `a + a + ... + a` in a loop, so its
     // `max_depth` does not bound the *tree* depth of that chain; only its node
-    // limit does (65,536 by default).  The parser now bounds that tree depth
-    // too (issue #21525), so a parsed AST is never deeper than its `max_depth`
-    // (64, ceiling 128).  A recursive walk over a hand-built AST has no parser
-    // behind it, so this cap keeps the pass's stack use bounded regardless.
+    // limit does (65,536 by default).  The parser now bounds the tree depth of
+    // every expression it returns (chains, nesting and wrapper nodes alike:
+    // issue #21525), so a parsed expression is never deeper than its
+    // `max_depth` (64, ceiling 128), plus at most `MAX_PATTERN_DEPTH` (8)
+    // levels of `match` pattern.  A recursive walk over a hand-built AST has no
+    // parser behind it, so this cap keeps the pass's stack use bounded
+    // regardless.
     // 256 is twice the parser's ceiling, and at about 3 KB a debug frame it
     // is under 1 MB: it fits a 2 MB stack, which the old 4,096 did not.
     //

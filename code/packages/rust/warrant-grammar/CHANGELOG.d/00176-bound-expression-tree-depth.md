@@ -13,14 +13,24 @@ AST's recursive `Drop` each overflowed first on a small stack (debug build, 2 MB
   once it passes `max_depth` (64 by default, ceiling 128). A chain of exactly 64
   levels is accepted, 65 is refused. A new `expression_depth` helper measures an
   operand with a walk that stops at the cap, so the measurement is bounded too.
-  Because the parsed AST is now at most `max_depth` deep, every later recursive
-  walk and `Drop` is bounded as well.
+- The constructs that wrap an already-parsed operand in one node (`=>`, `if`,
+  `forall`/`exists`, `match`, `not`, unary `-`, grouping, tuple, list, call
+  arguments) measure it first (`Parser::wrapped_depth`), because an operand can
+  already be 64 deep from a loop: `a => ` x 60 over a 64-term chain used to parse
+  to depth 124 (252 with `max_depth: 128`). Now every parsed expression is at
+  most `max_depth` deep, so every later recursive walk and `Drop` is bounded. No
+  accept/reject outcome changes for the checker, which already refused those
+  trees. Cost is at most `max_depth * nodes` bounded walks, itself bounded by
+  `max_nodes`.
 - Defence in depth for hand-built ASTs: `ident_expr` gained a depth cap
   (`MAX_IDENT_DEPTH = 256`, W0602) and `check_hardware_profile`'s `MAX_WALK_DEPTH`
   dropped from 4,096 to 256, which fits a 2 MB debug stack.
-- `tests/expression_depth.rs` runs `+`, `and` and postfix chains at the limit,
+- `tests/expression_depth.rs` runs `+`, `-`, `*`, `or`, `and`, comparison and
+  postfix chains, the four wrapper-plus-chain shapes and a `max_depth: 128` pin at the limit,
   limit + 1, 1,000 and 30,000 terms, in the pure and `profile hardware` lanes, on
   an explicit 2 MB thread.
-- Specs: VER04c (budgets) states the tree-depth rule; VER04w section 12 now gives
+- Specs: VER04c (budgets) states the tree-depth rule, the operator list now
+  includes `-` and comparison, and `RecursionDepth` is described as covering tree
+  depth as well as the call stack; VER04w section 12 now gives
   the 256 cap and its true reason (the old "far below a stack overflow" was false
   for debug builds).
