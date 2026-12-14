@@ -1,1 +1,1 @@
-fn main() -> u8 { let a: u4 = lo(0xAB); return 0; }
+fn main() -> u8 { return lo(0xAB); }

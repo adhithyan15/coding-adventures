@@ -81,6 +81,9 @@ LANG_MATRIX_JVM_HELPER_CACHE=fixed-temurin21 cargo test -p lang-aot --test lang_
 # toolchain is the only legitimate skip: its cells are `not-run (tool missing: X)`,
 # printed as SKIP lines and left out of the comparison, while every cell that ran
 # must match exactly. NIB_CONFORMANCE_REQUIRE_TOOLS names the columns that must
-# not skip on this host: the in-process ones and native, the same unconditional
-# floors lang_matrix's proven_columns_do_not_silently_skip holds.
-JAVA_TOOL_OPTIONS= _JAVA_OPTIONS= NIB_CONFORMANCE_REQUIRE_TOOLS=native,wasm,vm,jit cargo test -p lang-aot --test nib_conformance -- --nocapture
+# not skip on this host: the in-process ones, native, and the managed ones whose
+# toolchains this BUILD declares above (needs-toolchain: java, dotnet, elixir
+# which supplies erl), so a CI host that lost one fails instead of passing on
+# skips. llvm is not required: nothing here declares clang (lang_matrix skips it
+# when absent too).
+JAVA_TOOL_OPTIONS= _JAVA_OPTIONS= NIB_CONFORMANCE_REQUIRE_TOOLS=native,wasm,vm,jit,jvm,clr,beam cargo test -p lang-aot --test nib_conformance -- --nocapture

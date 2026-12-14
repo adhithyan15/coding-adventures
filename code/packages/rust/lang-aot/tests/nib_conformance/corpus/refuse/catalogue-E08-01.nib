@@ -1,1 +1,1 @@
-fn f(a: u4) -> u4 { return a; } fn main() -> u8 { let x: u8 = 1; let y: u4 = f(x); return 0; }
+fn f(a: u4) -> u8 { return 1; } fn main() -> u8 { let x: u8 = 1; return f(x); }

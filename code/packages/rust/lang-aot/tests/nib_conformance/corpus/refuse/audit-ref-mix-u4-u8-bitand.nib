@@ -1,1 +1,1 @@
-fn main() -> u8 { let a: u4 = 1; let b: u8 = 2; let c: u8 = a & b; return c; }
+fn main() -> u8 { let a: u4 = 1; let b: u8 = 2; if (a & b) == 1 { return 1; } return 0; }

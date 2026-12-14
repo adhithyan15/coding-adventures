@@ -36,9 +36,18 @@ returns (0 for a void `main`), and `S`, the final value of every `static`.
   (WASM, JVM, CLR, BEAM, VM, JIT), so a backend that leaves 300 in a `u8` is
   caught there. Native and LLVM report an exit code, which is `r & 0xFF` and
   hides exactly that, so for them `r` is **also checked in-source**, at full
-  width, by the observer program (below). If the observer cannot be built for a
-  row (more than 253 statics) the cell is `pass-8bit`, never plain `pass`. A void
-  `main` is read as 0 (N11), but only for a program that really is void.
+  width, by the observer program (below). A row with more than 250 statics gets
+  several observer programs, one per block of 250, so no static goes unchecked;
+  a row that needs an observer and cannot get one is a corpus error
+  (`prepare` fails), never a quiet `pass`. `pass-8bit` is reserved for a cell
+  that could only be checked modulo 256 and no current row is one, but `gen`
+  treats losing evidence (`pass` to `pass-8bit`) as a regression. A void `main`
+  is read as 0 (N11), but only for a program that really is void.
+* **A known limit of the in-source `r` check:** it compares a local that `main`
+  assigned from the `return` expression (`nibc_zz = EXPR; if nibc_zz != W`), not
+  the value at the `return` site itself. A backend that wraps on the store to the
+  local but returns the unwrapped value would pass it. Comparing `EXPR` directly
+  needs parentheses, which trip #21472, so it is not done.
 * **`S`** has no output channel on any backend (Nib has no output built-in), so
   the harness appends a function that compares each static with the oracle's
   final value *inside the compiled program* and returns the index of the first
@@ -71,9 +80,15 @@ and granted `pass` to runs where nothing compiled had executed.)
 
 **Refusal rows.** For a program NIB00 refuses, the frontend must refuse cleanly,
 no panic, no acceptance, and **for the rule under test**: `refused-ok` requires
-the kind of the frontend's message to be one the row's catalogue id allows (an
-unknown function must be refused as an unknown function, not as a type mismatch,
-and never as `Unsupported`). A refusal for another reason is `refused-wrong-reason`,
+the kind of the frontend's message to be one the row's catalogue id allows. Each
+id has its own explicit list (`allowed_kinds` in `ledger.rs`, no catch-all): E08
+needs a call/argument diagnostic, E03 a binary-expression one, E10 an unknown
+function, and `Unsupported` is never enough. For a rule the frontend does not
+implement the list names the message it would be expected to emit; when the
+frontend adds the check with other wording, extend the list. Each row must be
+refusable only for its own rule: a row is rewritten, not left, if another
+(incidental) defect can refuse it (`let y: u4 = f(x)` is refused by the `let`
+mismatch whatever `f` takes). A refusal for another reason is `refused-wrong-reason`,
 which proves nothing about the rule. Matching the exact nib id is not required
 (#21481, #21486 will add the ids). Rows must not use `true`/`false` incidentally
 (#21479), so each tests only its own rule. One cell per row, in `frontend`.
@@ -121,7 +136,10 @@ Stages that run in this process (frontend, WASM, VM, JIT, the emitters) run on a
 worker thread with a 512 MiB stack and a time limit, so a hang is
 `crash: timeout` and deep recursion cannot abort the binary; a child process
 that times out is killed with its whole process group (Unix) or tree (Windows,
-best effort). `exit_code` columns fold a negative Windows exit code the way
+best effort). A timed-out *thread* cannot be killed: it is abandoned and keeps
+running (and holding its temporary directory) until it finishes or the test
+binary exits; the directory is removed when the thread's guard drops, so an
+endless loop would leave one behind in the OS temp dir. `exit_code` columns fold a negative Windows exit code the way
 `lang_matrix` does, and executables carry the host's `EXE_SUFFIX`.
 
 ## Toolchains

@@ -111,10 +111,18 @@ pub struct Prepared {
     pub r: u8,
     pub statics: Vec<StaticValue>,
     pub main_void: bool,
-    /// The program rewritten to compare `r` and the statics in-source;
-    /// `None` when there is nothing to observe, or the rewrite is impossible.
-    pub observer: Option<String>,
+    /// The programs rewritten to compare `r` and the statics in-source, one per
+    /// block of [`OBSERVER_BLOCK`] statics (the code `main` returns names the
+    /// first wrong static of its block, and a byte holds only so many).  Empty
+    /// only for a void `main` with no statics, where there is nothing to
+    /// observe.  A row that needs an observer and cannot get one is a corpus
+    /// error ([`prepare`] fails), never a silent `pass`.
+    pub observers: Vec<String>,
 }
+
+/// Statics per observer program: the observer's return code names the first
+/// wrong static of its block (1..=250), leaving 254 and 255 for a wrong `r`.
+pub const OBSERVER_BLOCK: usize = 250;
 
 /// Ask the oracle about a run entry.  `Err` is a corpus defect, not a backend
 /// result, and fails the corpus-consistency test.
@@ -132,34 +140,45 @@ pub fn prepare(e: &Entry) -> Result<Prepared, String> {
     let main_void = observe::main_is_void(&e.src);
     // The observer checks the statics and, for a non-void `main`, `r` itself.
     // A void `main` with no statics has nothing to observe.
-    let observer = if main_void && statics.is_empty() {
-        None
-    } else {
-        observe::with_static_check(&e.src, &statics, (!main_void).then_some(r))
-    };
-    Ok(Prepared { r, statics, main_void, observer })
+    let want = (!main_void).then_some(r);
+    let mut observers = vec![];
+    if !(main_void && statics.is_empty()) {
+        // At least one observer (for `r`), and one per block of statics.
+        let blocks: Vec<&[StaticValue]> =
+            if statics.is_empty() { vec![&statics[..]] } else { statics.chunks(OBSERVER_BLOCK).collect() };
+        for block in blocks {
+            let obs = observe::with_static_check(&e.src, block, want)
+                .ok_or("cannot build an observer for this row: its statics and result would go unverified")?;
+            observers.push(obs);
+        }
+    }
+    Ok(Prepared { r, statics, main_void, observers })
 }
 
 /// The check that makes the rewrite trustworthy: the oracle must run the
 /// observer program to `r = 0` with the same statics.
 pub fn rewrite_is_faithful(e: &Entry, p: &Prepared) -> Result<(), String> {
-    let Some(obs) = &p.observer else { return Ok(()) };
-    let q = nib_semantics::check(obs).map_err(|r| format!("oracle refuses the observer: {r}"))?;
-    match nib_semantics::run(&q, nib_semantics::DEFAULT_FUEL) {
-        nib_semantics::Outcome::Finished { r, statics } => {
-            if r.n != 0 {
-                return Err(format!("observer returns {} on the oracle (static #{} differs)", r.n, r.n));
-            }
-            for s in &p.statics {
-                if statics[&s.name].n != s.n {
-                    return Err(format!("observer changed static {}", s.name));
+    for obs in &p.observers {
+        let q = nib_semantics::check(obs).map_err(|r| format!("oracle refuses the observer: {r}"))?;
+        match nib_semantics::run(&q, nib_semantics::DEFAULT_FUEL) {
+            nib_semantics::Outcome::Finished { r, statics } => {
+                if r.n != 0 {
+                    return Err(format!("observer returns {} on the oracle (static #{} differs)", r.n, r.n));
+                }
+                for s in &p.statics {
+                    if statics[&s.name].n != s.n {
+                        return Err(format!("observer changed static {}", s.name));
+                    }
                 }
             }
-            let _ = e;
-            Ok(())
+            nib_semantics::Outcome::OutOfFuel => return Err("observer out of fuel".to_string()),
         }
-        nib_semantics::Outcome::OutOfFuel => Err("observer out of fuel".to_string()),
     }
+    // A row with statics or a value-returning `main` must have an observer.
+    if p.observers.is_empty() && (!p.statics.is_empty() || !p.main_void) {
+        return Err(format!("{}: no observer although the row has something to observe", e.id));
+    }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -262,8 +281,9 @@ pub fn eval_run(e: &Entry, p: &Prepared, backend: Backend) -> Cell {
         _ => unreachable!("failures handled above"),
     }
 
-    // 2. The observer: statics (and `r`, in-source) against the oracle.
-    if let Some(obs) = &p.observer {
+    // 2. The observers: statics (and `r`, in-source) against the oracle, one
+    //    run per block of statics.
+    for (block, obs) in p.observers.iter().enumerate() {
         let run = runners::run(backend, obs);
         if let Some(mut c) = outcome_to_cell(&run.outcome) {
             // The original built and ran but the observer variant did not: the
@@ -273,27 +293,27 @@ pub fn eval_run(e: &Entry, p: &Prepared, backend: Backend) -> Cell {
                 return c;
             }
             problems.push(format!("observer variant did not run ({})", c.detail));
-        } else {
-            let r_known = !problems.is_empty();
-            let note_r = |problems: &mut Vec<String>| {
-                if !r_known {
-                    problems.push("r differs from the oracle (in-source full-width check)".to_string());
-                }
-            };
-            match run.outcome {
-                RunOutcome::Value(0) => {}
-                RunOutcome::Value(255) => note_r(&mut problems),
-                RunOutcome::Value(254) => {
-                    note_r(&mut problems);
-                    problems.push("a static differs from the oracle".to_string());
-                }
-                RunOutcome::Value(k) => {
-                    let idx = (k as usize).saturating_sub(1);
-                    let name = p.statics.get(idx).map_or("?".to_string(), |s| s.name.clone());
-                    problems.push(format!("static {name} differs from the oracle"));
-                }
-                other => problems.push(format!("observer returned {other:?}")),
+            continue;
+        }
+        let r_known = problems.iter().any(|m| m.starts_with("r:") || m.starts_with("r differs"));
+        let note_r = |problems: &mut Vec<String>| {
+            if !r_known && !problems.iter().any(|m| m.starts_with("r differs")) {
+                problems.push("r differs from the oracle (in-source full-width check)".to_string());
             }
+        };
+        match run.outcome {
+            RunOutcome::Value(0) => {}
+            RunOutcome::Value(255) => note_r(&mut problems),
+            RunOutcome::Value(254) => {
+                note_r(&mut problems);
+                problems.push(format!("a static of block {block} differs from the oracle"));
+            }
+            RunOutcome::Value(k) => {
+                let idx = block * OBSERVER_BLOCK + (k as usize).saturating_sub(1);
+                let name = p.statics.get(idx).map_or("?".to_string(), |s| s.name.clone());
+                problems.push(format!("static {name} differs from the oracle"));
+            }
+            other => problems.push(format!("observer returned {other:?}")),
         }
     }
     if !problems.is_empty() {
@@ -316,10 +336,10 @@ pub fn eval_run(e: &Entry, p: &Prepared, backend: Backend) -> Cell {
     }
 
     // 4. An exit-code column whose `r` could only be checked modulo 256.
-    if matches!(backend, Backend::Native | Backend::Llvm) && !p.main_void && p.observer.is_none() {
+    if matches!(backend, Backend::Native | Backend::Llvm) && !p.main_void && p.observers.is_empty() {
         return Cell {
             class: Class::Pass8Bit,
-            detail: "no in-source r check could be built".into(),
+            detail: "r was checked modulo 256 only (no in-source check)".into(),
             issues: vec![],
             diagnostic: String::new(),
         };
@@ -327,26 +347,65 @@ pub fn eval_run(e: &Entry, p: &Prepared, backend: Backend) -> Cell {
     Cell { class: Class::Pass, detail: String::new(), issues: vec![], diagnostic: String::new() }
 }
 
-/// What kind of refusal the frontend's message is.
+/// What kind of refusal the frontend's message is.  The kinds are as narrow as
+/// the frontend's own wording lets them be, so that [`allowed_kinds`] can say
+/// *which rule* a message is about.  The order matters: the first match wins.
 fn refusal_kind(m: &str) -> &'static str {
-    if m.contains("primary: primary") {
+    let has = |t: &str| m.contains(t);
+    if has("primary: primary") {
         "unsupported-primary"
-    } else if m.contains("const-expression") {
+    } else if has("const-expression") {
         "const-expr"
-    } else if m.contains("nests deeper") {
+    } else if has("nests deeper") {
         "nesting-limit"
-    } else if m.contains("Parse(") {
+    } else if has("Parse(") {
         "syntax"
-    } else if m.contains("unknown variable") {
+    } else if has("unknown variable") {
         "unknown-variable"
-    } else if m.contains("unknown function") {
+    } else if has("unknown function") {
         "unknown-function"
-    } else if m.contains("recurs") || m.contains("cycle") {
+    } else if has("recurs") || has("cycle") {
         "recursion"
-    } else if m.contains("type mismatch") || m.contains("expects") {
-        "type-mismatch"
-    } else if m.contains("Type(") {
-        "type-other"
+    } else if has("call depth") {
+        "call-depth"
+    } else if has("arity") || has(" arguments") {
+        "call-arity"
+    } else if has("argument") {
+        "call-arg-type"
+    } else if has("duplicate") || has("already defined") {
+        "duplicate"
+    } else if has("loop variable") {
+        "loop-variable"
+    } else if has("missing return") || has("all paths") {
+        "missing-return"
+    } else if has("condition") {
+        "condition"
+    } else if has("signature") {
+        "main-signature"
+    } else if has("no `main`") || has("missing main") {
+        "no-main"
+    } else if has("assign to const") || has("cannot assign") || has("is a const") {
+        "assign-const"
+    } else if has("RAM") {
+        "static-ram"
+    } else if has("for bound") || has("range bound") {
+        "for-bound"
+    } else if has("call `main`") || has("calls main") {
+        "call-main"
+    } else if has("void") {
+        "void-value"
+    } else if has("return") {
+        "return-type"
+    } else if has("binary expression type mismatch") {
+        "binary-mismatch"
+    } else if has("assignment to") {
+        "assign-expects"
+    } else if has("let `") {
+        "let-expects"
+    } else if has("const `") {
+        "const-expects"
+    } else if has("static `") {
+        "static-expects"
     } else {
         "other"
     }
@@ -355,17 +414,43 @@ fn refusal_kind(m: &str) -> &'static str {
 /// The refusal kinds that count as *the rule under test* for a catalogue id.
 /// A refusal of any other kind is `refused-wrong-reason`: the frontend said no,
 /// but not because of this rule, so the rule is not shown to be enforced.
+///
+/// **There is no catch-all.**  Every id lists the messages that are about it.
+/// For a rule the frontend does not implement yet, the list names the message
+/// it would be expected to emit; when the frontend gains the check and words it
+/// differently, the row reads `refused-wrong-reason` until the list is extended,
+/// which is the ratchet doing its job.
 fn allowed_kinds(id: &str) -> &'static [&'static str] {
+    // The frontend reports a literal that does not fit as a typed mismatch
+    // (`let a: u4 = 16` is "expects U4, got U8").
+    const MISMATCH: &[&str] = &["let-expects", "assign-expects", "const-expects", "static-expects", "binary-mismatch"];
     match id.get(4..7).unwrap_or("") {
+        "E01" | "E02" => MISMATCH,
+        "E03" => &["binary-mismatch"],
+        "E04" => &["condition"],
+        "E05" => &["return-type"],
+        "E06" => &["missing-return"],
+        "E07" => &["call-arity"],
+        "E08" => &["call-arg-type"],
         "E09" => &["unknown-variable"],
         "E10" => &["unknown-function"],
-        "E15" | "E16" => &["recursion"],
+        "E11" | "E12" => &["duplicate"],
+        "E13" => &["assign-const"],
+        "E14" => &["loop-variable"],
+        "E15" => &["recursion"],
+        "E16" => &["call-depth"],
+        "E17" => &["static-ram"],
+        "E18" => &["for-bound"],
+        "E19" => &["loop-variable"],
+        "E20" => &["no-main"],
+        "E21" => &["main-signature"],
+        "E22" => &["call-main"],
+        "E23" => &["void-value"],
         "E24" => &["const-expr"],
         "E25" | "E26" => &["syntax"],
         "E27" => &["nesting-limit", "syntax"],
-        // The type checker's rules: return/argument/operand/let types, arity,
-        // duplicates, literal ranges, conditions, loop variables, statics.
-        _ => &["type-mismatch", "type-other", "const-expr"],
+        // An id this table does not know refuses for no rule.
+        _ => &[],
     }
 }
 

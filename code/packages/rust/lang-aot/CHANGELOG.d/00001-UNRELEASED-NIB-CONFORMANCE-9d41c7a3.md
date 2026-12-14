@@ -59,3 +59,11 @@ Soundness review fixes:
 * **Resource limits.** In-process stages run on a 512 MiB-stack worker thread
   with a time limit; a timed-out child is killed with its process group; the
   edge-corpus files are written under a lock.
+
+Round-2 review fixes: a row with more than 250 statics now gets several observer
+programs (no `pass` with statics unchecked; `prepare` fails when a row cannot be
+observed); every catalogue id has an explicit allowed refusal-kind list with no
+catch-all, and seven refusal rows that an incidental defect could refuse were
+rewritten; `gen` treats losing evidence (`pass` to `pass-8bit`) as a regression;
+`NIB_CONFORMANCE_REQUIRE_TOOLS` validates names and BUILD requires
+jvm, clr and beam as well as native and the in-process columns.

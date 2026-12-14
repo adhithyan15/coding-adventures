@@ -239,7 +239,14 @@ fn diff(old: &serde_json::Value, new: &serde_json::Value) -> (Vec<String>, Vec<S
 /// in one class and now in another.  `gen` prints these and refuses to record
 /// them unless the regression is accepted on purpose.
 fn regressions(old: &serde_json::Value, new: &serde_json::Value) -> Vec<String> {
-    let good = |c: &str| matches!(c, "pass" | "refused-ok" | "pass-8bit");
+    // How much evidence a class carries: a full pass is 2, a pass that proved
+    // less (`pass-8bit`) is 1, anything else is a failure, 0.  Losing evidence
+    // is a regression even when the cell still "passes".
+    let rank = |c: &str| match c {
+        "pass" | "refused-ok" => 2,
+        "pass-8bit" => 1,
+        _ => 0,
+    };
     let empty = serde_json::Map::new();
     let op = old["programs"].as_object().unwrap_or(&empty);
     let np = new["programs"].as_object().unwrap_or(&empty);
@@ -252,9 +259,9 @@ fn regressions(old: &serde_json::Value, new: &serde_json::Value) -> Vec<String> 
             if o == n || n.starts_with("not-run") {
                 continue;
             }
-            if good(o) && !good(n) {
-                out.push(format!("REGRESSED {id} [{col}]: {o} -> {n} (was good)"));
-            } else if !good(o) && !good(n) {
+            if rank(n) < rank(o) {
+                out.push(format!("REGRESSED {id} [{col}]: {o} -> {n} (less evidence)"));
+            } else if rank(o) == 0 && rank(n) == 0 {
                 out.push(format!("REGRESSED {id} [{col}]: failure class changed {o} -> {n}"));
             }
         }
@@ -270,22 +277,30 @@ fn regressions(old: &serde_json::Value, new: &serde_json::Value) -> Vec<String> 
 /// on Linux and macOS.  `NIB_CONFORMANCE_REQUIRE_TOOLS` adds columns:
 /// a comma-separated list of column names, or `all`.
 fn required_columns() -> Vec<String> {
+    let extra = std::env::var("NIB_CONFORMANCE_REQUIRE_TOOLS").unwrap_or_default();
+    parse_required(&extra).unwrap_or_else(|e| panic!("NIB_CONFORMANCE_REQUIRE_TOOLS: {e}"))
+}
+
+/// The always-required columns plus the ones `extra` names.  An unknown name is
+/// an error: a typo must not silently require nothing.
+fn parse_required(extra: &str) -> Result<Vec<String>, String> {
     let mut cols: Vec<String> = ["wasm", "vm", "jit"].iter().map(|s| s.to_string()).collect();
     if cfg!(any(target_os = "linux", target_os = "macos")) {
         cols.push("native".into());
     }
-    if let Ok(v) = std::env::var("NIB_CONFORMANCE_REQUIRE_TOOLS") {
-        for c in v.split(',').map(str::trim).filter(|c| !c.is_empty()) {
-            if c == "all" || c == "1" {
-                cols.extend(Backend::ALL.iter().map(|b| b.name().to_string()));
-            } else {
-                cols.push(c.to_string());
-            }
+    for c in extra.split(',').map(str::trim).filter(|c| !c.is_empty()) {
+        if c == "all" || c == "1" {
+            cols.extend(Backend::ALL.iter().map(|b| b.name().to_string()));
+        } else if Backend::ALL.iter().any(|b| b.name() == c) {
+            cols.push(c.to_string());
+        } else {
+            let known: Vec<&str> = Backend::ALL.iter().map(|b| b.name()).collect();
+            return Err(format!("unknown column {c:?}; known: all, {}", known.join(", ")));
         }
     }
     cols.sort();
     cols.dedup();
-    cols
+    Ok(cols)
 }
 
 /// One line per required column that has a `not-run` cell.
@@ -557,6 +572,24 @@ mod diff_rule {
         assert_eq!(regressions(&ledger("crash"), &ledger("wrong-result")).len(), 1);
         assert!(regressions(&ledger("wrong-result"), &ledger("pass")).is_empty());
         assert!(regressions(&ledger("pass"), &ledger("not-run (tool missing: clang)")).is_empty());
+    }
+
+    #[test]
+    fn losing_evidence_is_a_regression_even_while_passing() {
+        use super::regressions;
+        assert_eq!(regressions(&ledger("pass"), &ledger("pass-8bit")).len(), 1);
+        assert!(regressions(&ledger("pass-8bit"), &ledger("pass")).is_empty());
+        assert_eq!(regressions(&ledger("pass-8bit"), &ledger("crash")).len(), 1);
+        assert_eq!(regressions(&ledger("refused-ok"), &ledger("refused-wrong-reason")).len(), 1);
+    }
+
+    #[test]
+    fn require_tools_names_are_validated() {
+        use super::parse_required;
+        assert!(parse_required("jvm,clr").unwrap().contains(&"jvm".to_string()));
+        assert!(parse_required("all").unwrap().contains(&"llvm".to_string()));
+        assert!(parse_required("").unwrap().contains(&"wasm".to_string()));
+        assert!(parse_required("jvm, nope").unwrap_err().contains("nope"));
     }
 
     #[test]

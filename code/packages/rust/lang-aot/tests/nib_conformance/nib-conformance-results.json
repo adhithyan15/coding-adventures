@@ -6020,7 +6020,10 @@
     "audit-ref-mix-u4-u8-bitand": {
       "cells": {
         "frontend": {
-          "class": "refused-ok"
+          "class": "accepted-but-should-refuse",
+          "issues": [
+            "#21481"
+          ]
         }
       },
       "expect": {
@@ -9295,7 +9298,10 @@
     "catalogue-E02-07": {
       "cells": {
         "frontend": {
-          "class": "refused-ok"
+          "class": "accepted-but-should-refuse",
+          "issues": [
+            "#21481"
+          ]
         }
       },
       "expect": {
@@ -9510,7 +9516,10 @@
     "catalogue-E03-11": {
       "cells": {
         "frontend": {
-          "class": "refused-ok"
+          "class": "accepted-but-should-refuse",
+          "issues": [
+            "#21481"
+          ]
         }
       },
       "expect": {
@@ -9587,7 +9596,10 @@
     "catalogue-E03-16": {
       "cells": {
         "frontend": {
-          "class": "refused-ok"
+          "class": "accepted-but-should-refuse",
+          "issues": [
+            "#21481"
+          ]
         }
       },
       "expect": {
@@ -9853,7 +9865,10 @@
     "catalogue-E08-01": {
       "cells": {
         "frontend": {
-          "class": "refused-ok"
+          "class": "accepted-but-should-refuse",
+          "issues": [
+            "#21481"
+          ]
         }
       },
       "expect": {
@@ -9866,7 +9881,10 @@
     "catalogue-E08-02": {
       "cells": {
         "frontend": {
-          "class": "refused-ok"
+          "class": "accepted-but-should-refuse",
+          "issues": [
+            "#21481"
+          ]
         }
       },
       "expect": {
@@ -10052,8 +10070,7 @@
     "catalogue-E10-05": {
       "cells": {
         "frontend": {
-          "class": "refused-wrong-reason",
-          "detail": "refused as type-mismatch",
+          "class": "accepted-but-should-refuse",
           "issues": [
             "#21481"
           ]
@@ -16247,56 +16264,56 @@
       "cells": {
         "beam": {
           "class": "wrong-result",
-          "detail": "r: want 9, got 10; a static differs from the oracle",
+          "detail": "r: want 9, got 10; a static of block 0 differs from the oracle",
           "issues": [
             "#21473"
           ]
         },
         "clr": {
           "class": "wrong-result",
-          "detail": "r: want 9, got 10; a static differs from the oracle",
+          "detail": "r: want 9, got 10; a static of block 0 differs from the oracle",
           "issues": [
             "#21473"
           ]
         },
         "jit": {
           "class": "wrong-result",
-          "detail": "r: want 9, got 10; a static differs from the oracle",
+          "detail": "r: want 9, got 10; a static of block 0 differs from the oracle",
           "issues": [
             "#21473"
           ]
         },
         "jvm": {
           "class": "wrong-result",
-          "detail": "r: want 9, got 10; a static differs from the oracle",
+          "detail": "r: want 9, got 10; a static of block 0 differs from the oracle",
           "issues": [
             "#21473"
           ]
         },
         "llvm": {
           "class": "wrong-result",
-          "detail": "r: want 9, got 10; a static differs from the oracle",
+          "detail": "r: want 9, got 10; a static of block 0 differs from the oracle",
           "issues": [
             "#21473"
           ]
         },
         "native": {
           "class": "wrong-result",
-          "detail": "r: want 9, got 10; a static differs from the oracle",
+          "detail": "r: want 9, got 10; a static of block 0 differs from the oracle",
           "issues": [
             "#21473"
           ]
         },
         "vm": {
           "class": "wrong-result",
-          "detail": "r: want 9, got 10; a static differs from the oracle",
+          "detail": "r: want 9, got 10; a static of block 0 differs from the oracle",
           "issues": [
             "#21473"
           ]
         },
         "wasm": {
           "class": "wrong-result",
-          "detail": "r: want 9, got 10; a static differs from the oracle",
+          "detail": "r: want 9, got 10; a static of block 0 differs from the oracle",
           "issues": [
             "#21473"
           ]
@@ -17929,12 +17946,10 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "pass-8bit",
-          "detail": "no in-source r check could be built"
+          "class": "pass"
         },
         "native": {
-          "class": "pass-8bit",
-          "detail": "no in-source r check could be built"
+          "class": "pass"
         },
         "vm": {
           "class": "pass"
@@ -18207,7 +18222,7 @@
       "cells": {
         "beam": {
           "class": "wrong-result",
-          "detail": "r: want 9, got 12; a static differs from the oracle",
+          "detail": "r: want 9, got 12; a static of block 0 differs from the oracle",
           "issues": [
             "#21473"
           ]
@@ -18221,14 +18236,14 @@
         },
         "jit": {
           "class": "wrong-result",
-          "detail": "r: want 9, got 12; a static differs from the oracle",
+          "detail": "r: want 9, got 12; a static of block 0 differs from the oracle",
           "issues": [
             "#21473"
           ]
         },
         "jvm": {
           "class": "wrong-result",
-          "detail": "r: want 9, got 12; a static differs from the oracle",
+          "detail": "r: want 9, got 12; a static of block 0 differs from the oracle",
           "issues": [
             "#21473"
           ]
@@ -18242,14 +18257,14 @@
         },
         "native": {
           "class": "wrong-result",
-          "detail": "r: want 9, got 12; a static differs from the oracle",
+          "detail": "r: want 9, got 12; a static of block 0 differs from the oracle",
           "issues": [
             "#21473"
           ]
         },
         "vm": {
           "class": "wrong-result",
-          "detail": "r: want 9, got 12; a static differs from the oracle",
+          "detail": "r: want 9, got 12; a static of block 0 differs from the oracle",
           "issues": [
             "#21473"
           ]
@@ -18449,7 +18464,7 @@
       "cells": {
         "beam": {
           "class": "wrong-result",
-          "detail": "r: want 9, got 12; a static differs from the oracle",
+          "detail": "r: want 9, got 12; a static of block 0 differs from the oracle",
           "issues": [
             "#21473"
           ]
@@ -18463,14 +18478,14 @@
         },
         "jit": {
           "class": "wrong-result",
-          "detail": "r: want 9, got 12; a static differs from the oracle",
+          "detail": "r: want 9, got 12; a static of block 0 differs from the oracle",
           "issues": [
             "#21473"
           ]
         },
         "jvm": {
           "class": "wrong-result",
-          "detail": "r: want 9, got 12; a static differs from the oracle",
+          "detail": "r: want 9, got 12; a static of block 0 differs from the oracle",
           "issues": [
             "#21473"
           ]
@@ -18484,14 +18499,14 @@
         },
         "native": {
           "class": "wrong-result",
-          "detail": "r: want 9, got 12; a static differs from the oracle",
+          "detail": "r: want 9, got 12; a static of block 0 differs from the oracle",
           "issues": [
             "#21473"
           ]
         },
         "vm": {
           "class": "wrong-result",
-          "detail": "r: want 9, got 12; a static differs from the oracle",
+          "detail": "r: want 9, got 12; a static of block 0 differs from the oracle",
           "issues": [
             "#21473"
           ]
@@ -19109,12 +19124,10 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "pass-8bit",
-          "detail": "no in-source r check could be built"
+          "class": "pass"
         },
         "native": {
-          "class": "pass-8bit",
-          "detail": "no in-source r check could be built"
+          "class": "pass"
         },
         "vm": {
           "class": "pass"

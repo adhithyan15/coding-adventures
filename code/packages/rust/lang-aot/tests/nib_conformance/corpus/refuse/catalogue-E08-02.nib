@@ -1,1 +1,1 @@
-fn f(a: bool) -> bool { return a; } fn main() -> u8 { let b: bool = f(1); return 0; }
+fn f(a: bool) -> u8 { return 1; } fn main() -> u8 { return f(1); }
