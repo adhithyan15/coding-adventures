@@ -46,7 +46,10 @@ fn fake_work(name: &str) -> PathBuf {
     gen(&work).unwrap();
     fs::write(
         work.join("tools.txt"),
-        "yosys\ty 1\niverilog\ti 1\nverilator\tv 1\nsky130_liberty_sha256\tab\n",
+        format!(
+            "yosys\ty 1\niverilog\ti 1\nverilator\tv 1\nsky130_liberty_sha256\t{}\n",
+            hnl_verilog_votes::record::SKY130_LIBERTY_SHA256
+        ),
     )
     .unwrap();
     for n in list().unwrap() {
@@ -146,4 +149,15 @@ fn gen_into_a_file_path_fails_cleanly() {
     let file = dir.join("occupied");
     fs::write(&file, "x").unwrap();
     assert!(gen(&file).unwrap_err().0.contains("cannot create"));
+}
+
+#[cfg(unix)]
+#[test]
+fn gen_refuses_a_symlinked_output_directory() {
+    let dir = scratch("gen_link");
+    let real = dir.join("real");
+    fs::create_dir_all(&real).unwrap();
+    let link = dir.join("link");
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    assert!(gen(&link).unwrap_err().0.contains("symlink"));
 }

@@ -51,7 +51,16 @@ fn get(dir: &Path, name: &str) -> Result<String, Failed> {
 }
 
 /// `gen`: write the working files into `out` (created if needed).
+///
+/// `out` must not be a symlink.  Ownership and permissions of the directory are
+/// checked by `votes.sh`, which creates it (`mktemp -d`, umask 077); `gen` writes
+/// only into a directory it is handed and follows no link at the top.
 pub fn gen(out: &Path) -> Result<Vec<String>, Failed> {
+    if fs::symlink_metadata(out).is_ok_and(|m| m.file_type().is_symlink()) {
+        return Err(Failed(
+            "refusing an output directory that is a symlink".to_string(),
+        ));
+    }
     fs::create_dir_all(out)
         .map_err(|e| Failed(format!("cannot create the output directory: {e}")))?;
     let plans = all_plans()?;

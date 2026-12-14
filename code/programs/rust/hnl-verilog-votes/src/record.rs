@@ -33,6 +33,10 @@ use hnl_flat::identity;
 
 use crate::plan::Plan;
 
+/// SHA-256 of the one sky130 liberty file the post-mapping vote is pinned to.
+pub const SKY130_LIBERTY_SHA256: &str =
+    "ec0e1067a35c8bf20b11e58d1e8ac53326067e4dac84a125cc1b917a3518d0d9";
+
 /// The `schema` value.
 pub const SCHEMA: &str = "hnl-verilog-votes 1";
 
@@ -305,10 +309,10 @@ pub fn problems(plan: &Plan, rec: &Record) -> Vec<String> {
         && !rec
             .tools
             .iter()
-            .any(|(k, v)| k == "sky130_liberty_sha256" && !v.is_empty())
+            .any(|(k, v)| k == "sky130_liberty_sha256" && v == SKY130_LIBERTY_SHA256)
     {
         p.push(format!(
-            "{}: a sky130 pass needs the liberty file's SHA-256 in tools",
+            "{}: a sky130 pass needs the pinned liberty SHA-256 in tools",
             plan.name
         ));
     }
@@ -337,7 +341,14 @@ mod tests {
             strict_async: clean(&p.strict.text()),
             tools: ["iverilog", "verilator", "yosys", "sky130_liberty_sha256"]
                 .iter()
-                .map(|t| (t.to_string(), format!("{t} 1.0")))
+                .map(|t| {
+                    let v = if *t == "sky130_liberty_sha256" {
+                        SKY130_LIBERTY_SHA256.to_string()
+                    } else {
+                        format!("{t} 1.0")
+                    };
+                    (t.to_string(), v)
+                })
                 .collect(),
             votes: p
                 .votes()
@@ -418,6 +429,18 @@ mod tests {
         let mut r = good.clone();
         r.tools.retain(|(k, _)| k != "sky130_liberty_sha256");
         assert!(problems(&p, &r).iter().any(|m| m.contains("liberty")));
+        // a different hash is as bad as none
+        let mut r = good.clone();
+        for t in r
+            .tools
+            .iter_mut()
+            .filter(|(k, _)| k == "sky130_liberty_sha256")
+        {
+            t.1 = "00".repeat(32);
+        }
+        assert!(problems(&p, &r)
+            .iter()
+            .any(|m| m.contains("pinned liberty")));
         let mut r = good;
         r.tools.clear();
         assert!(problems(&p, &r).iter().any(|m| m.contains("tool version")));

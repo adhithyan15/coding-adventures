@@ -19,16 +19,46 @@
 # WORKDIR/<design>.results.  The outcome is pass, fail, omitted, or (the hazard
 # example only) not-reproduced.
 set -u
+umask 077
 HERE=$(cd "$(dirname "$0")" && pwd)
-W=${1:-${TMPDIR:-/tmp}/hnl-verilog-votes-work}
-mkdir -p "$W"
-BIN="cargo run --locked -q --manifest-path $HERE/Cargo.toml --"
+
+# The work directory: a fresh private mktemp -d by default.  A directory passed
+# in is refused unless it is ours, not a symlink and not group/other-writable,
+# so another local user cannot pre-create it to have their files sourced,
+# their binaries run or our writes redirected.
+if [ $# -ge 1 ]; then
+  W=$1
+  mkdir -p "$W" || exit 1
+  if [ -L "$W" ] || [ ! -d "$W" ] || [ ! -O "$W" ] || [ -n "$(find "$W" -maxdepth 0 -perm /022 2>/dev/null)" ]; then
+    echo "votes.sh: refusing $W: it must be a directory we own, not a symlink, and not group/other-writable" >&2
+    exit 2
+  fi
+else
+  W=$(mktemp -d "${TMPDIR:-/tmp}/hnl-verilog-votes.XXXXXX") || exit 1
+fi
+
+# Paths are pasted into Yosys command strings: allow only a plain character set.
+SAFE='^[A-Za-z0-9_./+-]+$'
+printf '%s\n' "$W" "$HERE" | grep -Eq "$SAFE" || { echo "votes.sh: unsafe characters in a path" >&2; exit 2; }
+
+# The one liberty file this vote is pinned to (spec 11.1).  A different file is
+# not used: the sky130 vote is recorded omitted.
+SKY130_SHA256=ec0e1067a35c8bf20b11e58d1e8ac53326067e4dac84a125cc1b917a3518d0d9
+SKY_REASON="the sky130 liberty file was not available to this run (SKY130_LIB unset)"
+if [ -n "${SKY130_LIB:-}" ]; then
+  if ! printf '%s\n' "$SKY130_LIB" | grep -Eq "$SAFE" || [ ! -f "$SKY130_LIB" ]; then
+    SKY_REASON="SKY130_LIB is not a plain readable file path"; SKY130_LIB=
+  elif [ "$(sha256sum "$SKY130_LIB" | cut -d' ' -f1)" != "$SKY130_SHA256" ]; then
+    SKY_REASON="SKY130_LIB does not match the pinned SHA-256 $SKY130_SHA256, so it was not used"; SKY130_LIB=
+  fi
+fi
 
 for t in yosys iverilog vvp verilator; do
   command -v "$t" >/dev/null 2>&1 || { echo "votes.sh: $t is not installed" >&2; exit 2; }
 done
 
-$BIN gen --out "$W" || exit 1
+run() { cargo run --locked -q --manifest-path "$HERE/Cargo.toml" -- "$@"; }
+run gen --out "$W" || exit 1
 rm -f "${W:?}"/*.results "${W:?}"/*.log
 
 # ---- tool versions (item 8 provenance) ------------------------------------
@@ -36,10 +66,29 @@ rm -f "${W:?}"/*.results "${W:?}"/*.log
   printf 'yosys\t%s\n' "$(yosys -V 2>&1 | head -1)"
   printf 'iverilog\t%s\n' "$(iverilog -V 2>&1 | head -1)"
   printf 'verilator\t%s\n' "$(verilator --version 2>&1 | head -1)"
-  if [ -n "${SKY130_LIB:-}" ] && [ -f "$SKY130_LIB" ]; then
-    printf 'sky130_liberty_sha256\t%s\n' "$(sha256sum "$SKY130_LIB" | cut -d' ' -f1)"
+  if [ -n "${SKY130_LIB:-}" ]; then
+    printf 'sky130_liberty_sha256\t%s\n' "$SKY130_SHA256"
   fi
 } > "$W/tools.txt"
+
+# Read <design>.vars as DATA (never sourced): known keys only, validated values.
+load_vars() {
+  printf '%s\n' "$1" | grep -Eq '^[a-z0-9_]+$' || { echo "votes.sh: bad design name" >&2; exit 1; }
+  NAME= N_FLOPS= N_DFF= N_ADFF= N_DFFSR= N_EQUIV= MUTANTS= ICARUS= ICARUS_CHECKS= TIME_ZERO= XEDGE_EXPECT=
+  while IFS='=' read -r k v; do
+    v=$(printf '%s' "$v" | tr -d '"')
+    case $k in
+      N_FLOPS|N_DFF|N_ADFF|N_DFFSR|N_EQUIV|ICARUS_CHECKS|TIME_ZERO)
+        printf '%s\n' "$v" | grep -Eq '^[0-9]+$' || { echo "votes.sh: bad $k" >&2; exit 1; } ;;
+      NAME) printf '%s\n' "$v" | grep -Eq '^[a-z0-9_]+$' || exit 1 ;;
+      MUTANTS) { [ -z "$v" ] || printf '%s\n' "$v" | grep -Eq '^[a-z_ ]+$'; } || exit 1 ;;
+      ICARUS) case $v in match|disagree|skip) ;; *) exit 1 ;; esac ;;
+      XEDGE_EXPECT) printf '%s\n' "$v" | grep -Eq '^[01]*$' || exit 1 ;;
+      *) echo "votes.sh: unknown key in $1.vars" >&2; exit 1 ;;
+    esac
+    eval "$k=\$v"
+  done < "$W/$1.vars"
+}
 
 emit() { # design vote outcome detail
   printf '%s\t%s\t%s\n' "$2" "$3" "$4" >> "$W/$1.results"
@@ -55,10 +104,10 @@ emit() { # design vote outcome detail
 # power-up convention.  `equiv_status -assert` fails on any unproven cell.
 yosys_equiv() { # dut gold log
   yosys -q -l "$3" -p "
-    read_verilog $1; proc; hierarchy -auto-top; flatten; async2sync; rename -top gate
+    read_verilog \"$1\"; proc; hierarchy -auto-top; flatten; async2sync; rename -top gate
     design -stash gate
     design -reset
-    read_verilog $2; proc; hierarchy -auto-top; flatten; async2sync; rename -top gold
+    read_verilog \"$2\"; proc; hierarchy -auto-top; flatten; async2sync; rename -top gold
     design -copy-from gate -as gate gate
     equiv_make gold gate eq
     hierarchy -top eq
@@ -70,7 +119,7 @@ yosys_equiv() { # dut gold log
 # ---- one design -----------------------------------------------------------
 vote_design() {
   n=$1
-  . "$W/$n.vars"
+  load_vars "$n"
   v="$W/$n.v"
 
   # items 1, 2: equivalence with the independent gold model
@@ -87,7 +136,7 @@ vote_design() {
 
   # item 3: structure of the Yosys result
   cat > "$W/$n.struct.ys" <<YS
-read_verilog $v
+read_verilog "$v"
 proc
 hierarchy -auto-top
 check -assert
@@ -205,10 +254,10 @@ YS
   fi
 
   # item 7: post-mapping equivalence (sky130)
-  if [ -n "${SKY130_LIB:-}" ] && [ -f "$SKY130_LIB" ]; then
+  if [ -n "${SKY130_LIB:-}" ]; then
     sky130_vote "$n"
   else
-    emit "$n" sky130_postmap omitted "the sky130 liberty file was not available to this run (SKY130_LIB unset)"
+    emit "$n" sky130_postmap omitted "$SKY_REASON"
   fi
 }
 
@@ -224,19 +273,19 @@ sky130_vote() {
   v="$W/$n.v"
   mapped="$W/$n.mapped.v"
   if ! yosys -q -l "$W/$n.sky_map.log" -p "
-      read_verilog $v; proc; hierarchy -auto-top; flatten; synth -flatten
-      dfflibmap -liberty $SKY130_LIB; abc -liberty $SKY130_LIB; opt_clean
-      write_verilog -noattr $mapped" >/dev/null 2>&1; then
+      read_verilog \"$v\"; proc; hierarchy -auto-top; flatten; synth -flatten
+      dfflibmap -liberty \"$SKY130_LIB\"; abc -liberty \"$SKY130_LIB\"; opt_clean
+      write_verilog -noattr \"$mapped\"" >/dev/null 2>&1; then
     emit "$n" sky130_postmap fail "sky130 synthesis failed, see $n.sky_map.log"
     return
   fi
   if yosys -q -l "$W/$n.sky_equiv.log" -p "
-      read_liberty -ignore_miss_func $SKY130_LIB
-      read_verilog $mapped; hierarchy -top $n
+      read_liberty -ignore_miss_func \"$SKY130_LIB\"
+      read_verilog \"$mapped\"; hierarchy -top $n
       proc; flatten; async2sync; rename -top gate
       design -stash gate
       design -reset
-      read_verilog $W/$n.gold.v; proc; hierarchy -auto-top; flatten; async2sync; rename -top gold
+      read_verilog \"$W/$n.gold.v\"; proc; hierarchy -auto-top; flatten; async2sync; rename -top gold
       design -copy-from gate -as gate gate
       equiv_make gold gate eq
       hierarchy -top eq
@@ -259,7 +308,7 @@ done < "$W/entries.txt"
 # Written to icarus_controls.log for the reader: each mutant of the Verilog is
 # run through the same testbench; the SUMMARY line shows whether it was flagged.
 while read -r n; do
-  . "$W/$n.vars"
+  load_vars "$n"
   if [ -n "$MUTANTS" ] && [ "$ICARUS" = match ]; then
     for m in $MUTANTS; do
       if iverilog -g2005 -o "$W/$n.m.vvp" "$W/$n.mut_$m.v" "$W/$n.tb.v" >/dev/null 2>&1; then
@@ -269,4 +318,4 @@ while read -r n; do
   fi
 done < "$W/entries.txt"
 
-$BIN record --work "$W"
+run record --work "$W"
