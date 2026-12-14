@@ -978,7 +978,7 @@ func TestTypeScriptSiteSourceInputs(t *testing.T) {
 		t.Fatal(err)
 	}
 	root := filepath.Join(repositoryRoot, "code", "sites", "blog")
-	for _, relative := range []string{"BUILD", "forme.config.ts", "package.json", "data/post.md", "data/diagram.svg", "dist/generated.js"} {
+	for _, relative := range []string{"BUILD", "forme.config.ts", "package.json", "data/post.md", "data/diagram.svg", "dist/generated.js", "fixtures/responsive/dark-only-overflow/site/index.html", "fixtures/responsive/dark-only-overflow/route.json", "fixtures/responsive/missing-css/site/absent-styles.css"} {
 		path := filepath.Join(root, filepath.FromSlash(relative))
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			t.Fatal(err)
@@ -992,7 +992,7 @@ func TestTypeScriptSiteSourceInputs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"BUILD", "forme.config.ts", "package.json"}
+	want := []string{"BUILD", "fixtures/responsive/dark-only-overflow/route.json", "fixtures/responsive/dark-only-overflow/site/index.html", "fixtures/responsive/missing-css/site/absent-styles.css", "forme.config.ts", "package.json"}
 	if paths := relativePaths(t, root, got); strings.Join(paths, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("site source inputs: got %v, want %v", paths, want)
 	}
@@ -1014,6 +1014,60 @@ func TestTypeScriptSiteSourceInputs(t *testing.T) {
 		if _, err := collectSourceFilesChecked(discovery.Package{Name: "unknown/blog", Path: invalidRoot, Language: "unknown"}); err == nil {
 			t.Fatalf("invalid site root %q must fail before source traversal", invalidRoot)
 		}
+	}
+}
+
+func TestBlogResponsiveFixtureChangesPackageHash(t *testing.T) {
+	repositoryRoot := t.TempDir()
+	if err := os.Mkdir(filepath.Join(repositoryRoot, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(repositoryRoot, "code", "sites", "blog")
+	fixture := filepath.Join(root, "fixtures", "responsive", "dark-only-overflow", "site", "index.html")
+	for path, content := range map[string]string{
+		filepath.Join(root, "BUILD"):           "echo build\n",
+		filepath.Join(root, "forme.config.ts"): "export default {};\n",
+		filepath.Join(root, "package.json"):    "{}\n",
+		fixture:                                "<title>Dark only overflow control</title>\n",
+	} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pkg := discovery.Package{Name: "unknown/blog", Path: root, Language: "unknown"}
+	before := mustHashPackage(t, pkg)
+	changed := "<title>Dark only overflow changed</title>\n"
+	if err := os.WriteFile(fixture, []byte(changed), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	after := mustHashPackage(t, pkg)
+	if before == after {
+		t.Fatalf("responsive fixture mutation did not change Blog package hash: %s", before)
+	}
+	if err := os.WriteFile(fixture, []byte("<title>Dark only overflow control</title>\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if restored := mustHashPackage(t, pkg); restored != before {
+		t.Fatalf("restoring fixture did not restore package hash: got %s, want %s", restored, before)
+	}
+	missingStylesheet := filepath.Join(root, "fixtures", "responsive", "missing-css", "site", "absent-styles.css")
+	if err := os.MkdirAll(filepath.Dir(missingStylesheet), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(missingStylesheet, []byte("body{color:#000}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if added := mustHashPackage(t, pkg); added == before {
+		t.Fatal("adding the absent stylesheet did not change the Blog package hash")
+	}
+	if err := os.Remove(missingStylesheet); err != nil {
+		t.Fatal(err)
+	}
+	if restored := mustHashPackage(t, pkg); restored != before {
+		t.Fatalf("removing the absent stylesheet did not restore package hash: got %s, want %s", restored, before)
 	}
 }
 

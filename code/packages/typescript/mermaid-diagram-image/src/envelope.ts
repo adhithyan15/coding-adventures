@@ -21,7 +21,8 @@ export type FallbackReason =
   | "unsupported_syntax"
   | "bound_exceeded"
   | "invalid_envelope"
-  | "invalid_svg";
+  | "invalid_svg"
+  | "invalid_accessibility";
 
 /** A structural limit; each is checked *before* the work it protects. */
 export interface Bounds {
@@ -194,6 +195,19 @@ function buildDiagram(value: unknown, bounds: Bounds): { ok: true; diagram: Grap
     const title = checkedLabel(value.title, bounds);
     if (typeof title !== "string") return title;
     diagram.title = title;
+  }
+  if (value.accessibility !== undefined) {
+    if (!isObject(value.accessibility)) return reject("invalid_envelope", "diagram accessibility metadata is invalid");
+    const accessibility: NonNullable<GraphDiagram["accessibility"]> = {};
+    for (const key of ["title", "description", "alt"] as const) {
+      const raw = value.accessibility[key];
+      if (raw === undefined) continue;
+      if (typeof raw !== "string") return reject("invalid_envelope", `diagram accessibility ${key} is not text`);
+      const checked = checkedLabel(raw, bounds);
+      if (typeof checked !== "string") return checked;
+      accessibility[key] = checked;
+    }
+    diagram.accessibility = accessibility;
   }
   return { ok: true, diagram };
 }

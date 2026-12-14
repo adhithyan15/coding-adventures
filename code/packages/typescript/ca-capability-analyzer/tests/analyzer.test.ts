@@ -368,4 +368,32 @@ describe("VER15 CWE Weakness Detection", () => {
       expect(result.violations).toEqual([]);
     }
   });
+
+  it("passes all 13 Phase 3 TypeScript packages in --strict mode with zero capabilities", () => {
+    const phase3Packages = [
+      "daw-envelope-lfo",
+      "daw-mixer",
+      "midi-core",
+      "daw-timeline",
+      "daw-eq-dynamics",
+      "daw-time-fx",
+      "synth-subtractive",
+      "synth-fm-wavetable",
+      "synth-physical-granular",
+      "indian-music-theory",
+      "indian-plucked-drone",
+      "indian-wind-bowed-reed",
+      "indian-percussion",
+    ];
+    for (const pkgName of phase3Packages) {
+      const pkgDir = path.resolve(__dirname, "../../..", pkgName);
+      const result = analyzePackage(pkgDir, { strict: true });
+      expect(result.ok).toBe(true);
+      expect(result.violations).toEqual([]);
+      expect(result.declaredCapabilities).toEqual([]);
+      expect(result.detectedCapabilities).toEqual([]);
+      expect(result.detectedWeaknesses).toEqual([]);
+      expect(result.exemptWeaknesses).toEqual([]);
+    }
+  });
 });

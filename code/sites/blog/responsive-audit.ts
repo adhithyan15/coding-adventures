@@ -174,7 +174,14 @@ export function resolveMountId(dest: string, taken: ReadonlySet<string>): string
 
 /** The expression evaluated in the page: the probe source plus a shim for tooling-injected helpers. */
 export function buildProbeExpression(options: ProbeOptions): string {
-  return `(() => { const __name = (f) => f; return (${probe.toString()})(${JSON.stringify(options)}); })()`;
+  if (!Number.isFinite(options.minFont) || !Number.isFinite(options.maxDetailsPerKind)) {
+    throw new TypeError("buildProbeExpression: numeric probe options must be finite");
+  }
+  const minFont = Number(options.minFont);
+  const documentChecks = Boolean(options.documentChecks);
+  const maxDetailsPerKind = Number(options.maxDetailsPerKind);
+  const serializedOptions = `{"minFont":${minFont},"documentChecks":${documentChecks},"maxDetailsPerKind":${maxDetailsPerKind}}`;
+  return `(() => { const __name = (f) => f; return (${probe.toString()})(${serializedOptions}); })()`;
 }
 
 export async function runAudit(config: AuditConfig, host: AuditHost, driver: BrowserDriver): Promise<Report> {

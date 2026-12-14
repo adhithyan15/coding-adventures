@@ -115,7 +115,7 @@ findings instead of changing layout.
 | `uncontained` | A visible element or text run lies beyond the viewport edge with no scrolling ancestor to contain it. Wholly off-screen in-page skip links (`a[href^="#"]` positioned entirely left of/above the viewport) are exempt. |
 | `clipped` | Visible content (text, media) extends beyond an ancestor with `overflow: hidden \| clip`, so part of it is unreachable. |
 | `scroll-region-inaccessible` | A horizontally scrollable region (`overflow-x: auto \| scroll` with overflow) lacks `tabindex >= 0` or an accessible name (`aria-label`/`aria-labelledby`). |
-| `small-text` | Text renders below 12 px after applying ancestor `transform` scale and CSS `zoom`. |
+| `small-text` | Text renders below 12 px after applying ancestor `transform` scale and CSS `zoom`; text in `figure.diagram figcaption` renders below 16 px. |
 | `no-viewport-meta` | No `meta viewport` with `width=device-width`. |
 | `zoom-disabled` | `user-scalable=no/0` or `maximum-scale < 2`. |
 | `stylesheet-missing` | A `link rel=stylesheet` did not load. Chrome still creates an opaque sheet object for a failed load, so the probe treats a sheet whose rules cannot be read as not loaded. |

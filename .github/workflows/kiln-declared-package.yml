@@ -54,6 +54,15 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
+          sparse-checkout-cone-mode: true
+          sparse-checkout: |
+            .github
+            code/programs/go/kiln
+            code/packages/go
+            code/packages/python/content_addressable_storage
+            code/scripts
+            code/specs
+            code/grammars/strace
 
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
