@@ -37,7 +37,7 @@ import {
 import { createOutputProvenance } from "@coding-adventures/forme-identity";
 import { defineStage } from "@coding-adventures/forme-stage";
 import { REPORT_JSON_ROUTE, REPORT_PAGE_ROUTE, REPORT_SLUG, buildReport, describeOutput, reportJson, type PublishedBuildReport } from "./build-report.ts";
-import { BASE, FORME_LINK, REPO_URL, SITE_ORIGIN, attr, document, html, preOpen } from "./site-shell.ts";
+import { BASE, FORME_LINK, REPO_URL, SITE_ORIGIN, attr, document, html, preOpen, statusGlyph } from "./site-shell.ts";
 import { parsePageModel, type PageModel } from "./page-model.ts";
 import { WAYBACK_ROUTE, WAYBACK_SLUG, parseWaybackCollection, waybackEntries, type WaybackCollection } from "./wayback-model.ts";
 import { renderWayback, renderWaybackSubpage } from "./render-wayback.ts";
@@ -51,7 +51,7 @@ import { renderRecentActivity } from "./render-activity.ts";
 import { gitRepoIo } from "./docs-generators.ts";
 import { docsHref, docsInventory, docsRoutes, renderDocs } from "./render-docs.ts";
 import { createSiteDiagrams, diagramRoute } from "./diagrams.ts";
-import { DATA_ROOT, LINES, MEASURED_AT, lineId, parseProductModel, type ProductModel } from "./model.ts";
+import { BADGES, DATA_ROOT, LINES, MEASURED_AT, STATUSES, STATUS_MEANINGS, lineId, parseProductModel, type ProductModel } from "./model.ts";
 import { indexPackages, loadPackages, parsePackages, slugsOfLine, type PackagesIndex } from "./packages-model.ts";
 import { createTranspilerLatticeCompiler } from "@coding-adventures/forme-style-lattice/src/transpiler.ts";
 import { loadSiteCss } from "./site-styles.ts";
@@ -375,6 +375,7 @@ export function renderCatalog(models: readonly ProductModel[], css: string): str
     <p class="lede">What the factory has built, one page per product. Every page states its status and links the evidence, and anything below Live says what is not done yet. To see how the factory itself works, read <a href="${BASE}/factory/">How it's built</a>, or <a href="${BASE}/about/">About</a> for who maintains it.</p></header>
     <p class="callout wayback-link"><a href="${BASE}/products/wayback/"><strong>Wayback machine collection</strong></a>: old technology brought back to life, from ENIAC and EDSAC to gate-level CPUs, historical languages and the early web.</p>
     <p class="callout wayback-link"><a href="${BASE}/${PACKAGES_ROUTE}/"><strong>Packages</strong></a>: a generated page for every package in the repository, with what is computed about it and what is still pending.</p>
+    ${statusKey()}
     ${sections}
   </main>`;
   return document({
@@ -384,6 +385,16 @@ export function renderCatalog(models: readonly ProductModel[], css: string): str
     css,
     body: main,
   });
+}
+
+/**
+ * The status key: each status as its badge (symbol, word and tint) with its
+ * PF00 §2.1 meaning.  The product pages' "At a glance" status cell links here.
+ */
+function statusKey(): string {
+  return `<section class="status-key" id="status-key" aria-labelledby="status-key-title"><h2 id="status-key-title">Status key</h2>
+    <p class="muted">Every product has exactly one status. Each is shown as a symbol and a word, never by colour alone.</p>
+    <ul class="status-key-list">${STATUSES.map(status => `<li><span class="badge status status-${status.toLowerCase()}">${statusGlyph(status)}${html(status)}</span> <span>${html(STATUS_MEANINGS[status])}</span></li>`).join("")}</ul></section>`;
 }
 
 export function renderBuildReportPage(report: PublishedBuildReport, css: string): string {
@@ -472,6 +483,7 @@ export function renderProductPage(model: ProductModel, all: readonly ProductMode
     <p class="lede">${html(model.pitch)}</p>
     <ul class="badges" aria-label="Status and evidence">${badges(model)}</ul>${model.docs.length === 0 ? "" : `
     <p><a class="button" href="${docsHref(model.slug, null)}">Read the ${html(model.name)} docs</a></p>`}</header>` : showcaseHero(model, line.name)}
+    ${atAGlance(model)}
     ${sections.join("\n    ")}
     </article>
   </main>`;
@@ -482,6 +494,30 @@ export function renderProductPage(model: ProductModel, all: readonly ProductMode
     css,
     body: main,
   });
+}
+
+/**
+ * The "At a glance" strip, directly under the hero: the status, one cell per
+ * evidence badge kind present (with its count), the number of known gaps and
+ * when the evidence was measured.  Every cell links to the section that backs
+ * it up.  A product with no limitations has no "not-done" section, so its
+ * "0 known gaps" cell is plain text rather than a dangling link.
+ */
+export function atAGlance(model: ProductModel): string {
+  const cell = (href: string | null, value: string, label: string, valueClass = ""): string => {
+    const inner = `<strong class="glance-value${valueClass}">${value}</strong><span class="glance-label">${label}</span>`;
+    return `<li class="glance-cell">${href === null ? `<div class="glance-link">${inner}</div>` : `<a class="glance-link" href="${href}">${inner}</a>`}</li>`;
+  };
+  const counts = BADGES.map(badge => [badge, model.evidence.filter(e => e.badge === badge).length] as const).filter(([, n]) => n > 0);
+  const gaps = model.limitations.length;
+  const cells = [
+    cell(`${BASE}/products/#status-key`, `${statusGlyph(model.status)}${html(model.status)}`, "Status", " glance-text"),
+    ...counts.map(([badge, n]) => cell("#evidence", String(n), `${html(badge)}<span class="sr-only"> evidence ${n === 1 ? "item" : "items"}</span>`)),
+    cell(gaps > 0 ? "#not-done" : null, String(gaps), `known ${gaps === 1 ? "gap" : "gaps"}`),
+    cell("#evidence", html(MEASURED_AT.date), `Measured at <code>${html(MEASURED_AT.sha)}</code>`, " glance-text"),
+  ];
+  return `<section class="glance" aria-labelledby="glance-title"><h2 id="glance-title" class="glance-title">At a glance</h2>
+    <ul class="glance-grid">${cells.join("")}</ul></section>`;
 }
 
 /** A data-driven introduction: no product-specific claims or I/O in the renderer. */
@@ -560,7 +596,7 @@ function badges(model: ProductModel): string {
 
 /** Status is always spelled out in text; colour is only reinforcement. */
 function statusBadge(model: ProductModel): string {
-  return `<li class="badge status status-${model.status.toLowerCase()}"><span class="sr-only">Status: </span>${html(model.status)}</li>`;
+  return `<li class="badge status status-${model.status.toLowerCase()}">${statusGlyph(model.status)}<span class="sr-only">Status: </span>${html(model.status)}</li>`;
 }
 
 function evidenceBadge(badge: string, tag: "li" | "span" = "li"): string {

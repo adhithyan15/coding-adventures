@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import { buildEvidence, fillTokens, formatCount, parseStats } from "./evidence.ts";
@@ -85,6 +86,52 @@ describe("landing renderer", () => {
   });
 });
 
+describe("header navigation (PF02)", () => {
+  const output = renderDocument(parseLandingModel(fixture), "forme-asset:preview", "", evidence);
+
+  it("offers every link in a CSS-only disclosure as well as inline, so no link is unreachable on a phone", () => {
+    expect(output).toContain('<details class="nav-menu"><summary>Menu</summary>');
+    expect(output.match(/<nav class="site-nav/g)).toHaveLength(2);
+    const inline = output.match(/<nav class="site-nav nav-wide"[\s\S]*?<\/nav>/)![0];
+    const panel = output.match(/<details class="nav-menu">[\s\S]*?<\/details>/)![0];
+    const hrefs = (markup: string) => [...markup.matchAll(/<a [^>]*href="([^"]+)"/g)].map(match => match[1]);
+    expect(hrefs(panel)).toEqual(hrefs(inline));
+    expect(hrefs(panel)).toContain("/coding-adventures/products/");
+    expect(hrefs(panel)).toContain("#forme");
+    expect(output).not.toContain("<script");
+  });
+
+  it("leaves the home link to the brand mark", () => {
+    expect(output).not.toContain('aria-current="page"');
+    expect(output).toContain('<a class="brand" href="/coding-adventures/"');
+  });
+
+  it("never splits a label and never hides the links at narrow widths", () => {
+    const css = readFileSync(new URL("./landing.css", import.meta.url), "utf8");
+    expect(css).toMatch(/\.site-nav a \{[^}]*white-space: nowrap/);
+    expect(css).not.toMatch(/\.site-nav a:not\(\.github-link\)\s*\{\s*display:\s*none/);
+    // PF02a measures every element, including a closed disclosure's links, so
+    // the closed panel must take no layout box at all.
+    expect(css).toMatch(/\.nav-menu:not\(\[open\]\) \.nav-pop \{ display: none; \}/);
+  });
+});
+
+describe("document polish", () => {
+  const output = renderDocument(parseLandingModel(fixture), "forme-asset:preview", "", evidence);
+
+  it("carries an inline SVG favicon, light and dark theme colours", () => {
+    expect(output).toMatch(/<link rel="icon" href="data:image\/svg\+xml,%3Csvg[^"]*CA%3C\/text%3E%3C\/svg%3E/);
+    expect(output).toContain('<meta name="theme-color" content="#f3efe5" media="(prefers-color-scheme: light)">');
+    expect(output).toContain('<meta name="theme-color" content="#101b18" media="(prefers-color-scheme: dark)">');
+  });
+
+  it("opts into cross-document view transitions", () => {
+    const css = readFileSync(new URL("./landing.css", import.meta.url), "utf8");
+    expect(css).toContain("@media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; } }");
+    expect(minifyCss(css)).toContain("@media (prefers-reduced-motion:no-preference){@view-transition{navigation:auto}}");
+  });
+});
+
 describe("wayback machine", () => {
   it("links the six rebuilds and the full collection, without repeating the demos", () => {
     const model = parseLandingModel(fixture);
@@ -144,6 +191,11 @@ describe("first-paint byte budget", () => {
   it("minifies CSS without touching strings or descendant combinators", () => {
     const out = minifyCss('/* c */ a  b { content: "x  y"; margin: 0 auto; --long-name: 1; color: var(--long-name); }');
     expect(out).toBe('a b{content:"x  y";margin:0 auto;--a:1;color:var(--a)}');
+  });
+
+  it("shortens bare decimals only, never inside strings, names or longer numbers", () => {
+    expect(minifyCss('a { margin: 0.5rem 10.5px 0 -0.25em; content: "0.5"; }')).toBe('a{margin:.5rem 10.5px 0 -0.25em;content:"0.5"}');
+    expect(minifyCss(".v0.5 { top: 0 }")).toBe(".v0.5{top:0}");
   });
 
   it("never renames a BEM class modifier as if it were a custom property", () => {
