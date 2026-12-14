@@ -11,6 +11,7 @@ import json
 import os
 import random
 import sys
+import subprocess
 import tracemalloc
 import unittest
 from pathlib import Path
