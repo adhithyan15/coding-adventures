@@ -1,0 +1,1 @@
+- Primary navigation is now reachable at 320 px: below 48rem a CSS-only `<details class="nav-menu">` disclosure holds the links (no script), from 48rem they sit inline; links never wrap mid-label (`white-space: nowrap`), and the current section's link carries `aria-current="page"` with a bold, underlined (not colour-only) style.
