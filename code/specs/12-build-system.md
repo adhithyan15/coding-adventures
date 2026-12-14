@@ -105,6 +105,12 @@ An override is a complete standalone recipe, not a patch applied to the
 canonical `BUILD`. It must therefore preserve every canonical repository-local
 prerequisite and install the complete closure in dependency order before
 building the package itself.
+The Go build tool reads `# build-tool: deps=...` from the selected front only;
+it does not inherit that declaration from the shared `BUILD`. A platform
+override must therefore repeat every repository dependency needed by its
+recipe. Selection tests for a package with declared sibling dependencies must
+feed the selected platform content through the dependency resolver and assert
+that the required edges remain present.
 Lua packages whose canonical recipe installs sibling rocks require a
 `BUILD_windows` recipe with the same sibling closure, Windows path and redirect
 syntax, and equivalent dependency-resolution hardening. Each BUILD line runs
