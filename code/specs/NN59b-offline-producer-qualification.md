@@ -417,14 +417,21 @@ the selected interpreter's reported runtime.
 
 The resolved executable path and SHA-256 must be the same for the probe and all
 five profile commands. Re-read and compare its bytes and mode after the probe
-and after execution. Refuse on a symlink or non-regular target, changed bytes or
-mode, nonzero probe exit, timeout, oversized or malformed output, unexpected
-fields, wrong runtime, or disagreement with the selected profile expectation.
-Regression controls use a real interpreter with a different version and
-independent direct-runtime observation, plus malformed, oversized, timeout,
-path-change and digest-change controls. This is honest binding of a local test
-controller to one selected executable, not attestation against a hostile
-executable or proof of an authentic system runtime.
+and around every command; the resolved path string, mode and digest must all
+remain identical. On Linux the probe runs in a new process session. The
+controller drains each output stream under its byte cap and deadline, then
+terminates the probe process group and reaps its child on timeout, excess
+output, nonzero exit or invalid output. This prevents ordinary same-group probe
+descendants from surviving a rejected attempt; it is not a sandbox, and an
+executable that deliberately detaches is outside this guarantee. Refuse on a
+symlink or non-regular target, changed path, bytes or mode, nonzero probe exit,
+timeout, oversized or malformed output, unexpected fields, wrong runtime, or
+disagreement with the selected profile expectation. Regression controls use a
+real interpreter with a different version and independent direct-runtime
+observation, plus malformed, oversized, timeout-with-descendant, path-change
+and digest-change controls. This is honest binding of a local test controller
+to one selected executable, not attestation against a hostile executable or
+proof of an authentic system runtime.
 
 Primary command identity records have exact ordered keys `command_id, test_id,
 purpose, argv, cwd, env`. Five primary IDs stay full/checkpoint/prefix/resume/infer.
