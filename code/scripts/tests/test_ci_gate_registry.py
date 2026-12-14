@@ -244,18 +244,29 @@ class CIGateRegistryTests(unittest.TestCase):
             self.assertIn(f"host: {host}", body)
             self.assertIn(f"os: {runner}", body)
         # macOS is a deferred host until the native desktop app ships, so the
-        # matrix must be EXACTLY the two supported (host, runner) pairs. The
-        # workflow keeps the disabled macOS entry as a comment, so only
-        # uncommented lines count. Pinning the exact set, rather than searching
-        # for one forbidden spelling, also catches any other unreviewed host.
+        # strategy block must be EXACTLY the two supported (host, runner)
+        # pairs and the job must run on the matrix runner. Pinning the whole
+        # block as text (rather than searching for forbidden spellings) rejects
+        # every other shape too: another host, a flow-style or quoted entry, a
+        # new axis, an `exclude`, or a hard-coded macOS `runs-on`. The workflow
+        # keeps the disabled macOS entry as a comment, so comments are dropped.
         active = "\n".join(
             line for line in body.splitlines() if not line.lstrip().startswith("#")
         )
+        strategy = active[active.index("    strategy:\n") : active.index("    runs-on:")]
         self.assertEqual(
-            re.findall(r"^\s*-\s*host:\s*(\S+)\s*\n\s*os:\s*(\S+)\s*$", active, re.M),
-            [("linux", "ubuntu-24.04"), ("windows", "windows-latest")],
+            strategy,
+            "    strategy:\n"
+            "      fail-fast: false\n"
+            "      matrix:\n"
+            "        include:\n"
+            "          - host: linux\n"
+            "            os: ubuntu-24.04\n"
+            "          - host: windows\n"
+            "            os: windows-latest\n",
         )
-        self.assertEqual(active.count("host:"), 2)
+        self.assertEqual(active.count("runs-on:"), 1)
+        self.assertIn("\n    runs-on: ${{ matrix.os }}\n", active)
         self.assertIn("test_forme_spec_map.py", body)
         self.assertIn("build-products", body)
         self.assertIn("quality:release", body)
