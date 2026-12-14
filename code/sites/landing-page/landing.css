@@ -62,6 +62,11 @@
 
     html { scroll-behavior: smooth; }
 
+    /* Cross-document view transitions: moving between pages of this site
+       cross-fades unless the visitor asked for reduced motion; browsers
+       without support ignore the rule. */
+    @media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; } }
+
     body {
       margin: 0;
       color: var(--ink);
@@ -188,7 +193,9 @@
       padding: 9px 11px;
       border-radius: 999px;
       text-decoration: none;
+      white-space: nowrap;
     }
+
 
     .site-nav a:hover { background: var(--paper-deep); }
 
@@ -200,6 +207,50 @@
     }
 
     .site-nav .github-link:hover { background: var(--ink-soft); }
+
+    /* Narrow: the links live in a CSS-only <details> disclosure whose panel
+       drops over the page under the header (opening it never shifts content).
+       From 1180px the disclosure is gone and the same links sit inline. */
+    .masthead > .nav-wide { display: none; }
+
+    .nav-menu summary {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 44px;
+      padding: 0 18px;
+      border: 2px solid var(--ink);
+      border-radius: 999px;
+      font-size: 0.88rem;
+      font-weight: 700;
+      list-style: none;
+      cursor: pointer;
+    }
+
+    .nav-menu summary::-webkit-details-marker { display: none; }
+    .nav-menu summary::before { content: "\2630"; }
+    .nav-menu[open] summary::before { content: "\2715"; }
+
+    .nav-menu .nav-pop {
+      position: absolute;
+      z-index: 20;
+      inset: 100% 0 auto;
+      flex-direction: column;
+      align-items: stretch;
+      padding: 10px 12px 14px;
+      background: var(--paper-light);
+      box-shadow: var(--shadow);
+    }
+
+    .nav-menu .nav-pop a { display: flex; align-items: center; min-height: 44px; padding: 0 14px; }
+    /* A closed disclosure's panel takes no layout box at all, so its links can
+       never sit outside the viewport while hidden. */
+    .nav-menu:not([open]) .nav-pop { display: none; }
+
+    @media (min-width: 1180px) {
+      .nav-menu { display: none; }
+      .masthead > .nav-wide { display: flex; }
+    }
 
     .hero {
       position: relative;
@@ -869,7 +920,6 @@
       .shell { width: min(100% - 24px, var(--page)); }
       .masthead { min-height: 72px; }
       .brand-note { display: none; }
-      .site-nav a:not(.github-link) { display: none; }
       .hero { padding-top: 52px; }
       .hero h1 { font-size: clamp(3.2rem, 17vw, 5rem); }
       .evidence-grid { grid-template-columns: repeat(2, 1fr); }

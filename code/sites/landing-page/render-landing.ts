@@ -144,6 +144,10 @@ export function minifyCss(css: string): string {
       if (prev !== undefined && next !== undefined && !"{};:,>".includes(prev) && !"{};,>".includes(next)) {
         out += " ";
       }
+    } else if (ch === "0" && css[i + 1] === "." && /\d/.test(css[i + 2] ?? "") && !/[\w.-]/.test(out.at(-1) ?? " ")) {
+      // `0.75rem` is `.75rem`: one byte per decimal. Only a bare number qualifies
+      // (never `10.5`, `v0.5` or a name), and strings were copied verbatim above.
+      i += 1;
     } else {
       out += ch;
       i += 1;
@@ -208,7 +212,9 @@ function renderDocument(model: LandingModel, ogImage: string, css: string, evide
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="light dark">
-  <meta name="theme-color" content="#15231f">
+  <meta name="theme-color" content="#f3efe5" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#101b18" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="${FAVICON_HREF}">
   <meta name="description" content="${attr(description)}">
   <link rel="canonical" href="${attr(site.canonicalUrl)}">
   <meta property="og:type" content="website">
@@ -254,18 +260,45 @@ ${css}
 `;
 }
 
+/**
+ * The favicon: the header's "CA" mark (a dark disc with light monospace
+ * letters) as an inline SVG data: URI, so it costs no request and no asset.
+ * Only `#`, `<` and `>` are percent-encoded, which keeps it small and safe for
+ * naive HTML scanners.
+ */
+const FAVICON_SVG = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 9'><circle cx='4.5' cy='4.5' r='4.5' fill='%2315231f'/><text x='4.5' y='6' font-family='monospace' font-size='4' font-weight='700' text-anchor='middle' fill='%23f8f4e9'>CA</text></svg>";
+const FAVICON_HREF = `data:image/svg+xml,${FAVICON_SVG.replaceAll("<", "%3C").replaceAll(">", "%3E")}`;
+
+/**
+ * The primary navigation links.  The brand mark already links home, so the
+ * list starts with the other pages and the sections further down this one.
+ */
+function navLinks(model: LandingModel): string {
+  return `<a href="/coding-adventures/products/">Products</a><a href="/coding-adventures/factory/">How it's built</a>
+        <a href="#paths">Learning paths</a><a href="#labs">Live labs</a><a href="#forme">Forme</a>
+        <a class="github-link" href="${attr(model.site.repositoryUrl)}">View source <span aria-hidden="true">↗</span></a>`;
+}
+
+/**
+ * Below 1180px a CSS-only `<details>` disclosure holds the links, so a phone
+ * visitor can reach every one of them without script; from 1180px the same
+ * links sit inline.  Exactly one of the two navs is displayed at any width.
+ */
 function renderHeader(model: LandingModel): string {
+  const links = navLinks(model);
   return `<header class="site-header">
     <div class="shell masthead">
       <a class="brand" href="/coding-adventures/" aria-label="Coding Adventures home">
         <span class="brand-mark" aria-hidden="true">CA</span>
         <span class="brand-copy"><span class="brand-name">coding-adventures</span><span class="brand-note">An inspectable computing lab</span></span>
       </a>
-      <nav class="site-nav" aria-label="Primary navigation">
-        <a href="/coding-adventures/products/">Products</a><a href="/coding-adventures/factory/">How it's built</a>
-        <a href="#paths">Learning paths</a><a href="#labs">Live labs</a><a href="#forme">Forme</a>
-        <a class="github-link" href="${attr(model.site.repositoryUrl)}">View source <span aria-hidden="true">↗</span></a>
+      <nav class="site-nav nav-wide" aria-label="Primary navigation">
+        ${links}
       </nav>
+      <details class="nav-menu"><summary>Menu</summary>
+      <nav class="site-nav nav-pop" aria-label="Menu">
+        ${links}
+      </nav></details>
     </div>
   </header>`;
 }

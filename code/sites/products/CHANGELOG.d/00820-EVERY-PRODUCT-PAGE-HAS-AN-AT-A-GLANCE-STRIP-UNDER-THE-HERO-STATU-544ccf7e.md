@@ -1,0 +1,1 @@
+- Every product page has an "At a glance" strip under the hero (status, one count per evidence badge kind, known gaps, "Measured at" `MEASURED_AT`); each cell links to its section anchor, and it reflows to two columns at 320 px.
