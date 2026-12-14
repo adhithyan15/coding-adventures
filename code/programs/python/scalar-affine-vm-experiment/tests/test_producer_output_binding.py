@@ -870,7 +870,7 @@ class InstalledRuntimeProbeRegressionTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "identity changed"):
                 _assert_selected_executable_identity(runtime)
 
-    def test_controller_refuses_31317_label_for_a_different_selected_interpreter(self):
+    def test_controller_obeys_the_selected_runtime_profile_pin(self):
         executable = Path(sys.executable).resolve(strict=True)
         direct = subprocess.run(
             [str(executable), "-I", "-B", "-c",
@@ -881,8 +881,9 @@ class InstalledRuntimeProbeRegressionTests(unittest.TestCase):
         )
         observed = json.loads(direct.stdout)
         self.assertEqual(observed["name"], "cpython")
-        self.assertEqual(observed["version"], ".".join(map(str, sys.version_info[:3])))
-        self.assertNotEqual(observed["version"], "3.13.17")
+        expected_profile = ("3.13.17", "cpython-313", "linux")
+        observed_profile = (
+            observed["version"], observed["abi"], observed["platform"])
         profile = cli_tests.InstalledCliProfile(
             executable, ROOT,
             (ROOT / "code/datasets/scalar-threshold-v1/rows.jsonl",
@@ -890,17 +891,31 @@ class InstalledRuntimeProbeRegressionTests(unittest.TestCase):
             os.environ["NN59_LOCAL_SOURCE_REVISION"], "Python 3.13.17",
             Path("/tmp/nn59-runtime-probe-negative/captures"),
         )
-        result = None
-        try:
-            with self.assertRaisesRegex(ValueError, "selected executable runtime"):
-                result = installed_controller(
-                    profile,
-                    {"artifact_manifest_sha256": "a" * 64,
-                     "qualification_sha256": "b" * 64},
-                )
-        finally:
-            if result is not None:
-                result[1].close()
+        if observed_profile == expected_profile:
+            # The real selected executable is the pinned runtime. Check the
+            # controller's probe against an independent direct invocation;
+            # the full installed profile exercises the acceptance path.
+            runtime = _probe_selected_interpreter(executable, ROOT)
+            self.assertEqual(runtime["version"], observed["version"])
+            self.assertEqual(runtime["abi"], observed["abi"])
+            self.assertEqual(runtime["platform"], observed["platform"])
+            self.assertEqual(runtime["name"], observed["name"])
+            _assert_selected_executable_identity(runtime)
+        else:
+            # A genuinely different selected runtime must be refused even
+            # when the profile's reported label claims the pinned version.
+            self.assertNotEqual(observed_profile, expected_profile)
+            result = None
+            try:
+                with self.assertRaisesRegex(ValueError, "selected executable runtime"):
+                    result = installed_controller(
+                        profile,
+                        {"artifact_manifest_sha256": "a" * 64,
+                         "qualification_sha256": "b" * 64},
+                    )
+            finally:
+                if result is not None:
+                    result[1].close()
 
 
 class CapturedProducerOutputTests(unittest.TestCase):
