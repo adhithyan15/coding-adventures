@@ -147,6 +147,26 @@ zero discovered tests are a build failure, never a skip or a passing result.
 The regression check must verify that platform discovery selects the
 `BUILD_windows` override and that its pattern finds the package's test files.
 
+#### Test controllers must bind the exact local revision
+
+The scalar-affine VM experiment's ordinary source-test command uses a small
+cross-platform test runner. Before importing or discovering tests, that runner
+must read the repository's actual `HEAD` with `git rev-parse --verify
+HEAD^{commit}` (without a shell), validate a 40-character lowercase object ID,
+and provide it as `NN59_LOCAL_SOURCE_REVISION` to the child test process. If a
+caller already supplied that variable, the runner must reject a mismatch; it
+must not trust a label or invent a revision. It must preserve the separate,
+explicitly selected `NN59_INSTALLED_PROFILE` input and must fail if discovery
+selects zero tests.
+
+`NN59_LOCAL_SOURCE_REVISION` identifies the checked-out commit only. It does
+not attest that a dirty working tree equals that commit. The local controller
+records hashes for its consumed source files, including changed working-tree
+bytes, and its result remains `LOCAL_DEVELOPMENT`; neither the commit ID nor
+those hashes establish a public producer, release, or source-attestation
+claim. The Unix and Windows BUILD fronts must invoke the same runner so the
+exact-revision precondition is consistent across platforms.
+
 The failure mode is quiet, which is why this is validated rather than left to
 CI. `where swift >/dev/null 2>/dev/null && swift test || echo skipping` never
 fails: `cmd` cannot open `/dev/null`, so the guarded command never runs and the
