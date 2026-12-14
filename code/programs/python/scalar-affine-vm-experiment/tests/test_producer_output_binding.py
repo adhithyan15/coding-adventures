@@ -512,6 +512,40 @@ class InstalledPlanPreflightTests(unittest.TestCase):
                 run_local_producer_output_check(b"\xff" + raw[rng.randrange(len(raw)):], capture=lambda _: self.fail("invalid bytes must not capture"))
 
 
+class InstalledRuntimeProbeRegressionTests(unittest.TestCase):
+    def test_controller_refuses_31317_label_for_a_different_selected_interpreter(self):
+        executable = Path(sys.executable).resolve(strict=True)
+        direct = subprocess.run(
+            [str(executable), "-I", "-B", "-c",
+             "import json,sys; print(json.dumps({'name':sys.implementation.name,'version':'.'.join(map(str,sys.version_info[:3])),'abi':sys.implementation.cache_tag,'platform':sys.platform},sort_keys=True))"],
+            cwd=ROOT, env={"PATH": "/usr/bin:/bin", "LC_ALL": "C.UTF-8"},
+            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=5,
+            check=True, shell=False,
+        )
+        observed = json.loads(direct.stdout)
+        self.assertEqual(observed["name"], "cpython")
+        self.assertEqual(observed["version"], ".".join(map(str, sys.version_info[:3])))
+        self.assertNotEqual(observed["version"], "3.13.17")
+        profile = cli_tests.InstalledCliProfile(
+            executable, ROOT,
+            (ROOT / "code/datasets/scalar-threshold-v1/rows.jsonl",
+             APP / "run-config.json", APP / "graph.json"),
+            os.environ["NN59_LOCAL_SOURCE_REVISION"], "Python 3.13.17",
+            Path("/tmp/nn59-runtime-probe-negative/captures"),
+        )
+        result = None
+        try:
+            with self.assertRaisesRegex(ValueError, "selected executable runtime"):
+                result = installed_controller(
+                    profile,
+                    {"artifact_manifest_sha256": "a" * 64,
+                     "qualification_sha256": "b" * 64},
+                )
+        finally:
+            if result is not None:
+                result[1].close()
+
+
 class CapturedProducerOutputTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
