@@ -409,7 +409,7 @@ dependencies = [
 name = "mosaic-package-manifest"
 version = "0.1.0"
 dependencies = [
- "regex",
+ "regex-engine",
  "serde",
  "toml",
 ]
