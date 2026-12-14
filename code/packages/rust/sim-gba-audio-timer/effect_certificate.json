@@ -1,0 +1,42 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/sim-gba-audio-timer",
+  "source_digest": "c43e87242b9ad041cfc2491878f88f8f3e99dd389c741b33e98f200c2a07331e",
+  "manifest_digest": "dec47b49d2db86bc29b3fc46798d69be5ec7948cc9cf3fd6ddee6a5abf0dd145",
+  "declared_effects": [],
+  "entry_points": [
+    {
+      "name": "validate_audio_step_cycles",
+      "signature": "pub const fn validate_audio_step_cycles(cycles: u32) -> Result<bool, GbaAudioError>",
+      "effects": []
+    },
+    {
+      "name": "validate_audio_sample_rate",
+      "signature": "pub const fn validate_audio_sample_rate(rate: u32) -> Result<bool, GbaAudioError>",
+      "effects": []
+    },
+    {
+      "name": "validate_audio_mmio_alignment",
+      "signature": "pub const fn validate_audio_mmio_alignment(addr: u32, width: usize) -> Result<bool, GbaAudioError>",
+      "effects": []
+    },
+    {
+      "name": "validate_timer_prescaler",
+      "signature": "pub const fn validate_timer_prescaler(channel: usize, sel: u8) -> Result<u16, GbaAudioError>",
+      "effects": []
+    },
+    {
+      "name": "validate_soundbias_level",
+      "signature": "pub const fn validate_soundbias_level(bias: u16) -> Result<bool, GbaAudioError>",
+      "effects": []
+    },
+    {
+      "name": "validate_fifo_refill_needed",
+      "signature": "pub const fn validate_fifo_refill_needed(depth: usize) -> Result<bool, GbaAudioError>",
+      "effects": []
+    }
+  ],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}
