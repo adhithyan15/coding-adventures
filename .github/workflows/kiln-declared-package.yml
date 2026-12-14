@@ -20,10 +20,12 @@ on:
       - 'code/scripts/tests/test_kiln_output_results.py'
       - 'code/scripts/tests/test_kiln_compiler_contract.py'
       - 'code/scripts/tests/test_kiln_go_contract_probe.py'
+      - 'code/scripts/tests/test_kiln_change_checkpoint.py'
       - 'code/specs/KILN07-changelog-package-pilot.md'
       - 'code/specs/CAS02-reusable-verified-object-store.md'
       - 'code/specs/KILN08-verified-output-cas.md'
       - 'code/specs/KILN09-go-compiler-contract-probe.md'
+      - 'code/specs/KILN12-change-checkpoint-descriptor.md'
 
 permissions:
   contents: read
@@ -77,6 +79,8 @@ jobs:
           test -f code/scripts/tests/test_kiln_go_contract_probe.py
           python3 -m unittest discover -s code/scripts/tests -p test_kiln_compiler_contract.py -v
           python3 -m unittest discover -s code/scripts/tests -p test_kiln_go_contract_probe.py -v
+          test -f code/scripts/tests/test_kiln_change_checkpoint.py
+          python3 -m unittest discover -s code/scripts/tests -p test_kiln_change_checkpoint.py -v
 
       - name: Check the fixed Go adapter
         working-directory: code/programs/go/kiln

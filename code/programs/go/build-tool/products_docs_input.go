@@ -219,6 +219,10 @@ var productsDocsPaths = []string{
 	"code/specs/tls-platform.md",
 	"code/specs/x25519.md",
 	"code/specs/x509-certificate.md",
+	// Ingot-4 (nibble-4.product): the HNLF flat netlist format and the
+	// structural Verilog writer specs, cited since the #21419 refresh.
+	"code/specs/hnl-flat-format.md",
+	"code/specs/hnl-verilog.md",
 }
 
 // productsDocsGlobs declares the pattern inputs: the lane and forme-* package
