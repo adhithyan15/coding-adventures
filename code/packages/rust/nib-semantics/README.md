@@ -69,9 +69,24 @@ recursion over operator chains. So this crate has its own, in `lexer.rs` and
 | Statements in one block | 65,536 | 1024 |
 | Identifier length | 256 | 64 |
 
-Exceeding one gives `nib.E27-limit`. Nesting is bounded by a counter, and long
-operator chains are walked with loops, so no input can overflow the stack (the
-tests run the worst case on a 512 KiB stack in a debug build).
+Exceeding one gives `nib.E27-limit`. No input can overflow the stack:
+
+* The parser bounds nesting with a counter and parses operator chains with an
+  operator-precedence loop (no recursion per precedence level).
+* The checker's expression typing and the interpreter's expression evaluation
+  use explicit work stacks, so their host-stack cost does not grow with nesting
+  or chain length. Statements recurse once per nested block (at most 100).
+* Statement kinds are separate small functions, because in a debug build every
+  match-arm local gets its own stack slot and the recursive path pays for the
+  largest one.
+* Measured, debug build, worst case (every nesting level entered at the right
+  end of all eight precedence levels, `main -> g -> f`, both bodies at the
+  nesting limit of 100): `check` and `run` need between 384 and 416 KiB of
+  stack, against 2613 KiB before the rewrite. The hostile tests run it on a
+  1 MiB thread. 99 nested `if` blocks need between 256 and 384 KiB.
+* `call` refuses (`BadCall`) a function that starts a call chain of more than
+  2 edges, since only `main` is proved shallow by E16. It also rejects a
+  `Value` whose number is out of range for its type.
 
 ## Not implemented: N17
 
