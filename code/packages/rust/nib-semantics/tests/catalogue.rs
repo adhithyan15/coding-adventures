@@ -209,7 +209,7 @@ fn e10_unknown_function() {
             S::B("print(1); return 0;"),
             S::F("const K: u8 = 1; fn main() -> u8 { return K(); }"),
             S::F("static s: u8 = 1; fn main() -> u8 { return s(); }"),
-            // `lo` is a built-in now (N17 14a), but `print` is still unknown.
+            // `lo` is a built-in now (N17 14a), but `lo_` is an unknown name.
             S::B("let a: u4 = lo_(0xAB); return 0;"),
         ],
     );
@@ -344,6 +344,8 @@ fn e18_for_bound_nonconst() {
             S::B("for i: u8 in 0..3 { for j: u8 in 0..i { } } return 0;"),
             // The lower bound too.
             S::B("let n: u8 = 3; for i: u8 in n..9 { } return 0;"),
+            // A built-in call is a call, never a constant (N17).
+            S::B("for i: u4 in 0..lo(1) { } return 0;"),
         ],
     );
 }
@@ -422,6 +424,8 @@ fn e24_nonconst_init() {
             // Any call in an initialiser is E24, even of `main` or of nothing.
             S::F("static a: u8 = main(); fn main() -> u8 { return 0; }"),
             S::F("static a: u8 = nosuch(); fn main() -> u8 { return 0; }"),
+            // A built-in call is a call, never a constant (N17).
+            S::F("const K: u4 = lo(0xAB); fn main() -> u8 { return 0; }"),
             S::F("const K: u8 = 1; static a: u8 = K + K; static b: u8 = a + 1; fn main() -> u8 { return 0; }"),
         ],
     );

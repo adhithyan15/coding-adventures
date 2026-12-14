@@ -434,7 +434,10 @@ fn e28_the_spec_examples_and_deeper_shapes() {
 
 #[test]
 fn e28_wins_over_a_type_error_in_the_same_expression() {
-    // E28 is decided on the shape of the tree before any typing.
+    // E28 is decided on the shape of the tree before any typing.  This pins
+    // the reference implementation's choice only: NIB00 leaves the id of a
+    // program with two violations unspecified (catalogue preamble), so a
+    // conformance harness must not judge a backend on this case.
     assert_eq!(
         refusal_of(&body(
             "let x: u4 = 1; let y: u8 = 1; let z: u8 = x + y & 3; return z;"

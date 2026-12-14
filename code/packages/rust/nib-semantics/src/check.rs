@@ -60,7 +60,7 @@ use RefusalId::*;
 
 type CResult<T> = Result<T, Refusal>;
 
-/// A program that passed every check of NIB00 (E01 to E27).  Input to `run`.
+/// A program that passed every check of NIB00 (E01 to E28).  Input to `run`.
 #[derive(Debug)]
 pub struct TypedProgram {
     pub(crate) exprs: Vec<Expr>,

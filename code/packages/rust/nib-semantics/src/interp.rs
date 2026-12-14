@@ -451,7 +451,6 @@ impl<'p> Machine<'p> {
                     };
                     // Arguments are already evaluated, first to last, each
                     // fixed at the moment it was evaluated (N6).
-                    let at = self.vals.len() - args.len();
                     // N17 (14a): a built-in is evaluated in place.  Its one
                     // argument was already checked by the checker to have the
                     // parameter type, so the result is in range.
@@ -460,6 +459,7 @@ impl<'p> Machine<'p> {
                         self.vals.push(Value::unchecked(b.ret(), b.apply(x.n)));
                         continue;
                     }
+                    let at = self.vals.len() - args.len();
                     let vals = self.vals.split_off(at);
                     if let Some(v) = self.call_fn(*callee as usize, vals)? {
                         self.vals.push(v);

@@ -78,8 +78,9 @@ use limits::MAX_SOURCE_BYTES;
 /// Check Nib source text.
 ///
 /// Order of work: source size (E27), lexing (E26, all lexical errors, which
-/// beat E25), the closed E25 scan on the token stream, parsing (E26, E27), and
-/// finally the semantic checks (E01 to E24).
+/// beat E25), the closed E25 scan on the token stream, parsing (E26, E27),
+/// the E28 mixed-precedence scan over the expression tree, and finally the
+/// semantic checks (E01 to E24).
 pub fn check(source: &str) -> Result<TypedProgram, Refusal> {
     if source.len() > MAX_SOURCE_BYTES {
         return Err(Refusal::no_pos(

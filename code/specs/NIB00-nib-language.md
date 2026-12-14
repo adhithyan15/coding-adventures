@@ -443,7 +443,7 @@ checks, which eat precious instructions and registers.
 
 ## Normative semantics (v1)
 
-**Revision 0.2.1, 2026-12-14.** This section, the "Refusal catalogue" and the
+**Revision 0.3.0, 2026-12-14.** This section, the "Refusal catalogue" and the
 corrected "Example Programs" are *normative*. They are written so that an
 independent reference interpreter can be built from them alone, and so that every
 rule is checkable by a test. Where the earlier prose in this document (Overview,
@@ -773,7 +773,11 @@ operators are still left-associative and mixing is fine: `a + b - c` is
 `(a + b) - c`, `a & b | c` is `(a & b) | c`, `a << 1 << 2` is `(a << 1) << 2`.
 Unary `~` and `!` and the comparison and logical levels are not part of the rule:
 `~a & b`, `a + ~b`, `a + b < c & d` (two separate operands of `<`, no parent and
-child between levels 5 and 7) are accepted.
+child between levels 5 and 7) are accepted. E28 is a property of the syntax tree
+alone: it applies to every expression in the program, including one whose typing is
+skipped (for example the bounds of a `bool` loop, N8). The refusal id reported for a
+program that also has another violation is unspecified, as for any program with
+more than one violation (catalogue preamble).
 
 A parenthesised expression has exactly the value and type of the expression inside
 it, whatever that expression is (an implementation that keeps only the first
@@ -1226,7 +1230,11 @@ with one of these names is `nib.E11-duplicate-global`, a local (a `let`, a param
 or a `for` variable) with one of these names is `nib.E12-duplicate-local`, and the
 name used as a value is E09 (N7). Cost: `lo`, `hi` and `digit` are common names that
 existing programs use (ING02 line 100 has `static digit`, and Example 1 of the 0.2.0
-text had a local `digit`), and each such program must be renamed. They are not call-graph edges (N10) and do not count toward call depth; a
+text had a local `digit`), and each such program must be renamed. A call to a
+built-in is a function call, so it is never a constant expression (N1, N9), however
+total and pure the built-in is: `const K: u4 = lo(0xAB);` is
+`nib.E24-nonconst-init` and `for i: u4 in 0..lo(1) { }` is
+`nib.E18-for-bound-nonconst`. They are not call-graph edges (N10) and do not count toward call depth; a
 target that needs a helper routine for one must inline it or refuse (N12).
 
 | Built-in | Signature | Value | Worked values |
@@ -1307,13 +1315,13 @@ Which id a single violation gets is decided by the id precedence of N1. The buil
 | `nib.E15-recursion` | The call graph has a cycle (N10). | `fn f(n: u8) -> u8 { return f(n - 1); } fn main() -> u8 { return 0; }`; also `fn a() -> u8 { return b(); } fn b() -> u8 { return a(); } fn main() -> u8 { return 0; }` (a cycle among functions `main` never calls), `fn f() -> u8 { return f(); } fn main() -> u8 { return f(); }` (a cycle on a path from `main`: E15, E16 is not reported). A call of `main` is never E15; it is E22. |
 | `nib.E16-call-depth` | Longest call path from `main` has more than 2 edges (N10). | `fn d() -> u8 { return 1; } fn c() -> u8 { return d(); } fn b() -> u8 { return c(); } fn main() -> u8 { return b(); }` (depth 3). The accepted boundary: `fn c() -> u8 { return 1; } fn b() -> u8 { return c(); } fn main() -> u8 { return b(); }` (depth 2) |
 | `nib.E17-static-ram` | Statics total more than 256 nibbles (128 bytes) (N12). | 129 statics of `u8` (258 nibbles), `static s0: u8 = 0;` through `static s128: u8 = 0;`, plus `fn main() -> u8 { return 0; }`. The accepted boundary: exactly 128 `u8` statics (256 nibbles), or exactly 256 `u4` statics |
-| `nib.E18-for-bound-nonconst` | A `for` bound is not a constant expression (N8). | `let n: u8 = 3; for i: u8 in 0..n { } return 0;`; also `static s: u8 = 3; fn main() -> u8 { for i: u8 in 0..s { } return 0; }`, `fn f(n: u8) -> u8 { for i: u8 in 0..n { } return 0; } fn main() -> u8 { return 0; }`, `fn g() -> u8 { return 3; } fn main() -> u8 { for i: u8 in 0..g() { } return 0; }`, `for i: u8 in 0..3 { for j: u8 in 0..i { } } return 0;` (a `for` variable) |
+| `nib.E18-for-bound-nonconst` | A `for` bound is not a constant expression (N8). | `let n: u8 = 3; for i: u8 in 0..n { } return 0;`; also `static s: u8 = 3; fn main() -> u8 { for i: u8 in 0..s { } return 0; }`, `fn f(n: u8) -> u8 { for i: u8 in 0..n { } return 0; } fn main() -> u8 { return 0; }`, `fn g() -> u8 { return 3; } fn main() -> u8 { for i: u8 in 0..g() { } return 0; }`, `for i: u8 in 0..3 { for j: u8 in 0..i { } } return 0;` (a `for` variable), `for i: u4 in 0..lo(1) { } return 0;` (a built-in call, N17) |
 | `nib.E19-for-var-type` | A `for` variable has type `bool` (N8). | `for i: bool in false..true { } return 0;` |
 | `nib.E20-no-main` | The program has no `main` (N11). | `fn answer() -> u8 { return 42; }`; also the empty program |
 | `nib.E21-main-signature` | `main` has parameters (N11). | `fn main(x: u8) -> u8 { return x; }` |
 | `nib.E22-call-main` | Any call of `main`, from any function including `main` itself (N10). | `fn main() -> u8 { return main(); }`; also `fn f() -> u8 { return main(); } fn main() -> u8 { return 0; }`, `fn main() { main(); }` |
 | `nib.E23-void-value` | A void call is used as a value, in any position (N1, N10). | `fn g() { } fn main() -> u8 { let x: u8 = g(); return x; }`; also `fn g() { } fn h(a: u8) -> u8 { return a; } fn main() -> u8 { return h(g()); }` (E23, not E08), `fn g() { } fn f() -> u8 { return g(); } fn main() -> u8 { return 0; }` (E23, not E05), `fn g() { } fn main() -> u8 { let x: u8 = g() + 1; return x; }` (E23; the literal is not reported), `fn g() { } fn main() -> u8 { (g()); return 0; }` (a parenthesised void call) |
-| `nib.E24-nonconst-init` | A `const` or `static` initialiser is not a constant expression (N9). | `fn f() -> u8 { return 1; } static a: u8 = f(); fn main() -> u8 { return 0; }`; also `static a: u8 = nosuch(); fn main() -> u8 { return 0; }` (an unknown callee is still E24), `static a: u8 = main(); fn main() -> u8 { return 0; }` (E24, not E22), `static a: u8 = 1; static b: u8 = a; fn main() -> u8 { return 0; }`, `const K: u8 = L; const L: u8 = 1; fn main() -> u8 { return 0; }` |
+| `nib.E24-nonconst-init` | A `const` or `static` initialiser is not a constant expression (N9). | `fn f() -> u8 { return 1; } static a: u8 = f(); fn main() -> u8 { return 0; }`; also `static a: u8 = nosuch(); fn main() -> u8 { return 0; }` (an unknown callee is still E24), `static a: u8 = main(); fn main() -> u8 { return 0; }` (E24, not E22), `static a: u8 = 1; static b: u8 = a; fn main() -> u8 { return 0; }`, `const K: u8 = L; const L: u8 = 1; fn main() -> u8 { return 0; }`, `const K: u4 = lo(0xAB); fn main() -> u8 { return 0; }` (a built-in call, N17) |
 | `nib.E25-not-in-v1` | Exactly one of: `while` at the start of a statement; any `*`, `/` or `%` token; `let mut` followed by a name (N13). Nothing else is E25. | `let n: u8 = 0; while n < 3 { n = n + 1; } return n;`; also `return 2 * 3;`, `return 6 / 2;`, `return 6 % 4;`, `let mut n: u8 = 0; return n;`, `/* note */ return 0;` (no block comments: `/` then `*`), `return 2 *;` |
 | `nib.E26-syntax` | Every other lexical or syntax error (N15), never a panic. | `let a: u8 = 1 return a;`; also `return $;` (also `#`, `@`, `"`, `[`), `let s: u8 = "hi"; return 0;`, `return -1;` (no unary minus), a source that begins with U+FEFF (BOM), a NUL or other control byte, `let é: u8 = 1; return 0;` (non-ASCII outside a comment), `return 0X1F;` (uppercase `X`), `return 2 * $;` (a lexical error beats E25), `let s: u8 = "a*b"; return 0;`, `return 1.5;`, `let x = 1; return 0;` (no type), `let a: x = 1; return 0;` (bad type name), `let a: u8[4] = 1; return 0;` (array type), `fn f() -> u8 { return; } fn main() -> u8 { return 0; }` (`return;` in a non-void function), `let a: bool = true; if a { } else if a { } return 0;` (no `else if`), `let a: u8 = 0; a += 1; return a;`, `let a: u8 = 0; return a[0];`, `for i: u8 in 0..3 { break; } return 0;` (reserved word), `let while: u8 = 1; return 0;` (reserved word; not E25), `let u8: u8 = 1; return 0;` (reserved word) |
 | `nib.E27-limit` | The program exceeds an implementation's documented limit, which is never below the guaranteed minimums of N16. Optional: an implementation may accept instead. | Test: `return`, then 1,000,000 `(`, then `0`, then 1,000,000 `)`, then `;`. The result must be the correct `(r, S)` or `nib.E27-limit`, and never a crash or a hang. Programs at or below the minimums must be accepted. |
