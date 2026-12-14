@@ -22,6 +22,12 @@
       "justification": "Emits generated assurance reports to target package directories."
     },
     {
+      "category": "ffi",
+      "action": "call",
+      "target": "libc",
+      "justification": "Opens hardware evidence leaf files without following a final symlink and without blocking on a planted FIFO; std has no portable name for these open(2) flags, so their platform values come from libc and are passed through std::os::unix::fs::OpenOptionsExt::custom_flags. Only the two flag constants are read from libc; no foreign function is called."
+    },
+    {
       "category": "stdout",
       "action": "write",
       "target": "*",

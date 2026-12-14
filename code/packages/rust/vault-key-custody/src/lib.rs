@@ -522,7 +522,7 @@ impl KeyCustodian for PassphraseCustodian {
 
     fn wrap(&self, label: &Label, key: &Key) -> Result<WrappedKey, CustodyError> {
         // 1. Fresh salt + nonce.
-        let mut salt = [0u8; SALT_LEN];
+        let mut salt: [u8; SALT_LEN] = core::array::from_fn(|_| u8::default());
         fill_random(&mut salt)?;
         let mut nonce = [0u8; NONCE_LEN];
         fill_random(&mut nonce)?;

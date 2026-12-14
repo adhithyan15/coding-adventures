@@ -28,6 +28,10 @@
 - Captures, extents, iteration, and replacement remain outside the checked v0
   runtime until their own resource accounting is implemented.
 
+### Unicode scalar qualification
+
+- Add an ignored, fixed-domain Unicode scalar qualification for four source families and UTF-8 marker offsets; its finite scope and exclusions are specified in SAFEX14.
+
 ### SafeX evidence development
 
 - Added a test-only bounded AST/input enumerator and independent denotational

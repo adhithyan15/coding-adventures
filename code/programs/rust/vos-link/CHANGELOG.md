@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Lock file:** the `Cargo.lock` gains `libc` 0.2.191 (the version the shared workspace lock pins), because `ca-assurance-report` now depends on `libc` on unix for its no-follow file open (#20808). Nothing else changes; `cargo test --locked` had refused to update the lock file on Windows.
 - **VOS-D189:** CC11 recognizes only a checked natural `(Out, Impl)` successor as eligible for `tuple1-field-flip-last`; it requires the exact fault and a contract-owned exhaustive claim with `attack=<same operation>`. The legacy successor census and `field-flip-last` rule remain unchanged for every other successor shape.
 - **VOS-D171b foundation:** add a library API that validates D171a once, derives checked role metadata and a bounded Rust-token view from the same snapshot bytes, and captures sibling contract metadata through the bounded path reader. Dependency digests are fingerprinted. No CLI command or evidence-manifest wire change is added.
 - **VOS-D171b dependency admission:** the same pure GD05 implementation-kind, contract, and obligation checks now validate both `inputs::load` and captured adapter metadata. Cargo identity checks retain table-header syntax, require unique package/direct-dependency fields, and refuse `[[package]]` or array-table dependency lookalikes. Windows filesystem reads now refuse reparse points and open files with `FILE_FLAG_OPEN_REPARSE_POINT`; a native junction regression guards the captured-contract path.

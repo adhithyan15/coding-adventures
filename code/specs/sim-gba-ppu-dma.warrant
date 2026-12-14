@@ -1,0 +1,150 @@
+-- GAME29a -- GBA Video Controller (PPU) & 4-Channel DMA Controller (`sim-gba-ppu-dma`).
+--
+-- Warrant document for sim-gba-ppu-dma (VER04j and VER04m: state=explicit).
+-- Formal verification contract for bounded cycle stepping, strict 16/32-bit
+-- CWE-843 MMIO/DMA alignment, GBA LCD scanline/dot timing (240x160, 228 lines,
+-- 1232 cycles/line, 280896 cycles/frame), video modes 0-5, and bounded
+-- 4-channel DMA word-count resolution (CWE-20 / CWE-125 / CWE-400 / CWE-835 / CWE-843).
+
+warrant sim_gba_ppu_dma v1
+  error GbaError = UnalignedAccess | InvalidStepCycles | InvalidVideoMode | InvalidDmaChannel | InvalidDmaWordCount | InvalidDmaControl | InvalidScanline | InvalidDot | InvalidPaletteIndex | InvalidOamSlot | InvalidAffineSlot | InvalidFramebufferSize | BusFault
+
+  model Unit = Bool
+  variant VideoModeKind = TextMode0 | MixedMode1 | AffineMode2 | BitmapRgbMode3 | BitmapPalMode4 | BitmapSmallMode5
+  variant DmaStartTiming = Immediate | VBlank | HBlank | Special
+
+  -- Step cycle budget bounded to [1, 1_000_000] (CWE-400 / CWE-835).
+  model valid_step_cycles(cycles: Nat) -> Bool = cycles >= 1 and cycles <= 1000000
+  -- Strict CWE-843 alignment for 8/16/32-bit MMIO and DMA accesses.
+  model valid_mmio_alignment(addr: Nat, width: Nat) -> Bool = width == 1 or (width == 2 and unwrap_or(div(addr, 2), 0) * 2 == addr) or (width == 4 and unwrap_or(div(addr, 4), 0) * 4 == addr)
+  -- GBA PPU supports video modes 0..=5 (CWE-20).
+  model valid_video_mode(mode: Nat) -> Bool = mode <= 5
+  -- GBA LCD scanline [0, 227] and dot [0, 1231] (228 lines x 1232 cycles = 280896/frame).
+  model valid_scanline_dot(vcount: Nat, dot: Nat) -> Bool = vcount < 228 and dot < 1232
+  -- DMA channel [0, 3] and raw word count bounded (DMA0-2 <= 16384, DMA3 <= 65536).
+  model valid_dma_word_count_args(channel: Nat, raw_count: Nat) -> Bool = channel <= 3 and ((channel <= 2 and raw_count <= 16384) or (channel == 3 and raw_count <= 65536))
+  -- Exact 240x160 RGBA8 framebuffer byte length (153600 bytes < 1 MiB).
+  model valid_framebuffer_bytes(fb_bytes: Nat) -> Bool = fb_bytes == 153600
+
+  op validate_step_cycles(cycles: Nat) -> Result<Unit, GbaError>
+  op validate_mmio_alignment(addr: Nat, width: Nat) -> Result<Unit, GbaError>
+  op validate_video_mode(mode: Nat) -> Result<Unit, GbaError>
+  op validate_scanline_dot(vcount: Nat, dot: Nat) -> Result<Unit, GbaError>
+  op validate_dma_word_count(channel: Nat, raw_count: Nat) -> Result<Nat, GbaError>
+  op validate_framebuffer_bytes(fb_bytes: Nat) -> Result<Unit, GbaError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels validate_step_cycles:
+    cycles public
+  labels validate_mmio_alignment:
+    addr public
+    width public
+  labels validate_video_mode:
+    mode public
+  labels validate_scanline_dot:
+    vcount public
+    dot public
+  labels validate_dma_word_count:
+    channel public
+    raw_count public
+  labels validate_framebuffer_bytes:
+    fb_bytes public
+
+  input validate_step_cycles.cycles:
+    hostile
+    ensures no_panic, terminates
+  input validate_mmio_alignment.addr:
+    hostile
+    ensures no_panic, terminates
+  input validate_mmio_alignment.width:
+    hostile
+    ensures no_panic, terminates
+  input validate_video_mode.mode:
+    hostile
+    ensures no_panic, terminates
+  input validate_scanline_dot.vcount:
+    hostile
+    ensures no_panic, terminates
+  input validate_scanline_dot.dot:
+    hostile
+    ensures no_panic, terminates
+  input validate_dma_word_count.channel:
+    hostile
+    ensures no_panic, terminates
+  input validate_dma_word_count.raw_count:
+    hostile
+    ensures no_panic, terminates
+  input validate_framebuffer_bytes.fb_bytes:
+    hostile
+    ensures no_panic, terminates
+
+  bound validate_step_cycles:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_mmio_alignment:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_video_mode:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_scanline_dot:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_dma_word_count:
+    steps <= 48
+    heap <= 0
+    depth <= 4
+  bound validate_framebuffer_bytes:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+
+  example step_frame:
+    validate_step_cycles(280896) == Ok(true)
+  example step_zero:
+    validate_step_cycles(0) == Err(GbaError.InvalidStepCycles)
+  example step_over_cap:
+    validate_step_cycles(1000001) == Err(GbaError.InvalidStepCycles)
+  example align_32_ok:
+    validate_mmio_alignment(67108864, 4) == Ok(true)
+  example align_32_bad:
+    validate_mmio_alignment(67108866, 4) == Err(GbaError.UnalignedAccess)
+  example align_16_bad:
+    validate_mmio_alignment(67108865, 2) == Err(GbaError.UnalignedAccess)
+  example mode_5_ok:
+    validate_video_mode(5) == Ok(true)
+  example mode_6_bad:
+    validate_video_mode(6) == Err(GbaError.InvalidVideoMode)
+  example scanline_last:
+    validate_scanline_dot(227, 1231) == Ok(true)
+  example scanline_oob:
+    validate_scanline_dot(228, 0) == Err(GbaError.InvalidScanline)
+  example dot_oob:
+    validate_scanline_dot(0, 1232) == Err(GbaError.InvalidDot)
+  example dma0_zero_is_16384:
+    validate_dma_word_count(0, 0) == Ok(16384)
+  example dma3_zero_is_65536:
+    validate_dma_word_count(3, 0) == Ok(65536)
+  example fb_bytes_exact:
+    validate_framebuffer_bytes(153600) == Ok(true)
+
+  claim validate_step_cycles_agrees:
+    forall c: Nat. validate_step_cycles(c) == (if valid_step_cycles(c) then Ok(true) else Err(GbaError.InvalidStepCycles))
+  claim validate_mmio_alignment_agrees:
+    forall a: Nat, w: Nat. validate_mmio_alignment(a, w) == (if valid_mmio_alignment(a, w) then Ok(true) else Err(GbaError.UnalignedAccess))
+  claim validate_video_mode_agrees:
+    forall m: Nat. validate_video_mode(m) == (if valid_video_mode(m) then Ok(true) else Err(GbaError.InvalidVideoMode))
+  claim validate_scanline_dot_agrees:
+    forall v: Nat, d: Nat. validate_scanline_dot(v, d) == (if v >= 228 then Err(GbaError.InvalidScanline) else (if d >= 1232 then Err(GbaError.InvalidDot) else Ok(true)))
+  claim validate_dma_word_count_agrees:
+    forall ch: Nat, n: Nat. (ch <= 2 and n == 0 and validate_dma_word_count(ch, n) == Ok(16384)) or (ch == 3 and n == 0 and validate_dma_word_count(ch, n) == Ok(65536)) or (not valid_dma_word_count_args(ch, n) and (validate_dma_word_count(ch, n) == Err(GbaError.InvalidDmaChannel) or validate_dma_word_count(ch, n) == Err(GbaError.InvalidDmaWordCount))) or (valid_dma_word_count_args(ch, n) and n >= 1 and validate_dma_word_count(ch, n) == Ok(n))
+  claim validate_framebuffer_bytes_agrees:
+    forall b: Nat. validate_framebuffer_bytes(b) == (if valid_framebuffer_bytes(b) then Ok(true) else Err(GbaError.InvalidFramebufferSize))
