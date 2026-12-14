@@ -18,7 +18,8 @@ dependencies:
     path: ../wasm-module-parser
 
 dev_dependencies:
-  test: ^1.24.0
+  coding_adventures_test_bootstrap:
+    path: ../test-bootstrap
   coverage: ^1.6.0
   coding_adventures_pbt:
     path: ../pbt

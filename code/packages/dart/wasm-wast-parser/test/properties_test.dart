@@ -1,19 +1,17 @@
-/// Property tests for the WAT/WAST parser, using the in-lane `pbt`
-/// package: the failure vocabulary over hostile text, determinism,
-/// depth-guard boundaries, error shapes, and valid-program parsing —
-/// all with fixed seeds.
-library;
+import 'dart:io';
 
-import 'package:coding_adventures_pbt/coding_adventures_pbt.dart';
+import 'package:coding_adventures_test_bootstrap/test_bootstrap.dart'
+    hide Fail, Verdict;
+import 'package:coding_adventures_pbt/coding_adventures_pbt.dart' hide Pass;
 import 'package:coding_adventures_wasm_wast_parser/src/errors.dart';
 import 'package:coding_adventures_wasm_wast_parser/src/module.dart';
 import 'package:coding_adventures_wasm_wast_parser/src/script.dart';
 import 'package:coding_adventures_wasm_wast_parser/src/sexpr.dart';
-import 'package:test/test.dart';
 
 void check(String name, Verdict verdict) {
   if (verdict is Fail) {
-    fail('$name falsified: [${verdict.failureId}] ${verdict.message}');
+    throw BootstrapAssertionError(
+        '$name falsified: [${verdict.failureId}] ${verdict.message}');
   }
 }
 
@@ -144,16 +142,13 @@ Gen<String> hostileWast(int minLen, int maxLen) {
     'é',
   ];
   return Gen.list(
-          minLen,
-          maxLen,
-          Gen.oneOf(
-              [for (final p in pieces) Gen.constant(p)]))
+          minLen, maxLen, Gen.oneOf([for (final p in pieces) Gen.constant(p)]))
       .map((parts) => parts.join(' '));
 }
 
-void main() {
-  group('properties', () {
-    test('parse fails closed with engine errors only', () {
+Future<void> main(List<String> args) async {
+  final suite = Suite()
+    ..add('properties/parse-fails-closed-with-engine-errors-only', (_) {
       check(
         'closed-vocabulary',
         checkProperty<String>(
@@ -186,9 +181,10 @@ void main() {
           },
         ),
       );
-    });
 
-    test('parsing is deterministic', () {
+      return const Pass();
+    })
+    ..add('properties/parsing-is-deterministic', (_) {
       check(
         'deterministic',
         checkProperty<String>(
@@ -214,12 +210,13 @@ void main() {
           },
         ),
       );
-    });
 
-    test('nesting guard fires at the boundary', () {
+      return const Pass();
+    })
+    ..add('properties/nesting-guard-fires-at-the-boundary', (_) {
       // One past maxNestingDepth unclosed parens must fail closed.
       final over = List.filled(maxNestingDepth + 1, '(').join();
-      expect(() => parseModule(over), throwsA(isA<TooDeeplyNested>()));
+      expect(() => parseModule(over)).toThrow(TooDeeplyNested);
       // Exactly at the boundary (balanced) the depth guard stays quiet
       // (any other clean error is fine -- empty parens aren't fields).
       // Note the `(module ...)` wrapper itself is one level, so the
@@ -229,13 +226,15 @@ void main() {
       try {
         parseModule('(module $balanced)');
       } on TooDeeplyNested {
-        fail('depth guard fired at exactly maxNestingDepth');
+        throw BootstrapAssertionError(
+            'depth guard fired at exactly maxNestingDepth');
       } on WastParseError {
         // Acceptable: only the depth guard firing is a failure here.
       }
-    });
 
-    test('valid programs parse', () {
+      return const Pass();
+    })
+    ..add('properties/valid-programs-parse', (_) {
       const programs = [
         '(module)',
         '(module (func))',
@@ -255,12 +254,14 @@ void main() {
             parseModule(src);
           }
         } on WastParseError catch (e) {
-          fail('valid program failed to parse: $src: $e');
+          throw BootstrapAssertionError(
+              'valid program failed to parse: $src: $e');
         }
       }
-    });
 
-    test('error positions are sane', () {
+      return const Pass();
+    })
+    ..add('properties/error-positions-are-sane', (_) {
       check(
         'positions',
         checkProperty<String>(
@@ -280,6 +281,9 @@ void main() {
           },
         ),
       );
+
+      return const Pass();
     });
-  });
+
+  exitCode = await runMain(suite, args);
 }

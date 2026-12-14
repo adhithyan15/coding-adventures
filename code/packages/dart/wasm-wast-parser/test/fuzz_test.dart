@@ -1,19 +1,12 @@
-/// Hostile-input fuzz campaign for the WAT/WAST parser, using the
-/// in-lane `fuzz` package: raw bytes decode (malformed sequences become
-/// U+FFFD, like any caller-supplied string) and drive [parseModule] and
-/// [parseScript]. Only [WastParseError] may escape; error shapes stay
-/// valid (non-empty message, non-negative offset); repeated parses
-/// agree. Fixed seed, so the campaign reproduces exactly.
-library;
-
+import 'dart:io';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:coding_adventures_test_bootstrap/test_bootstrap.dart';
 import 'package:coding_adventures_fuzz/coding_adventures_fuzz.dart';
 import 'package:coding_adventures_wasm_wast_parser/src/errors.dart';
 import 'package:coding_adventures_wasm_wast_parser/src/module.dart';
 import 'package:coding_adventures_wasm_wast_parser/src/script.dart';
-import 'package:test/test.dart';
 
 FuzzOutcome _checkOnce(String text, CoverageBitmap cov) {
   String? firstModuleErr;
@@ -67,32 +60,34 @@ FuzzOutcome target(Uint8List input, CoverageBitmap cov) {
   return _checkOnce(text, cov);
 }
 
-void main() {
-  test('fuzz hostile bytes fail closed and stay consistent', () {
-    final seeds = [
-      Uint8List(0),
-      Uint8List.fromList([0]),
-      Uint8List.fromList(
-          utf8.encode('(module (func (export "f") (result i32) (i32.const 1)))')),
-      Uint8List.fromList(utf8.encode(
-          '(module (memory 1) (func (param \$x i32) (result i32) (local.get \$x)))')),
-      Uint8List.fromList(utf8.encode(
-          '(assert_return (invoke "f" (i32.const 1)) (i32.const 1))')),
-      Uint8List.fromList(
-          utf8.encode('(module (table 1 funcref) (elem (i32.const 0) func 0))')),
-      Uint8List.fromList(utf8.encode('((((^^^^)))) "unterminated\n')),
-      Uint8List.fromList(List.filled(64, 0xFF)),
-      Uint8List.fromList(List.generate(128, (i) => (i * 31 + 7) & 255)),
-    ];
-    final report = fuzzTarget(
-      seeds,
-      FuzzOptions(maxIterations: 2000, seed: BigInt.from(90210)),
-      target,
-    );
-    expect(report.crashes, isEmpty,
-        reason: report.crashes
-            .map((c) => '${c.kind} ${c.frames.join(',')}')
-            .join('\n'));
-    expect(report.iterations, 2000);
-  });
+Future<void> main(List<String> args) async {
+  final suite = Suite()
+    ..add('fuzz/fuzz-hostile-bytes-fail-closed-and-stay-consistent', (_) {
+      final seeds = [
+        Uint8List(0),
+        Uint8List.fromList([0]),
+        Uint8List.fromList(utf8
+            .encode('(module (func (export "f") (result i32) (i32.const 1)))')),
+        Uint8List.fromList(utf8.encode(
+            '(module (memory 1) (func (param \$x i32) (result i32) (local.get \$x)))')),
+        Uint8List.fromList(utf8.encode(
+            '(assert_return (invoke "f" (i32.const 1)) (i32.const 1))')),
+        Uint8List.fromList(utf8
+            .encode('(module (table 1 funcref) (elem (i32.const 0) func 0))')),
+        Uint8List.fromList(utf8.encode('((((^^^^)))) "unterminated\n')),
+        Uint8List.fromList(List.filled(64, 0xFF)),
+        Uint8List.fromList(List.generate(128, (i) => (i * 31 + 7) & 255)),
+      ];
+      final report = fuzzTarget(
+        seeds,
+        FuzzOptions(maxIterations: 2000, seed: BigInt.from(90210)),
+        target,
+      );
+      expect(report.crashes).toHaveLength(0);
+      expect(report.iterations).toEqual(2000);
+
+      return const Pass();
+    });
+
+  exitCode = await runMain(suite, args);
 }
