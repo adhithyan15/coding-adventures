@@ -690,6 +690,72 @@ fn call_entry_point() {
     assert_eq!(call(&q, "f", &[], 1), CallOutcome::OutOfFuel);
 }
 
+/// `call` starts anywhere, so it must not recurse through a long chain that
+/// `main` never reaches (security review, MEDIUM).  `run` is protected by E16.
+#[test]
+fn call_refuses_a_deep_dead_chain() {
+    // MAX_FUNCTIONS functions in all: a chain f0 -> f1 -> ... plus `main`.
+    let n = nib_semantics::limits::MAX_FUNCTIONS - 1;
+    let mut src = String::new();
+    for i in 0..n - 1 {
+        src.push_str(&format!("fn f{i}() -> u8 {{ return f{}(); }}\n", i + 1));
+    }
+    src.push_str(&format!("fn f{}() -> u8 {{ return 1; }}\n", n - 1));
+    src.push_str("fn main() -> u8 { return 0; }");
+    let p = accept(&src);
+    // The chain's start, its second link, and a function two edges from the end.
+    let t = std::thread::Builder::new()
+        .stack_size(1024 * 1024)
+        .spawn(move || {
+            assert!(matches!(
+                call(&p, "f0", &[], 1_000_000),
+                CallOutcome::BadCall(_)
+            ));
+            assert!(matches!(
+                call(&p, "f1", &[], 1_000_000),
+                CallOutcome::BadCall(_)
+            ));
+            let last = n - 1;
+            // Depth exactly 2 (f{n-3} -> f{n-2} -> f{n-1}) is allowed.
+            let ok = call(&p, &format!("f{}", last - 2), &[], 1_000_000);
+            assert!(matches!(ok, CallOutcome::Returned { value: Some(v), .. } if v.n == 1));
+            assert!(matches!(
+                call(&p, &format!("f{}", last - 3), &[], 1_000_000),
+                CallOutcome::BadCall(_)
+            ));
+            // `main` and `run` are unaffected.
+            assert!(matches!(run(&p, 1000), Outcome::Finished { .. }));
+        })
+        .unwrap();
+    t.join().expect("no stack overflow");
+}
+
+/// `Value`'s fields are public: `call` must not trust them.
+#[test]
+fn call_rejects_out_of_range_values() {
+    let p = accept("fn sub(a: u4, b: u4) -> u4 { return a - b; } fn main() { }");
+    for bad in [
+        Value { ty: Ty::U4, n: 200 },
+        Value { ty: Ty::U4, n: 16 },
+        Value { ty: Ty::Bcd, n: 10 },
+        Value { ty: Ty::Bool, n: 2 },
+    ] {
+        assert!(matches!(
+            call(&p, "sub", &[bad, val(Ty::U4, 1)], 1000),
+            CallOutcome::BadCall(_)
+        ));
+    }
+    let q = accept("fn id(a: bcd) -> bcd { return a; } fn main() { }");
+    assert!(matches!(
+        call(&q, "id", &[Value { ty: Ty::Bcd, n: 10 }], 100),
+        CallOutcome::BadCall(_)
+    ));
+    assert!(matches!(
+        call(&q, "id", &[val(Ty::Bcd, 9)], 100),
+        CallOutcome::Returned { .. }
+    ));
+}
+
 #[test]
 fn value_helpers() {
     assert_eq!(Value::new(Ty::U4, 16), None);

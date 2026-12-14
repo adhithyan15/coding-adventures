@@ -405,6 +405,9 @@ fn e23_void_value() {
             S::F("fn g() { } fn main() -> u8 { if g() { } return 0; }"),
             S::F("fn g() { } fn f() { return g(); } fn main() -> u8 { return 0; }"),
             S::F("fn g() { } fn main() -> u8 { let b: bool = !g(); return 0; }"),
+            // NIB00 0.2.3: a parenthesised void call is no longer a statement.
+            S::F("fn g() { } fn main() -> u8 { (g()); return 0; }"),
+            S::F("fn g() { } fn main() -> u8 { ((g())); return 0; }"),
             S::F("fn g() { } fn main() -> u8 { let b: u8 = ~g(); return 0; }"),
         ],
     );
@@ -418,6 +421,9 @@ fn e24_nonconst_init() {
             S::F("fn f() -> u8 { return 1; } static a: u8 = f(); fn main() -> u8 { return 0; }"),
             S::F("static a: u8 = 1; static b: u8 = a; fn main() -> u8 { return 0; }"),
             S::F("const K: u8 = L; const L: u8 = 1; fn main() -> u8 { return 0; }"),
+            // Any call in an initialiser is E24, even of `main` or of nothing.
+            S::F("static a: u8 = main(); fn main() -> u8 { return 0; }"),
+            S::F("static a: u8 = nosuch(); fn main() -> u8 { return 0; }"),
             S::F("const K: u8 = 1; static a: u8 = K + K; static b: u8 = a + 1; fn main() -> u8 { return 0; }"),
         ],
     );
@@ -466,6 +472,8 @@ fn e26_syntax() {
             S::B("let a: bool = true; if a { } else if a { } return 0;"),
             S::B("let a: u8 = 0; a += 1; return a;"),
             S::B("let a: u8 = 0; return a[0];"),
+            // NIB00 0.2.3: a CR that is not followed by LF, inside a comment.
+            S::F("fn main() -> u8 { return 0; // x\r return 1;\n}"),
             S::B("for i: u8 in 0..3 { break; } return 0;"),
             S::B("for i: u8 in 0..3 { continue; } return 0;"),
             S::B("let while: u8 = 1; return 0;"),

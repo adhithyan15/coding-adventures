@@ -209,11 +209,9 @@ fn deep_nesting_past_the_limits_is_e27_not_a_crash() {
     assert_eq!(survive(p.as_bytes()), Err(RefusalId::E27Limit));
 }
 
-/// The nesting limit is hit exactly where documented, and just below it works,
-/// including the worst case of every nesting level also holding a full run of
-/// precedence levels (the deepest recursion the checker and interpreter see).
+/// The nesting limit is hit exactly where documented.
 #[test]
-fn documented_nesting_limit_is_exact_and_stack_safe() {
+fn documented_nesting_limit_is_exact() {
     let limit = nib_semantics::limits::MAX_NESTING;
     // `fn main() -> u8 {` itself is one nesting level (the function block).
     let at = |n: usize| {
@@ -225,33 +223,119 @@ fn documented_nesting_limit_is_exact_and_stack_safe() {
     };
     assert!(survive(at(limit - 1).as_bytes()).is_ok());
     assert_eq!(survive(at(limit).as_bytes()), Err(RefusalId::E27Limit));
-
-    // Worst case for recursion depth: every parenthesis level is entered on the
-    // right of a chain through all the precedence levels, so each nesting level
-    // costs the checker and interpreter several nested right operands.
-    let chain = "false || false && 1 < 2 == true && 1 + 1 << 1 & 1 == 1 || (";
-    let n = limit - 2;
-    let src = format!(
-        "fn main() -> u8 {{ if {}true{} {{ return 1; }} return 0; }}",
-        chain.repeat(n),
-        ")".repeat(n)
-    );
-    // Run on a deliberately small stack: a regression to recursion-by-length,
-    // or a large frame, would overflow here.
-    let handle = std::thread::Builder::new()
-        .stack_size(STACK_BUDGET)
-        .spawn(move || {
-            let p = check(&src).expect("within the guaranteed minimum of 64");
-            assert!(matches!(run(&p, 100_000), Outcome::Finished { .. }));
-        })
-        .unwrap();
-    handle
-        .join()
-        .expect("no stack overflow at the nesting limit");
 }
 
-/// Stack for the limit tests: smaller than the 2 MiB default test thread.
-const STACK_BUDGET: usize = 512 * 1024;
+/// Stack for the worst-case tests: half of the 2 MiB default test thread, in a
+/// debug build.  Measured minimums are in the README.
+const STACK_BUDGET: usize = 1024 * 1024;
+
+/// Run `f` on a thread with exactly `STACK_BUDGET` bytes of stack; a stack
+/// overflow aborts the whole test process, which is the failure signal.
+fn on_small_stack<F: FnOnce() + Send + 'static>(f: F) {
+    std::thread::Builder::new()
+        .stack_size(STACK_BUDGET)
+        .spawn(f)
+        .unwrap()
+        .join()
+        .expect("no panic");
+}
+
+/// The worst case for recursion depth, found in review: every nesting level
+/// is entered at the *right end* of a chain through all eight precedence
+/// levels, and the level is a call argument list.  The unit repeated is
+/// `false || true && true == 1 < 1 + 1 << 1 & f(`.
+fn worst_unit() -> &'static str {
+    "false || true && true == 1 < 1 + 1 << 1 & f("
+}
+
+#[test]
+fn worst_case_nesting_chain_fits_a_one_mebibyte_stack() {
+    let limit = nib_semantics::limits::MAX_NESTING;
+    // g: the function block plus (limit - 1) call levels is exactly the limit.
+    let g_levels = limit - 1;
+    // main: one level less, because the innermost `g()` is itself a call list.
+    let main_levels = limit - 2;
+    let src = format!(
+        "fn f(a: bool) -> u8 {{ return 1; }}\n\
+         fn g() -> bool {{ return {gu}true{gc}; }}\n\
+         fn main() -> bool {{ return {mu}g(){mc}; }}",
+        gu = worst_unit().repeat(g_levels),
+        gc = ")".repeat(g_levels),
+        mu = worst_unit().repeat(main_levels),
+        mc = ")".repeat(main_levels),
+    );
+    on_small_stack(move || {
+        let p = check(&src).expect("both functions are at, not over, the limit");
+        // main -> g -> f: two call levels with both functions at maximum nesting.
+        match run(&p, 10_000_000) {
+            Outcome::Finished { r, .. } => assert_eq!(r.n, 1),
+            Outcome::OutOfFuel => panic!("out of fuel"),
+        }
+    });
+    // One more level is the documented refusal, with no crash.
+    let over = format!(
+        "fn f(a: bool) -> u8 {{ return 1; }} fn main() -> bool {{ return {}true{}; }}",
+        worst_unit().repeat(limit),
+        ")".repeat(limit)
+    );
+    on_small_stack(move || {
+        assert_eq!(check(&over).unwrap_err().id, RefusalId::E27Limit);
+    });
+    // At the guaranteed minimum of 64 (block + 63 calls) it is accepted too.
+    let min = format!(
+        "fn f(a: bool) -> u8 {{ return 1; }} fn main() -> bool {{ return {}true{}; }}",
+        worst_unit().repeat(63),
+        ")".repeat(63)
+    );
+    on_small_stack(move || {
+        let p = check(&min).expect("nesting 64 is guaranteed");
+        assert!(matches!(run(&p, 100_000), Outcome::Finished { .. }));
+    });
+}
+
+/// Parentheses entered after `&`, `<<` and `+` (the right operand of each),
+/// then nested again: `x + (x << (x & (x + (x << ...`.
+#[test]
+fn nesting_after_each_operator_fits_a_small_stack() {
+    let limit = nib_semantics::limits::MAX_NESTING;
+    for (open, close) in [
+        ("x & (", ")"),
+        ("x << (", ")"),
+        ("x + (", ")"),
+        ("x + (x << (x & (", ")))"),
+    ] {
+        let reps = (limit - 1) / open.matches('(').count();
+        let src = format!(
+            "fn main() -> u8 {{ let x: u8 = 1; return {}x{}; }}",
+            open.repeat(reps),
+            close.repeat(reps)
+        );
+        on_small_stack(move || {
+            let p = check(&src).expect("within the nesting limit");
+            assert!(matches!(run(&p, 1_000_000), Outcome::Finished { .. }));
+        });
+    }
+    // Deeply nested blocks (if / for / else) at the limit.
+    let n = limit - 1;
+    let ifs = format!(
+        "fn main() -> u8 {{ {} return 7; {} return 0; }}",
+        "if true {".repeat(n),
+        "}".repeat(n)
+    );
+    on_small_stack(move || {
+        let p = check(&ifs).expect("blocks at the limit");
+        assert!(matches!(run(&p, 100_000), Outcome::Finished { r, .. } if r.n == 7));
+    });
+    let fors = format!(
+        "fn main() -> u8 {{ {} return 7; {} return 0; }}",
+        "for i: u8 in 0..1 {".repeat(n),
+        "}".repeat(n)
+    );
+    on_small_stack(move || {
+        let p = check(&fors).expect("loops at the limit");
+        assert!(matches!(run(&p, 100_000), Outcome::Finished { .. }));
+    });
+}
 
 #[test]
 fn a_one_mebibyte_source() {
@@ -361,8 +445,35 @@ fn hostile_lexical_corners() {
     }
     // Other non-ASCII in a comment is fine.
     accept("// caf\u{e9} \u{4e2d}\u{6587} \u{1F600}\nfn main() -> u8 { return 0; }");
-    // A comment with a stray control byte is still a comment (nib.tokens: `//[^\n]*`).
-    accept("// \x07 \x00 bell\nfn main() -> u8 { return 0; }");
+    // NIB00 0.2.3: a comment holds no control characters (tab is fine) and no
+    // line break other than LF or CR LF.
+    accept("// tab\there\nfn main() -> u8 { return 0; }");
+    accept("// crlf line end\r\nfn main() -> u8 { return 0; }");
+    accept("fn main() -> u8 { return 0; } // no newline at the end");
+    for bad in [
+        "\x00", "\x07", "\x08", "\x0b", "\x0c", "\r", "\x1b", "\x1f", "\x7f", "\u{85}", "\u{2028}",
+        "\u{2029}",
+    ] {
+        let src = format!("// a{bad}b\nfn main() -> u8 {{ return 0; }}");
+        assert_eq!(
+            refusal_of(&src),
+            RefusalId::E26Syntax,
+            "{bad:?} in a comment"
+        );
+    }
+    // The spec's example: a CR in the middle of a line is not a line end.
+    assert_eq!(
+        refusal_of("fn main() -> u8 { return 0; // x\r return 1;\n}"),
+        RefusalId::E26Syntax
+    );
+    // A CR at the very end of the file is not followed by LF either.
+    assert_eq!(
+        refusal_of("fn main() -> u8 { return 0; } // x\r"),
+        RefusalId::E26Syntax
+    );
+    // ... but CR LF is one line end, and CR outside a comment is whitespace.
+    accept("fn main() -> u8 {\r\n return 0; // x\r\n}\r\n");
+    accept("fn main() -> u8 { return\r0; }");
     // `//` inside what looks like an operator run.
     assert_eq!(
         refusal_of("fn main() -> u8 { return 4 / / 2; }"),

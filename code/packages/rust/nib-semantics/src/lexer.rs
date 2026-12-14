@@ -10,10 +10,12 @@
 //!
 //! * Source is valid UTF-8 (the caller checks that first).
 //! * Outside a comment every byte is ASCII.  Anything else is `E26`.
-//! * Inside a `//` comment non-ASCII text is fine, with two exceptions that
-//!   are refused *everywhere*: the byte-order mark U+FEFF and the bidirectional
-//!   format characters U+200E, U+200F, U+202A..U+202E, U+2066..U+2069 (the
-//!   "Trojan Source" class).
+//! * Inside a `//` comment non-ASCII text is fine, except: the byte-order mark
+//!   U+FEFF and the bidirectional format characters U+200E, U+200F,
+//!   U+202A..U+202E, U+2066..U+2069 (the "Trojan Source" class, refused
+//!   *everywhere*); every C0 control except tab (so a CR not followed by LF is
+//!   refused), DEL, and the line breaks U+0085, U+2028, U+2029.  A line ends
+//!   only at LF, optionally preceded by CR (NIB00 0.2.3).
 //! * `*`, `/` and `%` are real tokens, so the E25 scan can see them.
 //! * `+%` and `+?` are single tokens; `..` is a token; a lone `.` is stray.
 //!
@@ -104,6 +106,15 @@ fn is_forbidden_format_char(c: char) -> bool {
         | '\u{2066}'..='\u{2069}')
 }
 
+/// Inside a `//` comment (N15, 0.2.3): every C0 control except tab (this
+/// includes a CR not followed by LF), DEL, the other Unicode line breaks
+/// U+0085, U+2028 and U+2029, plus the format characters refused everywhere.
+fn is_forbidden_in_comment(c: char) -> bool {
+    is_forbidden_format_char(c)
+        || (c < ' ' && c != '\t')
+        || matches!(c, '\u{7F}' | '\u{85}' | '\u{2028}' | '\u{2029}')
+}
+
 fn keyword(text: &str) -> Tk {
     match text {
         "fn" => Tk::Fn,
@@ -174,11 +185,19 @@ pub(crate) fn lex(src: &str) -> Result<Vec<Token>, Refusal> {
                     .map_or(n, |p| i + p);
                 // `end` is at a '\n' or the end, both char boundaries, and `i`
                 // is at an ASCII '/', so this slice is valid UTF-8.
-                for c in src[i..end].chars() {
-                    if is_forbidden_format_char(c) {
+                //
+                // A line ends only at LF, optionally preceded by CR (N15), so a
+                // CR that is the last character before the LF belongs to the
+                // line break and is not examined.
+                let mut text = &src[i..end];
+                if end < n && text.ends_with('\r') {
+                    text = &text[..text.len() - 1];
+                }
+                for c in text.chars() {
+                    if is_forbidden_in_comment(c) {
                         return Err(Refusal::new(
                             RefusalId::E26Syntax,
-                            format!("forbidden format character U+{:04X} in a comment", c as u32),
+                            format!("forbidden character U+{:04X} in a comment", c as u32),
                             i,
                         ));
                     }

@@ -61,6 +61,12 @@ pub struct TypedProgram {
     pub(crate) globals: Vec<Global>,
     pub(crate) fns: Vec<Function>,
     pub(crate) main: usize,
+    /// For each function, the number of edges on the longest call path that
+    /// starts at it (0 for a function that calls nothing).  The graph is
+    /// acyclic, so this is well defined for every function, reachable from
+    /// `main` or not.  `run` needs only `depths[main] <= 2` (proved by E16);
+    /// `call` uses it to refuse starting inside a deep dead chain.
+    pub(crate) depths: Vec<usize>,
 }
 
 impl TypedProgram {
@@ -109,6 +115,45 @@ enum Side {
     Typed(Ty),
     /// A literal-only subexpression still waiting for a type (an MLS).
     Lit(ExprId),
+}
+
+/// A result on the typing stack.
+#[derive(Clone, Copy)]
+enum Res {
+    Ty(Ty),
+    /// A void call (only under `Want::Statement`).
+    Void,
+    /// A literal-only operand still waiting for its sibling.
+    Lit(ExprId),
+}
+
+/// A job on the typing work stack (see [`Checker::expr`]).
+enum Work {
+    Eval(ExprId, Want),
+    Operand(ExprId),
+    Combine(ExprId),
+    BinFinish(ExprId, Want),
+    NotFinish(ExprId, Want),
+    BitNotFinish(ExprId, Want),
+    CallFinish(ExprId, Want),
+}
+
+/// Pop an operand result as a [`Side`].  Operands never carry `Res::Void`
+/// (`Want::Any` refuses a void call), so anything not a literal is a type.
+fn pop_side(results: &mut Vec<Res>) -> Side {
+    match results.pop() {
+        Some(Res::Lit(m)) => Side::Lit(m),
+        Some(Res::Ty(t)) => Side::Typed(t),
+        _ => unreachable!("operand results are types or literal-only subtrees"),
+    }
+}
+
+/// Pop a result that must be a type.
+fn pop_side_ty(results: &mut Vec<Res>) -> Ty {
+    match results.pop() {
+        Some(Res::Ty(t)) => t,
+        _ => unreachable!("this result is always a type"),
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -267,13 +312,14 @@ pub(crate) fn check_program(prog: crate::ast::Program) -> CResult<TypedProgram> 
     }
 
     // ---- 4. call graph (E15, E16) ---------------------------------------
-    c.check_call_graph(main, fns.len())?;
+    let depths = c.check_call_graph(main, fns.len())?;
 
     Ok(TypedProgram {
         exprs: c.exprs,
         globals: c.globals,
         fns,
         main,
+        depths,
     })
 }
 
@@ -338,6 +384,9 @@ impl Checker {
         Ok(())
     }
 
+    /// One statement.  Only dispatches: each kind has its own small function so
+    /// that the recursive path (`check_stmt` -> `check_if` -> `check_stmts` ->
+    /// `check_stmt`) carries small debug-build frames, once per nesting level.
     fn check_stmt(&mut self, s: &mut Stmt, ret: Option<Ty>) -> CResult<()> {
         match s {
             Stmt::Let {
@@ -351,41 +400,21 @@ impl Checker {
                 // `let x: u8 = x;` sees an outer `x` or is E09 (N7).
                 self.expr(*init, Want::Value(*ty, E02TypeMismatch))?;
                 *slot = self.declare_local(name, *ty, LocalKind::Let, *pos)?;
+                Ok(())
             }
             Stmt::Assign {
                 name,
                 value,
                 var,
                 pos,
-            } => {
-                // Variables only: a function name is E09 here (N7).
-                let Some((v, ty, kind)) = self.lookup_var(name) else {
-                    return Err(err(E09UnknownName, *pos, format!("unknown name `{name}`")));
+            } => self.check_assign(name, *value, var, *pos),
+            Stmt::Return { value } => {
+                match ret {
+                    Some(t) => self.expr(*value, Want::Value(t, E05ReturnType))?,
+                    None => self.expr(*value, Want::VoidReturn)?,
                 };
-                match kind {
-                    VarKind::Const => {
-                        return Err(err(E13AssignConst, *pos, format!("`{name}` is a const")))
-                    }
-                    VarKind::Local(LocalKind::Loop) => {
-                        return Err(err(
-                            E14AssignLoopVar,
-                            *pos,
-                            format!("`{name}` is a `for` variable"),
-                        ))
-                    }
-                    _ => {}
-                }
-                *var = v;
-                self.expr(*value, Want::Value(ty, E02TypeMismatch))?;
+                Ok(())
             }
-            Stmt::Return { value, .. } => match ret {
-                Some(t) => {
-                    self.expr(*value, Want::Value(t, E05ReturnType))?;
-                }
-                None => {
-                    self.expr(*value, Want::VoidReturn)?;
-                }
-            },
             Stmt::For {
                 name,
                 ty,
@@ -394,57 +423,110 @@ impl Checker {
                 slot,
                 body,
                 pos,
-            } => {
-                // N8: a `bool` loop variable is the only violation; the bounds
-                // are not looked at.
-                if *ty == Ty::Bool {
-                    return Err(err(E19ForVarType, *pos, "a `for` variable cannot be bool"));
-                }
-                // Bounds are typed T (literals by N1) in the *outer* scope, so
-                // the loop variable is not visible in them.
-                for b in [*lo, *hi] {
-                    self.expr(b, Want::Value(*ty, E02TypeMismatch))?;
-                    if !self.is_constant(b) {
-                        return Err(err(
-                            E18ForBoundNonconst,
-                            self.exprs[b as usize].pos,
-                            "a `for` bound must be a constant expression",
-                        ));
-                    }
-                }
-                // The loop variable lives in the top scope of its own body
-                // block, together with the body's top-level `let`s (N7).
-                self.scopes.push(HashMap::new());
-                let r = self
-                    .declare_local(name, *ty, LocalKind::Loop, *pos)
-                    .and_then(|sl| {
-                        *slot = sl;
-                        self.check_stmts(body, ret)
-                    });
-                self.scopes.pop();
-                r?;
-            }
+            } => self.check_for(name, *ty, [*lo, *hi], slot, body, *pos, ret),
             Stmt::If {
                 cond,
                 then_block,
                 else_block,
-                ..
-            } => {
-                self.expr(*cond, Want::Value(Ty::Bool, E04ConditionNotBool))?;
-                self.scopes.push(HashMap::new());
-                let r = self.check_stmts(then_block, ret);
-                self.scopes.pop();
-                r?;
-                if let Some(eb) = else_block {
-                    self.scopes.push(HashMap::new());
-                    let r = self.check_stmts(eb, ret);
-                    self.scopes.pop();
-                    r?;
-                }
+            } => self.check_if(*cond, then_block, else_block.as_deref_mut(), ret),
+            Stmt::Expr { value } => self.check_expr_stmt(*value),
+        }
+    }
+
+    fn check_assign(&mut self, name: &str, value: ExprId, var: &mut Var, pos: u32) -> CResult<()> {
+        // Variables only: a function name is E09 here (N7).
+        let Some((v, ty, kind)) = self.lookup_var(name) else {
+            return Err(err(E09UnknownName, pos, format!("unknown name `{name}`")));
+        };
+        match kind {
+            VarKind::Const => return Err(err(E13AssignConst, pos, format!("`{name}` is a const"))),
+            VarKind::Local(LocalKind::Loop) => {
+                return Err(err(
+                    E14AssignLoopVar,
+                    pos,
+                    format!("`{name}` is a `for` variable"),
+                ))
             }
-            Stmt::Expr { value, .. } => {
-                self.expr(*value, Want::Statement)?;
+            _ => {}
+        }
+        *var = v;
+        self.expr(value, Want::Value(ty, E02TypeMismatch))?;
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn check_for(
+        &mut self,
+        name: &str,
+        ty: Ty,
+        bounds: [ExprId; 2],
+        slot: &mut u32,
+        body: &mut [Stmt],
+        pos: u32,
+        ret: Option<Ty>,
+    ) -> CResult<()> {
+        // N8: a `bool` loop variable is the only violation; the bounds are not
+        // looked at.
+        if ty == Ty::Bool {
+            return Err(err(E19ForVarType, pos, "a `for` variable cannot be bool"));
+        }
+        // Bounds are typed T (literals by N1) in the *outer* scope, so the loop
+        // variable is not visible in them.
+        for b in bounds {
+            self.expr(b, Want::Value(ty, E02TypeMismatch))?;
+            if !self.is_constant(b) {
+                return Err(err(
+                    E18ForBoundNonconst,
+                    self.exprs[b as usize].pos,
+                    "a `for` bound must be a constant expression",
+                ));
             }
+        }
+        // The loop variable lives in the top scope of its own body block,
+        // together with the body's top-level `let`s (N7).
+        self.scopes.push(HashMap::new());
+        let r = self
+            .declare_local(name, ty, LocalKind::Loop, pos)
+            .and_then(|sl| {
+                *slot = sl;
+                self.check_stmts(body, ret)
+            });
+        self.scopes.pop();
+        r
+    }
+
+    fn check_if(
+        &mut self,
+        cond: ExprId,
+        then_block: &mut [Stmt],
+        else_block: Option<&mut [Stmt]>,
+        ret: Option<Ty>,
+    ) -> CResult<()> {
+        self.expr(cond, Want::Value(Ty::Bool, E04ConditionNotBool))?;
+        self.scopes.push(HashMap::new());
+        let r = self.check_stmts(then_block, ret);
+        self.scopes.pop();
+        r?;
+        if let Some(eb) = else_block {
+            self.scopes.push(HashMap::new());
+            let r = self.check_stmts(eb, ret);
+            self.scopes.pop();
+            r?;
+        }
+        Ok(())
+    }
+
+    fn check_expr_stmt(&mut self, value: ExprId) -> CResult<()> {
+        let t = self.expr(value, Want::Statement)?;
+        // NIB00 0.2.3: a void call is only a statement when written as one.
+        // `(g());` parenthesises it into a value position.
+        let e = &self.exprs[value as usize];
+        if t.is_none() && e.parens {
+            return Err(err(
+                E23VoidValue,
+                e.pos,
+                "a parenthesised void call is not a statement",
+            ));
         }
         Ok(())
     }
@@ -499,7 +581,86 @@ impl Checker {
 
     /// Type expression `id` in a position that wants `want`.  Returns the type,
     /// or `None` for a void call (only possible under `Want::Statement`).
+    ///
+    /// ## An explicit work stack, not recursion
+    ///
+    /// The walk is a post-order traversal driven by a `Vec<Work>` of jobs and a
+    /// `Vec<Res>` of results, so the host stack cost of typing does not grow
+    /// with the nesting of the expression (a debug build overflowed a 2 MiB
+    /// stack on a worst-case nest when this was recursive).  Every non-literal
+    /// child's `Want` is fixed by its parent alone (`!` wants a bool, an
+    /// argument wants its parameter type, an operator operand wants "any"), and
+    /// literal-only operands are deferred to [`Checker::combine`], which is
+    /// where N1's sibling rule needs both sides.  So a node needs nothing from
+    /// its siblings until its own finishing job runs.
+    ///
+    /// Jobs are pushed in reverse so they pop in execution order; results are
+    /// pushed as children finish and popped by the parent's finishing job.
     fn expr(&mut self, id: ExprId, want: Want) -> CResult<Option<Ty>> {
+        let mut work: Vec<Work> = vec![Work::Eval(id, want)];
+        let mut results: Vec<Res> = Vec::new();
+        while let Some(job) = work.pop() {
+            match job {
+                Work::Eval(id, want) => self.eval_node(id, want, &mut work, &mut results)?,
+                // An operator operand: a literal-only one waits for its sibling.
+                Work::Operand(id) => {
+                    if self.exprs[id as usize].lit {
+                        results.push(Res::Lit(id));
+                    } else {
+                        work.push(Work::Eval(id, Want::Any));
+                    }
+                }
+                Work::Combine(nid) => {
+                    let right = pop_side(&mut results);
+                    let left = pop_side(&mut results);
+                    let op = match self.exprs[nid as usize].kind {
+                        ExprKind::Bin(op, _, _) => op,
+                        _ => unreachable!("Combine is only scheduled for binary nodes"),
+                    };
+                    let t = self.combine(nid, op, left, right)?;
+                    self.exprs[nid as usize].ty = Some(t);
+                    results.push(Res::Ty(t));
+                }
+                // The root of a binary chain: its type is already on the
+                // results stack; apply what the position wants of it.
+                Work::BinFinish(id, want) => {
+                    let t = pop_side_ty(&mut results);
+                    self.finish(id, Some(t), want, &mut results)?;
+                }
+                Work::NotFinish(id, want) => {
+                    results.pop(); // the operand was checked to be a bool
+                    self.finish(id, Some(Ty::Bool), want, &mut results)?;
+                }
+                Work::BitNotFinish(id, want) => {
+                    let t = pop_side_ty(&mut results);
+                    if !matches!(t, Ty::U4 | Ty::U8) {
+                        let pos = self.exprs[id as usize].pos;
+                        return Err(err(E03OperatorType, pos, "`~` needs a u4 or u8 operand"));
+                    }
+                    self.finish(id, Some(t), want, &mut results)?;
+                }
+                Work::CallFinish(id, want) => {
+                    let (fi, ret) = self.finish_call(id, &mut results);
+                    self.edges[self.cur_fn].insert(fi);
+                    self.finish(id, ret, want, &mut results)?;
+                }
+            }
+        }
+        Ok(match results.pop() {
+            Some(Res::Ty(t)) => Some(t),
+            _ => None,
+        })
+    }
+
+    /// Start typing one node: finish it at once if it is a leaf, otherwise
+    /// schedule its children and its finishing job.
+    fn eval_node(
+        &mut self,
+        id: ExprId,
+        want: Want,
+        work: &mut Vec<Work>,
+        results: &mut Vec<Res>,
+    ) -> CResult<()> {
         let pos = self.exprs[id as usize].pos;
 
         // A literal-only subexpression: N1 steps 1 to 3.
@@ -519,69 +680,17 @@ impl Checker {
                 Want::Any | Want::Statement => Ty::U8,
             };
             self.type_mls(id, t)?;
-            return Ok(Some(t));
+            results.push(Res::Ty(t));
+            return Ok(());
         }
 
-        let ty = self.expr_nonlit(id)?;
-        self.exprs[id as usize].ty = ty;
-
-        match (want, ty) {
-            (Want::Statement, _) => Ok(ty),
-            // N1: a void call is E23 in every value position.
-            (_, None) => Err(err(E23VoidValue, pos, "a void call has no value")),
-            (Want::Value(t, eid), Some(x)) => {
-                if x == t {
-                    Ok(ty)
-                } else {
-                    Err(err(
-                        eid,
-                        pos,
-                        format!("expected {}, found {}", t.name(), x.name()),
-                    ))
-                }
-            }
-            (Want::VoidReturn, Some(_)) => {
-                Err(err(E05ReturnType, pos, "a void function returns no value"))
-            }
-            (Want::Any, Some(_)) => Ok(ty),
-        }
-    }
-
-    /// Type an operand that must have a value of any type.  `Want::Any`
-    /// already refuses a void call (E23), so the `None` case cannot happen;
-    /// it is mapped to the same refusal rather than to a panic.
-    fn value(&mut self, id: ExprId) -> CResult<Ty> {
-        let pos = self.exprs[id as usize].pos;
-        self.expr(id, Want::Any)?
-            .ok_or_else(|| err(E23VoidValue, pos, "a void call has no value"))
-    }
-
-    /// A node that is not literal-only.
-    fn expr_nonlit(&mut self, id: ExprId) -> CResult<Option<Ty>> {
-        let pos = self.exprs[id as usize].pos;
-        // Pull out what we need so the arena can be mutated below.
-        enum Shape {
-            Constant(Ty),
-            Name(String),
-            Call,
-            Not(ExprId),
-            BitNot(ExprId),
-            Bin,
-        }
-        let shape = match &self.exprs[id as usize].kind {
+        match &self.exprs[id as usize].kind {
+            ExprKind::Bool(_) => self.finish(id, Some(Ty::Bool), want, results),
             // Integer literals are always literal-only and never get here; the
             // arm exists so the match is exhaustive and answers sensibly.
-            ExprKind::Bool(_) => Shape::Constant(Ty::Bool),
-            ExprKind::Int(_) => Shape::Constant(Ty::U8),
-            ExprKind::Name { name, .. } => Shape::Name(name.clone()),
-            ExprKind::Call { .. } => Shape::Call,
-            ExprKind::Not(x) => Shape::Not(*x),
-            ExprKind::BitNot(x) => Shape::BitNot(*x),
-            ExprKind::Bin(..) => Shape::Bin,
-        };
-        match shape {
-            Shape::Constant(t) => Ok(Some(t)),
-            Shape::Name(name) => {
+            ExprKind::Int(_) => self.finish(id, Some(Ty::U8), want, results),
+            ExprKind::Name { name, .. } => {
+                let name = name.clone();
                 let Some((v, ty, kind)) = self.lookup_var(&name) else {
                     return Err(err(E09UnknownName, pos, format!("unknown name `{name}`")));
                 };
@@ -600,34 +709,105 @@ impl Checker {
                 if let ExprKind::Name { var, .. } = &mut self.exprs[id as usize].kind {
                     *var = v;
                 }
-                Ok(Some(ty))
+                self.finish(id, Some(ty), want, results)
             }
-            Shape::Call => self.call_expr(id),
+            ExprKind::Call { .. } => {
+                let args = self.start_call(id)?;
+                work.push(Work::CallFinish(id, want));
+                // Arguments are typed in order; each must be exactly the
+                // parameter type (E08).  Pushed last-first so the first pops first.
+                for (a, p) in args.into_iter().rev() {
+                    work.push(Work::Eval(a, Want::Value(p, E08ArgType)));
+                }
+                Ok(())
+            }
             // `!` takes a bool.  The operand is checked as "a bool value, else
             // E03", which also makes `!5` and `!x` (x a number) E03 (N5).
-            Shape::Not(x) => {
-                self.expr(x, Want::Value(Ty::Bool, E03OperatorType))?;
-                Ok(Some(Ty::Bool))
+            ExprKind::Not(x) => {
+                let x = *x;
+                work.push(Work::NotFinish(id, want));
+                work.push(Work::Eval(x, Want::Value(Ty::Bool, E03OperatorType)));
+                Ok(())
             }
             // A non-literal `~e` has a non-literal operand.
-            Shape::BitNot(x) => {
-                let t = self.expr(x, Want::Any)?;
-                match t {
-                    Some(t @ (Ty::U4 | Ty::U8)) => Ok(Some(t)),
-                    _ => Err(err(E03OperatorType, pos, "`~` needs a u4 or u8 operand")),
-                }
+            ExprKind::BitNot(x) => {
+                let x = *x;
+                work.push(Work::BitNotFinish(id, want));
+                work.push(Work::Eval(x, Want::Any));
+                Ok(())
             }
-            Shape::Bin => self.bin_chain(id),
+            ExprKind::Bin(..) => {
+                // Follow the left spine with a loop; a literal-only left child
+                // ends it (it is an MLS and becomes a deferred operand).
+                let mut spine: Vec<(ExprId, ExprId)> = Vec::new(); // (node, right)
+                let mut cur = id;
+                loop {
+                    let n = &self.exprs[cur as usize];
+                    match n.kind {
+                        ExprKind::Bin(_, l, r) if !n.lit => {
+                            spine.push((cur, r));
+                            cur = l;
+                        }
+                        _ => break,
+                    }
+                }
+                // Execution order: leaf, then for each node bottom-up its right
+                // operand and its combine, then the root's finish.
+                work.push(Work::BinFinish(id, want));
+                for &(nid, r) in &spine {
+                    work.push(Work::Combine(nid));
+                    work.push(Work::Operand(r));
+                }
+                work.push(Work::Operand(cur));
+                Ok(())
+            }
         }
     }
 
-    fn call_expr(&mut self, id: ExprId) -> CResult<Option<Ty>> {
+    /// Apply what a position wants to a node whose own type is `ty`, record the
+    /// type, and push the result.  This is the tail of N1's id precedence: a
+    /// void call is E23 in every value position, and a wrong type is refused
+    /// with the id the position gives.
+    fn finish(
+        &mut self,
+        id: ExprId,
+        ty: Option<Ty>,
+        want: Want,
+        results: &mut Vec<Res>,
+    ) -> CResult<()> {
+        let pos = self.exprs[id as usize].pos;
+        self.exprs[id as usize].ty = ty;
+        match (want, ty) {
+            (Want::Statement, None) => results.push(Res::Void),
+            (_, None) => return Err(err(E23VoidValue, pos, "a void call has no value")),
+            (Want::Value(t, eid), Some(x)) => {
+                if x != t {
+                    return Err(err(
+                        eid,
+                        pos,
+                        format!("expected {}, found {}", t.name(), x.name()),
+                    ));
+                }
+                results.push(Res::Ty(x));
+            }
+            (Want::VoidReturn, Some(_)) => {
+                return Err(err(E05ReturnType, pos, "a void function returns no value"));
+            }
+            (Want::Any | Want::Statement, Some(x)) => results.push(Res::Ty(x)),
+        }
+        Ok(())
+    }
+
+    /// The checks of a call that come before its arguments are typed.  Returns
+    /// each argument with its parameter type.
+    fn start_call(&mut self, id: ExprId) -> CResult<Vec<(ExprId, Ty)>> {
         let pos = self.exprs[id as usize].pos;
         let (name, args) = match &self.exprs[id as usize].kind {
             ExprKind::Call { name, args, .. } => (name.clone(), args.clone()),
-            _ => unreachable!("call_expr is only called on calls"),
+            _ => unreachable!("start_call is only called on calls"),
         };
-        // N9: a call is never constant.
+        // N9: a call is never constant, whatever it calls (even `main()` or a
+        // function that does not exist): E24 in every initialiser.
         if self.init_of.is_some() {
             return Err(err(
                 E24NonconstInit,
@@ -648,7 +828,7 @@ impl Checker {
         if name == "main" {
             return Err(err(E22CallMain, pos, "`main` cannot be called"));
         }
-        let (params, ret) = (self.sigs[fi].params.clone(), self.sigs[fi].ret);
+        let params = &self.sigs[fi].params;
         if args.len() != params.len() {
             return Err(err(
                 E07Arity,
@@ -660,61 +840,21 @@ impl Checker {
                 ),
             ));
         }
-        // Arguments are typed in order; each must be exactly the parameter type
-        // (E08), and a void call as an argument is E23 (checked inside `expr`).
-        for (a, p) in args.iter().zip(params.iter()) {
-            self.expr(*a, Want::Value(*p, E08ArgType))?;
-        }
-        self.edges[self.cur_fn].insert(fi);
         if let ExprKind::Call { callee, .. } = &mut self.exprs[id as usize].kind {
             *callee = fi as u32;
         }
-        Ok(ret)
+        Ok(args.into_iter().zip(params.iter().copied()).collect())
     }
 
-    /// Type a chain of binary operators without recursing down its left spine.
-    ///
-    /// `a + b + c + d` is `(((a + b) + c) + d)`.  We walk down the left edge
-    /// collecting the nodes, type the leftmost operand, then combine upwards.
-    /// A literal-only left child ends the walk (it is an MLS and becomes a
-    /// [`Side::Lit`]).
-    fn bin_chain(&mut self, top: ExprId) -> CResult<Option<Ty>> {
-        let mut spine: Vec<ExprId> = Vec::new();
-        let mut cur = top;
-        loop {
-            let n = &self.exprs[cur as usize];
-            match n.kind {
-                ExprKind::Bin(_, l, _) if !n.lit => {
-                    spine.push(cur);
-                    cur = l;
-                }
-                _ => break,
-            }
-        }
-        let mut left = if self.exprs[cur as usize].lit {
-            Side::Lit(cur)
-        } else {
-            // `Want::Any` rejects a void call here (E23): `g() + 1` is E23 and
-            // the literal is not reported (N1).
-            Side::Typed(self.value(cur)?)
+    /// After a call's arguments: discard their results and report the callee
+    /// and its return type.
+    fn finish_call(&mut self, id: ExprId, results: &mut Vec<Res>) -> (usize, Option<Ty>) {
+        let (fi, nargs) = match &self.exprs[id as usize].kind {
+            ExprKind::Call { callee, args, .. } => (*callee as usize, args.len()),
+            _ => unreachable!("CallFinish is only scheduled for calls"),
         };
-        let mut result = None;
-        for &nid in spine.iter().rev() {
-            let (op, r) = match self.exprs[nid as usize].kind {
-                ExprKind::Bin(op, _, r) => (op, r),
-                _ => unreachable!("the spine holds only binary nodes"),
-            };
-            let right = if self.exprs[r as usize].lit {
-                Side::Lit(r)
-            } else {
-                Side::Typed(self.value(r)?)
-            };
-            let t = self.combine(nid, op, left, right)?;
-            self.exprs[nid as usize].ty = Some(t);
-            left = Side::Typed(t);
-            result = Some(t);
-        }
-        Ok(result)
+        results.truncate(results.len() - nargs);
+        (fi, self.sigs[fi].ret)
     }
 
     /// Decide the type of `op` applied to two sides, applying the id precedence
@@ -847,7 +987,7 @@ impl Checker {
     // Call graph (N10)
     // =====================================================================
 
-    fn check_call_graph(&self, main: usize, n: usize) -> CResult<()> {
+    fn check_call_graph(&self, main: usize, n: usize) -> CResult<Vec<usize>> {
         // Iterative depth-first search with three colours.  `order` collects
         // functions in post-order (callees before callers).
         let adj: Vec<Vec<usize>> = self
@@ -897,7 +1037,7 @@ impl Checker {
                 format!("call depth {} exceeds 2", longest[main]),
             ));
         }
-        Ok(())
+        Ok(longest)
     }
 }
 

@@ -327,88 +327,107 @@ impl<'s> Parser<'s> {
         Ok(stmts)
     }
 
+    /// One statement.  This function only dispatches: each statement kind has
+    /// its own small function, because in a debug build every local of every
+    /// match arm gets its own stack slot, and `stmt` sits on the recursive path
+    /// (`stmt` -> `if_stmt` -> `block` -> `stmt`), where a big frame is paid for
+    /// once per nesting level.
     fn stmt(&mut self) -> PResult<Stmt> {
-        let pos = self.here() as u32;
         match self.peek() {
-            Some(Tk::Let) => {
-                self.pos += 1;
-                let name = self.name()?;
-                self.expect(Tk::Colon, "`:`")?;
-                let ty = self.ty()?;
-                self.expect(Tk::Assign, "`=`")?;
-                let init = self.expression()?;
-                self.expect(Tk::Semi, "`;`")?;
-                Ok(Stmt::Let {
-                    name,
-                    ty,
-                    init,
-                    slot: 0,
-                    pos,
-                })
-            }
-            Some(Tk::Return) => {
-                self.pos += 1;
-                let value = self.expression()?;
-                self.expect(Tk::Semi, "`;`")?;
-                Ok(Stmt::Return { value })
-            }
-            Some(Tk::For) => {
-                self.pos += 1;
-                let name = self.name()?;
-                self.expect(Tk::Colon, "`:`")?;
-                let ty = self.ty()?;
-                self.expect(Tk::In, "`in`")?;
-                let lo = self.expression()?;
-                self.expect(Tk::DotDot, "`..`")?;
-                let hi = self.expression()?;
-                let body = self.block()?;
-                Ok(Stmt::For {
-                    name,
-                    ty,
-                    lo,
-                    hi,
-                    slot: 0,
-                    body,
-                    pos,
-                })
-            }
-            Some(Tk::If) => {
-                self.pos += 1;
-                let cond = self.expression()?;
-                let then_block = self.block()?;
-                // The grammar has `else` followed by a block only: `else if`
-                // fails in `block()` with E26, as the spec requires.
-                let else_block = if self.eat(Tk::Else) {
-                    Some(self.block()?)
-                } else {
-                    None
-                };
-                Ok(Stmt::If {
-                    cond,
-                    then_block,
-                    else_block,
-                })
-            }
+            Some(Tk::Let) => self.let_stmt(),
+            Some(Tk::Return) => self.return_stmt(),
+            Some(Tk::For) => self.for_stmt(),
+            Some(Tk::If) => self.if_stmt(),
             // `NAME = expr ;` versus an expression statement that starts with a
             // name: one token of lookahead decides (`=` is not `==`).
-            Some(Tk::Name) if self.peek_at(1) == Some(Tk::Assign) => {
-                let name = self.name()?;
-                self.pos += 1; // `=`
-                let value = self.expression()?;
-                self.expect(Tk::Semi, "`;`")?;
-                Ok(Stmt::Assign {
-                    name,
-                    value,
-                    var: Var::Unresolved,
-                    pos,
-                })
-            }
-            _ => {
-                let value = self.expression()?;
-                self.expect(Tk::Semi, "`;`")?;
-                Ok(Stmt::Expr { value })
-            }
+            Some(Tk::Name) if self.peek_at(1) == Some(Tk::Assign) => self.assign_stmt(),
+            _ => self.expr_stmt(),
         }
+    }
+
+    fn let_stmt(&mut self) -> PResult<Stmt> {
+        let pos = self.here() as u32;
+        self.pos += 1;
+        let name = self.name()?;
+        self.expect(Tk::Colon, "`:`")?;
+        let ty = self.ty()?;
+        self.expect(Tk::Assign, "`=`")?;
+        let init = self.expression()?;
+        self.expect(Tk::Semi, "`;`")?;
+        Ok(Stmt::Let {
+            name,
+            ty,
+            init,
+            slot: 0,
+            pos,
+        })
+    }
+
+    fn return_stmt(&mut self) -> PResult<Stmt> {
+        self.pos += 1;
+        let value = self.expression()?;
+        self.expect(Tk::Semi, "`;`")?;
+        Ok(Stmt::Return { value })
+    }
+
+    fn for_stmt(&mut self) -> PResult<Stmt> {
+        let pos = self.here() as u32;
+        self.pos += 1;
+        let name = self.name()?;
+        self.expect(Tk::Colon, "`:`")?;
+        let ty = self.ty()?;
+        self.expect(Tk::In, "`in`")?;
+        let lo = self.expression()?;
+        self.expect(Tk::DotDot, "`..`")?;
+        let hi = self.expression()?;
+        let body = self.block()?;
+        Ok(Stmt::For {
+            name,
+            ty,
+            lo,
+            hi,
+            slot: 0,
+            body,
+            pos,
+        })
+    }
+
+    fn if_stmt(&mut self) -> PResult<Stmt> {
+        self.pos += 1;
+        let cond = self.expression()?;
+        let then_block = self.block()?;
+        // The grammar has `else` followed by a block only: `else if` fails in
+        // `block()` with E26, as the spec requires.
+        let else_block = if self.eat(Tk::Else) {
+            Some(self.block()?)
+        } else {
+            None
+        };
+        Ok(Stmt::If {
+            cond,
+            then_block,
+            else_block,
+        })
+    }
+
+    fn assign_stmt(&mut self) -> PResult<Stmt> {
+        let pos = self.here() as u32;
+        let name = self.name()?;
+        self.pos += 1; // `=`
+        let value = self.expression()?;
+        self.expect(Tk::Semi, "`;`")?;
+        Ok(Stmt::Assign {
+            name,
+            value,
+            var: Var::Unresolved,
+            pos,
+        })
+    }
+
+    fn expr_stmt(&mut self) -> PResult<Stmt> {
+        let value = self.expression()?;
+        self.expect(Tk::Semi, "`;`")?;
+        Ok(Stmt::Expr { value })
     }
 
     // ---- expressions ---------------------------------------------------
@@ -428,23 +447,29 @@ impl<'s> Parser<'s> {
     /// per-expression operator count (N16: "operators in one expression").
     fn expression(&mut self) -> PResult<ExprId> {
         self.ops = 0;
-        self.binary(1)
+        self.binary()
     }
 
     /// An expression nested inside parentheses or an argument list: it shares
     /// the enclosing expression's operator count.
     fn nested_expression(&mut self) -> PResult<ExprId> {
-        self.binary(1)
+        self.binary()
     }
 
-    /// Precedence climbing.  `min` is the lowest level this call may consume.
-    /// A chain `a + b + c + ...` is consumed by the `loop`, not by recursion.
-    fn binary(&mut self, min: u8) -> PResult<ExprId> {
-        let mut lhs = self.unary()?;
+    /// Parse a chain of binary operators with an operator-precedence loop.
+    ///
+    /// This does not recurse for the right operand of an operator.  Recursion
+    /// would cost one stack frame per precedence level for every nesting level
+    /// (a worst case of `a || b && c == d < e + f << g & (` repeated), which in
+    /// a debug build overflowed a 2 MiB stack inside the documented limits.
+    /// Instead, operands and pending operators live in two small vectors, and an
+    /// operator is reduced as soon as a later operator of the same or lower level
+    /// arrives (all levels are left-associative, N6).  The only recursion left
+    /// is through `unary`/`primary`, once per syntactic nesting level.
+    fn binary(&mut self) -> PResult<ExprId> {
+        let mut operands: Vec<ExprId> = vec![self.unary()?];
+        let mut pending: Vec<(BinOp, u8)> = Vec::new();
         while let Some((op, level)) = self.peek().and_then(binary_op) {
-            if level < min {
-                break;
-            }
             self.ops += 1;
             if self.ops > MAX_OPERATORS_PER_EXPR {
                 return Err(Refusal::new(
@@ -454,15 +479,32 @@ impl<'s> Parser<'s> {
                 ));
             }
             self.pos += 1;
-            // Left associativity: the right operand binds strictly tighter.
-            let rhs = self.binary(level + 1)?;
-            let lit = op.is_literal_operator()
-                && self.exprs[lhs as usize].lit
-                && self.exprs[rhs as usize].lit;
-            let pos = self.exprs[lhs as usize].pos;
-            lhs = self.mk(ExprKind::Bin(op, lhs, rhs), lit, pos);
+            // Left associativity: an earlier operator of the same or a higher
+            // level binds first, so reduce it before pushing this one.
+            while pending.last().is_some_and(|&(_, top)| top >= level) {
+                self.reduce(&mut operands, &mut pending);
+            }
+            pending.push((op, level));
+            operands.push(self.unary()?);
         }
-        Ok(lhs)
+        while !pending.is_empty() {
+            self.reduce(&mut operands, &mut pending);
+        }
+        Ok(operands[0])
+    }
+
+    /// Pop one operator and its two operands and push the combined node.
+    fn reduce(&mut self, operands: &mut Vec<ExprId>, pending: &mut Vec<(BinOp, u8)>) {
+        let (op, _) = pending
+            .pop()
+            .expect("reduce is called with a pending operator");
+        let rhs = operands.pop().expect("an operator has a right operand");
+        let lhs = operands.pop().expect("an operator has a left operand");
+        let lit = op.is_literal_operator()
+            && self.exprs[lhs as usize].lit
+            && self.exprs[rhs as usize].lit;
+        let pos = self.exprs[lhs as usize].pos;
+        operands.push(self.mk(ExprKind::Bin(op, lhs, rhs), lit, pos));
     }
 
     fn unary(&mut self) -> PResult<ExprId> {

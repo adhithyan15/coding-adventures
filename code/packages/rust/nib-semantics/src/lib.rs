@@ -97,17 +97,19 @@ pub fn check(source: &str) -> Result<TypedProgram, Refusal> {
 /// Check arbitrary bytes.  Source must be valid UTF-8 (N15); anything else is
 /// `nib.E26-syntax`.
 pub fn check_bytes(source: &[u8]) -> Result<TypedProgram, Refusal> {
+    // Size first: never scan an over-large input just to find out it is bad.
+    if source.len() > MAX_SOURCE_BYTES {
+        return Err(Refusal::no_pos(
+            RefusalId::E27Limit,
+            format!("source larger than {MAX_SOURCE_BYTES} bytes"),
+        ));
+    }
     match std::str::from_utf8(source) {
         Ok(s) => check(s),
-        Err(e) => {
-            if source.len() > MAX_SOURCE_BYTES {
-                return Err(Refusal::no_pos(RefusalId::E27Limit, "source too large"));
-            }
-            Err(Refusal::new(
-                RefusalId::E26Syntax,
-                "source is not valid UTF-8",
-                e.valid_up_to(),
-            ))
-        }
+        Err(e) => Err(Refusal::new(
+            RefusalId::E26Syntax,
+            "source is not valid UTF-8",
+            e.valid_up_to(),
+        )),
     }
 }
