@@ -1,0 +1,26 @@
+{
+  "schema": "hnl-verilog-votes 1",
+  "name": "tz_r1",
+  "role": "time zero: tied-off asynchronous pins, no poke (spec 2.3)",
+  "hnlf_sha256": "7633c85a26f8683da2fc0252ee5ade371315ce4a5f31e093bd1a2f6929af9e36",
+  "verilog_header_hnlf_sha256": "7633c85a26f8683da2fc0252ee5ade371315ce4a5f31e093bd1a2f6929af9e36",
+  "verilog_sha256": "7d68759f6965aa51437e0665b7977cabfb37d14843571203a0e6e2ee57daa854",
+  "gold_sha256": "d5e1ad1d8ca3b0ff39c6807108f7269dc2ed88478295406098603bba5cfe9e7b",
+  "testbench_sha256": "493e1f9e6394c720ab82f674a366074dd55ccafac819a3e68a554d2469d1fc2e",
+  "xedge_testbench_sha256": "0258fd138dd04738b68cd3ec778ea26f3e24af1c5a5eb168fc400def1853f9ec",
+  "strict_async": "accepted",
+  "tools": {
+    "yosys": "Yosys 0.33 (git sha1 2584903a060)",
+    "iverilog": "Icarus Verilog version 12.0 (stable) ()",
+    "verilator": "Verilator 5.020 2024-01-01 rev (Debian 5.020-1)",
+    "sky130_liberty_sha256": "ec0e1067a35c8bf20b11e58d1e8ac53326067e4dac84a125cc1b917a3518d0d9"
+  },
+  "votes": {
+    "yosys_equiv": {"outcome": "pass", "detail": "all 2 matched pairs (ports and flop q_eff) proven by induction from a free initial state"},
+    "yosys_structure": {"outcome": "pass", "detail": "1 flops (0 dff, 1 adff, 0 dffsr), no dlatch/aldff/sr, 0 Complex async reset warnings, check -assert clean"},
+    "icarus_sim": {"outcome": "pass", "detail": "6 event-by-event comparisons with hnl_flat::Machine, 0 mismatches"},
+    "verilator_lint": {"outcome": "pass", "detail": "--lint-only -Wall: no warnings(only the documented UNUSEDSIGNAL and SYNCASYNCNET are allowed)"},
+    "verilator_x_initial_edge": {"outcome": "pass", "detail": "no clock, tied pins: default: q=0 (expected 0); --x-initial-edge: q=0 (expected 0); timed testbench: 0 mismatches after the first clock"},
+    "sky130_postmap": {"outcome": "pass", "detail": "mapped netlist equivalent to the gold model; flops: none; escaped-name wires kept by write_verilog: 2"}
+  }
+}
