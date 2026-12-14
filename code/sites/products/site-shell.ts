@@ -193,7 +193,7 @@ export const STATUS_GLYPHS: Readonly<Record<string, string>> = { Live: "●", Re
 
 /** The decorative glyph for a status; the status word beside it carries the meaning. */
 export function statusGlyph(status: string): string {
-  return `<span class="status-glyph" aria-hidden="true">${STATUS_GLYPHS[status] ?? "·"}</span>`;
+  return `<span class="status-glyph" aria-hidden="true">${Object.hasOwn(STATUS_GLYPHS, status) ? STATUS_GLYPHS[status] : "·"}</span>`;
 }
 
 export function html(value: string): string {
