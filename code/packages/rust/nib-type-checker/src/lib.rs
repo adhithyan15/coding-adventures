@@ -113,6 +113,9 @@ impl Checker {
             let Some(name) = first_name(fn_decl) else {
                 continue;
             };
+            // NIB00 N15: a reserved word is no function name, even for a
+            // function nothing calls (a call site is refused separately).
+            self.refuse_reserved_declaration(&name, fn_decl);
             let params = extract_params(fn_decl)
                 .into_iter()
                 .map(|(_, ty)| ty)
@@ -131,6 +134,7 @@ impl Checker {
                 continue;
             };
             let name = first_name(const_decl).unwrap_or_else(|| "<unknown>".to_string());
+            self.refuse_reserved_declaration(&name, const_decl);
             let declared = child_nodes(const_decl)
                 .into_iter()
                 .find(|node| node.rule_name == "type")
@@ -146,6 +150,7 @@ impl Checker {
                 continue;
             };
             let name = first_name(static_decl).unwrap_or_else(|| "<unknown>".to_string());
+            self.refuse_reserved_declaration(&name, static_decl);
             let declared = child_nodes(static_decl)
                 .into_iter()
                 .find(|node| node.rule_name == "type")
@@ -905,6 +910,19 @@ impl Checker {
     /// a program is kept: everything after it is a consequence of checking on
     /// past an invalid program (a `let` that was refused still declares its
     /// variable, so a later use would raise a second, misleading error).
+    /// NIB00 N15: `break continue u4 u8 bcd bool` are reserved in v1, and
+    /// "using any of them as a variable or function name is `nib.E26-syntax`".
+    /// The lexer hands them over as ordinary NAME tokens, so the checker is
+    /// where the rule lives.  Use sites, `let`s, parameters and loop
+    /// variables are checked where they are walked; this covers the three
+    /// top-level declarations (`fn`, `const`, `static`), which are refused
+    /// even when nothing in the program refers to them.
+    fn refuse_reserved_declaration(&mut self, name: &str, decl: &GrammarASTNode) {
+        if is_reserved_name(name) {
+            self.error(format!("{E26}: `{name}` is a reserved word"), decl);
+        }
+    }
+
     fn error(&mut self, message: impl Into<String>, node: &GrammarASTNode) {
         if !self.errors.is_empty() {
             return;
@@ -1685,5 +1703,29 @@ mod tests {
             "const K: u8 = break; fn main() -> u8 { return 0; }",
             "nib.E26-syntax",
         );
+    }
+
+    /// N15 covers *declared* names too, even ones nothing refers to: the
+    /// round-3 review found `fn bool() { }`, `const bcd: u8 = 1;` and
+    /// `static break: u8 = 1;` accepted because the three top-level
+    /// collectors never asked.  Every reserved word in every top-level
+    /// position, plus near-misses that stay legal.
+    #[test]
+    fn reserved_words_are_refused_as_top_level_declaration_names() {
+        let m = "fn main() -> u8 { return 0; }";
+        for word in ["break", "continue", "u4", "u8", "bcd", "bool"] {
+            for decl in [
+                format!("fn {word}() {{ }}"),
+                format!("const {word}: u8 = 1;"),
+                format!("static {word}: u8 = 1;"),
+            ] {
+                assert_refused(&format!("{decl} {m}"), "nib.E26-syntax");
+            }
+        }
+        for word in ["breaker", "u8x", "boolean", "bcd2", "U8"] {
+            assert_accepted(&format!(
+                "fn {word}() {{ }} const {word}_k: u8 = 1; static {word}_s: u8 = 1; {m}"
+            ));
+        }
     }
 }

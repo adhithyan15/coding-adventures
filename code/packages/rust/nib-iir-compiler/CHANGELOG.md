@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Test: `const_folder_still_refuses_calls_on_an_unchecked_ast` keeps the
+  folder's own "calls are not const-expressions" backstop pinned now that the
+  checker refuses calls in initialisers first (E24).
+
 - Fix a silent wrong-value bug in `const`/`static` folding: every literal of an
   initialiser was folded at the DECLARED type, so with `bool` the operands of a
   comparison collapsed to 0/1 before comparing (`const K: bool = 3 == 12;` was

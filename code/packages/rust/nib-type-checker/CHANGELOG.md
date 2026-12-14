@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Round-3 review fix: a reserved word (`break continue u4 u8 bcd bool`) used
+  as the name of a top-level `fn`, `const` or `static` is now
+  `nib.E26-syntax` even when nothing refers to it (N15); `fn bool() { }`,
+  `const bcd: u8 = 1;` and `static break: u8 = 1;` were accepted.
+
 - Review fixes, each pinned by a unit test: a `const`/`static` initialiser is
   checked for constness BEFORE its type (NIB00 N9), in declaration order, so
   any call (`main()`, `nosuch()`, a void or wrong-arity call) and any name that

@@ -2573,6 +2573,28 @@ mod tests {
         );
     }
 
+    /// The folder's own refusal is a backstop for ASTs that reach
+    /// `compile_typed` without the checker (an embedder that skips it, or a
+    /// checker bug).  The checker now refuses first, so this test drives the
+    /// folder directly with an unchecked AST and an empty type table to keep
+    /// the backstop's message pinned.
+    #[test]
+    fn const_folder_still_refuses_calls_on_an_unchecked_ast() {
+        let root = parse_nib(
+            "const N: u8 = f(); fn f() -> u8 { return 1; } fn main() -> u8 { return N; }",
+        )
+        .expect("parses");
+        let typed = TypedAst {
+            root,
+            types: HashMap::new(),
+        };
+        let msg = format!("{:?}", compile_typed(typed, "test").unwrap_err());
+        assert!(
+            msg.contains("calls are not const-expressions"),
+            "expected the folder's backstop refusal; got {msg}"
+        );
+    }
+
     #[test]
     fn static_read_lowers_to_global_load() {
         // LANG-FULL N8: a module-scoped `static` lives in shared global storage,
