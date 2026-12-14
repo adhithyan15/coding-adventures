@@ -265,7 +265,12 @@ class CIGateRegistryTests(unittest.TestCase):
             "          - host: windows\n"
             "            os: windows-latest\n",
         )
-        self.assertEqual(active.count("runs-on:"), 1)
+        # The slice above is only meaningful for the job's REAL strategy, so
+        # require exactly one `strategy:` and one `runs-on` anywhere in the job
+        # (counted on the raw body, with no colon, so `"runs-on":` spellings and
+        # block-scalar decoys that imitate the pinned text are caught too).
+        self.assertEqual(body.count("strategy:"), 1)
+        self.assertEqual(body.count("runs-on"), 1)
         self.assertIn("\n    runs-on: ${{ matrix.os }}\n", active)
         self.assertIn("test_forme_spec_map.py", body)
         self.assertIn("build-products", body)
