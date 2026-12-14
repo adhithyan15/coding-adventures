@@ -1,6 +1,6 @@
 -- Generated from the reviewed language source-input registry.
 -- Reviewed package-data projection; tests check the full registry and digest.
-return { digest = "22871ca6120fd6b5dc1ef7a7454962629993a083ca6578dd797f1e6a0bbc6d6e", data = {
+return { digest = "dd2c0a98dc57cb21256eec1b996cee3690eaf8d94ba4b8e2a8ac984001cac5af", data = {
   ["languages"] = {
     {
       ["case_alias_groups"] = {
@@ -1731,6 +1731,9 @@ return { digest = "22871ca6120fd6b5dc1ef7a7454962629993a083ca6578dd797f1e6a0bbc6
             "data/.capability-security.product.id.json",
             "data/.chief-of-staff.product.id.json",
             "data/.cli-builder.product.id.json",
+            "data/.closurec.product.id.json",
+            "data/.compression.product.id.json",
+            "data/.crypto-primitives.product.id.json",
             "data/.dartmouth-basic.product.id.json",
             "data/.database.product.id.json",
             "data/.documents.product.id.json",
@@ -1744,6 +1747,7 @@ return { digest = "22871ca6120fd6b5dc1ef7a7454962629993a083ca6578dd797f1e6a0bbc6
             "data/.lang-vm.product.id.json",
             "data/.lattice.product.id.json",
             "data/.mccarthy-lisp.product.id.json",
+            "data/.mermaid.product.id.json",
             "data/.mosaic.product.id.json",
             "data/.neural.product.id.json",
             "data/.nib.product.id.json",
@@ -1752,6 +1756,7 @@ return { digest = "22871ca6120fd6b5dc1ef7a7454962629993a083ca6578dd797f1e6a0bbc6
             "data/.proof-kernel.product.id.json",
             "data/.semantic-ir.product.id.json",
             "data/.spice.product.id.json",
+            "data/.tls-x509.product.id.json",
             "data/.trestle.product.id.json",
             "data/.twig.product.id.json",
             "data/.venture.product.id.json",
@@ -1767,6 +1772,9 @@ return { digest = "22871ca6120fd6b5dc1ef7a7454962629993a083ca6578dd797f1e6a0bbc6
             "data/capability-security.product",
             "data/chief-of-staff.product",
             "data/cli-builder.product",
+            "data/closurec.product",
+            "data/compression.product",
+            "data/crypto-primitives.product",
             "data/dartmouth-basic.product",
             "data/database.product",
             "data/documents.product",
@@ -1780,6 +1788,7 @@ return { digest = "22871ca6120fd6b5dc1ef7a7454962629993a083ca6578dd797f1e6a0bbc6
             "data/lang-vm.product",
             "data/lattice.product",
             "data/mccarthy-lisp.product",
+            "data/mermaid.product",
             "data/mosaic.product",
             "data/neural.product",
             "data/nib.product",
@@ -1792,6 +1801,7 @@ return { digest = "22871ca6120fd6b5dc1ef7a7454962629993a083ca6578dd797f1e6a0bbc6
             "data/proof-kernel.product",
             "data/semantic-ir.product",
             "data/spice.product",
+            "data/tls-x509.product",
             "data/trestle.product",
             "data/twig.product",
             "data/venture.product",

@@ -14,7 +14,7 @@
       "packages": [],
       "dependency_edges": [],
       "orphan_package_root_snapshot": {
-        "registry_sha256": "22871ca6120fd6b5dc1ef7a7454962629993a083ca6578dd797f1e6a0bbc6d6e",
+        "registry_sha256": "dd2c0a98dc57cb21256eec1b996cee3690eaf8d94ba4b8e2a8ac984001cac5af",
         "roots": [
           {"path": "code/packages/python/covered", "language": "python", "kind": "package", "source_evidence": "code/packages/python/covered/demo.py"},
           {"path": "code/packages/python/pending", "language": "python", "kind": "package", "source_evidence": "code/packages/python/pending/demo.py"},

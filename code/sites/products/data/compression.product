@@ -1,0 +1,133 @@
+{
+  "slug": "compression",
+  "name": "Compression",
+  "line": "Systems & Data",
+  "status": "Ready",
+  "evidence": [
+    {
+      "badge": "Conformance",
+      "path": "code/packages/python/zip/tests/test_portable_conformance.py",
+      "note": "the Python ZIP package's raw DEFLATE output is decoded by CPython's zlib, and zlib output is decoded by the package; this was run for this page on a 27,811-byte file"
+    },
+    {
+      "badge": "Conformance",
+      "path": "code/packages/rust/deflate/src/lib.rs",
+      "note": "the Rust deflate crate's raw and zlib-wrapped output was decoded by CPython's zlib, and zlib output was decoded by the crate, on the same file; this was run for this page"
+    },
+    {
+      "badge": "Tested",
+      "path": "code/packages/rust/deflate",
+      "note": "30 unit tests pass for the Rust deflate crate (cargo test --offline -p deflate, run for this page)"
+    },
+    {
+      "badge": "Cross-language",
+      "path": "code/specs/CMP05-deflate.md",
+      "note": "packages for LZ77, LZ78, LZSS, LZW, Huffman, DEFLATE and ZIP exist in all 17 language directories that have compression code; Brotli in 12 and Zstandard in 17 (counted from directory names under code/packages for this page)"
+    },
+    {
+      "badge": "Cross-language",
+      "path": "code/packages/python/zstd/tests/test_zstd.py",
+      "note": "an interop test against the real zstd command-line tool exists, and is skipped when zstd is not installed; zstd was not installed where this page was checked, so it was not run"
+    }
+  ],
+  "pitch": "The classic compression algorithms written from scratch, from LZ77 and Huffman up to DEFLATE and ZIP, with the DEFLATE and ZIP lanes checked against the zlib that ships with Python.",
+  "why": "Compression is the clearest place to learn how a general-purpose format is assembled from simple parts: find repeated strings, then give frequent symbols short codes. Each stage is a small package with its own spec, so a reader can follow LZ77 to LZSS to DEFLATE to ZIP without a black box. Writing the formats from scratch also exposes how easily a codec can agree with itself and disagree with everyone else: the Zstandard work found three wire-format bugs that round-trip tests could not see, and only the real zstd tool did.",
+  "how": [
+    "CMP00 to CMP03 cover the dictionary methods in order: LZ77 sliding-window back-references, LZ78 explicit dictionary, LZSS (LZ77 with flag bits) and LZW (LZ78 with a pre-seeded alphabet). CMP04 covers Huffman coding, built on the shared huffman-tree package.",
+    "DEFLATE (CMP05) combines LZSS tokens with two Huffman trees. The spec says compress emits a standard RFC 1951 raw stream, and the decoder reads stored, fixed and dynamic blocks, so real zlib, gzip and Office streams decode.",
+    "ZIP (CMP09) wraps raw DEFLATE entries in the PKZIP container with CRC-32. The Python lane's output was read back by CPython's zipfile module for this page.",
+    "Brotli (CMP06), Zstandard (CMP07), LZMA (CMP08), a range coder (CMP10) and rANS (CMP11) have specs. Zstandard packages follow RFC 8878 framing with FSE entropy coding; the Brotli packages use a simplified format, described in the limitations."
+  ],
+  "demo": {
+    "kind": "none",
+    "href": "",
+    "label": ""
+  },
+  "commands": [
+    {
+      "cmd": "python3 -I -c \"import sys,zlib; sys.path[:0]=['code/packages/python/zip/src','code/packages/python/lzss/src']; from coding_adventures_zip import raw_deflate, raw_inflate; d=open('code/specs/CMP05-deflate.md','rb').read(); a=raw_deflate(d); c=zlib.compressobj(9,8,-15); z=c.compress(d)+c.flush(); print(zlib.decompress(a,-15)==d, raw_inflate(z)==d, len(d), len(a), len(z))\"",
+      "expected": "Exit 0. Prints 'True True 27811 16092 10256' as observed: zlib decodes this package's output, this package decodes zlib's output at level 9, and the package's output is larger than zlib's. The numbers change if the spec file changes."
+    },
+    {
+      "cmd": "cd code/packages/rust && cargo test --offline -p deflate",
+      "expected": "Exit 0. 'test result: ok. 30 passed; 0 failed' for the unit tests, and 0 doc-tests."
+    }
+  ],
+  "limitations": [
+    "Not every lane writes standard formats. The Python deflate package's README documents a private wire format (a big-endian length header and code-length tables), and its output was rejected by CPython's zlib ('invalid stored block lengths') when checked for this page. The Rust deflate and Python zip lanes do emit standard RFC 1951. The other languages' deflate packages were not checked for this page, and several of their READMEs do not mention RFC 1951.",
+    "Interoperability with standard tools was checked in two lanes, Python zip and Rust deflate, in both directions with zlib, plus Python's zipfile reading Python-written ZIP. It was not run for the other lanes. No gzip-wrapped output was tested.",
+    "The compressors are educational and give weaker ratios than zlib: on the 27,811-byte test file the Python ZIP lane produced 16,092 bytes against zlib level 9 at 10,256 bytes, and the Rust crate produced 11,182 bytes against 10,262. No speed measurements exist, so no speed claim is made.",
+    "The Brotli packages are not RFC 7932 compatible: the spec omits the 122,784-entry static dictionary, and the Python README describes its own 10-byte header and code-length tables. Output cannot be read by a standard Brotli decoder.",
+    "Zstandard interop with the real zstd tool is covered by tests that skip when the tool is missing. It was not installed where this page was checked, so that claim is unverified here. The Java, Kotlin, Haskell, C and C++ lanes have no Brotli package.",
+    "LZMA has a spec (CMP08) but no package was found. The range coder and rANS have packages in C, C++ and Rust only.",
+    "There is no compression visualizer or browser demo."
+  ],
+  "timeline": [
+    {
+      "pr": 606,
+      "date": "2026-04-08",
+      "note": "CMP00: the LZ77 spec opens the compression series."
+    },
+    {
+      "pr": 696,
+      "date": "2026-04-13",
+      "note": "CMP05: DEFLATE across nine languages, with the Huffman spec."
+    },
+    {
+      "pr": 701,
+      "date": "2026-04-13",
+      "note": "CMP06: Brotli spec."
+    },
+    {
+      "pr": 1152,
+      "date": "2026-04-23",
+      "note": "CMP07, CMP08 and CMP09: Zstandard, LZMA and ZIP specs."
+    },
+    {
+      "pr": 4360,
+      "date": "2026-05-25",
+      "note": "CMP10: range coder spec."
+    },
+    {
+      "pr": 7449,
+      "date": "2026-07-03",
+      "note": "DEFLATE emits standard RFC 1951 and drops its custom container (a breaking change); the dynamic-Huffman encoder follows in #7476."
+    },
+    {
+      "pr": 9794,
+      "date": "2026-08-03",
+      "note": "Lua Zstandard: FSE sequence coding fixed and a real zstd CLI interop test added; the Python lane's fix landed the same day in #9798."
+    },
+    {
+      "pr": 11494,
+      "date": "2026-08-14",
+      "note": "Python ZIP gains raw RFC 1951 conformance tests against zlib."
+    }
+  ],
+  "paths": [
+    "code/specs/CMP00-lz77.md",
+    "code/specs/CMP01-lz78.md",
+    "code/specs/CMP02-lzss.md",
+    "code/specs/CMP03-lzw.md",
+    "code/specs/CMP04-huffman.md",
+    "code/specs/CMP05-deflate.md",
+    "code/specs/CMP06-brotli.md",
+    "code/specs/CMP07-zstd.md",
+    "code/specs/CMP08-lzma.md",
+    "code/specs/CMP09-zip.md",
+    "code/specs/CMP10-range-coder.md",
+    "code/specs/CMP11-rans.md",
+    "code/packages/python/zip",
+    "code/packages/python/deflate",
+    "code/packages/python/zstd",
+    "code/packages/python/brotli",
+    "code/packages/rust/deflate",
+    "code/packages/rust/zip",
+    "code/packages/rust/zstd",
+    "code/packages/rust/lzw",
+    "code/packages/rust/huffman-compression"
+  ],
+  "builtFrom": [],
+  "usedBy": [],
+  "posts": []
+}

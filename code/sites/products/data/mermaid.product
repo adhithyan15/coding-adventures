@@ -1,0 +1,137 @@
+{
+  "slug": "mermaid",
+  "name": "Mermaid and DOT diagrams",
+  "line": "Interfaces & Apps",
+  "status": "Prototype",
+  "evidence": [
+    {
+      "badge": "Tested",
+      "path": "code/packages/typescript/mermaid-diagram-image",
+      "note": "npm test in this package was run for this page: 80 tests passed, 0 failed; the built-in coverage report showed 99.77% line and 95.78% branch coverage over its four source files"
+    },
+    {
+      "badge": "Tested",
+      "path": "code/packages/rust/mermaid-diagram-ir-json",
+      "note": "cargo test -p mermaid-diagram-ir-json was run for this page: 12 unit tests and 39 integration tests passed, including bounds, parser-panic containment and golden envelopes"
+    },
+    {
+      "badge": "Conformance",
+      "path": "code/packages/rust/mermaid-parser/tests/compatibility.rs",
+      "note": "272 tests passed when run for this page. They check parsers and layouts against corpus files pinned to Mermaid 11.16.1 under code/grammars/mermaid (222 corpus files, 103 of them visual-render corpora). The manifest marks 28 of 32 families full and 4 partial (flowchart, class, state, ER)"
+    },
+    {
+      "badge": "Mirror",
+      "path": "code/packages/typescript/dot-parser",
+      "note": "the DOT parser exists as a Rust crate and a TypeScript package; the two were not compared against each other for this page"
+    }
+  ],
+  "pitch": "Parse Mermaid and DOT diagrams with our own grammars, lay them out, and turn them into SVG at build time. No Mermaid JavaScript, headless browser or diagram service runs when the site is built.",
+  "why": "The usual way to draw a Mermaid diagram on a web page is to ship the Mermaid JavaScript library, or to run a headless browser during the build. Both add a large runtime that cannot be inspected the way the rest of this repository can. Here the stages are separate packages with narrow interfaces: a parser per diagram family, a shared diagram intermediate representation (IR), a layout step, a conversion to paint instructions, and an SVG encoder. The same paint scene can in principle go to a native drawing backend instead of SVG. A static page needs only the finished image.",
+  "how": [
+    "Mermaid and DOT source is parsed by grammar files in code/grammars (the same .tokens and .grammar engine used by the other languages). code/grammars/mermaid/compatibility.json pins the target to Mermaid 11.16.1 and records, for each of 32 families, whether support is partial or full. The spec that defines these levels is DG04.",
+    "The Rust crates lower a family to a semantic IR, lay it out (separate layout crates exist for graphs, sequence diagrams, charts, grids, structural diagrams, packets, boards, temporal and geometric diagrams) and lower the result to paint instructions.",
+    "The route that builds the SVGs on this site is narrower than the Rust parsers. A Rust bridge (mermaid-diagram-ir-json, spec MD04) turns a flowchart or state diagram into a versioned JSON envelope. The TypeScript package mermaid-diagram-image (spec MD05) validates the envelope, lays it out with diagram-layout-graph, converts it with diagram-to-paint, writes SVG with paint-vm-svg, and checks the SVG against a restricted dialect. It also produces alt text and a relationship summary for each figure.",
+    "The products site never starts a process while building. It reads envelopes from a committed cache in code/sites/products/data/diagrams, named by the SHA-256 of the fence text, so editing a fence without regenerating its envelope makes the build fail instead of showing a stale picture. refresh-diagrams.ts regenerates the cache by running the Rust mermaid-to-diagram-ir program.",
+    "Failures are visible. A family the bridge does not carry produces an 'unsupported' envelope and exit code 2; a parse error produces an 'error' envelope. This site is built with diagrams required, so an undrawable fence fails the build."
+  ],
+  "demo": {
+    "kind": "page",
+    "href": "/coding-adventures/products/cli-builder/docs/why-a-json-shaped-cli/",
+    "label": "See a Mermaid fence rendered as SVG on a docs page"
+  },
+  "commands": [
+    {
+      "cmd": "cd code/packages/typescript/mermaid-diagram-image && npm test",
+      "expected": "Exit code 0. The TypeScript compiler runs, then the node test runner reports '# tests 80', '# pass 80', '# fail 0' and a coverage table ending 'all files | 99.77 | 95.78 | 100.00'. The package's local dependencies must already be installed, which its BUILD file does."
+    },
+    {
+      "cmd": "cargo test -q --manifest-path code/packages/rust/mermaid-parser/Cargo.toml --test compatibility",
+      "expected": "Exit code 0. Prints progress dots and 'test result: ok. 272 passed; 0 failed' (about 16 seconds once compiled)."
+    },
+    {
+      "cmd": "cargo run -q --manifest-path code/programs/rust/mermaid-to-diagram-ir/Cargo.toml -- code/packages/typescript/mermaid-diagram-image/tests/fixtures/sequence.mmd",
+      "expected": "Exit code 2, as designed for an unsupported family. Prints one JSON line with \"status\":\"unsupported\",\"family\":\"sequence\",\"reason\":\"family_not_supported\",\"supported_families\":[\"flowchart\",\"state\"]. Using flowchart.mmd in the same folder instead exits 0 with \"status\":\"ok\"."
+    }
+  ],
+  "limitations": [
+    "Only flowcharts and state diagrams can become an SVG through the route this site uses. The Rust parsers recognise many more families (sequence, ER, C4, Gantt, pie and others), but the bridge reports them as unsupported and the TypeScript side has no IR or layout for them. There is no Mermaid parser in TypeScript.",
+    "The flowchart parser handles a subset. Per the bridge spec, subgraph, classDef, style, class, linkStyle, click and direction are not implemented, stadium shapes and quoted labels can be misread without an error, and links are rejected. State diagrams are richer, but composite states are drawn flat.",
+    "Only one Mermaid diagram is currently rendered on this site (a CLI routing flowchart on the CLI Builder docs page). New diagrams need their envelope generated locally with the Rust program and committed. No workflow regenerates the cache; the products test suite only checks that each committed envelope matches its fence.",
+    "Text in the SVGs uses a generic system font and box sizes come from an estimated text width, so labels can be slightly wider or narrower than their boxes on some systems. Outlined glyphs with measured metrics are planned, not built.",
+    "The graph layout can draw a back edge over the forward edge and stack the labels of parallel edges, which the MD05 spec notes for cyclic graphs. The pilot diagram is acyclic for that reason. There is no dark-theme variant of the artwork.",
+    "'Full' in the compatibility manifest means a family passes the pinned Mermaid 11.16.1 corpus and the repository's own render fixtures, not that every upstream Mermaid feature works. Four families are still marked partial, and the README of the parser lists unsupported decorations for several of the others. The render fixtures run on Metal, which is available only on Apple platforms.",
+    "On Linux and Windows there is no native text shaper (the text-native crate marks them as not yet implemented), so the Rust pipeline cannot produce a text-bearing image there. Only the TypeScript SVG route runs everywhere.",
+    "The DOT parser and layout exist in both Rust and TypeScript, but no deployed page in this repository renders a DOT graph today."
+  ],
+  "timeline": [
+    {
+      "pr": 1151,
+      "date": "2026-04-23",
+      "note": "Grammar-driven DOT diagram pipeline: the first parser and IR in this stack."
+    },
+    {
+      "pr": 1195,
+      "date": "2026-04-23",
+      "note": "Rust flowchart to Metal PNG slice: the first Mermaid diagram drawn end to end, on Apple platforms."
+    },
+    {
+      "pr": 10137,
+      "date": "2026-08-09",
+      "note": "The grammar-first Mermaid compatibility pipeline: per-family grammars and a manifest pinned to a Mermaid release."
+    },
+    {
+      "pr": 18933,
+      "date": "2026-11-04",
+      "note": "Complete pinned C4 compatibility, one of the families checked against the upstream corpus."
+    },
+    {
+      "pr": 21038,
+      "date": "2026-12-07",
+      "note": "Mobile acceptance rule for every page, with SVG viewport scaling fixes that the diagram output follows (MD03)."
+    },
+    {
+      "pr": 21079,
+      "date": "2026-12-09",
+      "note": "MD04: the JSON bridge from the Rust parser to the TypeScript diagram IR, for flowcharts and state diagrams."
+    },
+    {
+      "pr": 21087,
+      "date": "2026-12-10",
+      "note": "MD05: build-time SVG diagrams from the repository's own Mermaid stack, and the first diagram on the products site."
+    },
+    {
+      "pr": 21241,
+      "date": "2026-12-13",
+      "note": "Mermaid figures get accessible names, descriptions and relationship summaries; test fixtures are hashed."
+    }
+  ],
+  "paths": [
+    "code/packages/typescript/mermaid-diagram-image",
+    "code/packages/typescript/diagram-ir",
+    "code/packages/typescript/diagram-layout-graph",
+    "code/packages/typescript/diagram-to-paint",
+    "code/packages/typescript/dot-parser",
+    "code/packages/rust/mermaid-lexer",
+    "code/packages/rust/mermaid-parser",
+    "code/packages/rust/mermaid-diagram-ir-json",
+    "code/packages/rust/diagram-ir",
+    "code/packages/rust/diagram-layout-graph",
+    "code/packages/rust/diagram-to-paint",
+    "code/packages/rust/dot-parser",
+    "code/programs/rust/mermaid-to-diagram-ir",
+    "code/grammars/mermaid/compatibility.json",
+    "code/specs/MD03-static-responsive-diagrams.md",
+    "code/specs/MD04-mermaid-diagram-ir-bridge.md",
+    "code/specs/MD05-mermaid-diagram-images.md",
+    "code/specs/DG04-mermaid-compatibility.md",
+    "code/sites/products/diagrams.ts",
+    "code/sites/products/refresh-diagrams.ts",
+    "code/sites/products/data/diagrams"
+  ],
+  "builtFrom": [
+    "grammar-engine",
+    "paint-vm"
+  ],
+  "usedBy": [],
+  "posts": []
+}
