@@ -1,0 +1,113 @@
+{
+  "slug": "sql",
+  "name": "mini-sqlite",
+  "line": "Systems & Data",
+  "status": "Ready",
+  "evidence": [
+    {
+      "badge": "Conformance",
+      "path": "code/packages/rust/mini-sqlite/tests/differential_oracle.rs",
+      "note": "248 cases run through mini-sqlite and a bundled copy of real SQLite, compared on column names and rows; the list of known divergences is empty and the test passes"
+    },
+    {
+      "badge": "Tested",
+      "path": "code/packages/rust/mini-sqlite",
+      "note": "45 unit tests, 5 file-backed tests, 12 facade tests and the oracle test pass with cargo test --release"
+    },
+    {
+      "badge": "Tested",
+      "path": "code/packages/rust/sqlite-file",
+      "note": "a dependency-free reader for the real SQLite file format, used to open .sqlite files read-only"
+    },
+    {
+      "badge": "Mirror",
+      "path": "code/packages/java/mini-sqlite",
+      "note": "the same lexer, parser, planner, optimizer, code generator and VM pipeline is ported to many languages; the Rust lane is the one with the oracle"
+    }
+  ],
+  "pitch": "A from-scratch SQL engine with a SQLite-style API, checked against real SQLite on 248 queries.",
+  "why": "The only dependable way to know whether a hand-written SQL engine behaves like SQLite is to ask SQLite. mini-sqlite runs each test query through both engines and compares the answers, so a wrong result is a failing test rather than an opinion. The engine is also a readable tour of how a query is processed: text becomes tokens, tokens become a tree, the tree becomes a plan, the plan is optimised and compiled to bytecode, and a small virtual machine runs it.",
+  "how": [
+    "The lexer and parser come from the shared grammar engine's SQL grammar. The planner turns the syntax tree into a logical plan, the optimizer rewrites it, the code generator emits bytecode and sql-vm executes it over a pluggable table backend.",
+    "mini-sqlite is the front door: connect(\":memory:\") gives an in-memory database with execute, qmark parameters (?), cursors, commit and rollback, in the style of Python's sqlite3 module.",
+    "The differential oracle runs each case's setup statements and one query in a fresh mini-sqlite database and a fresh bundled SQLite database. Rows are compared in order only when the query has ORDER BY. A case where both engines raise an error counts as agreement; error text is not compared.",
+    "Any case that does not match is recorded in a ledger with a reason instead of being skipped. The ledger started with ten entries, all since fixed, and is now empty. If a ledger case starts matching, the test says so, which stops stale entries from lingering.",
+    "connect(path) opens a real .sqlite file read-only through sqlite-file, which parses the file header, pages, varints and records without any SQLite library."
+  ],
+  "demo": {
+    "kind": "none",
+    "href": "",
+    "label": ""
+  },
+  "commands": [
+    {
+      "cmd": "cd code/packages/rust/mini-sqlite && cargo test --release --test differential_oracle",
+      "expected": "Exit code 0. Prints test mini_sqlite_matches_real_sqlite ... ok and test result: ok. 1 passed. That one test covers all 248 cases. Observed with Rust on Linux; the first run compiles a bundled copy of SQLite and takes longer."
+    },
+    {
+      "cmd": "cd code/packages/rust/mini-sqlite && cargo test --release",
+      "expected": "Exit code 0. Four test binaries report ok: 45 passed in the library, 1 passed for the oracle, 5 passed for file-backed databases and 12 passed for the facade tests."
+    }
+  ],
+  "limitations": [
+    "The 248 oracle cases are hand-written. This is not a run of the sqllogictest corpus, so there is no percentage of SQLite's own test suite that passes.",
+    "Writes go to memory only. connect(path) opens an existing .sqlite file read-only; creating, updating or saving a database file is not supported.",
+    "Scalar subqueries such as SELECT (SELECT 1) FROM t parse but are rejected at run time with a not-yet-supported error, which an existing test pins.",
+    "localtime and utc date modifiers are not implemented and return NULL; the changelog says they need a time zone database.",
+    "CAST is now a reserved keyword in the lexer, so it can no longer be used as an unquoted column name, which SQLite allows.",
+    "No web playground exists, and there are no performance numbers against SQLite.",
+    "The Rust lane has the differential oracle; the other language ports of the pipeline are not run against real SQLite on the same cases, so their conformance is not established here."
+  ],
+  "timeline": [
+    {
+      "pr": 178,
+      "date": "2026-03-24",
+      "note": "Grammar-driven SQL lexer and parser across six languages."
+    },
+    {
+      "pr": 1734,
+      "date": "2026-04-29",
+      "note": "The Rust mini-sqlite facade."
+    },
+    {
+      "pr": 7006,
+      "date": "2026-06-30",
+      "note": "Level 0 conformance fixture suite."
+    },
+    {
+      "pr": 7300,
+      "date": "2026-07-01",
+      "note": "The Rust mini-sqlite graduates to the full pipeline: planner, optimizer, code generator and VM."
+    },
+    {
+      "pr": 7844,
+      "date": "2026-07-09",
+      "note": "The SQLite file reader gains a database header parser and a read-only pager."
+    },
+    {
+      "pr": 7894,
+      "date": "2026-07-11",
+      "note": "The differential conformance oracle against real SQLite."
+    },
+    {
+      "pr": 9614,
+      "date": "2026-08-02",
+      "note": "Date and time functions reach unixepoch, julianday and auto modifiers, with the ledger still empty."
+    }
+  ],
+  "paths": [
+    "code/packages/rust/mini-sqlite",
+    "code/packages/rust/sql-lexer",
+    "code/packages/rust/sql-parser",
+    "code/packages/rust/sql-planner",
+    "code/packages/rust/sql-optimizer",
+    "code/packages/rust/sql-codegen",
+    "code/packages/rust/sql-vm",
+    "code/packages/rust/sqlite-file"
+  ],
+  "builtFrom": [
+    "grammar-engine"
+  ],
+  "usedBy": [],
+  "posts": []
+}

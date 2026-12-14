@@ -95,7 +95,8 @@
   ],
   "builtFrom": [],
   "usedBy": [
-    "forme"
+    "forme",
+    "closurec"
   ],
   "posts": [],
   "docs": [

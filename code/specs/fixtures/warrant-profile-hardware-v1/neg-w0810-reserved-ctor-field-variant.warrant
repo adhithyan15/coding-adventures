@@ -1,0 +1,4 @@
+-- expect: W0810
+-- span: sext
+warrant m v1 profile hardware
+  variant V = A(x: U8) | sext(y: U8)

@@ -536,6 +536,10 @@ impl Iterator for ProductIter<'_> {
 pub struct DomainEnv<'a> {
     env: TyEnv<'a>,
     v1: bool,
+    /// Set when the document is in the `hardware` profile (VER04w 9): the
+    /// constructor is infallible, so the refusal is recorded here and returned
+    /// by the first fallible call, exactly as `Checker::new` does.
+    refusal: Option<crate::parser::LaneRefusal>,
 }
 
 impl<'a> DomainEnv<'a> {
@@ -546,6 +550,7 @@ impl<'a> DomainEnv<'a> {
         DomainEnv {
             env: TyEnv::new(file),
             v1: file.version == Version::V1,
+            refusal: crate::parser::refuse_in_lane(file, crate::parser::Lane::RustDomain).err(),
         }
     }
 
@@ -556,6 +561,9 @@ impl<'a> DomainEnv<'a> {
     /// than [`MAX_TYPE_NODES`] nodes, `W0707` for a `Bytes<N>` over
     /// [`MAX_FIXED_WIDTH`].
     pub fn domain_of_type(&self, t: &TypeExpr<'a>, span: (usize, usize)) -> Result<Domain, CodegenError> {
+        if let Some(r) = self.refusal {
+            return Err(r.into());
+        }
         ty_of_type(t, &self.env, self.v1, span, 0)
     }
 }
@@ -652,6 +660,9 @@ pub fn resolve_binders<'a>(
     label: &str,
     span: (usize, usize),
 ) -> Result<ResolvedBinders, CodegenError> {
+    if let Some(r) = env.refusal {
+        return Err(r.into());
+    }
     let (domains, demoted) = resolve_claim_tys(binders, claim_body, &env.env, env.v1, budget, label, span)?;
     let (product, bytes) = claim_domain(&domains).expect("an in-budget claim fits a u64");
     Ok(ResolvedBinders {
@@ -723,6 +734,12 @@ pub fn op_post_slot<'a>(
     file: &WarrantFile<'a>,
     op: &str,
 ) -> Result<Option<OpPostSlot>, CodegenError> {
+    crate::parser::refuse_in_lane(file, crate::parser::Lane::RustEvidence)?;
+    // The environment was built from a document too, and the caller may pair
+    // one built from a hardware document with a pure `file`; refuse on either.
+    if let Some(r) = env.refusal {
+        return Err(r.into());
+    }
     let Some(decl) = file.declarations.iter().find_map(|d| match d {
         Declaration::Op(o) if o.name == op => Some(o),
         _ => None,

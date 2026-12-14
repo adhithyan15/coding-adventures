@@ -1,0 +1,4 @@
+-- expect: W0811
+-- span: 17
+warrant m v1 profile hardware
+  model f(a: List<Option<Bits<17>>>) -> Bool = true
