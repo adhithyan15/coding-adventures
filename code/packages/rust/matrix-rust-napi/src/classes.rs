@@ -310,9 +310,14 @@ unsafe extern "C" fn graph_ctor(env: napi_env, info: napi_callback_info) -> napi
 /// napi_wrap finalizer-owned `Box` whose lifetime is tied to the JS
 /// object, which is itself live for at least the current call.
 unsafe fn unwrap_graph(env: napi_env, obj: napi_value) -> Option<&'static Graph> {
-    let mut p: *mut c_void = ptr::null_mut();
-    let status = napi_unwrap(env, obj, &mut p);
-    if status != NAPI_OK || p.is_null() {
+    let mut p = std::mem::MaybeUninit::<*mut c_void>::uninit();
+    let status = napi_unwrap(env, obj, p.as_mut_ptr());
+    if status != NAPI_OK {
+        throw_error(env, "argument is not a wrapped Graph");
+        return None;
+    }
+    let p = p.assume_init();
+    if p.is_null() {
         throw_error(env, "argument is not a wrapped Graph");
         return None;
     }
@@ -461,9 +466,14 @@ unsafe extern "C" fn runtime_ctor(env: napi_env, info: napi_callback_info) -> na
 /// type tag.  Same shape as `unwrap_graph` — see the module-level
 /// SECURITY note for the rationale.
 unsafe fn unwrap_runtime(env: napi_env, obj: napi_value) -> Option<&'static WrappedRuntime> {
-    let mut p: *mut c_void = ptr::null_mut();
-    let status = napi_unwrap(env, obj, &mut p);
-    if status != NAPI_OK || p.is_null() {
+    let mut p = std::mem::MaybeUninit::<*mut c_void>::uninit();
+    let status = napi_unwrap(env, obj, p.as_mut_ptr());
+    if status != NAPI_OK {
+        throw_error(env, "argument is not a wrapped Runtime");
+        return None;
+    }
+    let p = p.assume_init();
+    if p.is_null() {
         throw_error(env, "argument is not a wrapped Runtime");
         return None;
     }
