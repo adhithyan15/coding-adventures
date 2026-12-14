@@ -1,5 +1,16 @@
 # NIB01 — Intel 4004 Backend Specification
 
+> **Superseded in part by NIB00 revision 0.2.1 ("Normative semantics (v1)").**
+> Where this document disagrees with NIB00, NIB00 wins. In particular: the 4004 has
+> **no `ANL`, `ORL` or `XRL` instructions** (those are Intel 8051 mnemonics), so the
+> code-generation tables below that use them for AND, OR, XOR and for masking a
+> wrapped sum are wrong and must synthesise those operations another way; and the
+> static **RAM layout** must fit the **128 bytes (256 main nibbles)** of data RAM
+> that NIB00 N12 fixes as the language limit (the status characters are not
+> general storage). Value semantics, refusal ids and the call-depth rule are
+> defined by NIB00, not here. This banner changes no other text; the sections
+> below are otherwise unrevised.
+
 ## Overview
 
 This document specifies the Nib compiler's backend: the code generator that translates
