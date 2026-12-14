@@ -17,7 +17,7 @@
     {
       "badge": "Cross-language",
       "path": "code/packages/python/neural-graph-vm",
-      "note": "neural-network and neural-graph-vm neural-graph-vm exists in 13 languages, from C# and Swift to Rust and TypeScript; of the Rust, Python, Go, Ruby and TypeScript packages searched, only the TypeScript one has the matrix lowering"
+      "note": "neural-graph-vm exists in 13 languages, from C# and Swift to Rust and TypeScript; of the Rust, Python, Go, Ruby and TypeScript packages searched, only the TypeScript one has the matrix lowering"
     },
     {
       "badge": "Conformance",
@@ -28,6 +28,16 @@
       "badge": "Tested",
       "path": "code/packages/rust/neural-framework",
       "note": "the Rust dense framework passes 11 tests and its xor example trains a 2-4-1 network from loss 0.2518 to 0.000233 in 3000 steps"
+    },
+    {
+      "badge": "Tested",
+      "path": "code/packages/python/neural-graph-vm",
+      "note": "the Python reference VM gained one bounded training path (NN58): a single scalar affine model y = w*x + b, squared error, reverse pass, gradient accumulation and plain SGD, all executed as VM instructions, with strict JSON state snapshots; the package test script, run for this page with the PYTHONPATH its BUILD file sets, prints 21 ok lines"
+    },
+    {
+      "badge": "Conformance",
+      "path": "code/packages/python/neural-graph-vm/neural-graph-vm.warrant",
+      "note": "a bounded integer Warrant model of the NN58 gradient, accumulation and SGD step: the repository's Warrant compiler runs 8 examples and 4 claims (seed 58, 128 claim samples) and requires two deliberately broken mutants to fail; this was run for this page and printed TOTAL=12 FAILED=0 MUTANTS=2. It is an integer projection and does not execute or bind the Python VM"
     }
   ],
   "pitch": "Author a neural network as a graph, compile it to a small scalar bytecode, and lower that bytecode to matrix operations that any backend can run.",
@@ -36,6 +46,7 @@
     "neural-network is the authoring layer: helpers such as input, constant, weighted sum, activation and output write nn.* metadata onto a generic multi-directed graph with stable node and edge ids. Activations are relu, sigmoid, tanh and none.",
     "neural-graph-vm compiles that graph into scalar bytecode (constants, weighted sums, activations and named outputs) and runs it. A traced run reports each instruction's reads, write and the source graph node and edge, so a visualiser can show how edges become operations.",
     "In TypeScript, compileBytecodeToMatrixPlan lowers the scalar bytecode into a backend-neutral matrix plan, and runNeuralMatrixForward runs a batch through a MatrixBackend. The TypeScript matrix package is the reference CPU backend and a WebGPU backend implements the same interface. The ML learning lab has forward-lowering, backward-optimiser-lowering and backend-parity workbenches built on these calls.",
+    "NN58 adds the first training operation to a graph VM, in Python only. compile_neural_graph_to_training_bytecode admits exactly the graph x plus a literal one feeding one weighted sum with two trainable edges, and rejects any other structure; the forward-only runner refuses these modules. NN61 runs the model above, and its admission tests, in the existing required Warrant model job in ci.yml.",
     "neural-framework is a separate, newer line (NN37): sequential dense networks with seeded weights, gradients, train_step, fit and JSON checkpoints, built on the matrix packages and not on the graph VM. NN46 to NN49 exchange checkpoints between native implementations to show they agree to 1e-9."
   ],
   "demo": {
@@ -57,6 +68,14 @@
       "expected": "Prints one JSON line: a checkpoint at step 3000 with a 2-4-1 network (tanh then sigmoid), predictions about 0.006, 0.984, 0.984 and 0.020 for the four XOR inputs, initial_loss 0.2518 and final_loss 0.000233."
     },
     {
+      "cmd": "cd code/packages/python/neural-graph-vm && PYTHONPATH=\"src:../test-bootstrap/src:../multi-directed-graph/src:../neural-network/src\" python3 tests/test_neural_graph_vm.py",
+      "expected": "Exit 0; prints 21 lines beginning ok. They include the NN58 training step, snapshot restore, gradient oracles and malformed-snapshot fuzz tests."
+    },
+    {
+      "cmd": "npm ci --prefix code/packages/typescript/warrant-compiler --ignore-scripts && npm run build --prefix code/packages/typescript/warrant-compiler && WARRANT_COMPILER_ENTRY=\"$PWD/code/packages/typescript/warrant-compiler/dist/index.js\" node code/packages/python/neural-graph-vm/tests/run_nn58_warrant.mjs",
+      "expected": "Needs Node 22. Prints PASS for 8 examples and 4 claims, then TOTAL=12 FAILED=0 MUTANTS=2 SEED=58 SAMPLES=128."
+    },
+    {
       "cmd": "cd code/packages/rust && cargo test --offline -p neural-graph-vm -p neural-network -p neural-framework -p matrix",
       "expected": "Every test binary reports ok: neural-graph-vm 2, neural-network 3, neural-framework 11, matrix 67; 0 failed."
     }
@@ -65,10 +84,11 @@
     "The matrix-lowering step exists only in TypeScript. The Rust neural-graph-vm (495 lines, 2 tests) is a scalar compiler and runner with no matrix plan, and a search of the Python, Go and Ruby packages found none either.",
     "neural-framework is not built on the graph VM. It is a dense-only training library over the matrix packages, so the story 'graph to bytecode to matrix' and the story 'train and exchange checkpoints' are two stacks that have not been joined.",
     "NN00, NN01 and NN02 are marked Status: draft. NN03 onward are mostly lab, port and exchange specs, so the graph VM spec is far less mature than the experiments built around it.",
-    "The VM supports a forward-only v0 op set (input, constant, weighted_sum, activation, output). Backward and optimiser lowering appear as lab workbenches and a fixture (backward-optimizer-lowering-v1); the v0 op table in the README lists forward ops only.",
+    "The TypeScript and Rust VMs support a forward-only v0 op set (input, constant, weighted_sum, activation, output), and neither package mentions training or backward ops in its source or README. Backward and optimiser lowering appear only as lab workbenches and a fixture (backward-optimizer-lowering-v1).",
+    "The only training in any graph VM is the Python NN58 path, which admits one fixed model (y = w*x + b with one input, one bias and one output) and plain SGD. It is not general automatic differentiation or a tensor runtime, NN58 is marked Status: draft, and it is not lowered to matrix plans or run on any backend.",
+    "The NN58 Warrant model is an integer projection. It does not bind the Python source, check binary64 behaviour or validate VM instruction dispatch, so the Python tests, not the model, are what exercise the VM itself.",
     "The WebGPU backend needs a browser or an adapter and was not run. The parity fixture's WebGPU lane is optional and probed at runtime.",
     "The NN49 thirty-exchange conformance is a CI workflow and was not reproduced here. NN49 itself says that no C code-scanning analyser was configured, so it makes no scanning claim.",
-    "The Rust neural-graph-vm crate has no CHANGELOG.md (the TypeScript one does), and its README is a few lines long.",
     "No benchmark compares the scalar path with the matrix path, so how much the lowering helps is not measured here."
   ],
   "timeline": [
@@ -106,6 +126,16 @@
       "pr": 18301,
       "date": "2026-10-26",
       "note": "CI requires thirty six-native checkpoint exchanges (NN49)."
+    },
+    {
+      "pr": 21362,
+      "date": "2026-12-14",
+      "note": "The required Warrant model job is extended to normalization models (NN62); the same job later also carries the graph VM model."
+    },
+    {
+      "pr": 21414,
+      "date": "2026-12-14",
+      "note": "Bounded NN58 affine training step in the Python graph VM, and its Warrant model admitted to required CI (NN61)."
     }
   ],
   "paths": [
@@ -115,6 +145,8 @@
     "code/packages/rust/neural-network",
     "code/packages/rust/neural-framework",
     "code/packages/rust/matrix",
+    "code/specs/NN58-vm-scalar-affine-training-step.md",
+    "code/specs/NN61-neural-vm-warrant-model-ci.md",
     "code/programs/typescript/ml-learning-visualizer",
     "code/specs/NN00-neural-graph-vm.md",
     "code/specs/NN01-matrix-backend.md",
@@ -127,7 +159,7 @@
   "usedBy": [],
   "posts": [],
   "measuredAt": {
-    "sha": "5689a65ad45",
-    "date": "2026-12-09"
+    "sha": "338e8379456",
+    "date": "2026-12-14"
   }
 }

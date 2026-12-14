@@ -1,0 +1,116 @@
+{
+  "slug": "visicalc",
+  "name": "VisiCalc",
+  "line": "Interfaces & Apps",
+  "status": "Live",
+  "evidence": [
+    {
+      "badge": "Tested",
+      "path": "code/packages/rust/spreadsheet-core",
+      "note": "cargo test -p spreadsheet-core passes: 204 unit tests and 1 doc test, run for this page; this is the formula engine behind every VisiCalc front end"
+    },
+    {
+      "badge": "Tested",
+      "path": "code/packages/rust/visicalc-mosaic-app",
+      "note": "cargo test -p visicalc-mosaic-app passes: 17 unit tests, run for this page, including a shared 16-step presentation contract run against the real engine"
+    },
+    {
+      "badge": "Cross-backend",
+      "path": "code/programs/typescript/visicalc-webcomp",
+      "note": "the same spreadsheet engine backs a React app, a static HTML page, a Web Component page, an Electron shell and a Deno desktop app; these front ends were not each run for this page"
+    }
+  ],
+  "pitch": "A VisiCalc-style spreadsheet whose calculation engine is written in Rust and whose screen is generated from Mosaic components, running in the browser from the same engine you can also drive natively.",
+  "why": "VisiCalc is the program that made a personal computer worth buying, and a spreadsheet is a good stress test for a UI system: a grid that scrolls, cells that edit in place, a formula bar, keyboard navigation, files that open and save. Here it is the reference application for Mosaic, the component language that compiles to many hosts. The point is that the interface is generated and the behaviour lives once, in Rust, so a web page, a desktop shell and a native app do not each reimplement formula evaluation.",
+  "how": [
+    "spreadsheet-core is a headless Rust engine. It parses formulas, tracks dependencies between cells and recalculates in dependency order, and it supports structural edits (insert and delete rows and columns, with references shifted or turned into #REF!), cut, copy, paste, fill, sort, find and replace, cross-sheet references, number formats and save and load.",
+    "The Mosaic application, visicalc-mosaic-app, owns what the user sees as state: the selection, the edit buffer, which window of rows is displayed, and appearance. It translates events such as navigate, edit and commit into engine calls and returns the props for the next screen. The React host contains no workbook logic; it maps browser input to events and renders what comes back.",
+    "The view is a Mosaic package (code/programs/mosaic/visicalc) made of a formula bar and a grid, in light and dark styles, compiled by mosaic-compile. The generated components are ignored by git and rebuilt by the build.",
+    "The page that is deployed is the HTML demo. It loads the engine as WebAssembly and shows a 5 by 5 grid that computes, plus infinite.html, a sparse sheet of about 4.3 billion rows and columns in which only the visible window is ever in the document. The deploy workflow builds the WebAssembly bundle, runs the engine's Node smoke tests against it and checks that the page relocates before publishing.",
+    "The same engine also backs a Web Component page, an Electron wrapper and a Deno desktop app, which load the engine through WebAssembly or through a C ABI."
+  ],
+  "demo": {
+    "kind": "app",
+    "href": "/coding-adventures/visicalc/",
+    "label": "Open VisiCalc"
+  },
+  "commands": [
+    {
+      "cmd": "cd code/packages/rust && cargo test -p spreadsheet-core",
+      "expected": "Exit status 0. 204 unit tests and 1 doc test pass; the unit tests finish in about 1.4 s after a warm build."
+    },
+    {
+      "cmd": "cd code/packages/rust && cargo test -p visicalc-mosaic-app",
+      "expected": "Exit status 0. 17 tests pass in 0.07 s; the whole command took about 33 s with dependencies already built, including the shared presentation contract, snapshot restore and open/save round-trip tests."
+    }
+  ],
+  "limitations": [
+    "The deployed page is the HTML demo on the Rust engine, with a fixed 5 by 5 grid in index.html. The full Mosaic reference app (React host, 100 by 26 workbook, open and save through file effects) is built and packaged by CI as release artifacts and runs locally, but it is not what the hosted page serves.",
+    "It is VisiCalc-style, not VisiCalc. The engine follows Excel conventions (Excel-style error codes, number format codes, cross-sheet references) rather than the 1979 program's commands, and no test checks behaviour against the original.",
+    "The hosted page could not be fetched from the environment this page was written in, so its availability rests on the deploy workflow and the site's list of deployed routes, not on a live check.",
+    "The Mosaic app's own documentation lists remaining work: responsive physical scrolling with sticky headers, full workbook commands, and native acceptance. Its current slice shows a limited window of rows, and it models one 100 by 26 sheet.",
+    "The Electron, Deno, Web Component and static HTML variants share the engine but are separate programs; this page ran the engine and the Mosaic adapter tests, not each front end."
+  ],
+  "timeline": [
+    {
+      "pr": 3402,
+      "date": "2026-05-17",
+      "note": "UI26 specification: a VisiCalc-style UI as the capstone for the Mosaic component system."
+    },
+    {
+      "pr": 5743,
+      "date": "2026-06-14",
+      "note": "The headless Rust spreadsheet-core engine lands."
+    },
+    {
+      "pr": 7338,
+      "date": "2026-07-01",
+      "note": "HTML demo with a live dark and light theme and desktop and touch layouts on the shared engine."
+    },
+    {
+      "pr": 7713,
+      "date": "2026-07-07",
+      "note": "File open and save in the HTML demo, with a round-trip check."
+    },
+    {
+      "pr": 14296,
+      "date": "2026-09-05",
+      "note": "The standard Rust MosaicApp adapter for VisiCalc."
+    },
+    {
+      "pr": 14311,
+      "date": "2026-09-05",
+      "note": "The React root renders through the Rust WebAssembly application lifecycle."
+    },
+    {
+      "pr": 17413,
+      "date": "2026-10-13",
+      "note": "Native Open and Save use the standard file effects."
+    },
+    {
+      "pr": 20599,
+      "date": "2026-12-01",
+      "note": "Deploy the HTML demo to GitHub Pages."
+    }
+  ],
+  "paths": [
+    "code/specs/UI26-visicalc.md",
+    "code/packages/rust/spreadsheet-core",
+    "code/packages/rust/visicalc-mosaic-app",
+    "code/programs/mosaic/visicalc",
+    "code/programs/typescript/visicalc",
+    "code/programs/typescript/visicalc-html",
+    "code/programs/typescript/visicalc-webcomp",
+    "code/programs/typescript/visicalc-electron",
+    "code/programs/typescript/visicalc-deno",
+    ".github/workflows/deploy-visicalc.yml",
+    ".github/workflows/release-visicalc.yml"
+  ],
+  "builtFrom": ["mosaic"],
+  "usedBy": [],
+  "posts": ["2026-12-09-why-were-replacing-electron"],
+  "measuredAt": {
+    "sha": "338e8379456",
+    "date": "2026-12-14"
+  }
+}
