@@ -225,8 +225,7 @@ impl GbaTimers {
     /// Computes the minimum GBA CPU cycles until the next non-cascade timer overflow, if any.
     pub fn cycles_to_next_overflow(&self) -> Option<u32> {
         let mut min_cycles: Option<u32> = None;
-        for ch in 0..TIMER_COUNT {
-            let t = &self.channels[ch];
+        for (ch, t) in self.channels.iter().enumerate() {
             if !t.enabled() || t.cascade(ch) {
                 continue;
             }

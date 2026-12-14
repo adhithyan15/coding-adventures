@@ -1,7 +1,7 @@
 {
   "schema_version": "ver24-effect-cert-v1",
   "package": "rust/sim-gba-audio-timer",
-  "source_digest": "acd0bcc189aa758a745f6f193a832b04db708eec3568fcb6bd7c37ee998d83eb",
+  "source_digest": "00b7600efe8e778dbf6e922156dae032c778fcf0242d00cb41191e7565910db0",
   "manifest_digest": "dec47b49d2db86bc29b3fc46798d69be5ec7948cc9cf3fd6ddee6a5abf0dd145",
   "declared_effects": [],
   "entry_points": [

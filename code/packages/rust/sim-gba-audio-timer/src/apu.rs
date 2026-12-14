@@ -399,8 +399,8 @@ impl GbaApu {
 
         let mut req_dma1 = false;
         let mut req_dma2 = false;
-        for t_idx in 0..2 {
-            if t_ev.overflow_counts[t_idx] > 0 {
+        for (t_idx, &overflows) in t_ev.overflow_counts.iter().enumerate().take(2) {
+            if overflows > 0 {
                 let (a, b) = self.on_timer_overflow(t_idx);
                 req_dma1 |= a;
                 req_dma2 |= b;
