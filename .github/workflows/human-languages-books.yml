@@ -336,6 +336,17 @@ jobs:
               ;;
           esac
 
+      - name: Validate canonical book change output
+        shell: bash
+        env:
+          BOOKS_RELEVANT: ${{ steps.changes.outputs.books }}
+        run: |
+          set -euo pipefail
+          case "$BOOKS_RELEVANT" in
+            true|false) ;;
+            *) echo "::error::Book change detection did not produce canonical true or false."; exit 1 ;;
+          esac
+
   # Exercise the compile driver and pinned Python shard reader on both Unix
   # platforms. The Bash fixtures stub TeX and use the existing static book-root
   # seam, so this job catches compatibility and FIFO regressions before the
@@ -1118,10 +1129,14 @@ jobs:
     # requests it exists to gate. `build` is the job that proves the books are
     # sound; `publish` merely moves the result it produced.
     needs: [detect, build, bash_compat, windows_shard_boundary]
+    # A skipped job left its dynamic name unevaluated, losing the required
+    # context. Keep runner-backed verification for no-ops too; see #21402.
     if: always()
     runs-on: ubuntu-latest
     steps:
       - name: Verify the required book work succeeded
+        id: verify
+        if: always()
         shell: bash
         env:
           DETECT_RESULT: ${{ needs.detect.result }}
@@ -1150,3 +1165,8 @@ jobs:
               exit 1
               ;;
           esac
+
+      - name: Reject cancellation or missing book verification
+        if: ${{ always() && (cancelled() || steps.verify.outcome != 'success') }}
+        shell: bash
+        run: exit 1

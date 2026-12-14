@@ -8,7 +8,8 @@ source-specific frontends such as DOT or Mermaid and the generic paint layer.
 For the first implementation slice, the package focuses on graph-style
 diagrams:
 
-- semantic graph diagrams: nodes, edges, labels, direction, style hints
+- semantic graph diagrams: nodes, edges, labels, direction, style hints, and
+  authored accessible title, description and concise alternative text
 - layouted graph diagrams: absolute node boxes and routed edge points
 
 ## Where it fits

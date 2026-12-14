@@ -537,6 +537,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn tokenizes_flowchart_accessibility_metadata_as_typed_lines() {
+        let tokens = tokenize_mermaid(
+            "flowchart LR\naccTitle: CLI remote command routing\naccDescr: Selects a remote operation\nA --> B\n",
+        );
+        let metadata = tokens
+            .iter()
+            .filter(|token| matches!(token.type_name.as_deref(), Some("ACCESSIBILITY_TITLE" | "ACCESSIBILITY_DESCRIPTION")))
+            .map(|token| (token.type_name.as_deref().unwrap(), token.value.trim().to_string()))
+            .collect::<Vec<_>>();
+        assert_eq!(metadata, [
+            ("ACCESSIBILITY_TITLE", "accTitle: CLI remote command routing".to_string()),
+            ("ACCESSIBILITY_DESCRIPTION", "accDescr: Selects a remote operation".to_string()),
+        ]);
+    }
+
+    #[test]
     fn tokenizes_block_statements_as_complete_lines() {
         let tokens = try_tokenize_mermaid_block(
             "block-beta\ncolumns 2\nA[Parser] B(IR)\nA --> B\n",

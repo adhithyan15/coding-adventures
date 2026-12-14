@@ -90,6 +90,12 @@ export interface SvgContext {
   filterCounter: number;
 }
 
+/** Native document-level accessibility text for a standalone SVG image. */
+export interface SvgAccessibility {
+  readonly title?: string;
+  readonly description?: string;
+}
+
 export function createSvgContext(): SvgContext {
   return { defs: [], elements: [], clipCounter: 0, filterCounter: 0 };
 }
@@ -847,11 +853,11 @@ export function createSvgVM(): PaintVM<SvgContext> {
  *   ]));
  *   fs.writeFileSync("output.svg", svg);
  */
-export function renderToSvgString(scene: PaintScene): string {
+export function renderToSvgString(scene: PaintScene, accessibility: SvgAccessibility = {}): string {
   const vm = createSvgVM();
   const ctx = createSvgContext();
   vm.execute(scene, ctx);
-  return assembleSvg(scene, ctx);
+  return assembleSvg(scene, ctx, accessibility);
 }
 
 /**
@@ -866,7 +872,7 @@ export function renderToSvgString(scene: PaintScene): string {
  *     ...
  *   </svg>
  */
-export function assembleSvg(scene: PaintScene, ctx: SvgContext): string {
+export function assembleSvg(scene: PaintScene, ctx: SvgContext, accessibility: SvgAccessibility = {}): string {
   // Security: scene.width and scene.height are interpolated into SVG attributes.
   // Validate they are finite numbers to prevent NaN/Infinity producing malformed SVG.
   const w = safeNum(scene.width, "scene.width");
@@ -882,6 +888,15 @@ export function assembleSvg(scene: PaintScene, ctx: SvgContext): string {
   parts.push(
     `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="xMidYMid meet">`,
   );
+
+  // Keep native <title>/<desc> text inside the SVG root. No ID references are
+  // needed, so independent SVGs can also be embedded inline without colliding.
+  if (accessibility.title !== undefined && accessibility.title.trim() !== "") {
+    parts.push(`<title>${escText(accessibility.title)}</title>`);
+  }
+  if (accessibility.description !== undefined && accessibility.description.trim() !== "") {
+    parts.push(`<desc>${escText(accessibility.description)}</desc>`);
+  }
 
   if (ctx.defs.length > 0) {
     parts.push(`<defs>${ctx.defs.join("")}</defs>`);

@@ -1,0 +1,27 @@
+[package]
+name = "play-nes"
+version = "0.1.0"
+edition = "2021"
+description = "Playable Shell 5: deterministic NES console host (2C02 PPU, 2A03 APU, 6502 CPU, NROM/MMC1/MMC3) across ASCII, headless, and window modes"
+license = "MIT"
+publish = false
+
+[workspace]
+
+[lib]
+name = "play_nes"
+path = "src/lib.rs"
+
+[[bin]]
+name = "play-nes"
+path = "src/main.rs"
+
+[dependencies]
+sim-nes-ppu = { path = "../../../packages/rust/sim-nes-ppu" }
+sim-nes-apu-mappers = { path = "../../../packages/rust/sim-nes-apu-mappers" }
+mos6502-simulator = { path = "../../../packages/rust/mos6502-simulator" }
+pixel-container = { path = "../../../packages/rust/pixel-container" }
+audio-mixer-realtime = { path = "../../../packages/rust/audio-mixer-realtime" }
+window-core = { path = "../../../packages/rust/window-core" }
+window-cadence-input = { path = "../../../packages/rust/window-cadence-input" }
+coding_adventures_sha256 = { path = "../../../packages/rust/sha256" }
