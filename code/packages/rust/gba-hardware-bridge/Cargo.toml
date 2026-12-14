@@ -1,0 +1,38 @@
+[package]
+name = "gba-hardware-bridge"
+version = "0.1.0"
+edition = "2021"
+description = "GBA hardware bridge (GAME26): strict-alignment 32-bit MMIO/PRAM/VRAM/OAM decoder and zero-alloc dual-realization lowering into tilemap2d, sprite-oam, palette-indexed, paint-batch-tiles, paint-palette-blend, and pixel-container with ARM7TDMI adapter"
+license = "MIT"
+
+[dependencies]
+arm7tdmi-simulator = { path = "../arm7tdmi-simulator" }
+paint-batch-tiles = { path = "../paint-batch-tiles" }
+paint-palette-blend = { path = "../paint-palette-blend" }
+palette-indexed = { path = "../palette-indexed" }
+pixel-container = { path = "../pixel-container" }
+sprite-oam = { path = "../sprite-oam" }
+tilemap2d = { path = "../tilemap2d" }
+
+[dev-dependencies]
+capability-runtime-conformance = { path = "../capability-runtime-conformance" }
+coding_adventures_sha256 = { path = "../sha256" }
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
+
+[[test]]
+name = "conformance"
+path = "tests/conformance.rs"
+
+[[test]]
+name = "hostile_inputs"
+path = "tests/hostile_inputs.rs"
+
+[[test]]
+name = "microbenchmarks"
+path = "tests/microbenchmarks.rs"
+harness = false
+
+[[test]]
+name = "runtime_capability"
+path = "tests/runtime_capability.rs"
+harness = false
