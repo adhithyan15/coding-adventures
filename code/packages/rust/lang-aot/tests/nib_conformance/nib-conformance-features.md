@@ -54,7 +54,7 @@ One frontend serves every backend, so a refusal row has one cell. `refused n/N` 
 | `nib.E22-call-main` | 2 | refused 0/2, accepted 2 #21481 |
 | `nib.E23-void-value` | 7 | refused 0/7, accepted 7 #21481 |
 | `nib.E24-nonconst-init` | 7 | refused 7/7 |
-| `nib.E25-not-in-v1` | 31 | refused 4/31, accepted 27 #21486 |
+| `nib.E25-not-in-v1` | 31 | refused 3/31, accepted 28 #21486 |
 | `nib.E26-syntax` | 77 | refused 45/77, accepted 8, crash 24 #21040,#21508 |
 | `nib.E27-limit` | 2 | refused 1/2, accepted 1 #21509 |
 
@@ -62,12 +62,12 @@ One frontend serves every backend, so a refusal row has one cell. `refused n/N` 
 
 | class | native | llvm | wasm | jvm | clr | beam | vm | jit | frontend |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| accepted-but-should-refuse | . | . | . | . | . | . | . | . | 177 |
+| accepted-but-should-refuse | . | . | . | . | . | . | . | . | 178 |
 | compile-error | 38 | 111 | 74 | 50 | 68 | 69 | 38 | 38 | . |
 | crash | . | . | . | . | . | . | . | . | 24 |
 | interpreted | . | . | . | . | . | . | . | 124 | . |
 | partial-jit | . | . | . | . | . | . | . | 72 | . |
 | pass | 319 | 253 | 293 | 312 | 296 | 295 | 324 | 120 | . |
-| refused-ok | . | . | . | . | . | . | . | . | 86 |
+| refused-ok | . | . | . | . | . | . | . | . | 85 |
 | refused-wrong-reason | . | . | . | . | . | . | . | . | 5 |
 | wrong-result | 47 | 40 | 37 | 42 | 40 | 40 | 42 | 50 | . |

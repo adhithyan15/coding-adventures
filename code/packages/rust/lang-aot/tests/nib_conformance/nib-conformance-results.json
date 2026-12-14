@@ -10801,7 +10801,10 @@
     "catalogue-E25-04": {
       "cells": {
         "frontend": {
-          "class": "refused-ok"
+          "class": "accepted-but-should-refuse",
+          "issues": [
+            "#21486"
+          ]
         }
       },
       "expect": {

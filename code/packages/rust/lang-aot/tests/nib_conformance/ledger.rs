@@ -56,6 +56,10 @@ pub enum Class {
     Crash,
     Interpreted,
     PartialJit,
+    /// Reserved: no row produces it (every row is observed in full), but the
+    /// ledger's evidence ranking in `gen` knows it, so a committed ledger that
+    /// carries it is read correctly.
+    #[allow(dead_code)]
     Pass8Bit,
     RefusedOk,
     RefusedWrongReason,
@@ -335,22 +339,31 @@ pub fn eval_run(e: &Entry, p: &Prepared, backend: Backend) -> Cell {
         }
     }
 
-    // 4. An exit-code column whose `r` could only be checked modulo 256.
-    if matches!(backend, Backend::Native | Backend::Llvm) && !p.main_void && p.observers.is_empty() {
-        return Cell {
-            class: Class::Pass8Bit,
-            detail: "r was checked modulo 256 only (no in-source check)".into(),
-            issues: vec![],
-            diagnostic: String::new(),
-        };
-    }
     Cell { class: Class::Pass, detail: String::new(), issues: vec![], diagnostic: String::new() }
+}
+
+/// `s` with the text inside every pair of backticks removed (the backticks stay).
+fn strip_quoted(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut inside = false;
+    for c in s.chars() {
+        if c == '`' {
+            inside = !inside;
+            out.push(c);
+        } else if !inside {
+            out.push(c);
+        }
+    }
+    out
 }
 
 /// What kind of refusal the frontend's message is.  The kinds are as narrow as
 /// the frontend's own wording lets them be, so that [`allowed_kinds`] can say
 /// *which rule* a message is about.  The order matters: the first match wins.
-fn refusal_kind(m: &str) -> &'static str {
+fn refusal_kind(message: &str) -> &'static str {
+    // Names the program chose (`let `returned` expects ...`) must not steer the
+    // classification: empty every backtick-quoted span before matching.
+    let m = strip_quoted(message);
     let has = |t: &str| m.contains(t);
     if has("primary: primary") {
         "unsupported-primary"
@@ -382,7 +395,7 @@ fn refusal_kind(m: &str) -> &'static str {
         "condition"
     } else if has("signature") {
         "main-signature"
-    } else if has("no `main`") || has("missing main") {
+    } else if has("missing main") || has("no main") {
         "no-main"
     } else if has("assign to const") || has("cannot assign") || has("is a const") {
         "assign-const"
@@ -390,7 +403,7 @@ fn refusal_kind(m: &str) -> &'static str {
         "static-ram"
     } else if has("for bound") || has("range bound") {
         "for-bound"
-    } else if has("call `main`") || has("calls main") {
+    } else if has("calls main") || has("call to main") {
         "call-main"
     } else if has("void") {
         "void-value"
@@ -746,4 +759,23 @@ pub fn feature_table(entries: &[Entry], cells: &Cells) -> String {
     out.push_str("\n## Counts per column and class\n\n");
     out.push_str(&summary_table(entries, cells));
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_the_program_chose_do_not_steer_the_kind() {
+        // An identifier called `returned` or `argument` must not make a plain
+        // `let` mismatch look like a return-type or call-argument refusal.
+        let m = "FrontendError { message: \"Type([\\\"let `returned` expects U4, got U8\\\"])\" }";
+        assert_eq!(refusal_kind(m), "let-expects");
+        let m = "Type([\"static `argument` expects U4, got U8\"])";
+        assert_eq!(refusal_kind(m), "static-expects");
+        let m = "Type([\"unknown variable `void`\"])";
+        assert_eq!(refusal_kind(m), "unknown-variable");
+        assert_eq!(refusal_kind("Type([\"binary expression type mismatch: U8 vs U4\"])"), "binary-mismatch");
+        assert_eq!(strip_quoted("a `b c` d `e`"), "a `` d ``");
+    }
 }
