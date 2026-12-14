@@ -16,9 +16,13 @@ REVISION_ENV = "NN59_LOCAL_SOURCE_REVISION"
 
 def resolve_source_revision(repo_root: Path, environment: dict[str, str]) -> str:
     """Read HEAD and reject a caller-supplied revision that does not match it."""
+    git_environment = {
+        key: value for key, value in os.environ.items() if not key.upper().startswith("GIT_")
+    }
     try:
         result = subprocess.run(
             ["git", "-C", str(repo_root), "rev-parse", "--verify", "HEAD^{commit}"],
+            env=git_environment,
             stdin=subprocess.DEVNULL,
             capture_output=True,
             check=False,
