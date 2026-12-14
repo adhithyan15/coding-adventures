@@ -243,9 +243,11 @@ fn on_small_stack<F: FnOnce() + Send + 'static>(f: F) {
 /// The worst case for recursion depth, found in review: every nesting level
 /// is entered at the *right end* of a chain through all eight precedence
 /// levels, and the level is a call argument list.  The unit repeated is
-/// `false || true && true == 1 < 1 + 1 << 1 & f(`.
+/// `false || true && true == 1 < 1 + 1 && 1 << 1 != 1 & f(`.  (It was
+/// `... 1 + 1 << 1 & f(` before N17 14b, which refuses mixing levels 5, 6 and 7
+/// without parentheses; this spelling keeps every operator level and the call.)
 fn worst_unit() -> &'static str {
-    "false || true && true == 1 < 1 + 1 << 1 & f("
+    "false || true && true == 1 < 1 + 1 && 1 << 1 != 1 & f("
 }
 
 #[test]

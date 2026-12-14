@@ -2,13 +2,18 @@
 
 > Tracking: #21484 (this revision), epic #21471.
 >
+> **Revision 0.3.0 (2026-12-14): owner decisions 14a and 14b accepted.** The
+> conversion built-ins `lo`, `hi`, `widen` and `digit` (14a) and the refusal of
+> unparenthesised mixing of the bitwise, shift and additive levels,
+> `nib.E28-mixed-precedence` (14b), are normative (N17 is normative text). The
+> reference interpreter (`nib-semantics`) implements both; the production frontend
+> (`nib-type-checker` / `nib-iir-compiler`) does not yet (S22, #21520).
+>
 > **Revision 0.2.3 (2026-12-14): review revisions.** 0.2.1 closes an independent review of
 > 0.2.0: literal typing is now an algorithm (N1), one id-precedence rule decides
 > which refusal a violation gets, the E25 list is closed, lexical rules and
 > implementation limits are stated (N15, N16), and the result of a run includes the
-> final statics (N11). Two choices wait for the owner and are written as
-> "Proposed (owner to confirm)" in N17: **14a** (conversion built-ins) and **14b**
-> (mixed precedence refused); text that depends on them is tagged.
+> final statics (N11).
 >
 > **Revision 0.2.0 (2026-12-14): normative semantics.** The section "Normative
 > semantics (v1)" and the "Refusal catalogue" make this spec exact enough to build
@@ -285,7 +290,7 @@ Listed from lowest precedence (evaluated last) to highest (evaluated first):
 
 (`*` and `/` had level 7 in the first draft and are removed with v1; N6 is the
 normative statement of this table, including the refusal of mixing levels 5, 6 and
-7 without parentheses, `nib.E28-mixed-precedence` (if 14b accepted).)
+7 without parentheses, `nib.E28-mixed-precedence`.)
 
 ---
 
@@ -455,13 +460,12 @@ conformance program exercises it, and *exhaustive* only when a claim states
 `"domain": "full"` (which VER31 says no report can emit today). This document claims
 nothing above *tested*. The intended evidence is in "Assurance targets" (N14).
 
-**Tag convention.** Two choices are waiting for the owner (N17): **14a** (four
-conversion built-ins) and **14b** (mixing `& | ^`, shifts and `+ - +% +?` without
-parentheses is refused). The rest of this document is written as if both are
-accepted. Every sentence, table row or example that depends on either is tagged
-"(if 14a accepted)", "(if 14b accepted)" or "(if 14a/14b accepted)". If an
-owner decision goes the other way, delete the tagged text for that choice and N17's
-subsection for it; nothing untagged changes.
+**Owner decisions 14a and 14b.** Two language changes were proposed in revision
+0.2.1 and accepted by the owner on 2026-12-14: **14a** (four conversion built-ins)
+and **14b** (mixing `& | ^`, shifts and `+ - +% +?` without parentheses is
+refused). They are ordinary normative text from revision 0.3.0 on. N17 states both
+in full; N1, N6, N7, N10 and the refusal catalogue carry the same rules in their
+own places.
 
 Decisions of record (owner, 2026-12-14) that this section implements:
 
@@ -478,9 +482,8 @@ Decisions of record (owner, 2026-12-14) that this section implements:
 Every expression has exactly one static type, one of `u4`, `u8`, `bcd`, `bool`, or
 "no value" (the result of calling a function declared without `->`). There are no
 implicit conversions between types and no cast operator. v1 has no conversion at
-all except, if 14a is accepted, the four built-ins `lo`, `hi`, `widen` and `digit`
-(N17). If 14a is rejected there is none, and a `u8` value can never become a `u4`
-value, because v1 has no narrowing.
+all except the four built-ins `lo`, `hi`, `widen` and `digit` (N17). Apart from
+`lo` and `hi` there is no narrowing, so a `u8` value becomes a `u4` only that way.
 
 | Type | Values | Notes |
 |------|--------|-------|
@@ -580,7 +583,7 @@ whose types differ.**
 |----------|-----------------------------------|
 | `if` condition | `nib.E04-condition-not-bool` |
 | `return e;` | `nib.E05-return-type` |
-| call argument (a function, or a built-in if 14a accepted) | `nib.E08-arg-type` |
+| call argument (a function, or a built-in) | `nib.E08-arg-type` |
 | operand of an operator whose type the operator does not accept at all | `nib.E03-operator-type` |
 | the two operands of one operator, each acceptable by itself but of different types | `nib.E02-type-mismatch` |
 | initialiser of `let`, `const`, `static`; right side of `=`; a `for` bound | `nib.E02-type-mismatch` |
@@ -679,7 +682,7 @@ result with an operand (`s < a`), and there is no decimal subtract.
 
 A `bcd` expression can never have a value outside 0 to 9; a conforming
 implementation must not let one escape, in a variable, a static, a parameter, a
-return value or the exit code. (Under 14a, `digit` is the only `bcd` conversion
+return value or the exit code. (`digit` is the only `bcd` conversion
 and it is total, because every `bcd` value is a valid `u4`; no conversion *to*
 `bcd` exists, because it would be partial.)
 
@@ -760,18 +763,17 @@ unlike C):
 | 8 | `!`, `~` (prefix) | right |
 | 9 | literals, names, calls, `( expr )` | |
 
-**Mixing levels 5, 6 and 7 is refused (if 14b accepted).** The grammar would parse
+**Mixing levels 5, 6 and 7 is refused.** The grammar would parse
 `a + b & c` as `a + (b & c)`, and `a & b + c` as `(a & b) + c`, which is not what a
 reader used to C expects. An expression in which an operator of one of the levels
 5, 6, 7 is a direct, unparenthesised operand of an operator of a different one of
-those three levels is `nib.E28-mixed-precedence` (if 14b accepted). Parentheses
+those three levels is `nib.E28-mixed-precedence`. Parentheses
 fix it: `a + (b & c)` and `(a + b) & c` are accepted. Within one level the
 operators are still left-associative and mixing is fine: `a + b - c` is
 `(a + b) - c`, `a & b | c` is `(a & b) | c`, `a << 1 << 2` is `(a << 1) << 2`.
 Unary `~` and `!` and the comparison and logical levels are not part of the rule:
 `~a & b`, `a + ~b`, `a + b < c & d` (two separate operands of `<`, no parent and
-child between levels 5 and 7) are accepted. (If 14b is rejected, the table above is
-the whole rule and `a + b & c` means `a + (b & c)`.)
+child between levels 5 and 7) are accepted.
 
 A parenthesised expression has exactly the value and type of the expression inside
 it, whatever that expression is (an implementation that keeps only the first
@@ -834,7 +836,7 @@ second argument first would give `10 - 5` = 5.
   of its own body block**, the same scope as that body's top-level `let`s; it is
   visible only inside that body and cannot be seen after the loop.
 * **Two namespaces.** *Variables* (consts, statics, parameters, `let`s, `for`
-  variables) and *functions* (`fn` declarations, and the built-ins if 14a accepted)
+  variables) and *functions* (`fn` declarations, and the built-ins)
   are looked up separately. A name followed by `(` is looked up among functions
   only; any other use of a name (as a value, as an assignment target) is looked up
   among variables only.
@@ -848,8 +850,7 @@ second argument first would give `10 - 5` = 5.
   returns 12 (3 outer iterations times 4 inner; the inner `i` hides the outer `i`,
   and `c` is the outer `let`).
 * **A local cannot take the name of a function.** A `let`, a parameter or a `for`
-  variable whose name is the name of any function (a user `fn`, or a built-in if 14a
-  accepted) is `nib.E12-duplicate-local`, even when the function is declared later
+  variable whose name is the name of any function (a user `fn`, or a built-in) is `nib.E12-duplicate-local`, even when the function is declared later
   in the file. Reason: calls resolve only among functions, so a local with a
   function's name could only mislead a reader. (Locals may still shadow a `const`
   or `static`.)
@@ -867,7 +868,7 @@ second argument first would give `10 - 5` = 5.
   body of every function, whatever the order of declarations in the file. (A
   `const` initialiser still needs the consts it uses declared earlier, N9.)
 * **Global namespace.** Every `fn`, `const` and `static` name lives in one global
-  namespace. The built-ins (if 14a accepted) occupy the global function namespace
+  namespace. The built-ins occupy the global function namespace
   too. Two declarations of one name, of any kinds (two `fn`s, two `static`s,
   a `const` and a `static`, a `fn` and a `const`), are `nib.E11-duplicate-global`.
   Functions may be called before they are declared in the file.
@@ -929,12 +930,12 @@ care: it must test the top value outside the loop, or use a wider loop type.
 ### N10. Functions and calls
 
 * A call `f(a1, ..., an)` must name a declared `fn` (else
-  `nib.E10-unknown-function`; the only built-ins are the four of 14a, if accepted,
+  `nib.E10-unknown-function`; the only built-ins are the four of N17,
   so `print(x)` is an unknown function) and pass exactly as many arguments as `f`
   has parameters (else `nib.E07-arity`, for too few and for too many). Each
   argument must have *exactly* the declared parameter type, after literal typing
   (else `nib.E08-arg-type`). Arguments are passed by value.
-* **Built-in conversions (if 14a accepted).** `lo`, `hi`, `widen` and `digit` are
+* **Built-in conversions.** `lo`, `hi`, `widen` and `digit` are
   functions of the function namespace with the signatures of N17. They follow the
   call rules above (arity E07, argument type E08), they are *not* edges of the call
   graph, and a program may not declare a function with one of these names
@@ -1023,8 +1024,7 @@ the id namespace `target.<name>.*`, and must be reported with the id of the limi
   temporaries do not fit (the language has no limit on locals below the
   guaranteed minimum of N16, and places none on temporaries).
 * **Helper routines count against the stack.** A backend helper reached by a call
-  (a software shift or comparison routine, or the code for a built-in conversion if
-  14a accepted) occupies a hardware return-stack level while
+  (a software shift or comparison routine, or the code for a built-in conversion) occupies a hardware return-stack level while
   it runs, exactly as a Nib function does. A target must either inline such a
   helper, or refuse the program with its own `target.<name>.*` id (ING02 section
   4.4); it must not let a helper push the stack past its depth. The call depth of
@@ -1093,7 +1093,7 @@ test may depend on it.
   interpreter, and to model in Warrant. Such a claim would be reported as
   `exhaustive` (rung 2) only if its report states the full domain, which VER31 does
   not yet allow, so until then it is reported as *tested*, with the case count.
-  (If 14a accepted, the conversions `lo`, `hi`, `widen`, `digit` join the kernel:
+  (The conversions `lo`, `hi`, `widen`, `digit` join the kernel:
   256 `u8` inputs for `lo` and `hi`, 16 for `widen`, 10 for `digit`.)
   This section makes no claim above *tested*.
 
@@ -1148,7 +1148,7 @@ and of the 4004's logical instructions) are not normative and are stale (see
   Using any of them as a variable or function name is `nib.E26-syntax` (so
   `let u8: u8 = 1;` and `break;` are E26, not an unknown-name error). They are
   reserved so that a type or a missing construct can never be mistaken for a name.
-* The names of the built-ins `lo hi widen digit` (if 14a accepted) are *not*
+* The names of the built-ins `lo hi widen digit` are *not*
   reserved words; they are names in the function namespace (N7, N10), so
   `fn lo()` is E11 and `let lo: u8 = 1;` is E12.
 * The first-match-wins order of `nib.tokens` makes `+%` and `+?` single tokens
@@ -1211,14 +1211,13 @@ fn main() -> u8 {
 }
 ```
 
-### N17. Proposed (owner to confirm)
+### N17. Conversion built-ins and mixed precedence (normative; accepted 2026-12-14 by the owner)
 
-Two choices were put to the owner and have not been answered. They are written here
-as proposals. The rest of this document assumes both are accepted and tags the text
-that depends on them. Accepting one means keeping its tagged text; rejecting one
-means deleting its tagged text, and its subsection here.
+Two language changes were proposed in revision 0.2.1 and **accepted by the owner on
+2026-12-14**. This section is normative and is the complete statement of both; N1,
+N6, N7, N10 and the refusal catalogue carry the same rules in their own places.
 
-#### Proposed (owner to confirm) 14a: conversion built-ins
+#### 14a: conversion built-ins (accepted)
 
 Four built-in functions, the only conversions in v1. They are *total* (defined for
 every value of their parameter type), called like functions, and not user-definable:
@@ -1256,11 +1255,9 @@ Refusal ids for misuse (each row is a test, using the same ids as any call, N10)
 
 Why: the 0.2.0 text had no way to turn a `u8` into a `u4`, so nibble-extraction code
 could only return `u8` values in 0 to 15, which loses the type information that
-Ingot-4 and the 4004 backend need. If 14a is rejected, Example 2 reverts to the
-0.2.0 version that returns `u8`, N1's "no narrowing" sentence stands alone, and the
-four rows above are deleted.
+Ingot-4 and the 4004 backend need.
 
-#### Proposed (owner to confirm) 14b: mixed precedence refused
+#### 14b: mixed precedence refused (accepted)
 
 Mixing the bitwise level (`&`, `|`, `^`), the shift level and the additive level
 without parentheses is refused with a new id, `nib.E28-mixed-precedence`. The exact
@@ -1270,9 +1267,7 @@ level, operators stay left-associative and are accepted (`a & b | c`,
 `a + b - c`, `a << 1 << 2`). Why: Nib's bitwise operators bind tighter than `+`,
 unlike C, so `a + b & c` means `a + (b & c)`, which most readers will misread. A
 refusal costs a pair of parentheses and removes the trap. Cost: every mixed
-expression needs explicit parentheses. If 14b is rejected, delete the E28 row, the
-tagged paragraph in N6, and this subsection; the precedence table of N6 is then the
-whole rule.
+expression needs explicit parentheses.
 
 ---
 
@@ -1291,8 +1286,7 @@ Any other example is the body of `fn main() -> u8 { BODY }`, and ends in its own
 `return`. **Every example breaks exactly one rule and gives exactly one id**; the
 first example of each row is its canonical one. Which id is reported for a program
 that breaks several rules is unspecified, so tests use single-violation programs.
-Which id a single violation gets is decided by the id precedence of N1. Rows and
-examples tagged (if 14a accepted) or (if 14b accepted) depend on N17.
+Which id a single violation gets is decided by the id precedence of N1. The built-in and E28 rows are the N17 decisions (14a, 14b).
 
 | Id | Rule | Single-violation example programs |
 |----|------|-----------------------------------|
@@ -1302,12 +1296,12 @@ examples tagged (if 14a accepted) or (if 14b accepted) depend on N17.
 | `nib.E04-condition-not-bool` | An `if` condition is not `bool` (N5). | `if 5 { return 1; } return 0;`; also `let x: u8 = 1; if x { return 1; } return 0;`, `if 1 + 1 { return 1; } return 0;` |
 | `nib.E05-return-type` | `return` value has the wrong type, or a value is returned from a void function (N10). | `fn f() -> bool { return 1; } fn main() -> u8 { return 0; }`; also `fn f(x: u8) -> u4 { return x; } fn main() -> u8 { return 0; }`, `fn f() { return 3; } fn main() -> u8 { return 0; }`, `fn f() -> u8 { return true; } fn main() -> u8 { return 0; }` |
 | `nib.E06-missing-return` | A non-void function has a path with no `return` (N10). | `fn main() -> u8 { }`; also `fn f(a: u8) -> u8 { if a > 1 { return 1; } } fn main() -> u8 { return f(2); }`, `fn f() -> u8 { for i: u8 in 0..3 { return 1; } } fn main() -> u8 { return 0; }` |
-| `nib.E07-arity` | A call passes too few or too many arguments (N10). | `fn f(a: u8, b: u8) -> u8 { return a; } fn main() -> u8 { return f(1); }`; also `fn f(a: u8) -> u8 { return a; } fn main() -> u8 { return f(1, 2); }`; (if 14a accepted) `let a: u4 = lo(); return 0;` |
-| `nib.E08-arg-type` | An argument's type is not the parameter's type exactly, including a number where a `bool` parameter is declared (N1, N10). | `fn f(a: u4) -> u4 { return a; } fn main() -> u8 { let x: u8 = 1; let y: u4 = f(x); return 0; }`; also `fn f(a: bool) -> bool { return a; } fn main() -> u8 { let b: bool = f(1); return 0; }`; (if 14a accepted) `let x: u4 = 1; let a: u4 = lo(x); return 0;`, `let x: u8 = 1; let a: u8 = widen(x); return 0;`, `let x: u4 = 1; let a: u4 = digit(x); return 0;` |
-| `nib.E09-unknown-name` | A name is not a variable in scope, including a function used as a value or assignment target (N7). | `return y;`; also `x = 1; return 0;`, `let x: u8 = x; return 0;`, `fn f() -> u8 { return 1; } fn main() -> u8 { return f; }`, `fn f() -> u8 { return 1; } fn main() -> u8 { f = 1; return 0; }`; (if 14a accepted) `return widen;` |
+| `nib.E07-arity` | A call passes too few or too many arguments (N10). | `fn f(a: u8, b: u8) -> u8 { return a; } fn main() -> u8 { return f(1); }`; also `fn f(a: u8) -> u8 { return a; } fn main() -> u8 { return f(1, 2); }`; built-ins: `let a: u4 = lo(); return 0;` |
+| `nib.E08-arg-type` | An argument's type is not the parameter's type exactly, including a number where a `bool` parameter is declared (N1, N10). | `fn f(a: u4) -> u4 { return a; } fn main() -> u8 { let x: u8 = 1; let y: u4 = f(x); return 0; }`; also `fn f(a: bool) -> bool { return a; } fn main() -> u8 { let b: bool = f(1); return 0; }`; built-ins: `let x: u4 = 1; let a: u4 = lo(x); return 0;`, `let x: u8 = 1; let a: u8 = widen(x); return 0;`, `let x: u4 = 1; let a: u4 = digit(x); return 0;` |
+| `nib.E09-unknown-name` | A name is not a variable in scope, including a function used as a value or assignment target (N7). | `return y;`; also `x = 1; return 0;`, `let x: u8 = x; return 0;`, `fn f() -> u8 { return 1; } fn main() -> u8 { return f; }`, `fn f() -> u8 { return 1; } fn main() -> u8 { f = 1; return 0; }`; built-ins: `return widen;` |
 | `nib.E10-unknown-function` | A call names no function; includes `print`, and calling a `const` or `static` (N7, N10, N13). | `return g();`; also `print(1); return 0;`, `const K: u8 = 1; fn main() -> u8 { return K(); }`, `static s: u8 = 1; fn main() -> u8 { return s(); }` |
-| `nib.E11-duplicate-global` | Two `fn`, `const`, `static` declarations share a name, or two `main` (N7, N11). | `fn f() { } fn f() { } fn main() -> u8 { return 0; }`; also `const A: u8 = 1; static A: u8 = 2; fn main() -> u8 { return 0; }`, `static s: u8 = 1; static s: u8 = 2; fn main() -> u8 { return 0; }` (static against static), `fn f() { } const f: u8 = 1; fn main() -> u8 { return 0; }`, `fn main() -> u8 { return 0; } fn main() -> u8 { return 1; }`; (if 14a accepted) `fn lo() { } fn main() -> u8 { return 0; }`, `const hi: u8 = 1; fn main() -> u8 { return 0; }`, `static digit: u8 = 0; fn main() -> u8 { return 0; }` |
-| `nib.E12-duplicate-local` | The same name twice in one scope (parameters, and a `for` variable in its body's top scope, included), or a local named as a function (N7). | `let a: u8 = 1; let a: u8 = 2; return 0;`; also `fn f(a: u8, a: u8) -> u8 { return a; } fn main() -> u8 { return 0; }`, `fn f(a: u8) -> u8 { let a: u8 = 1; return a; } fn main() -> u8 { return 0; }`, `for i: u8 in 0..3 { let i: u8 = 9; } return 0;`, `fn f() -> u8 { return 1; } fn main() -> u8 { let f: u8 = 2; return 0; }`, `fn g() -> u8 { return 1; } fn f(g: u8) -> u8 { return g; } fn main() -> u8 { return 0; }`; (if 14a accepted) `let hi: u8 = 1; return 0;` |
+| `nib.E11-duplicate-global` | Two `fn`, `const`, `static` declarations share a name, or two `main` (N7, N11). | `fn f() { } fn f() { } fn main() -> u8 { return 0; }`; also `const A: u8 = 1; static A: u8 = 2; fn main() -> u8 { return 0; }`, `static s: u8 = 1; static s: u8 = 2; fn main() -> u8 { return 0; }` (static against static), `fn f() { } const f: u8 = 1; fn main() -> u8 { return 0; }`, `fn main() -> u8 { return 0; } fn main() -> u8 { return 1; }`; built-ins: `fn lo() { } fn main() -> u8 { return 0; }`, `const hi: u8 = 1; fn main() -> u8 { return 0; }`, `static digit: u8 = 0; fn main() -> u8 { return 0; }` |
+| `nib.E12-duplicate-local` | The same name twice in one scope (parameters, and a `for` variable in its body's top scope, included), or a local named as a function (N7). | `let a: u8 = 1; let a: u8 = 2; return 0;`; also `fn f(a: u8, a: u8) -> u8 { return a; } fn main() -> u8 { return 0; }`, `fn f(a: u8) -> u8 { let a: u8 = 1; return a; } fn main() -> u8 { return 0; }`, `for i: u8 in 0..3 { let i: u8 = 9; } return 0;`, `fn f() -> u8 { return 1; } fn main() -> u8 { let f: u8 = 2; return 0; }`, `fn g() -> u8 { return 1; } fn f(g: u8) -> u8 { return g; } fn main() -> u8 { return 0; }`; built-ins: `let hi: u8 = 1; return 0;` |
 | `nib.E13-assign-const` | Assignment to a `const` (N7). | `const K: u8 = 1; fn main() -> u8 { K = 2; return 0; }` |
 | `nib.E14-assign-loop-var` | Assignment to a `for` variable (N7). | `for i: u8 in 0..3 { i = 1; } return 0;` |
 | `nib.E15-recursion` | The call graph has a cycle (N10). | `fn f(n: u8) -> u8 { return f(n - 1); } fn main() -> u8 { return 0; }`; also `fn a() -> u8 { return b(); } fn b() -> u8 { return a(); } fn main() -> u8 { return 0; }` (a cycle among functions `main` never calls), `fn f() -> u8 { return f(); } fn main() -> u8 { return f(); }` (a cycle on a path from `main`: E15, E16 is not reported). A call of `main` is never E15; it is E22. |
@@ -1323,7 +1317,7 @@ examples tagged (if 14a accepted) or (if 14b accepted) depend on N17.
 | `nib.E25-not-in-v1` | Exactly one of: `while` at the start of a statement; any `*`, `/` or `%` token; `let mut` followed by a name (N13). Nothing else is E25. | `let n: u8 = 0; while n < 3 { n = n + 1; } return n;`; also `return 2 * 3;`, `return 6 / 2;`, `return 6 % 4;`, `let mut n: u8 = 0; return n;`, `/* note */ return 0;` (no block comments: `/` then `*`), `return 2 *;` |
 | `nib.E26-syntax` | Every other lexical or syntax error (N15), never a panic. | `let a: u8 = 1 return a;`; also `return $;` (also `#`, `@`, `"`, `[`), `let s: u8 = "hi"; return 0;`, `return -1;` (no unary minus), a source that begins with U+FEFF (BOM), a NUL or other control byte, `let é: u8 = 1; return 0;` (non-ASCII outside a comment), `return 0X1F;` (uppercase `X`), `return 2 * $;` (a lexical error beats E25), `let s: u8 = "a*b"; return 0;`, `return 1.5;`, `let x = 1; return 0;` (no type), `let a: x = 1; return 0;` (bad type name), `let a: u8[4] = 1; return 0;` (array type), `fn f() -> u8 { return; } fn main() -> u8 { return 0; }` (`return;` in a non-void function), `let a: bool = true; if a { } else if a { } return 0;` (no `else if`), `let a: u8 = 0; a += 1; return a;`, `let a: u8 = 0; return a[0];`, `for i: u8 in 0..3 { break; } return 0;` (reserved word), `let while: u8 = 1; return 0;` (reserved word; not E25), `let u8: u8 = 1; return 0;` (reserved word) |
 | `nib.E27-limit` | The program exceeds an implementation's documented limit, which is never below the guaranteed minimums of N16. Optional: an implementation may accept instead. | Test: `return`, then 1,000,000 `(`, then `0`, then 1,000,000 `)`, then `;`. The result must be the correct `(r, S)` or `nib.E27-limit`, and never a crash or a hang. Programs at or below the minimums must be accepted. |
-| `nib.E28-mixed-precedence` (if 14b accepted) | An operator of the additive, shift or bitwise level is a direct, unparenthesised operand of an operator of another of those levels (N6). | `let a: u8 = 1; let b: u8 = 2; let c: u8 = 3; let d: u8 = a + b & c; return 0;`; also `let a: u8 = 1; let b: u8 = 2; let c: u8 = 3; let d: u8 = a & b + c; return 0;`, `let a: u8 = 1; let b: u8 = 2; let d: u8 = a << 1 + b; return 0;`, `let a: u8 = 1; let b: u8 = 2; let d: u8 = a & b << 1; return 0;`. Accepted: `(a + b) & c`, `a + (b & c)`, `a + b - c`, `a & b \| c`, `a << 1 << 2`, `~a & b`. |
+| `nib.E28-mixed-precedence` | An operator of the additive, shift or bitwise level is a direct, unparenthesised operand of an operator of another of those levels (N6). | `let a: u8 = 1; let b: u8 = 2; let c: u8 = 3; let d: u8 = a + b & c; return 0;`; also `let a: u8 = 1; let b: u8 = 2; let c: u8 = 3; let d: u8 = a & b + c; return 0;`, `let a: u8 = 1; let b: u8 = 2; let d: u8 = a << 1 + b; return 0;`, `let a: u8 = 1; let b: u8 = 2; let d: u8 = a & b << 1; return 0;`. Accepted: `(a + b) & c`, `a + (b & c)`, `a + b - c`, `a & b \| c`, `a << 1 << 2`, `~a & b`. |
 
 Notes on ids:
 
@@ -1364,7 +1358,7 @@ fails here. Bodies are the body of `fn main() -> u8 { BODY }`.
 
 ## Example Programs
 
-All five examples check under the rules above (Example 2 needs 14a), and each
+All five examples check under the rules above (Example 2 uses the N17 built-ins), and each
 states the result a reference interpreter must produce: `r`, the integer 0 to 255
 of N11, and the final statics `S` where there are any.
 
@@ -1398,7 +1392,7 @@ fn main() -> u8 {
 Result: `r` = 1, no statics. (Ingot-4 refuses this program with
 `bcd-arith-unspecified`; N12.)
 
-### Example 2: Nibble Extraction (if 14a accepted)
+### Example 2: Nibble Extraction
 
 ```nib
 // `hi` and `lo` (N17) turn a u8 into its two u4 nibbles; `widen` turns a u4 back
@@ -1421,9 +1415,7 @@ fn main() -> u8 {
 Result: `r` = 21, no statics. The call depth is 1 (`main -> high_nibble`); the
 built-ins are not call-graph edges (N10). (Ingot-4 does not yet admit the shifts a
 target needs for `hi` and `lo`, so this program cannot run there; see "Companion
-documents". If 14a is rejected, this example reverts to the 0.2.0 version, which
-returns `u8` values: `fn high_nibble(x: u8) -> u8 { return (x & 0xF0) >> 4; }` and
-`fn low_nibble(x: u8) -> u8 { return x & 0x0F; }`, again `r` = 21.)
+documents".)
 
 ### Example 3: Counting Loop
 
@@ -1518,7 +1510,7 @@ companion libraries.
 
 ## Implementation status
 
-Revision 0.2.0 is a specification change only. The table lists where the Rust
+Revisions 0.2.0 and 0.3.0 are specification changes. Revision 0.3.0 (14a, 14b) is implemented by the reference interpreter `nib-semantics` and not yet by the production frontend (S22). The table lists where the Rust
 frontend and the backends differ from the normative section as of the audit of
 2026-12-14 (506 probes over 8 backends). Rows are identified by the defect description and the Issue column. "All backends" means the
 frontend decides, so every backend inherits the behaviour.
@@ -1546,6 +1538,7 @@ frontend decides, so every backend inherits the behaviour.
 | S19 | N13 not in v1 | `while`, `*`, `/` and `print(...)` are accepted by the frontend and by the grammar file (`while_stmt`); `lang_matrix` tests `*`. Decision D3: remove them. `/` by zero currently traps or raises SIGFPE on each backend. | #21486 |
 | S20 | Examples | The old examples 1 to 3 were rejected by the real type checker (bcd operands to a `u4` result; `u8` result of `(x & 0xF0) >> 4` assigned to `u4`; `u8 + bcd`), and example 3's comment said 45 for `0..9` (the sum is 36). Examples 4 and 5 failed on several backends because of S5. Corrected in this revision. | #21483 |
 | S21 | Tests | `lang_matrix` asserts exit codes only (`& 0xFF`), uses almost only constant results, and has no negative test for any refusal. The JIT column falls back to the interpreter for many shapes. | #21482 |
+| S22 | N17 (14a, 14b) | The production frontend (`nib-type-checker` / `nib-iir-compiler`) has no `lo`, `hi`, `widen` or `digit` and does not refuse mixed precedence (E28). The reference interpreter `nib-semantics` implements both. | #21520 |
 
 The audit of 2026-12-14 predates the rules added in revision 0.2.1 (the literal
 typing algorithm and id precedence of N1, the scope rules of N7 for a `for` variable
@@ -1586,7 +1579,7 @@ document; the work is tracked in GitHub Issues.
   5. **RAM size.** ING02 line 87 says 160 bytes; the language limit is 128 bytes
      (N12).
   6. **Shifts.** ING02 refuses shifts in v0, so Example 2 (which needs `>>` in its
-     0.2.0 form, and `hi`/`lo` if 14a accepted) cannot run on Ingot-4 until ING02 admits shifts or the
+     0.2.0 form, and `hi`/`lo`) cannot run on Ingot-4 until ING02 admits shifts or the
      conversions.
   7. **Corpus row B5** ("all 256 pairs") cannot loop to the top value of its type
      (N8); it needs the top value tested outside the loop.
@@ -1608,6 +1601,7 @@ document; the work is tracked in GitHub Issues.
 |---------|------------|------------------------------|
 | 0.1.0   | 2026-04-12 | Initial specification draft  |
 | 0.2.0   | 2026-12-14 | Normative semantics (N1 to N14), refusal catalogue, corrected examples, RAM fixed at 128 bytes, `bcd` operators fixed, implementation status |
-| 0.2.1   | 2026-12-14 | Review revision: literal typing algorithm and id precedence (N1), closed E25 list and E22 for all calls of `main` (N13, N10), scope and namespace rules (N7), lexical rules (N15), implementation limits and fuel (N16), observables (N11), companion-document conflicts, hardware corrections; owner-pending proposals 14a (conversion built-ins) and 14b (mixed precedence, E28) in N17 |
-| 0.2.2   | 2026-12-14 | Second and third review rounds: acyclic-only call depth (E15 wins over E16), built-ins in the global function namespace (if 14a accepted), lexical errors win over E25, the six extra keywords carved out of `nib.tokens` until #21486, global visibility in bodies, the `for`-variable bound in E18, limited-quantity list, E05 for a literal returned from a void function, ING02 follow-ups 8 to 10, complete single-violation examples |
+| 0.2.1   | 2026-12-14 | Review revision: literal typing algorithm and id precedence (N1), closed E25 list and E22 for all calls of `main` (N13, N10), scope and namespace rules (N7), lexical rules (N15), implementation limits and fuel (N16), observables (N11), companion-document conflicts, hardware corrections; proposals 14a (conversion built-ins) and 14b (mixed precedence, E28) in N17 (accepted in 0.3.0) |
+| 0.2.2   | 2026-12-14 | Second and third review rounds: acyclic-only call depth (E15 wins over E16), built-ins in the global function namespace, lexical errors win over E25, the six extra keywords carved out of `nib.tokens` until #21486, global visibility in bodies, the `for`-variable bound in E18, limited-quantity list, E05 for a literal returned from a void function, ING02 follow-ups 8 to 10, complete single-violation examples |
 | 0.2.3   | 2026-12-14 | From the reference-interpreter review: control characters and non-LF line breaks refused inside comments, any call in an initialiser is E24, a parenthesised void call is E23, the E25 `while` rule stated as brace depth 1 or more |
+| 0.3.0   | 2026-12-14 | Owner decisions 14a and 14b accepted and made normative: conversion built-ins `lo`, `hi`, `widen`, `digit` and `nib.E28-mixed-precedence`; all tags and rejected-alternatives removed, N17 is normative; implemented in the reference interpreter, production frontend tracked in #21520 (S22) |

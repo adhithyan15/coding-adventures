@@ -35,15 +35,21 @@
 //! operands, call arguments and nested blocks, all bounded by the parser's
 //! nesting limit.  Literal-only subtrees are walked with an explicit stack.
 //!
-//! ## N17 extension points (not implemented)
+//! ## N17: built-ins (14a) and mixed precedence (14b)
 //!
-//! * **14a, conversion built-ins** (`lo hi widen digit`): they would be
-//!   resolved in [`Checker::call_expr`] after user functions, be added to the
-//!   global function namespace in `collect`, and be refused as local names in
-//!   `declare_local`.  Search for `N17-14A`.
-//! * **14b, mixed precedence (E28)**: it needs the `parens` flag on each
-//!   expression, which the parser already records.  The rule would be a check
-//!   in [`Checker::combine`].  Search for `N17-14B`.
+//! * **14a, conversion built-ins** (`lo hi widen digit`) live in the global
+//!   function namespace.  `collect` refuses a `fn`, `const` or `static` of that
+//!   name (E11), `declare_local` refuses a local of that name (E12), a name used
+//!   as a value is E09 because variable lookup never sees them, and
+//!   `start_call` resolves a call to one of them (E07 arity, E08 argument type)
+//!   when no user function has the name.  A built-in call is not an edge of the
+//!   call graph.  Search for `N17-14A`.
+//! * **14b, mixed precedence (E28)** is a property of the *shape* of the tree
+//!   (which operator is a direct, unparenthesised child of which), not of any
+//!   types, so [`check_mixed_precedence`] decides it in one linear scan over the
+//!   whole expression arena before any typing.  That also covers literal-only
+//!   expressions, which the typing walk never takes apart.  Search for
+//!   `N17-14B`.
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -218,6 +224,54 @@ fn is_comparison(op: BinOp) -> bool {
     matches!(op, Eq | Ne | Lt | Gt | Le | Ge)
 }
 
+/// N6 / N17 (14b): E28, mixed precedence.
+///
+/// The levels are 5 additive (`+ - +% +?`), 6 shift (`<< >>`) and 7 bitwise
+/// (`& | ^`).  A binary node whose operator is on one of those levels is refused
+/// when one of its two operands is an *unparenthesised* binary node on a
+/// *different* one of the three levels.  Everything else is accepted:
+///
+/// | shape                      | verdict | why                                  |
+/// |----------------------------|---------|--------------------------------------|
+/// | `a + b - c`, `a & b \| c`  | accepted| same level                           |
+/// | `(a + b) & c`, `a + (b & c)`| accepted| the child is parenthesised           |
+/// | `~a & b`, `a + ~b`         | accepted| a unary child is not a binary level  |
+/// | `a + b < c & d`            | accepted| the parent `<` is not one of the three|
+/// | `a + b & c`, `a & b + c`   | E28     | levels 5 and 7                       |
+/// | `a << 1 + b`, `a & b << 1` | E28     | levels 6 and 5, 7 and 6              |
+///
+/// Only *direct* children matter: `a + (b * ...)` style nesting through some
+/// other operator (`a + b < c & d` again) is never a parent/child pair of two
+/// of the three levels.  Because the arena stores every expression node once, a
+/// plain loop over it visits every parent/child pair without recursion.
+fn check_mixed_precedence(exprs: &[Expr]) -> CResult<()> {
+    for e in exprs {
+        let ExprKind::Bin(op, l, r) = e.kind else {
+            continue;
+        };
+        let Some(level) = mixable_level(op) else {
+            continue;
+        };
+        for child in [l, r] {
+            let c = &exprs[child as usize];
+            if c.parens {
+                continue;
+            }
+            if let ExprKind::Bin(cop, _, _) = c.kind {
+                if mixable_level(cop).is_some_and(|cl| cl != level) {
+                    return Err(err(
+                        E28MixedPrecedence,
+                        e.pos,
+                        "operators of the additive, shift and bitwise levels cannot be \
+                         mixed without parentheses",
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Check a parsed program.
 pub(crate) fn check_program(prog: crate::ast::Program) -> CResult<TypedProgram> {
     let crate::ast::Program { exprs, items } = prog;
@@ -244,8 +298,9 @@ pub(crate) fn check_program(prog: crate::ast::Program) -> CResult<TypedProgram> 
             Item::Fn(f) => (f.name.clone(), f.pos),
             Item::Global(g) => (g.name.clone(), g.pos),
         };
-        // N17-14A: a built-in's name would be pre-seeded into `taken` here.
-        if taken.insert(name.clone(), ()).is_some() {
+        // N17-14A: the built-ins occupy the global function namespace, so a
+        // user declaration of any kind with one of their names is E11.
+        if Builtin::from_name(&name).is_some() || taken.insert(name.clone(), ()).is_some() {
             return Err(err(
                 E11DuplicateGlobal,
                 pos,
@@ -293,6 +348,12 @@ pub(crate) fn check_program(prog: crate::ast::Program) -> CResult<TypedProgram> 
             format!("statics need {nibbles} nibbles; the limit is 256"),
         ));
     }
+
+    // ---- 1b. mixed precedence (E28, N17 14b) -----------------------------
+    // Syntactic, so decided before any typing: it wins over type errors in the
+    // same program (single-violation programs, the only ones with a fixed id,
+    // are unaffected).
+    check_mixed_precedence(&c.exprs)?;
 
     // ---- 2. initialisers (N9) -------------------------------------------
     for gi in 0..c.globals.len() {
@@ -350,9 +411,9 @@ impl Checker {
 
     /// Declare a local in the innermost scope and give it the next frame slot.
     fn declare_local(&mut self, name: &str, ty: Ty, kind: LocalKind, pos: u32) -> CResult<u32> {
-        // N7: a local may not take the name of a function (N17-14A would add
-        // the built-ins to this test), nor repeat a name of its own scope.
-        if self.fn_by_name.contains_key(name) {
+        // N7: a local may not take the name of a function, built-ins included
+        // (N17-14A), nor repeat a name of its own scope.
+        if self.fn_by_name.contains_key(name) || Builtin::from_name(name).is_some() {
             return Err(err(
                 E12DuplicateLocal,
                 pos,
@@ -641,7 +702,10 @@ impl Checker {
                 }
                 Work::CallFinish(id, want) => {
                     let (fi, ret) = self.finish_call(id, &mut results);
-                    self.edges[self.cur_fn].insert(fi);
+                    // A built-in is not a call-graph edge (N10, N17).
+                    if let Some(fi) = fi {
+                        self.edges[self.cur_fn].insert(fi);
+                    }
                     self.finish(id, ret, want, &mut results)?;
                 }
             }
@@ -815,7 +879,24 @@ impl Checker {
                 "a call cannot appear in a const or static initialiser",
             ));
         }
-        // N17-14A: the built-ins `lo hi widen digit` would be resolved here.
+        // N17-14A: the built-ins `lo hi widen digit`.  No user function can have
+        // one of these names (E11), so the order of the two lookups is not
+        // observable.  Same call rules as any function: exactly one argument
+        // (else E07), of exactly the parameter type (else E08, or E01 for a
+        // literal that does not fit it).
+        if let Some(b) = Builtin::from_name(&name) {
+            if args.len() != 1 {
+                return Err(err(
+                    E07Arity,
+                    pos,
+                    format!("`{name}` takes 1 argument, got {}", args.len()),
+                ));
+            }
+            if let ExprKind::Call { callee, .. } = &mut self.exprs[id as usize].kind {
+                *callee = b.callee_code();
+            }
+            return Ok(vec![(args[0], b.param())]);
+        }
         // Functions only: a const or static called like a function is E10 (N7).
         let Some(&fi) = self.fn_by_name.get(&name) else {
             return Err(err(
@@ -848,13 +929,16 @@ impl Checker {
 
     /// After a call's arguments: discard their results and report the callee
     /// and its return type.
-    fn finish_call(&mut self, id: ExprId, results: &mut Vec<Res>) -> (usize, Option<Ty>) {
-        let (fi, nargs) = match &self.exprs[id as usize].kind {
-            ExprKind::Call { callee, args, .. } => (*callee as usize, args.len()),
+    fn finish_call(&mut self, id: ExprId, results: &mut Vec<Res>) -> (Option<usize>, Option<Ty>) {
+        let (callee, nargs) = match &self.exprs[id as usize].kind {
+            ExprKind::Call { callee, args, .. } => (*callee, args.len()),
             _ => unreachable!("CallFinish is only scheduled for calls"),
         };
         results.truncate(results.len() - nargs);
-        (fi, self.sigs[fi].ret)
+        match Builtin::from_callee(callee) {
+            Some(b) => (None, Some(b.ret())),
+            None => (Some(callee as usize), self.sigs[callee as usize].ret),
+        }
     }
 
     /// Decide the type of `op` applied to two sides, applying the id precedence
@@ -879,8 +963,6 @@ impl Checker {
             }
             return Ok(Ty::Bool);
         }
-
-        // N17-14B: the mixed-precedence rule (E28) would be checked here.
 
         let operand_ty = match (left, right) {
             (Side::Typed(a), Side::Typed(b)) => {
