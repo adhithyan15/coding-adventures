@@ -11,12 +11,16 @@
 //! | `crash` | it built and then died: a signal, an exception, a timeout, or a panic in a compiler |
 //! | `interpreted` | (JIT only) the value is right but **no function was compiled**: the interpreter ran it |
 //! | `partial-jit` | (JIT only) the value is right but only some functions were compiled |
-//! | `refused-ok` | (refusal rows) the frontend refused cleanly |
+//! | `pass-8bit` | an exit-code column where `r` could only be checked modulo 256 (the in-source check could not be built); never plain `pass` |
+//! | `refused-ok` | (refusal rows) the frontend refused the program **for the rule under test** |
+//! | `refused-wrong-reason` | (refusal rows) it refused, but for another reason (a defect in the frontend: `true` unsupported, a literal that will not parse, a type error where the rule is "unknown function") |
 //! | `accepted-but-should-refuse` | (refusal rows) the frontend accepted a program NIB00 refuses |
 //! | `not-run (tool missing: X)` | the machine lacks the backend's toolchain |
 //!
 //! The JIT classes are the honesty rule of #21482: a green JIT cell is a
-//! `pass` only when every function of the program was compiled.
+//! `pass` only when every function the run reaches **ran as compiled code**
+//! (`exec_count > 0`); compiled-but-never-executed is `interpreted`, some
+//! executed is `partial-jit`.
 //!
 //! ## The ledger is a ratchet, in both directions
 //!
@@ -29,9 +33,11 @@
 //!   fix is written down and the claim "backend X supports feature F" only ever
 //!   moves on executed evidence.
 //!
-//! No cell is skipped, ignored or quarantined.  A cell whose toolchain is
-//! missing is recorded as `not-run (tool missing: X)`, which is excluded from `check` (printed as SKIP) unlike every
-//! committed class, so it fails `check` loudly instead of passing silently.
+//! No cell is ignored or quarantined.  A cell whose toolchain is missing is
+//! recorded as `not-run (tool missing: X)`; `check` **excludes** such a cell
+//! from the comparison and prints a `SKIP` line (as `lang_matrix` skips an
+//! absent tool), but every cell that ran must match exactly, and a column named
+//! in `NIB_CONFORMANCE_REQUIRE_TOOLS` must run completely or the test fails.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -50,14 +56,16 @@ pub enum Class {
     Crash,
     Interpreted,
     PartialJit,
+    Pass8Bit,
     RefusedOk,
+    RefusedWrongReason,
     AcceptedButShouldRefuse,
     NotRun(String),
 }
 
 impl Class {
     pub fn is_good(&self) -> bool {
-        matches!(self, Class::Pass | Class::RefusedOk)
+        matches!(self, Class::Pass | Class::RefusedOk | Class::Pass8Bit)
     }
 }
 
@@ -70,7 +78,9 @@ impl fmt::Display for Class {
             Class::Crash => f.write_str("crash"),
             Class::Interpreted => f.write_str("interpreted"),
             Class::PartialJit => f.write_str("partial-jit"),
+            Class::Pass8Bit => f.write_str("pass-8bit"),
             Class::RefusedOk => f.write_str("refused-ok"),
+            Class::RefusedWrongReason => f.write_str("refused-wrong-reason"),
             Class::AcceptedButShouldRefuse => f.write_str("accepted-but-should-refuse"),
             Class::NotRun(t) => write!(f, "not-run (tool missing: {t})"),
         }
@@ -101,8 +111,8 @@ pub struct Prepared {
     pub r: u8,
     pub statics: Vec<StaticValue>,
     pub main_void: bool,
-    /// The program rewritten to compare the statics in-source; `None` when
-    /// there are no statics.
+    /// The program rewritten to compare `r` and the statics in-source;
+    /// `None` when there is nothing to observe, or the rewrite is impossible.
     pub observer: Option<String>,
 }
 
@@ -119,12 +129,15 @@ pub fn prepare(e: &Entry) -> Result<Prepared, String> {
         .into_iter()
         .map(|(name, ty)| StaticValue { name: name.to_string(), ty, n: finals[name].n })
         .collect();
-    let observer = if statics.is_empty() {
+    let main_void = observe::main_is_void(&e.src);
+    // The observer checks the statics and, for a non-void `main`, `r` itself.
+    // A void `main` with no statics has nothing to observe.
+    let observer = if main_void && statics.is_empty() {
         None
     } else {
-        Some(observe::with_static_check(&e.src, &statics).ok_or("cannot build the static observer")?)
+        observe::with_static_check(&e.src, &statics, (!main_void).then_some(r))
     };
-    Ok(Prepared { r, statics, main_void: observe::main_is_void(&e.src), observer })
+    Ok(Prepared { r, statics, main_void, observer })
 }
 
 /// The check that makes the rewrite trustworthy: the oracle must run the
@@ -157,17 +170,76 @@ fn failing(class: Class, detail: String, diagnostic: String) -> Cell {
     Cell { class, detail, issues: vec![], diagnostic }
 }
 
+/// A short, deterministic reason for a failure, for the ledger detail.
+///
+/// Tool output (JVM, CLR, BEAM, clang, ilasm) is reduced to the exception or
+/// error **class** it names (`InvalidProgramException`, `VerifyError`), because
+/// the rest of such a message carries paths and tool-version wording.  The
+/// messages of this repository's own stages (frontend, emitters) are already
+/// deterministic and keep their head.  `timeout` and `signal` are spelled out.
+pub fn reason(stage: &str, message: &str) -> String {
+    match message {
+        "timeout" => return "timeout".to_string(),
+        "killed by a signal" => return "signal".to_string(),
+        _ => {}
+    }
+    // OTP's report wording varies from run to run (an error report with a
+    // timestamp appears only sometimes), so a BEAM failure is named by its
+    // stage alone.
+    match stage {
+        "beam-load" => return "module failed to load".to_string(),
+        "beam-run" => return "erl exited abnormally".to_string(),
+        _ => {}
+    }
+    let tool_stage = ["jvm-", "clr-", "native-run", "llvm-run"]
+        .iter()
+        .any(|p| stage.starts_with(p));
+    if tool_stage {
+        let class = message
+            .split(|c: char| !(c.is_ascii_alphanumeric() || c == '.' || c == '_'))
+            .find(|w| w.ends_with("Exception") || w.ends_with("Error") || w.ends_with("error"));
+        // Tool output with no recognisable class (an OTP report carries a
+        // timestamp): say only that it failed, never quote it.
+        return class.unwrap_or("failed").to_string();
+    }
+    let words: Vec<String> = message
+        .split_whitespace()
+        .map(|w| if w.contains('/') || w.contains('\\') { "<path>".to_string() } else { w.to_string() })
+        .collect();
+    let mut out = words.join(" ");
+    if out.chars().count() > 90 {
+        out = out.chars().take(90).collect::<String>() + "...";
+    }
+    out
+}
+
 fn outcome_to_cell(o: &RunOutcome) -> Option<Cell> {
     match o {
-        RunOutcome::CompileError { stage, message } => {
-            Some(failing(Class::CompileError, format!("stage {stage}"), message.clone()))
-        }
-        RunOutcome::Crash { stage, message } => Some(failing(Class::Crash, format!("stage {stage}"), message.clone())),
+        RunOutcome::CompileError { stage, message } => Some(failing_with(
+            Class::CompileError,
+            format!("stage {stage}: {}", reason(stage, message)),
+            message.clone(),
+        )),
+        RunOutcome::Crash { stage, message } => Some(failing_with(
+            Class::Crash,
+            format!("stage {stage}: {}", reason(stage, message)),
+            message.clone(),
+        )),
         _ => None,
     }
 }
 
+fn failing_with(class: Class, detail: String, diagnostic: String) -> Cell {
+    Cell { class, detail, issues: vec![], diagnostic }
+}
+
 /// Evaluate one run row on one backend.
+///
+/// Two runs: the **original** program (its `r` is read from the column's own
+/// channel) and the **observer** (the program rewritten to compare `r` and
+/// every static against the oracle inside the compiled code).  Both are always
+/// run, so a cell with a wrong `r` still reports a wrong static, and the other
+/// way round.
 pub fn eval_run(e: &Entry, p: &Prepared, backend: Backend) -> Cell {
     if let Some(tool) = runners::tool_missing(backend) {
         return failing(Class::NotRun(tool.to_string()), String::new(), String::new());
@@ -179,65 +251,138 @@ pub fn eval_run(e: &Entry, p: &Prepared, backend: Backend) -> Cell {
         return c;
     }
     let want = if p.main_void { 0 } else { i64::from(p.r) };
+    let mut problems: Vec<String> = vec![];
     match &orig.outcome {
         RunOutcome::Value(v) if *v == want => {}
-        RunOutcome::Void if want == 0 => {}
-        RunOutcome::Value(v) => {
-            return failing(Class::WrongResult, format!("r: want {want}, got {v}"), String::new());
-        }
-        RunOutcome::Void => {
-            return failing(Class::WrongResult, format!("r: want {want}, got no value"), String::new());
-        }
+        // A void entry reads as 0 (N11), but only if the program IS void: a
+        // value-returning `main` that reports nothing is wrong.
+        RunOutcome::Void if want == 0 && p.main_void => {}
+        RunOutcome::Value(v) => problems.push(format!("r: want {want}, got {v}")),
+        RunOutcome::Void => problems.push(format!("r: want {want}, got no value")),
         _ => unreachable!("failures handled above"),
     }
 
-    // 2. The statics, compared in-source against the oracle.
+    // 2. The observer: statics (and `r`, in-source) against the oracle.
     if let Some(obs) = &p.observer {
         let run = runners::run(backend, obs);
         if let Some(mut c) = outcome_to_cell(&run.outcome) {
             // The original built and ran but the observer variant did not: the
             // extra function or the comparisons tripped a defect.  Say so.
-            c.detail = format!("{} (static observer variant only)", c.detail);
-            return c;
+            if problems.is_empty() {
+                c.detail = format!("{} (static observer variant only)", c.detail);
+                return c;
+            }
+            problems.push(format!("observer variant did not run ({})", c.detail));
+        } else {
+            let r_known = !problems.is_empty();
+            let note_r = |problems: &mut Vec<String>| {
+                if !r_known {
+                    problems.push("r differs from the oracle (in-source full-width check)".to_string());
+                }
+            };
+            match run.outcome {
+                RunOutcome::Value(0) => {}
+                RunOutcome::Value(255) => note_r(&mut problems),
+                RunOutcome::Value(254) => {
+                    note_r(&mut problems);
+                    problems.push("a static differs from the oracle".to_string());
+                }
+                RunOutcome::Value(k) => {
+                    let idx = (k as usize).saturating_sub(1);
+                    let name = p.statics.get(idx).map_or("?".to_string(), |s| s.name.clone());
+                    problems.push(format!("static {name} differs from the oracle"));
+                }
+                other => problems.push(format!("observer returned {other:?}")),
+            }
         }
-        match run.outcome {
-            RunOutcome::Value(0) => {}
-            RunOutcome::Value(k) => {
-                let idx = (k as usize).saturating_sub(1);
-                let name = p.statics.get(idx).map_or("?".to_string(), |s| s.name.clone());
-                return failing(Class::WrongResult, format!("static {name} differs from the oracle"), String::new());
-            }
-            other => {
-                return failing(Class::WrongResult, format!("static observer returned {other:?}"), String::new());
-            }
+    }
+    if !problems.is_empty() {
+        return failing(Class::WrongResult, problems.join("; "), String::new());
+    }
+
+    // 3. The JIT honesty rule (#21482): compiled code must have RUN.
+    if backend == Backend::Jit {
+        if let Some(j) = &orig.jit {
+            let detail = format!("{}/{} reached functions ran compiled ({} cached)", j.ran_compiled, j.reached, j.cached);
+            let class = if j.ran_compiled == j.reached && j.reached > 0 {
+                Class::Pass
+            } else if j.ran_compiled == 0 {
+                Class::Interpreted
+            } else {
+                Class::PartialJit
+            };
+            return Cell { class, detail, issues: vec![], diagnostic: String::new() };
         }
     }
 
-    // 3. The JIT honesty rule (#21482).
-    if backend == Backend::Jit {
-        if let Some(j) = &orig.jit {
-            let detail = format!("{}/{} functions compiled", j.compiled, j.functions);
-            return if j.compiled == 0 {
-                Cell { class: Class::Interpreted, detail, issues: vec![], diagnostic: String::new() }
-            } else if j.compiled < j.functions {
-                Cell { class: Class::PartialJit, detail, issues: vec![], diagnostic: String::new() }
-            } else {
-                Cell { class: Class::Pass, detail, issues: vec![], diagnostic: String::new() }
-            };
-        }
+    // 4. An exit-code column whose `r` could only be checked modulo 256.
+    if matches!(backend, Backend::Native | Backend::Llvm) && !p.main_void && p.observer.is_none() {
+        return Cell {
+            class: Class::Pass8Bit,
+            detail: "no in-source r check could be built".into(),
+            issues: vec![],
+            diagnostic: String::new(),
+        };
     }
     Cell { class: Class::Pass, detail: String::new(), issues: vec![], diagnostic: String::new() }
+}
+
+/// What kind of refusal the frontend's message is.
+fn refusal_kind(m: &str) -> &'static str {
+    if m.contains("primary: primary") {
+        "unsupported-primary"
+    } else if m.contains("const-expression") {
+        "const-expr"
+    } else if m.contains("nests deeper") {
+        "nesting-limit"
+    } else if m.contains("Parse(") {
+        "syntax"
+    } else if m.contains("unknown variable") {
+        "unknown-variable"
+    } else if m.contains("unknown function") {
+        "unknown-function"
+    } else if m.contains("recurs") || m.contains("cycle") {
+        "recursion"
+    } else if m.contains("type mismatch") || m.contains("expects") {
+        "type-mismatch"
+    } else if m.contains("Type(") {
+        "type-other"
+    } else {
+        "other"
+    }
+}
+
+/// The refusal kinds that count as *the rule under test* for a catalogue id.
+/// A refusal of any other kind is `refused-wrong-reason`: the frontend said no,
+/// but not because of this rule, so the rule is not shown to be enforced.
+fn allowed_kinds(id: &str) -> &'static [&'static str] {
+    match id.get(4..7).unwrap_or("") {
+        "E09" => &["unknown-variable"],
+        "E10" => &["unknown-function"],
+        "E15" | "E16" => &["recursion"],
+        "E24" => &["const-expr"],
+        "E25" | "E26" => &["syntax"],
+        "E27" => &["nesting-limit", "syntax"],
+        // The type checker's rules: return/argument/operand/let types, arity,
+        // duplicates, literal ranges, conditions, loop variables, statics.
+        _ => &["type-mismatch", "type-other", "const-expr"],
+    }
 }
 
 /// Evaluate one refusal row.  The frontend is the same for every backend, so a
 /// refusal row has one cell, in the `frontend` column.
 pub fn eval_refusal(e: &Entry) -> Cell {
-    match runners::frontend(&e.src) {
+    match runners::frontend_limited(&e.src) {
         Err(runners::FrontendFailure::Refused(m)) => {
-            Cell { class: Class::RefusedOk, detail: String::new(), issues: vec![], diagnostic: m }
+            let kind = refusal_kind(&m);
+            if allowed_kinds(e.expect_refusal.as_deref().unwrap_or("")).contains(&kind) {
+                Cell { class: Class::RefusedOk, detail: String::new(), issues: vec![], diagnostic: m }
+            } else {
+                failing_with(Class::RefusedWrongReason, format!("refused as {kind}"), m)
+            }
         }
         Err(runners::FrontendFailure::Panicked(m)) => {
-            failing(Class::Crash, "stage frontend (panic)".into(), m)
+            failing_with(Class::Crash, format!("stage frontend: {}", reason("frontend", &m)), m)
         }
         Ok(_) => {
             // Whether E27 (the implementation-limit refusal) *requires* a
@@ -251,15 +396,30 @@ pub fn eval_refusal(e: &Entry) -> Cell {
 }
 
 /// Fill in the issue numbers of a failing cell.
-pub fn attribute(e: &Entry, column: &str, cell: &mut Cell) {
+///
+/// A rule attributes a cell **only if that cell was already failing in the
+/// committed ledger** (`was_failing`).  A cell that has just started to fail is
+/// `NEW` however well a rule seems to fit it: a regression must be looked at by
+/// a person, not absorbed by an existing issue number.  (`gen` refuses to
+/// record regressions unless `NIB_CONFORMANCE_ACCEPT_REGRESSIONS=1`.)
+pub fn attribute(e: &Entry, column: &str, cell: &mut Cell, was_failing: bool) {
     if cell.class.is_good() || matches!(cell.class, Class::NotRun(_)) {
         return;
     }
-    cell.issues = if e.kind == Kind::Refuse {
-        defects::attribute_refusal(&e.id, e.expect_refusal.as_deref().unwrap_or(""), &cell.class)
+    cell.issues = if !was_failing {
+        vec!["NEW".to_string()]
+    } else if e.kind == Kind::Refuse {
+        defects::attribute_refusal(&e.id, e.expect_refusal.as_deref().unwrap_or(""), &cell.class, &e.src)
     } else {
         defects::attribute_run(e, column, &cell.class, &cell.detail, &cell.diagnostic)
     };
+}
+
+/// Was this cell failing in the committed ledger?
+pub fn was_failing(committed: Option<&Value>, id: &str, column: &str) -> bool {
+    committed
+        .and_then(|l| l["programs"][id]["cells"][column]["class"].as_str())
+        .is_some_and(|c| !matches!(c, "pass" | "refused-ok" | "pass-8bit") && !c.starts_with("not-run"))
 }
 
 // ---------------------------------------------------------------------------
@@ -381,8 +541,9 @@ pub fn feature_table(entries: &[Entry], cells: &Cells) -> String {
          do not edit. Each entry is `n_passing/n_programs` for a feature family on a column, \
          compared with the reference interpreter (`nib-semantics`) on `(r, S)`. A failing entry \
          lists the issues that explain the failures (`NEW` = not yet filed). On the `jit` \
-         column an entry counts only programs where **every function was compiled**; `interp` \
-         is the number whose value was right but ran in the interpreter (#21482).\n\n",
+         column an entry counts as a pass only for programs where **every function the run \
+         reaches executed as compiled code**; `not run compiled` is the number whose value was \
+         right but which ran (wholly or partly) in the interpreter (#21482).\n\n",
     );
     let cols: Vec<&str> = Backend::ALL.iter().map(|b| b.name()).collect();
     out.push_str("## Programs that run\n\n| family | programs |");
@@ -402,18 +563,24 @@ pub fn feature_table(entries: &[Entry], cells: &Cells) -> String {
         for c in &cols {
             let mut pass = 0usize;
             let mut interp = 0usize;
+            let mut eight = 0usize;
+            let mut fail = 0usize;
             let mut issues: Vec<String> = vec![];
             let mut not_run = false;
             for e in es {
                 let cell = &cells[&e.id][*c];
                 match &cell.class {
                     Class::Pass => pass += 1,
+                    Class::Pass8Bit => eight += 1,
                     Class::Interpreted | Class::PartialJit => {
                         interp += 1;
                         issues.extend(cell.issues.iter().cloned());
                     }
                     Class::NotRun(_) => not_run = true,
-                    _ => issues.extend(cell.issues.iter().cloned()),
+                    _ => {
+                        fail += 1;
+                        issues.extend(cell.issues.iter().cloned());
+                    }
                 }
             }
             issues.sort();
@@ -423,17 +590,25 @@ pub fn feature_table(entries: &[Entry], cells: &Cells) -> String {
                 "not run".to_string()
             } else if pass == n {
                 format!("pass {pass}/{n}")
-            } else if pass + interp == n && !issues.is_empty() && interp > 0 && pass + interp == n {
-                format!("interp {interp}/{n}, pass {pass}")
             } else {
-                format!("FAIL {pass}/{n} {}", issues.join(","))
+                let mut t = format!("{pass}/{n} pass");
+                if interp > 0 {
+                    t.push_str(&format!(", {interp} not run compiled"));
+                }
+                if eight > 0 {
+                    t.push_str(&format!(", {eight} 8-bit only"));
+                }
+                if fail > 0 {
+                    t.push_str(&format!(", {fail} FAIL"));
+                }
+                format!("{t} {}", issues.join(","))
             };
             out.push_str(&format!(" {text} |"));
         }
         out.push('\n');
     }
     out.push_str("\n## Programs the frontend must refuse\n\nOne frontend serves every backend, so a refusal row has one cell. ");
-    out.push_str("`refused n/N` counts rows the frontend refused cleanly; a failure is `accepted` (the frontend took a program NIB00 refuses) or `crash` (it panicked).\n\n");
+    out.push_str("`refused n/N` counts **only** rows the frontend refused for the rule under test (`refused-ok`): that is the only class that shows the rule is enforced. `wrong-reason` rows were refused, but for another reason, so they prove nothing about the rule; `accepted` rows were taken although NIB00 refuses them; `crash` rows panicked or hung.\n\n");
     out.push_str("| catalogue id | rows | frontend |\n|---|---:|---|\n");
     let mut by_id: BTreeMap<String, Vec<&Entry>> = BTreeMap::new();
     for e in entries.iter().filter(|e| e.kind == Kind::Refuse) {
@@ -442,6 +617,7 @@ pub fn feature_table(entries: &[Entry], cells: &Cells) -> String {
     for (id, es) in &by_id {
         let mut ok = 0;
         let mut accepted = 0;
+        let mut wrong = 0;
         let mut crash = 0;
         let mut issues: Vec<String> = vec![];
         for e in es {
@@ -450,6 +626,10 @@ pub fn feature_table(entries: &[Entry], cells: &Cells) -> String {
                 Class::RefusedOk => ok += 1,
                 Class::AcceptedButShouldRefuse => {
                     accepted += 1;
+                    issues.extend(c.issues.iter().cloned());
+                }
+                Class::RefusedWrongReason => {
+                    wrong += 1;
                     issues.extend(c.issues.iter().cloned());
                 }
                 _ => {
@@ -465,6 +645,9 @@ pub fn feature_table(entries: &[Entry], cells: &Cells) -> String {
             format!("refused {ok}/{n}")
         } else {
             let mut t = format!("refused {ok}/{n}");
+            if wrong > 0 {
+                t.push_str(&format!(", wrong-reason {wrong}"));
+            }
             if accepted > 0 {
                 t.push_str(&format!(", accepted {accepted}"));
             }

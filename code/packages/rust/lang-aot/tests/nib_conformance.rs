@@ -66,6 +66,10 @@ use std::sync::Mutex;
 const RESULTS: &str = "nib-conformance-results.json";
 const FEATURES: &str = "nib-conformance-features.md";
 
+/// Serialises the writer of `corpus/edge/` (`gen`) against the tests that read
+/// the corpus files, which run on other threads of the same binary.
+static CORPUS_FILES: Mutex<()> = Mutex::new(());
+
 fn gen_mode() -> bool {
     std::env::var("NIB_CONFORMANCE").is_ok_and(|v| v == "gen")
 }
@@ -89,7 +93,7 @@ enum Job<'a> {
 /// Evaluate every cell, in parallel.  The subprocess backends spend nearly all
 /// their time waiting on `clang`, `java`, `dotnet` and `erl`, so a few worker
 /// threads are enough to use the machine.
-fn evaluate(entries: &[Entry], prepared: &BTreeMap<String, Prepared>) -> Cells {
+fn evaluate(entries: &[Entry], prepared: &BTreeMap<String, Prepared>, committed: Option<&serde_json::Value>) -> Cells {
     let mut jobs: Vec<Job> = Vec::new();
     for e in entries {
         match e.kind {
@@ -115,7 +119,7 @@ fn evaluate(entries: &[Entry], prepared: &BTreeMap<String, Prepared>) -> Cells {
                     Job::Run(e, p, b) => (e.id.clone(), b.name().to_string(), ledger::eval_run(e, p, *b), *e),
                     Job::Refuse(e) => (e.id.clone(), FRONTEND.to_string(), ledger::eval_refusal(e), *e),
                 };
-                ledger::attribute(entry, &col, &mut cell);
+                ledger::attribute(entry, &col, &mut cell, ledger::was_failing(committed, &id, &col));
                 results.lock().expect("results").push((id, col, cell));
                 let d = done.fetch_add(1, Ordering::SeqCst) + 1;
                 if d.is_multiple_of(250) {
@@ -168,6 +172,11 @@ fn report(entries: &[Entry], cells: &Cells) {
 
 /// Describe how the regenerated ledger differs from the committed one.
 ///
+/// The walk is over the **union** of rows and columns of both ledgers, so a
+/// row or column that exists on only one side is a difference, not something
+/// the loop silently never visits.  Every field is compared (kind, family,
+/// origin, the oracle's expectation, and each cell's class, detail and issues).
+///
 /// Returns `(problems, skips)`.  A cell whose *new* class is `not-run (tool
 /// missing: X)` is **excluded** from the comparison and listed in `skips`: the
 /// only legitimate reason not to run a cell is that this host lacks the tool,
@@ -179,41 +188,123 @@ fn diff(old: &serde_json::Value, new: &serde_json::Value) -> (Vec<String>, Vec<S
     let empty = serde_json::Map::new();
     let op = old["programs"].as_object().unwrap_or(&empty);
     let np = new["programs"].as_object().unwrap_or(&empty);
-    for (id, nrow) in np {
-        match op.get(id) {
-            None => out.push(format!("{id}: new program, not in the committed ledger")),
-            Some(orow) => {
-                if orow["expect"] != nrow["expect"] {
-                    out.push(format!("{id}: the oracle's expected value changed: {} -> {}", orow["expect"], nrow["expect"]));
-                }
-                let oc = orow["cells"].as_object().unwrap_or(&empty);
-                let nc = nrow["cells"].as_object().unwrap_or(&empty);
-                for (col, ncell) in nc {
-                    let ocell = oc.get(col);
-                    if ncell["class"].as_str().is_some_and(|c| c.starts_with("not-run")) {
-                        skips.push(format!("SKIP {id} [{col}]: {}", ncell["class"].as_str().unwrap_or("")));
-                        continue;
-                    }
-                    if ocell != Some(ncell) {
-                        let was = ocell.map_or("(absent)".to_string(), |c| c["class"].as_str().unwrap_or("?").to_string());
-                        let now = ncell["class"].as_str().unwrap_or("?");
-                        let verdict = match (was.as_str(), now) {
-                            (w, "pass" | "refused-ok") if w != now => "IMPROVED, record it with gen",
-                            ("pass" | "refused-ok", _) => "REGRESSED",
-                            _ => "changed",
-                        };
-                        out.push(format!("{id} [{col}]: {was} -> {now} ({verdict}); now {ncell}"));
-                    }
-                }
+    let ids: std::collections::BTreeSet<&String> = op.keys().chain(np.keys()).collect();
+    for id in ids {
+        let (orow, nrow) = match (op.get(id), np.get(id)) {
+            (None, Some(_)) => {
+                out.push(format!("{id}: new program, not in the committed ledger"));
+                continue;
+            }
+            (Some(_), None) => {
+                out.push(format!("{id}: in the committed ledger but no longer in the corpus"));
+                continue;
+            }
+            (Some(o), Some(n)) => (o, n),
+            (None, None) => continue,
+        };
+        for field in ["kind", "family", "origin", "expect"] {
+            if orow[field] != nrow[field] {
+                out.push(format!("{id}: {field} changed: {} -> {}", orow[field], nrow[field]));
             }
         }
-    }
-    for id in op.keys() {
-        if !np.contains_key(id) {
-            out.push(format!("{id}: in the committed ledger but no longer in the corpus"));
+        let oc = orow["cells"].as_object().unwrap_or(&empty);
+        let nc = nrow["cells"].as_object().unwrap_or(&empty);
+        let cols: std::collections::BTreeSet<&String> = oc.keys().chain(nc.keys()).collect();
+        for col in cols {
+            let (ocell, ncell) = (oc.get(col), nc.get(col));
+            if let Some(n) = ncell {
+                if n["class"].as_str().is_some_and(|c| c.starts_with("not-run")) {
+                    skips.push(format!("SKIP {id} [{col}]: {}", n["class"].as_str().unwrap_or("")));
+                    continue;
+                }
+            }
+            if ocell == ncell {
+                continue;
+            }
+            let class_of = |c: Option<&serde_json::Value>| c.map_or("(absent)".to_string(), |c| c["class"].as_str().unwrap_or("?").to_string());
+            let (was, now) = (class_of(ocell), class_of(ncell));
+            let verdict = match (was.as_str(), now.as_str()) {
+                (w, "pass" | "refused-ok") if w != now => "IMPROVED, record it with gen",
+                ("pass" | "refused-ok", _) => "REGRESSED",
+                _ => "changed",
+            };
+            let shown = ncell.map_or("(absent)".to_string(), |c| c.to_string());
+            out.push(format!("{id} [{col}]: {was} -> {now} ({verdict}); now {shown}"));
         }
     }
     (out, skips)
+}
+
+/// The cells that got worse: good before and not good now, or failing before
+/// in one class and now in another.  `gen` prints these and refuses to record
+/// them unless the regression is accepted on purpose.
+fn regressions(old: &serde_json::Value, new: &serde_json::Value) -> Vec<String> {
+    let good = |c: &str| matches!(c, "pass" | "refused-ok" | "pass-8bit");
+    let empty = serde_json::Map::new();
+    let op = old["programs"].as_object().unwrap_or(&empty);
+    let np = new["programs"].as_object().unwrap_or(&empty);
+    let mut out = vec![];
+    for (id, nrow) in np {
+        let Some(orow) = op.get(id) else { continue };
+        let (oc, nc) = (orow["cells"].as_object().unwrap_or(&empty), nrow["cells"].as_object().unwrap_or(&empty));
+        for (col, ncell) in nc {
+            let (Some(o), Some(n)) = (oc.get(col).and_then(|c| c["class"].as_str()), ncell["class"].as_str()) else { continue };
+            if o == n || n.starts_with("not-run") {
+                continue;
+            }
+            if good(o) && !good(n) {
+                out.push(format!("REGRESSED {id} [{col}]: {o} -> {n} (was good)"));
+            } else if !good(o) && !good(n) {
+                out.push(format!("REGRESSED {id} [{col}]: failure class changed {o} -> {n}"));
+            }
+        }
+    }
+    out
+}
+
+/// The columns this host must run completely.
+///
+/// `lang_matrix` skips an absent toolchain but holds a column to a floor
+/// wherever its toolchain is present (`proven_columns_do_not_silently_skip`):
+/// the in-process columns (wasm, vm, jit) are always required, and so is native
+/// on Linux and macOS.  `NIB_CONFORMANCE_REQUIRE_TOOLS` adds columns:
+/// a comma-separated list of column names, or `all`.
+fn required_columns() -> Vec<String> {
+    let mut cols: Vec<String> = ["wasm", "vm", "jit"].iter().map(|s| s.to_string()).collect();
+    if cfg!(any(target_os = "linux", target_os = "macos")) {
+        cols.push("native".into());
+    }
+    if let Ok(v) = std::env::var("NIB_CONFORMANCE_REQUIRE_TOOLS") {
+        for c in v.split(',').map(str::trim).filter(|c| !c.is_empty()) {
+            if c == "all" || c == "1" {
+                cols.extend(Backend::ALL.iter().map(|b| b.name().to_string()));
+            } else {
+                cols.push(c.to_string());
+            }
+        }
+    }
+    cols.sort();
+    cols.dedup();
+    cols
+}
+
+/// One line per required column that has a `not-run` cell.
+fn required_columns_not_run(cells: &Cells, required: &[String]) -> Vec<String> {
+    let mut out = vec![];
+    for col in required {
+        let missing: Vec<&str> = cells
+            .values()
+            .filter_map(|m| m.get(col))
+            .filter_map(|c| match &c.class {
+                Class::NotRun(t) => Some(t.as_str()),
+                _ => None,
+            })
+            .collect();
+        if let Some(t) = missing.first() {
+            out.push(format!("column {col}: {} cell(s) not run (tool missing: {t})", missing.len()));
+        }
+    }
+    out
 }
 
 /// The ratchet.  This is the one test that runs every cell.
@@ -228,9 +319,18 @@ fn nib_conformance_ratchet() {
     if probe {
         let f = std::env::var("NIB_CONFORMANCE_FILTER").unwrap_or_default();
         entries.retain(|e| e.id.contains(&f));
+        if let Ok(k) = std::env::var("NIB_CONFORMANCE_KIND") {
+            entries.retain(|e| (e.kind == Kind::Refuse) == (k == "refuse"));
+        }
     }
     let prepared = prepare_all(&entries);
-    let cells = evaluate(&entries, &prepared);
+    let dir = corpus::data_dir();
+    // The committed ledger, if there is one: it says which cells were already
+    // failing (only those may be attributed to an issue by a rule) and is what
+    // `check` compares against and `gen` guards.
+    let committed_text = std::fs::read_to_string(dir.join(RESULTS)).ok();
+    let committed: Option<serde_json::Value> = committed_text.as_deref().and_then(|t| serde_json::from_str(t).ok());
+    let cells = evaluate(&entries, &prepared, committed.as_ref());
     if probe {
         for e in &entries {
             for (col, c) in &cells[&e.id] {
@@ -245,12 +345,37 @@ fn nib_conformance_ratchet() {
     report(&entries, &cells);
     eprintln!("nib-conformance: {} programs, {} cells, {:.1?}", entries.len(), cells.values().map(|m| m.len()).sum::<usize>(), started.elapsed());
 
-    let dir = corpus::data_dir();
+    // Columns that must have run completely on this host.
+    let not_run = required_columns_not_run(&cells, &required_columns());
+    assert!(
+        not_run.is_empty(),
+        "NIB_CONFORMANCE_REQUIRE_TOOLS names columns that could not run on this host:\n{}",
+        not_run.join("\n")
+    );
+
     if gen_mode() {
         assert!(
             !cells.values().flat_map(|m| m.values()).any(|c| matches!(c.class, Class::NotRun(_))),
             "gen refuses to record a ledger with not-run cells: run it on a host with every toolchain"
         );
+        // Never record a worse ledger by accident: every REGRESSED cell is
+        // printed, and gen refuses unless the regression is accepted on purpose.
+        if let Some(old) = &committed {
+            let regressions = regressions(old, &ledger);
+            if !regressions.is_empty() {
+                eprintln!("\n=== REGRESSED cells ({}) ===", regressions.len());
+                for r in &regressions {
+                    eprintln!("{r}");
+                }
+                assert!(
+                    std::env::var("NIB_CONFORMANCE_ACCEPT_REGRESSIONS").is_ok_and(|v| v == "1"),
+                    "gen refuses to record {} regressed cell(s) (listed above). Fix them, or accept them on \
+                     purpose with NIB_CONFORMANCE_ACCEPT_REGRESSIONS=1",
+                    regressions.len()
+                );
+            }
+        }
+        let _files = CORPUS_FILES.lock().unwrap_or_else(|e| e.into_inner());
         std::fs::write(dir.join(RESULTS), &results_text).expect("write results");
         std::fs::write(dir.join(FEATURES), &features_text).expect("write features");
         std::fs::create_dir_all(dir.join("corpus/edge")).expect("edge dir");
@@ -264,19 +389,18 @@ fn nib_conformance_ratchet() {
         return;
     }
 
-    let committed = std::fs::read_to_string(dir.join(RESULTS))
-        .unwrap_or_else(|_| panic!("{RESULTS} is missing: run with NIB_CONFORMANCE=gen"));
-    let old: serde_json::Value = serde_json::from_str(&committed).expect("committed ledger is JSON");
+    let committed_text = committed_text.unwrap_or_else(|| panic!("{RESULTS} is missing: run with NIB_CONFORMANCE=gen"));
+    let old = committed.expect("committed ledger is JSON");
     let (mut problems, skips) = diff(&old, &ledger);
     // A SKIP line per cell the host could not run; the rest is compared exactly.
     // Whole-file text comparisons only make sense when nothing was skipped.
-        for l in &skips {
+    for l in &skips {
         eprintln!("{l}");
     }
     if !skips.is_empty() {
         eprintln!("nib-conformance: {} cell(s) SKIPPED, tool missing on this host", skips.len());
     }
-    if skips.is_empty() && problems.is_empty() && committed != results_text {
+    if skips.is_empty() && problems.is_empty() && committed_text != results_text {
         problems.push("the ledger differs from the committed text only in formatting".to_string());
     }
     let committed_features = std::fs::read_to_string(dir.join(FEATURES)).unwrap_or_default();
@@ -299,6 +423,7 @@ fn nib_conformance_ratchet() {
 /// The manifest and the files agree, and every file is listed once.
 #[test]
 fn corpus_manifest_matches_the_files_on_disk() {
+    let _files = CORPUS_FILES.lock().unwrap_or_else(|e| e.into_inner());
     let on_disk = corpus::nib_files_on_disk();
     let listed = corpus::manifest_paths();
     let unlisted: Vec<_> = on_disk.difference(&listed).collect();
@@ -347,6 +472,7 @@ fn corpus_agrees_with_the_oracle() {
 /// The `corpus/edge/*.nib` mirror is byte-identical to the generator.
 #[test]
 fn edge_corpus_files_are_current() {
+    let _files = CORPUS_FILES.lock().unwrap_or_else(|e| e.into_inner());
     let dir = corpus::data_dir();
     let mut stale = vec![];
     let want = edge_files();
@@ -396,6 +522,55 @@ mod diff_rule {
         let (problems, skips) = diff(&ledger("pass"), &ledger("not-run (tool missing: clang)"));
         assert!(problems.is_empty(), "{problems:?}");
         assert_eq!(skips, vec!["SKIP p [llvm]: not-run (tool missing: clang)".to_string()]);
+    }
+
+    #[test]
+    fn a_row_or_column_on_one_side_only_is_a_difference() {
+        let mut new = ledger("pass");
+        new["programs"]["p"]["cells"]["beam"] = json!({"class": "pass"});
+        let (problems, _) = diff(&ledger("pass"), &new);
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(problems[0].contains("(absent) -> pass"));
+        let mut gone = ledger("pass");
+        gone["programs"]["p"]["cells"].as_object_mut().unwrap().remove("vm");
+        let (problems, _) = diff(&ledger("pass"), &gone);
+        assert!(problems[0].contains("pass -> (absent)"), "{problems:?}");
+        let mut other = ledger("pass");
+        other["programs"]["q"] = other["programs"]["p"].clone();
+        assert!(diff(&ledger("pass"), &other).0[0].contains("new program"));
+        assert!(diff(&other, &ledger("pass")).0[0].contains("no longer in the corpus"));
+    }
+
+    #[test]
+    fn metadata_changes_are_differences() {
+        let mut new = ledger("pass");
+        new["programs"]["p"]["family"] = json!("loops");
+        new["programs"]["p"]["origin"] = json!("elsewhere");
+        let (problems, _) = diff(&ledger("pass"), &new);
+        assert_eq!(problems.len(), 2, "{problems:?}");
+    }
+
+    #[test]
+    fn regressions_are_good_to_bad_or_a_changed_failure() {
+        use super::regressions;
+        assert_eq!(regressions(&ledger("pass"), &ledger("wrong-result")).len(), 1);
+        assert_eq!(regressions(&ledger("crash"), &ledger("wrong-result")).len(), 1);
+        assert!(regressions(&ledger("wrong-result"), &ledger("pass")).is_empty());
+        assert!(regressions(&ledger("pass"), &ledger("not-run (tool missing: clang)")).is_empty());
+    }
+
+    #[test]
+    fn a_required_column_must_have_run() {
+        use super::{required_columns_not_run, Cell, Class, Cells};
+        use std::collections::BTreeMap;
+        let cell = |c| Cell { class: c, detail: String::new(), issues: vec![], diagnostic: String::new() };
+        let mut cells: Cells = BTreeMap::new();
+        cells.entry("p".into()).or_default().insert("llvm".into(), cell(Class::NotRun("clang".into())));
+        cells.entry("p".into()).or_default().insert("vm".into(), cell(Class::Pass));
+        assert!(required_columns_not_run(&cells, &["vm".to_string()]).is_empty());
+        let out = required_columns_not_run(&cells, &["vm".to_string(), "llvm".to_string()]);
+        assert_eq!(out.len(), 1);
+        assert!(out[0].contains("llvm") && out[0].contains("clang"));
     }
 
     #[test]

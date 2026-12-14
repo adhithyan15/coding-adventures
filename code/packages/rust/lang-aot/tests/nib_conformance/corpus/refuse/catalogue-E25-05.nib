@@ -1,1 +1,1 @@
-fn main() -> u8 { let n: u8 = 0; if true { } while n < 3 { } return n; }
+fn main() -> u8 { let n: u8 = 0; if 1 == 1 { } while n < 3 { } return n; }

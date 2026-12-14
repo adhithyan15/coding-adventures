@@ -26,10 +26,11 @@
 //!    statics, no collisions, and the comparison is done by the backend's own
 //!    full-width compare, so a static holding 300 never equals 44.
 //!
-//! The harness uses **(3) for `S`** and the **original, unmodified program for
-//! `r`**.  Reading `r` from the original program means the cell measures the
-//! program the corpus contains, not a variant of it; the variant is only
-//! needed when there are statics.  When the comparison fails, the failing
+//! The harness uses **(3) for `S`**, and also for `r` on the exit-code columns
+//! (native, LLVM), whose exit code is `r & 0xFF` and would hide a backend that
+//! returns -10 for 246.  The full-width columns also report `r` from the
+//! **original, unmodified program**, so the cell measures the program the
+//! corpus contains as well as the variant.  When the comparison fails, the failing
 //! static's name is in the ledger detail (`static c`), which is the same
 //! information as running once per observable, found only when needed.
 //!
@@ -183,10 +184,26 @@ pub struct StaticValue {
 }
 
 /// Rewrite `src` so that the run returns 0 exactly when every static ends with
-/// the oracle's value `statics`, and otherwise returns `1 + the index` of the
-/// first static that differs (capped at 255).  `None` if the source cannot be
-/// rewritten (no `main`, or it already uses the reserved names).
-pub fn with_static_check(src: &str, statics: &[StaticValue]) -> Option<String> {
+/// the oracle's value `statics` **and** (when `want_r` is given) `main`'s value
+/// equals `want_r`, both compared by the backend itself at full width.
+///
+/// | returns | meaning |
+/// |---|---|
+/// | 0 | all as the oracle says |
+/// | `k` (1..=253) | static number `k` differs, `r` is right |
+/// | 255 | `r` differs, every static is right |
+/// | 254 | `r` differs and some static differs |
+///
+/// The `r` check is what lets the exit-code columns (native, LLVM) be held to
+/// the full-width result: their exit code is `r & 0xFF`, which hides a backend
+/// that leaves -10 where 246 belongs; the in-source compare does not.  `want_r`
+/// is `None` for a void `main`.  `None` is returned if the source cannot be
+/// rewritten (no `main`, it already uses the reserved names, or it has more
+/// statics than the codes can name).
+pub fn with_static_check(src: &str, statics: &[StaticValue], want_r: Option<u8>) -> Option<String> {
+    if statics.len() > 253 {
+        return None;
+    }
     if src.contains("nibc_obs") || src.contains("nibc_zz") {
         return None;
     }
@@ -202,7 +219,10 @@ pub fn with_static_check(src: &str, statics: &[StaticValue]) -> Option<String> {
     let mut cursor = toks[m.open].end;
 
     // 2. The local that holds `main`'s value.
+    let want = want_r.filter(|_| m.ret.is_some());
     let int_ret = m.ret.as_deref().filter(|t| *t != "bool");
+    // What `main` returns when `r` is wrong: 255, or 254 if a static is wrong too.
+    const R_BAD: &str = "if nibc_obs() != 0 { return 254; } return 255;";
     if let Some(t) = int_ret {
         out.push_str(&format!(" let nibc_zz: {t} = 0;"));
     }
@@ -229,10 +249,19 @@ pub fn with_static_check(src: &str, statics: &[StaticValue]) -> Option<String> {
             let expr = if has_expr { &src[toks[k + 1].start..toks[e - 1].end] } else { "" };
             match (m.ret.as_deref(), has_expr) {
                 (None, _) | (_, false) => out.push_str("return nibc_obs();"),
-                (Some("bool"), true) => {
-                    out.push_str(&format!("if {expr} {{ return nibc_obs(); }} return nibc_obs();"))
-                }
-                (Some(_), true) => out.push_str(&format!("nibc_zz = {expr}; return nibc_obs();")),
+                (Some("bool"), true) => match want {
+                    Some(w) => {
+                        let (yes, no) = if w != 0 { ("return nibc_obs();", R_BAD) } else { (R_BAD, "return nibc_obs();") };
+                        out.push_str(&format!("if {expr} {{ {yes} }} {no}"))
+                    }
+                    None => out.push_str(&format!("if {expr} {{ return nibc_obs(); }} return nibc_obs();")),
+                },
+                (Some(_), true) => match want {
+                    Some(w) => out.push_str(&format!(
+                        "nibc_zz = {expr}; if nibc_zz != {w} {{ {R_BAD} }} return nibc_obs();"
+                    )),
+                    None => out.push_str(&format!("nibc_zz = {expr}; return nibc_obs();")),
+                },
             }
             cursor = toks[e].end;
             k = e + 1;
@@ -251,7 +280,7 @@ pub fn with_static_check(src: &str, statics: &[StaticValue]) -> Option<String> {
     // 5. The comparison helper.
     out.push_str("\nfn nibc_obs() -> u8 {\n");
     for (i, s) in statics.iter().enumerate() {
-        let code = (i + 1).min(255);
+        let code = i + 1;
         match s.ty {
             Ty::Bool if s.n == 0 => out.push_str(&format!("    if {} {{ return {code}; }}\n", s.name)),
             Ty::Bool => out.push_str(&format!("    if !{} {{ return {code}; }}\n", s.name)),
@@ -273,12 +302,16 @@ mod tests {
         let nib_semantics::Outcome::Finished { statics, .. } = nib_semantics::run(&p, nib_semantics::DEFAULT_FUEL) else {
             panic!("did not finish")
         };
+        let nib_semantics::Outcome::Finished { r: want, .. } = nib_semantics::run(&p, nib_semantics::DEFAULT_FUEL) else {
+            panic!("did not finish")
+        };
         let sv: Vec<StaticValue> = p
             .statics()
             .into_iter()
             .map(|(n, ty)| StaticValue { name: n.into(), ty, n: statics[n].n })
             .collect();
-        let rewritten = with_static_check(src, &sv).expect("rewritable");
+        let void = main_is_void(src);
+        let rewritten = with_static_check(src, &sv, (!void).then_some(want.n)).expect("rewritable");
         let q = nib_semantics::check(&rewritten).unwrap_or_else(|e| panic!("rewrite refused: {e}\n{rewritten}"));
         match nib_semantics::run(&q, nib_semantics::DEFAULT_FUEL) {
             nib_semantics::Outcome::Finished { r, statics: s2 } => {
@@ -311,8 +344,8 @@ mod tests {
 
     #[test]
     fn reserved_names_and_missing_main_are_refused() {
-        assert!(with_static_check("fn nibc_obs() { } fn main() { }", &[]).is_none());
-        assert!(with_static_check("fn answer() -> u8 { return 1; }", &[]).is_none());
+        assert!(with_static_check("fn nibc_obs() { } fn main() { }", &[], None).is_none());
+        assert!(with_static_check("fn answer() -> u8 { return 1; }", &[], None).is_none());
     }
 
     #[test]

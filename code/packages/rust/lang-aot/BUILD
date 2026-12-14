@@ -77,6 +77,10 @@ LANG_MATRIX_JVM_HELPER_CACHE=fixed-temurin21 cargo test -p lang-aot --test lang_
 # backends on full-width values. It re-runs every (program, backend) cell and
 # fails if the regenerated ledger differs from the committed
 # tests/nib_conformance/nib-conformance-results.json in either direction, so a
-# fix must be recorded with NIB_CONFORMANCE=gen. A missing toolchain is recorded
-# as `not-run (tool missing: X)` and also fails: it never passes silently.
-JAVA_TOOL_OPTIONS= _JAVA_OPTIONS= cargo test -p lang-aot --test nib_conformance -- --nocapture
+# fix must be recorded with NIB_CONFORMANCE=gen. As in lang_matrix, an absent
+# toolchain is the only legitimate skip: its cells are `not-run (tool missing: X)`,
+# printed as SKIP lines and left out of the comparison, while every cell that ran
+# must match exactly. NIB_CONFORMANCE_REQUIRE_TOOLS names the columns that must
+# not skip on this host: the in-process ones and native, the same unconditional
+# floors lang_matrix's proven_columns_do_not_silently_skip holds.
+JAVA_TOOL_OPTIONS= _JAVA_OPTIONS= NIB_CONFORMANCE_REQUIRE_TOOLS=native,wasm,vm,jit cargo test -p lang-aot --test nib_conformance -- --nocapture

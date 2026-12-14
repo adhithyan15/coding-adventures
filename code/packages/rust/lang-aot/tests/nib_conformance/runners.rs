@@ -112,10 +112,14 @@ pub enum RunOutcome {
 /// How the JIT column ran the program: the honesty record of issue #21482.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct JitInfo {
-    /// Functions in the module.
-    pub functions: usize,
+    /// Functions the run reaches: `main` and everything it can call.
+    pub reached: usize,
     /// Of those, the functions the JIT cache holds compiled code for.
-    pub compiled: usize,
+    pub cached: usize,
+    /// Of those, the functions whose compiled code **actually ran**
+    /// (`exec_count > 0`).  Compiling is not running: a function can sit in the
+    /// cache while the interpreter executes the program.
+    pub ran_compiled: usize,
 }
 
 /// A run, plus the JIT record when the column is the JIT.
@@ -138,39 +142,79 @@ impl Run {
 #[path = "../clr_support/mod.rs"]
 mod clr_support;
 
-fn succeeds(cmd: &mut Command) -> bool {
-    cmd.stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false)
+/// Is `name` an executable on `PATH`?  A lookup, not a spawn: whether a tool is
+/// *present* must not depend on whether a probe process happened to start in
+/// time (`lang_matrix`'s rule: a tool that is present must run).
+fn on_path(name: &str) -> bool {
+    let file = format!("{name}{}", std::env::consts::EXE_SUFFIX);
+    std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(&file).is_file()))
+}
+
+/// Does `dotnet --list-runtimes` show the .NET 9 runtime that the emitted
+/// `runtimeconfig.json` asks for?  (The SDK alone is not enough: a host with a
+/// newer-only runtime cannot run the emitted assembly.)  One spawn, with a
+/// timeout, cached for the process.
+fn dotnet_has_runtime_9() -> bool {
+    static ANSWER: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ANSWER.get_or_init(|| {
+        let dir = match tempfile::tempdir() {
+            Ok(d) => d,
+            Err(_) => return false,
+        };
+        let mut c = Command::new("dotnet");
+        c.arg("--list-runtimes").env("DOTNET_CLI_TELEMETRY_OPTOUT", "1").env("DOTNET_NOLOGO", "1");
+        match run_proc(c, dir.path(), Duration::from_secs(30)) {
+            Ok(p) => !p.timed_out && p.stdout.lines().any(|l| l.starts_with("Microsoft.NETCore.App 9.")),
+            Err(_) => false,
+        }
+    })
 }
 
 /// The name of the missing tool if this machine cannot run `backend`, else
 /// `None`.  This is the only function allowed to decide a cell is "not run".
+/// Each answer is computed once per process.
 pub fn tool_missing(backend: Backend) -> Option<&'static str> {
+    use std::sync::OnceLock;
+    static CACHE: [OnceLock<Option<&'static str>>; 8] = [
+        OnceLock::new(),
+        OnceLock::new(),
+        OnceLock::new(),
+        OnceLock::new(),
+        OnceLock::new(),
+        OnceLock::new(),
+        OnceLock::new(),
+        OnceLock::new(),
+    ];
+    let slot = Backend::ALL.iter().position(|b| *b == backend).expect("backend in ALL");
+    *CACHE[slot].get_or_init(|| tool_missing_uncached(backend))
+}
+
+fn tool_missing_uncached(backend: Backend) -> Option<&'static str> {
     match backend {
         Backend::Native => {
-            if cfg!(any(target_os = "linux", target_os = "macos")) {
-                None
-            } else {
+            if !cfg!(any(target_os = "linux", target_os = "macos")) {
                 Some("native linker (linux or macos host)")
+            } else if !on_path("cc") {
+                Some("cc")
+            } else {
+                None
             }
         }
-        Backend::Llvm => (!succeeds(Command::new("clang").arg("--version"))).then_some("clang"),
+        Backend::Llvm => (!on_path("clang")).then_some("clang"),
         Backend::Wasm | Backend::Vm | Backend::Jit => None,
-        Backend::Jvm => (!succeeds(java_cmd("java").arg("-version"))).then_some("java"),
+        Backend::Jvm => (!on_path("java")).then_some("java"),
         Backend::Clr => {
-            if !succeeds(Command::new("dotnet").arg("--version")) {
+            if !on_path("dotnet") {
                 Some("dotnet")
+            } else if !dotnet_has_runtime_9() {
+                Some("dotnet runtime 9.x")
             } else if clr_support::find_ilasm().is_none() {
                 Some("ilasm")
             } else {
                 None
             }
         }
-        Backend::Beam => (!succeeds(Command::new("erl").args(["-noshell", "-eval", "halt(0)."])))
-            .then_some("erl"),
+        Backend::Beam => (!on_path("erl")).then_some("erl"),
     }
 }
 
@@ -184,7 +228,7 @@ fn java_cmd(program: &str) -> Command {
     c
 }
 
-/// Seconds a child may run before it is killed and reported as a crash.
+/// How long a child may run before it is killed and reported as a crash.
 const TIMEOUT: Duration = Duration::from_secs(60);
 
 /// The finished child process.
@@ -196,14 +240,46 @@ struct Proc {
     stderr: String,
 }
 
+/// Kill a child **and everything it started**.  `java`, `dotnet` and `erl`
+/// are launchers that fork the real work; killing only the launcher would leak
+/// the rest.  On Unix the child leads its own process group (see `run_proc`)
+/// and the whole group is signalled; on Windows `taskkill /T` takes the tree
+/// (best effort).
+fn kill_tree(child: &mut std::process::Child) {
+    #[cfg(unix)]
+    {
+        let _ = Command::new("kill")
+            .args(["-s", "KILL", "--", &format!("-{}", child.id())])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+    #[cfg(windows)]
+    {
+        let _ = Command::new("taskkill")
+            .args(["/F", "/T", "/PID", &child.id().to_string()])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
 /// Run `cmd` to completion with a timeout.  Output goes to files in `dir`
 /// rather than pipes, so a chatty child cannot fill a pipe and deadlock the
 /// poll loop.
-fn run_proc(mut cmd: Command, dir: &Path) -> Result<Proc, String> {
+fn run_proc(mut cmd: Command, dir: &Path, limit: Duration) -> Result<Proc, String> {
     let out_path = dir.join("proc.stdout");
     let err_path = dir.join("proc.stderr");
     let out = std::fs::File::create(&out_path).map_err(|e| e.to_string())?;
     let err = std::fs::File::create(&err_path).map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        // A group of its own, so a timeout can kill the whole tree.
+        cmd.process_group(0);
+    }
     let mut child = cmd
         .stdin(Stdio::null())
         .stdout(out)
@@ -214,9 +290,8 @@ fn run_proc(mut cmd: Command, dir: &Path) -> Result<Proc, String> {
     let (status, timed_out) = loop {
         match child.try_wait().map_err(|e| e.to_string())? {
             Some(s) => break (Some(s), false),
-            None if start.elapsed() > TIMEOUT => {
-                let _ = child.kill();
-                let _ = child.wait();
+            None if start.elapsed() > limit => {
+                kill_tree(&mut child);
                 break (None, true);
             }
             None => std::thread::sleep(Duration::from_millis(2)),
@@ -283,26 +358,64 @@ fn frontend_outcome(f: FrontendFailure) -> RunOutcome {
     }
 }
 
-/// Run `body`, converting a panic anywhere in a compiler into a `Crash`.
-fn guarded(stage: &'static str, body: impl FnOnce() -> Run + std::panic::UnwindSafe) -> Run {
-    match std::panic::catch_unwind(body) {
+/// Wall-clock limit for one in-process stage (frontend, emitter, runtime).
+/// It has to exceed [`TIMEOUT`], because a stage may wait on a child process.
+const STAGE_LIMIT: Duration = Duration::from_secs(150);
+
+/// Stack for the thread that runs a stage.  The frontend and the emitters
+/// recurse on the program's nesting; the million-parenthesis row must be
+/// *classified* (refused, or crashed), not abort the whole test binary.
+const STAGE_STACK: usize = 512 * 1024 * 1024;
+
+/// Run `body` on its own thread with a big stack and a wall-clock limit.
+/// `Err("timeout")` if it does not finish (the thread is abandoned: it cannot
+/// be killed, but it can no longer block the harness); `Err(panic text)` if it
+/// panicked.
+fn limited<T: Send + 'static>(body: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let spawned = std::thread::Builder::new().stack_size(STAGE_STACK).spawn(move || {
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(body));
+        let _ = tx.send(r.map_err(|p| panic_text(&p)));
+    });
+    if let Err(e) = spawned {
+        return Err(format!("cannot start a worker thread: {e}"));
+    }
+    match rx.recv_timeout(STAGE_LIMIT) {
         Ok(r) => r,
-        Err(p) => Run::of(RunOutcome::Crash { stage, message: panic_text(&p) }),
+        Err(_) => Err("timeout".to_string()),
+    }
+}
+
+/// [`frontend`], on a limited thread: a hang is reported, a panic is reported.
+pub fn frontend_limited(src: &str) -> Result<interpreter_ir::IIRModule, FrontendFailure> {
+    let src = src.to_string();
+    match limited(move || frontend(&src)) {
+        Ok(r) => r,
+        Err(m) if m == "timeout" => Err(FrontendFailure::Panicked("timeout".into())),
+        Err(m) => Err(FrontendFailure::Panicked(m)),
     }
 }
 
 /// Run `src` on `backend`.  The caller has already checked [`tool_missing`].
+/// Every in-process stage (frontend, WASM, VM, JIT, the emitters) runs on a
+/// worker thread with a limit, so a hang is `crash: timeout` and a panic is a
+/// `crash`, never a stalled or aborted harness.
 pub fn run(backend: Backend, src: &str) -> Run {
     let src = src.to_string();
-    match backend {
-        Backend::Native => guarded("native", move || run_native(&src)),
-        Backend::Llvm => guarded("llvm", move || run_llvm(&src)),
-        Backend::Wasm => guarded("wasm", move || run_wasm(&src)),
-        Backend::Jvm => guarded("jvm", move || run_jvm(&src)),
-        Backend::Clr => guarded("clr", move || run_clr(&src)),
-        Backend::Beam => guarded("beam", move || run_beam(&src)),
-        Backend::Vm => guarded("vm", move || run_vm(&src)),
-        Backend::Jit => guarded("jit", move || run_jit(&src)),
+    let stage = backend.name();
+    let r = limited(move || match backend {
+        Backend::Native => run_native(&src),
+        Backend::Llvm => run_llvm(&src),
+        Backend::Wasm => run_wasm(&src),
+        Backend::Jvm => run_jvm(&src),
+        Backend::Clr => run_clr(&src),
+        Backend::Beam => run_beam(&src),
+        Backend::Vm => run_vm(&src),
+        Backend::Jit => run_jit(&src),
+    });
+    match r {
+        Ok(run) => run,
+        Err(message) => Run::of(RunOutcome::Crash { stage, message }),
     }
 }
 
@@ -351,7 +464,7 @@ pub fn posix_exit_status(code: i32) -> i32 {
 /// Run an executable and turn its exit status into an outcome.  A signal (no
 /// exit code) or a timeout is a crash; a code is the program's result.
 fn exit_code_outcome(cmd: Command, dir: &Path, stage: &'static str) -> Run {
-    match run_proc(cmd, dir) {
+    match run_proc(cmd, dir, TIMEOUT) {
         Err(m) => Run::of(RunOutcome::Crash { stage, message: m }),
         Ok(p) if p.timed_out => Run::of(RunOutcome::Crash { stage, message: "timeout".into() }),
         Ok(p) => match p.code {
@@ -391,8 +504,9 @@ fn run_llvm(src: &str) -> Run {
         clang.arg("-lm");
     }
     clang.arg("-o").arg(&exe);
-    match run_proc(clang, dir.path()) {
+    match run_proc(clang, dir.path(), TIMEOUT) {
         Err(m) => return Run::of(RunOutcome::Crash { stage: "llvm-clang", message: m }),
+        Ok(p) if p.timed_out => return Run::of(RunOutcome::Crash { stage: "llvm-clang", message: "timeout".into() }),
         Ok(p) if p.code != Some(0) => {
             return Run::of(RunOutcome::CompileError { stage: "llvm-clang", message: first_line(&p.stderr) })
         }
@@ -528,7 +642,7 @@ fn run_jvm(src: &str) -> Run {
     std::fs::write(dir.path().join("Main.class"), &bytes).expect("jvm: write class");
     let mut java = java_cmd("java");
     java.arg("-XX:-UsePerfData").arg("-Xshare:auto").arg("-cp").arg(dir.path()).arg("Main");
-    let p = match run_proc(java, dir.path()) {
+    let p = match run_proc(java, dir.path(), TIMEOUT) {
         Ok(p) => p,
         Err(m) => return Run::of(RunOutcome::Crash { stage: "jvm-run", message: m }),
     };
@@ -586,8 +700,9 @@ fn run_clr(src: &str) -> Run {
     let dll = dir.path().join("Main.dll");
     let mut asm = Command::new(&ilasm);
     asm.arg("-dll=false").arg("-exe").arg(format!("-output={}", dll.display())).arg(&il_path);
-    match run_proc(asm, dir.path()) {
+    match run_proc(asm, dir.path(), TIMEOUT) {
         Err(m) => return Run::of(RunOutcome::Crash { stage: "clr-ilasm", message: m }),
+        Ok(p) if p.timed_out => return Run::of(RunOutcome::Crash { stage: "clr-ilasm", message: "timeout".into() }),
         Ok(p) if p.code != Some(0) || !dll.exists() => {
             return Run::of(RunOutcome::CompileError {
                 stage: "clr-ilasm",
@@ -603,7 +718,7 @@ fn run_clr(src: &str) -> Run {
     .expect("clr: runtimeconfig");
     let mut dn = Command::new("dotnet");
     dn.arg(&dll).env("DOTNET_CLI_TELEMETRY_OPTOUT", "1").env("DOTNET_NOLOGO", "1");
-    let p = match run_proc(dn, dir.path()) {
+    let p = match run_proc(dn, dir.path(), TIMEOUT) {
         Ok(p) => p,
         Err(m) => return Run::of(RunOutcome::Crash { stage: "clr-run", message: m }),
     };
@@ -657,7 +772,7 @@ fn run_beam(src: &str) -> Run {
         .arg(dir.path())
         .arg("-eval")
         .arg(format!("io:format(\"<<R>>~w<</R>>~n\",[{name}:main()]),halt(0)."));
-    let p = match run_proc(erl, dir.path()) {
+    let p = match run_proc(erl, dir.path(), TIMEOUT) {
         Ok(p) => p,
         Err(m) => return Run::of(RunOutcome::Crash { stage: "beam-run", message: m }),
     };
@@ -668,7 +783,10 @@ fn run_beam(src: &str) -> Run {
         // OTP writes its error report to stdout.  A module the loader refuses
         // is the compiler's fault.
         let text = format!("{}\n{}", p.stdout, p.stderr);
-        let bad_module = ["bad_beam", "badfile", "load_failed", "not_purged", "{bad_", "beam_load"]
+        // `{undef,[{nibconf,...` is what a module that failed to load looks
+        // like to the caller; OTP only sometimes also prints the loader's own
+        // report (a race), so the classification must not depend on it.
+        let bad_module = ["bad_beam", "badfile", "load_failed", "not_purged", "{bad_", "beam_load", "{undef,[{nibconf,"]
             .iter()
             .any(|m| text.contains(m));
         let message = first_line(&text);
@@ -734,6 +852,42 @@ fn run_vm(src: &str) -> Run {
     }
 }
 
+/// The functions `main` reaches: `entry` and every function named by a `call`
+/// instruction in a function already reached.
+fn reachable_functions(module: &interpreter_ir::IIRModule, entry: &str) -> Vec<String> {
+    use interpreter_ir::Operand;
+    let known: std::collections::BTreeSet<&str> = module.functions.iter().map(|f| f.name.as_str()).collect();
+    let mut seen: Vec<String> = vec![entry.to_string()];
+    let mut i = 0;
+    while i < seen.len() {
+        if let Some(f) = module.get_function(&seen[i]) {
+            for instr in &f.instructions {
+                if instr.op == "call" {
+                    for src in &instr.srcs {
+                        if let Operand::Var(n) = src {
+                            if known.contains(n.as_str()) && !seen.contains(n) {
+                                seen.push(n.clone());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        i += 1;
+    }
+    seen
+}
+
+/// The JIT column.
+///
+/// **What counts as "ran compiled" (#21482).**  `JITCore::execute_with_jit`
+/// compiles eagerly but then runs `main` through `VMCore::execute`, and the
+/// JIT's handlers intercept only a `call`: the entry function itself is always
+/// interpreted, so a green `execute_with_jit` proves nothing about compiled
+/// code.  This runner instead compiles every function it can and runs the entry
+/// with `JITCore::execute`, which hands a compiled `main` to the backend
+/// directly.  The function-by-function `exec_count` in `cache_stats` is then the
+/// evidence: a function counts only if its compiled code **executed**.
 fn run_jit(src: &str) -> Run {
     use jit_core::core::JITCore;
     use jit_core::GenericCirJit;
@@ -746,13 +900,23 @@ fn run_jit(src: &str) -> Run {
     let mut vm = vm_core::core::VMCore::new();
     let backend = GenericCirJit::new();
     let mut jit = JITCore::new(&mut vm, Box::new(backend));
-    let result = jit.execute_with_jit(&mut vm, &mut module, &entry, &[]);
-    // The honesty record (#21482): which functions did the JIT really compile?
-    // `execute_with_jit` falls back to the interpreter for whatever the
-    // backend cannot lower, and the result is identical either way.
-    let functions = module.functions.len();
-    let compiled = module.functions.iter().filter(|f| jit.is_compiled(&f.name)).count();
-    let info = JitInfo { functions, compiled };
+    let names: Vec<String> = module.functions.iter().map(|f| f.name.clone()).collect();
+    for name in &names {
+        // `Ok(false)` means the backend cannot lower this function: it stays
+        // interpreted, and the honesty record below says so.
+        let _ = jit.compile(&mut vm, &module, name);
+    }
+    let result = jit.execute(&mut vm, &mut module, &entry, &[]);
+    let reached = reachable_functions(&module, &entry);
+    let stats = jit.cache_stats();
+    let ran = |n: &String| {
+        stats.get(n).and_then(|m| m.get("exec_count")).and_then(|c| c.parse::<u64>().ok()).unwrap_or(0) > 0
+    };
+    let info = JitInfo {
+        reached: reached.len(),
+        cached: reached.iter().filter(|n| jit.is_compiled(n)).count(),
+        ran_compiled: reached.iter().filter(|n| ran(n)).count(),
+    };
     match result {
         Ok(r) => Run { outcome: value_outcome(r), jit: Some(info) },
         Err(e) => Run {

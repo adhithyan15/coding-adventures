@@ -32,36 +32,51 @@ it, `nib-conformance-features.md`.
 NIB00 N11 defines the observable result as `r`, the 0 to 255 value `main`
 returns (0 for a void `main`), and `S`, the final value of every `static`.
 
-* **`r`** is read from the *original* program. Native and LLVM report an exit
-  code (8 bits, which holds `r` whole); WASM, JVM, CLR, BEAM, VM and JIT report
-  `main`'s result at **full width**, so a backend that leaves 300 in a `u8` is
-  caught there. A void `main` is read as 0 (N11), so a column that reports
-  nothing for it is fine, and one that reports garbage is not (#21480).
+* **`r`** is read from the *original* program on the full-width columns
+  (WASM, JVM, CLR, BEAM, VM, JIT), so a backend that leaves 300 in a `u8` is
+  caught there. Native and LLVM report an exit code, which is `r & 0xFF` and
+  hides exactly that, so for them `r` is **also checked in-source**, at full
+  width, by the observer program (below). If the observer cannot be built for a
+  row (more than 253 statics) the cell is `pass-8bit`, never plain `pass`. A void
+  `main` is read as 0 (N11), but only for a program that really is void.
 * **`S`** has no output channel on any backend (Nib has no output built-in), so
   the harness appends a function that compares each static with the oracle's
   final value *inside the compiled program* and returns the index of the first
-  mismatch (`observe.rs`). One extra run per program with statics, however many
-  statics, no checksum collisions, and the comparison is the backend's own
-  full-width compare. The rewrite is checked: the oracle must run the rewritten
-  program to `r = 0` with the same statics.
+  mismatch (`observe.rs`); `main` also compares its own result with the oracle's
+  and returns a distinct code if it differs. One extra run per program, however
+  many statics, no checksum collisions, and the comparison is the backend's own
+  full-width compare. The original and the observer are **both** always run, so
+  a cell with a wrong `r` still reports a wrong static. The rewrite is checked:
+  the oracle must run the rewritten program to `r = 0` with the same statics.
 
 The edge-biased bundles (`edge.rs`) put every operator result in its own static,
 so the whole operator table is compared at full width.
 
 ## Classes
 
-`pass`, `wrong-result`, `compile-error`, `crash`, `interpreted` and `partial-jit`
-(JIT only), `refused-ok`, `accepted-but-should-refuse`, and
-`not-run (tool missing: X)`. See `ledger.rs`.
+`pass`, `pass-8bit`, `wrong-result`, `compile-error`, `crash`, `interpreted` and
+`partial-jit` (JIT only), `refused-ok`, `refused-wrong-reason`,
+`accepted-but-should-refuse`, and `not-run (tool missing: X)`. See `ledger.rs`.
+Failure details are normalised reasons (`timeout`, `signal`, the exception class,
+the head of our own diagnostic), never a path or a timestamp.
 
-**JIT honesty (#21482).** The JIT column records `is_compiled` for every function.
-A JIT cell is `pass` only when every function was compiled; if none were, it is
-`interpreted`, and if some were, `partial-jit`. Never "jit ok".
+**JIT honesty (#21482).** `JITCore::execute_with_jit` compiles eagerly but then
+interprets `main`; the JIT's handlers only intercept a `call`. So this harness
+compiles every function and runs the entry with `JITCore::execute`, which hands a
+compiled `main` to the backend, and reads each reached function's `exec_count`
+from `cache_stats`. A JIT cell is `pass` only if **every function the run reaches
+executed as compiled code**; none is `interpreted`, some is `partial-jit`. Never
+"jit ok". (Compiling is not running: an earlier version counted cached functions
+and granted `pass` to runs where nothing compiled had executed.)
 
-**Refusal rows.** For a program NIB00 refuses, the frontend must refuse cleanly:
-no panic, no acceptance. One cell per row, in the `frontend` column. Matching the
-catalogue id exactly is not yet required of the frontend (#21481, #21486 will add
-the ids); the row records its expected id.
+**Refusal rows.** For a program NIB00 refuses, the frontend must refuse cleanly,
+no panic, no acceptance, and **for the rule under test**: `refused-ok` requires
+the kind of the frontend's message to be one the row's catalogue id allows (an
+unknown function must be refused as an unknown function, not as a type mismatch,
+and never as `Unsupported`). A refusal for another reason is `refused-wrong-reason`,
+which proves nothing about the rule. Matching the exact nib id is not required
+(#21481, #21486 will add the ids). Rows must not use `true`/`false` incidentally
+(#21479), so each tests only its own rule. One cell per row, in `frontend`.
 
 ## The ratchet
 
@@ -78,18 +93,41 @@ NIB_CONFORMANCE=probe NIB_CONFORMANCE_FILTER=issue2147 cargo test -p lang-aot --
 
 `check` fails on **any** difference, in either direction: a cell that got worse
 is a regression, and a cell that got better is also a failure until `gen` records
-it, so every fix is written down. There is no skip, no `#[ignore]` and no
-quarantine. A backend whose toolchain is missing is recorded as
-`not-run (tool missing: X)` and fails `check`. Run `gen` only on a machine that
-has every toolchain.
+it, so every fix is written down. There is no `#[ignore]` and no quarantine.
+
+**A missing toolchain is a skip, not a failure** (as in `lang_matrix`, where the
+absence of a tool is the only legitimate skip): a cell that is
+`not-run (tool missing: X)` on this host is left out of the comparison and
+printed as a `SKIP` line; every cell that did run must match exactly. A tool is
+*present* if it is on `PATH` (a lookup, not a spawn), and a present tool's cells
+must run. To keep an absent toolchain from hiding a whole column, `check` fails
+if a **required** column did not run: always `wasm`, `vm`, `jit`, and `native` on
+Linux and macOS, plus whatever `NIB_CONFORMANCE_REQUIRE_TOOLS` names (a
+comma-separated list of columns, or `all`; set it to `all` on a host that has
+every toolchain, as the matrix hosts do). `gen` refuses to record a ledger with a
+`not-run` cell, so the committed ledger is always whole.
+
+`gen` also diffs against the committed ledger first, prints every REGRESSED cell
+(good to bad, or a changed failure class) and refuses to write unless
+`NIB_CONFORMANCE_ACCEPT_REGRESSIONS=1`. And a rule in `defects.rs` attributes a
+cell to an issue only if that cell was **already failing in the committed
+ledger**: a cell that has just started to fail is `NEW` until a person looks at
+it (run `gen` once to record it, add the rule, run `gen` again).
 
 Every failing cell carries the issue that explains it (`defects.rs`), or `NEW`
 when none does; the `gen` run prints every `NEW` cell with its diagnostic.
 
+Stages that run in this process (frontend, WASM, VM, JIT, the emitters) run on a
+worker thread with a 512 MiB stack and a time limit, so a hang is
+`crash: timeout` and deep recursion cannot abort the binary; a child process
+that times out is killed with its whole process group (Unix) or tree (Windows,
+best effort). `exit_code` columns fold a negative Windows exit code the way
+`lang_matrix` does, and executables carry the host's `EXE_SUFFIX`.
+
 ## Toolchains
 
-`clang`, `java` (with `JAVA_TOOL_OPTIONS` and `_JAVA_OPTIONS` removed for the
-child), `dotnet` plus `ilasm` (from `~/.nuget/packages`, found by
+`cc` (native), `clang`, `java` (with `JAVA_TOOL_OPTIONS` and `_JAVA_OPTIONS` removed for the
+child), `dotnet` with a .NET 9 runtime (`dotnet --list-runtimes`) plus `ilasm` (from `~/.nuget/packages`, found by
 `tests/clr_support`), `erl`, and the system linker. WASM, the VM and the JIT are
 in-process.
 

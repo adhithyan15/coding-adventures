@@ -61,6 +61,29 @@ const RULES: &[Rule] = &[
     Rule { issue: 21482, backends: &["jit"], classes: &[Interpreted, PartialJit], features: &[], detail: None },
 ];
 
+/// A defect found by this harness, pinned to one program.
+struct Found {
+    issue: u32,
+    program: &'static str,
+    backends: &'static [&'static str],
+    classes: &'static [Class],
+    detail: Option<&'static str>,
+}
+
+const FOUND: &[Found] = &[
+    // #21502: u8 subtraction is not wrapped to 8 bits (visible once `r` is read at full width).
+    Found { issue: 21502, program: "spec-n6-evaluation-order-01", backends: ANY, classes: &[WrongResult], detail: None },
+    // #21503: `x == 15 + 1` with x: u4 (literal sibling arithmetic is not wrapped).
+    Found { issue: 21503, program: "spec-accepted-programs-table-04", backends: ANY, classes: &[WrongResult], detail: None },
+    // #21504: `~0` literal typed wrongly in a comparison.
+    Found { issue: 21504, program: "spec-accepted-programs-table-06", backends: ANY, classes: &[WrongResult], detail: None },
+    // #21506: CLR rejects a statement after `return`.
+    Found { issue: 21506, program: "spec-accepted-programs-table-11", backends: &["clr"], classes: &[CompileError], detail: None },
+    // #21507: the frontend's nesting limit (200) is below the guaranteed minimum.
+    Found { issue: 21507, program: "spec-guaranteed-minimums-are-accepted-04", backends: ANY, classes: &[CompileError], detail: Some("frontend") },
+    Found { issue: 21507, program: "spec-guaranteed-minimums-are-accepted-07", backends: ANY, classes: &[CompileError], detail: Some("frontend") },
+];
+
 /// The issues that explain a failing run cell, or `["NEW"]`.
 pub fn attribute_run(entry: &Entry, backend: &str, class: &Class, detail: &str, diagnostic: &str) -> Vec<String> {
     let mut issues: Vec<String> = RULES
@@ -71,29 +94,20 @@ pub fn attribute_run(entry: &Entry, backend: &str, class: &Class, detail: &str, 
         .filter(|r| r.detail.is_none_or(|d| detail.contains(d)))
         .map(|r| format!("#{}", r.issue))
         .collect();
-    // Defects found by this harness itself (filed after its first run), pinned
-    // to a program and, where needed, to the diagnostic text.
+    // Defects found by this harness itself (filed after its first run), each
+    // pinned to a program, the backends it shows on and the class it shows as.
     let id = entry.id.as_str();
-    let found: &[(&str, u32, bool)] = &[
-        // #21502: u8 subtraction is not wrapped to 8 bits (visible on full-width channels).
-        ("spec-n6-evaluation-order-01", 21502, true),
-        // #21503: `x == 15 + 1` with x: u4 (literal sibling arithmetic is not wrapped).
-        ("spec-accepted-programs-table-04", 21503, true),
-        // #21504: `~0` literal typed wrongly in a comparison.
-        ("spec-accepted-programs-table-06", 21504, true),
-        // #21506: CLR rejects a statement after `return`.
-        ("spec-accepted-programs-table-11", 21506, backend == "clr"),
-        // #21507: the frontend's nesting limit (200) is below the guaranteed minimum.
-        ("spec-guaranteed-minimums-are-accepted-04", 21507, detail.contains("frontend")),
-        ("spec-guaranteed-minimums-are-accepted-07", 21507, detail.contains("frontend")),
-    ];
-    for (pid, issue, applies) in found {
-        if id == *pid && *applies {
-            issues.push(format!("#{issue}"));
+    for f in FOUND {
+        if f.program == id
+            && (f.backends.is_empty() || f.backends.contains(&backend))
+            && f.classes.contains(class)
+            && f.detail.is_none_or(|d| detail.contains(d))
+        {
+            issues.push(format!("#{}", f.issue));
         }
     }
     // #21505: BEAM x-register limit (255 distinct variables in one function).
-    if backend == "beam" && diagnostic.contains("too many distinct variables") {
+    if backend == "beam" && *class == CompileError && diagnostic.contains("too many distinct variables") {
         issues.push("#21505".to_string());
     }
     if issues.is_empty() {
@@ -104,13 +118,23 @@ pub fn attribute_run(entry: &Entry, backend: &str, class: &Class, detail: &str, 
 
 /// The issue that explains a refusal row the frontend got wrong.  The row's
 /// catalogue id says which rule the frontend failed to enforce.
-pub fn attribute_refusal(row_id: &str, expected_id: &str, class: &Class) -> Vec<String> {
+pub fn attribute_refusal(row_id: &str, expected_id: &str, class: &Class, src: &str) -> Vec<String> {
     let issue = if row_id == "synthetic-identifier-100k" {
         // E27 permits but does not oblige a refusal: a judgment call, filed as #21509.
         "#21509"
     } else if *class == Crash {
         // A panic anywhere in the frontend: the lexer panics on bad bytes.
         "#21040"
+    } else if *class == Class::RefusedWrongReason {
+        // Refused, but not for the rule under test.  `true`/`false` in the row
+        // is the unsupported-literal defect; anything else (a literal that
+        // will not parse, a type error where the rule says "unknown function")
+        // is the checker's wrong diagnosis.
+        if src.contains("true") || src.contains("false") {
+            "#21479"
+        } else {
+            "#21481"
+        }
     } else {
         match expected_id.get(4..7).unwrap_or("") {
             // The type checker's gaps: return types, arity, argument and

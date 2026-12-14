@@ -35,3 +35,27 @@ limit), #21506 (CLR code after `return`), #21507 (nesting limit 200), #21508
 missing: X)`, excluded from the comparison and printed as a `SKIP` line; every
 cell that ran must match exactly. `gen` refuses to record not-run cells.
 Executables get `EXE_SUFFIX`, and negative Windows exit codes are folded.
+
+Soundness review fixes:
+
+* **JIT.** A JIT cell is `pass` only if every function the run reaches ran as
+  compiled code (`exec_count > 0`); the harness compiles every function and runs
+  the entry with `JITCore::execute`, because `execute_with_jit` always
+  interprets `main`. Exposed 8 real JIT wrong results (u8 arithmetic not wrapped
+  in compiled code), recorded as `NEW`.
+* **Refusals.** `refused-ok` needs the refusal to be for the rule under test; a
+  new class `refused-wrong-reason` records the rest. Rows that used `true` or
+  `false` incidentally now test only their own rule (12 of them turned out to be
+  accepted by the frontend, #21481).
+* **`check` and tools.** Tool presence is a `PATH` lookup (plus a .NET 9 runtime
+  probe, once per process); `NIB_CONFORMANCE_REQUIRE_TOOLS` and floors for the
+  in-process columns and native make a skipped required column fail `check`.
+* **Full-width `r` on native and LLVM** is compared in-source by the observer
+  (exposed #21502 there); `pass-8bit` when that is impossible.
+* **`gen`** prints REGRESSED cells and refuses to write them without
+  `NIB_CONFORMANCE_ACCEPT_REGRESSIONS=1`; rules attribute only cells that were
+  already failing in the committed ledger; the diff walks the union of rows and
+  columns and compares kind, family and origin.
+* **Resource limits.** In-process stages run on a 512 MiB-stack worker thread
+  with a time limit; a timed-out child is killed with its process group; the
+  edge-corpus files are written under a lock.
