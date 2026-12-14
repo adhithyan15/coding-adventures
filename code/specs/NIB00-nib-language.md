@@ -126,7 +126,10 @@ the deepest allowed: three pushes in all). See N10 for the exact definition.
 
 ### RAM
 
-The 4004's RAM is organized in a hierarchy of banks → registers → characters:
+The 4004's RAM is organized in a hierarchy of banks → registers → characters. The
+figures below are those of the **modelled configuration** used by the simulators and
+by Nib; on real hardware the 256 main nibbles are one bank of four 4002 RAM chips
+(each 4 registers × 16 characters):
 
 ```
 4 banks × 4 registers/bank × 16 main characters/register = 256 nibbles (128 bytes)
@@ -288,7 +291,7 @@ normative statement of this table, including the refusal of mixing levels 5, 6 a
 
 ## Grammar Reference
 
-The complete grammar in EBNF notation. It matches `code/grammars/nib/nib.grammar`
+The complete grammar in EBNF notation. **This EBNF is normative.** It matches `code/grammars/nib/nib.grammar`
 once `while_stmt` **and `mul_expr`** are removed from that file (N13; the file's
 `shift_expr` then takes `bitwise_expr` operands, as below). The refusals that no
 grammar rule can express (E28 and the E01 to E24 checks) are stated in N1 to N11:
@@ -443,7 +446,9 @@ hardware background, "Type System", "Operators") is looser than this section, th
 section wins. Where NIB01, NIB02, NIB04 or the grammar file disagree with this
 section, this section wins (see "Implementation status" for the current
 differences). The token file `code/grammars/nib/nib.tokens` is normative for the
-lexical level (N15).
+lexical level (N15), with one carve-out: the keyword list is `nib.tokens` plus
+`u4 u8 bcd bool break continue`, and for those six this document wins until
+`nib.tokens` is updated (tracked in #21486).
 
 Words used for assurance follow VER31 section 4: a rule here is *tested* when a
 conformance program exercises it, and *exhaustive* only when a claim states
@@ -472,9 +477,10 @@ Decisions of record (owner, 2026-12-14) that this section implements:
 
 Every expression has exactly one static type, one of `u4`, `u8`, `bcd`, `bool`, or
 "no value" (the result of calling a function declared without `->`). There are no
-implicit conversions between types and no cast operator. The only conversions are
-the four built-ins `lo`, `hi`, `widen` and `digit` (if 14a accepted, N17); without
-them a `u8` value can never become a `u4` value, because v1 has no narrowing.
+implicit conversions between types and no cast operator. v1 has no conversion at
+all except, if 14a is accepted, the four built-ins `lo`, `hi`, `widen` and `digit`
+(N17). If 14a is rejected there is none, and a `u8` value can never become a `u4`
+value, because v1 has no narrowing.
 
 | Type | Values | Notes |
 |------|--------|-------|
@@ -516,10 +522,10 @@ parse tree is never split: `(15 + 1)`, `~0` and `1 << 4` are each one MLS.
    other, and a comparison gives its operands no expected type): `3 < 4` is
    compared as `u8`.
 
-If the chosen T is `bool` or "no value" (a `bool` sibling, or a `bool`
-expectation), the MLS has no integer type. It is refused with the id the
-surrounding position gives (next subsection) and none of its tokens is
-range-checked.
+If the chosen T is `bool` (a `bool` sibling, or a `bool` expectation) the MLS has
+no integer type. It is refused with the id the surrounding position gives (next
+subsection) and none of its tokens is range-checked. If the sibling is a void call
+("no value"), the id is `nib.E23-void-value` and the literal is not reported.
 
 *Step 2: one type for the whole MLS.* T is given to every literal token and every
 operator inside the MLS. The MLS is evaluated entirely in T, so its arithmetic
@@ -586,8 +592,14 @@ Further rules, which together make the id of any single violation unique:
   further id is reported for the positions around it. So `let u: u8 = t + 1;` with
   `t: bool` is `E03` (the `+`), not also E02 for the initialiser.
 * **A void call is not a type mismatch.** A call of a void function used as a value
-  is `nib.E23-void-value` in every position; a name or function that does not exist
-  is E09 or E10 in every position.
+  is `nib.E23-void-value` in every position, `return g();` included (E23, not E05),
+  and as the operand of an operator (`g() + 1`: E23, and the literal `1` is not
+  reported); a name or function that does not exist is E09 or E10 in every
+  position.
+* **A `bool` sibling of an integer literal under `==` or `!=`** is E02, the operand
+  pair rule: `if t == 1` with `t: bool` is E02, the same as `a == true` with
+  `a: u8`. (Under `+`, `<` and the other operators `bool` is outside the domain, so
+  it is E03.)
 * **A literal-only subexpression with no integer type** (Step 1) takes the position's
   id, never E01.
 
@@ -605,6 +617,8 @@ Derived ids (each is a catalogue test):
 | `return 1;` in a `-> bool` function | `nib.E05-return-type` | return position |
 | `a == b` with `a: u4`, `b: u8` | `nib.E02-type-mismatch` | operand pair |
 | `a < b` with `a: bool`, `b: bool` | `nib.E03-operator-type` | `<` is not defined on `bool` |
+| `if t == 1 { }` with `t: bool` | `nib.E02-type-mismatch` | operand pair; `==` accepts both types, they differ |
+| `let x: u8 = g() + 1;` with `g` void | `nib.E23-void-value` | no value; the literal is not reported |
 | `for i: u8 in 0..true { }` | `nib.E02-type-mismatch` | `for` bound |
 | `for i: bool in false..true { }` | `nib.E19-for-var-type` | the loop variable type is the only violation (N8) |
 
@@ -713,7 +727,7 @@ operands are `nib.E03-operator-type`. Use `&&`, `||`, `!` (N5).
 
   | `main` body | Result | Final `hits` | What it shows |
   |-------------|--------|--------------|---------------|
-  | `if false && bump() { return 9; } return hits;` | 0 | 0 | `bump` is skipped; had it run, the condition would be true and the result 9 |
+  | `if false && bump() { return 9; } return hits;` | 0 | 0 | `bump` is skipped; had it run, `r` and `hits` would both be 1 |
   | `if true \|\| bump() { return hits; } return 9;` | 0 | 0 | `bump` is skipped; had it run, `hits` would be 1 |
   | `if true && bump() { return hits; } return 9;` | 1 | 1 | the right operand runs when the left does not decide |
   | `if false \|\| bump() { return hits; } return 9;` | 1 | 1 | likewise |
@@ -846,8 +860,12 @@ second argument first would give `10 - 5` = 5.
   initialiser (`let x: u8 = x;` refers to an outer `x` or is `nib.E09-unknown-name`).
 * A call of a name that is not a function, including a `const` or `static`
   (`K()`), is `nib.E10-unknown-function`.
+* **Globals are visible everywhere.** Every `const` and `static` is visible in the
+  body of every function, whatever the order of declarations in the file. (A
+  `const` initialiser still needs the consts it uses declared earlier, N9.)
 * **Global namespace.** Every `fn`, `const` and `static` name lives in one global
-  namespace. Two declarations of one name, of any kinds (two `fn`s, two `static`s,
+  namespace. The built-ins (if 14a accepted) occupy the global function namespace
+  too. Two declarations of one name, of any kinds (two `fn`s, two `static`s,
   a `const` and a `static`, a `fn` and a `const`), are `nib.E11-duplicate-global`.
   Functions may be called before they are declared in the file.
 * Assigning a value of a different type than the target's is
@@ -863,7 +881,7 @@ second argument first would give `10 - 5` = 5.
 * `lo` and `hi` are typed `T` by the literal algorithm of N1 (a literal-only bound
   has expected type `T`; any other operand must already be `T`, else
   `nib.E02-type-mismatch`) and must be *constant expressions* (N1). A bound that
-  mentions a parameter, `let`, `static` or call is `nib.E18-for-bound-nonconst`.
+  mentions a parameter, `let`, `for` variable, `static` or call is `nib.E18-for-bound-nonconst`.
   Both bounds must be in range for `T`, so a `u4` loop cannot have `hi = 16`, and a
   `u8` loop cannot have `hi = 256`; the greatest iteration count is therefore 15
   (`u4`), 255 (`u8`) or 9 (`bcd`) when counting from 0.
@@ -937,6 +955,9 @@ care: it must test the top value outside the loop, or use a wider loop type.
   statement: a type error, an unknown name or an out-of-range literal in dead code
   is refused with its ordinary id, and a call in dead code is an edge of the call
   graph (next bullet).
+* **Depth is computed only on an acyclic graph.** Any cycle is E15 and E16 is not
+  reported (so `fn f() -> u8 { return f(); } fn main() -> u8 { return f(); }` is
+  E15).
 * **No recursion.** Build the static call graph over *all* functions in the
   program (an edge `A -> B` for each call of `B` in the body of `A`, whether or not
   the call is reachable at run time, dead code included). Any cycle, including a
@@ -1026,8 +1047,10 @@ things and nothing else:
 2. any `STAR`, `SLASH` or `PERCENT` token anywhere in the source outside comments;
 3. the token `let`, then the name `mut`, then another name (`let mut n ...`).
 
-E25 is decided on the token stream, so it wins over E26 when both could apply
-(`return 2 *;` is E25). Everything else that is not valid Nib is
+E25 is decided on the token stream, so it wins over a *syntax* error (`return 2 *;`
+is E25). A *lexical* error, anything the lexer cannot turn into a token (a stray
+character, a bad byte), is E26 and wins over E25: `return 2 * $;` and
+`let s: u8 = "a*b";` are E26. Everything else that is not valid Nib is
 `nib.E26-syntax`. In particular `while` anywhere else (`let while: u8 = 1;`) is E26
 because `while` stays a reserved word (N15), and `let mut: u8 = 1;` is *valid* (`mut`
 is not reserved). The `print` of NIB04 is not a Nib construct (an unknown
@@ -1063,13 +1086,18 @@ test may depend on it.
   interpreter, and to model in Warrant. Such a claim would be reported as
   `exhaustive` (rung 2) only if its report states the full domain, which VER31 does
   not yet allow, so until then it is reported as *tested*, with the case count.
+  (If 14a accepted, the conversions `lo`, `hi`, `widen`, `digit` join the kernel:
+  256 `u8` inputs for `lo` and `hi`, 16 for `widen`, 10 for `digit`.)
   This section makes no claim above *tested*.
 
 ### N15. Lexical rules and source text
 
 **`code/grammars/nib/nib.tokens` is normative** for the token set, the
 first-match-wins order, the keyword list and the skip patterns. If this document's
-prose and `nib.tokens` disagree about what a token is, `nib.tokens` wins; the
+prose and `nib.tokens` disagree about what a token is, `nib.tokens` wins, with one
+carve-out: the keyword list is `nib.tokens` plus `u4 u8 bcd bool break continue`;
+for these six this document wins until `nib.tokens` is updated (tracked in
+#21486). The
 comments in that file (for example its "160 bytes" and its description of `while`
 and of the 4004's logical instructions) are not normative and are stale (see
 "Companion documents").
@@ -1096,8 +1124,8 @@ and of the 4004's logical instructions) are not normative and are stale (see
   `fn let static const return for while in if else true false`, as in
   `nib.tokens`. `while` stays reserved although it is not a construct (N13), so
   `let while: u8 = 1;` is E26.
-* **Also reserved in v1** (the implementation adds them to the keyword list of
-  `nib.tokens`): the four type names `u4 u8 bcd bool`, and `break` and `continue`.
+* **Also reserved in v1** (mandatory now; `nib.tokens` is left unchanged in this
+  revision and gains them later, #21486): the four type names `u4 u8 bcd bool`, and `break` and `continue`.
   Using any of them as a variable or function name is `nib.E26-syntax` (so
   `let u8: u8 = 1;` and `break;` are E26, not an unknown-name error). They are
   reserved so that a type or a missing construct can never be mistaken for a name.
@@ -1117,7 +1145,8 @@ length.
 program that exceeds a documented limit of its own, with this id and without
 panicking, overflowing its stack or running out of memory. It must accept every
 program that stays within these **guaranteed minimums**, and must document its
-actual limits:
+actual limits. **Only the quantities in this table may be limited**; no other
+size or count may cause E27.
 
 | Quantity | Guaranteed minimum |
 |----------|--------------------|
@@ -1126,6 +1155,10 @@ actual limits:
 | Functions in a program | at least 256 |
 | Statics, and consts, each | at least 256 (so 256 `u4` statics, exactly the 128-byte limit, is expressible) |
 | Locals in one function (parameters, `let`s and `for` variables together) | at least 64 |
+| Statements in one block | at least 1024 |
+| Identifier length | at least 64 characters |
+| Source size | at least 1 MiB |
+| Digits in one literal (before the E01 range check) | at least 32 |
 
 (The earlier Rust frontend's parser refuses beyond a nesting of 200; that is within
 the rule, since 200 is at least 64.) A test for E27 cannot name one input that
@@ -1142,6 +1175,8 @@ is not an id of the catalogue, and is not a result: it says only that this harne
 did not run the program to its end, and no claim is made about the program. (A valid
 v1 program always terminates in principle, but may take longer than any budget:
 five nested `for i: u8 in 0..255` loops run about 255^5, roughly 10^12, iterations.)
+The granularity of step counting is implementation-defined (the figure above is a
+guide, not an exact count), so no test may sit within a factor of 10 of the budget.
 Every program of the conformance corpus must finish within 10^7 steps. A
 conformance test of the verdict is the following program, which must give "not
 finished" at the default budget and must never give a result or an id:
@@ -1166,9 +1201,12 @@ means deleting its tagged text, and its subsection here.
 
 Four built-in functions, the only conversions in v1. They are *total* (defined for
 every value of their parameter type), called like functions, and not user-definable:
-a user `fn` with one of these names is `nib.E11-duplicate-global`, a local with one
-of these names is `nib.E12-duplicate-local`, and the name used as a value is E09
-(N7). They are not call-graph edges (N10) and do not count toward call depth; a
+the built-ins occupy the global function namespace, so a `const`, `static` or `fn`
+with one of these names is `nib.E11-duplicate-global`, a local (a `let`, a parameter
+or a `for` variable) with one of these names is `nib.E12-duplicate-local`, and the
+name used as a value is E09 (N7). Cost: `lo`, `hi` and `digit` are common names that
+existing programs use (ING02 line 100 has `static digit`, and Example 1 of the 0.2.0
+text had a local `digit`), and each such program must be renamed. They are not call-graph edges (N10) and do not count toward call depth; a
 target that needs a helper routine for one must inline it or refuse (N12).
 
 | Built-in | Signature | Value | Worked values |
@@ -1186,11 +1224,12 @@ Refusal ids for misuse (each row is a test, using the same ids as any call, N10)
 
 | Misuse | Id | Example |
 |--------|----|---------|
-| wrong number of arguments | `nib.E07-arity` | `let a: u4 = lo(); return 0;` (also `hi`, `widen`, `digit`) |
-| wrong argument type | `nib.E08-arg-type` | `let x: u4 = 1; let a: u4 = lo(x); return 0;`; `let x: u4 = 1; let a: u4 = hi(x);`; `let x: u8 = 1; let a: u8 = widen(x);`; `let x: u4 = 1; let a: u4 = digit(x);` |
-| literal out of range for the parameter | `nib.E01-literal-range` | `let a: u4 = lo(300); return 0;`; `let a: u4 = digit(10);` |
+| wrong number of arguments | `nib.E07-arity` | `let a: u4 = lo(); return 0;` ; also `let a: u4 = hi(); return 0;`, `let a: u8 = widen(); return 0;`, `let a: u4 = digit(); return 0;` |
+| wrong argument type | `nib.E08-arg-type` | `let x: u4 = 1; let a: u4 = lo(x); return 0;`; `let x: u4 = 1; let a: u4 = hi(x); return 0;`; `let x: u8 = 1; let a: u8 = widen(x); return 0;`; `let x: u4 = 1; let a: u4 = digit(x); return 0;` |
+| literal out of range for the parameter | `nib.E01-literal-range` | `let a: u4 = lo(300); return 0;`; `let a: u4 = digit(10); return 0;` |
 | result used at the wrong type | `nib.E02-type-mismatch` | `let a: u8 = lo(1); return 0;` (initialiser: `lo` gives `u4`) |
 | declaring a function of that name | `nib.E11-duplicate-global` | `fn lo() { } fn main() -> u8 { return 0; }` |
+| declaring a `const` or `static` of that name | `nib.E11-duplicate-global` | `const hi: u8 = 1; fn main() -> u8 { return 0; }`; `static digit: u8 = 0; fn main() -> u8 { return 0; }` |
 | a local of that name | `nib.E12-duplicate-local` | `let hi: u8 = 1; return 0;` |
 | the name used as a value | `nib.E09-unknown-name` | `return widen;` |
 
@@ -1236,9 +1275,9 @@ examples tagged (if 14a accepted) or (if 14b accepted) depend on N17.
 
 | Id | Rule | Single-violation example programs |
 |----|------|-----------------------------------|
-| `nib.E01-literal-range` | A literal token does not fit its type (N1). | `let a: u8 = 300; return 0;`; also `let a: u4 = 16;`, `let d: bcd = 10;`, `if 256 > 255 { return 1; } return 0;`, `for i: u8 in 0..256 { } return 0;`, `return 300;`, `let x: u4 = 0; if x == 16 { return 1; } return 0;` (sibling typing), `let x: u4 = 1; let y: u4 = x << 16; return 0;`, `let a: u4 = 16 + 0; return 0;`, `let a: u8 = 99999999999999999999999; return 0;` |
-| `nib.E02-type-mismatch` | An initialiser, assignment, `for` bound, or operand pair has the wrong type, or a number is used as `bool` in one of those positions (N1, N2, N5, N7, N8, N9). | `let a: u4 = 1; let b: u8 = 2; let c: u8 = a + b; return 0;` (operand pair); also `let b: bool = 1; return 0;` (initialiser), `let a: u8 = 1; a = true; return 0;` (assignment), `const K: u8 = true; fn main() -> u8 { return 0; }` (const initialiser), `static s: bool = 1; fn main() -> u8 { return 0; }` (static initialiser), `let u: u8 = 1; let w: u4 = u; return 0;`, `fn f(a: u4, b: u8) -> bool { return a < b; } fn main() -> u8 { return 0; }`, `let a: u8 = 1; let b: bool = a == true; return 0;`, `for i: u8 in 0..true { } return 0;` (`for` bound) |
-| `nib.E03-operator-type` | An operator is not defined for its operand type: `-`, `+%`, `&`, `\|`, `^`, `~`, shifts on `bcd`; any arithmetic or bitwise on `bool`; `!`, `&&`, `\|\|` on a number; `<` on `bool` (N3, N4, N5). | `let a: bcd = 5; let b: bcd = a - 1; return 0;`; also `let a: bcd = 5; let b: bcd = a +% 1;`, `let a: bcd = 5; let b: bcd = a & 1;`, `let a: bcd = 5; let b: bcd = a << 1; return 0;` (shift on `bcd`), `let a: bcd = 5; let b: bcd = ~a;`, `let x: u8 = 1; let b: bool = !x;`, `let b: bool = !5; return 0;`, `let t: bool = true; let u: bool = t & t;`, `let a: u8 = 1; let b: u8 = 2; let c: bool = a && b; return 0;` (`int && int`), `if 1 && true { return 1; } return 0;`, `let t: bool = true; let u: bool = t < t; return 0;` (`<` on `bool`), `let t: bool = true; let u: u8 = t + 1; return 0;` (no E02 follows), `let a: u8 = 1; let b: u8 = 2; let c: u8 = 3; let d: bool = a < b < c; return 0;` |
+| `nib.E01-literal-range` | A literal token does not fit its type (N1). | `let a: u8 = 300; return 0;`; also `let a: u4 = 16; return 0;`, `let d: bcd = 10; return 0;`, `if 256 > 255 { return 1; } return 0;`, `for i: u8 in 0..256 { } return 0;`, `return 300;`, `let x: u4 = 0; if x == 16 { return 1; } return 0;` (sibling typing), `let x: u4 = 1; let y: u4 = x << 16; return 0;`, `let a: u4 = 16 + 0; return 0;`, `let a: u8 = 99999999999999999999999; return 0;` |
+| `nib.E02-type-mismatch` | An initialiser, assignment, `for` bound, or operand pair has the wrong type, or a number is used as `bool` in one of those positions (N1, N2, N5, N7, N8, N9). | `let a: u4 = 1; let b: u8 = 2; let c: u8 = a + b; return 0;` (operand pair); also `let b: bool = 1; return 0;` (initialiser), `let a: u8 = 1; a = true; return 0;` (assignment), `const K: u8 = true; fn main() -> u8 { return 0; }` (const initialiser), `static s: bool = 1; fn main() -> u8 { return 0; }` (static initialiser), `let u: u8 = 1; let w: u4 = u; return 0;`, `fn f(a: u4, b: u8) -> bool { return a < b; } fn main() -> u8 { return 0; }`, `let a: u8 = 1; let b: bool = a == true; return 0;`, `for i: u8 in 0..true { } return 0;` (`for` bound), `let t: bool = true; if t == 1 { return 1; } return 0;` (`bool` sibling under `==`) |
+| `nib.E03-operator-type` | An operator is not defined for its operand type: `-`, `+%`, `&`, `\|`, `^`, `~`, shifts on `bcd`; any arithmetic or bitwise on `bool`; `!`, `&&`, `\|\|` on a number; `<` on `bool` (N3, N4, N5). | `let a: bcd = 5; let b: bcd = a - 1; return 0;`; also `let a: bcd = 5; let b: bcd = a +% 1; return 0;`, `let a: bcd = 5; let b: bcd = a & 1; return 0;`, `let a: bcd = 5; let b: bcd = a << 1; return 0;` (shift on `bcd`), `let a: bcd = 5; let b: bcd = ~a; return 0;`, `let x: u8 = 1; let b: bool = !x; return 0;`, `let b: bool = !5; return 0;`, `let t: bool = true; let u: bool = t & t; return 0;`, `let a: u8 = 1; let b: u8 = 2; let c: bool = a && b; return 0;` (`int && int`), `if 1 && true { return 1; } return 0;`, `let t: bool = true; let u: bool = t < t; return 0;` (`<` on `bool`), `let t: bool = true; let u: u8 = t + 1; return 0;` (no E02 follows), `let a: u8 = 1; let b: u8 = 2; let c: u8 = 3; let d: bool = a < b < c; return 0;` |
 | `nib.E04-condition-not-bool` | An `if` condition is not `bool` (N5). | `if 5 { return 1; } return 0;`; also `let x: u8 = 1; if x { return 1; } return 0;`, `if 1 + 1 { return 1; } return 0;` |
 | `nib.E05-return-type` | `return` value has the wrong type, or a value is returned from a void function (N10). | `fn f() -> bool { return 1; } fn main() -> u8 { return 0; }`; also `fn f(x: u8) -> u4 { return x; } fn main() -> u8 { return 0; }`, `fn f() { return 3; } fn main() -> u8 { return 0; }`, `fn f() -> u8 { return true; } fn main() -> u8 { return 0; }` |
 | `nib.E06-missing-return` | A non-void function has a path with no `return` (N10). | `fn main() -> u8 { }`; also `fn f(a: u8) -> u8 { if a > 1 { return 1; } } fn main() -> u8 { return f(2); }`, `fn f() -> u8 { for i: u8 in 0..3 { return 1; } } fn main() -> u8 { return 0; }` |
@@ -1246,24 +1285,24 @@ examples tagged (if 14a accepted) or (if 14b accepted) depend on N17.
 | `nib.E08-arg-type` | An argument's type is not the parameter's type exactly, including a number where a `bool` parameter is declared (N1, N10). | `fn f(a: u4) -> u4 { return a; } fn main() -> u8 { let x: u8 = 1; let y: u4 = f(x); return 0; }`; also `fn f(a: bool) -> bool { return a; } fn main() -> u8 { let b: bool = f(1); return 0; }`; (if 14a accepted) `let x: u4 = 1; let a: u4 = lo(x); return 0;`, `let x: u8 = 1; let a: u8 = widen(x); return 0;`, `let x: u4 = 1; let a: u4 = digit(x); return 0;` |
 | `nib.E09-unknown-name` | A name is not a variable in scope, including a function used as a value or assignment target (N7). | `return y;`; also `x = 1; return 0;`, `let x: u8 = x; return 0;`, `fn f() -> u8 { return 1; } fn main() -> u8 { return f; }`, `fn f() -> u8 { return 1; } fn main() -> u8 { f = 1; return 0; }`; (if 14a accepted) `return widen;` |
 | `nib.E10-unknown-function` | A call names no function; includes `print`, and calling a `const` or `static` (N7, N10, N13). | `return g();`; also `print(1); return 0;`, `const K: u8 = 1; fn main() -> u8 { return K(); }`, `static s: u8 = 1; fn main() -> u8 { return s(); }` |
-| `nib.E11-duplicate-global` | Two `fn`, `const`, `static` declarations share a name, or two `main` (N7, N11). | `fn f() { } fn f() { } fn main() -> u8 { return 0; }`; also `const A: u8 = 1; static A: u8 = 2; fn main() -> u8 { return 0; }`, `static s: u8 = 1; static s: u8 = 2; fn main() -> u8 { return 0; }` (static against static), `fn f() { } const f: u8 = 1; fn main() -> u8 { return 0; }`, `fn main() -> u8 { return 0; } fn main() -> u8 { return 1; }`; (if 14a accepted) `fn lo() { } fn main() -> u8 { return 0; }` |
+| `nib.E11-duplicate-global` | Two `fn`, `const`, `static` declarations share a name, or two `main` (N7, N11). | `fn f() { } fn f() { } fn main() -> u8 { return 0; }`; also `const A: u8 = 1; static A: u8 = 2; fn main() -> u8 { return 0; }`, `static s: u8 = 1; static s: u8 = 2; fn main() -> u8 { return 0; }` (static against static), `fn f() { } const f: u8 = 1; fn main() -> u8 { return 0; }`, `fn main() -> u8 { return 0; } fn main() -> u8 { return 1; }`; (if 14a accepted) `fn lo() { } fn main() -> u8 { return 0; }`, `const hi: u8 = 1; fn main() -> u8 { return 0; }`, `static digit: u8 = 0; fn main() -> u8 { return 0; }` |
 | `nib.E12-duplicate-local` | The same name twice in one scope (parameters, and a `for` variable in its body's top scope, included), or a local named as a function (N7). | `let a: u8 = 1; let a: u8 = 2; return 0;`; also `fn f(a: u8, a: u8) -> u8 { return a; } fn main() -> u8 { return 0; }`, `fn f(a: u8) -> u8 { let a: u8 = 1; return a; } fn main() -> u8 { return 0; }`, `for i: u8 in 0..3 { let i: u8 = 9; } return 0;`, `fn f() -> u8 { return 1; } fn main() -> u8 { let f: u8 = 2; return 0; }`, `fn g() -> u8 { return 1; } fn f(g: u8) -> u8 { return g; } fn main() -> u8 { return 0; }`; (if 14a accepted) `let hi: u8 = 1; return 0;` |
 | `nib.E13-assign-const` | Assignment to a `const` (N7). | `const K: u8 = 1; fn main() -> u8 { K = 2; return 0; }` |
 | `nib.E14-assign-loop-var` | Assignment to a `for` variable (N7). | `for i: u8 in 0..3 { i = 1; } return 0;` |
-| `nib.E15-recursion` | The call graph has a cycle (N10). | `fn f(n: u8) -> u8 { return f(n - 1); } fn main() -> u8 { return 0; }`; also `fn a() -> u8 { return b(); } fn b() -> u8 { return a(); } fn main() -> u8 { return 0; }` (a cycle among functions `main` never calls). A call of `main` is never E15; it is E22. |
+| `nib.E15-recursion` | The call graph has a cycle (N10). | `fn f(n: u8) -> u8 { return f(n - 1); } fn main() -> u8 { return 0; }`; also `fn a() -> u8 { return b(); } fn b() -> u8 { return a(); } fn main() -> u8 { return 0; }` (a cycle among functions `main` never calls), `fn f() -> u8 { return f(); } fn main() -> u8 { return f(); }` (a cycle on a path from `main`: E15, E16 is not reported). A call of `main` is never E15; it is E22. |
 | `nib.E16-call-depth` | Longest call path from `main` has more than 2 edges (N10). | `fn d() -> u8 { return 1; } fn c() -> u8 { return d(); } fn b() -> u8 { return c(); } fn main() -> u8 { return b(); }` (depth 3). The accepted boundary: `fn c() -> u8 { return 1; } fn b() -> u8 { return c(); } fn main() -> u8 { return b(); }` (depth 2) |
 | `nib.E17-static-ram` | Statics total more than 256 nibbles (128 bytes) (N12). | 129 statics of `u8` (258 nibbles), `static s0: u8 = 0;` through `static s128: u8 = 0;`, plus `fn main() -> u8 { return 0; }`. The accepted boundary: exactly 128 `u8` statics (256 nibbles), or exactly 256 `u4` statics |
-| `nib.E18-for-bound-nonconst` | A `for` bound is not a constant expression (N8). | `let n: u8 = 3; for i: u8 in 0..n { } return 0;`; also `static s: u8 = 3; fn main() -> u8 { for i: u8 in 0..s { } return 0; }`, `fn f(n: u8) -> u8 { for i: u8 in 0..n { } return 0; } fn main() -> u8 { return 0; }`, `fn g() -> u8 { return 3; } fn main() -> u8 { for i: u8 in 0..g() { } return 0; }` |
+| `nib.E18-for-bound-nonconst` | A `for` bound is not a constant expression (N8). | `let n: u8 = 3; for i: u8 in 0..n { } return 0;`; also `static s: u8 = 3; fn main() -> u8 { for i: u8 in 0..s { } return 0; }`, `fn f(n: u8) -> u8 { for i: u8 in 0..n { } return 0; } fn main() -> u8 { return 0; }`, `fn g() -> u8 { return 3; } fn main() -> u8 { for i: u8 in 0..g() { } return 0; }`, `for i: u8 in 0..3 { for j: u8 in 0..i { } } return 0;` (a `for` variable) |
 | `nib.E19-for-var-type` | A `for` variable has type `bool` (N8). | `for i: bool in false..true { } return 0;` |
 | `nib.E20-no-main` | The program has no `main` (N11). | `fn answer() -> u8 { return 42; }`; also the empty program |
 | `nib.E21-main-signature` | `main` has parameters (N11). | `fn main(x: u8) -> u8 { return x; }` |
 | `nib.E22-call-main` | Any call of `main`, from any function including `main` itself (N10). | `fn main() -> u8 { return main(); }`; also `fn f() -> u8 { return main(); } fn main() -> u8 { return 0; }`, `fn main() { main(); }` |
-| `nib.E23-void-value` | A void call is used as a value, in any position (N1, N10). | `fn g() { } fn main() -> u8 { let x: u8 = g(); return x; }`; also `fn g() { } fn h(a: u8) -> u8 { return a; } fn main() -> u8 { return h(g()); }` (E23, not E08) |
+| `nib.E23-void-value` | A void call is used as a value, in any position (N1, N10). | `fn g() { } fn main() -> u8 { let x: u8 = g(); return x; }`; also `fn g() { } fn h(a: u8) -> u8 { return a; } fn main() -> u8 { return h(g()); }` (E23, not E08), `fn g() { } fn f() -> u8 { return g(); } fn main() -> u8 { return 0; }` (E23, not E05), `fn g() { } fn main() -> u8 { let x: u8 = g() + 1; return x; }` (E23; the literal is not reported) |
 | `nib.E24-nonconst-init` | A `const` or `static` initialiser is not a constant expression (N9). | `fn f() -> u8 { return 1; } static a: u8 = f(); fn main() -> u8 { return 0; }`; also `static a: u8 = 1; static b: u8 = a; fn main() -> u8 { return 0; }`, `const K: u8 = L; const L: u8 = 1; fn main() -> u8 { return 0; }` |
 | `nib.E25-not-in-v1` | Exactly one of: `while` at the start of a statement; any `*`, `/` or `%` token; `let mut` followed by a name (N13). Nothing else is E25. | `let n: u8 = 0; while n < 3 { n = n + 1; } return n;`; also `return 2 * 3;`, `return 6 / 2;`, `return 6 % 4;`, `let mut n: u8 = 0; return n;`, `/* note */ return 0;` (no block comments: `/` then `*`), `return 2 *;` |
-| `nib.E26-syntax` | Every other lexical or syntax error (N15), never a panic. | `let a: u8 = 1 return a;`; also `return $;` (also `#`, `@`, `"`, `[`), `let s: u8 = "hi"; return 0;`, `return -1;` (no unary minus), a source that begins with U+FEFF (BOM), a NUL or other control byte, `let é: u8 = 1; return 0;` (non-ASCII outside a comment), `return 0X1F;` (uppercase `X`), `return 1.5;`, `let x = 1; return 0;` (no type), `let a: x = 1; return 0;` (bad type name), `let a: u8[4] = 1; return 0;` (array type), `fn f() -> u8 { return; } fn main() -> u8 { return 0; }` (`return;` in a non-void function), `let a: bool = true; if a { } else if a { } return 0;` (no `else if`), `let a: u8 = 0; a += 1; return a;`, `let a: u8 = 0; return a[0];`, `for i: u8 in 0..3 { break; } return 0;` (reserved word), `let while: u8 = 1; return 0;` (reserved word; not E25), `let u8: u8 = 1; return 0;` (reserved word) |
+| `nib.E26-syntax` | Every other lexical or syntax error (N15), never a panic. | `let a: u8 = 1 return a;`; also `return $;` (also `#`, `@`, `"`, `[`), `let s: u8 = "hi"; return 0;`, `return -1;` (no unary minus), a source that begins with U+FEFF (BOM), a NUL or other control byte, `let é: u8 = 1; return 0;` (non-ASCII outside a comment), `return 0X1F;` (uppercase `X`), `return 2 * $;` (a lexical error beats E25), `let s: u8 = "a*b"; return 0;`, `return 1.5;`, `let x = 1; return 0;` (no type), `let a: x = 1; return 0;` (bad type name), `let a: u8[4] = 1; return 0;` (array type), `fn f() -> u8 { return; } fn main() -> u8 { return 0; }` (`return;` in a non-void function), `let a: bool = true; if a { } else if a { } return 0;` (no `else if`), `let a: u8 = 0; a += 1; return a;`, `let a: u8 = 0; return a[0];`, `for i: u8 in 0..3 { break; } return 0;` (reserved word), `let while: u8 = 1; return 0;` (reserved word; not E25), `let u8: u8 = 1; return 0;` (reserved word) |
 | `nib.E27-limit` | The program exceeds an implementation's documented limit, which is never below the guaranteed minimums of N16. Optional: an implementation may accept instead. | Test: `return`, then 1,000,000 `(`, then `0`, then 1,000,000 `)`, then `;`. The result must be the correct `(r, S)` or `nib.E27-limit`, and never a crash or a hang. Programs at or below the minimums must be accepted. |
-| `nib.E28-mixed-precedence` (if 14b accepted) | An operator of the additive, shift or bitwise level is a direct, unparenthesised operand of an operator of another of those levels (N6). | `let a: u8 = 1; let b: u8 = 2; let c: u8 = 3; let d: u8 = a + b & c; return 0;`; also `let d: u8 = a & b + c;`, `let d: u8 = a << 1 + b;`, `let d: u8 = a & b << 1;`. Accepted: `(a + b) & c`, `a + (b & c)`, `a + b - c`, `a & b \| c`, `a << 1 << 2`, `~a & b`. |
+| `nib.E28-mixed-precedence` (if 14b accepted) | An operator of the additive, shift or bitwise level is a direct, unparenthesised operand of an operator of another of those levels (N6). | `let a: u8 = 1; let b: u8 = 2; let c: u8 = 3; let d: u8 = a + b & c; return 0;`; also `let a: u8 = 1; let b: u8 = 2; let c: u8 = 3; let d: u8 = a & b + c; return 0;`, `let a: u8 = 1; let b: u8 = 2; let d: u8 = a << 1 + b; return 0;`, `let a: u8 = 1; let b: u8 = 2; let d: u8 = a & b << 1; return 0;`. Accepted: `(a + b) & c`, `a + (b & c)`, `a + b - c`, `a & b \| c`, `a << 1 << 2`, `~a & b`. |
 
 Notes on ids:
 
@@ -1298,7 +1337,7 @@ fails here. Bodies are the body of `fn main() -> u8 { BODY }`.
 | The N6 program with `s = s + f()` | 6, `S` = {s: 6} | N6: the left operand is read first |
 | The N6 program with `g(s, f())` | 252, `S` = {s: 10} | N6: arguments are evaluated first to last |
 | The N6 program with `a() - b()` | 246, `S` = {s: 11} | N6 |
-| 256 `u4` statics, and `fn main() -> u8 { return 0; }` | 0 | N12: exactly 256 nibbles |
+| 256 `u4` statics, each initialised to 0, and `fn main() -> u8 { return 0; }` | 0, `S` = all 256 statics 0 | N12: exactly 256 nibbles |
 
 ---
 
@@ -1325,9 +1364,9 @@ fn bcd_carry(a: bcd, b: bcd) -> bool {
 
 fn main() -> u8 {
     // bcd_add(7, 5) is 2 and bcd_carry(7, 5) is true (2 < 7).
-    let digit: bcd = bcd_add(7, 5);
+    let d: bcd = bcd_add(7, 5);
     if bcd_carry(7, 5) {
-        if digit == 2 {
+        if d == 2 {
             return 1;      // result: 1
         }
     }
@@ -1507,7 +1546,7 @@ document; the work is tracked in GitHub Issues.
   `while`, `let mut` and `print` (see the banner at the top of NIB04).
 * **`code/grammars/nib/nib.tokens` and `nib.grammar`** follow-ups (this document does
   not edit them): remove `while_stmt` and `mul_expr`; add `u4 u8 bcd bool break
-  continue` to the keyword list (N15); correct the stale comments in `nib.tokens`
+  continue` to the keyword list (N15; until then this document wins for those six, #21486); correct the stale comments in `nib.tokens`
   (160 bytes of RAM, `ANL`/`ORL`/`XRL` as 4004 instructions, `while` as an accepted
   loop, and "may raise a compile-time error" for `+`).
 * **ING02 follow-ups.** This document does not edit ING02. The following
@@ -1525,11 +1564,19 @@ document; the work is tracked in GitHub Issues.
      bare codes (`statics-over-budget`, `bcd-arith-unspecified`).
   5. **RAM size.** ING02 line 87 says 160 bytes; the language limit is 128 bytes
      (N12).
-  6. **Shifts.** ING02 refuses shifts in v0, so Example 2 (which needs `hi`/`lo`, and
+  6. **Shifts (if 14a accepted).** ING02 refuses shifts in v0, so Example 2 (which needs `hi`/`lo`, and
      in its 0.2.0 form `>>`) cannot run on Ingot-4 until ING02 admits shifts or the
      conversions.
   7. **Corpus row B5** ("all 256 pairs") cannot loop to the top value of its type
      (N8); it needs the top value tested outside the loop.
+  8. **Frontend codes.** ING02's own codes `const-range`, `for-bound-range`,
+     `recursion`, `call-depth` and `shadowed-binding` duplicate E01, E15 and E16;
+     `shadowed-binding` refuses shadowing that N7 allows.
+  9. **Observed locals.** ING02 section 4.2 and section 7 observe `main`'s locals and
+     append `return x;`; the NIB00 result is only `(r, S)` (N11), so a corpus row
+     must expose its value through the return or a static.
+  10. **`print` rows.** ING02 still has `print` corpus rows; `print` is an unknown
+      function, E10.
   ING02 section 11.2's decisions on statics, `bcd` and ROM size are recorded in N12.
 
 ---
