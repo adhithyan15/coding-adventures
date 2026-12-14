@@ -1,0 +1,4 @@
+-- expect: W0810
+-- span: bits
+warrant m v1 profile hardware
+  model f(bits: U8) -> U8 = bits

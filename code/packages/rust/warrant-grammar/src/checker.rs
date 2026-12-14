@@ -17,10 +17,10 @@ use std::fmt;
 
 use crate::fixed::FixedTy;
 use crate::parser::{
-    AssumptionsDecl, BinaryOp, BoundDecl, Declaration, EnsuresDecl, Expression, FieldDecl,
-    InputDecl, LabelsDecl, Literal, MatchArm, ModelDecl, OpDecl, Parameter, Pattern, Profile,
-    ProjKey, QualifiedName, TypeExpr, UnaryOp, VectorsDecl, Version, WarrantFile, Width,
-    MAX_PATTERN_DEPTH,
+    refuse_in_lane, AssumptionsDecl, BinaryOp, BoundDecl, Declaration, EnsuresDecl, Expression,
+    FieldDecl, InputDecl, LabelsDecl, Lane, LaneRefusal, Literal, MatchArm, ModelDecl, OpDecl,
+    Parameter, Pattern, Profile, ProjKey, QualifiedName, TypeExpr, UnaryOp, VectorsDecl, Version,
+    WarrantFile, Width, MAX_PATTERN_DEPTH,
 };
 use crate::patterns::{self, PTy, Pat};
 
@@ -231,6 +231,12 @@ pub enum DiagnosticCode {
     /// (VER33 sections 4.8 and 8.2, R5): an empty or wildcard template, a
     /// duplicate, or a compiler-generated panic kind.
     W0807,
+    /// W0809: a `profile hardware` document reached an entry point that is not the
+    /// hardware lane (VER04w section 9).  The full text is the sentence of 9.2.
+    W0809,
+    /// W0810: a construct or name the `hardware` profile does not admit
+    /// (VER04w sections 3.6 and 4.3), found in the AST.
+    W0810,
 }
 
 impl fmt::Display for DiagnosticCode {
@@ -257,6 +263,8 @@ impl fmt::Display for DiagnosticCode {
             Self::W0805 => write!(f, "W0805"),
             Self::W0806 => write!(f, "W0806"),
             Self::W0807 => write!(f, "W0807"),
+            Self::W0809 => write!(f, "W0809"),
+            Self::W0810 => write!(f, "W0810"),
         }
     }
 }
@@ -349,6 +357,9 @@ pub enum CheckerErrorKind {
     /// W0601 unexercised); the text says which rule of VER04k 3.4 rule 4 or
     /// 3.5 failed.
     DriverFaultSet(String),
+    /// W0809 (VER04w 9.2): the document is `profile hardware` and this entry is not
+    /// the hardware lane; carries the lane that refused.
+    UnsupportedLane(Lane),
 }
 
 /// Semantic checking error with source span.
@@ -374,8 +385,30 @@ impl fmt::Display for CheckerError {
                 "{}: an identifier of {len} bytes is longer than the {limit} bytes a v1 document allows",
                 self.code
             ),
+            // The one diagnostic whose whole text a specification fixes (VER04w 9.2).
+            CheckerErrorKind::UnsupportedLane(lane) => {
+                write!(f, "{}", LaneRefusal { lane: *lane })
+            }
             kind => write!(f, "{}: {:?}", self.code, kind),
         }
+    }
+}
+
+impl CheckerError {
+    /// The W0809 refusal of `lane`, as a checker error (span `(0, 0)`: the gate
+    /// reads the header, not a token).
+    pub fn unsupported_lane(lane: Lane) -> Self {
+        Self {
+            code: DiagnosticCode::W0809,
+            kind: CheckerErrorKind::UnsupportedLane(lane),
+            span: (0, 0),
+        }
+    }
+}
+
+impl From<LaneRefusal> for CheckerError {
+    fn from(r: LaneRefusal) -> Self {
+        Self::unsupported_lane(r.lane)
     }
 }
 
@@ -581,6 +614,10 @@ type RawAdt<'a> = (bool, Vec<(String, Vec<&'a FieldDecl<'a>>)>, (usize, usize));
 pub struct Checker<'a> {
     file: &'a WarrantFile<'a>,
     limits: CheckerLimits,
+    /// Set at construction when the document is `profile hardware` and the entry is
+    /// not the hardware lane; the first fallible call ([`Checker::check`]) returns it
+    /// before doing any work (VER04w 9.1).  `Checker::new` stays infallible.
+    refusal: Option<Lane>,
     work_count: usize,
     depth: usize,
     /// Shape nodes expanded for the current `match` (capped, see `pty_of`).
@@ -619,10 +656,25 @@ pub struct Checker<'a> {
 }
 
 impl<'a> Checker<'a> {
+    /// The ordinary checker.  Infallible, as before; a `profile hardware` document
+    /// is recorded as refused (lane `rust-check`) and [`Checker::check`] returns
+    /// W0809 for it.
     pub fn new(file: &'a WarrantFile<'a>, limits: CheckerLimits) -> Self {
+        let refusal = refuse_in_lane(file, Lane::RustCheck).err().map(|r| r.lane);
+        Self::build(file, limits, refusal)
+    }
+
+    /// The hardware lane's checker: accepts a `profile hardware` document
+    /// (VER04w 9.1).  Its only callers are [`check_hardware`] and the hardware tests.
+    pub fn new_hardware(file: &'a WarrantFile<'a>, limits: CheckerLimits) -> Self {
+        Self::build(file, limits, None)
+    }
+
+    fn build(file: &'a WarrantFile<'a>, limits: CheckerLimits, refusal: Option<Lane>) -> Self {
         Self {
             file,
             limits,
+            refusal,
             work_count: 0,
             depth: limits.max_depth,
             shape_nodes: 0,
@@ -674,12 +726,21 @@ impl<'a> Checker<'a> {
 
     /// Primary entry point: perform all checking passes.
     pub fn check(mut self) -> Result<CheckedWarrantModule, CheckerError> {
+        // The lane gate: first, before any pass reads the document.
+        if let Some(lane) = self.refusal {
+            return Err(CheckerError::unsupported_lane(lane));
+        }
         // Pass 0a (algorithm profile): the profile is a restriction, so a
         // document that opts in is refused before anything else is resolved.
         // The guarded parser already refuses the words; this pass keeps the
         // checker honest for an AST built without it.
         if self.file.profile == Profile::Algorithm {
             check_algorithm_profile(self.file)?;
+        }
+        // Pass 0b (hardware profile, VER04w 4.3 and 3.6): the same restriction
+        // for an AST built without the parser.
+        if self.file.profile == Profile::Hardware {
+            check_hardware_profile(self.file)?;
         }
 
         // Pass 0 (v1 only, E20): no identifier longer than 128 bytes.
@@ -1026,7 +1087,7 @@ impl<'a> Checker<'a> {
                     deps.extend(self.collect_type_dependencies(e));
                 }
             }
-            TypeExpr::Bytes { .. } => {}
+            TypeExpr::Bytes { .. } | TypeExpr::Bits { .. } => {}
         }
         deps
     }
@@ -1088,6 +1149,15 @@ impl<'a> Checker<'a> {
                     }
                 }
             },
+            // VER04w slice 2: `Bits<N>` parses (in a hardware document) and the checker
+            // answers it with the WX-D2 precedent: W0202, "not yet implemented in this
+            // version".  Slice 3 replaces this arm with `Type::Bits` and the rules of
+            // VER04w 3.5 and 4.2; until then no `Bits` value can be typed.
+            TypeExpr::Bits { span, .. } => Err(CheckerError {
+                code: DiagnosticCode::W0202,
+                kind: CheckerErrorKind::NotYetImplemented("Bits".to_string()),
+                span: *span,
+            }),
             TypeExpr::Tuple { elems, .. } => {
                 let mut ts = Vec::with_capacity(elems.len());
                 for e in elems {
@@ -1218,7 +1288,21 @@ impl<'a> Checker<'a> {
             Type::Adt(n) => out.push(n.clone()),
             Type::Tuple(ts) => ts.iter().for_each(|t| Self::collect_adts(t, out)),
             Type::List(i) | Type::Option(i) | Type::Result(i, _) => Self::collect_adts(i, out),
-            _ => {}
+            Type::Bool
+            | Type::Int
+            | Type::Nat
+            | Type::U8
+            | Type::U64
+            | Type::U16
+            | Type::U32
+            | Type::I8
+            | Type::I16
+            | Type::I32
+            | Type::I64
+            | Type::Bytes
+            | Type::FixedBytes(_)
+            | Type::FixedBytesParam(_)
+            | Type::ErrorVariant(_) => {}
         }
     }
 
@@ -1464,7 +1548,20 @@ impl<'a> Checker<'a> {
                             .all(|(_, f)| self.inout_admissible(f, false, depth + 1))
                     })
             }),
-            _ => false,
+            Type::Int
+            | Type::U8
+            | Type::U64
+            | Type::U16
+            | Type::U32
+            | Type::I8
+            | Type::I16
+            | Type::I32
+            | Type::I64
+            | Type::FixedBytesParam(_)
+            | Type::Option(_)
+            | Type::Result(..)
+            | Type::ErrorVariant(_)
+            | Type::Tuple(_) => false,
         }
     }
 
@@ -1890,7 +1987,25 @@ impl<'a> Checker<'a> {
                                     a.is_record
                                         && a.ctors[0].fields.iter().any(|(f, _)| f == proj)
                                 }),
-                                _ => false,
+                                Type::Bool
+                                | Type::Int
+                                | Type::Nat
+                                | Type::U8
+                                | Type::U64
+                                | Type::U16
+                                | Type::U32
+                                | Type::I8
+                                | Type::I16
+                                | Type::I32
+                                | Type::I64
+                                | Type::Bytes
+                                | Type::FixedBytes(_)
+                                | Type::FixedBytesParam(_)
+                                | Type::List(_)
+                                | Type::Option(_)
+                                | Type::Result(..)
+                                | Type::ErrorVariant(_)
+                                | Type::Tuple(_) => false,
                             },
                             None => false,
                         }
@@ -1978,7 +2093,25 @@ impl<'a> Checker<'a> {
                     };
                     let ok = match &ret {
                         Type::Result(inner, _) => sized(inner),
-                        other => sized(other),
+                        other @ Type::Bool
+                        | other @ Type::Int
+                        | other @ Type::Nat
+                        | other @ Type::U8
+                        | other @ Type::U64
+                        | other @ Type::U16
+                        | other @ Type::U32
+                        | other @ Type::I8
+                        | other @ Type::I16
+                        | other @ Type::I32
+                        | other @ Type::I64
+                        | other @ Type::Bytes
+                        | other @ Type::FixedBytes(_)
+                        | other @ Type::FixedBytesParam(_)
+                        | other @ Type::List(_)
+                        | other @ Type::Option(_)
+                        | other @ Type::ErrorVariant(_)
+                        | other @ Type::Tuple(_)
+                        | other @ Type::Adt(_) => sized(other),
                     };
                     if !ok {
                         return Err(CheckerError {
@@ -2108,7 +2241,25 @@ impl<'a> Checker<'a> {
                             });
                         }
                     }
-                    _ => {
+                    Type::Bool
+                    | Type::Int
+                    | Type::Nat
+                    | Type::U8
+                    | Type::U64
+                    | Type::U16
+                    | Type::U32
+                    | Type::I8
+                    | Type::I16
+                    | Type::I32
+                    | Type::I64
+                    | Type::Bytes
+                    | Type::FixedBytes(_)
+                    | Type::FixedBytesParam(_)
+                    | Type::List(_)
+                    | Type::Option(_)
+                    | Type::ErrorVariant(_)
+                    | Type::Tuple(_)
+                    | Type::Adt(_) => {
                         return Err(CheckerError {
                             code: DiagnosticCode::W0401,
                             kind: CheckerErrorKind::InvalidContract(format!(
@@ -2773,7 +2924,22 @@ impl<'a> Checker<'a> {
                     | Type::List(_) => {
                         return Ok(Type::Nat);
                     }
-                    _ => {
+                    Type::Bool
+                    | Type::Int
+                    | Type::Nat
+                    | Type::U8
+                    | Type::U64
+                    | Type::U16
+                    | Type::U32
+                    | Type::I8
+                    | Type::I16
+                    | Type::I32
+                    | Type::I64
+                    | Type::Option(_)
+                    | Type::Result(..)
+                    | Type::ErrorVariant(_)
+                    | Type::Tuple(_)
+                    | Type::Adt(_) => {
                         return Err(CheckerError {
                             code: DiagnosticCode::W0301,
                             kind: CheckerErrorKind::TypeMismatch {
@@ -2822,7 +2988,22 @@ impl<'a> Checker<'a> {
                     Type::Bytes | Type::FixedBytes(_) | Type::FixedBytesParam(_) => {
                         return Ok(Type::Option(Box::new(Type::U8)));
                     }
-                    _ => {
+                    Type::Bool
+                    | Type::Int
+                    | Type::Nat
+                    | Type::U8
+                    | Type::U64
+                    | Type::U16
+                    | Type::U32
+                    | Type::I8
+                    | Type::I16
+                    | Type::I32
+                    | Type::I64
+                    | Type::Option(_)
+                    | Type::Result(..)
+                    | Type::ErrorVariant(_)
+                    | Type::Tuple(_)
+                    | Type::Adt(_) => {
                         return Err(CheckerError {
                             code: DiagnosticCode::W0301,
                             kind: CheckerErrorKind::TypeMismatch {
@@ -3269,7 +3450,26 @@ impl<'a> Checker<'a> {
                     // A dynamic Bytes is rejected on purpose: there is no
                     // implicit truncation or padding (use `fixed<N>` first).
                     Type::FixedBytes(n) if n == target.bytes() => Ok(Type::from_fixed(target)),
-                    other => Err(mismatch(
+                    other @ Type::Bool
+                    | other @ Type::Int
+                    | other @ Type::Nat
+                    | other @ Type::U8
+                    | other @ Type::U64
+                    | other @ Type::U16
+                    | other @ Type::U32
+                    | other @ Type::I8
+                    | other @ Type::I16
+                    | other @ Type::I32
+                    | other @ Type::I64
+                    | other @ Type::Bytes
+                    | other @ Type::FixedBytes(_)
+                    | other @ Type::FixedBytesParam(_)
+                    | other @ Type::List(_)
+                    | other @ Type::Option(_)
+                    | other @ Type::Result(..)
+                    | other @ Type::ErrorVariant(_)
+                    | other @ Type::Tuple(_)
+                    | other @ Type::Adt(_) => Err(mismatch(
                         &format!("Bytes<{}>", target.bytes()),
                         other.display_name(),
                     )),
@@ -3450,7 +3650,22 @@ impl<'a> Checker<'a> {
                 let result = match seq {
                     Type::List(_) => seq,
                     Type::Bytes | Type::FixedBytes(_) | Type::FixedBytesParam(_) => Type::Bytes,
-                    other => {
+                    other @ Type::Bool
+                    | other @ Type::Int
+                    | other @ Type::Nat
+                    | other @ Type::U8
+                    | other @ Type::U64
+                    | other @ Type::U16
+                    | other @ Type::U32
+                    | other @ Type::I8
+                    | other @ Type::I16
+                    | other @ Type::I32
+                    | other @ Type::I64
+                    | other @ Type::Option(_)
+                    | other @ Type::Result(..)
+                    | other @ Type::ErrorVariant(_)
+                    | other @ Type::Tuple(_)
+                    | other @ Type::Adt(_) => {
                         return Err(mismatch(
                             "a sequence (List<T>, Bytes or Bytes<N>)",
                             other.display_name(),
@@ -3567,7 +3782,9 @@ impl<'a> Checker<'a> {
                 }
                 Ok(Type::Result(Box::new(ok_ty), (*err_name).to_string()))
             }
-            _ => self.resolve_type(ty, &[]),
+            TypeExpr::Bytes { .. } | TypeExpr::Named { .. } | TypeExpr::Bits { .. } => {
+                self.resolve_type(ty, &[])
+            }
         }
     }
 
@@ -3812,7 +4029,24 @@ impl<'a> Checker<'a> {
                 }
                 Ok(unified)
             }
-            _ => Err(CheckerError {
+            Type::Bool
+            | Type::Int
+            | Type::Nat
+            | Type::U8
+            | Type::U64
+            | Type::U16
+            | Type::U32
+            | Type::I8
+            | Type::I16
+            | Type::I32
+            | Type::I64
+            | Type::Bytes
+            | Type::FixedBytes(_)
+            | Type::FixedBytesParam(_)
+            | Type::List(_)
+            | Type::ErrorVariant(_)
+            | Type::Tuple(_)
+            | Type::Adt(_) => Err(CheckerError {
                 code: DiagnosticCode::W0301,
                 kind: CheckerErrorKind::TypeMismatch {
                     expected: "Option or Result".to_string(),
@@ -3875,7 +4109,21 @@ impl<'a> Checker<'a> {
                     }
                     PTy::Data(out)
                 }
-                _ => PTy::Opaque,
+                Type::Int
+                | Type::Nat
+                | Type::U8
+                | Type::U64
+                | Type::U16
+                | Type::U32
+                | Type::I8
+                | Type::I16
+                | Type::I32
+                | Type::I64
+                | Type::Bytes
+                | Type::FixedBytes(_)
+                | Type::FixedBytesParam(_)
+                | Type::List(_)
+                | Type::ErrorVariant(_) => PTy::Opaque,
             })
         })
     }
@@ -3914,21 +4162,75 @@ impl<'a> Checker<'a> {
             }
             Pattern::None => match ty {
                 Type::Option(_) => Ok(Pat::Ctor(0, vec![])),
-                _ => Err(mismatch()),
+                Type::Bool
+                | Type::Int
+                | Type::Nat
+                | Type::U8
+                | Type::U64
+                | Type::U16
+                | Type::U32
+                | Type::I8
+                | Type::I16
+                | Type::I32
+                | Type::I64
+                | Type::Bytes
+                | Type::FixedBytes(_)
+                | Type::FixedBytesParam(_)
+                | Type::List(_)
+                | Type::Result(..)
+                | Type::ErrorVariant(_)
+                | Type::Tuple(_)
+                | Type::Adt(_) => Err(mismatch()),
             },
             Pattern::Some(inner) => match ty {
                 Type::Option(t) => {
                     let p = self.check_pattern(inner, t, env, binds, arm_span, depth + 1)?;
                     Ok(Pat::Ctor(1, vec![p]))
                 }
-                _ => Err(mismatch()),
+                Type::Bool
+                | Type::Int
+                | Type::Nat
+                | Type::U8
+                | Type::U64
+                | Type::U16
+                | Type::U32
+                | Type::I8
+                | Type::I16
+                | Type::I32
+                | Type::I64
+                | Type::Bytes
+                | Type::FixedBytes(_)
+                | Type::FixedBytesParam(_)
+                | Type::List(_)
+                | Type::Result(..)
+                | Type::ErrorVariant(_)
+                | Type::Tuple(_)
+                | Type::Adt(_) => Err(mismatch()),
             },
             Pattern::Ok(inner) => match ty {
                 Type::Result(t, _) => {
                     let p = self.check_pattern(inner, t, env, binds, arm_span, depth + 1)?;
                     Ok(Pat::Ctor(0, vec![p]))
                 }
-                _ => Err(mismatch()),
+                Type::Bool
+                | Type::Int
+                | Type::Nat
+                | Type::U8
+                | Type::U64
+                | Type::U16
+                | Type::U32
+                | Type::I8
+                | Type::I16
+                | Type::I32
+                | Type::I64
+                | Type::Bytes
+                | Type::FixedBytes(_)
+                | Type::FixedBytesParam(_)
+                | Type::List(_)
+                | Type::Option(_)
+                | Type::ErrorVariant(_)
+                | Type::Tuple(_)
+                | Type::Adt(_) => Err(mismatch()),
             },
             Pattern::Err(inner) => match ty {
                 Type::Result(_, e) => {
@@ -3936,7 +4238,25 @@ impl<'a> Checker<'a> {
                     let p = self.check_pattern(inner, &et, env, binds, arm_span, depth + 1)?;
                     Ok(Pat::Ctor(1, vec![p]))
                 }
-                _ => Err(mismatch()),
+                Type::Bool
+                | Type::Int
+                | Type::Nat
+                | Type::U8
+                | Type::U64
+                | Type::U16
+                | Type::U32
+                | Type::I8
+                | Type::I16
+                | Type::I32
+                | Type::I64
+                | Type::Bytes
+                | Type::FixedBytes(_)
+                | Type::FixedBytesParam(_)
+                | Type::List(_)
+                | Type::Option(_)
+                | Type::ErrorVariant(_)
+                | Type::Tuple(_)
+                | Type::Adt(_) => Err(mismatch()),
             },
             Pattern::Tuple(items) => match ty {
                 Type::Tuple(ts) if ts.len() == items.len() => {
@@ -3946,7 +4266,26 @@ impl<'a> Checker<'a> {
                     }
                     Ok(Pat::Ctor(0, out))
                 }
-                _ => Err(mismatch()),
+                Type::Bool
+                | Type::Int
+                | Type::Nat
+                | Type::U8
+                | Type::U64
+                | Type::U16
+                | Type::U32
+                | Type::I8
+                | Type::I16
+                | Type::I32
+                | Type::I64
+                | Type::Bytes
+                | Type::FixedBytes(_)
+                | Type::FixedBytesParam(_)
+                | Type::List(_)
+                | Type::Option(_)
+                | Type::Result(..)
+                | Type::ErrorVariant(_)
+                | Type::Tuple(_)
+                | Type::Adt(_) => Err(mismatch()),
             },
             Pattern::Ctor { name, args } => {
                 if name.segments.len() == 2 {
@@ -4166,9 +4505,44 @@ pub fn slot_shape(ret: &Type) -> SlotShape<Type> {
         Type::Tuple(cs) => SlotShape::Tuple(cs.clone()),
         Type::Result(ok, _) => match &**ok {
             Type::Tuple(cs) => SlotShape::ResultTuple(cs.clone()),
-            other => SlotShape::ResultPlain(other.clone()),
+            other @ Type::Bool
+            | other @ Type::Int
+            | other @ Type::Nat
+            | other @ Type::U8
+            | other @ Type::U64
+            | other @ Type::U16
+            | other @ Type::U32
+            | other @ Type::I8
+            | other @ Type::I16
+            | other @ Type::I32
+            | other @ Type::I64
+            | other @ Type::Bytes
+            | other @ Type::FixedBytes(_)
+            | other @ Type::FixedBytesParam(_)
+            | other @ Type::List(_)
+            | other @ Type::Option(_)
+            | other @ Type::Result(..)
+            | other @ Type::ErrorVariant(_)
+            | other @ Type::Adt(_) => SlotShape::ResultPlain(other.clone()),
         },
-        other => SlotShape::Plain(other.clone()),
+        other @ Type::Bool
+        | other @ Type::Int
+        | other @ Type::Nat
+        | other @ Type::U8
+        | other @ Type::U64
+        | other @ Type::U16
+        | other @ Type::U32
+        | other @ Type::I8
+        | other @ Type::I16
+        | other @ Type::I32
+        | other @ Type::I64
+        | other @ Type::Bytes
+        | other @ Type::FixedBytes(_)
+        | other @ Type::FixedBytesParam(_)
+        | other @ Type::List(_)
+        | other @ Type::Option(_)
+        | other @ Type::ErrorVariant(_)
+        | other @ Type::Adt(_) => SlotShape::Plain(other.clone()),
     }
 }
 
@@ -4230,7 +4604,7 @@ fn has_symbolic_width(t: &TypeExpr<'_>) -> bool {
         TypeExpr::List { inner, .. } | TypeExpr::Option { inner, .. } => has_symbolic_width(inner),
         TypeExpr::Result { ok_type, .. } => has_symbolic_width(ok_type),
         TypeExpr::Tuple { elems, .. } => elems.iter().any(has_symbolic_width),
-        TypeExpr::Named { .. } => false,
+        TypeExpr::Named { .. } | TypeExpr::Bits { .. } => false,
     }
 }
 
@@ -4308,6 +4682,7 @@ fn ident_type(ty: &TypeExpr<'_>) -> Result<(), CheckerError> {
         }
         TypeExpr::Named { name, span } => ident_ok(name, *span),
         TypeExpr::Tuple { elems, .. } => elems.iter().try_for_each(ident_type),
+        TypeExpr::Bits { .. } => Ok(()),
     }
 }
 
@@ -4416,7 +4791,7 @@ fn check_algorithm_profile(file: &WarrantFile<'_>) -> Result<(), CheckerError> {
             TypeExpr::List { inner, .. } | TypeExpr::Option { inner, .. } => float_in(inner),
             TypeExpr::Result { ok_type, .. } => float_in(ok_type),
             TypeExpr::Tuple { elems, .. } => elems.iter().find_map(float_in),
-            TypeExpr::Bytes { .. } | TypeExpr::Named { .. } => None,
+            TypeExpr::Bytes { .. } | TypeExpr::Bits { .. } | TypeExpr::Named { .. } => None,
         }
     }
     let params_ok = |params: &[Parameter<'_>]| -> Result<(), CheckerError> {
@@ -4454,6 +4829,184 @@ fn check_algorithm_profile(file: &WarrantFile<'_>) -> Result<(), CheckerError> {
                 return Err(refuse(DiagnosticCode::W0805, "ensures block", e.span));
             }
             _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// The hardware profile's restrictions over the AST (VER04w 4.3 and 3.6), the
+/// checker's own copy of what the guarded parser already refuses, so that a
+/// `WarrantFile` built or edited by hand cannot sneak a construct past
+/// [`check_hardware`].  Every refusal is W0810.
+///
+/// ```text
+/// op / labels / input / bound / vectors / ensures declarations
+/// F32 / F64 anywhere in a type
+/// bits to_bits extract zext sext as a model, parameter, quantifier binder,
+///   record, variant, constructor, error type, error case or pattern binder
+/// ```
+fn check_hardware_profile(file: &WarrantFile<'_>) -> Result<(), CheckerError> {
+    fn refuse(what: &str, span: (usize, usize)) -> CheckerError {
+        CheckerError {
+            code: DiagnosticCode::W0810,
+            kind: CheckerErrorKind::ProfileRefusal(what.to_string()),
+            span,
+        }
+    }
+    fn name_ok(name: &str, span: (usize, usize)) -> Result<(), CheckerError> {
+        if matches!(name, "bits" | "to_bits" | "extract" | "zext" | "sext") {
+            return Err(refuse("reserved name", span));
+        }
+        Ok(())
+    }
+    fn float_in(t: &TypeExpr<'_>) -> Option<(usize, usize)> {
+        match t {
+            TypeExpr::Named { name, span } if matches!(*name, "F32" | "F64") => Some(*span),
+            TypeExpr::List { inner, .. } | TypeExpr::Option { inner, .. } => float_in(inner),
+            TypeExpr::Result { ok_type, .. } => float_in(ok_type),
+            TypeExpr::Tuple { elems, .. } => elems.iter().find_map(float_in),
+            TypeExpr::Bytes { .. } | TypeExpr::Bits { .. } | TypeExpr::Named { .. } => None,
+        }
+    }
+    fn ty_ok(t: &TypeExpr<'_>) -> Result<(), CheckerError> {
+        match float_in(t) {
+            Some(span) => Err(refuse("float type", span)),
+            None => Ok(()),
+        }
+    }
+    // How deep the walk may go before it refuses (W0602).  The parser builds a
+    // left-associative chain such as `a + a + ... + a` in a loop, so its
+    // `max_depth` does not bound the *tree* depth of that chain; only its node
+    // limit does (65,536 by default).  A recursive walk over such a chain
+    // would follow it all the way down.  This cap keeps the pass's stack use
+    // bounded whatever the AST, including one built by hand with no parser
+    // limits at all.  4,096 is far above any hardware model a person writes
+    // (a 4,096-term chain is a page of `+`), and far below a stack overflow.
+    //
+    //   depth 0 at a declaration's top expression, +1 per expression or
+    //   pattern level; refuse when a step would exceed the cap.
+    const MAX_WALK_DEPTH: usize = 4_096;
+    fn deeper(depth: usize, span: (usize, usize)) -> Result<usize, CheckerError> {
+        if depth >= MAX_WALK_DEPTH {
+            return Err(CheckerError {
+                code: DiagnosticCode::W0602,
+                kind: CheckerErrorKind::DepthBudgetExceeded,
+                span,
+            });
+        }
+        Ok(depth + 1)
+    }
+    fn params_ok(params: &[Parameter<'_>], depth: usize) -> Result<(), CheckerError> {
+        for p in params {
+            name_ok(p.name, p.span)?;
+            ty_ok(&p.param_type)?;
+            if let Some(r) = &p.refinement {
+                expr_ok(r, depth)?;
+            }
+        }
+        Ok(())
+    }
+    fn pattern_ok(p: &Pattern<'_>, span: (usize, usize), depth: usize) -> Result<(), CheckerError> {
+        let d = deeper(depth, span)?;
+        match p {
+            Pattern::None | Pattern::Wild | Pattern::Bool(_) => Ok(()),
+            Pattern::Some(q) | Pattern::Ok(q) | Pattern::Err(q) => pattern_ok(q, span, d),
+            Pattern::Tuple(qs) => qs.iter().try_for_each(|q| pattern_ok(q, span, d)),
+            Pattern::Ctor { name, args } => {
+                if let Some(last) = name.segments.last() {
+                    name_ok(last, span)?;
+                }
+                args.iter().try_for_each(|q| pattern_ok(q, span, d))
+            }
+        }
+    }
+    fn expr_ok(e: &Expression<'_>, depth: usize) -> Result<(), CheckerError> {
+        let d = deeper(depth, body_span(e))?;
+        match e {
+            Expression::Quantified { binders, body, .. } => {
+                params_ok(binders, d)?;
+                expr_ok(body, d)
+            }
+            Expression::Conditional {
+                condition,
+                then_branch,
+                else_branch,
+                ..
+            } => {
+                expr_ok(condition, d)?;
+                expr_ok(then_branch, d)?;
+                expr_ok(else_branch, d)
+            }
+            Expression::Match { target, arms, .. } => {
+                expr_ok(target, d)?;
+                for a in arms {
+                    pattern_ok(&a.pattern, a.span, d)?;
+                    expr_ok(&a.body, d)?;
+                }
+                Ok(())
+            }
+            Expression::Binary { left, right, .. } => {
+                expr_ok(left, d)?;
+                expr_ok(right, d)
+            }
+            Expression::Unary { operand, .. } => expr_ok(operand, d),
+            Expression::Grouped { inner, .. } => expr_ok(inner, d),
+            Expression::Project { base, .. } => expr_ok(base, d),
+            Expression::List { elements, .. } | Expression::Tuple { elements, .. } => {
+                elements.iter().try_for_each(|x| expr_ok(x, d))
+            }
+            Expression::Reference { args, .. } => args
+                .iter()
+                .flat_map(|l| l.iter())
+                .try_for_each(|x| expr_ok(x, d)),
+            Expression::Literal { .. } => Ok(()),
+        }
+    }
+    for decl in &file.declarations {
+        match decl {
+            Declaration::Op(d) => return Err(refuse("op declaration", d.span)),
+            Declaration::Labels(d) => return Err(refuse("labels declaration", d.span)),
+            Declaration::Input(d) => return Err(refuse("input declaration", d.span)),
+            Declaration::Bound(d) => return Err(refuse("bound declaration", d.span)),
+            Declaration::Vectors(d) => return Err(refuse("vectors table", d.span)),
+            Declaration::Ensures(d) => return Err(refuse("ensures block", d.span)),
+            Declaration::Model(m) => {
+                name_ok(m.name, m.span)?;
+                params_ok(&m.params, 0)?;
+                ty_ok(&m.target_type)?;
+                if let Some(b) = &m.body {
+                    expr_ok(b, 0)?;
+                }
+            }
+            Declaration::Error(e) => {
+                name_ok(e.name, e.span)?;
+                for v in &e.variants {
+                    name_ok(v, e.span)?;
+                }
+            }
+            Declaration::Record(r) => {
+                name_ok(r.name, r.span)?;
+                for f in &r.fields {
+                    ty_ok(&f.ty)?;
+                }
+            }
+            Declaration::Variant(v) => {
+                name_ok(v.name, v.span)?;
+                for c in &v.ctors {
+                    name_ok(c.name, c.span)?;
+                    for f in &c.fields {
+                        ty_ok(&f.ty)?;
+                    }
+                }
+            }
+            Declaration::Example(d) => expr_ok(&d.body, 0)?,
+            Declaration::Claim(d) => expr_ok(&d.body, 0)?,
+            Declaration::Assumptions(AssumptionsDecl::Environment { rows, .. }) => {
+                for row in rows {
+                    expr_ok(&row.expr, 0)?;
+                }
+            }
+            Declaration::Assumptions(AssumptionsDecl::Platform { .. }) => {}
         }
     }
     Ok(())
@@ -4553,13 +5106,27 @@ fn type_expr_span(ty: &TypeExpr<'_>) -> (usize, usize) {
         | TypeExpr::Option { span, .. }
         | TypeExpr::Result { span, .. }
         | TypeExpr::Tuple { span, .. }
+        | TypeExpr::Bits { span, .. }
         | TypeExpr::Named { span, .. } => *span,
     }
 }
 
 /// Convenience driver to check an admitted Warrant AST with default limits.
+///
+/// A `profile hardware` document is refused with W0809 (lane `rust-check`); the
+/// hardware lane uses [`check_hardware`].
 pub fn check_warrant<'a>(file: &'a WarrantFile<'a>) -> Result<CheckedWarrantModule, CheckerError> {
     check_warrant_with_limits(file, CheckerLimits::default())
+}
+
+/// [`check_warrant`] for a caller that is the hardware lane: accepts a
+/// `profile hardware` document (VER04w 9.1).  Callers: `warrant-bitblast` and the
+/// hardware tests.
+///
+/// In slice 2 a `Bits<N>` type in the document is answered with W0202, "not yet
+/// implemented in this version" (the WX-D2 precedent); slice 3 gives it its rules.
+pub fn check_hardware<'a>(file: &'a WarrantFile<'a>) -> Result<CheckedWarrantModule, CheckerError> {
+    Checker::new_hardware(file, CheckerLimits::default()).check()
 }
 
 /// Convenience driver to check an admitted Warrant AST with custom limits.

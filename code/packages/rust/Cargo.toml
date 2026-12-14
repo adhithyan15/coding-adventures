@@ -958,6 +958,7 @@ members = [
     "nib-lexer",
     "nib-parser",
     "nib-type-checker",
+    "nib-semantics",
     "nib-ir-compiler",
     "nib-wasm-compiler",
     "nib-clr-compiler",
@@ -1613,4 +1614,6 @@ members = [
   "sim-nes-ppu",
   "sim-nes-apu-mappers",
   "gba-hardware-bridge",
+  "sim-gba-ppu-dma",
+  "sim-gba-audio-timer",
 ]
