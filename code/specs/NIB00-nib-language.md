@@ -1116,6 +1116,10 @@ and of the 4004's logical instructions) are not normative and are stale (see
 * **Non-ASCII is allowed only inside comments.** Outside a comment every byte must
   be ASCII; a non-ASCII character in or outside an identifier (`let é: u8 = 1;`) is
   `nib.E26-syntax`. Identifiers match `[a-zA-Z_][a-zA-Z0-9_]*`.
+* **Bidirectional and invisible format characters are refused everywhere**, even
+  inside comments: U+200E, U+200F, U+202A to U+202E and U+2066 to U+2069 are
+  `nib.E26-syntax`. Otherwise a comment could make the source a reviewer sees differ
+  from what the compiler parses (the "Trojan Source" class, CVE-2021-42574).
 * **Decimal literals** `[0-9]+`; leading zeros are allowed and mean nothing special
   (`007` is 7; there is no octal). **Hex literals** are `0x` followed by one or more
   hex digits, where the `x` is **lowercase only** and the digits are either case
@@ -1142,7 +1146,9 @@ and of the 4004's logical instructions) are not normative and are stale (see
 
 A language with constant bounds always terminates, but some programs are too large
 or run too long to check. v1 therefore has one refusal for size and one verdict for
-length.
+length. A compiler never runs a program's statements or loop bodies while compiling:
+only constant expressions (literals, consts, bounds) are evaluated, so compile time
+is bounded by source size whatever the program would do when run.
 
 **`nib.E27-limit` (implementation limit).** An implementation may refuse a
 program that exceeds a documented limit of its own, with this id and without
