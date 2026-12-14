@@ -783,6 +783,20 @@ access, or acquire random values. The CLI is the only host adapter. Its
 `required_capabilities.json` declares only the bounded dataset/config reads
 and selected run-artifact operations needed by this experiment, using the
 generated narrow interfaces and explicit consumer bindings required by VER00.
+
+The current filesystem adapter requires operating-system primitives for
+directory-relative no-follow opens, bounded reads through a pinned directory,
+and atomic same-directory no-replace hard-link publication. Where any required
+primitive is absent, the CLI fails closed before reading inputs, executing a
+training step, creating an output directory, or publishing an artifact. The
+current Python adapter uses POSIX `dir_fd`, `O_DIRECTORY`, and `O_NOFOLLOW`
+operations; native Windows execution of the filesystem adapter is unsupported
+and is not qualified by the Windows build. Windows may still run pure lifecycle,
+schema, scheduler, and evaluator tests. Those tests do not establish Windows
+filesystem safety or cross-platform runtime parity. Do not replace the pinned
+operations with pathname checks, check-then-open, or replace-capable rename
+fallbacks to make an unsupported host appear to pass.
+
 The run-context JSON is supplied only as the literal bytes of one
 `--context-json` CLI argument in train/resume modes. The adapter converts that
 single argument to UTF-8 bytes, enforces its 4,096-byte bound, and passes those
