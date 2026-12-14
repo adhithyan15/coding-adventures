@@ -24,14 +24,36 @@ REPO_ROOT = Path(__file__).resolve().parents[6]
 DATASET_PATH = REPO_ROOT / "code/datasets/scalar-threshold-v1/rows.jsonl"
 CONFIG_PATH = REPO_ROOT / "code/programs/python/scalar-affine-vm-experiment/run-config.json"
 GRAPH_PATH = REPO_ROOT / "code/programs/python/scalar-affine-vm-experiment/graph.json"
+_DIR_FD_OPERATIONS = {
+    "open": os.open,
+    "stat": os.stat,
+    "link": os.link,
+    "unlink": os.unlink,
+    "mkdir": os.mkdir,
+}
+
+
+def _require_directory_relative_operations(*required: str) -> None:
+    """Reject hosts without pinned no-follow directory operations before I/O.
+
+    Keep the original function objects for capability detection. Tests and
+    callers may wrap an operation to inject a fault after this check; a wrapped
+    operation must not make a supported host look unsupported.
+    """
+    directory_flag = getattr(os, "O_DIRECTORY", None)
+    nofollow_flag = getattr(os, "O_NOFOLLOW", None)
+    supported = getattr(os, "supports_dir_fd", ())
+    if (
+        not isinstance(directory_flag, int)
+        or not isinstance(nofollow_flag, int)
+        or any(name not in _DIR_FD_OPERATIONS for name in required)
+        or any(_DIR_FD_OPERATIONS[name] not in supported for name in required)
+    ):
+        raise ContractError("unsupported pinned directory-relative filesystem operations")
 
 
 def _require_atomic_publisher() -> None:
-    required_dir_fd = (os.open, os.stat, os.link, os.unlink, os.mkdir)
-    if not hasattr(os, "O_DIRECTORY") or not hasattr(os, "O_NOFOLLOW"):
-        raise ContractError("atomic publisher requires O_DIRECTORY and O_NOFOLLOW")
-    if any(operation not in os.supports_dir_fd for operation in required_dir_fd):
-        raise ContractError("atomic publisher requires directory-relative filesystem operations")
+    _require_directory_relative_operations("open", "stat", "link", "unlink", "mkdir")
 
 
 def _open_directory(path: Path) -> int:
@@ -41,6 +63,7 @@ def _open_directory(path: Path) -> int:
     another process with the same authority: output directories are invocation
     controlled 0700 namespaces, not a claim of OS confinement.
     """
+    _require_directory_relative_operations("open")
     path = path.absolute()
     descriptor = os.open(path.anchor, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
@@ -57,6 +80,7 @@ def _open_directory(path: Path) -> int:
 
 
 def _read_at(directory_fd: int, name: str, limit: int) -> bytes:
+    _require_directory_relative_operations("open", "stat")
     if not name or "/" in name or "\\" in name or name in {".", ".."}:
         raise ContractError("artifact name is not one exact path component")
     before = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Make missing pinned-directory filesystem primitives fail with a typed
+  unsupported-backend error before reads or writes. Keep Windows runtime
+  unsupported and explicitly test its no-side-effect refusal; run pure lifecycle
+  tests there while retaining all POSIX filesystem and CLI oracles on Linux and
+  macOS. This does not claim Windows runtime parity.
+- Clarify that rendered lesson shards use one `#` title and body subheadings at
+  `###` or deeper; rewrite the owned Windows BUILD lesson labels without changing
+  its content.
+
 - Add a Windows `BUILD_windows` recipe that uses the Windows `PYTHONPATH`
   separator and cmd-compatible test-pattern quoting, so the selected Windows
   build runs the package's actual unittest suite.

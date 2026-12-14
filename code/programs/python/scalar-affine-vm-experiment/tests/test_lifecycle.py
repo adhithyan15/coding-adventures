@@ -33,6 +33,17 @@ from scalar_affine_vm_experiment.lifecycle import (
     parse_json_bytes,
 )
 
+
+def _has_posix_pinned_filesystem() -> bool:
+    required = (os.open, os.stat, os.link, os.unlink, os.mkdir)
+    return (
+        os.name == "posix"
+        and hasattr(os, "O_DIRECTORY")
+        and hasattr(os, "O_NOFOLLOW")
+        and hasattr(os, "supports_dir_fd")
+        and all(operation in os.supports_dir_fd for operation in required)
+    )
+
 APP_ROOT = Path(__file__).resolve().parents[1]
 REPO_ROOT = Path(__file__).resolve().parents[5]
 DATASET_PATH = REPO_ROOT / "code/datasets/scalar-threshold-v1/rows.jsonl"
@@ -205,6 +216,7 @@ class CheckpointAndInferenceTests(unittest.TestCase):
         self.assertEqual(metrics["accuracy"], 1.0)
         self.assertEqual(run.state.next_sample_index, 4)
 
+    @unittest.skipUnless(_has_posix_pinned_filesystem(), "POSIX pinned-directory publisher is unsupported on this host")
     def test_write_failure_leaves_no_receipt_and_never_overwrites(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -229,6 +241,7 @@ class CheckpointAndInferenceTests(unittest.TestCase):
         self.assertFalse(imported & banned, imported & banned)
 
 
+@unittest.skipUnless(_has_posix_pinned_filesystem(), "POSIX pinned-directory publisher is unsupported on this host")
 class PublisherAtomicityTests(unittest.TestCase):
     def _publish(self, directory_fd: int, payload: bytes) -> str | None:
         return _atomic_create_at(directory_fd, "run_receipt.json", payload)

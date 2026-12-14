@@ -127,6 +127,14 @@ same authority: that mutation is outside the controlled-namespace assumption.
 Unsupported native primitives fail closed. No power-fail durability or
 cross-platform result is claimed.
 
+The current filesystem adapter is POSIX-only. On Windows, train, resume, and
+infer refuse before input reads, VM execution, or output creation because the
+Python adapter does not provide the required pinned directory-relative
+operations there. Windows BUILD runs the pure lifecycle/evaluator tests and a
+fail-closed capability oracle; it does not qualify Windows filesystem safety
+or runtime parity. The POSIX read, publisher, and end-to-end CLI oracles remain
+mandatory on Linux and macOS. No pathname-based fallback is used.
+
 `required_capabilities.json` declares exact per-invocation logical resources;
 angle-bracket parameters are bound to selected IDs/roots/digest, not wildcard
 filesystem grants. The private read binding has no write/list/widen operation,
@@ -168,13 +176,16 @@ These are separate Node development checks; protected CI adoption is still open
 in #21301. No production capability grant changes. This is not an OS sandbox
 or a generated binding; Node-tool dependency effect analysis remains incomplete. This is abstract model evaluation,
 not SAT, Python source binding, binary64 proof or production training evidence.
+The Warrant projections do not model native filesystem handles or reparse
+behavior; Windows fail-closed tests do not establish positive Windows
+CWE-59/73/367 coverage.
 
 | Evidence context | Exercised checks | Limit |
 | --- | --- | --- |
 | CWE-20 | Closed schemas, strict finite numeric kinds, source IDs, malformed UTF-8/JSON, graph roles, checkpoint prefix/cursor, inventory and inference mutations | Fixed formats and selected inputs |
 | CWE-400 | Byte preflight, exact limits and one-over reads, generated output caps, 512 seeded malformed-byte cases | Local bounds, not resource-exhaustion safety |
-| CWE-59/73/367 | No-follow ancestors, fixed names, independent read bindings, pinned-parent replacement and foreign stage controls | Controlled namespace; same-authority races excluded |
-| CWE-703/754 | Short/no-progress writes, close/readback/link failures, fstat orphans, postcommit cleanup and stream faults | Exercised native/fake failures; no power-fail guarantee |
+| CWE-59/73/367 | POSIX no-follow ancestors, fixed names, independent read bindings, pinned-parent replacement and foreign stage controls | POSIX controlled namespace only; same-authority races excluded. Windows filesystem adapter is unsupported and gets no positive link/TOCTOU coverage. |
+| CWE-703/754 | POSIX short/no-progress writes, close/readback/link failures, fstat orphans, postcommit cleanup and stream faults | POSIX native/fake failures; Windows only verifies fail-closed refusal; no power-fail guarantee |
 | Numerical behavior | Fraction oracle, all 400 actual VM updates, fresh-process resume137, forward projection and wrong-update/weight/target controls | Binary64 tolerance, local CPU reference |
 
 Additional reproducible budgets are seed 590021 for 1,000 cursor cases and

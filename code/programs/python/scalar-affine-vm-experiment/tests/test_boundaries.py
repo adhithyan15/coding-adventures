@@ -26,6 +26,17 @@ import scalar_affine_vm_experiment.lifecycle as core
 from scalar_affine_vm_experiment import cli
 
 
+def _has_posix_pinned_filesystem() -> bool:
+    required = (os.open, os.stat, os.link, os.unlink, os.mkdir)
+    return (
+        os.name == "posix"
+        and hasattr(os, "O_DIRECTORY")
+        and hasattr(os, "O_NOFOLLOW")
+        and hasattr(os, "supports_dir_fd")
+        and all(operation in os.supports_dir_fd for operation in required)
+    )
+
+
 class ClosedFormatTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -293,6 +304,97 @@ class ClosedFormatTests(unittest.TestCase):
                 run.run(stop_at=1)
 
 
+class UnsupportedFilesystemCapabilityTests(unittest.TestCase):
+    """An unsupported native adapter must refuse before touching host files."""
+
+    @contextlib.contextmanager
+    def _missing_native_backend(self):
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(patch.object(cli.os, "O_DIRECTORY", None, create=True))
+            stack.enter_context(patch.object(cli.os, "O_NOFOLLOW", None, create=True))
+            stack.enter_context(patch.object(cli.os, "supports_dir_fd", set(), create=True))
+            yield
+
+    def test_open_and_read_adapters_type_refuse_before_filesystem_calls(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            selected = root / "selected.json"
+            selected.write_bytes(b"sentinel")
+            with (
+                self._missing_native_backend(),
+                patch.object(cli.os, "open") as open_call,
+                patch.object(cli.os, "stat") as stat_call,
+                self.assertRaisesRegex(core.ContractError, "pinned directory-relative") as opened,
+            ):
+                cli._open_directory(root)
+            self.assertIn("unsupported", str(opened.exception))
+            open_call.assert_not_called()
+            stat_call.assert_not_called()
+            with (
+                self._missing_native_backend(),
+                patch.object(cli.os, "open") as open_call,
+                patch.object(cli.os, "stat") as stat_call,
+                self.assertRaisesRegex(core.ContractError, "pinned directory-relative") as read,
+            ):
+                cli._read_bounded(selected, 4096)
+            self.assertIn("unsupported", str(read.exception))
+            open_call.assert_not_called()
+            stat_call.assert_not_called()
+            self.assertEqual(selected.read_bytes(), b"sentinel")
+
+    def test_train_resume_and_infer_refuse_without_reads_vm_or_output_mutation(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            run_root = root / "runs"
+            run_root.mkdir()
+            existing_run = run_root / "existing"
+            existing_run.mkdir()
+            checkpoint = existing_run / "resume-checkpoint.json"
+            checkpoint.write_bytes(b"checkpoint sentinel")
+            bundle = root / "bundle"
+            bundle.mkdir()
+            bundle_file = bundle / "graph.json"
+            bundle_file.write_bytes(b"bundle sentinel")
+            selected = root / "input.json"
+            selected.write_bytes(b"input sentinel")
+            output = root / "output"
+            output.mkdir()
+            output_sentinel = output / "keep.txt"
+            output_sentinel.write_bytes(b"output sentinel")
+
+            cases = (
+                ["train", "--run-root", str(run_root), "--context-json", _context("new").decode()],
+                ["resume", "--run-root", str(run_root), "--source-run-id", "existing", "--context-json", _context("resumed").decode()],
+                ["infer", "--bundle-root", str(bundle), "--input-file", str(selected), "--output-root", str(output), "--expected-inventory-sha256", "0" * 64],
+            )
+            before = {p.relative_to(root): p.read_bytes() for p in root.rglob("*") if p.is_file()}
+            with (
+                self._missing_native_backend(),
+                patch.object(cli.os, "open") as open_call,
+                patch.object(cli.os, "mkdir") as mkdir_call,
+                patch.object(cli.os, "link") as link_call,
+                patch.object(cli.os, "unlink") as unlink_call,
+                patch.object(cli, "_read_bounded") as read_call,
+                patch.object(cli, "TrainingRun") as training,
+                patch("sys.stderr", new=io.StringIO()) as errors,
+            ):
+                for argv in cases:
+                    with self.subTest(mode=argv[0]), self.assertRaises(SystemExit) as raised:
+                        cli.main(argv)
+                    self.assertEqual(raised.exception.code, 1)
+                    self.assertIn("unsupported", errors.getvalue())
+                    errors.seek(0)
+                    errors.truncate(0)
+                read_call.assert_not_called()
+                training.assert_not_called()
+                for operation in (open_call, mkdir_call, link_call, unlink_call):
+                    operation.assert_not_called()
+            after = {p.relative_to(root): p.read_bytes() for p in root.rglob("*") if p.is_file()}
+            self.assertEqual(after, before)
+            self.assertEqual(list(run_root.iterdir()), [existing_run])
+
+
+@unittest.skipUnless(_has_posix_pinned_filesystem(), "POSIX pinned-directory adapter is unsupported on this host")
 class ScopedAdapterTests(unittest.TestCase):
     def test_read_bindings_independence_denial_and_native_links(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -429,6 +531,7 @@ class ScopedAdapterTests(unittest.TestCase):
             vm.assert_not_called()
 
 
+@unittest.skipUnless(_has_posix_pinned_filesystem(), "POSIX pinned-directory publisher is unsupported on this host")
 class PublicationFailureMatrix(unittest.TestCase):
     def test_foreign_stage_symlink_and_hardlink_sentinels_are_preserved(self):
         for kind in ("symlink", "hardlink"):
@@ -551,6 +654,7 @@ class SeededLifecycleProperties(unittest.TestCase):
             with self.assertRaises(core.ContractError):
                 core._load_dataset(b"".join(rows))
 
+    @unittest.skipUnless(_has_posix_pinned_filesystem(), "POSIX pinned-directory reads are unsupported on this host")
     def test_actual_reader_exact_byte_limits_and_one_over(self):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "bounded"
@@ -624,6 +728,7 @@ class InstalledInputBindingTests(unittest.TestCase):
                 self._refuse([*flags, flag, str(self.paths[0])], "may be supplied only once", 2)
         self._refuse([*flags, "--repo-root", str(self.root)], "unrecognized arguments", 2)
 
+    @unittest.skipUnless(_has_posix_pinned_filesystem(), "filesystem input binding is unsupported on this host")
     def test_real_explicit_training_uses_selected_bytes(self):
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(cli.main(self._argv(self._flags(self.paths))), 0)
@@ -634,6 +739,7 @@ class InstalledInputBindingTests(unittest.TestCase):
         self.assertEqual(json.loads((outputs[0] / "resume-checkpoint.json").read_bytes())["next_step"], 1)
         self.assertFalse((outputs[0] / "run_receipt.json").exists())
 
+    @unittest.skipUnless(_has_posix_pinned_filesystem(), "POSIX no-follow input controls are unsupported on this host")
     def test_selected_input_bound_regular_file_and_symlink_controls(self):
         for index in range(3):
             original = self.paths[index].read_bytes()
@@ -655,6 +761,7 @@ class InstalledInputBindingTests(unittest.TestCase):
         exact.write_bytes(b"x" * 4096)
         self.assertEqual(cli._read_bounded(exact, core.MAX_INPUT), b"x" * 4096)
 
+    @unittest.skipUnless(_has_posix_pinned_filesystem(), "filesystem input binding is unsupported on this host")
     def test_seeded_malformed_selected_input_fuzz_stays_uncommitted(self):
         rng = random.Random(21367)
         # 3 resources x 16 cases. Start with invalid UTF8 to make every generated
@@ -692,6 +799,7 @@ class InstalledInputBindingTests(unittest.TestCase):
             with self.subTest(case=case), patch.object(cli, "_read_bounded", side_effect=AssertionError("selector must be pure")):
                 self.assertEqual(cli._training_paths(self._args(values)), tuple(Path(p) for p in values))
 
+    @unittest.skipUnless(_has_posix_pinned_filesystem(), "filesystem input binding is unsupported on this host")
     def test_selected_semantic_mutants_reach_existing_input_observer(self):
         # Decoder, fixed task, graph and config checks each receive admitted
         # selected bytes. These are semantic controls, unlike old unknown flags.

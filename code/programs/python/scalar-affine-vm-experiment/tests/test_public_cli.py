@@ -23,6 +23,13 @@ STEP_ORDER = ((-2, -1), (-1, -1), (1, 1), (2, 1))
 TRAIN_ROWS = tuple((float(x), float(target)) for x, target in STEP_ORDER)
 VALIDATION_ROWS = ((-3.0, -1.0), (3.0, 1.0))
 TEST_ROWS = ((-4.0, -1.0), (4.0, 1.0))
+HAS_POSIX_PINNED_FILESYSTEM = (
+    os.name == "posix"
+    and hasattr(os, "O_DIRECTORY")
+    and hasattr(os, "O_NOFOLLOW")
+    and hasattr(os, "supports_dir_fd")
+    and all(operation in os.supports_dir_fd for operation in (os.open, os.stat, os.link, os.unlink, os.mkdir))
+)
 
 
 @dataclass(frozen=True)
@@ -193,6 +200,7 @@ def _confusion_counts(calls: list[dict[str, object]]) -> list[int]:
     return [counts[name] for name in ("true_negative", "false_positive", "false_negative", "true_positive")]
 
 
+@unittest.skipUnless(HAS_POSIX_PINNED_FILESYSTEM, "POSIX pinned-directory CLI is unsupported on this host")
 class PublicLifecycleCliTests(unittest.TestCase):
     execution_profile: InstalledCliProfile | None = None
 
