@@ -766,9 +766,14 @@ class InstalledPlanPreflightTests(unittest.TestCase):
     def test_unsupported_controller_host_refuses_before_subprocess_creation(self):
         with patch("test_producer_output_binding.sys.platform", "darwin"):
             with patch("test_producer_output_binding.subprocess.Popen") as spawn:
-                with self.assertRaisesRegex(ValueError, "Linux"):
+                refusal = None
+                try:
                     _probe_selected_interpreter(sys.executable, ROOT)
-                spawn.assert_not_called()
+                except ValueError as error:
+                    refusal = str(error)
+                self.assertFalse(spawn.called, "unsupported host created a runtime probe process")
+                self.assertEqual(refusal, "installed runtime probing is supported only on Linux")
+
 
 
 class InstalledRuntimeProbeRegressionTests(unittest.TestCase):
