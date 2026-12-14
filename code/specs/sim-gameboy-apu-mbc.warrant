@@ -1,0 +1,149 @@
+-- GAME28b -- Game Boy (LR35902 / DMG) APU, Hardware Timers, MBC1/2/3/5 & Console Bus
+--
+-- Warrant document for sim-gameboy-apu-mbc (VER04j and VER04m: state=explicit).
+-- Formal verification contract for bounded cycle stepping, validated audio
+-- sample rates, hardened cartridge size bounds, 512 Hz frame sequencer stepping,
+-- and timer prescaler decoding.
+
+warrant sim_gameboy_apu_mbc v1
+  error ApuMbcError = StepBudgetExceeded | InvalidSampleRate | InvalidCartridgeBounds | InvalidFrameSequencerStep | InvalidTimerSelect
+
+  model valid_step_budget_model(cycles: Nat) -> Bool = cycles <= 1000000
+
+  model valid_sample_rate_model(rate_hz: Nat) -> Bool = rate_hz >= 8000 and rate_hz <= 192000
+
+  model valid_cartridge_bounds_model(rom_bytes: Nat, ram_bytes: Nat) -> Bool = rom_bytes >= 32768 and rom_bytes <= 8388608 and ram_bytes <= 131072
+
+  model next_frame_seq_model(step_idx: Nat) -> Int = if step_idx == 7 then 0 else step_idx + 1
+
+  model timer_prescaler_model(tac_select: Nat) -> Int = if tac_select == 0 then 1024 else (if tac_select == 1 then 16 else (if tac_select == 2 then 64 else 256))
+
+  op validate_step_budget(cycles: Nat) -> Result<Bool, ApuMbcError>
+  op validate_sample_rate(rate_hz: Nat) -> Result<Bool, ApuMbcError>
+  op validate_cartridge_bounds(rom_bytes: Nat, ram_bytes: Nat) -> Result<Bool, ApuMbcError>
+  op advance_frame_sequencer_step(step_idx: Nat) -> Result<Nat, ApuMbcError>
+  op timer_prescaler_cycles(tac_select: Nat) -> Result<Nat, ApuMbcError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels validate_step_budget:
+    cycles public
+  labels validate_sample_rate:
+    rate_hz public
+  labels validate_cartridge_bounds:
+    rom_bytes public
+    ram_bytes public
+  labels advance_frame_sequencer_step:
+    step_idx public
+  labels timer_prescaler_cycles:
+    tac_select public
+
+  input validate_step_budget.cycles:
+    hostile
+    ensures no_panic, terminates
+
+  input validate_sample_rate.rate_hz:
+    hostile
+    ensures no_panic, terminates
+
+  input validate_cartridge_bounds.rom_bytes:
+    hostile
+    ensures no_panic, terminates
+  input validate_cartridge_bounds.ram_bytes:
+    hostile
+    ensures no_panic, terminates
+
+  input advance_frame_sequencer_step.step_idx:
+    hostile
+    ensures no_panic, terminates
+
+  input timer_prescaler_cycles.tac_select:
+    hostile
+    ensures no_panic, terminates
+
+  bound validate_step_budget:
+    steps <= 16
+    heap <= 0
+    depth <= 4
+  bound validate_sample_rate:
+    steps <= 16
+    heap <= 0
+    depth <= 4
+  bound validate_cartridge_bounds:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound advance_frame_sequencer_step:
+    steps <= 16
+    heap <= 0
+    depth <= 4
+  bound timer_prescaler_cycles:
+    steps <= 16
+    heap <= 0
+    depth <= 4
+
+  example budget_zero:
+    validate_step_budget(0) == Ok(true)
+  example budget_frame:
+    validate_step_budget(70224) == Ok(true)
+  example budget_over:
+    validate_step_budget(1000001) == Err(ApuMbcError.StepBudgetExceeded)
+
+  example rate_min:
+    validate_sample_rate(8000) == Ok(true)
+  example rate_cd:
+    validate_sample_rate(44100) == Ok(true)
+  example rate_max:
+    validate_sample_rate(192000) == Ok(true)
+  example rate_low:
+    validate_sample_rate(7999) == Err(ApuMbcError.InvalidSampleRate)
+  example rate_high:
+    validate_sample_rate(192001) == Err(ApuMbcError.InvalidSampleRate)
+
+  example cart_min:
+    validate_cartridge_bounds(32768, 0) == Ok(true)
+  example cart_mbc5_max:
+    validate_cartridge_bounds(8388608, 131072) == Ok(true)
+  example cart_rom_small:
+    validate_cartridge_bounds(16384, 0) == Err(ApuMbcError.InvalidCartridgeBounds)
+  example cart_ram_large:
+    validate_cartridge_bounds(32768, 131073) == Err(ApuMbcError.InvalidCartridgeBounds)
+
+  example seq_wrap:
+    advance_frame_sequencer_step(7) == Ok(0)
+  example seq_step:
+    advance_frame_sequencer_step(2) == Ok(3)
+  example seq_invalid:
+    advance_frame_sequencer_step(8) == Err(ApuMbcError.InvalidFrameSequencerStep)
+
+  example timer_4096:
+    timer_prescaler_cycles(0) == Ok(1024)
+  example timer_262144:
+    timer_prescaler_cycles(1) == Ok(16)
+  example timer_65536:
+    timer_prescaler_cycles(2) == Ok(64)
+  example timer_16384:
+    timer_prescaler_cycles(3) == Ok(256)
+  example timer_invalid:
+    timer_prescaler_cycles(4) == Err(ApuMbcError.InvalidTimerSelect)
+
+  claim budget_agrees:
+    forall c: Nat. validate_step_budget(c) == (if valid_step_budget_model(c) then Ok(true) else Err(ApuMbcError.StepBudgetExceeded))
+
+  claim sample_rate_agrees:
+    forall r: Nat. validate_sample_rate(r) == (if valid_sample_rate_model(r) then Ok(true) else Err(ApuMbcError.InvalidSampleRate))
+
+  claim cartridge_bounds_agrees:
+    forall rom_b: Nat, ram_b: Nat. validate_cartridge_bounds(rom_b, ram_b) == (if valid_cartridge_bounds_model(rom_b, ram_b) then Ok(true) else Err(ApuMbcError.InvalidCartridgeBounds))
+
+  claim frame_seq_agrees:
+    forall s: Nat. advance_frame_sequencer_step(s) == (if s >= 8 then Err(ApuMbcError.InvalidFrameSequencerStep) else Ok(next_frame_seq_model(s)))
+
+  claim timer_prescaler_agrees:
+    forall t: Nat. timer_prescaler_cycles(t) == (if t >= 4 then Err(ApuMbcError.InvalidTimerSelect) else Ok(timer_prescaler_model(t)))
+
+  claim timer_prescaler_bounded:
+    forall t: Nat. match timer_prescaler_cycles(t) with Ok(p) -> p >= 16 and p <= 1024 | Err(_) -> true

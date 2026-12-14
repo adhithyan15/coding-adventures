@@ -2,8 +2,19 @@
 
 ## Status and scope
 
-Implemented locally with extracted-shell and workflow-contract checks; native
-GitHub scheduling, required-context and rollout qualification remain pending.
+The runnerless no-op shortcut described below is **unqualified and disabled**
+by [the required-context repair contract](CI-books-required-context-identity.md)
+under #21402. Native skipped job151140557203 on #21394 retained the unevaluated
+name expression, leaving the required Books PR context absent despite a passing
+workflow. Current behavior restores `if: always()` and real runner-backed tuple
+verification while retaining detector/cancellation hardening. The sections below
+retain the attempted optimization design and its research/negative-control
+requirements; they do not authorize re-enabling it without a new reviewed
+contract and native required-context identity/acceptance proof.
+
+The attempted design passed extracted-shell and workflow-contract checks. This
+native context-identity observation failed rollout acceptance; other native
+scheduling/rollout cases remain unqualified.
 Baseline: `270a073790b73404b7c93518df48e0ad2c4e1d80`, file
 `.github/workflows/human-languages-books.yml`. This contract changes only the
 detector's output validation and the final `books-gate` admission/verdict. It
