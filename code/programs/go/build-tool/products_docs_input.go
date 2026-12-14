@@ -116,6 +116,11 @@ var productsDocsPaths = []string{
 	"code/specs/P2D09-paint-vm-backend-convergence.md",
 	"code/specs/P2D10-paint-vm-cairo-skia-barcode.md",
 	"code/specs/PF46-ingot-4-cpu.md",
+	// Nibble-4 product evidence links these four exact specifications.
+	"code/specs/PF46d-ingot-4-top-level.md",
+	"code/specs/ISA-ingot4-step-model.md",
+	"code/specs/hnl-flat-format.md",
+	"code/specs/hnl-verilog.md",
 	"code/specs/PL01-dartmouth-basic.md",
 	"code/specs/PL02-dartmouth-basic-ir-compiler.md",
 	"code/specs/PL03-algol60-wasm-compiler.md",

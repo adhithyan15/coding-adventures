@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add a Windows `BUILD_windows` recipe that uses the Windows `PYTHONPATH`
+  separator and cmd-compatible test-pattern quoting, so the selected Windows
+  build runs the package's actual unittest suite.
+
 - Add a separately versioned LOCAL installed-output admission branch with
   physical argv/env/cwd, stable test/purpose IDs, consumed events and installed
   origins. Share original step/checkpoint/resume/inference semantic validation;

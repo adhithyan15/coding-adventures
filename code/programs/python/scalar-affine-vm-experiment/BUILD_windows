@@ -1,0 +1,1 @@
+set PYTHONPATH=src;..\..\..\..\code\packages\python\neural-graph-vm\src;..\..\..\..\code\packages\python\neural-network\src;..\..\..\..\code\packages\python\multi-directed-graph\src&& python -m unittest discover -s tests -p "test_*.py"
