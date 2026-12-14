@@ -67,6 +67,36 @@ class FormeReleaseGateTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "supported host set"):
             gate.aggregate_attestations([*evidence, evidence[0]])
 
+    def test_macos_is_not_a_required_release_host(self) -> None:
+        # The native desktop app is not shipped yet, so the verdict must pass on
+        # Linux and Windows alone and must not be satisfiable by (or tolerate) a
+        # macOS attestation until macOS is promoted into SUPPORTED_HOSTS.
+        self.assertEqual(gate.SUPPORTED_HOSTS, ("linux", "windows"))
+        self.assertEqual(gate.DEFERRED_HOSTS, ("macos",))
+        self.assertFalse(set(gate.SUPPORTED_HOSTS) & set(gate.DEFERRED_HOSTS))
+
+        required = [self._attestation(host) for host in gate.SUPPORTED_HOSTS]
+        self.assertEqual(gate.aggregate_attestations(required)["hosts"], ["linux", "windows"])
+
+        with self.assertRaisesRegex(ValueError, "supported host set"):
+            gate.aggregate_attestations([*required, self._attestation("macos")])
+        with self.assertRaisesRegex(ValueError, "supported host set"):
+            gate.aggregate_attestations([required[0], self._attestation("macos")])
+
+    def test_deferred_host_can_still_be_built_and_attested_manually(self) -> None:
+        self.assertIn("macos", gate.RUNNABLE_HOSTS)
+        parser = gate._parser()
+        for command in ("build-products", "attest"):
+            extra = (
+                ["--commit", "a" * 40, "--benchmark", "b", "--web-quality", "q", "--output", "o"]
+                if command == "attest"
+                else []
+            )
+            args = parser.parse_args([command, "--host", "macos", *extra])
+            self.assertEqual(args.host, "macos")
+        with self.assertRaisesRegex(ValueError, "unsupported release host"):
+            gate.run_product_builds(self.root, "freebsd")
+
     def test_release_verdict_rejects_mixed_commit_or_security_policy(self) -> None:
         evidence = [self._attestation(host) for host in gate.SUPPORTED_HOSTS]
         evidence[1] = {**evidence[1], "commit": "b" * 40}

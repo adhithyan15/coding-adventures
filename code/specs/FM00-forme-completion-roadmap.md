@@ -308,20 +308,29 @@ output are updated together so a clean checkout cannot report a mixed release.
 
 ### FM-B072 supported-platform release contract
 
-The release gate runs one unchanged contract on `ubuntu-latest`,
-`macos-latest`, and `windows-latest`. Each host checks the package/API v2 map,
+The release gate runs one unchanged contract on the two supported hosts,
+`ubuntu-24.04` and `windows-latest`. Each host checks the package/API v2 map,
 executes the platform-appropriate checked-in build front for the landing page,
 blog, and desktop authoring product, runs the 1,000-page benchmark, and audits
 the generated live sites with the exact browser pins and budgets defined by
-FM-B070. The macOS product build additionally produces and tests the native
-Tauri application; Linux and Windows run the portable desktop product gate
-because FM09 deliberately exposes no native host on those platforms.
+FM-B070. Both run the portable desktop product gate because FM09 deliberately
+exposes no native host on those platforms.
+
+macOS is a *deferred* host, not a supported one, until the native Tauri
+application ships. Its only unique release-gate coverage is the native product
+build, and nothing distributes that build, so a required macOS leg bought no
+user-visible assurance while its scarce hosted runners stalled unrelated pull
+requests. The native gate is not dropped: the `forme-shell-desktop` build
+recipe still runs it on Darwin whenever the ordinary `build` matrix includes
+macOS, including the daily full build. Promoting macOS back is a two-line
+change: restore its matrix entry in `ci.yml` and move `macos` from
+`DEFERRED_HOSTS` to `SUPPORTED_HOSTS` in `code/scripts/forme_release_gate.py`.
 
 Every host emits one bounded JSON attestation for the same commit. Attestations
 contain only contract identities, content digests for the benchmark and browser
 summaries, and pass/fail state; they do not copy raw build logs or timing
-thresholds. A final fail-closed job accepts exactly the three supported host
-identities, rejects duplicate, missing, mixed-commit, malformed, or failing
+thresholds. A final fail-closed job accepts exactly the supported host
+identities (Linux and Windows), rejects duplicate, missing, mixed-commit, malformed, or failing
 evidence, and emits one documented technical release verdict.
 
 Security approval is deliberately not self-asserted by a mutable file in the
@@ -493,6 +502,7 @@ work.
 | 2026-10-25 | Mandatory security review found that the first FM-B076 draft changed only status wording while the normative vision still promised unshipped TextMate colouring, bloom/forward/fuzzy indexes, BM25 ranking, and a styled interactive shell. A deeper package-by-package comparison also found historical “next package” wording and one incorrect heading-collision suffix comment. | Keep FM-B076 open until the vision and every package surface state the actual v0 contracts, pin those boundaries in the repository regression, and require a new exact-head security approval before push. |
 | 2026-10-25 | FM-B076 reconciled the DOC00 vision and all eleven package READMEs with the shipped documentation cluster, recorded the actual plain-span highlighting, exact-token search, caller-owned UI, and shard-partition boundaries, retained intentional v1+ exclusions, and added regression coverage for the exact package inventory and stale completion phrases. | Close FM-B076. All 76 roadmap items are done, no item is active, and the audited Forme completion backlog is clear. |
 | 2026-11-11 | The `landing` route failed the macOS release lane at median Lighthouse performance `0.83`, `0.89`, and `0.92` on unchanged site bytes, including twice on a CI-only pull request, while passing at `0.98` (samples `0.92/0.98/0.98`) on other heads; Linux and Windows did not fail on scores. Two slow audits out of three were enough to fail a host, and the failure message printed only the median, so neither a cold first audit nor uniformly slow audits could be told apart. | Keep the `0.95` budget, the exact browser pins, and the fail-closed accessibility and resource aggregation. Take exactly five fresh-process samples and gate their median, so three slow audits are needed to move it; report every sample in run order in the failing diagnostic; keep `LIGHTHOUSE_SAMPLE_COUNT` in `web-quality.ts` and in `forme_release_gate.py` equal and odd. Lighthouse's default throttling (mobile slow 4G with a 4x CPU slowdown, since only `formFactor: desktop` is overridden) is deliberately left unchanged because pinning desktop throttling would change what the `0.95` score means; revisit with the per-sample evidence this change produces. |
+| 2026-12-14 | The Forme release gate required a `macos-latest` leg on every pull request that touched a Forme package, a live site, the desktop shell, or `ci.yml`. Its only unique coverage was the native Tauri build, which no workflow distributes, while hosted macOS runners were in short supply and repeatedly held up unrelated pull requests. | Make macOS a deferred host: the matrix and the verdict require exactly Linux and Windows, `forme_release_gate.py` refuses a macOS attestation until macOS is promoted, and the native gate keeps running on Darwin through the ordinary `build` job and the daily full build. Re-require macOS when the native app ships. |
 
 ## Loop protocol
 
