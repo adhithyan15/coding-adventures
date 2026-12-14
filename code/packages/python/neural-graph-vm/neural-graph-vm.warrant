@@ -1,0 +1,37 @@
+-- NN58: bounded integer projection of one scalar affine parameter step.
+-- This model is intentionally not connected to Python source or float execution.
+warrant neural_graph_vm
+  model predict(w: Int, b: Int, x: Int) -> Int = w * x + b
+  model residual(w: Int, b: Int, x: Int, target: Int) -> Int = predict(w, b, x) - target
+  model loss(w: Int, b: Int, x: Int, target: Int) -> Int = residual(w, b, x, target) * residual(w, b, x, target)
+  model weight_gradient(w: Int, b: Int, x: Int, target: Int) -> Int = 2 * residual(w, b, x, target) * x
+  model bias_gradient(w: Int, b: Int, x: Int, target: Int) -> Int = 2 * residual(w, b, x, target)
+  model accumulate(prior: Int, contribution: Int) -> Int = prior + contribution
+  model apply_sgd(parameter: Int, rate: Int, accumulated_gradient: Int) -> Int = parameter - rate * accumulated_gradient
+  model contribution(enabled: Bool, bias_role: Bool, residual_value: Int, x: Int) -> Int = if not enabled then 0 else if bias_role then 2 * residual_value else 2 * residual_value * x
+
+  example affine_prediction:
+    predict(3, -2, 4) == 10
+  example squared_error:
+    loss(3, -2, 4, 6) == 16
+  example active_weight_contribution:
+    weight_gradient(3, -2, 4, 6) == 32
+  example active_bias_contribution:
+    bias_gradient(3, -2, 4, 6) == 8
+  example weight_accumulation:
+    accumulate(5, 32) == 37
+  example bias_accumulation:
+    accumulate(-3, 8) == 5
+  example weight_sgd_projection:
+    apply_sgd(3, 2, 37) == -71
+  example disabled_parameter_has_no_contribution:
+    contribution(false, false, 7, 3) == 0
+
+  claim bias_derivative_is_twice_residual:
+    forall w: Int, b: Int, x: Int, target: Int. bias_gradient(w, b, x, target) == 2 * residual(w, b, x, target)
+  claim weight_derivative_scales_by_input:
+    forall w: Int, b: Int, x: Int, target: Int. weight_gradient(w, b, x, target) == bias_gradient(w, b, x, target) * x
+  claim disabled_contribution_is_zero:
+    forall bias_role: Bool, residual_value: Int, x: Int. contribution(false, bias_role, residual_value, x) == 0
+  claim bounded_integer_weight_contribution:
+    forall w: U8, b: U8, x: U8, target: U8. weight_gradient(w, b, x, target) == 2 * (w * x + b - target) * x
