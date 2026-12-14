@@ -3,5 +3,5 @@
   "version": 1,
   "package": "typescript/mermaid-diagram-image",
   "capabilities": [],
-  "justification": "Pure in-memory transform from an MD04 envelope string to an SVG string, alt text and relationship summary. The IR provider is injected by the caller; this package never reads files, spawns processes, or touches the network, clock, environment or randomness."
+  "justification": "Pure in-memory transform from an MD04 envelope string to an SVG string, typed accessibility metadata and relationship summary. The IR provider is injected by the caller; this package never reads files, spawns processes, or touches the network, clock, environment or randomness."
 }

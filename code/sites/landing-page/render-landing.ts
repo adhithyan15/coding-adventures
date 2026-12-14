@@ -176,11 +176,15 @@ function shortName(index: number): string {
     : `${letters[Math.floor(index / letters.length) - 1]}${letters[index % letters.length]}`;
 }
 
-/** Strip the HTML comment and the template's indentation; no <pre> exists on this page. */
+/** Strip HTML comments (to a fixed point) and the template's indentation; no <pre> exists on this page. */
 export function compactMarkup(documentHtml: string): string {
-  return documentHtml
-    .replace(/<!--[\s\S]*?-->\n?/g, "")
-    .replace(/\n[ \t]+/g, "\n");
+  let out = documentHtml;
+  let prev: string;
+  do {
+    prev = out;
+    out = out.replace(/<!--[\s\S]*?-->\n?/g, "");
+  } while (out !== prev);
+  return out.replace(/\n[ \t]+/g, "\n");
 }
 
 function requireOgAsset(refs: readonly AssetRef[], sourcePath: string): AssetRef {

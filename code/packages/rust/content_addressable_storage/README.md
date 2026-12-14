@@ -74,3 +74,29 @@ objects/
   fe/
     9a3b…
 ```
+
+## CAS02 profile (`cas02` module)
+
+Explicit hash injection, content addresses, a narrow backend protocol, and a
+verification facade — the second CAS02 implementation after Python, kept
+behavior-identical to it. Missing reads return `None`; all failures use the
+closed vocabulary (`InvalidDigest`, `MissingObject`, `CorruptObject`,
+`BackendError`, `ObjectTooLarge`).
+
+```rust
+use coding_adventures_content_addressable_storage::cas02::{
+    open_backend, Digest, HashAlgorithm, VerifiedCas,
+};
+
+let cas = VerifiedCas::new(
+    open_backend("memory", None, None).unwrap(),
+    HashAlgorithm::new("test32", 4, |data| vec![data.len() as u8; 4]).unwrap(),
+);
+let address = cas.put(b"hello").unwrap();
+assert_eq!(cas.get(&address).unwrap(), b"hello");
+```
+
+`FileBackend` stores blobs at the shared `<root>/<algorithm>/<hex>` layout
+with exclusive-create staging and hard-link no-replace publication.
+Cross-language conformance runs against
+`code/specs/fixtures/cas-addresses-v1/`.
