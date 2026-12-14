@@ -1,0 +1,17 @@
+name: coding_adventures_dsmr_p1
+version: 0.1.0
+description: 'Strict bounded DSMR 5.0.2 P1 telegram framing and telemetry decoding.'
+repository: https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/dart/dsmr-p1
+publish_to: none
+
+environment:
+  sdk: ^3.0.0
+
+dev_dependencies:
+  coding_adventures_test_bootstrap:
+    path: ../test-bootstrap
+  coverage: ^1.6.0
+  coding_adventures_pbt:
+    path: ../pbt
+  coding_adventures_fuzz:
+    path: ../fuzz
