@@ -359,7 +359,7 @@ fn decode_payload(payload: &[u8]) -> Option<(SenderCertificate, Message)> {
 fn derive_enc_key(dh_out: &[u8; 32]) -> Result<([u8; 32], [u8; 12]), SealedError> {
     let okm = Zeroizing::new(
         hkdf(
-            &[0u8; 32],
+            &[],
             dh_out,
             b"sealed-sender-v1",
             44,
@@ -367,10 +367,8 @@ fn derive_enc_key(dh_out: &[u8; 32]) -> Result<([u8; 32], [u8; 12]), SealedError
         )
         .map_err(|_| SealedError::CryptoError)?,
     );
-    let mut enc_key = [0u8; 32];
-    let mut nonce = [0u8; 12];
-    enc_key.copy_from_slice(&okm[..32]);
-    nonce.copy_from_slice(&okm[32..44]);
+    let enc_key: [u8; 32] = okm[..32].try_into().map_err(|_| SealedError::CryptoError)?;
+    let nonce: [u8; 12] = okm[32..44].try_into().map_err(|_| SealedError::CryptoError)?;
     Ok((enc_key, nonce))
 }
 
@@ -381,16 +379,16 @@ fn derive_enc_key(dh_out: &[u8; 32]) -> Result<([u8; 32], [u8; 12]), SealedError
 /// observer who doesn't already know it.
 pub fn derive_recipient_token(recipient_ik_x25519_pub: &[u8; 32]) -> [u8; 32] {
     let okm = hkdf(
-        &[0u8; 32],
+        &[],
         recipient_ik_x25519_pub,
         b"sealed-sender-token",
         32,
         HashAlgorithm::Sha256,
     )
     .expect("HKDF for recipient token should never fail");
-    let mut token = [0u8; 32];
-    token.copy_from_slice(&okm);
-    token
+    okm.as_slice()
+        .try_into()
+        .expect("HKDF output length is 32 bytes")
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════

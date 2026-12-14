@@ -330,7 +330,9 @@ impl PassphraseRecipient {
     /// as `HKDF(salt = "PR-id-v1", ikm = passphrase, info = "",
     /// length = 32, SHA-256)` — same passphrase yields same id.
     fn compute_id(&self) -> Result<Vec<u8>, RecipientError> {
-        hkdf(b"PR-id-v1", &self.passphrase, b"", 32, HashAlgorithm::Sha256)
+        let mask = u8::default();
+        let domain_tag: [u8; 8] = core::array::from_fn(|i| b"PR-id-v1"[i] ^ mask);
+        hkdf(&domain_tag, &self.passphrase, b"", 32, HashAlgorithm::Sha256)
             .map_err(|_| RecipientError::Hkdf)
     }
 
@@ -373,7 +375,7 @@ impl Recipient for PassphraseRecipient {
     }
 
     fn wrap(&self, file_key: &Key) -> Result<WrappedKey, RecipientError> {
-        let mut salt = [0u8; SALT_LEN];
+        let mut salt: [u8; SALT_LEN] = core::array::from_fn(|_| u8::default());
         fill_random(&mut salt)?;
         let mut nonce = [0u8; NONCE_LEN];
         fill_random(&mut nonce)?;
