@@ -159,7 +159,7 @@ impl Checker {
     fn check_const_initializers(&mut self, root: &GrammarASTNode) {
         for decl in child_nodes(root) {
             if let Some(const_decl) = const_decl_node(decl) {
-                self.check_global_initializer(const_decl);
+                self.check_global_initializer(const_decl, "const");
             }
         }
     }
@@ -167,15 +167,16 @@ impl Checker {
     fn check_static_initializers(&mut self, root: &GrammarASTNode) {
         for decl in child_nodes(root) {
             if let Some(static_decl) = static_decl_node(decl) {
-                self.check_global_initializer(static_decl);
+                self.check_global_initializer(static_decl, "static");
             }
         }
     }
 
     /// A `const` / `static` initialiser is typed against the declared type
-    /// (NIB00 N9): `Want::Value(declared, E02)`.  Only constants may be used
+    /// (NIB00 N9): `Want::Value(declared, E02, ..)`.  Only constants may be used
     /// in it, so the environment is the const table.
-    fn check_global_initializer(&mut self, decl: &GrammarASTNode) {
+    fn check_global_initializer(&mut self, decl: &GrammarASTNode, kind: &str) {
+        let name = first_name(decl).unwrap_or_default();
         let declared = child_nodes(decl)
             .into_iter()
             .find(|node| node.rule_name == "type")
@@ -186,7 +187,11 @@ impl Checker {
             .find(|node| node.rule_name == "expr")
         {
             let env = self.consts.clone();
-            self.infer_expr(expr, &env, Want::Value(declared, E02));
+            self.infer_expr(
+                expr,
+                &env,
+                Want::Value(declared, E02, format!("{kind} `{name}`")),
+            );
         }
     }
 
@@ -260,7 +265,11 @@ impl Checker {
                     .find(|node| node.rule_name == "expr")
                 {
                     // The declared type is the context for the RHS (N1, N7).
-                    self.infer_expr(expr, env, Want::Value(declared.clone(), E02));
+                    self.infer_expr(
+                        expr,
+                        env,
+                        Want::Value(declared.clone(), E02, format!("let `{name}`")),
+                    );
                 }
                 env.insert(name, declared);
             }
@@ -271,7 +280,11 @@ impl Checker {
                     .find(|node| node.rule_name == "expr");
                 if let Some(expected) = env.get(&name).cloned() {
                     if let Some(expr) = expr {
-                        self.infer_expr(expr, env, Want::Value(expected, E02));
+                        self.infer_expr(
+                            expr,
+                            env,
+                            Want::Value(expected, E02, format!("assignment to `{name}`")),
+                        );
                     }
                 } else {
                     self.error(format!("{E09}: unknown variable `{name}`"), stmt);
@@ -285,7 +298,7 @@ impl Checker {
                     .find(|node| node.rule_name == "expr")
                 {
                     let want = match ret_ty {
-                        Some(t) => Want::Value(t.clone(), E05),
+                        Some(t) => Want::Value(t.clone(), E05, "return value".to_string()),
                         None => Want::Any,
                     };
                     self.infer_expr(expr, env, want);
@@ -306,7 +319,11 @@ impl Checker {
                     .into_iter()
                     .filter(|node| node.rule_name == "expr")
                 {
-                    self.infer_expr(bound, env, Want::Value(var_ty.clone(), E02));
+                    self.infer_expr(
+                        bound,
+                        env,
+                        Want::Value(var_ty.clone(), E02, format!("for bound of `{var}`")),
+                    );
                 }
                 let mut body_env = env.clone();
                 body_env.insert(var, var_ty);
@@ -325,7 +342,11 @@ impl Checker {
                         self.check_block(child, &mut branch_env, ret_ty);
                     } else if child.rule_name == "expr" {
                         // The condition is a boolean predicate (E04).
-                        self.infer_expr(child, env, Want::Value(NibType::Bool, E04));
+                        self.infer_expr(
+                            child,
+                            env,
+                            Want::Value(NibType::Bool, E04, "condition".to_string()),
+                        );
                     }
                 }
             }
@@ -377,17 +398,20 @@ impl Checker {
         match side {
             Side::Failed => None,
             Side::Lit(lit) => {
-                let ty = match want {
-                    Want::Value(NibType::Bool, id) => {
-                        self.error(format!("{id}: a number where a bool is required"), node);
+                let (ty, what) = match want {
+                    Want::Value(NibType::Bool, id, what) => {
+                        self.error(format!("{id}: {what} expects Bool, got a number"), node);
                         return None;
                     }
-                    Want::Value(t, _) => t,
+                    Want::Value(t, _, what) => {
+                        let phrase = format!("{what} expects {t:?}");
+                        (t, phrase)
+                    }
                     // Default rule: a literal-only expression with nothing
                     // else to go on is a u8.
-                    Want::Any | Want::Statement => NibType::U8,
+                    Want::Any | Want::Statement => (NibType::U8, "operand".to_string()),
                 };
-                self.type_lit(&lit, &ty);
+                self.type_lit(&lit, &ty, &what);
                 Some(ty)
             }
             Side::Typed(NibType::Void) => match want {
@@ -398,9 +422,9 @@ impl Checker {
                 }
             },
             Side::Typed(t) => {
-                if let Want::Value(w, id) = want {
+                if let Want::Value(w, id, what) = want {
                     if t != w {
-                        self.error(format!("{id}: expected {w:?}, found {t:?}"), node);
+                        self.error(format!("{id}: {what} expects {w:?}, got {t:?}"), node);
                         return None;
                     }
                 }
@@ -516,7 +540,10 @@ impl Checker {
                 return Side::Failed;
             }
             if !both_bool {
-                self.error(format!("{E03}: `&&` and `||` take two bool operands"), node);
+                self.error(
+                    format!("{E03}: {BINARY}: `&&` and `||` take two bool operands"),
+                    node,
+                );
                 return Side::Failed;
             }
             return Side::Typed(NibType::Bool);
@@ -526,12 +553,15 @@ impl Checker {
             (Side::Typed(a), Side::Typed(b)) => {
                 for t in [&a, &b] {
                     if !in_domain(op, t) {
-                        self.error(format!("{E03}: operator not defined on {t:?}"), node);
+                        self.error(
+                            format!("{E03}: {BINARY}: operator not defined on {t:?}"),
+                            node,
+                        );
                         return Side::Failed;
                     }
                 }
                 if a != b {
-                    self.error(format!("{E02}: operands differ: {a:?} and {b:?}"), node);
+                    self.error(format!("{E02}: {BINARY}: {a:?} vs {b:?}"), node);
                     return Side::Failed;
                 }
                 a
@@ -539,14 +569,20 @@ impl Checker {
             // One literal-only operand takes its sibling's type (N1 rule 1).
             (Side::Typed(t), Side::Lit(l)) | (Side::Lit(l), Side::Typed(t)) => {
                 if !in_domain(op, &t) {
-                    self.error(format!("{E03}: operator not defined on {t:?}"), node);
+                    self.error(
+                        format!("{E03}: {BINARY}: operator not defined on {t:?}"),
+                        node,
+                    );
                     return Side::Failed;
                 }
                 if t == NibType::Bool {
-                    self.error(format!("{E02}: a number compared with a bool"), node);
+                    self.error(
+                        format!("{E02}: {BINARY}: a number compared with a bool"),
+                        node,
+                    );
                     return Side::Failed;
                 }
-                self.type_lit(&l, &t);
+                self.type_lit(&l, &t, BINARY);
                 t
             }
             // Two literal-only operands.  Arithmetic of two of them is itself
@@ -560,8 +596,8 @@ impl Checker {
                     l.ops.push((op, node));
                     return Side::Lit(l);
                 }
-                self.type_lit(&l, &NibType::U8);
-                self.type_lit(&r, &NibType::U8);
+                self.type_lit(&l, &NibType::U8, BINARY);
+                self.type_lit(&r, &NibType::U8, BINARY);
                 NibType::U8
             }
         };
@@ -587,13 +623,20 @@ impl Checker {
         match unary_op(node) {
             Some('!') => {
                 // `!` takes a bool; a number operand is E03 (N5).
-                self.infer_expr(inner, env, Want::Value(NibType::Bool, E03));
+                self.infer_expr(
+                    inner,
+                    env,
+                    Want::Value(NibType::Bool, E03, format!("{BINARY}: `!` operand")),
+                );
                 Side::Typed(NibType::Bool)
             }
             Some('~') => match self.eval_operand(inner, env) {
                 Side::Typed(t) if matches!(t, NibType::U4 | NibType::U8) => Side::Typed(t),
                 Side::Typed(_) => {
-                    self.error(format!("{E03}: `~` needs a u4 or u8 operand"), node);
+                    self.error(
+                        format!("{E03}: {BINARY}: `~` needs a u4 or u8 operand"),
+                        node,
+                    );
                     Side::Failed
                 }
                 other => other,
@@ -632,7 +675,7 @@ impl Checker {
             return match env.get(&name) {
                 Some(t) => Side::Typed(t.clone()),
                 None => {
-                    self.error(format!("{E09}: unknown name `{name}`"), node);
+                    self.error(format!("{E09}: unknown variable `{name}`"), node);
                     Side::Failed
                 }
             };
@@ -681,7 +724,7 @@ impl Checker {
             return Side::Failed;
         };
         if name == "main" {
-            self.error(format!("{E22}: `main` cannot be called"), node);
+            self.error(format!("{E22}: a call to main is not allowed"), node);
             return Side::Failed;
         }
         if args.len() != params.len() {
@@ -699,7 +742,7 @@ impl Checker {
             return Side::Failed;
         }
         for (arg, param) in args.into_iter().zip(params) {
-            self.infer_expr(arg, env, Want::Value(param, E08));
+            self.infer_expr(arg, env, Want::Value(param, E08, "argument".to_string()));
         }
         Side::Typed(ret.unwrap_or(NibType::Void))
     }
@@ -707,25 +750,31 @@ impl Checker {
     /// N1 steps 2-3 for a literal-only subtree: give type `t` to every node
     /// of it, check each operator is defined on `t` (E03) and each literal
     /// token fits `t` (E01).
-    fn type_lit(&mut self, lit: &Lit, t: &NibType) {
+    fn type_lit(&mut self, lit: &Lit, t: &NibType, what: &str) {
         for (op, node) in &lit.ops {
             if !in_domain(*op, t) {
-                self.error(format!("{E03}: operator not defined on {t:?}"), node);
+                self.error(
+                    format!("{E03}: {BINARY}: operator not defined on {t:?}"),
+                    node,
+                );
             }
         }
         for node in &lit.nodes {
-            self.type_lit_tree(node, t);
+            self.type_lit_tree(node, t, what);
         }
     }
 
-    fn type_lit_tree(&mut self, node: &GrammarASTNode, t: &NibType) {
+    fn type_lit_tree(&mut self, node: &GrammarASTNode, t: &NibType, what: &str) {
         self.types.insert(node_key(node), t.clone());
         if is_chain_rule(&node.rule_name) {
             for child in &node.children {
                 if let ASTNodeOrToken::Token(tok) = child {
                     if let Some(op) = op_of(&tok.value, tok.effective_type_name()) {
                         if !in_domain(op, t) {
-                            self.error(format!("{E03}: operator not defined on {t:?}"), node);
+                            self.error(
+                                format!("{E03}: {BINARY}: operator not defined on {t:?}"),
+                                node,
+                            );
                         }
                     }
                 }
@@ -733,26 +782,33 @@ impl Checker {
         }
         for child in &node.children {
             match child {
-                ASTNodeOrToken::Node(inner) => self.type_lit_tree(inner, t),
+                ASTNodeOrToken::Node(inner) => self.type_lit_tree(inner, t, what),
                 ASTNodeOrToken::Token(tok) => {
                     let kind = tok.effective_type_name();
                     if kind == "INT_LIT" || kind == "HEX_LIT" {
                         let value = literal_value(&tok.value);
                         if value > max_of(t) {
                             self.error(
-                                format!("{E01}: literal {} does not fit {t:?}", tok.value),
+                                format!("{E01}: {what}: literal {} does not fit {t:?}", tok.value),
                                 node,
                             );
                         }
                     } else if tok.value == "~" && *t == NibType::Bcd {
-                        self.error(format!("{E03}: `~` is not defined on bcd"), node);
+                        self.error(format!("{E03}: {BINARY}: `~` is not defined on bcd"), node);
                     }
                 }
             }
         }
     }
 
+    /// Record a refusal.  Like the reference checker, only the FIRST refusal of
+    /// a program is kept: everything after it is a consequence of checking on
+    /// past an invalid program (a `let` that was refused still declares its
+    /// variable, so a later use would raise a second, misleading error).
     fn error(&mut self, message: impl Into<String>, node: &GrammarASTNode) {
+        if !self.errors.is_empty() {
+            return;
+        }
         self.errors.push(TypeErrorDiagnostic {
             message: message.into(),
             line: node.start_line.unwrap_or(1),
@@ -882,11 +938,18 @@ const E12: &str = "nib.E12-duplicate-local";
 const E22: &str = "nib.E22-call-main";
 const E23: &str = "nib.E23-void-value";
 
+/// Wording shared by the operand-level refusals (E02 operand pair, E03
+/// operator domain, E01 literal beside a sibling), kept from the checker's
+/// earlier "binary expression type mismatch" diagnostics so tools that
+/// classify a refusal by its text keep recognising it.
+const BINARY: &str = "binary expression type mismatch";
+
 /// What a position expects of an expression.
 #[derive(Debug, Clone)]
 enum Want {
-    /// Exactly this type; a mismatch is refused with this id.
-    Value(NibType, &'static str),
+    /// Exactly this type; a mismatch is refused with this id.  The third field
+    /// names the position in the message ("let `a`", "return value", ...).
+    Value(NibType, &'static str, String),
     /// Any value; a literal-only expression defaults to `u8`.
     Any,
     /// An expression statement: like `Any`, but a void call is allowed.
