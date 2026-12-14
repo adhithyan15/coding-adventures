@@ -3,16 +3,29 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
+
+from test_ci_metadata_consumer_split import step as workflow_step
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import portfolio_checks as pc
 
 UNITTEST = ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p"]
+NN58_CHECK = "nn58-warrant-ci-guard"
+NN58_COMMAND = (*UNITTEST, "test_nn58_warrant_ci_gate.py")
+
+
+def assert_nn58_registration(case: unittest.TestCase, root: Path) -> None:
+    """Pin the exact guard through the production catalogue loader."""
+    checks = {check.name: check for check in pc.load_registry(root)}
+    case.assertIn(NN58_CHECK, checks, "required NN58 wiring guard is unregistered")
+    case.assertEqual(checks[NN58_CHECK].commands, (NN58_COMMAND,))
 
 
 class RegistryTests(unittest.TestCase):
@@ -107,6 +120,104 @@ class RegistryTests(unittest.TestCase):
 
 
 class RealRegistryTests(unittest.TestCase):
+    def test_new_required_guards_import_without_undeclared_yaml(self) -> None:
+        code = """import sys, runpy
+from pathlib import Path
+root = Path.cwd()
+class DenyYaml:
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname == 'yaml' or fullname.startswith('yaml.'):
+            raise ImportError('undeclared yaml dependency denied')
+sys.meta_path.insert(0, DenyYaml())
+sys.path[:0] = [str(root / 'code/scripts'), str(root / 'code/scripts/tests')]
+for name in ['test_nn58_warrant_ci_gate.py', 'test_portfolio_checks.py']:
+    runpy.run_path(str(root / 'code/scripts/tests' / name), run_name='registration_probe')
+print('required guard imports use declared stdlib/repository closure')
+"""
+        result = subprocess.run([sys.executable, "-I", "-c", code], cwd=pc.REPO_ROOT,
+                                capture_output=True, text=True, check=False, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_metadata_failure_suppression_is_rejected_by_actual_oracle(self) -> None:
+        baseline = (pc.REPO_ROOT / ".github/workflows/ci.yml").read_text()
+        anchor = "      - name: Verify repo-wide metadata contracts\n"
+        self.assertEqual(baseline.count(anchor), 1)
+        controls = {
+            "continue-on-error": baseline.replace(anchor, anchor + "        continue-on-error: true\n"),
+            "conditional": baseline.replace(anchor, anchor + "        if: false\n"),
+            "catalogue-or-true": baseline.replace(
+                "          python3 code/scripts/portfolio_checks.py\n",
+                "          python3 code/scripts/portfolio_checks.py || true\n",
+            ),
+        }
+        for name, source in controls.items():
+            with self.subTest(control=name), tempfile.TemporaryDirectory(prefix="nn58-metadata-") as temporary:
+                root = Path(temporary)
+                (root / ".github/workflows").mkdir(parents=True)
+                (root / ".github/workflows/ci.yml").write_text(source)
+                with patch.object(pc, "REPO_ROOT", root), self.assertRaises(AssertionError):
+                    self.test_required_metadata_invokes_the_catalogue_and_independent_guard()
+
+    def test_reciprocal_metadata_activation_rejects_altered_invocations(self) -> None:
+        baseline = (pc.REPO_ROOT / ".github/workflows/ci.yml").read_text()
+        invocation = "          python3 -m unittest discover -s code/scripts/tests -p 'test_ci_metadata_consumer_split.py'\n"
+        self.assertEqual(baseline.count(invocation), 1)
+        controls = {
+            "missing": baseline.replace(invocation, ""),
+            "masked": baseline.replace(invocation, invocation.rstrip() + " || true\n"),
+            "valid redirect": baseline.replace(invocation,
+                invocation.replace("test_ci_metadata_consumer_split.py", "test_nn58_warrant_ci_gate.py")),
+        }
+        for label, source in controls.items():
+            with self.subTest(control=label), tempfile.TemporaryDirectory(prefix="nn58-reciprocal-") as temporary:
+                root = Path(temporary)
+                (root / ".github/workflows").mkdir(parents=True)
+                (root / ".github/workflows/ci.yml").write_text(source)
+                with patch.object(pc, "REPO_ROOT", root), self.assertRaises(AssertionError):
+                    self.test_required_metadata_invokes_the_catalogue_and_independent_guard()
+
+    def test_nn58_guard_has_exact_canonical_registration(self) -> None:
+        assert_nn58_registration(self, pc.REPO_ROOT)
+
+    def test_required_metadata_invokes_the_catalogue_and_independent_guard(self) -> None:
+        ci = (pc.REPO_ROOT / ".github/workflows/ci.yml").read_text()
+        metadata = workflow_step(ci, "Verify repo-wide metadata contracts")
+        header, run = metadata.split("        run: |\n", 1)
+        # This required step has no optional header fields in its reviewed
+        # profile. Even valid YAML suppression/conditions require re-review.
+        self.assertEqual(header.strip(), "- name: Verify repo-wide metadata contracts")
+        commands = [line.strip() for line in run.splitlines()]
+        self.assertEqual(commands.count("python3 code/scripts/portfolio_checks.py"), 1)
+        # The directly invoked pair pins each other's activation. This is
+        # bounded single-invocation assurance, not combined-removal protection.
+        for pattern in ("test_portfolio_checks.py", "test_ci_metadata_consumer_split.py"):
+            invocation = "python3 -m unittest discover -s code/scripts/tests -p '" + pattern + "'"
+            self.assertEqual(commands.count(invocation), 1,
+                             f"required {pattern} needs one plain unsuppressed invocation")
+
+    def test_nn58_registration_removal_and_valid_target_redirect_are_rejected(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="nn58-registration-") as temporary:
+            root = Path(temporary)
+            registry = root / pc.REGISTRY_DIR
+            registry.mkdir(parents=True)
+            tests = root / "code/scripts/tests"
+            tests.mkdir()
+            for name in ("test_nn58_warrant_ci_gate.py", "test_other.py"):
+                (tests / name).write_text("# existing target for catalogue admission\n")
+            (registry / "other.json").write_text(json.dumps({"description": "unrelated valid check", "commands": [[*UNITTEST, "test_other.py"]]}))
+            entry = registry / (NN58_CHECK + ".json")
+            entry.write_text(json.dumps({"description": "NN58 wiring guard", "commands": [list(NN58_COMMAND)]}))
+            assert_nn58_registration(self, root)
+            entry.unlink()
+            with self.assertRaises((AssertionError, pc.RegistryError)):
+                assert_nn58_registration(self, root)
+            entry.write_text(json.dumps({"description": "redirected", "commands": [[*UNITTEST, "test_other.py"]]}))
+            # A valid but wrong target is accepted by the generic loader, then
+            # rejected by this separately required exact-registration oracle.
+            self.assertEqual(len(pc.load_registry(root)), 2)
+            with self.assertRaises(AssertionError):
+                assert_nn58_registration(self, root)
+
     def test_real_registry_is_valid_and_covers_the_moved_checks(self) -> None:
         names = {c.name for c in pc.load_registry()}
         self.assertTrue({"benchmark-content-guard", "privacy-lint"} <= names, names)
