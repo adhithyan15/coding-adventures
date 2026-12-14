@@ -332,7 +332,7 @@ behaviourally identical to the oracles' `HLT` (07d).
   already refuses call graphs deeper than 2 user levels (the `_start` stub
   uses one).
   *(Revision 2026-12-14: that refusal is NOT implemented in the old route; see
-  ING02 section 1.1 and 1.4. The IIR route enforces it, slice S3.)*
+  ING02 section 1.1 and 1.4. The IIR route will enforce it (ING02 slice S3).)*
 - **Flip-flop budget** (state bits):
 
 | State | W=12 | W=8 (TT profile) |

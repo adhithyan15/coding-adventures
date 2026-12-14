@@ -11,7 +11,7 @@ several of these backends will reuse).
 
 ---
 
-## 1. Nib on the other historical backends
+## 1. Scope, matrix and priorities
 
 ### 1.1 What "Nib works on all backends" should mean
 
@@ -122,6 +122,38 @@ then **8086**, then the rest. The Z80 goes in only because it is already close.
 
 Each lane is several PRs (ops, control flow, calls); the table in section 2 gives
 the first of each.
+
+### 1.5 Which IIR mode each target uses
+
+ING02 section 3.2 adds an opt-in `Narrow` mode (u4/u8/bool hints) beside today's
+`Wide` (everything `i64`). **Which mode each target consumes is open** until the
+first slice for it measures what its backend accepts; the proposal is:
+
+| Targets | Proposed mode | Why |
+|---|---|---|
+| RISC-V RV32I (H0) | `Wide`, as today | already works; the reference column |
+| 8008, 8080, Z80, 8051, 6502, 8086 (8-bit and 16-bit) | `Narrow` | `u4` becomes a masked byte and `u8` is native; `i64` cannot be a native width there. Open: the 8086 is 16-bit and may take `Wide` with masks |
+| MIPS, ARM1, ARMv7, SPARC (32-bit) | `Wide` first, `Narrow` if a backend refuses `i64` | 32-bit registers hold `u4`/`u8` directly; `i64` is the open question |
+| m68k, GE-225, IBM 704 | open | 16/32-bit, 20-bit and 36-bit words; decided in H11-H13 |
+
+### 1.6 Sizes, unknowns and non-goals
+
+Sizes (PR lines including tests, rough): H0 400-700; H1 600-900 (new backend ops
+for a const/return-only crate); H2 400-700; H3 300-500; H4-H6 300-600 each;
+H7-H10 500-900 each (delay slots on MIPS and SPARC); H11-H13 400-800 each.
+Each lane is usually several PRs, so these are per first PR.
+
+Unknowns: which ops each backend really lowers (read from headers, not measured,
+section 1.3); whether every simulator can be driven for a register read after
+halt; the exit-code truncation lesson for `u8` results (the harness reads
+registers, section 1.2); the IIR mode per target (section 1.5); whether the
+module-emitter design of ING02 section 4 generalises to the other backends'
+relocation (the GE-225 `call` gap suggests yes).
+
+Non-goals: no new chip; no change to the Ingot-4 work of ING02; no deletion of any
+backend; no claim for a target without a simulator beyond "emit-only"; `mul`/`div`
+helpers (N6) only where a target needs them and only after N0-N5.
+
 
 ---
 

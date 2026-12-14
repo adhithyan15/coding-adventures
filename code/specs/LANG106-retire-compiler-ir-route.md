@@ -202,7 +202,7 @@ For each Route-A wrapper, its programs and tests must pass through
 | `{brainfuck,nib}-wasm-compiler` | `iir-to-wasm` |
 
 The design, acceptance procedure and slice plan for the `nib-compiler` (4004) row are in
-[ING02](ING02-nib-iir-ingot4.md) (issue #21114).
+[ING02](ING02-nib-iir-ingot4.md) (issue #21114). Nib on the other historical backends is in [ING03](ING03-nib-on-historical-backends.md).
 
 **Parity rule:** each wrapper's existing test programs become `lang-aot`
 tests (one test per language and target pair). A program the IIR route
