@@ -1,0 +1,19 @@
+{
+  "schema": "warrant-assurance-profile-v1",
+  "name": "sim-gba-audio-timer",
+  "kind": "transform",
+  "rows": {
+    "326": {
+      "applicability": "excluded",
+      "reason": "no keys: the package takes and generates no cryptographic key material; operands are GBA audio/timer MMIO registers, 32-byte DirectSound FIFOs, Wave RAM, and signed 16-bit stereo PCM sample slices"
+    },
+    "327": {
+      "applicability": "excluded",
+      "reason": "pure simulation transform: package implements deterministic GBA DirectSound FIFO A/B mixing, legacy DMG 4-channel synthesis, cascading hardware timers 0-3, and integer decimation with no cipher, hash, or MAC"
+    },
+    "407": {
+      "applicability": "excluded",
+      "reason": "bounded work per call: step_cycles is bounded at MAX_STEP_CYCLES (1_000_000), DirectSound FIFOs are fixed at 32 bytes, DMG channels are fixed at 4, Wave RAM is fixed at 2x16 bytes, and hardware timers are fixed at 4 channels"
+    }
+  }
+}

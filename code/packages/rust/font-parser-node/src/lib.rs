@@ -284,9 +284,14 @@ unsafe extern "C" fn font_file_constructor(
 // ─────────────────────────────────────────────────────────────────────────────
 
 unsafe fn get_font_ptr(env: napi_env, obj: napi_value) -> Option<&'static fp::FontFile> {
-    let mut p: *mut c_void = ptr::null_mut();
-    let status = napi_unwrap(env, obj, &mut p);
-    if status != NAPI_OK || p.is_null() {
+    let mut p = std::mem::MaybeUninit::<*mut c_void>::uninit();
+    let status = napi_unwrap(env, obj, p.as_mut_ptr());
+    if status != NAPI_OK {
+        throw_error(env, "argument is not a valid FontFile");
+        return None;
+    }
+    let p = p.assume_init();
+    if p.is_null() {
         throw_error(env, "argument is not a valid FontFile");
         return None;
     }
