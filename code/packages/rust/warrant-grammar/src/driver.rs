@@ -1094,6 +1094,8 @@ pub(crate) fn validate_driver_consistency_bounded(
     bindings: &EvidenceBindingFile,
     work_limit: usize,
 ) -> Result<usize, CheckerError> {
+    // The lane gate (VER04w 9.1): the driver check belongs to the evidence lane.
+    crate::parser::refuse_in_lane(file, crate::parser::Lane::RustEvidence)?;
     let driven: Vec<&OpDecl<'_>> = file
         .declarations
         .iter()

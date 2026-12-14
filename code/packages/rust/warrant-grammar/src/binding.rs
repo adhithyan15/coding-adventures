@@ -1414,7 +1414,25 @@ pub fn validate_bindings(
                         });
                     }
                 }
-                _ => {
+                Type::Bool
+                | Type::Int
+                | Type::Nat
+                | Type::U8
+                | Type::U64
+                | Type::U16
+                | Type::U32
+                | Type::I8
+                | Type::I16
+                | Type::I32
+                | Type::I64
+                | Type::Bytes
+                | Type::FixedBytes(_)
+                | Type::FixedBytesParam(_)
+                | Type::List(_)
+                | Type::Option(_)
+                | Type::ErrorVariant(_)
+                | Type::Tuple(_)
+                | Type::Adt(_) => {
                     return Err(CheckerError {
                         code: DiagnosticCode::W0501,
                         kind: CheckerErrorKind::InvalidErrorNormalization(format!(
@@ -1528,6 +1546,13 @@ pub fn validate_realizations(
         kind: CheckerErrorKind::InvalidRealization(msg),
         span,
     };
+    // VER04w 9.2: the realizes binding never admits a hardware model, named by a
+    // realization or not: any hardware module on offer refuses the whole call.
+    if model_modules.iter().any(|m| m.profile == Profile::Hardware) {
+        return Err(CheckerError::unsupported_lane(
+            crate::parser::Lane::RealizesBinding,
+        ));
+    }
     for (i, m) in model_modules.iter().enumerate() {
         if model_modules[..i]
             .iter()

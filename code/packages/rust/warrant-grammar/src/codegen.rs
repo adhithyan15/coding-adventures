@@ -14,8 +14,8 @@ use crate::binding::BindingManifest;
 use crate::checker::{CheckedWarrantModule, V1_FUNCTIONS};
 use crate::fixed::{self, FixedTy};
 use crate::parser::{
-    BinaryOp, Expression, Literal, MatchArm, ModelDecl, Pattern, ProjKey, UnaryOp, Version,
-    WarrantFile, Width,
+    refuse_in_lane, BinaryOp, Expression, Lane, LaneRefusal, Literal, MatchArm, ModelDecl, Pattern,
+    ProjKey, UnaryOp, Version, WarrantFile, Width,
 };
 
 /// Diagnostic codes for codegen phase.
@@ -58,6 +58,9 @@ pub enum DiagnosticCode {
     /// W0502: A WX-F `faults=` list missing an applicable driver fault
     /// (VER04k 3.4 rule 4).
     W0502,
+    /// W0809: a `profile hardware` document reached an entry point that is not the
+    /// hardware lane (VER04w section 9); the text is the sentence of 9.2.
+    W0809,
 }
 
 impl fmt::Display for DiagnosticCode {
@@ -78,6 +81,7 @@ impl fmt::Display for DiagnosticCode {
             Self::W0710 => write!(f, "W0710"),
             Self::W0711 => write!(f, "W0711"),
             Self::W0502 => write!(f, "W0502"),
+            Self::W0809 => write!(f, "W0809"),
         }
     }
 }
@@ -105,6 +109,9 @@ pub enum CodegenErrorKind {
     DriverInconsistency(String),
     /// WX-F (VER04k 3.4 rule 4, 3.5): a driver fault-set problem.
     DriverFaultSet(String),
+    /// W0809 (VER04w 9.2): the document is `profile hardware` and this entry is not
+    /// the hardware lane; carries the lane that refused.
+    UnsupportedLane(Lane),
 }
 
 /// Codegen and compilation error.
@@ -117,7 +124,29 @@ pub struct CodegenError {
 
 impl fmt::Display for CodegenError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // The one diagnostic whose whole text a specification fixes (VER04w 9.2).
+        if let CodegenErrorKind::UnsupportedLane(lane) = &self.kind {
+            return write!(f, "{}", LaneRefusal { lane: *lane });
+        }
         write!(f, "{}: {:?}", self.code, self.kind)
+    }
+}
+
+impl CodegenError {
+    /// The W0809 refusal of `lane` (span `(0, 0)`: the gate reads the header, not a
+    /// token).
+    pub fn unsupported_lane(lane: Lane) -> Self {
+        Self {
+            code: DiagnosticCode::W0809,
+            kind: CodegenErrorKind::UnsupportedLane(lane),
+            span: (0, 0),
+        }
+    }
+}
+
+impl From<LaneRefusal> for CodegenError {
+    fn from(r: LaneRefusal) -> Self {
+        Self::unsupported_lane(r.lane)
     }
 }
 
@@ -221,7 +250,13 @@ fn dsize(v: &EvalValue) -> u128 {
         EvalValue::Option(Some(x)) | EvalValue::Result(Ok(x)) => {
             NODE_BYTES.saturating_add(dsize(x))
         }
-        _ => 0,
+        EvalValue::Bool(_)
+        | EvalValue::Int(_)
+        | EvalValue::Nat(_)
+        | EvalValue::U8(_)
+        | EvalValue::U64(_)
+        | EvalValue::Fixed(..)
+        | EvalValue::Option(_) => 0,
     }
 }
 
@@ -333,7 +368,13 @@ fn read_copy_footprint(
         | EvalValue::Option(_)
         | EvalValue::Result(_)
         | EvalValue::Con { record: true, .. } => 1,
-        _ => 0,
+        EvalValue::Bool(_)
+        | EvalValue::Int(_)
+        | EvalValue::Nat(_)
+        | EvalValue::U8(_)
+        | EvalValue::U64(_)
+        | EvalValue::Fixed(..)
+        | EvalValue::Bytes(_) => 0,
     };
     let child_depth = container_depth + depth_increment;
     if child_depth > TFV_MAX_DEPTH {
@@ -666,10 +707,32 @@ pub struct Evaluator<'a> {
     ctors: HashMap<&'a str, (&'a str, usize, bool)>,
     /// WX-A: type name -> per constructor (name, field names).
     adts: HashMap<&'a str, Vec<(&'a str, Vec<&'a str>)>>,
+    /// Set at construction for a `profile hardware` document built by the ordinary
+    /// [`Evaluator::new`]: every fallible call returns W0809 before doing any work
+    /// (VER04w 9.1).  `None` for every other document and for `new_hardware`.
+    refusal: Option<Lane>,
+    /// The document is `profile hardware`, whichever entry built the evaluator
+    /// (including `new_hardware`).  Nothing in the profile contributes evidence
+    /// (VER04w 10), so [`extract_example_case`] refuses when this is set.
+    hardware: bool,
 }
 
 impl<'a> Evaluator<'a> {
+    /// The ordinary evaluator.  Infallible, as before; a `profile hardware` document
+    /// is recorded as refused (lane `rust-eval`) and [`Evaluator::eval`] returns W0809
+    /// for it.
     pub fn new(file: &'a WarrantFile<'a>, limits: CodegenLimits) -> Self {
+        let refusal = refuse_in_lane(file, Lane::RustEval).err().map(|r| r.lane);
+        Self::build(file, limits, refusal)
+    }
+
+    /// The hardware lane's evaluator: accepts a `profile hardware` document
+    /// (VER04w 9.1).  Callers: `warrant-bitblast` and the hardware tests.
+    pub fn new_hardware(file: &'a WarrantFile<'a>, limits: CodegenLimits) -> Self {
+        Self::build(file, limits, None)
+    }
+
+    fn build(file: &'a WarrantFile<'a>, limits: CodegenLimits, refusal: Option<Lane>) -> Self {
         let mut models = HashMap::new();
         let mut ctors = HashMap::new();
         let mut adts = HashMap::new();
@@ -706,6 +769,8 @@ impl<'a> Evaluator<'a> {
             v1: file.version == Version::V1,
             ctors,
             adts,
+            refusal,
+            hardware: file.profile == crate::parser::Profile::Hardware,
         }
     }
 
@@ -933,6 +998,10 @@ impl<'a> Evaluator<'a> {
         expr: &Expression<'a>,
         env: &HashMap<&'a str, EvalValue>,
     ) -> Result<EvalValue, CodegenError> {
+        // The lane gate: first, before any work is charged (VER04w 9.1).
+        if let Some(lane) = self.refusal {
+            return Err(CodegenError::unsupported_lane(lane));
+        }
         if self.depth == 0 {
             self.read_copy = 0;
         }
@@ -1056,7 +1125,17 @@ impl<'a> Evaluator<'a> {
                 match op {
                     UnaryOp::Not => match v {
                         EvalValue::Bool(b) => Ok(EvalValue::Bool(!b)),
-                        _ => Err(CodegenError {
+                        EvalValue::Int(_)
+                        | EvalValue::Nat(_)
+                        | EvalValue::U8(_)
+                        | EvalValue::U64(_)
+                        | EvalValue::Fixed(..)
+                        | EvalValue::Bytes(_)
+                        | EvalValue::List(_)
+                        | EvalValue::Option(_)
+                        | EvalValue::Result(_)
+                        | EvalValue::Tuple(_)
+                        | EvalValue::Con { .. } => Err(CodegenError {
                             code: DiagnosticCode::W0702,
                             kind: CodegenErrorKind::EvaluationError("not expects Bool".into()),
                             span: *span,
@@ -1087,7 +1166,16 @@ impl<'a> Evaluator<'a> {
                             })?;
                             Ok(EvalValue::Int(neg))
                         }
-                        _ => Err(CodegenError {
+                        EvalValue::Bool(_)
+                        | EvalValue::U8(_)
+                        | EvalValue::U64(_)
+                        | EvalValue::Fixed(..)
+                        | EvalValue::Bytes(_)
+                        | EvalValue::List(_)
+                        | EvalValue::Option(_)
+                        | EvalValue::Result(_)
+                        | EvalValue::Tuple(_)
+                        | EvalValue::Con { .. } => Err(CodegenError {
                             code: DiagnosticCode::W0702,
                             kind: CodegenErrorKind::EvaluationError(
                                 "neg expects Int or Nat".into(),
@@ -1149,7 +1237,17 @@ impl<'a> Evaluator<'a> {
                 match c {
                     EvalValue::Bool(true) => self.eval(then_branch, env),
                     EvalValue::Bool(false) => self.eval(else_branch, env),
-                    _ => Err(CodegenError {
+                    EvalValue::Int(_)
+                    | EvalValue::Nat(_)
+                    | EvalValue::U8(_)
+                    | EvalValue::U64(_)
+                    | EvalValue::Fixed(..)
+                    | EvalValue::Bytes(_)
+                    | EvalValue::List(_)
+                    | EvalValue::Option(_)
+                    | EvalValue::Result(_)
+                    | EvalValue::Tuple(_)
+                    | EvalValue::Con { .. } => Err(CodegenError {
                         code: DiagnosticCode::W0702,
                         kind: CodegenErrorKind::EvaluationError("Condition must be Bool".into()),
                         span: *span,
@@ -1328,7 +1426,16 @@ impl<'a> Evaluator<'a> {
                 match &evaled_args[0] {
                     EvalValue::Bytes(b) => Ok(EvalValue::Nat(b.len() as u64)),
                     EvalValue::List(l) => Ok(EvalValue::Nat(l.len() as u64)),
-                    _ => Err(CodegenError {
+                    EvalValue::Bool(_)
+                    | EvalValue::Int(_)
+                    | EvalValue::Nat(_)
+                    | EvalValue::U8(_)
+                    | EvalValue::U64(_)
+                    | EvalValue::Fixed(..)
+                    | EvalValue::Option(_)
+                    | EvalValue::Result(_)
+                    | EvalValue::Tuple(_)
+                    | EvalValue::Con { .. } => Err(CodegenError {
                         code: DiagnosticCode::W0702,
                         kind: CodegenErrorKind::EvaluationError("len expects Bytes or List".into()),
                         span,
@@ -1365,7 +1472,16 @@ impl<'a> Evaluator<'a> {
                             Ok(EvalValue::Option(None))
                         }
                     }
-                    _ => Err(CodegenError {
+                    EvalValue::Bool(_)
+                    | EvalValue::Int(_)
+                    | EvalValue::Nat(_)
+                    | EvalValue::U8(_)
+                    | EvalValue::U64(_)
+                    | EvalValue::Fixed(..)
+                    | EvalValue::Option(_)
+                    | EvalValue::Result(_)
+                    | EvalValue::Tuple(_)
+                    | EvalValue::Con { .. } => Err(CodegenError {
                         code: DiagnosticCode::W0702,
                         kind: CodegenErrorKind::EvaluationError("at expects Bytes or List".into()),
                         span,
@@ -1461,7 +1577,17 @@ impl<'a> Evaluator<'a> {
                             Ok(EvalValue::Option(None))
                         }
                     }
-                    _ => Err(CodegenError {
+                    EvalValue::Bool(_)
+                    | EvalValue::Int(_)
+                    | EvalValue::Nat(_)
+                    | EvalValue::U8(_)
+                    | EvalValue::U64(_)
+                    | EvalValue::Fixed(..)
+                    | EvalValue::List(_)
+                    | EvalValue::Option(_)
+                    | EvalValue::Result(_)
+                    | EvalValue::Tuple(_)
+                    | EvalValue::Con { .. } => Err(CodegenError {
                         code: DiagnosticCode::W0702,
                         kind: CodegenErrorKind::EvaluationError("fixed expects Bytes".into()),
                         span,
@@ -1532,7 +1658,18 @@ impl<'a> Evaluator<'a> {
                 }
                 match evaled_args.remove(0) {
                     EvalValue::Result(Err((t, v))) => Ok(EvalValue::Result(Err((t, v)))),
-                    _ => Err(CodegenError {
+                    EvalValue::Bool(_)
+                    | EvalValue::Int(_)
+                    | EvalValue::Nat(_)
+                    | EvalValue::U8(_)
+                    | EvalValue::U64(_)
+                    | EvalValue::Fixed(..)
+                    | EvalValue::Bytes(_)
+                    | EvalValue::List(_)
+                    | EvalValue::Option(_)
+                    | EvalValue::Result(_)
+                    | EvalValue::Tuple(_)
+                    | EvalValue::Con { .. } => Err(CodegenError {
                         code: DiagnosticCode::W0702,
                         kind: CodegenErrorKind::EvaluationError(
                             "Err expects nominal error constructor".into(),
@@ -2081,7 +2218,17 @@ impl<'a> Evaluator<'a> {
                 xs.iter()
                     .map(|x| match x {
                         EvalValue::U8(v) => Ok(*v),
-                        _ => Err(bad("U8 element expected")),
+                        EvalValue::Bool(_)
+                        | EvalValue::Int(_)
+                        | EvalValue::Nat(_)
+                        | EvalValue::U64(_)
+                        | EvalValue::Fixed(..)
+                        | EvalValue::Bytes(_)
+                        | EvalValue::List(_)
+                        | EvalValue::Option(_)
+                        | EvalValue::Result(_)
+                        | EvalValue::Tuple(_)
+                        | EvalValue::Con { .. } => Err(bad("U8 element expected")),
                     })
                     .collect::<Result<Vec<u8>, _>>()
                     .map(EvalValue::Bytes)
@@ -2185,7 +2332,18 @@ impl<'a> Evaluator<'a> {
                             }
                             true
                         }
-                        _ => false,
+                        EvalValue::Bool(_)
+                        | EvalValue::Int(_)
+                        | EvalValue::Nat(_)
+                        | EvalValue::U8(_)
+                        | EvalValue::U64(_)
+                        | EvalValue::Fixed(..)
+                        | EvalValue::Bytes(_)
+                        | EvalValue::List(_)
+                        | EvalValue::Option(_)
+                        | EvalValue::Result(_)
+                        | EvalValue::Tuple(_)
+                        | EvalValue::Con { .. } => false,
                     }
                 } else {
                     let copied = self.copy_value(v, span)?;
@@ -2267,11 +2425,19 @@ pub struct ExampleCase {
 }
 
 /// Compiles an `ExampleDecl` AST node into an `ExampleCase`.
+///
+/// A hardware-profile evaluator (either entry) is refused with W0809, lane `rust-l0`:
+/// an `ExampleCase` is the input of the L0 and evidence generators, and nothing in
+/// the hardware profile contributes evidence (VER04w 10).  An `ExampleCase` carries
+/// no profile of its own, so this is where the guarantee is enforced.
 pub fn extract_example_case<'a>(
     name: &'a str,
     body: &'a Expression<'a>,
     evaluator: &mut Evaluator<'a>,
 ) -> Result<ExampleCase, CodegenError> {
+    if evaluator.hardware {
+        return Err(CodegenError::unsupported_lane(Lane::RustL0));
+    }
     let span = expr_span(body);
     let (left, right) = match body {
         Expression::Binary {
@@ -2478,6 +2644,7 @@ fn find_applied_operations_with_lists<'a>(
 pub fn classify_claims<'a>(
     file: &'a WarrantFile<'a>,
 ) -> Result<Vec<ClassifiedClaim<'a>>, CodegenError> {
+    refuse_in_lane(file, Lane::RustEvidence)?;
     let op_names: HashSet<&str> = file
         .declarations
         .iter()
@@ -2594,6 +2761,7 @@ pub fn classify_claims<'a>(
 pub fn extract_claim_cases<'a>(
     file: &'a WarrantFile<'a>,
 ) -> Result<Vec<ClaimCase<'a>>, CodegenError> {
+    refuse_in_lane(file, Lane::RustEvidence)?;
     classify_claims(file)?
         .into_iter()
         .map(|claim| {
@@ -3135,7 +3303,17 @@ pub fn compile_example_to_tfv(
                     fields.push(("byte_writes".to_string(), "I0".to_string()));
                     fields.push(("u64_bits".to_string(), "I0".to_string()));
                 }
-                _ => {
+                EvalValue::Bool(_)
+                | EvalValue::Int(_)
+                | EvalValue::Nat(_)
+                | EvalValue::U8(_)
+                | EvalValue::U64(_)
+                | EvalValue::Fixed(..)
+                | EvalValue::Bytes(_)
+                | EvalValue::List(_)
+                | EvalValue::Option(_)
+                | EvalValue::Tuple(_)
+                | EvalValue::Con { .. } => {
                     return Err(CodegenError {
                         code: DiagnosticCode::W0702,
                         kind: CodegenErrorKind::EvaluationError(
@@ -3206,6 +3384,7 @@ pub fn compile_warrant_to_tfv(
     file: &WarrantFile<'_>,
     limits: CodegenLimits,
 ) -> Result<String, CodegenError> {
+    refuse_in_lane(file, Lane::RustL0)?;
     let mut evaluator = Evaluator::new(file, limits);
     let mut lines = vec!["tfv 1".to_string()];
 
@@ -3237,6 +3416,7 @@ pub fn compile_rust_l0_harness(
     manifest: &BindingManifest,
     options: &RustL0Options,
 ) -> Result<String, CodegenError> {
+    refuse_in_lane(file, Lane::RustL0)?;
     let mut evaluator = Evaluator::new(file, CodegenLimits::default());
     let mut example_cases = Vec::new();
 
@@ -3585,7 +3765,17 @@ fn generate_case_body(case: &ExampleCase, eq_u64_export: &str) -> Result<String,
                         err_variant
                     ));
                 }
-                _ => {}
+                EvalValue::Bool(_)
+                | EvalValue::Int(_)
+                | EvalValue::Nat(_)
+                | EvalValue::U8(_)
+                | EvalValue::U64(_)
+                | EvalValue::Fixed(..)
+                | EvalValue::Bytes(_)
+                | EvalValue::List(_)
+                | EvalValue::Option(_)
+                | EvalValue::Tuple(_)
+                | EvalValue::Con { .. } => {}
             }
         }
         "eq_u64" => {
@@ -3736,6 +3926,8 @@ mod read_copy_guard_tests {
             v1: false,
             ctors: HashMap::new(),
             adts: HashMap::new(),
+            refusal: None,
+            hardware: false,
         };
         let span = (0, 0);
         let binder_ref = || Expression::Reference {
