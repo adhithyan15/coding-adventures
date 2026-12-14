@@ -67,3 +67,11 @@ catch-all, and seven refusal rows that an incidental defect could refuse were
 rewritten; `gen` treats losing evidence (`pass` to `pass-8bit`) as a regression;
 `NIB_CONFORMANCE_REQUIRE_TOOLS` validates names and BUILD requires
 jvm, clr and beam as well as native and the in-process columns.
+
+Refusal rows are now judged by the NIB00 id when the frontend's message carries
+one: the first `nib.EDD-slug` token (backtick-quoted spans ignored, hand-rolled
+scan, no new dependency) must equal the row's expected id exactly, and a wrong
+id is `refused-wrong-reason` even if the wording matches. Messages without an
+id (parser errors, older frontends) keep the wording classifier. Unit tests in
+`ledger.rs` cover exact, wrong, quoted, first-of-two, truncated, over-long and
+fallback cases.

@@ -79,8 +79,17 @@ executed as compiled code**; none is `interpreted`, some is `partial-jit`. Never
 and granted `pass` to runs where nothing compiled had executed.)
 
 **Refusal rows.** For a program NIB00 refuses, the frontend must refuse cleanly,
-no panic, no acceptance, and **for the rule under test**: `refused-ok` requires
-the kind of the frontend's message to be one the row's catalogue id allows. Each
+no panic, no acceptance, and **for the rule under test**. Two ways to judge it.
+(1) *By id.* If the message carries a NIB00 id token (`nib.E24-nonconst-init`:
+`nib.E`, two digits, `-`, then `[a-z0-9-]+`, ending at the first other
+character; backtick-quoted spans are ignored so a program's own text cannot
+inject one), the **first** id decides: `refused-ok` iff it equals the row's
+expected id exactly, else `refused-wrong-reason` ("refused as `<id>`"). The id
+is the frontend's own statement of the rule it applied, so it is stronger
+evidence than wording, and a wrong id fails even if the wording would have
+matched. (2) *By wording*, only when the message has no id (parser errors, or a
+frontend that predates the ids): `refused-ok` requires the kind of the message
+to be one the row's catalogue id allows. Each
 id has its own explicit list (`allowed_kinds` in `ledger.rs`, no catch-all): E08
 needs a call/argument diagnostic, E03 a binary-expression one, E10 an unknown
 function, and `Unsupported` is never enough. For a rule the frontend does not
@@ -89,8 +98,7 @@ frontend adds the check with other wording, extend the list. Each row must be
 refusable only for its own rule: a row is rewritten, not left, if another
 (incidental) defect can refuse it (`let y: u4 = f(x)` is refused by the `let`
 mismatch whatever `f` takes). A refusal for another reason is `refused-wrong-reason`,
-which proves nothing about the rule. Matching the exact nib id is not required
-(#21481, #21486 will add the ids). Rows must not use `true`/`false` incidentally
+which proves nothing about the rule. Rows must not use `true`/`false` incidentally
 (#21479), so each tests only its own rule. One cell per row, in `frontend`.
 
 ## The ratchet

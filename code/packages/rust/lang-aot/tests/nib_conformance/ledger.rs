@@ -467,16 +467,75 @@ fn allowed_kinds(id: &str) -> &'static [&'static str] {
     }
 }
 
+/// The first NIB00 rule id (`nib.E24-nonconst-init`) in `message`, if any.
+///
+/// Backtick-quoted spans are emptied first ([`strip_quoted`]), so a program's
+/// own text (an identifier called `nib.E24-nonconst-init`) cannot make a wrong
+/// refusal look right.  A token is `nib.E`, two digits, `-`, then one or more
+/// of `[a-z0-9-]`, ending at the first other character (so
+/// `nib.E24-nonconst-init-extra` is one token, and a truncated `nib.E2` is
+/// none).  Hand-rolled on purpose: no regex dependency.
+fn refusal_id(message: &str) -> Option<String> {
+    let m = strip_quoted(message);
+    let mut from = 0;
+    while let Some(at) = m[from..].find("nib.E") {
+        let start = from + at;
+        let b = m.as_bytes();
+        let rest = start + 5;
+        let id_char = |c: u8| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-';
+        if b.len() > rest + 2
+            && b[rest].is_ascii_digit()
+            && b[rest + 1].is_ascii_digit()
+            && b[rest + 2] == b'-'
+        {
+            let mut end = rest + 3;
+            while end < b.len() && id_char(b[end]) {
+                end += 1;
+            }
+            if end > rest + 3 {
+                return Some(m[start..end].to_string());
+            }
+        }
+        from = start + 1;
+    }
+    None
+}
+
+/// Judge one refusal message against the row's expected id.
+///
+/// Returns `None` when the refusal is for the rule under test, otherwise the
+/// text for the `refused as ...` detail.
+///
+/// **An id in the message wins over wording.**  The id is the frontend's own
+/// statement of which rule it applied, so an exact match is stronger evidence
+/// than inferring the rule from prose, and a *different* id fails even when the
+/// wording would have matched the expected kind.  The first id is the one that
+/// counts.  The wording classifier ([`refusal_kind`]) is kept only as the
+/// fallback for frontends or messages without ids (parser errors, say).
+fn judge_refusal(message: &str, expected_id: &str) -> Option<String> {
+    if let Some(found) = refusal_id(message) {
+        return if found == expected_id {
+            None
+        } else {
+            Some(found)
+        };
+    }
+    let kind = refusal_kind(message);
+    if allowed_kinds(expected_id).contains(&kind) {
+        None
+    } else {
+        Some(kind.to_string())
+    }
+}
+
 /// Evaluate one refusal row.  The frontend is the same for every backend, so a
 /// refusal row has one cell, in the `frontend` column.
 pub fn eval_refusal(e: &Entry) -> Cell {
     match runners::frontend_limited(&e.src) {
         Err(runners::FrontendFailure::Refused(m)) => {
-            let kind = refusal_kind(&m);
-            if allowed_kinds(e.expect_refusal.as_deref().unwrap_or("")).contains(&kind) {
-                Cell { class: Class::RefusedOk, detail: String::new(), issues: vec![], diagnostic: m }
-            } else {
-                failing_with(Class::RefusedWrongReason, format!("refused as {kind}"), m)
+            match judge_refusal(&m, e.expect_refusal.as_deref().unwrap_or("")) {
+                None => Cell { class: Class::RefusedOk, detail: String::new(), issues: vec![], diagnostic: m },
+                Some(found) => failing_with(Class::RefusedWrongReason, format!("refused as {found}"), m),
             }
         }
         Err(runners::FrontendFailure::Panicked(m)) => {
@@ -777,5 +836,82 @@ mod tests {
         assert_eq!(refusal_kind(m), "unknown-variable");
         assert_eq!(refusal_kind("Type([\"binary expression type mismatch: U8 vs U4\"])"), "binary-mismatch");
         assert_eq!(strip_quoted("a `b c` d `e`"), "a `` d ``");
+    }
+
+    const E24: &str = "nib.E24-nonconst-init";
+    const E24_WORDING: &str = "a const-expression is required here";
+
+    #[test]
+    fn exact_id_is_ok() {
+        let m = format!(
+            "TypeCheck([\"{E24}: a call cannot appear in a const or static initialiser\"])"
+        );
+        assert_eq!(judge_refusal(&m, E24), None);
+    }
+
+    #[test]
+    fn a_different_id_fails_even_when_the_wording_matches() {
+        assert_eq!(refusal_kind(E24_WORDING), "const-expr");
+        let m = format!("nib.E07-call-arity: {E24_WORDING}");
+        assert_eq!(
+            judge_refusal(&m, E24),
+            Some("nib.E07-call-arity".to_string())
+        );
+    }
+
+    #[test]
+    fn an_id_inside_backticks_is_ignored() {
+        let m = format!("unknown variable `{E24}`");
+        assert_eq!(refusal_id(&m), None);
+        // And so the wording classifier decides: not a const-expr refusal.
+        assert!(judge_refusal(&m, E24).is_some());
+        // A quoted right id cannot rescue a wrong real one.
+        let m = format!("nib.E07-call-arity: bad `{E24}`");
+        assert_eq!(
+            judge_refusal(&m, E24),
+            Some("nib.E07-call-arity".to_string())
+        );
+    }
+
+    #[test]
+    fn the_first_of_two_ids_wins() {
+        let m = format!("{E24}: x (also nib.E07-call-arity)");
+        assert_eq!(judge_refusal(&m, E24), None);
+        let m = format!("nib.E07-call-arity: x (also {E24})");
+        assert_eq!(
+            judge_refusal(&m, E24),
+            Some("nib.E07-call-arity".to_string())
+        );
+    }
+
+    #[test]
+    fn a_truncated_prefix_is_not_an_id() {
+        assert_eq!(refusal_id("nib.E2"), None);
+        assert_eq!(refusal_id("nib.E24"), None);
+        assert_eq!(refusal_id("nib.E24-"), None);
+        assert_eq!(refusal_id("nib.E2x-foo"), None);
+        // A later valid id is still found after a bogus prefix.
+        assert_eq!(
+            refusal_id("nib.E2 then nib.E24-nonconst-init"),
+            Some(E24.to_string())
+        );
+    }
+
+    #[test]
+    fn the_token_runs_to_the_first_non_matching_char() {
+        let m = format!("{E24}-extra: x");
+        assert_eq!(refusal_id(&m), Some(format!("{E24}-extra")));
+        assert_eq!(judge_refusal(&m, E24), Some(format!("{E24}-extra")));
+        // Punctuation ends the token.
+        assert_eq!(refusal_id(&format!("({E24}).")), Some(E24.to_string()));
+    }
+
+    #[test]
+    fn no_id_falls_back_to_the_wording_classifier() {
+        assert_eq!(judge_refusal(E24_WORDING, E24), None);
+        assert_eq!(
+            judge_refusal("binary expression type mismatch: U8 vs U4", E24),
+            Some("binary-mismatch".to_string())
+        );
     }
 }
