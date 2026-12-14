@@ -686,6 +686,19 @@ class InstalledPlanPreflightTests(unittest.TestCase):
 
 
 class InstalledRuntimeProbeRegressionTests(unittest.TestCase):
+    def test_clean_probe_does_not_signal_an_unowned_or_empty_process_group(self):
+        with tempfile.TemporaryDirectory(prefix="nn59-probe-clean-group-") as directory:
+            executable = Path(directory) / "quiet-python"
+            runtime = {"abi": "cpython-313", "name": "cpython", "platform": "linux",
+                       "purelib": "/tmp/site-packages", "version": "3.13.17"}
+            executable.write_text(
+                "#!/bin/sh\nprintf '%s\\n' " + shlex.quote(json.dumps(runtime)) + "\n"
+            )
+            executable.chmod(0o755)
+            with patch("test_producer_output_binding.os.killpg") as kill_group:
+                _probe_selected_interpreter(executable, ROOT)
+            kill_group.assert_not_called()
+
     @unittest.skipUnless(sys.platform == "linux", "installed profile pin is Linux")
     def test_timed_out_probe_terminates_same_group_descendant(self):
         with tempfile.TemporaryDirectory(prefix="nn59-probe-timeout-") as directory:
