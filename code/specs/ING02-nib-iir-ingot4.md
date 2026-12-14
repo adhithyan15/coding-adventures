@@ -2,9 +2,12 @@
 
 **Status:** Proposed. Spec only; no implementation code. Written 2026-12-14
 against `origin/main` at `a89a2c28fed`.
-**Owner decision pending:** section 6 (statics on Ingot-4). The recommendation
-there is the default and is what the slices in section 10 assume until the owner
-answers.
+**Decisions of record:** section 11.2 (owner, 2026-12-14): statics in registers on
+Ingot-4, 256-byte default ROM, `bcd` arithmetic refused on Ingot-4, Nib's
+`--emit=intel4004` moves to the module path. Revised 2026-12-14 after review
+(revision history in the commit message of the revision).
+**Companion spec:** `ING03-nib-on-historical-backends.md` (the other backends;
+split out of this file so it can be reviewed separately).
 **Closes the design for:** issue #21114 (Route-B `intel4004` cannot compile the
 Ingot-4 golden Nib corpus); LANG106 Phase 2 row "`nib-compiler` (4004) ->
 `lang-aot --emit=intel4004`" and the Phase 3 deletion that waits on it.
@@ -32,19 +35,21 @@ them. This spec closes that gap in five moves, each independently testable:
 (1) an **opt-in narrow-width frontend mode** that keeps Nib's `u4`/`u8`/`bool`
 widths in the IIR for 4-bit targets and leaves the default output, and every
 wide backend, byte-for-byte unchanged (section 3); (2) **`ingot-legalize`**, a
-pure IIR checker/normaliser that proves a module fits a narrow target or refuses
-it with a named diagnostic (section 3.4); (3) a **module-level emitter in
+pure IIR checker that tests a module against the target's *static* limits (widths,
+operations, labels, call graph, statics budget) and refuses with a named
+diagnostic (section 3.3); register pressure and ROM size are decided later, by the
+backend (section 4); (3) a **module-level emitter in
 `intel4004-backend`** (labels, branches, calls, comparisons, `u8` register pairs,
 a real register allocator, `HLT` termination) (section 4); (4) an
 **`ingot4-backend` profile gate** that decodes the finished image and refuses any
 byte outside PF46's 21 opcodes (section 5); and (5) an **acceptance procedure**
 that compiles the whole golden corpus through the IIR route and checks it
 three ways on the two 4004 simulators and the Ingot-4 netlist, after which the
-old compiler-IR route for Nib is deleted (section 7). A second part (section 9)
-says what "Nib works on all backends" should mean for the other historical
-machines. The statics question (the IIR route lowers statics to 4004 RAM, which
-Ingot-4 does not have) is an owner decision (section 6); the recommendation is to
-keep statics in registers on Ingot-4 and refuse programs that do not fit.
+old compiler-IR route for Nib is deleted (section 7). The other
+historical machines ("Nib works on all backends") are specified in ING03. The
+statics question (the IIR route lowers statics to 4004 RAM, which Ingot-4 does not
+have) is decided (section 6, decision of 2026-12-14): statics live in registers
+on Ingot-4 and a program that does not fit is refused; RAM stays on the full 4004.
 
 ```
  TODAY (Route B, 4004)                      THIS SPEC (Ingot-4 and 4004)
@@ -90,10 +95,10 @@ marked as such.
 | Immediates outside `[-8, 15]` are `ImmediateOutOfRange`; there is no `FIM` path for `u8`. | `intel4004-backend/src/lib.rs:389-411` |
 | Register allocation is "ACC-first": the accumulator owns the newest value and is evicted into the next free register with `XCH`; `r0/r1` are reserved only if the function touches globals. There is no liveness, no reuse, no pair allocation. | `intel4004-backend/src/lib.rs:114-146, 358-385` |
 | Every `ret` emits `JUN 0x000` (`HALT_LOOP`). Address 0 is the start of the image, so this restarts the program; it is not a halt. Real silicon has no `HLT`; the repository's `HLT` (`0x01`) is a simulator convention that Ingot-4 implements (PF46 row 14). | `intel4004-encoder/src/lib.rs:114`; `PF46-ingot-4-cpu.md:255, 175` |
-| The encoder has only 12 encode functions: `LDM LD XCH ADD CLC JUN FIM SRC WRM RDM WR/RD-status DCL`. `SUB IAC CMA CMC TCC JCN JMS BBL HLT CLB RAL RAR NOP TCS` have none. | `intel4004-encoder/src/lib.rs:143-225` |
-| The driver compiles each function independently, concatenates the bytes (no addresses, no `_start`), and passes an **empty parameter list** in every `FunctionContext`. | `lang-aot/src/lib.rs:2849-2915` (empty params at 2893-2903) |
-| An end-to-end test already runs a Nib `static digit: bcd = 9` through the RAM lowering and reads `RAM[0][0][0] = 9` on `intel4004-simulator`. This test must keep passing. | `lang-aot/tests/end_to_end_smoke.rs:1512-1545` |
-| The Twig program `5` must keep producing `D5 40 00`, and Twig and McCarthy `7` must stay byte-identical across six historical backends. | `lang-aot/tests/end_to_end_smoke.rs:1479-1510`; `lang-aot/tests/historical_round_trip.rs:107-170` |
+| The encoder has only 13 encode functions: `LDM LD XCH ADD CLC JUN FIM SRC WRM RDM WR-status RD-status DCL`. `SUB IAC CMA CMC TCC JCN JMS BBL HLT CLB RAL RAR NOP TCS` have none. | `intel4004-encoder/src/lib.rs:143-225` |
+| The driver compiles each function independently, concatenates the bytes (no addresses, no `_start`), and passes an **empty parameter list** in every `FunctionContext`. Execution therefore begins at the first function emitted, which is not necessarily `main`. | `lang-aot/src/lib.rs:2849-2915` (empty params at 2893-2903) |
+| An end-to-end test runs a Nib `static digit: bcd = 9` through the RAM lowering and reads `RAM[0][0][0] = 9` on `intel4004-simulator`; it splices the simulator's `HLT` over the final `JUN 0x000` (`end_to_end_smoke.rs:1524-1540`). **It is rewritten, not preserved** (decision Q5): once Nib's `--emit=intel4004` uses the module path the image has a different layout and ends in a self-loop or `HLT`, not `JUN 0x000`. The rewritten test keeps its observable (ACC = 9 and `RAM[0][0][0] = 9`) and drops the byte splice; slice S11a does it. | `lang-aot/tests/end_to_end_smoke.rs:1512-1545` |
+| The Twig program `5` must keep producing `D5 40 00`, and Twig and McCarthy `7` must stay byte-identical across six historical backends. These two **do** stay byte-for-byte: the legacy per-function driver remains for every language except Nib. | `lang-aot/tests/end_to_end_smoke.rs:1479-1510`; `lang-aot/tests/historical_round_trip.rs:107-170` |
 
 `intel4004-backend.md` (v0.3.0, Proposed) lists the same op set and states
 "No arithmetic, comparison, or branch ops" and "No cross-function `call` support"
@@ -128,6 +133,8 @@ is the reference the goldens were measured on, so its real behaviour matters:
 | `static X: u4 = 3; fn main() { let a: u4 = X; }` | `nib-ir-compiler: cannot resolve name 'X' (static / const reads are not implemented)` | **The old route never supported statics.** PF46 section 3.2 ("Nib `static` variables currently fall back to registers") and section 7.1 ("Nib variables live in R0..R15") are stale. There is no register-statics behaviour to be compatible with. |
 | `... let c: u4 = a +? 1;` | `unsupported operator '+?'` | Old route refuses `+?`, `|`, `^`, `~`, `*`, shifts, `while`, `!`, `||` (`nib-ir-compiler/src/lib.rs:20-31, 520-545`). |
 | `a() -> b() -> c()` chain under `main` (3 call edges) | Compiles without complaint. | The 3-deep return stack silently wraps on all three machines (PF46 section 5; the oracles agree on the wrong answer), so **lock-step cannot catch a too-deep call graph**. Only a compile-time check can. |
+| A call whose arguments are locals in swapped positions, `f(b, a)` with `a` in `R2` and `b` in `R3` | Arguments are emitted one at a time into `R2 + index` (`nib-ir-compiler/src/lib.rs:708-730`), so the first move overwrites `a` before the second move reads it: both parameters become `b`. | The argument moves are a **parallel move** problem; the IIR route must solve it (section 4.2). Reported by review and read in the code; not run by me. |
+| `static X: u4 = 3;` declaration | The declaration itself is silently skipped: `function_nodes` visits only function declarations (`nib-ir-compiler/src/lib.rs:759-773`); only a *use* is an error. A program that declares and never reads a static compiles. | Not a refusal but a silent drop, the class of defect principle 1 forbids. Read in the code; not run by me. |
 | Each function ends `BBL 0; BBL 0` (the `ret` statement plus the epilogue `Ret`) | Dead second `BBL`. | Cosmetic; the IIR route will not reproduce it. |
 
 Register conventions of the old route, because the IIR route must be able to
@@ -212,11 +219,41 @@ with these differences. "Width" means one of `bool`, `u4`, `u8`.
 | Statics | `global_*` with `i64` | `global_*` with the declared width (`u4`/`u8`/`bool`/`bcd` as `u4`) |
 | `print(x)` | `call_builtin print_i64` | unchanged; refused by `ingot-legalize` (`op-unlowerable`, no I/O on Ingot-4) |
 
-Locking the wide path (acceptance for slice S1): a test serialises the IIR
+#### One register per binding (shadowing, redeclaration, sibling scopes)
+
+Wide mode uses the **source name as the IIR register** (`compile_let` emits
+`mov <name>`, `nib-iir-compiler/src/lib.rs:645-658`), and the type checker accepts
+redeclaration and shadowing (`nib-type-checker/src/lib.rs:243`). So
+`let t: u4 = 1; let t: u8 = 200;`, or two sibling blocks that each declare `t` at
+different widths, give **one register with two widths**, and narrow mode has no
+consistent answer. (Wide mode probably misbehaves too, for example by retyping the
+slot mid-function; I have not verified that. S1 starts with a test that tells.)
+
+Rule: in narrow mode every binding (parameter, `let`, `for` variable) gets a
+**unique IIR register name** (`<name>#<n>`, `n` a per-function counter; S1 must
+confirm the IIR serialiser and the aot-core passes accept `#`, otherwise pick
+another separator). A read or assignment resolves to the innermost visible binding
+by ordinary block scoping. The module is accompanied by a `NarrowInfo` value, one
+`Binding { register, source_name, width, scope_depth, main_top_level }` per
+binding, because IIR has no field for it; the backend copies it into `VarLoc`
+(section 4.1), so the sidecar speaks in source names. If an implementer prefers not
+to rename, the permitted alternative is a refusal `shadowed-binding` for any
+redeclaration visible at the same time; silently sharing a register is not allowed.
+
+Observable locals (section 4.2) are the `main_top_level` bindings. Each top-level
+redeclaration is its own observable binding (same source name, ordinal order); a
+binding in an inner block that shadows a pinned `main` local does not unpin it.
+
+Hostile tests (S1 and S14a): `let t: u4 = 1; let t: u8 = 200;` in one block; two
+sibling blocks reusing `t` at `u4` then `u8`; an inner `let a` shadowing a pinned
+top-level `a` of `main` (both must survive to the halt with their own values); a
+`for` variable named like an outer local; a parameter shadowed by a `let`.
+
+Locking the wide path (acceptance for slice S0a): a test serialises the IIR
 (`interpreter_ir::serialise`) of every Nib program in `code/specs/data/ingot4/golden`,
 `lang_matrix.rs` and `nib-iir-compiler`'s own tests under `Widths::Wide` and
-compares against a snapshot committed *before* the change; the snapshot must be
-byte-identical after. The `lang_matrix.rs` Nib rows and `end_to_end_smoke.rs` must
+compares against a snapshot committed in its **own early PR, before any narrow-mode
+code exists** (slice S0a); the snapshot must be byte-identical after S1. The `lang_matrix.rs` Nib rows and `end_to_end_smoke.rs` must
 still pass unmodified.
 
 Narrow-mode tests must pin the hints **on the emitted instructions** (the lesson
@@ -229,8 +266,10 @@ the checker lookup silently returns `None`.
 ING01 section 6.3 names `ingot-legalize` as a family of IIR-to-IIR passes
 (width chains, helper calls, static frames, constant pools) for *any* frontend.
 Slice B-M2 builds those. This spec builds **v0**, whose job is narrower:
-**decide whether a narrow IIR module can run on a given narrow target, and say why
-not if it cannot.** It rewrites almost nothing, because on a 4004 the right place
+**check a narrow IIR module against the target's static limits and name every
+violation.** It cannot promise the module fits: register pressure and ROM size
+depend on instruction selection and are refused by the backend (`regs-exhausted`,
+`rom-overflow`, section 4). It rewrites almost nothing, because on a 4004 the right place
 to expand a `u8` add is the backend (`CLC; LD lo; ADD lo; XCH; LD hi; ADD hi; XCH`
 uses the hardware carry; expanding in IIR would need an explicit carry op that
 IIR does not have and would cost more bytes).
@@ -253,8 +292,12 @@ Pure library; no I/O; no dependency on a backend. `TargetLimits` is data:
 Outputs: `LegalModule` = the module plus a width table `(function, vreg) -> width`
 (for diagnostics and the sidecar map), the call graph and its longest path, the
 statics inventory with widths, and the list of functions reachable from `main`.
-Functions not reachable from `main` are **not emitted** and produce a `note`
-diagnostic naming each (never silently dropped).
+Functions not reachable from `main` are **not emitted**, but they are still
+checked (widths, ops, labels, calls): findings there, including a call cycle or an
+unlowerable op, are reported as `note` diagnostics naming the function, never as
+refusals, and the function itself is named in a `note` (never silently dropped).
+Reasoning: they cannot miscompile because they are not in the image. A test
+covers an unreachable function with an unlowerable op and one with a call cycle.
 
 v0 checks (each is a refusal code in section 3.5):
 
@@ -288,15 +331,15 @@ PF46 row 9); `CY` is carry.
 | `const` | `LDM n; XCH d` (`n <= 15`) | `FIM Pd, n` | Lowered |
 | `mov` | `LD s; XCH d` | the two nibbles | Lowered |
 | `add` (wrapping) | `CLC; LD a; ADD b; XCH d` | `CLC; LD a.lo; ADD b.lo; XCH d.lo; LD a.hi; ADD b.hi; XCH d.hi` (hardware carry flows into the second `ADD`; carry out of `hi` is discarded) | Lowered |
-| `sub` (wrapping) | `CLC; LD a; SUB b; XCH d` | `CLC; LD a.lo; SUB b.lo; XCH d.lo; CMC; LD a.hi; SUB b.hi; XCH d.hi` | Lowered; the `CMC` between the two `SUB`s is **derived** from PF46 row 5 (`{CY,ACC} <- ACC + ~Rn + ~CY`, output `CY=1` means no borrow, so the carry out of the first `SUB` must be complemented before it becomes the next borrow-in). It is not yet measured; slice S9 must verify all 65,536 `u8` pairs on both oracles before relying on it. |
+| `sub` (wrapping) | `CLC; LD a; SUB b; XCH d` | `CLC; LD a.lo; SUB b.lo; XCH d.lo; CMC; LD a.hi; SUB b.hi; XCH d.hi` | Lowered; the `CMC` between the two `SUB`s is **derived** from PF46 row 5 (`{CY,ACC} <- ACC + ~Rn + ~CY`, output `CY=1` means no borrow, so the carry out of the first `SUB` must be complemented before it becomes the next borrow-in). It is not yet measured; slice S9 must verify all 65,536 `u8` pairs on both oracles before relying on it. **Conflicting evidence:** the comment in `intel4004-simulator/src/lib.rs:926-928` says the carry "propagates correctly" for chained subtracts, which reads as no `CMC` needed. The two readings cannot both be right; the measurement decides and S9 corrects whichever text is wrong (the simulator comment, if it is). |
 | `cmp_lt` | `CLC; LD a; SUB b; CMC; TCC; XCH d` | the `sub` chain on `a`,`b` then `CMC; TCC` on the final carry | Lowered |
 | `cmp_gt` | `cmp_lt` with operands swapped | same | Lowered |
 | `cmp_le`, `cmp_ge` | `1 - cmp_gt`, `1 - cmp_lt` (negate the strict test, as the old route does: swapping operands is wrong when `a == b`) | same | Lowered |
 | `cmp_eq`, `cmp_ne` | `CLC; LD a; SUB b; CMA; IAC; [CMC]; TCC; XCH d` (`IAC` carries out only from 15, i.e. only when `a-b == 0`) | both nibbles equal; may use an internal forward branch | Lowered |
-| `and` | the rotate-and-add sequence the old route uses (`CLB RAL RAR TCC ADD CLC`, four rounds, scratch `R0 R13 R14 R15`; `ir-to-intel-4004-compiler/src/lib.rs:184-205, 285-310`) | per nibble | Lowered |
-| `or` | `a + b - (a & b)` (exact for nibbles; computed with `and`, `add`, `sub`) | per nibble | Lowered (new; the old route refused `\|`) |
+| `and` | the rotate-and-add sequence the old route uses (`CLB RAL RAR TCC ADD CLC`, four rounds; the old route accumulates the result in `R1` and uses `R13 R14 R15` as scratch, and the new design accumulates in `R0` instead so `R1` is never disturbed; 88 bytes per nibble: 6 setup + 4 rounds of 20 + 2 to store; `ir-to-intel-4004-compiler/src/lib.rs:184-205, 285-310`) | per nibble | Lowered |
+| `or` | `a + b - (a & b)` (exact for nibbles; computed with `and`, `add`, `sub`) | per nibble | Lowered (new; the old route refused `\|`). **Size warning:** each nibble pays an `and` (88 bytes), so a `u8` `\|` or `^` is about 200 bytes and does not fit a 256-byte ROM beside anything else (section 7.1 item 3). |
 | `xor` | `a + b - 2*(a & b)` wrapping mod 16 (`a ^ b`) | per nibble | Lowered (new; old route refused `^`) |
-| `not` | `LD a; CMA; XCH d` | per nibble | Lowered (new; old route refused `~`) |
+| `not` (`u4`, `u8` only) | `LD a; CMA; XCH d` | per nibble | Lowered (new; old route refused `~`). `not` on `bool` would give 14 or 15, not 0 or 1; Nib's `!` lowers through branches (`compile_unary`), so a `bool` `not` is `op-unlowerable`. |
 | `label` | (binds an address; no bytes) | | Lowered |
 | `jmp L` | `JUN L` | | Lowered |
 | `jmp_if_false c, L` | `LD c; JCN 0x4, L` (jump if `ACC == 0`) | `c` is always `bool` | Lowered |
@@ -337,6 +380,8 @@ quote hostile text only through the existing `printable` escaper
 | `recursion` | legaliser | call cycle; message names the cycle `a -> b -> a` |
 | `call-depth` | legaliser | longest path from `main` has more than 2 edges; message names the path |
 | `statics-over-budget` | legaliser | statics do not fit (section 6) |
+| `width-mismatch` (backend) | backend | CIR width suffix disagrees with `LegalModule`, or a forbidden suffix reaches the backend (section 4.1a) |
+| `shadowed-binding` | frontend (narrow) | only if the rename alternative of section 3.2 is not taken |
 | `regs-exhausted` | backend | no allocation without spilling; names function, instruction, peak pressure, live set |
 | `rom-overflow` | backend | image larger than `rom_bytes` |
 | `branch-range` | backend | cannot place a `JCN`/`JUN` (should not occur; section 4.4) |
@@ -365,14 +410,34 @@ VarLoc     { function, name, width, regs: [u8; 1|2] }   // for the .map sidecar
 
 `compile`, `compile_function` and `compile_with_global_slots`
 (`intel4004-backend/src/lib.rs:90-110, 418-445`) are **not changed**, and their
-unit tests plus the end-to-end tests listed in section 1.2 are the compatibility
-lock: they must pass byte-for-byte. The `Backend` trait stays per-function (it is
+unit tests plus the Twig end-to-end tests listed in section 1.2 are the
+compatibility lock: they must pass byte-for-byte. The one test that does **not**
+stay is the Nib `bcd` static test (`end_to_end_smoke.rs:1512`), which is rewritten
+by S11a because Nib's `--emit=intel4004` changes path (decision Q5). The `Backend` trait stays per-function (it is
 the `jit-core` contract); the module path is a sibling, like `ibm704-backend`'s
 `compile_at` (`ibm704-backend` header: "Module emitters call `compile_at` ...").
 `lang-aot` gets `--emit=ingot4`; for `--emit=intel4004` with `Language::Nib` it
 uses `compile_module` with `Profile::Full4004`; every other language keeps the
 legacy per-function driver until a later consolidation slice. The driver must pass
 the **real parameter list** (today it passes an empty one, `lang-aot/src/lib.rs:2893`).
+
+### 4.1a Widths in the backend: one derivation, one cross-check
+
+Widths now exist in two places: the legaliser reads IIR hints; the backend reads
+**CIR after `aot_core::specialise`**, where a width is an op suffix (`add_u8`,
+`cmp_lt_u4`, `mov_u4`). They can disagree: the specialiser turns a `mov` typed
+`any` into `mov_u64` (`aot-core/src/specialise.rs:183-189`), and comparisons take
+their suffix from the **operand** width while their result is a `bool`. Rules:
+
+1. The backend derives every width from the CIR suffix and nothing else.
+2. It cross-checks each value's derived width against the `LegalModule` width
+   table; a disagreement is `width-mismatch` (backend), an internal-consistency
+   failure that a test must be able to reach with a hand-built CIR.
+3. It refuses `call_runtime`, `type_assert`, `any`, and any suffix other than
+   `u4`, `u8`, `bool` (`*_u64`, `*_i64`, `*_u16`, ...) with `width-unsupported`.
+4. The narrow frontend therefore hints assignment `mov`s with the declared width
+   (not `any`), so `mov_u64` never appears for a Nib program.
+5. A `bool` result of a comparison occupies one nibble holding 0 or 1.
 
 ### 4.2 Image layout, registers and allocation
 
@@ -408,17 +473,26 @@ Allocation (deterministic: ties go to the lowest register, so images are reprodu
    of (base(f) + need(f))`. A callee's window is therefore disjoint from every
    register of every (transitive) caller, so **no variable is clobbered by a
    call and nothing needs saving**; this fixes exactly the defect found in
-   section 1.4. Parameters sit at `base(g)+0..`; the caller writes arguments
+   section 1.4. Pair alignment is **absolute**, not relative to a frame base:
+   `base(g)` is rounded up to the next even register whenever `g`'s frame contains
+   a `u8` at its first position, and the allocator numbers pairs by absolute
+   register. Parameters sit at `base(g)+0..`; the caller writes arguments
    there before `JMS`. Requirement: `base(g)+need(g) <= R12+1 - statics`. This
-   is conservative (a caller's dead registers still reserve space); counting only
-   registers live across the call site is a permitted optimisation if every test
-   still passes.
+   is conservative (a caller's dead registers still reserve space). Counting only
+   registers live across the call site is a permitted optimisation, but then the
+   caller's argument moves into the callee's parameter registers can overlap the
+   caller's own live registers, so the call site must emit those moves as a
+   **parallel move** (sequentialised with a scratch register, as `f(b, a)` in
+   section 1.4 requires), and the hostile tests of section 8.2 must pass.
+   Even without the optimisation, `f(b, a)` needs the parallel move whenever an
+   argument is a local that sits in a parameter register of the callee.
 3. **Observable locals.** Ingot-4 has no I/O; the final register file is the
    program's only output channel (PF46 section 7.4 debug peek). So with
    `keep_main_locals` (default on for `Ingot4`) the registers of `main`'s
    top-level `let`s and of its return value are never reused. Block-scoped
    variables (loop bodies, `if` arms, the `for` variable) are not observable and
-   may be reused.
+   may be reused. Dead-code elimination and copy propagation must **not** remove
+   or merge a pinned `main` local.
 4. The sidecar `Image.vars` lists, for every function, each source variable with
    its width and registers. It is what lets section 7 state expectations in
    source terms.
@@ -429,19 +503,36 @@ Allocation (deterministic: ties go to the lowest register, so images are reprodu
   Operand fixups are 12-bit absolute for `JUN`/`JMS`, 8-bit page offset for `JCN`.
 - **`JCN` reaches only the 256-byte page of the *next* instruction** (PF46 row 10).
   If the target is on another page, emit the **relaxed pair**
-  `JCN !cond, +4; JUN target` (invert condition bit 3, i.e. `0x4 <-> 0xC`). Sizes
-  change, which moves later labels, so iterate to a fixpoint; the iteration is
-  monotone (instructions only grow), so it terminates in at most `n` rounds.
-- The relaxed pair must not itself straddle a page: if `JCN` sits in the last 4
-  bytes of a page so that its skip target `addr+4` is on the next page while the
-  *next instruction* is still on this page, pad with `NOP` (`0x00`) first.
-  This corner is the likeliest source of a silent miscompile and has its own
-  hostile test (section 8).
+  `JCN !cond, +4; JUN target` (invert condition bit 3, i.e. `0x4 <-> 0xC`; the
+  skip target is `addr + 4`, the byte after the `JUN`).
+- **Padding.** The relaxed pair needs its skip target on the page of the `JUN`
+  (the instruction after the `JCN`). With the `JCN` at page offset `0xFC` or
+  `0xFD` the skip target falls on the next page while the `JUN` is on this one,
+  so pad with `NOP` (`0x00`) until the `JCN` starts the next page. At `0xFE` and
+  `0xFF` the `JUN` itself is already on the next page, so no pad. This corner is
+  the likeliest silent miscompile and has its own hostile tests.
+- **Termination.** Padding makes sizes non-monotone (inserting a `NOP` moves later
+  code, which can put another `JCN` at a different offset and remove a pad that
+  was there), so "sizes only grow" is not an argument. Algorithm: *sticky
+  relaxation*. (1) The set `R` of relaxed `JCN`s only grows: a `JCN` once relaxed
+  stays relaxed even if a later layout would not need it. (2) Each round does one
+  forward sweep from address 0 that lays out code given `R`, inserting pads where
+  the rule above requires, and adds to `R` every `JCN` whose target is off-page in
+  this layout. (3) Stop when a round adds nothing to `R`; the final layout is the
+  last sweep. `R` is bounded by the number of `JCN`s, so there are at most `n + 1`
+  rounds; a hard cap of `n + 2` rounds returns `branch-range` if it is ever hit.
+  A test builds the oscillation case (a pad inserted for one `JCN` shifts a second
+  `JCN` across a page so that its relaxation changes the first one's offset); it
+  must converge, and a mutation test (non-sticky `R`) must fail.
 - With `pc_bits = 8` (Tiny Tapeout) every address must fit one page; `JUN`/`JMS`
-  high nibble is 0; an image over 256 bytes is `rom-overflow`.
-- This reading of the page rule is taken from PF46; slice S6 must pin it with a
+  high nibble is 0; an image over 256 bytes is `rom-overflow`. Relaxation never
+  arises at `W=8`.
+- This reading of the page rule is taken from PF46; slice S6b must pin it with a
   test on **both oracles and the netlist** before the emitter relies on it
-  (those machines are the authority; this spec is not).
+  (those machines are the authority; this spec is not). All three machines share
+  one page rule, so a wrong-page `JCN` is **not** caught by lock-step; it is caught
+  only by the source-level expectations (section 7.2) and the page hostile tests
+  (section 8.2).
 
 ### 4.4 Calls and the 3-deep stack
 
@@ -474,12 +565,19 @@ that emits `SRC RDM WRM DCL`.
 
 ### 4.7 Reproducibility and tests for the emitter
 
-Every emitted program is run on `intel4004-simulator` and compared with the IIR
-interpreter (`vm-core`) on the same narrow IIR: exhaustively over all 256 `u4`
-pairs for each binary op, and over all 65,536 `u8` pairs for `add`, `sub` and the
-six comparisons (each run is a few dozen steps; the bound is per-program). A
-second independent oracle is arithmetic written in the test (`(a+b)%16`,
-`a<b`), as `nib-u4-compiled-conformance.md` does.
+Every emitted program is run on `intel4004-simulator` and compared with two
+independent legs (section 7.2 explains why two): the IIR interpreter (`vm-core`)
+on the narrow IIR, and the **same Nib source in `Widths::Wide`** on `vm-core`
+or a wide backend. Exhaustive ranges: all 256 `u4` pairs per binary op; all 65,536
+`u8` pairs for `add`, `sub` and the six comparisons. To keep that affordable, the
+`u8` pairs run as **one compiled function** `fn f(a: u8, b: u8) -> u8` with the
+operands **injected into its parameter registers** (named by `Image.vars`) before
+each run, starting the simulator at the function's `symbols` address with a
+return stub; not 65,536 compilations. Whether the simulator API lets a test set
+registers and the PC is not known; if not, S9 adds a small test-only harness
+wrapper (listed as an unknown in section 11.1). A further independent oracle is
+arithmetic written in the test (`(a+b)%16`, `a<b`), as
+`nib-u4-compiled-conformance.md` does.
 
 ### 4.8 `op_support` and LANG83
 
@@ -532,20 +630,32 @@ then follow every `JCN`/`JUN`/`JMS` target.
 |---|---|---|
 | Opcode | `decode(byte) == None` at an instruction boundary (this covers every Tier C and D opcode: `SRC RDM WRM INC ISZ DAA KBP ...`) | The netlist executes them as `NOP` while the oracles execute or reject them; the machines disagree (PF46 sections 4.3, 10.1) |
 | Length | a 2-byte instruction is cut by the end of the image | |
-| `FIM` | odd register field | not a pair |
 | `JCN` condition | bit 0 (the `TEST` pin) set | both oracles hard-wire `TEST = 0` (PF46 section 10.1), so no oracle can vote |
-| Targets | `JUN`/`JMS`/`JCN` target outside the image, or not the first byte of an instruction | landing in an operand byte executes it as an opcode |
-| `JCN` page | target not on the page of the next instruction | the hardware would jump elsewhere |
+| Targets | `JUN`/`JMS`/`JCN` target outside the image, or not the first byte of an instruction (a `JCN` operand is an 8-bit offset *on the page of the next instruction*, so it cannot leave that page by construction; only the landing byte is checked) | landing in an operand byte executes it as an opcode |
 | ROM size | image longer than `2^pc_bits` | the netlist `PC` wraps at 256 when `W = 8`, while neither oracle wraps there (PF46 section 10.1) |
-| Fall-off | the last reachable instruction is not `HLT`, `JUN` or `BBL` | falls into unprogrammed ROM |
+| Fall-off | any reachable fall-through (the next sequential instruction of a non-terminating instruction) leaves the image | falls into unprogrammed ROM |
 | Stack depth | the graph of `JMS` targets reachable from address 0 has a cycle or a path with more than 3 pushes (including the `_start` push) | silent return-address overwrite; the oracles agree, so lock-step is blind |
 | Termination | no `HLT` is reachable from address 0 (profile `Ingot4`) | the image could never stop; hand-assembled images such as `U1` end in `HLT` too, so the rule does not require the `_start` shape |
 
 The gate returns an **opcode histogram** (counts for each of the 21), so the
 measured subset ING01 section 6.5 asks for is a by-product: the union over all
-accepted corpora, with `TCS` and `NOP` expected to stay at zero. A new language
+accepted corpora, with `TCS` expected to stay at zero and `NOP` appearing only as relaxation padding (section 4.3; the B8 program asserts a non-zero count). A new language
 that needs an opcode outside the 21 is a recorded chip change (ING01 section 6.5),
 and shows up as a gate failure, never as a silent byte.
+
+Two rules that were considered and dropped because they cannot fire: an odd `FIM`
+register field (an odd low nibble under `0x2_` is `SRC`, which `decode` already
+rejects), and a `JCN` off its page (by construction, above). A `JCN` that jumps to
+the *wrong* page under a rule all three machines share is invisible to the gate and
+to lock-step; see section 4.3.
+
+**The sidecar is trusted output.** `Image.vars` says where each observable lives,
+and a wrong map would make the source-level check read the wrong register and
+still agree. So the crate also exports `check_varlocs(&[VarLoc], &Limits)`, run by
+the harness independently of the allocator: every observable `VarLoc` is in
+`R2..R12`, each `u8` is an aligned pair, no two observable `VarLoc`s overlap, none
+overlaps the static area or a scratch register, and each function's window lies
+above its callers'. It has negative controls and mutation tests like the gate.
 
 The gate has negative controls: for each rule, a hand-built image that violates
 only that rule and nothing else, plus a mutation test that deletes each rule in
@@ -555,10 +665,11 @@ turn and requires a test failure (the repository's mutation-control pattern,
 `U1` (hand-assembled, `code/specs/data/ingot4/golden/U1.asm`) has no Nib source,
 so it can never be "compiled via IIR". It is run through the same gate (it must
 pass), and keeps its role as the hand-written carry-instruction case (section 7).
+The same goes for the frozen old-route images (section 7.4).
 
 ---
 
-## 6. The statics decision (OWNER DECISION PENDING)
+## 6. The statics decision (DECIDED 2026-12-14: option A)
 
 **The situation.** The Nib frontend emits statics as `global_load`/`global_store`
 (section 1.1). `intel4004-backend` lowers them to 4004 data RAM: `LDM bank; DCL;
@@ -607,11 +718,18 @@ Reasons:
    static nibbles, that is a *recorded chip change* (ING01 section 6.5) and the
    `Registers` policy is the fallback until then.
 
-**Status: owner decision pending.** Until the owner answers, every slice except
-S11 is independent of the choice; only slice S11 ("statics lowering") depends
-on it and is specified for A. If the owner chooses C, S11 shrinks to the refusal
-rule; if B, S11 is replaced by a chip-change spec and the corpus gains a RAM
-profile.
+**Status: decided.** The owner chose **A** on 2026-12-14: statics are registers
+on Ingot-4, a program that does not fit is refused, and RAM stays on the full
+4004. Slice S11 is split: **S11a** keeps RAM statics working on `Full4004`
+through the module path (a prerequisite of S12, because the existing Nib `bcd`
+static test depends on it), and **S11b** adds register statics on `Ingot4`.
+
+**Deferred future work (owner note, 2026-12-14).** A full-compatibility
+"Ingot-4004" chip, implementing the whole 4004 instruction set (RAM, `DAA`,
+`INC`, `ISZ`, I/O, ...), may come later. It would host option B's RAM statics and
+`bcd` arithmetic natively and would be a separate chip with its own profile. Nothing
+in this spec builds toward it except that `Profile` keeps `Full4004` distinct from
+`Ingot4`. No work is scheduled.
 
 ---
 
@@ -629,8 +747,12 @@ programs of section 7.5:
    `intel-4004-packager`) and `<name>.map.json` (`Image.vars` and `symbols`).
 2. The gate passes, and the histogram contains only the 21 opcodes.
 3. The image runs to `HLT` on `intel4004-simulator`, on `intel4004-gatelevel`
-   and on the Ingot-4 netlist (at `W=8` and `W=12`), in lock step, under the one
-   shared step bound (`programs/rust/ingot4-golden/src/pipeline.rs`, `STEP_BOUND`).
+   and on the Ingot-4 netlist in lock step, under the one shared step bound
+   (`programs/rust/ingot4-golden/src/pipeline.rs`, `STEP_BOUND`), at **`W=8` where
+   the image fits 256 bytes, otherwise at `W=12` with a recorded `rom-overflow`
+   for `W=8`** (a recorded refusal, not a failure). G1-G7 and G5e are expected to
+   fit `W=8`. Some B-series programs cannot: `and` costs 88 bytes per nibble, so
+   `u8` `\|` or `^` is about 200 bytes and B5 (and probably B1) will not fit 256.
 4. The final state agrees with the **source-level expectation** of section 7.2.
 
 `U1` is not part of "compiles via IIR" (it has no Nib source; section 5.2). It
@@ -660,9 +782,21 @@ written from the program text, checked through `Image.vars`:
 | G6 | `p=12` | `mul(3)` = 4 additions of 3 |
 | G7 | `a=13 b=5` | `a = F(7) = 13`, `b = F(8) = 21 mod 16 = 5`; `t` and `i` are block-scoped, not observable |
 
-These values are derived from the source by hand here; a test also checks them
-against the IIR interpreter (`vm-core`) running the same narrow IIR, as a
-cross-check on the table rather than a replacement. `acc = 0` at halt is also
+These values are derived from the source by hand here. Two further legs check
+them, because `vm-core` running the *narrow* IIR shares the narrow frontend with
+the compiled image and so is not independent of a frontend defect:
+
+1. **Narrow leg:** `vm-core` on the narrow IIR.
+2. **Wide leg:** the *same Nib source* compiled with `Widths::Wide` and run on
+   `vm-core` or a wide backend (the RISC-V simulator already runs Nib).
+
+`vm-core` returns only a function's return value (`vm-core/src/core.rs:448, 557`);
+it has no accessor for `main`'s final locals. Mechanism: a **probe transform** on
+the source. For each observable top-level `let x: T` of `main`, the harness builds
+`fn main() -> T { <main's body> return x; }`, compiles it both ways, and reads the
+return value. One compile per variable; independent of the 4-bit register layout.
+A disagreement between the legs is a frontend defect (legs 1 vs 2) or a backend
+defect (either leg vs the image). The hand-derived table above is the third check. `acc = 0` at halt is also
 checked (from `BBL 0`). Register-level and byte-level numbers (step counts,
 image lengths) are *recorded* in the regenerated `expect.json`, but they are
 drift guards, not claims.
@@ -687,37 +821,50 @@ is closed by `call-depth` and the gate's stack rule, not by voting.
 
 ### 7.4 Regenerating the corpus (documented differences)
 
-1. The committed `<name>.hex` files stop being "produced by `nib-compiler`". They
-   are produced by `lang-aot --emit=ingot4`. `ingot4-golden` stays dependency-light
-   (it reads committed hex; `programs/rust/ingot4-golden/src/pipeline.rs:1-30`).
-   The "committed hex == compiler output" check moves to a `lang-aot` (or
+**The old images are kept, frozen** (not overwritten). They are valuable CPU
+evidence: three machines agreed on them. They are renamed `OLD-G1 ... OLD-G7,
+OLD-G5e` (files `OLD-*.hex` and `OLD-*.expect.json`, no `.nib`), added to
+`ingot4-golden` as a `hex` kind (like `U1`'s `asm` kind), and described at
+**machine level** only, never as the meaning of a Nib program. For example,
+`OLD-G4` is "two `FIM P1` in a row: `R2=1 R3=11`". Which old expectations are
+wrong at source level: **only G4** (the two `u8` lets share a pair, so
+`x = 100` is lost). G3 and G6 are correct only because nothing is live across
+the call. G1, G2, G5, G5e and G7 are unaffected. The old three-way lock-step
+results stay valid as evidence about the CPU.
+
+New images take over the names `G1 ... G7, G5e`:
+
+1. The committed `<name>.hex` files for the new names are produced by
+   `lang-aot --emit=ingot4`. `ingot4-golden` stays dependency-light (it reads
+   committed hex; `programs/rust/ingot4-golden/src/pipeline.rs:1-30`). The
+   "committed hex == compiler output" check moves to a `lang-aot` (or
    `ingot4-backend`) test that replaces
    `nib-compiler/tests/ingot4_golden.rs` (`the_ingot4_nib_sources_compile_to_the_committed_images`).
-   The original issue text names this test `ingot4_golden_images.rs`; at
-   `a89a2c28fed` the file is `ingot4_golden.rs`.
+   The issue text calls this test `ingot4_golden_images.rs`; at `a89a2c28fed`
+   the file is `ingot4_golden.rs`. The old images stop being compiler output
+   once S18 deletes `nib-compiler`, which is why they are frozen as hex entries.
 2. `ingot4-golden gen` regenerates `<name>.expect.json` (bytes, steps, registers,
-   `pc`, `carry` as recorded). The corpus table in `corpus.rs` gains the
-   source-variable expectations and loses the "all halt with `CY = 0`" assumption.
-3. `PF46-ingot-4-cpu.md` section 10.3: the table (bytes, expected registers,
-   steps) and the printed hex block are regenerated; the test
-   `the_pf46_10_3_hex_images_match_the_generated_corpus` keeps spec and fixtures
-   from drifting. The text records the differences in one table:
+   `pc`, `carry` as recorded). The corpus table gains the source-variable
+   expectations and loses the "all halt with `CY = 0`" assumption.
+3. `PF46-ingot-4-cpu.md` section 10.3: the table and printed hex block are
+   regenerated for the new images; the old table moves to an appendix
+   "measured on the old route", with the machine-level descriptions. The test
+   `the_pf46_10_3_hex_images_match_the_generated_corpus` covers both.
 
 | What changes | Old route | IIR route | Reason |
 |---|---|---|---|
 | Image bytes, length, steps | PF46 section 10.3 | regenerated | different instruction selection; no byte parity is claimed or wanted |
 | `R1` | return value | return value | convention kept |
-| Register numbers of `main`'s locals | `R2..` in declaration order | `R2..` in declaration order while live; callee frames start above `main`'s frame | frame stacking (section 4.2). `main`'s own `let`s are expected to keep their numbers in G1, G2, G4, G5, G5e, but a test, not this sentence, decides |
+| Register numbers of `main`'s locals | `R2..` in declaration order | `R2..` in declaration order while live; callee frames start above `main`'s frame | frame stacking (section 4.2). A test, not this sentence, decides |
 | Callee parameters and locals | share `R2..` with the caller | above the caller's frame | fixes the clobbering defect (section 1.4) |
-| G4 | `R2=1 R3=11` (second `FIM` overwrote the first) | `x` in `P1`, `y` in `P2` (`R2=6 R3=4 R4=1 R5=11`) | `u8` is now real |
+| G4 | `R2=1 R3=11` | `x` in `P1`, `y` in `P2` (`R2=6 R3=4 R4=1 R5=11`) | `u8` is now real |
 | Final `CY` | 0 in every golden | recorded per program | section 4.5 |
 
-   These rows are predictions until slice S13 measures them; S13 replaces the
-   word "expected" with the measured numbers.
-4. Every consumer of the old images is re-run: `ingot4-netlist`, `ingot4-oracles`,
-   `cpu-lockstep` (`tests/integration_golden.rs`), `ingot4-golden check`,
-   `ingot4-proofs`. #21021 (per-run proofs of the golden programs) should be
-   scheduled **after** S13 so it is done once, on the final images.
+These rows are predictions until slice S13 measures them; S13 replaces the word
+"expected" with measured numbers. Every consumer of the old images is re-run
+(`ingot4-netlist`, `ingot4-oracles`, `cpu-lockstep` `tests/integration_golden.rs`,
+`ingot4-golden check`, `ingot4-proofs`). #21021 (per-run proofs) should be scheduled
+**after** S13 so it is done once, on the final images.
 
 ### 7.5 The B-series: Route-B-only programs
 
@@ -727,7 +874,7 @@ each with a source-variable expectation and all through the same acceptance:
 
 | ID | Exercises | Why it is new |
 |---|---|---|
-| B1 | `u8` `+%`, `-`, all six comparisons, over boundary values (0, 1, 15, 16, 127, 128, 255) | old route's `u8` was wrong (section 1.4) |
+| B1 | `u8` `+%`, `-`, all six comparisons, over boundary values (0, 1, 15, 16, 127, 128, 255); also a `for i: u8` loop crossing 15 to 16 | old route's `u8` was wrong (section 1.4); may exceed 256 bytes (section 7.1 item 3) |
 | B2 | A caller with live locals across a call (`let a = 9; let y = inc(5);`, expects `a == 9`) | clobbering defect |
 | B3 | Two-edge call chain `main -> a -> b` (the deepest legal) | `call-depth` boundary |
 | B4 | `+?` on `u4` and `u8` | old route refused `+?` |
@@ -735,7 +882,7 @@ each with a source-variable expectation and all through the same acceptance:
 | B6 | `while` with a `u4` counter, nested `if`/`else` | old route refused `while` |
 | B7 | `&&`, `\|\|`, `!` over comparison results | short-circuit lowering through jumps |
 | B8 | Branches straddling a 256-byte page (a long loop body) | `JCN` relaxation (section 4.3), only meaningful at `W=12` |
-| B9 | Statics (policy `Registers`, per the section 6 recommendation) | new capability; skipped if the owner picks C |
+| B9 | Statics in registers (decision A) | new capability |
 
 ### 7.6 LANG106 Phase 2 parity rows, then Phase 3
 
@@ -743,18 +890,25 @@ LANG106 Phase 2 (line 191) requires each Route-A wrapper's programs to pass
 through `lang-aot` with the matching `--emit`, or be recorded as an
 expected-failure row plus an issue (CI-S15 pattern). For `nib-compiler (4004)`:
 
-| Row | Test | Until S12 (rows added by S0) | After |
+| Row | Test | Until S12 (rows added by S0b) | After |
 |---|---|---|---|
 | G1-G7, G5e | `lang-aot` test: compile `--emit=ingot4`, run, compare source-level expectation | expected-failure rows naming the exact refusal (the CI-S15 pattern: fails loudly when the gap closes) | passing |
 | Old-route unit programs in `nib-compiler/tests/{control_flow,expressions,codegen_regressions,wrapping_add,failclosed}.rs` | each becomes a `lang-aot` row, one per program | expected-failure rows with an issue each | passing, or a documented refusal that matches the old route's own fail-closed behaviour (`failclosed.rs`) |
 | `nib-compiler/tests/ingot4_golden.rs` | replaced by the "committed hex == IIR-route output" test | stays on Route A until S13 | deleted with `nib-compiler` |
 | Documentation | `code/sites/products/docs/compiler-paths.md`, `portfolio-packages.json`, `learning/.../intermediate-representations.md` (LANG106 Phase 2) | | updated |
 
-**Phase 3 for Nib** (slice S18; after S13, S14 and S15 are green and #21114 is closed): delete
-`nib-compiler`, `nib-ir-compiler`, `ir-to-intel-4004-compiler`,
-`intel-4004-ir-validator` and their BUILD/workspace entries, remove their entries
-from `code/specs/data/compiler-ir-freeze/allowlist.json` in the same PR, and
-remove the Rust cell of `code/scripts/compiler_ir_conformance.py` for Nib.
+**Phase 3 for Nib** (slice S18; after S13, S14a, S14b and S15 are green and
+#21114 is closed) deletes **only** `nib-compiler`, `ir-to-intel-4004-compiler` and
+`intel-4004-ir-validator` (confirm with `cargo tree -i` that nothing else depends
+on the last two) with their BUILD/workspace entries and their allowlist entries in
+`code/specs/data/compiler-ir-freeze/allowlist.json`. **`nib-ir-compiler` stays:**
+`nib-wasm-compiler`, `nib-jvm-compiler`, `nib-clr-compiler` and
+`ir-to-jvm-class-file` depend on it, and those wrappers have their own LANG106
+Phase 2 rows (`iir-to-wasm`, `iir-to-jvm-class-file`, `iir-to-cil-bytecode`).
+`nib-ir-compiler` is deleted by the later Phase 3 PR that removes the last of
+them. (An earlier draft of this spec listed it in S18; that was wrong.) The Rust
+Nib cell of `code/scripts/compiler_ir_conformance.py` goes only when the last
+wrapper does.
 Check first that nothing still imports them: `ingot4-golden` and `cpu-lockstep`
 read committed hex only (their `Cargo.toml` already avoids Route A);
 `intel-4004-assembler` and `intel-4004-packager` are **not** Route A and stay.
@@ -789,6 +943,7 @@ Git history keeps everything retrievable.
 | Labels/jumps | duplicate label, jump to undefined label, jump out of the function, empty loop (`label L; jmp L`), a function with no `ret`, a `jmp_if_false` on a non-`bool` |
 | Pages | a `JCN` at every offset `0xF0..0xFF` of a page with targets before and after the page boundary; relaxation making a later `JCN` leave its page (cascade); `W=8` image of 257 bytes |
 | Hostile images (gate only) | every opcode of Tier C and D; a `JMS` into an operand byte; an odd `FIM`; a `JCN` with the `TEST` bit; a `JMS` cycle; depth 4; a truncated final instruction; an empty image; a 4097-byte image |
+| Binding and call shapes (S14a) | the shadowing and redeclaration cases of section 3.2; argument permutation `f(b, a)`; nested call `f(g(x), y)`; one callee reached from two callers at different frame bases; a call inside a loop; `return` inside a loop and inside an `if`; a `u8` destination aliasing a source (`x = y - x`); a `for i: u8` loop crossing 15 to 16; `+?` landing exactly on `MAX` (15 and 255) and one below; `main` declared with parameters (refused: `no-entry`-class diagnostic); an unreachable function with an unlowerable op or a call cycle (a `note`, section 3.3) |
 | Hostile source text | diagnostics quote source; escape control characters and bidirectional marks via `printable`; cap message length |
 
 ### 8.3 Fuzzing and properties
@@ -797,7 +952,7 @@ Git history keeps everything retrievable.
   well-formed IIR modules over `{bool,u4,u8}` with the Lowered ops, bounded
   size, acyclic calls of depth <= 2, and bounded loops. For each module that
   compiles: run on `vm-core` and on `intel4004-simulator` from the image and
-  compare `main`'s observable variables. Modules the compiler refuses must be
+  compare `main`'s observable variables on both legs of section 7.2. Modules the compiler refuses must be
   refused with a code from section 3.5, never a panic. Fixed seeds in CI; a longer
   run nightly.
 - **Garbage images** (for the gate): random byte strings and random mutations of
@@ -811,7 +966,9 @@ Git history keeps everything retrievable.
 
 ### 8.4 Coverage gate
 
-Line **and** branch coverage of at least 95% for each new crate (`ingot-legalize`,
+Line **and** branch coverage of at least 95% (before gating on *branch* coverage,
+confirm the tooling reports it on the pinned toolchain; until then the gate is
+line coverage plus rules 1-4 below) for each new crate (`ingot-legalize`,
 `ingot4-backend`) and for the new modules of `intel4004-backend` (the repository
 floor "WELL above 80%, 95%+ for libraries"; ING00's ladder rung 1). In addition:
 
@@ -830,115 +987,10 @@ failing tests -> implementation -> CHANGELOG -> README -> commit.
 
 ## 9. Nib on the other historical backends
 
-### 9.1 What "Nib works on all backends" should mean
-
-Not "every backend compiles `fn main() -> u8 { return 42; }`" (that is the
-`historical_round_trip.rs` test for Twig `7`, and compares **bytes**, not
-behaviour). It should mean, for each backend `T` that has a simulator in this
-repository:
-
-> For every row of the **Nib subset matrix** that `T` claims, the emitted image,
-> executed on `T`'s simulator, produces the same observable result as the IIR
-> interpreter (`vm-core`) running the same Nib source; and for every row `T` does
-> not claim, the compiler refuses with a named reason that is a *capacity or
-> architecture* limit, never a missing implementation.
-
-A backend without a simulator in the repository gets an **emit-only** row: it
-may claim compile-and-disassemble, labelled "not executed", and never counts as
-"Nib works".
-
-The matrix grammar copies two existing ones: `lang_matrix.rs` (a `Prog` lists
-the backends proven to run it; present-but-wrong fails loudly, an absent tool
-skips) and the CI-S15 expected-failure row (a documented gap that fails loudly
-when it closes, LANG106 Phase 2).
-
-### 9.2 The rows (the Nib subset ladder)
-
-| Level | Rows (each is a Nib program with a source-level expectation) |
-|---|---|
-| **N0** | `main` returns a literal; `let` and return of a literal |
-| **N1** | straight-line `u4` and `u8` arithmetic: `+%`, `-`, `+?`; `bool` literals |
-| **N2** | the six comparisons, `if`/`else`, `for`, `while`, `&&`, `\|\|`, `!` |
-| **N3** | calls: zero, one, two arguments; value returned; **a caller local live across a call** (the clobber defect of section 1.4); a two-edge chain |
-| **N4** | `&`, `\|`, `^`, `~` |
-| **N5** | statics (whatever the backend's policy is: registers, RAM, or a refusal row) |
-| **N6** | `*`, `/`, `%`, shifts (helpers on machines without them) |
-
-`u8` is native on every 8-bit-or-wider target and a register pair on the 4004;
-the rows are the same, the lowering differs. The golden programs G1-G7 are rows
-in N1-N3 for the 4-bit targets; B1-B9 (section 7.5) are the same ladder.
-
-Observation: each target adapter says how a run ends (the repository's existing
-halt conventions below) and where the result lives. The harness reads the
-simulator's registers after the halt and compares with the interpreter's
-`main` return value; for `u8` results wider than the target's exit channel, the
-register is read directly (the lesson in `lessons.d/lang-full-n6-...`: an
-exit-code channel truncates to 8 bits and cannot prove a wrap).
-
-Proposed home: `code/packages/rust/lang-aot/tests/nib_subset_matrix.rs`, one
-`Cell { target, row, state }` per pair, with `state` one of `Proven`,
-`Refused(reason)` (matched against the compiler's message) or `Pending(issue)`.
-
-### 9.3 What exists (at `a89a2c28fed`)
-
-| Machine | Backend crate (what its header says it lowers) | Simulator | Gate-level | `lang-aot` driver | Halt convention | Driven from `lang-aot` tests today |
-|---|---|---|---|---|---|---|
-| Intel 8008 | `intel8008-backend`: `const_*`, `ret_*` only | `intel8008-simulator` | `intel8008-gatelevel` | `compile_file_to_intel8008_bin` | `HLT` | compile only |
-| Intel 8080 | `intel8080-backend`: `const_*`, `ret_*` only | `intel8080-simulator` | `intel8080-gatelevel` | `compile_file_to_intel8080_bin` | `HLT` | simulator is a dev-dependency |
-| Zilog Z80 | `z80-backend`: `const_u8/u16/bool`, two-live `add sub and or xor`, six unsigned `cmp`, `label jmp jmp_if_*` ("WORD03b") | `z80-simulator` | `z80-gatelevel` | `compile_file_to_z80_bin` | `HALT` | compile only |
-| Intel 8086 | `intel8086-backend`: same scope as the Z80 backend plus control-flow-aware liveness | `intel8086-simulator` | `intel8086-gatelevel` | `compile_file_to_intel8086_bin` | `HLT` | compile only |
-| Intel 8051 | `intel8051-backend`: `const_*`, `ret_*` only | `intel8051-simulator` | `intel8051-gatelevel` | `compile_file_to_intel8051_bin` | reserved opcode `0xA5` (sentinel from the Python simulator) | compile only |
-| MOS 6502 | `mos6502-backend`: `const_*`, `ret_*` only | `mos6502-simulator` | `mos6502-gatelevel` | `compile_file_to_mos6502_bin` | `BRK` | compile only |
-| Motorola 68000 | `m68k-backend`: `const_*`, `ret_*` only (`D0`) | `m68k-simulator` | `motorola68k-gatelevel` | `compile_file_to_m68k_bin` | `TRAP #15` | compile only |
-| MIPS R2000 | `mips-r2000-backend`: `const_*`, `ret_*` only (`v0`) | `mips-r2000-simulator` | `mips-r2000-gatelevel` | `compile_file_to_mips_r2000_bin` | halt convention of the simulator | simulator is a dev-dependency |
-| ARM1 | `arm1-backend`: `const_*`, `ret_*` only (`r0`) | `arm1-simulator` | `arm1-gatelevel` | `compile_file_to_arm1_bin` | `SWI #0x123456` | simulator is a dev-dependency |
-| ARMv7 | `armv7-backend`: scope not stated in the header; assumed `const_*`, `ret_*` (218 lines) | `armv7a-simulator`, `arm7tdmi-simulator` | `armv7-gatelevel`, `armv7a-gatelevel`, `arm7tdmi-gatelevel` | `compile_file_to_armv7_bin` | (no pseudo-halt documented in the header) | compile only |
-| SPARC V8 | `sparc-v8-backend`: `const_*`, `ret_*` only (`%o0`) | `sparc-v8-simulator` | `sparc-v8-gatelevel` | `compile_file_to_sparc_v8_bin` | `ta 0` | simulator is a dev-dependency |
-| GE-225 | `ge225-backend`: const, mov, add, sub, neg, six `cmp`, `label jmp jmp_if_*`, `ret`; `call` returns `None` until module relocation | `ge225-simulator` | `ge225-gatelevel` | `compile_file_to_ge225_bin` | `HLT` | compile only |
-| IBM 704 | `ibm704-backend` v0.2.0: `const_*` (0-32767), `ret_*` only | `ibm704-simulator` | `ibm704-gatelevel` | `compile_file_to_ibm704_bin` | `HTR` | compile only |
-| RISC-V RV32I | `riscv-backend`: full (Nib arithmetic, calls, shifts, `mul`/`div` run in `riscv-simulator`) | `riscv-simulator` | `riscv-gatelevel` | `compile_file_to_riscv32_bin` | (works today) | many Nib programs (`end_to_end_smoke.rs:1063-1123` and neighbours) |
-
-Read this table as of the headers and `Cargo.toml` files, not as a measurement:
-which backends handle which CIR ops was read from each crate's top-of-file
-comment, and "driven from tests" from a grep of `lang-aot/tests` for simulator
-names. RISC-V is the proof that the harness idea works (Nib already runs there on
-a simulator).
-
-Two facts that shape the priorities:
-
-1. **Ten of the 13 non-RISC-V backends lower only constants and returns** (the Z80, 8086 and GE-225 backends are the exceptions; the ARMv7 header does not state its scope, and at 218 lines it is the size of the const/return-only crates). For
-   them "Nib works" starts with the backend learning `mov`, arithmetic,
-   comparisons, branches and calls. That is backend work in the *family* crate
-   (ING01 section 6.2: "the work goes into the family backend, so the
-   historical-simulator targets gain from it too"), not Nib work.
-2. **Nib needs the narrow frontend only where the machine is narrower than the
-   value.** On 8-bit and wider targets `u4` is an 8-bit value masked with `0x0F`
-   and `u8` is native, so the narrow-mode IIR of section 3.2 is useful as input
-   there too (it carries `u4` and `u8` hints, which the specialiser turns into
-   `add_u4`/`add_u8` and the backend masks), but `ingot-legalize`'s register and
-   depth limits are per target.
-
-### 9.4 Priorities
-
-Criteria, in order: (1) a roadmap chip needs it (ING01 section 2: Ingot-8 =
-8008-class, Ingot-80 = 8080-class, Ingot-51M, Ingot-86, and the three 32-bit
-ISAs); (2) the backend is already close (so the slice is short); (3) the
-simulator exists and is cheap to drive; (4) it closes a LANG106 Phase 2 row.
-
-| Priority | Targets | Why | First slice |
-|---|---|---|---|
-| **P0** | **RISC-V RV32I** (already done) | the reference column; add the rows N0-N6 to the new matrix so the harness is proven before any other target uses it | H0 (harness) |
-| **P1** | **Z80, 8086** | backends already lower arithmetic, comparisons and control flow; what is missing is calls, frames, `mov` between live values and `u8`/`u4` masks. Cheapest way to get a *second and third* executed column | H1, H2 |
-| **P1** | **8008** | Ingot-8 prerequisite I8-M0 ("Oct through Route B ... measured subset", ING01 line 328); the backend is 176 lines. This is the same work as Oct on 8008, so Nib rows ride on it | H3 |
-| **P2** | **8080** (and 8051, 6502) | 8080: Ingot-80 (ING01 section 2); sits next to the Z80 backend, so reuse. 8051: Ingot-51M. 6502: no roadmap chip, but a cheap 8-bit accumulator machine and a differential partner for the 8-bit group | H4, H5, H6 |
-| **P2** | **MIPS R2000, ARM1, ARMv7, SPARC V8** | the 32-bit RISC family; ING01 section 2.2 picks three 32-bit ISAs for Ingot, the closest being a MIPS-class and an ARM-class one. Their backends are `v0`/`r0`/`%o0`-only today; the new work is a register allocator, branches (delay slots on MIPS and SPARC), calls (link register) | H7, H8, H9, H10 |
-| **P3** | **m68k** | clean CISC, but no roadmap chip | H11 |
-| **P3** | **GE-225** | richest historical backend already; the Route-A `dartmouth-basic-ge225-compiler` is a LANG106 Phase 2 row (BASIC, not Nib). Nib rows are a bonus; the calls gap (`call` returns `None`) is the same module-relocation work as section 4.1 | H12 |
-| **P3** | **IBM 704** | 36-bit sign-magnitude words; minimal backend; Nib's unsigned wrap needs care | H13 |
-
-Each lane is several PRs (ops, then control flow, then calls); the slice list in
-section 10 gives the first of each and the harness; sizing the rest is part of
-starting the lane.
+Moved to `ING03-nib-on-historical-backends.md` (what "Nib works on all backends"
+means, the subset matrix, the simulators that exist, the priority order and the
+H0-H13 slices). Nothing in this file depends on it except that ING03 reuses the
+narrow-width frontend mode (section 3.2) and the module-emitter design (section 4).
 
 ---
 
@@ -947,93 +999,82 @@ starting the lane.
 Rules for every slice: PR-sized (about 300-800 lines including tests); lands green
 on its own; tests first; README and CHANGELOG updated (`CHANGELOG.d/` sharding
 where the crate uses it); no change to a shared crate without the compatibility
-lock named in the slice; does not depend on the section 6 owner decision unless
-marked. "Issue (proposed)" is a title to file later; **none has been filed**.
-Closing keywords go in the PR body (`Closes #n`), not in this file.
-
-### 10.1 The 4-bit lane
+lock named in the slice. "Issue (proposed)" is a title to file later; **none has
+been filed**. Closing keywords go in the PR body (`Closes #n`), not in this file.
 
 | Slice | What | Depends on | Size | Issue (proposed title) |
 |---|---|---|---|---|
-| **S0** | `lang-aot` test: expected-failure rows for G1-G7, G5e on `--emit=intel4004`, one row per program naming the exact current refusal (this also re-measures section 1.3); fails loudly when a row starts to pass. No production code | none | ~250 | `LANG106 Phase 2: expected-failure rows for the Ingot-4 golden corpus on lang-aot intel4004` |
-| **S1** | `nib-iir-compiler`: `CompileOptions { widths: Narrow }` and `compile_source_with`, section 3.2 table; narrow `+?`; `const-range`, `for-bound-range`, `width-unknown`, `bcd-arith-unspecified`; wide-output snapshot lock | none | 600-800 | `nib-iir-compiler: opt-in narrow-width IIR (u4/u8/bool hints, narrow +?) for 4-bit targets` |
-| **S2** | `intel4004-encoder`: encoders for `SUB IAC CMA CMC TCC JCN JMS BBL HLT CLB RAL RAR NOP TCS` plus operand-range checks; cross-check against `ingot4_isa::opcodes::decode` (dev-dependency) for every opcode and operand, and against `intel-4004-assembler` text | none | 300-450 | `intel4004-encoder: complete the PF46 21-opcode encoder set` |
-| **S3** | new crate `ingot-legalize` v0: `legalize_module`, `TargetLimits`, `LegalModule`, refusal codes of section 3.5, call-graph depth and recursion, statics inventory | S1 (for realistic input; unit tests can start from hand-built IIR) | 500-800 | `ingot-legalize v0: width, op, label, call-graph and budget checks for narrow targets` |
-| **S4** | new crate `ingot4-backend`: `Profile`, `check_image`, `ProfileLimits`, opcode histogram; negative controls and mutation tests; accepts every committed `G*.hex` and `U1.hex` | S2 not required (the gate decodes with `ingot4-isa`) | 400-700 | `ingot4-backend: profile image gate (21-opcode subset as a hard check on the bytes)` |
-| **S5** | `intel4004-backend::alloc`: liveness, intervals, pair alignment, frame stacking, observable locals, `regs-exhausted`; pure, on CIR, no emission | none | 500-800 | `intel4004-backend: register allocator (liveness, u8 pairs, static frames, no spilling)` |
-| **S6** | `intel4004-backend::compile_module` core: layout (`_start`), labels and fixups, `jmp`/`jmp_if_*`, `JCN` relaxation and the page rule (pinned on the simulators and netlist), `const mov add sub ret`, `Termination`, `Image.vars` sidecar | S2, S5 | 600-800 | `intel4004-backend: module emitter core (layout, branches, JCN page relaxation, HLT)` |
-| **S7** | comparisons for `u4`/`bool`: six `cmp_*`, boolean normalisation; optional `cmp`+branch fusion behind a flag with identical test results | S6 | 300-500 | `intel4004-backend: u4 comparisons` |
-| **S8** | calls: parameter registers, return in `R1`, `JMS`/`BBL`, `_start`, frame stacking applied across functions | S5, S6, S7 | 500-800 | `intel4004-backend: calls with static frames (no caller-variable clobbering)` |
-| **S9** | `u8`: `const` via `FIM`, `mov`, `add`/`sub` carry chains, six comparisons; exhaustive 65,536-pair tests; verifies the `CMC` between chained `SUB`s | S6, S7 | 500-800 | `intel4004-backend: u8 register pairs (add, sub, compare)` |
-| **S10** | `and or xor not` for `u4`/`u8`; `+?` end to end | S6, S9 | 300-600 | `intel4004-backend: bitwise ops and saturating add` |
-| **S11** | statics under policy `Registers` (and `Ram` for `Full4004` through the same API); the static area in the allocator; `statics-over-budget` | S5, S8; **owner decision section 6** | 300-500 | `Ingot-4: statics in registers (owner decision A)` |
-| **S12** | `lang-aot`: `--emit=ingot4`, `--emit=intel4004` for Nib through `compile_module`, `.bin` `.hex` `.map.json`, real parameter lists; end-to-end tests G1-G7, G5e on `intel4004-simulator` against section 7.2; S0 rows flipped | S1, S3, S4, S6-S10 | 400-700 | `lang-aot: --emit=ingot4 and Nib through the module emitter` |
-| **S13** | three-way lock-step and corpus regeneration: `ingot4-golden` source-variable table and relaxed `CY`, regenerated `*.hex`, `*.expect.json`, PF46 section 10.3, replacement for `nib-compiler/tests/ingot4_golden.rs`; re-run of `ingot4-netlist`, `ingot4-oracles`, `cpu-lockstep`, `ingot4-proofs` | S12 | 500-800 (mostly data) | `Ingot-4 golden corpus: regenerate on the IIR route and lock-step three ways` |
-| **S14a** | the section 8.2 hostile and limits suite and the B-series programs B1-B9 (B9 only if statics are registers) | S12 | 600-900 | `Nib on Ingot-4: B-series programs and hostile/limit tests` |
-| **S14b** | random narrow-IIR generator and the `vm-core` vs simulator differential (ING01 section 6.7), plus gate garbage fuzzing | S12 | 500-800 | `ingot-toolchain: random narrow-IIR differential and gate fuzzing` |
+| **S0a** | Commit the **wide-output snapshot**: serialised IIR of every Nib program in the golden corpus, `lang_matrix.rs` and the `nib-iir-compiler` tests, under today's `compile_source`. Own early PR, before any narrow-mode code | none | ~300 (data) | `nib-iir-compiler: snapshot the wide-mode IIR before adding narrow mode` |
+| **S0b** | `lang-aot` test: expected-failure rows for G1-G7, G5e on `--emit=intel4004`, one per program naming the exact current refusal (this also re-measures section 1.3); fails loudly when a row starts to pass | none | ~250 | `LANG106 Phase 2: expected-failure rows for the Ingot-4 golden corpus on lang-aot intel4004` |
+| **S1** | `nib-iir-compiler`: `CompileOptions { widths: Narrow }`, `compile_source_with`, the section 3.2 table, **one register per binding** and `NarrowInfo`, narrow `+?`, `const-range`, `for-bound-range`, `width-unknown`, `bcd-arith-unspecified`; starts with a test showing whether wide mode mishandles redeclaration | S0a | 600-800 | `nib-iir-compiler: opt-in narrow-width IIR (u4/u8/bool hints, narrow +?, unique register per binding)` |
+| **S2** | `intel4004-encoder`: encoders for `SUB IAC CMA CMC TCC JCN JMS BBL HLT CLB RAL RAR NOP TCS` plus operand-range checks; cross-check against `ingot4_isa::opcodes::decode` (dev-dependency) and `intel-4004-assembler` text | none | 300-450 | `intel4004-encoder: complete the PF46 21-opcode encoder set` |
+| **S3** | new crate `ingot-legalize` v0: `legalize_module`, `TargetLimits`, `LegalModule`, refusal codes of section 3.5, call-graph depth and recursion, statics inventory, unreachable-function notes | S1 (unit tests can start from hand-built IIR) | 500-800 | `ingot-legalize v0: width, op, label, call-graph and budget checks for narrow targets` |
+| **S4** | new crate `ingot4-backend`: `Profile`, `check_image`, `check_varlocs`, opcode histogram; negative controls and mutation tests; accepts every committed `G*.hex`, `OLD-*.hex` and `U1.hex` | none (decodes with `ingot4-isa`) | 400-700 | `ingot4-backend: profile image gate and VarLoc check` |
+| **S5** | `intel4004-backend::alloc`: liveness, intervals, absolute pair alignment, frame stacking, parallel moves, observable locals, `regs-exhausted`; pure, on CIR | none | 500-800 | `intel4004-backend: register allocator (liveness, u8 pairs, static frames, parallel moves)` |
+| **S6a** | `compile_module` layout and straight-line ops: `_start`, `Termination`, `const mov add sub ret`, CIR width derivation and cross-check (section 4.1a), `Image.vars` | S2, S5 | 500-700 | `intel4004-backend: module emitter, layout and straight-line ops` |
+| **S6b** | branches: `label`, `jmp`, `jmp_if_*`, `JCN` page rule pinned on both oracles and the netlist, sticky relaxation, `NOP` padding, oscillation test | S6a | 400-700 | `intel4004-backend: branches, JCN page relaxation and padding` |
+| **S7** | `u4`/`bool` comparisons (six `cmp_*`), boolean normalisation; optional `cmp`+branch fusion behind a flag | S6b | 300-500 | `intel4004-backend: u4 comparisons` |
+| **S8** | calls: parameter registers, return in `R1`, `JMS`/`BBL`, parallel argument moves, frame stacking across functions. Does not need S7 (tests use `mov`/`add` only) | S5, S6a | 500-800 | `intel4004-backend: calls with static frames and parallel moves` |
+| **S9** | `u8`: `const` via `FIM`, `mov`, `add`/`sub` carry chains, six comparisons; the 65,536-pair single-function test; settles the `CMC` question and corrects the simulator comment at `lib.rs:926-928` if it is wrong | S6b, S7 | 500-800 | `intel4004-backend: u8 register pairs (add, sub, compare)` |
+| **S10** | `and or xor not` for `u4`/`u8`; `+?` end to end | S6b, S9 | 300-600 | `intel4004-backend: bitwise ops and saturating add` |
+| **S11a** | RAM statics on `Full4004` through `compile_module` (moves the existing lowering); rewrites `end_to_end_nib_bcd_static_runs_from_intel4004_ram` (section 1.2) | S6a | 300-500 | `intel4004-backend: RAM statics on the full 4004 through the module path` |
+| **S11b** | register statics on `Ingot4`: the static area in the allocator, `statics-over-budget` | S5, S8 | 300-500 | `Ingot-4: statics in registers (decision A)` |
+| **S12** | `lang-aot`: `--emit=ingot4`, `--emit=intel4004` for Nib through `compile_module`, `.bin` `.hex` `.map.json`, real parameter lists; end-to-end tests G1-G7, G5e against section 7.2 (both oracle legs); S0b rows flipped | S1, S3, S4, S6a, S6b, S7, S8, S9, S10, S11a | 400-700 | `lang-aot: --emit=ingot4 and Nib through the module emitter` |
+| **S14a** | hostile and limit suite (section 8.2, including the binding and call shapes) and B-series B1-B9 | S12 (S11b for B9) | 600-900 | `Nib on Ingot-4: B-series programs and hostile/limit tests` |
+| **S14b** | random narrow-IIR generator and the two-leg differential (ING01 section 6.7), gate garbage fuzzing | S12 | 500-800 | `ingot-toolchain: random narrow-IIR differential and gate fuzzing` |
+| **S13** | corpus regeneration and three-way lock-step: freeze the old images as `OLD-*` hex entries, regenerate `G*.hex`/`expect.json`, source-variable table, relaxed `CY`, PF46 section 10.3 and its appendix, replacement for `nib-compiler/tests/ingot4_golden.rs`; re-run `ingot4-netlist`, `ingot4-oracles`, `cpu-lockstep`, `ingot4-proofs` | S12, **S14a, S14b** | 500-800 (mostly data) | `Ingot-4 golden corpus: regenerate on the IIR route and lock-step three ways` |
 | **S15** | LANG106 Phase 2 rows for the other `nib-compiler` tests (`control_flow`, `expressions`, `codegen_regressions`, `wrapping_add`, `failclosed`); doc and page updates (`compiler-paths.md`, `portfolio-packages.json`, `intermediate-representations.md`) | S12 | 300-600 | `LANG106 Phase 2: move nib-compiler tests to lang-aot rows` |
-| **S16** | (optional) constant shifts by 1 and by n in `ingot-legalize` plus backend | S10 | 300-500 | `Ingot-4: constant shifts` |
+| **S16** | (optional) constant shifts in `ingot-legalize` plus backend | S10 | 300-500 | `Ingot-4: constant shifts` |
 | **S17** | `op_support` for `intel4004-backend` and `ingot4-backend`; two new columns in `lang-aot`'s LANG83 check and conformance tables | S12 | 400-700 | `LANG83: intel4004 and ingot4 op_support columns` |
-| **S18** | **LANG106 Phase 3 for Nib**: delete `nib-compiler`, `nib-ir-compiler`, `ir-to-intel-4004-compiler`, `intel-4004-ir-validator`; allowlist and conformance-cell edits | S13, S14a, S15; #21114 closed | deletion PR | `LANG106 Phase 3: delete the Nib compiler-IR route (Rust)` |
-| **Spec** | pointers in LANG106 and ING01; the section 4.9 edits to `intel4004-backend.md` and PF46 (can ride with S12/S13) | | docs | (no issue; part of S12/S13) |
-| **N-lang** | `nib-type-checker`: enforce NIB00's language-level invariants (call depth, recursion) for all targets, so the rule exists once at the language level and the legaliser's limit is only the *target's* capacity; correct PF46 line 332 | none | 300-500 | `nib-type-checker: enforce NIB00 call-depth and no-recursion invariants` |
+| **S18** | **LANG106 Phase 3 for Nib (narrow)**: delete `nib-compiler`, `ir-to-intel-4004-compiler`, `intel-4004-ir-validator`; allowlist entries. **Not** `nib-ir-compiler` (section 7.6) | S13, S14a, **S14b**, S15; #21114 closed | deletion PR | `LANG106 Phase 3: delete nib-compiler and the 4004 compiler-IR crates` |
+| **N-lang** | `nib-type-checker`: enforce NIB00's call-depth and no-recursion invariants at the language level, and refuse silently skipped static declarations; correct PF46 line 332 (done in the revision of this spec as a one-line note) | none | 300-500 | `nib-type-checker: enforce NIB00 call-depth and no-recursion invariants` |
 
-Dependency order, compactly:
+Dependency order:
 
 ```text
- S0 ------------------------------------------------------------------+
- S1 --+--> S3 --+                                                      |
- S2 --+--> S6 --+--> S7 --> S8 --+--> S12 --> S13 --+--> S18           |
- S4 ------------+--> S9 --+------+     |             |                 |
- S5 --> S6                S10 --+     +--> S14a ----+                 |
- (S11 after S5,S8; owner decision) --+--> S14b       +--> S15 ---------+
+ S0a --> S1 --> S3 ----------------------------------------+
+ S2 ---------> S6a --> S6b --> S7 --> S9 --> S10 -----------+--> S12 --> S14a --+
+ S5 ---------> S6a --> S8 ---------------------------------+     |      S14b --+--> S13 --> S18
+ S4 ---------------------------------------------------------+    +--> S15 ------^
+ S6a --> S11a -----------------------------------------------+
+ S5, S8 --> S11b --> (B9 in S14a)          S0b (anytime)      S16, S17 after S12
 ```
 
-### 10.2 The other-backends lane
-
-| Slice | What | Depends on | Issue (proposed title) |
-|---|---|---|---|
-| **H0** | `lang-aot/tests/nib_subset_matrix.rs`: the cell grammar of section 9.2, target adapters (halt and result reading), RISC-V column N0-N6 proven, every other target `Pending` | none | `Nib subset matrix: harness and the RISC-V column` |
-| **H1** | Z80: `mov`, calls and frames, `u4` mask, rows N0-N3 on `z80-simulator` | H0 | `Nib subset matrix: Z80` |
-| **H2** | 8086: same | H0 | `Nib subset matrix: Intel 8086` |
-| **H3** | 8008: backend grows `mov`, arithmetic, compare, branch, call; Nib rows N0-N3 (shared with I8-M0 for Oct) | H0 | `Nib subset matrix: Intel 8008 (with Ingot-8 I8-M0)` |
-| **H4** | 8080 | H0, H1 | `Nib subset matrix: Intel 8080` |
-| **H5** | 8051 | H0 | `Nib subset matrix: Intel 8051` |
-| **H6** | 6502 | H0 | `Nib subset matrix: MOS 6502` |
-| **H7-H10** | MIPS R2000, ARM1, ARMv7, SPARC V8 (one issue each) | H0 | `Nib subset matrix: <machine>` |
-| **H11** | m68k | H0 | `Nib subset matrix: Motorola 68000` |
-| **H12** | GE-225 (calls need module relocation) | H0 | `Nib subset matrix: GE-225` |
-| **H13** | IBM 704 | H0 | `Nib subset matrix: IBM 704` |
+The old section 10.2 (H0-H13) is now ING03 section 2.
 
 ---
 
-## 11. What is not known, and questions for the owner
+## 11. What is not known, and decisions of record
 
 ### 11.1 Not known (to be measured by the slice named)
 
 | Unknown | Where it is measured |
 |---|---|
-| The *current* Route-B result for each of G1-G7, G5e (section 1.3; disk exhausted during this session, and `add_u4` has landed since the issue was filed) | S0 |
-| Whether both oracles and the netlist implement `JCN`'s page rule exactly as PF46 row 10 words it (page of the *next* instruction) | S6 |
-| The carry/borrow polarity between chained `SUB`s on `u8` (the `CMC` of section 3.4 is derived from PF46 row 5, not measured) | S9 |
-| Whether frame stacking (section 4.2) refuses programs the old route "accepted" while miscompiling them (a program with 8 nibbles in `main` and a 5-nibble callee needs 13 > 11). That would be a correct refusal, but it may remove programs from the `nib-compiler` tests | S15 |
-| Image sizes of G6, G7 and the B-series under the new emitter at `W=8` (old images are 41 and 37 bytes; limit 256) | S12 |
-| Step counts (the old goldens run up to 180 steps; B-series loops may need a per-program bound) | S13, S14a |
-| Whether `ingot4-isa` and the oracles agree on every encoding the new encoder (S2) emits | S2 |
-| Nib's own definition of unsigned subtraction on underflow (NIB00 says "Borrows propagate for multi-nibble"; the IIR route wraps modulo `2^n`, as does the old route) | S1 (pin with a test and, if the language means something else, a NIB00 edit) |
+| The *current* Route-B result for each of G1-G7, G5e (section 1.3; disk exhausted during the first draft, and `add_u4` has landed since the issue was filed) | S0b |
+| Whether wide mode misbehaves on redeclaration or shadowing (section 3.2) | S1 |
+| Whether `#` is accepted in IIR register names by the serialiser and aot-core | S1 |
+| Whether both oracles and the netlist implement `JCN`'s page rule exactly as PF46 row 10 words it | S6b |
+| The carry/borrow polarity between chained `SUB`s on `u8`; the `CMC` of section 3.4 contradicts the simulator comment at `lib.rs:926-928` | S9 |
+| Whether the simulator API lets a test inject register values and start at an arbitrary PC (section 4.7) | S9 |
+| Whether frame stacking refuses programs the old route "accepted" while miscompiling them (for example 8 nibbles in `main` and a 5-nibble callee needs 13 > 11) | S15 |
+| Image sizes of G6, G7 and the B-series at `W=8` (old images are 41 and 37 bytes; limit 256) | S12 |
+| Step counts (old goldens run up to 180 steps; B-series loops may need a per-program bound) | S13, S14a |
+| Whether `ingot4-isa` and the oracles agree on every encoding the new encoder emits | S2 |
+| Nib's own definition of unsigned subtraction on underflow (NIB00: "Borrows propagate for multi-nibble"; both routes wrap modulo `2^n`) | S1 |
+| Whether the coverage tooling on the pinned toolchain reports branch coverage (section 8.4) | S3 |
 
-### 11.2 Owner decisions
+### 11.2 Decisions of record (owner, 2026-12-14)
 
-| # | Question | Default taken in this spec |
+| # | Question | Decision |
 |---|---|---|
-| **Q1** | **Statics on Ingot-4** (section 6): A registers, B add the RAM profile, C refuse | **A**, with C's refusal as overflow behaviour; RAM stays on the full 4004 target. *Pending.* |
-| Q2 | Default ROM size for `--emit=ingot4`: 256 bytes (Tiny Tapeout `W=8`, strictest) or 4096 (`W=12`) | 256; `--rom-bytes` widens. Every golden fits |
-| Q3 | `bcd` arithmetic: NIB00 says `bcd +` emits `ADD` then `DAA`, but `DAA` is outside the 21 opcodes (PF46 Tier D). Refuse (default), a software adjust sequence (`a+b; if > 9 then +6`, with a defined carry out), or add `DAA` to the chip | refuse (`bcd-arith-unspecified`); nothing in the corpus uses it |
-| Q4 | Enforce NIB00's call-depth, no-recursion and static-RAM invariants in the type checker for every target (slice N-lang), instead of only as target limits | yes; they are language rules |
-| Q5 | `--emit=intel4004` for Nib switches to the module path (changes the bytes Nib produces for the full 4004; the Twig path and its byte-exact tests do not change) | yes, for Nib only |
-| Q6 | `keep_main_locals` (observable locals) on by default for `Ingot4`: it spends registers in `main` so results stay visible, the price of a chip with no I/O | on |
-| Q7 | Unreachable functions: a `note` (default) or an error | note |
-| Q8 | Priority order of section 9.4 (P1 Z80, 8086, 8008 first) | as written |
+| Q1 | Statics on Ingot-4 | **A: registers**; refuse (`statics-over-budget`) when they do not fit; RAM stays on the full 4004. A full-compatibility "Ingot-4004" chip may come later; **deferred future work, nothing scheduled** (section 6) |
+| Q2 | Default ROM size for `--emit=ingot4` | **256 bytes** (Tiny Tapeout `W=8`); `--rom-bytes` widens (`W=12` = 4096) |
+| Q3 | `bcd` arithmetic on Ingot-4 | **refuse** (`bcd-arith-unspecified`): `DAA` is outside the 21 opcodes |
+| Q4 | Enforce NIB00's call-depth and no-recursion invariants in the type checker | **yes (default kept)**, with the caveat that the legaliser still enforces the same limits, because other frontends feed the same backend and the type checker only covers Nib |
+| Q5 | `--emit=intel4004` for Nib moves to the module path | **yes**; the Nib `bcd` static end-to-end test is rewritten, not preserved (section 1.2) |
+| Q6 | Observable `main` locals pinned by default on `Ingot4` | **on (default kept)**, with the caveat that it spends registers in `main`, and dead-code elimination and copy propagation must never remove a pinned local (section 4.2) |
+| Q7 | Unreachable functions | **note (default kept)**, with the caveat that they are still checked and findings are reported as notes (section 3.3) |
+| Q8 | Priority of the other backends | **harness, then 8008, then 8086, then the rest**; Z80 only because it is already close (ING03) |
 
 ### 11.3 Non-goals
 
@@ -1043,7 +1084,9 @@ target (those are B-M2 width chains). No non-Nib frontend on Ingot-4 in this spe
 (the gate and legaliser are frontend-neutral, but Oct and Brainfuck acceptance is
 ING01 B-M3). No change to any wide backend, the default Nib IIR, the `Backend`
 trait, or the byte output of `compile`/`compile_function`. No deletion of Route A
-for any language except Nib on Rust (LANG106 scope). Filing the issues above.
+for any language except the 4004 half of Nib on Rust (LANG106 scope; `nib-ir-compiler`
+survives until its wasm, JVM and CLR wrappers move). The "Ingot-4004" chip is future
+work, not part of this spec. Filing the issues above.
 
 ---
 
@@ -1056,6 +1099,6 @@ for any language except Nib on Rust (LANG106 scope). Filing the issues above.
 `NIB00-nib-language.md` (types, safety invariants); `NIB04-nib-aot-via-lang-vm.md`;
 `intel4004-backend.md`; `HISTORICAL-ARCH-BACKEND-MIGRATION.md`;
 `nib-u4-compiled-conformance.md`; `LANG83-iir-standard-operation-registry.md`
-(Backend contract); `LANG29-iir-direct-backends.md`. Issues: #21114, #21126,
+(Backend contract); `LANG29-iir-direct-backends.md`; `ING03-nib-on-historical-backends.md`. Issues: #21114, #21126,
 #21021, #20816, #21104. Lessons: `lang-full-n6-nib-u8-wrap-the-exit-code-matrix-can-t`,
 `a-native-comparison-s-signedness-comes-from-the-cir-suffix-the-specialiser`.
