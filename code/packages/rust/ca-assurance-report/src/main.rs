@@ -63,7 +63,16 @@ fn print_usage() {
     eprintln!("                         exits 1. A lane the registry lacks (ABSENT) or only plans (PLANNED) is reported and");
     eprintln!("                         exits 0, unless --require-active is given");
     eprintln!("  --require-active       With --check-lane: exit 1 unless the lane is active and every readiness check passed");
-    eprintln!("  --repo-root <DIR>      With --check-lane: the repository root (default: .)");
+    eprintln!("  --repo-root <DIR>      With --check-lane: the repository root (default: .). With --check-hw-claims: the one");
+    eprintln!("                         trust root, REQUIRED, a strict ancestor of --package-dir");
+    eprintln!("  --check-hw-claims <FILE>  Check a hardware claim manifest (VER18 section 8.8, e.g. an ingot4-proofs");
+    eprintln!("                         evidence/hw-claims.json) against the signed catalogue and the unsigned id proposal");
+    eprintln!("                         of --repo-root and the pinned receipt files of --package-dir, and print the rows;");
+    eprintln!("                         exit 1 on any refusal. Requires --repo-root, --package-dir and --receipts. It re-runs");
+    eprintln!("                         no proof: run the chip client's `check` and `check-cpu` first, in the same run");
+    eprintln!("  --receipts <F,F,...>   With --check-hw-claims: the receipt files, relative to --package-dir, that were just");
+    eprintln!("                         re-verified (e.g. receipts/blocks.txt,receipts/cpu.txt). The manifest must list");
+    eprintln!("                         exactly these, in this order; it does not choose its own receipts");
     eprintln!("  --registry <FILE>      Path to weakness-registry-v1.json");
     eprintln!("  --commit <SHA>         Commit SHA to record in generated report");
     eprintln!("  --help                 Display this help message");
@@ -111,7 +120,10 @@ fn main() {
     let mut commit_sha = "HEAD".to_string();
     let mut check_lane: Option<String> = None;
     let mut require_active = false;
+    let mut check_hw: Option<PathBuf> = None;
     let mut repo_root: Option<PathBuf> = None;
+    // The pinned receipt set of --check-hw-claims, as given (comma-separated).
+    let mut hw_receipts: Option<String> = None;
     // Set only by an explicit `--profile`: the profile file's name must equal it.
     let mut profile_requested: Option<String> = None;
     let mut profile_kind_requested: Option<ProfileKind> = None;
@@ -152,6 +164,14 @@ fn main() {
             "--require-active" => {
                 require_active = true;
             }
+            "--check-hw-claims" => {
+                i += 1;
+                if i >= args.len() {
+                    eprintln!("Error: --check-hw-claims requires an argument");
+                    exit(2);
+                }
+                check_hw = Some(PathBuf::from(&args[i]));
+            }
             "--repo-root" => {
                 i += 1;
                 if i >= args.len() {
@@ -159,6 +179,14 @@ fn main() {
                     exit(2);
                 }
                 repo_root = Some(PathBuf::from(&args[i]));
+            }
+            "--receipts" => {
+                i += 1;
+                if i >= args.len() {
+                    eprintln!("Error: --receipts requires an argument");
+                    exit(2);
+                }
+                hw_receipts = Some(args[i].clone());
             }
             "--strict" => {
                 strict = true;
@@ -214,8 +242,54 @@ fn main() {
         i += 1;
     }
 
+    // Hardware claim manifest (VER18 8.8): its own mode, like the lane check.
+    if let Some(manifest) = check_hw {
+        if check_file.is_some() || generate || check_lane.is_some() {
+            eprintln!("Error: --check-hw-claims cannot be combined with --check, --generate or --check-lane");
+            exit(2);
+        }
+        if require_active {
+            eprintln!("Error: --require-active is only meaningful with --check-lane");
+            exit(2);
+        }
+        // Nothing is discovered and nothing defaults (VER18 14.6): the caller names the trust
+        // root, the package and the receipt files it has itself re-verified.
+        //
+        //   --repo-root     where the signed catalogue and the unsigned proposal are read; a
+        //                   default of `.` or "the nearest catalogue above the working
+        //                   directory" would let a package that ships its own code/assumptions
+        //                   be its own trust root when the reader is run from inside it
+        //   --package-dir   where the receipt names resolve; a strict descendant of the root
+        //   --receipts      the pinned receipt set; the manifest must list exactly these, so it
+        //                   cannot point at a file no proof run regenerates or leave one out
+        let (Some(root), Some(package), Some(receipts)) = (&repo_root, &package_dir, &hw_receipts) else {
+            eprintln!("Error: --check-hw-claims requires --repo-root <DIR>, --package-dir <DIR> and --receipts <FILE,FILE,...>");
+            eprintln!("       (the trust root, the package the receipts are in, and the receipt files that were just re-verified;");
+            eprintln!("       none of them is discovered or taken from the manifest)");
+            exit(2);
+        };
+        let receipts: Vec<&str> = receipts.split(',').collect();
+        let result = coding_adventures_ca_assurance_report::hardware::check_hw_claims_at(
+            root, package, &manifest, &receipts,
+        );
+        match result {
+            Ok(report) => {
+                print!("{}", report.render());
+                exit(0);
+            }
+            Err(e) => {
+                eprintln!("HARDWARE CLAIMS CHECK FAILED: {e}");
+                exit(1);
+            }
+        }
+    }
+
     // Lane check (VER04i 8.3): a different mode from --check and --generate, which are
     // about one Rust package's report; refuse a mix rather than guess which was meant.
+    if hw_receipts.is_some() {
+        eprintln!("Error: --receipts is only meaningful with --check-hw-claims");
+        exit(2);
+    }
     if check_lane.is_none() && (require_active || repo_root.is_some()) {
         eprintln!("Error: --require-active and --repo-root are only meaningful with --check-lane");
         exit(2);
