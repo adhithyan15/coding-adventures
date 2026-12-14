@@ -229,6 +229,11 @@ fn warrant_type(t: &TypeExpr<'_>) -> String {
             let parts: Vec<String> = elems.iter().map(warrant_type).collect();
             format!("({})", parts.join(", "))
         }
+        // VER04w: a `Bits` type exists only in a `profile hardware` document, which this tool
+        // never reads (the ordinary parser refuses it with W0809, see `tests/hardware_lane_gate.rs`).
+        // The arm is here because the match is exhaustive on purpose: a new type form must be
+        // spelled, not silently rendered as something else.
+        TypeExpr::Bits { width, .. } => format!("Bits<{width}>"),
     }
 }
 
