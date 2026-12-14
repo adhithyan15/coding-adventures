@@ -7,7 +7,7 @@
     {
       "badge": "Conformance",
       "path": "code/specs/GAME01-hamurabi-mainframe-sim.md",
-      "note": "Hamurabi has a shared fixture of 31 cases (counted from the file for this page) and a package in each of 18 language directories under code/packages; the backlog's 2026-11-17 audit says the Rust and OCaml packages do not read this fixture, so parity across lanes was not run for this page"
+      "note": "Hamurabi has a shared fixture of 31 cases (counted from the file for this page) and a package in each of 18 language directories under code/packages; the Rust package has read this fixture through its public API since #19609 (its shared_corpus test, 5 tests, passed when run for this page), but the OCaml test embeds an inline copy of the text form of the corpus, and parity across the other lanes was not run for this page"
     },
     {
       "badge": "Tested",
@@ -18,6 +18,16 @@
       "badge": "Tested",
       "path": "code/programs/rust/play-nes",
       "note": "a headless 8-frame run of the built-in testcard ROM gave the same frame SHA-256 on two runs for this page; no third-party NES test ROM was run"
+    },
+    {
+      "badge": "Tested",
+      "path": "code/programs/rust/play-gameboy",
+      "note": "a headless 2-frame run of the built-in testcard ROM gave frame_sha256=887755a6... on two runs for this page; a --demo run of the three built-in ROMs exited 0; no third-party Game Boy test ROM was run"
+    },
+    {
+      "badge": "Tested",
+      "path": "code/packages/rust/sim-gba-ppu-dma",
+      "note": "cargo test was run for this page on the Game Boy Advance picture unit and DMA crate (12 tests passed), the audio and timer crate (11 passed) and the hardware bridge (12 passed); these are unit and conformance tests of the models, and no Game Boy Advance program or ROM was run on them"
     },
     {
       "badge": "Tested",
@@ -35,9 +45,9 @@
   "how": [
     "Game logic is a pure, deterministic core with no clock, no randomness source and no I/O of its own: Hamurabi and Lunar Lander (GAME01, GAME02), Pong, Breakout, a monster RPG, a 2.5D dungeon crawler and a 6-DOF flight simulator, driven by a shared fixed-step clock (GAME10) and an input-frame contract.",
     "Hamurabi and Lunar Lander also exist as packages in many languages, tested against shared JSON fixtures in code/specs/fixtures.",
-    "Console hardware is built from cycle-level device models: the NES picture unit (2C02), audio unit (2A03) and cartridge mappers, the Game Boy picture unit, sound unit and mappers, and a Game Boy Advance hardware bridge with an ARM7TDMI adapter.",
+    "Console hardware is built from cycle-level device models: the NES picture unit (2C02), audio unit (2A03) and cartridge mappers, the Game Boy picture unit, sound unit, timers and mappers (MBC1, 2, 3 and 5), and for the Game Boy Advance a hardware bridge with an ARM7TDMI adapter, a picture unit with four DMA channels, and DirectSound FIFO audio with cascading timers.",
     "The Flash line follows the SWF roadmap: a SWF container reader, shape lowering to paint instructions, an ActionScript compiler and AVM bytecode lifter, a display list, and a capability-contained player host checked with a synthetic corpus.",
-    "Small playable shells (play-hamurabi, play-lunar-lander, play-arcade, play-3d, play-flash, play-nes) wire a core to a terminal or software-rendered window. The blog post 'Hamurabi on a PDP-8' covers a related path in which a line of game text is typed by simulated PDP-8 machine code onto a simulated Teletype."
+    "Small playable shells (play-hamurabi, play-lunar-lander, play-arcade, play-3d, play-flash, play-nes, play-gameboy) wire a core to a terminal or software-rendered window. The blog post 'Hamurabi on a PDP-8' covers a related path in which a line of game text is typed by simulated PDP-8 machine code onto a simulated Teletype."
   ],
   "demo": {
     "kind": "none",
@@ -46,12 +56,12 @@
   },
   "commands": [
     {
-      "cmd": "cd code/programs/rust/play-hamurabi && cargo run -q -- --demo --seed 1",
-      "expected": "Exit code 0. Prints ten yearly reports for the built-in steward; the output ends 'YOU DID SO POORLY YOU HAVE BEEN DECLARED AN OFFICIAL NATIONAL DISASTER!' (observed when run for this page)."
-    },
-    {
       "cmd": "cd code/programs/rust/play-nes && cargo run -q -- --rom testcard --demo --mode headless --frames 8",
       "expected": "Exit code 0. One summary line starting 'play-nes rom=testcard mapper=0 run=demo mode=headless frames=8' and containing frame_sha256=d5912989b52d05a215dba757eeb2ed193dd7b3094f21d1d5af24d6d51e3b76e4, identical on two runs when run for this page."
+    },
+    {
+      "cmd": "cd code/programs/rust/play-gameboy && cargo run -q --locked -- --rom testcard --frames 2 --mode headless",
+      "expected": "Exit code 0. One summary line starting 'play-gameboy rom=testcard mbc=rom-only run=run mode=headless frames=2' and containing frame_sha256=887755a68d434d137c29ada9124772a66b489249e8d8035db54f65590cc99c9c, identical on two runs when run for this page."
     },
     {
       "cmd": "cd code/programs/rust/play-flash && cargo run -q -- --verify-corpus",
@@ -61,9 +71,10 @@
   "limitations": [
     "Nothing in this product is deployed as a web page: no play-* program is on the project's published site, so there is no in-browser demo. The players run in a terminal, headless, or in a software-rendered window from a source checkout.",
     "The simulators have been exercised only with built-in clean-room demo ROMs and synthetic SWF files. Third-party NES test ROMs and real-world Flash movies were not run, so compatibility with existing software is unknown.",
-    "The Game Boy and Game Boy Advance work is the hardware models (picture unit, sound unit, mappers, a bus bridge and ARM7 adapter). There is no playable Game Boy or GBA program yet.",
+    "The Game Boy (DMG) is playable through play-gameboy, but only with three built-in clean-room ROMs (testcard, sprite-mover, stat-raster) and an option to load an external .gb file up to 8 MiB; that option was not exercised for this page, and no commercial or third-party Game Boy ROM was run. Color Game Boy is not covered.",
+    "The Game Boy Advance work is hardware models only (picture unit, DMA, audio, timers, a bus bridge and an ARM7TDMI adapter). There is no Game Boy Advance player program, and no Game Boy Advance ROM has been run on these models.",
     "The Hamurabi on a PDP-8 path types one line of status text from the game on the simulated machine; the PDP-8 does not play Hamurabi.",
-    "Cross-language parity of the game packages is not established. The backlog audit dated 2026-11-17 found the Rust Hamurabi crate, which the playable CLI uses, does not read the shared fixture, and Lunar Lander is missing from several language directories.",
+    "Cross-language parity of the game packages is not established. The backlog audit dated 2026-11-17 was a static audit and is historical: the Rust Hamurabi crate now reads the shared fixture (#19609), but the audit's other findings, including inline corpus copies in some lanes, were not re-run. Lunar Lander is present in 7 language directories (go, lua, perl, python, ruby, rust, typescript) against 18 for Hamurabi, counted from code/packages for this page.",
     "Most game cores are Rust-only. The Flash player host is a clean-room design with a synthetic conformance corpus, not a drop-in Flash Player."
   ],
   "timeline": [
@@ -93,6 +104,16 @@
       "note": "NES 2C02 picture unit simulator (GAME27a); the APU and mappers followed in #20468."
     },
     {
+      "pr": 21336,
+      "date": "2026-12-13",
+      "note": "play-3d: playable shell for the 2.5D dungeon crawler and the flight simulator."
+    },
+    {
+      "pr": 21393,
+      "date": "2026-12-13",
+      "note": "play-flash: interactive Flash/SWF player shell."
+    },
+    {
       "pr": 21365,
       "date": "2026-12-13",
       "note": "Game Boy picture unit simulator (GAME28a)."
@@ -103,9 +124,29 @@
       "note": "Game Boy Advance hardware bridge and ARM7 adapter (GAME26)."
     },
     {
+      "pr": 21408,
+      "date": "2026-12-14",
+      "note": "Game Boy sound unit, timers and MBC1/2/3/5 mappers (GAME28b)."
+    },
+    {
       "pr": 21413,
       "date": "2026-12-14",
       "note": "play-nes: deterministic NES console runner."
+    },
+    {
+      "pr": 21417,
+      "date": "2026-12-14",
+      "note": "play-gameboy: standalone interactive Game Boy (DMG) console shell."
+    },
+    {
+      "pr": 21495,
+      "date": "2026-12-14",
+      "note": "Game Boy Advance picture unit, four DMA channels and ARM7TDMI bridge (GAME29a)."
+    },
+    {
+      "pr": 21510,
+      "date": "2026-12-14",
+      "note": "Game Boy Advance DirectSound FIFO, DMG audio and cascading timers (GAME29b)."
     }
   ],
   "paths": [
@@ -131,6 +172,9 @@
     "code/packages/rust/sim-gameboy-ppu",
     "code/packages/rust/sim-gameboy-apu-mbc",
     "code/packages/rust/gba-hardware-bridge",
+    "code/packages/rust/sim-gba-ppu-dma",
+    "code/packages/rust/sim-gba-audio-timer",
+    "code/packages/rust/arm7tdmi-simulator",
     "code/packages/rust/swf-container",
     "code/packages/rust/swf-shape-to-paint",
     "code/packages/rust/actionscript-compiler",
@@ -145,7 +189,8 @@
     "code/programs/rust/play-arcade",
     "code/programs/rust/play-3d",
     "code/programs/rust/play-flash",
-    "code/programs/rust/play-nes"
+    "code/programs/rust/play-nes",
+    "code/programs/rust/play-gameboy"
   ],
   "builtFrom": [
     "paint-vm",
