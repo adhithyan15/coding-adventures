@@ -30,13 +30,7 @@ class BuildRunnerTests(unittest.TestCase):
                 )
 
     def test_runner_reads_actual_head_without_a_caller_label(self) -> None:
-        expected = subprocess.run(
-            ["git", "-C", str(self.repo_root), "rev-parse", "--verify", "HEAD^{commit}"],
-            check=True,
-            capture_output=True,
-            text=True,
-            timeout=5,
-        ).stdout.strip()
+        expected = self._safe_fixture_git(self.repo_root, "rev-parse", "--verify", "HEAD^{commit}")
         self.assertEqual(resolve_source_revision(self.repo_root, {}), expected)
 
     def test_runner_rejects_a_stale_caller_label(self) -> None:
@@ -160,13 +154,7 @@ class BuildRunnerTests(unittest.TestCase):
             root = Path(directory)
 
             def git(*args: str) -> str:
-                return subprocess.run(
-                    ["git", "-C", str(root), *args],
-                    check=True,
-                    capture_output=True,
-                    text=True,
-                    timeout=5,
-                ).stdout.strip()
+                return self._safe_fixture_git(root, *args)
 
             git("init", "--quiet")
             git("config", "user.name", "NN59 test")
@@ -197,13 +185,7 @@ class BuildRunnerTests(unittest.TestCase):
 
     def _commit_fixture(self, root: Path, filename: str, content: bytes) -> str:
         def git(*args: str) -> str:
-            return subprocess.run(
-                ["git", "-C", str(root), *args],
-                check=True,
-                capture_output=True,
-                text=True,
-                timeout=5,
-            ).stdout.strip()
+            return self._safe_fixture_git(root, *args)
 
         git("init", "--quiet")
         git("config", "user.name", "NN59 test")
