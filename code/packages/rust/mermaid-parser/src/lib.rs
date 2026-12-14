@@ -402,8 +402,26 @@ pub fn parse_to_diagram(source: &str) -> Result<GraphDiagram, ParseError> {
 
     cursor.skip_terminators();
 
+    let mut accessibility_title = None;
+    let mut accessibility_description = None;
     while !cursor.at_eof() {
-        lower_statement(&mut cursor, &mut builder)?;
+        match token_name(cursor.current()) {
+            "ACCESSIBILITY_TITLE" => {
+                let token = cursor.advance();
+                if accessibility_title.is_some() {
+                    return Err(token_error(token, "accTitle may appear only once"));
+                }
+                accessibility_title = Some(metadata_value(token, "accTitle")?);
+            }
+            "ACCESSIBILITY_DESCRIPTION" => {
+                let token = cursor.advance();
+                if accessibility_description.is_some() {
+                    return Err(token_error(token, "accDescr may appear only once"));
+                }
+                accessibility_description = Some(metadata_value(token, "accDescr")?);
+            }
+            _ => lower_statement(&mut cursor, &mut builder)?,
+        }
         cursor.skip_terminators();
     }
 
@@ -412,13 +430,22 @@ pub fn parse_to_diagram(source: &str) -> Result<GraphDiagram, ParseError> {
         requested_width: None,
         hide_empty_descriptions: false,
         title: None,
-        accessibility_title: None,
-        accessibility_description: None,
+        accessibility_title,
+        accessibility_description,
         links: Vec::new(),
         groups: Vec::new(),
         nodes: builder.nodes,
         edges: builder.edges,
     })
+}
+
+fn metadata_value(token: &Token, keyword: &str) -> Result<String, ParseError> {
+    token
+        .value
+        .split_once(':')
+        .map(|(_, value)| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| token_error(token, format!("{keyword} requires non-empty text")))
 }
 
 fn parse_header(cursor: &mut TokenCursor) -> Result<DiagramDirection, ParseError> {
@@ -20216,6 +20243,33 @@ mod tests {
         assert_eq!(diagram.edges[0].from, "A");
         assert_eq!(diagram.edges[0].to, "B");
         assert_eq!(diagram.edges[0].kind, EdgeKind::Directed);
+    }
+
+    #[test]
+    fn parses_flowchart_accessibility_metadata_into_graph_ir() {
+        let diagram = parse_to_diagram(
+            "flowchart LR\naccTitle: CLI remote command routing\naccDescr: The root command leads to remote, then to four operations.\nA --> B\n",
+        )
+        .unwrap();
+
+        assert_eq!(diagram.accessibility_title.as_deref(), Some("CLI remote command routing"));
+        assert_eq!(diagram.accessibility_description.as_deref(), Some("The root command leads to remote, then to four operations."));
+        assert_eq!(diagram.edges.len(), 1);
+    }
+
+    #[test]
+    fn rejects_empty_flowchart_accessibility_metadata() {
+        let error = parse_to_diagram("flowchart LR\naccTitle:   \nA --> B\n").unwrap_err();
+        assert!(error.message.contains("requires non-empty text"));
+    }
+
+    #[test]
+    fn rejects_duplicate_flowchart_accessibility_metadata() {
+        let error = parse_to_diagram(
+            "flowchart LR\naccTitle: first\naccTitle: second\nA --> B\n",
+        )
+        .unwrap_err();
+        assert!(error.message.contains("accTitle may appear only once"));
     }
 
     #[test]

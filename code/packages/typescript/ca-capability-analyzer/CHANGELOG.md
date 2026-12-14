@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Added (VER-W17-B Cross-Stack Phase 3 Audit)
+- Added cross-stack regression test in `tests/analyzer.test.ts` verifying all 13 Phase 3 TypeScript packages (`daw-*`, `midi-core`, `synth-*`, `indian-*`) pass `--strict` analysis with zero capabilities, zero CWEs, and zero violations.
+
 ### Fixed & Hardened (VER-W9-D Cross-Stack Audit)
 - Eliminated `CWE-1321` Prototype Pollution false positives on numeric array and `TypedArray` bracket writes (`buf[i] = ...`, `buf[2 * k + 1] = ...`, `this._data[2 * idx] = ...`, `target[targetIndex] = ...`, `out[outIdx++] = ...`) across `dsp-*` and `music-machine-*` via scope-aware numeric variable/type tracking and bounded `isNumericExpression(..., depth)` evaluation while preserving detection for string/unknown/reassigned/`for-of` keys.
 - Added CommonJS `require(...)` and dynamic `import(...)` capability/CWE-94 detection, `globalThis`/`window`/`global` `eval`/`Function` checks, `MethodDeclaration` (`this.<method>()`) `CWE-674` recursion tracking, static template literal handling for `RegExp`/`exec`, and `fs`-receiver gating for `AMBIGUOUS_FS_METHODS` (`stat`, `lstat`, `access`, `watch`, `rm`, `rename`, `truncate`, `chmod`, `chown`).

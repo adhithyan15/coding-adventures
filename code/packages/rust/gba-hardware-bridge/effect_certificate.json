@@ -1,0 +1,282 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/gba-hardware-bridge",
+  "source_digest": "240cdd4a6e6be1ca3fb71379e6852c2f34ce027eeeb88bc57b97d9d324167a1a",
+  "manifest_digest": "de81c57f91e25dd4e90c512e7547fea82124884b4f6083bcaef099a21cca796b",
+  "declared_effects": [],
+  "entry_points": [
+    {
+      "name": "validate_gba_steps",
+      "signature": "pub fn validate_gba_steps(steps: u32) -> Result<bool, GbaBridgeError>",
+      "effects": []
+    },
+    {
+      "name": "validate_bg_index",
+      "signature": "pub fn validate_bg_index(bg: u8) -> Result<bool, GbaBridgeError>",
+      "effects": []
+    },
+    {
+      "name": "validate_oam_slot",
+      "signature": "pub fn validate_oam_slot(slot: usize) -> Result<bool, GbaBridgeError>",
+      "effects": []
+    },
+    {
+      "name": "validate_blend_coeff",
+      "signature": "pub fn validate_blend_coeff(coeff: u8) -> Result<bool, GbaBridgeError>",
+      "effects": []
+    },
+    {
+      "name": "validate_mmio_offset",
+      "signature": "pub fn validate_mmio_offset(offset: u32) -> Result<bool, GbaBridgeError>",
+      "effects": []
+    },
+    {
+      "name": "rgb555_to_rgba8",
+      "signature": "pub const fn rgb555_to_rgba8(color: u16, alpha: u8) -> Rgba8",
+      "effects": []
+    },
+    {
+      "name": "decode_dispcnt",
+      "signature": "pub const fn decode_dispcnt(raw: u16) -> Self",
+      "effects": []
+    },
+    {
+      "name": "is_bg_enabled",
+      "signature": "pub const fn is_bg_enabled(&self, bg: u8) -> bool",
+      "effects": []
+    },
+    {
+      "name": "apply_bgcnt",
+      "signature": "pub const fn apply_bgcnt(&mut self, raw: u16)",
+      "effects": []
+    },
+    {
+      "name": "text_dimensions",
+      "signature": "pub const fn text_dimensions(&self) -> (u32, u32)",
+      "effects": []
+    },
+    {
+      "name": "new_bridge",
+      "signature": "pub fn new_bridge() -> GbaHardwareBridge",
+      "effects": []
+    },
+    {
+      "name": "hard_reset",
+      "signature": "pub fn hard_reset(&mut self)",
+      "effects": []
+    },
+    {
+      "name": "dispcnt_regs",
+      "signature": "pub const fn dispcnt_regs(&self) -> DispcntRegs",
+      "effects": []
+    },
+    {
+      "name": "bg_control_regs",
+      "signature": "pub fn bg_control_regs(&self, bg: u8) -> Result<BgControlRegs, GbaBridgeError>",
+      "effects": []
+    },
+    {
+      "name": "blend_regs",
+      "signature": "pub const fn blend_regs(&self) -> BlendRegs",
+      "effects": []
+    },
+    {
+      "name": "irq_regs",
+      "signature": "pub const fn irq_regs(&self) -> IrqRegs",
+      "effects": []
+    },
+    {
+      "name": "keyinput_raw",
+      "signature": "pub const fn keyinput_raw(&self) -> u16",
+      "effects": []
+    },
+    {
+      "name": "set_key_state",
+      "signature": "pub fn set_key_state(&mut self, pressed_mask: u16) -> Result<(), GbaBridgeError>",
+      "effects": []
+    },
+    {
+      "name": "raise_irq",
+      "signature": "pub fn raise_irq(&mut self, irq_mask: u16)",
+      "effects": []
+    },
+    {
+      "name": "hide_all_oam_slots",
+      "signature": "pub fn hide_all_oam_slots(&mut self)",
+      "effects": []
+    },
+    {
+      "name": "oam_table",
+      "signature": "pub fn oam_table(&self) -> &OamTable",
+      "effects": []
+    },
+    {
+      "name": "bg_palettes_4bpp",
+      "signature": "pub fn bg_palettes_4bpp(&self) -> &[Palette]",
+      "effects": []
+    },
+    {
+      "name": "bg_palette_8bpp",
+      "signature": "pub fn bg_palette_8bpp(&self) -> &Palette",
+      "effects": []
+    },
+    {
+      "name": "obj_palettes_4bpp",
+      "signature": "pub fn obj_palettes_4bpp(&self) -> &[Palette]",
+      "effects": []
+    },
+    {
+      "name": "obj_palette_8bpp",
+      "signature": "pub fn obj_palette_8bpp(&self) -> &Palette",
+      "effects": []
+    },
+    {
+      "name": "pram_bytes",
+      "signature": "pub fn pram_bytes(&self) -> &[u8]",
+      "effects": []
+    },
+    {
+      "name": "vram_bytes",
+      "signature": "pub fn vram_bytes(&self) -> &[u8]",
+      "effects": []
+    },
+    {
+      "name": "oam_bytes",
+      "signature": "pub fn oam_bytes(&self) -> &[u8]",
+      "effects": []
+    },
+    {
+      "name": "mmio_read16",
+      "signature": "pub fn mmio_read16(&self, addr: u32) -> Result<u16, GbaBridgeError>",
+      "effects": []
+    },
+    {
+      "name": "mmio_write16",
+      "signature": "pub fn mmio_write16(&mut self, addr: u32, val: u16) -> Result<(), GbaBridgeError>",
+      "effects": []
+    },
+    {
+      "name": "mmio_read32",
+      "signature": "pub fn mmio_read32(&self, addr: u32) -> Result<u32, GbaBridgeError>",
+      "effects": []
+    },
+    {
+      "name": "mmio_write32",
+      "signature": "pub fn mmio_write32(&mut self, addr: u32, val: u32) -> Result<(), GbaBridgeError>",
+      "effects": []
+    },
+    {
+      "name": "pram_read16",
+      "signature": "pub fn pram_read16(&self, addr: u32) -> Result<u16, GbaBridgeError>",
+      "effects": []
+    },
+    {
+      "name": "pram_write16",
+      "signature": "pub fn pram_write16(&mut self, addr: u32, val: u16) -> Result<(), GbaBridgeError>",
+      "effects": []
+    },
+    {
+      "name": "vram_read16",
+      "signature": "pub fn vram_read16(&self, addr: u32) -> Result<u16, GbaBridgeError>",
+      "effects": []
+    },
+    {
+      "name": "vram_write16",
+      "signature": "pub fn vram_write16(&mut self, addr: u32, val: u16) -> Result<(), GbaBridgeError>",
+      "effects": []
+    },
+    {
+      "name": "vram_read32",
+      "signature": "pub fn vram_read32(&self, addr: u32) -> Result<u32, GbaBridgeError>",
+      "effects": []
+    },
+    {
+      "name": "vram_write32",
+      "signature": "pub fn vram_write32(&mut self, addr: u32, val: u32) -> Result<(), GbaBridgeError>",
+      "effects": []
+    },
+    {
+      "name": "oam_read16",
+      "signature": "pub fn oam_read16(&self, addr: u32) -> Result<u16, GbaBridgeError>",
+      "effects": []
+    },
+    {
+      "name": "oam_write16",
+      "signature": "pub fn oam_write16(&mut self, addr: u32, val: u16) -> Result<(), GbaBridgeError>",
+      "effects": []
+    },
+    {
+      "name": "oam_read32",
+      "signature": "pub fn oam_read32(&self, addr: u32) -> Result<u32, GbaBridgeError>",
+      "effects": []
+    },
+    {
+      "name": "oam_write32",
+      "signature": "pub fn oam_write32(&mut self, addr: u32, val: u32) -> Result<(), GbaBridgeError>",
+      "effects": []
+    },
+    {
+      "name": "bus_read16",
+      "signature": "pub fn bus_read16(&self, addr: u32) -> Result<u16, GbaBridgeError>",
+      "effects": []
+    },
+    {
+      "name": "bus_write16",
+      "signature": "pub fn bus_write16(&mut self, addr: u32, val: u16) -> Result<(), GbaBridgeError>",
+      "effects": []
+    },
+    {
+      "name": "bus_read32",
+      "signature": "pub fn bus_read32(&self, addr: u32) -> Result<u32, GbaBridgeError>",
+      "effects": []
+    },
+    {
+      "name": "bus_write32",
+      "signature": "pub fn bus_write32(&mut self, addr: u32, val: u32) -> Result<(), GbaBridgeError>",
+      "effects": []
+    },
+    {
+      "name": "write_pram_slice",
+      "signature": "pub fn write_pram_slice(&mut self, offset: usize, bytes: &[u8]) -> Result<(), GbaBridgeError>",
+      "effects": []
+    },
+    {
+      "name": "write_vram_slice",
+      "signature": "pub fn write_vram_slice(&mut self, offset: usize, bytes: &[u8]) -> Result<(), GbaBridgeError>",
+      "effects": []
+    },
+    {
+      "name": "write_oam_slice",
+      "signature": "pub fn write_oam_slice(&mut self, offset: usize, bytes: &[u8]) -> Result<(), GbaBridgeError>",
+      "effects": []
+    },
+    {
+      "name": "sync_to_pipeline",
+      "signature": "pub fn sync_to_pipeline(&mut self) -> Result<(), GbaBridgeError>",
+      "effects": []
+    },
+    {
+      "name": "render_frame_into",
+      "signature": "pub fn render_frame_into(&self, dst: &mut PixelContainer) -> Result<usize, GbaBridgeError>",
+      "effects": []
+    },
+    {
+      "name": "lower_frame_cells_into",
+      "signature": "pub fn lower_frame_cells_into( &self, out_tiles: &mut [TileBatchCell], out_sprites: &mut [SpriteQuad], ) -> Result<(usize, usize), GbaBridgeError>",
+      "effects": []
+    },
+    {
+      "name": "lower_to_paint_scene",
+      "signature": "pub fn lower_to_paint_scene(&self, background: &str) -> Result<PaintScene, GbaBridgeError>",
+      "effects": []
+    },
+    {
+      "name": "frame_digest_fnv1a",
+      "signature": "pub fn frame_digest_fnv1a(frame: &PixelContainer) -> u64",
+      "effects": []
+    }
+  ],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}

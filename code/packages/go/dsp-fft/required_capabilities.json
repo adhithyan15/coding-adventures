@@ -1,0 +1,7 @@
+{
+  "$schema": "../../../specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "go/dsp-fft",
+  "capabilities": [],
+  "justification": "Pure Go computation over caller-supplied float32 slices and IEEE 754 little-endian byte buffers for Cooley-Tukey radix-2 FFT, Bluestein arbitrary-N FFT, RFFT/IRFFT, windowing, and normalization. No filesystem, network, process, environment, clock, randomness, reflection, unsafe, or native backend is used."
+}

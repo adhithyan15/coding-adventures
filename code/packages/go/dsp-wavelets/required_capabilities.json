@@ -1,0 +1,7 @@
+{
+  "$schema": "../../../specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "go/dsp-wavelets",
+  "capabilities": [],
+  "justification": "Pure computation over caller-supplied slices: 1-D/2-D discrete wavelet transforms, continuous wavelet transforms, filter banks, and thresholding. No host resource, filesystem, network, process, or environment access."
+}
