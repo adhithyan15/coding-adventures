@@ -2,7 +2,7 @@
 
 > Tracking: #21484 (this revision), epic #21471.
 >
-> **Revision 0.2.2 (2026-12-14): review revisions.** 0.2.1 closes an independent review of
+> **Revision 0.2.3 (2026-12-14): review revisions.** 0.2.1 closes an independent review of
 > 0.2.0: literal typing is now an algorithm (N1), one id-precedence rule decides
 > which refusal a violation gets, the E25 list is closed, lexical rules and
 > implementation limits are stated (N15, N16), and the result of a run includes the
@@ -911,7 +911,9 @@ care: it must test the top value outside the loop, or use a wider loop type.
 
 * A `const` or `static` initialiser must be a constant expression (N1) built from
   literals and `const`s declared *earlier in the file*. It may not name a `static`
-  or call a function: `nib.E24-nonconst-init`. Its type must equal the declared
+  or call a function: `nib.E24-nonconst-init`. Any call in an initialiser is E24,
+  whatever the callee: an unknown function (`nosuch()`) and `main()` are E24, not
+  E10 or E22. A bare name that resolves to nothing is `nib.E09-unknown-name`. Its type must equal the declared
   type exactly (literals take the declared type, N1; a wrong type is
   `nib.E02-type-mismatch`, an out-of-range literal `nib.E01-literal-range`).
 * All statics are initialised **before `main` starts**, in **declaration order**,
@@ -939,8 +941,9 @@ care: it must test the top value outside the loop, or use a wider loop type.
   (`nib.E11-duplicate-global`).
 * A function declared without `->` is *void*. Its call is a statement, never a
   value: using it as an operand, initialiser, argument or `return` value is
-  `nib.E23-void-value`. A call to a non-void function may also be used as a
-  statement; its result is discarded.
+  `nib.E23-void-value`. Parentheses make a value, so a parenthesised void call
+  used as a statement (`(g());`) is also E23. A call to a non-void function may
+  also be used as a statement; its result is discarded.
 * `return e;` in a function with return type `T` requires `e` of type exactly `T`
   (`nib.E05-return-type`). `return e;` in a void function is
   `nib.E05-return-type`. v1 has no bare `return;` (it is a syntax error,
@@ -1046,7 +1049,8 @@ not contain `while_stmt` or `mul_expr`.
 things and nothing else:
 
 1. the keyword `while` at the start of a statement (the previous token is `{`, `;`
-   or `}`, inside the braces of a `fn`);
+   or `}`, at brace depth 1 or more; the rule is applied to the token stream, so it
+   does not depend on the braces belonging to a `fn`);
 2. any `STAR`, `SLASH` or `PERCENT` token anywhere in the source outside comments;
 3. the token `let`, then the name `mut`, then another name (`let mut n ...`).
 
@@ -1120,6 +1124,14 @@ and of the 4004's logical instructions) are not normative and are stale (see
   inside comments: U+200E, U+200F, U+202A to U+202E and U+2066 to U+2069 are
   `nib.E26-syntax`. Otherwise a comment could make the source a reviewer sees differ
   from what the compiler parses (the "Trojan Source" class, CVE-2021-42574).
+* **Comments contain no control characters and no other line breaks.** Inside a
+  `//` comment every byte other than horizontal tab (U+0009) must be printable: a
+  C0 control (U+0000 to U+001F except tab, which includes a carriage return not
+  followed by a line feed), DEL (U+007F), and the line breaks U+0085, U+2028 and
+  U+2029 are `nib.E26-syntax`. A line ends only at LF, optionally preceded by CR.
+  Otherwise an editor that breaks lines at a lone CR would show code that the
+  compiler treats as comment text. This narrows `nib.tokens`'s `//[^\n]*`, and this
+  document wins until `nib.tokens` is updated (#21486).
 * **Decimal literals** `[0-9]+`; leading zeros are allowed and mean nothing special
   (`007` is 7; there is no octal). **Hex literals** are `0x` followed by one or more
   hex digits, where the `x` is **lowercase only** and the digits are either case
@@ -1306,8 +1318,8 @@ examples tagged (if 14a accepted) or (if 14b accepted) depend on N17.
 | `nib.E20-no-main` | The program has no `main` (N11). | `fn answer() -> u8 { return 42; }`; also the empty program |
 | `nib.E21-main-signature` | `main` has parameters (N11). | `fn main(x: u8) -> u8 { return x; }` |
 | `nib.E22-call-main` | Any call of `main`, from any function including `main` itself (N10). | `fn main() -> u8 { return main(); }`; also `fn f() -> u8 { return main(); } fn main() -> u8 { return 0; }`, `fn main() { main(); }` |
-| `nib.E23-void-value` | A void call is used as a value, in any position (N1, N10). | `fn g() { } fn main() -> u8 { let x: u8 = g(); return x; }`; also `fn g() { } fn h(a: u8) -> u8 { return a; } fn main() -> u8 { return h(g()); }` (E23, not E08), `fn g() { } fn f() -> u8 { return g(); } fn main() -> u8 { return 0; }` (E23, not E05), `fn g() { } fn main() -> u8 { let x: u8 = g() + 1; return x; }` (E23; the literal is not reported) |
-| `nib.E24-nonconst-init` | A `const` or `static` initialiser is not a constant expression (N9). | `fn f() -> u8 { return 1; } static a: u8 = f(); fn main() -> u8 { return 0; }`; also `static a: u8 = 1; static b: u8 = a; fn main() -> u8 { return 0; }`, `const K: u8 = L; const L: u8 = 1; fn main() -> u8 { return 0; }` |
+| `nib.E23-void-value` | A void call is used as a value, in any position (N1, N10). | `fn g() { } fn main() -> u8 { let x: u8 = g(); return x; }`; also `fn g() { } fn h(a: u8) -> u8 { return a; } fn main() -> u8 { return h(g()); }` (E23, not E08), `fn g() { } fn f() -> u8 { return g(); } fn main() -> u8 { return 0; }` (E23, not E05), `fn g() { } fn main() -> u8 { let x: u8 = g() + 1; return x; }` (E23; the literal is not reported), `fn g() { } fn main() -> u8 { (g()); return 0; }` (a parenthesised void call) |
+| `nib.E24-nonconst-init` | A `const` or `static` initialiser is not a constant expression (N9). | `fn f() -> u8 { return 1; } static a: u8 = f(); fn main() -> u8 { return 0; }`; also `static a: u8 = nosuch(); fn main() -> u8 { return 0; }` (an unknown callee is still E24), `static a: u8 = main(); fn main() -> u8 { return 0; }` (E24, not E22), `static a: u8 = 1; static b: u8 = a; fn main() -> u8 { return 0; }`, `const K: u8 = L; const L: u8 = 1; fn main() -> u8 { return 0; }` |
 | `nib.E25-not-in-v1` | Exactly one of: `while` at the start of a statement; any `*`, `/` or `%` token; `let mut` followed by a name (N13). Nothing else is E25. | `let n: u8 = 0; while n < 3 { n = n + 1; } return n;`; also `return 2 * 3;`, `return 6 / 2;`, `return 6 % 4;`, `let mut n: u8 = 0; return n;`, `/* note */ return 0;` (no block comments: `/` then `*`), `return 2 *;` |
 | `nib.E26-syntax` | Every other lexical or syntax error (N15), never a panic. | `let a: u8 = 1 return a;`; also `return $;` (also `#`, `@`, `"`, `[`), `let s: u8 = "hi"; return 0;`, `return -1;` (no unary minus), a source that begins with U+FEFF (BOM), a NUL or other control byte, `let é: u8 = 1; return 0;` (non-ASCII outside a comment), `return 0X1F;` (uppercase `X`), `return 2 * $;` (a lexical error beats E25), `let s: u8 = "a*b"; return 0;`, `return 1.5;`, `let x = 1; return 0;` (no type), `let a: x = 1; return 0;` (bad type name), `let a: u8[4] = 1; return 0;` (array type), `fn f() -> u8 { return; } fn main() -> u8 { return 0; }` (`return;` in a non-void function), `let a: bool = true; if a { } else if a { } return 0;` (no `else if`), `let a: u8 = 0; a += 1; return a;`, `let a: u8 = 0; return a[0];`, `for i: u8 in 0..3 { break; } return 0;` (reserved word), `let while: u8 = 1; return 0;` (reserved word; not E25), `let u8: u8 = 1; return 0;` (reserved word) |
 | `nib.E27-limit` | The program exceeds an implementation's documented limit, which is never below the guaranteed minimums of N16. Optional: an implementation may accept instead. | Test: `return`, then 1,000,000 `(`, then `0`, then 1,000,000 `)`, then `;`. The result must be the correct `(r, S)` or `nib.E27-limit`, and never a crash or a hang. Programs at or below the minimums must be accepted. |
@@ -1598,3 +1610,4 @@ document; the work is tracked in GitHub Issues.
 | 0.2.0   | 2026-12-14 | Normative semantics (N1 to N14), refusal catalogue, corrected examples, RAM fixed at 128 bytes, `bcd` operators fixed, implementation status |
 | 0.2.1   | 2026-12-14 | Review revision: literal typing algorithm and id precedence (N1), closed E25 list and E22 for all calls of `main` (N13, N10), scope and namespace rules (N7), lexical rules (N15), implementation limits and fuel (N16), observables (N11), companion-document conflicts, hardware corrections; owner-pending proposals 14a (conversion built-ins) and 14b (mixed precedence, E28) in N17 |
 | 0.2.2   | 2026-12-14 | Second and third review rounds: acyclic-only call depth (E15 wins over E16), built-ins in the global function namespace (if 14a accepted), lexical errors win over E25, the six extra keywords carved out of `nib.tokens` until #21486, global visibility in bodies, the `for`-variable bound in E18, limited-quantity list, E05 for a literal returned from a void function, ING02 follow-ups 8 to 10, complete single-violation examples |
+| 0.2.3   | 2026-12-14 | From the reference-interpreter review: control characters and non-LF line breaks refused inside comments, any call in an initialiser is E24, a parenthesised void call is E23, the E25 `while` rule stated as brace depth 1 or more |
