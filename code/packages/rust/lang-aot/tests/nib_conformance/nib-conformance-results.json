@@ -2477,7 +2477,7 @@
           "class": "wrong-result",
           "detail": "r: want 44, got 300",
           "issues": [
-            "NEW"
+            "#21512"
           ]
         },
         "jvm": {
@@ -2588,7 +2588,7 @@
           "class": "wrong-result",
           "detail": "r: want 44, got 300",
           "issues": [
-            "NEW"
+            "#21512"
           ]
         },
         "jvm": {
@@ -8487,7 +8487,7 @@
           "class": "wrong-result",
           "detail": "r: want 255, got -1",
           "issues": [
-            "NEW"
+            "#21512"
           ]
         },
         "jvm": {
@@ -18530,7 +18530,7 @@
           "class": "wrong-result",
           "detail": "r: want 221, got 1501",
           "issues": [
-            "NEW"
+            "#21512"
           ]
         },
         "jvm": {
@@ -19330,7 +19330,7 @@
           "class": "wrong-result",
           "detail": "r: want 44, got 300",
           "issues": [
-            "NEW"
+            "#21512"
           ]
         },
         "jvm": {
@@ -20057,7 +20057,7 @@
           "class": "wrong-result",
           "detail": "r: want 255, got -1",
           "issues": [
-            "NEW"
+            "#21512"
           ]
         },
         "jvm": {
@@ -20240,7 +20240,7 @@
           "class": "wrong-result",
           "detail": "r: want 254, got -2",
           "issues": [
-            "NEW"
+            "#21512"
           ]
         },
         "jvm": {
@@ -20741,7 +20741,7 @@
           "class": "wrong-result",
           "detail": "r: want 0, got 256",
           "issues": [
-            "NEW"
+            "#21512"
           ]
         },
         "jvm": {
