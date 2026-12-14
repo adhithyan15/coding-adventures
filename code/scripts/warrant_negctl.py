@@ -156,6 +156,8 @@ Stdlib only; Python 3.9+.
 from __future__ import annotations
 
 import argparse
+import errno
+import hashlib
 import json
 import math
 import os
@@ -168,7 +170,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 # A plan is the whole line "1..N".  The TF01 runner always starts at 1.
 _PLAN = re.compile(r"1\.\.(\d+)[ \t]*\Z")
@@ -704,6 +706,215 @@ class CaptureAttempt:
     child_reaped: bool
     cleanup_error: str | None
     limit_breach: str | None
+
+
+_CAPTURE_READ_MAX_BYTES = 64 * 1024
+_CAPTURE_RETRY_ERRNOS = frozenset(
+    (errno.EINTR, errno.EAGAIN, errno.EWOULDBLOCK)
+)
+_NO_READ_OUTCOME = object()
+
+
+@dataclass
+class _CaptureReadStreamState:
+    """Mutable private state for one parent-owned byte stream."""
+
+    observed: int
+    prefix: bytearray
+    digest: Any
+    eof: bool = False
+    error_number: int | None = None
+    limit_breached: bool = False
+
+
+@dataclass(frozen=True)
+class _CaptureReadStreamSnapshot:
+    """Immutable observation of one stream; it says nothing about persistence."""
+
+    observed_bytes: int
+    captured_prefix: bytes
+    prefix_sha256: str
+    eof: bool
+    error_number: int | None
+    limit_breached: bool
+
+
+@dataclass(frozen=True)
+class _CaptureReadSnapshot:
+    """Immutable bounded state snapshot for pure per-read accounting."""
+
+    stdout: _CaptureReadStreamSnapshot
+    stderr: _CaptureReadStreamSnapshot
+    observed_total_bytes: int
+    captured_total_bytes: int
+    aggregate_limit_breached: bool
+    primary_failure: str | None
+    secondary_failures: frozenset[str]
+
+
+class _CaptureReadAccounting:
+    """Account for bytes returned by reads owned by the capability parent.
+
+    This value performs no I/O and grants no process or storage authority. It
+    keeps observed-byte limits separate from retained-prefix space so a caller
+    can keep draining a sibling stream after a limit is crossed without losing
+    the fact that discarded bytes were observed.
+    """
+
+    def __init__(
+        self, max_stdout_bytes: int, max_stderr_bytes: int, max_total_bytes: int
+    ) -> None:
+        for name, value in (
+            ("max_stdout_bytes", max_stdout_bytes),
+            ("max_stderr_bytes", max_stderr_bytes),
+            ("max_total_bytes", max_total_bytes),
+        ):
+            if type(value) is not int:
+                raise TypeError(f"{name} must be a positive exact int")
+            if not 1 <= value <= _MAX_CAPTURE_BYTES:
+                raise ValueError(f"{name} must be between 1 and {_MAX_CAPTURE_BYTES}")
+        if max_total_bytes > max_stdout_bytes + max_stderr_bytes:
+            raise ValueError("aggregate cap cannot exceed the sum of stream caps")
+
+        self._caps = {"stdout": max_stdout_bytes, "stderr": max_stderr_bytes}
+        self._max_total_bytes = max_total_bytes
+        self._streams = {
+            name: _CaptureReadStreamState(0, bytearray(), hashlib.sha256())
+            for name in ("stdout", "stderr")
+        }
+        self._observed_total = 0
+        self._captured_total = 0
+        self._aggregate_limit_breached = False
+        self._primary_failure: str | None = None
+        self._secondary_failures: set[str] = set()
+
+    def max_request_size(self, stream: str) -> int:
+        """Return the current positive request ceiling, including one-byte probe."""
+        state = self._stream(stream)
+        if state.eof or state.error_number is not None:
+            raise ValueError("cannot request another read after stream termination")
+        return min(
+            _CAPTURE_READ_MAX_BYTES,
+            max(0, self._caps[stream] - state.observed) + 1,
+            max(0, self._max_total_bytes - self._observed_total) + 1,
+        )
+
+    def record_read(
+        self,
+        stream: str,
+        requested_size: int,
+        *,
+        data: object = _NO_READ_OUTCOME,
+        error_number: object = _NO_READ_OUTCOME,
+    ) -> str:
+        """Record one parent read result; reject malformed events without mutation.
+
+        Return ``data``, ``eof``, ``retry``, or ``error`` for the validated
+        outcome. The caller owns actual reads and must request no more than
+        ``max_request_size(stream)`` bytes.
+        """
+        state = self._stream(stream)
+        if state.eof or state.error_number is not None:
+            raise ValueError("read event follows a terminal stream event")
+        if type(requested_size) is not int:
+            raise TypeError("requested_size must be a positive exact int")
+        if requested_size <= 0:
+            raise ValueError("requested_size must be positive")
+        maximum = self.max_request_size(stream)
+        if requested_size > maximum:
+            raise ValueError("requested_size exceeds the bounded read allowance")
+
+        has_data = data is not _NO_READ_OUTCOME
+        has_error = error_number is not _NO_READ_OUTCOME
+        if has_data == has_error:
+            raise ValueError("read event must contain exactly one outcome")
+        if has_data:
+            if type(data) is not bytes:
+                raise TypeError("read data must be exact bytes")
+            if len(data) > requested_size:
+                raise ValueError("read data exceeds requested_size")
+            if not data:
+                state.eof = True
+                return "eof"
+            self._record_data(stream, state, data)
+            return "data"
+
+        if type(error_number) is not int:
+            raise TypeError("error_number must be a positive exact int")
+        if error_number <= 0:
+            raise ValueError("error_number must be positive")
+        if error_number in _CAPTURE_RETRY_ERRNOS:
+            return "retry"
+        state.error_number = error_number
+        self._record_failure(f"{stream}_read_error")
+        return "error"
+
+    def snapshot(self) -> _CaptureReadSnapshot:
+        """Copy bounded prefixes and hash states into an immutable value."""
+        streams = {}
+        for name, state in self._streams.items():
+            streams[name] = _CaptureReadStreamSnapshot(
+                observed_bytes=state.observed,
+                captured_prefix=bytes(state.prefix),
+                prefix_sha256=state.digest.copy().hexdigest(),
+                eof=state.eof,
+                error_number=state.error_number,
+                limit_breached=state.limit_breached,
+            )
+        return _CaptureReadSnapshot(
+            stdout=streams["stdout"],
+            stderr=streams["stderr"],
+            observed_total_bytes=self._observed_total,
+            captured_total_bytes=self._captured_total,
+            aggregate_limit_breached=self._aggregate_limit_breached,
+            primary_failure=self._primary_failure,
+            secondary_failures=frozenset(self._secondary_failures),
+        )
+
+    def _stream(self, stream: str) -> _CaptureReadStreamState:
+        if type(stream) is not str or stream not in self._streams:
+            raise ValueError("stream must be exactly stdout or stderr")
+        return self._streams[stream]
+
+    def _record_data(
+        self, name: str, state: _CaptureReadStreamState, data: bytes
+    ) -> None:
+        state.observed += len(data)
+        self._observed_total += len(data)
+        stream_breach = state.observed > self._caps[name]
+        aggregate_breach = self._observed_total > self._max_total_bytes
+        if stream_breach:
+            state.limit_breached = True
+        if aggregate_breach:
+            self._aggregate_limit_breached = True
+
+        retained = min(
+            len(data),
+            max(0, self._caps[name] - len(state.prefix)),
+            max(0, self._max_total_bytes - self._captured_total),
+        )
+        if retained:
+            prefix = data[:retained]
+            state.prefix.extend(prefix)
+            state.digest.update(prefix)
+            self._captured_total += retained
+
+        # A same-read tie is arbitrated in favor of the stream-specific fact.
+        if stream_breach and aggregate_breach:
+            self._record_failure(f"{name}_limit", "aggregate_limit")
+        elif stream_breach:
+            self._record_failure(f"{name}_limit")
+        elif aggregate_breach:
+            self._record_failure("aggregate_limit")
+
+    def _record_failure(self, primary: str, secondary: str | None = None) -> None:
+        facts = (primary,) if secondary is None else (primary, secondary)
+        if self._primary_failure is None:
+            self._primary_failure = facts[0]
+            self._secondary_failures.update(facts[1:])
+        else:
+            self._secondary_failures.update(facts)
+            self._secondary_failures.discard(self._primary_failure)
 
 
 class CaptureDenied(Exception):

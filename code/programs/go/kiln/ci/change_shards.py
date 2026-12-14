@@ -13,10 +13,16 @@ NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*\Z")
 MAX_HISTORY = 16 << 20
 
 
+def _canonical_options():
+    # A fresh configuration keeps counting and encoding on the same stdlib
+    # wire rules, without exposing a mutable process-wide encoder instance.
+    return {"sort_keys": True, "separators": (",", ":"),
+            "ensure_ascii": False, "allow_nan": False}
+
+
 def canonical(value):
     """One representation makes record IDs independent of JSON indentation."""
-    return json.dumps(value, sort_keys=True, separators=(",", ":"),
-                      ensure_ascii=False, allow_nan=False).encode("utf-8")
+    return json.dumps(value, **_canonical_options()).encode("utf-8")
 
 
 def digest(data):
@@ -177,9 +183,86 @@ def replay(shards, package, allow_forks=False):
     return {"values": values, "heads": heads, "history": digest(canonical(sorted(represented)))}
 
 
+def _snapshot_value(state):
+    return {"schema": "kiln-change-snapshot/1", "state": state}
+
+
 def compact(state):
     """A derived SSTable-like view; it is not yet a trusted replay shortcut."""
-    return canonical({"schema": "kiln-change-snapshot/1", "state": state}) + b"\n"
+    return canonical(_snapshot_value(state)) + b"\n"
+
+
+def _checkpoint_capture(shards, package, snapshot_limit, descriptor_limit):
+    """Retain only admitted immutable entries before hashing or replaying.
+
+    Exact built-ins keep admission from invoking custom mapping/conversion
+    callbacks. The caller must still keep its input dict stable during this
+    call. Capture references once: later phases never consult that dict again.
+    """
+    if type(shards) is not dict or len(shards) > 4096:
+        raise ValueError("checkpoint requires a bounded exact shard dict")
+    if (type(package) is not str or not 0 < len(package) <= 256
+            or any(c in package for c in "\x00\r\n") or len(package.encode("utf-8")) > 256):
+        raise ValueError("invalid checkpoint package identifier")
+    for limit in (snapshot_limit, descriptor_limit):
+        if type(limit) is not int or limit <= 0:
+            raise ValueError("checkpoint output budgets must be exact positive integers")
+    captured, total = {}, 0
+    for name, data in shards.items():
+        if (type(name) is not str or len(name) != 74
+                or not re.fullmatch(r"kiln-[0-9a-f]{64}\.json", name)):
+            raise ValueError("invalid checkpoint shard name")
+        if type(data) is not bytes or len(data) > 1 << 20:
+            raise ValueError("checkpoint shard must be bounded exact bytes")
+        total += len(data)
+        if total > MAX_HISTORY:
+            raise ValueError("checkpoint history limit exceeded")
+        captured[name] = data
+    return captured
+
+
+def _checkpoint_size(value, limit):
+    """Count a complete canonical JSON document plus LF, without joining it.
+
+    Output budgets bound returned serializations, not peak memory. The stdlib
+    still allocates per-token strings/UTF-8 chunks and sorting scratch, and
+    replay already allocated its DAG and canonical change-identity scratch.
+    """
+    size = 1  # The existing document framing is one final LF.
+    for token in json.JSONEncoder(**_canonical_options()).iterencode(value):
+        size += len(token.encode("utf-8"))
+        if size > limit:
+            raise ValueError("checkpoint output budget exceeded")
+    return size
+
+
+def checkpoint(shards, package, *, max_snapshot_bytes, max_descriptor_bytes):
+    """Associate all supplied shard bytes with unchanged full-replay output.
+
+    This pure descriptor is provenance, not a loader, completeness assertion
+    or replay shortcut. Keep every original shard. Applications alone choose
+    acquisition/storage services; this helper acquires no host authority.
+    """
+    captured = _checkpoint_capture(shards, package, max_snapshot_bytes, max_descriptor_bytes)
+    state = replay(captured, package)
+    snapshot_size = _checkpoint_size(_snapshot_value(state), max_snapshot_bytes)
+    descriptor = {
+        "schema": "kiln-change-checkpoint/1", "package": package,
+        "shards": [{"name": name, "size": len(data), "sha256": digest(data)}
+                   for name, data in sorted(captured.items())],
+        "snapshot": {"size": snapshot_size, "sha256": "0" * 64},
+    }
+    # The eventual digest is always 64 ASCII hex characters. This placeholder
+    # therefore admits BOTH complete outputs before compact allocates either.
+    descriptor_size = _checkpoint_size(descriptor, max_descriptor_bytes)
+    snapshot = compact(state)
+    if len(snapshot) != snapshot_size:
+        raise ValueError("checkpoint snapshot size measurement mismatch")
+    descriptor["snapshot"]["sha256"] = digest(snapshot)
+    encoded = canonical(descriptor) + b"\n"
+    if len(encoded) != descriptor_size:
+        raise ValueError("checkpoint descriptor size measurement mismatch")
+    return encoded, snapshot
 
 
 def file_fact(data):
