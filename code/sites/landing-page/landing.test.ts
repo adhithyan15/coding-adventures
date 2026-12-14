@@ -110,6 +110,9 @@ describe("header navigation (PF02)", () => {
     const css = readFileSync(new URL("./landing.css", import.meta.url), "utf8");
     expect(css).toMatch(/\.site-nav a \{[^}]*white-space: nowrap/);
     expect(css).not.toMatch(/\.site-nav a:not\(\.github-link\)\s*\{\s*display:\s*none/);
+    // PF02a measures every element, including a closed disclosure's links, so
+    // the closed panel must take no layout box at all.
+    expect(css).toMatch(/\.nav-menu:not\(\[open\]\) \.nav-pop \{ display: none; \}/);
   });
 });
 

@@ -181,6 +181,9 @@ describe("header navigation (PF02)", () => {
     // The shell's own classes survive the per-page CSS slicer.
     const sliced = document({ title: "t", description: "d", canonical: "https://example.test/", css: sheet, body: "<main></main>" });
     for (const name of [".nav-menu summary", ".nav-panel", ".nav-inline"]) expect(sliced).toContain(name);
+    // PF02a measures every element, including a closed disclosure's links, so
+    // the closed panel must take no layout box at all.
+    expect(sliced).toContain(".nav-menu:not([open]) .nav-panel{display:none}");
   });
 
   it("adds the favicon, theme colours and view transitions to every page", async () => {

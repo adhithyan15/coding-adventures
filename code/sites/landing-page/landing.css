@@ -243,6 +243,9 @@
     }
 
     .nav-menu .nav-pop a { display: flex; align-items: center; min-height: 44px; padding: 0 14px; }
+    /* A closed disclosure's panel takes no layout box at all, so its links can
+       never sit outside the viewport while hidden. */
+    .nav-menu:not([open]) .nav-pop { display: none; }
 
     @media (min-width: 1180px) {
       .nav-menu { display: none; }
