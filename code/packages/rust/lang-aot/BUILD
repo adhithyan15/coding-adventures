@@ -73,3 +73,10 @@ LANG_MATRIX_JVM_HELPER_CACHE=fixed-temurin21 cargo test -p lang-aot --test lang_
 LANG_MATRIX_JVM_HELPER_CACHE=fixed-temurin21 cargo test -p lang-aot --test lang_matrix -- every_backend_name_round_trips_through_the_single_cell_env_var --exact
 LANG_MATRIX_JVM_HELPER_CACHE=fixed-temurin21 cargo test -p lang-aot --test lang_matrix -- matrix_every_proven_cell_agrees --exact --nocapture
 LANG_MATRIX_JVM_HELPER_CACHE=fixed-temurin21 cargo test -p lang-aot --test lang_matrix -- jvm_runtime_helper_artifacts_match_and_remain_private --exact --nocapture
+# nib-conformance (#21487): the Nib reference interpreter against all eight
+# backends on full-width values. It re-runs every (program, backend) cell and
+# fails if the regenerated ledger differs from the committed
+# tests/nib_conformance/nib-conformance-results.json in either direction, so a
+# fix must be recorded with NIB_CONFORMANCE=gen. A missing toolchain is recorded
+# as `not-run (tool missing: X)` and also fails: it never passes silently.
+JAVA_TOOL_OPTIONS= _JAVA_OPTIONS= cargo test -p lang-aot --test nib_conformance -- --nocapture

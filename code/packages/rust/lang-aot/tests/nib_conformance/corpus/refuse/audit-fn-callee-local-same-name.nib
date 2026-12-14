@@ -1,0 +1,1 @@
+fn g() -> u8 { let x: u8 = 7; return x; } fn main() -> u8 { let x: u8 = 3; let y: u8 = g(); return x + y * 10; }

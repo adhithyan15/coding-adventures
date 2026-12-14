@@ -1,0 +1,1 @@
+fn main() -> u8 { print(42); return 0; }

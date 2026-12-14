@@ -1,0 +1,1 @@
+fn big(x: u4) -> bool { return x > 7; } fn main() -> u8 { if big(8) { return 1; } return 0; }

@@ -1,0 +1,1 @@
+fn main() -> u8 { if true { let z: u8 = 1; } return z; }

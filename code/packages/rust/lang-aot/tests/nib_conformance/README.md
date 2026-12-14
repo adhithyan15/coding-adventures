@@ -1,0 +1,108 @@
+# nib-conformance
+
+A differential harness: the Nib reference interpreter (`nib-semantics`, an
+independent implementation of `code/specs/NIB00-nib-language.md`) against the
+compiler and **every backend**: native, LLVM, WASM, JVM, CLR, BEAM, the VM and
+the JIT. Issue #21487, part of epic #21471 (*Nib should be provably compiled to
+all backends; don't stop at "support exists"*).
+
+It lives in `lang-aot` as `tests/nib_conformance.rs` and this directory. It
+answers one question per `(program, column)` cell, from **executed evidence**:
+does the backend give the same `(r, S)` as the oracle? The answers are the
+committed ledger, `nib-conformance-results.json`, and the human table made from
+it, `nib-conformance-features.md`.
+
+## Why a test inside `lang-aot`, and not a crate
+
+* The runners must call `lang_aot::compile_*`, the same functions `lang_matrix.rs`
+  uses, and `lang-aot` is where the sixty backend crates are already linked.
+  A separate crate would depend on `lang-aot` and the oracle and gain nothing.
+* The runners of `lang_matrix.rs` cannot be shared: they are private functions in
+  a 32,000 line test file, they `panic!` on any failure (this harness must
+  classify failures, not stop at the first), and they return exit codes already
+  masked with `& 0xFF`. The toolchain steps are copied into `runners.rs` (same
+  entry points, `clang`, `java`, `ilasm`, `dotnet`, `erl` invocations, same JVM
+  launcher) and trimmed to what Nib needs.
+* A test needs no `BUILD_windows` and no new package; the one new dependency is
+  the in-repo, dependency-free `nib-semantics`, as a `[dev-dependencies]` path
+  entry.
+
+## What is compared: `(r, S)`
+
+NIB00 N11 defines the observable result as `r`, the 0 to 255 value `main`
+returns (0 for a void `main`), and `S`, the final value of every `static`.
+
+* **`r`** is read from the *original* program. Native and LLVM report an exit
+  code (8 bits, which holds `r` whole); WASM, JVM, CLR, BEAM, VM and JIT report
+  `main`'s result at **full width**, so a backend that leaves 300 in a `u8` is
+  caught there. A void `main` is read as 0 (N11), so a column that reports
+  nothing for it is fine, and one that reports garbage is not (#21480).
+* **`S`** has no output channel on any backend (Nib has no output built-in), so
+  the harness appends a function that compares each static with the oracle's
+  final value *inside the compiled program* and returns the index of the first
+  mismatch (`observe.rs`). One extra run per program with statics, however many
+  statics, no checksum collisions, and the comparison is the backend's own
+  full-width compare. The rewrite is checked: the oracle must run the rewritten
+  program to `r = 0` with the same statics.
+
+The edge-biased bundles (`edge.rs`) put every operator result in its own static,
+so the whole operator table is compared at full width.
+
+## Classes
+
+`pass`, `wrong-result`, `compile-error`, `crash`, `interpreted` and `partial-jit`
+(JIT only), `refused-ok`, `accepted-but-should-refuse`, and
+`not-run (tool missing: X)`. See `ledger.rs`.
+
+**JIT honesty (#21482).** The JIT column records `is_compiled` for every function.
+A JIT cell is `pass` only when every function was compiled; if none were, it is
+`interpreted`, and if some were, `partial-jit`. Never "jit ok".
+
+**Refusal rows.** For a program NIB00 refuses, the frontend must refuse cleanly:
+no panic, no acceptance. One cell per row, in the `frontend` column. Matching the
+catalogue id exactly is not yet required of the frontend (#21481, #21486 will add
+the ids); the row records its expected id.
+
+## The ratchet
+
+```bash
+# check (the default): regenerate the ledger and compare it with the committed one
+cargo test -p lang-aot --test nib_conformance -- --nocapture
+
+# gen: record the new state (after a fix, or after changing the corpus)
+NIB_CONFORMANCE=gen cargo test -p lang-aot --test nib_conformance -- --nocapture
+
+# probe: run only matching rows and print every cell with its diagnostic
+NIB_CONFORMANCE=probe NIB_CONFORMANCE_FILTER=issue2147 cargo test -p lang-aot --test nib_conformance -- --nocapture
+```
+
+`check` fails on **any** difference, in either direction: a cell that got worse
+is a regression, and a cell that got better is also a failure until `gen` records
+it, so every fix is written down. There is no skip, no `#[ignore]` and no
+quarantine. A backend whose toolchain is missing is recorded as
+`not-run (tool missing: X)` and fails `check`. Run `gen` only on a machine that
+has every toolchain.
+
+Every failing cell carries the issue that explains it (`defects.rs`), or `NEW`
+when none does; the `gen` run prints every `NEW` cell with its diagnostic.
+
+## Toolchains
+
+`clang`, `java` (with `JAVA_TOOL_OPTIONS` and `_JAVA_OPTIONS` removed for the
+child), `dotnet` plus `ilasm` (from `~/.nuget/packages`, found by
+`tests/clr_support`), `erl`, and the system linker. WASM, the VM and the JIT are
+in-process.
+
+## Layout
+
+| Path | What |
+|------|------|
+| `corpus/run/*.nib` | programs the oracle accepts and runs |
+| `corpus/refuse/*.nib` | programs the oracle refuses |
+| `corpus/edge/*.nib` | the generated operator bundles (mirror of `edge.rs`, checked byte for byte) |
+| `corpus/manifest.tsv` | kind, family, features, expected refusal id and origin of each file |
+| `nib-conformance-results.json` | the ledger: every cell, its class and issues |
+| `nib-conformance-features.md` | the feature-family x backend table |
+
+`while`, `*` and `/` are not in Nib v1 (N13): no run row uses them, and a
+program that does is a refusal row (E25).

@@ -9356,6 +9356,7 @@ dependencies = [
  "mos6502-backend",
  "mos6502-encoder",
  "nib-iir-compiler",
+ "nib-semantics",
  "oct-iir-compiler",
  "perl-iir-compiler",
  "python-iir-compiler",

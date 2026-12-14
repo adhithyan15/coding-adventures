@@ -1,0 +1,1 @@
+fn bump(x: u8) -> u8 { x = x + 1; return x; } fn main() -> u8 { let x: u8 = 5; let y: u8 = bump(x); return x * 10 + y; }

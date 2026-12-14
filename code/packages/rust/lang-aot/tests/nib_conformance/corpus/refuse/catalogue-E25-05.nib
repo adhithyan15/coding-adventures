@@ -1,0 +1,1 @@
+fn main() -> u8 { let n: u8 = 0; if true { } while n < 3 { } return n; }

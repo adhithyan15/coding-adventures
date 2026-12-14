@@ -1,0 +1,1 @@
+fn f(n: u8) -> u8 { for i: u8 in 0..n { } return 0; } fn main() -> u8 { return 0; }

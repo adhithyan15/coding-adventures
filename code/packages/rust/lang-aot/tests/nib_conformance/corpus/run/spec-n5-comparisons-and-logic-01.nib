@@ -1,0 +1,1 @@
+fn gt(x: u8, y: u8) -> bool { return x > y; } fn main() -> u8 { let b: bool = gt(200, 100); if b == true { if !gt(1, 2) { if (1 < 2) == (3 < 4) { return 1; } } } return 0; }

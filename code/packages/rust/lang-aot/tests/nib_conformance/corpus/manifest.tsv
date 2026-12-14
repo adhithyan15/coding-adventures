@@ -1,0 +1,611 @@
+# path	kind	family	features	expect-refusal	origin
+refuse/audit-bcd-bitand.nib	refuse	refusal		nib.E03-operator-type	hostile audit probe bcd_bitand (audit expected refusal)
+refuse/audit-bcd-literal-10.nib	refuse	refusal		nib.E01-literal-range	hostile audit probe bcd_literal_10 (audit expected refusal)
+refuse/audit-bcd-literal-15.nib	refuse	refusal		nib.E01-literal-range	hostile audit probe bcd_literal_15 (audit expected refusal)
+refuse/audit-bcd-sub.nib	refuse	refusal		nib.E03-operator-type	hostile audit probe bcd_sub (audit expected refusal)
+refuse/audit-bcd-wrap-add.nib	refuse	refusal	bcd-arith	nib.E03-operator-type	hostile audit probe bcd_wrap_add (audit expected refusal)
+refuse/audit-bool-and-ints.nib	refuse	refusal		nib.E03-operator-type	hostile audit probe bool_and_ints (audit expected refusal)
+refuse/audit-bool-arg-int.nib	refuse	refusal	bool-value	nib.E08-arg-type	hostile audit probe bool_arg_int (audit expected refusal)
+refuse/audit-bool-cond-u8var.nib	refuse	refusal		nib.E04-condition-not-bool	hostile audit probe bool_cond_u8var (audit expected refusal)
+refuse/audit-bool-not-int.nib	refuse	refusal		nib.E03-operator-type	hostile audit probe bool_not_int (audit expected refusal)
+refuse/audit-bool-plus-u8.nib	refuse	refusal	bool-let bool-literal bool-value	nib.E03-operator-type	hostile audit probe bool_plus_u8 (audit expected refusal)
+refuse/audit-call-same-fn-twice-in-expr.nib	refuse	refusal		nib.E25-not-in-v1	hostile audit probe call_same_fn_twice_in_expr (uses `*` or `/`: refusal row)
+refuse/audit-const-chain.nib	refuse	refusal		nib.E25-not-in-v1	hostile audit probe const_chain (uses `*` or `/`: refusal row)
+refuse/audit-div-u8-big.nib	refuse	refusal		nib.E25-not-in-v1	hostile audit probe div_u8_big (uses `*` or `/`: refusal row)
+refuse/audit-div-u8.nib	refuse	refusal		nib.E25-not-in-v1	hostile audit probe div_u8 (uses `*` or `/`: refusal row)
+refuse/audit-fn-arg-eval-order-sidefx.nib	refuse	refusal		nib.E25-not-in-v1	hostile audit probe fn_arg_eval_order_sidefx (uses `*` or `/`: refusal row)
+refuse/audit-fn-callee-local-same-name.nib	refuse	refusal		nib.E25-not-in-v1	hostile audit probe fn_callee_local_same_name (uses `*` or `/`: refusal row)
+refuse/audit-fn-callee-modifies-param.nib	refuse	refusal		nib.E25-not-in-v1	hostile audit probe fn_callee_modifies_param (uses `*` or `/`: refusal row)
+refuse/audit-fn-return-in-branches.nib	refuse	refusal	else-branch	nib.E25-not-in-v1	hostile audit probe fn_return_in_branches (uses `*` or `/`: refusal row)
+refuse/audit-lit-u4-16-wraps-or-refused-cmp.nib	refuse	refusal		nib.E01-literal-range	hostile audit probe lit_u4_16_wraps_or_refused_cmp
+refuse/audit-lit-u8-256-cmp-gt.nib	refuse	refusal		nib.E01-literal-range	hostile audit probe lit_u8_256_cmp_gt
+refuse/audit-lit-u8-300-cmp.nib	refuse	refusal		nib.E01-literal-range	hostile audit probe lit_u8_300_cmp
+refuse/audit-loop-early-return-in-nested.nib	refuse	refusal	for-loop	nib.E25-not-in-v1	hostile audit probe loop_early_return_in_nested (uses `*` or `/`: refusal row)
+refuse/audit-loop-nested-uses-both.nib	refuse	refusal	for-loop	nib.E25-not-in-v1	hostile audit probe loop_nested_uses_both (uses `*` or `/`: refusal row)
+refuse/audit-loop-spec-ex3-sum-digits-VERBATIM.nib	refuse	refusal	bcd-arith for-loop void-call void-main	nib.E02-type-mismatch	hostile audit probe loop_spec_ex3_sum_digits_VERBATIM
+refuse/audit-loop-u4-0-16-literal-out-of-range.nib	refuse	refusal	for-loop	nib.E01-literal-range	hostile audit probe loop_u4_0_16_literal_out_of_range (audit expected refusal)
+refuse/audit-loop-u8-0-256-literal-out-of-range.nib	refuse	refusal	for-loop	nib.E01-literal-range	hostile audit probe loop_u8_0_256_literal_out_of_range (audit expected refusal)
+refuse/audit-m-at.nib	refuse	refusal		nib.E26-syntax	hostile audit probe m_at (audit expected refusal)
+refuse/audit-m-bad-hex2.nib	refuse	refusal		nib.E26-syntax	hostile audit probe m_bad_hex2 (audit expected refusal)
+refuse/audit-m-bom.nib	refuse	refusal		nib.E26-syntax	hostile audit probe m_bom (audit expected refusal)
+refuse/audit-m-ctrl.nib	refuse	refusal		nib.E26-syntax	hostile audit probe m_ctrl (audit expected refusal)
+refuse/audit-m-double-op.nib	refuse	refusal		nib.E26-syntax	hostile audit probe m_double_op (audit expected refusal)
+refuse/audit-m-empty-params-comma.nib	refuse	refusal		nib.E26-syntax	hostile audit probe m_empty_params_comma (audit expected refusal)
+refuse/audit-m-extra-brace.nib	refuse	refusal		nib.E26-syntax	hostile audit probe m_extra_brace (audit expected refusal)
+refuse/audit-m-fn-only.nib	refuse	refusal		nib.E26-syntax	hostile audit probe m_fn_only (audit expected refusal)
+refuse/audit-m-for-no-range.nib	refuse	refusal	for-loop	nib.E26-syntax	hostile audit probe m_for_no_range (audit expected refusal)
+refuse/audit-m-hex-huge.nib	refuse	refusal		nib.E01-literal-range	hostile audit probe m_hex_huge (audit expected refusal)
+refuse/audit-m-huge-int.nib	refuse	refusal		nib.E01-literal-range	hostile audit probe m_huge_int (audit expected refusal)
+refuse/audit-m-if-no-block.nib	refuse	refusal	bool-literal	nib.E26-syntax	hostile audit probe m_if_no_block (audit expected refusal)
+refuse/audit-m-int-i64max-plus.nib	refuse	refusal		nib.E01-literal-range	hostile audit probe m_int_i64max_plus (audit expected refusal)
+refuse/audit-m-kw-as-name.nib	refuse	refusal		nib.E26-syntax	hostile audit probe m_kw_as_name (audit expected refusal)
+refuse/audit-m-let-no-type.nib	refuse	refusal		nib.E26-syntax	hostile audit probe m_let_no_type (audit expected refusal)
+refuse/audit-m-missing-semi.nib	refuse	refusal		nib.E26-syntax	hostile audit probe m_missing_semi (audit expected refusal)
+refuse/audit-m-nul.nib	refuse	refusal		nib.E26-syntax	hostile audit probe m_nul (audit expected refusal)
+refuse/audit-m-unclosed-brace.nib	refuse	refusal		nib.E26-syntax	hostile audit probe m_unclosed_brace (audit expected refusal)
+refuse/audit-m-unclosed-paren.nib	refuse	refusal		nib.E26-syntax	hostile audit probe m_unclosed_paren (audit expected refusal)
+refuse/audit-m-unterminated-comment.nib	refuse	refusal		nib.E25-not-in-v1	hostile audit probe m_unterminated_comment (audit expected refusal) (uses `*` or `/`: refusal row)
+refuse/audit-m-unterminated-string.nib	refuse	refusal		nib.E26-syntax	hostile audit probe m_unterminated_string (audit expected refusal)
+refuse/audit-m-utf8-ident.nib	refuse	refusal		nib.E26-syntax	hostile audit probe m_utf8_ident (audit expected refusal)
+refuse/audit-mul-u4-wrap.nib	refuse	refusal		nib.E25-not-in-v1	hostile audit probe mul_u4_wrap (uses `*` or `/`: refusal row)
+refuse/audit-mul-u8-wrap.nib	refuse	refusal		nib.E25-not-in-v1	hostile audit probe mul_u8_wrap (uses `*` or `/`: refusal row)
+refuse/audit-mul-u8-wrap2.nib	refuse	refusal		nib.E25-not-in-v1	hostile audit probe mul_u8_wrap2 (uses `*` or `/`: refusal row)
+refuse/audit-no-main-two-fns-first-wins.nib	refuse	refusal		nib.E20-no-main	hostile audit probe no_main_two_fns_first_wins
+refuse/audit-prec-low-nibble.nib	refuse	refusal		nib.E05-return-type	hostile audit probe prec_low_nibble
+refuse/audit-prec-nibble-extract.nib	refuse	refusal	paren-var shift	nib.E02-type-mismatch	hostile audit probe prec_nibble_extract
+refuse/audit-ref-arg-type-bool-for-u8.nib	refuse	refusal	bool-literal	nib.E08-arg-type	hostile audit probe ref_arg_type_bool_for_u8 (audit expected refusal)
+refuse/audit-ref-arg-type-u8-for-u4.nib	refuse	refusal		nib.E08-arg-type	hostile audit probe ref_arg_type_u8_for_u4 (audit expected refusal)
+refuse/audit-ref-arity-few.nib	refuse	refusal		nib.E07-arity	hostile audit probe ref_arity_few (audit expected refusal)
+refuse/audit-ref-arity-many.nib	refuse	refusal		nib.E07-arity	hostile audit probe ref_arity_many (audit expected refusal)
+refuse/audit-ref-assign-const.nib	refuse	refusal		nib.E13-assign-const	hostile audit probe ref_assign_const (audit expected refusal)
+refuse/audit-ref-assign-u8-to-u4.nib	refuse	refusal		nib.E02-type-mismatch	hostile audit probe ref_assign_u8_to_u4 (audit expected refusal)
+refuse/audit-ref-assign-unknown.nib	refuse	refusal		nib.E09-unknown-name	hostile audit probe ref_assign_unknown (audit expected refusal)
+refuse/audit-ref-call-depth-3.nib	refuse	refusal		nib.E16-call-depth	hostile audit probe ref_call_depth_3 (audit expected refusal)
+refuse/audit-ref-call-depth-5.nib	refuse	refusal		nib.E16-call-depth	hostile audit probe ref_call_depth_5 (audit expected refusal)
+refuse/audit-ref-const-bool-for-u8.nib	refuse	refusal	bool-literal	nib.E02-type-mismatch	hostile audit probe ref_const_bool_for_u8 (audit expected refusal)
+refuse/audit-ref-const-dup-static.nib	refuse	refusal		nib.E11-duplicate-global	hostile audit probe ref_const_dup_static (audit expected refusal)
+refuse/audit-ref-const-non-const-init.nib	refuse	refusal		nib.E24-nonconst-init	hostile audit probe ref_const_non_const_init (audit expected refusal)
+refuse/audit-ref-const-u4-16.nib	refuse	refusal		nib.E01-literal-range	hostile audit probe ref_const_u4_16 (audit expected refusal)
+refuse/audit-ref-dup-fn.nib	refuse	refusal		nib.E11-duplicate-global	hostile audit probe ref_dup_fn (audit expected refusal)
+refuse/audit-ref-dup-let.nib	refuse	refusal		nib.E12-duplicate-local	hostile audit probe ref_dup_let (audit expected refusal)
+refuse/audit-ref-dup-param.nib	refuse	refusal		nib.E12-duplicate-local	hostile audit probe ref_dup_param (audit expected refusal)
+refuse/audit-ref-let-u8-to-u4.nib	refuse	refusal		nib.E02-type-mismatch	hostile audit probe ref_let_u8_to_u4 (audit expected refusal)
+refuse/audit-ref-loop-call-bound.nib	refuse	refusal	for-loop	nib.E18-for-bound-nonconst	hostile audit probe ref_loop_call_bound (audit expected refusal)
+refuse/audit-ref-loop-let-bound.nib	refuse	refusal	for-loop	nib.E18-for-bound-nonconst	hostile audit probe ref_loop_let_bound (audit expected refusal)
+refuse/audit-ref-loop-static-bound.nib	refuse	refusal	for-loop	nib.E18-for-bound-nonconst	hostile audit probe ref_loop_static_bound (audit expected refusal)
+refuse/audit-ref-loop-var-bound.nib	refuse	refusal	for-loop	nib.E18-for-bound-nonconst	hostile audit probe ref_loop_var_bound (audit expected refusal)
+refuse/audit-ref-loop-var-type-mismatch.nib	refuse	refusal	bool-value for-loop	nib.E19-for-var-type	hostile audit probe ref_loop_var_type_mismatch (audit expected refusal)
+refuse/audit-ref-missing-return-branch.nib	refuse	refusal		nib.E06-missing-return	hostile audit probe ref_missing_return_branch (audit expected refusal)
+refuse/audit-ref-missing-return.nib	refuse	refusal		nib.E06-missing-return	hostile audit probe ref_missing_return (audit expected refusal)
+refuse/audit-ref-mix-u4-u8-bitand.nib	refuse	refusal		nib.E02-type-mismatch	hostile audit probe ref_mix_u4_u8_bitand (audit expected refusal)
+refuse/audit-ref-mix-u4-u8-cmp.nib	refuse	refusal		nib.E02-type-mismatch	hostile audit probe ref_mix_u4_u8_cmp (audit expected refusal)
+refuse/audit-ref-mix-u4-u8-let.nib	refuse	refusal		nib.E02-type-mismatch	hostile audit probe ref_mix_u4_u8_let (audit expected refusal)
+refuse/audit-ref-mix-u4-u8.nib	refuse	refusal		nib.E02-type-mismatch	hostile audit probe ref_mix_u4_u8 (audit expected refusal)
+refuse/audit-ref-recursion-direct.nib	refuse	refusal		nib.E15-recursion	hostile audit probe ref_recursion_direct (audit expected refusal)
+refuse/audit-ref-recursion-indirect.nib	refuse	refusal		nib.E15-recursion	hostile audit probe ref_recursion_indirect (audit expected refusal)
+refuse/audit-ref-ret-bool-for-u8.nib	refuse	refusal	bool-literal	nib.E05-return-type	hostile audit probe ref_ret_bool_for_u8 (audit expected refusal)
+refuse/audit-ref-ret-int-for-bool.nib	refuse	refusal	bool-value	nib.E05-return-type	hostile audit probe ref_ret_int_for_bool (audit expected refusal)
+refuse/audit-ref-ret-u8-for-u4.nib	refuse	refusal		nib.E05-return-type	hostile audit probe ref_ret_u8_for_u4 (audit expected refusal)
+refuse/audit-ref-ret-value-in-void.nib	refuse	refusal	void-call	nib.E05-return-type	hostile audit probe ref_ret_value_in_void (audit expected refusal)
+refuse/audit-ref-static-dup.nib	refuse	refusal		nib.E11-duplicate-global	hostile audit probe ref_static_dup (audit expected refusal)
+refuse/audit-ref-static-over-160-bytes.nib	refuse	refusal		nib.E17-static-ram	hostile audit probe ref_static_over_160_bytes (audit expected refusal)
+refuse/audit-ref-static-type-mismatch.nib	refuse	refusal		nib.E01-literal-range	hostile audit probe ref_static_type_mismatch (audit expected refusal)
+refuse/audit-ref-u4-literal-16.nib	refuse	refusal		nib.E01-literal-range	hostile audit probe ref_u4_literal_16 (audit expected refusal)
+refuse/audit-ref-u8-literal-256.nib	refuse	refusal		nib.E01-literal-range	hostile audit probe ref_u8_literal_256 (audit expected refusal)
+refuse/audit-ref-unknown-fn.nib	refuse	refusal		nib.E10-unknown-function	hostile audit probe ref_unknown_fn (audit expected refusal)
+refuse/audit-ref-unknown-var.nib	refuse	refusal		nib.E09-unknown-name	hostile audit probe ref_unknown_var (audit expected refusal)
+refuse/audit-ret-mul-u8-var.nib	refuse	refusal		nib.E25-not-in-v1	hostile audit probe ret_mul_u8_var (uses `*` or `/`: refusal row)
+refuse/audit-shape-not-u8-var-zero.nib	refuse	refusal		nib.E03-operator-type	hostile audit probe shape_not_u8_var_zero
+refuse/audit-spec-ex1-bcd-add-VERBATIM.nib	refuse	refusal	bcd-arith else-branch	nib.E02-type-mismatch	hostile audit probe spec_ex1_bcd_add_VERBATIM
+refuse/audit-spec-ex2-high-nibble-VERBATIM.nib	refuse	refusal	paren-var shift	nib.E02-type-mismatch	hostile audit probe spec_ex2_high_nibble_VERBATIM
+refuse/audit-spec-ex2-low-nibble-VERBATIM.nib	refuse	refusal		nib.E05-return-type	hostile audit probe spec_ex2_low_nibble_VERBATIM
+refuse/audit-static-expr-init.nib	refuse	refusal		nib.E25-not-in-v1	hostile audit probe static_expr_init (uses `*` or `/`: refusal row)
+refuse/audit-static-init-in-noMain-first-fn.nib	refuse	refusal		nib.E20-no-main	hostile audit probe static_init_in_noMain_first_fn
+refuse/audit-static-init-read-before-main-writes.nib	refuse	refusal		nib.E25-not-in-v1	hostile audit probe static_init_read_before_main_writes (uses `*` or `/`: refusal row)
+refuse/audit-static-param-shadow.nib	refuse	refusal		nib.E25-not-in-v1	hostile audit probe static_param_shadow (uses `*` or `/`: refusal row)
+refuse/audit-static-shadow-global-untouched.nib	refuse	refusal		nib.E25-not-in-v1	hostile audit probe static_shadow_global_untouched (uses `*` or `/`: refusal row)
+refuse/audit-u4-mul-const-wrap.nib	refuse	refusal		nib.E25-not-in-v1	hostile audit probe u4_mul_const_wrap (uses `*` or `/`: refusal row)
+refuse/audit-u8-div-by-zero.nib	refuse	refusal		nib.E25-not-in-v1	hostile audit probe u8_div_by_zero (uses `*` or `/`: refusal row)
+refuse/audit-u8-mul-wrap-compare.nib	refuse	refusal		nib.E25-not-in-v1	hostile audit probe u8_mul_wrap_compare (uses `*` or `/`: refusal row)
+refuse/audit-v1-array.nib	refuse	refusal		nib.E26-syntax	hostile audit probe v1_array (audit expected refusal)
+refuse/audit-v1-div.nib	refuse	refusal		nib.E25-not-in-v1	hostile audit probe v1_div (audit expected refusal)
+refuse/audit-v1-let-mut.nib	refuse	refusal		nib.E25-not-in-v1	hostile audit probe v1_let_mut (audit expected refusal)
+refuse/audit-v1-mul.nib	refuse	refusal		nib.E25-not-in-v1	hostile audit probe v1_mul (audit expected refusal)
+refuse/audit-v1-print-builtin.nib	refuse	refusal		nib.E10-unknown-function	hostile audit probe v1_print_builtin (audit expected refusal)
+refuse/audit-v1-signed-negative-lit.nib	refuse	refusal		nib.E26-syntax	hostile audit probe v1_signed_negative_lit (audit expected refusal)
+refuse/audit-v1-while-loop.nib	refuse	refusal		nib.E25-not-in-v1	hostile audit probe v1_while_loop (audit expected refusal)
+refuse/catalogue-E01-01.nib	refuse	refusal		nib.E01-literal-range	NIB00 refusal catalogue nib.E01-literal-range
+refuse/catalogue-E01-02.nib	refuse	refusal		nib.E01-literal-range	NIB00 refusal catalogue nib.E01-literal-range
+refuse/catalogue-E01-03.nib	refuse	refusal		nib.E01-literal-range	NIB00 refusal catalogue nib.E01-literal-range
+refuse/catalogue-E01-04.nib	refuse	refusal		nib.E01-literal-range	NIB00 refusal catalogue nib.E01-literal-range
+refuse/catalogue-E01-05.nib	refuse	refusal	for-loop	nib.E01-literal-range	NIB00 refusal catalogue nib.E01-literal-range
+refuse/catalogue-E01-06.nib	refuse	refusal		nib.E01-literal-range	NIB00 refusal catalogue nib.E01-literal-range
+refuse/catalogue-E01-07.nib	refuse	refusal		nib.E01-literal-range	NIB00 refusal catalogue nib.E01-literal-range
+refuse/catalogue-E01-08.nib	refuse	refusal		nib.E01-literal-range	NIB00 refusal catalogue nib.E01-literal-range
+refuse/catalogue-E01-09.nib	refuse	refusal		nib.E01-literal-range	NIB00 refusal catalogue nib.E01-literal-range
+refuse/catalogue-E01-10.nib	refuse	refusal		nib.E01-literal-range	NIB00 refusal catalogue nib.E01-literal-range
+refuse/catalogue-E01-12.nib	refuse	refusal	for-loop	nib.E01-literal-range	NIB00 refusal catalogue nib.E01-literal-range
+refuse/catalogue-E01-13.nib	refuse	refusal		nib.E01-literal-range	NIB00 refusal catalogue nib.E01-literal-range
+refuse/catalogue-E01-14.nib	refuse	refusal		nib.E01-literal-range	NIB00 refusal catalogue nib.E01-literal-range
+refuse/catalogue-E02-01.nib	refuse	refusal		nib.E02-type-mismatch	NIB00 refusal catalogue nib.E02-type-mismatch
+refuse/catalogue-E02-02.nib	refuse	refusal	bool-let bool-value	nib.E02-type-mismatch	NIB00 refusal catalogue nib.E02-type-mismatch
+refuse/catalogue-E02-03.nib	refuse	refusal	bool-literal	nib.E02-type-mismatch	NIB00 refusal catalogue nib.E02-type-mismatch
+refuse/catalogue-E02-04.nib	refuse	refusal	bool-value	nib.E02-type-mismatch	NIB00 refusal catalogue nib.E02-type-mismatch
+refuse/catalogue-E02-05.nib	refuse	refusal		nib.E02-type-mismatch	NIB00 refusal catalogue nib.E02-type-mismatch
+refuse/catalogue-E02-06.nib	refuse	refusal	bool-value	nib.E02-type-mismatch	NIB00 refusal catalogue nib.E02-type-mismatch
+refuse/catalogue-E02-07.nib	refuse	refusal	bool-let bool-literal bool-value	nib.E02-type-mismatch	NIB00 refusal catalogue nib.E02-type-mismatch
+refuse/catalogue-E02-08.nib	refuse	refusal	bool-literal for-loop	nib.E02-type-mismatch	NIB00 refusal catalogue nib.E02-type-mismatch
+refuse/catalogue-E02-09.nib	refuse	refusal	bool-let bool-literal bool-value	nib.E02-type-mismatch	NIB00 refusal catalogue nib.E02-type-mismatch
+refuse/catalogue-E02-10.nib	refuse	refusal	bool-let bool-value	nib.E02-type-mismatch	NIB00 refusal catalogue nib.E02-type-mismatch
+refuse/catalogue-E03-01.nib	refuse	refusal		nib.E03-operator-type	NIB00 refusal catalogue nib.E03-operator-type
+refuse/catalogue-E03-02.nib	refuse	refusal	bcd-arith	nib.E03-operator-type	NIB00 refusal catalogue nib.E03-operator-type
+refuse/catalogue-E03-03.nib	refuse	refusal		nib.E03-operator-type	NIB00 refusal catalogue nib.E03-operator-type
+refuse/catalogue-E03-04.nib	refuse	refusal	shift	nib.E03-operator-type	NIB00 refusal catalogue nib.E03-operator-type
+refuse/catalogue-E03-05.nib	refuse	refusal		nib.E03-operator-type	NIB00 refusal catalogue nib.E03-operator-type
+refuse/catalogue-E03-06.nib	refuse	refusal	bool-let bool-value	nib.E03-operator-type	NIB00 refusal catalogue nib.E03-operator-type
+refuse/catalogue-E03-07.nib	refuse	refusal	bool-let bool-value	nib.E03-operator-type	NIB00 refusal catalogue nib.E03-operator-type
+refuse/catalogue-E03-08.nib	refuse	refusal	bool-let bool-literal bool-value	nib.E03-operator-type	NIB00 refusal catalogue nib.E03-operator-type
+refuse/catalogue-E03-09.nib	refuse	refusal	bool-literal	nib.E03-operator-type	NIB00 refusal catalogue nib.E03-operator-type
+refuse/catalogue-E03-10.nib	refuse	refusal	bool-let bool-literal bool-value	nib.E03-operator-type	NIB00 refusal catalogue nib.E03-operator-type
+refuse/catalogue-E03-11.nib	refuse	refusal	bool-let bool-value	nib.E03-operator-type	NIB00 refusal catalogue nib.E03-operator-type
+refuse/catalogue-E03-12.nib	refuse	refusal		nib.E03-operator-type	NIB00 refusal catalogue nib.E03-operator-type
+refuse/catalogue-E03-13.nib	refuse	refusal		nib.E03-operator-type	NIB00 refusal catalogue nib.E03-operator-type
+refuse/catalogue-E03-14.nib	refuse	refusal		nib.E03-operator-type	NIB00 refusal catalogue nib.E03-operator-type
+refuse/catalogue-E03-15.nib	refuse	refusal	shift	nib.E03-operator-type	NIB00 refusal catalogue nib.E03-operator-type
+refuse/catalogue-E03-16.nib	refuse	refusal	bool-let bool-literal bool-value	nib.E03-operator-type	NIB00 refusal catalogue nib.E03-operator-type
+refuse/catalogue-E03-17.nib	refuse	refusal	bool-let bool-literal bool-value shift	nib.E03-operator-type	NIB00 refusal catalogue nib.E03-operator-type
+refuse/catalogue-E03-18.nib	refuse	refusal	bool-let bool-literal bool-value	nib.E03-operator-type	NIB00 refusal catalogue nib.E03-operator-type
+refuse/catalogue-E03-19.nib	refuse	refusal		nib.E03-operator-type	NIB00 refusal catalogue nib.E03-operator-type
+refuse/catalogue-E03-20.nib	refuse	refusal		nib.E03-operator-type	NIB00 refusal catalogue nib.E03-operator-type
+refuse/catalogue-E04-01.nib	refuse	refusal		nib.E04-condition-not-bool	NIB00 refusal catalogue nib.E04-condition-not-bool
+refuse/catalogue-E04-02.nib	refuse	refusal		nib.E04-condition-not-bool	NIB00 refusal catalogue nib.E04-condition-not-bool
+refuse/catalogue-E04-03.nib	refuse	refusal		nib.E04-condition-not-bool	NIB00 refusal catalogue nib.E04-condition-not-bool
+refuse/catalogue-E05-01.nib	refuse	refusal	bool-value	nib.E05-return-type	NIB00 refusal catalogue nib.E05-return-type
+refuse/catalogue-E05-02.nib	refuse	refusal		nib.E05-return-type	NIB00 refusal catalogue nib.E05-return-type
+refuse/catalogue-E05-03.nib	refuse	refusal		nib.E05-return-type	NIB00 refusal catalogue nib.E05-return-type
+refuse/catalogue-E05-04.nib	refuse	refusal	bool-literal	nib.E05-return-type	NIB00 refusal catalogue nib.E05-return-type
+refuse/catalogue-E05-05.nib	refuse	refusal		nib.E05-return-type	NIB00 refusal catalogue nib.E05-return-type
+refuse/catalogue-E05-06.nib	refuse	refusal		nib.E05-return-type	NIB00 refusal catalogue nib.E05-return-type
+refuse/catalogue-E06-01.nib	refuse	refusal		nib.E06-missing-return	NIB00 refusal catalogue nib.E06-missing-return
+refuse/catalogue-E06-02.nib	refuse	refusal	for-loop	nib.E06-missing-return	NIB00 refusal catalogue nib.E06-missing-return
+refuse/catalogue-E06-03.nib	refuse	refusal	else-branch	nib.E06-missing-return	NIB00 refusal catalogue nib.E06-missing-return
+refuse/catalogue-E08-01.nib	refuse	refusal		nib.E08-arg-type	NIB00 refusal catalogue nib.E08-arg-type
+refuse/catalogue-E08-02.nib	refuse	refusal	bool-let bool-value	nib.E08-arg-type	NIB00 refusal catalogue nib.E08-arg-type
+refuse/catalogue-E08-03.nib	refuse	refusal	bool-value void-call	nib.E08-arg-type	NIB00 refusal catalogue nib.E08-arg-type
+refuse/catalogue-E09-01.nib	refuse	refusal		nib.E09-unknown-name	NIB00 refusal catalogue nib.E09-unknown-name
+refuse/catalogue-E09-02.nib	refuse	refusal		nib.E09-unknown-name	NIB00 refusal catalogue nib.E09-unknown-name
+refuse/catalogue-E09-03.nib	refuse	refusal		nib.E09-unknown-name	NIB00 refusal catalogue nib.E09-unknown-name
+refuse/catalogue-E09-04.nib	refuse	refusal		nib.E09-unknown-name	NIB00 refusal catalogue nib.E09-unknown-name
+refuse/catalogue-E09-05.nib	refuse	refusal	for-loop	nib.E09-unknown-name	NIB00 refusal catalogue nib.E09-unknown-name
+refuse/catalogue-E09-06.nib	refuse	refusal	bool-literal	nib.E09-unknown-name	NIB00 refusal catalogue nib.E09-unknown-name
+refuse/catalogue-E10-01.nib	refuse	refusal		nib.E10-unknown-function	NIB00 refusal catalogue nib.E10-unknown-function
+refuse/catalogue-E10-02.nib	refuse	refusal		nib.E10-unknown-function	NIB00 refusal catalogue nib.E10-unknown-function
+refuse/catalogue-E10-03.nib	refuse	refusal		nib.E10-unknown-function	NIB00 refusal catalogue nib.E10-unknown-function
+refuse/catalogue-E10-04.nib	refuse	refusal		nib.E10-unknown-function	NIB00 refusal catalogue nib.E10-unknown-function
+refuse/catalogue-E10-05.nib	refuse	refusal		nib.E10-unknown-function	NIB00 refusal catalogue nib.E10-unknown-function
+refuse/catalogue-E11-01.nib	refuse	refusal		nib.E11-duplicate-global	NIB00 refusal catalogue nib.E11-duplicate-global
+refuse/catalogue-E11-02.nib	refuse	refusal		nib.E11-duplicate-global	NIB00 refusal catalogue nib.E11-duplicate-global
+refuse/catalogue-E11-03.nib	refuse	refusal		nib.E11-duplicate-global	NIB00 refusal catalogue nib.E11-duplicate-global
+refuse/catalogue-E11-04.nib	refuse	refusal		nib.E11-duplicate-global	NIB00 refusal catalogue nib.E11-duplicate-global
+refuse/catalogue-E12-01.nib	refuse	refusal		nib.E12-duplicate-local	NIB00 refusal catalogue nib.E12-duplicate-local
+refuse/catalogue-E12-02.nib	refuse	refusal		nib.E12-duplicate-local	NIB00 refusal catalogue nib.E12-duplicate-local
+refuse/catalogue-E12-03.nib	refuse	refusal		nib.E12-duplicate-local	NIB00 refusal catalogue nib.E12-duplicate-local
+refuse/catalogue-E12-04.nib	refuse	refusal		nib.E12-duplicate-local	NIB00 refusal catalogue nib.E12-duplicate-local
+refuse/catalogue-E12-05.nib	refuse	refusal		nib.E12-duplicate-local	NIB00 refusal catalogue nib.E12-duplicate-local
+refuse/catalogue-E12-06.nib	refuse	refusal	for-loop	nib.E12-duplicate-local	NIB00 refusal catalogue nib.E12-duplicate-local
+refuse/catalogue-E13-01.nib	refuse	refusal		nib.E13-assign-const	NIB00 refusal catalogue nib.E13-assign-const
+refuse/catalogue-E14-01.nib	refuse	refusal	for-loop	nib.E14-assign-loop-var	NIB00 refusal catalogue nib.E14-assign-loop-var
+refuse/catalogue-E15-01.nib	refuse	refusal		nib.E15-recursion	NIB00 refusal catalogue nib.E15-recursion
+refuse/catalogue-E15-02.nib	refuse	refusal		nib.E15-recursion	NIB00 refusal catalogue nib.E15-recursion
+refuse/catalogue-E15-03.nib	refuse	refusal	bool-literal	nib.E15-recursion	NIB00 refusal catalogue nib.E15-recursion
+refuse/catalogue-E16-01.nib	refuse	refusal		nib.E16-call-depth	NIB00 refusal catalogue nib.E16-call-depth
+refuse/catalogue-E18-01.nib	refuse	refusal	for-loop	nib.E18-for-bound-nonconst	NIB00 refusal catalogue nib.E18-for-bound-nonconst
+refuse/catalogue-E18-02.nib	refuse	refusal	for-loop	nib.E18-for-bound-nonconst	NIB00 refusal catalogue nib.E18-for-bound-nonconst
+refuse/catalogue-E18-03.nib	refuse	refusal	for-loop	nib.E18-for-bound-nonconst	NIB00 refusal catalogue nib.E18-for-bound-nonconst
+refuse/catalogue-E18-04.nib	refuse	refusal	for-loop	nib.E18-for-bound-nonconst	NIB00 refusal catalogue nib.E18-for-bound-nonconst
+refuse/catalogue-E18-05.nib	refuse	refusal	for-loop	nib.E18-for-bound-nonconst	NIB00 refusal catalogue nib.E18-for-bound-nonconst
+refuse/catalogue-E18-06.nib	refuse	refusal	for-loop	nib.E18-for-bound-nonconst	NIB00 refusal catalogue nib.E18-for-bound-nonconst
+refuse/catalogue-E19-01.nib	refuse	refusal	bool-literal bool-value for-loop	nib.E19-for-var-type	NIB00 refusal catalogue nib.E19-for-var-type
+refuse/catalogue-E20-01.nib	refuse	refusal		nib.E20-no-main	NIB00 refusal catalogue nib.E20-no-main
+refuse/catalogue-E20-02.nib	refuse	refusal		nib.E20-no-main	NIB00 refusal catalogue nib.E20-no-main
+refuse/catalogue-E20-03.nib	refuse	refusal		nib.E20-no-main	NIB00 refusal catalogue nib.E20-no-main
+refuse/catalogue-E20-04.nib	refuse	refusal		nib.E20-no-main	NIB00 refusal catalogue nib.E20-no-main
+refuse/catalogue-E21-01.nib	refuse	refusal		nib.E21-main-signature	NIB00 refusal catalogue nib.E21-main-signature
+refuse/catalogue-E22-01.nib	refuse	refusal		nib.E22-call-main	NIB00 refusal catalogue nib.E22-call-main
+refuse/catalogue-E22-02.nib	refuse	refusal	void-main	nib.E22-call-main	NIB00 refusal catalogue nib.E22-call-main
+refuse/catalogue-E23-01.nib	refuse	refusal		nib.E23-void-value	NIB00 refusal catalogue nib.E23-void-value
+refuse/catalogue-E23-02.nib	refuse	refusal		nib.E23-void-value	NIB00 refusal catalogue nib.E23-void-value
+refuse/catalogue-E23-03.nib	refuse	refusal		nib.E23-void-value	NIB00 refusal catalogue nib.E23-void-value
+refuse/catalogue-E23-04.nib	refuse	refusal		nib.E23-void-value	NIB00 refusal catalogue nib.E23-void-value
+refuse/catalogue-E23-05.nib	refuse	refusal		nib.E23-void-value	NIB00 refusal catalogue nib.E23-void-value
+refuse/catalogue-E23-06.nib	refuse	refusal		nib.E23-void-value	NIB00 refusal catalogue nib.E23-void-value
+refuse/catalogue-E23-07.nib	refuse	refusal		nib.E23-void-value	NIB00 refusal catalogue nib.E23-void-value
+refuse/catalogue-E24-01.nib	refuse	refusal		nib.E24-nonconst-init	NIB00 refusal catalogue nib.E24-nonconst-init
+refuse/catalogue-E24-02.nib	refuse	refusal		nib.E24-nonconst-init	NIB00 refusal catalogue nib.E24-nonconst-init
+refuse/catalogue-E24-03.nib	refuse	refusal		nib.E24-nonconst-init	NIB00 refusal catalogue nib.E24-nonconst-init
+refuse/catalogue-E24-04.nib	refuse	refusal		nib.E24-nonconst-init	NIB00 refusal catalogue nib.E24-nonconst-init
+refuse/catalogue-E24-05.nib	refuse	refusal		nib.E24-nonconst-init	NIB00 refusal catalogue nib.E24-nonconst-init
+refuse/catalogue-E24-06.nib	refuse	refusal		nib.E24-nonconst-init	NIB00 refusal catalogue nib.E24-nonconst-init
+refuse/catalogue-E25-01.nib	refuse	refusal		nib.E25-not-in-v1	NIB00 refusal catalogue nib.E25-not-in-v1
+refuse/catalogue-E25-02.nib	refuse	refusal		nib.E25-not-in-v1	NIB00 refusal catalogue nib.E25-not-in-v1
+refuse/catalogue-E25-03.nib	refuse	refusal		nib.E25-not-in-v1	NIB00 refusal catalogue nib.E25-not-in-v1
+refuse/catalogue-E25-04.nib	refuse	refusal		nib.E25-not-in-v1	NIB00 refusal catalogue nib.E25-not-in-v1
+refuse/catalogue-E25-05.nib	refuse	refusal	bool-literal	nib.E25-not-in-v1	NIB00 refusal catalogue nib.E25-not-in-v1
+refuse/catalogue-E26-01.nib	refuse	refusal		nib.E26-syntax	NIB00 refusal catalogue nib.E26-syntax
+refuse/catalogue-E26-02.nib	refuse	refusal		nib.E26-syntax	NIB00 refusal catalogue nib.E26-syntax
+refuse/catalogue-E26-03.nib	refuse	refusal		nib.E26-syntax	NIB00 refusal catalogue nib.E26-syntax
+refuse/catalogue-E26-04.nib	refuse	refusal		nib.E26-syntax	NIB00 refusal catalogue nib.E26-syntax
+refuse/catalogue-E26-05.nib	refuse	refusal		nib.E26-syntax	NIB00 refusal catalogue nib.E26-syntax
+refuse/catalogue-E26-06.nib	refuse	refusal		nib.E26-syntax	NIB00 refusal catalogue nib.E26-syntax
+refuse/catalogue-E26-07.nib	refuse	refusal		nib.E26-syntax	NIB00 refusal catalogue nib.E26-syntax
+refuse/catalogue-E26-08.nib	refuse	refusal		nib.E26-syntax	NIB00 refusal catalogue nib.E26-syntax
+refuse/catalogue-E26-09.nib	refuse	refusal		nib.E26-syntax	NIB00 refusal catalogue nib.E26-syntax
+refuse/catalogue-E26-10.nib	refuse	refusal		nib.E26-syntax	NIB00 refusal catalogue nib.E26-syntax
+refuse/catalogue-E26-11.nib	refuse	refusal		nib.E26-syntax	NIB00 refusal catalogue nib.E26-syntax
+refuse/catalogue-E26-12.nib	refuse	refusal		nib.E26-syntax	NIB00 refusal catalogue nib.E26-syntax
+refuse/catalogue-E26-13.nib	refuse	refusal		nib.E26-syntax	NIB00 refusal catalogue nib.E26-syntax
+refuse/catalogue-E26-14.nib	refuse	refusal		nib.E26-syntax	NIB00 refusal catalogue nib.E26-syntax
+refuse/catalogue-E26-15.nib	refuse	refusal		nib.E26-syntax	NIB00 refusal catalogue nib.E26-syntax
+refuse/catalogue-E26-16.nib	refuse	refusal	bool-let bool-literal bool-value	nib.E26-syntax	NIB00 refusal catalogue nib.E26-syntax
+refuse/catalogue-E26-17.nib	refuse	refusal		nib.E26-syntax	NIB00 refusal catalogue nib.E26-syntax
+refuse/catalogue-E26-18.nib	refuse	refusal		nib.E26-syntax	NIB00 refusal catalogue nib.E26-syntax
+refuse/catalogue-E26-19.nib	refuse	refusal		nib.E26-syntax	NIB00 refusal catalogue nib.E26-syntax
+refuse/catalogue-E26-20.nib	refuse	refusal	for-loop	nib.E26-syntax	NIB00 refusal catalogue nib.E26-syntax
+refuse/catalogue-E26-21.nib	refuse	refusal	for-loop	nib.E26-syntax	NIB00 refusal catalogue nib.E26-syntax
+refuse/catalogue-E26-22.nib	refuse	refusal		nib.E26-syntax	NIB00 refusal catalogue nib.E26-syntax
+refuse/catalogue-E26-23.nib	refuse	refusal		nib.E26-syntax	NIB00 refusal catalogue nib.E26-syntax
+refuse/catalogue-E26-24.nib	refuse	refusal		nib.E26-syntax	NIB00 refusal catalogue nib.E26-syntax
+refuse/catalogue-E26-25.nib	refuse	refusal	bool-value	nib.E26-syntax	NIB00 refusal catalogue nib.E26-syntax
+refuse/catalogue-E26-26.nib	refuse	refusal		nib.E26-syntax	NIB00 refusal catalogue nib.E26-syntax
+refuse/catalogue-E26-27.nib	refuse	refusal		nib.E26-syntax	NIB00 refusal catalogue nib.E26-syntax
+refuse/catalogue-E26-28.nib	refuse	refusal	bool-literal	nib.E26-syntax	NIB00 refusal catalogue nib.E26-syntax
+refuse/catalogue-E26-29.nib	refuse	refusal		nib.E26-syntax	NIB00 refusal catalogue nib.E26-syntax
+refuse/catalogue-E26-30.nib	refuse	refusal		nib.E26-syntax	NIB00 refusal catalogue nib.E26-syntax
+refuse/catalogue-E26-31.nib	refuse	refusal		nib.E26-syntax	NIB00 refusal catalogue nib.E26-syntax
+refuse/catalogue-E26-32.nib	refuse	refusal		nib.E26-syntax	NIB00 refusal catalogue nib.E26-syntax
+refuse/catalogue-E26-33.nib	refuse	refusal		nib.E26-syntax	NIB00 refusal catalogue nib.E26-syntax
+refuse/catalogue-E26-34.nib	refuse	refusal		nib.E26-syntax	NIB00 refusal catalogue nib.E26-syntax
+refuse/catalogue-E26-35.nib	refuse	refusal		nib.E26-syntax	NIB00 refusal catalogue nib.E26-syntax
+refuse/catalogue-E26-36.nib	refuse	refusal		nib.E26-syntax	NIB00 refusal catalogue nib.E26-syntax
+refuse/catalogue-E26-37.nib	refuse	refusal		nib.E26-syntax	NIB00 refusal catalogue nib.E26-syntax
+refuse/catalogue-E26-38.nib	refuse	refusal		nib.E26-syntax	NIB00 refusal catalogue nib.E26-syntax
+refuse/catalogue-E26-39.nib	refuse	refusal		nib.E26-syntax	NIB00 refusal catalogue nib.E26-syntax
+refuse/catalogue-E26-40.nib	refuse	refusal		nib.E26-syntax	NIB00 refusal catalogue nib.E26-syntax
+refuse/catalogue-E26-41.nib	refuse	refusal		nib.E26-syntax	NIB00 refusal catalogue nib.E26-syntax
+refuse/catalogue-E26-42.nib	refuse	refusal		nib.E26-syntax	NIB00 refusal catalogue nib.E26-syntax
+refuse/catalogue-E26-43.nib	refuse	refusal		nib.E26-syntax	NIB00 refusal catalogue nib.E26-syntax
+refuse/catalogue-E26-44.nib	refuse	refusal		nib.E26-syntax	NIB00 refusal catalogue nib.E26-syntax
+refuse/catalogue-E26-45.nib	refuse	refusal		nib.E26-syntax	NIB00 refusal catalogue nib.E26-syntax
+refuse/catalogue-E26-46.nib	refuse	refusal		nib.E26-syntax	NIB00 refusal catalogue nib.E26-syntax
+refuse/catalogue-E26-47.nib	refuse	refusal		nib.E26-syntax	NIB00 refusal catalogue nib.E26-syntax
+refuse/catalogue-E26-48.nib	refuse	refusal		nib.E26-syntax	NIB00 refusal catalogue nib.E26-syntax
+refuse/catalogue-E26-49.nib	refuse	refusal	for-loop	nib.E26-syntax	NIB00 refusal catalogue nib.E26-syntax
+refuse/catalogue-E26-50.nib	refuse	refusal	for-loop	nib.E26-syntax	NIB00 refusal catalogue nib.E26-syntax
+refuse/catalogue-E26-51.nib	refuse	refusal	for-loop	nib.E26-syntax	NIB00 refusal catalogue nib.E26-syntax
+refuse/catalogue-E26-52.nib	refuse	refusal	for-loop	nib.E26-syntax	NIB00 refusal catalogue nib.E26-syntax
+refuse/catalogue-E26-53.nib	refuse	refusal		nib.E26-syntax	NIB00 refusal catalogue nib.E26-syntax
+refuse/catalogue-E26-54.nib	refuse	refusal		nib.E26-syntax	NIB00 refusal catalogue nib.E26-syntax
+refuse/catalogue-E26-55.nib	refuse	refusal		nib.E26-syntax	NIB00 refusal catalogue nib.E26-syntax
+refuse/catalogue-E26-56.nib	refuse	refusal		nib.E26-syntax	NIB00 refusal catalogue nib.E26-syntax
+run/audit-bool-call-in-and.nib	run	logic	bool-value		hostile audit probe bool_call_in_and
+run/audit-bool-call-in-not.nib	run	logic	bool-value		hostile audit probe bool_call_in_not
+run/audit-bool-cmp-and.nib	run	logic			hostile audit probe bool_cmp_and
+run/audit-bool-cmp-or.nib	run	logic			hostile audit probe bool_cmp_or
+run/audit-bool-eq.nib	run	bool-values	bool-literal bool-value		hostile audit probe bool_eq
+run/audit-bool-false-in-if.nib	run	bool-values	bool-literal		hostile audit probe bool_false_in_if
+run/audit-bool-let-cmp.nib	run	bool-values	bool-let bool-value		hostile audit probe bool_let_cmp
+run/audit-bool-let-false-param.nib	run	bool-values	bool-literal bool-value		hostile audit probe bool_let_false_param
+run/audit-bool-let-from-cmp-VERBATIM-style.nib	run	bool-values	bool-let bool-value		hostile audit probe bool_let_from_cmp_VERBATIM_style
+run/audit-bool-let-var.nib	run	bool-values	bool-let bool-value		hostile audit probe bool_let_var
+run/audit-bool-ne.nib	run	bool-values	bool-literal bool-value		hostile audit probe bool_ne
+run/audit-bool-not-not.nib	run	logic	bool-literal		hostile audit probe bool_not_not
+run/audit-bool-param-and.nib	run	logic	bool-literal bool-value		hostile audit probe bool_param_and
+run/audit-bool-param-not-true.nib	run	logic	bool-literal bool-value		hostile audit probe bool_param_not_true
+run/audit-bool-param-not.nib	run	logic	bool-literal bool-value		hostile audit probe bool_param_not
+run/audit-bool-param-or.nib	run	logic	bool-literal bool-value		hostile audit probe bool_param_or
+run/audit-bool-pass-cmp-as-arg.nib	run	bool-values	bool-value		hostile audit probe bool_pass_cmp_as_arg
+run/audit-bool-ret-cmp-false.nib	run	bool-values	bool-value		hostile audit probe bool_ret_cmp_false
+run/audit-bool-ret-false-if.nib	run	bool-values	bool-literal bool-value		hostile audit probe bool_ret_false_if
+run/audit-bool-ret-from-cmp-fn-into-if.nib	run	bool-values	bool-value		hostile audit probe bool_ret_from_cmp_fn_into_if
+run/audit-bool-ret-from-cmp-fn-u4-8-gt-7.nib	run	bool-values	bool-value		hostile audit probe bool_ret_from_cmp_fn_u4_8_gt_7
+run/audit-bool-ret-true-if.nib	run	bool-values	bool-literal bool-value		hostile audit probe bool_ret_true_if
+run/audit-bool-shortcircuit-call-or.nib	run	logic	bool-literal bool-value		hostile audit probe bool_shortcircuit_call_or
+run/audit-bool-shortcircuit-call.nib	run	logic	bool-literal bool-value		hostile audit probe bool_shortcircuit_call
+run/audit-bool-static-assign.nib	run	bool-values	bool-literal bool-value void-call		hostile audit probe bool_static_assign
+run/audit-bool-static.nib	run	bool-values	bool-literal bool-value		hostile audit probe bool_static
+run/audit-call-args-are-calls.nib	run	calls			hostile audit probe call_args_are_calls
+run/audit-call-with-expr-args.nib	run	calls			hostile audit probe call_with_expr_args
+run/audit-callee-assigns-param-not-visible.nib	run	calls			hostile audit probe callee_assigns_param_not_visible
+run/audit-cmp-let-u4-15gt0.nib	run	compare			hostile audit probe cmp_let_u4_15gt0
+run/audit-cmp-let-u4-7gt8.nib	run	compare			hostile audit probe cmp_let_u4_7gt8
+run/audit-cmp-let-u4-8gt7.nib	run	compare			hostile audit probe cmp_let_u4_8gt7
+run/audit-cmp-let-u8-100gt200.nib	run	compare			hostile audit probe cmp_let_u8_100gt200
+run/audit-cmp-let-u8-128gt127.nib	run	compare			hostile audit probe cmp_let_u8_128gt127
+run/audit-cmp-let-u8-200gt100.nib	run	compare			hostile audit probe cmp_let_u8_200gt100
+run/audit-cmp-let-u8-255gt0.nib	run	compare			hostile audit probe cmp_let_u8_255gt0
+run/audit-cmp-lit-u4-15gt0.nib	run	compare			hostile audit probe cmp_lit_u4_15gt0
+run/audit-cmp-lit-u4-7gt8.nib	run	compare			hostile audit probe cmp_lit_u4_7gt8
+run/audit-cmp-lit-u4-8gt7.nib	run	compare			hostile audit probe cmp_lit_u4_8gt7
+run/audit-cmp-lit-u8-100gt200.nib	run	compare			hostile audit probe cmp_lit_u8_100gt200
+run/audit-cmp-lit-u8-128gt127.nib	run	compare			hostile audit probe cmp_lit_u8_128gt127
+run/audit-cmp-lit-u8-200gt100.nib	run	compare			hostile audit probe cmp_lit_u8_200gt100
+run/audit-cmp-lit-u8-255gt0.nib	run	compare			hostile audit probe cmp_lit_u8_255gt0
+run/audit-const-bool.nib	run	bool-values	bool-literal bool-value		hostile audit probe const_bool
+run/audit-const-in-fn.nib	run	statics-consts			hostile audit probe const_in_fn
+run/audit-const-plain-add-wrap-u8.nib	run	statics-consts			hostile audit probe const_plain_add_wrap_u8
+run/audit-const-sat-u8.nib	run	statics-consts			hostile audit probe const_sat_u8
+run/audit-const-u4-wrap.nib	run	statics-consts			hostile audit probe const_u4_wrap (repaired: main returns u4 under NIB00 0.2.3)
+run/audit-const-wrap-u8.nib	run	statics-consts			hostile audit probe const_wrap_u8
+run/audit-discard-value-call-sidefx.nib	run	statics-consts			hostile audit probe discard_value_call_sidefx
+run/audit-discard-value-call.nib	run	calls			hostile audit probe discard_value_call
+run/audit-early-return-then-dead-code.nib	run	calls			hostile audit probe early_return_then_dead_code
+run/audit-else-if-chain-all-return.nib	run	control-flow	else-branch		hostile audit probe else_if_chain_all_return
+run/audit-fn-10-params-weighted.nib	run	calls			hostile audit probe fn_10_params_weighted
+run/audit-fn-7-params.nib	run	calls			hostile audit probe fn_7_params
+run/audit-fn-call-before-def.nib	run	calls			hostile audit probe fn_call_before_def
+run/audit-fn-call-in-expr-noncomm.nib	run	calls			hostile audit probe fn_call_in_expr_noncomm
+run/audit-fn-call-in-expr.nib	run	calls			hostile audit probe fn_call_in_expr
+run/audit-fn-caller-locals-survive-call.nib	run	calls			hostile audit probe fn_caller_locals_survive_call
+run/audit-fn-chain-depth2.nib	run	calls			hostile audit probe fn_chain_depth2
+run/audit-fn-mixed-type-args.nib	run	bcd	bool-literal bool-value		hostile audit probe fn_mixed_type_args
+run/audit-fn-multi-param-order.nib	run	calls			hostile audit probe fn_multi_param_order
+run/audit-fn-nested-calls.nib	run	calls			hostile audit probe fn_nested_calls
+run/audit-fn-u4-param-masking.nib	run	calls			hostile audit probe fn_u4_param_masking (repaired: main returns u4 under NIB00 0.2.3)
+run/audit-fn-u8-ret-to-u4-via-let-wrap.nib	run	calls			hostile audit probe fn_u8_ret_to_u4_via_let_wrap
+run/audit-fn-void-call-stmt.nib	run	void-calls	void-call		hostile audit probe fn_void_call_stmt
+run/audit-if-return-then-fallthrough-return.nib	run	calls			hostile audit probe if_return_then_fallthrough_return
+run/audit-ifelse-assign-then-return.nib	run	control-flow	else-branch		hostile audit probe ifelse_assign_then_return
+run/audit-ifelse-both-return-main.nib	run	control-flow	else-branch		hostile audit probe ifelse_both_return_main
+run/audit-lit-hex-u8-ff.nib	run	compare			hostile audit probe lit_hex_u8_ff
+run/audit-lit-hex-upper-lower.nib	run	compare			hostile audit probe lit_hex_upper_lower
+run/audit-lit-u4-in-u8-context-big.nib	run	arith-u8			hostile audit probe lit_u4_in_u8_context_big
+run/audit-loop-acc-wraps-u4.nib	run	loops	for-loop		hostile audit probe loop_acc_wraps_u4 (repaired: main returns u4 under NIB00 0.2.3)
+run/audit-loop-acc-wraps-u8.nib	run	loops	for-loop		hostile audit probe loop_acc_wraps_u8
+run/audit-loop-body-modifies-outer-param.nib	run	loops	for-loop		hostile audit probe loop_body_modifies_outer_param
+run/audit-loop-calls-in-body.nib	run	loops	for-loop void-call		hostile audit probe loop_calls_in_body
+run/audit-loop-const-bound.nib	run	loops	for-loop		hostile audit probe loop_const_bound
+run/audit-loop-const-expr-bound.nib	run	loops	for-loop		hostile audit probe loop_const_expr_bound
+run/audit-loop-early-return.nib	run	loops	for-loop		hostile audit probe loop_early_return
+run/audit-loop-empty-reversed.nib	run	loops	for-loop		hostile audit probe loop_empty_reversed
+run/audit-loop-in-callee-twice.nib	run	loops	for-loop		hostile audit probe loop_in_callee_twice
+run/audit-loop-last-index-seen-u4-0-15.nib	run	loops	for-loop		hostile audit probe loop_last_index_seen_u4_0_15
+run/audit-loop-last-index-seen-u8-0-255.nib	run	loops	for-loop		hostile audit probe loop_last_index_seen_u8_0_255
+run/audit-loop-nested-3x4.nib	run	loops	for-loop		hostile audit probe loop_nested_3x4
+run/audit-loop-nonzero-start.nib	run	loops	for-loop		hostile audit probe loop_nonzero_start
+run/audit-loop-start-eq-end.nib	run	loops	for-loop		hostile audit probe loop_start_eq_end
+run/audit-loop-sum-u4-idx-0-15.nib	run	loops	for-loop		hostile audit probe loop_sum_u4_idx_0_15
+run/audit-loop-sum-u8-0-20.nib	run	loops	for-loop		hostile audit probe loop_sum_u8_0_20
+run/audit-loop-sum-u8-idx-in-u4-range-0-15.nib	run	loops	for-loop		hostile audit probe loop_sum_u8_idx_in_u4_range_0_15
+run/audit-loop-u4-count-0-0.nib	run	loops	for-loop		hostile audit probe loop_u4_count_0_0
+run/audit-loop-u4-count-0-1.nib	run	loops	for-loop		hostile audit probe loop_u4_count_0_1
+run/audit-loop-u4-count-0-8.nib	run	loops	for-loop		hostile audit probe loop_u4_count_0_8
+run/audit-loop-u4-counter-ends-at-14-inclusive-edge.nib	run	loops	for-loop		hostile audit probe loop_u4_counter_ends_at_14_inclusive_edge
+run/audit-loop-u8-count-0-0.nib	run	loops	for-loop		hostile audit probe loop_u8_count_0_0
+run/audit-loop-u8-count-0-1.nib	run	loops	for-loop		hostile audit probe loop_u8_count_0_1
+run/audit-loop-u8-count-0-100.nib	run	loops	for-loop		hostile audit probe loop_u8_count_0_100
+run/audit-loop-u8-count-0-15.nib	run	loops	for-loop		hostile audit probe loop_u8_count_0_15
+run/audit-loop-u8-count-0-16.nib	run	loops	for-loop		hostile audit probe loop_u8_count_0_16
+run/audit-loop-u8-count-0-2.nib	run	loops	for-loop		hostile audit probe loop_u8_count_0_2
+run/audit-loop-u8-counter-edge-254-255.nib	run	loops	for-loop		hostile audit probe loop_u8_counter_edge_254_255
+run/audit-loop-wrapping-counter-spec-ex4.nib	run	loops	for-loop void-call		hostile audit probe loop_wrapping_counter_spec_ex4 (repaired: main returns u4 under NIB00 0.2.3)
+run/audit-main-u4-ret.nib	run	entry			hostile audit probe main_u4_ret
+run/audit-main-u8-ret-255.nib	run	entry			hostile audit probe main_u8_ret_255
+run/audit-main-u8-ret-hex.nib	run	entry			hostile audit probe main_u8_ret_hex
+run/audit-not-u4-literal.nib	run	bitwise			hostile audit probe not_u4_literal (repaired: main returns u4 under NIB00 0.2.3)
+run/audit-not-u8-param.nib	run	calls			hostile audit probe not_u8_param
+run/audit-params-same-name-as-callers-locals-swap.nib	run	scoping			hostile audit probe params_same_name_as_callers_locals_swap
+run/audit-prec-add-and.nib	run	parens-precedence			hostile audit probe prec_add_and
+run/audit-prec-nibble-extract-noparen.nib	run	parens-precedence	shift		hostile audit probe prec_nibble_extract_noparen
+run/audit-prec-shr-add.nib	run	parens-precedence	shift		hostile audit probe prec_shr_add
+run/audit-ret-not-u4-var-no-mask.nib	run	bitwise			hostile audit probe ret_not_u4_var_no_mask
+run/audit-ret-overflow-u4-in-u8-main.nib	run	calls			hostile audit probe ret_overflow_u4_in_u8_main (repaired: main returns u4 under NIB00 0.2.3)
+run/audit-ret-overflow-u4-param.nib	run	calls			hostile audit probe ret_overflow_u4_param
+run/audit-ret-overflow-u4-var.nib	run	arith-u4			hostile audit probe ret_overflow_u4_var
+run/audit-ret-overflow-u4-wrap-param.nib	run	calls			hostile audit probe ret_overflow_u4_wrap_param
+run/audit-ret-overflow-u8-param.nib	run	calls			hostile audit probe ret_overflow_u8_param
+run/audit-ret-overflow-u8-var.nib	run	arith-u8			hostile audit probe ret_overflow_u8_var
+run/audit-ret-overflow-u8-wrap-param.nib	run	calls			hostile audit probe ret_overflow_u8_wrap_param
+run/audit-ret-shl-u8-var.nib	run	shifts	shift		hostile audit probe ret_shl_u8_var
+run/audit-ret-underflow-u4-var.nib	run	arith-u4			hostile audit probe ret_underflow_u4_var
+run/audit-ret-underflow-u8-var.nib	run	arith-u8			hostile audit probe ret_underflow_u8_var
+run/audit-return-in-loop-then-fallthrough.nib	run	loops	for-loop		hostile audit probe return_in_loop_then_fallthrough
+run/audit-shape-and-of-ne.nib	run	parens-precedence			hostile audit probe shape_and_of_ne
+run/audit-shape-double-paren.nib	run	parens-precedence	paren-var		hostile audit probe shape_double_paren
+run/audit-shape-eq-both-vars.nib	run	parens-precedence			hostile audit probe shape_eq_both_vars
+run/audit-shape-mixed-wrap-ops-left-assoc.nib	run	parens-precedence			hostile audit probe shape_mixed_wrap_ops_left_assoc
+run/audit-shape-not-const-cmp.nib	run	parens-precedence			hostile audit probe shape_not_const_cmp
+run/audit-shape-not-of-call-cmp.nib	run	parens-precedence	bool-value		hostile audit probe shape_not_of_call_cmp
+run/audit-shape-not-paren-eq-true-path.nib	run	parens-precedence	paren-var		hostile audit probe shape_not_paren_eq_true_path
+run/audit-shape-not-paren-gt-param.nib	run	parens-precedence	paren-var		hostile audit probe shape_not_paren_gt_param
+run/audit-shape-not-paren-lt.nib	run	parens-precedence	paren-var		hostile audit probe shape_not_paren_lt
+run/audit-shape-not-paren-or.nib	run	parens-precedence	paren-var		hostile audit probe shape_not_paren_or
+run/audit-shape-or-of-eqs.nib	run	parens-precedence			hostile audit probe shape_or_of_eqs
+run/audit-shape-sub-chain.nib	run	parens-precedence			hostile audit probe shape_sub_chain
+run/audit-shape-sub-paren.nib	run	parens-precedence			hostile audit probe shape_sub_paren
+run/audit-spec-ex4-wrapping-counter-VERBATIM.nib	run	entry	for-loop void-call void-main		hostile audit probe spec_ex4_wrapping_counter_VERBATIM
+run/audit-spec-ex5-saturating-VERBATIM.nib	run	entry	void-call void-main		hostile audit probe spec_ex5_saturating_VERBATIM
+run/audit-spec-ex5-saturating-result.nib	run	void-calls	void-call		hostile audit probe spec_ex5_saturating_result
+run/audit-static-callee-modifies-caller-local-same-name.nib	run	scoping	void-call		hostile audit probe static_callee_modifies_caller_local_same_name
+run/audit-static-counter-matrix-style.nib	run	statics-consts			hostile audit probe static_counter_matrix_style
+run/audit-static-init-nonzero-in-callee-first-fn.nib	run	statics-consts			hostile audit probe static_init_nonzero_in_callee_first_fn
+run/audit-static-init-nonzero-main.nib	run	statics-consts			hostile audit probe static_init_nonzero_main
+run/audit-static-loop-accum.nib	run	loops	for-loop		hostile audit probe static_loop_accum
+run/audit-static-mutation-across-calls.nib	run	void-calls	void-call		hostile audit probe static_mutation_across_calls
+run/audit-static-shadowed-by-local.nib	run	scoping			hostile audit probe static_shadowed_by_local
+run/audit-static-two-types.nib	run	statics-consts			hostile audit probe static_two_types
+run/audit-static-u4-wrap-plus-pct.nib	run	statics-consts			hostile audit probe static_u4_wrap_plus_pct (repaired: main returns u4 under NIB00 0.2.3)
+run/audit-static-u4-wrap.nib	run	statics-consts			hostile audit probe static_u4_wrap (repaired: main returns u4 under NIB00 0.2.3)
+run/audit-static-u8-sat.nib	run	statics-consts			hostile audit probe static_u8_sat
+run/audit-u4-16-minus-1-const.nib	run	arith-u4			hostile audit probe u4_16_minus_1_const
+run/audit-u4-add-in-ret-expr-compare.nib	run	calls			hostile audit probe u4_add_in_ret_expr_compare
+run/audit-u4-call-result-wrap.nib	run	calls			hostile audit probe u4_call_result_wrap (repaired: main returns u4 under NIB00 0.2.3)
+run/audit-u4-const-expr-wrap-via-main-ret.nib	run	entry			hostile audit probe u4_const_expr_wrap_via_main_ret
+run/audit-u4-expr-nested-add-wrap.nib	run	arith-u4			hostile audit probe u4_expr_nested_add_wrap (repaired: main returns u4 under NIB00 0.2.3)
+run/audit-u4-expr-nested-wrap-sat-mix.nib	run	arith-u4			hostile audit probe u4_expr_nested_wrap_sat_mix (repaired: main returns u4 under NIB00 0.2.3)
+run/audit-u4-not-compare.nib	run	bitwise			hostile audit probe u4_not_compare
+run/audit-u4-param-gets-u8-range-value-via-call-chain.nib	run	calls			hostile audit probe u4_param_gets_u8_range_value_via_call_chain (repaired: main returns u4 under NIB00 0.2.3)
+run/audit-u4-plain-add-result-stays-u4-in-compare.nib	run	compare			hostile audit probe u4_plain_add_result_stays_u4_in_compare
+run/audit-u4-shl-overflow-compare.nib	run	shifts	shift		hostile audit probe u4_shl_overflow_compare
+run/audit-u4-sub-borrow-gt.nib	run	compare			hostile audit probe u4_sub_borrow_gt
+run/audit-u4-sub-zero-minus-one-compare.nib	run	compare			hostile audit probe u4_sub_zero_minus_one_compare
+run/audit-u8-0-minus-1-const.nib	run	arith-u8			hostile audit probe u8_0_minus_1_const
+run/audit-u8-not-compare-gt.nib	run	bitwise			hostile audit probe u8_not_compare_gt
+run/audit-u8-sat-chain.nib	run	arith-u8			hostile audit probe u8_sat_chain
+run/audit-u8-shl-overflow-compare.nib	run	shifts	shift		hostile audit probe u8_shl_overflow_compare
+run/audit-u8-sub-zero-minus-one-compare.nib	run	compare			hostile audit probe u8_sub_zero_minus_one_compare
+run/audit-void-call-in-loop-no-static.nib	run	loops	for-loop void-call		hostile audit probe void_call_in_loop_no_static
+run/audit-void-call-no-static.nib	run	void-calls	void-call		hostile audit probe void_call_no_static
+run/audit-void-call-sidefx-static.nib	run	void-calls	void-call		hostile audit probe void_call_sidefx_static
+run/audit-void-call-with-param.nib	run	void-calls	void-call		hostile audit probe void_call_with_param
+run/issue21472-nibble-extract-paren.nib	run	parens-precedence	paren-var repro:21472 shift		reproducer for #21472
+run/issue21472-not-paren-and.nib	run	parens-precedence	paren-var repro:21472		reproducer for #21472
+run/issue21472-not-paren-eq-zero.nib	run	parens-precedence	paren-var repro:21472		reproducer for #21472
+run/issue21472-not-paren-eq.nib	run	parens-precedence	paren-var repro:21472		reproducer for #21472
+run/issue21472-not-paren-ne.nib	run	parens-precedence	paren-var repro:21472		reproducer for #21472
+run/issue21472-paren-and.nib	run	parens-precedence	paren-var repro:21472		reproducer for #21472
+run/issue21472-paren-eq-lhs.nib	run	parens-precedence	paren-var repro:21472		reproducer for #21472
+run/issue21472-paren-eq-rhs.nib	run	parens-precedence	paren-var repro:21472		reproducer for #21472
+run/issue21472-paren-in-add.nib	run	parens-precedence	paren-var repro:21472		reproducer for #21472
+run/issue21472-paren-return-sum.nib	run	parens-precedence	paren-var repro:21472		reproducer for #21472
+run/issue21472-tilde-paren-u4.nib	run	parens-precedence	paren-var repro:21472		reproducer for #21472
+run/issue21472-tilde-paren-u8.nib	run	parens-precedence	paren-var repro:21472		reproducer for #21472
+run/issue21473-bcd-add-wrap.nib	run	bcd	bcd-arith repro:21473		reproducer for #21473 (repaired: main returns bcd under NIB00 0.2.3)
+run/issue21473-bcd-loop-sat.nib	run	bcd	bcd-arith for-loop repro:21473		reproducer for #21473
+run/issue21473-bcd-sat-let.nib	run	bcd	bcd-arith repro:21473		reproducer for #21473 (repaired: main returns bcd under NIB00 0.2.3)
+run/issue21473-bcd-sat-litlit.nib	run	bcd	bcd-arith repro:21473		reproducer for #21473 (repaired: main returns bcd under NIB00 0.2.3)
+run/issue21473-bcd-static-sat.nib	run	bcd	bcd-arith repro:21473		reproducer for #21473 (repaired: main returns bcd under NIB00 0.2.3)
+run/issue21475-ifelse-both-return-low.nib	run	control-flow	else-branch repro:21475		reproducer for #21475
+run/issue21475-ifelse-both-return.nib	run	control-flow	else-branch repro:21475		reproducer for #21475
+run/issue21475-ifelse-nested-return.nib	run	control-flow	else-branch repro:21475		reproducer for #21475
+run/issue21476-void-call-static.nib	run	void-calls	repro:21476 void-call		reproducer for #21476
+run/issue21476-void-call-stmt.nib	run	void-calls	repro:21476 void-call		reproducer for #21476
+run/issue21477-shl-u8.nib	run	shifts	repro:21477 shift		reproducer for #21477
+run/issue21477-shr-u8.nib	run	shifts	repro:21477 shift		reproducer for #21477
+run/issue21478-bool-arg-from-call.nib	run	bool-values	bool-value repro:21478		reproducer for #21478
+run/issue21478-bool-return-cmp.nib	run	bool-values	bool-value repro:21478		reproducer for #21478
+run/issue21478-bool-static-set.nib	run	bool-values	bool-literal bool-value repro:21478 void-call		reproducer for #21478
+run/issue21479-bool-let-from-cmp.nib	run	bool-values	bool-let bool-value repro:21479		reproducer for #21479
+run/issue21479-bool-let-true.nib	run	bool-values	bool-let bool-literal bool-value repro:21479		reproducer for #21479
+run/issue21479-bool-true-literal.nib	run	bool-values	bool-literal repro:21479		reproducer for #21479
+run/issue21480-main-void-empty.nib	run	entry	repro:21480 void-main		reproducer for #21480
+run/issue21480-main-void-static.nib	run	entry	repro:21480 void-main		reproducer for #21480
+run/spec-accepted-boundaries-01.nib	run	bcd			NIB00 worked program (accepted_boundaries)
+run/spec-accepted-programs-table-01.nib	run	arith-u8			NIB00 worked program (accepted_programs_table)
+run/spec-accepted-programs-table-02.nib	run	arith-u8			NIB00 worked program (accepted_programs_table)
+run/spec-accepted-programs-table-03.nib	run	arith-u8			NIB00 worked program (accepted_programs_table)
+run/spec-accepted-programs-table-04.nib	run	compare			NIB00 worked program (accepted_programs_table)
+run/spec-accepted-programs-table-05.nib	run	bitwise			NIB00 worked program (accepted_programs_table)
+run/spec-accepted-programs-table-06.nib	run	bitwise			NIB00 worked program (accepted_programs_table)
+run/spec-accepted-programs-table-07.nib	run	shifts	shift		NIB00 worked program (accepted_programs_table)
+run/spec-accepted-programs-table-08.nib	run	scoping	for-loop for-var-shadow		NIB00 worked program (accepted_programs_table)
+run/spec-accepted-programs-table-09.nib	run	scoping	for-loop for-var-shadow		NIB00 worked program (accepted_programs_table)
+run/spec-accepted-programs-table-10.nib	run	loops	for-loop		NIB00 worked program (accepted_programs_table)
+run/spec-accepted-programs-table-11.nib	run	arith-u8			NIB00 worked program (accepted_programs_table)
+run/spec-accepted-programs-table-12.nib	run	statics-consts			NIB00 worked program (accepted_programs_table)
+run/spec-accepted-programs-table-14.nib	run	arith-u8			NIB00 worked program (accepted_programs_table)
+run/spec-e16-call-depth-01.nib	run	calls			NIB00 worked program (e16_call_depth)
+run/spec-e16-call-depth-02.nib	run	calls			NIB00 worked program (e16_call_depth)
+run/spec-e17-static-ram-01.nib	run	statics-consts			NIB00 worked program (e17_static_ram)
+run/spec-e17-static-ram-02.nib	run	statics-consts			NIB00 worked program (e17_static_ram)
+run/spec-e17-static-ram-03.nib	run	statics-consts			NIB00 worked program (e17_static_ram)
+run/spec-example-1-bcd-digit-addition-01.nib	run	spec-examples	bcd-arith bool-value		NIB00 worked program (example_1_bcd_digit_addition)
+run/spec-example-2-nibble-extraction-0-2-0-form-01.nib	run	spec-examples	paren-var shift		NIB00 worked program (example_2_nibble_extraction_0_2_0_form)
+run/spec-example-3-counting-loop-01.nib	run	spec-examples	for-loop void-call		NIB00 worked program (example_3_counting_loop)
+run/spec-example-4-wrapping-counter-01.nib	run	spec-examples	for-loop void-call		NIB00 worked program (example_4_wrapping_counter)
+run/spec-example-5-saturating-accumulator-01.nib	run	spec-examples	bcd-arith void-call		NIB00 worked program (example_5_saturating_accumulator)
+run/spec-example-ex1-bcd-digit-addition.nib	run	spec-examples	bcd-arith bool-value		NIB00 Example (ex1-bcd-digit-addition)
+run/spec-example-ex3-counting-loop.nib	run	spec-examples	for-loop void-call		NIB00 Example (ex3-counting-loop)
+run/spec-example-ex4-wrapping-counter.nib	run	spec-examples	for-loop void-call		NIB00 Example (ex4-wrapping-counter)
+run/spec-example-ex5-saturating-accumulator.nib	run	spec-examples	bcd-arith void-call		NIB00 Example (ex5-saturating-accumulator)
+run/spec-guaranteed-minimums-are-accepted-01.nib	run	arith-u8			NIB00 worked program (guaranteed_minimums_are_accepted)
+run/spec-guaranteed-minimums-are-accepted-02.nib	run	arith-u8			NIB00 worked program (guaranteed_minimums_are_accepted)
+run/spec-guaranteed-minimums-are-accepted-03.nib	run	logic	bool-literal		NIB00 worked program (guaranteed_minimums_are_accepted)
+run/spec-guaranteed-minimums-are-accepted-04.nib	run	arith-u8			NIB00 worked program (guaranteed_minimums_are_accepted)
+run/spec-guaranteed-minimums-are-accepted-05.nib	run	logic	bool-literal		NIB00 worked program (guaranteed_minimums_are_accepted)
+run/spec-guaranteed-minimums-are-accepted-06.nib	run	bool-values	bool-literal		NIB00 worked program (guaranteed_minimums_are_accepted)
+run/spec-guaranteed-minimums-are-accepted-07.nib	run	calls			NIB00 worked program (guaranteed_minimums_are_accepted)
+run/spec-guaranteed-minimums-are-accepted-08.nib	run	calls			NIB00 worked program (guaranteed_minimums_are_accepted)
+run/spec-guaranteed-minimums-are-accepted-09.nib	run	arith-u8			NIB00 worked program (guaranteed_minimums_are_accepted)
+run/spec-guaranteed-minimums-are-accepted-10.nib	run	arith-u8			NIB00 worked program (guaranteed_minimums_are_accepted)
+run/spec-guaranteed-minimums-are-accepted-11.nib	run	arith-u8			NIB00 worked program (guaranteed_minimums_are_accepted)
+run/spec-guaranteed-minimums-are-accepted-12.nib	run	statics-consts			NIB00 worked program (guaranteed_minimums_are_accepted)
+run/spec-n1-worked-results-02.nib	run	compare			NIB00 worked program (n1_worked_results)
+run/spec-n1-worked-results-03.nib	run	arith-u4			NIB00 worked program (n1_worked_results)
+run/spec-n1-worked-results-04.nib	run	arith-u8			NIB00 worked program (n1_worked_results)
+run/spec-n1-worked-results-08.nib	run	shifts	shift		NIB00 worked program (n1_worked_results)
+run/spec-n1-worked-results-09.nib	run	compare			NIB00 worked program (n1_worked_results)
+run/spec-n1-worked-results-10.nib	run	arith-u8			NIB00 worked program (n1_worked_results)
+run/spec-n1-worked-results-11.nib	run	arith-u4			NIB00 worked program (n1_worked_results)
+run/spec-n1-worked-results-12.nib	run	bcd	bcd-arith		NIB00 worked program (n1_worked_results)
+run/spec-n1-worked-results-13.nib	run	bitwise			NIB00 worked program (n1_worked_results)
+run/spec-n1-worked-results-14.nib	run	arith-u4			NIB00 worked program (n1_worked_results)
+run/spec-n10-functions-01.nib	run	void-calls	void-call		NIB00 worked program (n10_functions)
+run/spec-n10-functions-02.nib	run	calls			NIB00 worked program (n10_functions)
+run/spec-n10-functions-03.nib	run	calls			NIB00 worked program (n10_functions)
+run/spec-n10-functions-04.nib	run	control-flow	else-branch		NIB00 worked program (n10_functions)
+run/spec-n11-results-01.nib	run	entry	void-main		NIB00 worked program (n11_results)
+run/spec-n11-results-02.nib	run	bcd			NIB00 worked program (n11_results)
+run/spec-n11-results-03.nib	run	bool-values	bool-literal bool-value		NIB00 worked program (n11_results)
+run/spec-n11-results-04.nib	run	entry	bool-value void-main		NIB00 worked program (n11_results)
+run/spec-n16-a-finishing-program-needs-far-fewer-than-ten-million-steps-01.nib	run	loops	for-loop		NIB00 worked program (n16_a_finishing_program_needs_far_fewer_than_ten_million_steps)
+run/spec-n16-a-finishing-program-needs-far-fewer-than-ten-million-steps-02.nib	run	statics-consts			NIB00 worked program (n16_a_finishing_program_needs_far_fewer_than_ten_million_steps)
+run/spec-n2-worked-values-02.nib	run	arith-u4			NIB00 worked program (n2_worked_values)
+run/spec-n2-worked-values-03.nib	run	arith-u8			NIB00 worked program (n2_worked_values)
+run/spec-n2-worked-values-05.nib	run	arith-u4			NIB00 worked program (n2_worked_values)
+run/spec-n2-worked-values-06.nib	run	arith-u4			NIB00 worked program (n2_worked_values)
+run/spec-n2-worked-values-07.nib	run	arith-u8			NIB00 worked program (n2_worked_values)
+run/spec-n2-worked-values-08.nib	run	arith-u4			NIB00 worked program (n2_worked_values)
+run/spec-n2-worked-values-09.nib	run	arith-u8			NIB00 worked program (n2_worked_values)
+run/spec-n3-bcd-01.nib	run	bcd	bcd-arith		NIB00 worked program (n3_bcd)
+run/spec-n3-bcd-03.nib	run	bcd	bcd-arith		NIB00 worked program (n3_bcd)
+run/spec-n3-bcd-04.nib	run	bcd	bcd-arith		NIB00 worked program (n3_bcd)
+run/spec-n3-bcd-05.nib	run	bcd	bcd-arith		NIB00 worked program (n3_bcd)
+run/spec-n3-bcd-06.nib	run	bcd	bcd-arith		NIB00 worked program (n3_bcd)
+run/spec-n4-worked-values-01.nib	run	bitwise			NIB00 worked program (n4_worked_values)
+run/spec-n4-worked-values-02.nib	run	bitwise			NIB00 worked program (n4_worked_values)
+run/spec-n4-worked-values-03.nib	run	shifts	shift		NIB00 worked program (n4_worked_values)
+run/spec-n4-worked-values-04.nib	run	shifts	shift		NIB00 worked program (n4_worked_values)
+run/spec-n4-worked-values-05.nib	run	shifts	shift		NIB00 worked program (n4_worked_values)
+run/spec-n4-worked-values-06.nib	run	shifts	shift		NIB00 worked program (n4_worked_values)
+run/spec-n4-worked-values-07.nib	run	shifts	shift		NIB00 worked program (n4_worked_values)
+run/spec-n4-worked-values-08.nib	run	shifts	shift		NIB00 worked program (n4_worked_values)
+run/spec-n4-worked-values-09.nib	run	bitwise			NIB00 worked program (n4_worked_values)
+run/spec-n5-comparisons-and-logic-01.nib	run	logic	bool-let bool-literal bool-value		NIB00 worked program (n5_comparisons_and_logic)
+run/spec-n5-comparisons-and-logic-02.nib	run	logic	bool-let bool-literal bool-value		NIB00 worked program (n5_comparisons_and_logic)
+run/spec-n5-comparisons-and-logic-03.nib	run	bool-values	bool-literal bool-value		NIB00 worked program (n5_comparisons_and_logic)
+run/spec-n5-short-circuit-01.nib	run	logic	bool-literal bool-value		NIB00 worked program (n5_short_circuit)
+run/spec-n5-short-circuit-02.nib	run	logic	bool-literal bool-value		NIB00 worked program (n5_short_circuit)
+run/spec-n5-short-circuit-03.nib	run	logic	bool-literal bool-value		NIB00 worked program (n5_short_circuit)
+run/spec-n5-short-circuit-04.nib	run	logic	bool-literal bool-value		NIB00 worked program (n5_short_circuit)
+run/spec-n6-evaluation-order-01.nib	run	statics-consts			NIB00 worked program (n6_evaluation_order)
+run/spec-n6-evaluation-order-02.nib	run	statics-consts			NIB00 worked program (n6_evaluation_order)
+run/spec-n6-evaluation-order-03.nib	run	statics-consts			NIB00 worked program (n6_evaluation_order)
+run/spec-n6-parentheses-have-the-value-of-the-inside-01.nib	run	parens-precedence	paren-var		NIB00 worked program (n6_parentheses_have_the_value_of_the_inside)
+run/spec-n6-parentheses-have-the-value-of-the-inside-02.nib	run	parens-precedence	paren-var		NIB00 worked program (n6_parentheses_have_the_value_of_the_inside)
+run/spec-n6-parentheses-have-the-value-of-the-inside-03.nib	run	parens-precedence	paren-var		NIB00 worked program (n6_parentheses_have_the_value_of_the_inside)
+run/spec-n6-parentheses-have-the-value-of-the-inside-04.nib	run	parens-precedence	paren-var		NIB00 worked program (n6_parentheses_have_the_value_of_the_inside)
+run/spec-n6-parentheses-have-the-value-of-the-inside-05.nib	run	parens-precedence	paren-var		NIB00 worked program (n6_parentheses_have_the_value_of_the_inside)
+run/spec-n6-parentheses-have-the-value-of-the-inside-06.nib	run	parens-precedence			NIB00 worked program (n6_parentheses_have_the_value_of_the_inside)
+run/spec-n6-precedence-01.nib	run	parens-precedence			NIB00 worked program (n6_precedence)
+run/spec-n6-precedence-02.nib	run	parens-precedence			NIB00 worked program (n6_precedence)
+run/spec-n6-precedence-03.nib	run	parens-precedence	shift		NIB00 worked program (n6_precedence)
+run/spec-n6-precedence-04.nib	run	parens-precedence			NIB00 worked program (n6_precedence)
+run/spec-n6-precedence-05.nib	run	parens-precedence			NIB00 worked program (n6_precedence)
+run/spec-n6-precedence-06.nib	run	parens-precedence	shift		NIB00 worked program (n6_precedence)
+run/spec-n6-precedence-07.nib	run	parens-precedence			NIB00 worked program (n6_precedence)
+run/spec-n6-precedence-08.nib	run	parens-precedence	bool-literal		NIB00 worked program (n6_precedence)
+run/spec-n6-precedence-09.nib	run	parens-precedence	bool-literal		NIB00 worked program (n6_precedence)
+run/spec-n6-precedence-10.nib	run	parens-precedence	bool-literal paren-var		NIB00 worked program (n6_precedence)
+run/spec-n7-globals-visible-everywhere-and-calls-before-declaration-01.nib	run	void-calls	void-call		NIB00 worked program (n7_globals_visible_everywhere_and_calls_before_declaration)
+run/spec-n7-parameters-are-copies-01.nib	run	calls			NIB00 worked program (n7_parameters_are_copies)
+run/spec-n7-scope-04.nib	run	scoping			NIB00 worked program (n7_scope)
+run/spec-n8-for-loops-02.nib	run	loops	for-loop		NIB00 worked program (n8_for_loops)
+run/spec-n8-for-loops-03.nib	run	loops	for-loop		NIB00 worked program (n8_for_loops)
+run/spec-n8-for-loops-04.nib	run	loops	for-loop		NIB00 worked program (n8_for_loops)
+run/spec-n8-for-loops-05.nib	run	bcd	bcd-arith for-loop		NIB00 worked program (n8_for_loops)
+run/spec-n8-for-loops-06.nib	run	loops	for-loop		NIB00 worked program (n8_for_loops)
+run/spec-n8-for-loops-07.nib	run	scoping	for-loop for-var-shadow		NIB00 worked program (n8_for_loops)
+run/spec-n9-statics-and-consts-01.nib	run	bcd	bcd-arith bool-literal bool-value		NIB00 worked program (n9_statics_and_consts)
+run/spec-n9-statics-and-consts-02.nib	run	statics-consts			NIB00 worked program (n9_statics_and_consts)
+run/spec-n9-statics-and-consts-03.nib	run	void-calls	void-call		NIB00 worked program (n9_statics_and_consts)
+run/spec-n9-statics-and-consts-04.nib	run	statics-consts			NIB00 worked program (n9_statics_and_consts)

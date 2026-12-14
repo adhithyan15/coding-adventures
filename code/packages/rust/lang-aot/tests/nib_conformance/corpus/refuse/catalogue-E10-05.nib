@@ -1,0 +1,1 @@
+fn main() -> u8 { let a: u4 = lo(0xAB); return 0; }
