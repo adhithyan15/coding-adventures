@@ -39,9 +39,11 @@
 //! * **gen** rewrites `nib-conformance-results.json`,
 //!   `nib-conformance-features.md` and the mirrored `corpus/edge/*.nib`.
 //!
-//! No cell is skipped, ignored or quarantined.  A backend whose toolchain is
-//! missing is recorded as `not-run (tool missing: X)`, which differs from the
-//! committed class and therefore fails `check`.
+//! No cell is ignored or quarantined.  The one legitimate absence is a missing
+//! toolchain (as in `lang_matrix`): such a cell is classed `not-run (tool
+//! missing: X)`, **excluded** from `check` and printed as a `SKIP` line, while
+//! every cell that did run must match the committed ledger exactly.  `gen`
+//! refuses to run on a host with a tool missing, so the ledger is always whole.
 //!
 //! See `tests/nib_conformance/README.md`.
 
@@ -165,8 +167,15 @@ fn report(entries: &[Entry], cells: &Cells) {
 }
 
 /// Describe how the regenerated ledger differs from the committed one.
-fn diff(old: &serde_json::Value, new: &serde_json::Value) -> Vec<String> {
+///
+/// Returns `(problems, skips)`.  A cell whose *new* class is `not-run (tool
+/// missing: X)` is **excluded** from the comparison and listed in `skips`: the
+/// only legitimate reason not to run a cell is that this host lacks the tool,
+/// and a host without clang must not fail the ledger of a host that has it.
+/// Every cell that did run is compared exactly, in both directions.
+fn diff(old: &serde_json::Value, new: &serde_json::Value) -> (Vec<String>, Vec<String>) {
     let mut out = vec![];
+    let mut skips = vec![];
     let empty = serde_json::Map::new();
     let op = old["programs"].as_object().unwrap_or(&empty);
     let np = new["programs"].as_object().unwrap_or(&empty);
@@ -181,6 +190,10 @@ fn diff(old: &serde_json::Value, new: &serde_json::Value) -> Vec<String> {
                 let nc = nrow["cells"].as_object().unwrap_or(&empty);
                 for (col, ncell) in nc {
                     let ocell = oc.get(col);
+                    if ncell["class"].as_str().is_some_and(|c| c.starts_with("not-run")) {
+                        skips.push(format!("SKIP {id} [{col}]: {}", ncell["class"].as_str().unwrap_or("")));
+                        continue;
+                    }
                     if ocell != Some(ncell) {
                         let was = ocell.map_or("(absent)".to_string(), |c| c["class"].as_str().unwrap_or("?").to_string());
                         let now = ncell["class"].as_str().unwrap_or("?");
@@ -200,7 +213,7 @@ fn diff(old: &serde_json::Value, new: &serde_json::Value) -> Vec<String> {
             out.push(format!("{id}: in the committed ledger but no longer in the corpus"));
         }
     }
-    out
+    (out, skips)
 }
 
 /// The ratchet.  This is the one test that runs every cell.
@@ -234,6 +247,10 @@ fn nib_conformance_ratchet() {
 
     let dir = corpus::data_dir();
     if gen_mode() {
+        assert!(
+            !cells.values().flat_map(|m| m.values()).any(|c| matches!(c.class, Class::NotRun(_))),
+            "gen refuses to record a ledger with not-run cells: run it on a host with every toolchain"
+        );
         std::fs::write(dir.join(RESULTS), &results_text).expect("write results");
         std::fs::write(dir.join(FEATURES), &features_text).expect("write features");
         std::fs::create_dir_all(dir.join("corpus/edge")).expect("edge dir");
@@ -250,12 +267,20 @@ fn nib_conformance_ratchet() {
     let committed = std::fs::read_to_string(dir.join(RESULTS))
         .unwrap_or_else(|_| panic!("{RESULTS} is missing: run with NIB_CONFORMANCE=gen"));
     let old: serde_json::Value = serde_json::from_str(&committed).expect("committed ledger is JSON");
-    let mut problems = diff(&old, &ledger);
-    if problems.is_empty() && committed != results_text {
+    let (mut problems, skips) = diff(&old, &ledger);
+    // A SKIP line per cell the host could not run; the rest is compared exactly.
+    // Whole-file text comparisons only make sense when nothing was skipped.
+        for l in &skips {
+        eprintln!("{l}");
+    }
+    if !skips.is_empty() {
+        eprintln!("nib-conformance: {} cell(s) SKIPPED, tool missing on this host", skips.len());
+    }
+    if skips.is_empty() && problems.is_empty() && committed != results_text {
         problems.push("the ledger differs from the committed text only in formatting".to_string());
     }
     let committed_features = std::fs::read_to_string(dir.join(FEATURES)).unwrap_or_default();
-    if problems.is_empty() && committed_features != features_text {
+    if skips.is_empty() && problems.is_empty() && committed_features != features_text {
         problems.push(format!("{FEATURES} is out of date"));
     }
     assert!(
@@ -340,4 +365,45 @@ fn edge_corpus_files_are_current() {
         }
     }
     assert!(stale.is_empty(), "edge corpus out of date, run NIB_CONFORMANCE=gen: {stale:?}");
+}
+
+// ---------------------------------------------------------------------------
+// The comparison rule
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod diff_rule {
+    use super::diff;
+    use serde_json::json;
+
+    fn ledger(class: &str) -> serde_json::Value {
+        json!({"programs": {"p": {"expect": 1, "cells": {"llvm": {"class": class}, "vm": {"class": "pass"}}}}})
+    }
+
+    #[test]
+    fn a_cell_that_ran_must_match_in_both_directions() {
+        let (problems, skips) = diff(&ledger("pass"), &ledger("wrong-result"));
+        assert_eq!(problems.len(), 1);
+        assert!(problems[0].contains("REGRESSED"));
+        let (problems, _) = diff(&ledger("wrong-result"), &ledger("pass"));
+        assert!(problems[0].contains("IMPROVED"));
+        assert!(skips.is_empty());
+        assert!(diff(&ledger("pass"), &ledger("pass")).0.is_empty());
+    }
+
+    #[test]
+    fn a_cell_whose_tool_is_missing_is_skipped_not_failed() {
+        let (problems, skips) = diff(&ledger("pass"), &ledger("not-run (tool missing: clang)"));
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(skips, vec!["SKIP p [llvm]: not-run (tool missing: clang)".to_string()]);
+    }
+
+    #[test]
+    fn skipping_one_cell_does_not_excuse_the_others() {
+        let mut new = ledger("not-run (tool missing: clang)");
+        new["programs"]["p"]["cells"]["vm"] = json!({"class": "wrong-result"});
+        let (problems, skips) = diff(&ledger("pass"), &new);
+        assert_eq!(problems.len(), 1);
+        assert_eq!(skips.len(), 1);
+    }
 }

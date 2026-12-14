@@ -62,7 +62,7 @@ const RULES: &[Rule] = &[
 ];
 
 /// The issues that explain a failing run cell, or `["NEW"]`.
-pub fn attribute_run(entry: &Entry, backend: &str, class: &Class, detail: &str) -> Vec<String> {
+pub fn attribute_run(entry: &Entry, backend: &str, class: &Class, detail: &str, diagnostic: &str) -> Vec<String> {
     let mut issues: Vec<String> = RULES
         .iter()
         .filter(|r| r.backends.is_empty() || r.backends.contains(&backend))
@@ -71,6 +71,31 @@ pub fn attribute_run(entry: &Entry, backend: &str, class: &Class, detail: &str) 
         .filter(|r| r.detail.is_none_or(|d| detail.contains(d)))
         .map(|r| format!("#{}", r.issue))
         .collect();
+    // Defects found by this harness itself (filed after its first run), pinned
+    // to a program and, where needed, to the diagnostic text.
+    let id = entry.id.as_str();
+    let found: &[(&str, u32, bool)] = &[
+        // #21502: u8 subtraction is not wrapped to 8 bits (visible on full-width channels).
+        ("spec-n6-evaluation-order-01", 21502, true),
+        // #21503: `x == 15 + 1` with x: u4 (literal sibling arithmetic is not wrapped).
+        ("spec-accepted-programs-table-04", 21503, true),
+        // #21504: `~0` literal typed wrongly in a comparison.
+        ("spec-accepted-programs-table-06", 21504, true),
+        // #21506: CLR rejects a statement after `return`.
+        ("spec-accepted-programs-table-11", 21506, backend == "clr"),
+        // #21507: the frontend's nesting limit (200) is below the guaranteed minimum.
+        ("spec-guaranteed-minimums-are-accepted-04", 21507, detail.contains("frontend")),
+        ("spec-guaranteed-minimums-are-accepted-07", 21507, detail.contains("frontend")),
+    ];
+    for (pid, issue, applies) in found {
+        if id == *pid && *applies {
+            issues.push(format!("#{issue}"));
+        }
+    }
+    // #21505: BEAM x-register limit (255 distinct variables in one function).
+    if backend == "beam" && diagnostic.contains("too many distinct variables") {
+        issues.push("#21505".to_string());
+    }
     if issues.is_empty() {
         issues.push("NEW".to_string());
     }
@@ -79,8 +104,11 @@ pub fn attribute_run(entry: &Entry, backend: &str, class: &Class, detail: &str) 
 
 /// The issue that explains a refusal row the frontend got wrong.  The row's
 /// catalogue id says which rule the frontend failed to enforce.
-pub fn attribute_refusal(expected_id: &str, class: &Class) -> Vec<String> {
-    let issue = if *class == Crash {
+pub fn attribute_refusal(row_id: &str, expected_id: &str, class: &Class) -> Vec<String> {
+    let issue = if row_id == "synthetic-identifier-100k" {
+        // E27 permits but does not oblige a refusal: a judgment call, filed as #21509.
+        "#21509"
+    } else if *class == Crash {
         // A panic anywhere in the frontend: the lexer panics on bad bytes.
         "#21040"
     } else {
@@ -93,6 +121,8 @@ pub fn attribute_refusal(expected_id: &str, class: &Class) -> Vec<String> {
             "E15" | "E16" => "#21454",
             // `while`, `*`, `/`, static RAM and non-const `for` bounds.
             "E17" | "E18" | "E25" => "#21486",
+            // Syntax rows the frontend accepts: break/continue, reserved names, bidi/zero-width comments.
+            "E26" => "#21508",
             _ => "NEW",
         }
     };

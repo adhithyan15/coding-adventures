@@ -11020,7 +11020,7 @@
         "frontend": {
           "class": "accepted-but-should-refuse",
           "issues": [
-            "NEW"
+            "#21508"
           ]
         }
       },
@@ -11036,7 +11036,7 @@
         "frontend": {
           "class": "accepted-but-should-refuse",
           "issues": [
-            "NEW"
+            "#21508"
           ]
         }
       },
@@ -11052,7 +11052,7 @@
         "frontend": {
           "class": "accepted-but-should-refuse",
           "issues": [
-            "NEW"
+            "#21508"
           ]
         }
       },
@@ -11081,7 +11081,7 @@
         "frontend": {
           "class": "accepted-but-should-refuse",
           "issues": [
-            "NEW"
+            "#21508"
           ]
         }
       },
@@ -11110,7 +11110,7 @@
         "frontend": {
           "class": "accepted-but-should-refuse",
           "issues": [
-            "NEW"
+            "#21508"
           ]
         }
       },
@@ -11182,7 +11182,7 @@
         "frontend": {
           "class": "accepted-but-should-refuse",
           "issues": [
-            "NEW"
+            "#21508"
           ]
         }
       },
@@ -11215,7 +11215,7 @@
         "frontend": {
           "class": "accepted-but-should-refuse",
           "issues": [
-            "NEW"
+            "#21508"
           ]
         }
       },
@@ -11231,7 +11231,7 @@
         "frontend": {
           "class": "accepted-but-should-refuse",
           "issues": [
-            "NEW"
+            "#21508"
           ]
         }
       },
@@ -11764,7 +11764,7 @@
           "class": "compile-error",
           "detail": "stage beam-emit",
           "issues": [
-            "NEW"
+            "#21505"
           ]
         },
         "clr": {
@@ -11807,7 +11807,7 @@
           "class": "compile-error",
           "detail": "stage beam-emit",
           "issues": [
-            "NEW"
+            "#21505"
           ]
         },
         "clr": {
@@ -11850,7 +11850,7 @@
           "class": "compile-error",
           "detail": "stage beam-emit",
           "issues": [
-            "NEW"
+            "#21505"
           ]
         },
         "clr": {
@@ -11893,7 +11893,7 @@
           "class": "compile-error",
           "detail": "stage beam-emit",
           "issues": [
-            "NEW"
+            "#21505"
           ]
         },
         "clr": {
@@ -12003,7 +12003,7 @@
           "class": "compile-error",
           "detail": "stage beam-emit",
           "issues": [
-            "NEW"
+            "#21505"
           ]
         },
         "clr": {
@@ -12070,7 +12070,7 @@
           "class": "compile-error",
           "detail": "stage beam-emit",
           "issues": [
-            "NEW"
+            "#21505"
           ]
         },
         "clr": {
@@ -12466,7 +12466,7 @@
           "class": "compile-error",
           "detail": "stage beam-emit",
           "issues": [
-            "NEW"
+            "#21505"
           ]
         },
         "clr": {
@@ -12509,7 +12509,7 @@
           "class": "compile-error",
           "detail": "stage beam-emit",
           "issues": [
-            "NEW"
+            "#21505"
           ]
         },
         "clr": {
@@ -12552,7 +12552,7 @@
           "class": "compile-error",
           "detail": "stage beam-emit",
           "issues": [
-            "NEW"
+            "#21505"
           ]
         },
         "clr": {
@@ -12595,7 +12595,7 @@
           "class": "compile-error",
           "detail": "stage beam-emit",
           "issues": [
-            "NEW"
+            "#21505"
           ]
         },
         "clr": {
@@ -12932,7 +12932,7 @@
           "class": "compile-error",
           "detail": "stage beam-emit",
           "issues": [
-            "NEW"
+            "#21505"
           ]
         },
         "clr": {
@@ -12975,7 +12975,7 @@
           "class": "compile-error",
           "detail": "stage beam-emit",
           "issues": [
-            "NEW"
+            "#21505"
           ]
         },
         "clr": {
@@ -13861,7 +13861,7 @@
           "class": "compile-error",
           "detail": "stage beam-emit",
           "issues": [
-            "NEW"
+            "#21505"
           ]
         },
         "clr": {
@@ -13904,7 +13904,7 @@
           "class": "compile-error",
           "detail": "stage beam-emit",
           "issues": [
-            "NEW"
+            "#21505"
           ]
         },
         "clr": {
@@ -13947,7 +13947,7 @@
           "class": "compile-error",
           "detail": "stage beam-emit",
           "issues": [
-            "NEW"
+            "#21505"
           ]
         },
         "clr": {
@@ -13990,7 +13990,7 @@
           "class": "compile-error",
           "detail": "stage beam-emit",
           "issues": [
-            "NEW"
+            "#21505"
           ]
         },
         "clr": {
@@ -14033,7 +14033,7 @@
           "class": "compile-error",
           "detail": "stage beam-emit",
           "issues": [
-            "NEW"
+            "#21505"
           ]
         },
         "clr": {
@@ -14076,7 +14076,7 @@
           "class": "compile-error",
           "detail": "stage beam-emit",
           "issues": [
-            "NEW"
+            "#21505"
           ]
         },
         "clr": {
@@ -14413,7 +14413,7 @@
           "class": "compile-error",
           "detail": "stage beam-emit",
           "issues": [
-            "NEW"
+            "#21505"
           ]
         },
         "clr": {
@@ -14456,7 +14456,7 @@
           "class": "compile-error",
           "detail": "stage beam-emit",
           "issues": [
-            "NEW"
+            "#21505"
           ]
         },
         "clr": {
@@ -17222,56 +17222,56 @@
           "class": "wrong-result",
           "detail": "r: want 1, got 0",
           "issues": [
-            "NEW"
+            "#21503"
           ]
         },
         "clr": {
           "class": "wrong-result",
           "detail": "r: want 1, got 0",
           "issues": [
-            "NEW"
+            "#21503"
           ]
         },
         "jit": {
           "class": "wrong-result",
           "detail": "r: want 1, got 0",
           "issues": [
-            "NEW"
+            "#21503"
           ]
         },
         "jvm": {
           "class": "wrong-result",
           "detail": "r: want 1, got 0",
           "issues": [
-            "NEW"
+            "#21503"
           ]
         },
         "llvm": {
           "class": "wrong-result",
           "detail": "r: want 1, got 0",
           "issues": [
-            "NEW"
+            "#21503"
           ]
         },
         "native": {
           "class": "wrong-result",
           "detail": "r: want 1, got 0",
           "issues": [
-            "NEW"
+            "#21503"
           ]
         },
         "vm": {
           "class": "wrong-result",
           "detail": "r: want 1, got 0",
           "issues": [
-            "NEW"
+            "#21503"
           ]
         },
         "wasm": {
           "class": "wrong-result",
           "detail": "r: want 1, got 0",
           "issues": [
-            "NEW"
+            "#21503"
           ]
         }
       },
@@ -17328,56 +17328,56 @@
           "class": "wrong-result",
           "detail": "r: want 1, got 0",
           "issues": [
-            "NEW"
+            "#21504"
           ]
         },
         "clr": {
           "class": "wrong-result",
           "detail": "r: want 1, got 0",
           "issues": [
-            "NEW"
+            "#21504"
           ]
         },
         "jit": {
           "class": "wrong-result",
           "detail": "r: want 1, got 0",
           "issues": [
-            "NEW"
+            "#21504"
           ]
         },
         "jvm": {
           "class": "wrong-result",
           "detail": "r: want 1, got 0",
           "issues": [
-            "NEW"
+            "#21504"
           ]
         },
         "llvm": {
           "class": "wrong-result",
           "detail": "r: want 1, got 0",
           "issues": [
-            "NEW"
+            "#21504"
           ]
         },
         "native": {
           "class": "wrong-result",
           "detail": "r: want 1, got 0",
           "issues": [
-            "NEW"
+            "#21504"
           ]
         },
         "vm": {
           "class": "wrong-result",
           "detail": "r: want 1, got 0",
           "issues": [
-            "NEW"
+            "#21504"
           ]
         },
         "wasm": {
           "class": "wrong-result",
           "detail": "r: want 1, got 0",
           "issues": [
-            "NEW"
+            "#21504"
           ]
         }
       },
@@ -17611,7 +17611,7 @@
           "class": "compile-error",
           "detail": "stage clr-load",
           "issues": [
-            "NEW"
+            "#21506"
           ]
         },
         "jit": {
@@ -17803,7 +17803,7 @@
           "class": "compile-error",
           "detail": "stage beam-emit (static observer variant only)",
           "issues": [
-            "NEW"
+            "#21505"
           ]
         },
         "clr": {
@@ -17846,7 +17846,7 @@
           "class": "compile-error",
           "detail": "stage beam-emit",
           "issues": [
-            "NEW"
+            "#21505"
           ]
         },
         "clr": {
@@ -18452,7 +18452,7 @@
           "class": "compile-error",
           "detail": "stage beam-emit",
           "issues": [
-            "NEW"
+            "#21505"
           ]
         },
         "clr": {
@@ -18492,7 +18492,7 @@
           "class": "compile-error",
           "detail": "stage beam-emit",
           "issues": [
-            "NEW"
+            "#21505"
           ]
         },
         "clr": {
@@ -18602,56 +18602,56 @@
           "class": "compile-error",
           "detail": "stage frontend",
           "issues": [
-            "NEW"
+            "#21507"
           ]
         },
         "clr": {
           "class": "compile-error",
           "detail": "stage frontend",
           "issues": [
-            "NEW"
+            "#21507"
           ]
         },
         "jit": {
           "class": "compile-error",
           "detail": "stage frontend",
           "issues": [
-            "NEW"
+            "#21507"
           ]
         },
         "jvm": {
           "class": "compile-error",
           "detail": "stage frontend",
           "issues": [
-            "NEW"
+            "#21507"
           ]
         },
         "llvm": {
           "class": "compile-error",
           "detail": "stage frontend",
           "issues": [
-            "NEW"
+            "#21507"
           ]
         },
         "native": {
           "class": "compile-error",
           "detail": "stage frontend",
           "issues": [
-            "NEW"
+            "#21507"
           ]
         },
         "vm": {
           "class": "compile-error",
           "detail": "stage frontend",
           "issues": [
-            "NEW"
+            "#21507"
           ]
         },
         "wasm": {
           "class": "compile-error",
           "detail": "stage frontend",
           "issues": [
-            "NEW"
+            "#21507"
           ]
         }
       },
@@ -18803,56 +18803,56 @@
           "class": "compile-error",
           "detail": "stage frontend",
           "issues": [
-            "NEW"
+            "#21507"
           ]
         },
         "clr": {
           "class": "compile-error",
           "detail": "stage frontend",
           "issues": [
-            "NEW"
+            "#21507"
           ]
         },
         "jit": {
           "class": "compile-error",
           "detail": "stage frontend",
           "issues": [
-            "NEW"
+            "#21507"
           ]
         },
         "jvm": {
           "class": "compile-error",
           "detail": "stage frontend",
           "issues": [
-            "NEW"
+            "#21507"
           ]
         },
         "llvm": {
           "class": "compile-error",
           "detail": "stage frontend",
           "issues": [
-            "NEW"
+            "#21507"
           ]
         },
         "native": {
           "class": "compile-error",
           "detail": "stage frontend",
           "issues": [
-            "NEW"
+            "#21507"
           ]
         },
         "vm": {
           "class": "compile-error",
           "detail": "stage frontend",
           "issues": [
-            "NEW"
+            "#21507"
           ]
         },
         "wasm": {
           "class": "compile-error",
           "detail": "stage frontend",
           "issues": [
-            "NEW"
+            "#21507"
           ]
         }
       },
@@ -18945,7 +18945,7 @@
           "class": "compile-error",
           "detail": "stage beam-emit",
           "issues": [
-            "NEW"
+            "#21505"
           ]
         },
         "clr": {
@@ -19021,7 +19021,7 @@
           "class": "compile-error",
           "detail": "stage beam-emit",
           "issues": [
-            "NEW"
+            "#21505"
           ]
         },
         "clr": {
@@ -21352,28 +21352,28 @@
           "class": "wrong-result",
           "detail": "r: want 246, got -10",
           "issues": [
-            "NEW"
+            "#21502"
           ]
         },
         "clr": {
           "class": "wrong-result",
           "detail": "r: want 246, got -10",
           "issues": [
-            "NEW"
+            "#21502"
           ]
         },
         "jit": {
           "class": "wrong-result",
           "detail": "r: want 246, got -10",
           "issues": [
-            "NEW"
+            "#21502"
           ]
         },
         "jvm": {
           "class": "wrong-result",
           "detail": "r: want 246, got -10",
           "issues": [
-            "NEW"
+            "#21502"
           ]
         },
         "llvm": {
@@ -21386,14 +21386,14 @@
           "class": "wrong-result",
           "detail": "r: want 246, got -10",
           "issues": [
-            "NEW"
+            "#21502"
           ]
         },
         "wasm": {
           "class": "wrong-result",
           "detail": "r: want 246, got -10",
           "issues": [
-            "NEW"
+            "#21502"
           ]
         }
       },
@@ -22895,8 +22895,9 @@
       "cells": {
         "frontend": {
           "class": "accepted-but-should-refuse",
+          "detail": "judgment: E27",
           "issues": [
-            "NEW"
+            "#21509"
           ]
         }
       },

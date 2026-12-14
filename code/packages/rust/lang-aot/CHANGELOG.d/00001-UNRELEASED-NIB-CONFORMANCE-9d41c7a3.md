@@ -24,9 +24,14 @@ on full-width values.
 * `Cargo.toml`: dev-dependency on the in-repo `nib-semantics`. `BUILD`: the new
   test target runs in CI.
 
-First recorded state: 696 programs, 3524 cells; `check` takes about 3m10s.
-Eight defects are not covered by #21472-#21482 and are recorded as `NEW`
-(E26 syntax rows accepted, BEAM >255-variable limit, `15 + 1` and `~0` literal
-arithmetic, CLR code after `return`, frontend nesting limit 200 under the
-guaranteed 64-deep programs, u8 subtraction not wrapped on full-width
-channels, 100k-character identifier accepted).
+First recorded state: 696 programs, 3524 cells; `check` takes about 3 minutes.
+The defects this harness found are filed and mapped: #21502 (u8 subtraction
+unwrapped), #21503 (`15 + 1` literal), #21504 (`~0`), #21505 (BEAM 255-variable
+limit), #21506 (CLR code after `return`), #21507 (nesting limit 200), #21508
+(E26 syntax rows accepted), #21509 (100k identifier, judgment: E27). No cell is
+`NEW`.
+
+`check` is host-independent: a cell whose tool is missing is `not-run (tool
+missing: X)`, excluded from the comparison and printed as a `SKIP` line; every
+cell that ran must match exactly. `gen` refuses to record not-run cells.
+Executables get `EXE_SUFFIX`, and negative Windows exit codes are folded.

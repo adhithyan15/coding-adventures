@@ -30,7 +30,7 @@
 //!   moves on executed evidence.
 //!
 //! No cell is skipped, ignored or quarantined.  A cell whose toolchain is
-//! missing is recorded as `not-run (tool missing: X)`, which differs from every
+//! missing is recorded as `not-run (tool missing: X)`, which is excluded from `check` (printed as SKIP) unlike every
 //! committed class, so it fails `check` loudly instead of passing silently.
 
 use std::collections::BTreeMap;
@@ -239,7 +239,14 @@ pub fn eval_refusal(e: &Entry) -> Cell {
         Err(runners::FrontendFailure::Panicked(m)) => {
             failing(Class::Crash, "stage frontend (panic)".into(), m)
         }
-        Ok(_) => failing(Class::AcceptedButShouldRefuse, String::new(), String::new()),
+        Ok(_) => {
+            // Whether E27 (the implementation-limit refusal) *requires* a
+            // refusal for a 100,000-character identifier is a judgment call:
+            // E27 permits refusing, it does not oblige it.  The row stays
+            // `accepted-but-should-refuse` and says so in the ledger.
+            let detail = if e.id == "synthetic-identifier-100k" { "judgment: E27" } else { "" };
+            failing(Class::AcceptedButShouldRefuse, detail.to_string(), String::new())
+        }
     }
 }
 
@@ -249,9 +256,9 @@ pub fn attribute(e: &Entry, column: &str, cell: &mut Cell) {
         return;
     }
     cell.issues = if e.kind == Kind::Refuse {
-        defects::attribute_refusal(e.expect_refusal.as_deref().unwrap_or(""), &cell.class)
+        defects::attribute_refusal(&e.id, e.expect_refusal.as_deref().unwrap_or(""), &cell.class)
     } else {
-        defects::attribute_run(e, column, &cell.class, &cell.detail)
+        defects::attribute_run(e, column, &cell.class, &cell.detail, &cell.diagnostic)
     };
 }
 

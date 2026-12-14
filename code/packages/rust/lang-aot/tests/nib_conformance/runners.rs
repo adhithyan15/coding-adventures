@@ -319,7 +319,7 @@ fn run_native(src: &str) -> Run {
     let dir = tempfile::tempdir().expect("native: temp dir");
     let src_path = dir.path().join("prog.nib");
     std::fs::write(&src_path, src).expect("native: write source");
-    let exe = dir.path().join("prog");
+    let exe = dir.path().join(format!("prog{}", std::env::consts::EXE_SUFFIX));
     let request = lang_aot::LanguageRequest { language: Language::Nib, release: None };
     #[cfg(target_os = "linux")]
     let built = lang_aot::compile_file_to_linux_executable(&src_path, &exe, request);
@@ -336,6 +336,18 @@ fn run_native(src: &str) -> Run {
     exit_code_outcome(Command::new(&exe), dir.path(), "native-run")
 }
 
+/// Windows reports a process's exit code as a 32-bit value, so a program that
+/// exits with a byte above 127 can come back negative or widened; fold a
+/// negative code to the byte the program meant (`lang_matrix` does the same).
+/// Elsewhere the code is already the byte.
+pub fn posix_exit_status(code: i32) -> i32 {
+    if cfg!(windows) && (-255..=-1).contains(&code) {
+        code & 0xFF
+    } else {
+        code
+    }
+}
+
 /// Run an executable and turn its exit status into an outcome.  A signal (no
 /// exit code) or a timeout is a crash; a code is the program's result.
 fn exit_code_outcome(cmd: Command, dir: &Path, stage: &'static str) -> Run {
@@ -343,7 +355,7 @@ fn exit_code_outcome(cmd: Command, dir: &Path, stage: &'static str) -> Run {
         Err(m) => Run::of(RunOutcome::Crash { stage, message: m }),
         Ok(p) if p.timed_out => Run::of(RunOutcome::Crash { stage, message: "timeout".into() }),
         Ok(p) => match p.code {
-            Some(c) => Run::of(RunOutcome::Value(i64::from(c))),
+            Some(c) => Run::of(RunOutcome::Value(i64::from(posix_exit_status(c)))),
             None => Run::of(RunOutcome::Crash { stage, message: "killed by a signal".into() }),
         },
     }
@@ -372,7 +384,7 @@ fn run_llvm(src: &str) -> Run {
     let dir = tempfile::tempdir().expect("llvm: temp dir");
     let ll_path = dir.path().join("prog.ll");
     std::fs::write(&ll_path, &ll).expect("llvm: write .ll");
-    let exe = dir.path().join("prog");
+    let exe = dir.path().join(format!("prog{}", std::env::consts::EXE_SUFFIX));
     let mut clang = Command::new("clang");
     clang.arg("-x").arg("ir").arg(&ll_path).arg("-x").arg("none");
     if cfg!(target_os = "linux") {
