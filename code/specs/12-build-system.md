@@ -140,6 +140,13 @@ Single quotes are not quotes to `cmd` (it still splits `bash -c 'a && b'` at
 the `&&` and redirects at a `>` inside them), so a hand-off payload must be
 double-quoted.
 
+A Python `unittest discover` command in `BUILD_windows` must use a Windows
+`PYTHONPATH` list separator (`;`) and cmd-recognized double quotes around a
+file-pattern argument. The selected command must discover at least one test;
+zero discovered tests are a build failure, never a skip or a passing result.
+The regression check must verify that platform discovery selects the
+`BUILD_windows` override and that its pattern finds the package's test files.
+
 The failure mode is quiet, which is why this is validated rather than left to
 CI. `where swift >/dev/null 2>/dev/null && swift test || echo skipping` never
 fails: `cmd` cannot open `/dev/null`, so the guarded command never runs and the
@@ -370,6 +377,13 @@ plan if the consumer is missing from discovery.
 | Consumer | Selected by |
 |---|---|
 | `rust/mosaic-package-resolver` | any `mosaic-package.toml`, `.mil`, `.mll`, or `.msl` under `code/` |
+| `sites/products` | every listed `code/specs/` or `code/sites/` document referenced by product data or product prose |
+
+The products document-input list is an exact list of files the renderer may
+read. Its drift test must walk product records and prose, require each
+referenced tracked document to select the products site, and retain negative
+controls for paths the site does not read. Adding a product reference without
+adding its source document to that list can leave rendered documentation stale.
 
 #### Cargo dev-dependency test triggers
 
