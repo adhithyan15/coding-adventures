@@ -30,7 +30,7 @@ Do not change the runner's pinned Python version to work around a shell quoting
 error. When discovery reports zero tests, check the command as parsed by the
 platform shell and use that platform's path-list separator and quotes.
 
-## What happened
+**What happened.**
 
 The scalar-affine package's shared `BUILD` used POSIX `:` separators and a
 single-quoted unittest pattern. The Windows build executor invokes commands
@@ -38,7 +38,7 @@ through `cmd /C`, where single quotes are ordinary characters. Python therefore
 received the literal pattern `'test_*.py'` and discovered zero files. The CI
 failure reported `Ran 0 tests` without a traceback because no test body ran.
 
-## What fixed it
+**What fixed it.**
 
 The package now has a `BUILD_windows` command using Windows `;` path separators
 and cmd-compatible double quotes around `test_*.py`. The command sets the
@@ -47,7 +47,7 @@ repository examples. A regression verifies that the build tool selects the
 Windows override and that the valid pattern discovers tests while the literal
 single-quoted pattern discovers none.
 
-## What to do next time
+**What to do next time.**
 
 When a platform reports zero tests, inspect how its shell passes the command
 arguments; do not assume a POSIX glob or path separator works in `cmd /C`. Keep
