@@ -34,8 +34,7 @@ String _debugQuote(String s) {
   return buf.toString();
 }
 
-String _hexByte(int byte) =>
-    '0x${byte.toRadixString(16).padLeft(2, '0')}';
+String _hexByte(int byte) => '0x${byte.toRadixString(16).padLeft(2, '0')}';
 
 sealed class WastParseError implements Exception {
   const WastParseError();
@@ -87,8 +86,7 @@ final class InvalidEscape extends WastParseError {
   String get message => 'invalid string escape at byte $pos';
 
   @override
-  bool operator ==(Object other) =>
-      other is InvalidEscape && other.pos == pos;
+  bool operator ==(Object other) => other is InvalidEscape && other.pos == pos;
 
   @override
   int get hashCode => pos;
@@ -103,8 +101,7 @@ final class InvalidUtf8 extends WastParseError {
   String get message => 'invalid UTF-8 at byte $pos';
 
   @override
-  bool operator ==(Object other) =>
-      other is InvalidUtf8 && other.pos == pos;
+  bool operator ==(Object other) => other is InvalidUtf8 && other.pos == pos;
 
   @override
   int get hashCode => pos;
@@ -169,7 +166,8 @@ final class UnknownInstruction extends WastParseError {
   final String name;
 
   @override
-  String get message => 'at byte $pos: unknown instruction ${_debugQuote(name)}';
+  String get message =>
+      'at byte $pos: unknown instruction ${_debugQuote(name)}';
 
   @override
   bool operator ==(Object other) =>
@@ -235,9 +233,7 @@ final class InvalidNumericLiteral extends WastParseError {
 
   @override
   bool operator ==(Object other) =>
-      other is InvalidNumericLiteral &&
-      other.pos == pos &&
-      other.text == text;
+      other is InvalidNumericLiteral && other.pos == pos && other.text == text;
 
   @override
   int get hashCode => Object.hash(pos, text);
@@ -374,9 +370,7 @@ final class IllegalStringCharacter extends WastParseError {
 
   @override
   bool operator ==(Object other) =>
-      other is IllegalStringCharacter &&
-      other.pos == pos &&
-      other.byte == byte;
+      other is IllegalStringCharacter && other.pos == pos && other.byte == byte;
 
   @override
   int get hashCode => Object.hash(pos, byte);
@@ -392,8 +386,7 @@ final class InvalidAlignment extends WastParseError {
   final int value;
 
   @override
-  String get message =>
-      'at byte $pos: alignment $value must be a power of two';
+  String get message => 'at byte $pos: alignment $value must be a power of two';
 
   @override
   bool operator ==(Object other) =>

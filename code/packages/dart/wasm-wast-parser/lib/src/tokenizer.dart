@@ -247,8 +247,7 @@ List<SpannedToken> tokenize(String src) {
       }
       // `atomEnd > atomStart` always holds: '@' itself is an
       // idchar (see `isIdChar`), so the run is at least `"@"`.
-      final atomText =
-          String.fromCharCodes(bytes.sublist(atomStart, atomEnd));
+      final atomText = String.fromCharCodes(bytes.sublist(atomStart, atomEnd));
       out.add(SpannedToken(Atom(atomText), atomStart));
       i = atomEnd;
       // A bare `@` immediately (no whitespace) followed by a quoted
@@ -467,15 +466,11 @@ int _scanAnnotationBody(List<int> bytes, int i) {
   while (true) {
     if (i >= bytes.length) throw const UnexpectedEof();
     final b = bytes[i];
-    if (b == 0x3B /* ; */ &&
-        i + 1 < bytes.length &&
-        bytes[i + 1] == 0x3B) {
+    if (b == 0x3B /* ; */ && i + 1 < bytes.length && bytes[i + 1] == 0x3B) {
       i = _skipLineComment(bytes, i);
       continue;
     }
-    if (b == 0x28 /* ( */ &&
-        i + 1 < bytes.length &&
-        bytes[i + 1] == 0x3B) {
+    if (b == 0x28 /* ( */ && i + 1 < bytes.length && bytes[i + 1] == 0x3B) {
       i = _skipBlockComment(bytes, i);
       continue;
     }

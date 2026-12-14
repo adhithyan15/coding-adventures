@@ -70,9 +70,7 @@ final class SExprStr extends SExpr {
 
   @override
   bool operator ==(Object other) =>
-      other is SExprStr &&
-      other.pos == pos &&
-      _bytesEqual(other.bytes, bytes);
+      other is SExprStr && other.pos == pos && _bytesEqual(other.bytes, bytes);
 
   @override
   int get hashCode => Object.hash(Object.hashAll(bytes), pos);
@@ -89,9 +87,7 @@ final class SExprList extends SExpr {
 
   @override
   bool operator ==(Object other) =>
-      other is SExprList &&
-      other.pos == pos &&
-      _listEquals(other.items, items);
+      other is SExprList && other.pos == pos && _listEquals(other.items, items);
 
   @override
   int get hashCode => Object.hash(Object.hashAll(items), pos);
@@ -230,15 +226,13 @@ List<SExpr> parseSexprs(List<SpannedToken> tokens) {
   final tok = tokens[i];
   return switch (tok.token) {
     LParen() => _parseList(tokens, i, depth, tok.pos),
-    RParen() =>
-      throw UnexpectedToken(tok.pos, ')', "an atom, string, or '('"),
+    RParen() => throw UnexpectedToken(tok.pos, ')', "an atom, string, or '('"),
     Atom(:final value) => (SExprAtom(value, tok.pos), i + 1),
     Str(:final bytes) => (SExprStr(bytes, tok.pos), i + 1),
   };
 }
 
-(SExpr, int) _parseList(
-    List<SpannedToken> tokens, int i, int depth, int pos) {
+(SExpr, int) _parseList(List<SpannedToken> tokens, int i, int depth, int pos) {
   if (depth >= maxNestingDepth) {
     throw TooDeeplyNested(pos);
   }

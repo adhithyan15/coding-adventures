@@ -1106,9 +1106,8 @@ Limits _parseLimits64(List<SExpr> fields) {
   for (final e in digitAtoms) {
     final atom = e as SExprAtom;
     final v = parseU64(atom.value, atom.pos);
-    nums.add(v > BigInt.from(0x7fffffffffffffff)
-        ? 0x7fffffffffffffff
-        : v.toInt());
+    nums.add(
+        v > BigInt.from(0x7fffffffffffffff) ? 0x7fffffffffffffff : v.toInt());
   }
   if (nums.length == 1) return Limits(min: nums[0]);
   if (nums.length == 2) return Limits(min: nums[0], max: nums[1]);
