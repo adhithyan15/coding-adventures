@@ -135,7 +135,9 @@
   "usedBy": [
     "mosaic",
     "venture",
-    "barcodes"
+    "barcodes",
+    "mermaid",
+    "games-and-emulation"
   ],
   "posts": []
 }

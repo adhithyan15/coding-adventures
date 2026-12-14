@@ -20,9 +20,14 @@
       "note": "assurance reports are computed from manifests, and --check fails closed on unverified evidence ids"
     },
     {
+      "badge": "Cross-language",
+      "path": "code/packages/rust/warrant-grammar/examples/source-showcase",
+      "note": "one checked three-input majority definition is emitted as dependency-free Rust, Go, Python, TypeScript, C and C++ (#20837); verify.py regenerates each file byte for byte, runs all eight inputs in every lane and was run for this page, with 8/8 in all six lanes"
+    },
+    {
       "badge": "Planned",
       "path": "code/specs/VER-BACKLOG.d/warrant-adl.md",
-      "note": "algorithm to idiomatic code in every lane is the VER33 draft and its backlog queue; none of it is implemented"
+      "note": "algorithm to idiomatic code in every lane is the VER33 draft and its backlog queue; only two bounded emitter examples exist (a three-input majority and one Twig branch predicate), and general generation is not implemented"
     }
   ],
   "pitch": "Write a claim once and compute its evidence: the same portable corpus is replayed by Rust, Python, TypeScript and Go lanes and has to agree to the byte.",
@@ -30,7 +35,9 @@
   "how": [
     "A claim is written in a small .warrant language (VER04) with a grammar-driven parser. A Rust generator turns the models into a portable corpus of vectors, and an independent Python oracle (#19499) re-derives the same corpus so the generator is not marking its own homework.",
     "Each language lane re-enumerates the finite input domains on its own and compares input and expected-output digests with the Rust corpus. The ct-compare pilot corpus is 572,109 cases, and each lane also runs 8 negative controls that must be caught. A shared 461-case conformance kit gates any new lane.",
+    "Corpus v2 adds binding and session-observation work. The Python lane executes all 176 shared binding vectors (#20952) and the TypeScript lane has a generic observed runner that loads bound exports and runs examples, suites and fault controls (#20966). Specifications for a source-bound real-session handoff (VER04u, #21354) and guardian byte capture (VER04v, #21379) say what a verifier must prove before a real SDK session counts as evidence.",
     "ca-assurance-report derives the report from the evidence manifests. Run on logic-gates with no flags, it fails closed on 9 static attestations that no tool re-runs.",
+    "Warrant models can also be emitted as source. A three-input majority definition is emitted in six languages and verified end to end (#20837). A first Twig component, a branch-consequence predicate for refinement narrowing, uses the same route and, per its PR description, runs 8 Boolean inputs and 25 integer witnesses in each lane (#21127); that run was not repeated for this page.",
     "typescript/warrant-compiler is a zero-dependency parser, type checker, evaluator and claim verifier that can run in a browser."
   ],
   "demo": {
@@ -46,15 +53,20 @@
     {
       "cmd": "cd code/packages/rust/logic-gates && cargo run --locked -q -p coding_adventures_ca_assurance_report -- --check assurance_report.json",
       "expected": "Exit 1 by design: ASSURANCE VERIFICATION FAILED, 9 evidence ids are static attestations no tool checks. Adding --allow-unverified (as logic-gates/BUILD does) ends with ASSURANCE VERDICT: REPORT-ONLY."
+    },
+    {
+      "cmd": "python3 -I code/packages/rust/warrant-grammar/examples/source-showcase/verify.py",
+      "expected": "Exit 0. Needs Rust, Go, Python, Node and C and C++ compilers. Prints rust, go, python, typescript, c and cpp lines, each ending 8/8 Boolean combinations (00010111)."
     }
   ],
   "limitations": [
-    "Warrant compiles claims into evidence today, not into implementations. Generating idiomatic Rust, Python, TypeScript and Go from one algorithm is VER33 (a draft awaiting owner approval) and its backlog queue. That is Planned work.",
+    "Warrant compiles claims into evidence today, not into implementations. Generating idiomatic Rust, Python, TypeScript and Go from one algorithm is VER33 (a draft awaiting owner approval) and its backlog queue. Only two bounded emitter examples exist, the majority function and one Twig branch predicate, and production Twig bindings are not built. That is Planned work.",
     "The 572,109-case corpus is the ct-compare pilot. Other packages have Warrant claims, but they are not replayed by three lanes.",
     "Of about 270 claims across 56 assurance_report.json files, 265 carry no assurance label, 3 are bounded and 1 is proved. The proved one is ct_eq_u64_soundness, a narrow DRAT certificate (recorded from the 2026-11-30 audit).",
     "The logic-gates verdict is report-only, and its BUILD passes --allow-unverified because the report still cites static attestations that no tool checks.",
     "The kernel-checked proofs of the logic gates (G-M1) are not on main; see the proof-kernel page.",
-    "Corpus v2 (VER04r) is in progress. The lane count is three, not every language lane."
+    "Corpus v2 (VER04r) is in progress. The v1 corpus lane count is three, not every language lane. For v2, Python executes the 176 binding vectors and TypeScript has an observed runner; no Go v2 runner is on main. The real-session handoff (VER04u) and guardian byte capture (VER04v, VER04t) are specifications whose implementations are not merged, so CRC-only evidence does not show that a real SDK session ran the inputs.",
+    "The model checks in CI cover abstract bounded integer and rational evaluator behaviour, for example for a Torch embedding package (#21329) and its normalization layers (#21362). They do not prove equivalence with the Python source, binary64 behaviour or the absence of general weaknesses."
   ],
   "timeline": [
     {
@@ -66,11 +78,6 @@
       "pr": 19354,
       "date": "2026-11-14",
       "note": "Python becomes the first non-Rust evidence lane."
-    },
-    {
-      "pr": 19368,
-      "date": "2026-11-14",
-      "note": "TypeScript lane for the warrant-corpus-v1 corpus."
     },
     {
       "pr": 19489,
@@ -88,14 +95,29 @@
       "note": "A fully independent .warrant oracle for corpus v2."
     },
     {
-      "pr": 20013,
-      "date": "2026-11-25",
-      "note": "VER33 specification: Warrant as an algorithm definition language (draft)."
+      "pr": 20837,
+      "date": "2026-12-03",
+      "note": "One Boolean model emitted and executed as native source in six languages."
     },
     {
-      "pr": 20204,
-      "date": "2026-11-27",
-      "note": "The TypeScript v2 lane implements ir.fixed and ir.tuple."
+      "pr": 20966,
+      "date": "2026-12-05",
+      "note": "Observed TypeScript v2 runner; the Python v2 binding conformance (#20952) landed the day before."
+    },
+    {
+      "pr": 21127,
+      "date": "2026-12-12",
+      "note": "A first Twig refinement consequence predicate emitted in six languages."
+    },
+    {
+      "pr": 21329,
+      "date": "2026-12-13",
+      "note": "Required CI path for a bounded Warrant model of a Torch embedding package; a twelve-check normalization lane followed in #21362."
+    },
+    {
+      "pr": 21354,
+      "date": "2026-12-13",
+      "note": "Specification of the source-bound real-session handoff; guardian byte capture (VER04v) followed in #21379."
     }
   ],
   "paths": [
@@ -113,11 +135,23 @@
     "code/packages/typescript/warrant-corpus",
     "code/packages/typescript/warrant-compiler",
     "code/packages/go/warrant-corpus",
-    "code/specs/fixtures/warrant-corpus-conformance-v1"
+    "code/specs/fixtures/warrant-corpus-conformance-v1",
+    "code/packages/rust/warrant-grammar/examples/source-showcase",
+    "code/specs/VER04r-warrant-corpus-v2.md",
+    "code/specs/VER04t-warrant-bounded-byte-capture.md",
+    "code/specs/VER04u-warrant-real-session-handoff.md",
+    "code/specs/VER04v-warrant-guardian-byte-capture.md",
+    "code/specs/TW06-warrant-refinement-consequence-seed.md"
   ],
   "builtFrom": [
     "grammar-engine"
   ],
-  "usedBy": [],
-  "posts": []
+  "usedBy": [
+    "vos",
+    "games-and-emulation",
+    "daw-music"
+  ],
+  "posts": [
+    "2026-12-10-evidence-that-computes-itself"
+  ]
 }

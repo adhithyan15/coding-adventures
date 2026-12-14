@@ -7,7 +7,7 @@
     {
       "badge": "Tested",
       "path": "code/programs/go/kiln",
-      "note": "1,739 test functions"
+      "note": "1,863 test functions (func Test declarations in *_test.go files; some are Linux/amd64-only)"
     },
     {
       "badge": "Tested",
@@ -16,16 +16,27 @@
     },
     {
       "badge": "Tested",
+      "path": "code/packages/go/action-key",
+      "note": "the schema-1 action-key encoder, extracted from Kiln as a standalone zero-dependency Go module with the same golden corpus (#21297); its tests were run for this page and pass"
+    },
+    {
+      "badge": "Tested",
       "path": ".github/workflows/kiln-sandbox.yml",
       "note": "the seccomp and strace sandbox is a required CI gate (#20453)"
+    },
+    {
+      "badge": "Tested",
+      "path": ".github/workflows/kiln-declared-package.yml",
+      "note": "a hosted pilot job builds, tests and exports the real go/bitset package natively, recovers the output from content-addressed storage and checks that a failing test publishes nothing (#21137, #21251); the run results are recorded in those PR descriptions and were not reproduced for this page"
     }
   ],
   "pitch": "A language-agnostic, content-addressed build system, developed beside the build tool while that tool keeps CI running.",
-  "why": "The build tool's trade-offs (no isolation, guessed inputs, no cache, BUILD files that drift between platforms) each caused real failures recorded in lessons.d. Kiln (KILN00, #19218, 2026-11-11) is designed to make those failure classes impossible. Declared inputs and isolated work roots replace undeclared reads; whole-graph planning replaces invisible packages; argv steps with no shell replace POSIX syntax under cmd /c; supervised actions with deadlines replace hung children.",
+  "why": "The build tool's trade-offs (no isolation, guessed inputs, no cache, BUILD files that drift between platforms) each caused real failures recorded in lessons.d. Kiln (KILN00, #19218, merged 2026-11-12) is designed to make those failure classes impossible. Declared inputs and isolated work roots replace undeclared reads; whole-graph planning replaces invisible packages; argv steps with no shell replace POSIX syntax under cmd /c; supervised actions with deadlines replace hung children.",
   "how": [
     "SHA-256 action keys are computed over a canonical, length-framed preimage and checked against golden vectors; the encoder refuses non-canonical input (an earlier sorting of command arguments was a bug).",
     "Secrets are scrubbed from child processes by envscrub, and only default-branch push, schedule or dispatch runs may write the ledger, so PRs cannot poison the cache. The Go code has zero third-party dependencies, enforced by TestNoThirdPartyDependencies.",
-    "The engine swap is incremental: legacy-plan reads today's BUILD files, and record and record-merge shadow real legacy builds into a ledger (#19280, #19337). The native kiln plan handles a single kiln 1 package (#20397)."
+    "The engine swap is incremental: legacy-plan reads today's BUILD files, and record and record-merge shadow real legacy builds into a ledger (#19280, #19337). The native kiln plan handles a single kiln 1 package (#20397), and kiln build --check executes one such planned target on Linux/amd64 in private workspaces, with a mandatory non-empty test phase and a success receipt (#20824).",
+    "Around the native build, a declared-package pilot replays recorded changes to build the real go/bitset package, keeps the verified outputs in a reusable content-addressed store (#21137, #21251), and an opt-in version 2 receipt binds the held sources, tools and argv (#21341). A compiler-contract probe reuses an already compiled Go consumer only when the provider's compiler-facing archive bytes and the whole consumer compilation context are identical, for one fixture (#21276)."
   ],
   "demo": {
     "kind": "none",
@@ -36,15 +47,23 @@
     {
       "cmd": "cd code/programs/go/kiln && go test ./internal/key ./internal/envscrub ./internal/host ./internal/ledger && go test -run Plan .",
       "expected": "Each Go package reports ok. These cover the golden key vectors, environment scrubbing, host detection, the ledger and native planning."
+    },
+    {
+      "cmd": "cd code/packages/go/action-key && go test -count=1 ./...",
+      "expected": "ok for the standalone action-key module."
+    },
+    {
+      "cmd": "grep -rhE '^func Test' --include='*_test.go' code/programs/go/kiln | wc -l",
+      "expected": "Prints 1863 at the commit this page was refreshed from. This counts declarations, not executed tests: subtests are not counted and Linux/amd64-only files are not skipped by the count."
     }
   ],
   "limitations": [
-    "Kiln has no native build command yet.",
-    "No package has migrated to Kiln.",
-    "There is no cache-savings data.",
+    "The only native build command is kiln build --check, which executes one admitted target on Linux/amd64 with a static runner and caller-pinned tools; other hosts refuse. There is no native lint command, and the full native build language is not implemented.",
+    "No package has migrated to Kiln. BUILD files remain authoritative; one package, go/bitset, is built natively in a CI pilot job beside its BUILD file.",
+    "There is no cache-savings data. Verified outputs are stored in CAS, but Kiln does not yet skip work from a cache, restore artifacts or cut off dependents; the Go compiler probe covers one reviewed fixture in a trusted host session.",
     "The sandbox is Linux/amd64 only and needs an AppArmor sysctl on runners.",
     "Kiln does not solve two green PRs that squash-merge into red; that is a merge-queue problem.",
-    "Next on the backlog: N2 isolation, N3 migration of go/bitset, C0 hybrid CI, and X0 retiring BUILD files."
+    "Remaining work, per the native-build PR description, includes SDK migration, cache and scheduling, native execution on every host, and retiring BUILD and BUILD_windows files."
   ],
   "timeline": [
     {
@@ -58,11 +77,6 @@
       "note": "Traced read-set digests, weak and strong keys, and golden vectors."
     },
     {
-      "pr": 19337,
-      "date": "2026-11-14",
-      "note": "kiln record prepare: the pre-BUILD shard recorder."
-    },
-    {
       "pr": 20397,
       "date": "2026-11-29",
       "note": "Native structural planning for one-off BUILD targets."
@@ -71,6 +85,36 @@
       "pr": 20453,
       "date": "2026-11-30",
       "note": "Sandbox gate extracted into a reusable, required workflow."
+    },
+    {
+      "pr": 20824,
+      "date": "2026-12-04",
+      "note": "kiln build --check: a private native build with a mandatory test and a success receipt."
+    },
+    {
+      "pr": 21137,
+      "date": "2026-12-12",
+      "note": "The declared go/bitset package pilot composes a reusable content-addressed store."
+    },
+    {
+      "pr": 21251,
+      "date": "2026-12-12",
+      "note": "Verified build outputs are retained in the content-addressed store and recovered byte for byte."
+    },
+    {
+      "pr": 21276,
+      "date": "2026-12-13",
+      "note": "Probe for exact Go compiler-contract reuse on one fixture."
+    },
+    {
+      "pr": 21297,
+      "date": "2026-12-13",
+      "note": "The schema-1 action-key encoder becomes a standalone Go module."
+    },
+    {
+      "pr": 21341,
+      "date": "2026-12-13",
+      "note": "Opt-in version 2 native capture audit receipts."
     }
   ],
   "paths": [
@@ -81,7 +125,15 @@
     "code/programs/go/kiln/internal/sandbox",
     "code/specs/KILN00-kiln-build-system.md",
     "code/specs/KILN-BACKLOG.md",
-    "code/specs/fixtures/kiln/key-vectors-v1.json"
+    "code/specs/fixtures/kiln/key-vectors-v1.json",
+    "code/packages/go/action-key",
+    ".github/workflows/kiln-declared-package.yml",
+    "code/specs/KILN05-native-bootstrap.md",
+    "code/specs/KILN07-changelog-package-pilot.md",
+    "code/specs/KILN08-verified-output-cas.md",
+    "code/specs/KILN09-go-compiler-contract-probe.md",
+    "code/specs/KILN10-standalone-action-key.md",
+    "code/specs/KILN11-native-snapshot-receipts.md"
   ],
   "builtFrom": [
     "grammar-engine"
