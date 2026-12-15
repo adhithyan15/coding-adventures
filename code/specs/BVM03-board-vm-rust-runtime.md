@@ -630,3 +630,31 @@ bytecode language. When reporting coverage, include the changed package's
 - Firmware image generator for popular boards.
 - AOT eject pipeline for targets that can remove the VM from final firmware.
 - Board self-test command for pins, timers, and storage.
+
+## Proposed hosted-device cleanup API amendment
+
+Status: PROPOSED for the later BVMS-63c localhost TCP service; this does not
+qualify the runtime, a host server, firmware, or hardware behavior.
+
+Add one narrow public `BoardVmDevice` helper:
+
+```text
+BoardVmDevice::stop_and_reset(&mut self) -> Result<(), RuntimeError>
+```
+
+After caller-side request validation, the helper clears the private background
+cursor and delegates to the existing fallible `runtime.reset_vm()` cleanup.
+The STOP and RESET_VM wire handlers must share this same internal cleanup
+sequence after their existing validation, while preserving their response
+mapping, request IDs, loaded module/program bytes, and all current wire
+semantics. The helper must not synthesize protocol frames or introduce a
+second runtime reset path.
+
+The hosted TCP owner uses the helper for mandatory session teardown. A failure
+retains the owned device and typed runtime error in cleanup quarantine for an
+explicit retry; it must not be inferred successful from endpoint destruction,
+reply delivery, an empty cursor, or observer state. A successful runtime reset
+provides no guarantee about unrelated external hardware resources. Required
+tests cover cursor clearing, loaded-program preservation, fallible resource
+cleanup and retry, and unchanged STOP/RESET wire behavior; TCP ownership and
+CLI lifecycle remain specified by BVMS-63c.

@@ -1,0 +1,11 @@
+warrant nibble_alu v1 profile hardware
+  model Nibble = Bits<4>
+
+  -- 4-bit add with carry in and carry out: a 5-bit sum, then split.
+  model add_c(a: Nibble, b: Nibble, cin: Bool) -> Bits<5> = zext<5>(a) + zext<5>(b) + (if cin then bits<5>(1) else bits<5>(0))
+
+  model sum_of(a: Nibble, b: Nibble, cin: Bool) -> Nibble = extract<3,0>(add_c(a, b, cin))
+  model carry_of(a: Nibble, b: Nibble, cin: Bool) -> Bool = bit(add_c(a, b, cin), 4)
+
+  example add_r3:   -- 9 + 8 + carry 1 = 18 = 1 0010
+    sum_of(bits<4>(9), bits<4>(8), true) == bits<4>(2) and carry_of(bits<4>(9), bits<4>(8), true)
