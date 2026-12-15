@@ -61,6 +61,12 @@ impl AigBackend {
         Self { aig: Aig::new(), max_ands }
     }
 
+    /// A backend that continues an existing graph (the test controls build a mutant
+    /// and the primary circuit into one graph to compare their output edges).
+    pub fn with_aig(aig: Aig, max_ands: u64) -> Self {
+        Self { aig, max_ands }
+    }
+
     /// `width` fresh input bits, least significant first.
     pub fn input(&mut self, width: u32) -> BitVec {
         BitVec::input(&mut self.aig, width as usize)
@@ -259,7 +265,7 @@ mod tests {
         assert_eq!(value(&b, &n, &[]), 0b1010);
         let (s, d) = (b.add(&a, &c), b.sub(&c, &a));
         assert_eq!(value(&b, &s, &[]), (12 + 10) % 16);
-        assert_eq!(value(&b, &d, &[]), (10 + 16 - 12) % 16);
+        assert_eq!(value(&b, &d, &[]), 14); // 10 - 12 mod 16
     }
 
     #[test]
