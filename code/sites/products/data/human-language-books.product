@@ -104,5 +104,9 @@
   ],
   "builtFrom": [],
   "usedBy": [],
-  "posts": ["2026-12-08-rce-in-our-own-books-workflow"]
+  "posts": ["2026-12-08-rce-in-our-own-books-workflow"],
+  "measuredAt": {
+    "sha": "038dd27248c",
+    "date": "2026-12-12"
+  }
 }

@@ -120,3 +120,15 @@ $ board-vm eject blink --out blink.rs   # standalone artifact; needs no board
 
 `--endpoint sim://` also works on `smoke` and `bootloader-reboot`. A mistyped
 REPL line prints an error and re-prompts instead of ending the session.
+
+## Bounded simulation output
+
+The existing `sim://` endpoint retains up to 128 detail events and, for each
+exchange, prints up to 24 of those retained events. When more events are
+retained, its output uses the source-defined form
+`[sim] ... <n> retained events hidden`. If the measured drop delta is positive,
+the same line adds `; <n> HAL events dropped`. When a counter is saturated,
+inconsistent, or being rebaselined, the summary reports
+`HAL event loss unknown (counter saturated or inconsistent)`.
+No dropped detail is synthesized, and these messages describe the simulation
+observer only.
