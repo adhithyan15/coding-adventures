@@ -14,6 +14,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from fixture_path_support import trusted_temporary_root
+
 from scalar_affine_vm_experiment import cli
 from scalar_affine_vm_experiment.cli import _atomic_create_at, _open_directory, _stage_name, _write_run
 from scalar_affine_vm_experiment.lifecycle import (
