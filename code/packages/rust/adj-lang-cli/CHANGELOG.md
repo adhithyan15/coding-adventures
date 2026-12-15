@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+- Envelope pins in the `facts_*_e2e` `the_framing_envelope_never_reaches_an_answer*`
+  tests now assert on the table's own envelope instead of a whole-file substring
+  (#15184). New `tests/common/envelope.rs` (`table_envelope`) strips `%` comments
+  string-aware, requires exactly one `table` block, and returns only the
+  `source`/`locator`/`trust` lines at the table's own brace depth, so a mis-indented
+  row block, a second `table`, or a comment carrying the text can no longer
+  satisfy the pin. It panics if the file has zero or several tables or no envelope.
+  Converted: anatomy, brainparts, elementgroups, energyforms, eyeparts,
+  flowerparts, heredityterm, planttropisms, respiratoryparts, speleothemaltname.
+
 - `--explain` renders a premise's `cites` corroborations (#13898). A table has
   one primary `source` envelope, so a row grounded by another sentence carries
   it as a corroboration; the JSON listed these but the human view dropped
