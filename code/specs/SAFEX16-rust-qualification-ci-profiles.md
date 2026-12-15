@@ -37,8 +37,8 @@ qualification branch. At that main snapshot:
 | `code/specs/ci-gate-registry.md` | `1b2496bece579e32623105f9ac0e4a8ad9a91fcf` |
 | `code/packages/rust/regex-engine/BUILD` | `d812477577eaf7d73562df8386dc2d0df46ba922` |
 | `mise.toml` | `b73baf2f475dbe21cc2b9ccd2d31929be4aaad5e` |
-| `code/packages/rust/Cargo.toml` | `464f8f61246874e70ad15fe79b3eae44ccfdc646` |
-| `code/packages/rust/Cargo.lock` | `7a6405ba27262400c312986a441aef0faf76c50c` |
+| `code/packages/rust/Cargo.toml` | `fbfda68f3836fb79f83e88b1d8cd3260172c605b` |
+| `code/packages/rust/Cargo.lock` | `45f1c961963efbd6387a889915eae664b2f4ca42` |
 | `code/packages/rust/regex-engine/Cargo.toml` | `ad30219ba33f83603832d12c307f4e9094852a97` |
 | root `.cargo/config.toml` | `57747f7c96efdc16c93495218cbea10a14ed3a24` |
 | `code/packages/rust/.cargo/config.toml` | `6d298af820eaedd3d513b7b6998e0c9e87f393dc` |
@@ -96,8 +96,8 @@ The workspace and profile-input identities at current main are:
 
 | Input | Current-main Git blob or content SHA-256 |
 | --- | --- |
-| `code/packages/rust/Cargo.toml` | Git blob `464f8f61246874e70ad15fe79b3eae44ccfdc646`; SHA-256 `a3776e93b664ad484774c439a8a45422c7f7589ead7e85f7d01687f71a87598a` |
-| `code/packages/rust/Cargo.lock` | Git blob `7a6405ba27262400c312986a441aef0faf76c50c`; SHA-256 `8ccca7525cbc2da7af83f34651c055923c73c44ba84fc08b769f18651a84842e` |
+| `code/packages/rust/Cargo.toml` | Git blob `ff2b8da3243bc3b5719d81480bee6d8e57e7d41c`; SHA-256 `79f73908e9de98c0502bb92a273a7353af27802ce25fd1be48e8180f974d4aa3` |
+| `code/packages/rust/Cargo.lock` | Git blob `5327e3addaf272173d372a69932601f9bc624d12`; SHA-256 `b9cb50b7f4d2570c56d9339454456764d98b6ea6f1d7ddac5fb7771c6df07dff` |
 | `code/packages/rust/regex-engine/Cargo.toml` | Git blob `aa9dc2ed2cfe82dc328a887b81ab402db00c3500` |
 | `mise.toml` | Git blob `b73baf2f475dbe21cc2b9ccd2d31929be4aaad5e` |
 | `.cargo/config.toml` | SHA-256 `81dad96badab5e1bfa86cf4961fd8236f03c5d0659621e6d3d4d7a0b62743e5a` |
@@ -105,13 +105,7 @@ The workspace and profile-input identities at current main are:
 | `code/specs/SAFEX05-rust-language-evidence.md` | Git blob `000f8f85bf34eb53ec89c51dc386970316c61ec3`; SHA-256 `2dbafa350ebeadde90c835031540ab3f40b84dc406558645f2973d67e83e4711` |
 | `code/specs/fixtures/safex-v0/source_tokens.json` | Git blob `30d80969aa55d3957604f66989e8efe598fc135b`; SHA-256 `32e017999518633362f68b030ffff7321d31e960290c9b543ba18c2604831145` |
 
-The frozen public-main workspace graph and `Cargo.lock` are normative. This refresh uses fetched public main commit `85dd536f7ccf6d03e6c456e4f44ce407e1afc08a`. Programmatic Git-object
-comparison found that the workspace lock is the only changed member of the 13
-fixed helper identities; its full Git blob and SHA-256 are recorded above.
-Keep this lock byte-for-byte and retain the new NIB workspace union. In
-particular, old private Cargo identities `hw-proof` 0.3.0 and `ingot4-isa` 0.1.0 are not
-candidate requirements unless the actual-main lock independently contains
-them. No Cargo metadata or build has been run in this reconstruction phase.
+The frozen public-main workspace graph and `Cargo.lock` are normative. This r6 refresh uses fetched public main commit `f8746e690b39e112a7fafb16cf73ce715c4a22a2` (tree `c958dda59f41bea6c46023ff1268231aa701274e`). Programmatic Git-object comparison found exactly two changed members of the 13 fixed helper identities: the workspace `Cargo.toml` and `Cargo.lock`. Their full Git blob IDs and content SHA-256 values are recorded above; the other 11 fixed identities and both Cargo config hashes remain unchanged. Preserve both Cargo files byte-for-byte from this public-main tree. This main advance adds the `game-entity-handles` workspace package; actual metadata remains authoritative. Old private Cargo identities are not candidate requirements unless the actual-main lock independently contains them. No Cargo metadata or build has been run in this reconstruction phase.
 The profile must fail closed if a source, fixture, config, spec, helper, toolchain
 pin or current lock identity differs from the exact frozen candidate. A changed
 identity requires a reviewed spec update before implementation or execution.
