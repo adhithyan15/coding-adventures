@@ -1,0 +1,5 @@
+-- expect: W0811
+-- span: i
+-- message: a bit index must be an integer literal
+warrant m v1 profile hardware
+  model f(a: Bits<4>, i: Nat) -> Bool = bit(a, i)

@@ -1,0 +1,4 @@
+-- expect: ok
+warrant m v1 profile hardware
+  model f(a: Bits<4>) -> Nat = to_nat(a)
+  model g(a: Bits<4>) -> Int = to_nat(a)

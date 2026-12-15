@@ -1,0 +1,5 @@
+-- expect: ok
+warrant m v1 profile hardware
+  -- A rotate is concat and extract (VER04w 6): rotate left through carry.
+  model rcl(a: Bits<4>, c: Bool) -> Bits<5> = concat(extract<2,0>(a), concat(bit_to_bits(c), extract<3,3>(a)))
+  model bit_to_bits(c: Bool) -> Bits<1> = if c then bits<1>(1) else bits<1>(0)

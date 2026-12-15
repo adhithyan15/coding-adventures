@@ -19,11 +19,7 @@ const DECLS: &str = "  error E = A | B\n  record R(a: U8, b: Bool)\n  record Out
 
 /// Evaluate the left side of `<expr> == <expr>` in a v1 document with `DECLS`
 /// and `extra` declarations, under `limits`.
-fn eval_with(
-    extra: &str,
-    expr: &str,
-    limits: CodegenLimits,
-) -> Result<EvalValue, DiagnosticCode> {
+fn eval_with(extra: &str, expr: &str, limits: CodegenLimits) -> Result<EvalValue, DiagnosticCode> {
     let src = format!("warrant t v1\n{DECLS}{extra}  example e:\n    ({expr}) == ({expr})\n");
     let doc = SourceDocument::admit(src.as_bytes(), SourceLimits::default()).expect("admit");
     let layout = capture_layout(&doc, LayoutLimits::default()).expect("layout");
@@ -69,7 +65,10 @@ fn u8v(v: u8) -> EvalValue {
 
 #[test]
 fn tuples_construct_project_and_nest() {
-    assert_eq!(eval("(1, true)"), EvalValue::Tuple(vec![int(1), EvalValue::Bool(true)]));
+    assert_eq!(
+        eval("(1, true)"),
+        EvalValue::Tuple(vec![int(1), EvalValue::Bool(true)])
+    );
     assert_eq!(eval("(1, 2).0"), int(1));
     assert_eq!(eval("(1, 2).1"), int(2));
     assert_eq!(eval("((1, 2), 3).0.1"), int(2));
@@ -78,7 +77,10 @@ fn tuples_construct_project_and_nest() {
         EvalValue::Tuple(vec![u8v(1), EvalValue::Fixed(FixedTy::U16, 2)])
     );
     // A projection of a call and of a model result.
-    assert_eq!(eval_in("  model p(a: U8) -> (U8, U8) = (a, a + 1u8)\n", "p(7u8).1"), u8v(8));
+    assert_eq!(
+        eval_in("  model p(a: U8) -> (U8, U8) = (a, a + 1u8)\n", "p(7u8).1"),
+        u8v(8)
+    );
 }
 
 #[test]
@@ -107,7 +109,9 @@ fn records_and_variants_construct_and_project() {
             fields: vec![u8v(3), u8v(4)],
         }
     );
-    assert!(matches!(eval("Empty"), EvalValue::Con { index: 2, ref fields, .. } if fields.is_empty()));
+    assert!(
+        matches!(eval("Empty"), EvalValue::Con { index: 2, ref fields, .. } if fields.is_empty())
+    );
 }
 
 #[test]
@@ -120,8 +124,14 @@ fn equality_is_structural_and_numeric_by_value() {
     assert!(truth("", "(1, (2, b\"0a\")) == (1, (2, b\"0a\"))"));
     assert!(truth("", "(1, b\"0a\") != (1, b\"0b\")"));
     // Int and Nat compare by value, also inside composites and Option.
-    assert!(truth("  model n(a: Nat) -> Nat = a\n", "(n(2), 1) == (2, 1)"));
-    assert!(truth("  model n(a: Nat) -> Nat = a\n", "Some((n(2), 1)) == Some((2, 1))"));
+    assert!(truth(
+        "  model n(a: Nat) -> Nat = a\n",
+        "(n(2), 1) == (2, 1)"
+    ));
+    assert!(truth(
+        "  model n(a: Nat) -> Nat = a\n",
+        "Some((n(2), 1)) == Some((2, 1))"
+    ));
     // A tuple of different length or a different component is unequal.
     assert!(truth("", "(1, 2) != (1, 3)"));
 }
@@ -141,14 +151,23 @@ fn match_binds_nested_patterns_and_takes_the_first_arm() {
         u8v(1)
     );
     assert_eq!(eval("match true with true -> 1 | false -> 2"), int(1));
-    assert_eq!(eval("match (true, false) with (false, _) -> 1 | (_, true) -> 2 | (_, false) -> 3"), int(3));
+    assert_eq!(
+        eval("match (true, false) with (false, _) -> 1 | (_, true) -> 2 | (_, false) -> 3"),
+        int(3)
+    );
     // Wildcards bind nothing and may repeat; a variable binds the whole value.
     assert_eq!(eval("match (1, 2) with (_, _) -> 5"), int(5));
     assert_eq!(eval("match (1, 2) with p -> p.1"), int(2));
     // Error cases in patterns.
-    assert_eq!(eval("match Err(E.B) with Ok(x) -> 0 | Err(E.A) -> 1 | Err(E.B) -> 2"), int(2));
+    assert_eq!(
+        eval("match Err(E.B) with Ok(x) -> 0 | Err(E.A) -> 1 | Err(E.B) -> 2"),
+        int(2)
+    );
     assert_eq!(eval("match Err(E.A) with Ok(x) -> 0 | Err(e) -> 7"), int(7));
-    assert_eq!(eval("match Ok((4u8, 5u8)) with Ok((v, n)) -> n | Err(e) -> 0u8"), u8v(5));
+    assert_eq!(
+        eval("match Ok((4u8, 5u8)) with Ok((v, n)) -> n | Err(e) -> 0u8"),
+        u8v(5)
+    );
     // A match inside a model sees the model's parameters too.
     assert_eq!(
         eval_in(
@@ -161,7 +180,8 @@ fn match_binds_nested_patterns_and_takes_the_first_arm() {
 
 #[test]
 fn v0_matches_still_evaluate() {
-    let src = "warrant t\n  example e:\n    (match Some(2) with None -> 0 | Some(x) -> x + 1) == 3\n";
+    let src =
+        "warrant t\n  example e:\n    (match Some(2) with None -> 0 | Some(x) -> x + 1) == 3\n";
     let doc = SourceDocument::admit(src.as_bytes(), SourceLimits::default()).unwrap();
     let layout = capture_layout(&doc, LayoutLimits::default()).unwrap();
     let file = parse_document(&layout, &doc, ParserLimits::default()).unwrap();
@@ -169,13 +189,22 @@ fn v0_matches_still_evaluate() {
         panic!()
     };
     let mut ev = Evaluator::new(&file, CodegenLimits::default());
-    assert_eq!(ev.eval(&ex.body, &HashMap::new()).unwrap(), EvalValue::Bool(true));
+    assert_eq!(
+        ev.eval(&ex.body, &HashMap::new()).unwrap(),
+        EvalValue::Bool(true)
+    );
 }
 
 #[test]
 fn evaluation_errors_are_reported_not_panicked() {
     // The checker would reject these; the evaluator reports them anyway.
-    for expr in ["(1, 2).5", "5.0", "R(1u8, true).zzz", "Circle(1u8).r", "match 1 with Some(x) -> x"] {
+    for expr in [
+        "(1, 2).5",
+        "5.0",
+        "R(1u8, true).zzz",
+        "Circle(1u8).r",
+        "match 1 with Some(x) -> x",
+    ] {
         let r = eval_with("", expr, CodegenLimits::default());
         assert_eq!(r, Err(DiagnosticCode::W0702), "{expr}");
     }
@@ -194,7 +223,14 @@ fn composite_size_and_work_are_bounded() {
     );
     assert!(eval_with("", "((1, 2, 3, 4), 1)", tight).is_ok());
     assert_eq!(
-        eval_with("", "R(1u8, true)", CodegenLimits { max_value_bytes: 2, ..CodegenLimits::default() }),
+        eval_with(
+            "",
+            "R(1u8, true)",
+            CodegenLimits {
+                max_value_bytes: 2,
+                ..CodegenLimits::default()
+            }
+        ),
         Err(DiagnosticCode::W0703)
     );
     // The work budget bounds construction too.
@@ -202,7 +238,10 @@ fn composite_size_and_work_are_bounded() {
         max_work: 3,
         ..CodegenLimits::default()
     };
-    assert_eq!(eval_with("", "(1, 2, 3, 4, 5)", starved), Err(DiagnosticCode::W0703));
+    assert_eq!(
+        eval_with("", "(1, 2, 3, 4, 5)", starved),
+        Err(DiagnosticCode::W0703)
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -218,7 +257,10 @@ fn portable_encoding_of_tuples_records_and_variants() {
     // tuple and record: L<n> v1 ... vn, components in declaration order.
     assert_eq!(eval("(7u64, 3)").encode_portable(), "L2 I7 I3");
     assert_eq!(eval("R(5u8, true)").encode_portable(), "L2 I5 T");
-    assert_eq!(eval("Outer(R(1u8, false), 9)").encode_portable(), "L2 L2 I1 F I9");
+    assert_eq!(
+        eval("Outer(R(1u8, false), 9)").encode_portable(),
+        "L2 L2 I1 F I9"
+    );
     // variant: L2 S<hex ctor name> L<k> f1 ... fk, by constructor *name*.
     assert_eq!(
         eval("Circle(5u8)").encode_portable(),
@@ -228,7 +270,10 @@ fn portable_encoding_of_tuples_records_and_variants() {
         eval("Rect(3u8, 4u8)").encode_portable(),
         format!("L2 S{} L2 I3 I4", hex("Rect"))
     );
-    assert_eq!(eval("Empty").encode_portable(), format!("L2 S{} L0", hex("Empty")));
+    assert_eq!(
+        eval("Empty").encode_portable(),
+        format!("L2 S{} L0", hex("Empty"))
+    );
     // Reordering the declarations cannot change a vector: the key is the name.
     let reordered = "  variant Shape2 = Empty | Rect(w: U8, h: U8) | Circle(r: U8)\n";
     assert_eq!(
@@ -266,7 +311,15 @@ fn portable_encoding_of_tuples_records_and_variants() {
 fn the_encoding_agrees_with_the_test_bootstrap_tfv_parser() {
     // The bootstrap's own parser must read the strings back as the right value
     // shapes (the corpus is consumed by it).
-    for expr in ["(7u64, 3)", "R(5u8, true)", "Circle(5u8)", "Empty", "Some((1, 2))", "Ok((1, 2))", "Err(E.A)"] {
+    for expr in [
+        "(7u64, 3)",
+        "R(5u8, true)",
+        "Circle(5u8)",
+        "Empty",
+        "Some((1, 2))",
+        "Ok((1, 2))",
+        "Err(E.A)",
+    ] {
         let text = eval(expr).encode_portable();
         let again = tfv_roundtrip(&text).unwrap_or_else(|e| panic!("{expr} -> {text}: {e}"));
         assert_eq!(again, text, "{expr}");
@@ -323,11 +376,20 @@ fn nesting_beyond_tfv_s_64_containers_is_w0709() {
         fields: vec![int(1)],
     };
     assert_eq!(record.container_depth(), 1);
-    assert_eq!(EvalValue::Option(Some(Box::new(int(1)))).container_depth(), 1);
+    assert_eq!(
+        EvalValue::Option(Some(Box::new(int(1)))).container_depth(),
+        1
+    );
     assert_eq!(EvalValue::Option(None).container_depth(), 1);
     assert_eq!(EvalValue::Result(Ok(Box::new(int(1)))).container_depth(), 1);
-    assert_eq!(EvalValue::Result(Err(("E".into(), "A".into()))).container_depth(), 1);
-    assert_eq!(EvalValue::List(vec![int(1), nest_tuples(2)]).container_depth(), 3);
+    assert_eq!(
+        EvalValue::Result(Err(("E".into(), "A".into()))).container_depth(),
+        1
+    );
+    assert_eq!(
+        EvalValue::List(vec![int(1), nest_tuples(2)]).container_depth(),
+        3
+    );
     // The deepest value the TFV parser accepts is the deepest this accepts.
     assert!(tfv_roundtrip(&nest_tuples(64).encode_portable()).is_ok());
     assert!(tfv_roundtrip(&nest_tuples(65).encode_portable()).is_err());

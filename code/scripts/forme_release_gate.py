@@ -16,7 +16,22 @@ from typing import Any, Mapping, Sequence
 
 
 CONTRACT = "FM-B072"
-SUPPORTED_HOSTS = ("linux", "macos", "windows")
+# The hosts whose attestations the verdict REQUIRES. macOS is deliberately
+# absent: the only macOS-specific work is the native Tauri desktop product,
+# which is not shipped to anyone yet, and macOS hosted runners are scarce
+# enough that requiring them blocked unrelated pull requests. Everything a
+# user can get today (the landing page, the blog, the CLI and the portable
+# desktop gate) is covered by Linux and Windows. The native product is still
+# built and tested on macOS by the ordinary `build` job (its BUILD recipe runs
+# the native gate on Darwin) whenever that matrix includes macOS, including
+# the daily full build.
+SUPPORTED_HOSTS = ("linux", "windows")
+# Hosts the build and attest commands can still run on (for a manual or
+# future run) but whose attestations the verdict refuses. To ship the native
+# app, move "macos" into SUPPORTED_HOSTS and restore its matrix entry in
+# .github/workflows/ci.yml; no other change is needed.
+DEFERRED_HOSTS = ("macos",)
+RUNNABLE_HOSTS = SUPPORTED_HOSTS + DEFERRED_HOSTS
 SECURITY_REVIEW_POLICY = "mandatory-exact-head-external"
 REQUIRED_CHECKS = (
     "package-api-v2",
@@ -85,7 +100,7 @@ def create_attestation(
     benchmark_path: Path,
     quality_path: Path,
 ) -> dict[str, Any]:
-    if host not in SUPPORTED_HOSTS:
+    if host not in RUNNABLE_HOSTS:
         raise ValueError(f"unsupported release host: {host}")
     if HEX_40.fullmatch(commit) is None:
         raise ValueError("release commit must be a lowercase 40-character Git object id")
@@ -129,7 +144,7 @@ def aggregate_attestations(attestations: Sequence[Mapping[str, Any]]) -> dict[st
 
 
 def run_product_builds(repo_root: Path, host: str) -> None:
-    if host not in SUPPORTED_HOSTS:
+    if host not in RUNNABLE_HOSTS:
         raise ValueError(f"unsupported release host: {host}")
     build_name = "BUILD_windows" if host == "windows" else "BUILD"
     bootstrap = repo_root / "code/packages/typescript/forme-cli/bin/bootstrap.mjs"
@@ -271,7 +286,7 @@ def _validate_attestation(value: Mapping[str, Any]) -> None:
     )
     if value["schemaVersion"] != 1 or value["contract"] != CONTRACT or value["verdict"] != "pass":
         raise ValueError("host attestation did not pass the current contract")
-    if value["host"] not in SUPPORTED_HOSTS or HEX_40.fullmatch(str(value["commit"])) is None:
+    if value["host"] not in RUNNABLE_HOSTS or HEX_40.fullmatch(str(value["commit"])) is None:
         raise ValueError("host attestation identity is invalid")
     if value["checks"] != list(REQUIRED_CHECKS):
         raise ValueError("host attestation check set is invalid")
@@ -351,9 +366,9 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--repo-root", type=Path, default=Path(__file__).resolve().parents[2])
     subparsers = parser.add_subparsers(dest="command", required=True)
     build = subparsers.add_parser("build-products")
-    build.add_argument("--host", required=True, choices=SUPPORTED_HOSTS)
+    build.add_argument("--host", required=True, choices=RUNNABLE_HOSTS)
     attest = subparsers.add_parser("attest")
-    attest.add_argument("--host", required=True, choices=SUPPORTED_HOSTS)
+    attest.add_argument("--host", required=True, choices=RUNNABLE_HOSTS)
     attest.add_argument("--commit", required=True)
     attest.add_argument("--benchmark", required=True, type=Path)
     attest.add_argument("--web-quality", required=True, type=Path)

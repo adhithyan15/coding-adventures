@@ -2,6 +2,10 @@
 
 ## 0.6.0 — Unreleased
 
+### Bounded checked VM model tests
+
+- Added finite model comparisons for three checked-compiler-produced VM graphs over 15 short ASCII inputs in `FullMatch` and `Search`, including exact and one-under work-budget checks. This regression evidence does not establish compiler correctness or source-language semantics.
+
 ### Structured SafeX compile diagnostics
 
 - Checked compilation now returns stable diagnostic IDs and optional UTF-8 byte

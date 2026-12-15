@@ -1,0 +1,5 @@
+-- expect: ok
+warrant m v1 profile hardware
+  model add(a: Bits<4>, b: Bits<4>) -> Bits<4> = a + b
+  model sub(a: Bits<4>, b: Bits<4>) -> Bits<4> = a - b
+  model chain(a: Bits<16>, b: Bits<16>) -> Bits<16> = a + b - a

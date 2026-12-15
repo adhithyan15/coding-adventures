@@ -272,7 +272,9 @@ fn the_checker_walker_refuses_a_hand_built_chain_deeper_than_its_cap() {
         let doc = Box::leak(Box::new(
             SourceDocument::admit(src.as_bytes(), SourceLimits::default()).unwrap(),
         ));
-        let layout = Box::leak(Box::new(capture_layout(doc, LayoutLimits::default()).unwrap()));
+        let layout = Box::leak(Box::new(
+            capture_layout(doc, LayoutLimits::default()).unwrap(),
+        ));
         let mut file = parse_document(layout, doc, ParserLimits::default()).unwrap();
         for d in &mut file.declarations {
             if let Declaration::Claim(c) = d {

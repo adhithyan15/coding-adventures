@@ -1,0 +1,147 @@
+-- GAME35 -- Bsp3d-QuakeC-Bridge: deterministic, zero-allocation (steady-state)
+-- Quake v29-style 3D BSP loader, PVS bitset visibility, iterative frustum-culled
+-- traversal into raster3d-soft, and hardened QuakeC (progs.dat) bytecode lifter
+-- executing on InterpreterIR / vm-core.
+--
+-- Warrant document for bsp3d-quake-c-bridge (VER04j and VER04m: state=explicit).
+-- Formal verification contract for bounded BSP depth/nodes/leaves/PVS, bounded
+-- QuakeC program/entity caps, and strict VM step-budget enforcement
+-- (CWE-20 / CWE-125 / CWE-190 / CWE-400 / CWE-502 / CWE-674 / CWE-835).
+
+warrant bsp3d_quake_c_bridge v1
+  error BspQuakeError = NonFiniteInput | ValueOutOfBounds | InvalidHeader | InvalidLumpBounds | CyclicBspGraph | BspLimitExceeded | ZeroLengthNormal | IndexOutOfBounds | ScratchTooSmall | InvalidFramebuffer | InvalidOpcode | InvalidJumpTarget | QuakeCLimitExceeded | EntityLimitExceeded | InvalidEntityIndex | InvalidFieldOffset | StepBudgetExceeded | ArithmeticOverflow | VmExecutionError | RasterError | MathError
+
+  model Unit = Bool
+  variant BspChildKind = InternalNode | LeafNode
+
+  -- Bounded BSP tree depth and node/leaf caps: depth <= 64, nodes <= 16384, 1 <= leaves <= 16384 (CWE-400 / CWE-674).
+  model valid_bsp_tree_bounds(depth: Nat, node_count: Nat, leaf_count: Nat) -> Bool = depth <= 64 and node_count <= 16384 and leaf_count >= 1 and leaf_count <= 16384
+
+  -- Bounded BSP PVS bitset payload: byte_count <= 1048576 (CWE-400).
+  model valid_bsp_pvs_bytes(byte_count: Nat) -> Bool = byte_count <= 1048576
+
+  -- Bounded QuakeC program counts: stmts <= 16384, fns <= 1024, globals <= 4096, strings <= 65536 (CWE-400).
+  model valid_quakec_program_bounds(stmt_count: Nat, fn_count: Nat, global_count: Nat, str_bytes: Nat) -> Bool = stmt_count <= 16384 and fn_count <= 1024 and global_count <= 4096 and str_bytes <= 65536
+
+  -- Bounded QuakeC entity table capacity: entity_count <= 512 (CWE-400).
+  model valid_quakec_entity_count(entity_count: Nat) -> Bool = entity_count <= 512
+
+  -- Strict VM step budget per tick: 1 <= step_budget <= 100000 (CWE-400 / CWE-835).
+  model valid_vm_step_budget(step_budget: Nat) -> Bool = step_budget >= 1 and step_budget <= 100000
+
+  op validate_bsp_tree_bounds(depth: Nat, node_count: Nat, leaf_count: Nat) -> Result<Bool, BspQuakeError>
+  op validate_bsp_pvs_bytes(byte_count: Nat) -> Result<Bool, BspQuakeError>
+  op validate_quakec_program_bounds(stmt_count: Nat, fn_count: Nat, global_count: Nat, str_bytes: Nat) -> Result<Bool, BspQuakeError>
+  op validate_quakec_entity_count(entity_count: Nat) -> Result<Bool, BspQuakeError>
+  op validate_vm_step_budget(step_budget: Nat) -> Result<Bool, BspQuakeError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels validate_bsp_tree_bounds:
+    depth public
+    node_count public
+    leaf_count public
+  labels validate_bsp_pvs_bytes:
+    byte_count public
+  labels validate_quakec_program_bounds:
+    stmt_count public
+    fn_count public
+    global_count public
+    str_bytes public
+  labels validate_quakec_entity_count:
+    entity_count public
+  labels validate_vm_step_budget:
+    step_budget public
+
+  input validate_bsp_tree_bounds.depth:
+    hostile
+    ensures no_panic, terminates
+  input validate_bsp_tree_bounds.node_count:
+    hostile
+    ensures no_panic, terminates
+  input validate_bsp_tree_bounds.leaf_count:
+    hostile
+    ensures no_panic, terminates
+
+  input validate_bsp_pvs_bytes.byte_count:
+    hostile
+    ensures no_panic, terminates
+
+  input validate_quakec_program_bounds.stmt_count:
+    hostile
+    ensures no_panic, terminates
+  input validate_quakec_program_bounds.fn_count:
+    hostile
+    ensures no_panic, terminates
+  input validate_quakec_program_bounds.global_count:
+    hostile
+    ensures no_panic, terminates
+  input validate_quakec_program_bounds.str_bytes:
+    hostile
+    ensures no_panic, terminates
+
+  input validate_quakec_entity_count.entity_count:
+    hostile
+    ensures no_panic, terminates
+
+  input validate_vm_step_budget.step_budget:
+    hostile
+    ensures no_panic, terminates
+
+  bound validate_bsp_tree_bounds:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_bsp_pvs_bytes:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_quakec_program_bounds:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_quakec_entity_count:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_vm_step_budget:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+
+  example bsp_bounds_valid:
+    validate_bsp_tree_bounds(12, 32, 33) == Ok(true)
+  example bsp_depth_over:
+    validate_bsp_tree_bounds(65, 32, 33) == Err(BspQuakeError.BspLimitExceeded)
+  example bsp_zero_leaves:
+    validate_bsp_tree_bounds(0, 0, 0) == Err(BspQuakeError.BspLimitExceeded)
+  example pvs_bytes_max:
+    validate_bsp_pvs_bytes(1048576) == Ok(true)
+  example pvs_bytes_over:
+    validate_bsp_pvs_bytes(1048577) == Err(BspQuakeError.BspLimitExceeded)
+  example qc_bounds_valid:
+    validate_quakec_program_bounds(128, 16, 64, 256) == Ok(true)
+  example qc_stmts_over:
+    validate_quakec_program_bounds(16385, 16, 64, 256) == Err(BspQuakeError.QuakeCLimitExceeded)
+  example entity_count_max:
+    validate_quakec_entity_count(512) == Ok(true)
+  example entity_count_over:
+    validate_quakec_entity_count(513) == Err(BspQuakeError.EntityLimitExceeded)
+  example vm_budget_valid:
+    validate_vm_step_budget(100000) == Ok(true)
+  example vm_budget_zero:
+    validate_vm_step_budget(0) == Err(BspQuakeError.StepBudgetExceeded)
+
+  claim validate_bsp_tree_bounds_agrees:
+    forall d: Nat, n: Nat, l: Nat. validate_bsp_tree_bounds(d, n, l) == (if valid_bsp_tree_bounds(d, n, l) then Ok(true) else Err(BspQuakeError.BspLimitExceeded))
+  claim validate_bsp_pvs_bytes_agrees:
+    forall b: Nat. validate_bsp_pvs_bytes(b) == (if valid_bsp_pvs_bytes(b) then Ok(true) else Err(BspQuakeError.BspLimitExceeded))
+  claim validate_quakec_program_bounds_agrees:
+    forall s: Nat, f: Nat, g: Nat, sb: Nat. validate_quakec_program_bounds(s, f, g, sb) == (if valid_quakec_program_bounds(s, f, g, sb) then Ok(true) else Err(BspQuakeError.QuakeCLimitExceeded))
+  claim validate_quakec_entity_count_agrees:
+    forall n: Nat. validate_quakec_entity_count(n) == (if valid_quakec_entity_count(n) then Ok(true) else Err(BspQuakeError.EntityLimitExceeded))
+  claim validate_vm_step_budget_agrees:
+    forall b: Nat. validate_vm_step_budget(b) == (if valid_vm_step_budget(b) then Ok(true) else Err(BspQuakeError.StepBudgetExceeded))
