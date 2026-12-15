@@ -463,6 +463,7 @@ def actual_controller(profile=None, artifact_reference=None):
             cli_tests._context = original_context
             cleanup()
 
+    capture.close = cleanup
     return plan, capture, captured
 
 
