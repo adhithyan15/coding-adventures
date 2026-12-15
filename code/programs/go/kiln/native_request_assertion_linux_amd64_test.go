@@ -27,6 +27,8 @@ func TestNativeRequestAssertionRetireAndConsume(t *testing.T) {
 	if owner.state != nativeRequestRetired {
 		t.Fatal("retire did not clear owner")
 	}
+	var nilRetire *nativeRequestAssertion
+	nilRetire.retire()
 }
 
 func TestNativeRequestAssertionProductSealIsExactAndOneShot(t *testing.T) {
@@ -75,13 +77,16 @@ func TestNativeRequestAssertionInputSealUsesFixedPlanIdentity(t *testing.T) {
 	plan := NativePlan{Schema: 1, Status: "unresolved-structural", Package: "p", Target: "t", Inputs: []string{}, Outputs: []string{}, Tools: []string{}, Phases: []NativePlanPhase{{Name: "build", DependsOn: []string{}, Inputs: []string{}, Outputs: []string{}, Steps: []NativePlanStep{}}, {Name: "test", DependsOn: []string{"t:build"}, Inputs: []string{}, Outputs: []string{}, Steps: []NativePlanStep{{Kind: "builtin", Name: "mkdir", Argv: []string{"x"}}}}}}
 	buildPath := "p/BUILD"
 	build := []byte{}
-	run := &nativePreparedRun{Plan: plan, Frozen: &frozenNativePlan{Source: &frozenNativeSource{bytes: map[string][]byte{buildPath: build}}}, Executables: nativeStagedExecutables{RunnerSize: 1, RunnerSHA256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}, Build: &nativeWorkspace{Path: "/build", creationModes: map[string]uint32{}}, Test: &nativeWorkspace{Path: "/test", creationModes: map[string]uint32{}}}
+	run := &nativePreparedRun{Plan: plan, Frozen: &frozenNativePlan{Source: &frozenNativeSource{bytes: map[string][]byte{buildPath: build}}}, Executables: nativeStagedExecutables{RunnerSize: 1, RunnerSHA256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}, Build: &nativeWorkspace{Path: "/example", creationModes: map[string]uint32{}}, Test: &nativeWorkspace{Path: "/example", creationModes: map[string]uint32{}}}
 	owner, err := sealNativeRequestInputs(run)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if owner.state != nativeRequestInputsSealed || owner.expected.ExpandedPlan != (nativecapture.Identity{Size: 312, SHA256: "9bf79b72c03881ba9cf28d1dd78a6dd9e8d248104b9a74bdf53bfe533b8d9eef"}) || len(owner.outputPaths) != 0 || len(owner.expected.TestSources) != 0 {
 		t.Fatalf("unexpected owned assertion: %#v", owner)
+	}
+	if owner.expected.TestSteps[0].Argv != (nativecapture.Identity{Size: 14, SHA256: "728faf90392fd6948768352b8191c8dedb57a06ec5485e62dcb9029c375d4e0c"}) || owner.expected.TestSteps[0].Cwd != (nativecapture.Identity{Size: 8, SHA256: "99d0533064c83d0483dc07145a0aa887cb104311dac8cc2ca57843c6723a5b69"}) {
+		t.Fatalf("fixed argv/cwd oracle mismatch: %#v", owner.expected.TestSteps[0])
 	}
 }
 
@@ -223,6 +228,53 @@ func TestNativeRequestAssertionFactoryProductLifecycle(t *testing.T) {
 	got, err := owner.takeExpectedForAudit()
 	if err != nil || len(got.TestProducts) != 2 || got.TestProducts[0].Path != "out/a" || got.TestProducts[1].Mode != 4095 {
 		t.Fatalf("detached products mismatch %#v %v", got, err)
+	}
+}
+
+func TestNativeRequestAssertionProductPathOrderingAndEmptyBytes(t *testing.T) {
+	for _, duplicate := range []bool{false, true} {
+		run := nativeRequestEmptyRun()
+		run.Plan.Outputs = []string{"out/a", "out/b"}
+		run.Plan.Phases[0].Outputs = []string{"out/a", "out/b"}
+		owner, err := sealNativeRequestInputs(run)
+		if err != nil {
+			t.Fatal(err)
+		}
+		run.Test.creationModes["out/a"], run.Test.creationModes["out/b"] = 0, 4095
+		a, b := []byte{}, []byte("b")
+		ia, ib := nativecapture.IdentityOf(a), nativecapture.IdentityOf(b)
+		products := []nativeCollectedOutput{{Path: "out/a", Size: ia.Size, SHA256: ia.SHA256, Bytes: a}, {Path: "out/b", Size: ib.Size, SHA256: ib.SHA256, Bytes: b}}
+		if duplicate {
+			products[1] = products[0]
+		} else {
+			products[0], products[1] = products[1], products[0]
+		}
+		if err := owner.sealProducts(products, run.Test); err == nil || owner.state != nativeRequestRetired {
+			t.Fatalf("duplicate=%v path association accepted", duplicate)
+		}
+	}
+	run := nativeRequestEmptyRun()
+	run.Plan.Outputs = []string{"out/empty"}
+	run.Plan.Phases[0].Outputs = []string{"out/empty"}
+	owner, err := sealNativeRequestInputs(run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run.Test.creationModes["out/empty"] = 0
+	if err := owner.sealProducts([]nativeCollectedOutput{{Path: "out/empty", Size: 0, SHA256: nativecapture.IdentityOf(nil).SHA256, Bytes: []byte{}}}, run.Test); err != nil {
+		t.Fatal(err)
+	}
+	got, err := owner.takeExpectedForAudit()
+	if err != nil || len(got.TestProducts) != 1 || got.TestProducts[0].Identity.Size != 0 || got.TestProducts[0].Mode != 0 {
+		t.Fatalf("empty product failed: %#v %v", got, err)
+	}
+	var nilOwner *nativeRequestAssertion
+	if err := nilOwner.sealProducts(nil, nil); err == nil {
+		t.Fatal("nil owner accepted product seal")
+	}
+	owner = &nativeRequestAssertion{state: nativeRequestInputsSealed}
+	if err := owner.sealProducts(nil, nil); err == nil || owner.state != nativeRequestRetired {
+		t.Fatal("nil test workspace accepted")
 	}
 }
 
