@@ -3,7 +3,10 @@
     python verify_record.py RECORD.json --doc INPUT.txt \
         --stage1 stage1.npz --stage2 stage2.npz [--skip-replay]
 
-Exit status 0 iff no check FAILs.  WARN = flagged, not disqualifying.
+Exit status 0 iff no check FAILs.  VERIFIED means: internally consistent and reproducible
+against the SUPPLIED weights and document.  It is not proof that those are the intended
+artifacts; pin them with --expect-weights-sha256 STAGE1,STAGE2 and
+--expect-code-sha256.  WARN = flagged, not disqualifying.
 
 Top-level checks
   a  weights SHA-256 of the supplied .npz files == record; adj103_core.py
@@ -29,18 +32,25 @@ Per hop h<i> (every output, including abstentions, is checked)
   y  SUPPORT: the symbolic parent of the asked name, derived from the cited
      evidence alone, must equal the answer; an abstention whose evidence
      does derive a parent is flagged (coverage loss)
+  x  structure/bounds: well-formed fields, at most min(k, 64) hops, at most 32 evidence
+     spans per hop; a malformed record is REJECTED with a FAIL row, never a traceback.
+     Structural failures in a/b/k return early, before any model replay.
   e  necessity: dropping the supporting span must change an answered hop's
      output (else FAIL); other spans that are unnecessary are flagged
 """
 import argparse
 import hmac
 import json
+import os
 import re
 import sys
 import time
 
 import adj103_core as C
 import pipeline as P
+
+MAX_HOPS, MAX_SPANS = 64, 32
+MAX_DOC_BYTES, MAX_RECORD_BYTES = 1 << 20, 4 << 20
 
 
 class Res:
@@ -148,18 +158,38 @@ def verify_hop(R, h, hop, doc, sha, seg, p1, p2, keys, skip_replay):
         if tk["kind"] != "copy":
             continue
         p_ = tk["ev_ptr"]
-        if not (0 <= p_ < len(evs)) or evs[p_] != tk["c"]:
+        if not isinstance(p_, int) or isinstance(p_, bool) or not (0 <= p_ < len(evs)) \
+                or evs[p_] != tk["c"]:
             cok = False
             R.add(pre + "c.copy_fidelity", "FAIL", f"token {i} {tk['c']!r} != evidence[{p_}]")
-        elif tk["doc_byte"] is not None and doc[tk["doc_byte"]] != tk["c"]:
+            continue
+        # recompute where in the INPUT this evidence byte lives and require equality
+        want = None
+        for e in ev:
+            if e["ev_offset"] <= p_ < e["ev_offset"] + len(e["text"]) \
+                    and e["source"] == "model:stage1":
+                want = e["byte_start"] + (p_ - e["ev_offset"])
+        if tk.get("doc_byte") != want:
             cok = False
-            R.add(pre + "c.copy_fidelity", "FAIL", f"token {i} != input[{tk['doc_byte']}]")
+            R.add(pre + "c.copy_fidelity", "FAIL",
+                  f"token {i}: doc_byte {tk.get('doc_byte')!r} != byte_start + (ev_ptr - "
+                  f"ev_offset) = {want!r}")
+        elif want is not None and doc[want] != tk["c"]:
+            cok = False
+            R.add(pre + "c.copy_fidelity", "FAIL", f"token {i} != input[{want}]")
     if "".join(t["c"] for t in out["tokens"]) != out["text"]:
         cok = False
         R.add(pre + "c.text", "FAIL", "tokens do not spell output.text")
+    pa = C.parse_answer(out["text"])
+    if out["answer"] != pa or out["abstained"] != (pa is None):
+        cok = False
+        R.add(pre + "c.answer_from_text", "FAIL",
+              f"answer/abstained {out['answer']!r}/{out['abstained']!r} != recomputed "
+              f"{pa!r}/{pa is None} from output.text")
     if cok:
         R.add(pre + "c.copy_fidelity", "PASS",
-              "output[i]==evidence[ptr[i]]==input[doc_byte]", t0, c0)
+              "output[i]==evidence[ptr[i]]==input[doc_byte], doc_byte recomputed, "
+              "answer recomputed from text", t0, c0)
     par, last, slot, amb = symbolic_parent(texts, name)
     answered = out["answer"] is not None
     if answered:
@@ -215,9 +245,21 @@ def verify_hop(R, h, hop, doc, sha, seg, p1, p2, keys, skip_replay):
                   "every span is necessary (dropping it changes the output)", t1, c1)
 
 
-def verify(rec, doc, p1, p2, keys, w1_hash, w2_hash, skip_replay=False):
+def verify(rec, doc, p1, p2, keys, w1_hash, w2_hash, skip_replay=False, pins=None):
+    """Never raises on a malformed record: any structural problem becomes a FAIL row."""
     R = Res()
+    try:
+        _verify(R, rec, doc, p1, p2, keys, w1_hash, w2_hash, skip_replay, pins or {})
+    except (KeyError, TypeError, ValueError, IndexError, AttributeError, AssertionError) as ex:
+        R.add("x.malformed", "FAIL", f"missing or ill-typed field: {type(ex).__name__}: {ex}")
+    return R
+
+
+def _verify(R, rec, doc, p1, p2, keys, w1_hash, w2_hash, skip_replay, pins):
     t0, c0 = time.perf_counter(), time.process_time()
+    if not isinstance(rec, dict) or not isinstance(rec.get("hops"), list):
+        R.add("x.malformed", "FAIL", "record is not an adj103.record/2 object with a hops list")
+        return
     if p1 is None or p2 is None:        # unreadable weights: nothing can be replayed
         skip_replay = True
     m = rec["model"]
@@ -231,6 +273,12 @@ def verify(rec, doc, p1, p2, keys, w1_hash, w2_hash, skip_replay=False):
     R.add("a.training_block", "PASS" if all(
         tr[k_]["weights_sha256"] == m[k_]["weights_sha256"] for k_ in ("stage1", "stage2"))
         else "FAIL", "training block's final weights_sha256 == model block", t0, c0)
+    for name, got, want in (("a.pin_weights_stage1", w1_hash, pins.get("w1")),
+                            ("a.pin_weights_stage2", w2_hash, pins.get("w2")),
+                            ("a.pin_code", C.code_sha256(), pins.get("code"))):
+        if want:
+            R.add(name, "PASS" if got == want else "FAIL",
+                  f"expected {want[:12]}.. got {str(got)[:12]}..", t0, c0)
     R.add("a.record_hash", "PASS" if P.record_hash(rec) == rec["record_sha256"] else "FAIL",
           "record self-hash", t0, c0)
     db = doc.encode()
@@ -239,6 +287,25 @@ def verify(rec, doc, p1, p2, keys, w1_hash, w2_hash, skip_replay=False):
     sha = rec["input"]["sha256"]
     k, X = rec["input"]["query"]["k"], rec["input"]["query"]["name"]
     hops = rec["hops"]
+    structural = []
+    if not isinstance(k, int) or isinstance(k, bool) or k < 1:
+        structural.append(f"k={k!r} is not a positive integer")
+    elif len(hops) > min(k, MAX_HOPS):
+        structural.append(f"{len(hops)} hop(s) > min(k={k}, {MAX_HOPS})")
+    if not hops:
+        structural.append("no hops")
+    for i, h in enumerate(hops if len(hops) <= MAX_HOPS else []):
+        if not isinstance(h["evidence"], list) or len(h["evidence"]) > MAX_SPANS:
+            structural.append(f"hop {i} has more than {MAX_SPANS} evidence spans")
+    if structural:
+        R.add("x.bounds", "FAIL", "; ".join(structural), t0, c0)
+        return
+    signed = any(h["selection"]["source"] == "override" or any(
+        e["source"] != "model:stage1" for e in h["evidence"]) for h in hops)
+    if signed and keys is P.DEMO_KEYS:
+        R.add("a.demo_keys", "WARN",
+              "signatures were checked with the PUBLIC demo HMAC keys: they show the mechanism "
+              "only, not authorship (real use needs asymmetric signatures)", t0, c0)
     # ---- k: chain structure
     prev, bad = X, []
     for i, h in enumerate(hops):
@@ -253,9 +320,15 @@ def verify(rec, doc, p1, p2, keys, w1_hash, w2_hash, skip_replay=False):
         bad.append(f"{len(hops)} hop(s) for a k={k} query")
     if rec["answer"] != (hops[-1]["output"]["answer"] if full else None):
         bad.append("top-level answer != last hop's answer")
+    if rec.get("answer") is not None and not isinstance(rec["answer"], str):
+        bad.append("top-level answer is not a string")
+    if rec["abstained"] != (rec["answer"] is None):
+        bad.append("top-level abstained != (answer is None)")
     R.add("k.chain", "FAIL" if bad else "PASS",
           "; ".join(bad) or f"{len(hops)} hop(s): {X} -> " + " -> ".join(
               str(h['output']['answer']) for h in hops), t0, c0)
+    if R.failed:       # structural failure in a/b/k: do not spend a replay on it
+        return
     seg = C.segment(doc)
     for i, h in enumerate(hops):
         verify_hop(R, i, h, doc, sha, seg, p1, p2, keys, skip_replay)
@@ -295,21 +368,47 @@ def main():
     ap.add_argument("--keys", default=None)
     ap.add_argument("--skip-replay", action="store_true",
                     help="citation/support checks only (no model replay)")
+    ap.add_argument("--expect-weights-sha256", default=None, metavar="STAGE1,STAGE2",
+                    help="pin the two weights hashes (otherwise VERIFIED only means "
+                         "consistent with whatever weights were supplied)")
+    ap.add_argument("--expect-code-sha256", default=None,
+                    help="pin the sha256 of adj103_core.py")
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args()
-    rec = json.load(open(a.record))
-    doc = open(a.doc, "rb").read().decode()
-    keys = json.load(open(a.keys)) if a.keys else P.DEMO_KEYS
-    ws = []
-    for path, kind in ((a.stage1, "cls"), (a.stage2, "ptr")):
-        try:
-            p = C.load_weights(path, kind)
-            ws.append((p, C.weights_sha256(p)))
-        except Exception as ex:  # corrupt/tampered file
-            ws.append((None, f"UNREADABLE({type(ex).__name__})"))
-    R = verify(rec, doc, ws[0][0], ws[1][0], keys, ws[0][1], ws[1][1], a.skip_replay)
-    if any(w[0] is None for w in ws):
-        R.add("a.weights_file", "FAIL", "weights file unreadable")
+    R = Res()
+    rec = doc = None
+    try:
+        for path, cap, what in ((a.record, MAX_RECORD_BYTES, "record"),
+                                (a.doc, MAX_DOC_BYTES, "doc")):
+            if os.path.getsize(path) > cap:
+                R.add("x.size", "FAIL", f"{what} file larger than {cap} bytes")
+        if not R.failed:
+            with open(a.record, encoding="utf-8") as f:
+                rec = json.load(f)
+            with open(a.doc, "rb") as f:
+                doc = f.read().decode()
+    except (OSError, ValueError) as ex:      # includes JSON and UTF-8 decode errors
+        R.add("x.unreadable", "FAIL", f"{type(ex).__name__}: {ex}")
+    pins = {}
+    if a.expect_weights_sha256:
+        pins["w1"], _, pins["w2"] = a.expect_weights_sha256.partition(",")
+    pins["code"] = a.expect_code_sha256
+    if not R.failed:
+        if a.keys:
+            with open(a.keys, encoding="utf-8") as f:
+                keys = json.load(f)
+        else:
+            keys = P.DEMO_KEYS
+        ws = []
+        for path, kind in ((a.stage1, "cls"), (a.stage2, "ptr")):
+            try:
+                p = C.load_weights(path, kind)
+                ws.append((p, C.weights_sha256(p)))
+            except Exception as ex:  # noqa: BLE001 - any corrupt/tampered weights file
+                ws.append((None, f"UNREADABLE({type(ex).__name__})"))
+        R = verify(rec, doc, ws[0][0], ws[1][0], keys, ws[0][1], ws[1][1], a.skip_replay, pins)
+        if any(w[0] is None for w in ws):
+            R.add("a.weights_file", "FAIL", "weights file unreadable")
     if a.json:
         print(json.dumps(R.rows, indent=1))
     else:

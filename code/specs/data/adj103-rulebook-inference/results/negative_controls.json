@@ -32,19 +32,11 @@
   "verdict": "REJECTED",
   "skip_replay": false,
   "failing": [
-   "a.weights_stage2",
-   "f.counterfactual",
-   "h0.r.stage2_replay",
-   "h1.r.stage2_replay"
+   "a.weights_stage2"
   ],
-  "warns": [
-   "h0.e.necessity"
-  ],
+  "warns": [],
   "detail": {
-   "a.weights_stage2": "file=047fdc7bf78a record=9b216493ea44",
-   "h0.r.stage2_replay": "text 'Roba.' vs 'Roba.'; ptrs equal; logits hash DIFFERENT",
-   "h1.r.stage2_replay": "text 'Savu.' vs 'Savu.'; ptrs equal; logits hash DIFFERENT",
-   "f.counterfactual": "edited uncited sentence [0,23) -> \"Uvas is Irod's brother.\": every hop's stage-2 input, output and logits hash unchanged=False; stage 1 would keep its selections"
+   "a.weights_stage2": "file=047fdc7bf78a record=9b216493ea44"
   }
  },
  "N2_evidence_range_shifted": {
@@ -52,6 +44,7 @@
   "skip_replay": false,
   "failing": [
    "f.counterfactual",
+   "h0.c.copy_fidelity",
    "h0.d.ev_offset",
    "h0.d.evidence_span",
    "h0.s.stage1_replay"
@@ -63,6 +56,7 @@
    "h0.d.evidence_span": "[104,128) is not a whole sentence of the input",
    "h0.d.ev_offset": "bad ev_offset 25!=0",
    "h0.s.stage1_replay": "replayed selection [[103, 127], [128, 159]] vs cited [[104, 128], [128, 159]]; logits hash equal",
+   "h0.c.copy_fidelity": "token 3: doc_byte 125 != byte_start + (ev_ptr - ev_offset) = 126",
    "f.counterfactual": "edited uncited sentence [0,23) -> \"Uvas is Irod's brother.\": every hop's stage-2 input, output and logits hash unchanged=False; stage 1 would CHANGE its selections"
   }
  },
@@ -71,6 +65,7 @@
   "skip_replay": false,
   "failing": [
    "f.counterfactual",
+   "h1.c.copy_fidelity",
    "h1.p.admissible_pointer",
    "h1.r.stage2_replay",
    "h1.s.stage1_replay",
@@ -82,6 +77,7 @@
   "detail": {
    "h1.s.stage1_replay": "replayed selection [[81, 102]] vs cited [[0, 23]]; logits hash equal",
    "h1.r.stage2_replay": "text 'none.' vs 'Savu.'; ptrs DIFFERENT; logits hash DIFFERENT",
+   "h1.c.copy_fidelity": "token 3: doc_byte 84 != byte_start + (ev_ptr - ev_offset) = 3",
    "h1.y.support": "symbolic derivation from the cited evidence gives None, record answers 'Savu': evidence does not support the answer",
    "h1.p.admissible_pointer": "no derivation, nothing admissible",
    "f.counterfactual": "edited uncited sentence [24,51) -> 'Ipap is the mother of Uvas.': every hop's stage-2 input, output and logits hash unchanged=False; stage 1 would CHANGE its selections"
@@ -91,21 +87,11 @@
   "verdict": "REJECTED",
   "skip_replay": false,
   "failing": [
-   "a.record_hash",
-   "f.counterfactual",
-   "h1.p.admissible_pointer",
-   "h1.r.stage2_replay",
-   "h1.y.support"
+   "a.record_hash"
   ],
-  "warns": [
-   "h0.e.necessity"
-  ],
+  "warns": [],
   "detail": {
-   "a.record_hash": "record self-hash",
-   "h1.r.stage2_replay": "text 'Savu.' vs 'Zzz.'; ptrs DIFFERENT; logits hash equal",
-   "h1.y.support": "symbolic derivation from the cited evidence gives 'Savu', record answers 'Zzz': evidence does not support the answer",
-   "h1.p.admissible_pointer": "pointers [-1, -1, -1] are not the parent-name slot [0, 1, 2] of the sentence that states the parent",
-   "f.counterfactual": "edited uncited sentence [0,23) -> \"Uvas is Irod's brother.\": every hop's stage-2 input, output and logits hash unchanged=False; stage 1 would keep its selections"
+   "a.record_hash": "record self-hash"
   }
  },
  "N3b_output_edited_hash_refreshed": {
@@ -162,32 +148,24 @@
   "verdict": "REJECTED",
   "skip_replay": false,
   "failing": [
-   "b.input_hash",
-   "f.counterfactual",
-   "h0.d.evidence_bytes",
-   "h0.s.stage1_replay",
-   "h1.s.stage1_replay"
+   "b.input_hash"
   ],
-  "warns": [
-   "h0.e.necessity"
-  ],
+  "warns": [],
   "detail": {
-   "b.input_hash": "sha256+length",
-   "h0.d.evidence_bytes": "[103,127) input has \"Mapodi's mother as Roba.\", record cites \"Mapodi's mother is Roba.\"",
-   "h0.s.stage1_replay": "replayed selection [[103, 127], [128, 159]] vs cited [[103, 127], [128, 159]]; logits hash DIFFERENT",
-   "h1.s.stage1_replay": "replayed selection [[81, 102]] vs cited [[81, 102]]; logits hash DIFFERENT",
-   "f.counterfactual": "edited uncited sentence [0,23) -> \"Uvas is Irod's brother.\": every hop's stage-2 input, output and logits hash unchanged=False; stage 1 would keep its selections"
+   "b.input_hash": "sha256+length"
   }
  },
  "N6_evidence_does_not_support_answer": {
   "verdict": "REJECTED",
   "skip_replay": true,
   "failing": [
+   "h1.c.copy_fidelity",
    "h1.p.admissible_pointer",
    "h1.y.support"
   ],
   "warns": [],
   "detail": {
+   "h1.c.copy_fidelity": "token 3: doc_byte 84 != byte_start + (ev_ptr - ev_offset) = 3",
    "h1.y.support": "symbolic derivation from the cited evidence gives None, record answers 'Savu': evidence does not support the answer",
    "h1.p.admissible_pointer": "no derivation, nothing admissible"
   }
@@ -196,15 +174,59 @@
   "verdict": "REJECTED",
   "skip_replay": true,
   "failing": [
-   "h1.p.admissible_pointer",
-   "h1.y.support",
    "k.chain"
   ],
   "warns": [],
   "detail": {
-   "k.chain": "hop 1 asks about 'Nobody', expected 'Roba'",
-   "h1.y.support": "symbolic derivation from the cited evidence gives None, record answers 'Savu': evidence does not support the answer",
-   "h1.p.admissible_pointer": "no derivation, nothing admissible"
+   "k.chain": "hop 1 asks about 'Nobody', expected 'Roba'"
+  }
+ },
+ "N8_doc_byte_misleading_same_char": {
+  "verdict": "REJECTED",
+  "skip_replay": true,
+  "failing": [
+   "h1.c.copy_fidelity"
+  ],
+  "warns": [],
+  "detail": {
+   "h1.c.copy_fidelity": "token 0: doc_byte 0 != byte_start + (ev_ptr - ev_offset) = 81"
+  }
+ },
+ "N9_missing_field": {
+  "verdict": "REJECTED",
+  "skip_replay": false,
+  "failing": [
+   "x.malformed"
+  ],
+  "warns": [],
+  "detail": {
+   "x.malformed": "missing or ill-typed field: KeyError: 'tokens'"
+  }
+ },
+ "N10_too_many_hops": {
+  "verdict": "REJECTED",
+  "skip_replay": false,
+  "failing": [
+   "x.bounds"
+  ],
+  "warns": [],
+  "detail": {
+   "x.bounds": "3 hop(s) > min(k=2, 64)"
+  }
+ },
+ "N11_answer_field_contradicts_text": {
+  "verdict": "REJECTED",
+  "skip_replay": true,
+  "failing": [
+   "h1.c.answer_from_text",
+   "h1.p.admissible_pointer"
+  ],
+  "warns": [
+   "h1.y.support"
+  ],
+  "detail": {
+   "h1.c.answer_from_text": "answer/abstained None/True != recomputed 'Savu'/False from output.text",
+   "h1.p.admissible_pointer": "abstention has copies"
   }
  }
 }

@@ -11,6 +11,7 @@ rule-correction locality.
     python arm_r.py CLI_BINARY OUT.json
 """
 import json
+import os
 import re
 import resource
 import subprocess
@@ -85,10 +86,13 @@ def run_cli(cli, text):
     with tempfile.NamedTemporaryFile("w", suffix=".adj", delete=False) as f:
         f.write(text)
         path = f.name
-    t = time.perf_counter()
-    r0 = resource.getrusage(resource.RUSAGE_CHILDREN)
-    p = subprocess.run([cli, path], capture_output=True, text=True)
-    r1 = resource.getrusage(resource.RUSAGE_CHILDREN)
+    try:
+        t = time.perf_counter()
+        r0 = resource.getrusage(resource.RUSAGE_CHILDREN)
+        p = subprocess.run([cli, path], capture_output=True, text=True, timeout=60)
+        r1 = resource.getrusage(resource.RUSAGE_CHILDREN)
+    finally:
+        os.unlink(path)
     wall = time.perf_counter() - t
     cpu = (r1.ru_utime - r0.ru_utime) + (r1.ru_stime - r0.ru_stime)
     return json.loads(p.stdout), wall, cpu

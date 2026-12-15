@@ -39,6 +39,11 @@ def refresh(rec):
 
 
 def main():
+    with tempfile.TemporaryDirectory() as tmp:
+        run_all(tmp)
+
+
+def run_all(tmp):
     wd, seed, outp = sys.argv[1], int(sys.argv[2]), sys.argv[3]
     sample_dir = sys.argv[4] if len(sys.argv) > 4 else None
     M = EV.load(wd, seed)
@@ -79,7 +84,6 @@ def main():
         print(f"{name:36} {out[name]['verdict']:9} {out[name]['failing']}", flush=True)
     case("N0_untampered", r)
     case("N0b_untampered_citation_only", r, skip=True)
-    tmp = tempfile.mkdtemp()
     bad = os.path.join(tmp, "stage2_flip.npz")           # N1 raw byte flip
     shutil.copy(w2, bad)
     raw = bytearray(open(bad, "rb").read())
@@ -133,7 +137,28 @@ def main():
     t = copy.deepcopy(r)                                  # N7 broken chain link
     t["hops"][-1]["query"]["name"] = "Nobody"
     case("N7_chain_link_broken", refresh(t), skip=True)
-    json.dump(out, open(outp, "w"), indent=1)
+    # N8: misleading doc_byte that points at the SAME character elsewhere in the input
+    t = copy.deepcopy(r)
+    tk = next(x for x in t["hops"][-1]["output"]["tokens"] if x["kind"] == "copy")
+    alt = next(j for j, ch in enumerate(doc) if ch == tk["c"] and j != tk["doc_byte"])
+    tk["doc_byte"] = alt
+    case("N8_doc_byte_misleading_same_char", refresh(t), skip=True)
+    # N9: a required field is missing -> clean REJECTED, not a traceback
+    t = copy.deepcopy(r)
+    del t["hops"][0]["output"]["tokens"]
+    case("N9_missing_field", refresh(t))
+    # N10: more hops than the query's k (and a replay would be wasted on it)
+    t = copy.deepcopy(r)
+    t["hops"].append(copy.deepcopy(t["hops"][-1]))
+    case("N10_too_many_hops", refresh(t))
+    # N11: output.answer / abstained contradict output.text (skip-replay must not be fooled)
+    t = copy.deepcopy(r)
+    t["hops"][-1]["output"]["answer"] = None
+    t["hops"][-1]["output"]["abstained"] = True
+    t["answer"], t["abstained"] = None, True       # keep the chain structurally consistent
+    case("N11_answer_field_contradicts_text", refresh(t), skip=True)
+    with open(outp, "w", encoding="utf-8") as f:
+        json.dump(out, f, indent=1)
     if sample_dir:
         os.makedirs(sample_dir, exist_ok=True)
         picks = []

@@ -17,7 +17,11 @@ PY = sys.executable
 
 
 def one(kind, seed, steps, flags):
-    d = tempfile.mkdtemp()
+    with tempfile.TemporaryDirectory() as d:
+        return _run(kind, seed, steps, flags, d)
+
+
+def _run(kind, seed, steps, flags, d):
     env = dict(os.environ)
     if flags is None:
         env["XLA_FLAGS"] = "--xla_cpu_multi_thread_eigen=true"   # default multi-threaded XLA CPU

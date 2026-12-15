@@ -17,8 +17,11 @@ import adj103_core as C
 
 SCHEMA = "adj103.record/2"
 # Demo HMAC keys (hex).  Public on purpose: this experiment demonstrates the
-# *mechanism* of reviewer-signed overrides; a real deployment would hold keys
-# in an HSM/keyring and the verifier would take only the public side.
+# *mechanism* of reviewer-signed overrides only.  HMAC is SYMMETRIC: whoever can
+# verify a signature can also forge it, so these signatures prove nothing about
+# authorship.  Real use needs asymmetric signatures (e.g. Ed25519: reviewers hold
+# private keys in an HSM/keyring, the verifier holds only public keys).  The
+# verifier emits a WARN row `a.demo_keys` whenever these keys check an override.
 DEMO_KEYS = {"reviewer:alice": "61646a3130332064656d6f206b657920616c696365",
              "reviewer:bob": "61646a3130332064656d6f206b657920626f62"}
 

@@ -122,21 +122,37 @@ right character cited to the wrong place, so (p) is the check that matters for c
 
 ### Negative controls (all rejected; `results/negative_controls.json`)
 
-Sample: a 2-hop answered record on a 6-sentence document.
+Sample: a 2-hop answered record on a 6-sentence document. 15 tamper controls (N1–N11, with N1b, N2b,
+N3b, N4b variants) plus 2 untampered references. Structural failures in checks a/b/k return before
+any replay, so those rows list few checks.
 
 | control | verdict | failing checks |
 |---|---|---|
 | N0 untampered (full replay) / citation-only | VERIFIED / VERIFIED | none |
 | N1 one byte flipped in the stage-2 `.npz` | REJECTED | weights file unreadable (zip CRC), weights hash |
-| N1b valid `.npz`, one weight +1e-3 | REJECTED | weights hash, both hops' stage-2 replay, counterfactual |
-| N2 evidence range shifted by 1 byte | REJECTED | not a whole sentence, ev_offset, stage-1 replay |
-| N2b evidence swapped for another real sentence | REJECTED | support, admissible pointer, stage-1/2 replay |
-| N3 output edited (stale hash) / hash refreshed | REJECTED / REJECTED | record hash; support, pointer, replay |
+| N1b valid `.npz`, one weight +1e-3 | REJECTED | weights hash (early exit) |
+| N2 evidence range shifted by 1 byte | REJECTED | not a whole sentence, ev_offset, copy doc_byte, stage-1 replay, counterfactual |
+| N2b evidence swapped for another real sentence | REJECTED | support, admissible pointer, doc_byte, stage-1/2 replay |
+| N3 output edited, stale hash | REJECTED | record hash (early exit) |
+| N3b same, hash refreshed | REJECTED | support, admissible pointer, stage-2 replay, counterfactual |
 | **N4 right answer bytes, pointers moved onto an identical name in another cited sentence** (citation-only, no replay) | **REJECTED** | **admissible pointer only** (bytes, copy-fidelity and support all still pass) |
 | N4b same, full replay | REJECTED | pointer + replay + stage 1 |
-| N5 input byte edited inside an evidence span | REJECTED | input hash, evidence bytes |
-| N6 evidence does not support the answer (citation-only) | REJECTED | support, admissible pointer |
-| N7 chain link broken | REJECTED | chain, support, pointer |
+| N5 input byte edited inside an evidence span | REJECTED | input hash (early exit) |
+| N6 evidence does not support the answer (citation-only) | REJECTED | support, admissible pointer, doc_byte |
+| N7 chain link broken | REJECTED | chain (early exit) |
+| **N8 misleading `doc_byte` pointing at the same character elsewhere in the input** (citation-only) | **REJECTED** | copy-fidelity only (doc_byte must equal byte_start + ev_ptr - ev_offset) |
+| N9 a required field deleted | REJECTED | malformed record (clean FAIL row, no traceback) |
+| N10 more hops than the query's k | REJECTED | bounds (before any replay) |
+| N11 `output.answer`/`abstained` contradict `output.text` (citation-only, chain kept consistent) | REJECTED | answer-from-text, admissible pointer |
+
+Bounds enforced: hops <= min(k, 64), <= 32 evidence spans per hop, record file <= 4 MB, document <=
+1 MB. `--expect-weights-sha256 STAGE1,STAGE2` and `--expect-code-sha256` pin the artifacts.
+
+**What VERIFIED means.** The record is internally consistent and reproducible against the *supplied*
+weights and document. It is not proof that those are the intended artifacts unless the weights/code
+hashes are pinned (`--expect-*`). Signed reviewer overrides use symmetric HMAC with public demo keys;
+the verifier emits `WARN a.demo_keys` when they are used. A real deployment needs asymmetric
+signatures.
 
 N4 is the ADJ102 finding as a test: the character-equality check passes, only the admissibility
 check fails.
