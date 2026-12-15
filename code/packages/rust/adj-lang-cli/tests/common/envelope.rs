@@ -31,6 +31,16 @@
 //! indentation is left in the returned text so a test can still pin the house
 //! style.
 //!
+//! WHERE A TABLE CAN START. Per the grammar, `table_decl = "table" IDENT LBRACE
+//! ... RBRACE` is a top-level statement only: a `table_row` holds nothing but
+//! annotations, so a table never nests. The scan accepts `table` as a
+//! declaration only in that exact shape (`table`, an identifier, `{`) and,
+//! at top level, only when it begins a statement (start of file, or right
+//! after a `}`). So `prior 0.1 for table` followed by some other block is not
+//! mistaken for one. The same shape found at depth > 0 cannot parse, but it is
+//! counted too, so a decoy hidden in a block still trips the "exactly one"
+//! check instead of going unseen.
+//!
 //! COMMENTS. `%` starts a comment to the end of the line, except inside a
 //! string, where it is just a character (`source "50% of cases"`). The scan
 //! below tracks string state character by character, across lines, with
@@ -46,6 +56,23 @@
 //! Test crates include this with `#[path = "common/envelope.rs"] mod envelope;`
 //! and call `envelope::table_envelope`, so it is never dead code there.
 
+/// One significant token outside strings and comments.
+#[derive(Debug, PartialEq)]
+enum Tok {
+    Word(String),
+    Open,
+    Close,
+    /// A string literal, any other character, anything that is not a word.
+    Other,
+}
+
+/// What the single scan learns about one line of comment-free text.
+struct Line {
+    text: String,
+    depth_at_start: i32,
+    starts_in_string: bool,
+}
+
 /// The table's envelope lines, comments removed, joined with `\n`, with each
 /// line's original indentation kept and trailing whitespace trimmed.
 ///
@@ -54,65 +81,131 @@
 /// ```
 ///
 /// Panics (with a message naming the problem) if `adj` has zero or more than
-/// one `table` block, has unbalanced braces, or the table has no envelope.
+/// one `table` block, has unbalanced braces, the table has no envelope, or the
+/// envelope repeats a `source`, `locator` or `trust` line.
 pub fn table_envelope(adj: &str) -> String {
-    let code = strip_comments(adj);
+    let (lines, toks) = scan(adj);
 
-    // Per-line facts, from one scan that knows about strings and braces.
-    struct Line {
-        text: String,
-        depth_at_start: i32,
-        starts_in_string: bool,
-        in_table_at_start: bool,
+    // Find declarations: `table IDENT {`, at the start of a statement when at
+    // depth 0. Record the depth the table's body sits at and its line range.
+    struct Decl {
+        body_depth: i32,
+        first_line: usize,
+        last_line: usize,
     }
+    let mut decls: Vec<Decl> = Vec::new();
+    for (i, (t, _, depth)) in toks.iter().enumerate() {
+        if *t != Tok::Word("table".into()) {
+            continue;
+        }
+        let shaped = matches!(toks.get(i + 1), Some((Tok::Word(_), _, _)))
+            && matches!(toks.get(i + 2), Some((Tok::Open, _, _)));
+        let starts_statement = *depth > 0 || i == 0 || matches!(toks[i - 1].0, Tok::Close);
+        if !(shaped && starts_statement) {
+            continue;
+        }
+        // The matching close brace: the first `}` taking depth back to `depth`.
+        let close = toks[i + 2..]
+            .iter()
+            .find(|(t, _, d)| *t == Tok::Close && *d == depth + 1)
+            .map(|(_, l, _)| *l)
+            .expect("balanced braces were checked by the scan");
+        decls.push(Decl {
+            body_depth: depth + 1,
+            first_line: toks[i + 2].1,
+            last_line: close,
+        });
+    }
+    assert!(
+        decls.len() == 1,
+        "expected exactly one `table` block in the .adj file, found {}",
+        decls.len()
+    );
+    let d = &decls[0];
 
+    // Envelope = lines that START at the table body's depth with an envelope
+    // word, plus the continuation lines of a string they opened.
+    let mut out: Vec<String> = Vec::new();
+    let mut keeping = false;
+    let mut seen = [0usize; 3];
+    for (n, l) in lines.iter().enumerate() {
+        if n <= d.first_line || n >= d.last_line {
+            continue;
+        }
+        if l.starts_in_string {
+            if keeping {
+                out.push(l.text.trim_end().to_string());
+            }
+            continue;
+        }
+        let first = l.text.split_whitespace().next().unwrap_or("");
+        let which = ["source", "locator", "trust"]
+            .iter()
+            .position(|w| *w == first);
+        keeping = l.depth_at_start == d.body_depth && which.is_some();
+        if keeping {
+            seen[which.unwrap()] += 1;
+            out.push(l.text.trim_end().to_string());
+        }
+    }
+    assert!(
+        !out.is_empty(),
+        "the `table` block has no envelope (`source`/`locator`/`trust` at table level)"
+    );
+    for (w, n) in ["source", "locator", "trust"].iter().zip(seen) {
+        assert!(
+            n <= 1,
+            "the table envelope has {n} `{w}` lines; expected at most one"
+        );
+    }
+    out.join("\n")
+}
+
+/// ONE scan over `adj` that does all of: remove `%` comments, follow strings
+/// (with backslash escapes, across lines), count brace depth, and emit tokens.
+///
+/// `%` starts a comment to end of line unless inside a string. A string is
+/// `"..."` with `\` escaping the next character; a backslash immediately
+/// before a newline does not carry the escape onto the next line, and the
+/// comment state also ends at a newline, so the two states reset together.
+/// Returns the comment-free lines and the tokens as `(token, line, depth)`,
+/// where `depth` is the brace depth the token sits at: a `{` is recorded at the
+/// depth OUTSIDE its block, a `}` at the depth INSIDE the block it closes.
+fn scan(adj: &str) -> (Vec<Line>, Vec<(Tok, usize, i32)>) {
     let mut lines: Vec<Line> = Vec::new();
+    let mut toks: Vec<(Tok, usize, i32)> = Vec::new();
     let mut depth: i32 = 0;
     let mut in_string = false;
     let mut escaped = false;
-    let mut tables = 0usize;
-    // Depth at which the single table's body opens; `Some` while inside it.
-    let mut table_open_depth: Option<i32> = None;
-    let mut awaiting_table_brace = false;
+    let mut in_comment = false;
     let mut word = String::new();
-
     let mut cur = Line {
         text: String::new(),
         depth_at_start: 0,
         starts_in_string: false,
-        in_table_at_start: false,
     };
 
-    // A word is complete when a non-identifier character arrives.
-    fn is_ident(c: char) -> bool {
-        c.is_ascii_alphanumeric() || c == '_'
+    fn flush(word: &mut String, toks: &mut Vec<(Tok, usize, i32)>, line: usize, depth: i32) {
+        if !word.is_empty() {
+            toks.push((Tok::Word(std::mem::take(word)), line, depth));
+        }
     }
 
-    for c in code.chars().chain(std::iter::once('\n')) {
-        if !in_string && is_ident(c) {
-            word.push(c);
-        } else {
-            if word == "table" && depth == 0 && table_open_depth.is_none() {
-                // `table` as a whole word at top level: a table declaration.
-                tables += 1;
-                awaiting_table_brace = true;
-            } else if word == "table" && depth > 0 && table_open_depth.is_some() {
-                // A nested `table` word outside a string is not valid in any
-                // shipped file; count it so it fails loudly rather than hide.
-                tables += 1;
-            }
-            word.clear();
-        }
+    for c in adj.chars().chain(std::iter::once('\n')) {
+        let line = lines.len();
         if c == '\n' {
-            lines.push(std::mem::replace(
-                &mut cur,
-                Line {
-                    text: String::new(),
-                    depth_at_start: depth,
-                    starts_in_string: in_string,
-                    in_table_at_start: table_open_depth.is_some(),
-                },
-            ));
+            flush(&mut word, &mut toks, line, depth);
+            in_comment = false;
+            escaped = false;
+            let next = Line {
+                text: String::new(),
+                depth_at_start: depth,
+                starts_in_string: in_string,
+            };
+            lines.push(std::mem::replace(&mut cur, next));
+            continue;
+        }
+        if in_comment {
             continue;
         }
         cur.text.push(c);
@@ -126,102 +219,36 @@ pub fn table_envelope(adj: &str) -> String {
             }
             continue;
         }
+        if c.is_ascii_alphanumeric() || c == '_' {
+            word.push(c);
+            continue;
+        }
+        flush(&mut word, &mut toks, line, depth);
         match c {
-            '"' => in_string = true,
+            '%' => {
+                in_comment = true;
+                cur.text.pop();
+            }
+            '"' => {
+                in_string = true;
+                toks.push((Tok::Other, line, depth));
+            }
             '{' => {
-                if awaiting_table_brace {
-                    awaiting_table_brace = false;
-                    table_open_depth = Some(depth);
-                }
+                toks.push((Tok::Open, line, depth));
                 depth += 1;
             }
             '}' => {
                 depth -= 1;
                 assert!(depth >= 0, "unbalanced `}}` in .adj text");
-                if table_open_depth == Some(depth) {
-                    // The table block just closed. Later blocks are not in it.
-                    table_open_depth = None;
-                    // Remember a table was seen even though we left it.
-                }
+                toks.push((Tok::Close, line, depth + 1));
             }
-            _ => {}
+            c if c.is_whitespace() => {}
+            _ => toks.push((Tok::Other, line, depth)),
         }
     }
     assert!(!in_string, "unterminated string in .adj text");
     assert_eq!(depth, 0, "unbalanced `{{` in .adj text");
-    assert!(
-        tables == 1,
-        "expected exactly one `table` block in the .adj file, found {tables}"
-    );
-
-    // Envelope = lines that START at depth (table body) with an envelope word,
-    // plus the continuation lines of a string they opened.
-    let mut out: Vec<String> = Vec::new();
-    let mut keeping = false;
-    for l in &lines {
-        if l.starts_in_string {
-            if keeping {
-                out.push(l.text.trim_end().to_string());
-            }
-            continue;
-        }
-        let first = l.text.split_whitespace().next().unwrap_or("");
-        keeping = l.in_table_at_start
-            && l.depth_at_start == 1
-            && matches!(first, "source" | "locator" | "trust");
-        if keeping {
-            out.push(l.text.trim_end().to_string());
-        }
-    }
-    assert!(
-        !out.is_empty(),
-        "the `table` block has no envelope (`source`/`locator`/`trust` at table level)"
-    );
-    out.join("\n")
-}
-
-/// `adj` with every `%` comment removed and string contents left intact.
-///
-/// A comment runs from `%` to the end of the line, unless the `%` is inside a
-/// string. Comment-only lines become empty lines, so line structure survives.
-fn strip_comments(adj: &str) -> String {
-    let mut out = String::with_capacity(adj.len());
-    let mut in_string = false;
-    let mut escaped = false;
-    let mut in_comment = false;
-    for c in adj.chars() {
-        if c == '\n' {
-            in_comment = false;
-            escaped = false;
-            out.push('\n');
-            continue;
-        }
-        if in_comment {
-            continue;
-        }
-        if in_string {
-            if escaped {
-                escaped = false;
-            } else if c == '\\' {
-                escaped = true;
-            } else if c == '"' {
-                in_string = false;
-            }
-            out.push(c);
-            continue;
-        }
-        match c {
-            '"' => {
-                in_string = true;
-                out.push(c);
-            }
-            '%' => in_comment = true,
-            _ => out.push(c),
-        }
-    }
-    // Blank lines left by comment-only lines carry trailing spaces we trim
-    // later; trailing spaces before a comment are handled by `trim_end`.
-    out
+    (lines, toks)
 }
 
 #[cfg(test)]
@@ -281,10 +308,41 @@ table t {
     }
 
     #[test]
+    #[should_panic(expected = "no envelope")]
     fn commented_envelope_is_not_an_envelope() {
         let adj = "table t {\n    columns a\n    % source \"E\"\n    % locator \"L\"\n    % trust consensus\n}\n";
-        let r = std::panic::catch_unwind(|| table_envelope(adj));
-        assert!(r.is_err());
+        table_envelope(adj);
+    }
+
+    #[test]
+    #[should_panic(expected = "exactly one `table` block")]
+    fn the_word_table_in_another_statement_is_not_a_declaration() {
+        // `prior 0.1 for table` then an unrelated block with depth-1 fields.
+        let adj = "prior 0.1 for table\nstatemachine m {\n    source \"E\"\n    locator \"L\"\n    trust consensus\n}\n";
+        table_envelope(adj);
+    }
+
+    #[test]
+    fn the_word_table_in_another_statement_does_not_hide_the_real_table() {
+        let adj = format!("{GOOD}prior 0.1 for table\n");
+        assert!(table_envelope(&adj).contains("https://env"));
+    }
+
+    #[test]
+    #[should_panic(expected = "2 `source` lines")]
+    fn a_repeated_envelope_field_panics() {
+        let adj = "table t {\n    columns a\n    source \"E\"\n    locator \"L\"\n    trust consensus\n    source \"LATER\"\n}\n";
+        table_envelope(adj);
+    }
+
+    #[test]
+    #[should_panic(expected = "exactly one `table` block")]
+    fn a_table_shaped_block_nested_in_another_block_is_counted() {
+        // The grammar cannot nest tables; a decoy hidden in a block must still
+        // trip the check rather than go unseen.
+        let adj =
+            format!("{GOOD}statemachine m {{\n    table d {{\n        source \"s\"\n    }}\n}}\n");
+        table_envelope(&adj);
     }
 
     #[test]
