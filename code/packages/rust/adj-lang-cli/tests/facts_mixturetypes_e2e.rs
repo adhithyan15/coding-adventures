@@ -28,6 +28,8 @@
 //! shipping it would cite a sentence the source does not contain.
 //! `the_envelope_keeps_the_pages_own_nbsp` pins both directions.
 
+mod common;
+
 #[path = "common/scratch.rs"]
 mod scratch;
 use scratch::scratch;
@@ -370,7 +372,7 @@ fn the_table_shape_matches_the_measured_rows() {
     // envelope's. Keyword-anchored, so a `cites` at any indent fails it, and no
     // false positive on the word appearing in header prose.
     assert!(
-        !body.lines().any(|l| l.trim_start().starts_with("cites")),
+        !common::has_code_word(&body, "cites"),
         "no corroboration at any indent: {body}"
     );
     // Indent-independent: the envelope has a `locator` and a `trust` of its

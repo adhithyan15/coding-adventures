@@ -9,6 +9,8 @@
 //! answers too. The stratus sentence has a NON-BREAKING SPACE (U+00A0) after
 //! "precipitation-free", which the table shipped as an ordinary space.
 
+mod common;
+
 #[path = "common/scratch.rs"]
 mod scratch;
 use scratch::scratch;
@@ -139,7 +141,7 @@ fn the_table_shape_is_one_source_per_row_and_a_framing_envelope() {
         ROWS.len() + 1,
         "the row sources and one envelope, at any indentation"
     );
-    assert!(!body.lines().any(|l| l.trim_start().starts_with("cites ")), "no corroboration anywhere");
+    assert!(!common::has_code_word(&body, "cites"), "no corroboration anywhere");
     assert!(
         !body.lines().any(|l| l.starts_with("        locator ") || l.starts_with("        trust ")),
         "no row restates the envelope's locator or trust (ADJ-TABLES section 4)"

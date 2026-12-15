@@ -30,6 +30,8 @@
 //! (`blood-cell-types`) did not, so this is not a property of every conversion
 //! in the batch.
 
+mod common;
+
 #[path = "common/scratch.rs"]
 mod scratch;
 use scratch::scratch;
@@ -273,7 +275,7 @@ fn the_table_shape_matches_the_measured_rows() {
     // gone stale (#15378). The predicate is stated here WITH the number so the
     // next copy can be re-measured instead of inherited.
     assert!(
-        !body.lines().any(|l| l.trim_start().starts_with("cites")),
+        !common::has_code_word(&body, "cites"),
         "this table ships no corroboration at any indent: {body}"
     );
     assert_eq!(

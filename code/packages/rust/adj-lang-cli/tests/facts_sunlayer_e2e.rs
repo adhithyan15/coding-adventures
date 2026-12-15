@@ -18,6 +18,8 @@
 //!
 //! The envelope is plain ASCII and names NEITHER layer.
 
+mod common;
+
 #[path = "common/scratch.rs"]
 mod scratch;
 use scratch::scratch;
@@ -355,7 +357,7 @@ fn the_table_shape_matches_the_measured_rows() {
     // zero for it too. One history was real and one was not, and the needle
     // that cannot tell them apart reports the same zero for both.
     assert!(
-        !body.lines().any(|l| l.trim_start().starts_with("cites")),
+        !common::has_code_word(&body, "cites"),
         "this table ships no corroboration at any indent: {body}"
     );
     assert_eq!(

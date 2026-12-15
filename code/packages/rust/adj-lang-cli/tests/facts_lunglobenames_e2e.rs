@@ -12,6 +12,8 @@
 //! right-lung sentence, which made it the primary source of the two LEFT-lung
 //! answers although it names no left lobe.
 
+mod common;
+
 #[path = "common/scratch.rs"]
 mod scratch;
 use scratch::scratch;
@@ -151,7 +153,7 @@ fn the_table_shape_is_five_row_sources_one_framing_envelope() {
         !body.lines().any(|l| l.starts_with("        locator ") || l.starts_with("        trust ")),
         "no row restates the envelope's locator or trust (ADJ-TABLES §4)"
     );
-    assert!(!body.lines().any(|l| l.trim_start().starts_with("cites ")), "no corroboration anywhere");
+    assert!(!common::has_code_word(&body, "cites"), "no corroboration anywhere");
     // The envelope names no lobe -- checked against keys READ FROM THE TABLE.
     let folded = ENVELOPE.to_lowercase();
     let mut keys = 0;

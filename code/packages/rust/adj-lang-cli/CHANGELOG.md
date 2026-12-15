@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+- Test fix (#15430): the facts e2e "no `cites`" arms matched only a line that
+  began with `cites`, so a corroboration appended to an existing row line passed.
+  Eighteen such arms now call `common::has_code_word(&body, "cites")`, which
+  scans ADJ tokens outside comments and strings. Each of those files gains
+  `mod common;`. The compound apostrophe check in `facts_idiommeaning_e2e.rs` is
+  unchanged, since `has_code_word` cannot see inside strings.
+
 - `--explain` renders a premise's `cites` corroborations (#13898). A table has
   one primary `source` envelope, so a row grounded by another sentence carries
   it as a corroboration; the JSON listed these but the human view dropped

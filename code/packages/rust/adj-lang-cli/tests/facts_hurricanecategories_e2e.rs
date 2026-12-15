@@ -16,6 +16,8 @@
 //! negative arm may assert that another row's SPAN is absent, never that the
 //! descriptor atom is.
 
+mod common;
+
 #[path = "common/scratch.rs"]
 mod scratch;
 use scratch::scratch;
@@ -217,7 +219,7 @@ fn the_table_shape_matches_the_measured_rows() {
     // Keyword-anchored, not indent-scoped: a row-level `cites` at eight spaces
     // must fail this too, without false-positiving on prose in a comment.
     assert!(
-        !body.lines().any(|l| l.trim_start().starts_with("cites")),
+        !common::has_code_word(&body, "cites"),
         "no corroboration at any indent"
     );
     // Indent-independent, like the `cites` arm above -- but `cites` can assert

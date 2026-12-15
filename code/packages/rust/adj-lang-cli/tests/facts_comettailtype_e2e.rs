@@ -21,6 +21,8 @@
 //! a whole span without the shared-word hazard `comet-part.adj` has, where all
 //! three spans contain "nucleus".
 
+mod common;
+
 #[path = "common/scratch.rs"]
 mod scratch;
 use scratch::scratch;
@@ -240,7 +242,7 @@ fn the_table_shape_matches_the_measured_rows() {
     // its own sentence was a mere corroboration. Keyword-anchored, so a `cites`
     // at any indent fails it.
     assert!(
-        !body.lines().any(|l| l.trim_start().starts_with("cites")),
+        !common::has_code_word(&body, "cites"),
         "no corroboration at any indent: {body}"
     );
     // Indent-independent: the envelope has a `locator` and a `trust` of its

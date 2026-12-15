@@ -15,6 +15,8 @@
 //! conversion only RELOCATED them: all six were already on the envelope's own
 //! locator, so no row restates a locator or a trust tier.
 
+mod common;
+
 #[path = "common/scratch.rs"]
 mod scratch;
 use scratch::scratch;
@@ -164,7 +166,7 @@ fn the_table_shape_matches_the_measured_rows() {
     // spaces must fail this too, but a `% ... cites ...` comment inside the
     // table body must not, and `cites"..."` with no space must not slip past.
     assert!(
-        !body.lines().any(|l| l.trim_start().starts_with("cites")),
+        !common::has_code_word(&body, "cites"),
         "no corroboration at any indent -- the six spans now live in their rows"
     );
     assert!(
