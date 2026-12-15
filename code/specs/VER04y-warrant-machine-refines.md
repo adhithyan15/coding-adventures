@@ -1,6 +1,9 @@
 # VER04y — Warrant `machine` and `refines` (transition-system profile, W2)
 
 **Status:** specification only (slice 1 of #20811). No implementation exists.
+**Revision.** 2026-12-15: design review applied (owner decisions Q1 to Q8 in
+section 1, the generalised `hw-proof` driver in 7.2, the W0820 and W0821 split,
+canonical leaf paths, the amendments of section 16).
 It is the normative text for GitHub issue #20811, "Warrant: transition-system
 profile and refinement claims", the second of the three Warrant features that
 ING00 section 5 says the Ingot chip family needs (`Bits<N>` is the first,
@@ -65,13 +68,15 @@ reader (that is #20812), not a way to run anything outside the Rust lane.
 ## 1. Decisions of record
 
 Each is a choice this document makes, with the reason, so that a reviewer can
-overturn one without rereading the rest.
+overturn one without rereading the rest. Items 13 to 20 are the **owner
+decisions of 2026-12-15** that closed the open questions of the first draft;
+they replace those questions.
 
-1. **A second profile, `profile machine`, a strict superset of `profile
-   hardware`.** The header is `warrant ingot4_isa v1 profile machine`. Every
-   hardware construct (VER04w) is admitted; `machine` and `refines` are admitted
-   only here. Reason: a hardware document with no `machine` keeps its exact
-   VER04w meaning and corpus; the new surface cannot leak into it.
+1. **A second profile, `profile machine`, that adds exactly two declarations:
+   `machine` and `refines`.** The header is `warrant ingot4_isa v1 profile
+   machine`. It admits everything `profile hardware` admits (VER04w) and
+   nothing else new. A hardware document with no `machine` keeps its exact
+   VER04w meaning and corpus.
 2. **`machine` and `refines` are contextual, not new tokens.** The parser
    already hand-recognises declaration heads by their word (`record` is
    `Some(LayoutTokenKind::Word("record"))`, `parser.rs:1504`). The shared
@@ -89,13 +94,13 @@ overturn one without rereading the rest.
    the core drives**, because without them a refinement is "correct given
    supplied inputs" and nothing more. They are rows of the claim; for
    `steps 1` with no `out` they all have defaults, so the five-argument form is
-   the whole claim in the simple case (section 5.2).
+   the whole claim in the simple case (section 5.1).
 5. **Outputs are Moore.** `out(s)` reads the state only, never the input of the
    same clock. This makes VER18's rule "an address observation may not read
    that clock's data input" true by construction, with no cone check. Outputs
    that must read the same clock's input (the Ingot-4 `dbg` peek) are not
    expressible and are outside the claim, exactly as `ignore_output` leaves them
-   in `cpu_spec.rs`.
+   in `cpu_spec.rs`. Mealy outputs are deferred to #20812 (decision 18).
 6. **`abs` is wiring.** Projections, `extract`, `concat`, `bit`, record and
    tuple construction. No arithmetic, no `if`, no constant (VER18 5.6:
    "no inversion, no arithmetic"). A specification written the same way as the
@@ -107,17 +112,46 @@ overturn one without rereading the rest.
    clock is free. VER18 5.6 spends a page showing that any assumption over an
    input can silently remove memory contents; v1 removes the temptation. A
    later need is a new row with its own cone rules, not an edit here.
-9. **One discharge path: bit-blast, then `hw-proof`.** A `refines` claim is
-   lowered through `warrant-bitblast` into the `hw-proof` transition-system
-   engine (section 7). The evaluator is the second witness, never the first.
-10. **Records and tuples of `Bits<N>` live here.** VER04w slice 6 is slice 4 of
-    this document (section 13). VER04w on `main` still lists slice 6 under
-    #20810 (`VER04w:1297`); the move is recorded in PR #21591's text, and this
-    document therefore does not edit VER04w (section 15, item 7).
+9. **One discharge path: bit-blast, then a generalised `hw-proof` refine
+   driver.** The driver is netlist-bound today, so it is generalised first
+   (section 7.2, slice 6a). The evaluator is the second witness, never the
+   first.
+10. **Records and tuples of `Bits<N>` are VER04w slice 6, specified here and
+    admitted in `profile hardware`** (and so in `profile machine`), together
+    with `set`. VER04w on `main` still lists slice 6 under #20810
+    (`VER04w:1297`); the move is recorded in PR #21591's text, and this
+    document therefore does not edit VER04w (amendments: section 16).
 11. **The Ingot-4 machine is written at `W = 12` only** (VER04w 15.3). A
     narrower PC is another document, not a parameter.
-12. **No new code beyond the reserved block.** Exactly `W0814` to `W0819`
-    (VER04w 4.4 reserved them for #20811) are used; section 8.
+12. **`W0814` to `W0821`.** `W0814` to `W0819` are the block VER04w 4.4
+    reserved; this document also takes `W0820` and `W0821`, which extends that
+    block (section 8, amendment in section 16).
+13. **Published `refines`** (owner Q1). VER29 gains a second lookup at
+    `code/specs/hardware/<package>.warrant`, keyed on `refines <claim>:`; it is
+    an error if both locations define the package; the reader is existence-only
+    so `vos-link` need not accept the profile. The contract id
+    `contract.ingot4-isa.step` stays **open** until #20812 binds the netlist
+    (section 12.1).
+14. **Generalise, do not fake** (owner Q3). The `hw-proof` refine driver is
+    generalised over a transition-system input in its own slice (6a), with every
+    committed Ingot-4 receipt byte-identical; slice 6b is the `warrant-machine`
+    glue. There is no second Bad-builder and no fake netlist.
+15. **Diagnostics split** (owner Q4). `W0819` is inconclusive only (budget,
+    solver `Unknown`); `W0820` is a vacuous or controls-dead claim; `W0821` is
+    a tool fault.
+16. **No arrays, per-field mux style** (owner Q5). A fixed-size array or
+    `select` is deferred. Models are written one per next-state field, in the
+    style of `ingot4-isa/src/step.rs:17-27`, so the lowering depth stays under
+    64 (section 9, slice 7 acceptance).
+17. **Mealy outputs are deferred to #20812** (owner Q6). The label says the
+    outputs are the implementation's own declared `out` and that `dbg` is
+    uncovered.
+18. **One follow-up PR** after #21591 merges carries the VER04w pointer and the
+    real amendments of section 16 (owner Q7).
+19. **`bounded(N)` is not specified** (owner Q8); the `bmc` row stays reserved.
+20. **Nothing here makes a contract id `checked`.** With a Warrant impl the
+    claim is a statement about two Warrant machines and nothing about a
+    netlist (section 7.5).
 
 ## 2. The profile header and the lane gate
 
@@ -131,9 +165,9 @@ now `algorithm`, `hardware`, `machine`.
 
 | Situation | Code |
 |---|---|
-| `machine` or `refines` declaration, or `set<..>`, in a document whose profile is not `machine` | **W0814** "construct needs `profile machine`" |
-| a model, binding, constructor, record or type named `machine`, `refines` in a `profile machine` document (the VER04w 3.6 reserved-name rule) | **W0814** "name reserved by the machine profile" |
-| a model, binding or type named `set` in a hardware or machine document | **W0810** (VER04w 3.6; `set` joins the five reserved names) |
+| `machine` or `refines` declaration in a document whose profile is not `machine` | **W0814** "construct needs `profile machine`" |
+| a model, binding, constructor, record or type named `machine` or `refines` in a `profile machine` document (the VER04w 3.6 reserved-name rule) | **W0814** "name reserved by the machine profile" |
+| a model, binding or type named `set` in a hardware or machine document | **W0810** (VER04w 3.6; `set` joins the five reserved names; it belongs to `profile hardware`, not to `machine`) |
 | any `profile machine` document in a lane that is not the Rust hardware lane | **W0809** (below) |
 | `profile machine` with a `version` other than `v1` | **W0801** (the existing "profile on a v0 document") |
 
@@ -146,27 +180,31 @@ W0809 unsupported in this lane: this document uses the `machine` profile, which 
 ```
 
 The Rust ordinary entries (`parse_document`, `check_warrant`, `Evaluator::new`,
-the L0, evidence and corpus generators, `warrant-corpus-gen`, `realizes`
-binding) refuse; only the `_hardware` entries of VER04w section 9 accept it, and
-they gain a `machine` flag rather than a second set of entries. The TypeScript
-lanes and the Python oracle refuse the header (`UnsupportedProfile` /
-"the only profile is `algorithm`"); making that text say "unsupported in this
-lane" is the follow-up **#21391**, which already covers `hardware` and now
-covers `machine` too. **The gate lands in the same PR as the parser change**
-(VER04w 9.3, ordering rule): slice 2 of section 13 carries both.
+the L0, evidence and corpus generators, `warrant-corpus-gen`) refuse. **The
+`_hardware` entries accept `Profile::Hardware` and `Profile::Machine` by reading
+`file.profile`; no parameter is added.** `machine` and `refines` are new
+`Declaration` variants, not `WarrantFile` fields, so the v0 pins do not move
+(`v0_compat.rs:216` hashes `file.declarations`, and a v0 or algorithm document
+has none of the new variants). The `realizes` binding keeps its own refusal,
+W0806, for a model module that is not algorithm profile (VER04w 9.3); it is not
+W0809. The TypeScript lanes and the Python oracle refuse the header
+(`UnsupportedProfile` / "the only profile is `algorithm`"); making that text say
+"unsupported in this lane" is the follow-up **#21391**, which already covers
+`hardware` and now covers `machine` too. **The gate lands in the same PR as the
+parser change** (VER04w 9.3, ordering rule): slice 2 of section 13 carries both.
 
 A `profile machine` document is never a corpus source, a binding or a harness:
 the W0810 list of VER04w 4.3 (`op`, `inout`, `fresh`, `vectors`, `ensures`,
 `driver`, `input`, `bound`, `labels`, `F32`, `F64`) applies unchanged.
 
-## 3. Records and tuples of `Bits<N>` ("W1 slice 6")
+## 3. Records and tuples of `Bits<N>` (VER04w slice 6, in `profile hardware`)
 
 ### 3.1 What exists and what this adds
 
 WX-A (VER04j section 4) already gives the Rust lane records, tuples, projection,
 structural equality and `EvalValue::{Tuple, Con}` (`codegen.rs:334-343`). VER04w
 4.3 admits `record` declarations in a hardware document. What does **not** exist
-is any rule that says an aggregate of `Bits` is a legal *hardware value*: the
+is any rule that says an aggregate of `Bits` is a legal *hardware value* in `profile hardware` (and therefore in `profile machine`, which admits it): the
 checker has no profile rule for it, the bit-blaster refuses it (VER04w 8.4: only
 `Bool` and `Bits<N>` are blastable), and there is no update form. This section
 supplies those, and nothing else; the WX-A semantics are not restated.
@@ -181,9 +219,12 @@ A type is a **flat-able type** (`FT`) when:
         | (FT, ..., FT)                         2 <= arity <= 8 (VER04j 4.2)
 ```
 
-with **nesting depth at most 4** (a record of records of records of records of
-`Bits`), and the relation "type mentions type" acyclic (W0203, already). A
-model **parameter or result** of FT type is blastable (VER04w 8.4 widened). A
+with **nesting depth at most 4**, and the relation "type mentions type" acyclic
+(W0203, already). **Depth** is defined once: `Bool` and `Bits<N>` have depth 0;
+a record or tuple has depth `1 + max` of its field depths. So `record A(x:
+Bits<4>)` is depth 1 and a record of records of records of records of `Bits` is
+depth 4; depth 5 is W0817. A model **parameter or result** of FT type is
+blastable in `profile hardware` (VER04w 8.4 widened). A
 type of any other shape (`List`, `Option`, `Result`, a variant, `Nat`, `Bytes`)
 in a position a machine uses (state, input, output, and every parameter and
 result of `init`, `step`, `inv`, `out`, `abs`, `boundary`, `ext`, `done`,
@@ -204,9 +245,12 @@ Accepted and refused:
 ```
 
 The total number of **leaf bits** of a state, an input or an output type is
-bounded by section 9. Counting leaf bits is a single bounded walk with the depth
-limit above; it is done **before** any layout is built (an amplification bound,
-as VER04w 12 says for widths).
+bounded by section 9. Types form a shared DAG, so a record of 32 fields each of
+a record of 32 fields (four levels) names `32^4` leaves without being large in
+source. The count is therefore a **memoised per-type sum**, computed once per
+named type in dependency order, **with early exit** as soon as the running sum
+passes the limit, in `u64` with saturating addition. It is done **before** any
+layout is built (an amplification bound, as VER04w 12 says for widths).
 
 ### 3.3 Construction and access
 
@@ -260,8 +304,10 @@ literal, never an expression (W0811, as every static argument). Updates nest:
    set<cy>(set<acc>(s, a), c)           two fields changed, the rest as in s
 ```
 
-`set` costs **no gates**: it is wiring (section 3.6). It is reserved
-(W0810) in every hardware and machine document, like `extract`.
+`set` costs **no gates**: it is wiring (section 3.6). It is a `profile hardware`
+built-in, reserved by W0810 there (and so in a machine document), like `extract`.
+`set<acc>(s, bits<5>(1))` is **W0301** (the argument has the wrong type for the
+field); W0811 is only for a static argument that is not a name or literal.
 
 ### 3.6 Flattening: how an aggregate becomes bits
 
@@ -283,12 +329,20 @@ flat vector is LSB-first within the leaf and leaf-after-leaf in order. A nested
 record is its leaves in place; a tuple is its components in order. The flat
 width is the sum of leaf widths and is at most the leaf-bit limit of section 9.
 
-**Names.** `hw_proof::Machine::fields()` wants a name and a width per field
-(`refine.rs:164-194`), and a blasted port is looked up by name (VER04w 8.2).
-A leaf is named by its **path joined with `_`**: `s.acc` is `s_acc`, `s.lo.cy`
-is `s_lo_cy`, a tuple component `t.0` is `t_0`. Two leaves whose joined names
-collide (`a_b` as a field and `a.b` as a path) are **W0817**, checked at the
-declaration, never at the miter. Names are identifiers; a joined name over 256
+**Names.** Every leaf has one **canonical leaf path**: type-rooted and
+dot-joined, the field names and tuple indices from the root of the value, with
+no parameter prefix. In `IsaState`, `pc`, `acc`, `cy`; in a nested `Pair`,
+`lo.cy`; in a tuple of tuples, `0.1`. The canonical path is what `control`
+rows name, what the layout digest hashes and what receipts print. A **port** of
+a blasted model is `<param>.<path>` (`s.pc`, `e.b1`), in declaration order, LSB
+first, so a port is found by name as VER04w 8.2 requires. Canonical paths are
+unique by construction (a record's field names are unique, VER04j 4.2), so this
+document has **no collision rule**: nothing is joined with `_`.
+`hw_proof::Machine::fields()` wants an identifier and a width per field
+(`refine.rs:164-194`). That mapping is the **adapter's** concern (slice 6b): the
+adapter forms `f<index>_<path with every dot replaced by underscore>`, whose
+index makes the identifier unique whatever the path, and keeps the table from
+identifier back to canonical path for diagnostics. A path or identifier over 256
 bytes is W0817.
 
 **Lowering (`warrant-bitblast`).** The value type of the lowering becomes
@@ -312,12 +366,12 @@ wiring and adds **no AND gate** (the budget of VER04w 8.4 still counts the node)
 
 `match` is refused in v1 because exhaustiveness over aggregates is outside the
 bit-blastable fragment of VER04w 8.4 (projection does the same work). A
-parameter of aggregate type becomes one input **port per leaf**, named by its
-path (`s_acc`), in declaration order, LSB first, so port lookup by name still
-works. `Blasted.inputs` and `.outputs` are the ports in that order.
+parameter of aggregate type becomes one input **port per leaf**, named
+`<param>.<path>` (`s.acc`), in declaration order, LSB first, so port lookup by
+name still works. `Blasted.inputs` and `.outputs` are the ports in that order.
 
 The flatten layout is part of the evidence: the digest of the sorted
-`(leaf name, width, offset)` list is in every refine row's `iface` line, so a
+`(canonical path, width, offset)` list is in every refine row's `iface` line, so a
 reordered field changes the row (the VER18 5.5 conjunct-digest pattern).
 
 ### 3.7 The evaluator side
@@ -359,8 +413,9 @@ block). The block uses the same layout rules as `claim` (`INDENT`/`DEDENT`).
 * **`init`** is a **predicate**, not a value: the set of initial states
   (`hw_proof::Machine::init(a) -> 1-bit`, `refine.rs:202`). A single initial
   state is `init(s) = (s == reset_state())`; a set (a "don't care" about some
-  bits) is a looser predicate. This is what lets the second form of VER18's reset
-  claim be stated (section 6.3).
+  bits) is a looser predicate. It is what the `init` obligation of section 6.1
+  quantifies over; it is not VER18's second-form reset claim, which also
+  involves a reset pin (7.1).
 * **`step`** is total and pure: for **every** state and input of the declared
   types, not only reachable ones. That is the whole point of an inductive
   invariant (VER18 5.5): the step is defined everywhere, and `inv` carves out
@@ -426,18 +481,18 @@ transition.
 
 ```text
 refines_decl = "refines" NAME COLON NEWLINE INDENT refines_row { refines_row } DEDENT ;
-refines_row  = ROWWORD [ INT ] NAME { NAME } NEWLINE ;      -- ROWWORD is one of the words below
+refines_row  = ROWWORD ( INT | [ INT ] NAME { NAME } ) NEWLINE ;   -- ROWWORD is one of the words below; ONE row per line
 ```
 
 | Row | Form | Required | Meaning |
 |---|---|---|---|
-| `impl` | `impl M` | yes | the implementation machine `M` (a `machine`; `netlist` is reserved, section 12.2) |
+| `impl` | `impl M` | yes | the implementation machine `M` (a `machine`; the single word `netlist` in `M`'s place is reserved, section 12.2; there is no string token) |
 | `spec` | `spec M` | yes | the specification machine |
 | `abs` | `abs f` | yes | model `(s: ImplState) -> SpecState`, **wiring only** (5.3) |
 | `steps` | `steps K` | yes | integer literal `K`, `1 <= K <= max_refine_steps` (section 9) |
 | `inv` | `inv f` | no | model `(s: ImplState) -> Bool`; default: impl's own `inv`; else `true` |
 | `boundary` | `boundary f` | no | model `(s: ImplState) -> Bool`; default `true` |
-| `control` | `control p1 p2 ...` | no | impl state **leaf names** that `abs` does not read (5.3) |
+| `control` | `control p1 p2 ...` | no | canonical **leaf paths** of the impl state that `abs` does not read (5.3) |
 | `ext` | `ext k f` | `K > 1` | model `(i_1, .., i_k: ImplInput) -> SpecInput`, for each `k` in `1..K` |
 | `done` | `done k f` | `K > 1` | model `(a: SpecState, i_1, .., i_k) -> Bool`, for each `k` in `1..K` |
 | `obs` | `obs k f` | if impl has `out` | model `(a: SpecState, i_1, .., i_{k-1}) -> ImplOut`, for each `k` in `1..K` |
@@ -450,7 +505,8 @@ whole claim:
    done 1  = true      ext 1 = identity (ImplInput and SpecInput must then be one type)
 ```
 
-A claim name publishes as a contract by the rule of VER29 (section 12.1).
+Rows are written **one per line**, never several on one line. A claim name is
+publishable by the rule of section 12.1 (and the id stays open until #20812).
 
 ### 5.2 Why the arities are the type system's work
 
@@ -485,7 +541,13 @@ a leaf bit of the impl state or a refusal. Then:
    (mapped) or its leaf is named in `control`. A bit that is neither is **W0816**
    ("state bit accounted for by nothing"); a `control` leaf that `abs` also reads
    is **W0816**.
-3. v1 has **no don't-care set** (VER18's `D`): `control` leaves are free
+3. **Leaf granularity.** `control` and the completeness rule are per **leaf**:
+   if `abs` reads some bits of a leaf and not others, the leaf is partly mapped
+   and is **W0816** ("split the leaf": declare two fields).
+4. **A bit index beyond the width.** `bit(w, i)` with `i >= N` is the constant
+   `false` in the language (VER04w 3.5). That is a literal in disguise, so inside
+   `abs` it is **W0816**, with a fixture.
+5. v1 has **no don't-care set** (VER18's `D`): `control` leaves are free
    microarchitecture (a fetch phase, an instruction latch), and what justifies
    them is the refine row itself, as `cpu_spec.rs` documents for `IR`.
 
@@ -493,7 +555,7 @@ a leaf bit of the impl state or a refusal. Then:
    impl state bits                     abs wiring               spec state bits
    +---------------------+     +-------------------------+     +----------------+
    | pc  acc  cy  regs.. | --> | each spec bit <- ONE    | --> | pc acc cy ...  |
-   | e0 e1 e2 ptr halted |     | impl bit; stack rotated |     +----------------+
+   | e0 e1 e2 sp  halted |     | impl bit; stack rotated |     +----------------+
    | phase ir            | -x  | phase, ir: `control`    |
    +---------------------+     +-------------------------+
 ```
@@ -504,10 +566,11 @@ a leaf bit of the impl state or a refusal. Then:
 |---|---|
 | a required row missing or repeated; `ext`/`done`/`obs` index outside `1..K` or repeated; a required `ext`/`done` missing when `K > 1`; `obs k` missing for some `k` when the impl has `out`; `obs` present when it has none | **W0816** |
 | `impl` or `spec` not a machine; `abs`, `inv`, `boundary`, `ext`, `done`, `obs` with a wrong signature (the arities of 5.2, the types of 5.1) | **W0816** (type mismatch inside an argument stays W0301) |
-| `abs` not a wire expression; coverage or completeness failure (5.3) | **W0816** |
+| `abs` not a wire expression; coverage, completeness, partial-leaf or out-of-range `bit` failure (5.3) | **W0816** |
+| `impl` and `spec` name the same machine | **W0816** |
 | `steps` not an integer literal, `0`, or above the ceiling | **W0816** (W0811 is for widths only) |
 | `impl` is `netlist ...` (reserved) | **W0816** "impl kind not available" until #20812 |
-| `inv` given and `Inv` or the spec's `inv` mentions a different state type | **W0816** |
+| the `inv` or `boundary` row's model takes a parameter that is not the impl state type | **W0816** |
 | the impl or spec machine's `init` is not satisfiable by any state of its type | not decided here; it surfaces as a vacuity failure (7.4) |
 
 ## 6. What a `refines` claim says
@@ -527,11 +590,14 @@ Notation: `I` the impl machine, `A` the spec machine; `s` an impl state; `i_1, i
 
 Together they say `Inv` holds in every state reachable from an initial state of
 `I`. `Inv` is **not** restricted by `B`: it is an all-clocks invariant, so it
-covers mid-instruction states. If the claim has no invariant (`true`) both are
-trivially checked and the report says "no invariant: refinement stated over ALL
-states" (VER18 12.4.2, "Inv is decorative here").
+covers mid-instruction states. If the claim has no invariant (the default is
+`true`), `inv/base` and `inv/step` are **not emitted**: a row whose property is
+constant true has no control that can fire (7.4), so emitting it would be dead
+evidence. The `refine` row's `iface` line then records `inv=none` and the report
+says "no invariant: refinement stated over ALL states" (VER18 12.4.2, "Inv is
+decorative here").
 
-**(2) Initial states map (the second form of VER18 5.3, as a predicate).**
+**(2) Initial states map (the Warrant analogue of VER18 5.3's second form, as a predicate; there is no reset pin).**
 
 ```text
    init :  for all s with I.init(s):   B(s)  and  A.init( abs(s) )  and  A.inv( abs(s) )
@@ -551,7 +617,8 @@ models it.
    a       =  abs(s)       e_k = X_k(i_1, .., i_k)      (X is the `ext k` model)
 ```
 
-then for all `s, i_1, .., i_K` with `B(s)` and `Inv(s)`:
+then for all `s, i_1, .., i_K` with `B(s)` and `Inv(s)` as the **only premises**,
+all of (a) to (e) are **conclusions**; none is ever assumed:
 
 ```text
    (a)  done_1 or ... or done_K                                    completes within K clocks
@@ -570,8 +637,14 @@ Why each part is there, in one line each: (a) stops a machine that never finishe
 choosing its own `c`; (b) says the instruction ends where the next begins;
 (b') forces mid states to be recognised as mid (a `B` stuck at true makes (b)
 trivial); (c) is the refinement itself; (d) stops "right next state, wrong
-fetches"; (e) stops the spec's step being used where it has no meaning (a spec
-stack pointer of 3).
+fetches"; (e) refuses a claim whose invariant does not imply the spec's own, so
+the spec's step is never relied on where it has no meaning (a spec stack pointer
+of 3). `(e)` is a disjunct of `Bad` like the rest, never a premise.
+
+`refines` reads the spec machine's `init`, `inv` and `step` only. If the spec
+machine declares an `out`, it is **not read** by this claim (the spec's
+observations are the `obs k` rows, written against the impl's outputs); the
+report prints "spec out unused".
 
 ### 6.2 The picture (K = 2)
 
@@ -597,8 +670,9 @@ For `K = 2`, with `done_1`, `done_2 = true` (a two-clock instruction in the spec
 | false | true | 2 | `not B(s_1)`, `out(s_1) = O_2` | `B(s_2)`, square at `s_2` |
 | false | false | none | violates (a): the claim is refuted | n/a |
 
-A clock count the spec never selects (`done_1` false for every state) is a
-**vacuity** failure, not a pass (section 7.4).
+A clock count the spec never selects (`done_1` false for every state, or
+`done_2 and not done_1` unsatisfiable) is a **vacuity** failure, not a pass
+(section 7.4, **W0820**).
 
 ### 6.4 Accepted and refused, with the refutation
 
@@ -654,12 +728,16 @@ The two-clock adder **implementation** of the machine of 4.4: a 4-bit add done a
     steps    2
     boundary not_phase
     control  phase lo c2 hib
-    ext 1 ext1       ext 2 ext2
-    done 1 no_add    done 2 always2
-    obs 1 obs1       obs 2 obs2
+    ext 1 ext1
+    ext 2 ext2
+    done 1 no_add
+    done 2 always2
+    obs 1 obs1
+    obs 2 obs2
 ```
 
-The claim is **accepted** (all four rows `checked`): from every boundary state,
+The claim has no `inv`, so it produces two rows, `init` and `refine`. It is
+**accepted** (both rows `checked`): from every boundary state,
 `add = false` is one clock that holds, and `add = true` is two clocks that land on
 the 5-bit sum. Note `ext2` ignores `i2`: the impl latched `b`'s high half at clock 1,
 so a different `b` at clock 2 cannot matter; if the impl had read `i2.b` instead,
@@ -673,7 +751,9 @@ the claim would be refuted, which is the point.
 | `control` omitted | W0816: `phase`, `lo`, `c2`, `hib` accounted for by nothing |
 | `done 2` missing with `steps 2` | W0816 |
 | `obs 2` takes `(a, i1, i2)` | W0816: wrong arity (it would read the clock-2 input) |
-| `high_t` ignores `s.c2` | **W0818**: counterexample `acc = 3, b = 1, cy = 0` (spec: `acc = 4`; impl: `acc = 0`), replayed through the evaluator |
+| `abs` reads `bit(s.acc, 7)` (index above the width, the constant `false`) | W0816: a literal in disguise |
+| `abs` reads only `extract<1,0>(s.acc)` and the spec field is 4 bits | W0816: the leaf `acc` is partly mapped, split it |
+| `high_t` ignores `s.c2` | **W0818** at `refine` (c): counterexample `acc = 3, b = 1, cy = 0` (spec: `acc = 4`; impl: `acc = 0`), replayed through the evaluator |
 | `boundary` is `true` | **W0818** at (b'): `s_1` has `phase = true` but is claimed boundary |
 | `steps 1`, with `ext 2`, `done 2`, `obs 2` removed and `done 1 no_add` kept | **W0818** at (a): `add = true` has no `done_1` (with those rows left in, W0816: index out of range) |
 | a field of `Acc2State` of type `Option<Bits<2>>` | W0817 |
@@ -692,52 +772,106 @@ evaluator runs is what is blasted.
    warrant-bitblast  lower<B: Backend>   (VER04w 8.2; aggregates, section 3.6)
         |  B = DomainBackend<hw_proof::Symbolic>      (the adapter VER04w 8.2 anticipates)
         v
-   transition AIG:  state bits + input bits  ->  next-state bits + output bits
-        |  hw-proof: unroll K clocks, build Bad for each obligation (6.1),
-        |            CNF, cdcl-sat with proof logging, drat-check under Limits
+   transition system:  state + input edges  ->  next-state + out edges
+        |  hw-proof refine driver (generalised, 7.2): unroll K clocks, build Bad
+        |            for each obligation (6.1), CNF, cdcl-sat with proof logging,
+        |            drat-check under Limits
         v
    evidence rows: <claim>/inv/base  <claim>/inv/step  <claim>/init  <claim>/refine
         |  every SAT model is replayed through the EVALUATOR (second witness)
         v
-   rung: checked  (or a W0818 / W0819 diagnostic; never a pass by default)
+   rung: checked  (or a W0818 .. W0821 diagnostic; never a pass by default)
 ```
 
-Obligation rows (VER18 8.5 naming): `inv/base` and `inv/step` are VER18 5.5
-`invariant` rows; `init` is the second form of VER18 5.3; `refine` is VER18 5.6
-(a) to (e) in one CNF, as `hw-proof` builds it today (`refine_prove.rs`, 5,173
-AND nodes at `W = 8`). The `refine` row **cites** the other three, so a claim whose
-invariant failed cannot print a result for the square.
+Rows (VER18 8.5 naming): `inv/base` and `inv/step` are VER18 5.5 `invariant`
+rows and exist **only if the claim has an invariant** (6.1); `init` is the
+obligation (2) of 6.1 (an analogue of, **not**, VER18 5.3's second-form reset
+claim, which also has a reset pin and the citation of the Rust claim); `refine`
+is VER18 5.6 (a) to (e) in one CNF. The `refine` row **cites** the others
+present, so a claim whose invariant failed cannot print a result for the square.
 
-### 7.2 What is new in `hw-proof` and what is reused
+**The entry point and who calls it.**
 
-`hw-proof`'s `refine` takes its **implementation** from a flat netlist
-(`Refinement::new(machine, source, k)`, a `CutAig`: flops cut to input bits).
-Here the implementation is a Warrant machine. The required new piece is a way to
-build a `CutAig`-shaped value from a **blasted step model**: its inputs are the
-state leaves then the input leaves, its outputs the next-state leaves then the
-`out` leaves. That is a constructor, not a new engine: the unroll, the miter, the
-CNF, the solver, the checker, the controls and the receipts are reused. **This is
-the riskiest assumption in this document** (a spike in slice 6 confirms it; open
-question 3 in section 15). The spec side is the symmetric case: `A.step`, `A.init`,
-`A.inv` and the models `ext`, `done`, `obs` run through `DomainBackend` into
-`hw_proof::Machine`'s methods (`step`, `init`, `ext`, `done`, `obs`), which are
-generic over `BvDomain` exactly for this reason (VER04w 15 row 3).
+```rust
+// crate warrant-machine
+pub fn discharge(file: &WarrantFile<'_>, checked: &CheckedWarrantModule,
+                 claim: &str, limits: &DischargeLimits) -> Result<ClaimReport, Diagnostic>;
+pub struct ClaimReport { pub rows: Vec<Row>, pub rung: Rung, pub label: String,
+                         pub assumptions: Vec<String> }
+```
 
-The glue lives in a **new crate `warrant-machine`** (depends on `warrant-grammar`,
-`warrant-bitblast`, `hw-proof`). `warrant-bitblast` must not depend on `hw-proof`
-(VER04w 8.2) and `hw-proof` has no chip names (its own header), so neither can
-host it.
+`DischargeLimits` wraps `hw_proof::Limits` and the blast limits of section 9.
+The callers are (i) the `warrant-machine` command line (`gen <doc.warrant>` and
+`check <doc.warrant>`), and (ii) a chip program's evidence emitter (slice 7:
+`ingot4-proofs`), exactly as `ingot4-proofs` calls `hw-proof` today.
+
+**Receipts.** A claim's rows are written to `<document stem>.receipt` beside the
+`.warrant` (for example `code/specs/hardware/ingot4-isa.receipt`), in the
+`hw_proof::receipt` row text of VER18 8.2, deterministic byte for byte. The
+**netlist digest** field of a row, which a netlist claim fills with the HNL
+digest, holds `warrant:<sha256 of the document bytes>`; the `iface` line carries
+
+```text
+   impl=<machine> spec=<machine> k=<K> inv=<digest|none> layout=<digest> abs=<digest> shared=<names|none>
+```
+
+where `layout` is the flatten digest of 3.6, `abs` the digest of the wire map
+and `shared` the models called from both machines' `step` (7.5). `gen` writes the
+file; `check` recomputes **everything from the document** (it never trusts a
+row), re-runs `drat-check` on every stored certificate, and compares bytes; any
+difference, a missing row or an extra row is a failure (fail closed).
+
+### 7.2 What is new in `hw-proof`
+
+`hw-proof`'s refine driver is **netlist-bound**, not just netlist-fed. From
+reading `refine_prove.rs` (2,920 lines): `prove_refine` takes a `FlatNetlist`
+(`:2539-2575`) and uses it for the row **identity** (`hnl_flat::write` and the
+identity digest, `:2560-2569`), for the **controls** (netlist mutations through
+`mutate::apply`, `catalogue_in` and `reset_network_candidates`, `:93-96`,
+`:2229-2276`) and for the flat **replay** on a second engine (module doc,
+`:74-80`). It hard-requires an `Rst` predicate (`:309-314`), at least one
+`Boundary` and one `Inv` conjunct (`:317-324`) and a **cited second-form reset
+claim** (`:2553-2559`). Obligation (e) and the `init` row have no counterpart in
+it, and the `CutAig` that `hnl-aig` builds has a `pub(crate)` field
+(`hnl-aig/src/cut.rs:122`), so a Warrant machine cannot simply construct one.
+
+So **slice 6a generalises the driver** over a `TransitionSystem` input:
+
+```text
+   TransitionSystem   state/input/next/out edges  +  an identity digest
+                      +  a control provider (the mutations a row may use)
+                      +  an optional replay engine
+   NetlistSystem      the existing path: wraps the FlatNetlist, byte-identical
+   WarrantSystem      slice 6b: wraps a blasted Warrant machine
+```
+
+with `Rst`, the cited second-form reset and the `Inv`/`Boundary` minimum becoming
+properties of the netlist system, not of the driver, and with obligations (e) and
+`init` added. The change comes with a **VER18 amendment** (section 16) and the
+acceptance that **every committed Ingot-4 receipt stays byte-identical**
+(`ingot4-proofs/receipts/cpu.txt`, `blocks.txt`). There is **no second
+Bad-builder** and **no fake netlist**: the miter, CNF, solver, checker and row
+text are the driver's. Slice 6b is the **`warrant-machine` glue crate** (depends
+on `warrant-grammar`, `warrant-bitblast`, `hw-proof`): `DomainBackend`, the
+`WarrantSystem`, the control provider, `discharge`, the command line. It lives
+apart because `warrant-bitblast` must not depend on `hw-proof` (VER04w 8.2) and
+`hw-proof` has no chip or language names (its own header).
+
+The spec-side models (`A.step`, `A.init`, `A.inv`, `ext`, `done`, `obs`) run
+through `DomainBackend` into `hw_proof::Machine`'s methods, which are generic over
+`BvDomain` exactly for this reason (VER04w 15 row 3).
 
 ### 7.3 Counterexamples are replayed
 
-A SAT model is a state and `K` inputs. It is decoded into `EvalValue::Con` records by the
-flatten layout, **run through the evaluator** (`Evaluator::run_machine`), and the
-failing obligation is re-evaluated there. A SAT model the evaluator does not
-confirm is a **bug in the lowering**, reported as W0819 with the detail
-"lowering disagrees with evaluator", never as a refutation of the user's claim
-(VER18 6.5, "a failing replay is a failure regardless"). A confirmed one is
-**W0818** and prints the decoded state and inputs, field by field, and which
-of (a) to (e) failed.
+A SAT model is a state and `K` inputs. It is decoded into `EvalValue::Con`
+records by the flatten layout, **run through the evaluator**
+(`Evaluator::run_machine`), and the failing obligation is re-evaluated there. A
+SAT model the evaluator does not confirm is a **bug in the lowering**, reported
+as **W0821** with the detail "lowering disagrees with evaluator", never as a
+refutation of the user's claim (VER18 6.5, "a failing replay is a failure
+regardless"). A confirmed one is **W0818** and prints the decoded state and
+inputs, leaf by leaf (canonical paths), and which of `inv/base`, `inv/step`,
+`init`, `refine` (a) to (e) failed.
 
 A counterexample state need not be reachable. When the invariant is weaker than
 the truth, the counterexample is spurious and the report says so ("the failing
@@ -745,30 +879,68 @@ state need not be reachable; strengthen `inv`"), as VER18 12.3 does.
 
 ### 7.4 Vacuity and controls (fail closed)
 
-An UNSAT answer means something only if the premise is satisfiable. Each claim also
+**Order.** Vacuity checks run **before** any refutation is reported: a claim with a
+dead premise must say so, not report a refutation that came from the same defect.
+An UNSAT answer means something only if the premise is satisfiable. Each claim
 checks, each as its own bounded solve (VER18 6.4):
 
 1. `B(s) and Inv(s)` is satisfiable (non-vacuity of the premise);
-2. for every `k` in `1..K`, `done_k` is satisfiable under it (every claimed clock
-   count is reachable by some input); a `k` that is never selected is **W0819**
+2. for every `k` in `1..K`, **`c = k` is satisfiable**, that is `done_k and not
+   done_1 and ... and not done_{k-1}` under `B(s) and Inv(s)` (every claimed clock
+   count is selected by some input). A `k` that is never selected is **W0820**
    ("unreachable clock count");
 3. `I.init` is satisfiable.
 
-**Controls** (VER18 7): every row has at least one **sabotage** that must flip the
-row from UNSAT to SAT and replay. The mutants are the `Sabotaged<B: Backend>`
-wrapper of VER04w 13.3, which already forwards every backend method and mutates
-one: so a control is "blast the same model with one primitive wrong". A row whose
-controls all stay UNSAT proves nothing and is **W0819** ("control did not fire").
-Controls must use the same lowering path as the claim (`tcb.hw-proof.control-faithful`).
+**Controls** (VER18 7), matched to the driver's own per-conjunct controls
+(`refine_prove.rs:57-70`). A **conjunct** is a top-level `and` operand of the
+body of a boundary, invariant or `init` model. Every conjunct of every obligation
+gets a **flipped** control: its violation clauses are replaced by their holding
+counterparts, so the control is SAT exactly where the conjunct holds and is
+reached (its guard `c = k`, `mid_{k-1}` is true); the model must satisfy the
+constraints, flip that conjunct, leave the real obligation holding, and replay.
+The list:
+
+```text
+   (a)                                  one
+   (b) per Boundary conjunct, per Inv conjunct
+   (b')                                 one
+   (c) per leaf of the spec state       (every abs leaf)
+   (d) per leaf of out, per k           (every out leaf)
+   (e)                                  one, if the spec has an inv
+   init: per Boundary conjunct, per A.init conjunct, per A.inv conjunct
+   inv/base, inv/step: per Inv conjunct
+```
+
+A conjunct that **cannot** be reached is **W0820** ("control did not fire:
+unreachable conjunct"; the HW06 of the Rust driver; for example (b') on a machine
+whose every instruction takes one clock says `K` is larger than it needs). These
+controls are, as VER18 14.4 says of the invariant controls, **a self-check that
+the builder reads each conjunct and that its guard is reachable**, not
+independent evidence. **In addition** the sabotage mutants of VER04w 13.3
+(`Sabotaged<B: Backend>`, one primitive wrong per instance) are run through the
+same lowering path; each row needs at least one that flips it from UNSAT to SAT
+and replays, or W0820. VER04w 13.3 declares `Sabotaged` **test-only**, so using
+it inside `discharge` needs an amendment (section 16). Controls use the same
+lowering as the claim (`tcb.hw-proof.control-faithful`).
 
 ### 7.5 The rung and the words
 
-| Result | Rung | Label (exact) |
+Every outcome row lists its code, including for `init` and `refine`:
+
+| Result | Rung | Label (exact) or code |
 |---|---|---|
-| all four rows UNSAT, certificates accepted by `drat-check`, vacuity and controls pass, impl has `out` observed in full | `checked` | `step refinement of a Warrant machine to a Warrant machine including output observations, DRAT certificates checked by drat-check; assumes the encoder, the lowering and the checker` |
-| the same, impl has no `out` | `checked` | `correct given supplied inputs: next state only, no outputs observed; not a basis for gate.isa-equivalence` |
-| `inv/base` or `inv/step` SAT | none | **W0818** |
-| any row `Unknown`, over budget, certificate rejected, control or vacuity failure | none | **W0819** |
+| all present rows UNSAT, certificates accepted by `drat-check`, vacuity and controls pass, impl has `out` observed in full | `checked` | `step refinement of a Warrant machine to a Warrant machine; outputs compared: the implementation machine's own declared out; not a statement about any netlist; not a basis for gate.isa-equivalence; DRAT certificates checked by drat-check; assumes the encoder, the lowering and the checker` |
+| the same, impl has no `out` | `checked` | `correct given supplied inputs: next state only, no outputs observed; not a statement about any netlist; not a basis for gate.isa-equivalence` |
+| `shared` is not `none` (one model is called by both `step`s), appended to either label | unchanged | `; implementation and specification share model text (<names>): the semantics of the shared models rest on the lock-step test (tested), not on this claim` |
+| `inv/base`, `inv/step`, `init` or `refine` SAT and replay-confirmed | none | **W0818** (detail: the row and the failing part) |
+| any row `Unknown`, or over a budget (conflicts, checker work, ANDs, solves) | none | **W0819** |
+| a vacuity failure (7.4 1 to 3) or a control that did not fire | none | **W0820** |
+| certificate rejected, replay disagrees with the evaluator, or the engine absent | none | **W0821** |
+
+The reason for the first label's wording is that with a Warrant impl the `out` is
+**self-declared**: a micro-architecture whose `out` omits `rom_addr` and fetches
+from a wrong address passes every row. The claim is therefore about two Warrant
+machines and nothing else, and the label says so.
 
 No label contains `proved`, `verified`, `shipped`, `certified-correct`,
 `proof of correctness`, `silicon` or `fabricated` (VER18 8.6; the label test
@@ -786,8 +958,13 @@ may *also* be enumerated against the evaluator (VER04w 13); that result is
 | `tcb.bitblast.encoding-correct` | the AIG and Tseitin encoding preserves meaning | existing, open; **here narrowed** by the differential of VER04w 13 |
 | `tcb.hw-proof.control-faithful` | the control uses the real pipeline | existing |
 | `tcb.warrant.lowering-agrees` | the lowering of this document (aggregates, wiring, `DomainBackend`) computes what the evaluator computes | **proposed** (agreement argument of VER04w 8.3, extended to aggregates by the differential of section 14) |
-| `gate.isa-model.warrant-matches-rust` | the Warrant ISA machine equals the Rust `ingot4_isa` model on the lock-step corpus | **proposed**; it replaces `gate.isa-model.rust-not-warrant` for a claim whose spec is a Warrant machine |
+| `gate.isa-model.warrant-matches-rust` | the Warrant ISA machine equals the Rust `ingot4_isa` model on the lock-step corpus | **proposed** |
 | `gate.isa-model.matches-oracles` | the ISA model agrees with `intel4004-simulator` and `intel4004-gatelevel` | existing |
+
+**`gate.isa-model.rust-not-warrant` (VER18:1329) is not retired by this
+document.** It is the id for a *netlist* refinement against a Rust ISA model; a
+Warrant spec machine can replace the Rust one only in a claim whose **impl is the
+bound netlist**, which is #20812's. Nothing here discharges it.
 
 Beyond the catalogue, two things are **not** discharged by any rung and must be said
 plainly: (1) the specification machine is *the intended specification* only as
@@ -798,24 +975,28 @@ evidence. Neither rung moves above `checked`.
 
 ## 8. Diagnostics
 
-`W0814` to `W0819` are the block VER04w 4.4 reserved. All six are used; the next
-specification that needs a code takes from `W0820`. Reused codes keep their
-meaning: W0203 names and cycles, W0301 types and arity, W0602 budgets, W0801
-profile header, W0809 lane, W0810 not admitted / reserved name, W0811 width and
-static argument, W0812 not bit-blastable, W0813 bit-blast budget.
+`W0814` to `W0819` are the block VER04w 4.4 reserved. **This document also takes
+`W0820` and `W0821`**, which extends that reservation (amendment, section 16);
+the next specification that needs a code takes from `W0822`. Reused codes keep
+their meaning: W0203 names and cycles, W0301 types and arity, W0602 budgets,
+W0801 profile header, W0806 `realizes` binding, W0809 lane, W0810 not admitted /
+reserved name, W0811 width and static argument, W0812 not bit-blastable, W0813
+bit-blast budget.
 
 | Code | Phase | Trigger |
 |---|---|---|
-| `W0814` | parse, check | `machine`, `refines` or `set<..>` in a document without `profile machine`; a name reserved by the machine profile used as a model, binding, constructor, record or type |
+| `W0814` | parse, check | `machine` or `refines` in a document without `profile machine`; a name reserved by the machine profile used as a model, binding, constructor, record or type |
 | `W0815` | check | a malformed `machine`: missing, duplicate or unknown row, wrong model or type kind, wrong signature or result (4.3) |
-| `W0816` | check | a malformed `refines`: missing, duplicate, out-of-range or wrong-arity row; `abs` not wiring; coverage or completeness failure; `steps` out of range; reserved `impl` kind (5.4) |
-| `W0817` | check | an aggregate that is not a hardware value: a field outside `Bool`/`Bits<N>`/FT, nesting depth over 4, leaf-bit limit exceeded, joined-name collision or over-long name (3.2, 3.6) |
-| `W0818` | discharge | **refuted**: a SAT result replayed and confirmed by the evaluator; the detail names the obligation (`inv/base`, `inv/step`, `init`, `refine (a)..(e)`) and prints the decoded counterexample |
-| `W0819` | discharge | **not discharged**: budget exhausted (conflicts, checker work, ANDs, solves), solver `Unknown`, certificate rejected, vacuity or control failure, replay disagreement, or the engine absent; the detail carries the reason string |
+| `W0816` | check | a malformed `refines`: missing, duplicate, out-of-range or wrong-arity row; `abs` not wiring, coverage, completeness, partial-leaf or out-of-range `bit`; `impl` equal to `spec`; `steps` out of range; reserved `impl` kind (5.4) |
+| `W0817` | check | an aggregate that is not a hardware value: a field outside `Bool`/`Bits<N>`/FT, depth over 4, leaf-bit limit exceeded, a path or identifier over 256 bytes (3.2, 3.6) |
+| `W0818` | discharge | **refuted**: a SAT result replayed and confirmed by the evaluator; the detail names the row and the part (`inv/base`, `inv/step`, `init`, `refine (a)..(e)`) and prints the decoded counterexample |
+| `W0819` | discharge | **inconclusive only**: a budget exhausted (conflicts, checker work, ANDs, solves) or the solver answered `Unknown`; the detail carries the reason string |
+| `W0820` | discharge | **vacuous or controls dead**: an empty premise, a clock count `c = k` never selected, an unsatisfiable `init`, or a control that did not fire (7.4) |
+| `W0821` | discharge | **tool fault**: a certificate rejected by `drat-check`, the lowering disagreeing with the evaluator, or the engine absent; never a statement about the user's claim |
 
-`W0818` and `W0819` are the two fail-closed outcomes of VER18 6.5. A caller can
-branch on the code and print the detail verbatim; the detail text is part of the
-test (a fixture per detail string).
+`W0818` to `W0821` are the fail-closed outcomes of VER18 6.5. A caller can branch
+on the code and print the detail verbatim; the detail text is part of the test (a
+fixture per detail string).
 
 ## 9. Limits
 
@@ -825,30 +1006,35 @@ measured need or to an existing constant.
 | Limit | Default | Ceiling | Need and source |
 |---|---|---|---|
 | `MAX_BITS_WIDTH` | 16 | 16 | VER04w 3.3, unchanged |
-| aggregate nesting depth | 4 | 4 | a state of records of records of records is already deep; bounds the layout walk |
+| aggregate nesting depth (defined in 3.2) | 4 | 4 | bounds the layout walk |
 | fields per record | 32 | 32 | `MAX_FIELDS`, `parser.rs:530` (Ingot-4 has 24, plus 2 for the micro-architecture) |
 | leaf bits of a state type | 256 | **1024** | ceiling = `hw_proof::MAX_STATE_BITS` (`limits.rs:73`); Ingot-4 at `W = 12` is 120 (ISA) and 129 (micro-architecture); Ingot-8's ISA is about 173 (VER04w 12), which fits the default |
 | leaf bits of an input or output type | 64 | 128 | Ingot-4 input is 9 or 17 bits |
 | `steps` (`K`) | 4 | **8** | ceiling = `hw_proof::MAX_REFINE_K` (`limits.rs`); Ingot-4 is 2 |
 | inductive-invariant depth | 1 | 1 | v1 is 1-induction (VER18 5.5); a bounded `bmc(N)` row is **reserved**, `N <= MAX_BMC_DEPTH = 32` (`limits.rs:71`) and its rung would be `bounded(N)`, never `checked` |
-| `max_input_bits` of one blasted step (state + input leaves) | 256 | **1152** (1024 + 128) | the hardware profile's 64 default and 160 ceiling (VER04w 12) fit Ingot-4 (137 bits) but not an Ingot-8 step (about 173 state bits plus input) and sit far below VER18's own `MAX_STATE_BITS = 1024`, so the **machine profile has its own row**; `BlastLimits` takes the ceiling from the profile instead of one constant |
+| `max_input_bits` of one blasted step (state + input leaves), `profile machine` | 256 | **512** | need: 138 for the Ingot-4 micro-architecture (129 + 9), about 190 for an Ingot-8 step; raised only by a spec change. The hardware profile keeps 64 / 160 (VER04w 12). The ceiling is **selected from `file.profile` inside `BlastLimits::validate`**, never by the caller |
+| free bits of one `refine` obligation (state + `K` x input leaves) | 512 | **2048** | = 1024 + 8 x 128, the most the three ceilings above can reach; Ingot-4 is 129 + 2 x 9 = 147. Checked before the unroll |
 | machines and `refines` claims per document | 64 / 256 | the same | document-size budget (W0602) |
 | `hw-proof` budgets (conflicts, checker work, `max_refine_ands`, solves, controls) | `hw_proof::Limits` as the caller sets them | `hw-proof`'s ceilings | **reused unchanged**: the Ingot-4 CPU rows run at 10,000 conflicts, `2^27` checker work, 8,192 refine ANDs (`ingot4-proofs`, VER18 12.4.2) |
-| bit-blast work and depth | VER04w 12 (`max_lower_nodes` 1,000,000; depth 64) | same | unchanged; one depth counter across every inlined call, **including the `K` unrolled copies of `step`** |
+| bit-blast work and depth | VER04w 12 (`max_lower_nodes` 1,000,000; depth 64) | same | unchanged; one depth counter across every inlined call |
 
-The `K`-fold unrolling re-lowers `step` `K` times; each lowering is charged to the
-**same** `max_lower_nodes` and `max_ands` budget, so `steps 8` over a large
-`step` hits W0813 before it hits the SAT solver, as intended.
+**Depth and the unrolled copies.** The `K` unrolled copies of `step` are fed their
+state as **already-lowered values** (the previous copy's output edges), not as
+nested calls, so they add **no depth**; each copy's lowering is still charged to
+the same `max_lower_nodes` and `max_ands` budgets, so `steps 8` over a large
+`step` hits W0813 before the SAT solver. What does count is the depth of one
+`step`: an Ingot-4 `step` written as one nested `if` ladder (a 21-arm opcode
+ladder, a 16-arm register-read ladder, `set` nesting) is at risk of 45 to 60 of
+the 64 allowed. Decision 16 therefore prescribes **one model per next-state
+field** (11.2) and slice 7 measures the depth.
 
 ## 10. Why this is not circular
 
 A refinement between two machines written in the same language by the same
-author can agree on a shared mistake. Four things stand against that:
+author can agree on a shared mistake. Three things stand against that:
 
 * `abs` is wiring (decision 6); the spec cannot "help" the impl by computing.
-* The impl and spec step models share **no code path**: a `refines` claim is
-  refused (W0816) if `impl` and `spec` name the same machine, and the claim's
-  controls mutate the *impl* side only.
+  A claim with `impl` and `spec` naming one machine is refused (W0816).
 * The ISA machine is checked against the Rust `ingot4_isa` model by a lock-step
   differential over the whole opcode space (section 13, slice 7), and the Rust
   model against the 4004 oracles (existing, `gate.isa-model.matches-oracles`).
@@ -857,10 +1043,17 @@ author can agree on a shared mistake. Four things stand against that:
 * The evaluator replays every SAT model (7.3): the lowering is checked against
   an independent implementation of the same semantics (VER04w 8.3).
 
+What this is **not** protected against, and says: the impl and spec may call the
+same models. **The Ingot-4 claim covers sequencing, latching and stack rotation
+only; instruction semantics are shared text and rest on the lock-step (tested).**
+The label carries that sentence whenever the two `step`s share a callee (7.5,
+`shared=`). Self-declared impl outputs are a second limit (7.5).
+
 ## 11. Worked example: the Ingot-4 top claim
 
 Written for `W = 12`, from PF46 section 5, VER18 12.4 and `cpu_spec.rs`. The
-state map is the one the Rust proof already uses; nothing here is invented.
+state map is the one the Rust refinement claim already uses; nothing here is
+invented. It is a **sketch**: the full 21-opcode text is slice 7.
 
 ### 11.1 The types
 
@@ -888,38 +1081,50 @@ warrant ingot4_isa v1 profile machine
   record UOut(rom_addr: Pc, cy: Bool, halted: Bool, phase: Bool)   -- Moore: the state only
 ```
 
-The 16-register file is 16 fields. Reading `R[n]` is a 16-arm ladder and writing is
-`if n == k then set<rk>(s, v)` sixteen times; verbose but inside every limit
-(VER04w 15.1). A fixed-size array or a `select` built-in is **deferred**
-(section 15, question 5); both would lower to `mux` and change no definition above.
+There are no arrays (decision 16): the 16-register file is 16 fields. Reading
+`R[n]` is a 16-arm ladder and writing is `if n == k then set<rk>(...)` sixteen
+times, so each is its **own model** over the fields it needs, not inlined into one
+big `step`.
 
-### 11.2 The ISA machine (sketch of the step)
+### 11.2 The ISA machine, one model per next-state field
+
+The style is that of `ingot4-isa/src/step.rs:17-27`: one function per next-state
+field. It keeps every nested `if` shallow (the depth budget of section 9) and lets
+the micro-architecture reuse **helpers over the fields they need**, never over
+`IsaState` (a helper typed `IsaState -> ..` cannot be called with a `UState`).
 
 ```text
-  model reg_read(s: IsaState, n: Nib) -> Nib =
-    if n == bits<4>(0) then s.r0 else if n == bits<4>(1) then s.r1 else ... else s.r15
+  -- helpers over plain fields (shared text, see 11.3)
+  model reg_read(r0: Nib, r1: Nib, ..., r15: Nib, n: Nib) -> Nib =
+    if n == bits<4>(0) then r0 else if n == bits<4>(1) then r1 else ... else r15
+  model add5(acc: Nib, rn: Nib, cy: Bool) -> Bits<5> =        -- PF46: {CY,ACC} <- ACC + Rn + CY
+    zext<5>(acc) + zext<5>(rn) + (if cy then bits<5>(1) else bits<5>(0))
+  model hi(b1: Bits<8>) -> Nib = extract<7,4>(b1)
+  model lo(b1: Bits<8>) -> Nib = extract<3,0>(b1)
 
-  model add_sum(s: IsaState, e: IsaIn) -> Bits<5> =       -- PF46: {CY,ACC} <- ACC + Rn + CY
-    zext<5>(s.acc) + zext<5>(reg_read(s, extract<3,0>(e.b1))) + (if s.cy then bits<5>(1) else bits<5>(0))
-
-  model next_pc(s: IsaState) -> Pc = s.pc + bits<12>(1)      -- one-byte instruction
+  -- one model per next-state field of the ISA state (a, b1, b2 are the fields they read)
+  model isa_acc(s: IsaState, e: IsaIn) -> Nib =
+    if s.halted then s.acc
+    else if hi(e.b1) == bits<4>(13) then lo(e.b1)                                   -- LDM
+    else if hi(e.b1) == bits<4>(8)
+      then extract<3,0>(add5(s.acc, reg_read(s.r0, ..., s.r15, lo(e.b1)), s.cy))    -- ADD
+    else if hi(e.b1) == bits<4>(10) then reg_read(s.r0, ..., s.r15, lo(e.b1))       -- LD
+    else s.acc                                                                     -- (the other arms: slice 7)
+  model isa_cy(s: IsaState, e: IsaIn) -> Bool = ...
+  model isa_pc(s: IsaState, e: IsaIn) -> Pc =
+    if s.halted then s.pc
+    else if hi(e.b1) == bits<4>(4) then concat(lo(e.b1), e.b2)                      -- JUN
+    else s.pc + bits<12>(1)                                                         -- one-byte (the 2-byte arms: slice 7)
+  model isa_halted(s: IsaState, e: IsaIn) -> Bool = s.halted or e.b1 == bits<8>(1) -- HLT
+  -- ... one model for each of the other 21 fields: r0..r15, stack0..2, sp
 
   model isa_step(s: IsaState, e: IsaIn) -> IsaState =
-    if s.halted then s                                                         -- halted: identity
-    else if e.b1 == bits<8>(0x01) then set<halted>(set<pc>(s, next_pc(s)), true)   -- HLT
-    else if extract<7,4>(e.b1) == bits<4>(13)                                  -- LDM n: 1101 nnnn
-      then set<acc>(set<pc>(s, next_pc(s)), extract<3,0>(e.b1))
-    else if extract<7,4>(e.b1) == bits<4>(8)                                   -- ADD Rn: 1000 rrrr
-      then set<cy>(set<acc>(set<pc>(s, next_pc(s)), extract<3,0>(add_sum(s, e))), bit(add_sum(s, e), 4))
-    else if extract<7,4>(e.b1) == bits<4>(4)                                   -- JUN a12: 0100 aaaa, aaaaaaaa
-      then set<pc>(s, concat(extract<3,0>(e.b1), e.b2))
-    else set<pc>(s, next_pc(s))                                               -- NOP and every other one-byte byte
-    -- (JCN, FIM, JMS, SUB, XCH, BBL, CLC, CMC, IAC, CMA, TCC, TCS, RAL, RAR: the other 14 of the 21
-    --  opcodes; the full table is slice 7)
+    IsaState(isa_pc(s, e), isa_acc(s, e), isa_cy(s, e), isa_r0(s, e), ..., isa_r15(s, e),
+             isa_stack0(s, e), isa_stack1(s, e), isa_stack2(s, e), isa_sp(s, e), isa_halted(s, e))
 
+  model isa_reset() -> IsaState = IsaState(bits<12>(0), bits<4>(0), false, ..., bits<2>(0), false)
   model isa_init(s: IsaState) -> Bool = s == isa_reset()      -- every field 0 (State::reset)
   model isa_inv(s: IsaState) -> Bool = s.sp != bits<2>(3)     -- VER18 12.3: the stack pointer is never 3
-  model isa_out(s: IsaState) -> Bits<1> = ...                 -- omitted: the ISA has no output
 
   machine Ingot4Isa:
     state IsaState
@@ -929,17 +1134,51 @@ The 16-register file is 16 fields. Reading `R[n]` is a 16-arm ladder and writing
     inv isa_inv
 ```
 
+The opcode table is **21 opcodes**, `ingot4-isa/src/opcodes.rs:10-18`: `NOP HLT JCN
+FIM JUN JMS ADD SUB LD XCH BBL LDM CLB CLC IAC CMC CMA RAL RAR TCC TCS`. The
+sketch above shows `LDM`, `ADD`, `LD`, `JUN`, `HLT` and the halted identity; the
+other sixteen are slice 7.
+
 ### 11.3 The micro-architecture and the claim
 
-`Ingot4Uarch` is the byte-serial machine of PF46d section 5 (one byte per clock,
+`Ingot4Uarch` is the byte-serial machine of PF46d section 5: one byte per clock;
 a two-byte instruction latches the first byte into `ir` and executes at the second
-clock). Its `step` is a 2-way split on `phase`: `phase = false` fetches `b1 = rom`,
-and either executes a one-byte instruction or latches `ir` and sets `phase`;
-`phase = true` executes with `b1 = ir` and `b2 = rom` and clears `phase`. It reuses
-`isa_step`'s arms through helper models over the shared fields (so the *instruction
-semantics* are one text, and the claim is about **sequencing, latching and the
-stack rotation**; the **independent** statement of the semantics is the lock-step
-test of section 13, slice 7, per section 10). The state map and the claim:
+clock. Its fields are the same ISA fields, with the stack under the netlist's names
+`e0..e2`, plus `phase` and `ir`. It is written the same way, one model per
+next-state field, over a **current byte** `cur = if s.phase then s.ir else e.rom`
+and calling the shared helpers above:
+
+```text
+  model cur(s: UState, e: UIn) -> Bits<8> = if s.phase then s.ir else e.rom
+  model u_acc(s: UState, e: UIn) -> Nib =
+    if s.halted then s.acc
+    else if s.phase then ...                                  -- clock 2 of a two-byte instruction
+    else if hi(cur(s, e)) == bits<4>(8)
+      then extract<3,0>(add5(s.acc, reg_read(s.r0, ..., s.r15, lo(cur(s, e))), s.cy))
+    else s.acc
+  model u_phase(s: UState, e: UIn) -> Bool = (not s.phase) and (not s.halted) and two_byte(e.rom)
+  model u_ir(s: UState, e: UIn) -> Bits<8> = if (not s.phase) and two_byte(e.rom) then e.rom else s.ir
+  -- ... one model per field; u_step assembles UState(...)
+
+  model uarch_init(s: UState) -> Bool = uarch_abs(s) == isa_reset() and (not s.phase)
+  model uarch_out(s: UState) -> UOut = UOut(s.pc, s.cy, s.halted, s.phase)
+
+  machine Ingot4Uarch:
+    state UState
+    inputs UIn
+    init uarch_init
+    step u_step
+    out uarch_out
+```
+
+`uarch_init` pins the **120 mapped bits** to the reset state and `phase` to false;
+**`ir` is free**. The Rust refinement claim zeroes `ir` only in the separate first-form
+`reset-all` claim (`ingot4-proofs/src/cpu.rs:165-171`); the refinement treats `ir`
+as a control flop, justified by the refine row itself (`cpu_spec.rs`). The `init`
+row is therefore nearly a restatement of `uarch_abs` and the reset state; the
+independent evidence about reset is #20812's reset claims.
+
+The state map and the claim:
 
 ```text
   -- abs: wiring. Oracle slot k is netlist slot (k+1) mod 3  (cpu_spec.rs, ORACLE_FROM_KIT):
@@ -951,10 +1190,10 @@ test of section 13, slice 7, per section 10). The state map and the claim:
   model ptr_not_three(s: UState) -> Bool = s.sp != bits<2>(3)
 
   -- length(b1) = 2 for JCN (hi 1), JUN (hi 4), JMS (hi 5) and FIM Pp (hi 2, lo even); else 1 (PF46 4.2)
-  model len1(b1: Bits<8>) -> Bool = not ( extract<7,4>(b1) == bits<4>(1) or extract<7,4>(b1) == bits<4>(4)
-                                          or extract<7,4>(b1) == bits<4>(5)
-                                          or (extract<7,4>(b1) == bits<4>(2) and bit(b1, 0) == false) )
-  model done1(a: IsaState, i1: UIn) -> Bool = a.halted or len1(i1.rom)
+  model two_byte(b1: Bits<8>) -> Bool =
+    hi(b1) == bits<4>(1) or hi(b1) == bits<4>(4) or hi(b1) == bits<4>(5)
+    or (hi(b1) == bits<4>(2) and bit(b1, 0) == false)
+  model done1(a: IsaState, i1: UIn) -> Bool = a.halted or not two_byte(i1.rom)
   model done2(a: IsaState, i1: UIn, i2: UIn) -> Bool = true
   model ext1(i1: UIn) -> IsaIn = IsaIn(i1.rom, bits<8>(0), i1.test)
   model ext2(i1: UIn, i2: UIn) -> IsaIn = IsaIn(i1.rom, i2.rom, i2.test)
@@ -968,26 +1207,41 @@ test of section 13, slice 7, per section 10). The state map and the claim:
     inv      ptr_not_three
     steps    2
     boundary at_boundary
-    control  phase ir
-    ext 1 ext1     ext 2 ext2
-    done 1 done1   done 2 done2
-    obs 1 obs1     obs 2 obs2
+    control  phase
+    control  ir
+    ext 1 ext1
+    ext 2 ext2
+    done 1 done1
+    done 2 done2
+    obs 1 obs1
+    obs 2 obs2
 ```
 
-How each line is the line of the Rust proof: `abs` is `abs_map` (wiring with the
-stack rotation); `control phase ir` is "`IR` is a control flop" (`cpu_spec.rs`);
+How each line is the line of the Rust refinement claim: `abs` is `abs_map` (wiring
+with the stack rotation); `control` is "`IR` is a control flop" (`cpu_spec.rs`);
 `boundary` is `PhaseZero`; `inv` is `PtrNotThreeAt`; `done`, `ext`, `obs` are the
-table of `cpu_spec.rs` (`rom_addr` is `PC` at clock 1 and `PC + 1` at clock 2; `cy`,
-`halted`, `phase` observed). `dbg` is not an output of `UOut` because it reads the
-**same clock's** `rom_data` (a Mealy output, decision 5): it has its own
-combinational claim in the netlist world (`cpu-w{W}/dbg/miter`) and is outside this
-profile. A halted machine is one clock with the identity (`done1` is true because
-of `a.halted`), as VER18 12.4 settles.
+table of `cpu_spec.rs`. `obs 2` writes `pc + 1`; the Rust model has
+`mux(halted, pc, pc + 1)` (`ingot4-isa/src/step.rs:155-156`). The two are equal
+under the clock-2 guard: clock 2 is selected only when `done1` is false, which
+requires `a.halted` false, where the mux is `pc + 1`. `dbg` is not an output of
+`UOut` because it reads the **same clock's** `rom_data` (a Mealy output, decision 5
+and 17): it has its own combinational claim in the netlist world
+(`cpu-w{W}/dbg/miter`) and is **uncovered** here.
 
-The four rows the claim produces: `step/inv/base`, `step/inv/step`, `step/init`,
+**What the Rust claim has that this one does not.** The Rust claim has an `Rst`
+predicate (the `rst` pin high), a cited second-form reset claim, and assumes `NOT
+Rst` at each clock (`cpu_spec.rs:527`, `:537`). A Warrant machine has no reset pin,
+so none of those exist here; they are #20812's. A halted machine is one clock with
+the identity (`done1` is true because of `a.halted`), as VER18 12.4 settles.
+
+The rows the claim produces: `step/inv/base`, `step/inv/step`, `step/init`,
 `step/refine`. A mutant that rotates the stack wrongly (`stack0 = e0`) is **W0818**
-at (c) for the first `JMS` followed by `BBL`, the same fault `tests/cpu.rs` plants
-today. The wiring check also refuses `s.e0` read twice (W0816).
+at `refine` (c) for the first `JMS` followed by `BBL`, the same fault `tests/cpu.rs`
+plants today. The wiring check also refuses `s.e0` read twice (W0816).
+
+**The label** is that of 7.5 with the `shared` suffix: the claim covers sequencing,
+latching and stack rotation; the semantics of `add5`, `reg_read`, `hi`, `lo` rest on
+the lock-step test (tested), and the `out` is the micro-architecture's own.
 
 ## 12. Scope boundaries: VER29, #20812, VER18, VER33b
 
@@ -997,22 +1251,26 @@ This section states edges only. Each of these is designed by its own document.
 
 ING00 6.4 fixes the published id of the claim: `contract.ingot4-isa.step`
 (`contract.<package>.<claim>`, VER29 3.1; `ingot4.isa.step` stays the informal
-name). A `refines NAME` is **nameable** as a claim `NAME` by this document and
-nothing more. Two things VER29 does not yet say and this document does not decide:
+name). **Owner decision (Q1):** VER29 gains a second lookup,
+`code/specs/hardware/<package>.warrant`, keyed on `refines <claim>:` (VER29 3.2
+reads a `claim <claim>:` block in the top-level `code/specs/<package>.warrant`;
+VER04w section 11 keeps hardware documents out of the top level). It is an
+**error if both locations define the package**. The reader of that second lookup
+is **existence-only**: it finds the name and reads nothing else, so `vos-link`
+need not accept the profile. The VER29 edit is in section 16.
 
-* VER29 3.2 reads existence from a `claim <claim>:` block in the top-level
-  `code/specs/<package>.warrant`, while VER04w section 11 forbids hardware
-  documents at the top level (two Rust tests read every top-level `*.warrant`).
-  Where a published `refines` lives, and whether VER29 resolves
-  `code/specs/hardware/<package>.warrant`, is VER29's amendment (open question 1).
-* A software proof cites the contract id and never the netlist (ING00 6.4). The
-  `checked` status of the id is the status of **all four rows** of 7.1.
+**No row of this document makes `contract.ingot4-isa.step` `checked`.** The id
+stays **open**, with the reason "impl is not the bound netlist", until #20812
+binds the netlist to the claim by digest. A `checked` `refines` row here is a
+statement about two Warrant machines (7.5), and a software proof cites the
+contract id, never the netlist (ING00 6.4).
 
 ### 12.2 #20812: the HNL binding
 
 #20812 binds a claim to a netlist by SHA-256 and builds one miter between the
 `hnl-aig` import and the `BvDomain` side. This document reserves one thing for
-it: the `impl` row accepts a second kind, `impl netlist "<digest>" ...`, which in
+it: the `impl` row accepts a second kind, written with the single reserved word
+`netlist` in the machine's place (no string token is added here), which in
 v1 is **refused** (W0816, "impl kind not available"). The shape of the netlist
 row, the port classification, the reset claim and the clocking assumptions
 (`gate.reset.single-clock`, `gate.memory.abstraction`, `gate.rom.latency-zero`)
@@ -1039,23 +1297,25 @@ says `refines` for the claim form only. It does not use `Matches` or `embed`.
 Each slice is one PR. Sizes are rough source plus test lines. Every slice:
 coverage at or above 95% for touched files, literate module headers with a truth
 table or worked example, a `CHANGELOG.d` shard, and `/security-review` before the
-push. Slices 5 to 7 are blocked on **#21591** (`warrant-bitblast` and the
-`Backend` trait); slices 1 to 4 and 8 are not.
+push. Slices 5, 6b and 7 are blocked on **#21591** (`warrant-bitblast` and the
+`Backend` trait); slices 1 to 4, 6a and 8 are not.
 
 | # | Slice | Size | Depends on | Acceptance |
 |---|---|---|---|---|
-| 1 | **This specification** (no code, no registry edit) | docs | none | owner review; the VER04i registry row `W0814` to `W0819` changes from "reserved" to "assigned" in the slice 2 PR, and the VER04w 15 pointer follows #21591 (15, question 7) |
-| 2 | **Grammar, parser and the lane gate**: `profile machine`; contextual `machine`/`refines` and their rows; `set` reserved; the W0809 extension for `machine`; W0814 | 450 + 600 | none (shares the gate code with VER04w slice 2, merged) | positive and negative fixtures in `code/specs/fixtures/warrant-profile-machine-v1/`; every non-hardware Rust entry returns W0809 for `profile machine`; the shared `.grammar` and `.tokens` are byte-identical; a pure v1 document with a model named `machine` still checks |
-| 3 | **Checker**: FT types and W0817; machine rows and W0815; `refines` rows, arities, the wiring-only `abs` abstract evaluation, coverage and completeness, W0816; `set` typing | 700 + 900 | 2 | every line of the tables in 3.2, 4.3, 5.4 has a fixture; the accepted examples of 4.4, 6.4 and 11 check; no model body is evaluated by the checker |
+| 1 | **This specification** (no code, no registry edit) | docs | none | owner review; the VER04i registry rows and the other amendments of section 16 land in the one follow-up PR after #21591 merges (decision 18) |
+| 2 | **Grammar, parser and the lane gate**: `profile machine`; contextual `machine`/`refines` and their rows (new `Declaration` variants); the W0809 extension for `machine` (the `_hardware` entries read `file.profile`, no parameter added); W0814 | 450 + 600 | none (shares the gate code with VER04w slice 2, merged) | positive and negative fixtures in `code/specs/fixtures/warrant-profile-machine-v1/`; every non-hardware Rust entry returns W0809 for `profile machine`; `realizes` still W0806; the shared `.grammar` and `.tokens` and the v0 pins (`v0_compat.rs:216`) are byte-identical; a pure v1 document with a model named `machine` still checks |
+| 3 | **Checker**: FT types and W0817 in `profile hardware`; the `set` reservation (W0810) and typing; machine rows and W0815; `refines` rows, arities, the wiring-only `abs` abstract evaluation, coverage, completeness, W0816 | 700 + 900 | 2 | every line of the tables in 3.2, 4.3, 5.4 has a fixture; the accepted examples of 4.4, 6.4 and 11 check; no model body is evaluated by the checker |
 | 4 | **Evaluator and records/tuples runtime**: `set<f>`, structural equality of aggregates under the hardware profile, `Evaluator::run_machine`, the accumulator machine of 4.4 as `tests/machine_eval.rs` | 300 + 400 | 3 | exhaustive run of `acc_step` over its 2^10 states-and-inputs; `run_machine` agrees with hand-computed traces; work and depth budgets apply |
-| 5 | **Bit-blast of aggregates**: `Val<V>`, flatten layout and port names, `set`, `eq` and `if` over aggregates, `max_input_bits` ceiling by profile; the differential extended to aggregate models | 400 + 600 | **#21591**, 3, 4 | the differential of VER04w 13 passes for every aggregate form; flatten layout test pinned by name, offset and width; W0812 for `match` on a record; W0813 for the node, AND and depth budgets, with the `K`-fold unrolled model |
-| 6 | **The `refines` discharge** (new crate `warrant-machine`): `DomainBackend<D>`, the `CutAig`-from-blasted-model constructor in `hw-proof`, the four rows, vacuity, controls through `Sabotaged<B>`, replay through the evaluator, W0818 and W0819 with their detail strings, receipt rows and the labels of 7.5 | 900 + 1,000 | 5 | the two-clock adder of 6.4 is `checked` and all eight refused edits of 6.4 give the stated code; every control fires; a SAT result the evaluator disagrees with is W0819 |
-| 7 | **The Ingot-4 claim**: `code/specs/hardware/ingot4-isa.warrant` (the 21-opcode ISA machine, the micro-architecture, the claim of 11), and the lock-step differential against `ingot4_isa` | 600 `.warrant` + 400 | 6 | the claim is `checked` at `W = 12`; the lock-step test runs every `(state shape, b1, b2, test)` class including every opcode and the halted identity; the stack-rotation mutant and the `dbg`-style exclusion are tests |
+| 5 | **Bit-blast of aggregates**: `Val<V>`, flatten layout and `<param>.<path>` ports, `set`, `eq` and `if` over aggregates, `max_input_bits` 256 / 512 chosen from `file.profile` in `BlastLimits::validate`; the differential extended to aggregate models | 400 + 600 | **#21591**, 3, 4 | the differential of VER04w 13 passes for every aggregate form; flatten layout test pinned by path, offset and width; W0812 for `match` on a record; W0813 for the node, AND and depth budgets |
+| 6a | **Generalise the `hw-proof` refine driver** over a `TransitionSystem` input (7.2): `NetlistSystem` (existing path), obligations (e) and `init`, controls through a provider, identity digest, optional replay engine; VER18 amendment | 900 + 1,000 | none (parallel to 3 to 5) | **every committed Ingot-4 receipt (`cpu.txt`, `blocks.txt`) is byte-identical**; a toy hand-built `TransitionSystem` is `checked` and its sabotage is W0818-shaped; coverage at or above 95% |
+| 6b | **The `warrant-machine` glue** (7.1, 7.2): `DomainBackend<D>`, `WarrantSystem`, per-conjunct controls plus the `Sabotaged<B>` mutants, `discharge`, the receipt and the `gen`/`check` command line, W0818 to W0821 with their detail strings, the labels of 7.5 | 900 + 1,000 | 5, 6a | the two-clock adder of 6.4 is `checked` (rows `init`, `refine`) and every refused edit of 6.4 gives the stated code; every control fires; a SAT result the evaluator disagrees with is W0821; `check` reproduces `gen` byte for byte |
+| 7 | **The Ingot-4 claim**: `code/specs/hardware/ingot4-isa.warrant` (the 21-opcode ISA machine, the micro-architecture, the claim of 11), the lock-step differential against `ingot4_isa`, and the **lowering-depth measurement** | 600 `.warrant` + 400 | 6b | the claim is `checked` at `W = 12` with the label of 7.5 (shared-text suffix included); **the measured maximum lowering depth of each next-state model and of the whole `step` is recorded and is at most 48 of the 64 allowed**; the lock-step test runs every `(state shape, b1, b2, test)` class including every opcode and the halted identity; the stack-rotation mutant is a test |
 | 8 | **Cross-lane refusals**: a shared fixture `lane-refusal.warrant` for `profile machine`, a refusal test in the TypeScript lanes and the Python oracle, `vos-model-sat` and `vos-link` audits, `warrant-corpus-gen` (the gate lands in slice 2 for Rust; this slice does the rest and the audit table of VER04w 9.3) | 200 + 300 | 2 | each non-Rust lane's test pins "unsupported in this lane"; no top-level `code/specs/*.warrant` declares `profile machine` (a test, as VER04w 11) |
 | 9 | **Hostile-input tests and the mutation sweep**: the list of section 14 as a table-driven suite, and a single-edit mutation sweep of the Ingot-4 `step` model like the 2,594-edit sweep of the netlist | 0 + 1,200 | 7 | every case of section 14 gives exactly its code; the sweep classifies each edit as caught or shown equivalent by the same engine |
 
-Slices 2, 3 and 8 may proceed in parallel after slice 2 lands; slice 4 does not wait
-for #21591. Slice 6 begins with the spike of open question 3.
+Slices 3 and 8 may proceed in parallel after slice 2 lands; slice 4 does not wait
+for #21591; slice 6a does not wait for anything and is the riskiest slice, so it
+should start first. Slices 5 to 7 are blocked on #21591.
 
 ## 14. Hostile-input and differential test plan
 
@@ -1066,48 +1326,57 @@ panic, hang or allocation proportional to an attacker number.
 
 | Area | Cases |
 |---|---|
-| Aggregates | depth 4 accepted and depth 5 refused (W0817); 32 fields accepted and 33 refused (existing); 8-tuple accepted and 9 refused; leaf-bit limit at exactly the default, +1, and the ceiling, +1 (W0817, **before** the layout is built); joined-name collision `a_b` vs `a.b` (W0817); a 300-byte field path (W0817); a field of `List`, `Option`, `Nat`, a variant (W0817); a record containing itself (W0203) |
-| Equality, `set` | `==` across two record types and across a record and a tuple (W0301); `<` on a record (W0301); `set<nope>` (W0301); `set<acc>(s, bits<5>(1))` (W0811); `set<acc>(s, e)` with a non-literal, non-name static argument (W0811); `set<3>` on a 2-tuple (W0301); `set` as a model name (W0810) |
+| Aggregates | depth 4 accepted and depth 5 refused (W0817); 32 fields accepted and 33 refused (existing); 8-tuple accepted and 9 refused; leaf-bit limit at exactly the default, +1, and the ceiling, +1 (W0817, **before** the layout is built); a 32-field record of 32-field records of 32-field records of 32-field records (a shared DAG of `32^4` leaves: W0817 by early exit, no allocation proportional to it); a 300-byte path (W0817); a field of `List`, `Option`, `Nat`, a variant (W0817); a record containing itself (W0203) |
+| Equality, `set` | `==` across two record types and across a record and a tuple (W0301); `<` on a record (W0301); `set<nope>` (W0301); `set<acc>(s, bits<5>(1))` (W0301); `set<acc>(s, e)` with a non-literal, non-name static argument (W0811); `set<3>` on a 2-tuple (W0301); `set` as a model name (W0810) |
 | `machine` | each row missing, doubled, misspelled (W0815); `step` result a different record; `init` returning `Bits<1>`; `inputs` a `Nat`; machine named like a model (W0201); 65 machines (W0602); `machine` in a `profile hardware` document (W0814) |
 | `refines` | `steps` 0, 9, `1 + 1`, a name (W0816); `done 3` with `steps 2`; `ext 1` twice; `obs` without `out`; a missing `obs` with `out`; arity off by one on each of `ext`, `done`, `obs`; `impl` equal to `spec`; `impl netlist ...` (W0816) |
-| `abs` | each forbidden form: a literal, `+`, `if`, a model call, `set`; a spec bit fed twice; a spec bit with no source; an impl bit in neither `abs` nor `control`; a `control` leaf `abs` reads; an `abs` that is correct only by `extract<3,0>` of a `concat` (accepted) |
-| Budgets | a 1,100-deep chain of models each calling the next (W0813, no stack overflow, the VER04w depth counter); `steps 8` over a large `step` (W0813 from the unroll); a leaf-bit count that would overflow `u32` as a sum (checked arithmetic, W0817); a 10 MB source (the existing source budget) |
+| `abs` | each forbidden form: a literal, `+`, `if`, a model call, `set`; `bit(x, 7)` on a 4-bit leaf (W0816); a partly mapped leaf (W0816); a spec bit fed twice; a spec bit with no source; an impl bit in neither `abs` nor `control`; a `control` leaf `abs` reads; an `abs` that is correct only by `extract<3,0>` of a `concat` (accepted) |
+| Budgets | a 1,100-deep chain of models each calling the next (W0813, no stack overflow, the VER04w depth counter); `steps 8` over a large `step` (W0813 from the unroll); a 10 MB source (the existing source budget) |
 | Lane gate | each non-Rust entry with a `profile machine` document: W0809 with the lane id; `profile machine` on `v0` (W0801); a hardware AST relabelled `machine` and back |
-| Discharge | the eight refused edits of 6.4; `inv/step` SAT with an invariant that is true but not inductive (W0818, spurious-state note); a vacuous premise `inv = false` (W0819); `done 2 = false` (W0819 "unreachable clock count"); a certificate with one flipped literal (W0819, rejected); a solver `Unknown` at one conflict (W0819) |
+| Discharge | the refused edits of 6.4; `inv/step` SAT with an invariant that is true but not inductive (W0818, spurious-state note); a vacuous premise `inv = false` (W0820); `done 2 = false` (W0820 "unreachable clock count": vacuity is reported **before** the refutation of (a) that the same edit would also cause); a claim with no `inv` (no `inv/base` or `inv/step` rows, `iface` says `inv=none`); an unreachable conjunct (W0820); a certificate with one flipped literal (W0821, rejected); a SAT model the evaluator does not confirm (W0821); a solver `Unknown` at one conflict (W0819) |
 | Differential | the VER04w differential, extended: for every aggregate model, the evaluator, the circuit through `Concrete`, and the circuit through `Symbolic` agree on every input (exhaustive when at most 16 input bits, sampled with a fixed seed above) |
 | Lock-step | `Evaluator::run_machine` on the Warrant `Ingot4Isa` against `ingot4_isa::Isa` for every opcode class, the halted state, `sp = 0, 1, 2` and, separately, `sp = 3` (where the two may differ and `inv` excludes it) |
+| Depth | the Ingot-4 `step` measured depth and each field model (slice 7 acceptance, at most 48 of 64); a one-ladder `step` written the discouraged way is W0813 |
 | Words | no label or detail string contains a forbidden word (7.5); a test greps every emitted string |
 
-## 15. Open questions for the owner
+## 15. Owner decisions and what remains open
 
-1. **Where does a published `refines` live?** VER29 3.2 resolves `contract.<package>.<claim>` from a
-   `claim` block in `code/specs/<package>.warrant`; VER04w section 11 keeps hardware documents
-   out of the top level. Recommended: VER29 learns a second lookup,
-   `code/specs/hardware/<package>.warrant` for `refines`, and the existing top-level tests are
-   unchanged. Needed before slice 7 publishes `contract.ingot4-isa.step`.
-2. **Is `profile machine` the right spelling?** The alternative, `machine` admitted in
-   `profile hardware`, removes one profile name but lets every hardware fixture contain the
-   new surface. Recommended: keep two profiles (decision 1).
-3. **Is the `CutAig`-from-blasted-model constructor as small as 7.2 says?** From reading,
-   `refine_prove.rs` (about 2,600 lines) takes the netlist through a `CutAig`; if it also
-   reads netlist port classes there, slice 6 grows. A one-day spike at the start of slice 6;
-   the fallback is a second `refine` driver in `warrant-machine` that builds the same Bad.
-4. **Is six codes enough?** All of `W0814` to `W0819` are used. If the owner wants
-   `W0818` split (a counterexample versus a failed invariant) or an engine-absent code,
-   take `W0820` and amend 4.4's reservation.
-5. **Register files.** Sixteen fields and a 16-arm ladder (11.1) or a fixed-size array / `select`
-   built-in now? Recommended: defer; Ingot-8 and the GPU lanes need it, Ingot-4 does not.
-6. **Mealy outputs.** v1 refuses an output that reads the same clock's input (decision 5), so
-   the Ingot-4 `dbg` pin is outside the claim. A Mealy `out` needs VER18's cone check and
-   the `data input` classification; recommended: only when #20812 needs it.
-7. **VER04w's slice list.** VER04w on `main` still says slice 6 belongs to #20810
-   (`VER04w:1297`, 1376); the move to #20811 is made in PR #21591. This document leaves VER04w
-   alone for that reason. After #21591 merges, VER04w 15 should say "slice 6 is VER04y
-   section 3" and carry a pointer line; do it as a one-line follow-up.
-8. **A bounded fallback.** If an invariant is not 1-inductive, a `bmc N` row (N up to 32)
-   gives `bounded(N)`. Reserved here, not specified; wanted before an Ingot-8 claim?
+The eight questions of the first draft were decided on 2026-12-15 and are decisions
+13 to 19 of section 1: published `refines` (Q1), the profile boundary (Q2, decision
+1 and 10), generalising the driver (Q3), the diagnostic split (Q4), no arrays (Q5),
+Mealy outputs deferred (Q6), one follow-up PR (Q7), `bounded(N)` not specified (Q8).
 
-## 16. Status words
+What remains open, for the slices and not for the owner:
+
+1. **The exact `TransitionSystem` trait shape** (7.2). The fields are listed; the
+   method signatures are slice 6a's, constrained by "every committed Ingot-4 receipt
+   byte-identical".
+2. **Shared-model detection** (7.5, `shared=`) is by the call graph of the two
+   `step` models; whether `ext`, `done`, `obs` and `abs` helpers count is slice 6b's
+   to decide, and the safe default is that they do not.
+3. **The lowering depth of the Ingot-4 `step`** is estimated, not measured
+   (section 9); slice 7's acceptance measures it, and a miss reopens decision 16.
+
+## 16. Amendments to other specifications
+
+Required by this document, in the pattern of VER18 section 15. **None is made by
+this commit**; they ride in the one follow-up PR after #21591 merges (decision 18).
+
+| Document | Section | Amendment |
+|---|---|---|
+| VER04w | 3.6 | `set` joins the reserved names (W0810) in a hardware document |
+| VER04w | 4.4 | the reserved block `W0814` to `W0819` is assigned to VER04y; `W0820` and `W0821` extend it |
+| VER04w | 8.4, 8.2 | aggregates of `Bool`/`Bits<N>` are blastable; ports are `<param>.<path>`; `Val<V>` |
+| VER04w | 12 | `max_input_bits` is per profile: 64 / 160 for `hardware`, 256 / 512 for `machine`, selected from `file.profile` in `BlastLimits::validate` |
+| VER04w | 13.3 | `Sabotaged<B>` is test-only today; discharge uses it as an added control (7.4) |
+| VER04w | 14, 15, 16.2 | slice 6 is VER04y section 3 (a pointer line); 15 row 3 and 15.1 refreshed |
+| VER04i | diagnostic registry | `W0814` to `W0821` assigned to VER04y |
+| VER18 | 5.6, 14.5, new 14.x | the `refine` driver is generalised over a `TransitionSystem`; obligations (e) and `init`; `Rst`, `Inv`/`Boundary` minima and the second-form citation are properties of the netlist system; the Ingot-4 receipts byte-identical |
+| VER18 | 8.6, 9.2 | the two Warrant labels of 7.5; the ids `tcb.warrant.lowering-agrees` and `gate.isa-model.warrant-matches-rust`; `gate.isa-model.rust-not-warrant` unchanged |
+| VER29 | 3.2 | a second lookup, `code/specs/hardware/<package>.warrant` keyed on `refines <claim>:`; error if both define the package; existence-only reader |
+| ING00 | 6.4 | a pointer to 12.1: the contract id stays open until #20812 |
+
+## 17. Status words
 
 This document uses the labels of VER04h, VER04w 17 and VER18 2.4 and uses them narrowly.
 
@@ -1120,5 +1389,5 @@ This document uses the labels of VER04h, VER04w 17 and VER18 2.4 and uses them n
 * **`bounded(N)`**: reserved, for a future `bmc` row; never printed as `checked`.
 * **`proved`** and **`verified`** are never used by this document or by anything built from it.
 
-Nothing in slice 1 is `checked`: it is a specification. The first `checked` row is slice 6,
+Nothing in slice 1 is `checked`: it is a specification. The first `checked` row is slice 6b,
 on a two-clock adder; the first on Ingot-4 is slice 7.
