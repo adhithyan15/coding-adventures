@@ -622,7 +622,7 @@ demonstrate all of these outcomes:
    engine manifest differing from its pinned actual-main identity, or a set
    Rust/Cargo flag/wrapper environment variable or a `RUST_TEST_THREADS` value other than
    `1` fails preflight.
-10. A wrong profile ID, source/config/fixture hash, toolchain version, duplicate
+11. A wrong profile ID, source/config/fixture hash, toolchain version, duplicate
    summary, or malformed/incomplete run record fails closed.
 
 These tests exercise profile selection and refusal propagation. They are not
