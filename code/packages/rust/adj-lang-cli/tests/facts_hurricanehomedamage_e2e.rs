@@ -18,6 +18,8 @@
 //! rather than of atoms, so they do not quietly become wrong if a future edit
 //! collapses two values onto one word.
 
+mod common;
+
 #[path = "common/scratch.rs"]
 mod scratch;
 use scratch::scratch;
@@ -174,7 +176,7 @@ fn shipped_table() -> String {
         facts_stdlib().join("meteorology/hurricane-category-home-damage.adj"),
     )
     .expect("read shipped hurricane-category-home-damage.adj");
-    adj[adj.find("table hurricane_home_damage").expect("table")..].to_string()
+    common::table_onward(&adj, "hurricane_home_damage").to_string()
 }
 
 #[test]
@@ -233,7 +235,7 @@ fn the_table_shape_matches_the_measured_rows() {
     // Keyword-anchored, not indent-scoped: a row-level `cites` at eight spaces
     // must fail this too, without false-positiving on prose in a comment.
     assert!(
-        !body.lines().any(|l| l.trim_start().starts_with("cites")),
+        !common::has_code_word(&body, "cites"),
         "no corroboration at any indent"
     );
     // Indent-independent, unlike the `cites` arm above -- `cites` can assert
