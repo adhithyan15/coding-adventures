@@ -44,7 +44,7 @@ func TestPlanIdentityForwardsPreflight(t *testing.T) {
 }
 
 func TestPlanIdentityK14FixedOracle(t *testing.T) {
-	p, _ := simple()
+	p := Plan{Schema: 1, Status: "unresolved-structural", Package: "p", Target: "t", Inputs: []string{}, Outputs: []string{}, Tools: []string{}, Phases: []PlanPhase{{Name: "build", DependsOn: []string{}, Inputs: []string{}, Outputs: []string{}, Steps: []PlanStep{}}, {Name: "test", DependsOn: []string{"t:build"}, Inputs: []string{}, Outputs: []string{}, Steps: []PlanStep{{Kind: "builtin", Name: "mkdir", Argv: []string{"x"}}}}}}
 	got, err := PlanIdentity(p)
 	if err != nil {
 		t.Fatal(err)
@@ -52,7 +52,7 @@ func TestPlanIdentityK14FixedOracle(t *testing.T) {
 	if got != (Identity{Size: 312, SHA256: "9bf79b72c03881ba9cf28d1dd78a6dd9e8d248104b9a74bdf53bfe533b8d9eef"}) {
 		t.Fatalf("got %#v", got)
 	}
-	argv, err := EffectiveArgvIdentity("mkdir", []string{"scratch"})
+	argv, err := EffectiveArgvIdentity("mkdir", []string{"x"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,11 +78,16 @@ func TestPlanIdentityToolDomainAndSharedPreflight(t *testing.T) {
 	if prepared == nil {
 		t.Fatal("Prepare returned nil")
 	}
+	// Differential compatibility only; this reuses the existing writer, not an independent golden.
 
 	bad := p
 	bad.Tools = nil
 	if _, err := PlanIdentity(bad); err == nil || err.Error() != PreflightPlan(bad).Error() {
 		t.Fatalf("shared preflight error not forwarded: %v", err)
+	}
+	large := toolPlan(1, []string{strings.Repeat("a", 1<<20), strings.Repeat("b", 1<<20), strings.Repeat("c", 1<<20), strings.Repeat("d", 1<<20), strings.Repeat("e", 1<<20), strings.Repeat("f", 1<<20), strings.Repeat("g", 1<<20), strings.Repeat("h", 1<<20)})
+	if _, err := PlanIdentity(large); err == nil || err.Error() != PreflightPlan(large).Error() {
+		t.Fatalf("shared preimage limit not forwarded: %v", err)
 	}
 }
 
@@ -105,8 +110,8 @@ func TestEffectiveArgvIdentityOrderAndBounds(t *testing.T) {
 		args        []string
 		field, kind string
 	}{
-		{"bad name", []string{strings.Repeat("x", 65536)}, "argv_identity", "name"},
-		{"tool", []string{strings.Repeat("x", 65536)}, "argv_identity", "count"},
+		{"bad name", invalidUTF8Args(maxArgStrings), "argv_identity", "name"},
+		{"tool", invalidUTF8Args(maxArgStrings), "argv_identity", "count"},
 		{"tool", []string{"\xff"}, "argv_identity", "text"},
 		{"tool", []string{"x\x00y"}, "argv_identity", "text"},
 		{"tool", []string{strings.Repeat("x", 1<<20+1)}, "argv_identity", "text"},
@@ -136,5 +141,38 @@ func TestEffectiveArgvIdentityOrderAndBounds(t *testing.T) {
 	}
 	if _, err := EffectiveArgvIdentity("tool", []string{""}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func invalidUTF8Args(n int) []string { a := make([]string, n); a[0] = "\xff"; return a }
+
+func TestEffectiveArgvIdentityExactByteBoundary(t *testing.T) {
+	args := make([]string, 16)
+	for i := range args {
+		args[i] = strings.Repeat("c", 1<<20)
+	}
+	overhead := len("[\"tool\"]\n") + 3*len(args)
+	args[15] = strings.Repeat("c", (1<<20)-overhead)
+	got, err := EffectiveArgvIdentity("tool", args)
+	if err != nil || got.Size != MaxPreimageBytes {
+		t.Fatalf("exact limit: %#v %v", got, err)
+	}
+	args[1] += "x"
+	got, err = EffectiveArgvIdentity("tool", args)
+	e, ok := err.(*Error)
+	if !ok || e.Field != "argv_identity" || e.Kind != "byte_limit" || got != (Identity{}) {
+		t.Fatalf("limit +1: %#v %v", got, err)
+	}
+	if _, err := EffectiveArgvIdentity(strings.Repeat("n", 64), []string{strings.Repeat("x", 1<<20)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := EffectiveArgvIdentity("tool", []string{strings.Repeat("x", 1<<20+1)}); err == nil {
+		t.Fatal("operand limit +1 accepted")
+	}
+	if _, err := EffectiveArgvIdentity("mkdir", nil); err != nil {
+		t.Fatalf("local helper imposed builtin arity: %v", err)
+	}
+	if _, err := EffectiveArgvIdentity("tool", []string{strings.Repeat("\x01", 1<<20), strings.Repeat("\x01", 1<<20), strings.Repeat("\x01", 1<<20)}); err == nil {
+		t.Fatal("escaped expanded size accepted")
 	}
 }
