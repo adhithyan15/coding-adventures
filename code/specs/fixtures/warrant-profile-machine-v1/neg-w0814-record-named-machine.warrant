@@ -1,0 +1,3 @@
+-- expect: W0814
+warrant m v1 profile machine
+  record machine(a: Bool)

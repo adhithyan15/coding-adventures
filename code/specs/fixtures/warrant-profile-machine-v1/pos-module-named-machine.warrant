@@ -1,0 +1,4 @@
+-- expect: ok
+-- The module name is not a reserved position either.
+warrant machine v1 profile machine
+  model p(a: Bool) -> Bool = a

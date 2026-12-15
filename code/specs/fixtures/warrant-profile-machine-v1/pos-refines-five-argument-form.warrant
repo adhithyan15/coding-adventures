@@ -1,0 +1,9 @@
+-- expect: ok
+-- The issue's five arguments: impl, spec, abs, inv, steps.
+warrant m v1 profile machine
+  refines r:
+    impl I
+    spec S
+    abs  a
+    inv  i
+    steps 1
