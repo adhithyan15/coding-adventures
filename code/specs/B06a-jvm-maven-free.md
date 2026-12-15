@@ -167,6 +167,13 @@ trade B06 makes when it pins `node` or `rustc`. The asset name, archive
 layout and checksum source are not yet verified; the pilot below must
 establish them.
 
+Whatever the source, a fetched toolchain archive follows one rule: its
+SHA-256 is committed in the repository, the archive is checked against it
+before extraction or use, and a mismatch fails the build. Any cache of the
+archive is keyed on that committed checksum, not on the version alone, so a
+restored cache is never trusted on a version string. The same rule covers any
+vendored jar (decision 5 below).
+
 **What has no replacement yet**
 
 - *Coverage.* JaCoCo instruments bytecode at class-load time through a
