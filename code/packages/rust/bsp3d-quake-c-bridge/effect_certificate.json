@@ -1,0 +1,72 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/bsp3d-quake-c-bridge",
+  "source_digest": "07e61038f2247b0689efacbef727874c1d9ce455ca904d66a9fff3c2ec8e6b7f",
+  "manifest_digest": "9b58661a2e579dcd19a29e9be8ec975ee7905762573cc77da718991ac5490c33",
+  "declared_effects": [],
+  "entry_points": [
+    {
+      "name": "validate_bsp_tree_bounds",
+      "signature": "pub fn validate_bsp_tree_bounds( depth: usize, node_count: usize, leaf_count: usize, ) -> Result<bool, BspQuakeError>",
+      "effects": []
+    },
+    {
+      "name": "validate_bsp_pvs_bytes",
+      "signature": "pub fn validate_bsp_pvs_bytes(byte_count: usize) -> Result<bool, BspQuakeError>",
+      "effects": []
+    },
+    {
+      "name": "validate_quakec_program_bounds",
+      "signature": "pub fn validate_quakec_program_bounds( stmt_count: usize, fn_count: usize, global_count: usize, str_bytes: usize, ) -> Result<bool, BspQuakeError>",
+      "effects": []
+    },
+    {
+      "name": "validate_quakec_entity_count",
+      "signature": "pub fn validate_quakec_entity_count(entity_count: usize) -> Result<bool, BspQuakeError>",
+      "effects": []
+    },
+    {
+      "name": "validate_vm_step_budget",
+      "signature": "pub fn validate_vm_step_budget(step_budget: u64) -> Result<bool, BspQuakeError>",
+      "effects": []
+    },
+    {
+      "name": "parse_bsp3d_from_bytes",
+      "signature": "pub fn parse_bsp3d_from_bytes(bytes: &[u8]) -> Result<Bsp3D, BspQuakeError>",
+      "effects": []
+    },
+    {
+      "name": "find_bsp_leaf",
+      "signature": "pub fn find_bsp_leaf(bsp: &Bsp3D, pos: Vec3) -> Result<usize, BspQuakeError>",
+      "effects": []
+    },
+    {
+      "name": "is_leaf_visible_in_pvs",
+      "signature": "pub fn is_leaf_visible_in_pvs( bsp: &Bsp3D, from_leaf: usize, target_leaf: usize, ) -> Result<bool, BspQuakeError>",
+      "effects": []
+    },
+    {
+      "name": "render_bsp3d_into",
+      "signature": "pub fn render_bsp3d_into( bsp: &Bsp3D, view_proj: &Mat4, camera_pos: Vec3, config: &RasterConfig, texture: Option<&Texture<'_>>, scratch: &mut BspRenderScratch, zbuffer: DepthBufferMut<'_>, framebuffer: &mut PixelContainer, ) -> Result<BspRenderStats, BspQuakeError>",
+      "effects": []
+    },
+    {
+      "name": "bsp_frame_digest_fnv1a",
+      "signature": "pub fn bsp_frame_digest_fnv1a(framebuffer: &PixelContainer) -> u64",
+      "effects": []
+    },
+    {
+      "name": "parse_quakec_program",
+      "signature": "pub fn parse_quakec_program(bytes: &[u8]) -> Result<QuakeCProgram, BspQuakeError>",
+      "effects": []
+    },
+    {
+      "name": "lift_quakec_to_iir",
+      "signature": "pub fn lift_quakec_to_iir(bytes: &[u8], module_name: &str) -> Result<IIRModule, BspQuakeError>",
+      "effects": []
+    }
+  ],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}

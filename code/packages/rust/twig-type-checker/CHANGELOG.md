@@ -1,5 +1,41 @@
 # Changelog — twig-type-checker
 
+## Unreleased — LANG86 same-program direct-call base-kind checks
+
+### Added
+
+- Same-program direct calls compare argument kinds with non-refined annotated
+  formals. Known mismatches diagnose; `Any` actuals at concrete formals follow
+  LANG49's strict error / lenient warning boundary policy. Explicit `Any` and
+  unannotated formals opt out; refined formals remain on the TW05-C proof path.
+- Parameter contracts follow the final top-level binding. Lexical shadowing and
+  replacement by generated record/union type names, constructors, predicates,
+  or accessors cannot inherit stale base-kind or refinement metadata.
+
+### Tests
+
+- Parsed-source tests cover known positive/negative cases, `Any` policies,
+  refinement delegation, lexical shadowing, generated-name collisions,
+  redefinitions, arity, builtin/special-form dispatch, and lenient diagnostics.
+
+## Unreleased — #20996 compound-guard branch facts
+
+### Fixed
+
+- The false branch no longer receives negations of every true-branch fact.
+  Built-in integer comparisons derive exact atomic complements independently;
+  the initial analysis leaves compound false branches unnarrowed and makes
+  nested `not` swap branch facts only for fully admitted guards.
+- Unknown, malformed, shadowed or unsupported children now stop compound
+  fact extraction, preserving the existing conservative behavior at opaque
+  boundaries.
+
+### Tests
+
+- Added strict-source regressions for the false-`and` counterexample and valid
+  atomic/nested-`not` controls, plus an independent finite-domain evaluator
+  that checks every emitted branch fact.
+
 ## Unreleased — #18474 security review: bounded diagnostics
 
 ### Fixed

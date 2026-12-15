@@ -1,0 +1,36 @@
+[package]
+name = "sim-gba-ppu-dma"
+version = "0.1.0"
+edition = "2021"
+description = "GAME29a: Deterministic zero-allocation GBA Video Controller (Modes 0-5, OAM, windowing, blending) and 4-Channel DMA Controller with ARM7TDMI bridge"
+license = "MIT"
+
+[dependencies]
+arm7tdmi-simulator = { path = "../arm7tdmi-simulator" }
+palette-indexed = { path = "../palette-indexed" }
+paint-palette-blend = { path = "../paint-palette-blend" }
+sprite-oam = { path = "../sprite-oam" }
+pixel-container = { path = "../pixel-container" }
+
+[dev-dependencies]
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
+coding_adventures_sha256 = { path = "../sha256" }
+capability-runtime-conformance = { path = "../capability-runtime-conformance" }
+
+[[test]]
+name = "conformance"
+path = "tests/conformance.rs"
+
+[[test]]
+name = "hostile_inputs"
+path = "tests/hostile_inputs.rs"
+
+[[test]]
+name = "microbenchmarks"
+path = "tests/microbenchmarks.rs"
+harness = false
+
+[[test]]
+name = "runtime_capability"
+path = "tests/runtime_capability.rs"
+harness = false

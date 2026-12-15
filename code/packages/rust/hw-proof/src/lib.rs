@@ -9,10 +9,13 @@
 //! supplies netlists, specifications and ids.
 //!
 //! **Slice 1** covers `comb-equiv` (VER18 5.1) and `step-equiv` (5.2) with the enumeration,
-//! controls, non-vacuity and receipts around them. **Slice 2** (this version) adds `reset`
+//! controls, non-vacuity and receipts around them. **Slice 2** adds `reset`
 //! (5.3, first form), `invariant` (5.5, 1-induction over a conjunct set), `bmc(N)` and the
 //! citation closure of 8.8: see `induct` for how a transition obligation is built and `receipt`
-//! for how a citing row is admitted. The README lists what is pending.
+//! for how a citing row is admitted. **Slice 3** (this version) adds `refine` (5.6, the
+//! variable-cycle refinement of a specification [`Machine`] by `K` clocks of the netlist) and the
+//! second form of `reset` (5.3) that it cites: see `refine` for the vocabulary and `refine_prove`
+//! for the obligations. The README lists what is pending (the case split of 11.2).
 //!
 //! ```text
 //!   hnl-flat FlatNetlist --hnl-aig--> CutAig              spec written once: BvDomain
@@ -24,6 +27,7 @@
 //!    miter   (Bad from the transition, Env/Inv cones checked)
 //!    solve   (cdcl-sat under a conflict budget, drat-check under Limits::default())
 //!    induct  (reset / invariant / bmc obligations: one CNF each, replayed on two engines)
+//!    refine  (Machine, AbsMap, Refinement)  refine_prove (K-clock unroll, (a) (b) (b') (c) (d))
 //!    mutate + control  (sabotage: must be SAT, must replay)
 //!    prove   (all of it, fail closed)            receipt (rows, labels, gen, check)
 //! ```
@@ -95,6 +99,8 @@ pub(crate) mod miter;
 pub mod mutate;
 pub mod prove;
 pub mod receipt;
+pub mod refine;
+pub(crate) mod refine_prove;
 pub mod solve;
 
 pub use capabilities::PureCapabilities;
@@ -105,5 +111,7 @@ pub use limits::Limits;
 pub use mutate::Mutation;
 pub use prove::{calibrate, obligation_cnf, prove, Calibration, Report, RowEvidence, Uncommitted};
 pub use receipt::{
-    check, closure, gen, rung_of, rungs, Closure, Generated, Job, Refusal, Row, RowKind, Rung,
+    check, closure, compare, gen, rung_of, rungs, Closure, Generated, Job, Refusal, Row, RowKind,
+    Rung,
 };
+pub use refine::{AbsMap, FieldDef, Machine, Refinement};

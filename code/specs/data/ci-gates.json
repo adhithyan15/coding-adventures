@@ -50,6 +50,49 @@
         ".github/workflows/neural-framework.yml"
       ]
     },
+    "torch-embedding-warrant-model": {
+      "scope": "job",
+      "description": "Bounded Torch embedding, normalization and scalar VM Warrant models.",
+      "packages": [
+        "typescript/warrant-compiler"
+      ],
+      "paths": [
+        "code/packages/python/ml-framework-torch/**/*.warrant",
+        "code/specs/NN54-torch-embedding-bounded-warrant.md",
+        "code/specs/NN57-torch-embedding-warrant-model-ci-gate.md",
+        "code/specs/ct-compare.warrant",
+        "code/specs/fixtures/warrant-syntax-v1/cases.json",
+        "code/packages/typescript/tsconfig.base.json",
+        "code/scripts/validate_torch_embedding_warrant.mjs",
+        "code/scripts/tests/test_torch_embedding_warrant_ci_gate.py",
+        "code/scripts/tests/test_ci_metadata_consumer_split.py",
+        "code/programs/go/build-tool/internal/cigates/torch_embedding_warrant_test.go",
+        "code/specs/data/ci-gates.json",
+        ".github/workflows/ci.yml",
+        "code/packages/python/ml-framework-torch/ml_framework_torch_normalization.warrant",
+        "code/packages/python/ml-framework-torch/tools/check_normalization_models.mjs",
+        "code/packages/python/ml-framework-torch/tools/normalization_model_contract.mjs",
+        "code/packages/python/ml-framework-torch/tools/test_normalization_models.mjs",
+        "code/packages/python/ml-framework-torch/tools/test_normalization_contract.mjs",
+        "code/specs/NN60-torch-normalization-autograd.md",
+        "code/specs/NN62-normalization-warrant-model-ci.md",
+        "code/scripts/tests/test_normalization_warrant_ci_gate.py",
+        "code/programs/go/build-tool/internal/cigates/normalization_warrant_test.go",
+        "code/scripts/portfolio_checks.d/normalization-warrant-ci.json",
+        "code/packages/python/neural-graph-vm/neural-graph-vm.warrant",
+        "code/packages/python/neural-graph-vm/tests/run_nn58_warrant.mjs",
+        "code/packages/python/neural-graph-vm/tests/nn58_warrant_contract.mjs",
+        "code/packages/python/neural-graph-vm/tests/test_nn58_warrant.mjs",
+        "code/packages/python/neural-graph-vm/required_capabilities.json",
+        "code/specs/NN58-vm-scalar-affine-training-step.md",
+        "code/specs/NN61-neural-vm-warrant-model-ci.md",
+        "code/scripts/tests/test_nn58_warrant_ci_gate.py",
+        "code/programs/go/build-tool/internal/cigates/nn58_warrant_test.go",
+        "code/scripts/portfolio_checks.d/nn58-warrant-ci-guard.json",
+        "code/scripts/tests/test_portfolio_checks.py",
+        "code/scripts/portfolio_checks.py"
+      ]
+    },
     "phy00-phy01-fixture-consumers": {
       "scope": "job",
       "description": "PHY00/PHY01 generated fixtures and their two Dart consumers.",
@@ -644,6 +687,7 @@
       "description": "Kiln sandbox-exec end to end on linux/amd64: user, mount, PID, network, IPC and UTS namespaces, seccomp, and the real-strace trace parse. Required, never skipped, because the sandbox tests skip silently where namespaces are unavailable.",
       "packages": [
         "go/programs/kiln",
+        "go/action-key",
         "go/strace-lexer",
         "go/strace-parser",
         "go/lexer",
@@ -655,6 +699,7 @@
       "paths": [
         "code/kiln/legacy/**",
         "code/programs/go/kiln/**",
+        "code/packages/go/action-key/**",
         "code/packages/go/strace-lexer/**",
         "code/packages/go/strace-parser/**",
         "code/packages/go/lexer/**",

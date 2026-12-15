@@ -11,6 +11,12 @@
     },
     {
       "category": "fs",
+      "action": "create",
+      "target": "the explicit --export-dir directory's fixed 000000.blob through 000255.blob leaves",
+      "justification": "Only nativeExportDirectory can create the requested bounded transport leaves, using descriptor-relative exclusive no-replace creation after successful native execution and cleanup. It creates no directory, ancestor or output-name-derived path."
+    },
+    {
+      "category": "fs",
       "action": "write",
       "target": "the --out path",
       "justification": "`kiln legacy-plan` writes its plan file through a temporary file in the same directory (fsync, rename); an existing symlink target is refused."
@@ -19,7 +25,7 @@
       "category": "stdout",
       "action": "write",
       "target": "*",
-      "justification": "The CLI prints its version and verification results."
+      "justification": "The CLI prints its version and verification results. Explicit native receipt version 2 prints bounded canonical audit identities after the existing success/cleanup/publication decision; no raw source, argv, environment, configuration or absolute host path is printed."
     },
     {
       "category": "proc",
@@ -38,7 +44,85 @@
       "action": "write",
       "target": "OS temp directory",
       "justification": "The Local Host creates a private work directory under the OS temp dir."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "already-held creation descriptors for original source and transferred product files in this invocation's private native build/test workspaces",
+      "justification": "Only the opt-in native snapshot projector observes regular-file type and initial mode with fstat after successful writing and before closing the exact creation descriptor. It never reopens a source/test pathname or reads ambient umask. The portable nativecapture core receives value facts and requests no host service; the scoped manual native bridge is not generated enforcement or an OS sandbox."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "the explicit --export-dir directory and its no-follow ancestors",
+      "justification": "The selected nativeExportDirectory command-line adapter admits a caller-created absolute directory through no-follow handles, holds and rechecks its identity, and performs a bounded emptiness check. The portable nativeOutputSink bridge receives only logical metadata and bounded readers; no native path or descriptor is delegated. This is a manual injected bridge; manifest-to-interface generation is not yet implemented."
+    },
+    {
+      "category": "fs",
+      "action": "list",
+      "target": "the explicit --export-dir directory",
+      "justification": "Only the nativeExportDirectory adapter enumerates the held caller-selected root, reading at most one name to refuse a nonempty transport destination before tool entry and again before delivery."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "the explicit --export-dir directory's fixed 000000.blob through 000255.blob leaves",
+      "justification": "After successful native tests, quiescence, cleanup and the serialized cancellation publication decision, nativeExportDirectory creates only fixed ordinal transport files exclusively with no replacement or symlink following, owner-only permissions and close-on-exec descriptors. Payload is bounded to 16 MiB per file and 64 MiB total; output logical names are never opened as paths. No arbitrary caller file is removed, no action can access this binding, and no CAS backend is selected by the Go sink."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "the explicit --sdk-archive and owned KILN09 SDK/cache/runtime/fixture files plus their no-follow ancestors",
+      "justification": "The named go_contract_probe_native adapter reads the bounded official SHA-256-pinned SDK archive before parsing, admits regular files through no-follow handles, freezes actual tools and complete runtime archive bytes, and loads only its fixed reviewed fixture. The pure compiler gate and fixture runner ports receive immutable bytes, never filesystem authority."
+    },
+    {
+      "category": "fs",
+      "action": "create",
+      "target": "the fresh caller-selected KILN09 --output session and its SDK/work/cache/home/tmp/gopath/runtime-archives/commands/cases descendants",
+      "justification": "Only the selected native probe creates a fresh private session outside the checkout. It creates bounded reviewed source/config/evidence files exclusively; fixed workspace leaves can be reset only when their recorded inode identity still belongs to this session. Trusted pinned Go tools create internal cold runtime cache/scratch files within this explicit session. These are application admission limits, not an OS disk quota."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "the owned KILN09 --output session descendants",
+      "justification": "The native probe materializes fixed source and split compiler/linker inputs, frozen runtime archives, the reviewed executable and bounded diagnostics/evidence. Source and importcfg paths remain stable across cases. No generated source, binary, archive or report is committed; full artifact retention is evidence transport, not a CAS or cache service."
+    },
+    {
+      "category": "fs",
+      "action": "delete",
+      "target": "only recorded fixed KILN09 work leaves in the owned --output/work directory",
+      "justification": "The native probe resets a finite allowlist of its own source/config/artifact leaves only after checking recorded device/inode identity and regular-file type, before exclusive fresh creation. It never deletes an arbitrary caller file or removes a directory tree."
+    },
+    {
+      "category": "fs",
+      "action": "list",
+      "target": "the owned KILN09 --output/sdk, --output/cache and --output/tmp directory trees",
+      "justification": "The selected pinned go list -deps -export runtime discovery enumerates SDK source/tool directories, its private build cache and temporary build scratch. This known transitive tool effect is scoped to the fresh session; the pure gate and fixture runner ports acquire no directory enumeration authority. The declaration is not complete native-runtime capability conformance or hermetic-read attestation."
+    },
+    {
+      "category": "fs",
+      "action": "delete",
+      "target": "only Go-created scratch/cache descendants in the fresh owned KILN09 --output/cache and --output/tmp trees",
+      "justification": "The trusted pinned Go runtime-discovery subprocess removes its ordinary temporary build files/directories and private cache scratch. This separate transitive grant does not widen the native adapter's recorded fixed-work-leaf reset grant, does not authorize deletion of caller files outside this session, and does not establish an OS enforcement or complete native-runtime analysis result."
+    },
+    {
+      "category": "proc",
+      "action": "exec",
+      "target": "the pinned KILN09 SDK bin/go and pkg/tool/linux_amd64/compile,asm,link plus the fixed generated fixture executable",
+      "justification": "The named native CLI adapter executes only the reviewed six-case fixture with argument vectors and a complete explicit environment. Go runtime discovery can spawn its pinned compiler and assembler. No shell, arbitrary source/command input, ambient SDK lookup, external linker or automatic toolchain download is offered."
+    },
+    {
+      "category": "proc",
+      "action": "signal",
+      "target": "only process groups created by the selected KILN09 native adapter",
+      "justification": "Live per-stream limits and timeouts terminate the owned trusted-tool attempt and wait for its child. This process-group handling is not hostile-descendant supervision, sandbox acceptance or a hard bound on uninterruptible kernel I/O."
+    },
+    {
+      "category": "time",
+      "action": "read",
+      "target": "*",
+      "justification": "Only go_contract_probe_native measures monotonic time for the fixed discovery/compile/link/run timeouts. Pure compiler_contract and byte runner orchestration read no clock."
     }
   ],
-  "justification": "Kiln's key encoder is pure computation; the CLI reads a vector file and prints results; the Source and Host adapters run git, read the CI environment and walk the source tree."
+  "justification": "Kiln's key encoder is pure computation; the CLI reads a vector file and prints results; the Source and Host adapters run git, read the CI environment and walk the source tree. KILN09 explicitly selects the named trusted Linux/amd64 native fixture adapter for SDK, private filesystem, process and clock effects; its narrow byte runner ports are a manual bridge with no manifest-to-interface generation or hermetic-read attestation, and independent analysis remains a separate review obligation."
 }

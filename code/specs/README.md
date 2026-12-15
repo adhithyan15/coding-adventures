@@ -55,6 +55,7 @@ Specs are numbered **top-down** — from the user-facing language down to silico
 | BVM04 | Board VM Host SDKs | Language-agnostic SDK and REPL contract |
 | BVM04a | TypeScript Board VM Client 03a | Native BVM01 codec, HELLO/PING session, explicit Node TCP transport |
 | BVM04b | TypeScript Board VM Client 03b | Deferred upload/run and language-native hardware facade scope |
+| [BVM04d](BVM04d-go-board-vm-client-03a.md) | Go Board VM Protocol and Session, Slice 03a | Proposed bounded BVM01 codec and HELLO/PING session contract over injected raw-frame transport; no implementation or qualification claim |
 | BVM05 | Board VM Blink MVP | First end-to-end Arduino-style blink scenario |
 | BVM06 | Board VM Target Matrix | Explicit board/ISA/backend support plan |
 | BVM09 | Board VM Protocol Conformance Corpus | Shared deterministic BVM01 protocol vectors and consumer contract |
@@ -62,6 +63,7 @@ Specs are numbered **top-down** — from the user-facing language down to silico
 | BVM11 | Board VM Adoption into VER | Staged source-bound evidence roadmap, initial bounded Rust CRC adopter, and explicit tool/evidence limits |
 | [BVM11g](BVM11g-typescript-s7b-subject-adapter-proposal.md) | TypeScript S7b subject-call adapter proposal | Spec-only bounded next step toward generic TypeScript v2 subject invocation; no source loading, session, manifest, or adopter credit |
 | [PF-047b](PF47b-board-vm-browser-wasm-demo.md) | Board VM browser WASM demo | Spec-only contract for a static browser worker over the real in-process LoopbackBoard/FakeHal; no backend, API, radio, MCU, or AOT |
+| [BVM13](BVM13-csharp-board-vm-protocol-foundation.md) | C# Board VM Protocol Foundation | Spec-first codec-only contract; no implementation or qualification claim |
 
 ## Verified-shipping pilot
 

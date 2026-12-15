@@ -1,0 +1,25 @@
+{
+  "schema": "hnl-verilog-votes 1",
+  "name": "rand_5",
+  "role": "seeded random netlist, hostile names, arbitrary R/S cones (formal votes only)",
+  "hnlf_sha256": "d18b6362ec78ab87943aaefca7d4abb06d064a782bfcdc6d97d21606d3464581",
+  "verilog_header_hnlf_sha256": "d18b6362ec78ab87943aaefca7d4abb06d064a782bfcdc6d97d21606d3464581",
+  "verilog_sha256": "75ce6474c94ffdf6c0f308d2d61907c1763353a4617c485146dc0a81ad725e72",
+  "gold_sha256": "d8543e81c758d47cbc3e6dad316461894b323ddcbc70a65aa8d62e59554890e4",
+  "testbench_sha256": "ee9482c9fd3d92168cea750290dd8333702fbf9559a9025d5b805eb9443d03f3",
+  "xedge_testbench_sha256": "none",
+  "strict_async": "refused: flop 7 pin S is not hazard-free: driven by logic other than BUF/NOT of one input",
+  "tools": {
+    "yosys": "Yosys 0.33 (git sha1 2584903a060)",
+    "iverilog": "Icarus Verilog version 12.0 (stable) ()",
+    "verilator": "Verilator 5.020 2024-01-01 rev (Debian 5.020-1)",
+    "sky130_liberty_sha256": "ec0e1067a35c8bf20b11e58d1e8ac53326067e4dac84a125cc1b917a3518d0d9"
+  },
+  "votes": {
+    "yosys_equiv": {"outcome": "pass", "detail": "all 13 matched pairs (ports and flop q_eff) proven by induction from a free initial state"},
+    "yosys_structure": {"outcome": "pass", "detail": "4 flops (1 dff, 2 adff, 1 dffsr), no dlatch/aldff/sr, 1 Complex async reset warnings, check -assert clean"},
+    "icarus_sim": {"outcome": "omitted", "detail": "strict_async refuses an R/S cone: a hazard-prone design is not event-simulated (spec 2.2)"},
+    "verilator_lint": {"outcome": "pass", "detail": "--lint-only -Wall: SYMRSVDWORD x3 UNUSEDSIGNAL x8 (SYMRSVDWORD only because this design deliberately names ports after C++ words: a name-only waiver)"},
+    "sky130_postmap": {"outcome": "pass", "detail": "mapped netlist equivalent to the gold model; flops: dfbbp_1 x1 dfrtp_1 x1 ; escaped-name wires kept by write_verilog: 18"}
+  }
+}

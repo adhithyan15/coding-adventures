@@ -51,7 +51,10 @@ fn bad(spec: &str, op_line: &str, driver_line: &str, code: &str, needle: &str) {
     let text = bindings(op_line, driver_line);
     let (got_code, msg) = check(spec, &text).expect_err("must fail");
     assert_eq!(got_code, code, "{spec}\n{text}");
-    assert!(msg.contains(needle), "missing `{needle}` in: {msg}\n{spec}\n{text}");
+    assert!(
+        msg.contains(needle),
+        "missing `{needle}` in: {msg}\n{spec}\n{text}"
+    );
 }
 
 const SPEC_SHA1: &str = "warrant t v1\n  op digest_chunks(chunks: List<Bytes>) -> Bytes<20>\n  labels digest_chunks:\n    chunks public\n  claim c:\n    forall chunks: List<Bytes>. digest_chunks(chunks) == digest_chunks(chunks)\n";
@@ -225,19 +228,37 @@ fn driver_no_claim_calls_is_w0601() {
 #[test]
 fn claim_calling_with_empty_list_is_w0601() {
     let spec = "warrant t v1\n  op digest_chunks(chunks: List<Bytes>) -> Bytes<20>\n  labels digest_chunks:\n    chunks public\n  claim c:\n    digest_chunks([]) == digest_chunks([])\n";
-    bad(spec, &op_sha1(FINISH5), DRIVER_SHA1, "W0601", "not exercised");
+    bad(
+        spec,
+        &op_sha1(FINISH5),
+        DRIVER_SHA1,
+        "W0601",
+        "not exercised",
+    );
 }
 
 #[test]
 fn claim_calling_with_singleton_is_w0601() {
     let spec = "warrant t v1\n  op digest_chunks(chunks: List<Bytes>) -> Bytes<20>\n  labels digest_chunks:\n    chunks public\n  claim c:\n    forall m: Bytes. digest_chunks([m]) == digest_chunks([m])\n";
-    bad(spec, &op_sha1(FINISH5), DRIVER_SHA1, "W0601", "not exercised");
+    bad(
+        spec,
+        &op_sha1(FINISH5),
+        DRIVER_SHA1,
+        "W0601",
+        "not exercised",
+    );
 }
 
 #[test]
 fn claim_calling_with_two_empty_elements_is_w0601() {
     let spec = "warrant t v1\n  op digest_chunks(chunks: List<Bytes>) -> Bytes<20>\n  labels digest_chunks:\n    chunks public\n  claim c:\n    forall x: Bytes. digest_chunks([b\"\", x]) == digest_chunks([b\"\", x])\n";
-    bad(spec, &op_sha1(FINISH5), DRIVER_SHA1, "W0601", "not exercised");
+    bad(
+        spec,
+        &op_sha1(FINISH5),
+        DRIVER_SHA1,
+        "W0601",
+        "not exercised",
+    );
 }
 
 #[test]
@@ -356,7 +377,13 @@ fn nullary_model_with_small_body_does_not_exercise() {
 #[test]
 fn nullary_model_returning_empty_list_does_not_exercise() {
     let spec = "warrant t v1\n  model e() -> List<Bytes> = []\n  op digest_chunks(chunks: List<Bytes>) -> Bytes<20>\n  labels digest_chunks:\n    chunks public\n  example x:\n    digest_chunks(e()) == digest_chunks(e())\n";
-    bad(spec, &op_sha1(FINISH5), DRIVER_SHA1, "W0601", "not exercised");
+    bad(
+        spec,
+        &op_sha1(FINISH5),
+        DRIVER_SHA1,
+        "W0601",
+        "not exercised",
+    );
 }
 
 #[test]
@@ -401,10 +428,7 @@ fn compile_code(spec: &str, bindings_text: &str) -> CodegenCode {
 
 #[test]
 fn missing_fault_reports_w0502_through_compile() {
-    let text = bindings(
-        &op_sha1("drop-last-chunk"),
-        DRIVER_SHA1,
-    );
+    let text = bindings(&op_sha1("drop-last-chunk"), DRIVER_SHA1);
     assert_eq!(compile_code(SPEC_SHA1, &text), CodegenCode::W0502);
 }
 

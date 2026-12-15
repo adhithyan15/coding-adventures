@@ -75,17 +75,55 @@ pub fn compile(
     flags: Flags,
     max_insts: usize,
 ) -> Result<Program, ParseError> {
+    let anchored_start = anchor_after_group_limit(ast, group_count, starts_with_start_anchor)
+        .map_err(StaticCompileError::into_parse_error)?;
+    compile_with_anchor_static(ast, group_count, flags, max_insts, anchored_start)
+        .map_err(StaticCompileError::into_parse_error)
+}
+
+fn anchor_after_group_limit(
+    ast: &Ast,
+    group_count: usize,
+    derive_anchor: impl FnOnce(&Ast) -> bool,
+) -> Result<bool, StaticCompileError> {
     if group_count > MAX_GROUPS {
-        return Err(ParseError(format!(
-            "too many capture groups (> {MAX_GROUPS})"
-        )));
+        return Err(StaticCompileError::TooManyGroups);
+    }
+    Ok(derive_anchor(ast))
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum StaticCompileError {
+    TooManyGroups,
+    TooManyInstructions { limit: usize },
+}
+
+impl StaticCompileError {
+    fn into_parse_error(self) -> ParseError {
+        match self {
+            Self::TooManyGroups => ParseError(format!("too many capture groups (> {MAX_GROUPS})")),
+            Self::TooManyInstructions { limit } => ParseError(format!(
+                "compiled program too large (> {limit} instructions)"
+            )),
+        }
+    }
+}
+
+fn compile_with_anchor_static(
+    ast: &Ast,
+    group_count: usize,
+    flags: Flags,
+    max_insts: usize,
+    anchored_start: bool,
+) -> Result<Program, StaticCompileError> {
+    if group_count > MAX_GROUPS {
+        return Err(StaticCompileError::TooManyGroups);
     }
     let mut c = Compiler {
         insts: Vec::new(),
         dot_all: flags.dot_matches_new_line,
         cap: max_insts,
     };
-    let anchored_start = starts_with_start_anchor(ast);
     // Bracket the whole program with the overall-match saves (slots 0/1). These are
     // epsilon no-ops for `is_match`/`find`; only `captures` records them.
     c.insts.push(Inst::Save(0));
@@ -93,9 +131,7 @@ pub fn compile(
     c.insts.push(Inst::Save(1));
     c.insts.push(Inst::Match);
     if c.insts.len() > c.cap {
-        return Err(ParseError(format!(
-            "compiled program too large (> {max_insts} instructions)"
-        )));
+        return Err(StaticCompileError::TooManyInstructions { limit: max_insts });
     }
     Ok(Program {
         insts: c.insts,
@@ -124,21 +160,230 @@ pub(crate) fn compile_checked(
     if instructions > max_insts {
         return Err(CheckedCompileError::Instructions);
     }
-    let work = checked_compile_work(ast)
+    let emitter_work = checked_compile_work(ast)
         .map_err(|_| CheckedCompileError::CompileSteps)?
         .checked_add(3)
+        .ok_or(CheckedCompileError::CompileSteps)?;
+    let pre_range_work = emitter_work
+        .checked_add(instructions)
+        .and_then(|work| work.checked_add(1))
+        .ok_or(CheckedCompileError::CompileSteps)?;
+    if pre_range_work > max_compile_steps {
+        return Err(CheckedCompileError::CompileSteps);
+    }
+    let mut remaining_range_summary_visits = max_compile_steps - pre_range_work;
+    let (ranges, range_summary_ast_visits) =
+        checked_emitted_range_summary(ast, &mut remaining_range_summary_visits)
+            .ok_or(CheckedCompileError::CompileSteps)?;
+    let work = pre_range_work
+        .checked_add(range_summary_ast_visits)
+        .and_then(|work| work.checked_add(ranges))
         .ok_or(CheckedCompileError::CompileSteps)?;
     if work > max_compile_steps {
         return Err(CheckedCompileError::CompileSteps);
     }
-    compile(ast, group_count, flags, max_insts).map_err(CheckedCompileError::Invalid)
+    let expected_slots = group_count
+        .checked_add(1)
+        .and_then(|count| count.checked_mul(2))
+        .ok_or(CheckedCompileError::CompileSteps)?;
+    let expected_anchored_start = starts_with_start_anchor(ast);
+    let program =
+        compile_with_anchor_static(ast, group_count, flags, max_insts, expected_anchored_start)
+            .map_err(map_checked_emit_error)?;
+    validate_checked_program(
+        &program,
+        instructions,
+        ranges,
+        expected_slots,
+        expected_anchored_start,
+    )
+    .map_err(|_| CheckedCompileError::Invariant)?;
+    Ok(program)
 }
 
-#[derive(Debug)]
+fn map_checked_emit_error(_error: StaticCompileError) -> CheckedCompileError {
+    CheckedCompileError::Invariant
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CheckedCompileError {
     Instructions,
     CompileSteps,
-    Invalid(ParseError),
+    Invariant,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ProgramInvariant {
+    TooShort,
+    EntryWrapper,
+    ExitWrapper,
+    MatchWrapper,
+    InstructionCount,
+    RangeCount,
+    JumpTarget,
+    SplitTarget,
+    Fallthrough,
+    SlotCount,
+    SaveSlot,
+    EmptyClass,
+    ClassRangeOrder,
+    UnsupportedAssertion,
+    CaseInsensitive,
+    UnicodeMode,
+    DotAll,
+    AnchoredStart,
+}
+
+/// Return the expanded class-range count and exact AST visits used to derive it.
+/// Every source-tree node is visited once, even below a zero-copy repeat.
+fn checked_emitted_range_summary(
+    ast: &Ast,
+    remaining_visits: &mut usize,
+) -> Option<(usize, usize)> {
+    *remaining_visits = remaining_visits.checked_sub(1)?;
+    let (ranges, ast_visits) = match ast {
+        Ast::Class(class) => (class.ranges.len(), 1),
+        Ast::Concat(nodes) | Ast::Alternate(nodes) => {
+            let mut total_ranges = 0usize;
+            let mut total_visits = 1usize;
+            for node in nodes {
+                let (ranges, visits) = checked_emitted_range_summary(node, remaining_visits)?;
+                total_ranges = total_ranges.checked_add(ranges)?;
+                total_visits = total_visits.checked_add(visits)?;
+            }
+            (total_ranges, total_visits)
+        }
+        Ast::Group { inner, .. } => {
+            let (ranges, visits) = checked_emitted_range_summary(inner, remaining_visits)?;
+            (ranges, visits.checked_add(1)?)
+        }
+        Ast::Repeat {
+            inner, min, max, ..
+        } => {
+            let copies = max.unwrap_or((*min).max(1)) as usize;
+            let (ranges, visits) = checked_emitted_range_summary(inner, remaining_visits)?;
+            (ranges.checked_mul(copies)?, visits.checked_add(1)?)
+        }
+        _ => (0, 1),
+    };
+    Some((ranges, ast_visits))
+}
+
+fn validate_checked_program(
+    program: &Program,
+    expected_instructions: usize,
+    expected_ranges: usize,
+    expected_slots: usize,
+    expected_anchored_start: bool,
+) -> Result<(), ProgramInvariant> {
+    let len = program.insts.len();
+    if len != expected_instructions {
+        return Err(ProgramInvariant::InstructionCount);
+    }
+    if len < 3 {
+        return Err(ProgramInvariant::TooShort);
+    }
+    let mut inspected_ranges = 0usize;
+    for (pc, instruction) in program.insts.iter().enumerate() {
+        match instruction {
+            Inst::Char(_) => check_fallthrough(pc, len)?,
+            Inst::Any { dot_all } => {
+                if *dot_all {
+                    return Err(ProgramInvariant::DotAll);
+                }
+                check_fallthrough(pc, len)?;
+            }
+            Inst::Class(class) => {
+                check_fallthrough(pc, len)?;
+                if class.ranges.is_empty() {
+                    return Err(ProgramInvariant::EmptyClass);
+                }
+                let remaining_ranges = expected_ranges
+                    .checked_sub(inspected_ranges)
+                    .ok_or(ProgramInvariant::RangeCount)?;
+                if class.ranges.len() > remaining_ranges {
+                    return Err(ProgramInvariant::RangeCount);
+                }
+                let mut previous_end: Option<u32> = None;
+                for range in &class.ranges {
+                    let start = range.start as u32;
+                    let end = range.end as u32;
+                    if start > end
+                        || previous_end.is_some_and(|previous| previous.saturating_add(1) >= start)
+                    {
+                        return Err(ProgramInvariant::ClassRangeOrder);
+                    }
+                    previous_end = Some(end);
+                }
+                inspected_ranges = inspected_ranges
+                    .checked_add(class.ranges.len())
+                    .ok_or(ProgramInvariant::RangeCount)?;
+            }
+            Inst::Assert(assertion) => {
+                check_fallthrough(pc, len)?;
+                if !matches!(assertion, Assertion::StartText | Assertion::EndText) {
+                    return Err(ProgramInvariant::UnsupportedAssertion);
+                }
+            }
+            Inst::Split(first, second) => {
+                if *first >= len || *second >= len {
+                    return Err(ProgramInvariant::SplitTarget);
+                }
+            }
+            Inst::Jmp(target) => {
+                if *target >= len {
+                    return Err(ProgramInvariant::JumpTarget);
+                }
+            }
+            Inst::Save(slot) => {
+                check_fallthrough(pc, len)?;
+                if *slot >= program.slot_count {
+                    return Err(ProgramInvariant::SaveSlot);
+                }
+            }
+            Inst::Match => {}
+        }
+    }
+    if inspected_ranges != expected_ranges {
+        return Err(ProgramInvariant::RangeCount);
+    }
+    if program
+        .insts
+        .first()
+        .is_none_or(|inst| !matches!(inst, Inst::Save(0)))
+    {
+        return Err(ProgramInvariant::EntryWrapper);
+    }
+    if !matches!(program.insts[len - 2], Inst::Save(1)) {
+        return Err(ProgramInvariant::ExitWrapper);
+    }
+    if !matches!(program.insts[len - 1], Inst::Match) {
+        return Err(ProgramInvariant::MatchWrapper);
+    }
+    if program.slot_count < 2
+        || !program.slot_count.is_multiple_of(2)
+        || program.slot_count != expected_slots
+    {
+        return Err(ProgramInvariant::SlotCount);
+    }
+    if program.case_insensitive {
+        return Err(ProgramInvariant::CaseInsensitive);
+    }
+    if !program.unicode {
+        return Err(ProgramInvariant::UnicodeMode);
+    }
+    if program.anchored_start != expected_anchored_start {
+        return Err(ProgramInvariant::AnchoredStart);
+    }
+    Ok(())
+}
+
+fn check_fallthrough(pc: usize, len: usize) -> Result<(), ProgramInvariant> {
+    if pc.checked_add(1).is_none_or(|next| next >= len) {
+        Err(ProgramInvariant::Fallthrough)
+    } else {
+        Ok(())
+    }
 }
 
 /// Exact emitted-instruction count for the regular checked AST. This is computed
@@ -1109,4 +1354,1035 @@ pub(crate) struct RawCaptures {
     pub start_char: usize,
     pub end_char: usize,
     pub byte_slots: Vec<Option<usize>>,
+}
+
+// --- Bounded boolean execution for checked patterns ------------------------
+//
+// Kept separate from the legacy methods above: only CheckedPattern calls these
+// routines, and the old Regex surface retains its compatibility behavior.
+
+struct CheckedPcList {
+    dense: Vec<usize>,
+    seen: Vec<u32>,
+    generation: u32,
+}
+
+impl CheckedPcList {
+    fn try_new(
+        instruction_count: usize,
+        max_live_threads: usize,
+    ) -> Result<Self, crate::checked::runtime::MatchError> {
+        use crate::checked::runtime::MatchError;
+
+        let mut dense = Vec::new();
+        dense
+            .try_reserve_exact(max_live_threads.min(instruction_count))
+            .map_err(|_| MatchError::AllocationFailed {
+                resource: "active thread list",
+            })?;
+        let mut seen = Vec::new();
+        seen.try_reserve_exact(instruction_count)
+            .map_err(|_| MatchError::AllocationFailed {
+                resource: "active thread dedup table",
+            })?;
+        seen.resize(instruction_count, 0);
+        Ok(Self {
+            dense,
+            seen,
+            generation: 0,
+        })
+    }
+
+    fn clear(&mut self) -> Result<(), crate::checked::runtime::MatchError> {
+        self.dense.clear();
+        self.generation = self
+            .generation
+            .checked_add(1)
+            .ok_or(crate::checked::runtime::MatchError::CounterOverflow)?;
+        Ok(())
+    }
+
+    fn contains(&self, pc: usize) -> bool {
+        self.seen[pc] == self.generation
+    }
+
+    fn mark(&mut self, pc: usize) {
+        self.seen[pc] = self.generation;
+    }
+
+    fn add(
+        &mut self,
+        pc: usize,
+        max_live_threads: usize,
+    ) -> Result<(), crate::checked::runtime::MatchError> {
+        use crate::checked::runtime::MatchError;
+
+        if self.dense.len() >= max_live_threads {
+            return Err(MatchError::MatchStateLimitExceeded {
+                limit: max_live_threads,
+            });
+        }
+        self.dense.push(pc);
+        Ok(())
+    }
+}
+
+impl Program {
+    /// Conservative logical capacity for the reusable VM vectors.
+    /// Input is borrowed and decoded one scalar at a time without owned storage.
+    fn checked_workspace_bytes(
+        &self,
+        max_live_threads: usize,
+    ) -> Result<usize, crate::checked::runtime::MatchError> {
+        use crate::checked::runtime::MatchError;
+
+        let n = self.insts.len();
+        let stack_capacity = n
+            .checked_mul(2)
+            .and_then(|count| count.checked_add(1))
+            .ok_or(MatchError::CounterOverflow)?;
+        let seen_bytes = n
+            .checked_mul(2)
+            .and_then(|count| count.checked_mul(std::mem::size_of::<u32>()))
+            .ok_or(MatchError::CounterOverflow)?;
+        let list_capacity = max_live_threads.min(n);
+        let thread_bytes = list_capacity
+            .checked_mul(2)
+            .and_then(|count| count.checked_mul(std::mem::size_of::<usize>()))
+            .ok_or(MatchError::CounterOverflow)?;
+        let stack_bytes = stack_capacity
+            .checked_mul(std::mem::size_of::<usize>())
+            .ok_or(MatchError::CounterOverflow)?;
+        seen_bytes
+            .checked_add(thread_bytes)
+            .and_then(|bytes| bytes.checked_add(stack_bytes))
+            .ok_or(MatchError::CounterOverflow)
+    }
+
+    /// Run boolean search/full-match on borrowed UTF-8 with separate decode and
+    /// VM meters. No input-sized decoded vector or byte-offset vector is built.
+    pub(crate) fn is_match_checked(
+        &self,
+        text: &str,
+        mode: crate::checked::runtime::MatchMode,
+        limits: crate::checked::runtime::MatchLimits,
+        decode_meter: &mut crate::checked::runtime::DecodeMeter,
+        meter: &mut crate::checked::runtime::WorkMeter,
+    ) -> Result<bool, crate::checked::runtime::MatchError> {
+        use crate::checked::runtime::MatchError;
+
+        let required_bytes = self.checked_workspace_bytes(limits.max_live_threads)?;
+        if required_bytes > limits.max_working_memory_bytes {
+            return Err(MatchError::WorkingMemoryLimitExceeded {
+                required_bytes,
+                limit_bytes: limits.max_working_memory_bytes,
+            });
+        }
+
+        let n = self.insts.len();
+        let mut clist = CheckedPcList::try_new(n, limits.max_live_threads)?;
+        let mut nlist = CheckedPcList::try_new(n, limits.max_live_threads)?;
+        let stack_capacity = n
+            .checked_mul(2)
+            .and_then(|count| count.checked_add(1))
+            .ok_or(MatchError::CounterOverflow)?;
+        let mut stack = Vec::new();
+        stack
+            .try_reserve_exact(stack_capacity)
+            .map_err(|_| MatchError::AllocationFailed {
+                resource: "epsilon closure stack",
+            })?;
+
+        clist.clear()?;
+        let mut chars = text.char_indices();
+        let mut pos = 0usize;
+        loop {
+            let may_seed = match mode {
+                crate::checked::runtime::MatchMode::FullMatch => pos == 0,
+                crate::checked::runtime::MatchMode::Search => !(self.anchored_start && pos > 0),
+            };
+            if may_seed {
+                self.add_checked_thread(
+                    &mut clist,
+                    0,
+                    text,
+                    pos,
+                    &mut stack,
+                    meter,
+                    limits.max_live_threads,
+                )?;
+            }
+            if clist.dense.is_empty()
+                && (mode == crate::checked::runtime::MatchMode::FullMatch
+                    || (mode == crate::checked::runtime::MatchMode::Search
+                        && self.anchored_start
+                        && pos > 0))
+            {
+                break;
+            }
+
+            let mut current_char = None;
+            let mut current_decoded = false;
+            nlist.clear()?;
+            let mut i = 0;
+            while i < clist.dense.len() {
+                meter.charge()?;
+                let pc = clist.dense[i];
+                match &self.insts[pc] {
+                    Inst::Char(c) => {
+                        let ch = Self::checked_current_char(
+                            text,
+                            pos,
+                            &mut chars,
+                            &mut current_char,
+                            &mut current_decoded,
+                            decode_meter,
+                        )?;
+                        if ch == Some(*c) {
+                            self.add_checked_thread(
+                                &mut nlist,
+                                pc + 1,
+                                text,
+                                pos.checked_add(c.len_utf8())
+                                    .ok_or(MatchError::CounterOverflow)?,
+                                &mut stack,
+                                meter,
+                                limits.max_live_threads,
+                            )?;
+                        }
+                    }
+                    Inst::Any { .. } => {
+                        let ch = Self::checked_current_char(
+                            text,
+                            pos,
+                            &mut chars,
+                            &mut current_char,
+                            &mut current_decoded,
+                            decode_meter,
+                        )?;
+                        if ch.is_some_and(|scalar| scalar != '\n') {
+                            let scalar = ch.ok_or(MatchError::CounterOverflow)?;
+                            self.add_checked_thread(
+                                &mut nlist,
+                                pc + 1,
+                                text,
+                                pos.checked_add(scalar.len_utf8())
+                                    .ok_or(MatchError::CounterOverflow)?,
+                                &mut stack,
+                                meter,
+                                limits.max_live_threads,
+                            )?;
+                        }
+                    }
+                    Inst::Class(class) => {
+                        let ch = Self::checked_current_char(
+                            text,
+                            pos,
+                            &mut chars,
+                            &mut current_char,
+                            &mut current_decoded,
+                            decode_meter,
+                        )?;
+                        let class_matches = match ch {
+                            Some(scalar) => self.class_matches_checked(class, scalar, meter)?,
+                            None => false,
+                        };
+                        if class_matches {
+                            let scalar = ch.ok_or(MatchError::CounterOverflow)?;
+                            self.add_checked_thread(
+                                &mut nlist,
+                                pc + 1,
+                                text,
+                                pos.checked_add(scalar.len_utf8())
+                                    .ok_or(MatchError::CounterOverflow)?,
+                                &mut stack,
+                                meter,
+                                limits.max_live_threads,
+                            )?;
+                        }
+                    }
+                    Inst::Match => {
+                        if mode == crate::checked::runtime::MatchMode::Search || pos == text.len() {
+                            return Ok(true);
+                        }
+                    }
+                    Inst::Assert(_) | Inst::Split(_, _) | Inst::Jmp(_) | Inst::Save(_) => {}
+                }
+                i += 1;
+            }
+
+            std::mem::swap(&mut clist, &mut nlist);
+            if pos >= text.len() {
+                break;
+            }
+            let scalar = match current_char {
+                Some(ch) => ch,
+                None => {
+                    decode_meter.charge()?;
+                    let (byte, ch) = chars.next().ok_or(MatchError::CounterOverflow)?;
+                    if byte != pos {
+                        return Err(MatchError::CounterOverflow);
+                    }
+                    ch
+                }
+            };
+            pos = pos
+                .checked_add(scalar.len_utf8())
+                .ok_or(MatchError::CounterOverflow)?;
+        }
+        Ok(false)
+    }
+
+    /// Decode the current scalar at most once for all active threads at this byte
+    /// position. Charge the independent decode budget before advancing the UTF-8
+    /// iterator. The `&str` invariant guarantees a scalar at every in-range offset.
+    fn checked_current_char(
+        text: &str,
+        pos: usize,
+        chars: &mut std::str::CharIndices<'_>,
+        current_char: &mut Option<char>,
+        current_decoded: &mut bool,
+        decode_meter: &mut crate::checked::runtime::DecodeMeter,
+    ) -> Result<Option<char>, crate::checked::runtime::MatchError> {
+        use crate::checked::runtime::MatchError;
+
+        if pos >= text.len() {
+            return Ok(None);
+        }
+        if !*current_decoded {
+            decode_meter.charge()?;
+            let (byte, ch) = chars.next().ok_or(MatchError::CounterOverflow)?;
+            if byte != pos {
+                return Err(MatchError::CounterOverflow);
+            }
+            *current_char = Some(ch);
+            *current_decoded = true;
+        }
+        Ok(*current_char)
+    }
+
+    /// Checked v0 admits explicit scalar ranges only. Charge every binary-search
+    /// comparison so long classes cannot hide work inside one VM transition.
+    fn class_matches_checked(
+        &self,
+        class: &Class,
+        ch: char,
+        meter: &mut crate::checked::runtime::WorkMeter,
+    ) -> Result<bool, crate::checked::runtime::MatchError> {
+        let mut low = 0;
+        let mut high = class.ranges.len();
+        while low < high {
+            meter.charge()?;
+            let mid = low + (high - low) / 2;
+            let range = class.ranges[mid];
+            if ch < range.start {
+                high = mid;
+            } else if ch > range.end {
+                low = mid + 1;
+            } else {
+                return Ok(!class.negated);
+            }
+        }
+        Ok(class.negated)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn add_checked_thread(
+        &self,
+        list: &mut CheckedPcList,
+        start: usize,
+        text: &str,
+        pos: usize,
+        stack: &mut Vec<usize>,
+        meter: &mut crate::checked::runtime::WorkMeter,
+        max_live_threads: usize,
+    ) -> Result<(), crate::checked::runtime::MatchError> {
+        stack.clear();
+        stack.push(start);
+        while !stack.is_empty() {
+            meter.charge()?;
+            let pc = stack
+                .pop()
+                .ok_or(crate::checked::runtime::MatchError::CounterOverflow)?;
+            if list.contains(pc) {
+                continue;
+            }
+            list.mark(pc);
+            match &self.insts[pc] {
+                Inst::Jmp(target) => stack.push(*target),
+                Inst::Split(a, b) => {
+                    stack.push(*b);
+                    stack.push(*a);
+                }
+                Inst::Save(_) => stack.push(pc + 1),
+                Inst::Assert(assertion) => {
+                    let holds = match assertion {
+                        Assertion::StartText => pos == 0,
+                        Assertion::EndText => pos == text.len(),
+                        Assertion::WordBoundary | Assertion::NotWordBoundary => false,
+                    };
+                    if holds {
+                        stack.push(pc + 1);
+                    }
+                }
+                Inst::Char(_) | Inst::Any { .. } | Inst::Class(_) | Inst::Match => {
+                    list.add(pc, max_live_threads)?;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+#[cfg(test)]
+mod checked_program_validation_tests {
+    use super::{
+        anchor_after_group_limit, compile_with_anchor_static, map_checked_emit_error,
+        validate_checked_program, CheckedCompileError, Inst, Program, ProgramInvariant,
+        StaticCompileError, MAX_GROUPS,
+    };
+    use crate::ast::{self, Assertion, Class, ClassRange};
+
+    fn program(body: Vec<Inst>) -> Program {
+        let mut insts = Vec::with_capacity(body.len() + 3);
+        insts.push(Inst::Save(0));
+        insts.extend(body);
+        insts.push(Inst::Save(1));
+        insts.push(Inst::Match);
+        Program {
+            insts,
+            case_insensitive: false,
+            unicode: true,
+            anchored_start: false,
+            slot_count: 2,
+        }
+    }
+
+    fn expect(program: &Program, slots: usize, anchored: bool, expected: ProgramInvariant) {
+        assert_eq!(
+            validate(
+                program,
+                program.insts.len(),
+                range_count(program),
+                slots,
+                anchored
+            ),
+            Err(expected)
+        );
+    }
+
+    fn range_count(program: &Program) -> usize {
+        program
+            .insts
+            .iter()
+            .map(|inst| match inst {
+                Inst::Class(class) => class.ranges.len(),
+                _ => 0,
+            })
+            .sum()
+    }
+
+    fn validate(
+        program: &Program,
+        expected_instructions: usize,
+        expected_ranges: usize,
+        slots: usize,
+        anchored: bool,
+    ) -> Result<(), ProgramInvariant> {
+        validate_checked_program(
+            program,
+            expected_instructions,
+            expected_ranges,
+            slots,
+            anchored,
+        )
+    }
+
+    fn range(start: char, end: char) -> ClassRange {
+        ClassRange { start, end }
+    }
+
+    fn class(ranges: Vec<ClassRange>) -> Inst {
+        Inst::Class(Class {
+            negated: false,
+            ranges,
+        })
+    }
+
+    #[test]
+    fn validates_minimal_program_and_epsilon_cycles() {
+        let empty = program(Vec::new());
+        assert!(validate(&empty, empty.insts.len(), 0, 2, false).is_ok());
+        let cycle = program(vec![Inst::Split(1, 2), Inst::Jmp(1)]);
+        assert!(validate(&cycle, cycle.insts.len(), 0, 2, false).is_ok());
+    }
+
+    #[test]
+    fn rejects_program_framing_and_each_control_edge_kind() {
+        let too_short = Program {
+            insts: vec![Inst::Save(0), Inst::Match],
+            ..program(Vec::new())
+        };
+        expect(&too_short, 2, false, ProgramInvariant::TooShort);
+        expect(
+            &Program {
+                insts: vec![Inst::Save(1), Inst::Save(1), Inst::Match],
+                ..program(Vec::new())
+            },
+            2,
+            false,
+            ProgramInvariant::EntryWrapper,
+        );
+        expect(
+            &Program {
+                insts: vec![Inst::Save(0), Inst::Save(0), Inst::Match],
+                ..program(Vec::new())
+            },
+            2,
+            false,
+            ProgramInvariant::ExitWrapper,
+        );
+        expect(
+            &Program {
+                insts: vec![Inst::Save(0), Inst::Save(1), Inst::Jmp(2)],
+                ..program(Vec::new())
+            },
+            2,
+            false,
+            ProgramInvariant::MatchWrapper,
+        );
+        expect(
+            &Program {
+                insts: vec![Inst::Save(0), Inst::Save(1), Inst::Char('x')],
+                ..program(Vec::new())
+            },
+            2,
+            false,
+            ProgramInvariant::Fallthrough,
+        );
+        expect(
+            &program(vec![Inst::Jmp(usize::MAX)]),
+            2,
+            false,
+            ProgramInvariant::JumpTarget,
+        );
+        expect(
+            &program(vec![Inst::Split(usize::MAX, 1)]),
+            2,
+            false,
+            ProgramInvariant::SplitTarget,
+        );
+        expect(
+            &program(vec![Inst::Split(1, usize::MAX)]),
+            2,
+            false,
+            ProgramInvariant::SplitTarget,
+        );
+    }
+
+    #[test]
+    fn rejects_slot_and_class_payload_invariants() {
+        let bad_count = Program {
+            slot_count: 3,
+            ..program(Vec::new())
+        };
+        expect(&bad_count, 2, false, ProgramInvariant::SlotCount);
+        expect(
+            &program(vec![Inst::Save(2)]),
+            2,
+            false,
+            ProgramInvariant::SaveSlot,
+        );
+        expect(
+            &program(vec![class(Vec::new())]),
+            2,
+            false,
+            ProgramInvariant::EmptyClass,
+        );
+        for ranges in [
+            vec![range('z', 'a')],
+            vec![range('a', 'd'), range('c', 'e')],
+            vec![range('a', 'b'), range('b', 'c')],
+            vec![range('m', 'n'), range('a', 'b')],
+        ] {
+            expect(
+                &program(vec![class(ranges)]),
+                2,
+                false,
+                ProgramInvariant::ClassRangeOrder,
+            );
+        }
+    }
+
+    #[test]
+    fn checks_unreachable_instructions_assertions_and_closed_flags() {
+        let unreachable = program(vec![Inst::Jmp(4), Inst::Split(usize::MAX, 1)]);
+        expect(&unreachable, 2, false, ProgramInvariant::SplitTarget);
+        expect(
+            &program(vec![Inst::Assert(Assertion::WordBoundary)]),
+            2,
+            false,
+            ProgramInvariant::UnsupportedAssertion,
+        );
+        let casefold = Program {
+            case_insensitive: true,
+            ..program(Vec::new())
+        };
+        expect(&casefold, 2, false, ProgramInvariant::CaseInsensitive);
+        let unicode_off = Program {
+            unicode: false,
+            ..program(Vec::new())
+        };
+        expect(&unicode_off, 2, false, ProgramInvariant::UnicodeMode);
+        expect(
+            &program(vec![Inst::Any { dot_all: true }]),
+            2,
+            false,
+            ProgramInvariant::DotAll,
+        );
+        let wrong_anchor = Program {
+            anchored_start: true,
+            ..program(Vec::new())
+        };
+        expect(&wrong_anchor, 2, false, ProgramInvariant::AnchoredStart);
+    }
+
+    #[test]
+    fn checks_group_slot_count_and_allows_valid_group_saves() {
+        let grouped = Program {
+            slot_count: 4,
+            ..program(vec![Inst::Save(2), Inst::Char('g'), Inst::Save(3)])
+        };
+        assert!(validate(&grouped, grouped.insts.len(), 0, 4, false).is_ok());
+        expect(&grouped, 6, false, ProgramInvariant::SlotCount);
+    }
+
+    #[test]
+    fn count_guards_stop_before_scanning_unprecharged_output() {
+        let base = program(Vec::new());
+        expect_count(
+            &base,
+            base.insts.len() + 1,
+            0,
+            ProgramInvariant::InstructionCount,
+        );
+        expect_count(
+            &base,
+            base.insts.len() - 1,
+            0,
+            ProgramInvariant::InstructionCount,
+        );
+
+        let extra_ranges = program(vec![class(vec![range('a', 'b'), range('d', 'e')])]);
+        expect_count(
+            &extra_ranges,
+            extra_ranges.insts.len(),
+            1,
+            ProgramInvariant::RangeCount,
+        );
+
+        let fewer_ranges = program(vec![class(vec![range('a', 'b')])]);
+        expect_count(
+            &fewer_ranges,
+            fewer_ranges.insts.len(),
+            2,
+            ProgramInvariant::RangeCount,
+        );
+    }
+
+    #[test]
+    fn checked_emitter_failure_maps_without_a_legacy_string() {
+        let failure =
+            compile_with_anchor_static(&ast::Ast::Literal('x'), 0, ast::Flags::default(), 3, false)
+                .unwrap_err();
+        assert_eq!(
+            failure,
+            StaticCompileError::TooManyInstructions { limit: 3 }
+        );
+        assert_eq!(
+            map_checked_emit_error(failure),
+            CheckedCompileError::Invariant
+        );
+        assert_eq!(
+            StaticCompileError::TooManyInstructions { limit: 3 }
+                .into_parse_error()
+                .0,
+            "compiled program too large (> 3 instructions)"
+        );
+        assert_eq!(
+            StaticCompileError::TooManyGroups.into_parse_error().0,
+            "too many capture groups (> 1000)"
+        );
+    }
+
+    #[test]
+    fn public_group_limit_short_circuits_anchor_derivation() {
+        let result = anchor_after_group_limit(&ast::Ast::Empty, MAX_GROUPS + 1, |_| {
+            panic!("anchor traversal must not run after the group limit fails")
+        });
+        assert_eq!(result, Err(StaticCompileError::TooManyGroups));
+        assert_eq!(
+            super::compile(&ast::Ast::Empty, MAX_GROUPS + 1, ast::Flags::default(), 16,)
+                .unwrap_err()
+                .0,
+            "too many capture groups (> 1000)"
+        );
+    }
+
+    fn expect_count(
+        program: &Program,
+        expected_instructions: usize,
+        expected_ranges: usize,
+        expected: ProgramInvariant,
+    ) {
+        assert_eq!(
+            validate(program, expected_instructions, expected_ranges, 2, false),
+            Err(expected)
+        );
+    }
+}
+
+#[cfg(test)]
+mod micro_nfa_model_tests {
+    use super::{compile_checked, Inst, Program};
+    use crate::ast;
+    use crate::checked::runtime::{DecodeMeter, MatchError, MatchLimits, MatchMode, WorkMeter};
+    use crate::checked::CompileLimits;
+    use std::collections::BTreeSet;
+
+    const FIXTURES: [(&str, usize); 3] = [("", 3), ("a|a", 7), ("(?:a?)*b", 8)];
+
+    fn checked_program(source: &str) -> Program {
+        let limits = CompileLimits::default();
+        let (ast, groups, flags) = ast::parse_checked(
+            source,
+            limits.max_parse_steps,
+            limits.max_ast_nodes,
+            limits.max_nesting,
+            limits.max_repeat,
+        )
+        .expect("fixture is admitted by the checked parser");
+        compile_checked(
+            &ast,
+            groups,
+            flags,
+            limits.max_compile_steps,
+            limits.max_instructions,
+        )
+        .expect("fixture is admitted by the checked compiler")
+    }
+
+    fn assert_fixture_shape(program: &Program, source: &str, expected_instructions: usize) {
+        assert_eq!(program.insts.len(), expected_instructions, "{source:?}");
+        assert!(matches!(&program.insts[0], Inst::Save(0)));
+        assert!(matches!(
+            &program.insts[expected_instructions - 2],
+            Inst::Save(1)
+        ));
+        assert!(matches!(
+            &program.insts[expected_instructions - 1],
+            Inst::Match
+        ));
+        for (pc, inst) in program.insts.iter().enumerate() {
+            match inst {
+                Inst::Jmp(target) => assert!(*target < expected_instructions, "pc {pc}"),
+                Inst::Split(first, second) => {
+                    assert!(*first < expected_instructions, "pc {pc}");
+                    assert!(*second < expected_instructions, "pc {pc}");
+                }
+                Inst::Char(_) | Inst::Any { .. } | Inst::Class(_) => {
+                    assert!(pc + 1 < expected_instructions, "pc {pc} falls off program");
+                }
+                Inst::Assert(_) | Inst::Save(_) | Inst::Match => {}
+            }
+        }
+        match source {
+            "" => {
+                assert!(matches!(
+                    program.insts.as_slice(),
+                    [Inst::Save(0), Inst::Save(1), Inst::Match]
+                ));
+            }
+            "a|a" => {
+                assert!(matches!(
+                    program.insts.as_slice(),
+                    [
+                        Inst::Save(0),
+                        Inst::Split(2, 4),
+                        Inst::Char('a'),
+                        Inst::Jmp(5),
+                        Inst::Char('a'),
+                        Inst::Save(1),
+                        Inst::Match
+                    ]
+                ));
+            }
+            "(?:a?)*b" => {
+                assert!(matches!(
+                    program.insts.as_slice(),
+                    [
+                        Inst::Save(0),
+                        Inst::Split(2, 5),
+                        Inst::Split(3, 4),
+                        Inst::Char('a'),
+                        Inst::Split(2, 5),
+                        Inst::Char('b'),
+                        Inst::Save(1),
+                        Inst::Match
+                    ]
+                ));
+            }
+            _ => unreachable!("only finite fixed fixtures are admitted"),
+        }
+    }
+
+    fn finite_inputs() -> Vec<String> {
+        let mut inputs = Vec::new();
+        for length in 0..=3 {
+            for mask in 0..(1usize << length) {
+                let mut input = String::new();
+                for index in 0..length {
+                    input.push(if (mask >> index) & 1 == 0 { 'a' } else { 'b' });
+                }
+                inputs.push(input);
+            }
+        }
+        assert_eq!(inputs.len(), 15);
+        inputs
+    }
+
+    fn epsilon_closure(program: &Program, seeds: &BTreeSet<usize>) -> BTreeSet<usize> {
+        let mut states = seeds.clone();
+        loop {
+            let before = states.len();
+            for pc in 0..program.insts.len() {
+                if !states.contains(&pc) {
+                    continue;
+                }
+                match &program.insts[pc] {
+                    Inst::Save(_) => {
+                        assert!(pc + 1 < program.insts.len());
+                        states.insert(pc + 1);
+                    }
+                    Inst::Jmp(target) => {
+                        states.insert(*target);
+                    }
+                    Inst::Split(first, second) => {
+                        states.insert(*first);
+                        states.insert(*second);
+                    }
+                    Inst::Char(_) | Inst::Any { .. } | Inst::Class(_) | Inst::Match => {}
+                    Inst::Assert(_) => panic!("assertions are outside this finite oracle domain"),
+                }
+            }
+            if states.len() == before {
+                return states;
+            }
+        }
+    }
+
+    fn product_oracle(program: &Program, text: &str, mode: MatchMode) -> (bool, usize) {
+        assert!(
+            !program.anchored_start,
+            "fixtures are intentionally unanchored"
+        );
+        let scalars: Vec<char> = text.chars().collect();
+        let mut carried = BTreeSet::new();
+        let mut peak_active = 0;
+        for position in 0..=scalars.len() {
+            let mut seeds = std::mem::take(&mut carried);
+            if position == 0 || mode == MatchMode::Search {
+                seeds.insert(0);
+            }
+            let closure = epsilon_closure(program, &seeds);
+            let active: Vec<usize> = closure
+                .iter()
+                .copied()
+                .filter(|pc| {
+                    matches!(
+                        &program.insts[*pc],
+                        Inst::Char(_) | Inst::Any { .. } | Inst::Class(_) | Inst::Match
+                    )
+                })
+                .collect();
+            peak_active = peak_active.max(active.len());
+            assert!(active.len() <= program.insts.len());
+            let accepts = active
+                .iter()
+                .any(|pc| matches!(&program.insts[*pc], Inst::Match));
+            if accepts && (mode == MatchMode::Search || position == scalars.len()) {
+                return (true, peak_active);
+            }
+            if position == scalars.len() {
+                break;
+            }
+            let scalar = scalars[position];
+            for pc in active {
+                match &program.insts[pc] {
+                    Inst::Char(expected) if *expected == scalar => {
+                        assert!(pc + 1 < program.insts.len());
+                        carried.insert(pc + 1);
+                    }
+                    Inst::Char(_) | Inst::Any { .. } | Inst::Class(_) | Inst::Match => {}
+                    Inst::Assert(_) | Inst::Save(_) | Inst::Split(_, _) | Inst::Jmp(_) => {
+                        unreachable!()
+                    }
+                }
+            }
+        }
+        (false, peak_active)
+    }
+
+    fn workspace_bytes(instruction_count: usize, max_live_threads: usize) -> usize {
+        let n = instruction_count;
+        let seen = 2 * n * std::mem::size_of::<u32>();
+        let list_capacity = max_live_threads.min(n);
+        let lists = 2 * list_capacity * std::mem::size_of::<usize>();
+        let stack = (2 * n + 1) * std::mem::size_of::<usize>();
+        seen + lists + stack
+    }
+
+    fn run(
+        program: &Program,
+        text: &str,
+        mode: MatchMode,
+        limits: MatchLimits,
+    ) -> (Result<bool, MatchError>, usize) {
+        let mut decoder = DecodeMeter::new(limits.max_decode_steps);
+        let mut meter = WorkMeter::new(limits.max_match_steps);
+        let result = program.is_match_checked(text, mode, limits, &mut decoder, &mut meter);
+        (result, meter.used_steps())
+    }
+
+    fn test_limits(
+        program: &Program,
+        max_match_steps: usize,
+        max_live_threads: usize,
+    ) -> MatchLimits {
+        MatchLimits {
+            max_input_bytes: 3,
+            max_decode_steps: 3,
+            max_decoded_bytes: 0,
+            max_match_steps,
+            max_live_threads,
+            max_working_memory_bytes: workspace_bytes(program.insts.len(), max_live_threads),
+        }
+    }
+
+    #[test]
+    fn finite_checked_graphs_agree_with_product_state_fixed_point_oracle() {
+        let inputs = finite_inputs();
+        let mut tuples_checked = 0usize;
+        for (source, expected_count) in FIXTURES {
+            let program = checked_program(source);
+            assert_fixture_shape(&program, source, expected_count);
+            for input in &inputs {
+                for mode in [MatchMode::FullMatch, MatchMode::Search] {
+                    let (expected, _oracle_peak) = product_oracle(&program, input, mode);
+                    let limits = test_limits(&program, 4_096, program.insts.len());
+                    let (actual, _) = run(&program, input, mode, limits);
+                    assert_eq!(actual, Ok(expected), "{source:?} {input:?} {mode:?}");
+                    tuples_checked += 1;
+                }
+            }
+        }
+        assert_eq!(tuples_checked, 90);
+        eprintln!(
+            "bounded VM model check: tuples={tuples_checked} graphs={} inputs={} modes=2; VM executed the three compiler-produced graphs and the separate fixed-point model checked their graph transitions. This is not compiler/source-semantic validation, arbitrary-program coverage, or proof of complete work charging.",
+            FIXTURES.len(),
+            inputs.len()
+        );
+    }
+
+    #[test]
+    fn epsilon_cycle_work_budget_has_exact_and_one_under_boundaries() {
+        let program = checked_program("(?:a?)*b");
+        assert_fixture_shape(&program, "(?:a?)*b", 8);
+        let mut observed_steps = Vec::new();
+        for (input, expected) in [("aab", true), ("aaa", false)] {
+            assert_eq!(
+                product_oracle(&program, input, MatchMode::FullMatch).0,
+                expected
+            );
+            let base = test_limits(&program, 4_096, program.insts.len());
+            let (result, used) = run(&program, input, MatchMode::FullMatch, base);
+            assert_eq!(result, Ok(expected), "baseline {input:?}");
+            assert!(used > 0);
+
+            let exact = MatchLimits {
+                max_match_steps: used,
+                ..base
+            };
+            assert_eq!(
+                run(&program, input, MatchMode::FullMatch, exact).0,
+                Ok(expected),
+                "exact charged-work budget {used} for {input:?}"
+            );
+            let one_under = MatchLimits {
+                max_match_steps: used - 1,
+                ..base
+            };
+            assert_eq!(
+                run(&program, input, MatchMode::FullMatch, one_under).0,
+                Err(MatchError::MatchLimitExceeded { limit: used - 1 }),
+                "one-under charged-work budget must remain an error for {input:?}"
+            );
+            observed_steps.push(used);
+        }
+        eprintln!(
+            "bounded VM work boundaries: nullable-cycle FullMatch measured steps for aab/aaa={observed_steps:?}; exact limits completed and one-under limits returned MatchLimitExceeded. This tests the meter's boundary for charged operations, not completeness of work charging."
+        );
+    }
+
+    #[test]
+    fn converged_split_states_have_exact_and_one_under_live_state_limits() {
+        let program = checked_program("a|a");
+        assert_fixture_shape(&program, "a|a", 7);
+        let (expected, peak) = product_oracle(&program, "a", MatchMode::FullMatch);
+        assert!(expected);
+        assert_eq!(peak, 2, "both duplicate branches are distinct active PCs");
+        let exact = test_limits(&program, 4_096, peak);
+        assert_eq!(run(&program, "a", MatchMode::FullMatch, exact).0, Ok(true));
+        let one_under = MatchLimits {
+            max_live_threads: peak - 1,
+            ..exact
+        };
+        assert_eq!(
+            run(&program, "a", MatchMode::FullMatch, one_under).0,
+            Err(MatchError::MatchStateLimitExceeded { limit: peak - 1 })
+        );
+        eprintln!(
+            "bounded VM live-state boundary: a|a on a peak-per-list={peak}; exact limit completed and one-under returned MatchStateLimitExceeded."
+        );
+    }
+
+    #[test]
+    fn workspace_bound_has_exact_and_one_under_boundaries() {
+        let program = checked_program("a");
+        let instruction_count = program.insts.len();
+        assert_eq!(instruction_count, 4);
+        let exact_bytes = workspace_bytes(instruction_count, instruction_count);
+        let exact = MatchLimits {
+            max_input_bytes: 1,
+            max_decode_steps: 1,
+            max_decoded_bytes: 0,
+            max_match_steps: 4_096,
+            max_live_threads: instruction_count,
+            max_working_memory_bytes: exact_bytes,
+        };
+        assert_eq!(run(&program, "a", MatchMode::FullMatch, exact).0, Ok(true));
+        let one_under = MatchLimits {
+            max_working_memory_bytes: exact_bytes - 1,
+            ..exact
+        };
+        assert_eq!(
+            run(&program, "a", MatchMode::FullMatch, one_under).0,
+            Err(MatchError::WorkingMemoryLimitExceeded {
+                required_bytes: exact_bytes,
+                limit_bytes: exact_bytes - 1,
+            })
+        );
+        eprintln!(
+            "bounded VM workspace boundary: literal a instructions={instruction_count}, logical bytes={exact_bytes}; exact limit completed and one-byte-under returned WorkingMemoryLimitExceeded."
+        );
+    }
 }

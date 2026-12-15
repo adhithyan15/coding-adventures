@@ -1,0 +1,168 @@
+-- GAME28a -- Game Boy (LR35902 / DMG) Pixel Processing Unit Simulator
+--
+-- Warrant document for sim-gameboy-ppu (VER04j and VER04m: state=explicit).
+-- Formal verification contract for DMG scanline timing, Mode 3 dot penalties,
+-- window activation, and bounded step execution.
+
+warrant sim_gameboy_ppu v1
+  error PpuError = StepBudgetExceeded | InvalidScanline | InvalidDot | InvalidMode | InvalidFineScroll | TooManySprites
+
+  model valid_step_budget_model(cycles: Nat) -> Bool = cycles <= 1000000
+
+  model valid_timing_model(ly: Nat, dot: Nat, mode: Nat) -> Bool = ly < 154 and dot < 456 and mode < 4 and (if ly >= 144 then mode == 1 else mode != 1)
+
+  model mode3_dots_model(scx_fine: Nat, sprite_count: Nat, window_active: Bool) -> Int = 172 + scx_fine + sprite_count * 6 + (if window_active then 6 else 0)
+
+  model next_ly_model(ly: Nat) -> Int = if ly == 153 then 0 else ly + 1
+
+  model window_triggers_model(lcd_on: Bool, win_enable: Bool, ly: Nat, wy: Nat, wx: Nat) -> Bool = lcd_on and win_enable and ly < 144 and wy <= 143 and wx <= 166 and ly >= wy
+
+  op validate_step_budget(cycles: Nat) -> Result<Bool, PpuError>
+  op validate_ppu_timing(ly: Nat, dot: Nat, mode: Nat) -> Result<Bool, PpuError>
+  op compute_mode3_dots(scx_fine: Nat, sprite_count: Nat, window_active: Bool) -> Result<Nat, PpuError>
+  op advance_scanline_ly(ly: Nat) -> Result<Nat, PpuError>
+  op window_triggers_on_line(lcd_on: Bool, win_enable: Bool, ly: Nat, wy: Nat, wx: Nat) -> Result<Bool, PpuError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels validate_step_budget:
+    cycles public
+  labels validate_ppu_timing:
+    ly public
+    dot public
+    mode public
+  labels compute_mode3_dots:
+    scx_fine public
+    sprite_count public
+    window_active public
+  labels advance_scanline_ly:
+    ly public
+  labels window_triggers_on_line:
+    lcd_on public
+    win_enable public
+    ly public
+    wy public
+    wx public
+
+  input validate_step_budget.cycles:
+    hostile
+    ensures no_panic, terminates
+
+  input validate_ppu_timing.ly:
+    hostile
+    ensures no_panic, terminates
+  input validate_ppu_timing.dot:
+    hostile
+    ensures no_panic, terminates
+  input validate_ppu_timing.mode:
+    hostile
+    ensures no_panic, terminates
+
+  input compute_mode3_dots.scx_fine:
+    hostile
+    ensures no_panic, terminates
+  input compute_mode3_dots.sprite_count:
+    hostile
+    ensures no_panic, terminates
+  input compute_mode3_dots.window_active:
+    hostile
+    ensures no_panic, terminates
+
+  input advance_scanline_ly.ly:
+    hostile
+    ensures no_panic, terminates
+
+  input window_triggers_on_line.lcd_on:
+    hostile
+    ensures no_panic, terminates
+  input window_triggers_on_line.win_enable:
+    hostile
+    ensures no_panic, terminates
+  input window_triggers_on_line.ly:
+    hostile
+    ensures no_panic, terminates
+  input window_triggers_on_line.wy:
+    hostile
+    ensures no_panic, terminates
+  input window_triggers_on_line.wx:
+    hostile
+    ensures no_panic, terminates
+
+  bound validate_step_budget:
+    steps <= 16
+    heap <= 0
+    depth <= 4
+  bound validate_ppu_timing:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound compute_mode3_dots:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound advance_scanline_ly:
+    steps <= 16
+    heap <= 0
+    depth <= 4
+  bound window_triggers_on_line:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+
+  example budget_zero:
+    validate_step_budget(0) == Ok(true)
+  example budget_frame:
+    validate_step_budget(70224) == Ok(true)
+  example budget_max:
+    validate_step_budget(1000000) == Ok(true)
+  example budget_over:
+    validate_step_budget(1000001) == Err(PpuError.StepBudgetExceeded)
+
+  example timing_visible_mode2:
+    validate_ppu_timing(0, 0, 2) == Ok(true)
+  example timing_vblank_mode1:
+    validate_ppu_timing(144, 0, 1) == Ok(true)
+  example timing_bad_ly:
+    validate_ppu_timing(154, 0, 1) == Err(PpuError.InvalidScanline)
+  example timing_bad_dot:
+    validate_ppu_timing(0, 456, 0) == Err(PpuError.InvalidDot)
+  example timing_bad_vblank_mode:
+    validate_ppu_timing(144, 0, 0) == Err(PpuError.InvalidMode)
+
+  example mode3_base:
+    compute_mode3_dots(0, 0, false) == Ok(172)
+  example mode3_full:
+    compute_mode3_dots(7, 10, true) == Ok(245)
+  example mode3_too_many_sprites:
+    compute_mode3_dots(0, 11, false) == Err(PpuError.TooManySprites)
+
+  example ly_wrap:
+    advance_scanline_ly(153) == Ok(0)
+  example ly_step:
+    advance_scanline_ly(143) == Ok(144)
+
+  example window_offscreen_wx:
+    window_triggers_on_line(true, true, 10, 0, 167) == Ok(false)
+  example window_active:
+    window_triggers_on_line(true, true, 10, 10, 7) == Ok(true)
+
+  claim budget_agrees:
+    forall c: Nat. validate_step_budget(c) == (if valid_step_budget_model(c) then Ok(true) else Err(PpuError.StepBudgetExceeded))
+
+  claim timing_agrees:
+    forall ly: Nat, dot: Nat, mode: Nat. validate_ppu_timing(ly, dot, mode) == (if ly >= 154 then Err(PpuError.InvalidScanline) else (if dot >= 456 then Err(PpuError.InvalidDot) else (if valid_timing_model(ly, dot, mode) then Ok(true) else Err(PpuError.InvalidMode))))
+
+  claim mode3_agrees:
+    forall scx_fine: Nat, sprites: Nat, win: Bool. compute_mode3_dots(scx_fine, sprites, win) == (if scx_fine > 7 then Err(PpuError.InvalidFineScroll) else (if sprites > 10 then Err(PpuError.TooManySprites) else Ok(mode3_dots_model(scx_fine, sprites, win))))
+
+  claim mode3_bounded:
+    forall scx_fine: Nat, sprites: Nat, win: Bool. match compute_mode3_dots(scx_fine, sprites, win) with Ok(dots) -> dots >= 172 and dots <= 245 | Err(_) -> true
+
+  claim ly_agrees:
+    forall ly: Nat. advance_scanline_ly(ly) == (if ly >= 154 then Err(PpuError.InvalidScanline) else Ok(next_ly_model(ly)))
+
+  claim window_agrees:
+    forall lcd_on: Bool, win_enable: Bool, ly: Nat, wy: Nat, wx: Nat. window_triggers_on_line(lcd_on, win_enable, ly, wy, wx) == (if ly >= 154 then Err(PpuError.InvalidScanline) else Ok(window_triggers_model(lcd_on, win_enable, ly, wy, wx)))

@@ -109,7 +109,7 @@ enum RepositorySourceInputBoundaryProjection {
     private static let embeddedJSON = #"""
         {
           "schema_version": 1,
-          "language_source_input_registry_sha256": "7dc603751150b65ac810ff1fa42fa3b49b6129755d3df689e48a89b643d1d41b",
+          "language_source_input_registry_sha256": "d66d79d13a9f54c4dcf55a666f18a0e22fc81e1318d1c494058835c34f7c595f",
           "boundaries": [
             {
               "id": "dart-hash-map-v1-corpus-input",
@@ -642,6 +642,25 @@ enum RepositorySourceInputBoundaryProjection {
               "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
             },
             {
+              "id": "repository-rust-ca-assurance-report-compiled-weakness-registry-input",
+              "input_origin": "repository",
+              "applies_to": {
+                "exact_roots": [
+                  "code/packages/rust/ca-assurance-report"
+                ],
+                "descendant_roots": [],
+                "excluded_roots": []
+              },
+              "inputs": [
+                {
+                  "path": "code/specs/data/weakness-registry-v1.json",
+                  "role": "cross_package_exact"
+                }
+              ],
+              "reason": "The assurance report crate compiles the exact tracked weakness registry into WeaknessRegistry::embedded() with include_str!, so registry changes must select and hash this package.",
+              "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
+            },
+            {
               "id": "repository-rust-fixed-point-q16-inputs",
               "input_origin": "repository",
               "applies_to": {
@@ -863,6 +882,7 @@ enum RepositorySourceInputBoundaryProjection {
                   "code/packages/typescript/matrix-rust-napi",
                   "code/programs/java/conduit-hello",
                   "code/programs/mosaic/task-app/host/web",
+                  "code/programs/rust/hnl-verilog-votes",
                   "code/programs/rust/ingot4-golden",
                   "code/programs/rust/ingot4-proofs",
                   "code/programs/rust/ircd",

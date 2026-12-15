@@ -165,6 +165,7 @@ jobs:
       # On main, ci.yml passes -force, which makes every flag true.
       run_phy00_phy01_fixture_consumers: ${{ steps.detect.outputs.run_phy00_phy01_fixture_consumers }}
       run_neural_framework_conformance: ${{ steps.detect.outputs.run_neural_framework_conformance }}
+      run_torch_embedding_warrant_model: ${{ steps.detect.outputs.run_torch_embedding_warrant_model }}
       run_d18f_message_conformance: ${{ steps.detect.outputs.run_d18f_message_conformance }}
       run_kiln_sandbox: ${{ steps.detect.outputs.run_kiln_sandbox }}
       run_d18p_channel_conformance: ${{ steps.detect.outputs.run_d18p_channel_conformance }}
@@ -349,6 +350,7 @@ jobs:
         shell: bash
         env:
           GO_BUILD_TOOL_NATIVE_RESOLVER_OUTPUT: ${{ steps.detect.outputs.run_go_build_tool_native_resolver }}
+          TORCH_EMBEDDING_WARRANT_MODEL_OUTPUT: ${{ steps.detect.outputs.run_torch_embedding_warrant_model }}
         run: |
           python3 - <<'PY'
           import json
@@ -383,6 +385,19 @@ jobs:
             print(
               "::error::native Go resolver job output does not match the validated "
               f"ci_jobs verdict ({emitted!r} != {expected_output!r})"
+            )
+            sys.exit(1)
+
+          model_gate = "torch-embedding-warrant-model"
+          model_verdict = verdicts.get(model_gate)
+          if type(model_verdict) is not bool:
+            print(f"::error::CI gate {model_gate} is missing a boolean ci_jobs verdict")
+            sys.exit(1)
+          emitted_model = os.environ.get("TORCH_EMBEDDING_WARRANT_MODEL_OUTPUT", "")
+          if emitted_model != str(model_verdict).lower():
+            print(
+              "::error::Warrant model job output does not match the validated "
+              f"ci_jobs verdict ({emitted_model!r} != {str(model_verdict).lower()!r})"
             )
             sys.exit(1)
 
@@ -1434,6 +1449,7 @@ jobs:
           python3 -m unittest discover -s code/scripts/tests -p 'test_ci_ble_receipt_retention.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_ci_metadata_consumer_split.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_neural_framework_ci_gate.py'
+          python3 -m unittest discover -s code/scripts/tests -p 'test_torch_embedding_warrant_ci_gate.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_lang_windows_ci_acceptance.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_venture_windows_ci_acceptance.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_mosaic_xaml_windows_ci_acceptance.py'
@@ -2376,6 +2392,18 @@ jobs:
   # Pull requests are authoritative. Every supported host runs the same API,
   # product, benchmark, browser, and reviewed-source contract; main repeats it
   # after the squash. Branch pushes deliberately skip this expensive duplicate.
+  #
+  # The supported hosts are Linux and Windows. macOS is intentionally NOT in
+  # the matrix: its only unique coverage is the native Tauri desktop product,
+  # which nothing ships yet, and macOS hosted runners are scarce enough that a
+  # required macOS leg stalled unrelated pull requests. The native product is
+  # still built and tested on Darwin by the ordinary `build` job (the
+  # forme-shell-desktop BUILD recipe runs the native gate there), including in
+  # the daily full build. When the native app ships, add the entry below back
+  # and move "macos" from DEFERRED_HOSTS to SUPPORTED_HOSTS in
+  # code/scripts/forme_release_gate.py (the verdict requires the exact set).
+  #   - host: macos
+  #     os: macos-latest
   forme-release-platform:
     name: Forme release (${{ matrix.host }})
     needs: detect
@@ -2386,8 +2414,6 @@ jobs:
         include:
           - host: linux
             os: ubuntu-24.04
-          - host: macos
-            os: macos-latest
           - host: windows
             os: windows-latest
     runs-on: ${{ matrix.os }}
@@ -5695,6 +5721,58 @@ jobs:
             Write-Host 'Skipping Warrant negctl tests; rust/warrant-grammar is not affected.'
           }
 
+      # Print the bounded native D215 relation even when warrant-grammar builds
+      # successfully (the build tool captures successful package output).
+      - name: Report native Windows Warrant PID relation
+        if: runner.os == 'Windows'
+        timeout-minutes: 2
+        shell: pwsh
+        run: |
+          $plan = Get-Content build-plan.json -Raw | ConvertFrom-Json
+          $fullBuild = '${{ needs.detect.outputs.full_build }}' -eq 'true'
+          $shardIndex = [int]'${{ matrix.shard_index }}'
+          $selected = @($plan.affected_packages) -contains 'rust/warrant-grammar'
+          $diagnosticShard = @(-1, 0) -contains $shardIndex
+          $runProbe = $diagnosticShard -and ($fullBuild -or $selected)
+          if (-not $runProbe) {
+            Write-Host 'Skipping D215 native PID probe; rust/warrant-grammar is not selected on this shard.'
+            exit 0
+          }
+
+          Set-Location code/packages/rust/warrant-grammar
+          $markerCount = 0
+          $markerLine = $null
+          $markerPattern = '^D215 relation=(equal|unequal) payload_pid=[1-9][0-9]{0,9} create_pid=[1-9][0-9]{0,9} .{1,4000}$'
+          $pythonArgs = @(
+            '-E', '-s', '-S', '-m', 'unittest', 'discover',
+            '-s', '../../../scripts/tests',
+            '-p', 'test_warrant_process_windows.py',
+            '-k', 'test_direct_interpreter_pid_relation_is_reported_with_live_job_member',
+            '-v'
+          )
+          & python @pythonArgs |
+            ForEach-Object {
+              $line = [string]$_
+              Write-Output $line
+              if ($line.StartsWith('D215 relation=', [StringComparison]::Ordinal)) {
+                $markerCount++
+                if ($markerCount -eq 1 -and $line.Length -le 4096) {
+                  $markerLine = $line
+                }
+              }
+            }
+          $pythonExitCode = $LASTEXITCODE
+          if ($pythonExitCode -ne 0) {
+            throw "D215 native process suite exited with code $pythonExitCode"
+          }
+          if ($markerCount -ne 1 -or $null -eq $markerLine) {
+            throw "D215 native process suite must emit exactly one bounded relation marker; observed $markerCount"
+          }
+          if ($markerLine -notmatch $markerPattern) {
+            throw 'D215 relation marker did not match its bounded canonical format'
+          }
+          Write-Host 'Verified one bounded D215 native PID relation marker.'
+
       # ── Build the build tool ──────────────────────────────────
       - name: Compile build tool
         shell: bash
@@ -7118,7 +7196,57 @@ jobs:
       contents: read
     uses: ./.github/workflows/neural-framework.yml
 
-  # ── Job 16: CI gate ────────────────────────────────────────────
+  # NN54's Warrant covers a bounded integer model only; this job validates that
+  # model and the compiler used to evaluate it, not Torch source equivalence.
+  torch-embedding-warrant-model:
+    name: Bounded neural Warrant models
+    needs: detect
+    if: needs.detect.outputs.run_torch_embedding_warrant_model == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Set up Node 22.23.5
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22.23.5'
+          cache: npm
+          cache-dependency-path: code/packages/typescript/warrant-compiler/package-lock.json
+      - name: Install Warrant compiler dependencies
+        working-directory: code/packages/typescript/warrant-compiler
+        run: npm ci --ignore-scripts
+      - name: Build Warrant compiler
+        working-directory: code/packages/typescript/warrant-compiler
+        run: npm run build
+      - name: Test Warrant compiler
+        working-directory: code/packages/typescript/warrant-compiler
+        run: npm test
+      - name: Validate Torch embedding Warrant model
+        working-directory: .
+        run: node code/scripts/validate_torch_embedding_warrant.mjs
+      - name: Validate normalization Warrant model
+        run: node code/packages/python/ml-framework-torch/tools/check_normalization_models.mjs code/packages/typescript/warrant-compiler/dist/index.js
+      - name: Test normalization model CLI admission
+        run: node code/packages/python/ml-framework-torch/tools/test_normalization_models.mjs code/packages/typescript/warrant-compiler/dist/index.js
+      - name: Test normalization model helper admission
+        env:
+          NN60_WARRANT_COMPILER: ${{ github.workspace }}/code/packages/typescript/warrant-compiler/dist/index.js
+        run: node --test --experimental-test-coverage --test-coverage-include='**/normalization_model_contract.mjs' code/packages/python/ml-framework-torch/tools/test_normalization_contract.mjs
+      - name: Test NN58 model admission
+        env:
+          WARRANT_COMPILER_ENTRY: ${{ github.workspace }}/code/packages/typescript/warrant-compiler/dist/index.js
+        run: node --experimental-test-coverage --test-coverage-include='**/nn58_warrant_contract.mjs' --test code/packages/python/neural-graph-vm/tests/test_nn58_warrant.mjs
+      - name: Validate NN58 scalar VM Warrant model
+        env:
+          WARRANT_COMPILER_ENTRY: ${{ github.workspace }}/code/packages/typescript/warrant-compiler/dist/index.js
+        run: node code/packages/python/neural-graph-vm/tests/run_nn58_warrant.mjs
+
+  # ── Job 17: CI gate ────────────────────────────────────────────
   #
   # A single, always-present status check that summarizes the result of
   # every real job. The `build` job is a DYNAMIC matrix — its `build (…)`
@@ -7139,7 +7267,7 @@ jobs:
   # accepts skipped required checks.
   ci-gate:
     name: ${{ github.event_name == 'pull_request' && 'CI gate' || 'CI push gate' }}
-    needs: [detect, contracts, consumer-validation, ocaml-capability-gate, phy00-phy01-fixture-consumers, kiln-sandbox, d18f-message-conformance, d18p-channel-conformance, d18q-channel-key-grant-conformance, d18t-durable-epoch-activation-conformance, ruby-grammar-regen-check, mosaic-grammar-regen-check, rust-grammar-regen-check, swift-grammar-regen-check, unicode17-elixir-conformance, unicode17-lua-conformance, unicode17-perl-conformance, unicode17-haskell-conformance, unicode17-swift-conformance, unicode17-dart-conformance, mosaic-flutter-platform-library, forme-release-platform, forme-release-verdict, build, mosaic-linux-runtime, neural-framework-conformance, go-build-tool-native-resolver]
+    needs: [detect, contracts, consumer-validation, ocaml-capability-gate, phy00-phy01-fixture-consumers, kiln-sandbox, d18f-message-conformance, d18p-channel-conformance, d18q-channel-key-grant-conformance, d18t-durable-epoch-activation-conformance, ruby-grammar-regen-check, mosaic-grammar-regen-check, rust-grammar-regen-check, swift-grammar-regen-check, unicode17-elixir-conformance, unicode17-lua-conformance, unicode17-perl-conformance, unicode17-haskell-conformance, unicode17-swift-conformance, unicode17-dart-conformance, mosaic-flutter-platform-library, forme-release-platform, forme-release-verdict, build, mosaic-linux-runtime, neural-framework-conformance, go-build-tool-native-resolver, torch-embedding-warrant-model]
     if: always()
     runs-on: ubuntu-latest
     permissions:
@@ -7192,6 +7320,8 @@ jobs:
           MOSAIC_LINUX_RUNTIME_RESULT: ${{ needs['mosaic-linux-runtime'].result }}
           GO_BUILD_TOOL_NATIVE_RESOLVER_REQUIRED: ${{ needs.detect.outputs.run_go_build_tool_native_resolver }}
           GO_BUILD_TOOL_NATIVE_RESOLVER_RESULT: ${{ needs['go-build-tool-native-resolver'].result }}
+          TORCH_EMBEDDING_WARRANT_MODEL_REQUIRED: ${{ needs.detect.outputs.run_torch_embedding_warrant_model }}
+          TORCH_EMBEDDING_WARRANT_MODEL_RESULT: ${{ needs['torch-embedding-warrant-model'].result }}
         run: |
           set -euo pipefail
           if [ "$EVENT_NAME" = "pull_request" ]; then
@@ -7219,7 +7349,7 @@ jobs:
             fi
           fi
 
-          echo "detect=$DETECT_RESULT contracts=$CONTRACTS_RESULT consumer_validation=$CONSUMER_VALIDATION_RESULT ocaml_capability=$OCAML_CAPABILITY_RESULT phy=$PHY_RESULT kiln_sandbox=$KILN_SANDBOX_RESULT d18f=$D18F_RESULT d18p=$D18P_RESULT d18q=$D18Q_RESULT d18t=$D18T_RESULT ruby_grammar_regen=$RUBY_GRAMMAR_REGEN_RESULT mosaic_grammar_regen=$MOSAIC_GRAMMAR_REGEN_RESULT rust_grammar_regen=$RUST_GRAMMAR_REGEN_RESULT swift_grammar_regen=$SWIFT_GRAMMAR_REGEN_RESULT unicode17_elixir=$UNICODE17_ELIXIR_RESULT unicode17_lua=$UNICODE17_LUA_RESULT unicode17_perl=$UNICODE17_PERL_RESULT unicode17_haskell=$UNICODE17_HASKELL_RESULT unicode17_swift=$UNICODE17_SWIFT_RESULT unicode17_dart=$UNICODE17_DART_RESULT mosaic_flutter_platform_library=$MOSAIC_FLUTTER_PLATFORM_LIBRARY_RESULT forme_release_platform=$FORME_RELEASE_PLATFORM_RESULT forme_release_verdict=$FORME_RELEASE_VERDICT_RESULT build=$BUILD_RESULT mosaic_linux_runtime=$MOSAIC_LINUX_RUNTIME_RESULT go_build_tool_native_resolver=$GO_BUILD_TOOL_NATIVE_RESOLVER_RESULT (required: $GO_BUILD_TOOL_NATIVE_RESOLVER_REQUIRED)"
+          echo "detect=$DETECT_RESULT contracts=$CONTRACTS_RESULT consumer_validation=$CONSUMER_VALIDATION_RESULT ocaml_capability=$OCAML_CAPABILITY_RESULT phy=$PHY_RESULT kiln_sandbox=$KILN_SANDBOX_RESULT d18f=$D18F_RESULT d18p=$D18P_RESULT d18q=$D18Q_RESULT d18t=$D18T_RESULT ruby_grammar_regen=$RUBY_GRAMMAR_REGEN_RESULT mosaic_grammar_regen=$MOSAIC_GRAMMAR_REGEN_RESULT rust_grammar_regen=$RUST_GRAMMAR_REGEN_RESULT swift_grammar_regen=$SWIFT_GRAMMAR_REGEN_RESULT unicode17_elixir=$UNICODE17_ELIXIR_RESULT unicode17_lua=$UNICODE17_LUA_RESULT unicode17_perl=$UNICODE17_PERL_RESULT unicode17_haskell=$UNICODE17_HASKELL_RESULT unicode17_swift=$UNICODE17_SWIFT_RESULT unicode17_dart=$UNICODE17_DART_RESULT mosaic_flutter_platform_library=$MOSAIC_FLUTTER_PLATFORM_LIBRARY_RESULT forme_release_platform=$FORME_RELEASE_PLATFORM_RESULT forme_release_verdict=$FORME_RELEASE_VERDICT_RESULT build=$BUILD_RESULT mosaic_linux_runtime=$MOSAIC_LINUX_RUNTIME_RESULT go_build_tool_native_resolver=$GO_BUILD_TOOL_NATIVE_RESOLVER_RESULT torch_embedding_warrant_model=$TORCH_EMBEDDING_WARRANT_MODEL_RESULT (required: $TORCH_EMBEDDING_WARRANT_MODEL_REQUIRED)"
           fail=0
           # A selected conformance job may not silently skip: missing training
           # evidence must not become a green required check.
@@ -7274,6 +7404,10 @@ jobs:
           case "$GO_BUILD_TOOL_NATIVE_RESOLVER_REQUIRED:$GO_BUILD_TOOL_NATIVE_RESOLVER_RESULT" in
             true:success|false:skipped) ;;
             *) echo "::error::native Go build-tool resolver did not match its selector (required: $GO_BUILD_TOOL_NATIVE_RESOLVER_REQUIRED, result: $GO_BUILD_TOOL_NATIVE_RESOLVER_RESULT)"; fail=1 ;;
+          esac
+          case "$TORCH_EMBEDDING_WARRANT_MODEL_REQUIRED:$TORCH_EMBEDDING_WARRANT_MODEL_RESULT" in
+            true:success|false:success|false:skipped) ;;
+            *) echo "::error::Torch embedding Warrant model check did not match its selector (required: $TORCH_EMBEDDING_WARRANT_MODEL_REQUIRED, result: $TORCH_EMBEDDING_WARRANT_MODEL_RESULT)"; fail=1 ;;
           esac
           for r in "$DETECT_RESULT" "$CONTRACTS_RESULT" "$CONSUMER_VALIDATION_RESULT" "$OCAML_CAPABILITY_RESULT" "$PHY_RESULT" "$KILN_SANDBOX_RESULT" "$D18F_RESULT" "$D18P_RESULT" "$D18Q_RESULT" "$D18T_RESULT" "$RUBY_GRAMMAR_REGEN_RESULT" "$MOSAIC_GRAMMAR_REGEN_RESULT" "$RUST_GRAMMAR_REGEN_RESULT" "$SWIFT_GRAMMAR_REGEN_RESULT" "$UNICODE17_ELIXIR_RESULT" "$UNICODE17_LUA_RESULT" "$UNICODE17_PERL_RESULT" "$UNICODE17_HASKELL_RESULT" "$UNICODE17_SWIFT_RESULT" "$UNICODE17_DART_RESULT" "$MOSAIC_FLUTTER_PLATFORM_LIBRARY_RESULT" "$FORME_RELEASE_PLATFORM_RESULT" "$FORME_RELEASE_VERDICT_RESULT" "$BUILD_RESULT" "$MOSAIC_LINUX_RUNTIME_RESULT"; do
             case "$r" in

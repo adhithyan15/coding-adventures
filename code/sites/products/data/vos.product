@@ -1,0 +1,138 @@
+{
+  "slug": "vos",
+  "name": "VOS",
+  "line": "Trust & Security",
+  "status": "Prototype",
+  "evidence": [
+    {
+      "badge": "Tested",
+      "path": "code/packages/rust/vos-sched-fp-bitmap",
+      "note": "the fixed-priority bitmap scheduler has 7 behaviour tests that compare it with a reference model for every state and id at N = 8; the first command below was run for this page and passed"
+    },
+    {
+      "badge": "Property/Fuzz",
+      "path": "code/packages/rust/vos-sched-fp-bitmap/tests/warrant_evidence.rs",
+      "note": "a generated suite of 73 results (property, fuzz, exhaustive and example claims, 32 of them negative controls that must fail on a planted fault); all 73 reported ok when run for this page"
+    },
+    {
+      "badge": "Tested",
+      "path": "code/packages/rust/vos-sched-contract/warrant/lemmas.sat",
+      "note": "the scheduler contract's lemmas are also solved with the repository's own SAT solver at N = 8, 16, 32 and 64 and the proofs are replayed by a DRAT checker; the check run for this page reported 36 certified obligations and a current table"
+    },
+    {
+      "badge": "Cross-backend",
+      "path": "code/packages/rust/vos-sched-rr",
+      "note": "a second scheduler, round-robin, is built against the same contract as the bitmap one, which is the swap the contract is meant to allow; its crate tests were run for this page (12 passed) but its generated evidence suite was not"
+    },
+    {
+      "badge": "Planned",
+      "path": "code/specs/EMU00-emulator-framework.md",
+      "note": "the emulator framework, boards and historical rungs are specified but no emulator crate exists yet"
+    }
+  ],
+  "pitch": "A program to build real operating systems from separately verified components, starting with the schedulers and pools that every kernel needs.",
+  "why": "Operating-system kernels are usually one large body of code whose correctness is argued, not checked. VOS takes the opposite shape: each piece (a scheduler, a thread table, an ID pool) lives in its own package, states a contract for what it may do, and carries evidence for the implementation against that contract. Any piece can then be replaced and re-checked alone, and an OS image is an assembly of pieces rather than a monolith. The program also keeps an honest label on every claim, so that an exhaustive check, a SAT proof and a fuzz run are not reported as the same thing.",
+  "how": [
+    "A component has a contract (the Warrant document that says what it may do), an implementation, and evidence. VOS01 defines the shape; VOS02 defines how contracts and implementations are linked and how a generated per-implementation document is kept in step with the source.",
+    "Tooling enforces the shape. vos-shape-check is a lexical checker over a component's Rust source, vos-manifest parses the component manifests, and vos-link generates and checks the per-component documents and joins evidence to the contracts it was captured against.",
+    "The scheduler contract (VOS10, vos-sched-contract) has three interchangeable implementations in this repository: a fixed-priority bitmap scheduler, a round-robin scheduler and a most-general scheduler. A fixed-ID pool contract and a bitmap pool, and a reduced thread-lifecycle contract, follow the same pattern.",
+    "Evidence comes in several kinds and each is labelled. For the bitmap scheduler the generated suite combines exhaustive enumeration at N = 8, property tests, fuzzing and negative controls. vos-model-sat bit-blasts the contract's lemmas and has the SAT solver prove them at larger N with a checked proof.",
+    "vos-capacity-probe measures how large an obligation the repository's SAT solver, bit-blaster and proof checker can handle, so the plan for proving compiled kernel code is based on measurement. The results are committed in code/specs/data/vos30-capacity-results.json and described in VOS30."
+  ],
+  "demo": {
+    "kind": "none",
+    "href": "",
+    "label": ""
+  },
+  "commands": [
+    {
+      "cmd": "cd code/packages/rust && cargo test -p vos-sched-fp-bitmap --lib --test behaviour",
+      "expected": "Exit code 0. The behaviour suite reports 7 passed, 0 failed (observed when run for this page against origin/main)."
+    },
+    {
+      "cmd": "cd code/packages/rust && cargo test --config profile.test.opt-level=3 -q -p vos-sched-fp-bitmap --features ghost --test warrant_evidence",
+      "expected": "Exit code 0. Prints a TAP stream that begins '1..73' and ends 'ok 73 - ...'; all 73 lines were ok when run for this page, 32 of them negative controls."
+    },
+    {
+      "cmd": "cd code/packages/rust/vos-sched-contract && cargo run -q --release --manifest-path ../../../programs/rust/vos-model-sat/Cargo.toml -- check .",
+      "expected": "Exit code 0 after about 45 seconds. The last lines read '36 obligations certified and counted, 4 trivial and not counted' and 'warrant/lemmas.sat is current'."
+    }
+  ],
+  "limitations": [
+    "No operating system boots yet. The program's own umbrella spec says so: what exists is component-level groundwork (eleven vos-* crates and three programs). The emulator framework and the historical boards are specified (EMU00) but no emu-* crate exists on main.",
+    "The evidence covers schedulers, pools and a thread-lifecycle contract. Kernel entry points compiled from these components are not yet checked; the symbolic-execution stage that would do it is planned and sized by the capacity probe, not built.",
+    "Exhaustive checking stops at N = 8 threads. Results at N = 16, 32 and 64 come from SAT proofs of the lemmas, and the tool's own output states that the encoder is checked against the evaluator at N = 8 only and that no shipped component has those widths.",
+    "The kind, contract and obligations a component declares are author-declared until the profile manifest exists; the document check says it does not verify that the state has no oracle."
+  ],
+  "timeline": [
+    {
+      "pr": 19485,
+      "date": "2026-11-16",
+      "note": "VOS00 umbrella spec and the delivery backlog."
+    },
+    {
+      "pr": 19524,
+      "date": "2026-11-16",
+      "note": "VOS10 scheduler interface contract and its checker crate."
+    },
+    {
+      "pr": 19539,
+      "date": "2026-11-17",
+      "note": "First verified component: the fixed-priority bitmap scheduler with exhaustive evidence at N = 8."
+    },
+    {
+      "pr": 19571,
+      "date": "2026-11-17",
+      "note": "Round-robin scheduler built against the same contract."
+    },
+    {
+      "pr": 19588,
+      "date": "2026-11-18",
+      "note": "Capacity probe for the repository's SAT stack and the VOS30 decision."
+    },
+    {
+      "pr": 20175,
+      "date": "2026-11-26",
+      "note": "vos-model-sat: SAT solving, DRAT-checked certificates, controls and a committed table."
+    },
+    {
+      "pr": 20449,
+      "date": "2026-12-05",
+      "note": "Fixed-ID bitmap pool implementation."
+    }
+  ],
+  "paths": [
+    "code/specs/VOS00-verified-os-program.md",
+    "code/specs/VOS01-component-contract-model.md",
+    "code/specs/VOS02-interface-contracts-and-profile-linking.md",
+    "code/specs/VOS03-component-shape-checker.md",
+    "code/specs/VOS04-component-catalogue.md",
+    "code/specs/VOS10-scheduler-contract.md",
+    "code/specs/VOS11-pool-contract.md",
+    "code/specs/VOS20-thread-lifecycle-profile.md",
+    "code/specs/VOS30-proof-route-and-capacity.md",
+    "code/specs/VOS31-host-model-sat.md",
+    "code/specs/EMU00-emulator-framework.md",
+    "code/specs/VOS-BACKLOG.md",
+    "code/specs/vos-sched-fp-bitmap.warrant",
+    "code/specs/data/vos30-capacity-results.json",
+    "code/packages/rust/vos-manifest",
+    "code/packages/rust/vos-shape-check",
+    "code/packages/rust/vos-sched-contract",
+    "code/packages/rust/vos-sched-fp-bitmap",
+    "code/packages/rust/vos-sched-rr",
+    "code/packages/rust/vos-sched-any",
+    "code/packages/rust/vos-pool-contract",
+    "code/packages/rust/vos-pool-bitmap",
+    "code/packages/rust/vos-pool-any",
+    "code/packages/rust/vos-thread-contract",
+    "code/programs/rust/vos-link",
+    "code/programs/rust/vos-model-sat",
+    "code/programs/rust/vos-capacity-probe"
+  ],
+  "builtFrom": [
+    "warrant"
+  ],
+  "usedBy": [],
+  "posts": []
+}

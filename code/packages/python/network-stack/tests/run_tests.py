@@ -15,6 +15,7 @@ import test_dns  # noqa: E402
 import test_ethernet  # noqa: E402
 import test_http  # noqa: E402
 import test_ipv4  # noqa: E402
+import test_network_simulation  # noqa: E402
 import test_network_wire  # noqa: E402
 import test_socket_api  # noqa: E402
 import test_tcp  # noqa: E402
@@ -31,6 +32,7 @@ def build_suite() -> Suite:
         test_http,
         test_ipv4,
         test_network_wire,
+        test_network_simulation,
         test_socket_api,
         test_tcp,
         test_udp,

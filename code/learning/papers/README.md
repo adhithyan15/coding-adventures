@@ -1,0 +1,30 @@
+# Research papers
+
+A reading march through computer science history, oldest first. One paper
+per piece. Each piece is small: an insight note here plus a wayback card,
+then tiny reusable implementations in later pieces.
+
+## Queue (working, chronological)
+
+| # | Year | Paper | State |
+|---|------|-------|-------|
+| 1 | 1936 | Turing, On Computable Numbers | [noted](./1936-01-turing-computable-numbers.md) |
+| 2 | 1965 | Corbato and Vyssotsky, Multics overview | queued (paper read 12-12) |
+| 3 | 1973 | Hewitt et al., Actor formalism | queued |
+| 4 | 1984 | Birrell and Nelson, Implementing RPCs | queued |
+| 5 | 1986 | Accetta et al., Mach | queued |
+| 6 | 1987 | Ungar and Smith, Self | queued |
+| 7 | 1987-88 | Sun: XDR, ONC RPC, NFS | queued |
+| 8 | 1988 | Fidge and Mattern, vector clocks | queued |
+| 9 | 1989/98 | Lamport, The Part-Time Parliament | queued |
+| 10 | 1995 | Engler et al., Exokernel | queued |
+| 11 | 1995 | Pike et al., Plan 9 from Bell Labs | queued |
+
+Rule: finish the current piece before starting the next. Complexity grows
+one piece at a time.
+
+Every piece follows the same shape: read the paper, write the note
+(what it does, intuitions, gaps with open-or-closed-by status, the lost
+future plus its constraint showcase), add or graduate the wayback card,
+then implement the smallest reusable block. Testing uses our own
+test-bootstrap libraries only, never third-party runners.

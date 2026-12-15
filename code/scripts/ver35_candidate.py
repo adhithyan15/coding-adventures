@@ -91,46 +91,111 @@ def _named_inputs(pairs, limit):
     return result
 
 
-@contextmanager
-def _open_regular(path):
-    """Walk every component without following links, including ancestors.
-
-    Opening just the leaf with O_NOFOLLOW would still follow a linked parent.
-    Directory descriptors keep each lookup attached to the directory we opened.
-    The leaf is nonblocking so a FIFO cannot hang before fstat refuses it.
-    """
+def _pinned_open_support():
+    # A readable open can invoke a device before fstat. Linux O_PATH pins the
+    # inode without that operation; other platforms need qualified equivalents.
     if (
-        os.name != "posix"
-        or not hasattr(os, "O_NOFOLLOW")
-        or not hasattr(os, "O_DIRECTORY")
+        sys.platform != "linux" or os.name != "posix"
+        or any(not hasattr(os, name) for name in ("O_PATH", "O_NOFOLLOW", "O_DIRECTORY", "O_NONBLOCK", "O_CLOEXEC"))
         or os.open not in os.supports_dir_fd
     ):
-        raise CandidateError("safe descriptor-relative no-follow opens are unavailable")
+        raise CandidateError("safe descriptor-relative pinned opens are unavailable")
+
+
+@contextmanager
+def _open_directory(path):
+    """Hold a directory after walking every ancestor without following links."""
+    _pinned_open_support()
     path = Path(path)
     if ".." in path.parts:
         raise CandidateError("parent traversal in an input path is refused")
     parts = Path(os.path.abspath(path)).parts[1:]
-    if not parts:
-        raise CandidateError("input must name a regular file")
-    directory = leaf = None
+    directory = None
     try:
-        flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+        flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
         directory = os.open("/", flags)
-        for part in parts[:-1]:
+        for part in parts:
             next_directory = os.open(part, flags, dir_fd=directory)
-            os.close(directory)
-            directory = next_directory
-        leaf = os.open(
-            parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory
-        )
-        yield leaf
+            previous, directory = directory, next_directory
+            os.close(previous)
+        yield directory
     except (OSError, ValueError):
         raise CandidateError("input cannot be safely read") from None
     finally:
-        if leaf is not None:
-            os.close(leaf)
         if directory is not None:
             os.close(directory)
+
+
+@contextmanager
+def _pin_regular(directory, name):
+    """O_PATH type admission must precede every readable leaf open."""
+    if type(name) is not str or name in ("", ".", "..") or "/" in name or "\x00" in name:
+        raise CandidateError("input leaf name is unsupported")
+    pin = None
+    try:
+        pin = os.open(name, os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=directory)
+        before = os.fstat(pin)
+        if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1:
+            raise CandidateError("input must be a regular file with exactly one link")
+        yield pin, _stamp(before)
+        if _stamp(before) != _stamp(os.fstat(pin)):
+            raise CandidateError("pinned input changed while being read")
+    finally:
+        if pin is not None:
+            os.close(pin)
+
+
+@contextmanager
+def _open_proc_fds():
+    """Follow only fixed kernel self, avoiding numeric PID-namespace guesses."""
+    with _open_directory("/proc") as proc:
+        current = directory = None
+        try:
+            # This fixed trusted procfs magic link is deliberately followed.
+            # All input ancestors and the resulting fd directory stay no-follow.
+            flags = os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC
+            current = os.open("self", flags, dir_fd=proc)
+            directory = os.open("fd", flags | os.O_NOFOLLOW, dir_fd=current)
+            yield directory
+        finally:
+            if directory is not None:
+                os.close(directory)
+            if current is not None:
+                os.close(current)
+
+
+@contextmanager
+def _read_pinned(proc, pin, expected):
+    """Follow only the held current-process procfs FD link, then verify inode.
+
+    Trusted host-provided procfs is explicit policy. A filesystem type check
+    cannot establish current-process identity or replace that trust premise.
+    """
+    descriptor = None
+    try:
+        descriptor = os.open(str(pin), os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=proc)
+        if _stamp(os.fstat(descriptor)) != expected:
+            raise CandidateError("readable input differs from its pinned inode")
+        yield descriptor
+    finally:
+        if descriptor is not None:
+            os.close(descriptor)
+
+
+@contextmanager
+def _open_regular(path):
+    """Admit an inode without invoking a readable open on special files."""
+    _pinned_open_support()
+    path = Path(path)
+    if ".." in path.parts:
+        raise CandidateError("parent traversal in an input path is refused")
+    path = Path(os.path.abspath(path))
+    if path == Path("/"):
+        raise CandidateError("input must name a regular file")
+    # The outer held-directory context converts OS failures and closes owned
+    # descriptors, including failures raised inside the consumer's read.
+    with _open_directory(path.parent) as directory, _pin_regular(directory, path.name) as (pin, expected), _open_proc_fds() as proc, _read_pinned(proc, pin, expected) as descriptor:
+        yield descriptor
 
 
 def _stamp(info):
@@ -154,27 +219,32 @@ def _read_identity(path, limit, *, collect=False):
     multi-file snapshot. Immutable trusted staging remains a precondition.
     """
     with _open_regular(path) as descriptor:
-        before = os.fstat(descriptor)
-        if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1:
-            raise CandidateError("input must be a regular file with exactly one link")
-        if before.st_size > limit:
+        return _read_descriptor(descriptor, limit, collect=collect)
+
+
+def _read_descriptor(descriptor, limit, *, collect=False):
+    """Shared bounded read; caller owns an already type-admitted descriptor."""
+    before = os.fstat(descriptor)
+    if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1:
+        raise CandidateError("input must be a regular file with exactly one link")
+    if before.st_size > limit:
+        raise CandidateError("input exceeds its byte limit")
+    digest, length = hashlib.sha256(), 0
+    chunks = [] if collect else None
+    while True:
+        chunk = os.read(descriptor, min(64 * 1024, limit - length + 1))
+        if not chunk:
+            break
+        length += len(chunk)
+        if length > limit:
             raise CandidateError("input exceeds its byte limit")
-        digest, length = hashlib.sha256(), 0
-        chunks = [] if collect else None
-        while True:
-            chunk = os.read(descriptor, min(64 * 1024, limit - length + 1))
-            if not chunk:
-                break
-            length += len(chunk)
-            if length > limit:
-                raise CandidateError("input exceeds its byte limit")
-            digest.update(chunk)
-            if chunks is not None:
-                chunks.append(chunk)
-        if length != before.st_size or _stamp(before) != _stamp(os.fstat(descriptor)):
-            raise CandidateError("input changed while being read")
-        identity = {"length": length, "sha256": digest.hexdigest()}
-        return identity, b"".join(chunks) if chunks is not None else None
+        digest.update(chunk)
+        if chunks is not None:
+            chunks.append(chunk)
+    if length != before.st_size or _stamp(before) != _stamp(os.fstat(descriptor)):
+        raise CandidateError("input changed while being read")
+    identity = {"length": length, "sha256": digest.hexdigest()}
+    return identity, b"".join(chunks) if chunks is not None else None
 
 
 def capture_candidate(

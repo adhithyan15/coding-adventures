@@ -19,7 +19,9 @@ ml-framework-core
     └── Functions       (differentiable ops: Add, MatMul, ReLU, ...)
 ```
 
-`ml-framework-core` handles all the math — tensors, autograd, and differentiable operations. This package adds the high-level abstractions that make building neural networks ergonomic.
+`ml-framework-core` provides tensors, the autograd engine, and shared
+differentiable operations. This package adds high-level layers and their
+layer-specific forward and backward formulas.
 
 ## Quick Start
 
@@ -87,6 +89,56 @@ class MyModel(torch.nn.Module):
 | `Flatten()` | Reshape to 2-D |
 | `Sequential(*layers)` | Chain layers in order |
 
+### Normalization gradients
+
+`BatchNorm1d(features)` accepts a non-empty `(batch, features)` tensor and uses
+population variance over the batch while training. It updates `running_mean`
+and `running_var` once per training forward using `momentum`; evaluation uses
+those stored values and does not update them. `LayerNorm(features)` normalizes
+each row independently and behaves the same in training and evaluation.
+
+Both layers connect their inputs, `weight`, and `bias` to the shared autograd
+engine. Backward accumulates affine gradients across rows. For LayerNorm, the
+weight-scaled upstream gradient is formed before reducing over the feature
+axis; applying a vector weight after those reductions gives incorrect input
+gradients. A training-mode BatchNorm call inside `no_grad()` still updates its
+running statistics while returning an output without an autograd edge.
+
+Constructor options are normalized to binary64: epsilon must remain finite and
+strictly positive after conversion, so overflow and underflow-to-zero are
+rejected with `ValueError`. Momentum is checked against `[0, 1]` in its original
+real domain before rounding. Representable `Fraction` values remain supported.
+
+The scoped rules and limits are in
+[NN60](../../../specs/NN60-torch-normalization-autograd.md). The current
+`Module.state_dict()` contains registered parameters only; it is not a full
+training-resume checkpoint and does not include BatchNorm's running buffers.
+The separate `ml_framework_torch_normalization.warrant` file checks a bounded
+exact-integer rationalized gradient model, including the nonuniform LayerNorm
+fixture and reduction mutants. It is a mathematical model only: it does not
+execute or prove this Python implementation.
+Run it with a separately built Warrant compiler (ESM API) and Node 22:
+
+```bash
+node tools/check_normalization_models.mjs /path/to/warrant-compiler/dist/index.js
+```
+
+The runner admits exactly ten normalization examples and two claims, with fixed
+128 samples per claim and seed `20261213`, then requires two unique in-memory
+model edits to fail their named arithmetic examples. It rejects missing, renamed,
+duplicate or converted checks and refuses panic/setup errors as mutant evidence.
+Run `node tools/test_normalization_models.mjs /path/to/warrant-compiler/dist/index.js`
+for its actual-CLI admission regressions. For measured pure-helper coverage, set
+`NN60_WARRANT_COMPILER=/path/to/warrant-compiler/dist/index.js` and run
+`node --test --experimental-test-coverage --test-coverage-include="**/normalization_model_contract.mjs" tools/test_normalization_contract.mjs`. Embedding is validated separately by
+the hosted validator above; its merged seven checks and both host controls are
+retained, and are never evaluated with normalization's empty host map. With the `PYTHONPATH` from `BUILD`, run
+`python3 tools/check_normalization_negative_controls.py` to check that the public
+Python regression oracles reject five in-memory source mutants. These tools do
+not modify the package source or the compiler. See
+[NORMALIZATION-ASSURANCE.md](NORMALIZATION-ASSURANCE.md) for the evidence scope
+and remaining gaps.
+
 ### Training an Embedding
 
 Embedding lookup keeps the selected row connected to its learnable table. If a
@@ -114,10 +166,25 @@ print(embedding.weight.data)
 # [0.9, 0.9, 1.0, 1.0, 0.8, 0.8, 1.0, 1.0]
 ```
 
-The current `ml-framework-core` `Function.apply` path does not yet honor its
-`no_grad()` context; see [follow-up #21135](https://github.com/adhithyan15/coding-adventures/issues/21135).
-NN52's Warrant file has three illustrative integer-bound examples only; it does
-not cover this layer's public operation, gradients, or source equivalence.
+The shared `ml-framework-core` `Function.apply` path honors `no_grad()`;
+its synchronous, process-global context semantics are specified in
+[NN53](../../../specs/NN53-gradient-tracking-context.md).
+The package Warrant now gives a bounded, one-coordinate integer model of lookup
+and scatter-add in [NN54](../../../specs/NN54-torch-embedding-bounded-warrant.md).
+Its local evaluator check is run explicitly with the TypeScript Warrant compiler:
+
+```sh
+npm --prefix code/packages/typescript/warrant-compiler ci --ignore-scripts
+npm --prefix code/packages/typescript/warrant-compiler run build
+node code/scripts/validate_torch_embedding_warrant.mjs
+```
+
+The check runs ground examples and seeded PROPERTY claims against an independent
+host adapter, then checks that last-write-wins and wrong-row mutants are caught.
+It does not run in this Python package's `BUILD` or CI today. It is abstract
+integer evaluator evidence only: it does not prove Python source equivalence,
+cover floating-point behavior, or replace the package's tensor and autograd
+tests.
 
 ### Loss Functions
 
@@ -180,3 +247,9 @@ mise exec -- uv run pytest tests/ -v --cov=ml_framework_torch
 ```
 
 Coverage target: 95%+
+
+The normalization model's CI observer uses public repository job/step helpers
+and a closed standard-library profile, including supported quoted scalar/key
+forms. It adds no PyYAML tool dependency: central Python pin and monotone tool
+policies remain enforced. Unsupported representations are profile refusals, not
+whole-YAML equivalence or model/source/CWE proof.

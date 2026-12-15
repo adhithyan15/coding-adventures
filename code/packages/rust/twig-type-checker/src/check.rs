@@ -64,7 +64,7 @@ use crate::bridge::TwigRefinementBridge;
 use crate::env::{ScopeStack, TypeEnv};
 use crate::exhaustiveness::check_exhaustiveness;
 use crate::kinds::{annotation_to_refined_type, type_annotation_to_kind, TwigKind};
-use crate::narrowing::extract_narrowing_facts_where;
+use crate::narrowing::{extract_false_branch_facts_where, extract_narrowing_facts_where};
 
 // ---------------------------------------------------------------------------
 // Pass 1 — declaration collection
@@ -111,8 +111,20 @@ pub fn collect_forms(program: &Program, env: &mut TypeEnv, _mode: &TypedMode) {
 /// 2. If `def.type_annotation` is `Some(ann)` → use the annotation.
 /// 3. Otherwise → `Any` (no static info available yet).
 fn classify_define(def: &Define, env: &mut TypeEnv) {
-    let kind = match &def.expr {
+    let (kind, param_kinds, refinements) = match &def.expr {
         Expr::Lambda(lam) => {
+            // LANG86 retains declared kinds for direct-call checking. `None`
+            // preserves gradual behavior for unannotated parameters; refined
+            // parameters keep their TW05-C proof obligation below.
+            let param_kinds = (0..lam.params.len())
+                .map(|i| {
+                    lam.param_annotations
+                        .get(i)
+                        .and_then(|opt_ann| opt_ann.as_ref())
+                        .map(|ann| type_annotation_to_kind(ann, env))
+                })
+                .collect();
+
             // TW05-C: build the per-parameter refinement vec and store it.
             // `param_annotations[i]` is `Some(ann)` when the i-th parameter
             // carries a type annotation; `None` (or absent) otherwise.
@@ -124,18 +136,34 @@ fn classify_define(def: &Define, env: &mut TypeEnv) {
                         .and_then(annotation_to_refined_type)
                 })
                 .collect();
-            env.register_fn_refinements(def.name.clone(), refinements);
 
-            TwigKind::Function {
-                arity: lam.params.len(),
-            }
+            (
+                TwigKind::Function {
+                    arity: lam.params.len(),
+                },
+                Some(param_kinds),
+                Some(refinements),
+            )
         }
-        _ => match &def.type_annotation {
-            Some(ann) => type_annotation_to_kind(ann, env),
-            None => TwigKind::Any,
-        },
+        _ => (
+            match &def.type_annotation {
+                Some(ann) => type_annotation_to_kind(ann, env),
+                None => TwigKind::Any,
+            },
+            None,
+            None,
+        ),
     };
+
+    // Binding replacement invalidates contracts attached to the old global.
+    // Attach fresh function metadata only after the new binding is installed.
     env.bind_global(def.name.clone(), kind);
+    if let Some(param_kinds) = param_kinds {
+        env.register_fn_param_kinds(def.name.clone(), Some(param_kinds));
+    }
+    if let Some(refinements) = refinements {
+        env.register_fn_refinements(def.name.clone(), refinements);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -373,8 +401,58 @@ fn infer_apply(
         .collect();
 
     // Arity check: only fires when the function kind has a known arity.
-    if let TwigKind::Function { arity: expected } = fn_kind {
-        check_arity(fn_name, expected, app.args.len(), app.line, app.column, errors);
+    if let TwigKind::Function { arity: expected } = &fn_kind {
+        check_arity(fn_name, *expected, app.args.len(), app.line, app.column, errors);
+    }
+
+    // LANG86 checks a direct named call only when the global function binding
+    // is the one resolved. Lexical bindings must not inherit global contracts.
+    if let (TwigKind::Function { .. }, Some(callee_name)) = (&fn_kind, fn_name) {
+        if !scope.is_lexically_bound(callee_name) {
+            if let Some(param_kinds) = env.fn_param_kinds.get(callee_name) {
+                for (index, (actual, expected)) in
+                    arg_kinds.iter().zip(param_kinds.iter()).enumerate()
+                {
+                    let Some(expected) = expected else { continue };
+                    let has_refinement_obligation = env
+                        .fn_param_refinements
+                        .get(callee_name)
+                        .and_then(|params| params.get(index))
+                        .is_some_and(|refinement| refinement.is_some());
+                    // Explicit Any and unannotated formals opt out. A proof-backed
+                    // formal is checked only by TW05-C below, preserving its own
+                    // strict/lenient Unknown policy without duplicate diagnostics.
+                    if has_refinement_obligation
+                        || matches!(expected, TwigKind::Any)
+                        || base_kind_compatible(expected, actual)
+                    {
+                        continue;
+                    }
+                    let message = if matches!(actual, TwigKind::Any) {
+                        format!(
+                            "cannot verify call to `{callee_name}`: argument {} has unknown kind Any; expected {:?}",
+                            index + 1,
+                            expected
+                        )
+                    } else {
+                        format!(
+                            "type mismatch in call to `{callee_name}`: argument {} has kind {:?}, expected {:?}",
+                            index + 1,
+                            actual,
+                            expected
+                        )
+                    };
+                    push_bounded(
+                        errors,
+                        TypeErrorDiagnostic {
+                            message,
+                            line: app.line,
+                            column: app.column,
+                        },
+                    );
+                }
+            }
+        }
     }
 
     // TW05-C / LANG54: call-site refinement checking via the generic protocol.
@@ -429,6 +507,18 @@ fn infer_apply(
     TwigKind::Any
 }
 
+/// Test compatibility for a known value and a declared formal base kind.
+/// `Any` and proof-backed refined formals are handled by the caller.
+fn base_kind_compatible(expected: &TwigKind, actual: &TwigKind) -> bool {
+    match (expected, actual) {
+        (TwigKind::Int | TwigKind::RefinedInt(_), TwigKind::Int | TwigKind::RefinedInt(_)) => true,
+        // Function annotations carry no parameter signature; the actual
+        // function's arity is checked when that value is called.
+        (TwigKind::Function { .. }, TwigKind::Function { .. }) => true,
+        _ => expected == actual,
+    }
+}
+
 // ---------------------------------------------------------------------------
 // If
 // ---------------------------------------------------------------------------
@@ -458,7 +548,7 @@ fn infer_apply(
 /// (define (f n)
 ///   (if (< n 128)
 ///     (ascii-info n)   ;; true branch: n narrowed to RefinedInt(n < 128)
-///     0))              ;; false branch: n narrowed to RefinedInt(NOT(n < 128))
+///     0))              ;; false branch: atomic complement n >= 128
 /// ```
 ///
 /// The condition is also inferred (to collect errors in it) but its kind
@@ -533,6 +623,10 @@ impl RefinementBridge for ScopedBridge<'_> {
 
     fn narrowing_facts(&self, guard: &Expr) -> Vec<(String, Predicate)> {
         extract_narrowing_facts_where(guard, self.is_builtin)
+    }
+
+    fn false_branch_facts(&self, guard: &Expr) -> Vec<(String, Predicate)> {
+        extract_false_branch_facts_where(guard, self.is_builtin)
     }
 
     fn narrow_kind(&self, kind: &TwigKind, pred: Predicate) -> TwigKind {

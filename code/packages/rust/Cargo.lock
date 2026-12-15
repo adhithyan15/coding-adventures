@@ -1488,6 +1488,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "bsp3d-quake-c-bridge"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "interpreter-ir",
+ "math3d",
+ "pixel-container",
+ "raster3d-soft",
+ "vm-core",
+]
+
+[[package]]
 name = "bumpalo"
 version = "3.20.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4740,6 +4754,7 @@ dependencies = [
  "coding_adventures_warrant_grammar",
  "coding_adventures_warrant_ir",
  "drat-check",
+ "libc",
 ]
 
 [[package]]
@@ -4766,7 +4781,10 @@ dependencies = [
 name = "coding_adventures_content_addressable_storage"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "coding_adventures_sha1",
+ "coding_adventures_sha256",
+ "serde_json",
 ]
 
 [[package]]
@@ -6220,6 +6238,37 @@ name = "daw-mixer"
 version = "0.1.0"
 
 [[package]]
+name = "daw-studio-engine"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "daw-envelope-lfo",
+ "daw-eq-dynamics",
+ "daw-mixer",
+ "daw-time-fx",
+ "daw-timeline",
+ "indian-music-theory",
+ "indian-percussion",
+ "indian-plucked-drone",
+ "indian-wind-bowed-reed",
+ "midi-core",
+ "pcm-audio",
+ "synth-fm-wavetable",
+ "synth-physical-granular",
+ "synth-subtractive",
+]
+
+[[package]]
+name = "daw-studio-ffi"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+ "daw-studio-engine",
+ "pcm-audio",
+]
+
+[[package]]
 name = "daw-time-fx"
 version = "0.1.0"
 
@@ -7280,6 +7329,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "gba-hardware-bridge"
+version = "0.1.0"
+dependencies = [
+ "arm7tdmi-simulator",
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "paint-batch-tiles",
+ "paint-palette-blend",
+ "palette-indexed",
+ "pixel-container",
+ "sprite-oam",
+ "tilemap2d",
+]
+
+[[package]]
 name = "gc-core"
 version = "0.37.0"
 
@@ -7767,6 +7832,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "hnl-verilog"
+version = "0.1.0"
+dependencies = [
+ "coding-adventures-verilog-parser",
+ "hnl-flat",
+ "ingot4-netlist",
+ "parser",
+]
+
+[[package]]
 name = "host-vm-lowering"
 version = "0.1.0"
 
@@ -8019,7 +8094,7 @@ dependencies = [
 
 [[package]]
 name = "hw-proof"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "bit-blaster",
  "cdcl-sat",
@@ -8622,6 +8697,18 @@ version = "0.1.0"
 [[package]]
 name = "indian-wind-bowed-reed"
 version = "0.1.0"
+
+[[package]]
+name = "ingot4-isa"
+version = "0.1.0"
+dependencies = [
+ "bit-blaster",
+ "cpu-lockstep",
+ "hw-proof",
+ "ingot4-netlist",
+ "intel4004-gatelevel",
+ "intel4004-simulator",
+]
 
 [[package]]
 name = "ingot4-netlist"
@@ -10583,6 +10670,7 @@ version = "0.1.0"
 dependencies = [
  "mosaic-app-runtime",
  "regex",
+ "regex-engine",
  "serde",
  "serde_json",
  "toml 0.8.23",
@@ -10948,6 +11036,10 @@ dependencies = [
  "coding-adventures-nib-lexer",
  "lexer",
 ]
+
+[[package]]
+name = "nib-semantics"
+version = "0.2.0"
 
 [[package]]
 name = "nib-type-checker"
@@ -12261,6 +12353,8 @@ name = "regex-engine"
 version = "0.6.0"
 dependencies = [
  "regex",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -13013,6 +13107,58 @@ dependencies = [
  "logic-gates",
  "oscillator",
  "pcm-audio",
+]
+
+[[package]]
+name = "sim-gameboy-apu-mbc"
+version = "0.1.0"
+dependencies = [
+ "audio-mixer-realtime",
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "pcm-audio",
+ "sim-gameboy-ppu",
+ "z80-simulator",
+]
+
+[[package]]
+name = "sim-gameboy-ppu"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "palette-indexed",
+ "pixel-container",
+ "z80-simulator",
+]
+
+[[package]]
+name = "sim-gba-audio-timer"
+version = "0.1.0"
+dependencies = [
+ "arm7tdmi-simulator",
+ "audio-mixer-realtime",
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "pcm-audio",
+ "sim-gba-ppu-dma",
+]
+
+[[package]]
+name = "sim-gba-ppu-dma"
+version = "0.1.0"
+dependencies = [
+ "arm7tdmi-simulator",
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "paint-palette-blend",
+ "palette-indexed",
+ "pixel-container",
+ "sprite-oam",
 ]
 
 [[package]]

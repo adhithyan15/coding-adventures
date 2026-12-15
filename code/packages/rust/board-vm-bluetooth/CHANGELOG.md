@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Configure the three disposable BLE test repositories to disable Git auto
+  garbage collection and maintenance locally before their commits. The tests
+  keep using real Git objects for byte, mode, and dependency checks; no global
+  Git config or production controller behavior changes.
 - Include a bounded, escaped Git status preview when the native waiter control
   refuses a dirty checkout.
 

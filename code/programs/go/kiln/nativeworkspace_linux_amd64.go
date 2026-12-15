@@ -24,6 +24,9 @@ type nativeWorkspace struct {
 	root *os.File
 	dev  uint64
 	ino  uint64
+	// Nil preserves v1's existing I/O. V2 records each file's initial mode
+	// through its creation FD; Openat's requested mode is umask-dependent.
+	creationModes map[string]uint32
 }
 type nativeCollectedOutput struct {
 	Path   string
@@ -117,6 +120,10 @@ func (w *nativeWorkspace) populate(files map[string][]byte, names []string) erro
 }
 
 func createNativePhaseWorkspaces(l *nativeLayout, frozen *frozenNativePlan) (*nativeWorkspace, *nativeWorkspace, error) {
+	return createNativePhaseWorkspacesWithCapture(l, frozen, false)
+}
+
+func createNativePhaseWorkspacesWithCapture(l *nativeLayout, frozen *frozenNativePlan, capture bool) (*nativeWorkspace, *nativeWorkspace, error) {
 	build, err := openNativeWorkspace(l.BuildPath)
 	if err != nil {
 		return nil, nil, err
@@ -136,6 +143,10 @@ func createNativePhaseWorkspaces(l *nativeLayout, frozen *frozenNativePlan) (*na
 		build.Close()
 		test.Close()
 		return nil, nil, errors.New("build and test workspaces overlap")
+	}
+	if capture {
+		build.creationModes = make(map[string]uint32)
+		test.creationModes = make(map[string]uint32)
 	}
 	buildNames := append([]string(nil), frozen.Plan.Inputs...)
 	if err := populateNativePhase(build, frozen, frozen.Plan.Package, buildNames); err != nil {
@@ -328,11 +339,30 @@ func (w *nativeWorkspace) writeNew(name string, data []byte, mode uint32, makePa
 	if writeErr == nil && n != len(data) {
 		writeErr = io.ErrShortWrite
 	}
+	if writeErr == nil && w.creationModes != nil {
+		writeErr = w.recordCreationMode(name, f)
+	}
 	closeErr := f.Close()
 	if writeErr != nil {
 		return writeErr
 	}
 	return closeErr
+}
+
+// recordCreationMode observes only the already-held, newly created regular
+// file. It never reopens a name or samples ambient umask. The application
+// copies the relevant source/product facts before later steps may rewrite
+// those names; this map is not continuous file observation.
+func (w *nativeWorkspace) recordCreationMode(name string, file *os.File) error {
+	var st syscall.Stat_t
+	if err := syscall.Fstat(int(file.Fd()), &st); err != nil {
+		return err
+	}
+	if st.Mode&syscall.S_IFMT != syscall.S_IFREG {
+		return errors.New("capture creation descriptor is not a regular file")
+	}
+	w.creationModes[name] = st.Mode & 0o7777
+	return nil
 }
 
 func (w *nativeWorkspace) openParent(name string, create bool) (int, string, error) {
@@ -444,7 +474,7 @@ func (w *nativeWorkspace) collectOutputs(names []string) ([]nativeCollectedOutpu
 	return out, nil
 }
 
-func transferNativeOutputs(from, to *nativeWorkspace, names []string) ([]nativeReceiptOutput, error) {
+func transferNativeOutputs(from, to *nativeWorkspace, names []string) ([]nativeCollectedOutput, error) {
 	collected, err := from.collectOutputs(names)
 	if err != nil {
 		return nil, err
@@ -452,15 +482,23 @@ func transferNativeOutputs(from, to *nativeWorkspace, names []string) ([]nativeR
 	if err := to.checkStable(); err != nil {
 		return nil, err
 	}
-	rows := make([]nativeReceiptOutput, 0, len(collected))
 	for _, item := range collected {
 		if err := to.writeNew(item.Path, item.Bytes, 0o600, true); err != nil {
 			return nil, fmt.Errorf("transfer output %q: %w", item.Path, err)
 		}
+	}
+	// Keep the exact original bytes that passed collection and were copied to
+	// test. Test copies are writable and must never be recollected for export.
+	sort.Slice(collected, func(i, j int) bool { return collected[i].Path < collected[j].Path })
+	return collected, nil
+}
+
+func nativeOutputReceiptRows(collected []nativeCollectedOutput) []nativeReceiptOutput {
+	rows := make([]nativeReceiptOutput, 0, len(collected))
+	for _, item := range collected {
 		rows = append(rows, nativeReceiptOutput{Path: item.Path, Size: item.Size, SHA256: item.SHA256})
 	}
-	sort.Slice(rows, func(i, j int) bool { return rows[i].Path < rows[j].Path })
-	return rows, nil
+	return rows
 }
 
 func dupNativeCloexec(fd int) (int, error) {

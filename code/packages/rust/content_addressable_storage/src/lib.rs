@@ -64,6 +64,10 @@
 
 // ─── Dependencies ─────────────────────────────────────────────────────────────
 
+// CAS02 profile (explicit hash injection, narrow backend protocol, verified
+// facade). Additive beside the legacy SHA-1 API below; nothing existing moves.
+pub mod cas02;
+
 use coding_adventures_sha1::sum1;
 use std::fmt;
 use std::fs;

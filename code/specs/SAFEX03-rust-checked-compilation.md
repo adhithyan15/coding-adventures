@@ -19,10 +19,14 @@ instructions. This first commit exposes no matching, iteration, capture,
 replacement, or conversion methods; each operation requires its own SafeX
 accounting before it becomes public.
 
-`CompileError` distinguishes `InvalidPattern` (including source span),
-`Unsupported` (including source span and feature), and
-`ResourceLimitExceeded` (including the named exhausted resource). A failed
-compile is never represented by a successful pattern or by `NoMatch`.
+`CompileError` distinguishes `InvalidPattern`, `Unsupported`, and
+`ResourceLimitExceeded`. Each error carries a stable `DiagnosticId`; source-local
+failures carry an optional half-open UTF-8 byte `SourceSpan`, while global
+configuration ceilings may have no span. `diagnostic_id()` and `source_span()`
+provide stable accessors without inspecting display text. The closed ID mapping,
+span rules, and pinned source examples are defined by
+[SAFEX13](SAFEX13-rust-compile-diagnostics.md). A failed compile is never
+represented by a successful pattern or by `NoMatch`.
 
 ## Compile limits
 
@@ -57,9 +61,16 @@ caller-selected lower group limit.
 - maximum quantifier bound, including the minimum in `{m,}`;
 - maximum emitted instructions and compiler steps, charged before emission or
   traversal work. One compiler step unit is an AST visit, an expanded repeat
-  copy, or an emitted instruction; the checked compiler calculates and admits
-  a conservative expansion-aware ceiling before invoking the emitter. It also
-  computes the exact instruction count before the emitter grows its vector;
+  copy, an emitted instruction, an emitted-program validation instruction
+  inspection, or a class-range entry inspection. SAFEX18's range-summary pass
+  visits every checked AST node once and includes that exact count `A` in the
+  compiler-work admission, including children of a zero-copy repetition whose
+  emitted class-range count is zero. It charges one unit before each node visit
+  using only the remaining compile-step allowance after known emitter and
+  instruction/header work. The checked compiler calculates and admits a
+  conservative expansion-aware ceiling before invoking the emitter. It also
+  computes the exact instruction count `I`, emitted class-range count `R`, and
+  range-summary visit count `A` before the emitter grows its vector;
 - maximum conservative compiled-program bytes, including instructions,
   class ranges duplicated by repetition expansion, and capture metadata. The
   compiler checks this weighted bound before cloning class ranges into bytecode.
@@ -71,6 +82,16 @@ All counter arithmetic is checked. A counter overflow returns
 overflow is an invalid or unsupported pattern diagnostic, never a literal
 fallback. A configured limit is checked before the corresponding allocation or
 work unit, not after building an over-limit value.
+
+Before `CheckedPattern` construction, the emitted private VM program is checked
+for bounded structural invariants under
+[SAFEX18](SAFEX18-rust-emitted-program-validation.md). The compiler charges its
+known work floor before range derivation, bounds each `A` visit against the
+remaining allowance, then admits `A + I + R + 1` plus emitter work before
+emission. A
+malformed compiler product returns the distinct allocation-free
+`CompilerInvariant` diagnostic `SFX-INT-001`; it is neither source syntax nor
+a resource exhaustion.
 
 ## Checked syntax
 

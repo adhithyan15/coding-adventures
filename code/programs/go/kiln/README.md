@@ -6,12 +6,15 @@ implementation, built up one spec at a time.
 
 ## What is here today
 
-- `internal/key` - the canonical **action key** encoder of
+- The standalone [`action-key`](../../../packages/go/action-key/README.md)
+  brick, composed through the `internal/key` compatibility facade - the
+  canonical **action key** encoder of
   [KILN02](../../../specs/KILN02-key-encoding.md) (key schema 1). A key is
   `SHA-256(preimage)`, where the preimage is a length-framed, section-named,
   bytewise-sorted encoding of everything that could change a build result.
   The encoder validates strictly and refuses (never repairs) non-canonical
-  input.
+  input. Protocol computation lives in the reusable pure module; vector JSON
+  conformance and native vector-file loading remain internal to Kiln.
 - Golden vectors at
   [`code/specs/fixtures/kiln/key-vectors-v1.json`](../../../specs/fixtures/kiln/key-vectors-v1.json)
   that any implementation must reproduce.
@@ -56,7 +59,8 @@ whole tree and `**/*.log` ignores logs at any depth. `.git` is always skipped.
 
 It uses the Go standard library plus in-repo modules (wired with `replace`);
 it never depends on third-party modules. The in-repo modules are the shared
-grammar lexer and parser, which Kiln uses instead of hand-written scanners
+grammar lexer and parser, which Kiln uses instead of hand-written scanners,
+and the pure action-key protocol brick
 (KILN04 section 4.9). Those modules may themselves depend only on the standard
 library or other in-repo modules. A CI check (`TestNoThirdPartyDependencies`, in `deps_test.go`)
 enforces it: `go list -deps` filtered to non-standard, non-repo paths must be
@@ -115,6 +119,85 @@ the required nonempty test phase in separate disposable workspaces, and emits
 a compact receipt only after successful testing and cleanup. It is uncached
 and does not copy outputs into the checkout. The accepted execution and
 receipt contract is in [`KILN05`](../../../specs/KILN05-native-bootstrap.md).
+
+Opt into verified byte delivery with `--export-dir /absolute/path/to/empty-dir`.
+Create that real empty directory first, outside source and execution roots.
+After testing and cleanup, the selected native adapter writes fixed ordinal
+files such as `000000.blob`, indexed by the unchanged receipt's sorted outputs.
+Logical output names never become host paths. This is transport, not a cache;
+partial files without exit zero and a complete valid receipt are not results.
+The [declared-package adapter](ci/DECLARED_PACKAGE.md) reads those bytes into
+the standalone CAS through portable injected interfaces and finalizes a
+verified product record. See [`KILN08`](../../../specs/KILN08-verified-output-cas.md).
+
+`--receipt-version 2` selects the bounded
+[`KILN11`](../../../specs/KILN11-native-snapshot-receipts.md) fixture audit
+profile. Default and explicit version `1` retain their exact existing bytes.
+V2 associates a success receipt with held BUILD/source identities, staged
+runner/tool identities, actual initial file modes, ordered effective argv,
+cwd/configuration identities and original products transferred into testing.
+Raw source, argv, environment, configuration and absolute paths are not
+printed. The native application observes its owned bytes/handles; the internal
+portable `nativecapture` component validates and encodes bounded values.
+
+This opt-in profile allows at most 192 KiB of canonical snapshot metadata,
+256 KiB for the complete receipt and 16 MiB aggregate canonical plan/argv
+preimages. It counts before whole encoding and before native child entry;
+larger v1 inputs can refuse v2. Unsupported/repeated versions and missing or
+inconsistent capture facts refuse without a v1/output-adapter fallback.
+The current Python declared-package application continues requesting v1;
+adopting v2/products in that application requires a separate consumer contract.
+
+The snapshot SHA-256 is an audit byte identity, not an action key or proof of
+truth, authenticated execution, determinism, complete reads, reusable outputs
+or cache eligibility. Exact config/cwd identities bind random private paths
+for this run, with no path normalization. Initial modes are observed through
+creation descriptors because requested `0600` permissions can be reduced by
+umask. Later step mutations are not continuous snapshot observation. The
+strict hosted static-tool fixture is independently required as the exact
+`TestSandboxNativeBuildCheck/captured-static-tool` subtest; absence/skip fails
+the existing JSON gate. Local builtin execution or tool preparation alone
+does not qualify that hosted execution requirement.
+
+The internal pure `nativeaction.MapNativeAction(prepared, products, phase)`
+can map a completed native capture to a KILN02 semantics-version-3 build or
+test audit key. Its current scope is deliberately builtin-only: any declared
+tool, tool step, action identity or configuration refuses. This restriction
+does not prove that ambient tools or host state are closed. It does not add a
+CLI caller, receipt field, or cache lookup, restore or skip authority. The
+mapping contract and known-answer vector are in
+[`KILN13`](../../../specs/KILN13-native-action-mapping.md).
+
+The recipe binds run-specific cwd and effective-argv identities byte-exactly;
+there is no path normalization or path-independent key claim. Source and test
+product inputs bind original bytes, and test products use the retained original
+product identity rather than a writable test copy. These semantics-3 keys are
+audit mappings only: they do not qualify all hosts, tools, or workloads for
+cache reuse or authenticate producer observations.
+
+The hosted sandbox job retains its complete Go test JSON stream for seven
+days as `kiln-native-capture-<OS>-<run>-<attempt>`, even on failure; a missing
+stream fails evidence retention. Review that stream for the exact subtest's
+passing outcome, absence of skips and `KILN11_CAPTURE_VERIFIED` marker. The
+marker reports the fixture's independent checks using facts held in memory;
+the archive does not supply complete raw config/cwd/argv preimages for external
+identity reconstruction. Events can include fixture diagnostics on failure;
+retention adds no separate raw-strace, configuration, source or product files.
+
+The separate [compiler contract experiment](ci/COMPILER_CONTRACT.md) examines
+one fixed Go provider/consumer pair. It compares complete compiler-facing
+archives and consumer context, conditionally avoids a second consumer compile,
+and always relinks and executes the changed implementation. Inline, generic,
+constant and layout edits plus a stale-link fingerprint refusal are mandatory
+controls. This trusted-host fixture is not a production cutoff, cache,
+sandbox or Warrant guarantee.
+
+The pure [change-checkpoint helper](ci/DECLARED_PACKAGE.md#describe-a-supplied-checkpoint)
+associates every caller-supplied immutable shard with exact existing snapshot
+bytes under [KILN12](../../../specs/KILN12-change-checkpoint-descriptor.md).
+It performs full replay and accepts explicit output-byte budgets. Its generated
+descriptor is provenance for the supplied history; it adds no CLI writer,
+CAS transfer, replay shortcut, cache reuse or history deletion.
 
 Native checkout/control and caller-tool reads first pin each leaf without
 opening its device driver, require a regular inode and expected snapshot, then
@@ -993,3 +1076,30 @@ clean tree). The weak key contains `kiln:root` (the absolute `--root`) and
 recorder or every lookup says `no-manifest`. Skipping (M3) must run Kiln and its
 policy from the base revision; this stage reads whatever tree it is given. See
 KILN04 section 9.1.
+
+
+## Native request audit receipt (KILN14)
+
+`internal/nativeaction.MakeNativeRequestReceipt(prepared, products, expected)`
+returns a canonical completion-time audit document for both build and test.
+The caller supplies an independent, stable `Request`: package/target and
+plan/BUILD/runner identities, full source modes, ordered step argv/cwd identities,
+and original test-product identities and initial modes. Any mismatch refuses
+with nil output and an error. Caller inputs must remain exclusively unmodified
+during the synchronous call; the encoder retains no caller memory.
+
+The encoder calls `Prepared.Complete` once, validates the expected request,
+preflights both existing KILN13 action-key budgets and the entire new document,
+then computes keys and emits bytes from that one owned completion. The new
+`kiln.native-request-audit.v1` document is at most 256 KiB including its final
+LF. Existing completion allocations occur before request comparison; encoded
+byte budgets are not a total heap/RSS bound. Only builtin Linux/amd64 captures
+are admitted, with the existing typed capture limits and no new tool tags.
+
+This pure API performs no host operation and has no CLI or consumer caller.
+Successful completion validates supplied producer assertions; it does not prove
+native execution, tests, quiescence, cleanup, truth, authentication, or freshness.
+It grants no cache lookup/restore/skip, site, Warrant, or SDK authority. Existing
+`MapNativeAction`, KILN11 legacy receipts, and action-key semantics remain intact.
+See [KILN14](../../../specs/KILN14-native-request-audit.md) for the exact typed
+contract and the complete normative byte vectors.

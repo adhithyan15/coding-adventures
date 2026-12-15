@@ -1,0 +1,14 @@
+{
+  "description": "NN61: required Torch/NN58 model-job payload, admission and failure-propagation wiring guard.",
+  "commands": [
+    [
+      "-m",
+      "unittest",
+      "discover",
+      "-s",
+      "code/scripts/tests",
+      "-p",
+      "test_nn58_warrant_ci_gate.py"
+    ]
+  ]
+}

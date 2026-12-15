@@ -2,6 +2,25 @@
 
 All notable changes to this package will be documented in this file.
 
+## Unreleased — required runtime rings (VER35)
+
+- `BUILD_linux` now sets `RCG_REQUIRE_DOCKER=1` alongside `RCG_STRICT=1`.
+  Missing Docker or an unreachable daemon fails the pilot's required Linux
+  runtime lane. Preserve `Rings::ALL`, independent observation and all controls.
+  Other platform smoke tests retain their existing selection. Document the
+  exercised-path boundary, baseline and known gaps without claiming release
+  eligibility from a runtime pass alone. No codec source or public API change.
+
+## Unreleased — pure crate export boundary (VER35b)
+
+- Select an explicit Cargo include list for the codec and assurance data.
+  Keep host runtime/Warrant validation targets and BUILD files in the monorepo;
+  their sources are excluded from the crate, so Cargo removes their installed
+  target declarations. Preserve monorepo tests and dev dependencies.
+- Add MIT/repository metadata and a copy of the repository LICENSE. The absent
+  generated `ASSURANCE.md` and independent installed-artifact qualification
+  remain release blockers; this packaging correction grants no eligibility.
+
 ## Unreleased — regenerated evidence harness (VOS-038c)
 - Regenerate the source-bound Warrant evidence harness for the shared manifest writer contract: requested manifest write failures now produce exit status 1 after complete TAP output.
 

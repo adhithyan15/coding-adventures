@@ -134,7 +134,10 @@
   "builtFrom": [],
   "usedBy": [
     "mosaic",
-    "venture"
+    "venture",
+    "barcodes",
+    "mermaid",
+    "games-and-emulation"
   ],
   "posts": []
 }

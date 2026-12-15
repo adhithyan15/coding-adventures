@@ -1,0 +1,4 @@
+-- expect: W0001
+-- span: 0x4
+warrant m v1 profile hardware
+  model T = Bits<0x4>

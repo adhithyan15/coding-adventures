@@ -369,7 +369,9 @@ VER04s (recursive types) took **no** tag: a value of a recursive type is a varia
 | `W0770` to `W0779` | recursive types (`W0770` to `W0773` assigned) | VER04s | spec only (2026-11-16); the block is reserved |
 | `W0780` to `W0800` | free | none | free |
 | `W0801` to `W0807` | algorithm profile header, refusals and `realizes` bindings | VER33 | implemented (ADL-001a) |
-| `W0808` and up | free | none | free |
+| `W0808` to `W0813` | hardware profile (`Bits<N>`): construct without the profile, unsupported in this lane, construct not admitted, bad width, not bit-blastable, bit-blast budget | VER04w 4.4 | specified 2026-12-13; slices 1 to 3 implemented (header and type parsing and the lane gate, then the checker: W0808, W0809, W0810, W0811); W0812 and W0813 belong to slice 5 (bit-blasting) and are not yet implemented |
+| `W0814` to `W0819` | reserved for `machine` and `refines` (#20811) | VER04w 4.4 | reserved |
+| `W0820` and up | free | none | free |
 
 On 2026-11-16 the registry was built by reading every specification under
 `code/specs` that allocates either kind. **Stream tags had three collisions**

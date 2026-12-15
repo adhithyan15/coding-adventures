@@ -698,7 +698,7 @@ mod linux {
     /// container ring do) has already proved the OS source works, so a failure
     /// here means it broke mid-run; stopping with a panic is the fail-closed
     /// outcome (the `ScratchDir` guards still clean up while unwinding).
-    fn random_nonce(tag: &str) -> String {
+    fn random_run_id(tag: &str) -> String {
         match random_hex() {
             Ok(hex) => format!("{tag}-{hex}"),
             Err(error) => panic!("{error}: refusing to continue with a predictable nonce"),
@@ -835,7 +835,7 @@ mod linux {
         let mut failures: Vec<String> = Vec::new();
 
         // ---- the real run: both rings ----
-        let nonce = random_nonce("main");
+        let nonce = random_run_id("main");
         let main_json;
         let main_pass;
         let observed;
@@ -988,7 +988,7 @@ mod linux {
         }
         // env-leak: a launcher that leaks a variable the manifest does not name.
         if config.rings.controls {
-            let nonce = random_nonce("env");
+            let nonce = random_run_id("env");
             let leak = runner.run(&nonce, true, None, &[("RCG_CANARY", "leaked")], true);
             let (enforced, observed_env, ids) = match leak {
                 Ok(outcome) => {
@@ -1043,7 +1043,7 @@ mod linux {
         }
         // known gap: vDSO time is invisible to both rings.
         if config.rings.controls {
-            let nonce = random_nonce("gap");
+            let nonce = random_run_id("gap");
             let detected = match runner.run(&nonce, true, Some(sabotage::TIME_VDSO), &[], true) {
                 Ok(outcome) => {
                     if let Some(why) = trace_problem(&outcome) {
@@ -1254,7 +1254,7 @@ mod linux {
             trace_problems: Vec::new(),
         };
         // Full: filter on + strace.
-        let nonce = random_nonce("full");
+        let nonce = random_run_id("full");
         if let Ok(outcome) = runner.run(&nonce, true, Some(control.name), &[], true) {
             if let Some(why) = trace_problem(&outcome) {
                 result.trace_problems.push(("full", why));
@@ -1271,7 +1271,7 @@ mod linux {
         }
         // Observe-only: filter off, strace on. The attempt must go through
         // (the process survives) AND the observer must still flag it.
-        let nonce = random_nonce("obs");
+        let nonce = random_run_id("obs");
         if let Ok(outcome) = runner.run(&nonce, false, Some(control.name), &[], true) {
             if let Some(why) = trace_problem(&outcome) {
                 result.trace_problems.push(("observe-only", why));
@@ -1283,7 +1283,7 @@ mod linux {
                 && !judgement.killed_by_sigsys;
         }
         // Enforce-only: filter on, no strace.
-        let nonce = random_nonce("enf");
+        let nonce = random_run_id("enf");
         if let Ok(outcome) = runner.run(&nonce, true, Some(control.name), &[], false) {
             result.enforce_only = outcome.status == ChildStatus::Signaled(SIGSYS)
                 && !outcome.stdout.contains("SABOTAGE-SURVIVED");
@@ -1343,6 +1343,37 @@ mod linux {
             .map_err(|e| format!("docker {args:?}: {e}"))
     }
 
+    /// The archive is consumed by uid 65534, not the host user who assembled
+    /// it. A private host umask must not make the loader or program unreachable.
+    /// Normalize only this tree: its enclosing ScratchDir remains mode 0700.
+    /// Reject links and special files rather than following them outside that
+    /// boundary. The tree is constructed by this process inside ScratchDir;
+    /// no untrusted process is given access while it is being assembled.
+    fn normalize_container_rootfs(root: &Path) -> Result<(), String> {
+        use std::os::unix::fs::PermissionsExt;
+
+        let metadata = std::fs::symlink_metadata(root).map_err(|e| format!("rootfs: {e}"))?;
+        if !metadata.is_dir() {
+            return Err("rootfs entry is not a directory".into());
+        }
+        for entry in std::fs::read_dir(root).map_err(|e| format!("read rootfs: {e}"))? {
+            let entry = entry.map_err(|e| format!("rootfs entry: {e}"))?;
+            let kind = entry.file_type().map_err(|e| format!("rootfs type: {e}"))?;
+            if kind.is_dir() {
+                normalize_container_rootfs(&entry.path())?;
+            } else if kind.is_file() {
+                // Exact modes clear write, setuid, setgid and sticky bits;
+                // neither source bytes nor source permissions are modified.
+                std::fs::set_permissions(entry.path(), std::fs::Permissions::from_mode(0o555))
+                    .map_err(|e| format!("rootfs payload permissions: {e}"))?;
+            } else {
+                return Err("rootfs contains a symlink or special file".into());
+            }
+        }
+        std::fs::set_permissions(root, std::fs::Permissions::from_mode(0o755))
+            .map_err(|e| format!("rootfs directory permissions: {e}"))
+    }
+
     fn container_ring(config: &GateConfig, policy: &RuntimePolicy, exe: &Path) -> ContainerResult {
         let not_live = |detail: String| ContainerResult {
             verdict: ContainerVerdict::NotLive,
@@ -1389,7 +1420,7 @@ mod linux {
                 }
                 std::fs::copy(&lib, &dest).map_err(|e| format!("copy {lib}: {e}"))?;
             }
-            Ok(())
+            normalize_container_rootfs(&rootfs)
         })();
         if let Err(error) = result {
             return not_live(error);
@@ -1405,7 +1436,7 @@ mod linux {
         if !tar.map(|s| s.success()).unwrap_or(false) {
             return not_live("tar failed".into());
         }
-        let nonce = random_nonce("c");
+        let nonce = random_run_id("c");
         let image = format!("rcg-{nonce}:1");
         match docker_ok(&docker, &["import", &tar_path.to_string_lossy(), &image]) {
             Ok(out) if out.status.success() => {}
@@ -1508,6 +1539,242 @@ mod linux {
                 .join(format!("rcg-harness-unit-{name}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             dir
+        }
+
+        #[test]
+        fn rootfs_permissions_allow_the_unprivileged_uid_without_exposing_host_staging() {
+            use std::os::unix::fs::PermissionsExt;
+
+            let config = pure_config(scratch("rootfs-modes"), "{}");
+            let guard = ScratchDir::new(&config, "rootfs-modes").unwrap();
+            let rootfs = guard.path().join("rootfs");
+            let payload_dir = rootfs.join("rcg");
+            let library_dir = rootfs.join("lib/nested");
+            std::fs::create_dir_all(&payload_dir).unwrap();
+            std::fs::create_dir_all(&library_dir).unwrap();
+            let source = guard.path().join("source");
+            std::fs::write(&source, b"unchanged payload bytes").unwrap();
+            std::fs::set_permissions(&source, std::fs::Permissions::from_mode(0o700)).unwrap();
+            let payload = payload_dir.join("test");
+            std::fs::copy(&source, &payload).unwrap();
+            let library = library_dir.join("loader.so");
+            std::fs::write(&library, b"library bytes").unwrap();
+            // Model a restrictive umask and unsafe inherited mode bits without
+            // changing the process-global umask while other tests run.
+            for dir in [&rootfs, &payload_dir, &rootfs.join("lib"), &library_dir] {
+                std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+            }
+            std::fs::set_permissions(&library, std::fs::Permissions::from_mode(0o6777)).unwrap();
+
+            normalize_container_rootfs(&rootfs).unwrap();
+
+            for dir in [&rootfs, &payload_dir, &rootfs.join("lib"), &library_dir] {
+                assert_eq!(
+                    std::fs::metadata(dir).unwrap().permissions().mode() & 0o7777,
+                    0o755
+                );
+            }
+            for file in [&payload, &library] {
+                assert_eq!(
+                    std::fs::metadata(file).unwrap().permissions().mode() & 0o7777,
+                    0o555
+                );
+            }
+            assert_eq!(
+                std::fs::read(&payload).unwrap(),
+                std::fs::read(&source).unwrap()
+            );
+            assert_eq!(std::fs::read(&library).unwrap(), b"library bytes");
+            assert_eq!(
+                std::fs::metadata(&source).unwrap().permissions().mode() & 0o7777,
+                0o700
+            );
+            assert_eq!(
+                std::fs::metadata(guard.path())
+                    .unwrap()
+                    .permissions()
+                    .mode()
+                    & 0o7777,
+                0o700
+            );
+        }
+
+        #[test]
+        fn rootfs_permission_normalization_refuses_links_without_touching_their_targets() {
+            use std::os::unix::fs::{symlink, PermissionsExt};
+
+            let config = pure_config(scratch("rootfs-links"), "{}");
+            let guard = ScratchDir::new(&config, "rootfs-links").unwrap();
+            let rootfs = guard.path().join("rootfs");
+            std::fs::create_dir(&rootfs).unwrap();
+            let outside = guard.path().join("outside");
+            std::fs::write(&outside, b"outside bytes").unwrap();
+            std::fs::set_permissions(&outside, std::fs::Permissions::from_mode(0o600)).unwrap();
+            symlink(&outside, rootfs.join("link")).unwrap();
+
+            assert!(normalize_container_rootfs(&rootfs).is_err());
+            assert_eq!(
+                std::fs::metadata(&outside).unwrap().permissions().mode() & 0o7777,
+                0o600
+            );
+            assert_eq!(std::fs::read(&outside).unwrap(), b"outside bytes");
+            let root_link = guard.path().join("root-link");
+            symlink(&rootfs, &root_link).unwrap();
+            assert!(normalize_container_rootfs(&root_link).is_err());
+            assert!(normalize_container_rootfs(&outside).is_err());
+
+            std::fs::remove_file(rootfs.join("link")).unwrap();
+            let _socket = std::os::unix::net::UnixListener::bind(rootfs.join("socket")).unwrap();
+            assert!(normalize_container_rootfs(&rootfs).is_err());
+        }
+
+        #[test]
+        fn configured_proxy_defaults_are_absent_from_the_real_container_environment() {
+            // Use synthetic configuration, never the owner's proxy values.
+            // /usr/bin/env is only an environment probe; the separate live
+            // package gate verifies arming and the container negative control.
+            let config = pure_config(scratch("proxy-defaults"), "{}");
+            let guard = ScratchDir::new(&config, "proxy-defaults").unwrap();
+            let docker_config = guard.path().join("docker-config");
+            std::fs::create_dir(&docker_config).unwrap();
+            std::fs::write(
+                docker_config.join("config.json"),
+                r#"{"proxies":{"default":{
+                "httpProxy":"http://synthetic.invalid:9",
+                "httpsProxy":"http://synthetic.invalid:9",
+                "ftpProxy":"http://synthetic.invalid:9",
+                "allProxy":"http://synthetic.invalid:9",
+                "noProxy":"synthetic.invalid"}}}"#,
+            )
+            .unwrap();
+            let docker = which("docker");
+            let run = |args: &[String]| {
+                Command::new(docker.as_ref().unwrap())
+                    .arg("--config")
+                    .arg(&docker_config)
+                    .args(args)
+                    .env_clear()
+                    .output()
+                    .unwrap()
+            };
+            if docker.is_none() || !run(&["info".into()]).status.success() {
+                assert!(
+                    std::env::var_os("RCG_REQUIRE_DOCKER").is_none(),
+                    "Docker required for configured-proxy regression"
+                );
+                eprintln!("NOT-LIVE configured-proxy regression: Docker unavailable");
+                return;
+            }
+            let rootfs = guard.path().join("rootfs");
+            std::fs::create_dir_all(rootfs.join("rcg")).unwrap();
+            let env = which("env").expect("environment probe executable");
+            // Multicall coreutils dispatches by the invoked basename. A
+            // copied env named "test" would run the test applet instead.
+            std::fs::copy(&env, rootfs.join("rcg/env")).unwrap();
+            let ldd = Command::new("ldd").arg(env).output().unwrap();
+            assert!(
+                ldd.status.success(),
+                "probe loader closure must be available"
+            );
+            for lib in parse_ldd(&String::from_utf8_lossy(&ldd.stdout)) {
+                let dest = rootfs.join(lib.trim_start_matches('/'));
+                std::fs::create_dir_all(dest.parent().unwrap()).unwrap();
+                std::fs::copy(lib, dest).unwrap();
+            }
+            normalize_container_rootfs(&rootfs).unwrap();
+            let archive = guard.path().join("rootfs.tar");
+            assert!(Command::new("tar")
+                .arg("-C")
+                .arg(rootfs)
+                .arg("-cf")
+                .arg(&archive)
+                .arg(".")
+                .status()
+                .unwrap()
+                .success());
+            let image = format!("rcg-proxy-{}:1", random_run_id("test"));
+            assert!(run(&[
+                "import".into(),
+                archive.to_string_lossy().into(),
+                image.clone()
+            ])
+            .status
+            .success());
+            // Remove only this test's imported image, including after a panic.
+            struct ImageCleanup(PathBuf, PathBuf, String);
+            impl Drop for ImageCleanup {
+                fn drop(&mut self) {
+                    let _ = Command::new(&self.0)
+                        .arg("--config")
+                        .arg(&self.1)
+                        .args(["rmi", &self.2])
+                        .env_clear()
+                        .output();
+                }
+            }
+            let _image = ImageCleanup(
+                docker.clone().unwrap(),
+                docker_config.clone(),
+                image.clone(),
+            );
+            let policy = RuntimePolicy::from_manifest_json(
+                r#"{"version":1,"package":"rust/harness-unit","capabilities":[],"justification":"Synthetic environment probe."}"#,
+                PolicyOptions::default())
+                .unwrap();
+            let profile = guard.path().join("profile.json");
+            std::fs::write(&profile, seccomp_profile_json(&policy)).unwrap();
+            let args = docker_args(
+                &policy,
+                &profile.to_string_lossy(),
+                &image,
+                &format!("rcg-proxy-{}", random_run_id("run")),
+                &["/rcg/env".into()],
+            );
+            let output = run(&args);
+            if !output.status.success() {
+                // Report only a bounded classification. Neither raw output
+                // stream belongs in CI logs.
+                let stderr = &output.stderr[..output.stderr.len().min(512)];
+                let stderr = String::from_utf8_lossy(stderr).to_ascii_lowercase();
+                let class = if stderr.contains("cannot connect to the docker daemon")
+                    || stderr.contains("docker daemon socket")
+                {
+                    "daemon connection"
+                } else if stderr.contains("error while loading shared libraries") {
+                    "shared-library load"
+                } else if stderr.contains("exec") && stderr.contains("no such file or directory") {
+                    "probe executable or loader missing"
+                } else if stderr.contains("oci runtime") || output.status.code() == Some(125) {
+                    "Docker or container runtime setup"
+                } else {
+                    "unclassified"
+                };
+                panic!(
+                    "container environment probe failed: {:?}; class: {class}; Docker stderr bytes: {}",
+                    status_of(output.status),
+                    output.stderr.len(),
+                );
+            }
+            let stdout = std::str::from_utf8(&output.stdout).unwrap_or_else(|_| {
+                panic!(
+                    "container environment probe emitted invalid UTF-8 ({} bytes)",
+                    output.stdout.len()
+                )
+            });
+            let names: Vec<_> = stdout
+                .lines()
+                .map(|line| line.split('=').next().unwrap().to_owned())
+                .collect();
+            assert!(
+                names
+                    .iter()
+                    .all(|name| ["PATH", "HOME", "HOSTNAME"].contains(&name.as_str())),
+                "configured proxy defaults reached the process"
+            );
+            assert!(
+                !names.is_empty(),
+                "probe must actually report its environment"
+            );
         }
 
         #[test]

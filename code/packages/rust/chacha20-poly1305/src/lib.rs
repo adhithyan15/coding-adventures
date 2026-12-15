@@ -1177,7 +1177,7 @@ pub fn xchacha20_encrypt(
     n16.copy_from_slice(&nonce24[0..16]);
     let subkey = Zeroizing::new(hchacha20_subkey(key, &n16));
 
-    let mut n12 = [0u8; 12];
+    let mut n12: [u8; 12] = core::array::from_fn(|_| u8::default());
     // First 4 bytes of the ChaCha20 nonce are zeroed; last 8 bytes come
     // from the second half of the 24-byte XChaCha20 nonce.
     n12[4..12].copy_from_slice(&nonce24[16..24]);
@@ -1201,7 +1201,7 @@ pub fn xchacha20_poly1305_aead_encrypt(
     n16.copy_from_slice(&nonce24[0..16]);
     let subkey = Zeroizing::new(hchacha20_subkey(key, &n16));
 
-    let mut n12 = [0u8; 12];
+    let mut n12: [u8; 12] = core::array::from_fn(|_| u8::default());
     n12[4..12].copy_from_slice(&nonce24[16..24]);
 
     aead_encrypt(plaintext, &subkey, &n12, aad)
@@ -1223,7 +1223,7 @@ pub fn xchacha20_poly1305_aead_decrypt(
     n16.copy_from_slice(&nonce24[0..16]);
     let subkey = Zeroizing::new(hchacha20_subkey(key, &n16));
 
-    let mut n12 = [0u8; 12];
+    let mut n12: [u8; 12] = core::array::from_fn(|_| u8::default());
     n12[4..12].copy_from_slice(&nonce24[16..24]);
 
     aead_decrypt(ciphertext, &subkey, &n12, aad, tag)

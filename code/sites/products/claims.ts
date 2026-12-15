@@ -50,6 +50,7 @@ export const DEPLOYED_ROUTES: readonly string[] = [
   "/lattice/",
   "/commonmark/",
   "/code39/",
+  "/crypto/",
   "/engram/",
   "/engram-docs/",
   "/task-app/",
@@ -57,7 +58,6 @@ export const DEPLOYED_ROUTES: readonly string[] = [
   "/journal/",
   "/ml-learning/",
   "/human-languages/books/",
-  "/mosaic-docs/",
   // Deployed by their own workflows (deploy-visicalc.yml, deploy-macsyma.yml,
   // deploy-unix-history.yml, each publishing to gh-pages under this directory).
   "/visicalc/",

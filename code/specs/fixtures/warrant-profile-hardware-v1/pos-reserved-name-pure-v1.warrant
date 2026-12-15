@@ -1,0 +1,8 @@
+-- expect: ok
+warrant m v1
+  -- Without the profile the five names are ordinary identifiers.
+  model extract(a: U8) -> U8 = a
+  model bits(a: U8) -> U8 = a
+  model zext(a: U8) -> U8 = a
+  model sext(a: U8) -> U8 = a
+  model to_bits(a: U8) -> U8 = a

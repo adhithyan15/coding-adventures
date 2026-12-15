@@ -1,5 +1,167 @@
 # Changelog
 
+## 0.6.0 (review fixes, round 3)
+
+Second security review of the evidence path (#20808). No verb and no byte of `receipts/` or `evidence/` changes.
+
+- `BUILD` and `BUILD_windows`: `--check-hw-claims` gets `--receipts receipts/blocks.txt,receipts/cpu.txt`. The
+  reader no longer lets the manifest choose its receipt files: it opens the pinned files only, and they are the
+  two files `check` and `check-cpu` regenerate on the lines above. `--repo-root`, `--package-dir` and
+  `--receipts` are all required by the reader now; the comment says why the four lines (`check`, `check-cpu`,
+  `check-evidence`, `--check-hw-claims`) belong together and in that order.
+- `README.md`: a new subsection, "What the reader's answer rests on, and what a release gate must run": the
+  reader re-runs no proof, its result holds only for receipts that `check` and `check-cpu` regenerated in the same
+  run, the attacks the pinned list refuses, and the four commands a gate must run (with no `--receipt` override).
+  The example command has the new flag.
+- `src/evidence.rs`: module documentation only (the three links of the chain and their order). The emitter
+  already had the one-spelling rule for numbers that the reader now shares.
+- Measured again (`-C instrument-coverage -Z coverage-options=branch`, `tests/evidence.rs`): `src/evidence.rs`
+  98.4% lines, 96.6% branches.
+
+## 0.6.0 (review fixes, round 2)
+
+- `tests/evidence.rs` and a unit test in `src/evidence.rs` close the mutants the first round left alive: `bounded 0` on a
+  non-bmc row, a row that names an `inv` or a `reset` and cites nothing, a cited row that itself cites (reached with
+  the citing row first), and the plain-token charset taken on its own (`"` and `\`, which `token_ok` already
+  keeps out of every receipt word, and the 256-byte cap). Every rule of the emitter (kind list, kind and method,
+  bmc if and only if bounded, bounded N >= 1, the minimum assumptions, the `rungs` closure, the token charset,
+  one spelling of a number) was reverted one at a time and the evidence tests fail each time. Measured coverage of
+  `src/evidence.rs`: 98.4% lines, 95.5% branches.
+
+## 0.6.0 (review fixes)
+
+Review fixes for the evidence emitter (#20808).
+
+- `src/evidence.rs`: a value copied into the manifest (id, module, domain, kind, inv, reset, collapsed, each
+  cite) is a plain token (`[A-Za-z0-9_./:+-]`, at most 256 bytes), the reader's rule; the kind must be a known
+  kind and must fit the method; `kind bmc` needs `bounded N >= 1` and no other kind may carry `bounded`; numbers
+  have one spelling (no sign, no leading zero); `rungs` enforces the citation closure (a step-equiv row cites
+  each invariant base with its step and one reset row, a refine row the same with the second-form reset, all of
+  its own module and chip).
+- `BUILD` and `BUILD_windows`: `--check-hw-claims` gets `--repo-root ../../../.. --package-dir .`, so the reader
+  has one explicit trust root and finds the receipts.
+- `tests/evidence.rs`: tests for each of the above.
+
+## 0.6.0
+
+Release-gate evidence (#20808, VER18 8.8 and 14.6): the receipts as assurance claim rows.
+
+- `src/evidence.rs`: reads both committed receipts (`parse_receipt`, a strict reader of the row grammar of
+  VER18 8.2), computes each row's method (`enumerated`, `sat-drat`, `induction(k)`), rung (`exhaustive` for a
+  full enumeration, `tested` for a restricted one, `checked` for a SAT or induction row, citations resolved to
+  the weakest cited row, never above `checked`) and assumptions (VER18 9.3, from the row's kind), and renders
+  `evidence/hw-claims.json` deterministically. The label of a SAT row is `checked`; the certificate is the
+  digest of the obligation's CNF (solver-independent).
+- `src/cli.rs`: `gen-evidence` and `check-evidence` (`--manifest <path>`, default `evidence/hw-claims.json`);
+  `check-evidence` regenerates from the committed receipts and compares byte for byte, exit 0 current, 1 stale
+  or untranslatable, 2 file trouble. `run_evidence` is the testable entry. No proof is re-run.
+- `evidence/hw-claims.json`: 48 rows (8 enumerations: 7 `exhaustive`, 1 `tested`; 40 `checked`: 30 `sat-drat`,
+  10 `induction(1)`), recording the SHA-256 of each receipt.
+- `BUILD` and `BUILD_windows`: `check-evidence`, then `ca-assurance-report --check-hw-claims`.
+- `tests/evidence.rs` (17 tests): byte-for-byte staleness, tamper and hostile-input refusals, rung and method
+  mapping, citations, assumption groups, the command line.
+- New dependency: `coding_adventures_sha256` (in-repository path crate) for the receipt digests.
+- `receipts/blocks.txt` and `receipts/cpu.txt` are byte for byte unchanged.
+
+## 0.5.0
+
+Slice 3 client (#20806, VER18 5.6, 12.4): the whole-CPU step refinement.
+
+- `src/cpu_spec.rs`: the layout of the flat top netlist found **by symbol name** (`TopLayout`), the
+  `abs` wiring table with the kit-to-oracle stack rotation, the `Boundary` (`phase = 0`) and
+  `Inv` (stack pointer not 3) predicates, `Ingot4Machine` (the `ingot4-isa` step as an `hw_proof::Machine`:
+  `ext = [b1, b2, test]`, `done_1 = halted OR one-byte`, observation `rom_addr` PC then PC + 1, `cy`, `halted`,
+  `phase` 0 then 1), and test-only variants (`LengthRule`, `InitRule`, `with_defect`). `Init_A` is derived from the
+  ISA model's `State::reset`.
+- `src/cpu_dbg.rs`: the debug pin. `dbg_cut` (the CPU netlist with every flop turned into an input bit of a new
+  port `q`, only `dbg` kept), `DbgSpec` (`dbg = halted ? R[rom_data[3:0]] : ACC`) and the `comb-equiv` claim.
+- `src/cpu.rs`: per width 8 and 12, `gate/ingot4/cpu-w{w}/inv/stack-ptr/{base,step}`, `/reset` (second form),
+  `/refine` (K = 2), `/reset-all` (first form: every flop cleared, `IR` included) and `/dbg/miter`, emitted together,
+  under `cpu::limits()` (4 observed ports).
+- `src/cli.rs`: `gen-cpu` and `check-cpu` (default `receipts/cpu.txt`); `gen` and `check` are unchanged and
+  `receipts/blocks.txt` is byte for byte the same. The printed rung of a row that cites others is now the one of
+  `rungs` over the whole receipt (it printed `tested` for the refine rows, from `rung_of`).
+- Security: the success lines of `gen`, `check`, `gen-cpu` and `check-cpu` (`wrote ...`, `... is current`) now escape
+  the receipt path with `show`, as the error lines already did, so a newline or an escape sequence in `--receipt`
+  cannot forge a report line or drive the terminal (test `a_receipt_path_with_control_characters_is_escaped_in_the_report`).
+- Input classification (hw-proof's security fix for refine claims): the refinement declares `.reset_input("rst")` and
+  `.control_input("test")` next to `.data_input("rom_data")`, with no `Env`. The refine rows' `iface` gains
+  `reset=rst`, so every spec digest changed. The verdicts and CNF hashes are the same. The tests call the
+  three-list `supports_isa_equivalence(memory, data, reset)` and check that another data input, a reset list of
+  `rst` and `test`, or `test` alone is refused.
+- Windows: `a_receipt_path_with_control_characters_is_escaped_in_the_report` cannot create a file named with a newline or an escape there (Windows forbids characters 1–31 in names). On Windows the test checks the refusal instead: a non-zero exit, and the path escaped in the error line.
+- `receipts/cpu.txt`: 12 rows, all `checked`. Refine: 5,173 AND nodes (W = 8) and 5,837 (W = 12), UNSAT with
+  DRAT accepted, 4,198 and 4,218 conflicts, about 1 s each, 13 MB. No case split. `gen-cpu` takes about 3.4 s on
+  this machine (2.3 s was measured before `reset-all` and `dbg`, on a machine of unknown relative speed; `reset-all` is
+  about 0.4 s a width).
+- Review follow-ups: the claim that the second-form reset zeroes `IR` was false (flipping an `IR` flop's reset
+  value leaves the second form, the invariant and the refinement UNSAT); the text now says `IR` is a
+  don't-care in substance, justified by the refine row, and the first-form `reset-all` claim covers `rst` clearing
+  every flop. `dbg` was outside the claim and the scope was unstated: `phase` is now observed, `dbg` has its own
+  claim, and VER18 12.4.2 states the scope. `Inv` is shown decorative (constant-true `Inv` also holds) and why
+  that is harmless. `Cpus::at` removed.
+- Tests: `tests/cpu_layout.rs` (layout, lock-step against `TopCpu` and `step_scalar`, length rule),
+  `tests/cpu.rs` (rows, closure, wrong rotations, wrong length rules, all 29 ISA defects, gate-edit sample),
+  `tests/cpu_hostile.rs` (tampered refine rows, wrong `mach=`/`init=`/`abs=`, missing invariant, CLI, a failing
+  specification), `tests/cpu_reset_dbg.rs` (every flop's reset value, stale `IR`, `phase` pin tied, the `dbg` cut
+  and claim and its mutants, constant-true `Inv`, `Init_A` against the scalar reset state, the printed rung) and
+  `tests/cpu_sweep.rs` (every gate edit of the cone of `Bad` at W = 8: 2,594 edits, 2,536 caught, 58 equivalent; W = 12
+  every sixth edit). The equivalents are checked independently of the claim's `Boundary` and `Inv`, from every
+  program-reachable state shape, comparing all outputs and all flops (`dbg`, `phase`, `IR` included).
+- BUILD and BUILD_windows run `check-cpu` and `cpu_layout` in debug; `required_capabilities.json` text names `receipts/cpu.txt`.
+- Dependencies: `ingot4-isa`; dev: `cpu-lockstep`.
+- No `effect_certificate.json` is committed: this crate has none today, and `--verify-cert` wants a generated
+  `src/capabilities.rs` whose header carries a status word the words test forbids in sources.
+
+## 0.4.0
+
+Security review at push (INFO items taken): `stack_mod_native` no longer indexes past the three
+slots on a push at `ptr = 3` (outside the invariant, never compared; it now writes no slot, as the
+bit-vector form does), and `tests/words.rs` accepts a row with `inv` only at rung `tested` (read
+alone). Receipt: only the `spec` source digests of the ten rows citing `stack_inv.rs` changed.
+
+Review fixes (slice 2):
+
+- `tests/reset_inv.rs`: the "reset removed" test was mislabelled (`FlopSibling` makes a DFF_S, which
+  sets the flop). It is renamed `a_flop_that_is_set_instead_of_reset...`; a new test really removes
+  the reset (hand-built `FlopKind::Dff`, `r = None`) at the first, a middle and the last flop of all
+  eight blocks and asserts the counterexample is on that bit.
+- `stack_inv::stack_mod_native` and `stack3_under_inv_claim`: an independently written native-integer
+  form for the enumerated W = 3 under-Inv claim (VER18 7.5). Receipt: only the `spec` source-digest
+  field changed, on every row citing `stack_spec.rs` or `stack_inv.rs` (their source text changed);
+  no verdict, count or control changed.
+- `check_bytes` calls `hw_proof::check` again; a non-UTF-8 receipt is refused (`HW09`) directly.
+- The teeth test names `rst` as the receipt's claim does and asserts `rst = 0` in the counterexample.
+- `stack_inv.rs` and the README state that under the invariant `StackModSpec` equals `StackSpec`, so
+  the under-Inv rows are entailed by the all-states rows; the duplicate `gather` is shared.
+- VER18 12.2: the slice-2 paragraph moved below the claim table, which is whole again.
+
+Slice 2 claims (VER18 5.3, 5.5, 8.8, 12.2, 12.3): reset, the stack-pointer invariant, and the
+stack stated under it.
+
+- `src/reset_spec.rs`: `RstAt` (the `rst` predicate, by port index; a test checks the port is
+  named `rst`) and `reset` claims, `<block>/reset` for `pc-w8`, `pc-w12`, `acc-cy`,
+  `stack-w8`, `stack-w12`, `model/stack-d3-w3`, `regfile-16x4` and `model/regfile-4x1`: from any state, with
+  `rst = 1`, one clock gives all-zero (PF46 section 5, PF46d section 7), no don't-care flop.
+- `src/stack_inv.rs`: `PtrNotThree` (`NOT(ptr[1] AND ptr[0])`, VER18 12.3), the three invariant
+  claims `inv/stack-ptr-w8`, `inv/stack-ptr-w12`, `model/inv/stack-ptr-w3` (1-induction, base and
+  step rows), and `StackModSpec`, the pure mod-3 stack with nothing about `ptr = 3`, in three
+  step claims `stack-w8-under-inv`, `stack-w12-under-inv`, `model/stack-d3-w3-under-inv` that cite
+  the invariant and the reset claim. The all-states stack claims are kept. The netlist satisfies
+  the invariant at every width.
+- The necessity control (VER18 7.2) is a test, because the engine has no `M-relax`: the same pure
+  specification without `with_inv` is SAT with `ptr = 3`.
+- `regfile-16x4/reset` (64 flops, all zero) is the eighth reset claim, added once the engine's control
+  search reserved slots for flop and reset-network edits (it had refused the claim with `HW06`).
+- Receipt: 25 claims, 36 rows; `gen` and `check` about 0.8 s and 12 MB in release.
+- `compare_receipt` (new) is the comparison half of `check_bytes`; `tests/hostile.rs` generates the
+  receipt once (`OnceLock`) and compares every tampered copy against it, with full sampling in both
+  profiles (a flipped byte at every 100th position, a forged digest in every row), instead of
+  regenerating per case. `check_bytes` stays covered end to end.
+- Tests: `tests/reset_inv.rs` (12). Existing count assertions updated (`engine.rs`, `hostile.rs`);
+  `words.rs` accepts a row stated under an invariant as `tested` when read alone.
+- VER18 12.2/12.3 updated: per-width ids for the invariant and the under-invariant stack claim.
+
 ## 0.3.0
 
 Slice #20804 (step-equivalence part): the return stack and the register file.

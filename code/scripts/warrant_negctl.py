@@ -156,16 +156,21 @@ Stdlib only; Python 3.9+.
 from __future__ import annotations
 
 import argparse
+import errno
+import hashlib
+import json
 import math
 import os
 import re
 import subprocess
 import sys
 import tempfile
+import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import Enum
-from typing import Protocol
+from pathlib import Path
+from typing import Any, Protocol
 
 # A plan is the whole line "1..N".  The TF01 runner always starts at 1.
 _PLAN = re.compile(r"1\.\.(\d+)[ \t]*\Z")
@@ -181,6 +186,15 @@ _EXPECTED_ID = re.compile(
 )
 _EXPECTED_ID_MAX_BYTES = 255
 
+# VOS-D174 exact-generated controls have a deliberately small, known TAP
+# surface.  Keep these limits local to the opt-in mode; the legacy checker has
+# its own compatibility contract and no arbitrary suite-size cap.
+_EXACT_STREAM_MAX_BYTES = 64 * 1024 * 1024
+_EXACT_LINE_MAX_BYTES = 1024 * 1024
+_EXACT_LINE_MAX_COUNT = 65_536
+_EXACT_POINT_MAX = 73
+_EXACT_DECIMAL_MAX_BYTES = 3
+
 _BAIL = "Bail out!"
 
 # On failure print at most this many characters of each stream: the head
@@ -192,35 +206,6 @@ _SHOW_LIMIT = 64 * 1024
 def _lines(text: str) -> list[str]:
     """Split on ``\\n`` and drop one ``\\r`` before it (CRLF is Windows text)."""
     return [line.removesuffix("\r") for line in text.split("\n")]
-
-
-def _decimal_token_equals(token: str, value: int) -> bool:
-    r"""Compare a ``\d+`` token with a non-negative observed count or position.
-
-    Convert at most one Unicode decimal digit at a time. Parsing the whole token
-    with ``int`` is subject to Python's configurable integer-string digit limit.
-    """
-    expected = str(value)
-    first_nonzero = 0
-    while first_nonzero < len(token) and int(token[first_nonzero]) == 0:
-        first_nonzero += 1
-    if first_nonzero == len(token):
-        return value == 0
-    significant = len(token) - first_nonzero
-    if significant != len(expected):
-        return False
-    return all(
-        int(token[first_nonzero + index]) == ord(digit) - ord("0")
-        for index, digit in enumerate(expected)
-    )
-
-
-def _decimal_token_for_message(token: str) -> str:
-    """Render a numeric token without echoing an arbitrarily large attacker token."""
-    if len(token) > 64:
-        return f"<{len(token)}-digit decimal>"
-    canonical = "".join(str(int(digit)) for digit in token).lstrip("0")
-    return canonical or "0"
 
 
 def _valid_expected_id(value: str) -> bool:
@@ -242,13 +227,38 @@ def _point_description_and_directive(point: re.Match[str]) -> tuple[str, str | N
     return tail[: directive.start()].rstrip(), directive.group(1).upper()
 
 
+def _decimal_token_equals(token: str, value: int) -> bool:
+    r"""Compare a ``\d+`` token to an observed count/position without wide int parsing."""
+    expected = str(value)
+    first_nonzero = 0
+    while first_nonzero < len(token) and int(token[first_nonzero]) == 0:
+        first_nonzero += 1
+    if first_nonzero == len(token):
+        return value == 0
+    significant = len(token) - first_nonzero
+    if significant != len(expected):
+        return False
+    return all(
+        int(token[first_nonzero + index]) == ord(digit) - ord("0")
+        for index, digit in enumerate(expected)
+    )
+
+
+def _decimal_token_for_message(token: str) -> str:
+    """Render a numeric token without echoing a giant attacker-controlled spelling."""
+    if len(token) > 64:
+        return f"<{len(token)}-digit decimal>"
+    canonical = "".join(str(int(digit)) for digit in token).lstrip("0")
+    return canonical or "0"
+
+
 def judge(
     returncode: int,
     stdout: str,
     stderr: str = "",
     expected_failure_id: str | None = None,
 ) -> list[str]:
-    """Apply the pass rule; empty means the fault was caught at the expected target."""
+    """Apply generic TAP rules; optionally require one exact D165 target."""
     problems: list[str] = []
     if expected_failure_id is not None and not _valid_expected_id(expected_failure_id):
         problems.append(
@@ -317,6 +327,161 @@ def judge(
                 f"but the run reported [{', '.join(point_displays)}]"
                 f"{'...' if len(points) > 20 else ''} (cut short or malformed)"
             )
+    return problems
+
+
+def _bounded_lines(data: bytes) -> tuple[list[bytes] | None, str | None]:
+    """Validate exact-mode byte/line bounds before constructing its line list."""
+    if len(data) > _EXACT_STREAM_MAX_BYTES:
+        return None, "captured TAP stream exceeds 64 MiB"
+    lines: list[bytes] = []
+    start = 0
+    for end in range(len(data)):
+        if data[end] != 0x0A:
+            continue
+        line_end = end - 1 if end > start and data[end - 1] == 0x0D else end
+        if line_end - start > _EXACT_LINE_MAX_BYTES:
+            return None, "TAP line exceeds 1 MiB"
+        lines.append(data[start:line_end])
+        if len(lines) > _EXACT_LINE_MAX_COUNT:
+            return None, "TAP stream exceeds 65,536 lines"
+        start = end + 1
+    line_end = len(data) - 1 if len(data) > start and data[-1] == 0x0D else len(data)
+    if line_end - start > _EXACT_LINE_MAX_BYTES:
+        return None, "TAP line exceeds 1 MiB"
+    if start < len(data):
+        lines.append(data[start:line_end])
+    if len(lines) > _EXACT_LINE_MAX_COUNT:
+        return None, "TAP stream exceeds 65,536 lines"
+    return lines, None
+
+
+def _check_stream_line_bounds(data: bytes) -> str | None:
+    """Bound a captured diagnostic stream without retaining split lines."""
+    if len(data) > _EXACT_STREAM_MAX_BYTES:
+        return "captured stream exceeds 64 MiB"
+    line_count = 0
+    start = 0
+    for end in range(len(data)):
+        if data[end] != 0x0A:
+            continue
+        line_end = end - 1 if end > start and data[end - 1] == 0x0D else end
+        if line_end - start > _EXACT_LINE_MAX_BYTES:
+            return "TAP line exceeds 1 MiB"
+        line_count += 1
+        if line_count > _EXACT_LINE_MAX_COUNT:
+            return "TAP stream exceeds 65,536 lines"
+        start = end + 1
+    line_end = len(data) - 1 if len(data) > start and data[-1] == 0x0D else len(data)
+    if line_end - start > _EXACT_LINE_MAX_BYTES:
+        return "TAP line exceeds 1 MiB"
+    if start < len(data):
+        line_count += 1
+    if line_count > _EXACT_LINE_MAX_COUNT:
+        return "TAP stream exceeds 65,536 lines"
+    return None
+
+
+_EXACT_PLAN = re.compile(rb"1\.\.([0-9]+)[ \t]*\Z")
+_EXACT_POINT = re.compile(rb"(not ok|ok) ([0-9]+)(.*)")
+_EXACT_DIRECTIVE = re.compile(rb"#\s*(TODO|SKIP)\b", re.IGNORECASE)
+
+
+def _exact_number(token: bytes, *, allow_zero: bool = False) -> int | None:
+    if (
+        not token
+        or len(token) > _EXACT_DECIMAL_MAX_BYTES
+        or any(byte < ord("0") or byte > ord("9") for byte in token)
+        or (len(token) > 1 and token[0] == ord("0"))
+    ):
+        return None
+    value = int(token)
+    if value > _EXACT_POINT_MAX or (value == 0 and not allow_zero):
+        return None
+    return value
+
+
+def judge_exact_generated(
+    returncode: int,
+    stdout: bytes,
+    stderr: bytes,
+    expected_failure_id: str,
+) -> list[str]:
+    """Strict TF01 judge for D174's generated direct-executable controls."""
+    problems: list[str] = []
+    if not _valid_expected_id(expected_failure_id):
+        return ["invalid exact-generated expected failure ID"]
+    if returncode != 1:
+        problems.append(f"expected normal TF01 failed-suite exit status 1, got {returncode}")
+    if _BAIL.encode("ascii") in stdout or _BAIL.encode("ascii") in stderr:
+        problems.append("output contains 'Bail out!': the harness gave up")
+    stderr_bounds = _check_stream_line_bounds(stderr)
+    if stderr_bounds is not None:
+        problems.append(f"stderr: {stderr_bounds}")
+    lines, line_error = _bounded_lines(stdout)
+    if line_error is not None:
+        problems.append(line_error)
+        lines = None
+    if lines is None:
+        return problems
+    plans: list[int] = []
+    points: list[tuple[bytes, int, bytes]] = []
+    for line in lines:
+        plan = _EXACT_PLAN.fullmatch(line)
+        if plan:
+            number = _exact_number(plan.group(1), allow_zero=True)
+            if number is None:
+                problems.append("TAP plan has a non-canonical or oversized point count")
+            else:
+                plans.append(number)
+            continue
+        if line.startswith(b"1.."):
+            problems.append("TAP contains a malformed or non-ASCII plan line")
+            continue
+        point = _EXACT_POINT.match(line)
+        if point is None:
+            if line.startswith((b"ok ", b"not ok ")):
+                problems.append("TAP contains a malformed or non-ASCII point line")
+            continue
+        tail = point.group(3)
+        if tail and tail[0] not in (0x20, 0x09):
+            problems.append("TAP point has a malformed numeric token or missing separator")
+            continue
+        number = _exact_number(point.group(2))
+        if number is None:
+            problems.append("TAP point has a non-canonical or oversized number")
+            continue
+        if len(points) == _EXACT_POINT_MAX:
+            problems.append("TAP has more than 73 points")
+            continue
+        points.append((point.group(1), number, point.group(3)))
+
+    if len(plans) != 1:
+        problems.append(f"expected exactly one TAP plan, found {len(plans)}")
+    if len(plans) == 1 and plans[0] != len(points):
+        problems.append(f"plan says {plans[0]} points but TAP reported {len(points)}")
+    if any(number != index for index, (_kind, number, _tail) in enumerate(points, 1)):
+        problems.append("TAP points are not the complete in-order sequence 1..N")
+    if any(_EXACT_DIRECTIVE.search(tail) for _kind, _number, tail in points):
+        problems.append("TAP contains a TODO or SKIP directive")
+
+    try:
+        expected = expected_failure_id.encode("ascii")
+    except UnicodeEncodeError:
+        expected = b"\x00"
+    target: list[tuple[bytes, bytes | None]] = []
+    for kind, _number, raw_tail in points:
+        tail = raw_tail.strip()
+        if tail.startswith(b"- "):
+            tail = tail[2:].lstrip()
+        directive = _EXACT_DIRECTIVE.search(tail)
+        description = tail[: directive.start()].rstrip() if directive else tail
+        if description == expected:
+            target.append((kind, directive.group(1).upper() if directive else None))
+    if len(target) != 1:
+        problems.append(f"expected exactly one point named {expected_failure_id!r}, found {len(target)}")
+    elif target[0][0] != b"not ok" or target[0][1] is not None:
+        problems.append("the exact registered target must be a non-TODO/non-SKIP 'not ok' point")
     return problems
 
 
@@ -543,6 +708,215 @@ class CaptureAttempt:
     limit_breach: str | None
 
 
+_CAPTURE_READ_MAX_BYTES = 64 * 1024
+_CAPTURE_RETRY_ERRNOS = frozenset(
+    (errno.EINTR, errno.EAGAIN, errno.EWOULDBLOCK)
+)
+_NO_READ_OUTCOME = object()
+
+
+@dataclass
+class _CaptureReadStreamState:
+    """Mutable private state for one parent-owned byte stream."""
+
+    observed: int
+    prefix: bytearray
+    digest: Any
+    eof: bool = False
+    error_number: int | None = None
+    limit_breached: bool = False
+
+
+@dataclass(frozen=True)
+class _CaptureReadStreamSnapshot:
+    """Immutable observation of one stream; it says nothing about persistence."""
+
+    observed_bytes: int
+    captured_prefix: bytes
+    prefix_sha256: str
+    eof: bool
+    error_number: int | None
+    limit_breached: bool
+
+
+@dataclass(frozen=True)
+class _CaptureReadSnapshot:
+    """Immutable bounded state snapshot for pure per-read accounting."""
+
+    stdout: _CaptureReadStreamSnapshot
+    stderr: _CaptureReadStreamSnapshot
+    observed_total_bytes: int
+    captured_total_bytes: int
+    aggregate_limit_breached: bool
+    primary_failure: str | None
+    secondary_failures: frozenset[str]
+
+
+class _CaptureReadAccounting:
+    """Account for bytes returned by reads owned by the capability parent.
+
+    This value performs no I/O and grants no process or storage authority. It
+    keeps observed-byte limits separate from retained-prefix space so a caller
+    can keep draining a sibling stream after a limit is crossed without losing
+    the fact that discarded bytes were observed.
+    """
+
+    def __init__(
+        self, max_stdout_bytes: int, max_stderr_bytes: int, max_total_bytes: int
+    ) -> None:
+        for name, value in (
+            ("max_stdout_bytes", max_stdout_bytes),
+            ("max_stderr_bytes", max_stderr_bytes),
+            ("max_total_bytes", max_total_bytes),
+        ):
+            if type(value) is not int:
+                raise TypeError(f"{name} must be a positive exact int")
+            if not 1 <= value <= _MAX_CAPTURE_BYTES:
+                raise ValueError(f"{name} must be between 1 and {_MAX_CAPTURE_BYTES}")
+        if max_total_bytes > max_stdout_bytes + max_stderr_bytes:
+            raise ValueError("aggregate cap cannot exceed the sum of stream caps")
+
+        self._caps = {"stdout": max_stdout_bytes, "stderr": max_stderr_bytes}
+        self._max_total_bytes = max_total_bytes
+        self._streams = {
+            name: _CaptureReadStreamState(0, bytearray(), hashlib.sha256())
+            for name in ("stdout", "stderr")
+        }
+        self._observed_total = 0
+        self._captured_total = 0
+        self._aggregate_limit_breached = False
+        self._primary_failure: str | None = None
+        self._secondary_failures: set[str] = set()
+
+    def max_request_size(self, stream: str) -> int:
+        """Return the current positive request ceiling, including one-byte probe."""
+        state = self._stream(stream)
+        if state.eof or state.error_number is not None:
+            raise ValueError("cannot request another read after stream termination")
+        return min(
+            _CAPTURE_READ_MAX_BYTES,
+            max(0, self._caps[stream] - state.observed) + 1,
+            max(0, self._max_total_bytes - self._observed_total) + 1,
+        )
+
+    def record_read(
+        self,
+        stream: str,
+        requested_size: int,
+        *,
+        data: object = _NO_READ_OUTCOME,
+        error_number: object = _NO_READ_OUTCOME,
+    ) -> str:
+        """Record one parent read result; reject malformed events without mutation.
+
+        Return ``data``, ``eof``, ``retry``, or ``error`` for the validated
+        outcome. The caller owns actual reads and must request no more than
+        ``max_request_size(stream)`` bytes.
+        """
+        state = self._stream(stream)
+        if state.eof or state.error_number is not None:
+            raise ValueError("read event follows a terminal stream event")
+        if type(requested_size) is not int:
+            raise TypeError("requested_size must be a positive exact int")
+        if requested_size <= 0:
+            raise ValueError("requested_size must be positive")
+        maximum = self.max_request_size(stream)
+        if requested_size > maximum:
+            raise ValueError("requested_size exceeds the bounded read allowance")
+
+        has_data = data is not _NO_READ_OUTCOME
+        has_error = error_number is not _NO_READ_OUTCOME
+        if has_data == has_error:
+            raise ValueError("read event must contain exactly one outcome")
+        if has_data:
+            if type(data) is not bytes:
+                raise TypeError("read data must be exact bytes")
+            if len(data) > requested_size:
+                raise ValueError("read data exceeds requested_size")
+            if not data:
+                state.eof = True
+                return "eof"
+            self._record_data(stream, state, data)
+            return "data"
+
+        if type(error_number) is not int:
+            raise TypeError("error_number must be a positive exact int")
+        if error_number <= 0:
+            raise ValueError("error_number must be positive")
+        if error_number in _CAPTURE_RETRY_ERRNOS:
+            return "retry"
+        state.error_number = error_number
+        self._record_failure(f"{stream}_read_error")
+        return "error"
+
+    def snapshot(self) -> _CaptureReadSnapshot:
+        """Copy bounded prefixes and hash states into an immutable value."""
+        streams = {}
+        for name, state in self._streams.items():
+            streams[name] = _CaptureReadStreamSnapshot(
+                observed_bytes=state.observed,
+                captured_prefix=bytes(state.prefix),
+                prefix_sha256=state.digest.copy().hexdigest(),
+                eof=state.eof,
+                error_number=state.error_number,
+                limit_breached=state.limit_breached,
+            )
+        return _CaptureReadSnapshot(
+            stdout=streams["stdout"],
+            stderr=streams["stderr"],
+            observed_total_bytes=self._observed_total,
+            captured_total_bytes=self._captured_total,
+            aggregate_limit_breached=self._aggregate_limit_breached,
+            primary_failure=self._primary_failure,
+            secondary_failures=frozenset(self._secondary_failures),
+        )
+
+    def _stream(self, stream: str) -> _CaptureReadStreamState:
+        if type(stream) is not str or stream not in self._streams:
+            raise ValueError("stream must be exactly stdout or stderr")
+        return self._streams[stream]
+
+    def _record_data(
+        self, name: str, state: _CaptureReadStreamState, data: bytes
+    ) -> None:
+        state.observed += len(data)
+        self._observed_total += len(data)
+        stream_breach = state.observed > self._caps[name]
+        aggregate_breach = self._observed_total > self._max_total_bytes
+        if stream_breach:
+            state.limit_breached = True
+        if aggregate_breach:
+            self._aggregate_limit_breached = True
+
+        retained = min(
+            len(data),
+            max(0, self._caps[name] - len(state.prefix)),
+            max(0, self._max_total_bytes - self._captured_total),
+        )
+        if retained:
+            prefix = data[:retained]
+            state.prefix.extend(prefix)
+            state.digest.update(prefix)
+            self._captured_total += retained
+
+        # A same-read tie is arbitrated in favor of the stream-specific fact.
+        if stream_breach and aggregate_breach:
+            self._record_failure(f"{name}_limit", "aggregate_limit")
+        elif stream_breach:
+            self._record_failure(f"{name}_limit")
+        elif aggregate_breach:
+            self._record_failure("aggregate_limit")
+
+    def _record_failure(self, primary: str, secondary: str | None = None) -> None:
+        facts = (primary,) if secondary is None else (primary, secondary)
+        if self._primary_failure is None:
+            self._primary_failure = facts[0]
+            self._secondary_failures.update(facts[1:])
+        else:
+            self._secondary_failures.update(facts)
+            self._secondary_failures.discard(self._primary_failure)
+
+
 class CaptureDenied(Exception):
     """The injected role-bound capability denied a request before launch."""
 
@@ -723,6 +1097,148 @@ def run_command(
     )
 
 
+def run_command_bounded(
+    argv: Sequence[str],
+    timeout: float,
+    *,
+    cwd: str | os.PathLike[str] | None = None,
+    env: dict[str, str] | None = None,
+    deadline: float | None = None,
+    max_stream_bytes: int = _EXACT_STREAM_MAX_BYTES,
+) -> tuple[int, bytes, bytes, str | None, bool, bool, bool, str | None]:
+    """Capture a direct child into fixed-size buffers and enforce its deadline.
+
+    The final two booleans are output-overflow and cleanup-complete. This is
+    used only by the opt-in generated mode; legacy callers retain their
+    established capture and acceptance behavior.
+    """
+    start = time.monotonic()
+    absolute_deadline = start + timeout if deadline is None else deadline
+    if sys.platform == "linux":
+        try:
+            from warrant_process_linux import run_linux
+
+            code, out, err, error, timed_out, overflow, clean = run_linux(
+                argv,
+                cwd=cwd,
+                env=os.environ.copy() if env is None else env,
+                deadline=absolute_deadline,
+                max_stream_bytes=max_stream_bytes,
+            )
+            return code, out, err, error, timed_out, overflow, clean, None
+        except (ImportError, OSError, ValueError) as error:
+            return -1, b"", b"", f"Linux process guardian unavailable: {error}", False, False, False, None
+    if os.name == "nt":
+        try:
+            from warrant_prebuilt import _run_windows
+
+            code, out, err, error, timed_out, overflow, clean = _run_windows(
+                argv,
+                cwd=Path.cwd() if cwd is None else Path(cwd),
+                env=os.environ.copy() if env is None else env,
+                deadline=absolute_deadline,
+                max_bytes=max_stream_bytes,
+            )
+            return code, out, err, error, timed_out, overflow, clean, None
+        except (ImportError, OSError, ValueError) as error:
+            return -1, b"", b"", f"Windows process guardian unavailable: {error}", False, False, False, None
+    return -1, b"", b"", "exact-generated process supervision supports Linux and Windows", False, False, False, None
+
+
+
+_EXACT_CHILD_ENV = {
+    "PATH", "PATHEXT", "SystemRoot", "WINDIR", "TEMP", "TMP", "TMPDIR",
+    "HOME", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "LD_LIBRARY_PATH",
+    "DYLD_LIBRARY_PATH", "DYLD_FALLBACK_LIBRARY_PATH",
+}
+
+
+def _exact_child_environment(source: dict[str, str]) -> dict[str, str]:
+    if os.name == "nt":
+        by_lower = {key.lower(): key for key in source}
+        selected = {
+            by_lower[key.lower()]
+            for key in _EXACT_CHILD_ENV
+            if key.lower() in by_lower
+        }
+        result = {key: source[key] for key in selected}
+    else:
+        result = {key: source[key] for key in _EXACT_CHILD_ENV if key in source}
+    if os.name == "nt":
+        warrant_values = {key.upper(): value for key, value in source.items() if key.upper().startswith("WARRANT_EVIDENCE_")}
+    else:
+        warrant_values = {key: value for key, value in source.items() if key.startswith("WARRANT_EVIDENCE_")}
+    if "WARRANT_EVIDENCE_OUT" in warrant_values:
+        raise ValueError("WARRANT_EVIDENCE_OUT must be unset for exact-generated controls")
+    for key in ("WARRANT_EVIDENCE_FAULT", "WARRANT_EVIDENCE_FILTER", "WARRANT_EVIDENCE_ATTACK"):
+        if key in warrant_values:
+            result[key] = warrant_values[key]
+    if os.name == "nt":
+        units = 1
+        for key, value in result.items():
+            units += len(key.encode("utf-16-le")) // 2
+            units += len(value.encode("utf-16-le")) // 2
+            units += 2
+        if units > 32_767:
+            raise ValueError("approved Windows child environment exceeds 32,767 UTF-16 units")
+    return result
+
+
+def _write_d174_timing(
+    path_text: str,
+    *,
+    started: float,
+    finished: float,
+    status: int,
+    child_returncode: int,
+) -> None:
+    record = {
+        "harness_exit": child_returncode,
+        "finished_monotonic": finished,
+        "negctl_exit": status,
+        "started_monotonic": started,
+    }
+    raw = (json.dumps(record, sort_keys=True, separators=(",", ":")) + "\n").encode("ascii")
+    if len(raw) > 4096:
+        raise ValueError("D174 control timing receipt exceeds 4 KiB")
+    descriptor = os.open(
+        path_text, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o600
+    )
+    try:
+        with os.fdopen(descriptor, "wb", closefd=False) as stream:
+            stream.write(raw)
+            stream.flush()
+            os.fsync(stream.fileno())
+    finally:
+        os.close(descriptor)
+
+
+def _write_d174_capture(stdout: bytes, stderr: bytes) -> None:
+    tap_text = os.environ.get("VOS_D174_CONTROL_TAP_FILE")
+    stderr_text = os.environ.get("VOS_D174_CONTROL_STDERR_FILE")
+    if tap_text is None and stderr_text is None:
+        return
+    private_text = os.environ.get("VOS_D174_PRIVATE_DIR")
+    if tap_text is None or stderr_text is None or not private_text:
+        raise ValueError("D174 raw control capture paths are incomplete")
+    from warrant_prebuilt import _check_path, _write_diagnostic_handoff_bytes
+
+    private = Path(private_text)
+    _check_path(private, expect="dir")
+    tap_path = Path(tap_text)
+    stderr_path = Path(stderr_text)
+    if (
+        tap_path.parent != private
+        or stderr_path.parent != private
+        or re.fullmatch(r"control-[0-9]{2}\.tap", tap_path.name) is None
+        or re.fullmatch(r"control-[0-9]{2}\.stderr", stderr_path.name) is None
+        or tap_path.name[:-4] != stderr_path.name[:-7]
+    ):
+        raise ValueError("D174 raw control capture path is outside the private run directory")
+    _write_diagnostic_handoff_bytes(private, tap_path.name, stdout)
+    _write_diagnostic_handoff_bytes(private, stderr_path.name, stderr)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="warrant_negctl.py",
@@ -737,6 +1253,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         metavar="ID",
         help="require exactly one matching non-TODO/non-SKIP failing TAP point",
     )
+    parser.add_argument(
+        "--exact-generated",
+        action="store_true",
+        help="apply strict bounded TF01 rules to a generated direct-executable control",
+    )
     supplied = list(sys.argv[1:] if argv is None else argv)
     if "--" not in supplied:
         # Preserve argparse's ordinary standalone --help behavior while still
@@ -750,6 +1271,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     if len(targets) > 1:
         parser.error("--expect-failure-id may be supplied only once")
     expected_failure_id = targets[0] if targets else None
+    if parsed.exact_generated and expected_failure_id is None:
+        parser.error("--exact-generated requires --expect-failure-id")
     if expected_failure_id is not None and not _valid_expected_id(expected_failure_id):
         parser.error(
             "invalid --expect-failure-id (expected warrant/<module>/<tier>/<name>, "
@@ -764,11 +1287,75 @@ def main(argv: Sequence[str] | None = None) -> int:
     if reconfigure is not None:
         reconfigure(errors="replace")
 
-    bound = timeout_secs(os.environ.get("WARRANT_NEGCTL_TIMEOUT_SECS"))
-    code, stdout, stderr, launch_error, timed_out = run_command(rest, bound)
-    if launch_error is not None:
-        problems = [launch_error]
+    if parsed.exact_generated:
+        if sys.version_info < (3, 11):  # noqa: UP036 - exact mode has an explicit runtime floor.
+            parser.error("--exact-generated requires Python 3.11 or newer")
+        now = time.monotonic()
+        deadline_text = os.environ.get("VOS_D174_CONTROL_DEADLINE")
+        if deadline_text is None:
+            exact_deadline = now + DEFAULT_TIMEOUT_SECS
+        else:
+            try:
+                exact_deadline = float(deadline_text)
+            except ValueError:
+                parser.error("invalid D174 control deadline")
+            if not now < exact_deadline <= now + DEFAULT_TIMEOUT_SECS:
+                parser.error("D174 control deadline is absent, expired, or exceeds 1200 seconds")
+        bound = max(0.0, exact_deadline - now)
+        try:
+            child_env = _exact_child_environment(dict(os.environ))
+        except ValueError as error:
+            parser.error(str(error))
+        command_started = time.monotonic()
+        (
+            code,
+            stdout_bytes,
+            stderr_bytes,
+            launch_error,
+            timed_out,
+            overflow,
+            cleanup,
+            capture_error,
+        ) = run_command_bounded(rest, bound, cwd=Path.cwd(), env=child_env, deadline=exact_deadline)
+        stdout = stdout_bytes.decode("utf-8", errors="replace")
+        stderr = stderr_bytes.decode("utf-8", errors="replace")
+        problems = []
+        if parsed.exact_generated:
+            try:
+                _write_d174_capture(stdout_bytes, stderr_bytes)
+            except (OSError, ValueError, RuntimeError) as error:
+                problems.append(f"could not retain D174 raw control output: {error}")
+            if time.monotonic() >= exact_deadline:
+                timed_out = True
+                problems.insert(0, "D174 control deadline expired while retaining raw output")
+        if launch_error is not None:
+            problems.append(launch_error)
+        else:
+            problems.extend(
+                judge_exact_generated(code, stdout_bytes, stderr_bytes, expected_failure_id)
+            )
+        if time.monotonic() >= exact_deadline:
+            timed_out = True
+        if overflow:
+            problems.insert(0, "captured output exceeded the 64 MiB stream limit")
+        if capture_error is not None:
+            problems.insert(0, capture_error)
+        if not cleanup:
+            problems.insert(0, "process-tree cleanup could not be verified")
+        if timed_out:
+            problems.insert(
+                0,
+                f"the direct command did not exit within {bound:g} s; process-tree "
+                "termination was requested (a hang is never a detection)",
+            )
     else:
+        bound = timeout_secs(os.environ.get("WARRANT_NEGCTL_TIMEOUT_SECS"))
+        code, stdout, stderr, launch_error, timed_out = run_command(rest, bound)
+        problems = []
+    if launch_error is not None:
+        if not parsed.exact_generated:
+            problems = [launch_error]
+    elif not parsed.exact_generated:
         problems = judge(code, stdout, stderr, expected_failure_id)
         if timed_out:
             problems.insert(
@@ -777,6 +1364,21 @@ def main(argv: Sequence[str] | None = None) -> int:
                 "termination was requested (a hang is never a detection); the "
                 "output below is the captured snapshot",
             )
+
+    if parsed.exact_generated:
+        event_path = os.environ.get("VOS_D174_CONTROL_EVENT_FILE")
+        if event_path:
+            status = 0 if not problems else 1
+            try:
+                _write_d174_timing(
+                    event_path,
+                    started=command_started,
+                    finished=time.monotonic(),
+                    status=status,
+                    child_returncode=code,
+                )
+            except (OSError, ValueError) as error:
+                problems.insert(0, f"could not write D174 timing receipt: {error}")
 
     if not problems:
         print(
@@ -788,10 +1390,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     print("negctl: NEGATIVE CONTROL FAILED for: {}".format(" ".join(rest)), file=out)
     for problem in problems:
         print(f"negctl:   - {problem}", file=out)
-    print(
-        f"negctl: exit status: {'none (not started)' if launch_error else code}",
-        file=out,
-    )
+    if parsed.exact_generated and launch_error is not None:
+        exit_status = "unavailable"
+    elif launch_error is not None:
+        exit_status = "none (not started)"
+    else:
+        exit_status = str(code)
+    print(f"negctl: exit status: {exit_status}", file=out)
     print("negctl: ---- captured stdout ----", file=out)
     print(_clip(stdout), file=out)
     print("negctl: ---- captured stderr ----", file=out)

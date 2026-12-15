@@ -26,6 +26,15 @@ import { parseDocs, type DocEntry } from "./docs-model.ts";
 export const STATUSES = ["Live", "Ready", "Prototype", "Research", "Spec"] as const;
 export type Status = (typeof STATUSES)[number];
 
+/** One-line meanings of the statuses, from the PF00 §2.1 vocabulary; the catalog's status key shows them. */
+export const STATUS_MEANINGS: Readonly<Record<Status, string>> = {
+  Live: "A deployed page or app, or a tagged release, that anyone can run now.",
+  Ready: "Works end to end and is tested in CI, but is not packaged or published.",
+  Prototype: "The core works, with documented gaps.",
+  Research: "Experiments with recorded results, including negative ones.",
+  Spec: "Design only.",
+};
+
 /** Evidence badges (PF00 §2.1). */
 export const BADGES = [
   "Tested",

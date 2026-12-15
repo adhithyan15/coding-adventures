@@ -6,7 +6,7 @@
 //! lives — the generic [`check_call_site_refinements`] and
 //! [`compute_if_narrowing`] functions do the rest.
 //!
-//! ## Implementing the three methods
+//! ## Implementing the bridge methods
 //!
 //! ### `evidence_for` — mapping Twig expressions to proof-obligation evidence
 //!
@@ -16,10 +16,10 @@
 //! | `Expr::VarRef` with `TwigKind::RefinedInt(p)` in scope | `Predicated([p])` |
 //! | anything else | `Unconstrained` — solver cannot determine outcome |
 //!
-//! ### `narrowing_facts` — delegating to `narrowing::extract_narrowing_facts`
+//! ### `narrowing_facts` and `false_branch_facts`
 //!
-//! Re-uses the existing `src/narrowing.rs` guard-analysis logic (unchanged
-//! from LANG53).  The bridge is the thin adapter that plugs it in.
+//! Re-use `src/narrowing.rs` guard analysis. Each outcome is derived
+//! separately; compound false branches are conservative.
 //!
 //! ### `narrow_kind` — delegating to `narrowing::merge_kind_with_predicate`
 //!
@@ -48,7 +48,9 @@ use lang_refinement_protocol::{Evidence, Predicate, RefinementBridge};
 use twig_parser::Expr;
 
 use crate::kinds::TwigKind;
-use crate::narrowing::{extract_narrowing_facts, merge_kind_with_predicate};
+use crate::narrowing::{
+    extract_false_branch_facts, extract_narrowing_facts, merge_kind_with_predicate,
+};
 
 /// The `RefinementBridge` implementation for the Twig type system.
 ///
@@ -142,11 +144,16 @@ impl RefinementBridge for TwigRefinementBridge {
     /// Handles:
     /// - `(< x k)`, `(<= x k)`, `(> x k)`, `(>= x k)`, `(= x k)` with
     ///   `VarRef op IntLit` form.
-    /// - `(and c1 c2 …)` — conjunction, merging facts.
-    /// - `(not c)` — negation.
+    /// - `(and c1 c2 …)` — conjunction, merging true facts.
+    /// - `(not c)` — swaps independently derived branch facts.
     /// - Everything else → empty (conservative; no narrowing applied).
     fn narrowing_facts(&self, guard: &Expr) -> Vec<(String, Predicate)> {
         extract_narrowing_facts(guard)
+    }
+
+    /// Independently derive facts that hold when the guard is false.
+    fn false_branch_facts(&self, guard: &Expr) -> Vec<(String, Predicate)> {
+        extract_false_branch_facts(guard)
     }
 
     /// Narrow a `TwigKind` by intersecting it with a guard predicate.
@@ -304,7 +311,7 @@ mod tests {
         assert_eq!(nb.true_branch.len(), 1);
         assert_eq!(nb.true_branch[0].0, "x");
         assert!(matches!(nb.true_branch[0].1, TwigKind::RefinedInt(_)));
-        // False branch: x narrowed to RefinedInt(negated).
+        // False branch: exact atomic complement x >= 128.
         assert_eq!(nb.false_branch.len(), 1);
         assert!(matches!(nb.false_branch[0].1, TwigKind::RefinedInt(_)));
     }

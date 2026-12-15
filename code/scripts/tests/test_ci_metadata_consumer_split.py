@@ -117,6 +117,62 @@ class MetadataConsumerSplitTests(unittest.TestCase):
         self.assertIn("test_ci_metadata_consumer_split.py", self.contracts)
         self.assertNotIn("Verify ADJ stdlib contracts", self.contracts)
         self.assertNotIn("Verify build-tool conformance corpus", self.contracts)
+        # This already required checker independently protects Torch and the
+        # portfolio registration-assurance oracle. Neither can activate itself.
+        metadata = step(self.contracts, "Verify repo-wide metadata contracts")
+        marker = "      - name: Verify repo-wide metadata contracts\n"
+        header, commands = metadata.split("        run: |\n", 1)
+        self.assertEqual(header, marker, "metadata must have no condition or error suppression")
+        for pattern in ("test_torch_embedding_warrant_ci_gate.py", "test_portfolio_checks.py"):
+            invocation = (
+                "          python3 -m unittest discover -s code/scripts/tests -p '"
+                + pattern + "'"
+            )
+            self.assertEqual(commands.splitlines().count(invocation), 1,
+                             f"required {pattern} needs one plain unsuppressed invocation")
+        self.assertNotRegex(commands, r"(?m)^\s*(?:if|case|while|until)\b")
+        job_header = self.contracts.split("\n    steps:\n", 1)[0]
+        self.assertNotRegex(job_header, r"(?m)^    (?:if|continue-on-error):")
+
+    def test_torch_guard_oracle_rejects_missing_or_suppressed_registration(self) -> None:
+        # This checker already runs independently in required metadata. Mutate
+        # its actual input to ensure Torch cannot silently unregister its guard.
+        original = self.contracts
+        invocation = "          python3 -m unittest discover -s code/scripts/tests -p 'test_torch_embedding_warrant_ci_gate.py'\n"
+        marker = "      - name: Verify repo-wide metadata contracts\n"
+        for label, altered in (
+            ("missing", original.replace(invocation, "")),
+            ("masked", original.replace(invocation, invocation.rstrip() + " || true\n")),
+            ("conditional metadata", original.replace(marker, marker + "        if: false\n")),
+            ("ignored metadata failure", original.replace(marker, marker + "        continue-on-error: true\n")),
+            ("wrapped invocation", original.replace(invocation, "          if true; then\n" + invocation + "          fi\n")),
+        ):
+            with self.subTest(case=label):
+                self.contracts = altered
+                try:
+                    with self.assertRaises(AssertionError):
+                        self.test_original_metadata_job_keeps_its_full_tree_and_other_checks()
+                finally:
+                    self.contracts = original
+
+    def test_portfolio_assurance_activation_oracle_rejects_altered_invocations(self) -> None:
+        # Exercise the independent observer, not the omitted suite's self-check.
+        original = self.contracts
+        invocation = "          python3 -m unittest discover -s code/scripts/tests -p 'test_portfolio_checks.py'\n"
+        self.assertEqual(original.count(invocation), 1)
+        for label, altered in (
+            ("missing", original.replace(invocation, "")),
+            ("masked", original.replace(invocation, invocation.rstrip() + " || true\n")),
+            ("valid redirect", original.replace(invocation,
+                invocation.replace("test_portfolio_checks.py", "test_nn58_warrant_ci_gate.py"))),
+        ):
+            with self.subTest(case=label):
+                self.contracts = altered
+                try:
+                    with self.assertRaises(AssertionError):
+                        self.test_original_metadata_job_keeps_its_full_tree_and_other_checks()
+                finally:
+                    self.contracts = original
 
     def test_moved_step_commands_and_cgroup_lifecycle_remain_intact(self) -> None:
         adj = step(self.consumer, "Verify ADJ stdlib contracts")

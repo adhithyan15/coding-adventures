@@ -23,73 +23,156 @@ import { BASE, REPO_URL, attr, html } from "./site-shell.ts";
 import { LINES, lineId } from "./model.ts";
 import type { Activity, ActivityContext, FeedItem, OpenPrs } from "./activity.ts";
 import { recentFor } from "./activity.ts";
+import { NOW_BUILDING_LIMITS } from "./now-building-budget.ts";
 
 export type { ActivityContext } from "./activity.ts";
+export { NOW_BUILDING_LIMITS, NOW_BUILDING_MAX_BYTES } from "./now-building-budget.ts";
 
-const PER_GROUP = 8;
-const MAX_IN_PROGRESS = 25;
-const MAX_OPEN_PRS = 30;
+const L = NOW_BUILDING_LIMITS;
 const OTHER = "Other work";
 const MISSING = `<p class="empty">The activity feed is generated when the site is deployed from the repository's history, so this build does not have one.</p>`;
 
 const n = (value: number) => value.toLocaleString("en-US");
 
+/** UTF-8 length of a string: the unit the page-weight gate measures. */
+const encoder = new TextEncoder();
+export function byteLength(value: string): number {
+  return encoder.encode(value).length;
+}
+
+/**
+ * Cut `value` to at most `max` code points, ending in "…" when it was cut.
+ * Splitting by code point (not UTF-16 unit) never separates a surrogate pair.
+ */
+export function clip(value: string, max: number): string {
+  const chars = [...value];
+  return chars.length <= max ? value : `${chars.slice(0, max - 1).join("").trimEnd()}…`;
+}
+
+/** The rendered row, or its bare form when the full one is over ROW_BYTES. */
+function bounded(full: string, bare: () => string): string {
+  return byteLength(full) <= L.rowBytes ? full : bare();
+}
+
+/**
+ * Take rows in order (newest first) while they fit in `budget` bytes.  Stops at
+ * the first row that does not fit, so the rows dropped are always the oldest.
+ */
+export function fill(rows: readonly string[], budget: number): number {
+  let used = 0;
+  let taken = 0;
+  for (const row of rows) {
+    used += byteLength(row);
+    if (used > budget) break;
+    taken += 1;
+  }
+  return taken;
+}
+
 export function renderNowBuilding(ctx: ActivityContext, _sectionId: string, perGroup: number | null = null): string {
   const compact = perGroup !== null;
-  const groupLimit = perGroup ?? PER_GROUP;
+  const groupLimit = Math.min(perGroup ?? L.perGroup, L.perGroup);
   const data = ctx.data;
   if (data === null) return MISSING + openPrsBlock(ctx.openPrs);
   const stats = `<ul class="stats" aria-label="Activity summary">
       <li><strong>${n(data.summary.pullRequests + data.summary.botPullRequests)}</strong> pull requests merged to main in the ${data.windowDays} days to ${html(data.asOfDate)}</li>
       <li><strong>${n(data.summary.products)}</strong> products touched</li>
       <li><strong>${n(data.inProgress.length)}</strong> backlog rows in progress</li></ul>`;
-  const groups = [...LINES.map(line => line.name as string), OTHER].map(name => {
-    const items = data.items.filter(item => (item.line ?? OTHER) === name);
-    if (items.length === 0) return "";
-    const more = items.length > groupLimit ? `<li class="muted">and ${n(items.length - groupLimit)} more merged in this window.</li>` : "";
-    const id = name === OTHER ? "other-work" : lineId(name);
-    return `<div class="activity-group"><h3 id="activity-${id}">${html(name)} <span class="muted">(${n(items.length)})</span></h3>
-      <ul class="recent">${items.slice(0, groupLimit).map(feedItem).join("")}${more}</ul></div>`;
-  }).join("\n    ");
   const bots = data.bots.count === 0
     ? ""
-    : `<p class="muted">Dependency updates: ${n(data.bots.count)} pull requests opened by ${html(data.bots.label)}, grouped here and not listed one by one.</p>`;
+    : `<p class="muted">Dependency updates: ${n(data.bots.count)} pull requests opened by ${html(clip(data.bots.label, L.labelChars))}, grouped here and not listed one by one.</p>`;
   return `<p class="muted">Generated from the last ${data.windowDays} days of history on main as of commit <code>${html(data.asOf.slice(0, 11))}</code>, ${html(data.asOfDate)}. A change is shown under a product when it touches the product's paths or names one of its specs; a spec or backlog ID is linked only when a file with that ID exists.</p>
     ${stats}
-    ${groups}
+    ${groupsBlock(data, groupLimit)}
     ${bots}
-    ${inProgressBlock(data, compact ? groupLimit : MAX_IN_PROGRESS)}
+    ${inProgressBlock(data, compact ? groupLimit : L.inProgress)}
     ${compact ? "" : openPrsBlock(ctx.openPrs)}${compact ? `<p><a href="${BASE}/factory/now-building/">Everything merged in this window, per product line, with the open pull requests</a>.</p>` : ""}`;
+}
+
+/**
+ * The merged changes, grouped by product line.  The GROUPS most active lines
+ * are shown (most changes in the window; the canonical line order breaks ties
+ * and sets the display order), each with its newest `limit` changes.  Those
+ * candidates are then admitted newest first, across all groups, until
+ * FEED_BYTES is spent, so a busy window drops its oldest changes first.
+ */
+function groupsBlock(data: Activity, limit: number): string {
+  const groups = [...LINES.map(line => line.name as string), OTHER]
+    .map((name, order) => ({ name, order, items: data.items.filter(item => (item.line ?? OTHER) === name) }))
+    .filter(group => group.items.length > 0);
+  const shown = [...groups].sort((a, b) => b.items.length - a.items.length || a.order - b.order).slice(0, L.groups).sort((a, b) => a.order - b.order);
+  const candidates = shown
+    .flatMap(group => group.items.slice(0, limit).map((item, rank) => ({ group: group.name, item, rank, row: feedItem(item) })))
+    .sort((a, b) => b.item.date.localeCompare(a.item.date) || a.rank - b.rank);
+  const admitted = candidates.slice(0, fill(candidates.map(c => c.row), L.feedBytes));
+  const blocks = shown.map(group => {
+    const rows = admitted.filter(c => c.group === group.name).sort((a, b) => a.rank - b.rank).map(c => c.row);
+    const rest = group.items.length - rows.length;
+    const more = rest > 0 ? `<li class="muted">and ${n(rest)} more merged in this window.</li>` : "";
+    const id = group.name === OTHER ? "other-work" : lineId(group.name);
+    return `<div class="activity-group"><h3 id="activity-${id}">${html(group.name)} <span class="muted">(${n(group.items.length)})</span></h3>
+      <ul class="recent">${rows.join("")}${more}</ul></div>`;
+  });
+  const hidden = groups.filter(group => !shown.includes(group));
+  if (hidden.length > 0) {
+    const count = hidden.reduce((sum, group) => sum + group.items.length, 0);
+    blocks.push(`<p class="muted">${n(hidden.length)} quieter product lines had ${n(count)} more changes in this window; their product pages list them.</p>`);
+  }
+  return blocks.join("\n    ");
+}
+
+/** The first `max` entries as `render`, then "+N more" when the list was cut. */
+function capped<T>(list: readonly T[], max: number, render: (value: T) => string): string {
+  const head = list.slice(0, max).map(render).join(", ");
+  return list.length > max ? `${head} +${n(list.length - max)} more` : head;
 }
 
 function feedItem(item: FeedItem): string {
   const pr = item.pr === null ? "" : `<a href="${REPO_URL}/pull/${item.pr}">#${item.pr}</a> `;
-  const products = item.products.map(slug => `<a href="${BASE}/products/${attr(slug)}/">${html(slug)}</a>`).join(", ");
-  const ids = item.ids.map(id => id.path === null
-    ? `<span>${html(id.id)}</span>`
-    : `<a href="${REPO_URL}/blob/main/${attr(id.path)}">${html(id.id)}</a>`).join(", ");
+  const title = html(clip(item.title, L.titleChars));
+  const products = capped(item.products, L.productsPerItem, slug => `<a href="${BASE}/products/${attr(slug)}/">${html(slug)}</a>`);
+  const ids = capped(item.ids, L.idsPerItem, id => id.path === null
+    ? `<span>${html(clip(id.id, L.labelChars))}</span>`
+    : `<a href="${REPO_URL}/blob/main/${attr(id.path)}">${html(clip(id.id, L.labelChars))}</a>`);
   const meta = [html(item.date), products === "" ? "" : `product: ${products}`, ids === "" ? "" : `spec or backlog: ${ids}`].filter(part => part !== "").join(" · ");
-  return `<li>${pr}${html(item.title)}<p class="meta">${meta}</p></li>`;
+  return bounded(
+    `<li>${pr}${title}<p class="meta">${meta}</p></li>`,
+    () => `<li>${pr}${title}<p class="meta">${html(item.date)}</p></li>`,
+  );
 }
 
 function inProgressBlock(data: Activity, limit: number): string {
   if (data.inProgress.length === 0) return "";
-  const rows = data.inProgress.slice(0, limit).map(row =>
-    `<li><a href="${REPO_URL}/blob/main/${attr(row.file)}"><code>${html(row.id)}</code></a> ${html(row.text)}<p class="meta">${html(row.status)}</p></li>`).join("");
-  const more = data.inProgress.length > limit ? `<li class="muted">and ${n(data.inProgress.length - limit)} more rows in the backlog files.</li>` : "";
-  return `<div class="activity-group"><h3 id="in-progress">In progress</h3><p class="muted">Backlog rows whose status says in progress or open PR.</p><ul class="recent">${rows}${more}</ul></div>`;
+  const all = data.inProgress.slice(0, limit).map(row => {
+    const id = html(clip(row.id, L.labelChars));
+    const text = html(clip(row.text, L.titleChars));
+    const status = html(clip(row.status, L.labelChars));
+    return bounded(
+      `<li><a href="${REPO_URL}/blob/main/${attr(row.file)}"><code>${id}</code></a> ${text}<p class="meta">${status}</p></li>`,
+      () => `<li><code>${id}</code> ${text}</li>`,
+    );
+  });
+  const rows = all.slice(0, fill(all, L.inProgressBytes));
+  const more = data.inProgress.length > rows.length ? `<li class="muted">and ${n(data.inProgress.length - rows.length)} more rows in the backlog files.</li>` : "";
+  return `<div class="activity-group"><h3 id="in-progress">In progress</h3><p class="muted">Backlog rows whose status says in progress or open PR.</p><ul class="recent">${rows.join("")}${more}</ul></div>`;
 }
 
 function openPrsBlock(open: OpenPrs | null): string {
   if (open === null) return "";
-  const rows = open.prs.slice(0, MAX_OPEN_PRS).map(pr => {
+  // Newest update first (parseOpenPrs sorts), so the budget drops the stalest.
+  const all = open.prs.slice(0, L.openPrs).map(pr => {
     const prefix = pr.branchPrefix === null ? "" : ` · branch prefix <code>${html(pr.branchPrefix)}</code>`;
-    return `<li><a href="${REPO_URL}/pull/${pr.number}">#${pr.number}</a> ${html(pr.title)}<p class="meta">updated ${html(pr.updatedAt.slice(0, 10))}${prefix}</p></li>`;
-  }).join("");
-  const more = open.prs.length > MAX_OPEN_PRS ? `<li class="muted">and ${n(open.prs.length - MAX_OPEN_PRS)} more open pull requests.</li>` : "";
+    const head = `<li><a href="${REPO_URL}/pull/${pr.number}">#${pr.number}</a> ${html(clip(pr.title, L.titleChars))}`;
+    return bounded(
+      `${head}<p class="meta">updated ${html(pr.updatedAt.slice(0, 10))}${prefix}</p></li>`,
+      () => `${head}</li>`,
+    );
+  });
+  const rows = all.slice(0, fill(all, L.openPrsBytes));
+  const more = open.prs.length > rows.length ? `<li class="muted">and ${n(open.prs.length - rows.length)} more open pull requests.</li>` : "";
   return `<div class="activity-group"><h3 id="open-prs">Open pull requests</h3>
-    <p class="muted">A snapshot taken <time datetime="${attr(open.generatedAt)}">${html(open.generatedAt)}</time>; ${n(open.prs.length)} were open. Titles are shown as plain text.</p>
-    <ul class="recent">${rows}${more}</ul></div>`;
+    <p class="muted">A snapshot taken <time datetime="${attr(open.generatedAt)}">${html(open.generatedAt)}</time>; ${n(open.prs.length)} were open. Titles are shown as plain text, shortened to ${L.titleChars} characters; each links to its pull request.</p>
+    <ul class="recent">${rows.join("")}${more}</ul></div>`;
 }
 
 export function renderRecentLessons(limit: number | null, ctx: ActivityContext): string {

@@ -60,16 +60,19 @@ wrong row or replacing duplicate contributions instead of adding them fails
 the oracle.
 
 The reverse-pass contract applies when gradient tracking is enabled. The
-package-local Warrant contains three standalone illustrative arithmetic
-examples for integer row bounds. It does not specify the embedding operation,
-gradient behavior, or complete public-symbol/error contract. The repository
-currently has no general Python tensor-op source binding and discharge path;
-these examples must not be presented as proof that the Python implementation
-matches the contract. Full Warrant operation claims, typed bindings, source
-equivalence and discharge remain open.
-The shared core `Function.apply` path also currently ignores the `no_grad()`
-state ([follow-up #21135](https://github.com/adhithyan15/coding-adventures/issues/21135));
-this package change does not alter that core behavior.
+package-local Warrant and [NN54](NN54-torch-embedding-bounded-warrant.md) now
+specify a bounded, one-coordinate integer model for lookup and scatter-add,
+including invalid IDs and repeated-row accumulation. Its explicit local
+TypeScript evaluator check is model-level property evidence only. There is no
+Python tensor-op source binding or discharge path, so this evidence does not
+prove that the Python implementation matches the contract. Floating-point
+behavior, tensor shape/device/dtype/ownership, autograd graph behavior and
+Python exception translation remain outside NN54; the Python tests separately
+exercise implementation behavior.
+The shared core `Function.apply` path now honors the `no_grad()` state as
+specified by [NN53](NN53-gradient-tracking-context.md). Gradient tracking state
+is process-global and only synchronous lexical nesting is covered; it is not
+thread- or task-local.
 CWE-20 applies only to the specified index validation behavior. No memory-
 safety, concurrency, or resource-exhaustion claim follows from this contract
 alone.

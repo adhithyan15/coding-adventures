@@ -40,6 +40,10 @@
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+/* Cross-document view transitions: navigating between pages of this site cross-fades
+ * instead of flashing, unless the visitor asked for reduced motion.  Browsers without
+ * support ignore the rule. */
+@media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; } }
 body { margin: 0; background: var(--bg); color: var(--fg);
   font: 1rem/1.6 ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   /* PF02: long unbreakable tokens (test names, crate paths, URLs) in captions,
@@ -56,10 +60,31 @@ a:focus-visible, pre:focus-visible { outline: 3px solid var(--focus); outline-of
 .skip-link { position: absolute; left: -999px; top: 0; background: var(--card); color: var(--fg); padding: 0.5rem 1rem; z-index: 10; }
 .skip-link:focus { left: 0.5rem; top: 0.5rem; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-.site-header { border-bottom: 1px solid var(--line); }
+.site-header { position: relative; border-bottom: 1px solid var(--line); }
 .site-header .shell { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; align-items: center; justify-content: space-between; padding-top: 0.75rem; padding-bottom: 0.75rem; }
 .brand { font-weight: 800; color: var(--fg); text-decoration: none; }
 nav a { margin-right: 1rem; }
+/* Primary navigation.  Narrow: a CSS-only <details> disclosure whose panel drops
+ * over the page under the header (so opening it never shifts the content).  From
+ * 48rem the same links sit inline and the disclosure is gone.  Links never wrap
+ * mid-label (nowrap).  The current section is bold and underlined / barred, so it
+ * is not marked by colour alone. */
+.site-header nav a { margin-right: 0; white-space: nowrap; }
+.nav-inline { display: none; }
+.nav-menu summary { display: inline-flex; align-items: center; gap: 0.5rem; min-height: 2.75rem; padding: 0 1rem; border: 2px solid var(--fg); border-radius: 999px; cursor: pointer; font-weight: 700; list-style: none; }
+.nav-menu summary::-webkit-details-marker { display: none; }
+.nav-menu summary::before { content: "\2630"; }
+.nav-menu[open] summary::before { content: "\2715"; }
+.nav-menu summary:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.nav-panel { position: absolute; z-index: 5; left: 0; right: 0; top: 100%; display: flex; flex-direction: column; padding: 0.5rem 1rem 0.75rem; background: var(--card); border-bottom: 1px solid var(--line); box-shadow: 0 0.75rem 1.5rem rgba(0, 0, 0, 0.18); }
+.nav-panel a { display: flex; align-items: center; min-height: 2.75rem; padding: 0 0.75rem; }
+.nav-menu:not([open]) .nav-panel { display: none; }
+.nav-panel a[aria-current="page"] { box-shadow: inset 0.25rem 0 0 var(--accent); }
+.site-header nav a[aria-current="page"] { font-weight: 800; text-decoration: underline; text-decoration-thickness: 0.2em; text-underline-offset: 0.3em; }
+@media (min-width: 48rem) {
+  .nav-menu { display: none; }
+  .nav-inline { display: flex; gap: 0.25rem 1.5rem; }
+}
 h1 { font: 800 clamp(2rem, 7vw, 3.25rem)/1.1 Georgia, "Iowan Old Style", serif; margin: 0.25rem 0 0.75rem; overflow-wrap: anywhere; }
 h2 { font-size: 1.5rem; line-height: 1.25; margin: 0 0 0.75rem; }
 h3 { font-size: 1.125rem; margin: 0 0 0.35rem; }
@@ -69,9 +94,28 @@ section { padding: 1.5rem 0; border-top: 1px solid var(--line); }
 .lede { font-size: 1.2rem; max-width: 46rem; color: var(--muted); }
 .badges { list-style: none; display: flex; flex-wrap: wrap; gap: 0.5rem; padding: 0; margin: 1rem 0 0; }
 .badge { border: 2px solid currentColor; border-radius: 999px; padding: 0.1rem 0.7rem; font-size: 0.875rem; font-weight: 700; }
+/* Status badges: a tinted fill plus a leading shape (the glyph is decorative, the word
+ * is the label), so the five states differ without colour (WCAG 1.4.1). */
+.badge .status-glyph { margin-right: 0.4em; }
+.badge.status-live, .badge.status-ready, .badge.status-prototype, .badge.status-research, .badge.status-spec { background: color-mix(in srgb, currentColor 12%, transparent); }
 .evidence-badge { color: var(--muted); }
 .status-live { color: var(--live); } .status-ready { color: var(--ready); }
 .status-prototype { color: var(--proto); } .status-research { color: var(--research); } .status-spec { color: var(--spec); }
+/* The catalog's status key. */
+.status-key-list { list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: 0.75rem 1.5rem; padding: 0; margin: 0.75rem 0 0; }
+.status-key-list li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.75rem; max-width: none; }
+/* "At a glance" strip under a product's hero: big value, small mono label, like the
+ * landing page's evidence strip.  Two columns at 320px, more as the width allows. */
+.glance-title { font: 700 0.75rem/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); margin: 0 0 0.75rem; }
+.glance-grid { list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr)); gap: 0.75rem; padding: 0; margin: 0; }
+.glance-cell { max-width: none; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
+.glance-link { display: block; height: 100%; padding: 0.75rem; color: var(--fg); text-decoration: none; border-radius: 8px; }
+a.glance-link:hover .glance-label { text-decoration: underline; }
+.glance-value { display: block; font: 500 2rem/1.1 Georgia, "Iowan Old Style", serif; letter-spacing: -0.04em; }
+.glance-text { font-size: 1.25rem; letter-spacing: -0.02em; }
+.glance-value .status-glyph { margin-right: 0.3em; font-size: 0.8em; }
+.glance-label { display: block; margin-top: 0.5rem; color: var(--muted); font: 0.75rem/1.4 ui-monospace, "SF Mono", Menlo, Consolas, monospace; text-transform: uppercase; }
+.glance-label code { font: inherit; text-transform: none; }
 .cards { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr)); gap: 1rem; padding: 0; margin: 0; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 1rem; }
 .card p { margin: 0.25rem 0; }
@@ -228,14 +272,13 @@ abbr[title] { text-decoration: underline dotted; text-underline-offset: 0.2em; }
 figure.diagram { margin: 1.25rem 0; min-width: 0; max-width: 100%; }
 .diagram-frame { background: #ffffff; border: 1px solid var(--line); border-radius: 6px; padding: 0.5rem; max-width: 100%; box-sizing: border-box; }
 .diagram-frame img { display: block; max-width: 100%; height: auto; margin: 0 auto; }
-/* Dense drawings (natural width > 640): shrink to fit the column but never below 640px,
-   so labels stay about 13px; a narrower frame scrolls sideways.  Very wide drawings
-   (> 960) are shown at natural size and scroll. */
+/* Dense drawings stay at their rendered size so text and relationships remain legible.
+   The scroll container is local, labelled, keyboard-focusable and touch-scrollable. */
 .diagram-scroll { overflow-x: auto; }
-.diagram-scroll img { width: auto; max-width: 100%; min-width: 640px; margin: 0; }
-.diagram-natural img { max-width: none; min-width: 0; }
+.diagram-scroll img { width: auto; max-width: none; min-width: 0; margin: 0; }
 .diagram-scroll:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .diagram-hint, figure.diagram figcaption { color: var(--muted); margin: 0.4rem 0; }
+figure.diagram figcaption { font-size: 1rem; line-height: 1.5; }
 .diagram-relations { margin: 0.5rem 0; }
 .diagram-relations li { overflow-wrap: anywhere; }
 .diagram-source { margin: 0.5rem 0; }

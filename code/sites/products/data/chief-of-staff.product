@@ -95,7 +95,7 @@
     "code/packages/rust/weather-agent-e2e",
     "code/packages/go/chief-of-staff-channel-crypto"
   ],
-  "builtFrom": [],
+  "builtFrom": ["crypto-primitives"],
   "usedBy": [],
   "posts": []
 }

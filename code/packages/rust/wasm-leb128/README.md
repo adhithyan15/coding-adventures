@@ -148,13 +148,34 @@ operand is public.
 ## Runtime capability conformance
 
 The library is pure (`required_capabilities.json` declares no capabilities).
-`cargo test -p wasm-leb128 --test runtime_capability` proves it at run time on
-Linux: every public operation runs inside a seccomp/Landlock sandbox derived
-from that manifest while an independent `strace` observer confirms nothing but
-`write`/`exit_group` happens (VER08b). Set `RCG_STRICT=1` to fail instead of
-reporting NOT-LIVE where the sandbox is unavailable.
+On Linux, the runtime test exercises the six public free functions under the
+manifest-derived seccomp filter while an independent `strace` observer checks
+attempted syscalls against the versioned runtime baseline (VER08b). Landlock
+adds filesystem scoping where supported; this pure package receives no file
+syscalls. The gate also runs 18 three-way negative controls, an environment
+leak control, and a read-only, unprivileged Docker run with its own control.
+
+`BUILD_linux` requires the observer and Docker ring to be live:
+
+```bash
+RCG_STRICT=1 RCG_REQUIRE_DOCKER=1 cargo test -p wasm-leb128 --test runtime_capability
+```
+
+Missing Docker/daemon or observer support fails that Linux lane. The plain
+`BUILD` retains an optional platform smoke test; NOT-LIVE there does not qualify
+a release. Runtime evidence covers exercised paths only. The known vDSO time
+gap and static-analysis limits remain explicit; this gate alone does not
+certify the package for publication (see VER35).
 
 ## Development
+
+The crate export contains the pure library, its inline unit/doc tests and
+selected assurance data. Runtime/Warrant host validation applications and
+BUILD files stay in this monorepo. Cargo's normalized installed manifest must
+have one library target and no external validation targets or dependencies;
+see [VER35b](../../../specs/VER35b-wasm-leb128-export.md). Local archive creation
+alone does not qualify a release. The generated `ASSURANCE.md`, independent
+artifact/source checks and stronger capability evidence are still required.
 
 ```bash
 # Run tests (unit and doc tests; the generated evidence target is separate)

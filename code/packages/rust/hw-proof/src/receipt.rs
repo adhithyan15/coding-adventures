@@ -142,6 +142,12 @@ pub enum RowKind {
     /// A `step-equiv` claim stated under an `Inv` (it cites). A `comb-equiv` claim has no
     /// state, so no invariant can be stated for it and it has no kind of its own.
     StepEquiv,
+    /// The second form of the `reset` claim (VER18 5.3): one clock from any state with `Rst`
+    /// reaches `Boundary and Inv and Init_A(abs)`. It cites nothing; a `refine` row cites it.
+    ResetSecondForm,
+    /// A `refine` claim (VER18 5.6): one row, citing an `invariant` claim and a second-form
+    /// `reset` claim.
+    Refine,
 }
 
 impl RowKind {
@@ -153,6 +159,8 @@ impl RowKind {
             RowKind::InvariantStep => "invariant-step",
             RowKind::Bmc => "bmc",
             RowKind::StepEquiv => "step-equiv",
+            RowKind::ResetSecondForm => "reset-second-form",
+            RowKind::Refine => "refine",
         }
     }
 }
@@ -288,7 +296,7 @@ pub fn rung_of(row: &Row) -> Rung {
 /// is the rung of `rows[k]`.
 ///
 /// `rows` may be anything a caller built by hand, so this function trusts nothing: it runs
-/// the same per-row audit as `gen` runs on what it emits ([`audit_row`]), and a row that
+/// the same per-row audit as `gen` runs on what it emits (the private `audit_row`), and a row that
 /// fails it ranks `Tested`, the lowest rung.
 ///
 /// ```text
@@ -300,7 +308,7 @@ pub fn rung_of(row: &Row) -> Rung {
 ///
 /// A cited row cites nothing itself (the audit requires it), so one level of `min` is the
 /// whole fixed point, and the work is linear in the size of the rows: every `cites` list is
-/// at most [`MAX_CITES`] long or the row fails the audit before the list is walked.
+/// at most `MAX_CITES` long or the row fails the audit before the list is walked.
 ///
 /// **Advisory for hand-built rows.** A row does not record how many conjuncts its invariant
 /// has, so the audit can check only the conjuncts a citing row names. A row set from which
@@ -463,6 +471,12 @@ fn sha_id(what: &str, s: &str) -> Result<(), Failure> {
 /// The `iface` field: `K=<n>`, then `,env=<64 hex>`, `,inv=<64 hex>` and `,rst=<64 hex>`,
 /// each optional, in that order, at least one present. `K` is 1 except for a `bmc(N)` row.
 fn iface_grammar(s: &str) -> Result<(), Failure> {
+    if s.split(',')
+        .nth(1)
+        .is_some_and(|p| p.starts_with("boundary="))
+    {
+        return refine_iface_grammar(s);
+    }
     let bad = || {
         Failure::finding(
             Code::Hw10,
@@ -509,6 +523,97 @@ fn iface_grammar(s: &str) -> Result<(), Failure> {
     Ok(())
 }
 
+/// The `iface` of a `refine` or second-form `reset` row (VER18 8.2):
+///
+/// ```text
+///   K=<n>,boundary=<h>,bonly=<name>:<h>[+<name>:<h>...],inv=<h>,abs=<h>,rst=<h>[,env=<h>],
+///        init=<h>,mach=<h>
+///        [,ext=<h>,done=<h>[,obs=<h>],memory=<names>,optional=<names>,ignored=<names>,
+///         data=<names>,reset=<names>,mem=<n>]   (the last group: a refine row only)
+/// ```
+///
+/// `bonly` may be empty (a claim whose Boundary has no conjunct has nothing to list). Each of
+/// the five name lists is `name+name+...` (sorted, possibly empty), and `mem` is the number of
+/// names in `memory`.
+fn refine_iface_grammar(s: &str) -> Result<(), Failure> {
+    let bad = || {
+        Failure::finding(
+            Code::Hw10,
+            "the iface field of a refine row must follow the refine grammar (K, boundary, bonly, inv, abs, rst, optional env, init, mach, then ext, done, optional obs, memory, optional, ignored, data, reset, mem)",
+        )
+    };
+    let parts: Vec<&str> = s.split(',').collect();
+    let at = std::cell::Cell::new(0usize);
+    let next = |name: &str| -> Option<&str> {
+        let v = parts.get(at.get())?.strip_prefix(name)?.strip_prefix('=')?;
+        at.set(at.get() + 1);
+        Some(v)
+    };
+    let k = next("K").ok_or_else(bad)?;
+    if k.is_empty() || k.len() > 2 || !k.bytes().all(|b| b.is_ascii_digit()) || k.starts_with('0') {
+        return Err(bad());
+    }
+    hex64("an iface digest", next("boundary").ok_or_else(bad)?)?;
+    let bonly = next("bonly").ok_or_else(bad)?;
+    if !bonly.is_empty() {
+        for item in bonly.split('+') {
+            let (name, h) = item.rsplit_once(':').ok_or_else(bad)?;
+            if name.is_empty() || name.contains(':') {
+                return Err(bad());
+            }
+            token("a boundary conjunct name", name)?;
+            hex64("an iface digest", h)?;
+        }
+    }
+    for name in ["inv", "abs", "rst"] {
+        hex64("an iface digest", next(name).ok_or_else(bad)?)?;
+    }
+    if let Some(h) = next("env") {
+        hex64("an iface digest", h)?;
+    }
+    for name in ["init", "mach"] {
+        hex64("an iface digest", next(name).ok_or_else(bad)?)?;
+    }
+    if at.get() < parts.len() {
+        hex64("an iface digest", next("ext").ok_or_else(bad)?)?;
+        hex64("an iface digest", next("done").ok_or_else(bad)?)?;
+        if let Some(h) = next("obs") {
+            hex64("an iface digest", h)?;
+        }
+        let mut named = 0usize;
+        for list in ["memory", "optional", "ignored", "data", "reset"] {
+            let names = next(list).ok_or_else(bad)?;
+            if names.is_empty() {
+                continue;
+            }
+            let mut last = "";
+            for name in names.split('+') {
+                id_token("a port name", name)?;
+                // Sorted and without repeats: one reading of the same claim.
+                if name <= last {
+                    return Err(bad());
+                }
+                last = name;
+                if list == "memory" {
+                    named += 1;
+                }
+            }
+        }
+        let m = next("mem").ok_or_else(bad)?;
+        if m.is_empty()
+            || m.len() > 3
+            || !m.bytes().all(|b| b.is_ascii_digit())
+            || m.parse::<usize>().ok() != Some(named)
+        {
+            return Err(bad());
+        }
+    }
+    if at.get() != parts.len() {
+        return Err(bad());
+    }
+    Ok(())
+}
+
 /// The value of one part of an `iface` field (`inv`, `rst`, `env`), if present. The field is
 /// a row's own text, already validated by [`iface_grammar`] when it was rendered.
 pub(crate) fn iface_part<'a>(iface: &'a str, name: &str) -> Option<&'a str> {
@@ -544,6 +649,121 @@ fn dash<T: ToString>(v: &Option<T>) -> String {
 }
 
 impl Row {
+    /// Whether this row may be cited for `gate.isa-equivalence` (VER18 5.6): a `refine` row
+    /// that observed its memory ports (the [`LABEL_REFINE_OBS`](crate::labels::LABEL_REFINE_OBS)
+    /// label), observed each of `required_memory` as a memory port, **declared each of
+    /// `required_data` as a data input**, declared **exactly `required_reset`** as its reset
+    /// inputs, and was proved under **no environment assumption**.
+    /// A row without memory observations says "correct given supplied bytes" and is never a
+    /// basis for ISA equivalence, whatever else it proves.
+    ///
+    /// **What a `true` means** (on a row from [`gen`](crate::gen) or accepted by
+    /// [`check`](crate::check)): for *every* value of every input that is not a named reset
+    /// pin, at every clock (so for every content of the cut memory and every level of every
+    /// control pin) and with the reset pins held where `Rst` is false, the netlist refines
+    /// the machine of the row's `spec`, and the named memory ports carry what the machine
+    /// says. No predicate the claimant supplied narrows the data or the control inputs.
+    ///
+    /// **All three lists must be non-empty.** The consumer, not the claimant, knows which
+    /// pins of the netlist are the cut memory's address and data (`rom_addr`, `rom_data`)
+    /// and which are reset (`rst`). With an empty `required_data` the row's own word for
+    /// "the data input" would be taken, and a claim that declared a spare pin the data input
+    /// would pass. With an empty `required_memory` a claim that observed some other pin as
+    /// "memory" would pass. With an empty `required_reset` whatever the claim called reset
+    /// would pass. So an empty list answers `false`.
+    ///
+    /// The names are read from the row's own `iface` (`memory=`, `data=`, `reset=`), not from
+    /// its label: a claim that declared `acc` its memory port and ignored the real address
+    /// output has the label but not the port a client such as `rom_addr` needs. The row must
+    /// also tell one story ([`Row::render`] would print it: the label, `mem`, `K` and the
+    /// grammar agree, it cites what it states), and a row whose obligation folded to a
+    /// constant (nothing was left to prove) is never a basis.
+    ///
+    /// Why `required_data` (the memory-port rule, VER18 5.6): the engine proves that the cone
+    /// of each memory port holds no *declared* data input, so the rule is only as good as the
+    /// declaration. A claim that declared a spare pin its data input would pass the rule while
+    /// the real ROM byte reached the address. The engine refuses a claim that leaves an input
+    /// unclassified, but a consumer must still say which input **is** the cut memory's data:
+    /// this predicate is true only when the row's `data=` list contains every name in
+    /// `required_data`.
+    ///
+    /// Why no environment: an `Env` narrows the inputs the obligation ranges over, and it can
+    /// pin exactly the data input whose dependence the rule exists to expose (`rom[2:0] = 0`
+    /// makes `addr = pc xor rom` look independent of the ROM). `ISA equivalence` quantifies
+    /// over every ROM content, so a row stated under an `Env` is refused here, whether the
+    /// environment shows in the row's `env` field or in the `env=` part of its `iface`. (A
+    /// claimant that wants a basis for ISA equivalence states the machine without an `Env`.)
+    ///
+    /// Why `required_reset`, compared **exactly**: the refinement assumes `NOT Rst` at every
+    /// clock, so `Rst` is an `Env` stated by its negation. `Rst = rst | rom[3]` hides every
+    /// ROM byte with bit 3 set; `Rst = rst | test` hides every clock with the TEST pin high
+    /// (for a CPU whose conditional jump reads TEST, every taken-on-TEST branch). The row
+    /// carries only the *digest* of `Rst`, from which its cone cannot be read. So the engine
+    /// refuses (`HW10`) a memory-observing claim, and its second-form reset claim, whose
+    /// `Rst` reads any bit that is not a declared **reset input**
+    /// ([`Refinement::reset_input`](crate::Refinement::reset_input)), and writes those inputs
+    /// in the row as `reset=`. A `LABEL_REFINE_OBS` row with `reset=rst` exists only if `Rst`
+    /// read nothing but `rst`, in `gen` and again in every `check` (which rebuilds the claim
+    /// and compares the row). This predicate then requires the row's reset list to be the
+    /// consumer's list, no more and no fewer: an extra name is a pin whose values the
+    /// refinement may have left out; a missing one is a reset the consumer expected.
+    ///
+    /// The other claimant predicates cannot narrow an input: `Boundary` and `Inv` read state
+    /// bits only and are re-established by the refine obligation and the second form; `done`,
+    /// `ext`, `obs`, `step` and `Init_A` are compared, not assumed (their identity is the
+    /// row's `spec`); the class predicates only add non-vacuity witnesses.
+    ///
+    /// What is left to the consumer: `Rst` may be any satisfiable, falsifiable function of
+    /// the named reset pins. With one one-bit pin that is `rst` or `not rst` (the polarity);
+    /// the refinement covers the other level, and the second form proves that the `Rst` level
+    /// really resets. A consumer that names several reset pins accepts any function of them.
+    ///
+    /// **Scope.** This is a per-row predicate. It does not resolve citations: it never looks
+    /// at the invariant or reset rows the row cites (their `env` is checked for agreement by
+    /// the citation closure, not here). It is meaningful only on rows produced by
+    /// [`gen`](crate::gen) or accepted by [`check`](crate::check), which have resolved them.
+    pub fn supports_isa_equivalence(
+        &self,
+        required_memory: &[&str],
+        required_data: &[&str],
+        required_reset: &[&str],
+    ) -> bool {
+        let Some(iface) = self.iface.as_deref() else {
+            return false;
+        };
+        if self.kind != Some(RowKind::Refine)
+            || self.label != crate::labels::LABEL_REFINE_OBS
+            || matches!(
+                self.collapsed,
+                Collapsed::Reason(CollapseReason::ConstantFold)
+            )
+            || self.env.is_some()
+            || iface_part(iface, "env").is_some()
+            || iface_grammar(iface).is_err()
+            || self.consistent().is_err()
+        {
+            return false;
+        }
+        let names = |part: &str| -> Vec<&str> {
+            iface_part(iface, part)
+                .map(|m| m.split('+').filter(|n| !n.is_empty()).collect())
+                .unwrap_or_default()
+        };
+        let (memory, data, reset) = (names("memory"), names("data"), names("reset"));
+        // An empty requirement is not "no requirement": the consumer must name the cut
+        // memory's address and data ports (see above). `all` over an empty list is true,
+        // hence the explicit tests.
+        // The reset list is compared as a SET, exactly: a pin the consumer did not name is a
+        // pin `Rst` may read, and so a pin whose values the refinement may have left out.
+        !required_memory.is_empty()
+            && !required_data.is_empty()
+            && !required_reset.is_empty()
+            && required_memory.iter().all(|r| memory.contains(r))
+            && required_data.iter().all(|r| data.contains(r))
+            && required_reset.iter().all(|r| reset.contains(r))
+            && reset.iter().all(|r| required_reset.contains(r))
+    }
+
     /// The fields of a row must tell one story (VER18 8.2): the method and `k` follow from the
     /// kind, a row that cites is a stated-under-`Inv` row and the reverse, and a label of the
     /// induction family belongs to an invariant row. A row that does not is one somebody built
@@ -567,7 +787,12 @@ impl Row {
             .is_some_and(|i| iface_part(i, "inv").is_some());
         let about_predicates = matches!(
             self.kind,
-            Some(RowKind::InvariantBase | RowKind::InvariantStep | RowKind::Bmc)
+            Some(
+                RowKind::InvariantBase
+                    | RowKind::InvariantStep
+                    | RowKind::Bmc
+                    | RowKind::ResetSecondForm
+            )
         );
         if inv_part != (about_predicates || citing) {
             return bad(
@@ -610,6 +835,20 @@ impl Row {
                     return bad("a step-equiv kind belongs to a row stated under an invariant");
                 }
             }
+            Some(RowKind::ResetSecondForm) => {
+                if method != Method::SatDrat || k.is_some() || citing {
+                    return bad(
+                        "a second-form reset row is a sat-drat row with no k and no citation",
+                    );
+                }
+            }
+            Some(RowKind::Refine) => {
+                if method != Method::SatDrat || k.is_none() || !citing {
+                    return bad(
+                        "a refine row is a sat-drat row with a k that cites an invariant and a second-form reset",
+                    );
+                }
+            }
             None => {
                 if method == Method::Induction || citing {
                     return bad("an induction row, or a row that cites, needs its kind");
@@ -619,10 +858,17 @@ impl Row {
         if self.control == ControlKind::SatResetNetwork
             && !matches!(
                 self.kind,
-                Some(RowKind::Reset | RowKind::InvariantBase | RowKind::Bmc)
+                Some(
+                    RowKind::Reset
+                        | RowKind::ResetSecondForm
+                        | RowKind::InvariantBase
+                        | RowKind::Bmc
+                )
             )
         {
-            return bad("the reset-network control belongs to a reset, base or bmc row");
+            return bad(
+                "the reset-network control belongs to a reset, second-form reset, base or bmc row",
+            );
         }
         if self.label == crate::labels::LABEL_INDUCTION
             && !matches!(
@@ -631,6 +877,55 @@ impl Row {
             )
         {
             return bad("the induction label belongs to an invariant row");
+        }
+        self.refine_story()
+    }
+
+    /// The part of [`Row::consistent`] that is about the refine family: the refine labels, the
+    /// refine `iface` grammar and its `K`, `ext`, `done` and `mem` parts belong to a refine
+    /// row (and the second form's grammar to a second-form row), and to no other.
+    fn refine_story(&self) -> Result<(), Failure> {
+        let bad = |m: &str| Err(Failure::finding(Code::Hw10, m.to_string()));
+        let label = self.label.as_str();
+        let refine_label =
+            label == crate::labels::LABEL_REFINE_OBS || label == crate::labels::LABEL_REFINE_NO_OBS;
+        let iface = self.iface.as_deref().unwrap_or("");
+        let refine_form = iface_part(iface, "boundary").is_some();
+        let has = |name: &str| iface_part(iface, name).is_some();
+        let parsed = |name: &str| iface_part(iface, name).and_then(|v| v.parse::<u32>().ok());
+        match self.kind {
+            Some(RowKind::Refine) => {
+                if !refine_form || !has("ext") || !has("done") || !has("mem") {
+                    return bad(
+                        "a refine row carries the refine iface with its ext, done and mem parts",
+                    );
+                }
+                if parsed("K").is_none() || parsed("K") != self.k {
+                    return bad("the K of a refine row's iface is the row's k");
+                }
+                let mem = parsed("mem").unwrap_or(0);
+                if !refine_label || (label == crate::labels::LABEL_REFINE_OBS) != (mem >= 1) {
+                    return bad(
+                        "a refine row carries a refine label, and the memory-observed label exactly when it observed a memory port",
+                    );
+                }
+            }
+            Some(RowKind::ResetSecondForm) => {
+                if !refine_form || has("ext") || has("done") || has("mem") || has("obs") {
+                    return bad("a second-form reset row carries the refine iface without its ext, done, obs and mem parts");
+                }
+                if parsed("K") != Some(1) {
+                    return bad("the K of a second-form reset row's iface is 1");
+                }
+                if refine_label {
+                    return bad("the refine labels belong to a refine row");
+                }
+            }
+            _ => {
+                if refine_form || refine_label {
+                    return bad("the refine iface and the refine labels belong to refine and second-form rows");
+                }
+            }
         }
         Ok(())
     }
@@ -883,18 +1178,32 @@ fn pre_check(jobs: &[Job<'_>], k: usize) -> Result<Option<(usize, usize)>, Failu
                 "a claim that cites an invariant must also cite its reset claim, and the reverse",
             )),
         };
-    if c.kind != Kind::Step {
+    if !matches!(c.kind, Kind::Step | Kind::Refine) {
         return Err(hw10(
-            "only a step-equiv claim is stated under an invariant (a comb-equiv claim has no state)",
+            "only a step-equiv or refine claim is stated under an invariant (a comb-equiv claim has no state)",
         ));
     }
-    if c.rst.is_none() {
+    if c.kind == Kind::Step && c.rst.is_none() {
         return Err(hw10(
             "a claim stated under an invariant must state its Rst predicate (with_rst) so that the citation can be checked structurally against the cited rows",
         ));
     }
     let a = target(jobs, inv, Kind::Invariant, "invariant")?;
-    let b = target(jobs, reset, Kind::Reset, "reset")?;
+    let want = if c.kind == Kind::Refine {
+        Kind::ResetSecondForm
+    } else {
+        Kind::Reset
+    };
+    let b = target(
+        jobs,
+        reset,
+        want,
+        if c.kind == Kind::Refine {
+            "second-form reset"
+        } else {
+            "reset"
+        },
+    )?;
     Ok(Some((a, b)))
 }
 
@@ -911,9 +1220,21 @@ fn structural(
     }
     for r in citing {
         let r_iface = r.iface.as_deref().unwrap_or("");
+        // A second-form reset row is about the whole refinement interface (VER18 8.8), not
+        // only the reset predicate: every part it shares with the refine row must be equal.
+        let second_form = reset_rows
+            .iter()
+            .all(|c| c.kind == Some(RowKind::ResetSecondForm));
+        let reset_parts: &[&str] = if second_form {
+            &[
+                "boundary", "bonly", "inv", "abs", "rst", "env", "init", "mach",
+            ]
+        } else {
+            &["rst", "env"]
+        };
         for (cited, parts) in [
             (inv_rows, &["inv", "rst", "env"][..]),
-            (reset_rows, &["rst", "env"][..]),
+            (reset_rows, reset_parts),
         ] {
             for c in cited {
                 if c.module_sha != r.module_sha {
@@ -970,7 +1291,7 @@ pub(crate) fn planned_row_ids(claim: &Claim<'_>) -> Vec<String> {
             format!("{}/miter", claim.id),
             format!("{}/exhaustive", claim.id),
         ],
-        Kind::Reset | Kind::ResetSecondForm | Kind::Bmc => vec![claim.id.clone()],
+        Kind::Reset | Kind::ResetSecondForm | Kind::Bmc | Kind::Refine => vec![claim.id.clone()],
         Kind::Invariant => (0..claim.conj_names.len())
             .flat_map(|j| crate::induct::invariant_row_ids(claim, j))
             .collect(),
@@ -1339,9 +1660,18 @@ fn audit_row(rows: &[&Row], index: &Index<'_>, k: usize) -> Result<(), &'static 
                 }
                 inv_rows.push(cited);
             }
-            Some(RowKind::Reset) => {
+            Some(kind @ (RowKind::Reset | RowKind::ResetSecondForm)) => {
                 if cited.id != *reset {
                     return Err("a cited reset row is not the row the reset field names");
+                }
+                // A refine row rests on the second form, a step row on the first.
+                let want = if row.kind == Some(RowKind::Refine) {
+                    RowKind::ResetSecondForm
+                } else {
+                    RowKind::Reset
+                };
+                if kind != want {
+                    return Err("a cited reset row is not of the form the citing row needs");
                 }
                 reset_rows.push(cited);
             }
@@ -1493,18 +1823,17 @@ fn first_difference(committed: &str, regenerated: &str) -> Option<(usize, String
     }
 }
 
-/// Regenerate everything in memory and compare with `committed` byte for byte (`HW09` on a
-/// difference). Any other failure of regeneration is returned as it is: a receipt cannot be
-/// "current" for a design that no longer passes its gates.
-pub fn check(
-    chip: &str,
-    limits: &Limits,
-    jobs: &[Job<'_>],
-    committed: &str,
-) -> Result<Generated, Failure> {
-    let generated = gen(chip, limits, jobs)?;
-    match first_difference(committed, &generated.text) {
-        None => Ok(generated),
+/// Compare a committed receipt with one already regenerated, byte for byte: `Ok` when they
+/// are equal, `HW09` naming the first differing line otherwise. The message echoes each side
+/// through `echo` (printable, clipped, forbidden words withheld), so a hostile committed file
+/// cannot shape it.
+///
+/// This is the comparison half of [`check`], public so a client can compare many candidate
+/// texts against **one** generation (a tamper test, for instance) without re-solving every
+/// obligation per candidate, and without keeping a second copy of the comparison.
+pub fn compare(committed: &str, regenerated: &str) -> Result<(), Failure> {
+    match first_difference(committed, regenerated) {
+        None => Ok(()),
         Some((line, old, new)) => Err(Failure::finding(
             Code::Hw09,
             format!(
@@ -1514,6 +1843,20 @@ pub fn check(
             ),
         )),
     }
+}
+
+/// Regenerate everything in memory and compare with `committed` byte for byte (`HW09` on a
+/// difference, [`compare`]). Any other failure of regeneration is returned as it is: a receipt
+/// cannot be "current" for a design that no longer passes its gates.
+pub fn check(
+    chip: &str,
+    limits: &Limits,
+    jobs: &[Job<'_>],
+    committed: &str,
+) -> Result<Generated, Failure> {
+    let generated = gen(chip, limits, jobs)?;
+    compare(committed, &generated.text)?;
+    Ok(generated)
 }
 
 #[cfg(test)]

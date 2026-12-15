@@ -103,10 +103,16 @@ import tempfile
 import tomllib
 import zlib
 from collections.abc import Iterable, Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any, BinaryIO
+
+# -I excludes script/CWD/PYTHONPATH imports. The application entry and this
+# resolved sibling directory must come from the same trusted-main snapshot;
+# never discover a helper in the tagged checkout or the caller's directory.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import ver35_candidate as pinned_input
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -194,10 +200,15 @@ CERT_RE = re.compile(r"^drat:sha256:[0-9a-f]{64}$")
 BOUNDED_RE = re.compile(r"^bounded\(([0-9]{1,9})\)$")
 
 # Release tags carry a version; this is the same pattern publish.yml uses.
-VERSION_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+([.-]?[0-9A-Za-z]+)*$")
+VERSION_RE = re.compile(
+    r"^[0-9]+\.[0-9]+\.[0-9]+(?:(?:[.-][0-9A-Za-z]+|[A-Za-z][0-9A-Za-z]*)(?:[.-][0-9A-Za-z]+)*)?$"
+)
 # Release tags: the publish.yml pattern.  Rust and TypeScript tags name the
 # package directory; Python and Ruby tags name the registry package.
-TAG_RE = re.compile(r"^(python|ruby|rust|typescript)/[A-Za-z0-9_-]+/v[0-9]+\.[0-9]+\.[0-9]+([.-]?[0-9A-Za-z]+)*$")
+TAG_RE = re.compile(
+    r"^(python|ruby|rust|typescript)/[A-Za-z0-9_-]+/v[0-9]+\.[0-9]+\.[0-9]+"
+    r"(?:(?:[.-][0-9A-Za-z]+|[A-Za-z][0-9A-Za-z]*)(?:[.-][0-9A-Za-z]+)*)?$"
+)
 # A git ref the gate may read history from: a fully qualified ref or HEAD.
 REF_RE = re.compile(r"^(HEAD|refs/(remotes|heads)/[A-Za-z0-9._/-]+)$")
 
@@ -923,37 +934,25 @@ class InspectedArtifact:
 
 @contextmanager
 def _artifact_file(path: Path) -> Iterator[BinaryIO]:
-    """No-follow every component; a linked parent is as unsafe as a leaf link.
+    """Borrow only a type-admitted pinned inode; never read-open a device.
 
-    This is a qualified POSIX host boundary, not a cross-platform filesystem
-    abstraction. No input is written, and unsupported safe opens fail closed.
+    The existing Linux/procfs application seam owns every descriptor and its
+    final stamp check. FileIO closes only its Python view; closefd=False keeps
+    the read descriptor alive until that owning context closes it exactly once.
+    Unsupported facilities/hosts refuse without a readable-path fallback.
     """
-    if (os.name != "posix" or not hasattr(os, "O_NOFOLLOW")
-            or not hasattr(os, "O_DIRECTORY") or os.open not in os.supports_dir_fd):
-        raise GateError("ARTIFACT", "safe no-follow opens are unavailable")
-    if ".." in path.parts:
-        raise GateError("ARTIFACT", "parent traversal in artifact input")
-    parts = Path(os.path.abspath(path)).parts[1:]
-    if not parts:
-        raise GateError("ARTIFACT", "artifact input must be a regular file")
-    directory = leaf = None
     try:
-        flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
-        directory = os.open("/", flags)
-        for part in parts[:-1]:
-            next_directory = os.open(part, flags, dir_fd=directory)
-            os.close(directory)
-            directory = next_directory
-        leaf = os.open(parts[-1], os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW,
-                       dir_fd=directory)
-        with os.fdopen(leaf, "rb", buffering=0) as handle:
-            leaf = None  # fdopen owns it, including on parser failure.
-            yield handle
-    finally:
-        if leaf is not None:
-            os.close(leaf)
-        if directory is not None:
-            os.close(directory)
+        lease = ExitStack()
+        try:
+            descriptor = lease.enter_context(pinned_input._open_regular(path))
+            with os.fdopen(descriptor, "rb", buffering=0, closefd=False) as handle:
+                yield handle
+        finally:
+            # Cleanup receives no consumer exception: gzip/tar errors must
+            # reach inspect_artifact's own mapping. Final pin checks still run.
+            lease.close()
+    except pinned_input.CandidateError:
+        raise GateError("ARTIFACT", "pinned regular artifact input admission refused") from None
 
 
 class _ArtifactBudget:

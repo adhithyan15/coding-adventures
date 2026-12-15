@@ -416,16 +416,37 @@ fn render_adjudication(kb: &KnowledgeBase, diff: &Differential) -> String {
             fmt_num(r.posterior),
             fmt_num(r.posterior_logit)
         ));
+        // Exhaustive over the warning kinds: a new variant must be handled
+        // here or the crate fails to compile (the same discipline the proof
+        // renders enforce). The no-prior / no-contributions pair is exactly
+        // what explains a vacuous determinate 0.5 (#14984).
         for warning in &r.result.warnings {
-            if let LrAggregateWarning::PredicatePrecisionLoss { slot, .. } = warning {
-                out.push(format!(
-                    "    warning: predicate for {slot} was not evaluated because its numeric value lost precision"
-                ));
-            }
-            if let LrAggregateWarning::PredicateEvaluationError { slot, detail, .. } = warning {
-                out.push(format!(
-                    "    warning: predicate for {slot} could not be evaluated: {detail}"
-                ));
+            match warning {
+                LrAggregateWarning::NoPriorDeclared { conclusion } => {
+                    out.push(format!(
+                        "    warning: no prior declared for {conclusion} (posterior defaults to 0.5)"
+                    ));
+                }
+                LrAggregateWarning::NoContributionsActive { conclusion } => {
+                    out.push(format!(
+                        "    warning: no contributions active for {conclusion} (posterior equals the prior)"
+                    ));
+                }
+                LrAggregateWarning::DegenerateContribution { clause_id } => {
+                    out.push(format!(
+                        "    warning: degenerate contribution {clause_id:?} fired with no effect (LR == 1.0)"
+                    ));
+                }
+                LrAggregateWarning::PredicatePrecisionLoss { slot, .. } => {
+                    out.push(format!(
+                        "    warning: predicate for {slot} was not evaluated because its numeric value lost precision"
+                    ));
+                }
+                LrAggregateWarning::PredicateEvaluationError { slot, detail, .. } => {
+                    out.push(format!(
+                        "    warning: predicate for {slot} could not be evaluated: {detail}"
+                    ));
+                }
             }
         }
     }
@@ -942,18 +963,46 @@ fn fmt_leaf_prov(p: &Provenance) -> String {
     }
 }
 
+/// Flatten a pin's verbatim text for the line-oriented `--explain` sink.
+///
+/// A raw newline here would forge output lines (the attack `esc`'s docs
+/// call out), so C0 controls fold to spaces, keeping tab. Benign text
+/// renders byte-identical.
+fn prose_flat(text: &str) -> String {
+    text.chars()
+        .map(|c| {
+            if c == '\t' || (c as u32) >= 0x20 {
+                c
+            } else {
+                ' '
+            }
+        })
+        .collect()
+}
+
 /// `source "S" locator "L" trust T` — the citation fields, with `locator`
-/// omitted when the clause has none.
+/// omitted when the clause has none. A pinned verbatim span appends as
+/// `quote "TEXT" @OFFSET` (#14979), line-breaks folded flat so a hostile
+/// pin cannot forge prose lines; clauses without one render exactly as
+/// before. The snapshot hash stays in the JSON trail — 64 hex digits per
+/// prose line would bury the reading, and the text plus offset already
+/// identifies the span for a person.
 fn fmt_prov(p: &Provenance) -> String {
     let loc = match &p.locator {
         Some(l) => format!(" locator \"{}\"", l),
         None => String::new(),
     };
+    let quote = match (p.quote.text(), p.quote.byte_offset()) {
+        (Some(text), Some(at)) => format!(" quote \"{}\" @{at}", prose_flat(text)),
+        (Some(text), None) => format!(" quote \"{}\"", prose_flat(text)),
+        (None, _) => String::new(),
+    };
     format!(
-        "source \"{}\"{} trust {}",
+        "source \"{}\"{} trust {}{}",
         p.source,
         loc,
-        fmt_trust(&p.trust_tier)
+        fmt_trust(&p.trust_tier),
+        quote
     )
 }
 

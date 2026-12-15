@@ -43,6 +43,16 @@ function simpleScene(): PaintScene {
 // ============================================================================
 
 describe("renderToSvgString()", () => {
+  it("includes escaped native title and description for standalone SVG accessibility", () => {
+    const svg = renderToSvgString(simpleScene(), {
+      title: "Route <add> & remove",
+      description: "First < second & last.",
+    });
+    expect(svg).toContain("<title>Route &lt;add&gt; &amp; remove</title>");
+    expect(svg).toContain("<desc>First &lt; second &amp; last.</desc>");
+    expect(svg).not.toContain('aria-labelledby=');
+  });
+
   it("returns a string starting with <svg", () => {
     const svg = renderToSvgString(simpleScene());
     expect(/^<svg/.test(svg)).toBe(true);

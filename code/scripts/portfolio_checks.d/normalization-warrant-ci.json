@@ -1,0 +1,14 @@
+{
+  "description": "NN62: required normalization model CI wiring, consumed selectors and real command failure propagation.",
+  "commands": [
+    [
+      "-m",
+      "unittest",
+      "discover",
+      "-s",
+      "code/scripts/tests",
+      "-p",
+      "test_normalization_warrant_ci_gate.py"
+    ]
+  ]
+}

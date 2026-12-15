@@ -96,7 +96,9 @@
   "usedBy": [
     "trestle",
     "engram",
-    "venture"
+    "venture",
+    "journal",
+    "spice"
   ],
-  "posts": ["2026-12-09-why-were-replacing-electron"]
+  "posts": ["2026-12-09-why-were-replacing-electron", "2026-12-14-one-ui-language-nine-hosts"]
 }

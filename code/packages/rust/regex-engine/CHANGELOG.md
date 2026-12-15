@@ -2,15 +2,51 @@
 
 ## 0.6.0 — Unreleased
 
-### Checked SafeX compilation boundary
+### Bounded checked VM model tests
+
+- Added finite model comparisons for three checked-compiler-produced VM graphs over 15 short ASCII inputs in `FullMatch` and `Search`, including exact and one-under work-budget checks. This regression evidence does not establish compiler correctness or source-language semantics.
+
+### Structured SafeX compile diagnostics
+
+- Checked compilation now returns stable diagnostic IDs and optional UTF-8 byte
+  spans for invalid syntax, unsupported constructs, and resource-limit refusals.
+  Global configured-ceiling refusals may have no source span. Legacy parser
+  compatibility behavior is unchanged.
+
+### Checked SafeX compile and boolean runtime
 
 - Added an additive `checked` API with private `CheckedPattern` construction,
-  an explicit case-sensitive grammar, independent compile limits, and typed invalid,
-  unsupported, and resource-limit errors. The checked profile rejects unknown
-  escapes rather than silently treating them as literals.
-- The checked value does not expose matching or other runtime operations yet;
-  those remain outside this compile-only slice until their independent budgets
-  are implemented.
+  an explicit case-sensitive v0 grammar, independent compile limits, and typed
+  invalid, unsupported, and resource-limit errors. The checked profile rejects
+  unknown escapes rather than silently treating them as literals.
+- Validate the checked compiler's emitted VM program before constructing a
+  `CheckedPattern`; malformed compiler output returns the distinct static
+  `SFX-INT-001` diagnostic. The bounded scan's instruction and explicit-range
+  inspection cost is precharged to the existing compile-step budget; legacy
+  compilation is unchanged.
+- Added bounded `FullMatch` and single-pass `Search` boolean operations with
+  independent UTF-8 input admission, scalar decode steps, VM work steps, live
+  thread, and VM workspace limits. The borrowed `&str` path does not allocate a
+  decoded copy. `Ok(false)` is reserved for a completed no-match; limit errors
+  remain typed errors with no legacy-engine fallback.
+- Captures, extents, iteration, and replacement remain outside the checked v0
+  runtime until their own resource accounting is implemented.
+
+### Unicode scalar qualification
+
+- Add an ignored, fixed-domain Unicode scalar qualification for four source families and UTF-8 marker offsets; its finite scope and exclusions are specified in SAFEX14.
+
+### SafeX evidence development
+
+- Added a test-only bounded AST/input enumerator and independent denotational
+  evaluator, then compared every declared AST/input/mode row against the
+  checked compile and boolean APIs. This establishes bounded-domain agreement
+  only; selected classes, full grammar, all inputs, and assurance-report claims
+  remain outside this evidence.
+- Added an independent source grammar recognizer and a codepoint-addressed
+  40-token fixture for bounded `T^0` through `T^3` source checks. It exposes
+  parser acceptance gaps on the current baseline and is not a passing
+  conformance claim yet.
 
 Adds **`replace_all`** and the match **iterators** — the last engine capability
 before engram-core can point its media-tag `replace_all` at this engine and drop

@@ -4,6 +4,10 @@
 
 ### Changed
 
+- `renderToSvgString(scene, accessibility?)` and `assembleSvg(scene, ctx,
+  accessibility?)` can emit XML-escaped native `<title>` and `<desc>` elements
+  for standalone SVG accessibility. Empty or omitted metadata emits neither.
+
 - Emit `viewBox="0 0 W H"` and explicit `preserveAspectRatio="xMidYMid meet"`
   alongside intrinsic scene dimensions, allowing consumer CSS to scale the
   complete scene without cropping coordinates. Both assembly entry points share

@@ -10,6 +10,7 @@ bail-out branch executed on any machine.
 from __future__ import annotations
 
 import contextlib
+import errno
 import io
 import os
 import pathlib
@@ -1057,6 +1058,287 @@ class WorkflowIntegration(unittest.TestCase):
         full_end = workflow.find("\n      - name:", full_start + 1)
         full_step = workflow[full_start : full_end if full_end >= 0 else None]
         self.assertIn("-prune-leaf-targets", full_step)
+
+
+class CaptureReadAccountingTests(unittest.TestCase):
+    """Pure parent-side accounting controls; no real reader is qualified."""
+
+    def accounting(self, stdout=8, stderr=8, total=12):
+        return negctl._CaptureReadAccounting(stdout, stderr, total)
+
+    def assert_rejected_without_change(self, accounting, **event):
+        before = accounting.snapshot()
+        with self.assertRaises((TypeError, ValueError)):
+            accounting.record_read(**event)
+        self.assertEqual(accounting.snapshot(), before)
+
+    def test_invalid_limits_are_rejected_before_any_accounting_value_exists(self):
+        class IntSubclass(int):
+            pass
+
+        invalid = (
+            ((True, 2, 2), TypeError),
+            ((IntSubclass(2), 2, 2), TypeError),
+            ((2, 2, False), TypeError),
+            ((0, 2, 2), ValueError),
+            ((2, -1, 1), ValueError),
+            ((2, 2, 5), ValueError),
+            ((64 * 1024 * 1024 + 1, 2, 2), ValueError),
+        )
+        for arguments, error_type in invalid:
+            with self.subTest(arguments=arguments), self.assertRaises(error_type):
+                negctl._CaptureReadAccounting(*arguments)
+
+    def test_binary_prefixes_literal_hashes_exact_caps_and_eof(self):
+        accounting = self.accounting(3, 3, 6)
+        self.assertEqual(accounting.record_read("stdout", 3, data=b"\x00\xffA"), "data")
+        self.assertEqual(accounting.record_read("stderr", 3, data=b"\x80\x00z"), "data")
+        before_eof = accounting.snapshot()
+        self.assertEqual(before_eof.stdout.captured_prefix, b"\x00\xffA")
+        self.assertEqual(
+            before_eof.stdout.prefix_sha256,
+            "a90a10503fbfc95789ff38a1bb5039cb71869ab9c0eb1cb51c4a9099f2933c6b",
+        )
+        self.assertEqual(before_eof.stderr.captured_prefix, b"\x80\x00z")
+        self.assertEqual(
+            before_eof.stderr.prefix_sha256,
+            "5f238765157993ba02732e16fb83de0de5343e7ce63c82a9fb5a04c4917c6529",
+        )
+        self.assertEqual(before_eof.observed_total_bytes, 6)
+        self.assertEqual(before_eof.captured_total_bytes, 6)
+        self.assertEqual(accounting.max_request_size("stdout"), 1)
+        self.assertEqual(accounting.record_read("stdout", 1, data=b""), "eof")
+        self.assertTrue(accounting.snapshot().stdout.eof)
+        self.assertFalse(before_eof.stdout.eof)
+        self.assertEqual(before_eof.stdout.captured_prefix, b"\x00\xffA")
+
+    def test_stdout_and_stderr_stream_caps_keep_exact_prefix(self):
+        for stream in ("stdout", "stderr"):
+            with self.subTest(stream=stream):
+                accounting = self.accounting(2, 2, 4)
+                self.assertEqual(accounting.record_read(stream, 3, data=b"abc"), "data")
+                snapshot = accounting.snapshot()
+                selected = getattr(snapshot, stream)
+                self.assertEqual(selected.observed_bytes, 3)
+                self.assertEqual(selected.captured_prefix, b"ab")
+                self.assertEqual(
+                    selected.prefix_sha256,
+                    "fb8e20fc2e4c3f248c60c39bd652f3c1347298bb977b8b4d5903b85055620603",
+                )
+                self.assertTrue(selected.limit_breached)
+                self.assertFalse(snapshot.aggregate_limit_breached)
+                self.assertEqual(snapshot.primary_failure, f"{stream}_limit")
+
+    def test_aggregate_overflow_counts_discarded_bytes_and_keeps_both_facts(self):
+        accounting = self.accounting(2, 4, 4)
+        accounting.record_read("stdout", 3, data=b"abc")
+        accounting.record_read("stderr", 2, data=b"xy")
+        snapshot = accounting.snapshot()
+        self.assertEqual(snapshot.stdout.observed_bytes, 3)
+        self.assertEqual(snapshot.stdout.captured_prefix, b"ab")
+        self.assertEqual(snapshot.stderr.observed_bytes, 2)
+        self.assertEqual(snapshot.stderr.captured_prefix, b"xy")
+        self.assertEqual(snapshot.observed_total_bytes, 5)
+        self.assertEqual(snapshot.captured_total_bytes, 4)
+        self.assertTrue(snapshot.stdout.limit_breached)
+        self.assertTrue(snapshot.aggregate_limit_breached)
+        self.assertEqual(snapshot.primary_failure, "stdout_limit")
+        self.assertEqual(snapshot.secondary_failures, frozenset({"aggregate_limit"}))
+
+    def test_aggregate_only_overflow_and_first_failure_order_are_sticky(self):
+        aggregate_only = self.accounting(4, 4, 3)
+        aggregate_only.record_read("stdout", 3, data=b"ab")
+        self.assertEqual(aggregate_only.max_request_size("stderr"), 2)
+        aggregate_only.record_read("stderr", 1, data=b"c")
+        snapshot = aggregate_only.snapshot()
+        self.assertEqual(snapshot.captured_total_bytes, 3)
+        self.assertEqual(snapshot.observed_total_bytes, 3)
+        self.assertFalse(snapshot.stdout.limit_breached)
+        self.assertFalse(snapshot.stderr.limit_breached)
+        self.assertFalse(snapshot.aggregate_limit_breached)
+        # Reaching the cap is legal; the next one-byte observation crosses it.
+        aggregate_only.record_read("stderr", 1, data=b"d")
+        snapshot = aggregate_only.snapshot()
+        self.assertEqual(snapshot.observed_total_bytes, 4)
+        self.assertEqual(snapshot.captured_total_bytes, 3)
+        self.assertTrue(snapshot.aggregate_limit_breached)
+        self.assertEqual(snapshot.primary_failure, "aggregate_limit")
+
+        # Reverse the event order: aggregate failure is primary before stdout
+        # later crosses its own cap, even though that final read crosses both.
+        reverse = self.accounting(2, 4, 4)
+        reverse.record_read("stdout", 3, data=b"ab")
+        reverse.record_read("stderr", 2, data=b"xy")
+        reverse.record_read("stderr", 1, data=b"z")
+        reverse.record_read("stdout", 1, data=b"c")
+        snapshot = reverse.snapshot()
+        self.assertEqual(snapshot.primary_failure, "aggregate_limit")
+        self.assertEqual(
+            snapshot.secondary_failures,
+            frozenset({"stdout_limit"}),
+        )
+        self.assertEqual(snapshot.observed_total_bytes, 6)
+        self.assertEqual(snapshot.captured_total_bytes, 4)
+
+    def test_same_event_tie_and_unequal_remaining_budget(self):
+        tied = self.accounting(2, 2, 2)
+        self.assertEqual(tied.max_request_size("stdout"), 3)
+        tied.record_read("stdout", 3, data=b"abc")
+        snapshot = tied.snapshot()
+        self.assertTrue(snapshot.stdout.limit_breached)
+        self.assertTrue(snapshot.aggregate_limit_breached)
+        self.assertEqual(snapshot.primary_failure, "stdout_limit")
+        self.assertEqual(snapshot.secondary_failures, frozenset({"aggregate_limit"}))
+
+        unequal = self.accounting(4, 4, 3)
+        self.assertEqual(unequal.max_request_size("stdout"), 4)
+        # A valid smaller request is accepted. The aggregate budget has the
+        # smaller remaining allowance, and a later one-byte read crosses only it.
+        unequal.record_read("stdout", 2, data=b"ab")
+        self.assertEqual(unequal.max_request_size("stdout"), 2)
+        unequal.record_read("stdout", 1, data=b"c")
+        self.assertEqual(unequal.max_request_size("stdout"), 1)
+        unequal.record_read("stdout", 1, data=b"d")
+        snapshot = unequal.snapshot()
+        self.assertEqual(snapshot.primary_failure, "aggregate_limit")
+        self.assertFalse(snapshot.stdout.limit_breached)
+        self.assertTrue(snapshot.aggregate_limit_breached)
+
+    def test_invalid_read_events_do_not_mutate_any_snapshot_field(self):
+        accounting = self.accounting(2, 2, 3)
+
+        class StrSubclass(str):
+            pass
+
+        class BytesSubclass(bytes):
+            def __len__(self):
+                return 1
+
+        invalid = (
+            {"stream": "stdin", "requested_size": 1, "data": b"x"},
+            {"stream": StrSubclass("stdout"), "requested_size": 1, "data": b"x"},
+            {"stream": None, "requested_size": 1, "data": b"x"},
+            {"stream": "stdout", "requested_size": True, "data": b"x"},
+            {"stream": "stdout", "requested_size": 0, "data": b""},
+            {"stream": "stdout", "requested_size": -1, "data": b"x"},
+            {"stream": "stdout", "requested_size": 4, "data": b"x"},
+            {"stream": "stdout", "requested_size": 1},
+            {"stream": "stdout", "requested_size": 1, "data": None},
+            {"stream": "stdout", "requested_size": 1, "data": 1},
+            {"stream": "stdout", "requested_size": 1, "data": bytearray(b"x")},
+            {"stream": "stdout", "requested_size": 1, "data": memoryview(b"x")},
+            {"stream": "stdout", "requested_size": 1, "data": BytesSubclass(b"xy")},
+            {"stream": "stdout", "requested_size": 1, "data": b"xy"},
+            {"stream": "stdout", "requested_size": 1, "error_number": None},
+            {"stream": "stdout", "requested_size": 1, "error_number": True},
+            {"stream": "stdout", "requested_size": 1, "error_number": 0},
+            {"stream": "stdout", "requested_size": 1, "error_number": -5},
+            {
+                "stream": "stdout",
+                "requested_size": 1,
+                "data": b"x",
+                "error_number": 5,
+            },
+        )
+        class IntSubclass(int):
+            pass
+
+        invalid = invalid + (
+            {"stream": "stdout", "requested_size": IntSubclass(1), "data": b"x"},
+            {"stream": "stdout", "requested_size": 1, "error_number": IntSubclass(5)},
+        )
+        for event in invalid:
+            with self.subTest(event=event):
+                self.assert_rejected_without_change(accounting, **event)
+
+    def test_exact_64k_read_cap_and_oversized_request_refusal(self):
+        exact = self.accounting(65536, 65536, 65536)
+        self.assertEqual(exact.max_request_size("stdout"), 65536)
+        self.assertEqual(exact.record_read("stdout", 65536, data=b"x" * 65536), "data")
+        snapshot = exact.snapshot()
+        self.assertEqual(snapshot.stdout.observed_bytes, 65536)
+        self.assertEqual(snapshot.stdout.captured_prefix, b"x" * 65536)
+        self.assertEqual(
+            snapshot.stdout.prefix_sha256,
+            "1f8745f0d2d1387ec1af2211a3cf417b2e9e885e853472649c1d979d0e9370e3",
+        )
+        too_large = self.accounting(65536, 65536, 65536)
+        self.assert_rejected_without_change(
+            too_large, stream="stdout", requested_size=65537, data=b"x"
+        )
+
+    def test_retry_errno_is_noop_and_eio_is_terminal_not_eof(self):
+        accounting = self.accounting(3, 3, 6)
+        accounting.record_read("stdout", 2, data=b"\x00\xff")
+        before_retry = accounting.snapshot()
+        for error_number in (errno.EINTR, errno.EAGAIN, errno.EWOULDBLOCK):
+            with self.subTest(error_number=error_number):
+                self.assertEqual(
+                    accounting.record_read("stdout", 2, error_number=error_number),
+                    "retry",
+                )
+                self.assertEqual(accounting.snapshot(), before_retry)
+        self.assertEqual(accounting.record_read("stdout", 2, error_number=errno.EIO), "error")
+        after_error = accounting.snapshot()
+        self.assertEqual(after_error.stdout.captured_prefix, b"\x00\xff")
+        self.assertEqual(after_error.stdout.error_number, errno.EIO)
+        self.assertFalse(after_error.stdout.eof)
+        self.assertEqual(after_error.primary_failure, "stdout_read_error")
+        self.assert_rejected_without_change(
+            accounting, stream="stdout", requested_size=1, data=b"x"
+        )
+        accounting.record_read("stderr", 1, data=b"")
+        after_sibling_eof = accounting.snapshot()
+        self.assertTrue(after_sibling_eof.stderr.eof)
+        self.assertEqual(after_sibling_eof.primary_failure, "stdout_read_error")
+
+    def test_earlier_prefix_snapshot_is_stable_after_more_data(self):
+        accounting = self.accounting(4, 4, 8)
+        accounting.record_read("stdout", 2, data=b"a")
+        earlier = accounting.snapshot()
+        self.assertEqual(earlier.stdout.captured_prefix, b"a")
+        self.assertEqual(
+            earlier.stdout.prefix_sha256,
+            "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb",
+        )
+        accounting.record_read("stdout", 2, data=b"bc")
+        current = accounting.snapshot()
+        self.assertEqual(earlier.stdout.captured_prefix, b"a")
+        self.assertEqual(
+            earlier.stdout.prefix_sha256,
+            "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb",
+        )
+        self.assertEqual(current.stdout.captured_prefix, b"abc")
+        self.assertEqual(
+            current.stdout.prefix_sha256,
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+        )
+
+    def test_terminal_duplicates_and_sibling_terminal_events_preserve_first_failure(self):
+        accounting = self.accounting(4, 4, 6)
+        accounting.record_read("stdout", 1, error_number=errno.EIO)
+        before = accounting.snapshot()
+        self.assert_rejected_without_change(
+            accounting, stream="stdout", requested_size=1, data=b""
+        )
+        self.assertEqual(accounting.snapshot(), before)
+        self.assert_rejected_without_change(
+            accounting, stream="stdout", requested_size=1, error_number=errno.EAGAIN
+        )
+        accounting.record_read("stderr", 1, data=b"")
+        after_eof = accounting.snapshot()
+        self.assertTrue(after_eof.stderr.eof)
+        self.assert_rejected_without_change(
+            accounting, stream="stderr", requested_size=1, data=b""
+        )
+        self.assertEqual(after_eof.primary_failure, "stdout_read_error")
+
+        sibling_error = self.accounting(4, 4, 6)
+        sibling_error.record_read("stdout", 1, error_number=errno.EIO)
+        sibling_error.record_read("stderr", 1, error_number=errno.EBADF)
+        snapshot = sibling_error.snapshot()
+        self.assertEqual(snapshot.primary_failure, "stdout_read_error")
+        self.assertEqual(snapshot.secondary_failures, frozenset({"stderr_read_error"}))
 
 
 if __name__ == "__main__":

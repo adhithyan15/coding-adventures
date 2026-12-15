@@ -287,6 +287,7 @@ pub fn derive_checked_state_roles(
     context: EvidenceSourceContext<'_, '_, '_>,
     expected_spec_sha256: &str,
 ) -> Result<CheckedStateRolePlan, CodegenError> {
+    crate::parser::refuse_in_lane(file, crate::parser::Lane::RustEvidence)?;
     if !bindings.state_roles.is_empty() && file.version != Version::V1 {
         return Err(refused("D005b2 roles are v1-only", file.span));
     }
@@ -479,18 +480,19 @@ pub fn derive_checked_state_roles(
                 });
                 if let Some(example_name) = &role_binding.init_example {
                     let example = examples.get(example_name.as_str()).ok_or_else(|| {
-                        refused(format!("selected init example `{example_name}` is missing"), op.span)
-                    })?;
-                    let selected_argument = exact_init_example(
-                        &example.body,
-                        &role_binding.invariant,
-                        source_op.name,
-                    ).ok_or_else(|| {
                         refused(
+                            format!("selected init example `{example_name}` is missing"),
+                            op.span,
+                        )
+                    })?;
+                    let selected_argument =
+                        exact_init_example(&example.body, &role_binding.invariant, source_op.name)
+                            .ok_or_else(|| {
+                                refused(
                             "selected init example does not have the exact D005b2 expression shape",
                             span(&example.body),
                         )
-                    })?;
+                            })?;
                     let argument = match (op.params.len(), selected_argument) {
                         (0, InitExampleArgument::NoArgument) => InitArgumentIdentity::NoArgument,
                         (1, InitExampleArgument::Ground(config)) => {

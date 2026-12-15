@@ -80,7 +80,9 @@ use crate::miter::{
     cone_digest, ensure_same_domain, extends, nodes_are_ordered, predicate_edge, set_digest,
     Encoded,
 };
-use crate::mutate::{apply, catalogue_in, cone_of_flops, reset_network_candidates, Mutation};
+use crate::mutate::{
+    apply, catalogue_in, catalogue_in_reserving, cone_of_flops, reset_network_candidates, Mutation,
+};
 use crate::prove::{check_checker_size, RowEvidence, Uncommitted};
 use crate::receipt::{Collapsed, ControlKind, Method, Row, RowKind, RowVerdict};
 use crate::solve::{
@@ -192,6 +194,17 @@ fn through(map: &[Edge], e: Edge) -> Edge {
 /// and `s_new` for its state: returns the next-state edges `d` of that copy. Node order is a
 /// topological order (an AND reads only lower nodes), so one pass maps the whole graph.
 fn instantiate(aig: &mut Aig, cut: &CutAig, i_new: &[Edge], s_new: &[Edge]) -> Vec<Edge> {
+    instantiate_both(aig, cut, i_new, s_new).1
+}
+
+/// [`instantiate`], also returning the output edges `o` of the copy (all ports, file order,
+/// LSB first): a `refine` claim observes the outputs of every clock (VER18 5.6 (d)).
+pub(crate) fn instantiate_both(
+    aig: &mut Aig,
+    cut: &CutAig,
+    i_new: &[Edge],
+    s_new: &[Edge],
+) -> (Vec<Edge>, Vec<Edge>) {
     let n_i = cut.i.len();
     let mut map: Vec<Edge> = Vec::with_capacity(cut.aig.num_nodes());
     for n in 0..cut.aig.num_nodes() {
@@ -206,12 +219,18 @@ fn instantiate(aig: &mut Aig, cut: &CutAig, i_new: &[Edge], s_new: &[Edge]) -> V
         };
         map.push(e);
     }
-    cut.d.iter().map(|&e| through(&map, e)).collect()
+    let o = cut.o.iter().map(|&e| through(&map, e)).collect();
+    let d = cut.d.iter().map(|&e| through(&map, e)).collect();
+    (o, d)
 }
 
 /// The `SpecIo` a predicate reads: the cut's port shapes over the given input edges (the
 /// clock bit reads constant 0) and the given state edges.
-fn io_over(cut: &CutAig, ins: &[Edge], state: &[Edge]) -> Result<SpecIo<BitVec>, Failure> {
+pub(crate) fn io_over(
+    cut: &CutAig,
+    ins: &[Edge],
+    state: &[Edge],
+) -> Result<SpecIo<BitVec>, Failure> {
     let map = port_map(cut)?;
     let inputs = map
         .iter()
@@ -231,7 +250,7 @@ fn io_over(cut: &CutAig, ins: &[Edge], state: &[Edge]) -> Result<SpecIo<BitVec>,
 }
 
 /// Which AIG nodes the cone of `root` contains. Iterative, one visit per node.
-fn cone_nodes(aig: &Aig, root: Edge) -> Vec<bool> {
+pub(crate) fn cone_nodes(aig: &Aig, root: Edge) -> Vec<bool> {
     let mut seen = vec![false; aig.num_nodes()];
     let mut stack = vec![root.node()];
     while let Some(n) = stack.pop() {
@@ -248,7 +267,7 @@ fn cone_nodes(aig: &Aig, root: Edge) -> Vec<bool> {
 }
 
 /// Whether every primary input in the cone of `root` has an index in `allowed`.
-fn cone_inputs_within(aig: &Aig, root: Edge, allowed: &std::ops::Range<usize>) -> bool {
+pub(crate) fn cone_inputs_within(aig: &Aig, root: Edge, allowed: &std::ops::Range<usize>) -> bool {
     let seen = cone_nodes(aig, root);
     (0..aig.num_nodes())
         .all(|n| !seen[n] || !matches!(aig.node(n), Node::Input(k) if !allowed.contains(&k)))
@@ -274,7 +293,7 @@ fn cone_inputs_within(aig: &Aig, root: Edge, allowed: &std::ops::Range<usize>) -
 /// Cost: the cone is walked once to make the template and once per instance; an operand is
 /// found by binary search in the cone list, so no table of the graph's size is allocated per
 /// instance (a bmc makes `clocks x conjuncts` instances).
-struct Template {
+pub(crate) struct Template {
     root: Edge,
     /// The cone's node indices, ascending.
     cone: Vec<usize>,
@@ -282,7 +301,7 @@ struct Template {
 
 impl Template {
     /// The template of the cone of `root` in `aig`.
-    fn of(aig: &Aig, root: Edge) -> Template {
+    pub(crate) fn of(aig: &Aig, root: Edge) -> Template {
         let seen = cone_nodes(aig, root);
         Template {
             root,
@@ -295,7 +314,7 @@ impl Template {
     /// error: the cone checks of [`Ob::build`] run before any substitution and refuse a
     /// predicate that reads a variable outside its domain. The graph is refused past
     /// `max_ands` **before** the instance is added.
-    fn over(
+    pub(crate) fn over(
         &self,
         aig: &mut Aig,
         max_ands: usize,
@@ -703,7 +722,7 @@ fn constraint_ref<'c, 'a>(c: &'c Option<Constraint<'a>>) -> Option<&'c Constrain
 
 /// A predicate in the concrete domain at one point. `zero_inputs` reads constant-0 inputs (the
 /// way `P` is evaluated on a next state).
-fn eval_pred(
+pub(crate) fn eval_pred(
     c: &Constraint<'_>,
     cut: &CutAig,
     i: &[bool],
@@ -724,17 +743,34 @@ fn run_clocks(
     s: &[bool],
     is: &[Vec<bool>],
 ) -> Result<Vec<Vec<bool>>, Failure> {
+    run_clocks_out(net, cut, s, is).map(|(states, _)| states)
+}
+
+/// The states after each clock and the outputs of each clock (see [`run_clocks_out`]).
+pub(crate) type ClockRun = (Vec<Vec<bool>>, Vec<Vec<bool>>);
+
+/// [`run_clocks`], also returning the output bits of every clock (all ports, file order, LSB
+/// first, as the netlist drives them **during** that clock, before the edge). The two
+/// engines must agree on the outputs as well as on the next states.
+pub(crate) fn run_clocks_out(
+    net: &FlatNetlist,
+    cut: &CutAig,
+    s: &[bool],
+    is: &[Vec<bool>],
+) -> Result<ClockRun, Failure> {
     let internal = |m: String| Failure::Internal(format!("two-engine replay: {m}"));
     let map = port_map(cut)?;
     let mut machine = Machine::new(net).map_err(|e| internal(format!("netlist refused: {e}")))?;
     machine.set_state(s).map_err(|e| internal(e.to_string()))?;
     let mut cur: Vec<bool> = s.to_vec();
-    let mut out = Vec::with_capacity(is.len());
+    let mut states = Vec::with_capacity(is.len());
+    let mut outputs = Vec::with_capacity(is.len());
     for (t, i) in is.iter().enumerate() {
         let step = cut
             .step64(&broadcast(i), &broadcast(&cur))
             .map_err(|e| internal(format!("step64: {e}")))?;
         let aig_next: Vec<bool> = step.d.iter().map(|w| w & 1 == 1).collect();
+        let aig_out: Vec<bool> = step.o.iter().map(|w| w & 1 == 1).collect();
         let u: Vec<bool> = map
             .iter()
             .flat_map(|row| {
@@ -742,17 +778,23 @@ fn run_clocks(
                     .map(|b| b.is_some_and(|k| i.get(k).copied().unwrap_or(false)))
             })
             .collect();
-        machine.step(&u).map_err(|e| internal(e.to_string()))?;
+        let machine_out = machine.step(&u).map_err(|e| internal(e.to_string()))?;
         let machine_next = machine.state().to_vec();
         if aig_next != machine_next {
             return Err(internal(format!(
                 "at clock {t} the AIG evaluator and the cycle model compute different next states"
             )));
         }
+        if aig_out != machine_out {
+            return Err(internal(format!(
+                "at clock {t} the AIG evaluator and the cycle model drive different outputs"
+            )));
+        }
         cur = aig_next;
-        out.push(cur.clone());
+        states.push(cur.clone());
+        outputs.push(aig_out);
     }
-    Ok(out)
+    Ok((states, outputs))
 }
 
 /// A concrete reading of a point.
@@ -1139,7 +1181,11 @@ fn candidate(
     let mutant = import(&mutant_net).map_err(|e| {
         hw(
             Code::Hw06,
-            format!("candidate {index} ({}) is not a valid netlist: {e}", m.id()),
+            format!(
+                "candidate {index} ({}) is not a valid netlist: {}",
+                m.id(),
+                echo(&e.to_string())
+            ),
         )
     })?;
     if mutant.i.len() != expect.i.len() || mutant.s.len() != expect.s.len() {
@@ -1217,13 +1263,26 @@ fn run_obligation(ctx: &Ctx<'_, '_>, obl: Obl, row_id: &str) -> Result<ObOut, Fa
         Obl::Reset | Obl::Bmc => vec![true; ctx.net.flops.len()],
     };
     let (cells, flops) = cone_of_flops(ctx.net, &chosen);
-    let mut candidates = catalogue_in(ctx.net, &cells, &flops, ctx.limits.max_candidates);
     // After the single edits, the whole reset network at once (the base obligation can be
-    // robust to any single wrong reset value).
-    if matches!(obl, Obl::Reset | Obl::Base(_) | Obl::Bmc) {
-        candidates.extend(reset_network_candidates(ctx.net, &flops));
-        candidates.truncate(ctx.limits.max_candidates);
-    }
+    // robust to any single wrong reset value). Its slot is **reserved**: the single edits get
+    // the cap minus it, so a cone with many cells cannot push it off the end of the list
+    // (it used to be appended and then truncated away; see `mutate.rs`, "Order").
+    // The reset-image obligations also reserve up to half the list for the flop edits
+    // (`mutate.rs`, "Reserved slots"); a step obligation keeps the plain order.
+    let from_reset = matches!(obl, Obl::Reset | Obl::Base(_) | Obl::Bmc);
+    let network = if from_reset {
+        reset_network_candidates(ctx.net, &flops)
+    } else {
+        Vec::new()
+    };
+    let single_budget = ctx.limits.max_candidates.saturating_sub(network.len());
+    let mut candidates = if from_reset {
+        catalogue_in_reserving(ctx.net, &cells, &flops, single_budget)
+    } else {
+        catalogue_in(ctx.net, &cells, &flops, single_budget)
+    };
+    candidates.extend(network);
+    candidates.truncate(ctx.limits.max_candidates);
     let (control_index, mutation, survivors) = pick_control(ctx, obl, &candidates)?;
 
     // Per-conjunct controls: each compared conjunct is really compared.
@@ -1448,21 +1507,22 @@ pub(crate) fn prove_transition(
     net: &FlatNetlist,
     limits: &Limits,
 ) -> Result<crate::prove::Report, Failure> {
-    if claim.kind == Kind::ResetSecondForm {
-        return Err(hw(
-            Code::Hw10,
-            "the second form of the reset claim (Boundary, Inv and Init_A, VER18 5.3) is a refine obligation and is not implemented; only the first form (reset reaches init) is",
-        ));
-    }
     let hnlf = hnl_flat::write(net).map_err(|e| {
         hw(
             Code::Hw01,
-            format!("the netlist is not a valid HNLF value: {e}"),
+            format!(
+                "the netlist is not a valid HNLF value: {}",
+                echo(&e.to_string())
+            ),
         )
     })?;
     let netlist_id = hnl_flat::identity(&hnlf);
-    let cut =
-        import(net).map_err(|e| hw(Code::Hw01, format!("the netlist cannot be imported: {e}")))?;
+    let cut = import(net).map_err(|e| {
+        hw(
+            Code::Hw01,
+            format!("the netlist cannot be imported: {}", echo(&e.to_string())),
+        )
+    })?;
     check_claim(claim, &cut, limits)?;
 
     // The obligations, the first one apart (a claim always has one: the evidence the report

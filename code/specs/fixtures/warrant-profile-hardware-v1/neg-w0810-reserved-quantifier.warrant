@@ -1,0 +1,5 @@
+-- expect: W0810
+-- span: extract
+warrant m v1 profile hardware
+  claim c:
+    forall extract: U8. extract == extract

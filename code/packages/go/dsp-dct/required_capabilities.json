@@ -1,0 +1,7 @@
+{
+  "$schema": "../../../specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "go/dsp-dct",
+  "capabilities": [],
+  "justification": "Pure Go computation over caller-supplied float32 slices and IEEE 754 little-endian byte buffers for 1-D and 2-D Discrete Cosine Transforms (Types I-IV) with embedded iterative radix-2 and Bluestein FFT helpers. No filesystem, network, process, environment, clock, randomness, reflection, unsafe, or native backend is used."
+}
