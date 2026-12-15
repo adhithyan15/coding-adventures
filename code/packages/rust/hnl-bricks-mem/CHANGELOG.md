@@ -1,5 +1,17 @@
 # Changelog: `hnl-bricks-mem`
 
+## 0.1.1
+
+- **Fix: the release envelope test could run another crate's binary.**  The example
+  `worst_case` is renamed `bricks_mem_worst_case`.  Every workspace package writes its
+  examples into the one shared `<target>/release/examples/` directory, and three other
+  crates (`gate-netlist-format`, `hnl-aig`, `hnl-flat`) also had an example called
+  `worst_case`.  `tests/hostile_release.rs` runs the example by path, so on a CI shard
+  that tested `hnl-aig` alongside this crate it ran `hnl-aig`'s binary.  That binary
+  printed nothing for this crate's shape names, and three tests failed with
+  "bad output".  The BUILD files, the README, the example's usage text (which still
+  said `-p hnl-builder`) and the test are updated.  No library code changed.
+
 ## 0.1.0
 
 Initial release: created by ING05 slice K2 (the crate split) by moving files out of
