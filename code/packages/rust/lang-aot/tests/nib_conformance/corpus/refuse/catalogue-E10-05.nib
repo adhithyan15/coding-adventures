@@ -1,1 +1,1 @@
-fn main() -> u8 { return lo(0xAB); }
+fn main() -> u8 { return nothere(0xAB); }

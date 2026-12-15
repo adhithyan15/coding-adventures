@@ -1,7 +1,7 @@
 ## Unreleased — nib-conformance: the Nib reference interpreter against all eight backends (#21487)
 
 Adds `tests/nib_conformance.rs` and `tests/nib_conformance/`, a differential
-harness that compares the reference interpreter `nib-semantics` (NIB00 0.2.3)
+harness that compares the reference interpreter `nib-semantics` (NIB00 0.3.0)
 with the compiler and each backend (native, LLVM, WASM, JVM, CLR, BEAM, VM, JIT)
 on full-width values.
 

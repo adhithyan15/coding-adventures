@@ -630,7 +630,7 @@ pub fn ledger_json(entries: &[Entry], prepared: &BTreeMap<String, Prepared>, cel
     json!({
         "schema": 1,
         "about": "Nib conformance ledger: every (program, column) cell, regenerated and compared by tests/nib_conformance.rs. Do not edit by hand; run `NIB_CONFORMANCE=gen cargo test -p lang-aot --test nib_conformance`.",
-        "oracle": "nib-semantics, NIB00 0.2.3",
+        "oracle": "nib-semantics, NIB00 0.3.0",
         "programs": Value::Object(programs),
     })
 }

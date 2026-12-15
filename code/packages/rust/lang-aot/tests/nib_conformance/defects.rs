@@ -82,15 +82,6 @@ const FOUND: &[Found] = &[
     // #21507: the frontend's nesting limit (200) is below the guaranteed minimum.
     Found { issue: 21507, program: "spec-guaranteed-minimums-are-accepted-04", backends: ANY, classes: &[CompileError], detail: Some("frontend") },
     Found { issue: 21507, program: "spec-guaranteed-minimums-are-accepted-07", backends: ANY, classes: &[CompileError], detail: Some("frontend") },
-    // #21512: JIT-compiled code does not wrap u8 results (narrow-wrap) once compiled `main` really runs.
-    Found { issue: 21512, program: "audit-const-plain-add-wrap-u8", backends: &["jit"], classes: &[WrongResult], detail: None },
-    Found { issue: 21512, program: "audit-const-wrap-u8", backends: &["jit"], classes: &[WrongResult], detail: None },
-    Found { issue: 21512, program: "audit-u8-0-minus-1-const", backends: &["jit"], classes: &[WrongResult], detail: None },
-    Found { issue: 21512, program: "spec-guaranteed-minimums-are-accepted-01", backends: &["jit"], classes: &[WrongResult], detail: None },
-    Found { issue: 21512, program: "spec-n1-worked-results-10", backends: &["jit"], classes: &[WrongResult], detail: None },
-    Found { issue: 21512, program: "spec-n2-worked-values-03", backends: &["jit"], classes: &[WrongResult], detail: None },
-    Found { issue: 21512, program: "spec-n2-worked-values-09", backends: &["jit"], classes: &[WrongResult], detail: None },
-    Found { issue: 21512, program: "spec-n4-worked-values-05", backends: &["jit"], classes: &[WrongResult], detail: None },
 ];
 
 /// The issues that explain a failing run cell, or `["NEW"]`.
@@ -156,6 +147,8 @@ pub fn attribute_refusal(row_id: &str, expected_id: &str, class: &Class, src: &s
             "E17" | "E18" | "E25" => "#21486",
             // Syntax rows the frontend accepts: break/continue, reserved names, bidi/zero-width comments.
             "E26" => "#21508",
+            // NIB00 0.3.0 N17 (14b): the production frontend does not refuse mixed precedence (S22).
+            "E28" => "#21520",
             _ => "NEW",
         }
     };

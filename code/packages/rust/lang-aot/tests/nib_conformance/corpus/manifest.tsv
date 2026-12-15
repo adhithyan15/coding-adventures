@@ -394,9 +394,12 @@ run/audit-main-u8-ret-hex.nib	run	entry			hostile audit probe main_u8_ret_hex
 run/audit-not-u4-literal.nib	run	bitwise			hostile audit probe not_u4_literal (repaired: main returns u4 under NIB00 0.2.3)
 run/audit-not-u8-param.nib	run	calls			hostile audit probe not_u8_param
 run/audit-params-same-name-as-callers-locals-swap.nib	run	scoping			hostile audit probe params_same_name_as_callers_locals_swap
-run/audit-prec-add-and.nib	run	parens-precedence			hostile audit probe prec_add_and
-run/audit-prec-nibble-extract-noparen.nib	run	parens-precedence	shift		hostile audit probe prec_nibble_extract_noparen
-run/audit-prec-shr-add.nib	run	parens-precedence	shift		hostile audit probe prec_shr_add
+run/audit-prec-add-and.nib	run	parens-precedence			hostile audit probe prec_add_and (NIB00 0.3.0: original form is E28, see audit-prec-add-and-mixed; parenthesised as a + (b & c): `&` is level 7, tighter than `+` (level 5), the grouping the original row computed)
+refuse/audit-prec-add-and-mixed.nib	refuse	refusal		nib.E28-mixed-precedence	hostile audit probe prec_add_and (NIB00 0.3.0 N17 14b: unparenthesised original, mixes precedence levels)
+run/audit-prec-nibble-extract-noparen.nib	run	parens-precedence	shift		hostile audit probe prec_nibble_extract_noparen (NIB00 0.3.0: original form is E28, see audit-prec-nibble-extract-noparen-mixed; parenthesised as (a & b) >> c: `&` (level 7) binds tighter than `>>` (level 6); `hi` renamed hi_nib because hi is an N17 built-in)
+refuse/audit-prec-nibble-extract-noparen-mixed.nib	refuse	refusal	shift	nib.E28-mixed-precedence	hostile audit probe prec_nibble_extract_noparen (NIB00 0.3.0 N17 14b: unparenthesised original, mixes precedence levels)
+run/audit-prec-shr-add.nib	run	parens-precedence	shift		hostile audit probe prec_shr_add (NIB00 0.3.0: original form is E28, see audit-prec-shr-add-mixed; parenthesised as (a >> b) + c: shifts (level 6) bind tighter than `+` (level 5))
+refuse/audit-prec-shr-add-mixed.nib	refuse	refusal	shift	nib.E28-mixed-precedence	hostile audit probe prec_shr_add (NIB00 0.3.0 N17 14b: unparenthesised original, mixes precedence levels)
 run/audit-ret-not-u4-var-no-mask.nib	run	bitwise			hostile audit probe ret_not_u4_var_no_mask
 run/audit-ret-overflow-u4-in-u8-main.nib	run	calls			hostile audit probe ret_overflow_u4_in_u8_main (repaired: main returns u4 under NIB00 0.2.3)
 run/audit-ret-overflow-u4-param.nib	run	calls			hostile audit probe ret_overflow_u4_param
@@ -586,9 +589,12 @@ run/spec-n6-parentheses-have-the-value-of-the-inside-03.nib	run	parens-precedenc
 run/spec-n6-parentheses-have-the-value-of-the-inside-04.nib	run	parens-precedence	paren-var		NIB00 worked program (n6_parentheses_have_the_value_of_the_inside)
 run/spec-n6-parentheses-have-the-value-of-the-inside-05.nib	run	parens-precedence	paren-var		NIB00 worked program (n6_parentheses_have_the_value_of_the_inside)
 run/spec-n6-parentheses-have-the-value-of-the-inside-06.nib	run	parens-precedence			NIB00 worked program (n6_parentheses_have_the_value_of_the_inside)
-run/spec-n6-precedence-01.nib	run	parens-precedence			NIB00 worked program (n6_precedence)
-run/spec-n6-precedence-02.nib	run	parens-precedence			NIB00 worked program (n6_precedence)
-run/spec-n6-precedence-03.nib	run	parens-precedence	shift		NIB00 worked program (n6_precedence)
+run/spec-n6-precedence-01.nib	run	parens-precedence			NIB00 worked program (n6_precedence) (NIB00 0.3.0: original form is E28, see spec-n6-precedence-01-mixed; parenthesised as a + (b & c): `&` (level 7) binds tighter than `+` (level 5))
+refuse/spec-n6-precedence-01-mixed.nib	refuse	refusal		nib.E28-mixed-precedence	NIB00 worked program (n6_precedence) (NIB00 0.3.0 N17 14b: unparenthesised original, mixes precedence levels)
+run/spec-n6-precedence-02.nib	run	parens-precedence			NIB00 worked program (n6_precedence) (NIB00 0.3.0: original form is E28, see spec-n6-precedence-02-mixed; parenthesised as (a & b) + c: `&` (level 7) binds tighter than `+` (level 5))
+refuse/spec-n6-precedence-02-mixed.nib	refuse	refusal		nib.E28-mixed-precedence	NIB00 worked program (n6_precedence) (NIB00 0.3.0 N17 14b: unparenthesised original, mixes precedence levels)
+run/spec-n6-precedence-03.nib	run	parens-precedence	shift		NIB00 worked program (n6_precedence) (NIB00 0.3.0: original form is E28, see spec-n6-precedence-03-mixed; parenthesised as a + (b << c): shifts (level 6) bind tighter than `+` (level 5))
+refuse/spec-n6-precedence-03-mixed.nib	refuse	refusal	shift	nib.E28-mixed-precedence	NIB00 worked program (n6_precedence) (NIB00 0.3.0 N17 14b: unparenthesised original, mixes precedence levels)
 run/spec-n6-precedence-04.nib	run	parens-precedence			NIB00 worked program (n6_precedence)
 run/spec-n6-precedence-05.nib	run	parens-precedence			NIB00 worked program (n6_precedence)
 run/spec-n6-precedence-06.nib	run	parens-precedence	shift		NIB00 worked program (n6_precedence)
