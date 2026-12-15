@@ -1723,8 +1723,7 @@ mod tests {
             )
             .expect("map ASCII space to a Cairo glyph")
             .runs[0]
-            .glyphs[0]
-            .clone();
+            .glyphs[0];
         let expected_anchor_x = theme.page_padding + f64::from(prefix_width);
         assert!(
             (first_link.x - expected_anchor_x).abs() < 1.5,
@@ -1780,11 +1779,15 @@ mod tests {
             "same host, page, viewport, and font recipe produce the same pixels"
         );
         let blue_text_pixels = top
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .filter(|pixel| pixel[2] > pixel[0] + 40 && pixel[2] > pixel[1] + 20)
             .count();
         let dark_text_pixels = top
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .filter(|pixel| pixel[0] < 80 && pixel[1] < 80 && pixel[2] < 80)
             .count();
         assert!(blue_text_pixels > 500, "real link glyphs must paint blue");
