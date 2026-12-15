@@ -13,19 +13,16 @@
 //!
 //! Both desugar to the proven ADJ73 defeasibility + negation-as-failure — zero new engine code.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use logic_engine::ContentHash;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn data_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../specs/data/adj-argument-ir/rebuttal")
-}
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("ar3inblock_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 /// Place every `*.source.txt` paragraph as a content-addressed snapshot in `snaps`.

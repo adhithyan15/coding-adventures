@@ -115,5 +115,9 @@
   "usedBy": [],
   "posts": [
     "2026-12-09-why-were-replacing-electron"
-  ]
+  ],
+  "measuredAt": {
+    "sha": "038dd27248c",
+    "date": "2026-12-12"
+  }
 }

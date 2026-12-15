@@ -1,0 +1,117 @@
+{
+  "slug": "smart-home",
+  "name": "Smart Home",
+  "line": "Systems & Data",
+  "status": "Prototype",
+  "evidence": [
+    {
+      "badge": "Tested",
+      "path": "code/packages/rust/smart-home-runtime",
+      "note": "cargo test -p smart-home-runtime -p smart-home-automation-runtime -p smart-home-capability-cage passes, run for this page: 70, 4 and 9 unit tests"
+    },
+    {
+      "badge": "Tested",
+      "path": "code/packages/rust/smart-home-bacnet-ip-integration",
+      "note": "cargo test for the BACnet/IP and Kodi integrations passes, run for this page: 8 and 6 unit tests"
+    }
+  ],
+  "pitch": "A local-first smart home runtime in Rust: one normalized model of bridges, devices and commands, with dozens of protocol adapters behind it, all tested so far against fakes rather than real devices.",
+  "why": "Home automation platforms are usually a pile of per-vendor integrations that each hold their own credentials and decide for themselves what a command may do. The repository's smart home work treats the durable thing as a supervised stream of facts and commands (device event, normalized state, policy, command, audited side effect), so a lamp, a camera and a building controller can share one registry, one authorization path and one audit journal. It is also the device side of the Chief of Staff agent: an agent calls typed smart_home tools, and the runtime, not the agent, decides what is allowed.",
+  "how": [
+    "smart-home-core defines protocol-neutral types for bridges, devices, entities, state, events, commands and capabilities. smart-home-runtime owns the registry, authorization decisions, an event bus, pairing sessions, command routing, optimistic and desired state, and supervision.",
+    "Integrations are separate crates. The repository has 81 smart-home crates; 44 are protocol or vendor integrations, among them Hue (in the hue-* crates), BACnet/IP, CoAP, Modbus TCP, KNXnet/IP, MQTT, ONVIF, Matter and Zigbee support, Kodi JSON-RPC, Axis, Reolink, Blue Iris, UniFi and AirGradient. Each integration exposes a bounded surface, for example the Kodi integration accepts only play, pause, stop, volume and mute and no arbitrary JSON-RPC methods.",
+    "Secrets are not held by integrations. Credentials belong in the Vault, pairing is a separate transaction with a physical-presence step where the device requires one, and smart-home-capability-cage turns a worker's needs (local HTTP, MQTT, a serial adapter) into a sandbox manifest for the generic capability-cage runtime.",
+    "smart-home-automation-runtime executes schedules and event-triggered automations deterministically, with dry-run plans, stable idempotency keys and a durable audit journal, and delegates every device change to the same authorized command path.",
+    "Migration and compatibility crates read Home Assistant exports and history, and the Chief of Staff daemon can serve a Home Assistant-compatible API from the same controller. The D18 to D23 inventory spec records each slice as it lands."
+  ],
+  "demo": {
+    "kind": "none",
+    "href": "",
+    "label": ""
+  },
+  "commands": [
+    {
+      "cmd": "cd code/packages/rust && cargo test -p smart-home-runtime -p smart-home-automation-runtime -p smart-home-capability-cage",
+      "expected": "Exit status 0. 70 tests pass in smart-home-runtime, 4 in smart-home-automation-runtime and 9 in smart-home-capability-cage; about 42 s including the build."
+    },
+    {
+      "cmd": "cd code/packages/rust && cargo test -p smart-home-bacnet-ip-integration -p smart-home-kodi-jsonrpc-integration",
+      "expected": "Exit status 0. 8 BACnet/IP tests and 6 Kodi JSON-RPC tests pass."
+    }
+  ],
+  "limitations": [
+    "No evidence of use against real devices. The tests run against fakes and fixtures from smart-home-testkit and in-process stand-ins; no recorded session with a real Hue bridge, camera, thermostat or building controller is committed, and no test is gated on real hardware. Some integrations ship a one-shot inspect command meant for a real device on the local network, but no result from running it is recorded. Treat every adapter as unverified against real firmware.",
+    "It does not replace Home Assistant. The project's own inventory says the remaining work is to run real network, radio and cloud discovery workers and persist platform state, and the large breadth backlog it lists is still open.",
+    "Adapters are deliberately narrow and mostly read-only or allowlisted. Several are blocked on prerequisites the inventory names, for example authenticated AirGradient MQTT, token renewal for Enphase and UniFi event push.",
+    "Zigbee, Z-Wave and Thread are planned as from-scratch protocol stacks in their own specs; this page does not show a radio-level deployment.",
+    "No performance, scale or latency numbers have been measured."
+  ],
+  "timeline": [
+    {
+      "pr": 2239,
+      "date": "2026-05-06",
+      "note": "D23 specification: the smart home runtime and the Hue adapter as its first forcing function."
+    },
+    {
+      "pr": 2268,
+      "date": "2026-05-06",
+      "note": "The smart-home and Hue primitive crates."
+    },
+    {
+      "pr": 2431,
+      "date": "2026-05-08",
+      "note": "Capability cage profiles for smart-home workers."
+    },
+    {
+      "pr": 9362,
+      "date": "2026-07-31",
+      "note": "Home Assistant migration tool."
+    },
+    {
+      "pr": 10791,
+      "date": "2026-08-11",
+      "note": "A central smart-home controller owner."
+    },
+    {
+      "pr": 11394,
+      "date": "2026-08-13",
+      "note": "BACnet/IP discovery, the first of the building-automation integrations."
+    },
+    {
+      "pr": 12308,
+      "date": "2026-08-21",
+      "note": "A bounded Kodi JSON-RPC integration."
+    },
+    {
+      "pr": 18567,
+      "date": "2026-10-29",
+      "note": "Supervised Axis readiness events."
+    }
+  ],
+  "paths": [
+    "code/specs/D23-smart-home-runtime.md",
+    "code/specs/D23A-smart-home-integration-catalog.md",
+    "code/specs/D18-D23-chief-smart-home-completion-inventory.md",
+    "code/packages/rust/smart-home-core",
+    "code/packages/rust/smart-home-runtime",
+    "code/packages/rust/smart-home-controller-runtime",
+    "code/packages/rust/smart-home-automation-runtime",
+    "code/packages/rust/smart-home-capability-cage",
+    "code/packages/rust/smart-home-testkit",
+    "code/packages/rust/smart-home-bacnet-ip-integration",
+    "code/packages/rust/smart-home-kodi-jsonrpc-integration",
+    "code/packages/rust/hue-core",
+    "code/packages/rust/chief-of-staff-smart-home-tools"
+  ],
+  "builtFrom": [
+    "capability-security"
+  ],
+  "usedBy": [
+    "chief-of-staff"
+  ],
+  "posts": [],
+  "measuredAt": {
+    "sha": "338e8379456",
+    "date": "2026-12-14"
+  }
+}

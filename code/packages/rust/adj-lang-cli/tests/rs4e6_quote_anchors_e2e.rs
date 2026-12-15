@@ -4,6 +4,10 @@
 //! pinned span now rides with its citation in both views, and clauses
 //! without a pin render exactly as before.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -35,13 +39,6 @@ fn explain(program: &Path) -> String {
     let (ok, out, err) = run(&["--explain"], program);
     assert!(ok, "--explain exited non-zero: {err}");
     out
-}
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_rs4e6_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 fn write(dir: &Path, name: &str, src: &str) -> PathBuf {
@@ -162,10 +159,11 @@ fn hostile_quote_text_is_safe_in_both_views() {
     }
     assert!(seen, "hostile citation present in JSON: {}", head(&j, 600));
 
-    // Prose: line breaks fold to spaces, so no output line is forged.
+    // Prose: line breaks fold to spaces, so no output line is forged; quotes and
+    // backslashes are escaped so the span cannot end its own field.
     let e = explain(&prog);
     assert!(
-        e.contains("quote \"line1 FORGED step 99 verified line3 with \"q\" and \\ plus é\" @141"),
+        e.contains("quote \"line1 FORGED step 99 verified line3 with \\\"q\\\" and \\\\ plus é\" @141"),
         "folded span visible in prose: {e:?}"
     );
     assert!(

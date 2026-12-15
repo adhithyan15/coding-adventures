@@ -11,6 +11,10 @@
 //! RV = 2, ERV = 3, IRV = 4, TV = 5: 2 + 3 + 4 + 5 = 14, and 14 minus any three volumes
 //! recovers the fourth.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -21,13 +25,6 @@ fn shipped_tlc_volumes_lib() -> PathBuf {
         .join("../../../specs/data/adj-formula-stdlib/clinical/total-lung-capacity-volumes.adj")
         .canonicalize()
         .expect("shipped total-lung-capacity-volumes.adj must exist")
-}
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_tlcvol_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 fn run(program: &Path) -> (bool, String) {
