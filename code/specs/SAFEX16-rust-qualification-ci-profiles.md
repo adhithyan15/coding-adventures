@@ -37,8 +37,8 @@ qualification branch. At that main snapshot:
 | `code/specs/ci-gate-registry.md` | `1b2496bece579e32623105f9ac0e4a8ad9a91fcf` |
 | `code/packages/rust/regex-engine/BUILD` | `d812477577eaf7d73562df8386dc2d0df46ba922` |
 | `mise.toml` | `b73baf2f475dbe21cc2b9ccd2d31929be4aaad5e` |
-| `code/packages/rust/Cargo.toml` | `fbfda68f3836fb79f83e88b1d8cd3260172c605b` |
-| `code/packages/rust/Cargo.lock` | `45f1c961963efbd6387a889915eae664b2f4ca42` |
+| `code/packages/rust/Cargo.toml` | `464f8f61246874e70ad15fe79b3eae44ccfdc646` |
+| `code/packages/rust/Cargo.lock` | `7a6405ba27262400c312986a441aef0faf76c50c` |
 | `code/packages/rust/regex-engine/Cargo.toml` | `ad30219ba33f83603832d12c307f4e9094852a97` |
 | root `.cargo/config.toml` | `57747f7c96efdc16c93495218cbea10a14ed3a24` |
 | `code/packages/rust/.cargo/config.toml` | `6d298af820eaedd3d513b7b6998e0c9e87f393dc` |
@@ -97,8 +97,8 @@ The workspace and profile-input identities at current main are:
 
 | Input | Current-main Git blob or content SHA-256 |
 | --- | --- |
-| `code/packages/rust/Cargo.toml` | Git blob `5258c4dbecff67969e8cbab39ba278f0b5e02dda` |
-| `code/packages/rust/Cargo.lock` | Git blob `c5994543b4a70e2bd472d540c7abd2254d99a800`; SHA-256 `e1b64c8a87f012729cae210726863bde0db67c8d4c9e05a3b109bdc9579964dd` |
+| `code/packages/rust/Cargo.toml` | Git blob `464f8f61246874e70ad15fe79b3eae44ccfdc646`; SHA-256 `a3776e93b664ad484774c439a8a45422c7f7589ead7e85f7d01687f71a87598a` |
+| `code/packages/rust/Cargo.lock` | Git blob `7a6405ba27262400c312986a441aef0faf76c50c`; SHA-256 `8ccca7525cbc2da7af83f34651c055923c73c44ba84fc08b769f18651a84842e` |
 | `code/packages/rust/regex-engine/Cargo.toml` | Git blob `aa9dc2ed2cfe82dc328a887b81ab402db00c3500` |
 | `mise.toml` | Git blob `b73baf2f475dbe21cc2b9ccd2d31929be4aaad5e` |
 | `.cargo/config.toml` | SHA-256 `81dad96badab5e1bfa86cf4961fd8236f03c5d0659621e6d3d4d7a0b62743e5a` |
@@ -106,10 +106,7 @@ The workspace and profile-input identities at current main are:
 | `code/specs/SAFEX05-rust-language-evidence.md` | Git blob `000f8f85bf34eb53ec89c51dc386970316c61ec3`; SHA-256 `2dbafa350ebeadde90c835031540ab3f40b84dc406558645f2973d67e83e4711` |
 | `code/specs/fixtures/safex-v0/source_tokens.json` | Git blob `30d80969aa55d3957604f66989e8efe598fc135b`; SHA-256 `32e017999518633362f68b030ffff7321d31e960290c9b543ba18c2604831145` |
 
-The current-main workspace graph and `Cargo.lock` are normative. The
-publication refresh uses fetched public `origin/main` commit
-`8faf65d0b3120dcd019ce42182bd601f2481c243` (tree
-`d75aedc3e20b1fcd5e8f0ada4f956d229ffee6a1`). Programmatic Git-object
+The frozen public-main workspace graph and `Cargo.lock` are normative. This refresh uses fetched public main commit `85dd536f7ccf6d03e6c456e4f44ce407e1afc08a`. Programmatic Git-object
 comparison found that the workspace lock is the only changed member of the 13
 fixed helper identities; its full Git blob and SHA-256 are recorded above.
 Keep this lock byte-for-byte and retain the new NIB workspace union. In
