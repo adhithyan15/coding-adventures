@@ -9,7 +9,7 @@ func PlanIdentity(plan Plan) (Identity, error) {
 	if err := PreflightPlan(plan); err != nil {
 		return Identity{}, err
 	}
-	size, err := measure(maxPlanBytes, func(w *jsonBytes) { writePlan(w, plan) })
+	size, err := measure(MaxPreimageBytes, func(w *jsonBytes) { writePlan(w, plan) })
 	if err != nil {
 		return Identity{}, err
 	}
