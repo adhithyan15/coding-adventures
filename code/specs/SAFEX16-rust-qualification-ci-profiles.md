@@ -98,7 +98,7 @@ The workspace and profile-input identities at current main are:
 | Input | Current-main Git blob or content SHA-256 |
 | --- | --- |
 | `code/packages/rust/Cargo.toml` | Git blob `5258c4dbecff67969e8cbab39ba278f0b5e02dda` |
-| `code/packages/rust/Cargo.lock` | Git blob `27402430268d5a0471f0ae5c59656c0cf43da5c0` |
+| `code/packages/rust/Cargo.lock` | Git blob `c5994543b4a70e2bd472d540c7abd2254d99a800`; SHA-256 `e1b64c8a87f012729cae210726863bde0db67c8d4c9e05a3b109bdc9579964dd` |
 | `code/packages/rust/regex-engine/Cargo.toml` | Git blob `aa9dc2ed2cfe82dc328a887b81ab402db00c3500` |
 | `mise.toml` | Git blob `b73baf2f475dbe21cc2b9ccd2d31929be4aaad5e` |
 | `.cargo/config.toml` | SHA-256 `81dad96badab5e1bfa86cf4961fd8236f03c5d0659621e6d3d4d7a0b62743e5a` |
@@ -106,9 +106,14 @@ The workspace and profile-input identities at current main are:
 | `code/specs/SAFEX05-rust-language-evidence.md` | Git blob `000f8f85bf34eb53ec89c51dc386970316c61ec3`; SHA-256 `2dbafa350ebeadde90c835031540ab3f40b84dc406558645f2973d67e83e4711` |
 | `code/specs/fixtures/safex-v0/source_tokens.json` | Git blob `30d80969aa55d3957604f66989e8efe598fc135b`; SHA-256 `32e017999518633362f68b030ffff7321d31e960290c9b543ba18c2604831145` |
 
-The current-main workspace graph and `Cargo.lock` are normative. Retain them
-and recompute their identities after composing the candidate. In particular,
-old private Cargo identities `hw-proof` 0.3.0 and `ingot4-isa` 0.1.0 are not
+The current-main workspace graph and `Cargo.lock` are normative. The
+publication refresh uses fetched public `origin/main` commit
+`8faf65d0b3120dcd019ce42182bd601f2481c243` (tree
+`d75aedc3e20b1fcd5e8f0ada4f956d229ffee6a1`). Programmatic Git-object
+comparison found that the workspace lock is the only changed member of the 13
+fixed helper identities; its full Git blob and SHA-256 are recorded above.
+Keep this lock byte-for-byte and retain the new NIB workspace union. In
+particular, old private Cargo identities `hw-proof` 0.3.0 and `ingot4-isa` 0.1.0 are not
 candidate requirements unless the actual-main lock independently contains
 them. No Cargo metadata or build has been run in this reconstruction phase.
 The profile must fail closed if a source, fixture, config, spec, helper, toolchain
