@@ -185,11 +185,10 @@ the L0, evidence and corpus generators, `warrant-corpus-gen`) refuse. **The
 `file.profile`; no parameter is added.** `machine` and `refines` are new
 `Declaration` variants, not `WarrantFile` fields, so the v0 pins do not move
 (`v0_compat.rs:216` hashes `file.declarations`, and a v0 or algorithm document
-has none of the new variants). The `realizes` binding keeps its own refusal,
-W0806, for a model module that is not algorithm profile (VER04w 9.3); it is not
-W0809. (As built in slice 2, amendment: `validate_realizations` is untouched, so for
-`profile machine` this is exactly what happens. For `profile hardware` VER04w 9.3's W0809 with
-lane `realizes-binding` stays as implemented; the two profiles differ here.) The TypeScript
+has none of the new variants). The `realizes` binding follows VER04w 9.3 by the family: `validate_realizations`
+refuses any offered `profile machine` module, named by a realization or not, with
+W0809 (lane `realizes-binding`), exactly as it does a hardware one. (As built in slice 2:
+the check reads `is_hardware_family()`, and the sentence names `machine`.) The TypeScript
 lanes and the Python oracle refuse the header
 (`UnsupportedProfile` / "the only profile is `algorithm`"); making that text say
 "unsupported in this lane" is the follow-up **#21391**, which already covers
@@ -401,10 +400,12 @@ Each row's second word is the **name** of a type (`state`, `inputs`) or of a
 model (the rest). Exactly one name per row and one row per line: `state S T` and
 `state S inputs I` are **W0815**, read by the parser (slice 2).
 
-**Layout note (amendment).** The Rust parser reads a `model` body as one logical line
-(there is no continuation line after `=`). The examples of 4.4 and 6.4 wrap long bodies for
-reading; the fixtures (`code/specs/fixtures/warrant-profile-machine-v1/`) hold each body on
-one line, and nothing else in the examples changes. Row words are contextual (recognised only inside a machine
+**Layout note (amendment).** The Rust parser reads a `model` body as one logical line:
+there is no continuation line after a bare `=`. A body that spans lines is wrapped in
+parentheses, `= (` on the first line and `)` closing the last, and then parses as one
+expression. The examples of 4.4 and 6.4 are written that way, so they parse exactly as
+printed (`code/specs/fixtures/warrant-profile-machine-v1/` holds them byte for byte, and a
+test extracts them from this file). Row words are contextual (recognised only inside a machine
 block). The block uses the same layout rules as `claim` (`INDENT`/`DEDENT`).
 
 ```text
@@ -464,11 +465,11 @@ warrant acc_carry v1 profile machine
   record AccIn(add: Bool, b: Bits<4>)
 
   -- 4 + 4 + carry fits in 5 bits, 15 + 15 + 1 = 31 < 32: the sum cannot wrap.
-  model acc_sum(s: AccState, e: AccIn) -> Bits<5> =
-    zext<5>(s.acc) + zext<5>(e.b) + (if s.cy then bits<5>(1) else bits<5>(0))
+  model acc_sum(s: AccState, e: AccIn) -> Bits<5> = (
+    zext<5>(s.acc) + zext<5>(e.b) + (if s.cy then bits<5>(1) else bits<5>(0)))
 
-  model acc_step(s: AccState, e: AccIn) -> AccState =
-    if e.add then AccState(extract<3,0>(acc_sum(s, e)), bit(acc_sum(s, e), 4)) else s
+  model acc_step(s: AccState, e: AccIn) -> AccState = (
+    if e.add then AccState(extract<3,0>(acc_sum(s, e)), bit(acc_sum(s, e), 4)) else s)
 
   model acc_init(s: AccState) -> Bool = s == AccState(bits<4>(0), false)
 
@@ -718,18 +719,18 @@ The two-clock adder **implementation** of the machine of 4.4: a 4-bit add done a
   record Acc2Out(phase: Bool, acc: Bits<4>)
 
   -- clock 1 (phase = false): add the low halves, latch their carry and the high half of b.
-  model low_t(s: Acc2State, e: AccIn) -> Bits<3> =
-    zext<3>(extract<1,0>(s.acc)) + zext<3>(extract<1,0>(e.b)) + (if s.cy then bits<3>(1) else bits<3>(0))
+  model low_t(s: Acc2State, e: AccIn) -> Bits<3> = (
+    zext<3>(extract<1,0>(s.acc)) + zext<3>(extract<1,0>(e.b)) + (if s.cy then bits<3>(1) else bits<3>(0)))
   -- clock 2 (phase = true): add the high halves with the latched carry; write acc and cy.
-  model high_t(s: Acc2State) -> Bits<3> =
-    zext<3>(extract<3,2>(s.acc)) + zext<3>(s.hib) + (if s.c2 then bits<3>(1) else bits<3>(0))
+  model high_t(s: Acc2State) -> Bits<3> = (
+    zext<3>(extract<3,2>(s.acc)) + zext<3>(s.hib) + (if s.c2 then bits<3>(1) else bits<3>(0)))
 
-  model acc2_step(s: Acc2State, e: AccIn) -> Acc2State =
+  model acc2_step(s: Acc2State, e: AccIn) -> Acc2State = (
     if s.phase
     then Acc2State(concat(extract<1,0>(high_t(s)), s.lo), bit(high_t(s), 2), false, s.lo, s.c2, s.hib)
     else if e.add
     then Acc2State(s.acc, s.cy, true, extract<1,0>(low_t(s, e)), bit(low_t(s, e), 2), extract<3,2>(e.b))
-    else s
+    else s)
 
   model acc2_init(s: Acc2State) -> Bool = (not s.phase) and (not s.cy) and s.acc == bits<4>(0)
   model acc2_out(s: Acc2State) -> Acc2Out = Acc2Out(s.phase, s.acc)
@@ -1363,7 +1364,7 @@ push. Slices 5, 6b and 7 are blocked on **#21591** (`warrant-bitblast` and the
 | # | Slice | Size | Depends on | Acceptance |
 |---|---|---|---|---|
 | 1 | **This specification** (no code, no registry edit) | docs | none | owner review; the VER04i registry rows and the other amendments of section 16 land in the one follow-up PR after #21591 merges (decision 18) |
-| 2 | **Grammar, parser and the lane gate**: `profile machine`; contextual `machine`/`refines` and their rows (new `Declaration` variants); the W0809 extension for `machine` (the `_hardware` entries read `file.profile`, no parameter added); W0814 | 450 + 600 | none (shares the gate code with VER04w slice 2, merged) | positive and negative fixtures in `code/specs/fixtures/warrant-profile-machine-v1/`; every non-hardware Rust entry returns W0809 for `profile machine`; `realizes` still W0806; the shared `.grammar` and `.tokens` and the v0 pins (`v0_compat.rs:216`) are byte-identical; a pure v1 document with a model named `machine` still checks |
+| 2 | **Grammar, parser and the lane gate**: `profile machine`; contextual `machine`/`refines` and their rows (new `Declaration` variants); the W0809 extension for `machine` (the `_hardware` entries read `file.profile`, no parameter added); W0814 | 450 + 600 | none (shares the gate code with VER04w slice 2, merged) | positive and negative fixtures in `code/specs/fixtures/warrant-profile-machine-v1/`; every non-hardware Rust entry returns W0809 for `profile machine`, `realizes` included; the shared `.grammar` and `.tokens` and the v0 pins (`v0_compat.rs:216`) are byte-identical; a pure v1 document with a model named `machine` still checks |
 | 3 | **Checker**: FT types and W0817 in `profile hardware`; the `set` reservation (W0810) and typing; machine rows and W0815; `refines` rows, arities, the wiring-only `abs` abstract evaluation, coverage, completeness, W0816 | 700 + 900 | 2 | every line of the tables in 3.2, 4.3, 5.4 has a fixture; the accepted examples of 4.4, 6.4 and 11 check; no model body is evaluated by the checker |
 | 4 | **Evaluator and records/tuples runtime**: `set<f>`, structural equality of aggregates under the hardware profile, `Evaluator::run_machine`, the accumulator machine of 4.4 as `tests/machine_eval.rs` | 300 + 400 | 3 | exhaustive run of `acc_step` over its 2^10 states-and-inputs; `run_machine` agrees with hand-computed traces; work and depth budgets apply |
 | 5 | **Bit-blast of aggregates**: `Val<V>`, flatten layout and `<param>.<path>` ports, `set`, `eq` and `if` over aggregates, `max_input_bits` 256 / 512 chosen from `file.profile` in `BlastLimits::validate`; the differential extended to aggregate models | 400 + 600 | **#21591**, 3, 4 | the differential of VER04w 13 passes for every aggregate form; flatten layout test pinned by path, offset and width; W0812 for `match` on a record; W0813 for the node, AND and depth budgets |

@@ -1,0 +1,5 @@
+-- expect: ok
+-- Field names are not reserved: only the record's own name is.
+warrant m v1 profile machine
+  record R(machine: Bool, refines: Bool)
+  model p(r: R) -> Bool = r.machine

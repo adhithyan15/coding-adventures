@@ -31,3 +31,10 @@ therefore not in this directory yet.
 | `neg-w0801-*` | `W0801` | a bad `profile` clause, including `profile machine` on a v0 document |
 | `neg-w0810-*`, `neg-w0811-*` | `W0810` / `W0811` | the hardware rules still apply inside `profile machine` |
 | `neg-w0001-*` | `W0001` | a row word is not a declaration head |
+
+The accepted side of the reservation is pinned too: `pos-example-named-machine`,
+`pos-claim-named-refines`, `pos-module-named-machine` and
+`pos-record-fields-named-machine-and-refines` show that only a model, binding,
+constructor, record or type may not be called `machine` or `refines`. The two worked
+examples (`pos-machine-accumulator`, `pos-refines-two-clock`) are the spec's own blocks
+byte for byte; `tests/profile_machine.rs` extracts them from VER04y and compares.

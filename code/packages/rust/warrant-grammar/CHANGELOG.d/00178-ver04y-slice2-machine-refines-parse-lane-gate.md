@@ -32,8 +32,8 @@ every other entry refuses both with W0809. `LaneRefusal` gains a `profile` field
 its sentence names `machine` or `hardware`; `ParserError::refused_profile()`,
 `CheckerErrorKind::UnsupportedLaneFor` and `CodegenErrorKind::UnsupportedLaneFor` carry
 it. The hardware sentence and `CheckerErrorKind::UnsupportedLane` are unchanged.
-`validate_realizations` is not touched: a machine model module is refused by its own
-W0806 ("not `profile algorithm`"), as VER04y 2 says.
+`validate_realizations` refuses any offered `profile machine` module with W0809 (lane
+`realizes-binding`), named or not, exactly as it does a hardware one (see 00179).
 
 Slice 2 is the parser only. **`check_hardware` is fail closed for a document that holds
 a `machine` or `refines`** (W0815 / W0816, "parsed but not yet checked, slice 3"), and
@@ -41,5 +41,5 @@ W0814 for a hand-built one in another profile. A `profile machine` document with
 machine checks as a hardware document does.
 
 Tests: `tests/profile_machine.rs` (corpus runner and hostile inputs),
-`tests/machine_lane_gate.rs`, and the 81 documents of
+`tests/machine_lane_gate.rs`, and the 88 documents of
 `code/specs/fixtures/warrant-profile-machine-v1/`.

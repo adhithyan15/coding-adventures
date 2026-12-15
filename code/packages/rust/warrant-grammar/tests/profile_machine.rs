@@ -485,20 +485,29 @@ fn the_checker_reserves_the_two_words_in_a_hand_built_machine_document() {
 
 #[test]
 fn the_identifier_length_rule_reads_machine_and_refines_names() {
-    // E20: no identifier over 128 bytes.  A 129-byte name in each position of a
-    // hand-edited machine document is refused by `check_hardware`'s length pass.
-    // The hardware checker refuses the declaration first, so exercise the length pass
-    // through `Checker` on a Pure-labelled relabelling... which refuses with W0814 first:
-    // the observable contract is only that nothing panics and nothing is accepted.
+    // E20: no identifier over 128 bytes.  `check_hardware` refuses the declaration
+    // itself first (slice 3 owns the rows); the ordinary checker, on a document
+    // relabelled `Pure`, runs the length pass first and reports W0602.
     let long = "a".repeat(129);
     let src = format!(
         "warrant m v1 profile machine\n  machine {long}:\n    state S\n  refines {long}:\n    impl {long}\n    control {long}.{long}\n    steps 1\n"
     );
     file_of(&src, |file| {
-        assert!(check_hardware(file).is_err());
+        let e = check_hardware(file).unwrap_err();
+        assert_eq!(e.code, DiagnosticCode::W0815);
+        assert!(
+            e.to_string().contains("not yet checked (VER04y slice 3)"),
+            "{e}"
+        );
         let mut p = file.clone();
         p.profile = Profile::Pure;
-        assert!(check_warrant(&p).is_err());
+        let e = check_warrant(&p).unwrap_err();
+        assert_eq!(e.code, DiagnosticCode::W0602);
+        assert!(
+            e.to_string()
+                .contains("an identifier of 129 bytes is longer than the 128 bytes a v1 document allows"),
+            "{e}"
+        );
     });
 }
 
@@ -561,13 +570,14 @@ fn a_machine_document_is_checked_exactly_like_a_hardware_document() {
             continue;
         }
         let mach = hw.replacen("profile hardware", "profile machine", 1);
-        let verdict = |src: &str| -> Option<String> {
-            with_parse(src, |r| {
-                r.ok()
-                    .map(|f| match check_hardware(f) {
-                        Ok(_) => "ok".to_string(),
-                        Err(e) => e.code.to_string(),
-                    })
+        // A parse refusal counts too: its code must be the same under both profiles.
+        let verdict = |src: &str| -> String {
+            with_parse(src, |r| match r {
+                Ok(f) => match check_hardware(f) {
+                    Ok(_) => "ok".to_string(),
+                    Err(e) => format!("check {}", e.code),
+                },
+                Err((code, _)) => format!("parse {code}"),
             })
         };
         // The `Bits` width codes do not depend on the profile name; compare verdicts.
@@ -587,6 +597,140 @@ fn the_diagnostic_codes_and_the_lane_sentence_print() {
     ] {
         assert_eq!(c.to_string(), t);
     }
+}
+
+#[test]
+fn a_constructor_pattern_is_walked_for_reserved_names_under_profile_machine() {
+    // Parsed as an ordinary document (the words are plain names there), then relabelled.
+    let relabel = |body: &str, profile: Profile| -> Result<(), DiagnosticCode> {
+        let src = format!("warrant m v1 profile algorithm\n  variant V = A(x: Bool) | B\n  {body}\n");
+        let doc = SourceDocument::admit(src.as_bytes(), SourceLimits::default()).unwrap();
+        let layout = capture_layout(&doc, LayoutLimits::default()).unwrap();
+        let mut file = parse_document(&layout, &doc, ParserLimits::default()).unwrap();
+        file.profile = profile;
+        check_hardware(&file).map(|_| ()).map_err(|e| e.code)
+    };
+    let clean = "model f(v: V) -> Bool = (match v with\n      A(x) -> x\n    | B -> false)";
+    let reserved = "model f(v: V) -> Bool = (match v with\n      A(machine) -> machine\n    | B -> false)";
+    // The same document, clean: the machine profile gives the hardware verdict.
+    assert_eq!(
+        relabel(clean, Profile::Machine),
+        relabel(clean, Profile::Hardware)
+    );
+    // A binder named `machine` is reserved under profile machine only.
+    assert_eq!(
+        relabel(reserved, Profile::Machine),
+        Err(DiagnosticCode::W0814)
+    );
+    assert_ne!(
+        relabel(reserved, Profile::Hardware),
+        Err(DiagnosticCode::W0814)
+    );
+}
+
+#[test]
+fn an_unchecked_machine_is_never_evaluated_to_a_pass() {
+    use coding_adventures_warrant_grammar::codegen::{
+        run_hardware_examples, CodegenErrorKind, CodegenLimits, Evaluator,
+    };
+    let rows = [
+        ("machine", "  machine M:\n    state S\n", DiagnosticCode::W0815),
+        ("refines", "  refines r:\n    impl A\n    spec B\n", DiagnosticCode::W0816),
+    ];
+    for (which, decl, want) in rows {
+        // With an example, and without one: both are refused, never `Ok`.
+        for example in [true, false] {
+            let ex = if example { "  example e:\n    true\n" } else { "" };
+            let src = format!("warrant t v1 profile machine\n{ex}{decl}");
+            file_of(&src, |file| {
+                let e = run_hardware_examples(file, CodegenLimits::default())
+                    .expect_err("an unchecked declaration is not a passing document");
+                assert_eq!(e.code.to_string(), want.to_string(), "{which}: {e}");
+                assert!(matches!(e.kind, CodegenErrorKind::MachineNotChecked(_)));
+                assert!(e.to_string().contains("slice 3"), "{e}");
+                // The evaluator itself is closed too, on every call.
+                if example {
+                    let Declaration::Example(x) = &file.declarations[0] else {
+                        panic!()
+                    };
+                    let mut ev = Evaluator::new_hardware(file, CodegenLimits::default());
+                    for _ in 0..2 {
+                        let e = ev.eval(&x.body, &Default::default()).unwrap_err();
+                        assert_eq!(e.code.to_string(), want.to_string());
+                    }
+                    assert_eq!(ev.work_used(), 0);
+                }
+            });
+        }
+    }
+    // A hand-built relabelling is W0814, the construct being out of profile.
+    file_of("warrant t v1 profile machine\n  machine M:\n    state S\n", |file| {
+        let mut p = file.clone();
+        p.profile = Profile::Hardware;
+        let e = run_hardware_examples(&p, CodegenLimits::default()).unwrap_err();
+        assert_eq!(e.code.to_string(), "W0814");
+    });
+    // A machine-profile document with no machine still runs its examples.
+    file_of("warrant t v1 profile machine\n  example e:\n    true\n", |file| {
+        let out = run_hardware_examples(file, CodegenLimits::default()).unwrap();
+        assert_eq!(out, vec![("e".to_string(), true)]);
+    });
+}
+
+/// The blocks of the spec that open with ```` ```text ````, in order.
+fn spec_blocks() -> Vec<String> {
+    let spec = std::fs::read_to_string(
+        corpus_dir().join("../../VER04y-warrant-machine-refines.md"),
+    )
+    .expect("VER04y");
+    let mut out = Vec::new();
+    let mut rest = spec.as_str();
+    while let Some(i) = rest.find("```text\n") {
+        let body = &rest[i + 8..];
+        let j = body.find("```").expect("closed fence");
+        out.push(body[..j].to_string());
+        rest = &body[j + 3..];
+    }
+    out
+}
+
+/// A fixture without its leading `--` header lines (the runner's `expect` and notes).
+fn fixture_document(name: &str) -> String {
+    read(name)
+        .lines()
+        .skip_while(|l| l.starts_with("--"))
+        .map(|l| format!("{l}\n"))
+        .collect()
+}
+
+#[test]
+fn the_worked_examples_are_the_specs_own_text_and_they_parse_as_printed() {
+    let blocks = spec_blocks();
+    let acc = blocks
+        .iter()
+        .find(|b| b.starts_with("warrant acc_carry v1 profile machine"))
+        .expect("the 4.4 example");
+    assert_eq!(&fixture_document("pos-machine-accumulator.warrant"), acc);
+    parse_hw(acc).expect("the 4.4 example parses exactly as printed");
+
+    // 6.4 prints two excerpts that continue 4.4: the fixture is the 4.4 body under its
+    // own header, then the two excerpts.
+    let records = blocks
+        .iter()
+        .find(|b| b.starts_with("  record Acc2State"))
+        .expect("6.4 implementation");
+    let claim = blocks
+        .iter()
+        .find(|b| b.contains("model acc2_abs"))
+        .expect("6.4 claim");
+    let body = acc.split_once('\n').unwrap().1.trim_end_matches('\n');
+    let two = format!(
+        "warrant acc_two_clock v1 profile machine\n{body}\n\n{}\n\n{}\n",
+        records.trim_end_matches('\n'),
+        claim.trim_end_matches('\n')
+    );
+    assert_eq!(fixture_document("pos-refines-two-clock.warrant"), two);
+    parse_hw(&two).expect("the 6.4 example parses exactly as printed");
 }
 
 // ── Hostile inputs (VER04y 14) ──────────────────────────────────────────────
@@ -621,11 +765,17 @@ fn a_huge_machine_is_refused_at_the_row_cap_not_read_to_its_end() {
 
 #[test]
 fn a_huge_refines_is_refused_at_the_row_cap() {
-    let mut src = String::from("warrant m v1 profile machine\n  refines r:\n");
-    for _ in 0..=MAX_REFINES_ROWS {
-        src.push_str("    impl I\n");
-    }
-    assert_eq!(parse_hw(&src).unwrap_err().0, "W0816");
+    let build = |rows: usize| {
+        let mut src = String::from("warrant m v1 profile machine\n  refines r:\n");
+        for _ in 0..rows {
+            src.push_str("    impl I\n");
+        }
+        src
+    };
+    // Exactly the cap is read (the parser keeps duplicates; the checker rejects them) ...
+    parse_hw(&build(MAX_REFINES_ROWS)).expect("accepted at the cap");
+    // ... and one more is refused, not read to its end.
+    assert_eq!(parse_hw(&build(MAX_REFINES_ROWS + 1)).unwrap_err().0, "W0816");
 }
 
 #[test]
@@ -682,7 +832,7 @@ fn very_long_names_are_parsed_and_left_to_the_identifier_rule() {
             panic!()
         };
         assert_eq!(m.name.len(), 100_000);
-        assert!(check_hardware(f).is_err());
+        assert_eq!(check_hardware(f).unwrap_err().code, DiagnosticCode::W0815);
     });
 }
 
@@ -704,13 +854,33 @@ fn deep_nesting_inside_a_machine_document_is_a_diagnostic_not_a_stack_overflow()
 
 #[test]
 fn many_declarations_are_bounded_by_the_node_budget() {
-    // 100,000 one-row machines: each is a node; the parser's own budget ends it.
+    // 5,000 one-row machines are admitted by the source and layout stages, then run into
+    // the parser's own node quota (set low so the test is quick and exact).
     let mut src = String::from("warrant m v1 profile machine\n");
-    for i in 0..100_000 {
+    for i in 0..5_000 {
         src.push_str(&format!("  machine M{i}:\n    state S\n"));
     }
-    let r = admit_parse(src.as_bytes());
-    assert!(r.is_err() || r.is_ok()); // never a panic or a hang; both outcomes are a diagnostic
+    let doc = SourceDocument::admit(src.as_bytes(), SourceLimits::default()).expect("admitted");
+    let layout = capture_layout(&doc, LayoutLimits::default()).expect("laid out");
+    let limits = ParserLimits {
+        max_nodes: 1_000,
+        ..ParserLimits::default()
+    };
+    let e = parse_hardware_document(&layout, &doc, limits).expect_err("over the node quota");
+    assert_eq!(e.kind(), ParserErrorKind::NodeBudget);
+    // The same document under the default limits reads, or is refused by a named
+    // budget; it is never relabelled as a malformed machine.
+    match parse_hardware_document(&layout, &doc, ParserLimits::default()) {
+        Ok(f) => assert_eq!(f.declarations.len(), 5_000),
+        Err(e) => assert!(
+            matches!(
+                e.kind(),
+                ParserErrorKind::NodeBudget | ParserErrorKind::Work
+            ),
+            "{:?}",
+            e.kind()
+        ),
+    }
 }
 
 #[test]

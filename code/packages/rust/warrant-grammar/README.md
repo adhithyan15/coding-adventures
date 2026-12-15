@@ -650,7 +650,11 @@ The gate is the hardware gate, extended: `Profile::is_hardware_family()` covers 
 profiles, the `_hardware` entries read `file.profile` (no parameter), and every other
 entry refuses with the `W0809` sentence naming the `machine` profile. Slice 2 is the
 parser only: `check_hardware` refuses a document that holds a machine or refines
-(fail closed, `W0815` / `W0816`) until slice 3 gives them their rules. Fixtures:
+(fail closed, `W0815` / `W0816`) until slice 3 gives them their rules; so do
+`Evaluator::new_hardware` and `run_hardware_examples`, and `validate_realizations`
+refuses an offered machine module with `W0809` (lane `realizes-binding`). A model
+body that spans lines is wrapped in parentheses, which is how the spec's worked
+examples are written. Fixtures:
 `code/specs/fixtures/warrant-profile-machine-v1/`, driven by `tests/profile_machine.rs`
 and `tests/machine_lane_gate.rs`.
 
