@@ -7,6 +7,10 @@
 > progress) and ADJ104 (planned) are the evidence ladder; their result
 > documents are not part of this spec and are cited by number only.
 >
+> **Revision 4** folds in a third review (precise digest scope, independent
+> recomputation, execution attestation, two implementations, and smaller
+> items); Q15 to Q17 record the owner decisions it raises.
+>
 > **Revision 3.** Two security reviews are folded in. The trust-anchoring
 > protocol (authenticated log, registry, signatures, erasure) lives in its own
 > section 8A so the core architecture stays readable; its requirements are
@@ -63,7 +67,7 @@ Four goals follow, and every requirement below traces to one of them.
   reported as such and never silently re-derived.
 - **G4, locally correctable.** A correction is a log entry. Before it is
   applied, the system shows exactly which outputs it will change. After it is
-  applied, the system proves every other output is byte-identical, at a cost
+  applied, the system shows every other output is byte-identical, at a cost
   that is linear in the number of decisions for hash comparison and touches
   only the affected decisions for re-derivation (section 11.1).
 
@@ -312,12 +316,24 @@ steer the weaker path or force costly escalation.
   deterministic T0 anchor; (ii) a T1 whose training manifest excludes the
   labels of the claim under test (checked by manifest membership of the
   claim's input hash); (iii) a second T1 with a distinct training manifest and
-  data lineage; or (iv) a sampled T3 human review. T1 agreement counts only
-  under (ii) or (iii), because a T1 distilled from T2 output shares its errors.
+  data lineage; or (iv) a T3 human review of **that specific claim**. T1
+  agreement counts only under (ii) or (iii), because a T1 distilled from T2
+  output shares its errors. **A sampled T3 review never counts as
+  confirmation**: sampling is an audit of the process (it estimates an error
+  rate) and says nothing about the unsampled claims, so it MUST NOT be used to
+  clear a claim. *Check:* a claim outside the sample is not treated as
+  confirmed; a fixture that routes a decision-critical claim through only
+  sampled review abstains.
+  Independence under (ii) and (iii) is counted over **sources**, not documents:
+  near-duplicate documents (for example, shared shingles above a stated
+  threshold) count as **one** source, so a copied document cannot supply its
+  own corroboration. *Check:* two near-duplicate uploads confirm nothing.
   Disagreement yields `unresolved_conflict`. A claim that is **T2-only**
   yields a `needs_independent_confirmation` escalation to T3 (an escalation
-  trigger, section 6.1), not an abstention loop; only if T3 capacity or budget
-  is exhausted does it abstain, with `escalation_budget_exceeded`. *Checks:*
+  trigger, section 6.1), not an abstention loop. If T3 **capacity** is
+  exhausted the decision abstains with the typed reason `t3_capacity_exhausted`
+  (distinct from a per-principal `escalation_budget_exceeded`); it is **never**
+  silently downgraded to a lower tier or accepted unconfirmed. *Checks:*
   fixtures for an omitted claim and an over-claim yield `unresolved_conflict`;
   a T2-only critical claim produces a T3 escalation and no abstention; a T1
   trained on the claim's own label is rejected as confirmation.
@@ -456,6 +472,7 @@ set, at minimum:
 | `unresolved_conflict` | conflicting claims with no applicable precedence rule (a `disputed` answer), or a decision-critical slot lacking independent agreement (5.5-R2) |
 | `invalid_citation` | the pointer verifier rejected a premise |
 | `escalation_budget_exceeded` | escalation was needed but the per-principal, per-tenant or global budget is exhausted; retryable via a superseding record (5.5-R4) |
+| `t3_capacity_exhausted` | a decision-critical claim needs a T3 review and reviewer capacity is exhausted; never a silent downgrade (5.5-R2) |
 | `payload_erased` | a needed payload was crypto-erased (section 8A.5); a fresh query degrades to this, never to a guess |
 
 Typed abstention is what makes "abstention is far better than hallucination"
@@ -593,7 +610,7 @@ recording, not re-execution."
 | `output` | answer, or typed abstention with reason |
 | `proof` | the proof tree (section 9), or the absence proof for an abstention |
 | `supersedes` | previous `DecisionRecord` hash, if this is a re-derivation after a correction or a retry of a retryable abstention |
-| `considered_digests` | for every predicate the derivation consulted (including failed branches), the digest of that predicate's claim set and rule set at derivation time; the input to the incremental gate (11.1) |
+| `considered_digests` | the per-case Merkle root defined in 8.3.1, the input to the incremental gate (11.1) |
 | `correction_ref` | for a decision derived after a correction, the correction's **intent digest** (8A.3-R3) |
 
 **CorrectionRecord**
@@ -609,6 +626,38 @@ recording, not re-execution."
 | `post_apply_set_hash` | hash of the sorted list of the **new** DecisionRecord bodies (8A.3-R3) |
 | `candidate_head_hash`, `corpus_manifest_hash` | `model_retrain` only |
 | `author_sig`, `approver_sig` | per 8A.3-R1 |
+
+#### 8.3.1 `considered_digests`: scope and encoding
+
+`considered_digests` answers one question: *which parts of the world did this
+one case actually read, and what did each look like when it read them?* It is
+the contract the incremental gate (11.1) relies on, so its scope is stated
+exactly.
+
+- **8.3.1-R1 (per case).** It is computed per `DecisionRecord` (one case), not
+  per corpus. Recorded default: per-case scope with slice-level digests (Q15).
+- **8.3.1-R2 (what is covered).** It covers, as separate **slices**: the
+  selection function and its version id; the slice of the precedence policy the
+  case consulted; the slice of the vocabulary the case consulted; the slice of
+  the verifier configuration (slot grammars) the case consulted; the slice of
+  the tier policy the case consulted; and, for every predicate the derivation
+  consulted including failed branches, the claim set and rule set of that
+  predicate. Slices are digested at slice level, never as the whole-version
+  hash, so an edit to an unrelated vocabulary entry does not flag every case.
+- **8.3.1-R3 (leaves and root).** Each slice yields a leaf
+  `(slice-id, digest)`. Leaves are sorted by `slice-id` (byte order) and
+  combined as an RFC 6962-style Merkle root. The record stores the root and,
+  for audit, the leaf list.
+- **8.3.1-R4 (empty set).** A slice the case did not consult is **absent**, not
+  represented by a zero digest. An empty set that *was* consulted (a predicate
+  with no claims, which matters for abstentions) has the explicit canonical
+  digest `SHA-256("adj:empty-set:v1\0" || slice-id)`, so "consulted and empty"
+  and "not consulted" never collide. *Check:* a case consulting an empty
+  predicate flags when a claim for it appears; a case that never consulted it
+  does not.
+- **8.3.1-R5.** The leaf list for a case is recomputed independently by the
+  replay principal (11.1-R8); the engine's own report is never trusted alone.
+  *Check:* a doctored leaf list is detected (11.1-R8).
 
 ### 8.4 A concrete example
 
@@ -822,6 +871,13 @@ stored in the same authenticated log, so it inherits 8A.1.
 - **8A.2-R5.** A correction is valid only if its author and approver signing
   keys resolve to **distinct persons**, hold the role (author or approver) for
   the correction's kind and target scope, and are valid under R3.
+- **8A.2-R6 (rotation).** The checkpoint signer, the monitor and the replay
+  principal rotate keys through the registry, with **overlapping validity**
+  (the new key is registered and active before the old one stops signing). Old
+  keys stay valid **for verifying past signatures** at the log positions where
+  they were active, but not for new ones after rotation. *Check:* a signature
+  made before rotation still verifies; a new signature under the retired key is
+  rejected; rotation with a validity gap fails the registry check.
 - *Negative controls (each MUST be rejected):* a back-dated signature (a
   claimed old position, appended late); a retroactive revocation applied to a
   correction in its suspect window; a sock-puppet person added by one
@@ -841,11 +897,12 @@ person per role; at least three administrators.
   be moved onto a different authorship. *Check:* a signature copied onto an
   altered body, or an approval paired with a different author signature, fails.
 - **8A.3-R2 (base state).** The correction carries `base_checkpoint_hash` and
-  `base_sequence`, and is invalid against any other base. If the log has
-  advanced when promotion happens, the gate (11.1) re-runs against the new
-  head; the approval stays valid only if the new changed set is a subset of the
-  signed list, otherwise a fresh approval is needed. *Check:* apply a signed
-  correction to a log state other than its base; it is rejected (the
+  `base_sequence`, and is invalid against any other base. When the base
+  changes (the log has advanced, or any input the approver reviewed differs),
+  the existing approval is void: the change needs **re-approval** against the
+  new base. The gate may be re-run to produce the new predicted list, but a
+  signature never silently carries over. *Check:* apply a signed correction to a
+  log state other than its base; it is rejected until re-approved (the
   time-of-check/time-of-use control).
 - **8A.3-R3 (non-circular post-apply set).** `post_apply_set_hash` is the hash
   of the sorted list of the **new** `DecisionRecord` bodies. Those decisions
@@ -854,6 +911,12 @@ person per role; at least three administrators.
   omitted. The correction record itself is excluded from the set. *Check:*
   recompute the set from the candidate log; a mutated decision body changes
   `post_apply_set_hash` and invalidates the approval.
+- **8A.3-R4 (intent digest resolves uniquely).** A `correction_ref` MUST
+  resolve to exactly one valid correction (valid under 8A.2-R5 and 8A.3-R1 to
+  R3). If it resolves to none, to more than one, or to an invalid one, the
+  referencing decision is rejected with the error `unauthorized_correction_ref`.
+  *Check:* a decision citing an unknown, duplicated or invalid-signature
+  correction digest is rejected.
 
 ### 8A.4 Registered sources and producers
 
@@ -866,10 +929,14 @@ person per role; at least three administrators.
   scope; and an in-place change to a registered input (new bytes, same name)
   MUST each be rejected.
 - **8A.4-R2 (producer revocation).** A `RegistryRecord` that revokes a producer
-  invalidates reuse of its outputs (15.5-R1) and lists every dependent
-  decision as `producer_revoked_dependency` through the blast-radius protocol
-  (11.1). Dependents are not rewritten automatically; they are corrected by
-  explicit corrections. *Check:* revoke a producer; reuse fails and dependents
+  carries `effective_from_sequence` (possibly retroactive). Outputs appended
+  **after** that position are **invalid** (rejected). Outputs appended
+  **before** it but at or after the suspected compromise point are **suspect**:
+  they remain in force until reviewed, are listed as `suspect_output`, and each
+  dependent decision is listed as `producer_revoked_dependency` through the
+  blast-radius protocol (11.1). Revocation also invalidates reuse of the
+  producer's outputs (15.5-R1). Dependents are not rewritten automatically; they are corrected by
+  explicit corrections. *Check:* revoke a producer retroactively; later outputs are rejected, earlier ones are classified suspect, reuse fails and dependents
   are enumerated.
 
 ### 8A.5 Payloads, personal data and erasure
@@ -891,6 +958,11 @@ person per role; at least three administrators.
   report and the payload is gone). A fresh query that needs an erased payload
   yields the typed abstention `payload_erased`. *Check:* erase a payload; every
   hash still verifies, and dependents are classified, never silently re-derived.
+- **8A.5-R3a (record before erasing).** Before an `ErasureRecord` is accepted,
+  a signed replay report covering the affected decisions MUST already be in the
+  log. If none exists, the decisions are classified `unverified_erased`, a
+  distinct, weaker status than `verified_pre_erasure`, and appear in the report.
+  *Check:* erase with no prior report; the status is `unverified_erased`.
 - **8A.5-R4.** Replay's access to payload keys is an explicit scoped
   capability `read:payload-key(by hash)` (section 10.1), listed in its
   manifest. *Negative control:* a replay asking for a key outside its grant or
@@ -1032,6 +1104,7 @@ flagged:
   signature **and** the signer's registry role (`replay_principal`). *Check:* a
   report signed by the writer's key, or by a key without that role, is
   rejected.
+  The signature attests **execution**, not only schema validity (11.1-R7).
 - **10.1-R2.** Replay's inputs are verified against the checkpoint chain
   (8A.1) before use. *Check:* the 8A.1 negative controls run through the replay
   entry point.
@@ -1072,10 +1145,11 @@ the `considered_digests` each decision records (8.3).
   The actual changed set `C` is the decisions whose output differs.
 - *(c) Require* `C ⊆ P_signed`, and that every decision outside `F ∪ P` keeps
   its byte-identical record.
-- *Why unflagged decisions need no re-derivation:* the engine is
-  deterministic (7-R1), and a decision's derivation reads only the predicates it
-  recorded as considered; if each of their digests is unchanged, the inputs
-  are identical, so the output is identical.
+- *Why unflagged decisions are not re-derived:* the engine is deterministic
+  (7-R1) and a decision reads only what it recorded as considered (8.3.1); if
+  every leaf is unchanged the inputs are identical, so the output is expected
+  to be identical. This **shows** equality under those assumptions; it does not
+  prove it, which is why 11.1-R8 does not trust the engine's own digests.
 - *Cost model.* With `N` decisions each recording `k` considered predicates,
   step (a) is `N·k` hash comparisons (linear, no derivation, trivially
   parallel on CPUs). Step (b) is `|F ∪ P|` derivations, which for a fact
@@ -1110,6 +1184,34 @@ the `considered_digests` each decision records (8.3).
   registry role; a self-asserted "process identity" is not accepted. The index
   builder and the gate hold different keys. *Check:* a gate result signed by the
   index builder's key is rejected.
+- **11.1-R7 (execution attestation).** A signed gate or replay report includes
+  `replay_binary_hash` and an **execution attestation**: what ran (binary and
+  configuration hashes), on which inputs (log range and checkpoint), and the
+  output digest. A signature that attests only schema validity is not
+  accepted. *Check:* a report with a valid schema but a binary hash outside the
+  registered set, or an output digest that does not match the report body, is
+  rejected.
+- **11.1-R8 (do not trust self-reported digests).** The replay principal
+  recomputes every case's `considered_digests` independently of the engine that
+  derived the case. For each correction, a **hash-selected sample of `k`
+  untouched cases** is fully re-run, with the sample seed derived from the
+  correction digest (so it cannot be steered by the submitter). On any mismatch,
+  further corrections are **frozen** and everything since the last clean full
+  replay is re-verified. *Checks:* a doctored digest in an unflagged case is
+  caught by recomputation; a sample whose seed differs from the correction
+  digest is rejected; a mismatch freezes the promoter.
+- **11.1-R9 (maximum audit interval).** A **full corpus replay** MUST occur at
+  least every `N` corrections or `T` days, whichever comes first, in addition to
+  the version-change audit. *Check:* the promoter refuses to promote once
+  either bound is exceeded without a clean full replay. Values for `k`, `N` and
+  `T` are owner decisions (Q16); proposed defaults are in section 17.
+- **11.1-R10 (two independent implementations).** Correction gates require two
+  independent replay implementations that agree, in the manner of the VER00
+  differential (VER00 section 8 and the ADJ-VER roadmap's differential tier).
+  Until the second implementation exists, the gate status is
+  `single_impl_replay`, **never `verified`**. *Check:* with one implementation
+  the report status is `single_impl_replay`; with two that disagree the gate
+  fails and freezes; only agreement yields `verified`.
 - **11.1-R6.** Two-person approval (8A.2-R5) applies to **all** correction
   kinds, including `corpus_exclusion` and `source_registration`. *Check:*
   single-person fixtures for each kind are rejected. (Q10 asks whether low-risk
@@ -1236,6 +1338,7 @@ is not reported.
 | Correction locality | per correction: predicted, actual changed, collateral; aggregate `actual ⊆ predicted` violation count (must be 0) and mean collateral | G4 |
 | Gate efficiency | per correction: `|F|`, `|F ∪ P|`, `|C|`, collateral `|F ∪ P| − |C|`, and hash-comparison versus derivation time | G4 |
 | Forced-conflict rate | `unresolved_conflict` abstentions per input source and per principal (5.5-R4) | injection and DoS signal |
+| T3 capacity | `t3_capacity_exhausted` count and queue age (5.5-R2) | availability |
 | Budget abstentions | `escalation_budget_exceeded` count, retry count and retry success | availability |
 | Time to correct | wall time from a reviewer opening a correction to a verified replay report, split into predict, approve (human), apply, verify | G4 |
 | Unmapped rate | `unmapped` claims / claims, and the queue age of unmapped items | feeds rule authoring |
@@ -1259,8 +1362,9 @@ that each yields audit value on its own.
   LLM call produces an `ExtractionRecord` with `model_id`, `prompt_hash`,
   `code_hash`, and `weights_attestation`. Use SHA-256 only.
 - **BLOCKED on Q9** (8A.5; MUST be resolved before P1). P1 derives tiers and
-  producer ceilings from a **static, reviewed configuration file** whose hash
-  is recorded in every record, until the registry of P3 replaces it; P1 must
+  producer ceilings from a **static, reviewed configuration file, marked
+  `interim`** in every record that uses it, whose hash is recorded, until the
+  registry of P3 replaces it; P1 must
   not claim registry-backed tiers. Also: a cache hit MUST NOT append an
   `ExtractionRecord` claiming a fresh call (15.5). Personal data is stored by
   `payload_ref` from the start (8A.5-R1).
@@ -1298,7 +1402,7 @@ that each yields audit value on its own.
 
 ### Phase P4, dependency index and blast-radius prediction
 
-- Adds the incremental digest gate with signed gate results (11.1-R3 to R5), `considered_digests` in decisions, and the scheduled full re-derivation audit.
+- Adds the incremental digest gate with signed gate results (11.1-R3 to R5, R7 to R10), per-case `considered_digests` (8.3.1), independent recomputation, the sampled re-run and the maximum audit interval. Gate status is `single_impl_replay` until a second implementation exists (Q17).
 - Index from proofs (9.1), including the abstention frontier; predicted blast
   radius shown before apply; post-apply report with the unaffected-hash
   equality statement (11.1).
@@ -1485,6 +1589,7 @@ approves their own correction under two keys.
   signer, the registry administrators and the offline root. Each is separated
   from the log writer but each is a point of trust; compromise of the root or of
   a quorum of administrators defeats the registry.
+- Until two independent replay implementations exist (11.1-R10), gate results are `single_impl_replay`; a bug common to the one implementation is not caught.
 - The incremental gate's soundness rests on determinism and completeness of
   `considered_digests`, which are evidenced (11.1), not proved.
 - Admissibility grammars can be wrong. A wrong grammar causes either false
@@ -1523,6 +1628,9 @@ One end-to-end fixture shows, in one CI run:
 ## 17. Open questions for the owner
 
 Each BLOCKED item states the safe default the spec assumes until decided.
+Owner decisions are recorded as decision entries that carry a `supersedes`
+field naming the earlier entry they replace, so the history of a decision is
+itself append-only.
 
 - **Q1. Admissibility grammar authorship.** Hand-written per predicate and
   versioned with the vocabulary (recommended), or learned? A learned
@@ -1567,7 +1675,22 @@ Each BLOCKED item states the safe default the spec assumes until decided.
   be registered authoritative, and who holds the registry scope per class
   (8A.4-R1)? *Safe default:* no source is authoritative until registered by two
   persons; decision-critical rules demand registered sources.
-- **Q14. T3 review capacity and sampling.** What reviewer capacity and sampling
-  rate back `needs_independent_confirmation` (5.5-R2)? *Safe default:* every
-  T2-only claim on a decision-critical slot goes to T3; when capacity is
-  exhausted the decision abstains with `escalation_budget_exceeded`.
+- **Q14. T3 review capacity.** What reviewer capacity backs
+  `needs_independent_confirmation` (5.5-R2)? *Safe default:* every T2-only claim
+  on a decision-critical slot goes to a T3 review of that claim (sampling never
+  confirms); when capacity is exhausted the decision abstains with
+  `t3_capacity_exhausted`, never silently downgraded.
+- **Q15. Scope of `considered_digests`.** Per-case with slice-level digests
+  (recorded default, 8.3.1) or a coarser scope (per corpus, or whole-version
+  hashes)? Coarser scopes are simpler but flag far more cases per correction,
+  weakening the local-cost goal (G4).
+- **Q16. Audit parameters `k`, `N`, `T`.** `k` untouched cases sampled per
+  correction, a full corpus replay at least every `N` corrections or `T` days
+  (11.1-R8, R9). *Proposed defaults:* `k` = the larger of 32 and 1% of
+  unflagged cases, capped at 1000; `N` = 100 corrections; `T` = 30 days.
+  These are proposals to be replaced by measured cost, not findings.
+- **Q17. Does the two-implementation requirement block P3?** 11.1-R10 requires
+  two independent replay implementations. *Safe default:* it does **not** block
+  P3; P3 and P4 ship with status `single_impl_replay`, the label `verified` is
+  withheld, and a second implementation is scheduled before any regulated use.
+  Choosing "blocks" delays P3 until the second implementation exists.
