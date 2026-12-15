@@ -1,0 +1,11 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/brick-kit",
+  "source_digest": "550af0e13465fe905e28afd0f159f39f0b54c08fbd5e0e22cf78f8c6f7426fad",
+  "manifest_digest": "51d367c6e57527d21d10323b34b12abfebb117e0d99a6fbca3388a660672d9d0",
+  "declared_effects": [],
+  "entry_points": [],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}
