@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- Fix a silent wrong-result bug: a parenthesised expression over variables
+  (`(a + b)`, `a + (b & c)`, `~(a & b)`, `!(x == 4)`) compiled to just its
+  first variable, because `compile_primary` resolved a primary through a
+  recursive "first NAME token" search.  A primary now only treats a *direct*
+  NAME child as a variable reference and otherwise compiles the inner
+  expression.  The const-expression folder was audited and is unaffected
+  (pinned by a test).
+- Fix a silent wrong-result bug: a `for` loop variable shared an IIR slot with
+  any outer variable (or enclosing loop counter) of the same name.  Each loop
+  now binds its variable to a fresh `_for<N>_<name>` slot for the body and
+  restores the outer binding afterwards; both bounds are evaluated in the
+  enclosing scope.
+- Add lang-aot matrix rows (all eight backend columns) and IIR unit tests for
+  both fixes.
 - Add source-to-compiled-runtime canaries for all 256 `u4` input pairs for
   wrapping and saturating addition, with independent interpreter/oracle checks.
 - Lower Nib `<<` and `>>` expressions to typed IIR `shl` and `shr` operations,
