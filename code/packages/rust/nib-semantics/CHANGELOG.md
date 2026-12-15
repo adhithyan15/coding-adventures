@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.0
+
+- NIB00 0.3.0: owner decisions 14a and 14b of N17 are implemented.
+- 14a: built-ins `lo(u8) -> u4`, `hi(u8) -> u4`, `widen(u4) -> u8`,
+  `digit(bcd) -> u4`; arity E07, argument type E08, literal range E01, name
+  clashes E11 (fn/const/static), E12 (local), E09 (as a value); not call-graph
+  edges; evaluated in the interpreter without a call frame.
+- 14b: `nib.E28-mixed-precedence` (`RefusalId::E28MixedPrecedence`, `ALL` now has
+  28 entries); decided by a linear scan of the expression arena before typing.
+- Tests: new `tests/n17.rs` (25 tests); the catalogue, precedence and Example 2
+  tests moved to the normative form; the worst-case nesting unit in
+  `tests/hostile.rs` was respelled so it does not mix levels 5, 6 and 7.
+- The `N17-14A` / `N17-14B` markers now point at implemented code.
+
 ## 0.1.1
 
 - Stack safety: the checker's expression typing and the interpreter's
@@ -27,4 +41,4 @@
 - `run` / `call`: typed values, wrapping, saturation and `bcd` decimal wrap,
   shifts by the width or more give 0, short-circuit and left-to-right
   evaluation, scoped loop variables, the `(r, S)` observable and fuel.
-- Not implemented on purpose: N17 14a (conversion built-ins) and 14b (E28).
+- N17 14a and 14b were not implemented in this version (see 0.2.0).

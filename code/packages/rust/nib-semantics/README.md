@@ -1,8 +1,8 @@
 # nib-semantics
 
 The **reference interpreter for Nib**: an independent implementation of the
-normative semantics in `code/specs/NIB00-nib-language.md` (sections N1 to N16
-and the refusal catalogue E01 to E27).
+normative semantics in `code/specs/NIB00-nib-language.md` (sections N1 to N17
+and the refusal catalogue E01 to E28).
 
 Every Nib backend (native, LLVM, WASM, JVM, CLR, BEAM, the VM, the JIT, and
 later the 4004 and Ingot-4) is compared with this crate. It is therefore
@@ -88,19 +88,32 @@ Exceeding one gives `nib.E27-limit`. No input can overflow the stack:
   2 edges, since only `main` is proved shallow by E16. It also rejects a
   `Value` whose number is out of range for its type.
 
-## Not implemented: N17
+## N17: conversion built-ins and mixed precedence
 
-Section N17 holds two proposals waiting on the owner. They are **not**
-implemented: 14a (conversion built-ins `lo hi widen digit`) and 14b (mixed
-precedence refused as `nib.E28-mixed-precedence`). Today `lo(x)` is
-`nib.E10-unknown-function` and `a + b & c` means `a + (b & c)`. The places to
-add them are marked `N17-14A` and `N17-14B` in `src/check.rs`, and the parser
-already records which expressions were parenthesised.
+Both owner decisions of NIB00 section N17 (accepted 2026-12-14, spec 0.3.0) are
+implemented here, and not yet by the production frontend (`nib-type-checker` /
+`nib-iir-compiler`; spec status row S22).
+
+* **14a, built-ins**: `lo(u8) -> u4` (low nibble), `hi(u8) -> u4` (high
+  nibble), `widen(u4) -> u8` (zero-extend), `digit(bcd) -> u4` (the digit's
+  value). They are total, ordinary identifiers to the lexer and parser, and
+  live in the global function namespace: a `fn`, `const` or `static` of that
+  name is E11, a local is E12, the bare name is E09. Wrong arity is E07, a
+  wrong argument type E08, a literal that does not fit the parameter E01. They
+  are not call-graph edges.
+* **14b, `nib.E28-mixed-precedence`**: an unparenthesised operator of the
+  additive (`+ - +% +?`), shift (`<< >>`) or bitwise (`& | ^`) level that is a
+  direct operand of an operator of a different one of those levels is refused.
+  Same-level chains, parenthesised operands, unary `~`/`!` operands and operands
+  separated by a comparison are accepted. It is decided on the tree shape
+  before typing, so it also covers literal-only expressions.
 
 ## Tests
 
 * `tests/catalogue.rs`: one negative test per example of the catalogue, with
   its exact id, and the N1 derived-id table.
+* `tests/n17.rs`: every built-in on boundary values and for all inputs, misuse
+  and name clashes, nesting, and every E28 shape (refused and accepted).
 * `tests/semantics.rs`: every worked-value table, the N5/N6/N7 programs, the
   accepted-programs table, Examples 1 to 5, and the guaranteed minimums.
 * `tests/kernel.rs`: every operator over all 256 `u4` pairs and all 65,536

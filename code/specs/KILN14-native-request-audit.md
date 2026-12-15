@@ -1,6 +1,6 @@
 # KILN14 — Native request audit receipt
 
-Status: specification only; the producer encoder is not implemented. Application and consumer activation remain separate. This contract defines a pure producer audit receipt adjacent to KILN11/KILN13.
+Status: the pure producer encoder is implemented in `internal/nativeaction`. Application and consumer activation remain separate. This contract defines a pure producer audit receipt adjacent to KILN11/KILN13.
 
 ## Scope and references
 

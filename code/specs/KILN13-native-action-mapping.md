@@ -64,5 +64,5 @@ Before implementation: independent contract review; commit KILN02 amendment and 
 [KILN14](KILN14-native-request-audit.md) specifies a separately gated pure,
 completion-time request-audit encoder. It does not change this mapper's API,
 semantics-3 keys, existing receipt formats, or runtime/cache behavior. That
-encoder is specification only; implementation and application activation remain
-separate.
+encoder is implemented as a pure producer; application and consumer activation
+remain separate.
