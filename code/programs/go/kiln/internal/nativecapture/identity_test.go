@@ -139,6 +139,16 @@ func TestEffectiveArgvIdentityOrderAndBounds(t *testing.T) {
 	if _, err := EffectiveArgvIdentity("tool", nil); err != nil {
 		t.Fatal(err)
 	}
+	if empty, err := EffectiveArgvIdentity("tool", []string{}); err != nil {
+		t.Fatal(err)
+	} else if nilID, _ := EffectiveArgvIdentity("tool", nil); empty != nilID {
+		t.Fatal("nil and empty operands differ")
+	}
+	if withEmpty, err := EffectiveArgvIdentity("tool", []string{""}); err != nil {
+		t.Fatal(err)
+	} else if nilID, _ := EffectiveArgvIdentity("tool", nil); withEmpty == nilID {
+		t.Fatal("empty operand collapsed into absent operands")
+	}
 	if _, err := EffectiveArgvIdentity("tool", []string{""}); err != nil {
 		t.Fatal(err)
 	}
@@ -157,7 +167,7 @@ func TestEffectiveArgvIdentityExactByteBoundary(t *testing.T) {
 	if err != nil || got.Size != MaxPreimageBytes {
 		t.Fatalf("exact limit: %#v %v", got, err)
 	}
-	args[1] += "x"
+	args[15] += "x"
 	got, err = EffectiveArgvIdentity("tool", args)
 	e, ok := err.(*Error)
 	if !ok || e.Field != "argv_identity" || e.Kind != "byte_limit" || got != (Identity{}) {
@@ -168,6 +178,9 @@ func TestEffectiveArgvIdentityExactByteBoundary(t *testing.T) {
 	}
 	if _, err := EffectiveArgvIdentity("tool", []string{strings.Repeat("x", 1<<20+1)}); err == nil {
 		t.Fatal("operand limit +1 accepted")
+	}
+	if _, err := EffectiveArgvIdentity(strings.Repeat("n", 65), nil); err == nil {
+		t.Fatal("name limit +1 accepted")
 	}
 	if _, err := EffectiveArgvIdentity("mkdir", nil); err != nil {
 		t.Fatalf("local helper imposed builtin arity: %v", err)
