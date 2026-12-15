@@ -8,6 +8,10 @@
 //! section (the auditable answer). The three formulas INVERT: 2 * 5 = 10, and both
 //! 10 / 2 = 5 and 10 / 5 = 2 recover the inputs.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -18,13 +22,6 @@ fn shipped_momentum_lib() -> PathBuf {
         .join("../../../specs/data/adj-formula-stdlib/physics/momentum.adj")
         .canonicalize()
         .expect("shipped momentum.adj must exist")
-}
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_mom_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 fn run(program: &Path) -> (bool, String) {

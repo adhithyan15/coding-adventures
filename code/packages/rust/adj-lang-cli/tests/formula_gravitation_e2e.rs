@@ -15,6 +15,10 @@
 //! large real inputs, the result is a REAL: the assertion is an APPROXIMATE
 //! (relative-epsilon) compare, the honest contract for floating-point physics.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -25,13 +29,6 @@ fn shipped_gravitation_lib() -> PathBuf {
         .join("../../../specs/data/adj-formula-stdlib/physics/gravitation.adj")
         .canonicalize()
         .expect("shipped physics/gravitation.adj must exist")
-}
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_grav_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 fn run(program: &Path) -> (bool, String) {
