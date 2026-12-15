@@ -368,8 +368,24 @@ impl<'a> Checker<'a> {
                 )
             }
             Type::Adt(name) => {
-                if let Some(info) = self.ft_memo.get(name) {
-                    return Ok(*info);
+                // The memo is keyed by the record's name only, and a record can be
+                // reached at more than one level (two fields of one type, or two
+                // machines sharing a record).  Its measure does not depend on the
+                // level, but whether it fits does: a record of depth `d` reached at
+                // `level` makes the root `level + d` deep.  The cold walk below refuses
+                // that through `aggregate_info`'s entry guard; a memo hit must refuse
+                // it here, or a record first measured shallow would be accepted deep
+                // and its lowest leaves dropped from the flat layout.
+                if let Some(info) = self.ft_memo.get(name).copied() {
+                    if level + info.depth > MAX_FT_DEPTH {
+                        return Err(w0817(
+                            format!(
+                                "nesting deeper than {MAX_FT_DEPTH} levels is not a hardware value"
+                            ),
+                            span,
+                        ));
+                    }
+                    return Ok(info);
                 }
                 let Some(adt) = self.adts.get(name).filter(|a| a.is_record) else {
                     return Err(w0817(
@@ -448,8 +464,9 @@ impl<'a> Checker<'a> {
                 ));
             }
         }
-        // `depth + 1 <= MAX_FT_DEPTH` holds here: the entry guard refused `level >= MAX_FT_DEPTH`,
-        // and a child aggregate sits one level lower, so its depth is at most `MAX_FT_DEPTH - 1`.
+        // `level + depth + 1 <= MAX_FT_DEPTH` holds here: the entry guard refused
+        // `level >= MAX_FT_DEPTH` on a cold walk, and a memo hit in `ft_info` refuses
+        // `level + depth > MAX_FT_DEPTH` for a child reached at `level + 1`.
         Ok(FtInfo {
             depth: depth + 1,
             bits,
@@ -475,6 +492,16 @@ impl<'a> Checker<'a> {
             }
             e
         })?;
+        // Belt and braces for the guards in `ft_info` / `aggregate_info`: a hardware
+        // value is never more than `MAX_FT_DEPTH` aggregates deep.
+        if info.depth > MAX_FT_DEPTH {
+            return Err(w0817(
+                format!(
+                    "{what}: nesting deeper than {MAX_FT_DEPTH} levels is not a hardware value"
+                ),
+                span,
+            ));
+        }
         if info.path > MAX_PATH_BYTES {
             return Err(w0817(
                 format!(
@@ -502,7 +529,16 @@ impl<'a> Checker<'a> {
     fn layout_of(&self, ty: &Type, span: (usize, usize)) -> Result<Vec<FlatLeaf>, CheckerError> {
         let mut out = Vec::new();
         let mut offset = 0u32;
-        self.flatten_into(ty, "", 0, &mut offset, &mut out);
+        // `flatten_into` says whether it reached every leaf.  After `ft_check` it
+        // always does; if it ever did not, a layout missing leaves would let the
+        // completeness rule of `refines` be checked against a truncated state, so it
+        // is refused rather than returned.
+        if !self.flatten_into(ty, "", 0, &mut offset, &mut out) {
+            return Err(w0817(
+                format!("nesting deeper than {MAX_FT_DEPTH} levels is not a hardware value"),
+                span,
+            ));
+        }
         for (i, leaf) in out.iter().enumerate() {
             if 2 + digits(i) + leaf.path.len() > MAX_PATH_BYTES {
                 return Err(w0817(
@@ -524,7 +560,7 @@ impl<'a> Checker<'a> {
         level: usize,
         offset: &mut u32,
         out: &mut Vec<FlatLeaf>,
-    ) {
+    ) -> bool {
         let join = |key: &str| {
             if path.is_empty() {
                 key.to_string()
@@ -541,26 +577,32 @@ impl<'a> Checker<'a> {
             *offset += width;
         };
         // The type has been through `ft_check`, so the level never passes 4 and the
-        // total width never passes 1024; the guard only keeps the function total.
+        // total width never passes 1024.  The guard keeps the function total, and the
+        // `false` it returns makes `layout_of` refuse instead of truncating.
         if level > MAX_FT_DEPTH {
-            return;
+            return false;
         }
         match ty {
-            Type::Bool => push(1, offset),
-            Type::Bits(n) => push(*n, offset),
-            Type::Tuple(ts) => {
-                for (i, t) in ts.iter().enumerate() {
-                    self.flatten_into(t, &join(&i.to_string()), level + 1, offset, out);
-                }
+            Type::Bool => {
+                push(1, offset);
+                true
             }
-            Type::Adt(name) => {
-                if let Some(adt) = self.adts.get(name).filter(|a| a.is_record) {
-                    for (f, t) in &adt.ctors[0].fields {
-                        self.flatten_into(t, &join(f), level + 1, offset, out);
-                    }
-                }
+            Type::Bits(n) => {
+                push(*n, offset);
+                true
             }
-            _ => {}
+            Type::Tuple(ts) => ts
+                .iter()
+                .enumerate()
+                .all(|(i, t)| self.flatten_into(t, &join(&i.to_string()), level + 1, offset, out)),
+            Type::Adt(name) => match self.adts.get(name).filter(|a| a.is_record) {
+                Some(adt) => adt.ctors[0]
+                    .fields
+                    .iter()
+                    .all(|(f, t)| self.flatten_into(t, &join(f), level + 1, offset, out)),
+                None => false,
+            },
+            _ => false,
         }
     }
 

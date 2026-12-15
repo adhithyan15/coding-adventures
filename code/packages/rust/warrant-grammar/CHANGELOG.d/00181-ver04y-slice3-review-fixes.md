@@ -39,6 +39,20 @@ The alias-cycle walk charges one unit per visit, so the 8^n expansion reaches th
 at about 0.2-0.6 s in a debug build in both `profile hardware` and `profile machine`
 (`a_chain_of_eight_tuple_aliases_is_bounded_in_time_and_memory`).
 
+**Security review: the depth guard was bypassed by the measure memo (fixed)**
+- `ft_info` memoised a record's measure by name and returned it on a hit without checking
+  the level it was reached at, so a record first measured shallow (a field of the root, or a
+  whole state of another machine) was accepted again five or more levels deep. `flatten_into`
+  then silently dropped the leaves below level 4, so the flat layout, and the completeness
+  rule of `refines` built from it, saw a truncated state: a refusal that became an accept.
+  A memo hit now refuses `level + depth > 4` (W0817, "nesting deeper than 4 levels"),
+  `ft_check` refuses any measure deeper than 4, and `flatten_into` reports an incomplete
+  walk, which `layout_of` refuses instead of returning a short layout.
+  Tests: `a_record_measured_shallow_first_is_still_refused_when_it_is_used_too_deep` (both
+  field orders, plus the depth-4 case whose layout holds every leaf) and
+  `a_record_memoised_by_one_machine_is_measured_again_at_another_machines_depth`; both
+  failed before the fix (machine `B`'s 4-bit state flattened to an empty layout).
+
 **Recorded, not changed**
 - Repeated `control` rows are merged (`pos-control-split-over-rows`); an owner question against
   5.4's "missing or repeated".

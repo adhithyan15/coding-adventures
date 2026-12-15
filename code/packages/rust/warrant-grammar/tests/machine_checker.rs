@@ -582,6 +582,45 @@ fn a_long_chain_of_nested_records_is_a_diagnostic_not_a_stack_overflow() {
 }
 
 #[test]
+fn a_record_measured_shallow_first_is_still_refused_when_it_is_used_too_deep() {
+    // The measure of a record is memoised by name, and a memoised measure does not
+    // know the level it is reached at.  Here `R5` is first measured at level 1 (field
+    // `a` of `R1`), then reached again at level 4 through `b: R2 -> R3 -> R4 -> R5`,
+    // which makes the root five levels deep.  On a cold walk the depth guard refuses
+    // it; the memo hit must refuse it too, or the leaves below level 4 are dropped
+    // from the flat layout and the completeness rule of `refines` is checked against
+    // a truncated state (a refusal that silently became an accept).
+    let types = "  record R5(x: Bits<4>)\n  record R4(a: R5)\n  record R3(a: R4)\n  record R2(a: R3)\n  record R1(a: R5, b: R2)\n";
+    let e = outcome(&state_doc(types, "R1")).unwrap_err();
+    assert_eq!(e.0, "W0817", "{}", e.1);
+    assert!(e.1.contains("nesting deeper than 4 levels"), "{}", e.1);
+    // The same nest in the other field order (deep use first) is refused the same way.
+    let other = types.replace("record R1(a: R5, b: R2)", "record R1(b: R2, a: R5)");
+    assert_eq!(outcome(&state_doc(&other, "R1")).unwrap_err().0, "W0817");
+    // At the limit: one level less (`R1(a: R5, b: R3)`, root depth 4) still checks, and
+    // its layout holds every leaf, the deep one included.
+    let ok = types.replace("record R1(a: R5, b: R2)", "record R1(a: R5, b: R3)");
+    let m = outcome(&state_doc(&ok, "R1")).expect("depth 4");
+    let paths: Vec<&str> = m.machines["M"]
+        .state_layout
+        .iter()
+        .map(|l| l.path.as_str())
+        .collect();
+    assert_eq!(paths, ["a.x", "b.a.a.x"]);
+}
+
+#[test]
+fn a_record_memoised_by_one_machine_is_measured_again_at_another_machines_depth() {
+    // The memo is shared by every machine of the document: `R5` checked as machine
+    // `A`'s whole state (level 0) must not let machine `B` nest it five deep.
+    let src = format!(
+        "{HDR}  record R5(x: Bits<4>)\n  record R4(a: R5)\n  record R3(a: R4)\n  record R2(a: R3)\n  record R1(a: R2)\n  record I(x: Bits<4>)\n  model a_init(s: R5) -> Bool = true\n  model a_step(s: R5, e: I) -> R5 = s\n  model b_init(s: R1) -> Bool = true\n  model b_step(s: R1, e: I) -> R1 = s\n  machine A:\n    state R5\n    inputs I\n    init a_init\n    step a_step\n  machine B:\n    state R1\n    inputs I\n    init b_init\n    step b_step\n"
+    );
+    let e = outcome(&src).unwrap_err();
+    assert_eq!(e.0, "W0817", "{}", e.1);
+}
+
+#[test]
 fn a_huge_control_row_is_refused_not_scanned_for_ever() {
     let paths: Vec<String> = (0..1000).map(|i| format!("nope{i}")).collect();
     let doc = format!(
