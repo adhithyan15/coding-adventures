@@ -55,9 +55,8 @@ Historically, the reviewed qualification candidate
 `code/packages/rust/regex-engine/Cargo.toml` blob
 `aa9dc2ed2cfe82dc328a887b81ab402db00c3500`. Main instead has the lock and
 engine-manifest blobs listed in the table above. The candidate adds reviewed
-regex-engine test dependencies and their lock entries. It shares main's
-workspace `Cargo.toml` blob `fbfda68f3836fb79f83e88b1d8cd3260172c605b`, root
-Cargo config blob `57747f7c96efdc16c93495218cbea10a14ed3a24`, and Rust workspace
+regex-engine test dependencies and their lock entries. At that historical integration point it shared main's workspace `Cargo.toml`
+blob `fbfda68f3836fb79f83e88b1d8cd3260172c605b`, root Cargo config blob `57747f7c96efdc16c93495218cbea10a14ed3a24`, and Rust workspace
 config blob `6d298af820eaedd3d513b7b6998e0c9e87f393dc`. The full profile runs
 against the candidate checkout's exact package manifest and lock; it MUST NOT
 replace them with main's different engine manifest or lock.
