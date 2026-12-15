@@ -77,3 +77,26 @@ fn the_command_line_refuses_a_machine_document_and_writes_nothing() {
     std::env::set_current_dir(std::env::temp_dir()).unwrap();
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// A hand-built AST: a `machine` and a `refines` in a document that is *not*
+/// `profile machine` is not a document the lane gate recognises, so lowering must still
+/// refuse it (an error, never a silent drop of the declaration).
+#[test]
+fn a_hand_built_machine_in_another_profile_is_an_error_not_a_dropped_declaration() {
+    use coding_adventures_warrant_grammar::parser::Profile as GProfile;
+    let src = "warrant m v1 profile machine\n  machine M:\n    state S\n";
+    for body in [
+        src,
+        "warrant m v1 profile machine\n  refines r:\n    impl I\n",
+    ] {
+        let doc = SourceDocument::admit(body.as_bytes(), SourceLimits::default()).unwrap();
+        let layout = capture_layout(&doc, LayoutLimits::default()).unwrap();
+        let mut f = parse_hardware_document(&layout, &doc, ParserLimits::default()).unwrap();
+        f.profile = GProfile::Pure;
+        let e = lower_document(&f).map(|_| ()).expect_err(body);
+        assert!(!e.message.is_empty(), "{e:?}");
+        let e = lower_partial(&f).map(|_| ()).expect_err(body);
+        assert!(!e.message.is_empty(), "{e:?}");
+        assert!(census(&f).is_err(), "{body}");
+    }
+}

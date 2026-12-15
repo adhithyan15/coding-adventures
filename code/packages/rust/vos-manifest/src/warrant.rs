@@ -403,6 +403,10 @@ fn declaration_span(d: &Declaration<'_>) -> (usize, usize) {
         Declaration::Variant(x) => x.span,
         Declaration::Vectors(x) => x.span,
         Declaration::Ensures(x) => x.span,
+        // VER04y: these two arms exist only for exhaustiveness.  `with_parsed` reads the
+        // block through the ordinary parser, which refuses `machine` and `refines` with
+        // W0814 before any declaration is listed, so no parsed block reaches them (the
+        // unit test below reaches them with a hand-built declaration).
         Declaration::Machine(x) => x.span,
         Declaration::Refines(x) => x.span,
     }
@@ -988,4 +992,26 @@ fn build_shape(
         return BuildShape::BudgetExhausted;
     }
     BuildShape::Constructor { in_cone }
+}
+
+#[cfg(test)]
+mod machine_span_tests {
+    use super::declaration_span;
+    use coding_adventures_warrant_grammar::parser::{Declaration, MachineDecl, RefinesDecl};
+
+    #[test]
+    fn a_hand_built_machine_or_refines_has_its_own_span() {
+        let m = Declaration::Machine(MachineDecl {
+            name: "M",
+            rows: Vec::new(),
+            span: (3, 9),
+        });
+        let r = Declaration::Refines(RefinesDecl {
+            name: "r",
+            rows: Vec::new(),
+            span: (10, 20),
+        });
+        assert_eq!(declaration_span(&m), (3, 9));
+        assert_eq!(declaration_span(&r), (10, 20));
+    }
 }

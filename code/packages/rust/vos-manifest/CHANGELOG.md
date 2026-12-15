@@ -6,7 +6,7 @@ All notable changes to this package are documented here.
 
 ### Changed (VER04y slice 2)
 
-- `warrant::declaration_span` covers the two new `Declaration` variants (`machine`, `refines`). A `machine` or `refines` in a block is refused by the parser (W0814: the block header has no `profile machine`), so no declaration fact is ever produced for one; `tests/warrant.rs` pins it.
+- `warrant::declaration_span` covers the two new `Declaration` variants (`machine`, `refines`). A `machine` or `refines` in a block is refused by the parser (W0814: the block header has no `profile machine`), so no declaration fact is ever produced for one; `tests/warrant.rs` pins it, and a unit test in `warrant.rs` reaches the two exhaustiveness arms of `declaration_span` with a hand-built declaration.
 
 ### Added (VOS-D189)
 

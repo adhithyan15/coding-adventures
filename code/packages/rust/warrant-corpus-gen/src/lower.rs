@@ -1080,9 +1080,18 @@ impl<'f, 'a> Lowerer<'f, 'a> {
                 | Declaration::Example(_)
                 | Declaration::Claim(_) => {}
                 // VER04y: a `machine` or `refines` exists only in `profile machine`, which
-                // `refuse_hardware` has refused as a whole before this pass; a hand-built
-                // AST that carries one in another profile is refused by the checker (W0814).
-                Declaration::Machine(_) | Declaration::Refines(_) => {}
+                // `refuse_hardware` has refused as a whole before this pass.  A hand-built AST
+                // that carries one anyway is refused here, never silently dropped.
+                Declaration::Machine(m) => declarations.push(GenError::level(
+                    Beyond::Machine,
+                    m.name,
+                    "a `machine` declaration has no corpus representation",
+                )),
+                Declaration::Refines(r) => declarations.push(GenError::level(
+                    Beyond::Machine,
+                    r.name,
+                    "a `refines` declaration has no corpus representation",
+                ))
             }
         }
         // Pass 1b: the type declarations (records, variants, aliases), in declaration order.  Each is a
