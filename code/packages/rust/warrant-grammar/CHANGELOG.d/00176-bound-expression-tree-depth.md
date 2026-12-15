@@ -34,3 +34,15 @@ AST's recursive `Drop` each overflowed first on a small stack (debug build, 2 MB
   depth as well as the call stack; VER04w section 12 now gives
   the 256 cap and its true reason (the old "far below a stack overflow" was false
   for debug builds).
+
+**Security-review fix.** A quantifier binder's refinement
+(`forall x: T | <expr>. body`) is an expression inside the quantifier, but the
+depth bound measured only the body, and the checker's identifier pass
+restarted its depth at every refinement.  Twelve nested quantifiers, each
+refining its binder with a 60-term chain around the next, parsed and then
+overflowed a 2 MB debug stack.  `expression_depth` and the quantifier's
+`wrapped_depth` now count every refinement as a child of the quantifier, and
+the identifier pass walks refinements at the enclosing depth.  New tests
+`a_refinement_chain_counts_toward_the_quantifier_depth` (at the limit and one
+past it) and `nested_quantifier_refinements_get_the_depth_diagnostic`
+(2, 12 and 20 levels of 60 terms) fail without the fix.

@@ -309,12 +309,18 @@ fn wrapped_body(kind: Wrapped, w: usize, c: usize) -> (String, &'static str) {
             "a: Bool",
         ),
         Wrapped::Quantified => (
-            (0..w).map(|i| format!("forall x{i}: Bool. ")).collect::<String>() + &chain,
+            (0..w)
+                .map(|i| format!("forall x{i}: Bool. "))
+                .collect::<String>()
+                + &chain,
             "a: Bool",
         ),
         // The nested match is the last arm, so it takes the rest of the line.
         Wrapped::MatchArm => (
-            format!("{}{chain}", "match o with None -> a | Some(x) -> ".repeat(w)),
+            format!(
+                "{}{chain}",
+                "match o with None -> a | Some(x) -> ".repeat(w)
+            ),
             "o: Option<Bool>, a: Bool",
         ),
     }
@@ -502,6 +508,48 @@ fn a_raised_max_depth_bounds_the_tree_depth_too() {
             parsed_depth(src, 128),
             Err(ParserErrorKind::RecursionDepth),
             "{shape:?}"
+        );
+    }
+}
+
+/// A quantifier binder's refinement (`forall x: T | <expr>. body`) is an
+/// expression inside the quantifier, so it counts toward the tree depth like
+/// the body does.  The security review of this fix found that it did not:
+/// twelve nested quantifiers, each refining its binder with a 60-term `and`
+/// chain around the next one, parsed and then overflowed a 2 MB debug stack
+/// in the checker's identifier pass, which also restarted its own depth at
+/// every refinement.
+fn nested_refinements(levels: usize, terms: usize) -> String {
+    let mut inner = String::from("true");
+    for i in 0..levels {
+        let chain = vec!["a"; terms - 1].join(" and ");
+        inner = format!("forall x{i}: Bool | ({inner}) and {chain}. true");
+    }
+    format!("warrant m v1\n  model f(a: Bool) -> Bool = {inner}\n")
+}
+
+#[test]
+fn a_refinement_chain_counts_toward_the_quantifier_depth() {
+    // One quantifier: the refinement chain is one level below it.  A chain of
+    // `limit - 1` terms puts the tree exactly at the limit; one more term is
+    // one past it, and the parser refuses it.
+    let one = |terms: usize| {
+        let chain = vec!["a"; terms].join(" and ");
+        format!("warrant m v1\n  model f(a: Bool) -> Bool = forall x: Bool | {chain}. true\n")
+    };
+    let at = run_on_small_stack(one(limit() - 1), false);
+    assert!(!at.is_depth_refusal(), "at the limit: {at:?}");
+    let over = run_on_small_stack(one(limit()), false);
+    assert!(over.is_depth_refusal(), "one past the limit: {over:?}");
+}
+
+#[test]
+fn nested_quantifier_refinements_get_the_depth_diagnostic() {
+    for levels in [2, 12, 20] {
+        let out = run_on_small_stack(nested_refinements(levels, 60), false);
+        assert!(
+            out.is_depth_refusal(),
+            "{levels} levels x 60 terms: {out:?}"
         );
     }
 }

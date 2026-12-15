@@ -1101,8 +1101,10 @@ impl<'a> Parser<'a> {
     /// `max_depth * 2` or more.  The call-depth guard still bounds the
     /// *recursion* of the parser itself; this bounds the *tree*.  Types
     /// (`parse_type`) and declarations hold expressions only as the root of a
-    /// fresh tree (a body, a `holds`, a refinement, a row), never inside
-    /// another expression, so they add no level to one.
+    /// fresh tree (a body, a `holds`, a parameter's refinement, a row), so
+    /// they add no level to one.  The one refinement that *is* inside another
+    /// expression is a quantifier binder's (`forall x: T | <expr>. body`):
+    /// it is a child of the quantifier node, measured with the body.
     ///
     /// Cost: one bounded `expression_depth` walk per wrapper per operand.  An
     /// operand is therefore walked once for each enclosing wrapper, and
@@ -2640,8 +2642,11 @@ impl<'a> Parser<'a> {
         }
 
         let body = Box::new(self.parse_expression()?);
-        // A wrapper node: measured (see `wrapped_depth`).
-        self.wrapped_depth([&*body])?;
+        // A wrapper node: measured (see `wrapped_depth`).  Its children are
+        // the body *and* every binder's refinement.
+        self.wrapped_depth(
+            std::iter::once(&*body).chain(binders.iter().filter_map(|b| b.refinement.as_ref())),
+        )?;
         let end_span = self.expr_span(&body);
 
         Ok(Expression::Quantified {
@@ -3498,7 +3503,14 @@ fn expression_depth(e: &Expression<'_>, cap: usize) -> usize {
         };
         match e {
             Expression::Literal { .. } => level,
-            Expression::Quantified { body, .. } => go(body, level + 1, cap),
+            // A binder's refinement (`forall x: T | <expr>. body`) is an
+            // expression *inside* this one, a child of the quantifier exactly
+            // like its body; leaving it out let nested quantifiers hide a
+            // chain under every binder from the depth bound.
+            Expression::Quantified { binders, body, .. } => below(
+                &mut std::iter::once(&**body)
+                    .chain(binders.iter().filter_map(|b| b.refinement.as_ref())),
+            ),
             Expression::Conditional {
                 condition,
                 then_branch,

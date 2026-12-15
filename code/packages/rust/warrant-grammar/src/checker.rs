@@ -5233,7 +5233,14 @@ fn ident_expr_at(expr: &Expression<'_>, depth: usize) -> Result<(), CheckerError
     let ident_expr = |e: &Expression<'_>| ident_expr_at(e, depth);
     match expr {
         Expression::Quantified { binders, body, .. } => {
-            binders.iter().try_for_each(ident_param)?;
+            // A binder's refinement is inside this expression, so it is
+            // walked at this depth, not restarted at 0 through `ident_param`
+            // (which would let nested quantifiers escape the cap).
+            binders.iter().try_for_each(|b| {
+                ident_ok(b.name, b.span)?;
+                ident_type(&b.param_type)?;
+                b.refinement.as_ref().map_or(Ok(()), ident_expr)
+            })?;
             ident_expr(body)
         }
         Expression::Conditional {
