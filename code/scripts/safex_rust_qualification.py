@@ -335,6 +335,8 @@ def validate_environment(env: dict[str, str]) -> list[str]:
     errors.extend(sorted(name for name in env if name.startswith("CARGO_PROFILE_")))
     if env.get("CARGO_INCREMENTAL") != "0":
         errors.append("CARGO_INCREMENTAL must equal 0")
+    if env.get("CARGO_TERM_COLOR") != "never":
+        errors.append("CARGO_TERM_COLOR must equal never")
     if env.get("RUST_TEST_THREADS") != EXPECTED_RUST_TEST_THREADS:
         errors.append(f"RUST_TEST_THREADS must equal {EXPECTED_RUST_TEST_THREADS}")
     return errors
@@ -673,6 +675,7 @@ def initial_summary(root: Path, env: dict[str, str]) -> dict[str, Any]:
         summary["errors"].extend(config_errors)
         summary["environment"] = {
             "cargo_incremental": env.get("CARGO_INCREMENTAL"),
+            "cargo_term_color": env.get("CARGO_TERM_COLOR"),
             "rust_test_threads": env.get("RUST_TEST_THREADS"),
             "cargo_home": str(cargo_home),
             "cargo_target_dir": str(target_dir),

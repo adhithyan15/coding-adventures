@@ -7264,6 +7264,7 @@ jobs:
       contents: read
     env:
       CARGO_INCREMENTAL: "0"
+      CARGO_TERM_COLOR: never
       RUST_TEST_THREADS: "1"
       SAFEX_PROFILE_SELECTED: ${{ needs.detect.outputs.run_safex_rust_qualification }}
     steps:

@@ -128,6 +128,7 @@ def profile_environment(
             runner_temp / "safex-rust-target" / f"{run_id}-{attempt}"
         ),
         "CARGO_INCREMENTAL": "0",
+        "CARGO_TERM_COLOR": "never",
         "RUST_TEST_THREADS": "1",
         "SAFEX_PROFILE_SELECTED": "true",
         "PATH": os.environ.get("PATH", ""),
@@ -216,11 +217,43 @@ class SafeXProfileTests(unittest.TestCase):
         self.assertEqual(third[-1], "--show-output")
         self.assertEqual(third.count(profile.UNICODE_FULL), 1)
 
+    def test_ansi_target_heading_is_not_normalized(self) -> None:
+        colored = valid_program_log().replace(
+            "     Running unittests src/lib.rs",
+            "\x1b[1m\x1b[92m     Running\x1b[0m unittests src/lib.rs",
+            1,
+        )
+        _, errors = profile.parse_log_text("1", colored)
+        self.assertTrue(
+            any("test result outside a registered target" in error for error in errors),
+            errors,
+        )
+        self.assertTrue(
+            any("inventory mismatch for program_tests" in error for error in errors),
+            errors,
+        )
+
     def test_forbidden_overrides_and_incremental_build_setting_fail_closed(
         self,
     ) -> None:
-        clean = {"CARGO_INCREMENTAL": "0", "RUST_TEST_THREADS": "1"}
+        clean = {
+            "CARGO_INCREMENTAL": "0",
+            "CARGO_TERM_COLOR": "never",
+            "RUST_TEST_THREADS": "1",
+        }
         self.assertEqual(profile.validate_environment(clean), [])
+        for color_mode in ("always", "auto", ""):
+            with self.subTest(color_mode=color_mode):
+                self.assertIn(
+                    "CARGO_TERM_COLOR must equal never",
+                    profile.validate_environment(clean | {"CARGO_TERM_COLOR": color_mode}),
+                )
+        missing_color = clean.copy()
+        del missing_color["CARGO_TERM_COLOR"]
+        self.assertIn(
+            "CARGO_TERM_COLOR must equal never",
+            profile.validate_environment(missing_color),
+        )
         self.assertIn(
             "RUSTFLAGS",
             profile.validate_environment(clean | {"RUSTFLAGS": "-C opt-level=0"}),
@@ -430,6 +463,7 @@ class SafeXProfileTests(unittest.TestCase):
             self.assertEqual(
                 recorded["limits"]["capture_bytes"], profile.MAX_LOG_BYTES + 1
             )
+            self.assertEqual(recorded["environment"]["cargo_term_color"], "never")
             self.assertEqual(recorded["environment"]["rust_test_threads"], "1")
             with contextlib.redirect_stdout(io.StringIO()):
                 result = profile.verify(REPO, env)
