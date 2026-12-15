@@ -222,6 +222,10 @@ pub struct CheckedRefines {
     pub spec_machine: String,
     pub abs: String,
     pub steps: u32,
+    /// The `inv` row as written.  `None` means *absent*, which VER04y 5.4 reads as "the
+    /// implementation machine's own `inv`" (and `True` if it has none); this field does not
+    /// say which, and the same holds for the `ext`/`done` defaults of a one-step claim.
+    /// Slice 6 (discharge) must materialise these defaults; the checker does not.
     pub inv: Option<String>,
     pub boundary: Option<String>,
     /// The canonical leaf paths of the implementation state that `abs` does not read.
@@ -252,7 +256,7 @@ pub(super) struct FtInfo {
 
 /// The value of an abstract evaluation of `abs` (module doc, section 3): a list of
 /// source bits, or an aggregate of values keyed by field name / tuple index.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum Wire {
     Leaf(Vec<u32>),
     Agg(Vec<(String, Wire)>),
@@ -355,7 +359,13 @@ impl<'a> Checker<'a> {
             }),
             Type::Tuple(ts) => {
                 let keys: Vec<String> = (0..ts.len()).map(|i| i.to_string()).collect();
-                self.aggregate_info(ts.iter().zip(keys.iter().map(String::as_str)), level, span)
+                self.aggregate_info(
+                    ts.iter().zip(keys.iter().map(String::as_str)),
+                    ts.len(),
+                    2..=8,
+                    level,
+                    span,
+                )
             }
             Type::Adt(name) => {
                 if let Some(info) = self.ft_memo.get(name) {
@@ -370,6 +380,8 @@ impl<'a> Checker<'a> {
                 let fields: Vec<(String, Type)> = adt.ctors[0].fields.clone();
                 let info = self.aggregate_info(
                     fields.iter().map(|(n, t)| (t, n.as_str())),
+                    fields.len(),
+                    1..=32,
                     level,
                     span,
                 )?;
@@ -390,9 +402,24 @@ impl<'a> Checker<'a> {
     fn aggregate_info<'t>(
         &mut self,
         fields: impl Iterator<Item = (&'t Type, &'t str)>,
+        count: usize,
+        arity: std::ops::RangeInclusive<usize>,
         level: usize,
         span: (usize, usize),
     ) -> Result<FtInfo, CheckerError> {
+        // The parser already holds records to 1..=32 fields and tuples to 2..=8
+        // components (VER04y 3.2); the checker's AST is public, so a hand-built
+        // aggregate outside the range is refused here and not trusted.
+        if !arity.contains(&count) {
+            return Err(w0817(
+                format!(
+                    "an aggregate of {count} components is not a hardware value ({}..={} are)",
+                    arity.start(),
+                    arity.end()
+                ),
+                span,
+            ));
+        }
         if level >= MAX_FT_DEPTH {
             return Err(w0817(
                 format!("nesting deeper than {MAX_FT_DEPTH} levels is not a hardware value"),
@@ -421,12 +448,8 @@ impl<'a> Checker<'a> {
                 ));
             }
         }
-        if depth + 1 > MAX_FT_DEPTH {
-            return Err(w0817(
-                format!("nesting deeper than {MAX_FT_DEPTH} levels is not a hardware value"),
-                span,
-            ));
-        }
+        // `depth + 1 <= MAX_FT_DEPTH` holds here: the entry guard refused `level >= MAX_FT_DEPTH`,
+        // and a child aggregate sits one level lower, so its depth is at most `MAX_FT_DEPTH - 1`.
         Ok(FtInfo {
             depth: depth + 1,
             bits,
@@ -586,11 +609,15 @@ impl<'a> Checker<'a> {
         name: &'a str,
         span: (usize, usize),
     ) -> Result<Type, CheckerError> {
-        if self.models.contains_key(name)
-            || self.operations.contains_key(name)
-            || self.machine_names.contains(name)
-            || self.test_symbols.contains(name)
-            || (self.ctor_index.contains_key(name) && !self.adt_raw.contains_key(name))
+        // An example or claim may share a name with a type (the test-name namespace is
+        // separate), so a name that is a type is never refused as "not a type".
+        let is_type = self.adt_raw.contains_key(name) || self.type_aliases.contains_key(name);
+        if !is_type
+            && (self.models.contains_key(name)
+                || self.operations.contains_key(name)
+                || self.machine_names.contains(name)
+                || self.test_symbols.contains(name)
+                || self.ctor_index.contains_key(name))
         {
             return Err(w0815(format!("`{name}` is not a type"), span));
         }
@@ -670,6 +697,22 @@ impl<'a> Checker<'a> {
                         want.display_name()
                     ),
                     cm.span,
+                ));
+            }
+        }
+        // VER04y Decision 8 (no assumption over inputs) and 4.2 (`step` is total): a model a
+        // row names takes every value of its parameter types, so a refinement
+        // (`e: AccIn | e.add`) would be an assumption that is silently dropped.  Only the
+        // named model is looked at; the models it calls are not (an open question).
+        if let Some(decl) = self.models.get(cm.name.as_str()) {
+            if let Some(p) = decl.params.iter().find(|p| p.refinement.is_some()) {
+                return Err(rule(
+                    code,
+                    format!(
+                        "{what} `{}`: parameter `{}` carries a refinement; a machine model takes every value of its type",
+                        cm.name, p.name
+                    ),
+                    p.span,
                 ));
             }
         }
@@ -1120,6 +1163,14 @@ impl<'a> Checker<'a> {
 
         let impl_bits: u32 = imp.state_layout.iter().map(|l| l.width).sum();
         let spec_bits: u32 = spc.state_layout.iter().map(|l| l.width).sum();
+        // VER04y 14 "a spec bit with no source".  Not reachable from source text today, and so
+        // not directly tested: the signature check has already forced `abs`'s result type to be
+        // the specification state type, every wiring form (`.field`, `extract`, `concat`,
+        // `bit`, record and tuple construction) is width-preserving under the typechecker, and
+        // a literal, an operator or a call is refused as a non-wiring form before this point.
+        // So `sources.len() == spec_bits` holds by typing.  The test stays as a fail-closed
+        // guard against a typechecker bug: a short list would otherwise be read as "fewer spec
+        // bits" and could accept a map that leaves a spec bit unsourced.
         if sources.len() != spec_bits as usize {
             return Err(w0816(
                 format!(
@@ -1433,5 +1484,260 @@ impl<'a> Checker<'a> {
             ));
         }
         Ok(w)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! Unit tests for the checks no source text can reach: the AST is public, so the
+    //! checker does not trust the parser's arities.
+    use super::*;
+    use crate::layout::{capture_layout, LayoutLimits};
+    use crate::parser::Declaration;
+    use crate::parser::{parse_hardware_document, ParserLimits};
+    use crate::source::{SourceDocument, SourceLimits};
+
+    fn with_checker<R>(f: impl FnOnce(&mut Checker<'_>) -> R) -> R {
+        let src = "warrant t v1 profile machine\n  model m(a: Bool) -> Bool = a\n";
+        let doc = SourceDocument::admit(src.as_bytes(), SourceLimits::default()).unwrap();
+        let layout = capture_layout(&doc, LayoutLimits::default()).unwrap();
+        let file = parse_hardware_document(&layout, &doc, ParserLimits::default()).unwrap();
+        let mut c = Checker::new_hardware(&file, CheckerLimits::default());
+        f(&mut c)
+    }
+
+    /// VER04y 3.2: a record of no fields, a record of 33, a tuple of one or of nine are not
+    /// hardware values, and are refused without a panic or an out-of-range index.
+    #[test]
+    fn a_hand_built_aggregate_outside_the_arities_is_w0817() {
+        with_checker(|c| {
+            let bit = Type::Bits(1);
+            let nine = Type::Tuple(vec![bit.clone(); 9]);
+            let one = Type::Tuple(vec![bit.clone()]);
+            let none = Type::Tuple(Vec::new());
+            for t in [nine, one, none] {
+                let e = c.ft_info(&t, 0, (0, 0)).unwrap_err();
+                assert_eq!(e.code, DiagnosticCode::W0817, "{t:?}");
+            }
+            assert!(c
+                .ft_info(&Type::Tuple(vec![bit.clone(); 8]), 0, (0, 0))
+                .is_ok());
+            assert!(c
+                .ft_info(&Type::Tuple(vec![bit.clone(); 2]), 0, (0, 0))
+                .is_ok());
+            // The record path is the same function with 1..=32.
+            let e = c
+                .aggregate_info(std::iter::empty(), 0, 1..=32, 0, (0, 0))
+                .unwrap_err();
+            assert_eq!(e.code, DiagnosticCode::W0817);
+            assert!(e.to_string().contains("0 components"), "{e}");
+            let keys: Vec<String> = (0..33).map(|i| format!("f{i}")).collect();
+            let e = c
+                .aggregate_info(
+                    keys.iter().map(|k| (&bit, k.as_str())),
+                    33,
+                    1..=32,
+                    0,
+                    (0, 0),
+                )
+                .unwrap_err();
+            assert_eq!(e.code, DiagnosticCode::W0817);
+        });
+    }
+
+    // ── the abstract evaluator on forms the typechecker would have refused ────────
+    //
+    // `abs` bodies reach `wire_eval` only after typechecking, so most refusals below are
+    // fail-closed guards.  The functions are driven directly on parsed (never checked)
+    // bodies: a guard no source text can reach is still a guard that must refuse.
+
+    /// Parse `models`, catalogue them, and evaluate the last model's body as wiring with
+    /// parameter `s` bound to `pw`.
+    fn eval_last(models: &str, pw: Wire) -> Result<Wire, CheckerError> {
+        let src = format!("warrant t v1 profile machine\n{models}");
+        let doc = SourceDocument::admit(src.as_bytes(), SourceLimits::default()).unwrap();
+        let layout = capture_layout(&doc, LayoutLimits::default()).unwrap();
+        let file = parse_hardware_document(&layout, &doc, ParserLimits::default())
+            .unwrap_or_else(|e| panic!("{}\n{src}", e.code()));
+        let mut c = Checker::new_hardware(&file, CheckerLimits::default());
+        c.catalog_declarations().unwrap();
+        c.resolve_type_aliases().unwrap();
+        c.resolve_adts().unwrap();
+        let body = file
+            .declarations
+            .iter()
+            .rev()
+            .find_map(|d| match d {
+                Declaration::Model(m) => m.body.as_ref(),
+                _ => None,
+            })
+            .unwrap();
+        c.wire_eval(body, "s", &pw, 0)
+    }
+
+    fn agg() -> Wire {
+        Wire::Agg(vec![
+            ("a".to_string(), Wire::Leaf(vec![0, 1])),
+            ("b".to_string(), Wire::Leaf(vec![2])),
+        ])
+    }
+
+    fn leaf4() -> Wire {
+        Wire::Leaf(vec![0, 1, 2, 3])
+    }
+
+    fn refused(models: &str, pw: Wire, code: DiagnosticCode, text: &str) {
+        let e = eval_last(models, pw).unwrap_err();
+        assert_eq!(e.code, code, "{models}: {e}");
+        assert!(e.to_string().contains(text), "{models}: {e} lacks {text}");
+    }
+
+    /// VER04y 5.3: the wiring forms that are *allowed*, as wires.
+    #[test]
+    fn the_allowed_wiring_forms_evaluate_to_their_sources() {
+        let m = |body: &str| format!("  model f(s: Bits<4>) -> Bits<4> = {body}\n");
+        assert_eq!(
+            eval_last(&m("extract<2,1>(s)"), leaf4()).unwrap(),
+            Wire::Leaf(vec![1, 2])
+        );
+        // `concat(a, b)`: b is the low part, so its sources come first.
+        assert_eq!(
+            eval_last(&m("concat(extract<1,0>(s), extract<3,2>(s))"), leaf4()).unwrap(),
+            Wire::Leaf(vec![2, 3, 0, 1])
+        );
+        assert_eq!(
+            eval_last(&m("bit(s, 3)"), leaf4()).unwrap(),
+            Wire::Leaf(vec![3])
+        );
+        // A projection of a grouped (non-name) base: `(s).a`.
+        assert_eq!(
+            eval_last(&m("(s).a"), agg()).unwrap(),
+            Wire::Leaf(vec![0, 1])
+        );
+        assert_eq!(
+            eval_last(
+                &m("(s).1"),
+                Wire::Agg(vec![
+                    ("0".into(), leaf4()),
+                    ("1".into(), Wire::Leaf(vec![9]))
+                ])
+            )
+            .unwrap(),
+            Wire::Leaf(vec![9])
+        );
+    }
+
+    /// VER04y 5.3 / 14: every other form is W0816, and a hand-built malformation is too.
+    #[test]
+    fn the_forbidden_wiring_forms_and_malformed_calls_are_w0816() {
+        let m = |body: &str| format!("  model f(s: Bits<4>) -> Bits<4> = {body}\n");
+        let w = DiagnosticCode::W0816;
+        refused(&m("concat(s, s)"), agg(), w, "`concat` of an aggregate");
+        refused(&m("bit(s, 1)"), agg(), w, "`bit` of an aggregate");
+        refused(&m("bit(s, s)"), leaf4(), w, "not a literal");
+        refused(&m("bit(s, 9)"), leaf4(), w, "beyond the 4 bit width");
+        refused(&m("extract<9,0>(s)"), leaf4(), w, "outside the 4 bit width");
+        refused(&m("extract<1,2>(s)"), leaf4(), w, "outside the 4 bit width");
+        refused(&m("extract<1,0>(s)"), agg(), w, "malformed `extract`");
+        refused(&m("extract<1>(s)"), leaf4(), w, "malformed `extract`");
+        refused(&m("(s).zz"), agg(), w, "names no field");
+        refused(&m("(s).a"), leaf4(), w, "has no fields");
+        refused(&m("t"), leaf4(), w, "the name `t`");
+        refused(&m("s.a.b"), agg(), w, "has no fields");
+        refused(&m("g.h(s)"), leaf4(), w, "`g.h`");
+        refused(&m("mystery(s)"), leaf4(), w, "`mystery`");
+        refused(&m("[s]"), leaf4(), w, "a list");
+    }
+
+    /// A record constructor is wiring when it is given one argument per field, and
+    /// not when the arity is off or the constructor is a variant's.
+    #[test]
+    fn record_and_variant_constructors_in_abs() {
+        let w = DiagnosticCode::W0816;
+        let rec = "  record R(a: Bits<2>, b: Bits<2>)\n";
+        let ok = format!("{rec}  model f(s: Bits<4>) -> R = R(extract<1,0>(s), extract<3,2>(s))\n");
+        assert_eq!(
+            eval_last(&ok, leaf4()).unwrap(),
+            Wire::Agg(vec![
+                ("a".into(), Wire::Leaf(vec![0, 1])),
+                ("b".into(), Wire::Leaf(vec![2, 3]))
+            ])
+        );
+        let short = format!("{rec}  model f(s: Bits<4>) -> R = R(s)\n");
+        refused(&short, leaf4(), w, "the wrong number of arguments");
+        let var =
+            "  variant V = P(a: Bits<2>) | Q\n  model f(s: Bits<4>) -> V = P(extract<1,0>(s))\n";
+        refused(var, leaf4(), w, "a variant constructor");
+    }
+
+    /// A body that builds a wire wider than any state is refused, not copied for ever.
+    #[test]
+    fn an_oversize_wire_is_refused() {
+        let big = Wire::Leaf((0..1000).collect());
+        refused(
+            "  model f(s: Bits<4>) -> Bits<4> = concat(s, s)\n",
+            big,
+            DiagnosticCode::W0816,
+            "more than any state has",
+        );
+    }
+
+    /// `param_wire` is bounded on a type the walk would have refused first.
+    #[test]
+    fn param_wire_stops_at_the_depth_bound_and_on_unflattenable_types() {
+        with_checker(|c| {
+            let mut ty = Type::Bits(1);
+            for _ in 0..8 {
+                ty = Type::Tuple(vec![ty.clone(), ty]);
+            }
+            // 8 doublings would be 256 leaves, but the walk stops at MAX_FT_DEPTH.
+            let mut next = 0;
+            let w = c.param_wire(&ty, &mut next, 0);
+            assert!(w.size() < 256, "{}", w.size());
+            let mut next = 0;
+            assert_eq!(
+                c.param_wire(&Type::Int, &mut next, 0),
+                Wire::Leaf(Vec::new())
+            );
+            let mut next = 0;
+            assert_eq!(
+                c.param_wire(&Type::Adt("Nope".into()), &mut next, 0),
+                Wire::Leaf(Vec::new())
+            );
+        });
+    }
+
+    /// The work budget stops the machine pass part-way: a sweep of budgets over a real
+    /// claim is Ok or W0602 at every step, never a panic, and W0602 is reached inside the
+    /// pass (VER04y 14 "budgets").
+    #[test]
+    fn a_sweep_of_work_budgets_is_ok_or_w0602() {
+        let src = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../specs/fixtures/warrant-profile-machine-v1/pos-refines-two-clock.warrant"
+        ))
+        .unwrap();
+        let doc = SourceDocument::admit(src.as_bytes(), SourceLimits::default()).unwrap();
+        let layout = capture_layout(&doc, LayoutLimits::default()).unwrap();
+        let file = parse_hardware_document(&layout, &doc, ParserLimits::default()).unwrap();
+        let mut first_ok = None;
+        for max_work in 1..4000usize {
+            let limits = CheckerLimits {
+                max_work,
+                ..CheckerLimits::default()
+            };
+            match crate::checker::check_hardware_with_machine_limits(
+                &file,
+                limits,
+                MachineLimits::default(),
+            ) {
+                Ok(_) => {
+                    first_ok = Some(max_work);
+                    break;
+                }
+                Err(e) => assert_eq!(e.code, DiagnosticCode::W0602, "{max_work}: {e}"),
+            }
+        }
+        assert!(first_ok.is_some(), "the claim checks within 4000 units");
     }
 }

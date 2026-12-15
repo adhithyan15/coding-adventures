@@ -1,5 +1,7 @@
 -- expect: W0816
 -- row: VER04y 5.4 the boundary model must take the impl state
+-- phase: check
+-- message: `boundary` model `done2` takes 3 parameters, it needs 1
 warrant ingot4_isa v1 profile machine
   model Pc = Bits<12>
   model Nib = Bits<4>

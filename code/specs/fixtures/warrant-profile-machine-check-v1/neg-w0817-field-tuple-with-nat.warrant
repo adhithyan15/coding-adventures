@@ -1,5 +1,7 @@
 -- expect: W0817
 -- row: VER04y 3.2 a tuple field holding Nat
+-- phase: check
+-- message: the state type: `Nat` is not a hardware value (only Bool, Bits<N> and records and tuples of them are)
 warrant t v1 profile machine
   record Bad7(t: (Bits<4>, Nat))
   record I(x: Bits<4>)

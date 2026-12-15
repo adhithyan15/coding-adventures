@@ -1,5 +1,7 @@
 -- expect: W0816
 -- row: VER04y 5.3 bit index 1 of a 1-bit extract is a literal in disguise
+-- phase: check
+-- message: `bit(_, 1)` is beyond the 1 bit width: that is the constant false, a literal in disguise
 warrant acc_two_clock v1 profile machine
   record AccState(acc: Bits<4>, cy: Bool)
   record AccIn(add: Bool, b: Bits<4>)

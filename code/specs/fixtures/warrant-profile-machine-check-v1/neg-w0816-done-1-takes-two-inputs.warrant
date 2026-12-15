@@ -1,5 +1,7 @@
 -- expect: W0816
 -- row: VER04y 5.4 arity off by one: done 1 takes 2
+-- phase: check
+-- message: `done` model `always2` takes 3 parameters, it needs 2
 warrant acc_two_clock v1 profile machine
   record AccState(acc: Bits<4>, cy: Bool)
   record AccIn(add: Bool, b: Bits<4>)

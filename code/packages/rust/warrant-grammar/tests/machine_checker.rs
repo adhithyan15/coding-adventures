@@ -81,6 +81,7 @@ fn err_of(src: &str) -> CheckerError {
 // ── 1. the corpus ───────────────────────────────────────────────────────────
 
 #[test]
+#[allow(clippy::redundant_closure)]
 fn every_corpus_document_has_its_authored_outcome() {
     let mut names: Vec<String> = std::fs::read_dir(corpus_dir())
         .expect("corpus directory")
@@ -104,16 +105,35 @@ fn every_corpus_document_has_its_authored_outcome() {
             src.lines().nth(1).is_some_and(|l| l.starts_with("-- row:")),
             "{name}: second line must name the row it pins (`-- row:`)"
         );
-        let messages: Vec<&str> = src
-            .lines()
-            .take_while(|l| l.starts_with("--"))
+        let header: Vec<&str> = src.lines().take_while(|l| l.starts_with("--")).collect();
+        let messages: Vec<&str> = header
+            .iter()
             .filter_map(|l| l.strip_prefix("-- message:"))
             .map(str::trim)
             .collect();
-        let (got, text) = match outcome(&src) {
-            Ok(_) => ("ok".to_string(), String::new()),
-            Err((c, t)) => (c, t),
+        let phase_want = header
+            .iter()
+            .find_map(|l| l.strip_prefix("-- phase:"))
+            .map(str::trim);
+        // The phase the case runs in: a parser refusal cannot satisfy a checker row, nor
+        // the reverse.
+        let (phase, got, text) = match with_file(&src, |f| check_hardware(f)) {
+            Err(code) => ("parse", code.clone(), format!("parse error {code}")),
+            Ok(Ok(_)) => ("check", "ok".to_string(), String::new()),
+            Ok(Err(e)) => ("check", e.code.to_string(), e.to_string()),
         };
+        if want != "ok" {
+            match phase_want {
+                None => failures.push(format!("{name}: a negative case needs `-- phase:`")),
+                Some(p) if p != phase => {
+                    failures.push(format!("{name}: phase {phase}, the case says {p}"));
+                }
+                Some(_) => {}
+            }
+            if phase == "check" && messages.is_empty() {
+                failures.push(format!("{name}: a checker case needs a `-- message:` pin"));
+            }
+        }
         if got != want {
             failures.push(format!("{name}: expected {want}, got {got} ({text})"));
             continue;
@@ -136,7 +156,8 @@ fn every_corpus_document_has_its_authored_outcome() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
     assert!(names.len() >= 180, "corpus too small: {}", names.len());
     let want: BTreeSet<String> = [
-        "ok", "W0201", "W0202", "W0203", "W0301", "W0810", "W0811", "W0815", "W0816", "W0817",
+        "ok", "W0001", "W0201", "W0202", "W0203", "W0301", "W0810", "W0811", "W0815", "W0816",
+        "W0817",
     ]
     .iter()
     .map(|s| s.to_string())
@@ -945,4 +966,123 @@ fn no_label_or_message_of_the_slice_uses_a_forbidden_word() {
         }
     }
     assert!(seen > 100);
+}
+
+// ── 7. alias blow-up (hostile input; reachable from the machine checker) ────────
+
+/// `n` aliases, each an 8-tuple of the one before: expanded, `A{n-1}` has `8^(n-1)`
+/// leaves, but the text is linear.  `profile` is `hardware` or `machine`; the last alias is
+/// then used as a model's parameter type so the checker must resolve it.
+fn alias_chain(profile: &str, n: usize) -> String {
+    let mut s = format!("warrant t v1 profile {profile}\n  model A0 = Bits<1>\n");
+    for i in 1..n {
+        let p = format!("A{}", i - 1);
+        let elems = [p.as_str(); 8].join(", ");
+        s.push_str(&format!("  model A{i} = ({elems})\n"));
+    }
+    s.push_str(&format!("  model use_it(a: A{}) -> Bool = true\n", n - 1));
+    s
+}
+
+#[test]
+fn a_chain_of_eight_tuple_aliases_is_bounded_in_time_and_memory() {
+    // Not a spec row: the pre-existing `resolve_type` clones alias trees, and the
+    // exponential expansion is a hostile input to any checker entry point.
+    for profile in ["hardware", "machine"] {
+        for n in [2usize, 6, 7, 8, 9, 10, 15, 20] {
+            let src = alias_chain(profile, n);
+            let start = std::time::Instant::now();
+            let got = outcome(&src);
+            let took = start.elapsed();
+            eprintln!(
+                "alias chain {profile} n={n}: {took:?} {:?}",
+                got.as_ref().map(|_| "ok").map_err(|e| &e.0)
+            );
+            assert!(took.as_secs() < 5, "{profile} n={n} took {took:?}");
+            // The alias cycle walk charges one unit of work per visit, so the 8^n expansion
+            // meets the default 1,000,000-unit budget (W0602) before any tree that large is
+            // cloned: 7 levels check (the limit), 8 and deeper are refused, never an out-of-memory.
+            if n <= 7 {
+                got.expect("a chain up to 7 levels checks");
+            } else {
+                assert_eq!(got.unwrap_err().0, "W0602", "{profile} n={n}");
+            }
+        }
+    }
+}
+
+// ── 8. review fixes ─────────────────────────────────────────────────────────
+
+/// A machine with a one-nibble `inputs` type and an `out` record of `n` 16-bit fields
+/// (plus a Bool when `extra`), so only the `out` limit can fire.
+fn out_doc(n: usize, extra: bool) -> String {
+    let mut fields: Vec<String> = (0..n).map(|i| format!("f{i}: Bits<16>")).collect();
+    let mut args: Vec<String> = (0..n).map(|_| "bits<16>(0)".to_string()).collect();
+    if extra {
+        fields.push("z: Bool".to_string());
+        args.push("false".to_string());
+    }
+    format!(
+        "{HDR}  record Wide({})\n  record S(a: Bits<4>)\n  record I(x: Bits<4>)\n  model s_init(s: S) -> Bool = true\n  model s_step(s: S, e: I) -> S = s\n  model s_out(s: S) -> Wide = Wide({})\n  machine M:\n    state S\n    inputs I\n    init s_init\n    step s_step\n    out s_out\n",
+        fields.join(", "),
+        args.join(", ")
+    )
+}
+
+#[test]
+fn the_out_leaf_bit_limit_is_pinned_on_its_own_64_65_128_129() {
+    // VER04y 9 `max_io_bits` for the `out` row (4.3), with a small `inputs` type so the
+    // inputs check cannot fire first.
+    let d = MachineLimits::default();
+    assert!(check_with(&out_doc(4, false), d).is_ok(), "64 bits");
+    let e = check_with(&out_doc(4, true), d).unwrap_err();
+    assert_eq!(e.code, D::W0817, "65 bits: {e}");
+    let m = e.to_string();
+    assert!(m.contains("the result of `s_out`"), "{m}");
+    assert!(m.contains("65 leaf bits is over the limit of 64"), "{m}");
+    let c = MachineLimits::ceilings();
+    assert!(check_with(&out_doc(8, false), c).is_ok(), "128 bits");
+    let e = check_with(&out_doc(8, true), c).unwrap_err();
+    assert_eq!(e.code, D::W0817, "129 bits: {e}");
+    assert!(
+        e.to_string()
+            .contains("129 leaf bits is over the limit of 128"),
+        "{e}"
+    );
+}
+
+#[test]
+fn bad_machine_limits_are_refused_before_the_declaration_walk() {
+    // VER04y 9: "a limit above its ceiling is refused before anything is read".  The
+    // AST is relabelled `profile hardware` while it holds a machine, which the walk
+    // refuses (W0814); with a bad limit the limit must be reported first, which it
+    // would not be if the walk ran first.
+    let src = fixture("pos-machine-all-six-rows");
+    with_file(&src, |file| {
+        let mut f = file.clone();
+        f.profile = Profile::Hardware;
+        let bad = MachineLimits {
+            max_steps: 9,
+            ..MachineLimits::default()
+        };
+        let walk = check_hardware(&f).unwrap_err();
+        assert_eq!(walk.code, D::W0814, "the walk alone refuses it");
+        let e = check_hardware_with_machine_limits(&f, CheckerLimits::default(), bad).unwrap_err();
+        assert_eq!(e.code, D::W0602, "{e}");
+    })
+    .unwrap();
+}
+
+#[test]
+fn debug_output_names_the_machine_maps_only_when_they_are_not_empty() {
+    // The repository pins a hash of the `{:?}` text of its v0 documents
+    // (tests/v0_compat.rs), so a document with no machine prints as it always did.
+    let plain = outcome("warrant t v1 profile hardware\n  model f(a: Bool) -> Bool = a\n").unwrap();
+    let text = format!("{plain:?}");
+    assert!(text.ends_with("claims: [] }"), "{text}");
+    assert!(!text.contains("machines"), "{text}");
+    let with = outcome(&fixture("pos-refines-two-clock")).unwrap();
+    let text = format!("{with:?}");
+    assert!(text.contains("machines: {"), "machines printed");
+    assert!(text.contains("refinements: {"), "refinements printed");
 }

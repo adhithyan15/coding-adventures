@@ -1,5 +1,7 @@
 -- expect: W0816
 -- row: VER04y 11.3 the wiring check refuses s.e1 read twice (and e2 then accounted for by nothing)
+-- phase: check
+-- message: implementation bit 0 of `e1` feeds two specification bits
 warrant ingot4_isa v1 profile machine
   model Pc = Bits<12>
   model Nib = Bits<4>

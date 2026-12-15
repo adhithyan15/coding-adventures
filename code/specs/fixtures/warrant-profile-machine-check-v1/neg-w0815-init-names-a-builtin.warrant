@@ -1,5 +1,7 @@
 -- expect: W0815
 -- row: VER04y 4.3 wrong kind: init names a built-in
+-- phase: check
+-- message: `len` is not a model
 warrant t v1 profile machine
   record S(a: Bits<4>, c: Bool)
   record I(x: Bits<4>)

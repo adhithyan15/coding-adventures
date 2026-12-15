@@ -1,5 +1,7 @@
 -- expect: W0816
 -- row: VER04y 5.4 the boundary row's model takes the wrong parameters
+-- phase: check
+-- message: `boundary` model `no_add` takes 2 parameters, it needs 1
 warrant acc_two_clock v1 profile machine
   record AccState(acc: Bits<4>, cy: Bool)
   record AccIn(add: Bool, b: Bits<4>)

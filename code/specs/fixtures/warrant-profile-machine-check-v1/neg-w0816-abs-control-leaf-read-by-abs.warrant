@@ -1,5 +1,6 @@
 -- expect: W0816
 -- row: VER04y 5.3 a control leaf that abs also reads
+-- phase: check
 -- message: is read by `abs`
 warrant acc_two_clock v1 profile machine
   record AccState(acc: Bits<4>, cy: Bool)

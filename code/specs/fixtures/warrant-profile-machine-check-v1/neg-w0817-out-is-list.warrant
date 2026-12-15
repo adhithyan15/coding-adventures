@@ -1,5 +1,7 @@
 -- expect: W0817
 -- row: VER04y 4.3 out result not FT
+-- phase: check
+-- message: the result of `o_list`: `List<Bits<4>>` is not a hardware value (only Bool, Bits<N> and records and tuples of them are)
 warrant t v1 profile machine
   record S(a: Bits<4>, c: Bool)
   record I(x: Bits<4>)

@@ -1,5 +1,7 @@
 -- expect: W0815
 -- row: VER04y 4.3 step parameters: one
+-- phase: check
+-- message: `step` model `st` takes 1 parameter, it needs 2
 warrant t v1 profile machine
   record S(a: Bits<4>, c: Bool)
   record I(x: Bits<4>)

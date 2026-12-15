@@ -1,5 +1,7 @@
 -- expect: W0816
 -- row: VER04y 3.6 canonical paths carry no parameter prefix
+-- phase: check
+-- message: `control s.t.0` names no leaf of the implementation state `ImplS`
 warrant t v1 profile machine
   record Inner(v: Bits<2>, f: Bool)
   record ImplS(pc: Bits<4>, inner: Inner, t: (Bits<2>, Bool), ph: Bool)

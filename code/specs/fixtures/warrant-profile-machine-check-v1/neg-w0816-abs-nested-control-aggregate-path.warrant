@@ -1,5 +1,7 @@
 -- expect: W0816
 -- row: VER04y 5.1 control takes leaf paths: an aggregate path names no leaf
+-- phase: check
+-- message: `control t` names no leaf of the implementation state `ImplS`
 warrant t v1 profile machine
   record Inner(v: Bits<2>, f: Bool)
   record ImplS(pc: Bits<4>, inner: Inner, t: (Bits<2>, Bool), ph: Bool)

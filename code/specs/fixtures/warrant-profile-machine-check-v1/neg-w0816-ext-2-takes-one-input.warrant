@@ -1,5 +1,7 @@
 -- expect: W0816
 -- row: VER04y 5.4 arity off by one: ext 2 takes 1
+-- phase: check
+-- message: `ext` model `ext1` takes 1 parameter, it needs 2
 warrant acc_two_clock v1 profile machine
   record AccState(acc: Bits<4>, cy: Bool)
   record AccIn(add: Bool, b: Bits<4>)

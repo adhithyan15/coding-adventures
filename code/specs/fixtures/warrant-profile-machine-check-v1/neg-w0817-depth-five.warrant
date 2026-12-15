@@ -1,5 +1,6 @@
 -- expect: W0817
 -- row: VER04y 3.2 record Deep: D1..D5 nested: depth 5 > 4
+-- phase: check
 -- message: nesting deeper than 4
 warrant t v1 profile machine
   record D1(a: Bits<4>)

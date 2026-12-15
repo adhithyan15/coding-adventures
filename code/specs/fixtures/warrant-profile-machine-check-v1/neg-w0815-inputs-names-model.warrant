@@ -1,5 +1,7 @@
 -- expect: W0815
 -- row: VER04y 4.3 wrong kind: `inputs s_step`
+-- phase: check
+-- message: `s_step` is not a type
 warrant t v1 profile machine
   record S(a: Bits<4>, c: Bool)
   record I(x: Bits<4>)

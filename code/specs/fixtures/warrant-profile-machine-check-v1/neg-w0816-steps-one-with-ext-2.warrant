@@ -1,5 +1,7 @@
 -- expect: W0816
 -- row: VER04y 5.4 index above K when steps 1 (VER04y 6.4: with those rows left in, W0816)
+-- phase: check
+-- message: `ext 2` is outside 1..=1
 warrant acc_two_clock v1 profile machine
   record AccState(acc: Bits<4>, cy: Bool)
   record AccIn(add: Bool, b: Bits<4>)

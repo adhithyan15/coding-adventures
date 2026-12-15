@@ -1,5 +1,7 @@
 -- expect: W0815
 -- row: VER04y 4.3 inv result not Bool
+-- phase: check
+-- message: `inv` model `v1` returns Bits<1>, it needs Bool
 warrant t v1 profile machine
   record S(a: Bits<4>, c: Bool)
   record I(x: Bits<4>)

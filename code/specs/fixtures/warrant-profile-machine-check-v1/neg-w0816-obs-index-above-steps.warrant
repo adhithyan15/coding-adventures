@@ -1,5 +1,7 @@
 -- expect: W0816
 -- row: VER04y 5.4 obs index outside 1..K
+-- phase: check
+-- message: `obs 3` is outside 1..=2
 warrant acc_two_clock v1 profile machine
   record AccState(acc: Bits<4>, cy: Bool)
   record AccIn(add: Bool, b: Bits<4>)

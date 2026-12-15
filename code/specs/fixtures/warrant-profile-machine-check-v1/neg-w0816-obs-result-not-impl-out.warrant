@@ -1,5 +1,7 @@
 -- expect: W0816
 -- row: VER04y 5.4 obs result not the impl out type
+-- phase: check
+-- message: `obs` model `obs_r` returns AccState, it needs Acc2Out
 warrant acc_two_clock v1 profile machine
   record AccState(acc: Bits<4>, cy: Bool)
   record AccIn(add: Bool, b: Bits<4>)

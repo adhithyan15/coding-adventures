@@ -973,9 +973,10 @@ impl<'a> Checker<'a> {
                     span: self.file.span,
                 });
             }
-            check_hardware_profile(self.file)?;
-            // VER04y 9: a limit above its ceiling is refused before anything is read.
+            // VER04y 9: a limit above its ceiling is refused before anything is read,
+            // so before the declaration walk too.
             self.machine_limits.validate()?;
+            check_hardware_profile(self.file)?;
         }
 
         // Pass 0 (v1 only, E20): no identifier longer than 128 bytes.
@@ -1202,7 +1203,9 @@ impl<'a> Checker<'a> {
                     }
                     // VER04y 4.3: a machine shares the module namespace with models,
                     // records and types (W0201), and a document holds at most 64.
-                    if !module_symbols.insert(d.name.to_string()) {
+                    // `Bits` is a type name too (VER04w 3.1), though it is not in the
+                    // built-in list.
+                    if d.name == "Bits" || !module_symbols.insert(d.name.to_string()) {
                         return Err(CheckerError {
                             code: DiagnosticCode::W0201,
                             kind: CheckerErrorKind::DuplicateSymbol(d.name.to_string()),
@@ -1224,6 +1227,16 @@ impl<'a> Checker<'a> {
                 Declaration::Refines(d) => {
                     if self.file.profile != Profile::Machine {
                         return Err(machine_decl_refusal(d.span));
+                    }
+                    // A claim may not share its name with a machine, model or type
+                    // (VER04y 5.4); its name also joins the module namespace so a later
+                    // declaration of the same name is refused too.
+                    if !module_symbols.insert(d.name.to_string()) {
+                        return Err(CheckerError {
+                            code: DiagnosticCode::W0201,
+                            kind: CheckerErrorKind::DuplicateSymbol(d.name.to_string()),
+                            span: d.span,
+                        });
                     }
                     // A claim shares the test-name namespace (a published claim name).
                     if !self.test_symbols.insert(d.name.to_string()) {
@@ -4181,7 +4194,9 @@ impl<'a> Checker<'a> {
         // has, so `set` refuses exactly what a projection refuses.
         let field = self.project_type(&base, key, span)?;
         let value = self.typecheck_expression(&list[1], env, Some(&field), allow_ops)?;
-        if !value.is_assignable_to(&field) {
+        // VER04y 3.5: the value has exactly the field's type.  `is_assignable_to` would also
+        // let a `Nat` into an `Int` field; `set` replaces a field, it does not convert.
+        if value != field {
             return Err(CheckerError {
                 code: DiagnosticCode::W0301,
                 kind: CheckerErrorKind::TypeMismatch {

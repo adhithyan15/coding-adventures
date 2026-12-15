@@ -1,5 +1,6 @@
 -- expect: W0816
 -- row: VER04y 5.3 completeness on a nested leaf
+-- phase: check
 -- message: state bit accounted for by nothing: `t.1`
 warrant t v1 profile machine
   record Inner(v: Bits<2>, f: Bool)

@@ -1,5 +1,7 @@
 -- expect: W0816
 -- row: VER04y 5.3 a control tuple leaf read by abs
+-- phase: check
+-- message: `control 1.0` is read by `abs`: a control leaf must not be mapped
 warrant t v1 profile machine
   model T = (Bits<2>, (Bool, Bool))
   model U = (Bool, Bits<2>)

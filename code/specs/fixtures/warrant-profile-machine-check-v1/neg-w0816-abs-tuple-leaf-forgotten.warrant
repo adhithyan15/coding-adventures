@@ -1,5 +1,7 @@
 -- expect: W0816
 -- row: VER04y 5.3 completeness on a tuple leaf
+-- phase: check
+-- message: state bit accounted for by nothing: `1.1` is neither read by `abs` nor listed in `control`
 warrant t v1 profile machine
   model T = (Bits<2>, (Bool, Bool))
   model U = (Bool, Bits<2>)

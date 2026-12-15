@@ -1,5 +1,7 @@
 -- expect: W0816
 -- row: VER04y 5.4 abs result not the spec state
+-- phase: check
+-- message: `abs` model `abs3` returns Acc2State, it needs AccState
 warrant acc_two_clock v1 profile machine
   record AccState(acc: Bits<4>, cy: Bool)
   record AccIn(add: Bool, b: Bits<4>)

@@ -1,5 +1,7 @@
 -- expect: W0817
 -- row: VER04y 3.2 a field of Bytes
+-- phase: check
+-- message: the state type: `Bytes` is not a hardware value (only Bool, Bits<N> and records and tuples of them are)
 warrant t v1 profile machine
   record Bad5(b: Bytes)
   record I(x: Bits<4>)

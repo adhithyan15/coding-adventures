@@ -1,5 +1,7 @@
 -- expect: W0815
 -- row: VER04y 4.3 step result a different record with the same shape
+-- phase: check
+-- message: `step` model `st` returns S2, it needs S
 warrant t v1 profile machine
   record S(a: Bits<4>, c: Bool)
   record I(x: Bits<4>)

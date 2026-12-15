@@ -1,5 +1,6 @@
 -- expect: W0815
 -- row: VER04y 4.3 a required row missing: state
+-- phase: check
 -- message: is missing its `state` row
 warrant t v1 profile machine
   record S(a: Bits<4>, c: Bool)

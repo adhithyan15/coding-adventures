@@ -1,5 +1,6 @@
 -- expect: W0816
 -- row: VER04y 5.4 steps 0
+-- phase: check
 -- message: outside 1..=4
 warrant acc_two_clock v1 profile machine
   record AccState(acc: Bits<4>, cy: Bool)

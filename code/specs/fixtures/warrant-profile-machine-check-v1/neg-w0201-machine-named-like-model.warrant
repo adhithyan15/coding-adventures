@@ -1,5 +1,7 @@
 -- expect: W0201
 -- row: VER04y 4.3 a machine named like a model
+-- phase: check
+-- message: DuplicateSymbol("s_init")
 warrant t v1 profile machine
   record S(a: Bits<4>, c: Bool)
   record I(x: Bits<4>)

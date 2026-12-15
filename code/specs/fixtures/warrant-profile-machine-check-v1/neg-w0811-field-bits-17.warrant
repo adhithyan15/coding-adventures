@@ -1,5 +1,7 @@
 -- expect: W0811
 -- row: VER04y 3.2 record Bad3(a: Bits<17>) is W0811 (the width cap comes first)
+-- phase: parse
+-- message: parse error W0811
 warrant t v1 profile machine
   record Bad3(a: Bits<17>)
   record I(x: Bits<4>)

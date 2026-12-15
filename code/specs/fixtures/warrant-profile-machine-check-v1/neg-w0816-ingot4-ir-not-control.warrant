@@ -1,5 +1,6 @@
 -- expect: W0816
 -- row: VER04y 5.3 the instruction latch is a control flop: omitting it is W0816
+-- phase: check
 -- message: `ir`
 warrant ingot4_isa v1 profile machine
   model Pc = Bits<12>

@@ -1,5 +1,7 @@
 -- expect: W0816
 -- row: VER04y 5.3 one source feeding two spec bits: a Bool from a bit of acc
+-- phase: check
+-- message: implementation bit 0 of `acc` feeds two specification bits
 warrant acc_two_clock v1 profile machine
   record AccState(acc: Bits<4>, cy: Bool)
   record AccIn(add: Bool, b: Bits<4>)

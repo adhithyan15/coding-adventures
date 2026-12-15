@@ -1,5 +1,7 @@
 -- expect: W0817
 -- row: VER04y 3.2 a field of a variant
+-- phase: check
+-- message: the state type: `Opcode` is a variant, not a hardware value
 warrant t v1 profile machine
   variant Opcode = Add | Sub
   record Bad6(o: Opcode)

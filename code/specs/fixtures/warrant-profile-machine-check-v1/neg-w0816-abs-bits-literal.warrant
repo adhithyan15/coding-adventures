@@ -1,5 +1,6 @@
 -- expect: W0816
 -- row: VER04y 5.3 each forbidden form: a bits<N>(k) literal
+-- phase: check
 -- message: is not wiring
 warrant acc_two_clock v1 profile machine
   record AccState(acc: Bits<4>, cy: Bool)

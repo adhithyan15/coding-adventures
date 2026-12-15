@@ -1,5 +1,7 @@
 -- expect: W0816
 -- row: VER04y 5.4 a required ext missing when K > 1: ext 2
+-- phase: check
+-- message: claim `acc_two_clock` is missing its `ext 2` row
 warrant acc_two_clock v1 profile machine
   record AccState(acc: Bits<4>, cy: Bool)
   record AccIn(add: Bool, b: Bits<4>)

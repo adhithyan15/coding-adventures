@@ -1,5 +1,7 @@
 -- expect: W0201
 -- row: VER04y 4.3 two machines with one name
+-- phase: check
+-- message: DuplicateSymbol("M")
 warrant t v1 profile machine
   record S(a: Bits<4>, c: Bool)
   record I(x: Bits<4>)

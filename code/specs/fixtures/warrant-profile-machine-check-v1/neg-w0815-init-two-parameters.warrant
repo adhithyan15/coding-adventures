@@ -1,5 +1,7 @@
 -- expect: W0815
 -- row: VER04y 4.3 init parameter not exactly (state): two
+-- phase: check
+-- message: `init` model `i2` takes 2 parameters, it needs 1
 warrant t v1 profile machine
   record S(a: Bits<4>, c: Bool)
   record I(x: Bits<4>)

@@ -1,5 +1,7 @@
 -- expect: W0815
 -- row: VER04y 4.3 step result not the state type
+-- phase: check
+-- message: `step` model `st` returns I, it needs S
 warrant t v1 profile machine
   record S(a: Bits<4>, c: Bool)
   record I(x: Bits<4>)

@@ -1,5 +1,7 @@
 -- expect: W0203
 -- row: VER04y 3.2 a record containing itself is W0203
+-- phase: check
+-- message: CyclicDependency("Rec -> Rec")
 warrant t v1 profile machine
   record Rec(a: Bits<4>, r: Option<Rec>)
   record I(x: Bits<4>)

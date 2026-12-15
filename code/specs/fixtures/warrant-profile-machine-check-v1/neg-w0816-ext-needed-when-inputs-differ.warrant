@@ -1,5 +1,6 @@
 -- expect: W0816
 -- row: VER04y 5.4 ext 1 defaults to the identity only when the two inputs are one type
+-- phase: check
 -- message: `ext 1` is required
 warrant t v1 profile machine
   record AccState(acc: Bits<4>, cy: Bool)

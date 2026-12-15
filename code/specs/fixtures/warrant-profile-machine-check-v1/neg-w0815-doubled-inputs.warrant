@@ -1,5 +1,6 @@
 -- expect: W0815
 -- row: VER04y 4.3 any row twice: inputs
+-- phase: check
 -- message: row `inputs` is given twice
 warrant t v1 profile machine
   record S(a: Bits<4>, c: Bool)

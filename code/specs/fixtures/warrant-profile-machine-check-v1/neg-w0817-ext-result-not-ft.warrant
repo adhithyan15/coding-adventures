@@ -1,5 +1,7 @@
 -- expect: W0817
 -- row: VER04y 3.2 a result of ext that is not FT is W0817
+-- phase: check
+-- message: the result of `ext_nat`: `Nat` is not a hardware value (only Bool, Bits<N> and records and tuples of them are)
 warrant acc_two_clock v1 profile machine
   record AccState(acc: Bits<4>, cy: Bool)
   record AccIn(add: Bool, b: Bits<4>)
