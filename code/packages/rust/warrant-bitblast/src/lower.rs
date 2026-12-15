@@ -126,20 +126,10 @@ impl LowerLimits {
     /// A limit of zero is allowed: it simply refuses everything, which a test uses.
     pub fn validate(&self) -> Result<(), BlastError> {
         if self.max_nodes > ceilings::MAX_LOWER_NODES {
-            return Err(BlastError::budget(
-                "",
-                BudgetKind::LimitAboveCeiling,
-                ceilings::MAX_LOWER_NODES,
-                (0, 0),
-            ));
+            return Err(BlastError::budget("", BudgetKind::LimitAboveCeiling, ceilings::MAX_LOWER_NODES, (0, 0)));
         }
         if self.max_depth > ceilings::MAX_LOWER_DEPTH {
-            return Err(BlastError::budget(
-                "",
-                BudgetKind::LimitAboveCeiling,
-                u64::from(ceilings::MAX_LOWER_DEPTH),
-                (0, 0),
-            ));
+            return Err(BlastError::budget("", BudgetKind::LimitAboveCeiling, u64::from(ceilings::MAX_LOWER_DEPTH), (0, 0)));
         }
         Ok(())
     }
@@ -187,16 +177,8 @@ fn ty_of(model: &str, what: &str, t: &Type) -> Result<Ty, BlastError> {
     match t {
         Type::Bool => Ok(Ty::Bool),
         Type::Bits(n) if (1..=MAX_BITS_WIDTH).contains(n) => Ok(Ty::Bits(*n)),
-        Type::Bits(n) => Err(BlastError::ill_typed(
-            model,
-            format!("{what} has width {n}, outside 1..={MAX_BITS_WIDTH}"),
-            (0, 0),
-        )),
-        other => Err(BlastError::not_blastable(
-            model,
-            format!("{what} of type {}", other.display_name()),
-            (0, 0),
-        )),
+        Type::Bits(n) => Err(BlastError::ill_typed(model, format!("{what} has width {n}, outside 1..={MAX_BITS_WIDTH}"), (0, 0))),
+        other => Err(BlastError::not_blastable(model, format!("{what} of type {}", other.display_name()), (0, 0))),
     }
 }
 
@@ -241,22 +223,12 @@ pub fn lower<'a, B: Backend>(
     let decl = find_model(file, model).ok_or_else(|| BlastError::unknown_model(model))?;
     let sig = signature(checked, decl)?;
     if args.len() != sig.params.len() {
-        return Err(BlastError::bad_arguments(
-            model,
-            format!("expected {} arguments, got {}", sig.params.len(), args.len()),
-        ));
+        return Err(BlastError::bad_arguments(model, format!("expected {} arguments, got {}", sig.params.len(), args.len())));
     }
     let mut env = HashMap::new();
     for (((name, ty), value), param) in sig.params.iter().zip(args).zip(&decl.params) {
         if b.width(value) != ty.width() {
-            return Err(BlastError::bad_arguments(
-                model,
-                format!(
-                    "argument `{name}` has width {}, the parameter has type {}",
-                    b.width(value),
-                    ty.name()
-                ),
-            ));
+            return Err(BlastError::bad_arguments(model, format!( "argument `{name}` has width {}, the parameter has type {}", b.width(value), ty.name() )));
         }
         env.insert(param.name, Val { v: value.clone(), ty: *ty });
     }
@@ -272,11 +244,7 @@ pub fn lower<'a, B: Backend>(
     let body = decl.body.as_ref().ok_or_else(|| BlastError::unknown_model(model))?;
     let out = lowerer.expr(body, &env)?;
     if out.ty != sig.result {
-        return Err(BlastError::ill_typed(
-            model,
-            format!("the body has type {}, the model declares {}", out.ty.name(), sig.result.name()),
-            (0, 0),
-        ));
+        return Err(BlastError::ill_typed(model, format!("the body has type {}, the model declares {}", out.ty.name(), sig.result.name()), (0, 0)));
     }
     Ok(out.v)
 }
@@ -304,10 +272,7 @@ pub(crate) fn signature(checked: &CheckedWarrantModule, decl: &ModelDecl<'_>) ->
         .get(model)
         .ok_or_else(|| BlastError::unknown_model(model))?;
     if info.params.len() != decl.params.len() {
-        return Err(BlastError::bad_arguments(
-            model,
-            "the checked module and the document disagree about the parameters",
-        ));
+        return Err(BlastError::bad_arguments(model, "the checked module and the document disagree about the parameters"));
     }
     let mut params = Vec::with_capacity(info.params.len());
     for (name, t) in &info.params {
@@ -349,20 +314,10 @@ impl<'x, 'a, B: Backend> Lowerer<'x, 'a, B> {
     fn enter(&mut self, span: (usize, usize)) -> Result<(), BlastError> {
         self.nodes = self.nodes.saturating_add(1);
         if self.nodes > self.limits.max_nodes {
-            return Err(BlastError::budget(
-                self.model(),
-                BudgetKind::LoweringNodes,
-                self.limits.max_nodes,
-                span,
-            ));
+            return Err(BlastError::budget(self.model(), BudgetKind::LoweringNodes, self.limits.max_nodes, span));
         }
         if self.depth >= self.limits.max_depth {
-            return Err(BlastError::budget(
-                self.model(),
-                BudgetKind::LoweringDepth,
-                u64::from(self.limits.max_depth),
-                span,
-            ));
+            return Err(BlastError::budget(self.model(), BudgetKind::LoweringDepth, u64::from(self.limits.max_depth), span));
         }
         self.depth += 1;
         Ok(())
@@ -404,10 +359,7 @@ impl<'x, 'a, B: Backend> Lowerer<'x, 'a, B> {
                 v: self.b.constant(1, u32::from(*v)),
                 ty: Ty::Bool,
             }),
-            Expression::Literal { .. } => Err(self.not_blastable(
-                "an integer or byte literal outside a static position",
-                span,
-            )),
+            Expression::Literal { .. } => Err(self.not_blastable("an integer or byte literal outside a static position", span)),
             Expression::Reference { name, widths, args, .. } => {
                 self.reference(&name.segments, widths, args.as_deref(), env, span)
             }
@@ -432,10 +384,7 @@ impl<'x, 'a, B: Backend> Lowerer<'x, 'a, B> {
                 let t = self.expr(then_branch, env)?;
                 let f = self.expr(else_branch, env)?;
                 if t.ty != f.ty {
-                    return Err(self.ill_typed(
-                        format!("the arms of `if` have types {} and {}", t.ty.name(), f.ty.name()),
-                        span,
-                    ));
+                    return Err(self.ill_typed(format!("the arms of `if` have types {} and {}", t.ty.name(), f.ty.name()), span));
                 }
                 Ok(Val { v: self.b.mux(&c.v, &t.v, &f.v), ty: t.ty })
             }
@@ -466,10 +415,7 @@ impl<'x, 'a, B: Backend> Lowerer<'x, 'a, B> {
     ) -> Result<u32, BlastError> {
         match (l.ty, r.ty) {
             (Ty::Bits(a), Ty::Bits(b)) if a == b => Ok(a),
-            _ => Err(self.ill_typed(
-                format!("`{what}` needs two Bits of one width, found {} and {}", l.ty.name(), r.ty.name()),
-                span,
-            )),
+            _ => Err(self.ill_typed(format!("`{what}` needs two Bits of one width, found {} and {}", l.ty.name(), r.ty.name()), span)),
         }
     }
 
@@ -494,10 +440,7 @@ impl<'x, 'a, B: Backend> Lowerer<'x, 'a, B> {
             BinaryOp::Eq | BinaryOp::NotEq => {
                 // `Bool == Bool` is XNOR, which is `eq` on 1-bit values.
                 if l.ty != r.ty {
-                    return Err(self.ill_typed(
-                        format!("`==` needs one type, found {} and {}", l.ty.name(), r.ty.name()),
-                        span,
-                    ));
+                    return Err(self.ill_typed(format!("`==` needs one type, found {} and {}", l.ty.name(), r.ty.name()), span));
                 }
                 Ok(if op == BinaryOp::Eq {
                     bool_of(self.b.eq(&l.v, &r.v))
@@ -576,19 +519,13 @@ impl<'x, 'a, B: Backend> Lowerer<'x, 'a, B> {
         let decl = find_model(self.file, name).ok_or_else(|| BlastError::unknown_model(name))?;
         let sig = signature(self.checked, decl)?;
         if args.len() != sig.params.len() {
-            return Err(self.ill_typed(
-                format!("`{name}` takes {} arguments, given {}", sig.params.len(), args.len()),
-                span,
-            ));
+            return Err(self.ill_typed(format!("`{name}` takes {} arguments, given {}", sig.params.len(), args.len()), span));
         }
         let mut callee_env: Env<'a, B::V> = HashMap::new();
         for ((arg, (pname, pty)), param) in args.iter().zip(&sig.params).zip(&decl.params) {
             let value = self.expr(arg, env)?;
             if value.ty != *pty {
-                return Err(self.ill_typed(
-                    format!("argument for `{pname}` of `{name}` has type {}, expected {}", value.ty.name(), pty.name()),
-                    span,
-                ));
+                return Err(self.ill_typed(format!("argument for `{pname}` of `{name}` has type {}, expected {}", value.ty.name(), pty.name()), span));
             }
             callee_env.insert(param.name, value);
         }
@@ -598,10 +535,7 @@ impl<'x, 'a, B: Backend> Lowerer<'x, 'a, B> {
         self.stack.pop();
         let out = out?;
         if out.ty != sig.result {
-            return Err(self.ill_typed(
-                format!("the body of `{name}` has type {}, it declares {}", out.ty.name(), sig.result.name()),
-                span,
-            ));
+            return Err(self.ill_typed(format!("the body of `{name}` has type {}, it declares {}", out.ty.name(), sig.result.name()), span));
         }
         Ok(out)
     }
@@ -622,10 +556,7 @@ impl<'x, 'a, B: Backend> Lowerer<'x, 'a, B> {
         match strip_groups(e) {
             Expression::Literal { lit: Literal::Int(n) | Literal::U64(n), .. } => Ok(*n),
             Expression::Literal { lit: Literal::U8(n), .. } => Ok(u64::from(*n)),
-            other => Err(self.not_blastable(
-                format!("{what} that is not an integer literal"),
-                span_of(other),
-            )),
+            other => Err(self.not_blastable(format!("{what} that is not an integer literal"), span_of(other))),
         }
     }
 
@@ -667,10 +598,7 @@ impl<'x, 'a, B: Backend> Lowerer<'x, 'a, B> {
         if widths.len() == n {
             Ok(())
         } else {
-            Err(self.ill_typed(
-                format!("`{name}` takes {n} static arguments, given {}", widths.len()),
-                span,
-            ))
+            Err(self.ill_typed(format!("`{name}` takes {n} static arguments, given {}", widths.len()), span))
         }
     }
 

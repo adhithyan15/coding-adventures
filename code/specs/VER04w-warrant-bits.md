@@ -3,8 +3,9 @@
 **Status:** Slices 1 to 4 are implemented: the specification (slice 1), the
 `profile hardware` header, the `Bits<N>` type and the lane gate in the parser
 (slice 2), the checker, `src/bits.rs` and the fixture corpus (slice 3), and the
-evaluator, `EvalValue::Bits` and the first hardware document (slice 4).
-Slices 5 and 6 (bit-blasting, aggregates) are not. It is the
+evaluator, `EvalValue::Bits` and the first hardware document (slice 4), and the
+bit-blaster `warrant-bitblast` with its differential (slice 5).
+Slice 6 (aggregates) is not. It is the
 normative text for the first slice of GitHub issue #20810
 (`Bits<N>`, the first of the three Warrant features that ING00 section 5 says
 the Ingot chip family needs). The implementation slices are 2 to 6 (section 14).
@@ -1293,6 +1294,33 @@ BUILD_windows, README, CHANGELOG (or `CHANGELOG.d/_meta.md`),
 all 512 inputs. The issue's done condition is met here: a Warrant model over
 `Bits` is executed and bit-blasted, and the two agree, **`exhaustive`** at small
 widths and **`sampled`** above.
+
+*Implemented (2026-12-15).* Divergences from the sketch above, each deliberate:
+
+1. `lower` takes `file: &WarrantFile` and a `LowerLimits` besides `checked`, because
+   `CheckedWarrantModule` does not carry the model bodies.
+2. `Backend` has one more provided method, `check_budget(&self) -> Result<(), BlastError>`
+   (default `Ok`); `AigBackend` overrides it to enforce `max_ands` on `Aig::and_calls`
+   after each operator, so an overshoot is bounded by one operator.
+3. Provided methods return `Result`; a limit above its ceiling is W0813 with detail
+   "limit above its ceiling" (refused, never clamped); a breached precondition of a
+   provided method is W0812 `Precondition`.
+4. W0812 and W0813 are `BlastCode` in `warrant-bitblast/src/error.rs`, not variants of a
+   `warrant-grammar` enum (those are per phase). The model has one scalar output port,
+   named `result`; `Blasted::evaluate` and `AigBackend::with_aig` were added for tests.
+5. `*`, `to_nat`, `match`, tuples, lists, quantifiers and projections are W0812; an
+   ill-typed tree handed to the lowering is W0812 `IllTyped`, never a panic.
+6. The default checker (W0602, depth 64) refuses a 70-model call chain and the default
+   parser (W0001) refuses nesting of about 30 calls before the lowering depth counter can
+   fire, so the 13.4 depth tests raise the front-end limits (`with_checked_limits`) and
+   exercise the counter with an explicit smaller `max_depth`.
+7. Mutants of derived operators are applied twice: `Sabotaged` forwards every method;
+   `SabotagedPrimitives` forwards only the primitives, so the trait's default bodies
+   run over the mutated primitive. A mutant counts as killed if either kills it.
+8. Hardware composites added to `code/specs/hardware/`: `pc-increment`,
+   `rotate-through-carry`, `branch-offset` (with `nibble-alu`, the four of 13.2).
+9. The differential is a TF01 `harness = false` test; it takes about 54 s in debug and
+   7 s in release, so BUILD also runs it in `--release`.
 
 ### Slice 6: aggregates (about 300 + 400)
 

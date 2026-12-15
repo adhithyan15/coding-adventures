@@ -143,7 +143,8 @@ fn width_traps_that_are_accepted_blast_to_the_right_answer() {
             0
         }
     }
-    let cases: [(u32, &str, fn(u32) -> u32); 10] = [
+    type Case = (u32, &'static str, fn(u32) -> u32);
+    let cases: [Case; 10] = [
         (4, "model f(a: Bits<4>) -> Bits<4> = shl(a, 4294967296)", zero),
         (4, "model f(a: Bits<4>) -> Bits<4> = shl(a, 18446744073709551615)", zero),
         (4, "model f(a: Bits<4>) -> Bits<4> = shr(a, 4294967296)", zero),
@@ -227,7 +228,7 @@ fn resources_an_adder_tree_that_crosses_max_ands() {
     fn tree(depth: u32, leaf: &mut u32) -> String {
         if depth == 0 {
             *leaf += 1;
-            return if *leaf % 2 == 0 { "a".into() } else { "b".into() };
+            return if (*leaf).is_multiple_of(2) { "a".into() } else { "b".into() };
         }
         format!("({} + {})", tree(depth - 1, leaf), tree(depth - 1, leaf))
     }
@@ -377,12 +378,13 @@ fn panics_the_provided_methods_return_errors_on_both_backends() {
             b.shr_const(&empty, 1),
             b.sar_const(&empty, 1),
             b.bit(&empty, 0),
-        ] {
-            if let Ok(v) = r {
-                // the overriding backend may accept a width-0 `bit`/shift (wiring only),
-                // but it must not have built a width above 16
-                assert!(v.width() <= 16);
-            }
+        ]
+        .into_iter()
+        .flatten()
+        {
+            // the overriding backend may accept a width-0 `bit`/shift (wiring only),
+            // but it must not have built a width above 16
+            assert!(r.width() <= 16);
         }
         // a width above 16 is refused by the defaults
         let wide = BitVec::constant(17, 0);
@@ -455,7 +457,7 @@ fn panics_wrong_arguments_to_lower_are_refused() {
         let mut be = AigBackend::new(1 << 16);
         let a = be.input(4);
         let b = be.input(1);
-        let wrong_count = lower(&mut be, file, checked, "f", &[a.clone()], LowerLimits::default());
+        let wrong_count = lower(&mut be, file, checked, "f", std::slice::from_ref(&a), LowerLimits::default());
         assert!(matches!(wrong_count.unwrap_err().kind, BlastErrorKind::BadArguments(_)));
         let wrong_width = lower(&mut be, file, checked, "f", &[b.clone(), b.clone()], LowerLimits::default());
         assert!(matches!(wrong_width.unwrap_err().kind, BlastErrorKind::BadArguments(_)));
