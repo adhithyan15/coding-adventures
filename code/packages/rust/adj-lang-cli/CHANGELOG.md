@@ -12,8 +12,12 @@
   began with `cites`, so a corroboration appended to an existing row line passed.
   Eighteen such arms now call `common::has_code_word(&body, "cites")`, which
   scans ADJ tokens outside comments and strings. Each of those files gains
-  `mod common;`. The compound apostrophe check in `facts_idiommeaning_e2e.rs` is
-  unchanged, since `has_code_word` cannot see inside strings.
+  `mod common;`. A line-start COUNT has the same blind spot, so a new
+  `common::count_code_word` now drives the `cites` counts in `mitosisphases`,
+  `idiommeaning`, `landforms` and `landformsecondaryfeature`; where a test still
+  collects line-start `cites` lines (positions, the curly-apostrophe check), it
+  first asserts that collection's length equals the token count, so no `cites`
+  can sit off a line start unseen. `has_code_word` is now `count_code_word > 0`.
 
 - `--explain` renders a premise's `cites` corroborations (#13898). A table has
   one primary `source` envelope, so a row grounded by another sentence carries
