@@ -9,3 +9,5 @@
 - Keep the 300-cycle public handle-ownership regression test Clippy-clean by
   using its cycle number as the expected HAL token, preserving open, close, and
   ordering assertions.
+- Bound FakeHal event retention to 128 entries, drop newest events on overflow,
+  and expose sticky overflow evidence with an explicit observer reset.

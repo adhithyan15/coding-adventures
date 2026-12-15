@@ -10,6 +10,31 @@
   rule, `mitosis_phase_order` and `ordinal_number` steps (found by goal
   predicate) each carry their own source/locator/trust and no corroborations.
   Test-only; no `.adj` data or Cargo changes.
+- Test hygiene: `tests/explain_corroborations_e2e.rs` now takes its temp
+  directories from the shared `tests/common/scratch.rs` helper (randomly named,
+  created exclusively, removed on drop) instead of a local predictable
+  `temp_dir()/adjcli_13898_<tag>_<pid>` path. `write_case` returns the guard with
+  the path so the directory lives as long as the CLI runs.
+
+- Test fix (#15430): the facts e2e "no `cites`" arms matched only a line that
+  began with `cites`, so a corroboration appended to an existing row line passed.
+  Eighteen such arms now call `common::has_code_word(&body, "cites")`, which
+  scans ADJ tokens outside comments and strings. Each of those files gains
+  `mod common;`. A line-start COUNT has the same blind spot, so a new
+  `common::count_code_word` now drives the `cites` counts in `mitosisphases`,
+  `idiommeaning`, `landforms` and `landformsecondaryfeature`. `has_code_word` is
+  now `count_code_word > 0`. Where a test still collects `cites` lines for their
+  positions or text (the curly-apostrophe check), it selects them from the CODE
+  view (`common::raw_lines_where_code`: comments dropped, string contents
+  blanked) and reads the original text at those indices, then asserts that the
+  selection's length equals the token count. A `cites` in a multi-line string,
+  or off the line start, can therefore not hide from or pad those checks.
+- Shipped-table scans no longer start at a bare `find("table <name>")`. The
+  shared `common::table_onward` asserts that everything above the declaration
+  is comment-only and that the declaration is the first code on its line, then
+  slices from that line. A `cites` added to a preamble fails the test, and a
+  lookalike inside a comment or string cannot start the scan mid-string.
+
 - `--explain` renders a premise's `cites` corroborations (#13898). A table has
   one primary `source` envelope, so a row grounded by another sentence carries
   it as a corroboration; the JSON listed these but the human view dropped

@@ -1,0 +1,6 @@
+[cont s0] step 0 loss 7.5252 (2s)
+[cont s0] step 1000 loss 0.1919 (117s)
+[cont s0] step 2000 loss 0.0125 (234s)
+[cont s0] step 3000 loss 0.0047 (357s)
+[cont s0] step 4000 loss 0.0012 (482s)
+[cont s0] step 4999 loss 0.0018 (595s)

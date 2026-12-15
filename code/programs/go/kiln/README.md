@@ -1,5 +1,7 @@
 # Kiln
 
+The private native request assertion owner is an unwired provider foundation. It retains bounded caller intent and original product identity metadata; it does not attest to execution or activate audit output. Consumer integration remains separate.
+
 Kiln is a language-agnostic, content-addressed build system. The design is in
 [KILN00](../../../specs/KILN00-kiln-build-system.md); this program is its Go
 implementation, built up one spec at a time.

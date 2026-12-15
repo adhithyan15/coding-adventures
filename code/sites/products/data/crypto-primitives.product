@@ -99,5 +99,9 @@
   "usedBy": [
     "chief-of-staff"
   ],
-  "posts": ["2026-12-09-we-broke-our-own-md5-in-nine-languages"]
+  "posts": ["2026-12-09-we-broke-our-own-md5-in-nine-languages"],
+  "measuredAt": {
+    "sha": "338e8379456",
+    "date": "2026-12-14"
+  }
 }
