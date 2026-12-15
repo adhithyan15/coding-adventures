@@ -805,13 +805,15 @@ serialized fixture then uses canonical POSIX absolute path identities. A
 root-relative POSIX spelling such as `/fixture/...` is not an absolute
 Windows host path and must not be used to construct the fixture.
 
-The installed-output capture suite and the successful real public-CLI
-controller oracle require the pinned Linux installed runtime and POSIX native
-filesystem adapter. They run on Linux only; they are not Windows runtime or
-filesystem claims. Keep the portable zero-test rejection independent of that
-successful native oracle, so Windows still proves that a controller cannot
-admit a command that selected no tests. Linux continues to run the full
-installed-output and real CLI capture suites without skips.
+Fresh installed-output capture requires the pinned Linux installed runtime and
+POSIX native filesystem adapter. Linux runs the current-head capture path
+without skips. Unsupported hosts use a hash-pinned, explicitly old-revision
+capture as frozen data for pure validator mutation controls; that fixture keeps
+its original source revision and is never current producer evidence. The
+successful real public-CLI controller oracle runs wherever the POSIX
+pinned-directory adapter is supported. Keep the portable zero-test rejection
+independent of that successful native oracle, so Windows still proves that a
+controller cannot admit a command that selected no tests.
 
 The run-context JSON is supplied only as the literal bytes of one
 `--context-json` CLI argument in train/resume modes. The adapter converts that
