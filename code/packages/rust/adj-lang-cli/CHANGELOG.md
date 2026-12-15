@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- Test hygiene: `tests/explain_corroborations_e2e.rs` now takes its temp
+  directories from the shared `tests/common/scratch.rs` helper (randomly named,
+  created exclusively, removed on drop) instead of a local predictable
+  `temp_dir()/adjcli_13898_<tag>_<pid>` path. `write_case` returns the guard with
+  the path so the directory lives as long as the CLI runs.
+
 - Test fix (#15430): the facts e2e "no `cites`" arms matched only a line that
   began with `cites`, so a corroboration appended to an existing row line passed.
   Eighteen such arms now call `common::has_code_word(&body, "cites")`, which
