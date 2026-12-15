@@ -16867,6 +16867,15 @@ name = "wall-clock"
 version = "0.1.0"
 
 [[package]]
+name = "warrant-bitblast"
+version = "0.1.0"
+dependencies = [
+ "bit-blaster",
+ "coding_adventures_test_bootstrap",
+ "coding_adventures_warrant_grammar",
+]
+
+[[package]]
 name = "wasi"
 version = "0.11.1+wasi-snapshot-preview1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

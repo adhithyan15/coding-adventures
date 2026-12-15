@@ -866,6 +866,7 @@ members = [
     "csprng",
     "ct-compare",
     "test-bootstrap",
+    "warrant-bitblast",
     "warrant-corpus-gen",
     "warrant-grammar",
     "warrant-ir",
