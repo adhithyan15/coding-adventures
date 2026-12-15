@@ -3,6 +3,7 @@
 package main
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/adhithyan15/coding-adventures/code/programs/go/kiln/internal/nativeaction"
@@ -100,6 +101,8 @@ func TestNativeRequestAssertionInputAdmissionFailures(t *testing.T) {
 	}{
 		{"nil run", func(r *nativePreparedRun) {}},
 		{"phase header", func(r *nativePreparedRun) { r.Plan.Phases = r.Plan.Phases[:1] }},
+		{"input header", func(r *nativePreparedRun) { r.Plan.Inputs = make([]string, 4097) }},
+		{"output header", func(r *nativePreparedRun) { r.Plan.Outputs = make([]string, 257) }},
 		{"step header", func(r *nativePreparedRun) { r.Plan.Phases[0].Steps = make([]NativePlanStep, 257) }},
 		{"runner size", func(r *nativePreparedRun) { r.Executables.RunnerSize = 0 }},
 		{"runner digest", func(r *nativePreparedRun) { r.Executables.RunnerSHA256 = "A" + r.Executables.RunnerSHA256[1:] }},
@@ -127,6 +130,50 @@ func TestNativeRequestAssertionInputAdmissionFailures(t *testing.T) {
 	}
 }
 
+func TestNativeRequestAssertionOwnedSourceRefusals(t *testing.T) {
+	makeRun := func() *nativePreparedRun {
+		r := nativeRequestEmptyRun()
+		r.Plan.Inputs = []string{"src"}
+		r.Plan.Phases[0].Inputs = []string{"src"}
+		r.Plan.Phases[1].Inputs = []string{"src"}
+		r.Frozen.Source.bytes["p/src"] = []byte("x")
+		r.Build.creationModes["src"], r.Test.creationModes["src"] = 0o400, 0o400
+		return r
+	}
+	if owner, err := sealNativeRequestInputs(makeRun()); err != nil || owner == nil {
+		t.Fatalf("valid source baseline refused: %#v %v", owner, err)
+	}
+	cases := []struct {
+		name string
+		edit func(*nativePreparedRun)
+	}{
+		{"frozen missing", func(r *nativePreparedRun) { r.Frozen = nil }},
+		{"frozen source missing", func(r *nativePreparedRun) { r.Frozen.Source = nil }},
+		{"build workspace missing", func(r *nativePreparedRun) { r.Build = nil }},
+		{"test workspace missing", func(r *nativePreparedRun) { r.Test = nil }},
+		{"BUILD missing", func(r *nativePreparedRun) { delete(r.Frozen.Source.bytes, "p/BUILD") }},
+		{"BUILD oversized", func(r *nativePreparedRun) { r.Frozen.Source.bytes["p/BUILD"] = make([]byte, 1<<20+1) }},
+		{"source missing", func(r *nativePreparedRun) { delete(r.Frozen.Source.bytes, "p/src") }},
+		{"source oversized", func(r *nativePreparedRun) { r.Frozen.Source.bytes["p/src"] = make([]byte, 16<<20+1) }},
+		{"build mode missing", func(r *nativePreparedRun) { delete(r.Build.creationModes, "src") }},
+		{"test mode missing", func(r *nativePreparedRun) { delete(r.Test.creationModes, "src") }},
+		{"build mode too large", func(r *nativePreparedRun) { r.Build.creationModes["src"] = 4096 }},
+		{"test mode too large", func(r *nativePreparedRun) { r.Test.creationModes["src"] = 4096 }},
+		{"cwd empty", func(r *nativePreparedRun) { r.Test.Path = "" }},
+		{"cwd invalid UTF8", func(r *nativePreparedRun) { r.Test.Path = string([]byte{'/', 0xff}) }},
+		{"cwd oversized", func(r *nativePreparedRun) { r.Test.Path = strings.Repeat("/", 4097) }},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := makeRun()
+			tc.edit(r)
+			if owner, err := sealNativeRequestInputs(r); err == nil || owner != nil {
+				t.Fatalf("invalid source admitted: %#v", owner)
+			}
+		})
+	}
+}
+
 func TestNativeRequestAssertionK11ToolPlanPreflightsThenFailsK14(t *testing.T) {
 	run := nativeRequestEmptyRun()
 	run.Plan.Tools = []string{"tool"}
@@ -143,11 +190,39 @@ func TestNativeRequestAssertionSharedPlanBudgetRefuses(t *testing.T) {
 	run := nativeRequestEmptyRun()
 	steps := make([]NativePlanStep, 9)
 	for i := range steps {
-		steps[i] = NativePlanStep{Kind: "builtin", Name: "write", Argv: []string{"x", string(make([]byte, 1<<20))}}
+		steps[i] = NativePlanStep{Kind: "builtin", Name: "write", Argv: []string{"x", strings.Repeat("x", 1<<20)}}
 	}
 	run.Plan.Phases[0].Steps = steps
 	if owner, err := sealNativeRequestInputs(run); err == nil || owner != nil {
 		t.Fatal("over-budget plan was admitted")
+	}
+	if err := nativecapture.PreflightPlan(projectNativeCapturePlan(run.Plan)); err == nil || !strings.Contains(err.Error(), "byte_limit") {
+		t.Fatalf("expected shared byte limit, got %v", err)
+	}
+}
+
+func TestNativeRequestAssertionFactoryProductLifecycle(t *testing.T) {
+	run := nativeRequestEmptyRun()
+	run.Plan.Outputs = []string{"out/a", "out/b"}
+	run.Plan.Phases[0].Outputs = []string{"out/a", "out/b"}
+	owner, err := sealNativeRequestInputs(run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run.Test.creationModes["out/a"] = 0
+	run.Test.creationModes["out/b"] = 4095
+	a, b := []byte("a"), []byte("b")
+	ia, ib := nativecapture.IdentityOf(a), nativecapture.IdentityOf(b)
+	products := []nativeCollectedOutput{{Path: "out/a", Size: ia.Size, SHA256: ia.SHA256, Bytes: a}, {Path: "out/b", Size: ib.Size, SHA256: ib.SHA256, Bytes: b}}
+	if err := owner.sealProducts(products, run.Test); err != nil {
+		t.Fatal(err)
+	}
+	products[0].Path = "mutated"
+	run.Test.creationModes["out/b"] = 0
+	run.Plan.Outputs[0] = "changed"
+	got, err := owner.takeExpectedForAudit()
+	if err != nil || len(got.TestProducts) != 2 || got.TestProducts[0].Path != "out/a" || got.TestProducts[1].Mode != 4095 {
+		t.Fatalf("detached products mismatch %#v %v", got, err)
 	}
 }
 
