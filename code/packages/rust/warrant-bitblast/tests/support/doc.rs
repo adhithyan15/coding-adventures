@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use coding_adventures_warrant_grammar::checker::{
-    check_hardware, CheckedWarrantModule, Type,
+    check_hardware, CheckedWarrantModule, Checker, CheckerLimits, Type,
 };
 use coding_adventures_warrant_grammar::codegen::{CodegenLimits, EvalValue, Evaluator};
 use coding_adventures_warrant_grammar::layout::{capture_layout, LayoutLimits};
@@ -37,10 +37,20 @@ pub fn hw(lines: &[&str]) -> String {
 /// Why a document did not make it to a checked module.
 #[derive(Debug)]
 pub enum Front {
-    /// The parser (or admission, or layout) refused it.
-    Parse(String),
-    /// The checker refused it.
-    Check(String),
+    /// The parser (or admission, or layout) refused it: the diagnostic code (`W0001`,
+    /// `W0811`, ...; `admit` or `layout` for the two stages before the parser) and text.
+    Parse(String, String),
+    /// The checker refused it: the diagnostic code and text.
+    Check(String, String),
+}
+
+impl Front {
+    /// The diagnostic code of the refusal.
+    pub fn code(&self) -> &str {
+        match self {
+            Front::Parse(c, _) | Front::Check(c, _) => c,
+        }
+    }
 }
 
 /// Parse and check `src` with the hardware entries and hand the pair to `f`.
@@ -49,12 +59,34 @@ pub fn with_doc<R>(
     f: impl for<'a> FnOnce(&WarrantFile<'a>, &CheckedWarrantModule) -> R,
 ) -> Result<R, Front> {
     let doc = SourceDocument::admit(src.as_bytes(), SourceLimits::default())
-        .map_err(|e| Front::Parse(format!("admit: {e:?}")))?;
+        .map_err(|e| Front::Parse("admit".into(), format!("{e:?}")))?;
     let layout = capture_layout(&doc, LayoutLimits::default())
-        .map_err(|e| Front::Parse(format!("layout: {e:?}")))?;
+        .map_err(|e| Front::Parse("layout".into(), format!("{e:?}")))?;
     let file = parse_hardware_document(&layout, &doc, ParserLimits::default())
-        .map_err(|e| Front::Parse(e.to_string()))?;
-    let checked = check_hardware(&file).map_err(|e| Front::Check(e.to_string()))?;
+        .map_err(|e| Front::Parse(e.code().to_string(), e.to_string()))?;
+    let checked = check_hardware(&file).map_err(|e| Front::Check(e.code.to_string(), e.to_string()))?;
+    Ok(f(&file, &checked))
+}
+
+/// [`with_checked`] with the parser's depth limit at its ceiling (128) and the checker's
+/// raised to `max_depth`: the defaults of 64 refuse a nesting of 64, or a call chain of 70
+/// models, before the bit-blaster ever sees it.
+pub fn with_checked_limits<R>(
+    src: &str,
+    max_depth: usize,
+    f: impl for<'a> FnOnce(&WarrantFile<'a>, &CheckedWarrantModule) -> R,
+) -> Result<R, Front> {
+    let doc = SourceDocument::admit(src.as_bytes(), SourceLimits::default())
+        .map_err(|e| Front::Parse("admit".into(), format!("{e:?}")))?;
+    let layout = capture_layout(&doc, LayoutLimits::default())
+        .map_err(|e| Front::Parse("layout".into(), format!("{e:?}")))?;
+    let parser = ParserLimits { max_depth: 128, ..ParserLimits::default() }; // the ceiling
+    let file = parse_hardware_document(&layout, &doc, parser)
+        .map_err(|e| Front::Parse(e.code().to_string(), e.to_string()))?;
+    let limits = CheckerLimits { max_depth, ..CheckerLimits::default() };
+    let checked = Checker::new_hardware(&file, limits)
+        .check()
+        .map_err(|e| Front::Check(e.code.to_string(), e.to_string()))?;
     Ok(f(&file, &checked))
 }
 

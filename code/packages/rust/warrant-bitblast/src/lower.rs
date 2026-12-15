@@ -417,6 +417,10 @@ impl<'x, 'a, B: Backend> Lowerer<'x, 'a, B> {
                 Ok(Val { v: self.b.not(&a.v), ty: Ty::Bool })
             }
             Expression::Unary { op: UnaryOp::Neg, .. } => Err(self.not_blastable("negation", span)),
+            Expression::Binary { op: BinaryOp::Mul, .. } => {
+                // Named before either operand is lowered, so the message says why.
+                Err(self.not_blastable("multiplication", span))
+            }
             Expression::Binary { op, left, right, .. } => {
                 let l = self.expr(left, env)?;
                 let r = self.expr(right, env)?;
@@ -519,7 +523,7 @@ impl<'x, 'a, B: Backend> Lowerer<'x, 'a, B> {
                 };
                 Ok(Val { v, ty: Ty::Bits(n) })
             }
-            BinaryOp::Mul => Err(self.not_blastable("multiplication", span)),
+            BinaryOp::Mul => Err(self.not_blastable("multiplication", span)), // unreachable: refused in `expr_inner`
         }
     }
 
