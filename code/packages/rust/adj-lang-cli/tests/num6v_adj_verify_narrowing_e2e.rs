@@ -11,15 +11,12 @@
 //! recorded mode and confirms the rendered result — so a rounding is evidence,
 //! not testimony (the same standard the logic re-checks already meet).
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("num6v_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
 
 fn write(dir: &Path, name: &str, src: &str) -> PathBuf {
     let p = dir.join(name);

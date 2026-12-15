@@ -12,6 +12,10 @@
 //! bare `"value":2` / `"value":80` / `"value":100` could spuriously match `200` / `8000` / the `100`
 //! literal. The adjacent form is collision-proof.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -22,13 +26,6 @@ fn shipped_apri_lib() -> PathBuf {
         .join("../../../specs/data/adj-formula-stdlib/clinical/apri.adj")
         .canonicalize()
         .expect("shipped apri.adj must exist")
-}
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_apri_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 fn run(program: &Path) -> (bool, String) {

@@ -18,15 +18,12 @@
 //!   `SmMissingInitial` is therefore unreachable from the surface — the grammar
 //!   enforces the same invariant earlier and more strictly.
 
-use std::path::{Path, PathBuf};
-use std::process::Command;
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
 
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_rs3b_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
+use std::path::Path;
+use std::process::Command;
 
 /// Run the CLI, returning (exit-ok, stdout, stderr) so the error-path tests can
 /// assert on the diagnostic regardless of which stream it lands on.
@@ -56,7 +53,7 @@ fn wellformed_statemachine_compiles_without_error() {
     // The §6.1 titrate-to-target shape: an initial state with two comparison
     // guards, two do-action states (`assert`), a comparison exit, and a budget.
     write(
-        dir.as_path(),
+        &dir,
         "case.adj",
         "statemachine warfarin_titration {\n\
          \x20   initial check\n\
@@ -89,7 +86,7 @@ fn wellformed_statemachine_compiles_without_error() {
 fn transition_to_undeclared_state_is_sm_unknown_state() {
     let dir = scratch("unknown");
     write(
-        dir.as_path(),
+        &dir,
         "case.adj",
         "statemachine m {\n\
          \x20   initial a\n\
@@ -117,7 +114,7 @@ fn transition_to_undeclared_state_is_sm_unknown_state() {
 fn zero_budget_is_sm_budget_not_positive() {
     let dir = scratch("budget0");
     write(
-        dir.as_path(),
+        &dir,
         "case.adj",
         "statemachine m {\n\
          \x20   initial a\n\
@@ -145,7 +142,7 @@ fn zero_budget_is_sm_budget_not_positive() {
 fn unsourced_statemachine_is_sm_missing_provenance() {
     let dir = scratch("nosrc");
     write(
-        dir.as_path(),
+        &dir,
         "case.adj",
         "statemachine m {\n\
          \x20   initial a\n\
@@ -175,7 +172,7 @@ fn unsourced_statemachine_is_sm_missing_provenance() {
 fn statemachine_without_exit_is_sm_missing_exit() {
     let dir = scratch("noexit");
     write(
-        dir.as_path(),
+        &dir,
         "case.adj",
         "statemachine m {\n\
          \x20   initial a\n\
@@ -211,7 +208,7 @@ fn statemachine_without_exit_is_sm_missing_exit() {
 fn statemachine_without_initial_is_a_clean_parse_error() {
     let dir = scratch("noinit");
     write(
-        dir.as_path(),
+        &dir,
         "case.adj",
         "statemachine m {\n\
          \x20   state a { transition on go to a }\n\

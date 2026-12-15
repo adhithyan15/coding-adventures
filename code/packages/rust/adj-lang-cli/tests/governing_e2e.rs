@@ -8,15 +8,12 @@
 //! override path is proven at the engine + adj-lang lowering level (logic-engine `govern` tests
 //! + adj-lang `functional_and_priority_tiers_resolve_a_conflict`).
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::PathBuf;
 use std::process::Command;
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_gov_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
 
 fn run(program: &PathBuf) -> (bool, String) {
     let out = Command::new(env!("CARGO_BIN_EXE_adj-lang-cli"))
