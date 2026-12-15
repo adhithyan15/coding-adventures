@@ -13,6 +13,7 @@ import unittest
 from pathlib import Path
 
 from test_release_descriptor import compact, fixture
+import test_public_cli as cli_tests
 
 from scalar_affine_vm_experiment.producer_qualification import run_local_command_check
 
@@ -283,7 +284,11 @@ class LocalProducerAdmissionTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "executor diagnostic"):
             run_local_command_check(raw, payloads, execute=broken)
 
-    def test_actual_existing_cli_oracle_and_actual_zero_test_command_are_separate_from_payloads(self):
+    @unittest.skipUnless(
+        cli_tests.HAS_POSIX_PINNED_FILESYSTEM,
+        "successful public CLI capture requires the POSIX pinned-directory adapter",
+    )
+    def test_actual_existing_cli_oracle_is_separate_from_payloads(self):
         revision = os.environ.get("NN59_LOCAL_SOURCE_REVISION")
         self.assertIsNotNone(revision, "controller must supply exact local source revision")
         self.assertRegex(revision, r"^[0-9a-f]{40}$")
@@ -338,9 +343,6 @@ class LocalProducerAdmissionTests(unittest.TestCase):
         self.assertEqual(observations[0]["executed"], [TEST_ID])
         self.assertFalse(out["publishable"])
         self.assertFalse(out["producer_qualified"])
-        with self.assertRaisesRegex(ValueError, "zero tests"):
-            run_local_command_check(compact(plan), payloads, execute=lambda data: execute(data, True))
-        self.assertEqual(observations[1]["executed"], [])
         print(
             "NN59_LOCAL_COMMAND_OBSERVATIONS "
             + json.dumps(
@@ -348,6 +350,18 @@ class LocalProducerAdmissionTests(unittest.TestCase):
                 sort_keys=True,
             )
         )
+
+    def test_zero_test_observation_is_rejected_without_native_process(self):
+        plan, payloads = inputs()
+        calls = []
+
+        def no_tests(_raw):
+            calls.append(True)
+            return response(plan, ids=[])
+
+        with self.assertRaisesRegex(ValueError, "zero tests"):
+            run_local_command_check(compact(plan), payloads, execute=no_tests)
+        self.assertEqual(calls, [True])
 
     def test_oversized_inventory_rejects_with_bounded_admission_work(self):
         import tracemalloc

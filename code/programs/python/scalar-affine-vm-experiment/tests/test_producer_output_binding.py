@@ -6,6 +6,7 @@ below are labelled controlled LOCAL fixtures, never fresh producer/public proof.
 """
 
 import copy
+import base64
 import hashlib
 import json
 import os
@@ -20,7 +21,7 @@ import tempfile
 import time
 import tracemalloc
 import unittest
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from unittest.mock import patch
 
 import test_public_cli as cli_tests
@@ -41,6 +42,46 @@ APP = Path(__file__).resolve().parents[1]
 
 def sha(raw):
     return hashlib.sha256(raw).hexdigest()
+
+
+FROZEN_CAPTURE_PATH = Path(__file__).parent / "fixtures/local-output-capture-a70.json"
+FROZEN_CAPTURE_SHA256 = "37597e367f4ec5d0ca6fd08992a61691e51b44dff8b01ac7e8230899336c7ea8"
+FROZEN_CAPTURE_REVISION = "a70f4e6fbd218c012ea368e079b044dff337ad60"
+
+
+def frozen_output_capture():
+    """Load recorded old-head bytes for pure validator controls only."""
+    raw = FROZEN_CAPTURE_PATH.read_bytes()
+    if sha(raw) != FROZEN_CAPTURE_SHA256:
+        raise AssertionError("frozen output-control fixture identity changed")
+    fixture = json.loads(raw)
+    if (fixture["format"] != "NN59-frozen-local-output-control-v1"
+            or fixture["capture_source_revision"] != FROZEN_CAPTURE_REVISION):
+        raise AssertionError("frozen output-control source identity changed")
+    plan = json.loads(base64.b64decode(fixture["plan_b64"], validate=True))
+    actual = (
+        base64.b64decode(fixture["observation_b64"], validate=True),
+        {name: base64.b64decode(value, validate=True) for name, value in fixture["full_files_b64"].items()},
+        base64.b64decode(fixture["checkpoint137_b64"], validate=True),
+        {name: base64.b64decode(value, validate=True) for name, value in fixture["resumed_files_b64"].items()},
+        base64.b64decode(fixture["fresh_inference_b64"], validate=True),
+    )
+    return plan, actual
+
+
+def frozen_installed_plan():
+    """Load prior Linux-profile plan bytes for pure preflight controls."""
+    path = Path(__file__).parent / "fixtures/installed-plan-control-85c.json"
+    raw = path.read_bytes()
+    if sha(raw) != "46ace093f7d589c303eb9d612609c3961dd1f89c3b395309ac491d3aaa593064":
+        raise AssertionError("frozen installed-plan fixture identity changed")
+    fixture = json.loads(raw)
+    plan_raw = base64.b64decode(fixture["plan_b64"], validate=True)
+    if (fixture["format"] != "NN59-frozen-installed-plan-control-v1"
+            or fixture["capture_source_revision"] != "85c2fa8872967ec0de9981bc7b5e0b7377e9496d"
+            or sha(plan_raw) != fixture["plan_sha256"]):
+        raise AssertionError("frozen installed-plan source identity changed")
+    return json.loads(plan_raw)
 
 
 def read_ten(path):
@@ -711,21 +752,39 @@ class InstalledPlanPreflightTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        # This fixture exercises the pure plan validator, not a runtime claim.
-        # Its mocked probe identity cannot feed an installed admission result.
-        profile = cli_tests.InstalledCliProfile(Path(sys.executable).absolute(), Path("/fixture/neutral"),
-                                                (ROOT / "code/datasets/scalar-threshold-v1/rows.jsonl", APP / "run-config.json", APP / "graph.json"),
-                                                os.environ["NN59_LOCAL_SOURCE_REVISION"], "Python 3.13.17", Path("/fixture/captures"))
-        resolved = Path(sys.executable).resolve(strict=True)
-        probe_fixture = {
-            "path": str(resolved), "mode": stat.S_IMODE(resolved.stat().st_mode),
-            "sha256": sha(resolved.read_bytes()), "name": "cpython",
-            "version": "3.13.17", "abi": "cpython-313", "platform": "linux",
-            "purelib": "/fixture/site-packages",
-        }
-        with patch("test_producer_output_binding._probe_selected_interpreter", return_value=probe_fixture):
-            cls.plan, callback, _ = actual_controller(profile, {"artifact_manifest_sha256": "a" * 64, "qualification_sha256": "b" * 64})
-        cls.addClassCleanup(callback.close)
+        cls.plan = frozen_installed_plan()
+
+    def test_host_profile_bindings_use_host_absolute_paths(self):
+        with tempfile.TemporaryDirectory(prefix="nn59-plan-binding-") as temporary:
+            root = Path(temporary).resolve()
+            profile = cli_tests.InstalledCliProfile(
+                Path(sys.executable).absolute(), root / "cwd",
+                (root / "dataset.jsonl", root / "run-config.json", root / "graph.json"),
+                "a" * 40, "Python 3.13.17", root / "captures")
+            self.assertTrue(all(path.is_absolute() for path in (profile.executable, profile.cwd, *profile.inputs, profile.captures)))
+
+    def test_serialized_linux_bindings_are_absolute_posix_paths(self):
+        installed = self.plan["installed"]
+        for field in ("executable", "cwd", "site_root", "instrumenter", "log_root"):
+            with self.subTest(field=field):
+                self.assertTrue(PurePosixPath(installed[field]).is_absolute())
+        for item in installed["input_files"]:
+            with self.subTest(path=item["path"]):
+                self.assertTrue(PurePosixPath(item["path"]).is_absolute())
+
+    def test_root_relative_posix_fixture_is_not_absolute_on_windows(self):
+        old_fixture = PureWindowsPath("/fixture/neutral")
+        self.assertFalse(old_fixture.is_absolute())
+        with self.assertRaisesRegex(ValueError, "absolute explicit bindings"):
+            cli_tests.InstalledCliProfile(
+                PureWindowsPath("/fixture/python"), old_fixture,
+                (PureWindowsPath("/fixture/data"), PureWindowsPath("/fixture/config"), PureWindowsPath("/fixture/graph")),
+                "a" * 40, "Python 3.13.17", PureWindowsPath("/fixture/captures"))
+
+    def test_serialized_windows_drive_and_relative_paths_reject(self):
+        for value in ("relative/path", "C:/fixture/python", "C:\\fixture\\python", "\\fixture\\python"):
+            with self.subTest(path=value):
+                self._bad_plan(lambda p, value=value: p["installed"].update(executable=value), "installed absolute path")
 
 
     def _bad_plan(self, edit, marker):
@@ -920,24 +979,33 @@ class InstalledRuntimeProbeRegressionTests(unittest.TestCase):
 class CapturedProducerOutputTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.plan, callback, cls.captures = actual_controller()
-        cls.admission = json.loads(run_local_producer_output_check(compact_bytes(cls.plan), capture=callback))
-        cls.actual = cls.captures[0]
-        evidence = os.environ.get("NN59_LOCAL_OUTPUT_EVIDENCE")
-        if evidence:
-            destination = Path(evidence)
-            destination.mkdir(parents=True, exist_ok=False)
-            (destination / "plan.json").write_bytes(compact_bytes(cls.plan))
-            (destination / "observations.json").write_bytes(cls.actual[0])
-            (destination / "checkpoint137.json").write_bytes(cls.actual[2])
-            (destination / "fresh-inference.json").write_bytes(cls.actual[4])
-            for kind, payloads in (("full", cls.actual[1]), ("resumed", cls.actual[3])):
-                (destination / kind).mkdir()
-                for name, raw in payloads.items():
-                    (destination / kind / name).write_bytes(raw)
-            for record in json.loads(cls.actual[0])["commands"]:
-                for stream in ("stdout", "stderr"):
-                    (destination / (record["command_id"] + "-" + stream + ".bin")).write_bytes(record[stream].encode())
+        cls.live_capture = sys.platform == "linux"
+        if cls.live_capture:
+            cls.plan, callback, cls.captures = actual_controller()
+            cls.admission = json.loads(run_local_producer_output_check(compact_bytes(cls.plan), capture=callback))
+            cls.actual = cls.captures[0]
+            cls.addClassCleanup(callback.close)
+            evidence = os.environ.get("NN59_LOCAL_OUTPUT_EVIDENCE")
+            if evidence:
+                destination = Path(evidence)
+                destination.mkdir(parents=True, exist_ok=False)
+                (destination / "plan.json").write_bytes(compact_bytes(cls.plan))
+                (destination / "observations.json").write_bytes(cls.actual[0])
+                (destination / "checkpoint137.json").write_bytes(cls.actual[2])
+                (destination / "fresh-inference.json").write_bytes(cls.actual[4])
+                for kind, payloads in (("full", cls.actual[1]), ("resumed", cls.actual[3])):
+                    (destination / kind).mkdir()
+                    for name, raw in payloads.items():
+                        (destination / kind / name).write_bytes(raw)
+                for record in json.loads(cls.actual[0])["commands"]:
+                    for stream in ("stdout", "stderr"):
+                        (destination / (record["command_id"] + "-" + stream + ".bin")).write_bytes(record[stream].encode())
+        else:
+            # Frozen prior-head bytes feed only deterministic validator
+            # mutations; they are not fresh capture or current-source evidence.
+            cls.plan, cls.actual = frozen_output_capture()
+            cls.captures = [cls.actual]
+            cls.admission = json.loads(run_local_producer_output_check(compact_bytes(cls.plan), capture=lambda _raw: cls.actual))
         print(
             "NN59_LOCAL_OUTPUT_MEASURES "
             + json.dumps(
@@ -969,6 +1037,8 @@ class CapturedProducerOutputTests(unittest.TestCase):
             run_local_producer_output_check(compact_bytes(self.plan), capture=lambda _: result)
 
     def test_actual_entry_keeps_local_flags_and_only_one_capture(self):
+        if not self.live_capture:
+            self.skipTest("fresh installed-output capture requires the pinned Linux runtime")
         self.assertEqual(len(self.captures), 1)
         self.assertEqual(self.admission["status"], "LOCAL_DEVELOPMENT")
         for name in ("producer_qualified", "descriptor_admitted", "publishable"):

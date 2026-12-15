@@ -134,6 +134,13 @@ operations there. Windows BUILD runs the pure lifecycle/evaluator tests and a
 fail-closed capability oracle; it does not qualify Windows filesystem safety
 or runtime parity. The POSIX read, publisher, and end-to-end CLI oracles remain
 mandatory on Linux and macOS. No pathname-based fallback is used.
+Windows also runs the pure installed-plan preflight and zero-test refusal
+controls. Their host bindings use absolute temporary paths, while serialized
+identities use POSIX absolute paths for the declared Linux profile. Actual
+installed-output capture requires the pinned Linux runtime and runs on Linux.
+On unsupported hosts, validator mutations use a hash-pinned recorded capture
+from source revision `a70f4e6`; its identity remains historical and it is not
+current producer evidence.
 
 `required_capabilities.json` declares exact per-invocation logical resources;
 angle-bracket parameters are bound to selected IDs/roots/digest, not wildcard
