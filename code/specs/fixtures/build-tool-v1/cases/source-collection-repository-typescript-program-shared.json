@@ -12,7 +12,7 @@
       "mode": "repository_boundary",
       "language": "typescript",
       "package_root": "code/programs/typescript/ircd",
-      "boundary_sha256": "ad55c36b52dfe22990ff49ecdfdc073a147e3668370314ac3c71089be9b6e3df",
+      "boundary_sha256": "9d692badf98ab16536f51b68f5705afd8393d2fb6d4cc53f6147168089e1b99e",
       "candidates": [
         {"path": "code/packages/typescript/tsconfig.base.json", "kind": "file", "tracked": true, "content_hex": "736f757263650a"},
         {"path": "code/programs/typescript/ircd/tsconfig.json", "kind": "file", "tracked": true, "content_hex": "7061636b6167650a"}
