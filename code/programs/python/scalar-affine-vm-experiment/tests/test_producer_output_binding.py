@@ -47,6 +47,9 @@ def sha(raw):
 FROZEN_CAPTURE_PATH = Path(__file__).parent / "fixtures/local-output-capture-a70.json"
 FROZEN_CAPTURE_SHA256 = "37597e367f4ec5d0ca6fd08992a61691e51b44dff8b01ac7e8230899336c7ea8"
 FROZEN_CAPTURE_REVISION = "a70f4e6fbd218c012ea368e079b044dff337ad60"
+FROZEN_PLAN_PATH = Path(__file__).parent / "fixtures/installed-plan-control-85c.json"
+FROZEN_PLAN_SHA256 = "46ace093f7d589c303eb9d612609c3961dd1f89c3b395309ac491d3aaa593064"
+FROZEN_PLAN_REVISION = "85c2fa8872967ec0de9981bc7b5e0b7377e9496d"
 
 
 def frozen_output_capture():
@@ -59,6 +62,8 @@ def frozen_output_capture():
             or fixture["capture_source_revision"] != FROZEN_CAPTURE_REVISION):
         raise AssertionError("frozen output-control source identity changed")
     plan = json.loads(base64.b64decode(fixture["plan_b64"], validate=True))
+    if plan["source_revision"] != FROZEN_CAPTURE_REVISION:
+        raise AssertionError("frozen output-control inner revision changed")
     actual = (
         base64.b64decode(fixture["observation_b64"], validate=True),
         {name: base64.b64decode(value, validate=True) for name, value in fixture["full_files_b64"].items()},
@@ -66,22 +71,30 @@ def frozen_output_capture():
         {name: base64.b64decode(value, validate=True) for name, value in fixture["resumed_files_b64"].items()},
         base64.b64decode(fixture["fresh_inference_b64"], validate=True),
     )
+    if json.loads(actual[0])["source_revision"] != FROZEN_CAPTURE_REVISION:
+        raise AssertionError("frozen output-control observation revision changed")
     return plan, actual
 
 
 def frozen_installed_plan():
     """Load prior Linux-profile plan bytes for pure preflight controls."""
-    path = Path(__file__).parent / "fixtures/installed-plan-control-85c.json"
-    raw = path.read_bytes()
-    if sha(raw) != "46ace093f7d589c303eb9d612609c3961dd1f89c3b395309ac491d3aaa593064":
+    return frozen_installed_plan_from_bytes(FROZEN_PLAN_PATH.read_bytes())
+
+
+def frozen_installed_plan_from_bytes(raw):
+    """Validate a copied fixture's full and nested historical identities."""
+    if sha(raw) != FROZEN_PLAN_SHA256:
         raise AssertionError("frozen installed-plan fixture identity changed")
     fixture = json.loads(raw)
     plan_raw = base64.b64decode(fixture["plan_b64"], validate=True)
     if (fixture["format"] != "NN59-frozen-installed-plan-control-v1"
-            or fixture["capture_source_revision"] != "85c2fa8872967ec0de9981bc7b5e0b7377e9496d"
+            or fixture["capture_source_revision"] != FROZEN_PLAN_REVISION
             or sha(plan_raw) != fixture["plan_sha256"]):
         raise AssertionError("frozen installed-plan source identity changed")
-    return json.loads(plan_raw)
+    plan = json.loads(plan_raw)
+    if plan["source_revision"] != FROZEN_PLAN_REVISION:
+        raise AssertionError("frozen installed-plan inner revision changed")
+    return plan
 
 
 def read_ten(path):
@@ -763,6 +776,14 @@ class InstalledPlanPreflightTests(unittest.TestCase):
                 "a" * 40, "Python 3.13.17", root / "captures")
             self.assertTrue(all(path.is_absolute() for path in (profile.executable, profile.cwd, *profile.inputs, profile.captures)))
 
+    def test_copied_fixture_revision_mutation_rejects(self):
+        fixture = json.loads(FROZEN_PLAN_PATH.read_bytes())
+        plan = json.loads(base64.b64decode(fixture["plan_b64"], validate=True))
+        plan["source_revision"] = "0" * 40
+        fixture["plan_b64"] = base64.b64encode(compact_bytes(plan)).decode()
+        with self.assertRaisesRegex(AssertionError, "fixture identity changed"):
+            frozen_installed_plan_from_bytes(json.dumps(fixture, separators=(",", ":")).encode())
+
     def test_serialized_linux_bindings_are_absolute_posix_paths(self):
         installed = self.plan["installed"]
         for field in ("executable", "cwd", "site_root", "instrumenter", "log_root"):
@@ -1354,3 +1375,27 @@ class CapturedProducerOutputTests(unittest.TestCase):
             out = json.loads(run_local_producer_output_check(compact_bytes(self.plan), capture=lambda _, edit=edit: self.changed(edit)))
             self.assertEqual(out["status"], "LOCAL_DEVELOPMENT")
             self.assertFalse(out["producer_qualified"])
+
+
+class SourceCapturePlatformSelectionTests(unittest.TestCase):
+    def test_macos_with_posix_adapter_selects_live_source_capture(self):
+        actual = (b"{}", {}, b"x", {}, b"x")
+
+        def callback(_raw):
+            return actual
+
+        callback.close = lambda: None
+        plan = {"source_files": [{}], "context": {"source_files": []}}
+        with (
+            patch.object(sys, "platform", "darwin"),
+            patch.object(cli_tests, "HAS_POSIX_PINNED_FILESYSTEM", True),
+            patch.dict(os.environ, {"NN59_LOCAL_OUTPUT_EVIDENCE": ""}),
+            patch(__name__ + ".actual_controller", return_value=(plan, callback, [actual])) as controller,
+            patch(__name__ + ".run_local_producer_output_check", return_value=b'{"status":"LOCAL_DEVELOPMENT"}'),
+        ):
+            CapturedProducerOutputTests.setUpClass()
+            try:
+                self.assertTrue(CapturedProducerOutputTests.live_capture)
+                controller.assert_called_once_with()
+            finally:
+                CapturedProducerOutputTests.doClassCleanups()
