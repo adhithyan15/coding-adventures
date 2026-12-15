@@ -102,10 +102,19 @@ pub fn table_envelope(adj: &str) -> String {
         }
         let shaped = matches!(toks.get(i + 1), Some((Tok::Word(_), _, _)))
             && matches!(toks.get(i + 2), Some((Tok::Open, _, _)));
-        let starts_statement = *depth > 0 || ends_statement(&toks, i);
-        if !(shaped && starts_statement) {
+        if !shaped {
             continue;
         }
+        // The same boundary rule at EVERY depth: a `rulebook` holds statements,
+        // so inside one a statement also begins after `{`. A table-shaped
+        // `table Word {` anywhere else is not skipped quietly, because a
+        // skipped real table next to a counted decoy is exactly the confusion
+        // this module exists to prevent.
+        assert!(
+            ends_statement(&toks, i),
+            "ambiguous table-shaped text at line {}; cannot tell whether it is a declaration",
+            toks[i].1 + 1
+        );
         // The matching close brace: the first `}` taking depth back to `depth`.
         let close = toks[i + 2..]
             .iter()
@@ -129,7 +138,6 @@ pub fn table_envelope(adj: &str) -> String {
     // word, plus the continuation lines of a string they opened.
     let mut out: Vec<String> = Vec::new();
     let mut keeping = false;
-    let mut seen = [0usize; 3];
     for (n, l) in lines.iter().enumerate() {
         if n <= d.first_line || n >= d.last_line {
             continue;
@@ -146,7 +154,6 @@ pub fn table_envelope(adj: &str) -> String {
             .position(|w| *w == first);
         keeping = l.depth_at_start == d.body_depth && which.is_some();
         if keeping {
-            seen[which.unwrap()] += 1;
             out.push(l.text.trim_end().to_string());
         }
     }
@@ -154,7 +161,22 @@ pub fn table_envelope(adj: &str) -> String {
         !out.is_empty(),
         "the `table` block has no envelope (`source`/`locator`/`trust` at table level)"
     );
-    for (w, n) in ["source", "locator", "trust"].iter().zip(seen) {
+    // Count by TOKEN, not by line-leading word, so `source "A" source "B"` on
+    // one line is caught too. Only words at the table body's own depth count;
+    // a row's fields sit deeper. A line led by `cites` is skipped: a table-level
+    // `cites "..." locator "..."` carries its own `locator` (a corroboration,
+    // 55 shipped files), which is not the envelope's.
+    for w in ["source", "locator", "trust"] {
+        let n = toks
+            .iter()
+            .filter(|(t, l, dp)| {
+                *dp == d.body_depth
+                    && *l > d.first_line
+                    && *l < d.last_line
+                    && lines[*l].text.split_whitespace().next() != Some("cites")
+                    && *t == Tok::Word(w.into())
+            })
+            .count();
         assert!(
             n <= 1,
             "the table envelope has {n} `{w}` lines; expected at most one"
@@ -164,7 +186,8 @@ pub fn table_envelope(adj: &str) -> String {
 }
 
 /// Whether the token BEFORE `toks[i]` ends a top-level statement, so that
-/// `toks[i]` starts a new one: start of file, a `}`, or a complete
+/// `toks[i]` starts a new one: start of file, a `}`, a `{` (the first
+/// statement inside a `rulebook`), or a complete
 /// `import STRING` (`import_decl = "import" STRING ;`).
 ///
 /// Other statements are NOT treated as boundaries because the grammar does not
@@ -172,11 +195,11 @@ pub fn table_envelope(adj: &str) -> String {
 /// `relate`, `observe`, ... end in a term followed by `{ annotation }`, and a
 /// term can itself be the word `table` (`prior 0.1 for table`); `use IDENT`,
 /// `check` and `functional term` end in a bare word that is also valid
-/// elsewhere. A real table after one of those panics "found 0", loudly.
+/// elsewhere. A `table Word {` after one of those panics as ambiguous, loudly.
 fn ends_statement(toks: &[(Tok, usize, i32)], i: usize) -> bool {
     match i {
         0 => true,
-        _ if toks[i - 1].0 == Tok::Close => true,
+        _ if matches!(toks[i - 1].0, Tok::Close | Tok::Open) => true,
         1 => false,
         _ => toks[i - 1].0 == Tok::Str && toks[i - 2].0 == Tok::Word("import".into()),
     }
@@ -336,17 +359,54 @@ table t {
     }
 
     #[test]
-    #[should_panic(expected = "exactly one `table` block")]
-    fn the_word_table_in_another_statement_is_not_a_declaration() {
-        // `prior 0.1 for table` then an unrelated block with depth-1 fields.
-        let adj = "prior 0.1 for table\nstatemachine m {\n    source \"E\"\n    locator \"L\"\n    trust consensus\n}\n";
+    #[should_panic(expected = "ambiguous table-shaped text at line 1")]
+    fn the_word_table_ending_a_statement_before_a_block_is_ambiguous() {
+        // Tokens: `table rule {` -- table-shaped, but after `for`, no boundary.
+        let adj = "prior 0.1 for table\nrule {\n    source \"E\"\n    locator \"L\"\n    trust consensus\n}\n";
         table_envelope(adj);
+    }
+
+    #[test]
+    #[should_panic(expected = "ambiguous table-shaped text at line 3")]
+    fn a_table_after_a_non_boundary_statement_is_ambiguous_not_skipped() {
+        let adj = format!("use dict\n{GOOD}");
+        table_envelope(&adj);
     }
 
     #[test]
     fn the_word_table_in_another_statement_does_not_hide_the_real_table() {
         let adj = format!("{GOOD}prior 0.1 for table\n");
         assert!(table_envelope(&adj).contains("https://env"));
+    }
+
+    #[test]
+    #[should_panic(expected = "ambiguous table-shaped text")]
+    fn a_nested_table_after_a_non_boundary_is_ambiguous() {
+        let adj = format!(
+            "{GOOD}rulebook r {{\n    use dict\n    table d {{\n        source \"s\"\n    }}\n}}\n"
+        );
+        table_envelope(&adj);
+    }
+
+    #[test]
+    #[should_panic(expected = "exactly one `table` block")]
+    fn a_table_first_in_a_rulebook_is_counted() {
+        let adj =
+            format!("{GOOD}rulebook r {{\n    table d {{\n        source \"s\"\n    }}\n}}\n");
+        table_envelope(&adj);
+    }
+
+    #[test]
+    fn a_cites_annotations_own_locator_is_not_an_envelope_field() {
+        let adj = "table t {\n    columns a\n    cites \"C\" locator \"CL\"\n    source \"E\"\n    locator \"L\"\n    trust consensus\n}\n";
+        assert!(!table_envelope(adj).contains("CL"));
+    }
+
+    #[test]
+    #[should_panic(expected = "2 `source` lines")]
+    fn two_source_words_on_one_line_are_caught() {
+        let adj = "table t {\n    columns a\n    source \"A\" source \"B\"\n    locator \"L\"\n    trust consensus\n}\n";
+        table_envelope(adj);
     }
 
     #[test]
@@ -360,16 +420,6 @@ table t {
     fn a_repeated_envelope_field_panics() {
         let adj = "table t {\n    columns a\n    source \"E\"\n    locator \"L\"\n    trust consensus\n    source \"LATER\"\n}\n";
         table_envelope(adj);
-    }
-
-    #[test]
-    #[should_panic(expected = "exactly one `table` block")]
-    fn a_table_shaped_block_nested_in_another_block_is_counted() {
-        // The grammar cannot nest tables; a decoy hidden in a block must still
-        // trip the check rather than go unseen.
-        let adj =
-            format!("{GOOD}statemachine m {{\n    table d {{\n        source \"s\"\n    }}\n}}\n");
-        table_envelope(&adj);
     }
 
     #[test]
