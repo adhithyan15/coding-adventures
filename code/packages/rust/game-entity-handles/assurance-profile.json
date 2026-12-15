@@ -1,0 +1,19 @@
+{
+  "schema": "warrant-assurance-profile-v1",
+  "name": "game-entity-handles",
+  "kind": "transform",
+  "rows": {
+    "326": {
+      "applicability": "excluded",
+      "reason": "no keys: the package takes and generates no key material; operands are bounded entity capacities, generational entity handles, generic sparse-set components, and deterministic tick scheduler descriptors"
+    },
+    "327": {
+      "applicability": "excluded",
+      "reason": "pure entity handle and tick scheduler transform: package implements generational handle allocation, O(1) sparse-set component storage, and deterministic tick planning with zero cryptographic primitives"
+    },
+    "407": {
+      "applicability": "excluded",
+      "reason": "bounded work per call: entity allocator and sparse-set capacities are capped at MAX_ENTITIES (65536), and tick scheduler capacity is capped at MAX_SYSTEMS (256)"
+    }
+  }
+}
