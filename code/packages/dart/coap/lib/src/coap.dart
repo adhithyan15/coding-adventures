@@ -713,6 +713,8 @@ List<int> encodeConfirmableGet(RequestContext context, GetRequest request) {
     previous =
         _encodeOption(bytes, previous, _optionAccept, _encodeUint(accept));
   }
+  // Unreachable: the largest valid request is ~4.2KB (16×255-byte
+  // segments plus a 2-byte Accept), far below the gate — same in Rust.
   if (bytes.length > maxDatagramBytes) {
     throw DatagramTooLarge(actual: bytes.length, maximum: maxDatagramBytes);
   }
@@ -866,6 +868,9 @@ int _encodeOption(List<int> bytes, int previous, int number, List<int> value) {
 }
 
 /// Encodes one delta/length component as (nibble, extension bytes).
+/// The nibble-14 arm and the overflow below it are unreachable: encoded
+/// deltas peak at 17 and lengths at 255, both served by nibble 13 —
+/// kept to mirror the total Rust function.
 (int, List<int>) _encodeOptionComponent(int value) {
   if (value <= 12) return (value, <int>[]);
   if (value <= 268) return (13, [value - 13]);
