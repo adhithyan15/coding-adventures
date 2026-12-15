@@ -2408,6 +2408,18 @@ jobs:
   # Pull requests are authoritative. Every supported host runs the same API,
   # product, benchmark, browser, and reviewed-source contract; main repeats it
   # after the squash. Branch pushes deliberately skip this expensive duplicate.
+  #
+  # The supported hosts are Linux and Windows. macOS is intentionally NOT in
+  # the matrix: its only unique coverage is the native Tauri desktop product,
+  # which nothing ships yet, and macOS hosted runners are scarce enough that a
+  # required macOS leg stalled unrelated pull requests. The native product is
+  # still built and tested on Darwin by the ordinary `build` job (the
+  # forme-shell-desktop BUILD recipe runs the native gate there), including in
+  # the daily full build. When the native app ships, add the entry below back
+  # and move "macos" from DEFERRED_HOSTS to SUPPORTED_HOSTS in
+  # code/scripts/forme_release_gate.py (the verdict requires the exact set).
+  #   - host: macos
+  #     os: macos-latest
   forme-release-platform:
     name: Forme release (${{ matrix.host }})
     needs: detect
@@ -2418,8 +2430,6 @@ jobs:
         include:
           - host: linux
             os: ubuntu-24.04
-          - host: macos
-            os: macos-latest
           - host: windows
             os: windows-latest
     runs-on: ${{ matrix.os }}

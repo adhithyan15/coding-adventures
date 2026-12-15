@@ -1511,6 +1511,127 @@ const PROGRAMS: &[Prog] = &[
         release: None,
         case: None,
     },
+    // Nib — (a + b) over two variables: 1 + 2 = 3 (was 1: only the first variable survived).
+    // Regression for the parenthesised-primary / for-variable-scoping fixes.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn main() -> u8 { let a: u8 = 1; let b: u8 = 2; return (a + b); }",
+        expect: Expect::Exit(3),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — (a + b) & c = (5 + 3) & 12 = 8 (was a & c = 4).
+    // Regression for the parenthesised-primary / for-variable-scoping fixes.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn main() -> u8 { let a: u8 = 5; let b: u8 = 3; let c: u8 = 12; return (a + b) & c; }",
+        expect: Expect::Exit(8),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — a + (b & c) = 6 + (3 & 2) = 8 (was a + b = 9).
+    // Regression for the parenthesised-primary / for-variable-scoping fixes.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn main() -> u8 { let a: u8 = 6; let b: u8 = 3; let c: u8 = 2; return a + (b & c); }",
+        expect: Expect::Exit(8),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — a == (b + 4): 7 == 3 + 4 is true = 1 (was a == b = 0).
+    // Regression for the parenthesised-primary / for-variable-scoping fixes.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn main() -> u8 { let a: u8 = 7; let b: u8 = 3; return a == (b + 4); }",
+        expect: Expect::Exit(1),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — ~(a & b) on u8: ~(5 & 3) = ~1 = 254 (was ~5 = 250).
+    // Regression for the parenthesised-primary / for-variable-scoping fixes.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn main() -> u8 { let a: u8 = 5; let b: u8 = 3; return ~(a & b); }",
+        expect: Expect::Exit(254),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — ~(a & b) on u4: ~(5 & 3) = ~1 = 14 (was ~5 = 10).
+    // Regression for the parenthesised-primary / for-variable-scoping fixes.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn main() -> u4 { let a: u4 = 5; let b: u4 = 3; return ~(a & b); }",
+        expect: Expect::Exit(14),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — !(x == 4) with x = 3 is !false = 1 (was !x = 0).
+    // Regression for the parenthesised-primary / for-variable-scoping fixes.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn main() -> u8 { let x: u8 = 3; if !(x == 4) { return 1; } return 0; }",
+        expect: Expect::Exit(1),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — nested parentheses over variables: ((a + b) + (c & d)) = (1+2) + (6&3) = 5.
+    // Regression for the parenthesised-primary / for-variable-scoping fixes.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn main() -> u8 { let a: u8 = 1; let b: u8 = 2; let c: u8 = 6; let d: u8 = 3; return ((a + b) + (c & d)); }",
+        expect: Expect::Exit(5),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — a for loop variable named like another for loop variable: 3 x 4 = 12 body runs (was 4: the inner `i` clobbered the outer counter).
+    // Regression for the parenthesised-primary / for-variable-scoping fixes.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn main() -> u8 { let c: u8 = 0; for i: u8 in 0 .. 3 { for i: u8 in 0 .. 4 { c = c + 1; } } return c; }",
+        expect: Expect::Exit(12),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — a for loop variable must not clobber an outer `i`: still 99 after the loop (was 3).
+    // Regression for the parenthesised-primary / for-variable-scoping fixes.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn main() -> u8 { let i: u8 = 99; for i: u8 in 0 .. 3 { } return i; }",
+        expect: Expect::Exit(99),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — outer `i` is readable again after the loop and unchanged by it: 50 + 3 iterations = 53.
+    // Regression for the parenthesised-primary / for-variable-scoping fixes.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn main() -> u8 { let i: u8 = 50; let n: u8 = 0; for i: u8 in 0 .. 3 { n = n + 1; } return i + n; }",
+        expect: Expect::Exit(53),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
     // Nib — reassigning a *function parameter* inside a loop (LLVM first-class fix).
     // `acc` is a parameter accumulated across the loop (`acc = acc + 6`, 7 times) → 42.
     // The IIR-to-LLVM backend previously kept params in SSA and only allocated locals,
@@ -16705,7 +16826,9 @@ fn feature_coverage_doc_counts_match_programs_source() {
         // NativeAot / Llvm / Wasm / Jvm cells each row was run on), and
         // #18428's two dynamic string-length rows on Vm and Jit (4 cells).
         (Language::Twig, 79, 511),
-        (Language::Nib, 26, 208),
+        // Nib: 26 original rows plus #21472/#21474's eleven parenthesised
+        // sub-expression and for-loop-variable rows, all eight columns.
+        (Language::Nib, 37, 296),
         (Language::Brainfuck, 6, 48),
         (Language::DartmouthBasic, 52, 416),
         (Language::Oct, 12, 96),
@@ -30284,7 +30407,7 @@ fn portable_text_stdout_nib_beam_corpus() {
         assert_cell(Beam, program, result);
         executed += 1;
     }
-    assert_eq!(executed, 26);
+    assert_eq!(executed, 37);
     eprintln!("Nib BEAM corpus: {executed} programs executed");
 }
 
