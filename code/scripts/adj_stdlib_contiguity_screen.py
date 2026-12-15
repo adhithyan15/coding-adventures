@@ -68,11 +68,20 @@ Inputs, output, exit codes
 Inputs are read-only: ``.adj`` files under ``--root``, fetch receipts and raw
 bodies in the provenance CAS (every body re-hashed), and optionally a
 ``--snapshot-map`` JSON ``{locator: path}`` for bytes kept outside the repo.
-Output is a text summary or ``--format json`` on stdout.  Exit codes:
-0 = at least one span screened and none failed; 1 = a span is non-contiguous;
-2 = refused (guard tripped: too few libraries, no spans, or control arms agree);
-3 = some ``.adj`` file could not be lexed (verdict would be incomplete);
-4 = nothing could be screened (no verdict -- all spans unscreened).
+Output is a text summary or ``--format json`` on stdout.  Exit codes, checked in
+this order (the first that applies wins):
+
+* 7 = usage error (bad ``--snapshot-map``: unreadable, not a JSON object, or a
+  non-string value);
+* 2 = refused (guard tripped: too few libraries, no spans, or control arms agree);
+* 3 = some ``.adj`` file could not be lexed (verdict would be incomplete);
+* 5 = the CAS rejected a pin (missing body, hash mismatch, malformed digest,
+  conflicting receipts): possible tampering, so no clean pass;
+* 1 = a span is non-contiguous (a finding);
+* 4 = nothing could be screened (no verdict -- all spans unscreened);
+* 6 = screened, but below ``--min-screened`` (default 1) or more than
+  ``--max-unscreened-fraction`` (default 0.5) of spans are unscreened;
+* 0 = the thresholds are met and no span failed.
 """
 
 from __future__ import annotations
@@ -293,7 +302,11 @@ class _TextExtractor(HTMLParser):
         elif tag in BLOCK_TAGS:
             self.parts.append("\n")
 
-    handle_startendtag = handle_starttag
+    def handle_startendtag(self, tag: str, attrs: Any) -> None:
+        # ``<script/>`` has no end tag to close a skip region, so it must not
+        # open one (it would silently drop the rest of the page).
+        if tag in BLOCK_TAGS and tag not in SKIP_TAGS:
+            self.parts.append("\n")
 
     def handle_endtag(self, tag: str) -> None:
         if tag in SKIP_TAGS:
@@ -338,7 +351,14 @@ class UnusableSource(Exception):
     """Pinned bytes exist but cannot be turned into text."""
 
 
-def source_text(pinned: PinnedSource) -> str:
+MAX_BODY_BYTES = 16 * 1024 * 1024
+
+
+def source_text(pinned: PinnedSource, max_bytes: int = MAX_BODY_BYTES) -> str:
+    if len(pinned.data) > max_bytes:
+        raise UnusableSource(
+            f"body is {len(pinned.data)} bytes, over the {max_bytes} cap"
+        )
     media = pinned.media_type.lower()
     charset = "utf-8"
     match = re.search(r"charset\s*=\s*\"?([\w.:-]+)", media)
@@ -362,11 +382,12 @@ def source_text(pinned: PinnedSource) -> str:
 _ELISION = re.compile(r"\s*(?:\.\.\.|…)\s*")
 
 
-def judge_text(span: str, page: str) -> str:
+def judge_text(span: str, page: str, flat_page: str | None = None) -> str:
     """Classify ``span`` against extracted ``page`` text (a pass or non_contiguous)."""
     if span and span in page:
         return "contiguous_exact"
-    flat_page = collapse(page)
+    if flat_page is None:
+        flat_page = collapse(page)
     flat_span = collapse(span)
     if flat_span and flat_span in flat_page:
         return "contiguous_whitespace"
@@ -403,7 +424,15 @@ class Verdict:
         }
 
 
-def judge_span(span: Span, store: SourceStore) -> Verdict:
+PageCache = dict[str, "tuple[str, str] | UnusableSource"]
+
+
+def judge_span(
+    span: Span,
+    store: SourceStore,
+    cache: PageCache | None = None,
+    max_body_bytes: int = MAX_BODY_BYTES,
+) -> Verdict:
     """Screen one span against every locator in scope; any passing locator passes."""
 
     def verdict(status: str, detail: str = "") -> Verdict:
@@ -420,12 +449,20 @@ def judge_span(span: Span, store: SourceStore) -> Verdict:
         if pinned is None:
             continue
         seen_bytes = True
-        try:
-            page = source_text(pinned)
-        except UnusableSource as exc:
-            problems.append(f"{locator}: {exc}")
+        # Extraction and collapsing are per page, not per span: memoize them.
+        entry = cache.get(locator) if cache is not None else None
+        if entry is None:
+            try:
+                page = source_text(pinned, max_body_bytes)
+                entry = (page, collapse(page))
+            except UnusableSource as exc:
+                entry = exc
+            if cache is not None:
+                cache[locator] = entry
+        if isinstance(entry, UnusableSource):
+            problems.append(f"{locator}: {entry}")
             continue
-        status = judge_text(span.text, page)
+        status = judge_text(span.text, entry[0], entry[1])
         if status != "non_contiguous":
             return verdict(status, pinned.origin)
         problems.append(f"{locator}: not found in {pinned.origin}")
@@ -439,6 +476,9 @@ def judge_span(span: Span, store: SourceStore) -> Verdict:
 # ---------------------------------------------------------------------------
 # Part 4: stores (the only code that touches the filesystem)
 # ---------------------------------------------------------------------------
+
+
+_SHA256_RE = re.compile(r"[0-9a-f]{64}")
 
 
 class CasStore:
@@ -455,25 +495,49 @@ class CasStore:
         objects = cas_dir / "objects"
         if not objects.is_dir():
             return
+        objects_real = objects.resolve()
+        digests: dict[str, str] = {}
+        conflicted: set[str] = set()
         for path in sorted(objects.glob("??/*")):
             receipt = _load_receipt(path)
             if receipt is None or receipt.get("status") != 200:
                 continue
-            digest = str(receipt.get("body_sha256", ""))
+            locator = str(receipt.get("locator", "")) or f"<receipt {path.name[:12]}>"
+            digest = receipt.get("body_sha256")
+            # The digest becomes a path: accept only 64 lowercase hex digits, so
+            # "../x", absolute paths and short fanouts can never be built.
+            if not isinstance(digest, str) or not _SHA256_RE.fullmatch(digest):
+                self._reject(locator, "receipt body_sha256 is not 64 lowercase hex")
+                continue
+            if locator in conflicted:
+                continue
+            if locator in digests and digests[locator] != digest:
+                # Sort order must not silently choose between two claims.
+                conflicted.add(locator)
+                self._by_locator.pop(locator, None)
+                self._reject(locator, "conflicting receipts name different bodies")
+                continue
             body_path = objects / digest[:2] / digest[2:]
-            locator = str(receipt.get("locator", ""))
+            if not body_path.resolve().is_relative_to(objects_real):
+                self._reject(locator, "body path escapes the CAS objects directory")
+                continue
             if not body_path.is_file():
-                self.rejected[locator] = f"body {digest[:12]} missing"
+                self._reject(locator, f"body {digest[:12]} missing")
                 continue
             data = body_path.read_bytes()
             if hashlib.sha256(data).hexdigest() != digest:
-                self.rejected[locator] = f"body {digest[:12]} fails its hash"
+                self._reject(locator, f"body {digest[:12]} fails its hash")
                 continue
+            digests[locator] = digest
             self._by_locator[locator] = PinnedSource(
                 data,
                 str(receipt.get("media_type", "")),
                 f"cas:{digest[:12]}",
             )
+
+    def _reject(self, locator: str, why: str) -> None:
+        previous = self.rejected.get(locator)
+        self.rejected[locator] = why if previous is None else f"{previous}; {why}"
 
     def lookup(self, locator: str) -> PinnedSource | None:
         return self._by_locator.get(locator)
@@ -494,10 +558,22 @@ def _load_receipt(path: Path) -> dict[str, Any] | None:
     return None
 
 
+class MapError(ValueError):
+    """The ``--snapshot-map`` is not a JSON object of string to string."""
+
+
 class MapStore:
-    """Resolve locators from an explicit ``{locator: path}`` snapshot map."""
+    """Resolve locators from an explicit ``{locator: path}`` snapshot map.
+
+    Paths are operator-supplied, so they may point anywhere; the map is trusted
+    exactly as much as the command line that names it.
+    """
 
     def __init__(self, mapping: Mapping[str, str], base: Path) -> None:
+        if not isinstance(mapping, dict) or not all(
+            isinstance(k, str) and isinstance(v, str) for k, v in mapping.items()
+        ):
+            raise MapError("snapshot map must be a JSON object of string -> string")
         self._mapping = mapping
         self._base = base
 
@@ -517,6 +593,14 @@ class ChainStore:
 
     def __init__(self, stores: Iterable[SourceStore]) -> None:
         self._stores = list(stores)
+
+    @property
+    def rejected(self) -> dict[str, str]:
+        """Pins any member store refused (the report must see these)."""
+        merged: dict[str, str] = {}
+        for store in self._stores:
+            merged.update(getattr(store, "rejected", {}))
+        return merged
 
     def lookup(self, locator: str) -> PinnedSource | None:
         for store in self._stores:
@@ -667,6 +751,11 @@ class Report:
         return Counter(v.status for v in self.verdicts)
 
     @property
+    def unscreened(self) -> int:
+        counts = self.counts
+        return sum(counts[s] for s in UNSCREENED_STATUSES)
+
+    @property
     def screened(self) -> int:
         counts = self.counts
         return sum(counts[s] for s in PASS_STATUSES) + counts["non_contiguous"]
@@ -703,9 +792,11 @@ def screen_library_texts(
     store: SourceStore,
     *,
     min_libraries: int = DEFAULT_MIN_LIBRARIES,
+    max_body_bytes: int = MAX_BODY_BYTES,
 ) -> Report:
     """Screen ``{library name: adj text}``; raises :class:`GuardTripped` on refusal."""
     controls = run_control_arms()
+    cache: PageCache = {}
     verdicts: list[Verdict] = []
     unparsed: dict[str, str] = {}
     with_spans = 0
@@ -717,7 +808,7 @@ def screen_library_texts(
             continue
         if spans:
             with_spans += 1
-        verdicts.extend(judge_span(s, store) for s in spans)
+        verdicts.extend(judge_span(s, store, cache, max_body_bytes) for s in spans)
     if with_spans < min_libraries:
         raise GuardTripped(
             f"refusing to report: only {with_spans} libraries carrying spans were "
@@ -752,6 +843,17 @@ def render_text(report: Report, max_findings: int) -> str:
         lines.append(
             "SCREENED 0 SPANS: no verdict. Pin source bytes to enable screening."
         )
+    if j["unscreened"]:
+        lines.append(
+            f"WARNING: {j['unscreened']} of {j['spans']} spans UNSCREENED "
+            "-- they are not passing"
+        )
+    if report.cas_rejected:
+        lines.append(
+            f"WARNING: {len(report.cas_rejected)} CAS pin(s) REJECTED "
+            "(possible tampering): "
+            + "; ".join(f"{k}: {v}" for k, v in report.cas_rejected.items())
+        )
     for v in [v for v in report.verdicts if v.status == "non_contiguous"][
         :max_findings
     ]:
@@ -759,13 +861,25 @@ def render_text(report: Report, max_findings: int) -> str:
     return "\n".join(lines) + "\n"
 
 
-def exit_code(report: Report) -> int:
+def exit_code(
+    report: Report,
+    min_screened: int = 1,
+    max_unscreened_fraction: float = 0.5,
+) -> int:
+    """Fail closed: a clean 0 needs enough screened spans and no rejected pins."""
     if report.unparsed:
         return 3
+    if report.cas_rejected:
+        return 5
     if report.counts["non_contiguous"]:
         return 1
     if report.screened == 0:
         return 4
+    spans = len(report.verdicts)
+    if report.screened < min_screened or (
+        spans and report.unscreened / spans > max_unscreened_fraction
+    ):
+        return 6
     return 0
 
 
@@ -782,6 +896,8 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         help="JSON {locator: path} of extra pinned page bytes (paths relative to the map)",
     )
+    parser.add_argument("--min-screened", type=int, default=1)
+    parser.add_argument("--max-unscreened-fraction", type=float, default=0.5)
     args = parser.parse_args(argv)
 
     root = args.root.resolve()
@@ -792,8 +908,12 @@ def main(argv: list[str] | None = None) -> int:
     }
     stores: list[SourceStore] = [CasStore(root / CAS_DIR)]
     if args.snapshot_map:
-        mapping = json.loads(args.snapshot_map.read_text(encoding="utf-8"))
-        stores.append(MapStore(mapping, args.snapshot_map.resolve().parent))
+        try:
+            mapping = json.loads(args.snapshot_map.read_text(encoding="utf-8"))
+            stores.append(MapStore(mapping, args.snapshot_map.resolve().parent))
+        except (OSError, ValueError) as exc:  # MapError is a ValueError
+            print(f"USAGE ERROR: --snapshot-map: {exc}", file=sys.stderr)
+            return 7
     try:
         report = screen_library_texts(
             libraries, ChainStore(stores), min_libraries=args.min_libraries
@@ -805,7 +925,7 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(report.as_json(), indent=2, sort_keys=True))
     else:
         print(render_text(report, args.max_findings), end="")
-    return exit_code(report)
+    return exit_code(report, args.min_screened, args.max_unscreened_fraction)
 
 
 if __name__ == "__main__":

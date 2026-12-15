@@ -211,6 +211,147 @@ class CasStoreTests(unittest.TestCase):
             self.assertIsNone(screen.CasStore(Path(d) / "absent").lookup("x"))
 
 
+class HardeningTests(unittest.TestCase):
+    """Fail-closed behaviour from the security review of #14444."""
+
+    def make_report(self, **kw):
+        verdicts = [
+            screen.Verdict("l", 1, st, ("L",), "", "x") for st in kw.pop("statuses")
+        ]
+        return screen.Report(5, 5, {}, verdicts, [], kw.pop("rejected", {}))
+
+    def test_rejected_pin_has_its_own_exit_code(self) -> None:
+        r = self.make_report(statuses=["contiguous_exact"], rejected={"L": "x"})
+        self.assertEqual(screen.exit_code(r), 5)
+
+    def test_mostly_unscreened_is_non_zero(self) -> None:
+        r = self.make_report(
+            statuses=["contiguous_exact"] + ["unscreened_no_bytes"] * 9
+        )
+        self.assertEqual(screen.exit_code(r), 6)
+        self.assertEqual(screen.exit_code(r, max_unscreened_fraction=0.95), 0)
+
+    def test_min_screened_threshold(self) -> None:
+        r = self.make_report(statuses=["contiguous_exact"] * 3)
+        self.assertEqual(screen.exit_code(r, min_screened=4), 6)
+        self.assertEqual(screen.exit_code(r, min_screened=3), 0)
+
+    def test_all_unscreened_stays_exit_4(self) -> None:
+        r = self.make_report(statuses=["unscreened_no_bytes"] * 3)
+        self.assertEqual(screen.exit_code(r), 4)
+
+    def test_text_summary_warns_on_unscreened_and_rejected(self) -> None:
+        r = self.make_report(
+            statuses=["contiguous_exact", "unscreened_no_bytes"], rejected={"L": "why"}
+        )
+        text = screen.render_text(r, 5)
+        self.assertIn("WARNING: 1 of 2 spans UNSCREENED", text)
+        self.assertIn("CAS pin(s) REJECTED", text)
+
+    def test_cap_makes_oversize_bodies_unscreened(self) -> None:
+        store = screen.DictStore({"L": pinned(b"alpha beta", "text/plain")})
+        span = screen.Span("t", 1, "alpha", ("L",))
+        self.assertEqual(screen.judge_span(span, store).status, "contiguous_exact")
+        self.assertEqual(
+            screen.judge_span(span, store, max_body_bytes=5).status,
+            "unscreened_bad_bytes",
+        )
+
+    def test_page_text_is_extracted_once_per_locator(self) -> None:
+        store = screen.DictStore({"L": pinned(b"alpha beta", "text/plain")})
+        cache: dict = {}
+        calls = []
+        original = screen.source_text
+        screen.source_text = lambda p, m=0: calls.append(1) or original(p)
+        try:
+            for _ in range(3):
+                screen.judge_span(screen.Span("t", 1, "beta", ("L",)), store, cache)
+        finally:
+            screen.source_text = original
+        self.assertEqual(len(calls), 1)
+
+    def test_self_closing_skip_tags_do_not_swallow_the_page(self) -> None:
+        html = b"<p>before</p><script/><template/><p>after</p><script>hidden</script>"
+        self.assertEqual(judge("after", html), "contiguous_exact")
+        self.assertEqual(judge("hidden", html), "non_contiguous")
+
+    def test_map_validation(self) -> None:
+        with self.assertRaises(screen.MapError):
+            screen.MapStore({"a": 3}, Path("."))  # type: ignore[dict-item]
+        with self.assertRaises(screen.MapError):
+            screen.MapStore(["a"], Path("."))  # type: ignore[arg-type]
+
+
+class CasHardeningTests(CasStoreTests):
+    def put(self, root: Path, name_seed: str, receipt: dict) -> None:
+        raw = json.dumps(receipt).encode()
+        h = hashlib.sha256(raw + name_seed.encode()).hexdigest()
+        path = root / "objects" / h[:2] / h[2:]
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(raw)
+
+    def receipt(self, digest: str, locator: str = "https://example.test/page") -> dict:
+        return {
+            "kind": "fetch_receipt",
+            "locator": locator,
+            "status": 200,
+            "media_type": "text/plain",
+            "body_sha256": digest,
+        }
+
+    def test_traversal_and_absolute_digests_are_rejected(self) -> None:
+        for bad in ("../" * 20 + "etc/passwd", "/etc/passwd", "AB" * 32, "ab" * 31):
+            with self.subTest(bad=bad), tempfile.TemporaryDirectory() as d:
+                self.put(Path(d), "x", self.receipt(bad))
+                store = screen.CasStore(Path(d))
+                self.assertIsNone(store.lookup("https://example.test/page"))
+                self.assertIn("https://example.test/page", store.rejected)
+
+    def test_conflicting_receipts_are_rejected_not_sorted(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            a = self.write_cas(root, b"first body")
+            b = self.write_cas(root, b"second body")
+            self.assertNotEqual(a, b)
+            store = screen.CasStore(root)
+            self.assertIsNone(store.lookup("https://example.test/page"))
+            self.assertIn("conflicting", store.rejected["https://example.test/page"])
+
+    def test_tampered_body_drives_exit_code_5(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            facts = root / screen.FACTS_DIR
+            facts.mkdir(parents=True)
+            (facts / "a.adj").write_text(
+                'table t {\n source "hello"\n locator "https://example.test/page"\n}\n',
+                encoding="utf-8",
+            )
+            cas = root / screen.CAS_DIR
+            digest = self.write_cas(cas, b"hello world")
+            (cas / "objects" / digest[:2] / digest[2:]).write_bytes(b"tampered")
+            out = io.StringIO()
+            with redirect_stdout(out):
+                code = screen.main(["--root", d, "--min-libraries", "1"])
+            self.assertEqual(code, 5)
+            self.assertIn("REJECTED", out.getvalue())
+
+
+class SnapshotMapCliTests(unittest.TestCase):
+    def test_bad_map_is_a_usage_error_not_a_finding(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            m = Path(d) / "map.json"
+            m.write_text('{"L": 3}', encoding="utf-8")
+            err = io.StringIO()
+            with redirect_stderr(err), redirect_stdout(io.StringIO()):
+                code = screen.main(["--root", d, "--snapshot-map", str(m)])
+            self.assertEqual(code, 7)
+            m.write_text("not json", encoding="utf-8")
+            with redirect_stderr(io.StringIO()), redirect_stdout(io.StringIO()):
+                self.assertEqual(
+                    screen.main(["--root", d, "--snapshot-map", str(m)]), 7
+                )
+
+
 class GuardTests(unittest.TestCase):
     LIB = 'table t {\n source "alpha beta"\n locator "L"\n}\n'
 
@@ -222,7 +363,9 @@ class GuardTests(unittest.TestCase):
 
     def test_control_arms_trip_when_the_screen_cannot_tell_pairs_apart(self) -> None:
         original = screen.judge_text
-        screen.judge_text = lambda span, page: "contiguous_exact"  # always-pass bug
+        screen.judge_text = lambda span, page, flat=None: (
+            "contiguous_exact"
+        )  # always-pass bug
         try:
             with self.assertRaises(screen.GuardTripped):
                 screen.run_control_arms()

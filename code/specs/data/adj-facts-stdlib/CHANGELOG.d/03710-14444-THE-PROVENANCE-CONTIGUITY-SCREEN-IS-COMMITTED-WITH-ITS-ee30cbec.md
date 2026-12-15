@@ -12,3 +12,9 @@
   gate now selects on the script and its test); the corpus run is deliberately not a gate because it would exit 4
   until pages are pinned. #14444 stays open until they are. Earlier changelog figures that came from the
   scratchpad instrument ("563 values examined, 60 non-contiguous ...") remain unreproduced by any commit.
+
+  Fails closed (security review): exit 5 when the CAS rejects a pin (this was previously invisible: rejected pins
+  never reached the report), exit 6 when below `--min-screened` or over `--max-unscreened-fraction` (default 0.5),
+  exit 7 for a bad `--snapshot-map`; digests are validated as 64 hex before becoming paths; conflicting receipts
+  are rejected; page text is memoized per locator; bodies over 16 MiB are unscreened; self-closing `<script/>`
+  no longer drops the rest of a page.

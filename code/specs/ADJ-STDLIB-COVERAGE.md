@@ -580,9 +580,29 @@ pinned vs unpinned locator, a terminated vs unterminated `\"` inside a span, and
 row-vs-table locator scoping.
 
 **Output and exit codes.** A text summary (or `--format json`, with per-status
-counts, findings, and the unscreened locators). Exit 0: at least one span screened
-and none failed; 1: a span is non_contiguous; 2: refused; 3: some `.adj` file could
-not be lexed; 4: nothing could be screened (no verdict).
+counts, findings, rejected CAS pins and the unscreened locators). The text summary
+prints a `WARNING` line whenever any span is unscreened or any CAS pin is rejected.
+The screen fails closed; the first applicable code wins:
+
+| code | meaning |
+|---|---|
+| 7 | usage error: `--snapshot-map` unreadable, not a JSON object, or has a non-string value |
+| 2 | refused: too few libraries, no spans, or control arms agree |
+| 3 | some `.adj` file could not be lexed (verdict incomplete) |
+| 5 | the CAS rejected a pin: missing body, hash mismatch, malformed or path-escaping digest, or two receipts naming different bodies for one locator |
+| 1 | a span is `non_contiguous` |
+| 4 | nothing could be screened (no verdict) |
+| 6 | screened, but fewer than `--min-screened` (default 1) or more than `--max-unscreened-fraction` (default 0.5) of spans are unscreened |
+| 0 | thresholds met and no span failed |
+
+The defaults keep exit 4 for the all-unscreened corpus and make a run that is more
+than half unscreened visibly non-zero (6). Pages over 16 MiB are `unscreened_bad_bytes`.
+
+**Documented non-goals.** Receipts are not authenticated: a receipt and body that are
+consistent with each other are trusted (the hash check detects corruption of a body
+after capture, not a forged capture). Hidden-content semantics are not modelled: text
+a browser would not show (CSS-hidden, `aria`-hidden, comments aside from tags) is
+treated as page text.
 
 **Measured coverage at introduction.** 832 spans in 362 of 723 libraries, citing
 339 distinct locators. The CAS pins 7 page bodies (MathWorld, OpenStax), none of
