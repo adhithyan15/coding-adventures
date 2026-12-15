@@ -238,10 +238,14 @@ pin validator remains the authority that checks workflow inputs against
 `mise.toml` and the toolchain-pin registry.
 
 The job uses `ubuntu-latest` as the current CI Linux lane and sets
-`CARGO_INCREMENTAL=0`, `RUST_TEST_THREADS=1`, and the validated SafeX selector
-at job level. The serial test-harness setting and fixed `--show-output`
-argument keep test status records separate from test-body diagnostics; the
-verifier retains its strict line grammar.
+`CARGO_INCREMENTAL=0`, `CARGO_TERM_COLOR=never`, `RUST_TEST_THREADS=1`, and
+the validated SafeX selector at job level. Cargo or its toolchain action can
+force terminal color when the variable is unset, adding ANSI SGR bytes to
+otherwise valid target headings. The helper requires and records `never`, so
+captured target names retain their fixed raw grammar. The serial test-harness
+setting and fixed `--show-output` argument keep test status records separate
+from test-body diagnostics; the verifier retains its strict line grammar and
+does not strip arbitrary ANSI sequences.
 
 The first Bash step, before checkout and pinned Rust setup, writes these three
 run-scoped paths to `$GITHUB_ENV`:
@@ -278,8 +282,9 @@ manifest are identity-pinned above. They are the graph inputs to each
 identities in the frozen candidate. The candidate retains the complete actual-main
 Cargo graph, including unrelated workspace members and dependencies.
 
-The preflight also requires `RUST_TEST_THREADS=1`; zero or multiple test threads
-fail preflight. It requires `RUSTFLAGS`, `CARGO_ENCODED_RUSTFLAGS`,
+The preflight also requires `CARGO_TERM_COLOR=never` and
+`RUST_TEST_THREADS=1`; any other color mode or thread count fails preflight.
+It requires `RUSTFLAGS`, `CARGO_ENCODED_RUSTFLAGS`,
 `RUSTDOCFLAGS`, `CARGO_BUILD_TARGET`, `RUSTC`, `RUSTC_WRAPPER`,
 `RUSTC_WORKSPACE_WRAPPER`, and every `CARGO_PROFILE_*` environment variable to
 be absent. It records the absent status of each named variable, confirms the
@@ -608,9 +613,11 @@ demonstrate all of these outcomes:
    profile verifier even if the default test command exits zero.
 7. Wrong Unicode totals/widths, any nonzero mismatch/resource/unexpected error,
    or a missing exhaustive marker fails the full profile.
-8. A failed, cancelled, timed-out, skipped-selected, or missing command result
+8. A missing or non-`never` `CARGO_TERM_COLOR` value fails preflight; ANSI
+   escapes in a target heading are not normalized by the strict log verifier.
+9. A failed, cancelled, timed-out, skipped-selected, or missing command result
    fails the final `CI gate`; a skipped-unselected run is accepted.
-9. A modified root/workspace Cargo config, a config appearing at any path
+10. A modified root/workspace Cargo config, a config appearing at any path
    pinned absent, a config under `CARGO_HOME`, a candidate workspace lock or
    engine manifest differing from its pinned actual-main identity, or a set
    Rust/Cargo flag/wrapper environment variable or a `RUST_TEST_THREADS` value other than
