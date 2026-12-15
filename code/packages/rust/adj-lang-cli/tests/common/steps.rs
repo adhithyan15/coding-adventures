@@ -47,6 +47,14 @@ impl Step {
         self.goal.split('(').next().unwrap_or(&self.goal).trim()
     }
 
+    /// Assert the goal text is exactly `expected`, as the CLI prints it. Goals
+    /// are NOT all instantiated: the rule step shows the query's constants
+    /// (`p(anaphase, O)`) but body steps show their template variables
+    /// (`q(Phase, Number)`). Pin whatever is emitted, exactly.
+    pub fn assert_goal(&self, expected: &str) {
+        assert_eq!(self.goal, expected, "goal of step drifted: {:?}", self);
+    }
+
     /// Assert this step's citation is exactly the given one, with NO
     /// corroborations. Panics with the step's goal named, so a failure says
     /// which composed library drifted.
@@ -72,12 +80,42 @@ impl Step {
 #[derive(Debug)]
 pub struct Steps(Vec<Step>);
 
+fn parse(out: &str) -> Value {
+    serde_json::from_str(out).unwrap_or_else(|e| panic!("stdout is JSON: {e}: {out}"))
+}
+
+/// The one answer of the one recall entry; panics on any other count.
+fn single_answer(v: &Value) -> &Value {
+    let recall = v["recall"].as_array().expect("`recall` is an array");
+    assert_eq!(recall.len(), 1, "expected exactly one recall entry: {v}");
+    let answers = recall[0]["answers"]
+        .as_array()
+        .expect("`answers` is an array");
+    assert_eq!(answers.len(), 1, "expected exactly one answer: {v}");
+    &answers[0]
+}
+
+/// The binding of `var` in the single answer: `recall[0].answers[0].bindings`.
+/// Same one-answer guard as [`Steps::from_cli_output`], so binding and steps
+/// are guaranteed to describe the same answer.
+pub fn answer_binding(out: &str, var: &str) -> String {
+    let v = parse(out);
+    let answer = single_answer(&v);
+    answer["bindings"][var]
+        .as_str()
+        .unwrap_or_else(|| panic!("binding `{var}` is a string in {answer}"))
+        .to_string()
+}
+
 impl Steps {
     /// Parse the CLI's stdout and take `recall[0].answers[0].steps`.
+    ///
+    /// Insists that `recall` has exactly one query and that query exactly one
+    /// answer, so the steps pinned cannot belong to a different answer than
+    /// the one whose bindings the test asserts (see [`answer_binding`]).
     pub fn from_cli_output(out: &str) -> Steps {
-        let v: Value =
-            serde_json::from_str(out).unwrap_or_else(|e| panic!("stdout is JSON: {e}: {out}"));
-        Steps::from_json(&v["recall"][0]["answers"][0]["steps"])
+        let v = parse(out);
+        Steps::from_json(&single_answer(&v)["steps"])
     }
 
     /// Parse a `steps` array value.
@@ -158,6 +196,51 @@ mod tests {
         let mut v = sample();
         v.as_array_mut().unwrap().push(json!({"kind":"fact","goal":"q(A, B)","source":"","locator":"","trust":"t","corroborations":[]}));
         Steps::from_json(&v).by_predicate("q");
+    }
+
+    fn cli(answers: usize) -> String {
+        let one = json!({"bindings":{"O":"third"},"steps":sample()});
+        json!({"recall":[{"answers":vec![one; answers]}]}).to_string()
+    }
+
+    #[test]
+    fn single_answer_yields_binding_and_steps() {
+        assert_eq!(answer_binding(&cli(1), "O"), "third");
+        assert_eq!(Steps::from_cli_output(&cli(1)).len(), 3);
+    }
+
+    #[test]
+    #[should_panic(expected = "exactly one answer")]
+    fn two_answers_panic_for_steps() {
+        Steps::from_cli_output(&cli(2));
+    }
+
+    #[test]
+    #[should_panic(expected = "exactly one answer")]
+    fn zero_answers_panic_for_binding() {
+        answer_binding(&cli(0), "O");
+    }
+
+    #[test]
+    #[should_panic(expected = "exactly one recall entry")]
+    fn two_recall_entries_panic() {
+        let r = json!({"recall":[{"answers":[]},{"answers":[]}]}).to_string();
+        Steps::from_cli_output(&r);
+    }
+
+    #[test]
+    fn assert_goal_accepts_exact_and_rejects_mismatch() {
+        Steps::from_json(&sample())
+            .by_predicate("q")
+            .assert_goal("q(X, N)");
+    }
+
+    #[test]
+    #[should_panic(expected = "goal of step drifted")]
+    fn assert_goal_rejects_mismatch() {
+        Steps::from_json(&sample())
+            .by_predicate("q")
+            .assert_goal("q(X, M)");
     }
 
     #[test]
