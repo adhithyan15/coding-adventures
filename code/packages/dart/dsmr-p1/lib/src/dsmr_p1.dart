@@ -711,6 +711,11 @@ bool _validateTariff(String value) {
 }
 
 double _parseNonNegative(String field, String value) {
+  // Rust `f64::from_str` rejects whitespace; `double.parse` trims ASCII
+  // spaces. Only the space byte can reach here (the ASCII gate admits no
+  // other whitespace inside a group), so rejecting it keeps both lanes
+  // identical on every input.
+  if (value.contains(' ')) throw InvalidField(field: field, value: value);
   double parsed;
   try {
     parsed = double.parse(value);
