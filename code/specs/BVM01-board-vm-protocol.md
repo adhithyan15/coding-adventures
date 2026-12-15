@@ -263,6 +263,48 @@ board_nonce: u32
 max_frame_payload: u16
 ```
 
+### `Ping` and `Pong`
+
+The `PING` and `PONG` payloads have two interoperable endpoint forms. A `PING`
+request with an empty payload is the legacy liveness form and receives a
+successful `PONG` with an empty payload. A `PING` request with exactly four
+payload bytes carries a little-endian `u32` nonce and receives a successful
+`PONG` whose payload is the exact same four bytes. The four-byte payload codec
+remains strict: it accepts exactly four bytes and emits exactly four bytes.
+
+The endpoint may support both forms. A legacy Rust or older-hardware session
+may continue to use empty PING/PONG. Every nonce-bearing strict-four host
+(including Go) sends only the four-byte form, requires the exact four-byte echo,
+and must not silently downgrade to empty PING. This is a fixed v1 behavior
+profile, not a new negotiation mechanism or advertised capability; v1 or old
+hardware alone does not prove nonce support. The nonce correlates a response
+and is not authentication, identity proof, or replay protection.
+
+Frame decoding and CRC validation happen first. A request that fails board
+envelope admission (zero request ID, response/error flags, or a board-only
+direction) receives no reply and never reaches PING payload validation. For an
+admitted PING, payload lengths other than exactly zero or four are invalid at
+the command-payload boundary and use the existing `InvalidFrame` error
+(`0x0001`, `"invalid frame"`). This is not a new error category and does not
+become an envelope rejection; it causes no program or board-state change. A
+board-facing error response uses flags `0x06`, the same outer request ID, and
+an `ERROR` payload whose inner request ID matches; its program-independent
+sentinels are `program_id = 0xFFFF` and `bytecode_offset = 0xFFFFFFFF`, even
+when a program is loaded.
+
+A successful PONG uses flags `0x02`, the matching outer request ID, and either
+an empty payload or the exact four-byte little-endian echo. `PING` does not
+inspect, run, reset, or alter a loaded program. A legacy empty-form host
+accepts only the empty PONG. A strict-four host rejects a wrong-length,
+wrong-nonce, or empty downgrade as a response-contract error and does not retry
+with empty PING.
+
+The byte-level payload codec vectors remain in BVM09's existing frame corpus.
+Complete request/response session exchanges, including endpoint dual support,
+legacy-empty hosts, strict-four hosts, malformed lengths, and loaded-program
+sentinel checks, require a separate BVM09 corpus addendum at `ping-session.tsv`;
+that corpus is proposed separately and is not delivered by this BVM01 patch.
+
 ### `CapsReport`
 
 ```
