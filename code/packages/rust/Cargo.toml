@@ -831,6 +831,7 @@ members = [
     "sim-gameboy-apu-mbc",
     "game-clock",
     "game-input-frame",
+    "game-entity-handles",
     "game-pong",
     "game-breakout",
     "game-monster-rpg",
