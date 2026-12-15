@@ -530,3 +530,64 @@ That contract makes mistakes repairable. A wrong clause can be traced to source
 bytes, corrected in the CAS, and every dependent answer replayed. The system does
 not need to pretend models stop making mistakes; it needs to make each mistake
 locatable, correctable, and measurable.
+
+## 9. Provenance contiguity screen
+
+Section 8 requires every clause's leaf bytes to be available by content hash.
+Until a library is migrated into the provenance CAS, its `source "..."` spans are
+unchecked claims. `code/scripts/adj_stdlib_contiguity_screen.py` is the committed,
+reproducible instrument for the claim "each quoted span is a contiguous, verbatim
+run of the page its `locator` cites" (issue #14444; extractor rules from #14752).
+
+**Inputs (read-only, offline).** Every `*.adj` under `code/specs/data/adj-facts-stdlib/`;
+`fetch_receipt` objects and their raw bodies in the provenance CAS (the CAS index is
+not trusted and each body is re-hashed against its receipt); optionally a
+`--snapshot-map` JSON `{locator: path}` for page bytes kept elsewhere. The tool
+never opens a URL.
+
+**What it checks.** A span is governed by the nearest enclosing `{ }` block that
+has a `locator` (a row's own locator wins over its table's). The page bytes are
+decoded and, for HTML, reduced to visible text: **inline tags vanish, only block
+tags break lines**, `script`/`style` are dropped, entities are decoded. Each span
+then gets exactly one status:
+
+| status | meaning | counts as |
+|---|---|---|
+| `contiguous_exact` | byte-for-byte substring of the extracted text | pass |
+| `contiguous_whitespace` | found after collapsing whitespace runs (NBSP, newlines) | pass |
+| `contiguous_elided` | span has `...`/`…` gaps; every segment found, in order | pass |
+| `non_contiguous` | screened and not found | **fail** |
+| `unscreened_no_locator` | no locator in scope | unscreened |
+| `unscreened_no_bytes` | locator has no pinned bytes in the repo | unscreened |
+| `unscreened_bad_bytes` | bytes fail their hash, cannot be decoded, or are not text/HTML | unscreened |
+
+Unscreened is never a pass (CLAUDE.md rule 19).
+
+**What it does not check.** That a span supports the row it annotates; that pinned
+bytes match the live page today; semantic equivalence (no case folding, Unicode
+normalisation or quote straightening); spans stitched across table cells or list
+items (block tags break lines, so these report `non_contiguous`; whether a table
+row counts as one verbatim span is an owner question in #13934); script-rendered
+pages, PDFs, images.
+
+**Guards (executable, every run).** The tool refuses (exit 2) when fewer than
+`--min-libraries` (default 200) libraries carrying spans are scanned, or no span is
+found (a wrong `--root` must not read as "0 findings"). Before judging anything it
+runs control pairs through the production code path and refuses unless each pair
+differs: contiguous vs reordered, inline-tag split vs the `cirrus , ` artifact an
+every-tag-is-a-break extractor would manufacture (#14752), exact vs NBSP-only match,
+pinned vs unpinned locator, a terminated vs unterminated `\"` inside a span, and
+row-vs-table locator scoping.
+
+**Output and exit codes.** A text summary (or `--format json`, with per-status
+counts, findings, and the unscreened locators). Exit 0: at least one span screened
+and none failed; 1: a span is non_contiguous; 2: refused; 3: some `.adj` file could
+not be lexed; 4: nothing could be screened (no verdict).
+
+**Measured coverage at introduction.** 832 spans in 362 of 723 libraries, citing
+339 distinct locators. The CAS pins 7 page bodies (MathWorld, OpenStax), none of
+which is cited by a `source` span in `adj-facts-stdlib`: 0 passing, 0 failing,
+832 `unscreened_no_bytes`. The screen therefore delivers no verdict on the current
+corpus; it becomes meaningful as each library's pages are pinned into the CAS.
+Not wired into CI as a gate: a blocking gate with 100% unscreened would either
+fail permanently or pass vacuously.

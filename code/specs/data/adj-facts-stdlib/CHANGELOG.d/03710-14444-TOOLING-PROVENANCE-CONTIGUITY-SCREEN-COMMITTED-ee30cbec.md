@@ -1,0 +1,12 @@
+- **#14444: the provenance contiguity screen is committed, with its guards and control arms.**
+  `code/scripts/adj_stdlib_contiguity_screen.py` (tests: `code/scripts/tests/test_adj_stdlib_contiguity_screen.py`,
+  spec: `ADJ-STDLIB-COVERAGE.md` section 9) screens every `source "..."` span against the page bytes pinned in
+  the provenance CAS, offline and read-only. Unscreened spans are never counted as passing. It refuses to
+  report on fewer than 200 libraries, and refuses unless its own control pairs differ (contiguous vs reordered;
+  inline-tag split vs the tag-as-break `cirrus , ` artifact of #14752; NBSP tier; escaped-quote span; locator
+  scoping). Run it: `python3 code/scripts/adj_stdlib_contiguity_screen.py`.
+
+  First real run: 832 spans in 362 of 723 libraries, 339 distinct locators; 0 passing, 0 failing, 832
+  `unscreened_no_bytes`, because none of the cited pages is pinned in the CAS (it pins 7 MathWorld/OpenStax
+  bodies, none cited by a facts span). No `.adj` change. Earlier changelog figures that came from the
+  scratchpad instrument ("563 values examined, 60 non-contiguous ...") remain unreproduced by any commit.
