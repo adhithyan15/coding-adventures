@@ -9,9 +9,11 @@ sections 3 and 5 name the first consumers), [VER18](VER18-hardware-proofs.md)
 (receipts, rungs, citation closure), [VER04w](VER04w-warrant-bits.md) (Warrant
 `Bits<N>`, the language for brick contracts), [PF46](PF46-ingot-4-cpu.md) and
 [PF46d](PF46d-ingot-4-top-level.md) (Ingot-4, the worked example).
-**Sibling documents (written concurrently, not edited here):** ING04 (the
-Ingot-4004 chip) and GPU00 (the Ingot-G1 GPU). This document gives them bricks;
-they own the chip-level wiring and ISA text.
+**Sibling documents (not edited here):** ING04 (the Ingot-4004 chip), GPU00 (the
+Ingot-G1 GPU) and the future **ING06** (the Level 2 bus adapter). **ING05 owns
+every brick slice and the receipt format**; ING04 section 13.2 and GPU00 slices
+S1 and S2 are pointers to the slice ids of section 7. Ownership and the
+reconciled names are in section 10.
 **Tracking:** GitHub issues (epic #20816). This file says *what* and *why* and
 carries no status table; each slice of section 7 becomes an issue when started.
 **Vocabulary rule:** rungs are `tested`, `bounded(N)`, `exhaustive`, `checked`
@@ -32,9 +34,12 @@ closes those gaps in three moves. First, it defines **"well validated"** as a
 list of mechanical checks (section 2), centred on a *brick claim*: a receipt
 keyed by `(name, version, params, netlist hash)` that a chip cites through a
 committed lock file and a `check` binary re-verifies. Second, it decides the
-**crate layout** (section 3): family crates above `hnl-builder`, a separate
-model crate, one proofs program, and a hash-identical migration that leaves
-every existing Ingot-4 receipt byte-for-byte unchanged. Third, it lists the
+**crate layout** (section 3): `hnl-builder` slimmed to the netlist builder, whole files moved to
+family crates above it, a separate model crate, one proofs program, and a
+hash-identical migration that leaves every existing Ingot-4 receipt
+byte-for-byte unchanged. Third, it states what v1 can and cannot do (claims are monolithic per
+module; only instance-form bricks are citable; substitution is a separate engine
+slice). Fourth, it lists the
 **v1 catalogue** (section 4) and a **slice plan** (section 7), ordered so that
 the bricks shared by Ingot-4004's memory chips, the two microcontrollers
 (Ingot-4M and Ingot-8M), Ingot-8 and the GPU come first.
@@ -43,7 +48,7 @@ the bricks shared by Ingot-4004's memory chips, the two microcontrollers
   chip crates (data + wiring)          ingot4-netlist  ingot4004-netlist  ingot8-netlist  ingot-g1 ...
         |  cite by lock file                    \            |                /
         v                                        v           v               v
-  brick family crates (builders)       hnl-bricks-arith  -mem  -io  -bus        (kit, no chip names)
+  brick family crates (builders)       hnl-bricks-comb  -mem  -io  -bus        (kit, no chip names)
         |                                        ^
         v                                        | independent, never imports builders
   hnl-builder (netlist DSL)  <--  brick-models (reference models over BvDomain)
@@ -124,7 +129,7 @@ Verification crates:
 **M**, **P** and **S** exist for the five blocks Ingot-4 happened to need and
 are written well (independent specs, exhaustive twins, SAT, controls); **C** is
 prose only (no Warrant for any block; `ingot4-isa` is the only Warrant-shaped
-artefact); and **K** does not exist. The three structural gaps are:
+artefact); and **K** does not exist. The structural gaps are:
 
 1. **No brick key.** Receipt ids are `gate/ingot4/...`. Nothing records "this is
    `regfile` v1 at 16x4 r1w2" in a form another chip can name.
@@ -133,6 +138,11 @@ artefact); and **K** does not exist. The three structural gaps are:
 3. **The cheap bricks are unclaimed.** Adders, incrementers, comparators, muxes,
    decoders, registers and counters are only validated by being inside bigger
    blocks. They are the bricks most often reused.
+
+4. **Inline use cannot be cited.** Ingot-4 calls `ripple_adder` inline
+   (`ingot4-netlist/src/alu.rs:176`) and `is_zero` inline (`top.rs:221`), so no
+   module exists to hash. Only module/instance-form bricks (`regfile`, `stack`)
+   are citable by Ingot-4 (2.1).
 
 There is also a layout fact to design around: `ingot4-netlist` already depends on
 `hnl-builder`, so the dependency direction (chip on kit) is right today; what is
@@ -143,228 +153,337 @@ missing is a place for **proofs** of kit bricks that is not a chip's program.
 ## 2. What "well validated" means for a brick
 
 A brick is **well validated** when a machine can answer "yes" to every row of
-the checklist in 2.9 without a human reading anything. The rest of this section
-defines each part. The teaching version: a brick is like a gauge block in a
-machine shop. It is trusted because it was calibrated against a standard
-(independent model), the calibration is written down with the block's serial
-number (the claim key), anyone can recalibrate it (`check`), and the
-calibration certificate becomes void the moment the block is ground down
-(netlist hash change).
+the checklist in 2.11 without a human reading anything. The teaching version: a
+brick is like a gauge block in a machine shop. It is trusted because it was
+calibrated against a standard (the independent model), the calibration is
+written down with the block's serial number (the claim key), anyone can
+recalibrate it (`check`), and the certificate becomes void the moment the block
+is ground down (a netlist hash change).
 
-### 2.1 The brick claim and its key
+### 2.1 What can be cited: the instance form only
 
-A **brick claim** is the set of receipt rows (VER18 section 8.2) that a brick's
-proof template produces for one parameter set, plus a small manifest line. Its
-key is
+A claim is about a **module** and is bound to it by `module-sha`, the
+`hnlf-sha256` of the module-as-top (VER18 section 8.2). So **only a brick used in
+its module or instance form can be cited.** A brick used *inline* (its cells
+emitted straight into the caller's module) has no module of its own, no
+`module-sha`, and no claim; it is covered only by the enclosing block's own
+claim.
+
+This is not hypothetical. Ingot-4 calls `ripple_adder` inline
+(`ingot4-netlist/src/alu.rs:176`) and `is_zero` inline
+(`ingot4-netlist/src/top.rs:221`): no `ripple_adder_w4` module exists in its
+netlist, and switching those calls to the instance form would change every
+downstream hash (which the migration rules of 3.3 forbid). Therefore:
+
+* **Ingot-4's definition of done is to cite `regfile` and `stack` only.** Both
+  are already modules (`regfile_16x4_r1w2`, `stack_d3_w8`, `stack_d3_w12`).
+  The arithmetic, mux and comparator bricks get their own claims (they are
+  validated bricks) but Ingot-4 does not cite them.
+* **New chips use the instance form for every brick they want to cite.**
+* Slice B1 confirms by hash, before offering a citation, that the module inside
+  Ingot-4's top equals the brick's module-as-top; if it does not, no citation is
+  offered and the chip keeps its own rows.
+
+### 2.2 The brick claim, its key, and its contents
+
+A **brick claim** is a small, exactly defined set of receipt rows for one
+parameter set. Its key is
 
 ```
 BrickKey = ( name, version, params, module-sha )
 ```
 
-* `name`: lowercase kebab-case, unique in the kit (`ripple-adder`, `ram-flops`).
-* `version`: an integer `vN` owned by the builder crate. It changes only when
-  the brick's *intended behaviour or interface* changes (a new port, a changed
-  contract). A pure refactor that leaves the netlist identical changes nothing.
-* `params`: a canonical string, keys sorted, no spaces, for example
-  `w=4;cin=1` or `depth=16;width=8;rd=old`. Every builder parameter appears. A
-  parameter that is a data blob (a ROM image, a decode table) appears as
-  `image=sha256:<hex>`, so the blob is part of the key.
-* `module-sha`: the `hnlf-sha256` that `hnl-flat::from_netlist` produces for the
-  brick's **module-as-top** (the module and every submodule it instantiates),
-  exactly the `module-sha` field VER18 already writes. This is what binds the
-  claim to bytes: the claim is about *this* netlist.
+* `name`: lowercase kebab-case, unique in the kit.
+* `version`: an integer `vN` owned by the builder crate. It changes when the
+  brick's intended behaviour or interface changes. **Enforced mechanically:**
+  a committed table `brick-versions.lock` records `(name, vN, params,
+  module-sha)` for every registered parameter set; a test fails if a
+  `module-sha` changes while `vN` stays, and a version bump rewrites the table.
+  (A pure refactor that leaves the netlist identical changes nothing.)
+* `params`: a canonical string (rules in 2.3).
+* `module-sha`: as above.
 
-Receipt ids for a brick row use a distinct family so that brick rows can never
-be confused with a chip's:
+**Claim contents (the manifest row).** Each brick, per parameter set, has one
+**manifest row** in its receipt that lists the *required obligation ids* by
+brick kind, and a **claim-sha** over exactly those rows:
 
-```
-gate/brick/<name>/<params-slug>/<obligation>          e.g. gate/brick/ripple-adder/w4/exhaustive
-                                                           gate/brick/regfile/d16w4r1w2/miter
-                                                           gate/brick/timer/c8p4/inv/base
-```
-
-`<params-slug>` is a short stable abbreviation derived from `params`; the full
-`params` string is carried in the row's brick trailer (2.2). **This id family is
-a proposal**: it must be checked against the ING00 section 6.1 id grammar and
-against whether `hw-proof` requires the `gate/<chip>/` prefix. Slice K1 (section
-7) begins with exactly that check, and if `hw-proof` demands a chip token the
-minimal amendment is that the "chip" of a brick receipt is the family program
-(`bricks-arith`) while the id keeps its `gate/brick/` shape.
-
-### 2.2 The receipt format (extension of VER18 section 8.2)
-
-Brick receipts are ordinary `hw-proof 1` receipts, one file per family under the
-proofs program (`receipts/arith.txt`, `receipts/mem.txt`, `receipts/io.txt`,
-`receipts/bus.txt`), generated by `gen` and re-run by `check` byte for byte.
-Everything VER18 already puts in a row (netlist, module, module-sha, method,
-domain, cases, cnf, spec sha, control, witness, label, and so on) is unchanged.
-Two additions, both in the **optional trailer** VER18 already uses for `kind`
-and `cites`, so existing rows stay byte-identical:
-
-| Trailer field | Meaning |
+| Brick kind | Required obligations |
 |---|---|
-| `brick <name> v<N> params <canonical>` | The key minus the hash (the hash is the row's own `module-sha`). Present on every row of a brick claim |
-| `contract sha256:<hex>` | Digest of the brick's contract text (2.8). Editing the contract regenerates the row. `-` until the Warrant slice (K6) lands |
+| combinational | a functional row (`.../miter`) and, when the enumerable domain fits the budget, `.../exhaustive` |
+| sequential | `.../reset`, the functional step row, and for every declared invariant its `base` and `step` rows; the step row must cite the invariant and reset rows (VER18 section 8.8) |
+| composed | as above, plus the claims it `contains` (recorded, see 5.1) |
 
-and one new row **kind** for the *citing* side:
+```
+brick-claim <name> v<N> params <canonical> module-sha <hnlf-sha256> requires <id,id,...> claim-sha <sha256>
+```
 
-| Row kind | Meaning |
+`claim-sha` is the SHA-256 of the **receipt text lines of exactly the required
+rows, in id order**. Those lines already carry the specification digest (`spec`)
+and the interface digests (`iface`: the structural digests of `Env`, `Inv` and
+`Rst`, VER18 section 8.2), so the claim-sha covers *what was proved and under
+which assumptions*, not only that something passed. Editing a model, an
+environment predicate, an invariant or a reset predicate changes it.
+
+**What is deliberately not in the key.** The engine and tool versions
+(`hw-proof`, `cdcl-sat`, `drat-check`) are not in the key, because in this
+monorepo `brick-proofs check` regenerates every claim at the repository's HEAD:
+a stale engine cannot hide behind an old receipt. **Outside this repository the
+key is not sufficient** (a copied receipt would need the engine commit as well);
+the kit makes no claim about out-of-repo reuse.
+
+Receipt ids for brick rows use a distinct family so brick rows are never
+confused with a chip's, and the receipt's chip token is `brick`:
+
+```
+gate/brick/<name>/<slug>/<obligation>          e.g. gate/brick/regfile/readports1regs16width4writeports2/miter
+```
+
+The id family is **settled with a default** (owner questions, section 8): it needs
+a short ING00 section 6.1 id-grammar amendment and an `evidence-kinds.json` row,
+both done in slice K1b, which begins by checking that `hw-proof` accepts a
+`gate/brick/` id with chip token `brick` (and, if it demands the `gate/<chip>/`
+prefix, makes the smallest change that does).
+
+### 2.3 Canonical parameters, slugs, blobs and names
+
+* **Canonical `params`.** `key=value` pairs, keys sorted in ASCII order, joined
+  by `;`, no spaces. Integers are decimal without leading zeros; booleans are `0`
+  and `1`; enums are lowercase tokens. **Every builder parameter appears, including
+  ones at their default**, so adding a defaulted parameter later is a `version`
+  bump, not a silent key change. Example: `read_ports=1;regs=16;width=4;write_ports=2`
+  (the field names of `RegFileCfg`).
+* **Blobs** (a ROM image, a decode table) appear as `name=sha256:<hex>` over a
+  canonical byte encoding:
+  * *image:* words as little-endian fixed-width integers of `ceil(data_w/8)`
+    bytes, in address order, **trailing zero words trimmed** (so two images that
+    differ only by trailing zeros, which read identically, share a key);
+  * *table:* records `(base, size, select)` as fixed-width little-endian
+    integers, **sorted by `base` ascending** (entry order in the source does not
+    matter); overlapping or misaligned tables are an error before hashing.
+* **Slug.** `slug` is the concatenation of `<key><value>` for each pair in the
+  canonical order, with every non-alphanumeric character dropped and lowercased
+  (`read_ports=1;regs=16;width=4;write_ports=2` gives `readports1regs16width4writeports2`),
+  when that is at most 40 bytes; otherwise the first 12 hex digits of
+  `sha256(params)`. **Collision rule:** within one brick two distinct parameter
+  sets must not share a slug; `brick-kit` checks this at registration and fails
+  closed. The trailer's full `params` string is the truth; the slug is only an id
+  component.
+* **Module names are injective in the parameters.** Every builder's module name
+  is a pure function of its parameters, and distinct parameters give distinct
+  names. Blob-parameterised bricks (`rom-image`, `port-decoder`'s table,
+  `decode-pla`) put the blob digest prefix (12 hex digits) **in the module
+  name**. This matters because `NetlistBuilder` shares a module by name
+  (`has_module`): two builds with different blobs but equal names would silently
+  share the first definition, and the second claim would then be about the wrong
+  netlist. `brick-kit` ships a test that, over every registered parameter list,
+  names are injective, and a test that builds two blob variants in one builder and
+  asserts two distinct modules.
+
+### 2.4 The receipt format
+
+Brick receipts are ordinary `hw-proof 1` receipts, **one file per brick** under
+the proofs program (`receipts/<name>.txt`, holding every registered parameter
+set of that brick), generated by `gen` and re-run byte for byte by `check`.
+Everything VER18 puts in a row is unchanged. Additions, all in the optional
+trailer region or as new line types so that existing rows stay byte-identical:
+
+| Addition | Meaning |
 |---|---|
-| `brick-cite` | A chip receipt row that says "module `<M>` in this chip's netlist is brick claim `<key>`". Carries `cites` pointing at the brick row ids, and `module-sha` of the *chip's* instance |
+| trailer trio on every row of a brick claim: `brick <name> v<N> params <canonical>` and `contract sha256:<hex or ->` | The key minus the hash, and the contract digest (`-` until K6). The trailer is a **fixed trio** parsed in two places (`hw-proof` and `ca-assurance-report/src/hardware_receipts.rs:72`); both change in K1b |
+| `brick-claim` line (2.2) | The manifest row: required ids and `claim-sha` |
+| row kind `brick-cite` (in a *chip's* receipt) | "This chip's module `<M>` has `module-sha` equal to brick claim `<key>`; it relies on obligations `<ids>`". **It has no method, no verdict and no CNF**, which today's row parsers require; K1b gives it its own line grammar rather than a row with dashes |
 
-Nothing in the receipt says `proved`; labels stay `checked`, `exhaustive`,
-`bounded(N)` (VER18 section 8.6).
+The report currently requires the manifest's chip to equal the receipt's chip
+(`hardware_receipts.rs:326`); a chip's manifest that cites brick rows would fail
+that, so K1b amends it to allow rows of chip token `brick` that are reached
+through a `brick-cite`. Nothing in a receipt says `proved`; labels stay `checked`,
+`exhaustive`, `bounded(N)` (VER18 section 8.6).
 
-### 2.3 How a chip cites a brick, and how `check` re-verifies it
+### 2.5 How a chip cites a brick, and how `check` re-verifies it
 
-The chip never copies brick evidence. It commits a **lock file** next to its
-receipts, `bricks.lock`, one line per brick instance it uses:
+The chip commits a **lock file**, `bricks.lock`, one line per brick instance it
+cites. The lock pins the **claim-sha**, not the family receipt file (so an
+unrelated edit to the same brick's other parameter sets does not invalidate the
+chip, which also gives one receipt per brick rather than one per family):
 
 ```
-brick regfile v1 params d16w4r1w2 module regfile_16x4_r1w2 module-sha hnlf-sha256:2048... receipt arith.txt@sha256:9c1e...
-brick ripple-adder v1 params w=4;cin=1 module ripple_adder_w4 module-sha hnlf-sha256:aa31... receipt arith.txt@sha256:9c1e...
+brick regfile v1 params read_ports=1;regs=16;width=4;write_ports=2 module regfile_16x4_r1w2 module-sha hnlf-sha256:2048... claim-sha sha256:9c1e... relies gate/brick/regfile/readports1regs16width4writeports2/miter,gate/brick/regfile/readports1regs16width4writeports2/reset
+brick stack v1 params depth=3;width=12 module stack_d3_w12 module-sha hnlf-sha256:1... claim-sha sha256:7a02... relies ...
 ```
 
-`check` for the chip (the existing `ingot4-proofs check`, extended) does, in
-order, and fails closed on any step:
+Ingot-4's lock has exactly these two kinds of line (2.1). A new chip's lock may
+list any brick it instantiates in module form.
 
-1. **Rebuild.** Build the chip's netlist. For each lock line, locate the module
-   by name, convert it module-as-top (`module_as_top` as `blocks.rs` already
-   does), and compare its `hnlf-sha256` with the lock's `module-sha`. A
-   mismatch means the chip's instance is not the proved netlist; this is the
-   VER18 section 10.2 condition 7 and 10 check, reused unchanged.
-2. **Find the claim.** Open the pinned brick receipt (size-capped, regular file,
-   as `cli.rs` already does), require its SHA-256 to equal the lock's pin, and
-   require every row with that brick key to exist, to carry the same
-   `module-sha`, and to be of a rung the chip is willing to cite (the chip's
-   manifest states a minimum rung per use).
-3. **Emit the citing rows.** The chip's receipt gets one `brick-cite` row per
-   lock line (ids stay chip-scoped, for example `gate/ingot4/regfile-16x4/cites`).
-   The assurance report's independent parser (`hardware_receipts.rs`) must accept
-   the new kind and recompute that the cited rows exist.
+`check` for the chip, in order, failing closed at each step:
+
+1. **Rebuild** the chip netlist; for each lock line find the module by name,
+   convert it module-as-top, compare `hnlf-sha256` with the lock's `module-sha`
+   (VER18 section 10.2 conditions 7 and 10, reused).
+2. **Find the claim.** Open the brick's receipt (regular file, size-capped, as
+   `cli.rs` does), find the `brick-claim` line for the key, recompute the
+   `claim-sha` from the listed rows and require it to equal the lock's; require
+   that **every obligation the brick kind requires (2.2) is listed** and that the
+   `relies` set the chip declares is a subset of the rows. A claim that lacks a
+   required obligation is refused, even if its other rows are perfect.
+3. **Emit `brick-cite` rows** (ids stay chip-scoped, so the chip's existing
+   evidence ids persist; see 3.3) recording the obligations relied on.
 4. **Report the weakest link.** A citing row ranks no higher than its weakest
-   cited row (VER18 section 8.8, already the rule for `cites`).
+   cited row (VER18 section 8.8).
 
-Two verification depths, by name:
+Two depths with two **distinct labels in the report** (a VER18 section 8.8
+amendment made in K1b):
 
-* `check` (the default, fast): steps 1 to 4. It trusts that the brick receipt is
-  current *because its own CI job ran the brick `check`*, which is why the lock
-  pins the brick receipt's SHA-256. It re-runs no SAT.
-* `check --deep` (release gate F10, and any time the lock changes): in addition,
-  runs the brick family `check` in memory (regenerate and compare, re-running the
-  miters, DRAT checks, enumerations and controls) for exactly the cited keys.
+* `check` (default): steps 1 to 4. The citation is labelled **pinned**: the brick
+  receipt is trusted to be current because its own CI job ran `brick-proofs
+  check`, which is why the lock pins the claim-sha.
+* `check --deep` (release gate F10 and any lock change): additionally re-runs the
+  cited brick claims in memory (miters, DRAT, enumerations, controls). The
+  citation is labelled **re-run**.
 
-The brick receipts themselves are verified by their own program: `brick-proofs
-check` regenerates every brick claim from the *builders* and compares text, so a
-builder edit that changes a netlist breaks that job, not a chip's.
+**Change detection.** A chip's proofs program depends on `brick-proofs` (as a
+library) and on `brick-models` in its `Cargo.toml` and BUILD, so the build tool's
+dependency graph re-runs the chip's check when a brick or its model changes. A
+chip that only pinned a lock file, with no crate edge, would never be re-run.
 
-### 2.4 What invalidates a claim
+### 2.6 What invalidates a claim
 
 | Change | Effect | Why |
 |---|---|---|
-| Any change to the module-as-top netlist bytes (cell added, net renamed, order changed) | **Claim void.** Lock `module-sha` mismatch (step 1) | The claim is about bytes. Renames count: the hash does not reason about equivalence |
-| Any parameter change | **Different key; no claim.** Needs its own claim, or a chip re-proof | ING01 section 4.3: a claim at width W is not a claim at 2W |
-| `version` bump | Old claim no longer matches the lock; chips must re-pin | A behaviour change is a different brick |
-| Reference model source changes | Row's `spec` sha changes, so the receipt regenerates; chips re-pin the new receipt digest | The model *is* part of the evidence |
-| Contract text changes (`contract` sha) | Same | Contract and netlist must travel together (G7) |
-| `hw-proof`, `cdcl-sat`, `drat-check` change in a way that alters any row | `brick-proofs check` fails until regenerated | Receipts are reproducible; the TCB ids are in the assumptions list |
-| Sabotage set changes (a mutant added or dropped) | Control index in the row changes; regenerate | A weaker sabotage set must be visible in a diff |
+| Any change to the module-as-top bytes (cell added, net renamed, order changed) | **Claim void.** `module-sha` mismatch (step 1); `brick-versions.lock` test fails unless `vN` bumps | The claim is about bytes; renames count |
+| Any parameter change | **Different key; no claim** | A claim at width W is not a claim at 2W |
+| `vN` bump | Chips re-pin | A behaviour change is a different brick |
+| A model file, `Env`, `Inv` or `Rst` change | `claim-sha` changes (spec and `iface` digests are inside it) | The model and the assumptions *are* the evidence |
+| Contract text change | `contract` digest changes | Contract and netlist travel together (G7) |
+| Engine change that alters any row | `brick-proofs check` fails until regenerated | Receipts are reproducible |
+| Sabotage set change | The control index in the row changes | A weaker set must be a visible diff |
 
-A claim is **never** weakened silently: because every case above changes a
-committed text file, the damage shows as a diff in a receipt, a lock or a pin.
-
-### 2.5 The independent reference model
+### 2.7 The independent reference model
 
 Every brick ships a model written **separately** from the builder, never
-wrapping it (ING00 G4: "independent means written separately, not a wrapper of
-the thing under test"). Concretely, three layers, strongest last:
+wrapping it (ING00 G4). Three layers, strongest last:
 
-1. **Native model** (`NativeIo -> NativeOut`, plain Rust integers): used for the
-   exhaustive enumeration row (`with_native`, as `alu_native` does).
-2. **`BvDomain` model** (`Spec::eval` over `D: BvDomain`): the same behaviour
-   written once so it runs concretely (replay) and symbolically (SAT miter),
-   "written in the other style" (VER18 section 7.5) so a copied bug is not
-   shared between the native and the symbolic form.
-3. **Independent oracle** where one exists: a historical simulator
-   (`intel4004-simulator` RAM and ROM-port behaviour for the MCS-4 bricks;
-   `intel8008-simulator` for Ingot-8's port instructions; `cpu-cache` for the
-   cache bricks later) or a separately written behavioural Rust model (a UART
-   frame generator, a VGA timing generator). The oracle is compared in
-   lock-step at the brick's simulator level (`tested`) and its cases are
-   fed to the brick as directed vectors.
+1. a **native model** (`NativeIo -> NativeOut`, plain integers) for the
+   exhaustive row (`with_native`);
+2. a **`BvDomain` model** (`Spec::eval`), "written in the other style" (VER18
+   section 7.5) so a copied bug is not shared between the two forms;
+3. an **independent oracle**: a historical simulator where one exists
+   (`intel4004-simulator` for ROM/RAM/port behaviour, `intel8008-simulator` for
+   Ingot-8's port instructions), otherwise a separately written behavioural Rust
+   model. **Where no historical simulator exists** (UART, timer, `vga-timing`,
+   `ram-flops`), the brick needs a **third oracle** (a second behavioural model by
+   a different method, for example a closed-form waveform generator beside a
+   state-machine model) **or** the model must come from a **different author
+   session than the builder**, recorded as two distinct session ids in the
+   contract's provenance lines and checked for inequality by `conform`.
 
-Independence is **mechanically enforced**, not promised:
+Independence is enforced mechanically:
 
-* `brick-models` (the model crate) must not depend on any `hnl-bricks-*` crate or
-  on `hnl-builder`, and the builder crates must not depend on `brick-models`.
-  A test in `brick-proofs` parses the Cargo manifests of those crates and fails on
-  an edge in either direction.
-* A model file must not call any builder function (a source scan in the same
-  test, as ING00 rule 9.3 is machine-checkable).
-* The row's `spec` field is the SHA-256 of the model source, so a model edit is
-  visible.
+* `brick-models` must not depend on any `hnl-bricks-*` crate or `hnl-builder`,
+  and the builder crates must not depend on `brick-models` (a test parses the
+  Cargo manifests and fails on an edge either way); a source scan checks that no
+  model file calls a builder function.
+* **The `spec` digest hashes every model file the brick uses**, not a single
+  caller-supplied string (today `hw-proof` takes one string at `prove.rs:481`).
+  The brick registration lists its model files; `brick-proofs` hashes their
+  bytes (sorted, concatenated) into `spec`, and a test checks the list equals
+  the set of files the model module actually imports.
+* **Model sabotage** is kept: a deliberately wrong model (one operator swapped)
+  must be rejected against the unmutated netlist, which shows the model is not
+  vacuous.
 
-### 2.6 The sabotage set and mutation coverage
+### 2.8 The sabotage set and mutation coverage
 
-Evidence that only passes is worthless; each brick proves its proof can fail.
-Three kinds of sabotage, all required:
+Evidence that only passes is worthless. Four kinds, all required, using the
+names of `hw-proof/src/mutate.rs`'s catalogue (`Sibling`, `MuxSwap`,
+`FlopSibling`, `ResetNetwork`, `Invert`, `Stuck`, `SpecFlip`; `Identity` is the
+no-op control):
 
-1. **Engine control (existing, mandatory).** Every claim carries a `hw-proof`
-   control from the `mutate` catalogue (`Dual`, `Invert`, `Stuck`, `SwapInputs`,
-   `DropReset`) that must come back SAT and replay on the simulator
-   (VER18 section 7.2). No control, no row.
-2. **Sweep (new, generalising `ingot4-netlist/tests/test_sabotage.rs`).** For
-   every brick whose claim has an exhaustive row, run **every** single-cell
-   mutation of the module through the same check and require **zero survivors**.
-   A survivor is allowed only if the sweep harness *proves it equivalent* (a
-   miter between mutant and original is UNSAT, with DRAT) and records it as
-   `equivalent` in the sweep report; an unexplained survivor fails the brick.
-   **Mutation score = killed / (total - proven equivalent) = 100%.** For a
-   brick whose real instance is too large to sweep (wide instance, SAT only), the
-   sweep runs on the **enumerable twin** (the same generator at small
-   parameters, as `stack_d3_w3` and `regfile_4x1` do) and the wide instance gets
-   the first `k` catalogue mutations in deterministic order plus the named
-   sabotage below; the row's label says so (the twin sweep is a separate claim
-   id, `.../twin/...`).
-3. **Named sabotage (per brick, written by hand).** Plausible *design* bugs,
-   each a builder-level change rather than a random cell edit: a carry dropped at
-   bit k, a write-enable ignored, a reset missing on one flop, an off-by-one in
-   a counter terminal value, two chip-selects both active, a baud divider one
-   too long. They are listed in the brick's contract file (2.8) and in section
-   4 below; each must be rejected with a replayable counterexample.
-4. **Model sabotage (new).** A deliberately wrong *reference model* (one
-   operator swapped) must be rejected against the unmutated netlist. This shows
-   the model is not vacuous: a model that agrees with everything proves
-   nothing.
+1. **Engine control (mandatory).** Every claim carries a control from the
+   catalogue that must come back SAT and replay (VER18 section 7.2).
+2. **Sweep.** For a brick with an exhaustive row, **every** single-cell mutation
+   of the module is run through the check with **zero unexplained survivors**
+   (the pattern of `ingot4-netlist/tests/test_sabotage.rs`). A survivor is
+   allowed only if it is **proved equivalent under the claim's own `Env` and
+   `Inv`**: a miter between mutant and original, with the claim's environment
+   and invariant as constraints, is UNSAT with DRAT. (Equivalence over *all*
+   inputs is too strict for a sequential brick that is only specified on
+   reachable states, and too weak a reading for a brick with defined-but-unused
+   inputs; the claim's own predicates are the specification of "same".) Mutation
+   score = killed / (total - proven equivalent) = 100%.
+3. **Full SAT sweep on the real instance.** The real instance is swept in full by
+   SAT, not a sample: VER18 section 12.4.2 is the precedent (2,750 edits on the
+   whole-CPU netlist). The twin (small parameters, same generator) carries the
+   enumerated sweep and is a separate claim id (`.../twin/...`); it supplements,
+   never replaces, the real-instance sweep. A real instance too large to sweep in
+   budget is **not validated** at that size and the brick says so.
+4. **Named sabotage** (per brick, written by hand): plausible *design* bugs (a
+   carry dropped at bit k, a write enable ignored, an off-by-one terminal count,
+   two selects active, a divisor one too long), listed in the contract and in
+   section 4, each rejected with a replayable counterexample. Plus **model
+   sabotage** (2.7).
 
-### 2.7 Exhaustive limits versus SAT
+### 2.9 Exhaustive limits versus SAT
 
-| Input + state bits of the module (the "enum-bits") | Method | Rung |
+The numbers, stated exactly (they are limits of the engine, not of this document):
+
+* `ingot4-proofs` runs with `enum-bits 24` (the setting in its receipts).
+* The engine ceiling is `MAX_ENUM_BITS = 30` (`hw-proof/src/limits.rs`).
+* **The binding limit is `MAX_ENUM_WORK = 2^30`**: enumeration work is 64-lane
+  words times AIG nodes. At 24 input bits that is `2^18` words, so the budget
+  allows only **about 4,000 AIG nodes**; a bigger module at 24 bits is refused
+  even though 24 <= 30.
+* `MAX_STATE_BITS = 1024`: a sequential module with more state bits cannot be
+  checked at all (this caps flop RAM, section 4.1).
+* `MAX_BMC_DEPTH = 32`, and `bmc` is a **state predicate** ("no reachable state
+  within N clocks violates P"), not a waveform check (used for time-dependent
+  bricks in 2.10).
+
+| Module size | Method | Rung |
 |---|---|---|
-| At most 24 (the budget `blocks.txt` records as `enum-bits 24`) | Exhaustive enumeration, `domain: full`, **and** the SAT miter, which must agree (VER18 section 7.4 calibration) | `exhaustive` plus `checked` |
-| Above 24, combinational, up to 64 bits wide | SAT miter against the `BvDomain` model with DRAT checked by `drat-check` | `checked` |
-| Above 24, sequential | `step` claim under a reset claim and, where needed, an inductive invariant (`invariant` base and step); K-clock `refine` only for whole machines | `checked` |
-| Sliced bricks (wide adders, ALUs) | **Slice composition** (ING01 section 4.3): exhaust the slice, prove by SAT that N slices plus lookahead equal the N-bit model | `checked`, both receipts recorded |
-| Multipliers and dividers beyond 8x8 | SAT is weak here; exhaust up to 8x8, then partial-product structure plus SAT per adder row, else `bounded(N)` and say so | `exhaustive` / `bounded(N)` |
-| Time-dependent bricks (timer, UART, VGA) | Per-clock `step` and invariants prove the next-state function; whole-frame behaviour by `bmc(N)` with `N` stated in the label | `checked` and `bounded(N)` |
-| Memories | One cell or one line exhaustively; the array by SAT at a small instance plus an invariant; parametric symmetry stays a **stated assumption** (ING01 4.3), not a claim | `checked` at the instances proved |
+| input + state bits at most 24 **and** within `MAX_ENUM_WORK` | exhaustive enumeration, `domain: full`, plus the SAT miter, which must agree | `exhaustive` plus `checked` |
+| larger, combinational, up to 64 bits wide | SAT miter against the `BvDomain` model, DRAT checked | `checked` |
+| larger, sequential, up to 1,024 state bits | `step` claim under a reset claim, with invariants where needed | `checked` |
+| sliced bricks (wide adders, ALUs) | slice composition (ING01 4.3): exhaust the slice, SAT the composition | `checked`, both receipts recorded |
+| multipliers and dividers beyond 8x8 | exhaust to 8x8, then structure plus SAT per row, else `bounded(N)` and say so | `exhaustive` / `bounded(N)` |
+| memories | one cell or line exhaustively; the array by SAT at a small instance plus an invariant; parametric symmetry stays a stated assumption | `checked` at the instances proved |
 
-Every brick therefore ships **two instances**: the **real** one (what chips
-use) and an **enumerable twin** (same generator, tiny parameters). The twin is
-not a substitute for the real claim; it is the evidence that the generator, not
-just one lucky instance, is correct, and the carrier of the full sweep.
+Every brick ships **two instances**: the **real** one and an **enumerable
+twin** (same generator, tiny parameters), which is evidence that the generator and
+not one lucky instance is right.
 
-### 2.8 The contract and Warrant `Bits<N>`
+### 2.10 Time-dependent bricks: the GPU00 section 7.5 pattern
 
-Each brick has `contracts/<name>.md` (prose) and, when VER04w slice 4 has landed
-(the evaluator, PR #21537 at the time of writing), `contracts/<name>.warrant`
-under `profile hardware`. The contract states: **assumes** (input conditions the
-brick relies on), **guarantees** (what it promises when assumptions hold),
-**defined but unused** combinations (as Ingot-4's reserved ALU codes are),
-**timing in clocks**, **reset state**, and the **named sabotage list**.
+UART, `vga-timing`, timers and watchdogs are about *sequences of clocks*, which
+`bmc(N)` (depth at most 32, a predicate over states) cannot express. The kit does
+**not** label such bricks `bounded(N)` for a waveform. The pattern, shared with
+GPU00 section 7.5, has three parts and the report shows the **weakest**:
 
-In Warrant, the guarantee of a combinational brick is a pure `model`, in the
-VER04w style:
+1. **Netlist equals a small spec machine, from every state.** A `step`
+   (or enumeration, when it fits) claim that the netlist's next-state and outputs
+   equal a small, separately written *spec machine*'s, for every state and input.
+   Rung `exhaustive` for a twin, `checked` for the real instance.
+2. **The spec machine alone produces the right sequence.** A check of the spec
+   machine by itself (not the netlist) that it emits the frame (UART start, data,
+   stop; VGA sync run lengths and line/frame totals). Rung `exhaustive` over all
+   bytes and divisors in range when small enough, else `tested`.
+3. **A from-reset simulation at the pins.** The netlist is simulated from reset
+   for the whole frame and the pin waveform is compared with an oracle. This is
+   `tested` and is recorded in the brick's `conform` report and README, **not in
+   the receipt** (v1 defines no "simulated N clocks from reset" row kind; if one
+   is wanted later it needs its own definition and rung, and until then nothing
+   calls it `bounded(N)`).
+
+Per-clock invariants (bit counter in range, `x < h_total`) are ordinary
+`invariant` claims inside part 1.
+
+### 2.11 The contract and Warrant `Bits<N>`
+
+Each brick has `contracts/<name>.md` and, when VER04w slice 4 (the evaluator,
+PR #21537 at the time of writing) has landed, `contracts/<name>.warrant` under
+`profile hardware`. The contract states **assumes**, **guarantees**,
+**defined but unused** combinations, **timing in clocks**, **reset state**,
+**provenance** (builder and model author sessions), and the **named sabotage
+list**. A combinational guarantee is a pure `model`:
 
 ```
 profile hardware
@@ -373,73 +492,70 @@ model add_c(a: Nibble, b: Nibble, cin: Bool) -> Bits<5> =
     zext<5>(a) + zext<5>(b) + (if cin then bits<5>(1) else bits<5>(0))
 ```
 
-The three-way agreement is then mechanical: the Warrant evaluator's value, the
-Rust native model and the `BvDomain` model must agree on every input (for
-`N <= 16` operands this is an exhaustive table check). Until slice 4 merges, the
-contract is prose plus the Rust models and the receipt's `contract` field is `-`;
-the brick is marked `contract: pending` in its README (ING00 section 9.4:
-pending is recorded, never skipped). Two limits to state honestly: `Bits<N>` is
-limited to `N <= 16` (`MAX_BITS_WIDTH`), so a wide brick's Warrant contract is
-stated at its slice width and the wide statement is the SAT claim; and sequential
-contracts need the `machine`/`refines` feature (ING00 section 5 items 2 and 3),
-which is not built, so a sequential brick's Warrant contract is a combinational
-*next-state function* until then.
+The three-way agreement (Warrant evaluator, native model, `BvDomain` model) is
+mechanical. Until slice 4 merges the receipt's `contract` field is `-` and the
+brick README says `contract: pending` (ING00 9.4). Limits stated honestly:
+`Bits<N>` is at most 16 bits wide, so a wide brick's Warrant contract is stated at
+its slice width; sequential contracts need `machine`/`refines`, which is not
+built, so they are combinational next-state functions until then.
 
-### 2.9 Verilog emission and the external votes
+### 2.12 Verilog emission and the external votes
 
-Every brick instance in the catalogue is emitted through `hnl-verilog` and added
-to the `hnl-verilog-votes` corpus (`src/corpus.rs`): Yosys (equivalence against
-the gold model built from the `hnl-aig` cut), Icarus (event simulation against
-`hnl_flat::Machine`) and Verilator (lint and time zero). The CI `check` of the
-votes program regenerates and compares `results/<name>.json` without the tools.
-These are **votes**, not proofs: they are listed in the brick's README as "voted:
-yes (date, tool versions)" and are required for the `validated` tag below but do
-**not** change the claim's rung. ROM-image bricks are special: the image becomes
-a Verilog case table (or `initial` block), and the vote compares it with the
-image, which is the cheapest independent check that the emitter did not drop an
-entry.
+Every brick instance is emitted through `hnl-verilog` and added to the
+`hnl-verilog-votes` corpus (`src/corpus.rs`): Yosys (equivalence against the gold
+model from the `hnl-aig` cut), Icarus (event simulation against `hnl_flat::
+Machine`), Verilator (lint and time zero); CI `check` regenerates and compares
+`results/<name>.json` without the tools. These are **votes**, not proofs: the
+brick README says "voted: yes (tool versions)", required for `validated`, with no
+effect on the rung. A `rom-image` becomes a case table and the vote compares it
+with the image.
 
-### 2.10 The G-sec rows
+### 2.13 The G-sec rows
 
-Kit crates are pure (ING00 section 9.3b): `#![forbid(unsafe_code)]`, empty
-`required_capabilities.json`, capability analyzer in `BUILD`,
-`assurance-profile.json`, `ca-assurance-report --check`. Brick crates take only
-*parameters*, never untrusted bytes, so the hostile-input rows (CWE-20, 502, 400,
-770, 674, 407, 190, 704, panic-freedom) are applicable **at the builder
-parameter boundary**:
+Kit crates are pure (ING00 9.3b): `#![forbid(unsafe_code)]`, empty
+`required_capabilities.json`, capability analyzer in `BUILD`, `assurance-profile.
+json`, `ca-assurance-report --check`. Bricks take *parameters*, not untrusted
+bytes, so the hostile-input rows apply **at the parameter boundary**:
 
 | Row | What the brick crate must show |
 |---|---|
-| CWE-20 / 190 / 704 | Every parameter has a documented range; out-of-range (zero width, depth not a power of two where required, width over the limit, overlapping decode ranges) returns a typed `BuildError`, never a panic; boundary rows at `min-1`, `min`, `max`, `max+1` and at `usize::MAX` |
-| CWE-400 / 770 | A hard cap on cells per brick (each builder states its cell count formula and a test checks the cap is hit by an attack parameter, as `hnl-builder/tests/hostile_resource.rs` does) |
-| CWE-407 | The builder is linear or at worst quadratic in its parameters; a work-budget test with a worst-case parameter |
-| CWE-674 | Builders iterate; hierarchy depth of instances a brick creates is stated and tested |
-| panic-freedom | A fuzz corpus of parameter tuples through every builder asserts `Err`, never panic (VER05/VER06 where available) |
-| CWE-502 | Applicable to the **lock file and receipts** (untrusted text), covered by `brick-kit` (2.11), not by the builders |
-| Memory-safety and capability classes | Machine-excluded by the analyzer, as for `hnl-builder` |
+| CWE-20 / 190 / 704 | Every parameter has a documented range; out of range (zero width, depth not a power of two where required, overlapping decode ranges) returns a typed `BuildError`, never a panic; boundary rows at `min-1`, `min`, `max`, `max+1`, `usize::MAX` |
+| CWE-400 / 770 | A hard cap on cells per brick with an attack test (as `hnl-builder/tests/hostile_resource.rs`) |
+| CWE-407 | Builders linear or quadratic at worst; a worst-case work-budget test |
+| CWE-674 | Builders iterate; instance depth stated and tested |
+| panic-freedom | A fuzz corpus of parameter tuples asserts `Err`, never panic |
+| CWE-502 | The lock file, `brick-claim` lines and receipts are untrusted text: covered by `brick-kit` and K1b with a rejection corpus at every position |
+| memory-safety and capability classes | Machine-excluded by the analyzer |
 
-### 2.11 The checklist (what `brick-conform` verifies)
+### 2.14 The checklist (`brick-proofs conform`)
 
-A brick is tagged **validated** only if `brick-proofs conform` (slice K3) finds,
-for every catalogue entry and every listed parameter set:
+A brick is tagged **validated** only if `conform` finds, per catalogue entry and
+registered parameter set:
 
-1. builder with inline, module and instance forms; parameter range doc and
-   typed errors;
-2. a model in `brick-models` and the independence test passing;
-3. `contracts/<name>.md` (and `.warrant` once available, else `contract: pending`);
-4. a `prove(params)` template registered in `brick-proofs`, producing rows with
-   the `brick` trailer and a `spec` sha;
-5. at least one engine control per claim; the sweep report with 0 unexplained
-   survivors (or the twin sweep plus named sabotage for wide instances); named
-   sabotage and model sabotage listed and rejected;
-6. the real instance and an enumerable twin;
-7. the brick in the committed receipt, `brick-proofs check` green;
+1. builder in module and instance forms (inline optional, never cited), range
+   doc, typed errors, injective module names (2.3);
+2. a model in `brick-models`, the independence tests, the spec digest over every
+   model file (2.7);
+3. `contracts/<name>.md` (and `.warrant`, else `contract: pending`) with
+   provenance;
+4. a registered `prove(params)` producing the rows of 2.2's required list and the
+   `brick-claim` line;
+5. an engine control per claim; the full real-instance sweep and the twin sweep
+   with no unexplained survivor; named and model sabotage rejected;
+6. a real instance and an enumerable twin; for a time-dependent brick, the three
+   parts of 2.10;
+7. a current committed receipt (`brick-proofs check` green) and the
+   `brick-versions.lock` row;
 8. the Verilog votes result committed and current;
-9. README with quality-gates section (G1-G7, G-sec each *met* or *pending*),
-   CHANGELOG, G1 coverage at 95%, G2 hostile-parameter tests, G3 integration
-   (builder, flatten, simulate, AIG agree), assurance report with no open row;
-10. every chip that uses the brick pins it in a `bricks.lock` (reverse check:
-    `conform` lists consumers).
+9. README quality-gates section (G1-G7, G-sec each met or pending), CHANGELOG
+   shard, G1 95%, G2 hostile-parameter tests, G3 integration, assurance report
+   with no open row.
+
+A second command, **`brick-proofs conform --chip <lock>`**, runs from the *chip
+side*: for each lock line it checks the brick is `validated`, the lock's
+claim-sha is current, and the chip cites the module in instance form. (Listing
+the consumers of a brick from the brick side would need every chip crate as a
+dependency, which the kit must not have.)
 
 ---
 
@@ -447,510 +563,558 @@ for every catalogue entry and every listed parameter set:
 
 ### 3.1 Recommendation
 
-Keep `hnl-builder` as **the netlist DSL only** and split the bricks into
-**family crates above it**, with the proofs and models outside them:
+`hnl-builder` keeps **only `NetlistBuilder`**. Its `datapath` module is
+**deleted**, and whole files move, with no splitting of any file:
 
-| Crate | Kind | Contents (v1) | Depends on |
+| Crate | Kind | Contents | Depends on |
 |---|---|---|---|
-| `hnl-builder` | existing | `NetlistBuilder`, plus `datapath::{select, register, up_counter}` kept as the tiny primitives for one release (see 3.3) | `gate-netlist-format` |
-| `hnl-bricks-arith` | new | Moved from `datapath/arith.rs`: half/full adders, ripple, incrementer, decrementer, subtractor, equal, zero, constant compare. New: `alu-slice`, `flags-unit`, `rotate-unit`, `bcd-adjust`, `kbp`; later lookahead, barrel shifter, multiplier, divider | `hnl-builder` |
-| `hnl-bricks-mem` | new | Moved from `datapath/seq.rs`: `regfile`, `stack`. New: `rom-cut`, `rom-image`, `sram-port`, `ram-flops`, `fifo` | `hnl-builder`, `hnl-bricks-arith` |
-| `hnl-bricks-io` | new | `port-latch`, `input-sync`, `gpio`, `shift-register`, `timer`, `baud-gen`, `uart-tx`, `uart-rx`, `spi-master`, `watchdog`, `reset-sync`, `vga-timing`, `mask-unit` | `hnl-builder`, `hnl-bricks-arith`, `hnl-bricks-mem` |
-| `hnl-bricks-bus` | new | `port-decoder`, `mmio-decoder`, `mcs4-rom-port`, `mcs4-ram-port`, `bus-mux8`, `seq-fsm`, `decode-pla`, later `irq-controller`, `bus-sync`, `bus-arbiter` | all of the above |
-| `brick-kit` | new, pure library | `BrickKey`, params canonicalisation, lock-file parser and checker (no filesystem: bytes in, verdict out), `brick-cite` row logic, the independence rules as data | `hw-proof` (receipt types only) |
-| `brick-models` | new, pure library | Independent reference models: `NativeIo` functions and `BvDomain` specs, plus behavioural oracles (UART frame generator, VGA timing generator) | `hw-proof` (for `BvDomain`), **no** `hnl-*` builder crate |
-| `programs/rust/brick-proofs` | new program | One proofs program for all families: `gen`/`check <family>`, `check-lock`, `conform`, `sweep`; the only crate that touches files, with narrow capabilities | everything above |
+| `hnl-builder` | existing, slimmed | `NetlistBuilder` (`builder.rs`) only | `gate-netlist-format` |
+| `hnl-bricks-comb` | new | `datapath/arith.rs` and `datapath/select.rs` as they are (adders, incrementer, decrementer, subtractor, equal, is-zero, constant compare, `mux_tree`, `decoder`), with `clog2` and the constants (`MAX_DECODER_BITS`, `MAX_PORTS`) from `datapath/mod.rs`. New: `bcd-adjust`, `onehot-encode`, later `alu-slice`, `flags-unit`, lookahead, barrel shifter, multiplier, divider | `hnl-builder` |
+| `hnl-bricks-mem` | new | `datapath/seq.rs` as it is (`register`, `regfile`, `up_counter`, `stack`). New: `rom-image`, `ram-flops`, the `sync1` register of the two cuts, `pc-counter`, `fifo` | `hnl-builder`, `hnl-bricks-comb` |
+| `hnl-bricks-io` | new | `port-latch`, `input-sync`, `gpio`, `shift-register`, `timer`, `clock-enable-div`, `edge-detect`, `debounce`, `pwm`, `uart-tx`, `uart-rx`, `spi-master`, `watchdog`, `reset-sync`, `vga-timing` | `hnl-builder`, `hnl-bricks-comb`, `hnl-bricks-mem` |
+| `hnl-bricks-bus` | new | `port-decoder`, `mmio-decoder`, `cbus4` monitor, `rom-port-chip`, `ram-reg-chip`, later `bus-mux8`, `seq-fsm`, `decode-pla`, `irq-controller`, `bus-sync` | all of the above |
+| `brick-kit` | new, pure library | `BrickKey`, params and slug canonicalisation, collision and injectivity tests, lock and `brick-claim` parsing and checking (bytes in, verdict out; no filesystem), `claim-sha`, the `brick-versions.lock` test | `hw-proof` (receipt types) |
+| `brick-models` | new, pure library | independent reference models (native and `BvDomain`) and behavioural oracles, **one file per brick** | `hw-proof` (for `BvDomain`); **no** builder crate |
+| `programs/rust/brick-proofs` | new program, **also a library** | `gen`/`check`, `check-lock`, `conform`, `sweep`, `index`; the only crate that touches files (narrow capabilities). Its library target is what chips depend on (2.5) | everything above |
 
-Dependency direction, one line: **`gate-netlist-format` <- `hnl-builder` <-
-`hnl-bricks-arith` <- `hnl-bricks-mem` <- `hnl-bricks-io` <- `hnl-bricks-bus`
-<- chip crates**, with `brick-models`, `brick-kit` and `hw-proof` on a separate
-branch that only `brick-proofs` joins. No family depends on a chip; no chip is
-named in any kit crate (ING00 9.3a). A cycle between families is a design error:
-if `io` needs something from `bus`, move it down.
+Dependency direction in one line: **`gate-netlist-format` <- `hnl-builder` <-
+`hnl-bricks-comb` <- `hnl-bricks-mem` <- `hnl-bricks-io` <- `hnl-bricks-bus` <-
+chip crates**, with `brick-models`, `brick-kit` and `hw-proof` on a separate
+branch that only `brick-proofs` joins. No kit crate names a chip (ING00 9.3a).
+`seq.rs` imports from `arith.rs` and `select.rs` today, which is why `mem` sits
+above `comb`; a cycle between families is a design error.
 
 ### 3.2 Why this and not the alternatives
 
-* **Keep everything in `datapath`.** Cheapest, but the crate grows to the whole
-  catalogue (30+ bricks) and every brick PR touches one crate's coverage, README
-  and changelog, which collides under the two-PRs-in-CI pacing. Rejected for
-  anything above the existing 12 primitives.
-* **One crate per brick.** Maximum independence, but 40 crates each with BUILD,
-  README, CHANGELOG, `required_capabilities.json`, assurance profile and
-  analyzer certificate is a large mechanical tax per tiny brick (a full adder).
+* **Leave `datapath` in `hnl-builder`.** Cheapest now, but the builder would
+  carry the whole catalogue and every brick PR would touch one crate's README,
+  coverage and changelog. Rejected.
+* **A crate per brick.** Forty crates each with BUILD, README, CHANGELOG,
+  capabilities and analyzer certificate is a heavy tax for a full adder.
   Rejected.
-* **Family crates (recommended).** Each family has one README, one changelog
-  shard directory (`CHANGELOG.d/`, so concurrent slices do not collide), one
-  analyzer certificate, and cohesive consumers. The split follows *who uses it*:
-  arithmetic with CPUs and GPU lanes; memory with every chip; I/O with the MCUs;
-  bus glue with chip-level wiring. If the catalogue outgrows a family, a family
-  splits later with the same hash-identical migration.
-* **Models outside the builder crates.** Independence by construction beats
-  independence by review (2.5).
-* **One proofs program.** The existing `ingot4-proofs` shows the pattern; a
-  second per-family program would duplicate `cli.rs` and the evidence emitter.
-  A family receipt per file keeps diffs local.
+* **Families, whole files moved.** Moving whole files means no function is
+  edited, so the review is "did every line move" and the receipts decide the
+  rest (3.3). The families follow *who uses them*. The first split is
+  deliberately coarse; a family splits later with the same recipe.
+* **Models outside the builders**, so independence is by construction (2.7).
+* **One proofs program, one receipt per brick, one source file per brick** in
+  `brick-models` and `brick-proofs`, with registration driven by the directory
+  (K3 chooses between a sorted one-line-per-brick generated index that
+  `brick-proofs index` rewrites and a scan of `src/bricks/`), and one
+  `CHANGELOG.d/` shard per slice. The requirement is the outcome: **adding a
+  brick edits no shared file except lines that merge cleanly**, so two brick PRs
+  in CI do not collide. (The earlier claim that waves touch "disjoint crates" was
+  wrong: all bricks of a family share a crate; this is what makes them parallel
+  anyway.)
 
 ### 3.3 Migration of chip crates without breaking their proofs
 
-The invariant that makes this safe: **moving a builder must not change a single
-netlist byte**, and the existing receipts already say so, because every row
-carries `module-sha`. The migration is therefore *checked by the receipts it
-must not disturb*:
+The invariant: **moving a builder must not change one netlist byte.** The
+migration is *checked by the receipts it must not disturb*, because every row
+carries `module-sha`.
 
-1. **Move with shims (slice K2).** Move `arith.rs` and `seq.rs` into
-   `hnl-bricks-arith` and `hnl-bricks-mem`. In `hnl-builder::datapath`, replace
-   them with `pub use` re-exports (marked `#[deprecated]` in the next minor
-   release) so `ingot4-netlist` compiles unchanged. A cycle is avoided because
-   `hnl-builder` would then depend on the family crates it re-exports; to avoid
-   that, the shims live in a **new thin crate** or in `ingot4-netlist` itself
-   (`use hnl_bricks_arith as arith`), and `hnl-builder::datapath` keeps only
-   `select` and the register/counter primitives. The slice records which of the
-   two it used.
-   **Acceptance: `ingot4-proofs check`, `check-cpu` and `check-evidence` pass with
-   the committed `receipts/*.txt` and `evidence/hw-claims.json` unchanged,
-   byte-identical, and `hnl-verilog` golden tests pass unchanged.** If a moved
-   builder differs by one cell the receipts fail; that is the test.
-2. **Pin, do not re-prove (slice per brick).** When a brick gets its own claim,
-   the chip's `bricks.lock` pins it and the chip's program stops re-running that
-   claim. The chip's evidence ids (`gate/ingot4/regfile-16x4/...`) **stay**, now
-   emitted as `brick-cite` rows, so `evidence/hw-claims.json` ids, the
-   assurance report and `assumptions/ingot4-ids.proposed.json` keep working. If
-   an id would change, that is an ING00 section 6 amendment and an owner
-   decision, never a side effect.
-3. **Chip-specific blocks stay in the chip** until a second consumer exists.
-   `ingot4_alu` encodes Ingot-4's op codes; `ingot4_decoder` is a table. They
-   keep their chip-scoped claims. What *is* generic inside them (a 4-bit
-   add/sub-with-carry slice, a PC with load) is promoted to a brick by a
-   separate slice, and the chip block becomes "brick plus chip wiring", with its
-   own, now smaller, claim. Promotion is allowed to change the netlist (and so
-   the receipts) **only** in a slice whose acceptance is "receipts regenerated,
-   diffs reviewed, whole-CPU `check-cpu` still green".
-4. **No chip edits while a move is in flight** in the same PR: a slice either
-   moves code (hash-identical) or changes it, never both.
+**Why the hashes cannot change.** A module's name is a pure function of its
+parameters (`regfile_16x4_r1w2`, `stack_d3_w12`), and the HNLF identity is the
+SHA-256 of the flat file, which contains the top module's name and the cells
+but **no crate path and no Rust symbol**. Moving `seq.rs` from `hnl-builder` to
+`hnl-bricks-mem` therefore leaves every module name, cell, net and hash
+untouched. If it does not, the receipts say so.
+
+**Slice K2 (the split), exactly:**
+
+1. Create `hnl-bricks-comb` and `hnl-bricks-mem`; move `arith.rs`, `select.rs`
+   (plus `clog2` and the constants) and `seq.rs` whole, with their tests and
+   examples (`tests/test_arith.rs`, `test_select.rs`, `test_seq.rs`,
+   `hostile_arith.rs`, the examples `cell_counts.rs` and `worst_case.rs`, and the
+   datapath-using parts of the other hostile tests).
+2. Delete `hnl-builder::datapath` and its `pub mod` line in `lib.rs`.
+3. Fix the imports at every user: `ingot4-netlist` (`alu.rs`, `top.rs`,
+   `regs.rs`, `stack.rs`, and the two tests `test_integration.rs`,
+   `test_decoder.rs`), `ingot4-proofs` (the three files that import it), and
+   `hnl-flat/tests/hnl_common/mod.rs`; add the new crates to those crates'
+   `Cargo.toml` and BUILD files in leaf-to-root order (repository lesson on BUILD
+   dependencies; Rust workspace: `cargo build --workspace` to catch missing
+   exports).
+4. **Acceptance:** `ingot4-proofs check`, `check-cpu` and `check-evidence` pass
+   with `receipts/*.txt` and `evidence/hw-claims.json` **byte-identical**, and the
+   `hnl-verilog` golden files pass unchanged.
+
+No shim crate and no re-export: the old path simply stops existing, and the
+compiler finds every user. A slice either moves code (hash-identical) or changes
+it, never both.
+
+**After the split**, a brick that gets its own claim is *pinned* from a chip's
+`bricks.lock` (2.5), and the chip's program stops re-running that claim's rows.
+**The chip's existing evidence ids stay**: `gate/ingot4/regfile-16x4/*` and
+`gate/ingot4/stack-*/*` remain, emitted as `brick-cite` rows, so
+`evidence/hw-claims.json`, the assurance report and `assumptions/ingot4-ids.
+proposed.json` keep working. **Retiring the old chip-scoped ids is a separate
+change that the owner approves** (owner questions, section 8); this document
+keeps them. Chip-specific blocks (`ingot4_alu`, `ingot4_decoder`, `acc_cy`) keep
+their chip-scoped claims until a second consumer exists. `pc` is promoted to
+`pc-counter` (4.1) because Ingot-4004 needs the same thing; that promotion is a
+slice that is *allowed* to change netlists and regenerate receipts, with
+`check-cpu` green as acceptance.
 
 ---
 
 ## 4. The v1 catalogue
 
-Ordering: by *need*, with the bricks shared by the most consumers first
-(section 7 turns this into slices). Consumer tags: **4004** = Ingot-4004 (ING04)
-and its MCS-4 memory chips; **4M** = Ingot-4M, the polled microcontroller
-(Ingot-4004 plus ROM/RAM/port bricks); **8** = Ingot-8 (ING01 section 3);
-**8M** = Ingot-8M (ING01 section 5.1); **G1** = the GPU (GPU00); **4** =
-today's Ingot-4.
+Ordering is by *need*, shared bricks first (section 7 turns it into slices).
+Consumer tags: **4** = today's Ingot-4; **4004** = Ingot-4004 (ING04) and its
+memory chips; **4M** = Ingot-4M; **8** = Ingot-8 (ING01 section 3); **8M** =
+Ingot-8M; **G1** = the GPU (GPU00). Each card gives *Params, Interface,
+Contract, Oracle, Proof, Sabotage, Consumers*. "Rung" is what the real instance's
+receipt will say. Every card obeys section 2: instance form to be citable, a
+twin, a full sweep, a `contains` list where it composes (5.1). Names carry **no
+chip name and no fixed width**; width is a parameter (`bcd-adjust` at `w=4`).
 
-Every card has the same fields: **Params, Interface, Contract, Oracle, Proof,
-Sabotage, Consumers**. "Expected rung" is what the receipt will say at the real
-instance; twins are always `exhaustive` unless stated. Interfaces are given in
-the builder's convention (`Bus` of given width, `Sig` single bit).
+### 4.1 Memories, ports, decoders and small encoders (shared; built first)
 
-### 4.1 Memories, ports and decoders (shared by every consumer; built first)
-
-**`rom-cut` (read port, contents external).**
-*Params:* `addr_w` (1..=16), `data_w` (1..=16), `read` in {`async`, `sync1`}.
-*Interface:* `addr[addr_w]`, (`clk`, `en` for `sync1`) -> `data[data_w]`; the
-brick contains **no storage**, only the port: it is the named boundary where the
-outside world (a ROM image, an external EEPROM, a boot ROM) attaches.
-*Contract:* a **cut**. Assumes the attached memory behaves as a function of
-`addr` (output depends only on the current address; for `sync1`, the registered
-address); guarantees the brick adds nothing: `data` is exactly the attached
-value, and the address reaches the cut unchanged and stable for the whole access.
-The proof is of the port contract, not of any contents; every chip proof that
-crosses it states the assumption in the same way PF46 does for Ingot-4's ROM.
-*Oracle:* `rom-model` (in `brick-models`): an array of `2^addr_w` words as a
-function; the same model drives simulation, lock-step and the refinement proof's
-memory abstraction.
-*Proof:* exhaustive for `addr_w + data_w <= 24` (it is wires and, for `sync1`, a
-register); SAT otherwise. Rung `exhaustive`.
-*Sabotage:* address bit swapped; read data bit stuck; `sync1` captures the
-address one clock late; `en` ignored.
+**`rom-cut` (a contract, not a brick with a rung).**
+A cut is the named boundary where the outside world (a ROM image, an external
+EEPROM, a boot ROM) attaches. It is shipped as **a contract, a model and an
+assumption id**: the contract says the attached memory is a *function of the
+address* (output depends only on the current address; for the `sync1` form, the
+registered address) and that the address reaches the cut unchanged and stable for
+the access; the model is `rom-model` (an array of `2^addr_w` words as a function)
+in `brick-models`; the assumption id (proposed `cut.rom.function-of-address`,
+added to the VER13 catalogue in K1b) is what every chip's evidence cites. **A cut
+has no rung**: there is nothing to prove about something that is not ours. The
+only *brick* in the cut family is the **`sync1` register** (`read-reg`): the
+address or data register of a synchronous read, a single registered bus of
+`width` bits with its own small claim (twin and real exhaustive).
+*Sabotage of `read-reg`:* captures one clock late; enable ignored.
 *Consumers:* 4, 4004, 4M, 8, 8M.
 
 **`rom-image` (contents are a parameter).**
-*Params:* `addr_w`, `data_w`, `image` (list of words, any length up to
-`2^addr_w`; unlisted words read 0), `read`.
-*Interface:* as `rom-cut`, but the storage is a combinational case table
-(minimised mux tree) inside the brick. The key's `params` carries
-`image=sha256:...`.
-*Contract:* `data == image[addr]` for every `addr`; out-of-range reads 0.
-*Oracle:* the image itself (`brick-models::rom_model(image)`), plus the Verilog
-vote (2.9) as an independent reading of the same table.
-*Proof:* **exhaustive over the whole address space** (up to `2^16` addresses
-is a few thousand cases per output word): this is the one memory brick where the
-contents *are* proved, because the contents are a parameter and so part of the
-hash. Rung `exhaustive`.
-*Sabotage:* one image word changed; address aliasing (top bit ignored); an
-unlisted word reading 1.
+*Params:* `addr_w` (1..=16), `data_w` (1..=16), `image` (blob, 2.3), `read`.
+*Interface:* `addr[addr_w]` (and `clk`, `en` for `sync1`) -> `data[data_w]`;
+storage is a combinational case table inside the brick; **the module name carries
+the image digest** (2.3).
+*Contract:* `data == image[addr]`, and 0 beyond the image or for trimmed trailing
+zeros.
+*Oracle:* the image itself (`rom_model(image)`), plus the Verilog vote as an
+independent reading of the same table.
+*Proof:* **exhaustive over every address** (`addr_w <= 16`) for images that fit
+the `MAX_ENUM_WORK` budget (2.9); a larger image is SAT against the table. This is
+the one memory brick whose *contents* are proved, because the contents are part
+of the hash. Rung `exhaustive`.
+*Sabotage:* one image word changed; the top address bit ignored; an unlisted word
+reading 1; two images that differ in one word must give different module names
+(the injectivity test of 2.3).
 *Consumers:* boot ROM (4M, 8M), FPGA profile (PF46 option B), 4001-like ROM when
-the image is on-die, golden tests of generated ROMs.
-*Note:* a boot ROM is `rom-image` plus software; the software is validated by
-lock-step, not by this brick.
+on-die, `onehot-encode` tables, golden tests. A boot ROM is `rom-image` plus
+software; the software is validated by lock-step, not by this brick.
 
-**`sram-port` and `ram-model` (the on-die RAM contract).**
-*Params:* `addr_w`, `data_w`, `ports` (`1rw` or `1r1w`), `read` in {`async`,
-`sync1`}, `rw_collision` in {`old`, `new`, `undefined`} (what a read at the
-address being written sees).
-*Interface:* `clk`, `we`, `waddr`, `wdata`, `raddr` -> `rdata`. `sram-port` is the
-**cut**: like `rom-cut` it is a port with a stated contract, the boundary at which
-a silicon SRAM macro (outside our gates, ING01 section 4.2) or a flop array
-attaches. `ram-model` is the **verification brick**: a pure model of the
-contract as an array, used by simulation, lock-step and every chip proof that
-crosses the cut (ING01 section 4.2 lists `ram-model` as a verification brick).
-*Contract:* writes take effect at the clock edge when `we`; a read returns the last
-value written to that address (or the reset value `0`, if `init: zero` is
-declared, otherwise "unconstrained" and a chip proof must not depend on it);
-`rw_collision` states the same-address same-clock case; `undefined` means a
-chip proof must show it never happens (a proof obligation for the *user*, stated
-as an assumption in the receipt).
-*Oracle:* `ram-model` itself, and `block-ram` (`packages/rust/block-ram`) as an
-independent behavioural implementation to cross-check in simulation.
-*Proof:* the port-level claim ("the cut forwards the contract's signals
-unchanged") is exhaustive. The model is checked against `ram-flops` (below).
-*Sabotage:* write enable ignored; write goes to the wrong address; read-during-
-write returns the wrong version for the declared `rw_collision`.
-*Consumers:* 8, 8M (data RAM through `bus-mux8`), 4M (RAM via 4002-like chips),
-G1 (lane local memory).
+**`sram-port` + `ram-model` (the RAM contract; no rung).**
+Like `rom-cut`: **a contract, a model and an assumption id** (proposed
+`cut.sram.contract`), no rung. *Params of the contract:* `addr_w`, `data_w`,
+`ports` (`1rw`, `1r1w`), `read` (`async`, `sync1`), `rw_collision` (`old`, `new`,
+`undefined`: what a read at the address being written sees; `undefined` makes
+"never happens" a proof obligation of the *user*, stated as a chip assumption).
+*Contract:* writes take effect at the clock edge when `we`; a read returns the
+last value written to that address, or the reset value if `init: zero` is
+declared, otherwise **arbitrary** (a chip proof must not depend on it, M9);
+`rw_collision` fixes the same-address-same-clock case.
+`ram-model` is the **verification model**: a pure array model used by simulation,
+lock-step and the checks of `ram-flops`. *Oracle for the model:* `block-ram`
+(`packages/rust/block-ram`) as an independent behavioural implementation.
+*Consumers:* 8, 8M (data RAM across the bus), 4M, G1 (lane local memory), and
+every chip whose RAM sits in an SRAM macro (**the macro is outside our gates**;
+only this contract is stated).
 
-**`ram-flops` (RAM built from flops, the small-size form).**
-*Params:* as `sram-port`, plus depth `2^addr_w` kept small (say up to 64 words x
-8 bits for tapeout, larger for FPGA profiles; the cell count formula is stated in
-the builder and **measured**, not assumed, with `examples/cell_counts.rs`).
-*Interface:* the `sram-port` interface, implemented with `regfile` cells.
+**`ram-flops` (RAM from flops, the small-size form).**
+*Params:* those of the `sram-port` contract. **Cap: at most 1,024 state bits by
+default** (`MAX_STATE_BITS = 1024`; for example 64x8 = 512 bits, 128x8 = 1,024);
+a larger request returns a typed error, and raising the cap is an engine change
+and an owner decision (section 8). Cell counts are measured with
+`examples/cell_counts.rs` and written in the README, not assumed.
+*Interface:* the `sram-port` interface, built from the `regfile` brick.
 *Contract:* **refines `ram-model`** under the declared `rw_collision`.
-*Proof:* twin (`2x2` words) exhaustive; real instance `step` claim by SAT against
-the `ram-model` `BvDomain` spec under reset; the `regfile` brick is cited for the
-cell array, so this claim only proves the wiring and the collision policy.
-Rung `checked`.
-*Sabotage:* as `sram-port`; one word's enable shared with its neighbour.
-*Consumers:* 4002-like chips (320 bits), 8M small data RAM, FPGA profiles. *Why
-flops for small sizes:* a flop array needs no macro, is fully visible to our
-proofs, and costs area linearly in bits (an estimate of the order of ten gates
-per bit, to be measured); above a few hundred bytes the area makes an SRAM macro
-the only sensible silicon choice, and then only the `sram-port` contract is
-proved (**the macro is outside our gates**).
+*Oracle:* `ram-model`, cross-checked against `block-ram`; third oracle (2.7) is a
+separately written per-word reference since no historical simulator covers it.
+*Proof:* **monolithic over its own flattened module**: the whole flop array is in
+the miter, because v1 has no memory abstraction (5.1). Twin (2x2 words)
+exhaustive; real instance `step` claim by SAT under reset, with the `regfile`
+brick listed under `contains` (informational, does not affect rank). Rung
+`exhaustive` (twin) and `checked`.
+*Sabotage:* write enable ignored; write to the wrong address; wrong version for
+the declared `rw_collision`; one word's enable shared with its neighbour.
+*Consumers:* the 4002-like chip (320 bits), small data RAM of 4M, FPGA profiles.
+*Size note:* Ingot-8M's 256-byte SRAM (ING01 section 5.1) is **2,048 bits, over
+the cap**: it must be a macro behind the `sram-port` contract, or the cap is
+raised (owner question 4). The ING01 text said "256 B"; PF46 and this document
+mean flops at 1,024 bits or fewer; the two are reconciled here.
 
 **`port-latch`, `input-sync`, `gpio`.**
-*Params:* `width` (1..=16); `readback` (bool); `dir` (bool: per-pin direction
-register); `sync_stages` (0, 2).
-*Interface:* `port-latch`: `clk rst we d[w]` -> `q[w]` (and `rd[w]`); `input-sync`:
-`clk pin_in[w]` -> `q[w]` (two flops per bit for metastability); `gpio`
-composes them: `clk rst sel we reg_addr wdata[w]` -> `rdata[w]`,
-`pin_out[w]`, `pin_oe[w]`, with `pin_in[w]`.
-*Contract:* output follows the last written value, 0 after reset; the input is seen
-`sync_stages` clocks late; `oe` low means the pin is an input and `pin_out` is
-ignored by users.
-*Oracle:* separately written Rust register-file-of-ports model; for the 4004 era
-the `intel4004-simulator` port behaviour (`WRR`, `RDR`, `WMP`).
-*Proof:* twin (`w=3`) exhaustive over state and inputs; real by `step`-equivalence
-under reset. Rung `exhaustive` (twin) and `checked`.
-*Sabotage:* write enable inverted; reset missing; readback returns the pin rather
-than the latch; direction bit stuck.
-*Consumers:* 4001/4002 ports (via `mcs4-*`), 8 (`OUT`), 4M, 8M, G1 (debug pins).
+*Params:* `width` (1..=16), `readback`, `dir` (per-pin direction register).
+*Interface:* `port-latch`: `clk rst we d` -> `q` (and `rd`); `input-sync`: `clk
+pin_in` -> `q`, two flops per bit; `gpio`: `clk rst sel we reg_addr wdata` ->
+`rdata`, `pin_out`, `pin_oe`, with `pin_in`.
+*Contract:* output follows the last write, 0 after reset; the input is seen two
+clocks late; `oe` low means input.
+*Assumption (M11):* **two-valued model, ideal flops.** `input-sync` exists because
+a real asynchronous pin can violate setup and hold; our semantics is two-valued
+with ideal DFFs (VER18 section 3.6, the ideal-DFF assumption; the catalogue id is
+confirmed in K1b, expected `gate.sequential.ideal-dff`) and a **new
+clock-domain-crossing assumption id** (proposed
+`gate.cdc.async-input-synchronised`) says the pin is treated as already
+synchronous after two stages. The claim proves the *structure* (two flops, no
+combinational path from pin to logic) and states the assumption; it does not
+prove metastability resolution.
+*Oracle:* a separately written port-file model; for the 4004 era the
+`intel4004-simulator` port behaviour (`WRR`, `RDR`, `WMP`).
+*Proof:* twin (`width=3`) exhaustive; real by `step` under reset. Rung
+`exhaustive` and `checked`.
+*Sabotage:* write enable inverted; reset missing; readback returns the pin; a
+pin wired straight to logic (must fail the structural check of `input-sync`).
+*Consumers:* 4001/4002-like chips, 8 (`OUT`), 4M, 8M, G1 (debug pins).
 
 **`port-decoder` and `mmio-decoder`.**
-*Params:* `addr_w` (1..=16), `table`: list of `(base, size_or_mask, select_index)`
-with `size` a power of two and naturally aligned (`port-decoder` is the same with
-`addr_w <= 8` and one entry per port). Table goes into `params` by hash.
-*Interface:* `addr[addr_w]`, `en` -> `sel[n]`, `hit`.
-*Contract:* **total** (every address either selects exactly one device or none,
-`hit = 0`) and **disjoint** (at most one `sel` is high), and `sel[i]` is high
-exactly for the addresses of entry `i`. The builder *rejects* an overlapping or
-misaligned table with a typed error, so a bad table cannot even produce a netlist.
-*Oracle:* a table lookup written independently (a sorted interval search).
-*Proof:* exhaustive over **all `2^addr_w` addresses** (`addr_w <= 16`): rung
-`exhaustive`, which is rare and strong. Disjointness and totality are stated as
-two separate claims over the same netlist.
-*Sabotage:* two entries overlap (builder must refuse; also a mutant netlist with
-shared decode); an off-by-one on a range end; `en` ignored.
-*Consumers:* 8M and 4M port space, MMIO for later RV32 MCUs, chip-select
-decoding in the MCS-4 memory chips (4004).
+*Params:* `addr_w` (1..=16), `table` (blob: `(base, size, select)` records,
+naturally aligned power-of-two sizes; `port-decoder` is the one-entry-per-port
+case with `addr_w <= 8`). The module name carries the table digest (2.3).
+*Interface:* `addr`, `en` -> `sel[n]`, `hit`.
+*Contract, three properties, each its own claim over the same netlist:*
+(1) **total and exact**: `sel[i]` is high exactly for the addresses of entry `i`
+(and none otherwise), so every address selects at most one device;
+(2) **disjoint**: at most one `sel` is high; (3) **`hit == OR(sel)`**. The builder
+rejects an overlapping or misaligned table with a typed error, so a bad table
+cannot produce a netlist.
+*Oracle:* a sorted-interval lookup written independently.
+*Proof:* exhaustive over **all `2^addr_w` addresses** within the work budget (2.9);
+wider tables by SAT. Rung `exhaustive` where it fits, which is rare and strong.
+*Sabotage:* two entries overlapping (builder must refuse; a mutant netlist with
+shared decode must be caught); off-by-one on a range end; `en` ignored; `hit`
+computed from the wrong subset.
+*Consumers:* 8M and 4M port space, MMIO for later RV32 MCUs, chip select inside
+`rom-port-chip` and `ram-reg-chip` (4004).
 
 **`shift-register`.**
-*Params:* `width` (1..=16), `dir` in {`left`, `right`}, `ser_in` (bool),
-`par_in` (bool, load), `par_out` (bool).
-*Interface:* `clk rst en load ser_in d[w]` -> `q[w]`, `ser_out`.
-*Contract:* shifts one place per enabled clock; `load` has priority over shift;
-after `w` shifts the serial input appears at `q`.
-*Oracle:* a `Vec<bool>` model; for the 4003 the datasheet behaviour (10 bits,
-serial in, serial out, parallel out) cross-checked against a separately written
-model.
-*Proof:* exhaustive for `w <= 10` (state plus inputs fit the budget): so the
-**4003-like 10-bit register is fully exhaustive**. Wider by `step` SAT. Rung
-`exhaustive`.
-*Sabotage:* shift direction swapped; load and shift both applied; `ser_out` taken
-from the wrong bit.
-*Consumers:* 4003 (4004), UART (transmit shifts out, receive shifts in), SPI,
-4M displays.
+*Params:* `width` (1..=16), `dir` (`left`, `right`), `ser_in`, `par_in`, `par_out`.
+*Interface:* `clk rst en load ser_in d` -> `q`, `ser_out`.
+*Contract:* shifts one place per enabled clock; `load` beats shift; after `w`
+shifts the serial input appears at `q`.
+*Oracle:* a `Vec<bool>` model; for the 10-bit serial-in parallel-out part of the
+MCS-4 family, the datasheet behaviour cross-checked against a second written
+model. (Width is a parameter: the 4003-like instance is `width=10`; the name has
+no chip in it.)
+*Proof:* exhaustive for `width <= 10` (state plus inputs fit the budget), so the
+**10-bit instance is fully exhaustive on the real instance**. Rung `exhaustive`.
+*Sabotage:* direction swapped; load and shift both applied; `ser_out` from the
+wrong bit.
+*Consumers:* 4004 (as the 10-bit parallel-output register), UART, SPI.
 
-### 4.2 Timing and serial peripherals (microcontrollers)
+**`pc-counter`.** *Params:* `width` (1..=16). *Interface:* `load_val load en clk
+rst` -> `q`, `next`. *Contract:* load beats count; reset to 0. Promoted from
+`ingot4_pc_w8/w12` (ING04 needs the same counter); a slice that regenerates
+`ingot4` receipts (3.3). *Oracle:* the `u64` modular counter. *Proof:* twin
+exhaustive, real SAT under reset (as today's `pc` claims). *Sabotage:* load and
+count both applied; wrap width off by one. *Consumers:* 4, 4004.
 
-**`timer`.**
-*Params:* `cnt_w` (1..=16), `pre_w` (0..=16, prescaler), `reload` (bool),
-`compare` (bool).
-*Interface:* `clk rst en`, `wr_cnt`, `wdata[cnt_w]`, `cmp[cnt_w]` -> `cnt[cnt_w]`,
-`overflow`, `match`, with a sticky `flag` and a `clear_flag` input.
-*Contract:* the counter increments once every `2^pre_w` enabled clocks; when it
-wraps (or reaches `cmp` with `compare`) `flag` sets and stays set until
-`clear_flag`; with `reload` it restarts from the written reload value; reset
-state is `cnt = 0, flag = 0`. **Defined but unused:** `wr_cnt` and an increment
-in the same clock (write wins; stated).
-*Oracle:* a counter machine written separately (a `u64` model with explicit
-`prescaler` and `flag` variables).
-*Proof:* twin (`cnt_w=4, pre_w=2`) exhaustive over all states and inputs; real by
-`step` claim under reset and the invariant "prescaler counter `< 2^pre_w`". The
-`up_counter` brick is cited for the counter. Rung `exhaustive` (twin) and `checked`.
-*Sabotage:* terminal value off by one; flag not sticky; prescaler wraps one early;
-`clear_flag` ignored when the counter wraps in the same clock.
-*Consumers:* 8M, 4M (as a port peripheral), later every MCU.
+**`bcd-adjust` (`w=4`).** *Interface:* `acc[w] cy` -> `acc'[w] cy'`. *Contract:* if
+`acc > 9` or `cy`, add 6; carry as the 4004 DAA defines. *Oracle:*
+`intel4004-simulator` DAA plus a separately written decimal-adjust function.
+*Proof:* 5 input bits: exhaustive. *Sabotage:* adds 6 at `acc = 9`; ignores `cy`.
+*Consumers:* 4004.
 
-**`baud-gen`, `uart-tx`, `uart-rx` (8N1).**
-*Params:* `div_w` (1..=16, baud divisor width), `frame` fixed at 8N1 in v1,
-`oversample` (rx: 1 for v1, 16 later).
+**`onehot-encode`.** *Params:* `in_w` (1..=16), `out_w`, `invalid` (the code for
+"not exactly one bit set"). *Contract:* index of the single set bit, else
+`invalid`. (The 4004 KBP table is `in_w=4, out_w=4, invalid=15` with the chip's
+own mapping on top, which stays chip-local; the brick has no chip name.)
+*Oracle:* a loop over bit positions. *Proof:* exhaustive. *Sabotage:* two-bit input
+returns the lower index; zero input returns 0. *Consumers:* 4004.
+
+### 4.2 Timing, serial and housekeeping peripherals (microcontrollers)
+
+All brick claims here are **monolithic over the brick's own module**; where a
+brick uses another (the `timer` uses `up_counter`), that is a `contains` entry
+(5.1), not a citation that reduces the work.
+
+**`timer`.** *Params:* `cnt_w` (1..=16), `pre_w` (0..=16), `reload`, `compare`.
+*Interface:* `clk rst en`, `wr_cnt`, `wdata`, `cmp` -> `cnt`, `overflow`, `match`,
+sticky `flag`, input `clear_flag`. *Contract:* the counter increments every
+`2^pre_w` enabled clocks; at wrap (or at `cmp`) `flag` sets and stays until
+`clear_flag`; **when the set event and `clear_flag` arrive in the same clock, set
+wins** (an overflow is never lost); `wr_cnt` and an increment in one clock:
+write wins; reset state `cnt = 0, flag = 0`. The control register (enable,
+reload mode) is a `port-latch`, which is why the timer is sequenced after
+`port-latch` (7.2) and lists it under `contains`.
+*Oracle:* a counter machine written separately (`u64` with explicit prescaler and
+flag variables).
+*Proof:* twin (`cnt_w=4, pre_w=2`) exhaustive over all states; real by `step`
+under reset with the invariant "prescaler count `< 2^pre_w`". Rung `exhaustive`
+and `checked`.
+*Sabotage:* terminal value off by one; flag not sticky; prescaler wraps early;
+`clear_flag` beats the set event; write and increment both applied.
+*Consumers:* 8M, 4M.
+
+**`clock-enable-div` (generalising a baud generator).** *Params:* `div_w`.
+*Interface:* `clk rst`, `div` -> `tick` (one-clock pulse every `div` clocks;
+`div = 0` defined as "never"). *Oracle:* modular counter. *Proof:* twin exhaustive,
+real `step` plus invariant "count `< div`". *Sabotage:* period one too long;
+pulse two clocks wide. *Consumers:* UART, SPI, `debounce`, `pwm`, `watchdog`.
+
+**`edge-detect`.** *Params:* `edge` (`rising`, `falling`, `both`). *Interface:*
+`clk rst d` -> `pulse`. One flop, exhaustive. *Sabotage:* wrong edge; pulse held
+two clocks. *Consumers:* UART receive start, buttons.
+
+**`debounce`.** *Params:* `cnt_w`. *Interface:* `clk rst tick d` -> `q`: `q`
+changes only after `d` has been stable for `2^cnt_w` ticks. Oracle: a separately
+written stability counter. Twin exhaustive, real `step` plus invariant.
+*Sabotage:* counter not reset on a glitch; threshold off by one.
+
+**`pwm`.** *Params:* `cnt_w`. *Interface:* `clk rst duty` -> `out`. `out` is high
+for `duty` of `2^cnt_w` clocks. Oracle: closed form. Twin exhaustive.
+*Sabotage:* `duty = 0` still pulses; `duty` full never low.
+
+**`uart-tx`, `uart-rx` (8N1).** *Params:* `oversample` (1 for v1).
 *Interface:* `uart-tx`: `clk rst`, `start`, `data[8]`, `tick` -> `txd`, `busy`;
-`uart-rx`: `clk rst rxd tick` -> `data[8]`, `valid`, `frame_err`; `baud-gen`:
-`clk rst`, `div[div_w]` -> `tick`.
-*Contract:* a transmitted byte appears as start bit (0), 8 data bits LSB first,
-stop bit (1), each `div` ticks long; `busy` is high exactly from `start`
-acceptance to the end of the stop bit; the receiver samples each bit at the
-middle of its window and sets `frame_err` when the stop bit reads 0; a
-`valid` pulse delivers a byte exactly once. **Composition claim:** `uart-tx`
-into `uart-rx` at equal divisors reproduces the byte (bounded).
-*Oracle:* a frame generator in `brick-models` that produces the exact `txd`
-waveform for a byte and divisor, written without reference to the netlist; a
-bit-sampler for rx.
-*Proof:* per-clock `step` claims with invariants (bit counter in range, shift
-register consistent); the twin (`div_w=2`) exhaustive over states; whole-frame
-behaviour by `bmc(N)` with `N = 10 * div` stated in the label. Rung `checked` and
-`bounded(N)`; the loopback is `bounded(N)`.
-*Sabotage:* stop bit omitted; data sent MSB first; baud divisor one too long;
-receiver samples at the edge instead of the middle; `valid` held two clocks.
-*Consumers:* 8M (boot loader and console), 4M (later), every MCU.
+`uart-rx`: `clk rst rxd tick` -> `data[8]`, `valid`, `frame_err`; `tick` comes from
+`clock-enable-div`.
+*Contract:* a byte is start bit 0, 8 data bits LSB first, stop bit 1, each one
+bit time long. **`uart-rx` has its own phase counter that restarts on the start
+edge** (found by `edge-detect`): it does not free-run from the baud tick, so it
+samples each bit in the middle of *that frame's* bit window regardless of when
+the start edge arrived; `frame_err` is set when the stop bit samples 0; `valid`
+pulses exactly once per byte.
+*Oracle (no historical simulator):* a closed-form waveform generator (a byte and
+a bit time to the exact `txd` sequence) **and** a separately written receiver
+state machine: two methods, as 2.7 requires.
+*Proof (the 2.10 pattern, weakest reported):* (1) the netlist equals the small
+spec machine from every state (`step`; twin exhaustive, real SAT, invariants:
+bit counter in range, shift register consistent); (2) the spec machine alone,
+checked over **all 256 bytes** at two bit times, produces start, data, stop and
+the right lengths (`exhaustive`); (3) a from-reset pin simulation of the whole
+frame and a `uart-tx` into `uart-rx` loopback (`tested`, recorded in `conform`,
+not a receipt row). The report prints the weakest: `tested` for the pin-level
+and loopback parts. Nothing is labelled `bounded(N)`.
+*Sabotage:* stop bit omitted; MSB first; bit time one too long; receiver samples
+at the edge; receiver phase not restarted on the start edge (the case that
+misaligns a frame arriving mid-tick); `valid` held two clocks.
+*Consumers:* 8M (console and loader), 4M later.
 
-**`spi-master`, `watchdog`, `reset-sync`.** (Later in the order; same card
-shape.) `spi-master`: mode 0, 8-bit, `div_w` clock divider, `mosi/miso/sck/cs`,
-oracle a separately written bit-bang model; sabotage: CPOL swapped, MISO sampled
-on the wrong edge. `watchdog`: counter that raises `reset_req` unless a *key
-sequence* is written (two distinct values in order), oracle a state-machine model;
-sabotage: the first key alone clears it. `reset-sync`: asynchronous assert,
-synchronous release over `stages` flops, plus `por` (power-on counter); proof:
-reset and release timing by `step` claim, `bmc(stages+2)`; sabotage: release
-asynchronous. Consumers: `spi-master` 8M; `watchdog` 8M and later; `reset-sync`
-every MCU and tapeout wrapper.
+**`spi-master`, `watchdog`, `reset-sync`.** `spi-master`: mode 0, 8 bits,
+`clock-enable-div` clock, oracle a separately written bit-bang model plus the
+2.10 pattern; sabotage CPOL swapped, MISO sampled on the wrong edge.
+`watchdog`: counter that raises `reset_req` unless a two-value key sequence is
+written in order; oracle a state machine; sabotage: the first key alone clears
+it. `reset-sync`: asynchronous assert, synchronous release over `stages` flops;
+**same two-valued assumption as `input-sync`** (ideal flops plus
+`gate.cdc.async-input-synchronised`), proving the *structure* (only the release
+path is registered; assert reaches every flop) and reset behaviour by `step`;
+sabotage: release asynchronous. A power-on counter (`por`) is **dropped from v1**:
+the model has no analogue of a supply ramp, so a "proved" power-on circuit would
+be vacuous; a reset-stretch counter is `clock-enable-div` plus a flop and needs no
+brick of its own. *Consumers:* `spi-master` and `watchdog` 8M later;
+`reset-sync` every MCU and tapeout wrapper.
 
-**`fifo`, `irq-controller` (later).** `fifo`: depth/width parameters,
-full/empty flags, oracle a `VecDeque` model, proof by invariant "occupancy
-<= depth" and `step` claim, sabotage: full flag one entry late (overwrite).
-`irq-controller`: single line first, then vectored with priority and masking,
-oracle separately written; needed by Ingot-80/51M and the later MCUs, **not** by
-the polled first MCUs.
+**`fifo`, `irq-controller` (later).** `fifo`: depth and width, full/empty flags,
+oracle a `VecDeque` model, invariant "occupancy <= depth", sabotage: full flag one
+entry late. `irq-controller`: single line, then vectored with priority and masking;
+needed from Ingot-80 on, **not** by the first MCUs.
 
-### 4.3 The Ingot-4004 set (from ING04, named here so the kit has them)
+### 4.3 The Ingot-4004 memory-chip set
 
-The 4004 instruction set needs a few arithmetic and sequencing bricks beyond what
-Ingot-4 has, and the MCS-4 memory chips. Instruction-level behaviour belongs to
-ING04 and the `intel4004-simulator` oracle; the kit supplies the parts.
+The MCS-4-style chips are bricks whose **slave interface is `cbus4`**, the bus
+defined in ING04 section 5.2: a single clock and a *combinational* `rdata`.
+**All phase logic lives in a Level 2 adapter, `nibble-bus-adapter`, which a later
+spec, ING06, owns.** This document does not define phase strobes; an earlier
+draft that did is withdrawn (it would have forked the interface ING04 owns).
 
-**`bcd-adjust4` (DAA).** *Params:* none (4-bit). *Interface:* `acc[4] cy` ->
-`acc'[4] cy'`. *Contract:* if `acc > 9` or `cy`, add 6; carry out as the 4004
-defines (oracle, below). *Oracle:* `intel4004-simulator` DAA, plus a separately
-written decimal-adjust function. *Proof:* 5 input bits: exhaustive. *Sabotage:*
-adds 6 at `acc = 9`; ignores `cy`.
+**`cbus4` (the interface brick).** *Signals:* exactly those of ING04 section 5.2
+(not repeated here; ING04 owns their meaning). *What ING05 owns:* the
+**protocol monitor** (a checker usable in simulation and as a proof property:
+a slave must answer combinationally, hold `rdata` function-of-inputs, and never
+let `rdata` combinationally reach an address or strobe output), the **claim**
+that `rom-port-chip` and `ram-reg-chip` satisfy it, and the slices. *Oracle:*
+`intel4004-simulator`'s ROM/RAM/port behaviour replayed through the monitor
+(ING04 owns the oracle ledger). *Proof:* the monitor as a `Pred` over the
+slaves' netlists (`step` claim under reset, `checked`); twin exhaustive.
+*Sabotage:* a slave that registers `rdata` (violates the combinational rule); a
+slave whose `rdata` depends on a strobe it drives. *Consumers:* 4004, 4M.
 
-**`kbp4` (keyboard process).** Fixed 16-entry code table: maps `0 -> 0`, `1 ->
-1`, `2 -> 2`, `4 -> 3`, `8 -> 4`, any other value `-> 15`. *Contract:* exactly
-that table. *Oracle:* `intel4004-simulator` KBP and the table as data (this is a
-tiny `rom-image` at `addr_w=4`, and the catalogue records that it is built as one
-so the proof is the ROM-image proof). *Proof:* exhaustive. *Sabotage:* a swapped
-entry; entry 15 read as 0.
+**`rom-port-chip` (4001-like).** *Params:* contents (`rom-image` blob, or a `rom-cut`
+at `addr_w=8, data_w=8`), `port_mode` (`in`, `out`, `bidir`). *Contract:* behind
+`cbus4`, answers the addressed ROM byte and exposes a 4-bit I/O port with `WRR`
+and `RDR` semantics (selection per ING04 section 5.2). *Oracle:*
+`intel4004-simulator` ROM and ROM-port behaviour. *Proof:* **monolithic over the
+chip module**, with `rom-image`/`rom-cut`, `port-latch`, `port-decoder` listed
+under `contains` (informational); twin with `addr_w=2`; the `cbus4` claim.
+*Sabotage:* port written on `RDR`; byte order swapped; select compared on too few
+bits.
 
-**`rotate-cy4` (RAL, RAR through carry), `acc-flags`.** Rotate left/right of the
-accumulator through the carry flag; `acc-flags` is the zero/carry set used by
-`JCN`. *Oracle:* simulator RAL/RAR; *Proof:* exhaustive (5 input bits); *Sabotage:*
-rotate through the wrong end; carry not updated. (These replace parts now inside
-`ingot4_alu` and `jcn_taken`; promotion follows 3.3 item 3.)
+**`ram-reg-chip` (4002-like).** *Params:* `regs=4`, `chars=16`, `status=4`,
+`chip_select` in {`Any`, `Id(n)`}. *Contract:* 4 registers x 16 data nibbles plus
+4 registers x 4 status nibbles (320 bits, within the 1,024-bit cap); `WRM`/`RDM`/
+`WMP`/`WRn`/`RDn` semantics; the 4-bit output port holds the last `WMP`.
+*Oracle:* `intel4004-simulator`'s RAM model. *Proof:* monolithic over the chip
+module (`ram-flops`, `port-latch` under `contains`); twin 2 registers x 2
+characters; the `cbus4` claim. *Sabotage:* status aliased onto data; write to the
+wrong register; `Id(n)` compared on too few bits.
 
-**`mcs4-rom-port` (4001-like).** *Params:* `image` or cut (`rom-image` or
-`rom-cut` at `addr_w=8, data_w=8`), `chip_id` (4 bits), `port_mode` in {`in`,
-`out`, `bidir`}. *Interface:* bus-neutral phase strobes (see the note below):
-`clk rst`, `phase_*`, `cm`, `nibble_in[4]` -> `nibble_out[4]`, `port_pins[4]`.
-*Contract:* the chip answers the `SRC` address when `chip_id` matches, delivers
-the addressed ROM byte one nibble per phase, and exposes a 4-bit I/O port with
-`WRR`/`RDR` semantics. *Oracle:* `intel4004-simulator` ROM and ROM-port
-behaviour plus an independent model of the chip-select protocol. *Proof:* the
-brick **cites** `rom-cut`/`rom-image`, `port-latch` and `port-decoder`; its own
-claim proves the phase sequencing by `step` SAT and a twin with `addr_w=2`.
-*Sabotage:* `chip_id` compared with 3 bits; nibble order swapped; port written
-on `RDR`.
+**Shift register of the family:** an instance of `shift-register` at `width=10`
+(4.1), not a separate brick.
 
-**`mcs4-ram-port` (4002-like).** *Params:* `chip_id`, `regs=4`, `chars=16`,
-`status=4`. *Interface:* as above plus `ram_out[4]` (the 4-bit output port).
-*Contract:* 4 registers x 16 data nibbles plus 4 registers x 4 status nibbles
-(320 bits); addressed by `SRC`; `WRM/RDM/WMP/WRn/RDn` semantics; the output port
-holds the last `WMP`. *Oracle:* `intel4004-simulator` RAM model (4 banks x 4
-registers x 16 characters, with status). *Proof:* cites `ram-flops` and
-`port-latch`; own claim by `step` SAT; twin (2 registers x 2 characters).
-*Sabotage:* status nibble aliased onto data; write to the wrong register.
+### 4.4 The Ingot-8 set (owned by ING01 sections 3.4 and 3.6; kit side)
 
-**`mcs4-shift` (4003-like).** It is `shift-register` with `width=10`, `ser_in`,
-`par_out`, `ser_out`; no new brick, a named instance and an extra twin-free
-exhaustive claim (the real instance **is** enumerable).
+`alu-slice` (4-bit, generate/propagate), `flags-unit` (zero, sign, parity, carry),
+`rotate-unit`, `bus-mux8`, `seq-fsm`, `decode-pla` (decoder from the ISA table; the
+module name carries the table digest, 2.3). Oracles: `intel8008-simulator` and
+`intel8008-gatelevel`. Methods per ING01 3.7. This document records only the
+kit-side obligations (claim, model in `brick-models`, sweep) so Ingot-8 cites
+instead of re-proving.
 
-> **Interface note for ING04.** The MCS-4 bus (a 4-bit multiplexed data bus with
-> `SYNC` and `CM-ROM`/`CM-RAM` lines, 8 clocks per instruction) is **ING04's**
-> to define. The kit's rule (ING00 9.3a) is that bricks never know a chip. These
-> three bricks therefore expose *decoded phase strobes* (`a1 a2 a3 m1 m2 x1 x2 x3`,
-> `cm`) and a nibble bus, and a thin `mcs4-bus-adapter` in the `bus` family maps
-> pins to strobes. If ING04 chooses a different phase encoding, only the adapter
-> changes; the three bricks and their claims do not. This is flagged as a
-> coordination point in section 8.
+### 4.5 The GPU set
 
-### 4.4 The Ingot-8 set (owned by ING01 sections 3.4 and 3.6; listed so slices exist)
+**`vga-timing` (generic).** *Params:* `h_visible, h_front, h_sync, h_back`, the
+same for `v_`, sync polarities (default 640x480@60: 640/16/96/48 and 480/10/2/33,
+800 x 525 clocks per frame).
+*Interface:* `clk rst` -> `h`, `v`, `hsync`, `vsync`, `active`, `line_end`,
+`frame_end`; **a total next-state** (every state has a successor; no unreachable
+dead state). *Contract text is owned by GPU00 section 7.5*; the brick, claims and
+slice are ING05's. **G1's strobes, the `f`/hold signals, the 16-clock offset and
+the lane mask stay chip-local in GPU00**; they are glue around this brick.
+*Oracle:* a closed-form frame generator (sync run lengths and totals by
+arithmetic, no counter) **and** a separately written state machine (two methods,
+2.7).
+*Proof (the 2.10 pattern):* (1) the netlist equals the spec machine from every
+state (`step`; the twin with totals 8 x 4 is exhaustive over all states, the real
+instance by SAT with invariants `h < h_total`, `v < v_total`); (2) the spec
+machine alone yields the right sync run lengths and `800 x 525` totals
+(`exhaustive` over the parameter grid it is small enough for, else `tested`);
+(3) a from-reset pin simulation of two whole frames (`tested`). Weakest reported;
+no `bounded(N)`.
+*Sabotage:* sync one clock wide; porches swapped; `active` off by one at the right
+edge; `line_end` one clock early; the next-state not total in one corner state.
+*Consumers:* G1.
 
-`alu-slice` (4-bit, generate/propagate; the 2-slice 8-bit ALU is composition),
-`flags-unit` (zero, sign, parity, carry; parity tree is new), `rotate-unit`
-(RLC/RRC/RAL/RAR), `bus-mux8` (14-bit address, 2-bit cycle type, READY),
-`seq-fsm` (multi-cycle sequencer from a state table), `decode-pla` (decoder from
-the ISA table). Each follows the card shape; their oracles are
-`intel8008-simulator` and `intel8008-gatelevel`. Proof methods follow ING01 3.7:
-ALU and flags exhaustive, bus and sequencer by SAT miters. Detailed cards belong
-to the Ingot-8 spec; this document records only the **kit-side obligations**
-(brick claim, models in `brick-models`, sweep) so that Ingot-8 cites rather than
-re-proves.
-
-### 4.5 The GPU set (owned by GPU00; kit side)
-
-**`mask-unit`.** *Params:* `lanes` (1..=16), `stack_depth` (0..=8). *Interface:*
-`clk rst`, `op` in {set, and, not, push, pop}, `pred[lanes]` -> `mask[lanes]`,
-`any`, `all`. *Contract:* the active-lane mask under predicate operations, with
-a divergence stack of the given depth (overflow and underflow are *defined*
-saturating, never undefined). *Oracle:* a separately written mask machine (bit
-vectors and a `Vec` stack); `gpu-core` as a cross-check. *Proof:* twin
-(`lanes=3`, depth 2) exhaustive; real SAT plus the stack-pointer invariant (the
-Ingot-4 stack proof is the template). *Sabotage:* push without saving; `pop` on
-empty returns garbage; `any`/`all` swapped.
-
-**`vga-timing`.** *Params:* `h_visible, h_front, h_sync, h_back`, same for `v_`,
-sync polarities (default 640x480@60: 640/16/96/48 horizontal, 480/10/2/33
-vertical, giving 800 x 525 clocks per frame). *Interface:* `clk rst` -> `hsync`,
-`vsync`, `active`, `x[10]`, `y[10]`. *Contract:* exact counts per line and per
-frame; `active` is high exactly in the visible rectangle. *Oracle:* a frame
-generator in `brick-models` that emits the sync waveform by arithmetic, written
-without a counter. *Proof:* twin (`h` total 8, `v` total 4) exhaustive over all
-states; real by `step` claim plus invariants (`x < h_total`, `y < v_total`) and
-`bmc(N)` over one line; whole frame `bounded(N)` (stated, `N = 800 * 525` is
-beyond SAT, so the label is the line-level bound and the frame claim is by the
-inductive invariant). *Sabotage:* sync one clock wide; porches swapped; `active`
-off by one at the right edge.
-
-**Lane datapaths** (`alu-lookahead`, adders, `fixed-mul`, per-lane `regfile`):
-assembled by GPU00 from the arithmetic and memory families; the kit supplies the
-slice-composition claims of 2.7 and the multiplier's `bounded(N)` honesty.
+**`ig1_mask` (formerly `mask-unit`) is not a v1 brick.** It is chip-local to GPU00
+until a second consumer exists. **Lane datapaths** (adders, `alu-lookahead`,
+per-lane `regfile`) are assembled by GPU00 from the `comb` and `mem` families.
 
 ### 4.6 Which consumer needs which brick
 
-| Brick | 4 (today) | 4004 | 4M | 8 | 8M | G1 |
+| Brick | 4 | 4004 | 4M | 8 | 8M | G1 |
 |---|---|---|---|---|---|---|
-| regfile, stack, adders, mux, decoder, register, counter (retro-claimed) | x | x | x | x | x | x |
-| `rom-cut` / `rom-image` | x (cut) | x | x | x | x | |
-| `sram-port` + `ram-model`, `ram-flops` | | x | x | x | x | x |
+| `regfile`, `stack` (cited by Ingot-4) | x | x | x | x | x | x |
+| adders, mux, decoder, register, counter (own claims; cited only in instance form) | | x | x | x | x | x |
+| `rom-cut` contract, `rom-image` | x | x | x | x | x | |
+| `sram-port` contract, `ram-model`, `ram-flops` | | x | x | x | x | x |
 | `port-latch`, `gpio`, `input-sync` | | x | x | x | x | x |
-| `port-decoder` / `mmio-decoder` | | x (chip-select) | x | x | x | |
-| `shift-register` | | x (4003) | x | | x | |
-| `timer` | | | x | | x | |
-| `baud-gen`, `uart-tx`, `uart-rx` | | | later | | x | |
+| `port-decoder` / `mmio-decoder` | | x | x | x | x | |
+| `shift-register` | | x (width 10) | x | | x | |
+| `timer`, `clock-enable-div` | | | x | | x | |
+| `uart-tx`, `uart-rx`, `edge-detect` | | | later | | x | |
+| `debounce`, `pwm`, `spi-master`, `watchdog` | | | | | x (later) | |
 | `reset-sync` | | | x | | x | x |
-| `bcd-adjust4`, `kbp4`, `rotate-cy4` | | x | x | | | |
-| `mcs4-*` | | x | x | | | |
+| `pc-counter`, `bcd-adjust`, `onehot-encode` | x (`pc`) | x | x | | | |
+| `cbus4`, `rom-port-chip`, `ram-reg-chip` | | x | x | | | |
 | `alu-slice`, `flags-unit`, `rotate-unit`, `bus-mux8`, `seq-fsm`, `decode-pla` | | | | x | x | |
-| `spi-master`, `watchdog` | | | | | x (later) | |
-| `irq-controller` | | | | | later | |
-| `mask-unit`, `vga-timing`, lane datapaths | | | | | | x |
+| `irq-controller`, `fifo` | | | later | | later | |
+| `vga-timing` | | | | | | x |
 
 ---
 
 ## 5. How bricks compose
 
-### 5.1 Assume-guarantee at the brick interface
+### 5.1 What v1 really does: monolithic claims, recorded containment
 
-A brick claim has the shape *if its assumptions hold at its ports, its outputs
-satisfy its contract*. For a **combinational** brick the assumption is often
-empty (the claim is total). For a **sequential** brick, the assumption is the
-claim's `Env` predicate (VER18 section 5.4) and its invariant `Inv`, and a
-**citing claim must show that its actual connection satisfies them**. Three
-composition shapes appear:
+An honest statement first. **`hw-proof` has no abstract-block substitution**
+(VER18 section 10.1 lists it as later work) **and no memory abstraction**: a
+register file or a flop RAM is bit-blasted whole, so a spec for a 16 x 4
+register file is about as large as its netlist. Therefore, in v1:
 
-1. **Instance in a chip.** `ingot4004` contains an instance of `ram-flops`.
-   The chip's wiring (which signals drive `we`, `waddr`, ...) is part of the
-   chip's netlist; the brick's claim covers the brick's module, by hash.
-2. **Brick in a brick.** `mcs4-ram-port` contains `ram-flops` and `port-latch`
-   instances. Its claim cites both claims and proves only the glue (phase
-   sequencing, chip-select, which one is written). Citation closure
-   (VER18 section 8.8) applies: a brick cannot be emitted unless everything it
-   cites is emitted in the same run.
-3. **Cut.** `rom-cut` and `sram-port` are interfaces whose other side is *not* a
-   claim but an **assumption** the chip states (the memory behaves per the
-   contract). The proof composes against `rom-model` and `ram-model`.
+* **Every brick claim is monolithic over its own flattened module**, including
+  the submodules it instantiates. A brick built from other bricks (`ram-flops`
+  from `regfile`, `rom-port-chip` from `rom-image`, `port-latch`,
+  `port-decoder`) proves its own whole module; it does **not** "prove only the
+  glue".
+* **Containment is recorded as `contains`** in the `brick-claim` line (a list of
+  keys of the bricks whose module-as-top appears inside this one). `contains` is
+  **informational and does not reduce rank**: it tells a reader and a tool which
+  claims describe the same bytes, nothing more.
+* **What citing buys in v1** is *evidence reuse and change detection*, not
+  proof-size reduction: a chip that cites `regfile` stops re-running the
+  regfile's own block rows (they are pinned, 2.5), keeps its whole-CPU `refine`
+  monolithic as today, and learns at once, through the lock and
+  `brick-versions.lock`, when the cited bytes change.
 
-### 5.2 The refinement proof of a chip with brick claims
+**Substitution is an engine slice, not an assumption.** Slice `SUB` (section 7)
+adds abstract-block substitution to `hw-proof` per VER18 section 10.1 step 3
+(`dom ? spec : fresh` outputs, with `dom` the cited claim's own `Env`/`Inv`
+evaluated at the instance), and **validates it on Ingot-4 against the monolithic
+verdict** (the two must agree, VER29 VQ4) before any brick claim or chip proof
+depends on it. Until `SUB` has merged and agreed, no document may describe a
+chip as "composed from proved bricks" (the VER18 section 10.1 rule stands).
 
-Today (VER18 section 10.1) the whole-CPU `refine` is a **monolithic** miter over
-the entire flattened netlist: it needs no composition argument, and "the report
-MUST NOT describe the whole as composed from proved blocks" until the
-compositional run exists. The kit makes the second step possible:
+### 5.2 What a chip must still prove
 
-* **Abstract-block substitution.** In the chip's netlist, replace each instance
-  of a cited brick by the brick's *specification circuit* (the `BvDomain` model
-  lowered to an AIG), with outputs `dom ? spec : fresh` where `dom` is the
-  brick claim's own `Env`/`Inv` evaluated at that instance's inputs and state
-  (VER18 section 10.1, step 3; a spec applied outside `dom` would be unsound).
-  Prove the chip `refine` on the abstracted netlist. The SAT problem is smaller
-  because a 16 x 4 register file or a 320-bit RAM collapses into a few
-  model nodes.
-* **Link.** Brick claims (cited) plus the abstracted `refine` imply the
-  whole. Per VER29 section 14, the monolithic and compositional verdicts are
-  **compared on the same chip**; they must agree. The first chip to do both is
-  the check that the brick claims were stated strongly enough, and it should be
-  Ingot-4, because both exist there in one repository.
-* **What must still be proved at chip level** (a brick claim does not cover these):
-  1. **Wiring.** Every port connected to the right signal, widths right, no
-     floating input; VER18 condition 3: all glue logic lives in a named glue
-     module with its own claim.
-  2. **Brick assumptions discharged.** For every instance, the chip's actual
-     inputs satisfy the brick's `Env` and the state satisfies `Inv` (typically via
-     one all-state 1-inductive invariant of the chip).
-  3. **Control.** Decode table, sequencing, which brick operation is requested
-     each clock; this is the chip's own refinement against its ISA machine.
-  4. **Reset.** Every chip flop reaches its documented state; brick reset claims
-     are cited, the *interconnection* of reset is the chip's.
-  5. **Timing contract.** CPI (clocks per instruction) at the chip level,
-     including bus phases and READY behaviour.
-  6. **Cut assumptions.** The memory and port contracts (ROM function of
-     address; RAM per `ram-model`; external pins) stated as assumptions on the
-     chip's evidence, with a rung that never exceeds them.
-  7. **Whole-chip invariants** that mention several bricks at once (for example
-     "the stack pointer is never 3 and the PC is in range").
+A brick claim never covers the chip's own obligations. Even after `SUB`, each
+chip proves, at chip level:
+
+1. **Wiring.** Every port connected to the right signal, widths right, no floating
+   input; all glue logic lives in a named glue module with its own claim (VER18
+   condition 3).
+2. **Brick assumptions discharged.** Every instance's actual inputs satisfy its
+   `Env`, and its state satisfies `Inv` (typically via one all-state inductive
+   chip invariant).
+3. **Control.** Decode, sequencing, which brick operation is requested each
+   clock: the chip's refinement against its ISA machine.
+4. **Reset, including release and distribution.** Every chip flop reaches its
+   documented state; **flops without a reset, and uninitialised RAM, start
+   arbitrary** (the model assigns them any value and the proof must not depend on
+   it); the reset is distributed to every flop and its release is orderly (via
+   `reset-sync`).
+5. **Timing contract.** Clocks per instruction, including any `READY` behaviour.
+6. **Cut assumptions.** The ROM and RAM contracts and the external pins are stated
+   as chip assumptions (`cut.rom.function-of-address`, `cut.sram.contract`,
+   `gate.cdc.async-input-synchronised`), with a rung that never exceeds them.
+7. **One clock domain.** A single clock, and **no clock driven by logic** (a
+   structural lint over the flat netlist: every flop's clock pin is the
+   top-level clock input).
+8. **Every asynchronous pin passes through `input-sync`** (a structural lint: no
+   path from a top-level asynchronous input to any flop but an `input-sync` or
+   `reset-sync` flop).
+9. **No combinational path from a cut's data input to its address or strobe
+   outputs** (the VER18 section 5.6 cone rule, extended to `cbus4` `rdata` and to
+   `sram-port` read data). A slave answering combinationally is legal; a master
+   whose address depends combinationally on the data it just read forms a
+   combinational loop through the outside world.
+10. **Coverage walk.** Every module in the chip's flattened hierarchy is exactly
+    one of: *cited* (a `brick-cite`), *chip-claimed* (a block claim of the chip),
+    or *named glue* (a glue module with a claim). An uncovered module is a
+    finding.
+11. **Whole-chip invariants** that mention several bricks at once (for example
+    "the stack pointer is never 3 and the PC is in range").
+12. **After `SUB`:** substitution preserves port-level dependencies and
+    acyclicity (a substituted spec has the same combinational dependency edges
+    between ports as the cell netlist, so substitution cannot hide or create a
+    loop), and **the spec used in the substituted netlist is digest-equal to the
+    `spec` digest of the cited row**.
 
 ### 5.3 Composition inside the kit, honestly stated
 
-A parameterised composition (a memory of `n` banks, an N-slice adder) is only
-as strong as the instances proved. Slice composition (2.7) proves *this* N; the
-kit does not claim "for all N". Where a chip needs an N not in the receipt, the
-chip's proofs program adds the instance to the family's parameter list (a
-slice-sized change) rather than inventing a parametric argument.
+A parameterised composition (a memory of `n` banks, an N-slice adder) is only as
+strong as the instances proved. Slice composition (2.9) proves *this* N; the kit
+does not claim "for all N". When a chip needs an N not in a receipt, its program
+adds that instance to the brick's parameter list (a slice-sized change).
 
 ---
 
 ## 6. Microcontroller readiness
 
 A microcontroller is a CPU core, program memory, data memory, peripherals, a
-reset and clock path and, later, interrupts. With the kit it is **assembly**:
-every part is a brick with a claim, and the MCU's own proof is the composition
-of section 5 plus the MCU wiring. Three consumers are planned in parallel,
-decided by the owner (either microcontroller may come first, and Ingot-8 will be
-built too):
+reset and clock path and, later, interrupts. With the kit it is assembly: every
+part except the core is a brick with a claim, and the MCU's own proof is the
+chip-level list of 5.2.
 
-* **Ingot-4M**: Ingot-4004 (ING04) plus the MCS-4-style bricks, **polled**: ROM
-  and RAM chips, ports, a timer register read through a port.
+The owner has decided that **either microcontroller may come first and Ingot-8
+will also be built**. All three are planned as consumers of the same shared
+bricks; this document does not rank them. The consumers:
+
+* **Ingot-4M**: Ingot-4004 (ING04) plus the memory-chip bricks, **polled**.
 * **Ingot-8** (ING01 section 3): the 8008-compatible core with RAM and ports.
 * **Ingot-8M** (ING01 section 5.1): Ingot-8 plus on-chip peripherals on the port
   space.
@@ -959,185 +1123,223 @@ built too):
 
 | MCU part | Brick(s) | Ingot-4M | Ingot-8M | Notes |
 |---|---|---|---|---|
-| CPU core | Ingot-4004 / Ingot-8 (chip crates, not bricks) | x | x | The only part that is chip-specific |
-| Program ROM | `rom-image` (on-die) or `rom-cut` (external) | x | x | Boot ROM = image + loader |
-| Boot ROM | `rom-image` | optional | x | 16-64 bytes |
-| Data RAM | `ram-flops` behind `sram-port` | x (4002-like, 320 bits) | x (256 B) | Macro on silicon beyond a few hundred bytes |
-| GPIO / ports | `port-latch`, `gpio`, `input-sync` | x (4001/4002 ports) | x | The `OUT p` / `IN p` space on Ingot-8 |
-| Port decoder | `port-decoder` (and `mmio-decoder` later) | x (chip select) | x | Proved total and disjoint |
-| Timer | `timer` | x (polled flag) | x | Overflow flag read through a port; no interrupt |
-| Serial | `shift-register`, `baud-gen`, `uart-tx`, `uart-rx` | later | x | The UART is the demo: print over serial |
-| SPI | `spi-master` | | later | |
-| Reset and clock | `reset-sync`, power-on reset | x | x | Clock source is outside the chip |
+| CPU core | Ingot-4004 / Ingot-8 (chip crates) | x | x | The only chip-specific part |
+| Program ROM | `rom-image` (on-die) or the `rom-cut` contract (external) | x | x | |
+| Boot ROM | `rom-image` | optional | x | 16-64 bytes, software validated by lock-step |
+| Data RAM | `ram-flops` (at most 1,024 bits) behind the `sram-port` contract | x (320 bits, `ram-reg-chip`) | x only if within the cap, else a macro | See the size note in 4.1 |
+| GPIO / ports | `port-latch`, `gpio`, `input-sync` | x | x | The `OUT p` / `IN p` space on Ingot-8 |
+| Port decoder | `port-decoder`, later `mmio-decoder` | x (select) | x | Total, disjoint, `hit == OR(sel)` |
+| Timer | `timer`, `clock-enable-div` | x (polled flag) | x | No interrupt |
+| Serial | `shift-register`, `edge-detect`, `uart-tx`, `uart-rx` | later | x | The demo: print over serial |
+| Housekeeping | `debounce`, `pwm`, `spi-master` | | later | |
+| Reset and clock | `reset-sync` | x | x | The clock source is outside the chip; no `por` brick (4.2) |
 | Watchdog | `watchdog` | optional | optional | After the timer |
-| Interrupts | `irq-controller` | later (4004 has no IRQ pin) | later (Ingot-80 first) | **Not in the first MCUs**: polled keeps the core proofs unchanged |
-| Wiring and composition proof | MCU top module, abstract-block `refine` | x | x | Section 5.2 |
+| Interrupts | `irq-controller` | later | later | Not in the first MCUs: polled keeps core proofs unchanged |
+| Composition proof | MCU top module and 5.2 | x | x | Monolithic first, after `SUB` compared |
 
-### 6.2 Which first MCU each brick unlocks
+### 6.2 What each shared brick unlocks
 
-The point of the table is that the **shared bricks unlock all three consumers**,
-so the order of brick slices (section 7) is independent of the owner's choice of
-MCU order.
+The shared bricks unlock all three consumers, so the brick order (section 7) does
+not depend on the MCU order.
 
-| Brick | Unlocks (first moment it is usable) |
+| Brick | Unlocks |
 |---|---|
-| `rom-cut`, `rom-image` | Ingot-4004 with a ROM chip; Ingot-8 and Ingot-4M code memory; both boot ROMs |
-| `sram-port`, `ram-model`, `ram-flops` | Ingot-8 whole-chip proof (RAM contract); Ingot-4M data RAM; Ingot-8M SRAM |
-| `port-latch`, `gpio` | the first visible output of every MCU (blink); the 4001/4002 ports |
-| `port-decoder` | adding a second peripheral without a re-proof on every MCU |
-| `timer` | a real "wait" instead of counting instructions; both MCUs |
-| `shift-register` | the 4003 and the UART together |
-| `uart-tx`, `uart-rx` | Ingot-8M's console and loader; Ingot-4M's later serial |
+| `rom-image`, `rom-cut` contract | Ingot-4004 with a ROM chip; code memory of 4M, 8, 8M; both boot ROMs |
+| `ram-flops`, `sram-port`/`ram-model` | Ingot-8 whole-chip proof (RAM contract); 4M data RAM; 8M SRAM |
+| `port-latch`, `gpio` | the first visible output (blink); the 4001/4002-like ports |
+| `port-decoder` | a second peripheral without re-proving the first, on every MCU |
+| `timer` | a real wait instead of counting instructions |
+| `shift-register` | the 10-bit parallel-output register and the UART |
+| `uart-tx`, `uart-rx` | Ingot-8M's console and loader |
 | `reset-sync` | the tapeout wrapper of any chip |
-
-### 6.3 What the owner decides, and what it changes
-
-The owner has said either order is fine and that Ingot-8 will be built too. The
-brick order of section 7 is therefore chosen to be **right for either**: the
-bricks shared by all three consumers come first; the only bricks that serve one
-consumer (the MCS-4 chips for Ingot-4M, `bus-mux8` and `seq-fsm` for Ingot-8,
-the UART for Ingot-8M's console) follow, in an order that can be changed freely
-without touching the shared ones.
 
 ---
 
 ## 7. Slice plan
 
+**Ownership of slices.** ING05 owns **every brick slice and the receipt format**.
+ING04 section 13.2 and GPU00 slices S1 and S2 become *pointers to the ING05 slice
+ids below* (K-numbers and B-numbers); they are not separate slices with separate
+acceptance. The future Level 2 bus spec is **ING06**, not ING05.
+
 One PR per slice. **Haiku** marks a mechanical slice with a precise recipe and a
 mechanical acceptance test (a hash that must not change, a checklist a script
-verifies). **Sonnet** marks design work: a new mechanism, a new proof shape, a
-spec-vs-oracle judgement. Sizes are source plus test lines, rough. Every slice
-carries the usual: tests at 95%+, literate headers, README and `CHANGELOG.d/`
-shard, `/security-review` before the push, `/babysit-pr` after.
+verifies), usable once K3's worked brick exists as the recipe. **Sonnet** marks a
+design slice. Sizes are source plus test lines, rough. Every slice carries tests
+at 95%+, literate headers, README and a `CHANGELOG.d/` shard, `/security-review`
+before the push and `/babysit-pr` after.
 
-**CI pacing.** At most **two PRs in CI at once**, so the plan is a sequence of
-*waves*, each wave at most two slices that do not touch the same crate or the
-same receipt file. A slice may start (be written) before its predecessor merges
-only if it does not depend on its files; it is *pushed* when a CI slot is free.
+**CI pacing.** At most **two PRs in CI at once**: the plan is waves of at most two
+slices. A slice may be *written* while its predecessor is in CI but is *pushed*
+only after the predecessor's files are on main if it depends on them. Because all
+bricks of a family share one crate, parallel PRs are safe only through the layout
+of 3.2: one source file per brick, one receipt per brick, directory-driven
+registration, one changelog shard per slice. K3 is not done until a test adds two
+dummy bricks in two branches and merges them without conflict.
 
-### 7.1 Kit mechanisms (first)
+### 7.1 Kit mechanisms
 
 | # | Slice | Who | Size | Depends on | Acceptance |
 |---|---|---|---|---|---|
-| **K1** | **Brick key, receipt trailer, lock file, `check-lock`.** New `brick-kit` crate: `BrickKey`, canonical `params`, lock parser/checker (bytes in, verdict out), the `brick` and `contract` trailers and the `brick-cite` row kind in `hw-proof` receipts, and the independent parser in `ca-assurance-report`'s `hardware_receipts.rs`. Begins with the id-grammar check of 2.1 and records its result | Sonnet | L: 1,400 | this spec | Existing `ingot4-proofs check*` unchanged byte for byte; a fixture brick receipt round-trips; lock mismatch (hash, pin, missing row, rung too low) each rejected with a typed error; a hostile lock-file corpus (every position) never panics; spec amendments to VER18 section 8.2 listed |
-| **K2** | **Crate split, hash-identical.** Create `hnl-bricks-arith` and `hnl-bricks-mem`, move `arith.rs`/`seq.rs`, shims per 3.3 item 1; BUILD files for the new crates in leaf-to-root order | Haiku (Sonnet if a hash differs) | M: 400 moved, 300 new | none (parallel with K1) | `ingot4-proofs check`, `check-cpu`, `check-evidence` and `hnl-verilog` golden tests pass with **no receipt or golden change**; `cargo build --workspace` green; every moved file's tests pass in the new crate |
-| **K3** | **Brick template and `conform`.** `brick-models` and `brick-proofs` skeletons, the `prove(params)` registration pattern, independence test (2.5), the checklist of 2.11 as a command, one fully worked brick (`ripple-adder` at `w=4`, its twin `w=2`) | Sonnet | L: 1,500 | K1, K2 | `conform` passes for the worked brick and **fails** for four planted defects (model imports builder, missing control, missing contract, lock not pinned) |
-| **K4** | **Sweep harness.** Generalise `ingot4-netlist/tests/test_sabotage.rs` (`survivors`) into a kit tool: every single-cell mutation, equivalent-mutant proof by miter, a sweep report, mutation-score gate | Sonnet | M: 700 | K3 | Reproduces "ALU 0 survivors" on the existing ALU; a planted equivalent mutant is reported `equivalent` with a DRAT-checked proof; a planted live mutant fails the gate |
-| **K5** | **Verilog votes for bricks.** A corpus hook so each brick instance adds a design to `hnl-verilog-votes` (the corpus is data), results recorded | Haiku | S: 250 | K3 | Corpus gains the worked brick; `check` regenerates and compares; no change to existing 22 results |
-| **K6** | **Warrant contract link.** `contracts/<name>.warrant` under `profile hardware`, the evaluator-vs-native-vs-`BvDomain` three-way agreement test, fill the `contract` sha | Sonnet | M: 600 | K3 and VER04w slice 4 (PR #21537) merged | Worked brick's `add_c` contract evaluates equal to both models on all 512 inputs; mutated contract rejected. Until the dependency merges the slice is *not started* and bricks carry `contract: pending` |
+| **K1b** | **hw-proof and report side of the brick claim.** Brick id family and chip token `brick` (first, check `hw-proof` accepts it; the ING00 6.1 grammar amendment and `evidence-kinds.json` row); the trailer trio (`brick`, `contract`) parsed in `hw-proof` **and** `hardware_receipts.rs:72`; the `brick-claim` line; the `brick-cite` line grammar (no method, verdict or CNF); the manifest-chip rule (`hardware_receipts.rs:326`) amended; the **VER18 section 8.8 amendment** for pinned cross-file citations with the *pinned* versus *re-run* labels in the report; the spec digest over a list of model files (replacing the single string at `prove.rs:481`); assumption ids `cut.rom.function-of-address`, `cut.sram.contract`, `gate.cdc.async-input-synchronised` | Sonnet | L: 1,200 | this spec | Existing `ingot4-proofs check*` byte-identical; a fixture brick receipt and chip citing receipt round-trip through both parsers; every malformed trailer, `brick-claim` and `brick-cite` position rejected, never a panic; the `ca-assurance-report` fixture shows both labels |
+| **K2** | **Crate split** (3.3): `hnl-bricks-comb`, `hnl-bricks-mem`, `datapath` deleted, imports fixed | Haiku | M: 500 moved, 200 edited | none (parallel with K1b) | `ingot4-proofs check`, `check-cpu`, `check-evidence` and the `hnl-verilog` goldens pass with **no receipt or golden file changed**; `cargo build --workspace` green; moved tests pass in the new crates |
+| **K1a** | **`brick-kit` library.** `BrickKey`, canonical params (2.3), slug and collision check, blob encodings, module-name injectivity test harness, lock and `brick-claim` parsing, the `claim-sha`, the required-obligations check, the `brick-versions.lock` test (module-sha change without `vN` bump fails) | Sonnet | M: 1,000 | K1b (receipt types), K2 | Every failure of 2.5 steps 1-2 has a test; hostile lock and claim corpora at every position; two bricks with equal slugs rejected; two blob variants build as two distinct modules |
+| **SUB** | **Abstract-block substitution in `hw-proof`** (VER18 10.1 step 3), including the 5.2 item 12 checks (dependency edges, acyclicity, digest-equal spec). **Validated on Ingot-4 against the monolithic verdict**; no brick or chip claim may depend on it until the verdicts agree | Sonnet | XL: 2,200 | K1b | Substituted `refine` of Ingot-4 agrees with `cpu.txt`'s monolithic verdict; a planted wrong spec is caught; conflicts of both runs printed side by side; the report still refuses to say "composed" for chips that have not yet run it |
+| **K3** | **Template, `brick-proofs`, `conform`.** Skeletons of `brick-models` and `brick-proofs`, `prove(params)` registration (one file per brick, directory-driven), independence tests, `conform` and `conform --chip`, the worked brick (`ripple-adder` at `w=4` in instance form, twin `w=2`), the dummy-bricks merge test | Sonnet | L: 1,600 | K1a, K1b, K2 | `conform` passes the worked brick and **fails** five planted defects (model imports builder, missing control, missing contract, lock not pinned, required obligation missing) |
+| **K4** | **Sweep harness.** Generalise `ingot4-netlist/tests/test_sabotage.rs` `survivors`: every single-cell mutation, the equivalent-mutant proof *under the claim's `Env`/`Inv`*, the full SAT sweep on the real instance, mutation score from `mutate.rs` catalogue names | Sonnet | M: 800 | K3 | Reproduces "ALU: 0 survivors"; a planted equivalent mutant is `equivalent` with a DRAT-checked proof under `Env`/`Inv`; a planted live mutant fails the gate |
+| **K5** | **Votes for bricks.** A corpus hook; results recorded | Haiku | S: 250 | **K3** (so never in the same wave as K3) | The worked brick appears in the corpus; `check` regenerates; the existing 22 results unchanged |
+| **K6** | **Warrant contract link** (2.11) | Sonnet | M: 600 | K3 and VER04w slice 4 (PR #21537) merged | `add_c` evaluates equal to both models on all inputs; a mutated contract rejected. Not started until the dependency merges |
 
 ### 7.2 Bricks, in dependency and sharing order
 
-Waves are the recommended **practical order**. The shared bricks come first and
-unblock Ingot-4004's memory chips, both MCUs, Ingot-8 and the GPU in parallel;
-consumer-specific bricks follow.
-
 | # | Slice | Who | Size | Depends on | Acceptance |
 |---|---|---|---|---|---|
-| **B1** | **Retro-claims for the existing primitives.** Claims, models, twins and sweeps for `full-adder`, `ripple-adder` (w2, w4, w8), `incrementer`, `decrementer`, `subtractor`, `equal`, `is-zero`, `mux-tree`, `decoder`, `register`, `up-counter`; move `regfile` and `stack` claims from chip-scoped to brick-scoped and pin them from `ingot4`'s lock | Haiku (recipe from K3's worked brick), one PR per family of 3-4 bricks if too big | L: 1,600 across 2 PRs | K3, K4 | Each passes `conform`; Ingot-4's `regfile` and `stack` ids stay as `brick-cite` rows; the chip's `check-evidence` ids unchanged; chip receipt shrinks by the moved rows |
-| **B2** | **`rom-cut`, `rom-image`, `rom-model`.** | Sonnet (first memory contract, defines how a cut is stated) | M: 700 | K3 | Image proved over every address at `addr_w=8`; a one-word image mutation caught; the cut's contract written once and referenced by Ingot-8 and 4004 specs; votes show the image in Verilog |
-| **B3** | **`sram-port`, `ram-model`, `ram-flops`.** | Sonnet | L: 1,100 | B1 (`regfile`), B2 (cut wording) | `ram-flops` refines `ram-model` for each `rw_collision`; `block-ram` agrees with `ram-model` in simulation; twin exhaustive; cell counts measured and written in the README |
-| **B4** | **`port-latch`, `input-sync`, `gpio`.** | Haiku | M: 600 | K3 | Twin exhaustive; 4004 `WRR/RDR/WMP` directed vectors from `intel4004-simulator` replay; reset and readback sabotage rejected |
-| **B5** | **`port-decoder`, `mmio-decoder`.** | Sonnet (table-as-parameter and the builder refusing overlap) | M: 700 | K3 | Exhaustive total and disjoint over all `2^addr_w`; overlapping and misaligned tables rejected by the builder; both mutated decoders rejected |
-| **B6** | **`timer`.** | Sonnet | M: 800 | B1 (`up-counter`), B4 | Twin exhaustive over all states; invariant base and step; five named sabotages rejected; oracle counter agrees on random streams |
-| **B7** | **`shift-register`** (including the 4003-like 10-bit instance, exhaustive on the real instance). | Haiku | S: 400 | K3 | Real 10-bit instance exhaustive; direction and load-priority sabotage rejected |
-| **B8** | **`baud-gen`, `uart-tx`, `uart-rx`**, frame-generator oracle, loopback `bounded(N)` claim. | Sonnet | L: 1,500 | B6, B7 | Receipt states `N` in the label; frame generator oracle matches the netlist on every byte at two divisors; all five sabotages rejected; the loopback claim rejects a one-tick-off divisor |
-| **B9** | **`reset-sync`, power-on reset.** | Haiku | S: 300 | K3 | Release timing claim; asynchronous-release sabotage rejected |
-| **B10** | **4004 arithmetic and sequencing:** `bcd-adjust4`, `kbp4`, `rotate-cy4`, `acc-flags` (promotion per 3.3 item 3 only if ING04 asks) | Haiku | M: 600 | K3 | Each exhaustive; simulator DAA/KBP/RAL/RAR vectors replay; if promoted, `ingot4` receipts regenerated and reviewed |
-| **B11** | **`mcs4-rom-port`, `mcs4-ram-port`, `mcs4-shift`, `mcs4-bus-adapter`.** | Sonnet | L: 1,800 across 2 PRs | B2, B3, B4, B5, B7, ING04's bus text | Each cites its component claims (closure green); `intel4004-simulator` ROM, RAM and port behaviour replays; chip-select sabotage rejected |
-| **B12** | **Ingot-8 kit set:** `alu-slice`, `flags-unit`, `rotate-unit`, `bus-mux8`, `seq-fsm`, `decode-pla` | Sonnet (one PR per two bricks) | XL: 3,500 across 3 PRs | K4, B1, B3 | As ING01 3.7: ALU and flags exhaustive; bus and sequencer SAT; consumed by `ingot8-*` |
-| **B13** | **`spi-master`, `watchdog`** | Haiku | M: 700 | B6, B7 | Directed waveform vectors; key-sequence sabotage rejected |
-| **B14** | **`mask-unit`, `vga-timing`** | Sonnet (frame bound statement), independent of everything above except K3 | M: 900 | K3 (and GPU00's parameter list) | As 4.5 |
-| **B15** | **`fifo`, then `irq-controller`** (later, not in the first MCUs) | Sonnet | M each | B1, B3 | As 4.2 |
+| **B14** | **`vga-timing`** (generic, 4.5). Placed early on purpose: the owner asked for the GPU first | Sonnet | M: 900 | K3 | The three-part pattern of 2.10 with the weakest reported; twin exhaustive; all five sabotages rejected; next-state total |
+| **B1a** | **Retro-claims, combinational:** `full-adder`, `ripple-adder` (w2, w4, w8), `incrementer`, `decrementer`, `subtractor`, `equal`, `is-zero`, `mux-tree`, `decoder`. Instance form only; no change to Ingot-4's inline calls (2.1) | Haiku | M: 1,000 | **K4** | Each passes `conform`; full real-instance sweeps; Ingot-4 receipts byte-identical |
+| **B1b** | **Retro-claims, sequential, and the first citations:** `register`, `up-counter`, `regfile`, `stack`; move `regfile`/`stack` claims to brick scope; Ingot-4 pins them in `bricks.lock` and emits `brick-cite` rows | Haiku | M: 900 | B1a, K1a | By hash the module in Ingot-4's top equals the brick's module-as-top; `gate/ingot4/regfile-*` and `stack-*` ids unchanged as `brick-cite` rows; `check-evidence` unchanged; `check --deep` passes |
+| **B2** | **`rom-image`, `read-reg`, the `rom-cut` contract and `rom-model`** | Sonnet | M: 700 | K3 | Image proved over every address at `addr_w=8`; module names differ per image; the cut contract and assumption id written once and referenced by ING04 and the Ingot-8 spec; vote shows the image in Verilog |
+| **B3** | **`ram-flops`, the `sram-port` contract and `ram-model`** | Sonnet | L: 1,100 | B1b (`regfile`), B2 | `ram-flops` refines `ram-model` for each `rw_collision`, **monolithic**, with `regfile` under `contains`; the 1,024-bit cap enforced by a typed error; `block-ram` agrees with `ram-model`; twin exhaustive; measured cell counts in the README |
+| **B4** | **`port-latch`, `input-sync`, `gpio`** | Haiku | M: 600 | K3 | Twin exhaustive; `intel4004-simulator` `WRR/RDR/WMP` vectors replay; the structural check of `input-sync` rejects a direct pin |
+| **B5** | **`port-decoder`, `mmio-decoder`** | Sonnet | M: 700 | K3 | Three properties each a claim; exhaustive over all `2^addr_w`; overlapping and misaligned tables rejected by the builder; digest in module names |
+| **B6** | **`timer`, `clock-enable-div`**. Depends on **B4** because the timer's control register *is* a `port-latch` (it lists it under `contains`) | Sonnet | M: 900 | B1b (`up-counter`), B4 | Twin exhaustive; invariant base and step; monolithic claim; set-beats-clear rule tested; five sabotages rejected; oracle agrees on random streams |
+| **B7** | **`shift-register`** (including the 10-bit real instance, exhaustive) | Haiku | S: 400 | K3 | Real 10-bit instance exhaustive; direction and load-priority sabotage rejected |
+| **B9** | **`reset-sync`** (and the two-valued assumption text) | **Sonnet** | S: 400 | K3, B4 | Structural check (assert reaches every flop, only release registered); assumption ids cited; asynchronous-release sabotage rejected |
+| **B8** | **`edge-detect`, `uart-tx`, `uart-rx`** with the closed-form waveform oracle and the second receiver model | Sonnet | L: 1,500 | B6, B7 | Part 1 `step` claims; part 2 exhaustive over all 256 bytes at two bit times; part 3 pin simulation and loopback `tested`; no `bounded(N)` anywhere; the mid-tick start-edge sabotage rejected |
+| **B10** | **`bcd-adjust`, `onehot-encode`, `pc-counter`** (promotion of `pc` regenerates `ingot4` receipts, reviewed) | Haiku (`pc-counter` Sonnet-reviewed) | M: 700 | K3 | Each exhaustive or SAT as 4.1; simulator DAA vectors replay; `check-cpu` green after the `pc` promotion |
+| **B-cbus** | **`cbus4`** monitor and claim (signals from ING04 section 5.2) | Sonnet | M: 700 | K3, ING04 merged | Monitor accepts the simulator's replay and rejects both planted slaves |
+| **B11** | **`rom-port-chip`, `ram-reg-chip`**, monolithic, `contains` recorded | Sonnet | L: 1,600 across 2 PRs | B2, B3, B4, B5, B-cbus | `intel4004-simulator` ROM, RAM and port replay through the `cbus4` monitor; select sabotage rejected; `cells` and state bits within limits (320 bits) |
+| **B12** | **Ingot-8 kit set** (4.4) | Sonnet | XL: 3,500 across 3 PRs | K4, B1a, B3 | As ING01 3.7 |
+| **B13** | **`debounce`, `pwm`, `spi-master`, `watchdog`** | Haiku | M: 1,000 | B6, B7 | Directed vectors; key-sequence and glitch sabotage rejected |
+| **B15** | **`fifo`, `irq-controller`** (later) | Sonnet | M each | B1b, B3 | As 4.2 |
 
 ### 7.3 Recommended waves (two PRs in CI at once)
 
 | Wave | PR 1 | PR 2 | Why |
 |---|---|---|---|
-| 1 | K1 (receipt, key, lock) | K2 (crate split) | Independent crates; K2's receipts-unchanged test is the safety net for everything after |
-| 2 | K3 (template, `conform`) | K5 (votes hook, written against K3's skeleton only after K3's design is agreed: start K5 when K3 is in review) | |
-| 3 | K4 (sweep) | B1a (retro-claims, arithmetic) | B1 needs the sweep tool for its acceptance |
-| 4 | B1b (retro-claims, `regfile`/`stack` moved to brick scope) | B2 (`rom-cut`, `rom-image`) | First chip-citable evidence; ROM cut defines the cut language |
-| 5 | B3 (`sram-port`, `ram-model`, `ram-flops`) | B4 (`port-latch`, `gpio`) | The two shared memory/port bricks every consumer needs |
-| 6 | B5 (`port-decoder`) | B6 (`timer`) | Completes the shared set except serial; **after this wave all three consumers can start their chip-level work** |
-| 7 | B7 (`shift-register`) | B9 (`reset-sync`) | Small; unblocks UART and the tapeout wrapper |
-| 8 | B8 (UART) | B10 (4004 arithmetic) | |
-| 9 | B11a/b (MCS-4 chips) | B12a (Ingot-8 kit set, part 1) | Consumer-specific; either may swap with the other; the owner's MCU order only reorders waves 9 onward |
-| 10 | B12b/c | B13 / B14 | |
-| later | K6 (when VER04w slice 4 merged), B15 | | K6 may slide earlier into any wave with a free slot once its dependency merges |
+| 1 | K1b (hw-proof, report) | K2 (crate split) | Independent crates; K2's receipts-unchanged test guards everything after |
+| 2 | K1a (`brick-kit`) | SUB (substitution engine) | SUB touches only `hw-proof`; it is off the critical path and validated on Ingot-4 before any use |
+| 3 | K3 (template, `conform`) | | One slice: K5 may not share its wave (depends on K3) |
+| 4 | B14 (`vga-timing`) | K4 (sweep harness) | GPU first, as the owner asked; K4 unblocks B1a |
+| 5 | B1a (combinational retro-claims) | K5 (votes hook) | B1a needs K4 |
+| 6 | B1b (first chip citations) | B2 (`rom-image`, ROM cut) | First citable evidence; the cut language defined |
+| 7 | B3 (`ram-flops`) | B4 (`port-latch`, `gpio`) | The two shared memory and port bricks |
+| 8 | B5 (`port-decoder`) | B6 (`timer`) | After this wave all three consumers can start chip-level work |
+| 9 | B7 (`shift-register`) | B9 (`reset-sync`) | Small; unblock UART and the tapeout wrapper |
+| 10 | B8 (UART) | B10 (4004 small bricks) | |
+| 11 | B-cbus | B12a | Consumer-specific from here: either MCU first, only waves 11 on reorder |
+| 12 | B11a | B12b | |
+| 13 | B11b | B12c | |
+| 14 | B13 | | |
+| later | K6 (when #21537 merges; any free slot), B15 | | |
 
-**Parallelism summary.** Within a wave the two slices touch disjoint crates. K2
-and K1 are independent; B4, B7, B9, B10 and B14 depend only on K3 and can be
-written alongside anything. B2 to B6 are the critical path to "all consumers
-unblocked": six slices, three waves after the tooling. B8 and B11 to B13 are
-parallel across consumers. Haiku slices (K2, K5, B1, B4, B7, B9, B10, B13) can be
-drafted in parallel by separate sessions; only CI is serialised.
+**Parallelism.** Within a wave the two PRs are independent *and* collision-free by
+the layout of 3.2. B4, B5, B7, B10 and B14 depend only on K3 and can be written at
+any time. The shared critical path to "all consumers unblocked" is B1b, B2, B3,
+B4, B5, B6 (waves 6 to 8). Haiku slices (K2, K5, B1a, B1b, B4, B7, B10, B13) can
+be drafted by separate sessions; only CI is serialised.
 
-**Definition of done for the kit (v1).** The catalogue of section 4 up to and
-including B9 and B10 is `validated` per 2.11; Ingot-4 cites `regfile`, `stack`
-and the arithmetic bricks through `bricks.lock` with its receipts and evidence
-ids unchanged; the abstract-block `refine` run of 5.2 is done once on Ingot-4 and
-agrees with the monolithic verdict (that run is a separate chip slice, not a
-brick slice).
+**Definition of done for kit v1.** The catalogue of section 4 up to B10 is
+`validated` per 2.14; **Ingot-4 cites `regfile` and `stack` through
+`bricks.lock`** with receipts and evidence ids unchanged; `SUB` has run on
+Ingot-4 and agrees with the monolithic verdict (a `SUB` acceptance, not a brick
+slice).
 
 ---
 
 ## 8. Owner questions
 
-The MCU order question is closed: either order, Ingot-8 will also be built, and
-this plan serves all three. Open items:
+Closed by the owner's earlier decision: the order of the two microcontrollers
+(either; Ingot-8 will also be built).
 
-1. **Brick id family.** Accept `gate/brick/<name>/<params-slug>/<obligation>`
-   as the id shape (an ING00 section 6.1 amendment and a row for
-   `assumptions/evidence-kinds.json`)? Slice K1 checks feasibility first; the
-   alternative is chip-style ids with the family program as the "chip".
-2. **Crate layout.** Accept four family crates plus `brick-kit`, `brick-models`
-   and one `brick-proofs` program (section 3)? The alternative (everything stays
-   in `datapath`) is cheaper now and costs merge friction as the catalogue grows.
-3. **How faithful are the 4001, 4002 and 4003 bricks?** Recommended: *functional*
-   fidelity (their behaviour per instruction, with phase strobes), not pin-level
-   timing or electrical behaviour. Pin-level timing would add a layer ING04 may
-   or may not want.
-4. **On-die RAM limit for tapeout.** At what size does a flop RAM stop being
-   acceptable and an SRAM macro take over (the macro is outside our gates)?
-   Recommended: decide after B3 measures the real cell counts.
-5. **Warrant contracts mandatory for v1?** Recommended: required for `validated`
-   once VER04w slice 4 is merged (K6), `contract: pending` before; the
-   alternative is to wait for slice 4 before tagging anything `validated`.
-6. **Enumeration budget.** The existing budget is 24 bits (`enum-bits 24`).
-   Raising it (for example to 28) would make more real instances exhaustive at
-   the cost of CI time; keep 24 unless B3 or B8 show a brick missing it by a
-   few bits.
-7. **Who owns the MCS-4 bus phase encoding?** Not an owner decision, but a
-   coordination point: ING04 and this document must agree on the phase-strobe
-   interface of 4.3 before B11 starts.
+**Settled with defaults** (proceed on these unless the owner objects):
+
+1. **Brick id family.** `gate/brick/<name>/<slug>/<obligation>` with chip token
+   `brick`. Note: this is an **ING00 section 6.1 amendment** (and an
+   `evidence-kinds.json` row), made in K1b.
+2. **Crate layout.** `hnl-builder` keeps only `NetlistBuilder`; families
+   `hnl-bricks-comb`, `-mem`, `-io`, `-bus`; `brick-kit`, `brick-models`,
+   one `brick-proofs` program and library (section 3).
+3. **MCS-4-style chips are functional, not pin-level**, and their slave interface
+   is `cbus4` (ING04 section 5.2); phase logic is a Level 2 adapter owned by ING06.
+   (This also closes the earlier "who owns the phase encoding" coordination
+   question.)
+5. **Warrant contracts** are required for `validated` once VER04w slice 4
+   merges (K6); `contract: pending` until then.
+6. **Enumeration budget.** Keep the `ingot4-proofs` setting of 24 bits. The engine
+   ceiling is 30 bits and the binding limit is `MAX_ENUM_WORK = 2^30` (2.9).
+7. **Cross-spec ownership** is as in section 10: ING05 owns the format, the kit and
+   the brick slices; ING04 owns the ISA, the oracle ledger, `cbus4` semantics and
+   the chip; GPU00 owns G1 and the VGA numbers.
+
+**Still open for the owner:**
+
+4. **On-die RAM cap.** Default: **1,024 bits** (the engine's `MAX_STATE_BITS`),
+   so `ram-reg-chip` (320 bits) fits and Ingot-8M's 256 bytes (2,048 bits) needs
+   either a macro behind the `sram-port` contract or an engine change raising the
+   limit. Decide after B3 measures real cell counts.
+8. **Retiring Ingot-4's chip-scoped evidence ids.** Default: **keep them**; they
+   continue as `brick-cite` rows. Retiring `gate/ingot4/regfile-16x4/*` and the
+   stack ids in favour of `gate/brick/...` would change `hw-claims.json`, the
+   report and `ingot4-ids.proposed.json`, and is a separate change the owner
+   approves.
 
 ---
 
 ## 9. Differences from ING01 (proposals, need owner acceptance)
 
-* ING01 4.1 leaves "splitting `datapath` out of `hnl-builder`" to the first brick
-  PR; this document decides it (section 3) and makes it a separate, hash-
-  identical slice (K2).
-* ING01 4.1's brick claim key gains an explicit `version`, canonical `params` and
-  a `contract` digest, and a defined citation mechanism (`bricks.lock`,
-  `brick-cite`).
-* ING01 4.2 places `sram-port` at rung "2M"; this document moves `sram-port`,
-  `ram-model` and `rom-cut` ahead of that, because Ingot-8's whole-chip proof
-  needs the memory contract and Ingot-4004's memory chips need the same bricks.
-* ING01 section 5 treats Ingot-8M as the first MCU; this document plans Ingot-4M
-  and Ingot-8M as consumers of the same shared bricks, per the owner's decision,
-  without ranking them.
-* ING01 4.2's `decode-pla` and `isa-table` are untouched here; this document only
-  records their kit-side obligations.
+* ING01 4.1 leaves splitting `datapath` out of `hnl-builder` to the first brick PR;
+  this document decides it (section 3): whole files, `datapath` deleted, a
+  hash-identical slice (K2). The combinational family is `hnl-bricks-comb` (not
+  `-arith`).
+* ING01 4.1's brick claim key gains `version`, canonical `params`, a defined claim
+  content (`brick-claim`, `claim-sha`) and a citation mechanism (`bricks.lock`,
+  `brick-cite`), with the rule that only instance-form bricks are citable.
+* ING01 4.2 places `sram-port` at "2M"; it moves earlier, as a *contract* with no
+  rung plus the `ram-flops` brick, because Ingot-8's whole-chip proof and
+  Ingot-4004's memory chips need it.
+* ING01 5 treats Ingot-8M as the first MCU; this document plans Ingot-4M, Ingot-8M
+  and Ingot-8 as consumers of the same shared bricks, per the owner's decision.
+* ING01 5.1's "256 B" on-die SRAM is reconciled with the engine's 1,024-state-bit
+  limit (4.1).
+* ING01 4.3's multiplier and "bounded(N)" wording: time-dependent bricks use the
+  GPU00 7.5 pattern and are never labelled `bounded(N)` for waveforms (2.10).
+* `mask-unit` is dropped from ING01's peripheral list for v1 (chip-local in GPU00).
 
-## 10. Non-goals
+## 10. Cross-spec name and ownership table
+
+**Ownership.** ING05 (this document) owns **the receipt format, the kit crates and
+every brick slice**. ING04 owns **the ISA, the oracle ledger, `cbus4` semantics and
+the chip**. GPU00 owns **G1 and the VGA numbers**. ING06 (future) owns **the Level 2
+adapter** from a chip's bus to `cbus4`. Names below are the reconciled ones; an
+old name in another document is a pointer to the row.
+
+| Name | Replaces / earlier names | Contract text owner | Brick, claim and slice owner | Notes |
+|---|---|---|---|---|
+| `rom-cut` (contract) | ROM port wording in PF46 option B | ING05 | ING05 | Contract, model, assumption id; no rung. Only the `sync1` register is a brick |
+| `rom-image` | `rom-table` | ING05 | ING05 | Image digest in key and module name; exhaustive over addresses |
+| `sram-port` + `ram-model` | | ING05 | ING05 | Contract and model; no rung; macro outside our gates |
+| `ram-flops` | | ING05 | ING05 | At most 1,024 state bits by default |
+| `port-latch` | | ING05 | ING05 | Also the timer's control register |
+| `shift-register` | `shift4003`, `mcs4-shift` | ING05 | ING05 | The 10-bit instance is `width=10`; no chip name |
+| `bcd-adjust` | `bcd-adjust4` | ING04 (DAA semantics) | ING05 | `w=4` is a parameter |
+| `onehot-encode` | `kbp4` | ING04 (KBP mapping, chip-local) | ING05 | Small encoder in `hnl-bricks-comb` |
+| `cbus4` | `mcs4-bus-adapter`, phase strobes | **ING04 section 5.2** (signals) | **ING05** (brick, monitor, claim, slice) | Single clock, combinational `rdata` |
+| `rom-port-chip` | `rom4001`, `mcs4-rom-port` | ING04 | ING05 | Behind `cbus4` |
+| `ram-reg-chip` | `ram4002`, `mcs4-ram-port` | ING04 | ING05 | `chip_select` `Any` or `Id(n)` |
+| `nibble-bus-adapter` | `mcs4-bus-adapter` | **ING06** | ING06 | Level 2: all phase logic |
+| `vga-timing` | | **GPU00 section 7.5** (contract text) | **ING05** (brick, claims, slice) | Generic; interface in 4.5 |
+| G1 glue and `ig1_mask` | `mask-unit` | GPU00 | GPU00 | Chip-local until a second consumer; strobes, `f`/hold, the 16-clock offset, the mask |
+| lane ALU, 4004 ALU, decoders, `acc_cy` | | chip specs | chip crates | Chip-local; keep chip-scoped claims |
+| `regfile`, `stack`, adders, mux, counters | existing names | ING05 | ING05 | `regfile`/`stack` cited by Ingot-4; adders and the rest are claimed but used inline by Ingot-4 |
+| `brick-models` | ING04 section 5.5's model crate | ING05 | ING05 | One file per brick; independent of the builders |
+
+## 11. Non-goals
 
 * No implementation: this document adds no code.
-* No parametric ("for all W") brick claim; claims are per instance (2.4, 5.3).
-* No pin-level or electrical modelling of the MCS-4 chips (question 3).
-* No SRAM macro contract beyond the port (`sram-port`); the macro itself is
-  outside our gates.
-* No change to `ING00` section 2.1, `PF46` section 4.3, `GPU00` or `ING04`.
+* No parametric ("for all W") brick claim; claims are per instance (2.6, 5.3).
+* No pin-level or electrical modelling of the MCS-4 chips.
+* No SRAM macro contract beyond the port; the macro is outside our gates.
+* No claim of composition from bricks until `SUB` has run and agreed.
+* No edit to ING00 section 2.1, PF46 section 4.3, ING04 or GPU00.
 * No claim of `proved`; the ceiling is `checked` (and `exhaustive`) with the
   `tcb.*` assumptions of VER18 section 9 still open.
