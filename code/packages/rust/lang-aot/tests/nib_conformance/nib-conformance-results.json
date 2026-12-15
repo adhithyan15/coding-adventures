@@ -1,14 +1,11 @@
 {
   "about": "Nib conformance ledger: every (program, column) cell, regenerated and compared by tests/nib_conformance.rs. Do not edit by hand; run `NIB_CONFORMANCE=gen cargo test -p lang-aot --test nib_conformance`.",
-  "oracle": "nib-semantics, NIB00 0.2.3",
+  "oracle": "nib-semantics, NIB00 0.3.0",
   "programs": {
     "audit-bcd-bitand": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -34,10 +31,7 @@
     "audit-bcd-literal-15": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -50,10 +44,7 @@
     "audit-bcd-sub": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -66,10 +57,7 @@
     "audit-bcd-wrap-add": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -82,10 +70,7 @@
     "audit-bool-and-ints": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -98,10 +83,7 @@
     "audit-bool-arg-int": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -131,7 +113,7 @@
         },
         "llvm": {
           "class": "compile-error",
-          "detail": "stage llvm-clang: <path> error: value doesn't match function result type 'i1'",
+          "detail": "stage llvm-clang: <path> error: '%_n1' defined with type 'i64' but expected 'i1'",
           "issues": [
             "#21478"
           ]
@@ -178,7 +160,7 @@
         },
         "llvm": {
           "class": "compile-error",
-          "detail": "stage llvm-clang: <path> error: value doesn't match function result type 'i1'",
+          "detail": "stage llvm-clang: <path> error: '%_n1' defined with type 'i64' but expected 'i1'",
           "issues": [
             "#21478"
           ]
@@ -280,10 +262,7 @@
     "audit-bool-cond-u8var": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -432,62 +411,29 @@
     "audit-bool-let-cmp": {
       "cells": {
         "beam": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> `b` expects Bool, got <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> `b` expects Bool, got <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> `b` expects Bool, got <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> `b` expects Bool, got <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> `b` expects Bool, got <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> `b` expects Bool, got <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> `b` expects Bool, got <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> `b` expects Bool, got <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -570,62 +516,29 @@
     "audit-bool-let-from-cmp-VERBATIM-style": {
       "cells": {
         "beam": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> `b` expects Bool, got <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> `b` expects Bool, got <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> `b` expects Bool, got <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> `b` expects Bool, got <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> `b` expects Bool, got <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> `b` expects Bool, got <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> `b` expects Bool, got <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> `b` expects Bool, got <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -639,62 +552,29 @@
     "audit-bool-let-var": {
       "cells": {
         "beam": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> `b` expects Bool, got <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> `b` expects Bool, got <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> `b` expects Bool, got <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> `b` expects Bool, got <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> `b` expects Bool, got <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> `b` expects Bool, got <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> `b` expects Bool, got <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> `b` expects Bool, got <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -777,10 +657,7 @@
     "audit-bool-not-int": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -1213,7 +1090,7 @@
         },
         "llvm": {
           "class": "compile-error",
-          "detail": "stage llvm-clang: <path> error: value doesn't match function result type 'i1'",
+          "detail": "stage llvm-clang: <path> error: '%_n0' defined with type 'i64' but expected 'i1'",
           "issues": [
             "#21478"
           ]
@@ -1329,7 +1206,7 @@
         },
         "llvm": {
           "class": "compile-error",
-          "detail": "stage llvm-clang: <path> error: value doesn't match function result type 'i1'",
+          "detail": "stage llvm-clang: <path> error: '%_n1' defined with type 'i64' but expected 'i1'",
           "issues": [
             "#21478"
           ]
@@ -1376,7 +1253,7 @@
         },
         "llvm": {
           "class": "compile-error",
-          "detail": "stage llvm-clang: <path> error: value doesn't match function result type 'i1'",
+          "detail": "stage llvm-clang: <path> error: '%_n1' defined with type 'i64' but expected 'i1'",
           "issues": [
             "#21478"
           ]
@@ -2474,11 +2351,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "r: want 44, got 300",
-          "issues": [
-            "#21512"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "pass"
@@ -2585,11 +2459,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "r: want 44, got 300",
-          "issues": [
-            "#21512"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "pass"
@@ -3686,10 +3557,7 @@
     "audit-lit-u8-256-cmp-gt": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -3702,10 +3570,7 @@
     "audit-lit-u8-300-cmp": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -4401,10 +4266,7 @@
     "audit-loop-u4-0-16-literal-out-of-range": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -4561,10 +4423,7 @@
     "audit-loop-u8-0-256-literal-out-of-range": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -5011,11 +4870,7 @@
     "audit-m-hex-huge": {
       "cells": {
         "frontend": {
-          "class": "refused-wrong-reason",
-          "detail": "refused as unsupported-primary",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -5028,11 +4883,7 @@
     "audit-m-huge-int": {
       "cells": {
         "frontend": {
-          "class": "refused-wrong-reason",
-          "detail": "refused as unsupported-primary",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -5058,11 +4909,7 @@
     "audit-m-int-i64max-plus": {
       "cells": {
         "frontend": {
-          "class": "refused-wrong-reason",
-          "detail": "refused as unsupported-primary",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -5312,9 +5159,10 @@
     "audit-mul-u4-wrap": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
+          "class": "refused-wrong-reason",
+          "detail": "refused as nib.E05-return-type",
           "issues": [
-            "#21486"
+            "#21481"
           ]
         }
       },
@@ -5524,15 +5372,28 @@
       },
       "family": "parens-precedence",
       "kind": "run",
-      "origin": "hostile audit probe prec_add_and"
+      "origin": "hostile audit probe prec_add_and (NIB00 0.3.0: original form is E28, see audit-prec-add-and-mixed; parenthesised as a + (b & c): `&` is level 7, tighter than `+` (level 5), the grouping the original row computed)"
     },
-    "audit-prec-low-nibble": {
+    "audit-prec-add-and-mixed": {
       "cells": {
         "frontend": {
           "class": "accepted-but-should-refuse",
           "issues": [
-            "#21481"
+            "#21520"
           ]
+        }
+      },
+      "expect": {
+        "refusal": "nib.E28-mixed-precedence"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "hostile audit probe prec_add_and (NIB00 0.3.0 N17 14b: unparenthesised original, mixes precedence levels)"
+    },
+    "audit-prec-low-nibble": {
+      "cells": {
+        "frontend": {
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -5596,7 +5457,23 @@
       },
       "family": "parens-precedence",
       "kind": "run",
-      "origin": "hostile audit probe prec_nibble_extract_noparen"
+      "origin": "hostile audit probe prec_nibble_extract_noparen (NIB00 0.3.0: original form is E28, see audit-prec-nibble-extract-noparen-mixed; parenthesised as (a & b) >> c: `&` (level 7) binds tighter than `>>` (level 6); `hi` renamed hi_nib because hi is an N17 built-in)"
+    },
+    "audit-prec-nibble-extract-noparen-mixed": {
+      "cells": {
+        "frontend": {
+          "class": "accepted-but-should-refuse",
+          "issues": [
+            "#21520"
+          ]
+        }
+      },
+      "expect": {
+        "refusal": "nib.E28-mixed-precedence"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "hostile audit probe prec_nibble_extract_noparen (NIB00 0.3.0 N17 14b: unparenthesised original, mixes precedence levels)"
     },
     "audit-prec-shr-add": {
       "cells": {
@@ -5636,15 +5513,28 @@
       },
       "family": "parens-precedence",
       "kind": "run",
-      "origin": "hostile audit probe prec_shr_add"
+      "origin": "hostile audit probe prec_shr_add (NIB00 0.3.0: original form is E28, see audit-prec-shr-add-mixed; parenthesised as (a >> b) + c: shifts (level 6) bind tighter than `+` (level 5))"
     },
-    "audit-ref-arg-type-bool-for-u8": {
+    "audit-prec-shr-add-mixed": {
       "cells": {
         "frontend": {
           "class": "accepted-but-should-refuse",
           "issues": [
-            "#21481"
+            "#21520"
           ]
+        }
+      },
+      "expect": {
+        "refusal": "nib.E28-mixed-precedence"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "hostile audit probe prec_shr_add (NIB00 0.3.0 N17 14b: unparenthesised original, mixes precedence levels)"
+    },
+    "audit-ref-arg-type-bool-for-u8": {
+      "cells": {
+        "frontend": {
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -5657,10 +5547,7 @@
     "audit-ref-arg-type-u8-for-u4": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -5673,10 +5560,7 @@
     "audit-ref-arity-few": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -5689,10 +5573,7 @@
     "audit-ref-arity-many": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -5959,10 +5840,7 @@
     "audit-ref-loop-var-type-mismatch": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -6020,10 +5898,7 @@
     "audit-ref-mix-u4-u8-bitand": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -6036,10 +5911,7 @@
     "audit-ref-mix-u4-u8-cmp": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -6097,10 +5969,7 @@
     "audit-ref-ret-bool-for-u8": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -6113,10 +5982,7 @@
     "audit-ref-ret-int-for-bool": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -6129,10 +5995,7 @@
     "audit-ref-ret-u8-for-u4": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -6145,10 +6008,7 @@
     "audit-ref-ret-value-in-void": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -6219,10 +6079,7 @@
     "audit-ref-u8-literal-256": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -6235,10 +6092,7 @@
     "audit-ref-unknown-fn": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -6251,10 +6105,7 @@
     "audit-ref-unknown-var": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -6940,7 +6791,7 @@
         },
         "llvm": {
           "class": "compile-error",
-          "detail": "stage llvm-clang: <path> error: value doesn't match function result type 'i1'",
+          "detail": "stage llvm-clang: <path> error: '%_n0' defined with type 'i64' but expected 'i1'",
           "issues": [
             "#21478"
           ]
@@ -7117,10 +6968,7 @@
     "audit-shape-not-u8-var-zero": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -7267,10 +7115,7 @@
     "audit-spec-ex2-low-nibble-VERBATIM": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -8487,11 +8332,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "r: want 255, got -1",
-          "issues": [
-            "#21512"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "pass"
@@ -9019,10 +8861,7 @@
     "catalogue-E01-01": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -9061,10 +8900,7 @@
     "catalogue-E01-04": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -9077,10 +8913,7 @@
     "catalogue-E01-05": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -9093,10 +8926,7 @@
     "catalogue-E01-06": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -9109,10 +8939,7 @@
     "catalogue-E01-07": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -9138,11 +8965,7 @@
     "catalogue-E01-09": {
       "cells": {
         "frontend": {
-          "class": "refused-wrong-reason",
-          "detail": "refused as unsupported-primary",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -9155,11 +8978,7 @@
     "catalogue-E01-10": {
       "cells": {
         "frontend": {
-          "class": "refused-wrong-reason",
-          "detail": "refused as unsupported-primary",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -9172,10 +8991,7 @@
     "catalogue-E01-12": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -9201,10 +9017,7 @@
     "catalogue-E01-14": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -9282,10 +9095,7 @@
     "catalogue-E02-06": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -9298,10 +9108,7 @@
     "catalogue-E02-07": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -9314,10 +9121,7 @@
     "catalogue-E02-08": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -9330,10 +9134,7 @@
     "catalogue-E02-09": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -9359,10 +9160,7 @@
     "catalogue-E03-01": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -9375,10 +9173,7 @@
     "catalogue-E03-02": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -9391,10 +9186,7 @@
     "catalogue-E03-03": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -9407,10 +9199,7 @@
     "catalogue-E03-04": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -9423,10 +9212,7 @@
     "catalogue-E03-05": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -9439,10 +9225,7 @@
     "catalogue-E03-06": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -9455,10 +9238,7 @@
     "catalogue-E03-07": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -9471,10 +9251,7 @@
     "catalogue-E03-08": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -9487,10 +9264,7 @@
     "catalogue-E03-09": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -9516,10 +9290,7 @@
     "catalogue-E03-11": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -9532,10 +9303,7 @@
     "catalogue-E03-12": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -9548,10 +9316,7 @@
     "catalogue-E03-13": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -9564,10 +9329,7 @@
     "catalogue-E03-14": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -9580,10 +9342,7 @@
     "catalogue-E03-15": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -9596,10 +9355,7 @@
     "catalogue-E03-16": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -9625,10 +9381,7 @@
     "catalogue-E03-18": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -9641,10 +9394,7 @@
     "catalogue-E03-19": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -9657,10 +9407,7 @@
     "catalogue-E03-20": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -9673,10 +9420,7 @@
     "catalogue-E04-01": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -9689,10 +9433,7 @@
     "catalogue-E04-02": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -9705,10 +9446,7 @@
     "catalogue-E04-03": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -9721,10 +9459,7 @@
     "catalogue-E05-01": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -9737,10 +9472,7 @@
     "catalogue-E05-02": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -9753,10 +9485,7 @@
     "catalogue-E05-03": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -9769,10 +9498,7 @@
     "catalogue-E05-04": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -9785,10 +9511,7 @@
     "catalogue-E05-05": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -9801,10 +9524,7 @@
     "catalogue-E05-06": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -9865,10 +9585,7 @@
     "catalogue-E08-01": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -9881,10 +9598,7 @@
     "catalogue-E08-02": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -9897,10 +9611,7 @@
     "catalogue-E08-03": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -9913,10 +9624,7 @@
     "catalogue-E09-01": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -9942,10 +9650,7 @@
     "catalogue-E09-03": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -9958,10 +9663,7 @@
     "catalogue-E09-04": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -9974,10 +9676,7 @@
     "catalogue-E09-05": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -9990,10 +9689,7 @@
     "catalogue-E09-06": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -10006,10 +9702,7 @@
     "catalogue-E10-01": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -10038,10 +9731,7 @@
     "catalogue-E10-03": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -10054,10 +9744,7 @@
     "catalogue-E10-04": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -10070,10 +9757,7 @@
     "catalogue-E10-05": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -10198,10 +9882,7 @@
     "catalogue-E12-04": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -10214,10 +9895,7 @@
     "catalogue-E12-05": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -10230,10 +9908,7 @@
     "catalogue-E12-06": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -10438,10 +10113,7 @@
     "catalogue-E19-01": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -10534,10 +10206,7 @@
     "catalogue-E22-01": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -10550,10 +10219,7 @@
     "catalogue-E22-02": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -10566,10 +10232,7 @@
     "catalogue-E23-01": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -10582,10 +10245,7 @@
     "catalogue-E23-02": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -10598,10 +10258,7 @@
     "catalogue-E23-03": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -10614,10 +10271,7 @@
     "catalogue-E23-04": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -10630,10 +10284,7 @@
     "catalogue-E23-05": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -10646,10 +10297,7 @@
     "catalogue-E23-06": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -10662,10 +10310,7 @@
     "catalogue-E23-07": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -11123,10 +10768,7 @@
     "catalogue-E26-20": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21508"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -11139,10 +10781,7 @@
     "catalogue-E26-21": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21508"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -11168,10 +10807,7 @@
     "catalogue-E26-23": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21508"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -11197,10 +10833,7 @@
     "catalogue-E26-25": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21508"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -15194,32 +14827,20 @@
     "issue21472-nibble-extract-paren": {
       "cells": {
         "beam": {
-          "class": "wrong-result",
-          "detail": "r: want 10, got 42",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "wrong-result",
-          "detail": "r: want 10, got 42",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "r: want 10, got 42",
+          "class": "interpreted",
+          "detail": "0/2 reached functions ran compiled (0 cached)",
           "issues": [
-            "#21472"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "wrong-result",
-          "detail": "r: want 10, got 42",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "llvm": {
           "class": "compile-error",
@@ -15229,25 +14850,13 @@
           ]
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "r: want 10, got 42",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "wrong-result",
-          "detail": "r: want 10, got 42",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "wrong-result",
-          "detail": "r: want 10, got 42",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -15261,60 +14870,29 @@
     "issue21472-not-paren-and": {
       "cells": {
         "beam": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -15328,60 +14906,29 @@
     "issue21472-not-paren-eq": {
       "cells": {
         "beam": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -15395,60 +14942,29 @@
     "issue21472-not-paren-eq-zero": {
       "cells": {
         "beam": {
-          "class": "wrong-result",
-          "detail": "r: want 0, got 1",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "wrong-result",
-          "detail": "r: want 0, got 1",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "r: want 0, got 1",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
-          "class": "wrong-result",
-          "detail": "r: want 0, got 1",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "wrong-result",
-          "detail": "r: want 0, got 1",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "r: want 0, got 1",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "wrong-result",
-          "detail": "r: want 0, got 1",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "wrong-result",
-          "detail": "r: want 0, got 1",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -15462,60 +14978,29 @@
     "issue21472-not-paren-ne": {
       "cells": {
         "beam": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -15529,60 +15014,32 @@
     "issue21472-paren-and": {
       "cells": {
         "beam": {
-          "class": "wrong-result",
-          "detail": "r: want 3, got 1",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "wrong-result",
-          "detail": "r: want 3, got 1",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "r: want 3, got 1",
+          "class": "interpreted",
+          "detail": "0/1 reached functions ran compiled (0 cached)",
           "issues": [
-            "#21472"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "wrong-result",
-          "detail": "r: want 3, got 1",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "wrong-result",
-          "detail": "r: want 3, got 1",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "r: want 3, got 1",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "wrong-result",
-          "detail": "r: want 3, got 1",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "wrong-result",
-          "detail": "r: want 3, got 1",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -15596,60 +15053,29 @@
     "issue21472-paren-eq-lhs": {
       "cells": {
         "beam": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -15663,60 +15089,29 @@
     "issue21472-paren-eq-rhs": {
       "cells": {
         "beam": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -15730,60 +15125,32 @@
     "issue21472-paren-in-add": {
       "cells": {
         "beam": {
-          "class": "wrong-result",
-          "detail": "r: want 8, got 9",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "wrong-result",
-          "detail": "r: want 8, got 9",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "r: want 8, got 9",
+          "class": "interpreted",
+          "detail": "0/1 reached functions ran compiled (0 cached)",
           "issues": [
-            "#21472"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "wrong-result",
-          "detail": "r: want 8, got 9",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "wrong-result",
-          "detail": "r: want 8, got 9",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "r: want 8, got 9",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "wrong-result",
-          "detail": "r: want 8, got 9",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "wrong-result",
-          "detail": "r: want 8, got 9",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -15797,60 +15164,29 @@
     "issue21472-paren-return-sum": {
       "cells": {
         "beam": {
-          "class": "wrong-result",
-          "detail": "r: want 3, got 1",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "wrong-result",
-          "detail": "r: want 3, got 1",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "r: want 3, got 1",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
-          "class": "wrong-result",
-          "detail": "r: want 3, got 1",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "wrong-result",
-          "detail": "r: want 3, got 1",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "r: want 3, got 1",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "wrong-result",
-          "detail": "r: want 3, got 1",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "wrong-result",
-          "detail": "r: want 3, got 1",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -15864,60 +15200,32 @@
     "issue21472-tilde-paren-u4": {
       "cells": {
         "beam": {
-          "class": "wrong-result",
-          "detail": "r: want 14, got 10",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "wrong-result",
-          "detail": "r: want 14, got 10",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "r: want 14, got 10",
+          "class": "interpreted",
+          "detail": "0/1 reached functions ran compiled (0 cached)",
           "issues": [
-            "#21472"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "wrong-result",
-          "detail": "r: want 14, got 10",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "wrong-result",
-          "detail": "r: want 14, got 10",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "r: want 14, got 10",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "wrong-result",
-          "detail": "r: want 14, got 10",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "wrong-result",
-          "detail": "r: want 14, got 10",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -15931,60 +15239,32 @@
     "issue21472-tilde-paren-u8": {
       "cells": {
         "beam": {
-          "class": "wrong-result",
-          "detail": "r: want 254, got 250",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "wrong-result",
-          "detail": "r: want 254, got 250",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "r: want 254, got 250",
+          "class": "interpreted",
+          "detail": "0/1 reached functions ran compiled (0 cached)",
           "issues": [
-            "#21472"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "wrong-result",
-          "detail": "r: want 254, got 250",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "wrong-result",
-          "detail": "r: want 254, got 250",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "r: want 254, got 250",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "wrong-result",
-          "detail": "r: want 254, got 250",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "wrong-result",
-          "detail": "r: want 254, got 250",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -16707,7 +15987,7 @@
         },
         "llvm": {
           "class": "compile-error",
-          "detail": "stage llvm-clang: <path> error: value doesn't match function result type 'i1'",
+          "detail": "stage llvm-clang: <path> error: '%_n0' defined with type 'i64' but expected 'i1'",
           "issues": [
             "#21478"
           ]
@@ -16754,7 +16034,7 @@
         },
         "llvm": {
           "class": "compile-error",
-          "detail": "stage llvm-clang: <path> error: value doesn't match function result type 'i1'",
+          "detail": "stage llvm-clang: <path> error: '%_n0' defined with type 'i64' but expected 'i1'",
           "issues": [
             "#21478"
           ]
@@ -16784,64 +16064,45 @@
     "issue21478-bool-static-set": {
       "cells": {
         "beam": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> to `f` expects Bool, got <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "clr": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> to `f` expects Bool, got <path> }",
+          "detail": "stage clr-load: System.InvalidProgramException",
           "issues": [
-            "#21476",
-            "#21479"
+            "#21476"
           ]
         },
         "jit": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> to `f` expects Bool, got <path> }",
+          "class": "interpreted",
+          "detail": "0/2 reached functions ran compiled (0 cached)",
           "issues": [
-            "#21479"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> to `f` expects Bool, got <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "llvm": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> to `f` expects Bool, got <path> }",
+          "detail": "stage llvm-clang: <path> error: '%_n2' defined with type 'i64' but expected 'i1'",
           "issues": [
             "#21476",
-            "#21478",
-            "#21479"
+            "#21478"
           ]
         },
         "native": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> to `f` expects Bool, got <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> to `f` expects Bool, got <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "wasm": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> to `f` expects Bool, got <path> }",
+          "detail": "stage wasm-validate: ValidationError: TypeMismatch: expected I64, found I32",
           "issues": [
             "#21476",
-            "#21478",
-            "#21479"
+            "#21478"
           ]
         }
       },
@@ -16858,62 +16119,29 @@
     "issue21479-bool-let-from-cmp": {
       "cells": {
         "beam": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> `b` expects Bool, got <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> `b` expects Bool, got <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> `b` expects Bool, got <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> `b` expects Bool, got <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> `b` expects Bool, got <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> `b` expects Bool, got <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> `b` expects Bool, got <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> `b` expects Bool, got <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -17308,60 +16536,29 @@
     "spec-accepted-programs-table-04": {
       "cells": {
         "beam": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21503"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21503"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21503"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21503"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21503"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21503"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21503"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21503"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -17414,60 +16611,32 @@
     "spec-accepted-programs-table-06": {
       "cells": {
         "beam": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21504"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21504"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
+          "class": "interpreted",
+          "detail": "0/1 reached functions ran compiled (0 cached)",
           "issues": [
-            "#21504"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21504"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21504"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21504"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21504"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21504"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -17524,60 +16693,29 @@
     "spec-accepted-programs-table-08": {
       "cells": {
         "beam": {
-          "class": "wrong-result",
-          "detail": "r: want 99, got 3",
-          "issues": [
-            "#21474"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "wrong-result",
-          "detail": "r: want 99, got 3",
-          "issues": [
-            "#21474"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "r: want 99, got 3",
-          "issues": [
-            "#21474"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
-          "class": "wrong-result",
-          "detail": "r: want 99, got 3",
-          "issues": [
-            "#21474"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "wrong-result",
-          "detail": "r: want 99, got 3",
-          "issues": [
-            "#21474"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "r: want 99, got 3",
-          "issues": [
-            "#21474"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "wrong-result",
-          "detail": "r: want 99, got 3",
-          "issues": [
-            "#21474"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "wrong-result",
-          "detail": "r: want 99, got 3",
-          "issues": [
-            "#21474"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -17591,60 +16729,29 @@
     "spec-accepted-programs-table-09": {
       "cells": {
         "beam": {
-          "class": "wrong-result",
-          "detail": "r: want 12, got 4",
-          "issues": [
-            "#21474"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "wrong-result",
-          "detail": "r: want 12, got 4",
-          "issues": [
-            "#21474"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "r: want 12, got 4",
-          "issues": [
-            "#21474"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
-          "class": "wrong-result",
-          "detail": "r: want 12, got 4",
-          "issues": [
-            "#21474"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "wrong-result",
-          "detail": "r: want 12, got 4",
-          "issues": [
-            "#21474"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "r: want 12, got 4",
-          "issues": [
-            "#21474"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "wrong-result",
-          "detail": "r: want 12, got 4",
-          "issues": [
-            "#21474"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "wrong-result",
-          "detail": "r: want 12, got 4",
-          "issues": [
-            "#21474"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -18037,7 +17144,7 @@
         },
         "llvm": {
           "class": "compile-error",
-          "detail": "stage llvm-clang: <path> error: value doesn't match function result type 'i1'",
+          "detail": "stage llvm-clang: <path> error: '%_n1' defined with type 'i64' but expected 'i1'",
           "issues": [
             "#21478"
           ]
@@ -18322,7 +17429,7 @@
         },
         "llvm": {
           "class": "compile-error",
-          "detail": "stage llvm-clang: <path> error: value doesn't match function result type 'i1'",
+          "detail": "stage llvm-clang: <path> error: '%_n1' defined with type 'i64' but expected 'i1'",
           "issues": [
             "#21478"
           ]
@@ -18545,11 +17652,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "r: want 221, got 1501",
-          "issues": [
-            "#21512"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "pass"
@@ -19343,11 +18447,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "r: want 44, got 300",
-          "issues": [
-            "#21512"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "pass"
@@ -20070,11 +19171,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "r: want 255, got -1",
-          "issues": [
-            "#21512"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "pass"
@@ -20253,11 +19351,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "r: want 254, got -2",
-          "issues": [
-            "#21512"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "pass"
@@ -20754,11 +19849,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "r: want 0, got 256",
-          "issues": [
-            "#21512"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "pass"
@@ -20797,11 +19889,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/1 reached functions ran compiled (0 cached)",
-          "issues": [
-            "#21482"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "pass"
@@ -20840,11 +19929,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/1 reached functions ran compiled (0 cached)",
-          "issues": [
-            "#21482"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "pass"
@@ -20883,11 +19969,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/1 reached functions ran compiled (0 cached)",
-          "issues": [
-            "#21482"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "pass"
@@ -20960,35 +20043,35 @@
       "cells": {
         "beam": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> `b` expects Bool, got <path> }",
+          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
           "issues": [
             "#21479"
           ]
         },
         "clr": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> `b` expects Bool, got <path> }",
+          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
           "issues": [
             "#21479"
           ]
         },
         "jit": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> `b` expects Bool, got <path> }",
+          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
           "issues": [
             "#21479"
           ]
         },
         "jvm": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> `b` expects Bool, got <path> }",
+          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
           "issues": [
             "#21479"
           ]
         },
         "llvm": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> `b` expects Bool, got <path> }",
+          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
           "issues": [
             "#21478",
             "#21479"
@@ -20996,21 +20079,21 @@
         },
         "native": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> `b` expects Bool, got <path> }",
+          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
           "issues": [
             "#21479"
           ]
         },
         "vm": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> `b` expects Bool, got <path> }",
+          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
           "issues": [
             "#21479"
           ]
         },
         "wasm": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> `b` expects Bool, got <path> }",
+          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
           "issues": [
             "#21478",
             "#21479"
@@ -21450,60 +20533,32 @@
     "spec-n6-evaluation-order-01": {
       "cells": {
         "beam": {
-          "class": "wrong-result",
-          "detail": "r: want 246, got -10",
-          "issues": [
-            "#21502"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "wrong-result",
-          "detail": "r: want 246, got -10",
-          "issues": [
-            "#21502"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "r: want 246, got -10",
+          "class": "interpreted",
+          "detail": "0/3 reached functions ran compiled (0 cached)",
           "issues": [
-            "#21502"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "wrong-result",
-          "detail": "r: want 246, got -10",
-          "issues": [
-            "#21502"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "wrong-result",
-          "detail": "r differs from the oracle (in-source full-width check)",
-          "issues": [
-            "#21502"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "r differs from the oracle (in-source full-width check)",
-          "issues": [
-            "#21502"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "wrong-result",
-          "detail": "r: want 246, got -10",
-          "issues": [
-            "#21502"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "wrong-result",
-          "detail": "r: want 246, got -10",
-          "issues": [
-            "#21502"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -21601,60 +20656,32 @@
     "spec-n6-parentheses-have-the-value-of-the-inside-01": {
       "cells": {
         "beam": {
-          "class": "wrong-result",
-          "detail": "r: want 3, got 1",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "wrong-result",
-          "detail": "r: want 3, got 1",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "r: want 3, got 1",
+          "class": "interpreted",
+          "detail": "0/1 reached functions ran compiled (0 cached)",
           "issues": [
-            "#21472"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "wrong-result",
-          "detail": "r: want 3, got 1",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "wrong-result",
-          "detail": "r: want 3, got 1",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "r: want 3, got 1",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "wrong-result",
-          "detail": "r: want 3, got 1",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "wrong-result",
-          "detail": "r: want 3, got 1",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -21668,60 +20695,32 @@
     "spec-n6-parentheses-have-the-value-of-the-inside-02": {
       "cells": {
         "beam": {
-          "class": "wrong-result",
-          "detail": "r: want 3, got 7",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "wrong-result",
-          "detail": "r: want 3, got 7",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "r: want 3, got 7",
+          "class": "interpreted",
+          "detail": "0/1 reached functions ran compiled (0 cached)",
           "issues": [
-            "#21472"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "wrong-result",
-          "detail": "r: want 3, got 7",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "wrong-result",
-          "detail": "r: want 3, got 7",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "r: want 3, got 7",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "wrong-result",
-          "detail": "r: want 3, got 7",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "wrong-result",
-          "detail": "r: want 3, got 7",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -21735,60 +20734,32 @@
     "spec-n6-parentheses-have-the-value-of-the-inside-03": {
       "cells": {
         "beam": {
-          "class": "wrong-result",
-          "detail": "r: want 252, got 248",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "wrong-result",
-          "detail": "r: want 252, got 248",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "r: want 252, got 248",
+          "class": "interpreted",
+          "detail": "0/1 reached functions ran compiled (0 cached)",
           "issues": [
-            "#21472"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "wrong-result",
-          "detail": "r: want 252, got 248",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "wrong-result",
-          "detail": "r: want 252, got 248",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "r: want 252, got 248",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "wrong-result",
-          "detail": "r: want 252, got 248",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "wrong-result",
-          "detail": "r: want 252, got 248",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -21838,60 +20809,29 @@
     "spec-n6-parentheses-have-the-value-of-the-inside-05": {
       "cells": {
         "beam": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21472"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -21972,7 +20912,23 @@
       },
       "family": "parens-precedence",
       "kind": "run",
-      "origin": "NIB00 worked program (n6_precedence)"
+      "origin": "NIB00 worked program (n6_precedence) (NIB00 0.3.0: original form is E28, see spec-n6-precedence-01-mixed; parenthesised as a + (b & c): `&` (level 7) binds tighter than `+` (level 5))"
+    },
+    "spec-n6-precedence-01-mixed": {
+      "cells": {
+        "frontend": {
+          "class": "accepted-but-should-refuse",
+          "issues": [
+            "#21520"
+          ]
+        }
+      },
+      "expect": {
+        "refusal": "nib.E28-mixed-precedence"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "NIB00 worked program (n6_precedence) (NIB00 0.3.0 N17 14b: unparenthesised original, mixes precedence levels)"
     },
     "spec-n6-precedence-02": {
       "cells": {
@@ -22008,7 +20964,23 @@
       },
       "family": "parens-precedence",
       "kind": "run",
-      "origin": "NIB00 worked program (n6_precedence)"
+      "origin": "NIB00 worked program (n6_precedence) (NIB00 0.3.0: original form is E28, see spec-n6-precedence-02-mixed; parenthesised as (a & b) + c: `&` (level 7) binds tighter than `+` (level 5))"
+    },
+    "spec-n6-precedence-02-mixed": {
+      "cells": {
+        "frontend": {
+          "class": "accepted-but-should-refuse",
+          "issues": [
+            "#21520"
+          ]
+        }
+      },
+      "expect": {
+        "refusal": "nib.E28-mixed-precedence"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "NIB00 worked program (n6_precedence) (NIB00 0.3.0 N17 14b: unparenthesised original, mixes precedence levels)"
     },
     "spec-n6-precedence-03": {
       "cells": {
@@ -22048,7 +21020,23 @@
       },
       "family": "parens-precedence",
       "kind": "run",
-      "origin": "NIB00 worked program (n6_precedence)"
+      "origin": "NIB00 worked program (n6_precedence) (NIB00 0.3.0: original form is E28, see spec-n6-precedence-03-mixed; parenthesised as a + (b << c): shifts (level 6) bind tighter than `+` (level 5))"
+    },
+    "spec-n6-precedence-03-mixed": {
+      "cells": {
+        "frontend": {
+          "class": "accepted-but-should-refuse",
+          "issues": [
+            "#21520"
+          ]
+        }
+      },
+      "expect": {
+        "refusal": "nib.E28-mixed-precedence"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "NIB00 worked program (n6_precedence) (NIB00 0.3.0 N17 14b: unparenthesised original, mixes precedence levels)"
     },
     "spec-n6-precedence-04": {
       "cells": {
@@ -22202,56 +21190,56 @@
       "cells": {
         "beam": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> expression type mismatch: U8 vs <path> }",
+          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
           "issues": [
             "#21479"
           ]
         },
         "clr": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> expression type mismatch: U8 vs <path> }",
+          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
           "issues": [
             "#21479"
           ]
         },
         "jit": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> expression type mismatch: U8 vs <path> }",
+          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
           "issues": [
             "#21479"
           ]
         },
         "jvm": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> expression type mismatch: U8 vs <path> }",
+          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
           "issues": [
             "#21479"
           ]
         },
         "llvm": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> expression type mismatch: U8 vs <path> }",
+          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
           "issues": [
             "#21479"
           ]
         },
         "native": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> expression type mismatch: U8 vs <path> }",
+          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
           "issues": [
             "#21479"
           ]
         },
         "vm": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> expression type mismatch: U8 vs <path> }",
+          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
           "issues": [
             "#21479"
           ]
         },
         "wasm": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> expression type mismatch: U8 vs <path> }",
+          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
           "issues": [
             "#21479"
           ]
