@@ -747,6 +747,7 @@ members = [
     "swf-conformance-corpus",
     "sprite-oam",
     "tilemap2d",
+    "camera2d-viewport",
     "rpg-grid-world",
     "paint-vm-ascii",
     "paint-vm-cairo",

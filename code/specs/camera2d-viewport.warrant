@@ -1,0 +1,153 @@
+-- ITEM-29a (Phase 3 Brick 4) -- Deterministic Q24.8 2D Camera, Viewport Culling,
+-- Screen Shake & Multi-Layer Parallax (`camera2d-viewport`).
+--
+-- Warrant document for camera2d-viewport (VER04j and VER04m: state=explicit).
+-- Formal verification contract for viewport bounds, world-bounds ordering,
+-- integer smoothing fractions, non-negative deadzone/lookahead subpixels,
+-- non-zero tile sizes, and non-zero parallax denominators
+-- (CWE-20 / CWE-190 / CWE-369 / CWE-400).
+
+warrant camera2d_viewport v1
+  error CameraError = InvalidViewport | InvalidWorldBounds | InvalidSmoothing | InvalidDeadzone | InvalidLookahead | InvalidTileSize | InvalidParallaxDenominator | InvalidAabb | ArithmeticOverflow
+
+  model Unit = Bool
+
+  -- Viewport width/height bounded to [1, 4096] px (CWE-20 / CWE-400).
+  model valid_viewport_dim(dim: Nat) -> Bool = dim >= 1 and dim <= 4096
+  -- World bounds axis must be strictly ordered: min_val < max_val (CWE-20).
+  model valid_world_bounds_axis(min_val: Int, max_val: Int) -> Bool = min_val < max_val
+  -- Integer smoothing fraction: 0 < den <= 1024 and 1 <= num <= den (CWE-369 / CWE-400).
+  model valid_smooth_fraction(num: Nat, den: Nat) -> Bool = den >= 1 and den <= 1024 and num >= 1 and num <= den
+  -- Non-negative Q24.8 subpixel dimension/offset (CWE-20).
+  model valid_nonneg_subpx(val: Int) -> Bool = val >= 0
+  -- Tile size in pixels must be non-zero in [1, 65535] (CWE-369).
+  model valid_tile_size(size: Nat) -> Bool = size >= 1 and size <= 65535
+  -- Parallax denominator must be non-zero in [1, 65535] (CWE-369).
+  model valid_parallax_den(den: Nat) -> Bool = den >= 1 and den <= 65535
+
+  op validate_viewport_dim(dim: Nat) -> Result<Unit, CameraError>
+  op validate_world_bounds_axis(min_val: Int, max_val: Int) -> Result<Unit, CameraError>
+  op validate_smooth_fraction(num: Nat, den: Nat) -> Result<Unit, CameraError>
+  op validate_nonneg_subpx(val: Int) -> Result<Unit, CameraError>
+  op validate_tile_size(size: Nat) -> Result<Unit, CameraError>
+  op validate_parallax_den(den: Nat) -> Result<Unit, CameraError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels validate_viewport_dim:
+    dim public
+  labels validate_world_bounds_axis:
+    min_val public
+    max_val public
+  labels validate_smooth_fraction:
+    num public
+    den public
+  labels validate_nonneg_subpx:
+    val public
+  labels validate_tile_size:
+    size public
+  labels validate_parallax_den:
+    den public
+
+  input validate_viewport_dim.dim:
+    hostile
+    ensures no_panic, terminates
+  input validate_world_bounds_axis.min_val:
+    hostile
+    ensures no_panic, terminates
+  input validate_world_bounds_axis.max_val:
+    hostile
+    ensures no_panic, terminates
+  input validate_smooth_fraction.num:
+    hostile
+    ensures no_panic, terminates
+  input validate_smooth_fraction.den:
+    hostile
+    ensures no_panic, terminates
+  input validate_nonneg_subpx.val:
+    hostile
+    ensures no_panic, terminates
+  input validate_tile_size.size:
+    hostile
+    ensures no_panic, terminates
+  input validate_parallax_den.den:
+    hostile
+    ensures no_panic, terminates
+
+  bound validate_viewport_dim:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_world_bounds_axis:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_smooth_fraction:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_nonneg_subpx:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_tile_size:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_parallax_den:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+
+  example viewport_min:
+    validate_viewport_dim(1) == Ok(true)
+  example viewport_max:
+    validate_viewport_dim(4096) == Ok(true)
+  example viewport_zero:
+    validate_viewport_dim(0) == Err(CameraError.InvalidViewport)
+  example viewport_over:
+    validate_viewport_dim(4097) == Err(CameraError.InvalidViewport)
+  example bounds_ordered:
+    validate_world_bounds_axis(-1024, 1024) == Ok(true)
+  example bounds_equal_rejected:
+    validate_world_bounds_axis(512, 512) == Err(CameraError.InvalidWorldBounds)
+  example bounds_inverted_rejected:
+    validate_world_bounds_axis(100, -100) == Err(CameraError.InvalidWorldBounds)
+  example smooth_quarter:
+    validate_smooth_fraction(1, 4) == Ok(true)
+  example smooth_snap:
+    validate_smooth_fraction(1024, 1024) == Ok(true)
+  example smooth_den_zero:
+    validate_smooth_fraction(1, 0) == Err(CameraError.InvalidSmoothing)
+  example smooth_num_gt_den:
+    validate_smooth_fraction(5, 4) == Err(CameraError.InvalidSmoothing)
+  example smooth_den_over:
+    validate_smooth_fraction(1, 1025) == Err(CameraError.InvalidSmoothing)
+  example nonneg_zero:
+    validate_nonneg_subpx(0) == Ok(true)
+  example nonneg_negative:
+    validate_nonneg_subpx(-1) == Err(CameraError.InvalidDeadzone)
+  example tile_valid:
+    validate_tile_size(16) == Ok(true)
+  example tile_zero:
+    validate_tile_size(0) == Err(CameraError.InvalidTileSize)
+  example parallax_valid:
+    validate_parallax_den(256) == Ok(true)
+  example parallax_zero:
+    validate_parallax_den(0) == Err(CameraError.InvalidParallaxDenominator)
+
+  claim validate_viewport_dim_agrees:
+    forall d: Nat. validate_viewport_dim(d) == (if valid_viewport_dim(d) then Ok(true) else Err(CameraError.InvalidViewport))
+  claim validate_world_bounds_axis_agrees:
+    forall min_v: Int, max_v: Int. validate_world_bounds_axis(min_v, max_v) == (if valid_world_bounds_axis(min_v, max_v) then Ok(true) else Err(CameraError.InvalidWorldBounds))
+  claim validate_smooth_fraction_agrees:
+    forall num: Nat, den: Nat. validate_smooth_fraction(num, den) == (if valid_smooth_fraction(num, den) then Ok(true) else Err(CameraError.InvalidSmoothing))
+  claim validate_nonneg_subpx_agrees:
+    forall v: Int. validate_nonneg_subpx(v) == (if valid_nonneg_subpx(v) then Ok(true) else Err(CameraError.InvalidDeadzone))
+  claim validate_tile_size_agrees:
+    forall s: Nat. validate_tile_size(s) == (if valid_tile_size(s) then Ok(true) else Err(CameraError.InvalidTileSize))
+  claim validate_parallax_den_agrees:
+    forall d: Nat. validate_parallax_den(d) == (if valid_parallax_den(d) then Ok(true) else Err(CameraError.InvalidParallaxDenominator))
