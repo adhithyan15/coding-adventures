@@ -979,7 +979,7 @@ class InstalledRuntimeProbeRegressionTests(unittest.TestCase):
 class CapturedProducerOutputTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.live_capture = sys.platform == "linux"
+        cls.live_capture = cli_tests.HAS_POSIX_PINNED_FILESYSTEM
         if cls.live_capture:
             cls.plan, callback, cls.captures = actual_controller()
             cls.admission = json.loads(run_local_producer_output_check(compact_bytes(cls.plan), capture=callback))
@@ -1038,7 +1038,7 @@ class CapturedProducerOutputTests(unittest.TestCase):
 
     def test_actual_entry_keeps_local_flags_and_only_one_capture(self):
         if not self.live_capture:
-            self.skipTest("fresh installed-output capture requires the pinned Linux runtime")
+            self.skipTest("fresh source output capture requires the POSIX pinned-directory adapter")
         self.assertEqual(len(self.captures), 1)
         self.assertEqual(self.admission["status"], "LOCAL_DEVELOPMENT")
         for name in ("producer_qualified", "descriptor_admitted", "publishable"):
