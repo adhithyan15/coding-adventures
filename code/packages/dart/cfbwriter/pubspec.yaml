@@ -1,0 +1,17 @@
+name: coding_adventures_cfbwriter
+version: 0.1.0
+description: 'Compound File Binary Format (OLE2/CFB) writer.'
+repository: https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/dart/cfbwriter
+publish_to: none
+
+environment:
+  sdk: ^3.0.0
+
+dev_dependencies:
+  coding_adventures_test_bootstrap:
+    path: ../test-bootstrap
+  coverage: ^1.6.0
+  coding_adventures_pbt:
+    path: ../pbt
+  coding_adventures_fuzz:
+    path: ../fuzz

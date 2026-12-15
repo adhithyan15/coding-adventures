@@ -1,0 +1,7 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "dart/cfbwriter",
+  "capabilities": [],
+  "justification": "Pure computation: serialises caller-supplied name/data pairs into CFB bytes. No filesystem, network, process, or environment access."
+}
