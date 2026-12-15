@@ -369,6 +369,11 @@ VER29-conformant spelling is therefore **`contract.ingot4-isa.step`**, with
 remains the informal name in issues and prose. A software proof (#21021) cites
 the contract id; it never cites the netlist directly.
 
+The id stays **open**, with the reason "impl is not the bound netlist", until
+#20812 binds the netlist to the claim by digest: a `checked` `refines` row over
+two Warrant machines is not a statement about any netlist
+([VER04y](VER04y-warrant-machine-refines.md) 12.1).
+
 ---
 
 ## 7. Milestones
