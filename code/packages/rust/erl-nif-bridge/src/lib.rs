@@ -804,8 +804,12 @@ pub unsafe fn unwrap_resource<T>(
     term: ERL_NIF_TERM,
     rtype: *mut ErlNifResourceType,
 ) -> Option<*mut T> {
-    let mut ptr: *mut c_void = ptr::null_mut();
-    if enif_get_resource(env, term, rtype, &mut ptr) != 0 {
+    let mut ptr = std::mem::MaybeUninit::<*mut c_void>::uninit();
+    if enif_get_resource(env, term, rtype, ptr.as_mut_ptr()) != 0 {
+        let ptr = ptr.assume_init();
+        if ptr.is_null() {
+            return None;
+        }
         Some(ptr as *mut T)
     } else {
         None

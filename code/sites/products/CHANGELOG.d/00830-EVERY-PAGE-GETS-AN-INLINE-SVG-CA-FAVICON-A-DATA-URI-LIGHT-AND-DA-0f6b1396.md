@@ -1,0 +1,1 @@
+- Every page gets an inline SVG "CA" favicon (a `data:` URI), light and dark `theme-color` meta tags, and opts into cross-document view transitions (`@view-transition`, only when reduced motion is not requested).

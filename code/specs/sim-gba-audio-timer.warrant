@@ -1,0 +1,152 @@
+-- GAME29b -- GBA DirectSound FIFO A/B, Legacy DMG Audio & Cascading Timers 0-3 (`sim-gba-audio-timer`).
+--
+-- Warrant document for sim-gba-audio-timer (VER04j and VER04m: state=explicit).
+-- Formal verification contract for bounded cycle stepping, validated stereo PCM
+-- output sample rates (8_000..=192_000 Hz), strict 16/32-bit CWE-843 MMIO/FIFO
+-- alignment, hardware timer prescalers (1/64/256/1024), SOUNDBIAS clamping
+-- (0..=0x3FF), and DirectSound FIFO DMA refill depth thresholds (<= 16 of 32 bytes)
+-- (CWE-20 / CWE-125 / CWE-190 / CWE-400 / CWE-835 / CWE-843).
+
+warrant sim_gba_audio_timer v1
+  error GbaAudioError = UnalignedAccess | InvalidStepCycles | InvalidSampleRate | InvalidTimerChannel | InvalidPrescalerSelect | InvalidSoundBias | InvalidOutputBuffer | FifoOverflow | FifoUnderflow | BusFault
+
+  model Unit = Bool
+  variant TimerPrescaler = Div1 | Div64 | Div256 | Div1024
+
+  -- Step cycle budget bounded to [1, 1_000_000] (CWE-400 / CWE-835).
+  model valid_audio_step_cycles(cycles: Nat) -> Bool = cycles >= 1 and cycles <= 1000000
+  -- Output PCM sample rate bounded to [8_000, 192_000] Hz (CWE-20 / CWE-400).
+  model valid_audio_sample_rate(rate: Nat) -> Bool = rate >= 8000 and rate <= 192000
+  -- Strict CWE-843 alignment for 8/16/32-bit MMIO, timer, and FIFO accesses.
+  model valid_audio_mmio_alignment(addr: Nat, width: Nat) -> Bool = width == 1 or (width == 2 and unwrap_or(div(addr, 2), 0) * 2 == addr) or (width == 4 and unwrap_or(div(addr, 4), 0) * 4 == addr)
+  -- Timer channel [0, 3] and prescaler selector [0, 3] -> {1, 64, 256, 1024}.
+  model valid_timer_prescaler_args(channel: Nat, sel: Nat) -> Bool = channel <= 3 and sel <= 3
+  -- SOUNDBIAS level bounded to 10-bit PWM range [0, 0x3FF] (1023).
+  model valid_soundbias_level(bias: Nat) -> Bool = bias <= 1023
+  -- DirectSound FIFO depth bounded to 32 bytes; DMA1/2 refill triggers when depth <= 16.
+  model valid_fifo_depth(depth: Nat) -> Bool = depth <= 32
+
+  op validate_audio_step_cycles(cycles: Nat) -> Result<Unit, GbaAudioError>
+  op validate_audio_sample_rate(rate: Nat) -> Result<Unit, GbaAudioError>
+  op validate_audio_mmio_alignment(addr: Nat, width: Nat) -> Result<Unit, GbaAudioError>
+  op validate_timer_prescaler(channel: Nat, sel: Nat) -> Result<Nat, GbaAudioError>
+  op validate_soundbias_level(bias: Nat) -> Result<Unit, GbaAudioError>
+  op validate_fifo_refill_needed(depth: Nat) -> Result<Unit, GbaAudioError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels validate_audio_step_cycles:
+    cycles public
+  labels validate_audio_sample_rate:
+    rate public
+  labels validate_audio_mmio_alignment:
+    addr public
+    width public
+  labels validate_timer_prescaler:
+    channel public
+    sel public
+  labels validate_soundbias_level:
+    bias public
+  labels validate_fifo_refill_needed:
+    depth public
+
+  input validate_audio_step_cycles.cycles:
+    hostile
+    ensures no_panic, terminates
+  input validate_audio_sample_rate.rate:
+    hostile
+    ensures no_panic, terminates
+  input validate_audio_mmio_alignment.addr:
+    hostile
+    ensures no_panic, terminates
+  input validate_audio_mmio_alignment.width:
+    hostile
+    ensures no_panic, terminates
+  input validate_timer_prescaler.channel:
+    hostile
+    ensures no_panic, terminates
+  input validate_timer_prescaler.sel:
+    hostile
+    ensures no_panic, terminates
+  input validate_soundbias_level.bias:
+    hostile
+    ensures no_panic, terminates
+  input validate_fifo_refill_needed.depth:
+    hostile
+    ensures no_panic, terminates
+
+  bound validate_audio_step_cycles:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_audio_sample_rate:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_audio_mmio_alignment:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_timer_prescaler:
+    steps <= 48
+    heap <= 0
+    depth <= 4
+  bound validate_soundbias_level:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_fifo_refill_needed:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+
+  example step_frame_ok:
+    validate_audio_step_cycles(280896) == Ok(true)
+  example step_zero_err:
+    validate_audio_step_cycles(0) == Err(GbaAudioError.InvalidStepCycles)
+  example step_over_cap_err:
+    validate_audio_step_cycles(1000001) == Err(GbaAudioError.InvalidStepCycles)
+  example rate_32k_ok:
+    validate_audio_sample_rate(32768) == Ok(true)
+  example rate_low_err:
+    validate_audio_sample_rate(7999) == Err(GbaAudioError.InvalidSampleRate)
+  example rate_high_err:
+    validate_audio_sample_rate(192001) == Err(GbaAudioError.InvalidSampleRate)
+  example fifo_align_32_ok:
+    validate_audio_mmio_alignment(67109024, 4) == Ok(true)
+  example fifo_align_32_bad:
+    validate_audio_mmio_alignment(67109026, 4) == Err(GbaAudioError.UnalignedAccess)
+  example timer_align_16_bad:
+    validate_audio_mmio_alignment(67109121, 2) == Err(GbaAudioError.UnalignedAccess)
+  example prescaler_0_is_1:
+    validate_timer_prescaler(0, 0) == Ok(1)
+  example prescaler_3_is_1024:
+    validate_timer_prescaler(3, 3) == Ok(1024)
+  example prescaler_bad_chan:
+    validate_timer_prescaler(4, 0) == Err(GbaAudioError.InvalidTimerChannel)
+  example soundbias_mid_ok:
+    validate_soundbias_level(512) == Ok(true)
+  example soundbias_oob_err:
+    validate_soundbias_level(1024) == Err(GbaAudioError.InvalidSoundBias)
+  example fifo_refill_16:
+    validate_fifo_refill_needed(16) == Ok(true)
+  example fifo_refill_17:
+    validate_fifo_refill_needed(17) == Ok(false)
+  example fifo_refill_overflow:
+    validate_fifo_refill_needed(33) == Err(GbaAudioError.FifoOverflow)
+
+  claim validate_audio_step_cycles_agrees:
+    forall c: Nat. validate_audio_step_cycles(c) == (if valid_audio_step_cycles(c) then Ok(true) else Err(GbaAudioError.InvalidStepCycles))
+  claim validate_audio_sample_rate_agrees:
+    forall r: Nat. validate_audio_sample_rate(r) == (if valid_audio_sample_rate(r) then Ok(true) else Err(GbaAudioError.InvalidSampleRate))
+  claim validate_audio_mmio_alignment_agrees:
+    forall a: Nat, w: Nat. validate_audio_mmio_alignment(a, w) == (if valid_audio_mmio_alignment(a, w) then Ok(true) else Err(GbaAudioError.UnalignedAccess))
+  claim validate_timer_prescaler_agrees:
+    forall ch: Nat, s: Nat. (ch > 3 and validate_timer_prescaler(ch, s) == Err(GbaAudioError.InvalidTimerChannel)) or (ch <= 3 and s > 3 and validate_timer_prescaler(ch, s) == Err(GbaAudioError.InvalidPrescalerSelect)) or (ch <= 3 and s == 0 and validate_timer_prescaler(ch, s) == Ok(1)) or (ch <= 3 and s == 1 and validate_timer_prescaler(ch, s) == Ok(64)) or (ch <= 3 and s == 2 and validate_timer_prescaler(ch, s) == Ok(256)) or (ch <= 3 and s == 3 and validate_timer_prescaler(ch, s) == Ok(1024))
+  claim validate_soundbias_level_agrees:
+    forall b: Nat. validate_soundbias_level(b) == (if valid_soundbias_level(b) then Ok(true) else Err(GbaAudioError.InvalidSoundBias))
+  claim validate_fifo_refill_needed_agrees:
+    forall d: Nat. (d <= 16 and validate_fifo_refill_needed(d) == Ok(true)) or (d >= 17 and d <= 32 and validate_fifo_refill_needed(d) == Ok(false)) or (d > 32 and validate_fifo_refill_needed(d) == Err(GbaAudioError.FifoOverflow))

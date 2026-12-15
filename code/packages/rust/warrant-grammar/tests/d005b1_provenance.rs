@@ -130,7 +130,6 @@ fn publication_cases_run_in_isolated_processes() {
     }
 }
 
-
 #[test]
 fn case_honest_shuffled_and_empty_roster() {
     run_if("honest_shuffled_and_empty_roster", || {

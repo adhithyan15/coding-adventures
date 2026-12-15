@@ -115,7 +115,12 @@ include!("support/wxh_runner.rs");
 fn run_child(which: &str) -> (std::process::Output, Duration) {
     let t = Instant::now();
     let out = std::process::Command::new(std::env::current_exe().unwrap())
-        .args(["child_scenario", "--exact", "--nocapture", "--test-threads=1"])
+        .args([
+            "child_scenario",
+            "--exact",
+            "--nocapture",
+            "--test-threads=1",
+        ])
         .env("WXH_CHILD", which)
         .output()
         .expect("the child runs");
@@ -129,7 +134,9 @@ fn child_scenario() {
     match std::env::var("WXH_CHILD").as_deref() {
         // A stall inside a negative control: the verdict of a negative control
         // counts any failure as a caught fault, so this must not be a failure.
-        Ok("negctl") => harness::stall_in_observe("warrant/wxh/negctl/example/decompress/missing-error"),
+        Ok("negctl") => {
+            harness::stall_in_observe("warrant/wxh/negctl/example/decompress/missing-error")
+        }
         // The whole generated suite against the stalling subject.
         Ok("suite") => {
             harness::shorten_timeout(300);
@@ -153,10 +160,21 @@ fn child_scenario() {
 fn assert_bailed_out(out: &std::process::Output, elapsed: Duration) {
     let stdout = String::from_utf8_lossy(&out.stdout);
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert_eq!(out.status.code(), Some(70), "stdout: {stdout}\nstderr: {stderr}");
-    assert!(stdout.contains("Bail out! observer-timeout: `decompress` did not return within 0.3 seconds"), "{stdout}");
+    assert_eq!(
+        out.status.code(),
+        Some(70),
+        "stdout: {stdout}\nstderr: {stderr}"
+    );
+    assert!(
+        stdout
+            .contains("Bail out! observer-timeout: `decompress` did not return within 0.3 seconds"),
+        "{stdout}"
+    );
     assert!(stderr.contains("Bail out! observer-timeout:"), "{stderr}");
-    assert!(!stdout.lines().any(|l| l.starts_with("not ok ")), "a timeout printed `not ok`: {stdout}");
+    assert!(
+        !stdout.lines().any(|l| l.starts_with("not ok ")),
+        "a timeout printed `not ok`: {stdout}"
+    );
     assert!(elapsed < Duration::from_secs(60), "took {elapsed:?}");
 }
 
@@ -165,7 +183,10 @@ fn a_stall_inside_a_negative_control_bails_out_with_status_70() {
     let (out, elapsed) = run_child("negctl");
     assert_bailed_out(&out, elapsed);
     let stdout = String::from_utf8_lossy(&out.stdout);
-    assert!(stdout.contains("negctl/example/decompress/missing-error"), "the bail-out names the test: {stdout}");
+    assert!(
+        stdout.contains("negctl/example/decompress/missing-error"),
+        "the bail-out names the test: {stdout}"
+    );
 }
 
 #[test]
@@ -185,8 +206,15 @@ fn a_stalled_call_times_out_and_the_rest_of_the_harness_stays_usable() {
     let seen = harness::exec(|| loop {
         std::thread::sleep(Duration::from_secs(1));
     });
-    assert!(matches!(seen, Seen::TimedOut), "a stalled call must time out");
-    assert!(t.elapsed() < Duration::from_secs(30), "took {:?}", t.elapsed());
+    assert!(
+        matches!(seen, Seen::TimedOut),
+        "a stalled call must time out"
+    );
+    assert!(
+        t.elapsed() < Duration::from_secs(30),
+        "took {:?}",
+        t.elapsed()
+    );
     harness::take_every_shared_lock();
 
     // 2. Back to a long bound, so a slow machine cannot flake the next steps.  A
@@ -194,11 +222,20 @@ fn a_stalled_call_times_out_and_the_rest_of_the_harness_stays_usable() {
     //    step 1 was abandoned, so these calls run on a fresh one.
     harness::shorten_timeout(60_000);
     assert!(matches!(harness::exec(|| panic!("boom")), Seen::Panicked));
-    assert!(matches!(harness::exec(|| harness::V::Bytes(vec![])), Seen::Finished));
+    assert!(matches!(
+        harness::exec(|| harness::V::Bytes(vec![])),
+        Seen::Finished
+    ));
 
     // 3. Poisoned locks are recovered, not propagated.
-    assert!(harness::poison_then_recover(), "the lock must have been poisoned");
-    assert!(harness::poisoned_slot_still_works(), "the reply slot must survive poisoning");
+    assert!(
+        harness::poison_then_recover(),
+        "the lock must have been poisoned"
+    );
+    assert!(
+        harness::poisoned_slot_still_works(),
+        "the reply slot must survive poisoning"
+    );
     harness::take_every_shared_lock();
 }
 
@@ -223,7 +260,11 @@ fn the_timeout_raise_is_clamped_to_the_stated_maximum() {
 fn an_unrepresentable_deadline_fails_closed_instead_of_panicking() {
     let now = Instant::now();
     // The old `Instant::now() + timeout` panicked here.
-    assert_eq!(harness::deadline(now, Duration::MAX), now, "already past: the wait times out");
+    assert_eq!(
+        harness::deadline(now, Duration::MAX),
+        now,
+        "already past: the wait times out"
+    );
     assert!(harness::deadline(now, Duration::from_secs(86_400)) > now);
     assert_eq!(harness::deadline(now, Duration::ZERO), now);
 }
@@ -231,13 +272,22 @@ fn an_unrepresentable_deadline_fails_closed_instead_of_panicking() {
 #[test]
 fn a_huge_timeout_variable_is_clamped_and_calls_still_run() {
     let out = std::process::Command::new(std::env::current_exe().unwrap())
-        .args(["child_scenario", "--exact", "--nocapture", "--test-threads=1"])
+        .args([
+            "child_scenario",
+            "--exact",
+            "--nocapture",
+            "--test-threads=1",
+        ])
         .env("WXH_CHILD", "huge")
         .env("WARRANT_OBS_TIMEOUT_SECS", "18446744073709551615")
         .output()
         .expect("the child runs");
     let stdout = String::from_utf8_lossy(&out.stdout);
-    assert!(out.status.success(), "{stdout}\n{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{stdout}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     assert!(stdout.contains("bound_secs=86400"), "{stdout}");
     assert!(stdout.contains("finished"), "{stdout}");
 }

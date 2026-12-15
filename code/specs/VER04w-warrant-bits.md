@@ -1,7 +1,10 @@
 # VER04w — Warrant `Bits<N>` and the hardware profile (WX-HW)
 
-**Status:** Specification only. Nothing here is implemented and no code changes
-with it. It is the normative text for the first slice of GitHub issue #20810
+**Status:** Slices 1 to 3 are implemented: the specification (slice 1), the
+`profile hardware` header, the `Bits<N>` type and the lane gate in the parser
+(slice 2), and the checker, `src/bits.rs` and the fixture corpus (slice 3).
+Slices 4 to 6 (evaluator, bit-blasting, aggregates) are not. It is the
+normative text for the first slice of GitHub issue #20810
 (`Bits<N>`, the first of the three Warrant features that ING00 section 5 says
 the Ingot chip family needs). The implementation slices are 2 to 6 (section 14).
 Every code line number in this document was read from `origin/main` at
@@ -164,8 +167,7 @@ warrant nibble_alu v1 profile hardware
   model Nibble = Bits<4>
 
   -- 4-bit add with carry in and carry out: a 5-bit sum, then split.
-  model add_c(a: Nibble, b: Nibble, cin: Bool) -> Bits<5> =
-    zext<5>(a) + zext<5>(b) + (if cin then bits<5>(1) else bits<5>(0))
+  model add_c(a: Nibble, b: Nibble, cin: Bool) -> Bits<5> = zext<5>(a) + zext<5>(b) + (if cin then bits<5>(1) else bits<5>(0))
 
   model sum_of(a: Nibble, b: Nibble, cin: Bool) -> Nibble = extract<3,0>(add_c(a, b, cin))
   model carry_of(a: Nibble, b: Nibble, cin: Bool) -> Bool = bit(add_c(a, b, cin), 4)
@@ -296,9 +298,10 @@ document that declares `profile hardware`**. A pure v1 document may keep using
 them as its own model names, so no existing document changes meaning. A slice-3
 test pins this (a pure v1 document that names a model `extract` still checks).
 
-In a hardware document, a user **model**, **binding** (a `let`, a parameter or
-a quantifier binder), **variant constructor**, or **record or variant type**
-whose name is one of the five is refused with **W0810**
+In a hardware document, a user **model**, **binding** (a parameter, a
+quantifier binder or a pattern binder; Warrant has no `let`),
+**variant constructor**, **record or variant type**, or **error type or error
+case** whose name is one of the five is refused with **W0810**
 ("name reserved by the hardware profile"), with a span on the name. The parser's
 existing `DuplicateName` (`W0201`, `parser.rs:106`) does not apply: it fires on
 two declarations of one name, and the builtin forms are not declarations, so
@@ -311,7 +314,13 @@ builtin or be shadowed by it, and a reader could not tell which `extract` ran.
 
 Width checking is entirely in the checker and needs no solver, because every
 width is a literal. A check that fails is reported with the code below and a
-span on the offending token. All of these are decided before evaluation or
+span on the offending token, with one exception: a width or static argument
+that the *checker* refuses (W0811 for `zext<M>`, `sext<M>`, `to_bits<N>`,
+`extract<hi,lo>`, `bits<N>(k)`, a shift count or a bit index) is reported on the
+span of the whole call. The AST's `Width` (`Literal(u64)` or `Named(&str)`) carries
+no span of its own, and giving it one would change a public type for no gain; a
+`Bits<N>` *type* is checked by the parser, which does span the width token. All of
+these are decided before evaluation or
 bit-blasting, so neither downstream stage ever sees an ill-typed expression.
 
 ### 4.2 The rules, with their codes
@@ -323,6 +332,8 @@ bit-blasting, so neither downstream stage ever sees an ill-typed expression.
 | `extract<hi,lo>` bound not an integer literal in `0..=15` (an index, so 0 is allowed) | bad static argument | **W0811** |
 | a shift count (`shl`, `shr`, `sar`) or a `bit` index that is not an integer literal | no constant folding in v1 | **W0811** |
 | `Bits<4`, `Bits<4,4>`, `Bits<>`, `Bits<-1>`, `Bits<Bits<4>>`, or a number above `u64::MAX` as a width | malformed generic | the existing parse error (`ParserErrorKind::UnexpectedToken`, code `W0001`), raised by `parse_width` (`parser.rs:2054`) and `expect_symbol(">")` in the type parser (`:1953`), exactly as for `Bytes<..>` |
+| `Bits<0x4>`, `Bits<4u8>` | the width token is read as for `Bytes<..>`: a hexadecimal or suffixed literal is not an integer width | the existing parse error (`W0001`) |
+| `Bits<004>` | leading zeros are the same width as for `Bytes<004>` | accepted as `Bits<4>` |
 | `bits<N>(k)` with `k >= 2^N`, or `k` not a literal | out of range | W0301 |
 | operands of `+ - == != < <= > >=`, `bit_and`, `bit_or`, `bit_xor` of different widths | width mismatch | W0301 |
 | `if c then a else b` with arms of different widths, or `c` not `Bool` | width or type mismatch | W0301 |
@@ -330,6 +341,9 @@ bit-blasting, so neither downstream stage ever sees an ill-typed expression.
 | `extract<hi,lo>` with `hi < lo` or `hi >= N` | range relation | W0301 |
 | `concat(a, b)` with `A + B > 16` | result too wide | W0301 |
 | `zext<M>` or `sext<M>` with `M < N` | narrowing | W0301 |
+| a wrong number of static arguments or operands: `bits<4,4>(1)`, `bits(1)`, `bits<4>()`, `extract<0>(a)`, `zext<8>(a, b)` | arity | W0301 (`ArityMismatch`, as for every other built-in) |
+| a `Bits` type in an AST whose profile is not `hardware` (the `profile` field is public, so a hardware AST can be relabelled) | the checker's own gate | **W0808** |
+| an AST with `profile hardware` whose `version` is not `v1` (both fields are public; the parser refuses the header, section 2) | a profile requires `v1` | W0801 (the existing "profile on a v0 document" case) |
 | a construct the profile does not admit (section 4.3) | not in the profile | **W0810** |
 | a model leaves the blastable fragment (section 8.4) | not bit-blastable | **W0812** |
 | the circuit exceeds a budget (section 12) | budget exhausted | **W0813** |
@@ -385,7 +399,7 @@ The registry is VER04i section 2.6.1 ("Diagnostic codes"). This document adds:
 
 | Code | Raised by | Meaning |
 |---|---|---|
-| `W0808` | parsing | a hardware construct (`Bits<..>`) in a document that did not declare `profile hardware` |
+| `W0808` | parsing, checking | a hardware construct (`Bits<..>`) in a document that did not declare `profile hardware`; the checker raises it too, for a `Bits` type in an AST whose `profile` is not `hardware` (4.2) |
 | `W0809` | every non-hardware Rust entry point | unsupported in this lane (section 9; exact text in 9.2) |
 | `W0810` | parsing, checking | a construct the hardware profile does not admit (4.3) |
 | `W0811` | checking | a written width or static argument outside its range or not an integer literal (4.2) |
@@ -509,7 +523,7 @@ else is refused **by name**, never by silently failing to parse:
 |---|---|---|
 | `a * b` on `Bits` | W0301 "multiplication on Bits is not in the hardware profile" | no chip on the planned path multiplies; `BvDomain` has no `mul`; a multiplier is quadratic in gates |
 | `div`, `rem`, `div_trunc`, `rem_trunc` on `Bits` | W0301 "division on Bits is not in the hardware profile" | Warrant division returns `Option` (`None` for a zero divisor); SMT-LIB `bvudiv a 0 = 2^N - 1`. Admitting it would create two meanings for one word |
-| `shl`, `shr`, `sar` whose amount is a `Bits` value | W0301 "shift by a Bits amount is not in the hardware profile" | needs a barrel shifter; not in `BvDomain`; no need yet |
+| `shl`, `shr`, `sar` whose amount is a `Bits` value | W0301 "shift by a Bits amount is not in the hardware profile" | needs a barrel shifter; not in `BvDomain`; no need yet. This refusal **wins over** the W0811 "count must be a literal" rule of 3.5: a `Bits` count is not a literal either, and the message names the real reason. Any other non-literal count (a `Nat` parameter, `1 + 1`) is W0811 |
 | `rotl`, `rotr`, `popcount`, `clz`, `ctz` on `Bits` | W0301 "<name> on Bits is not in the hardware profile" | no need. A rotate through carry is `concat` and `extract` (section 13.2) |
 | unary `- a` | W0301 "negation on Bits is not in the hardware profile" | same rule as the unsigned fixed types: write `bits<N>(0) - a` |
 | `<` and friends meaning *signed* order | not spelled; no token exists | the order operators are unsigned; the sign bit is `bit(a, N-1)` |
@@ -782,7 +796,7 @@ layers:
    /// hardware document; this one accepts it.
    pub fn parse_hardware_document(..) -> Result<WarrantFile<'_>, ParserError>;
    /// checker.rs
-   pub fn check_hardware(file: &WarrantFile<'_>) -> Result<CheckedWarrantModule, CheckError>;
+   pub fn check_hardware(file: &WarrantFile<'_>) -> Result<CheckedWarrantModule, CheckerError>;
    /// codegen.rs: Evaluator::new returns W0809 (lane "rust-eval").
    pub fn Evaluator::new_hardware(file: &WarrantFile<'_>, limits: CodegenLimits) -> Evaluator<'_>;
    ```
@@ -803,7 +817,8 @@ layers:
    and `EvalValue::Bits` are new enum variants. Every `match` over `TypeExpr`,
    `Type` or `EvalValue` **in `warrant-grammar`'s own code** must be exhaustive,
    with no wildcard arm, so the compiler lists every site that needs a `Bits`
-   arm. Slice 2 audits the existing wildcards in `warrant-grammar` and removes
+   arm (slice 2 enforced this for direct matches only: tuple-scrutinee
+   matches, `if let` and `matches!` need a manual list, in section 14). Slice 2 audits the existing wildcards in `warrant-grammar` and removes
    them from those three enums. This is a statement about the crate's own code
    only. **Downstream crates are protected by the default refusal of layer 2,
    not by exhaustiveness**: a downstream wildcard arm (for example
@@ -823,7 +838,14 @@ W0809 unsupported in this lane: this document uses the `hardware` profile, which
 
 The middle clause is ING00 section 5's sentence, word for word. `<lane-id>` is
 one of `rust-parse`, `rust-check`, `rust-eval`, `rust-l0`, `rust-evidence`,
-`corpus-v1`, `corpus-v2`, `realizes-binding`.
+`corpus-v1`, `corpus-v2`, `realizes-binding`, `rust-domain` (the domain
+resolver: `DomainEnv`, `domain_of_type`, `resolve_binders`; added in slice 2
+after review).
+
+A header with extra words, such as `warrant m v1 profile hardware extra`, is not
+a hardware document to the ordinary parser: `parse_document` returns **W0801**
+(a bad `profile` clause) before the gate could answer W0809, so it is refused
+all the same.
 
 ### 9.3 Who reads Warrant source, and what each does
 
@@ -852,7 +874,7 @@ points directly, and are not in the table above:
 | Crate | Call sites (from reading) | After this work |
 |---|---|---|
 | `vos-model-sat` | `src/oracle.rs`: `parse_document` (~248), `check_warrant` (~371), `Evaluator::new` (~323); wildcard `_ => EvalValue::U8(bits as u8)` (~265) | the ordinary entries return W0809 for a hardware document, which the crate reports as its existing load error; no code change needed |
-| `vos-link` | `src/contract_check.rs`: `parse_document` (~370), `check_warrant` (~377, ~385), `Evaluator::new` (~424) | same |
+| `vos-link` | `src/contract_check.rs`: `parse_document` (~370), `check_warrant` (~377, ~385), `Evaluator::new` (~424) | same for the entry points; but `src/enums.rs` `warrant_type` matches `TypeExpr` exhaustively, so slice 2 added a `Bits` arm (implementation note: this was a code change) |
 
 The other six either wrap the ordinary entries or never see a document the
 user supplies; slice 2 confirms each (acceptance criteria). Downstream crates
@@ -932,6 +954,7 @@ that is named, and is checked *before* the work it bounds.
 | `max_lower_nodes` (one unit per expression node visited, inlined bodies included, checked before each node) | 1,000,000 | 1,000,000 | equal to the evaluator's work budget (`CodegenLimits`, `codegen.rs:128`), so the circuit never accepts what the evaluator refuses; tightened to need: the largest legitimate model (Ingot-4's step) is orders of magnitude below it. Breach is W0813 |
 | lowering depth (one counter for the whole lowering, call boundaries and inlined bodies included, 8.4) | 64 | 64 | equal to the evaluator's depth limit (`CodegenLimits`, `codegen.rs:128`), which is also counted across calls: the circuit never accepts what the evaluator refuses. Breach is W0813 |
 | evaluator work | 1,000,000 | existing | `CodegenLimits`, unchanged |
+| checker hardware-profile walk depth (`check_hardware_profile`, one level per expression or pattern node) | 4,096 | 4,096 | the parser builds left-associative chains in a loop, so its `max_depth` does not bound tree depth (only `max_nodes` does); a hand-built AST has no parser limit at all. 4,096 is a page of `+` terms, far above any hardware model a person writes and far below a stack overflow. Breach is W0602 (`DepthBudgetExceeded`) |
 | bit-blast fan-in of a model call | inlined, counted in `max_ands` and `max_lower_nodes` | | models are non-recursive; `max_ands` alone does not bound wiring-only work (8.4) |
 
 W0811 is the width cap's own code, the way `MAX_FIXED_WIDTH = 4096`
@@ -1146,6 +1169,13 @@ including `n >= N` for each shift and `N = 1` for `sar` and `sext`.
   `extract` (and others with a binding named `bits`, a variant constructor named
   `zext` and a record type named `sext`) gives W0810 on the name;
   the same text without the profile still checks.
+- (added after review) `check_hardware` itself refuses, with W0810, an AST that
+  was not produced by the guarded parser and holds an `op`, `ensures`, a float,
+  or a reserved name (including a pattern binder and an error type or case);
+  `type_mentions`, `tuple1_field_flip_last_eligible` and `inout_descriptor`
+  fail closed for a hardware file; an `Evaluator` for a hardware document
+  yields no `ExampleCase` (`extract_example_case`, lane `rust-l0`), because
+  nothing in the profile contributes evidence (section 10).
 
 ### Slice 3: checker (about 600 + 700)
 
@@ -1157,6 +1187,31 @@ section 6 by name, with its message; `bits.rs` against a `u128` reference,
 exhaustively at `N = 1..=6`; the cap tested at 16, 17, 32 and 64 in debug and
 release; a pure v1 document that names a model `extract` still checks.
 
+*Wildcard sites (acceptance, added after the slice-2 review).* Slice 2 removed
+the direct-scrutinee wildcards over `TypeExpr`, `Type` and `EvalValue`, but
+tuple-scrutinee matches, `if let` and `matches!` still default for a new
+variant, so they sit **on** the hardware lane once `Type::Bits` exists (the lane
+gate protects only the entries that refuse, not `check_hardware`).  Slice 3
+gives each of these sites in `checker.rs` an explicit `Bits` arm, or records in
+a comment why the wildcard is right for `Bits`: around lines 518, 543, 2471,
+2497, 2511, 2585, 2666-2682, 2807, 2814, 2847, 2873, 2877 (which defaults to
+`Type::Bool`), 3062 (`concat`: section 3.5 wants a `Bits` arm), 3481, 3638, 3674
+and 4285 (line numbers at the slice-2 head).
+
+*Implemented (slice 3).* The wildcard audit is recorded in
+`code/packages/rust/warrant-grammar/CHANGELOG.d/00175-ver04w-slice3-bits-checker.md`.
+Three things the implementation fixed that the text above left open:
+`to_nat` is overloaded on `Bits` but `to_int` is not (a `Bits` value has no sign,
+so `to_int(a)` is W0301 like any non-fixed operand); `bits<N>(k)` with a `k` that
+is not a bare integer literal (`-1`, `5u8`, a name) is W0301, and the literal
+`bits<N>(k)` accepts both decimal and lowercase hexadecimal `k`; a `model` body
+must start on the line of its `=` (the layout rule of the existing parser), so
+the example of 3.1 is written with `add_c`'s body on one line.
+
+Replacing the W0202 `TypeExpr::Bits` arm in the checker must keep a backstop
+against a hardware AST relabelled to `Profile::Pure` (the `profile` field is
+public): an ordinary-entry `check_warrant` must still not accept a `Bits` type.
+
 ### Slice 4: evaluator (about 350 + 500)
 
 `EvalValue::Bits`; evaluation of every form; `example`s in hardware documents
@@ -1167,6 +1222,13 @@ exhaustive agreement with the `u128` reference at `N = 1..=4` for every
 operator through the real parser; work and depth budgets return W0703;
 `size_of::<EvalValue>()` still within `READ_COPY_NODE_BYTES` (the const assert
 at `codegen.rs:300`). The issue's "can be executed" is met here.
+
+*Wildcard sites (acceptance, added after the slice-2 review).* Slice 4 gives
+each of these sites in `codegen.rs` an explicit `EvalValue::Bits` arm, or
+records why the wildcard is right: around lines 1355, 1535, 1787-1848 (the fast
+paths), 1988-2208, 2249 and 2275 (`values_equal`, where `_ => l == r` would
+compare `Bits` of different widths structurally), 2313 and 2349 (line numbers at
+the slice-2 head).
 
 ### Slice 5: bit-blast and differential (about 700 + 900, new crate)
 

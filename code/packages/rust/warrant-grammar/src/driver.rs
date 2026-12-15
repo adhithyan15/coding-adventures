@@ -469,8 +469,7 @@ pub fn parse_driver_record(words: &[&str]) -> Result<DriverRecord, String> {
             "finish" => finish = Some(parse_driver_finish(v)?),
             "result" => result = Some(parse_driver_result(v)?),
             "errors" => {
-                let parsed =
-                    parse_host_errors(v).map_err(|e| format!("`errors=`: {e}"))?;
+                let parsed = parse_host_errors(v).map_err(|e| format!("`errors=`: {e}"))?;
                 // The shared host-errors parser caps nothing; the error-enum
                 // path is spliced into generated source later, so cap it here
                 // rather than widening the shared parser's contract.
@@ -710,7 +709,11 @@ pub(crate) fn resolve_elem_chain(elem: &Ty, path: &[usize]) -> Result<Vec<Ty>, S
                     ts.len()
                 )
             })?,
-            Ty::Data { name, ctors, record } => {
+            Ty::Data {
+                name,
+                ctors,
+                record,
+            } => {
                 if !record {
                     return Err(format!(
                         "element path reaches `{name}`, which is a variant, not a record"
@@ -1050,9 +1053,7 @@ fn check_driver_against_op(
     // VER04k 3.4 rule 7 (typing half): `lengths=` only on `Bytes` elements.
     if record.lengths.is_some() {
         let driven_is_bytes = matches!(driven_ty, Ty::Bytes | Ty::BytesN(_));
-        let elem_is_bytes = elem_ty
-            .as_ref()
-            .is_some_and(|t| matches!(t, Ty::Bytes));
+        let elem_is_bytes = elem_ty.as_ref().is_some_and(|t| matches!(t, Ty::Bytes));
         if !driven_is_bytes && !elem_is_bytes {
             return Err(bad(format!(
                 "`lengths=` of `{op_name}` needs `Bytes` elements or a `Bytes` driven parameter"
@@ -1094,6 +1095,8 @@ pub(crate) fn validate_driver_consistency_bounded(
     bindings: &EvidenceBindingFile,
     work_limit: usize,
 ) -> Result<usize, CheckerError> {
+    // The lane gate (VER04w 9.1): the driver check belongs to the evidence lane.
+    crate::parser::refuse_in_lane(file, crate::parser::Lane::RustEvidence)?;
     let driven: Vec<&OpDecl<'_>> = file
         .declarations
         .iter()
@@ -1357,8 +1360,7 @@ fn drives_big<'a>(
         Expression::Grouped { inner, .. } => drives_big(inner, driven, evaluations),
         Expression::List { elements, .. } => match driven {
             Ty::List(t) => {
-                elements.len() >= 2
-                    && elements.iter().filter(|e| maybe_nonempty(e, t)).count() >= 2
+                elements.len() >= 2 && elements.iter().filter(|e| maybe_nonempty(e, t)).count() >= 2
             }
             // A list literal for a non-list driven type is a type error the
             // checker already refused; never pile a W0601 onto it.

@@ -1,0 +1,3 @@
+-- expect: ok
+warrant m v1
+  model extract(a: U8) -> U8 = a
