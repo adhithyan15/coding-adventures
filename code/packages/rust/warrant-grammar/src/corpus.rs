@@ -279,8 +279,11 @@ fn encode_stream_value(value: &EvalValue, out: &mut Vec<u8>) -> Result<(), Corpu
             out.push(0x51);
             put_string(out, variant)?;
         }
+        // `Bits` has no corpus level (VER04w 10: there is no `ir.bits`), so it is
+        // refused here exactly as the other values v0 cannot encode are.
         EvalValue::Int(_)
         | EvalValue::Fixed(..)
+        | EvalValue::Bits { .. }
         | EvalValue::List(_)
         | EvalValue::Option(_)
         | EvalValue::Tuple(_)
@@ -335,8 +338,11 @@ fn typed_json(value: &EvalValue, ty: &str) -> Result<String, CorpusError> {
             json_string(ty),
             json_string(variant)
         )),
+        // `Bits` has no corpus level (VER04w 10: there is no `ir.bits`), so it is
+        // refused here exactly as the other values v0 cannot encode are.
         EvalValue::Int(_)
         | EvalValue::Fixed(..)
+        | EvalValue::Bits { .. }
         | EvalValue::List(_)
         | EvalValue::Option(_)
         | EvalValue::Tuple(_)
