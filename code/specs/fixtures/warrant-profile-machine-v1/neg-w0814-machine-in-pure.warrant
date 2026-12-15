@@ -1,0 +1,4 @@
+-- expect: W0814
+warrant m v1
+  machine M:
+    state S

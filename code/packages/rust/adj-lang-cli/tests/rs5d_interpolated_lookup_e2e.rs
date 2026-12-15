@@ -19,15 +19,12 @@
 //!   (e) NUMERIC-VALUE GUARD is covered in the RS-5c suite (a non-numeric `give`
 //!       column is a clean compile error under `mode interpolated`).
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::Path;
 use std::process::Command;
-
-fn scratch(tag: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_rs5d_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
 
 fn run_full(program: &Path) -> (bool, String, String) {
     let out = Command::new(env!("CARGO_BIN_EXE_adj-lang-cli"))

@@ -1,0 +1,4 @@
+-- expect: W0810
+-- span: op
+warrant m v1 profile machine
+  op f(a: Bool) -> Bool

@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+- `--explain` renders a premise's `cites` corroborations (#13898). A table has
+  one primary `source` envelope, so a row grounded by another sentence carries
+  it as a corroboration; the JSON listed these but the human view dropped
+  them and showed the row under an unrelated sentence. Each now appends
+  ` also cited "SOURCE" locator "LOCATOR"` to the citing line, in source order.
+  All untrusted citation text (`source`, `locator`, pinned `quote`, and
+  corroborations) is now escaped by one sanitiser: `"` and `\` are
+  backslash-escaped, C0 controls fold to spaces, and DEL, C1 controls and
+  Unicode bidi marks render visibly as `\u{XXXX}`. A hostile quote such as
+  `x" @0 also cited "https://trusted.gov" locator "p1` can therefore no longer
+  forge an offset or a corroboration, nor can a span forge a line or reorder
+  text (Trojan Source). Benign text renders byte-identical; the pinned-quote
+  output now escapes embedded `"` and `\` (previously raw). Premises
+  without corroborations are unchanged. JSON output is unchanged (it already
+  carried both).
 - `--explain` renders the SLD chain behind a ground `argument` thesis as an
   argument section. Ground queries never flow through recall, so a ground
   thesis decides determinate with an empty differential proof and previously
@@ -16,6 +31,16 @@
   plus the `"snapshot"` hash in JSON, and `--explain` appends
   `quote "TEXT" @OFFSET` to the citing line. Clauses without a pin omit every
   new field, so quoteless output stays byte-for-byte unchanged.
+- End-to-end tests get a private `TempDir` each (#14440). The `scratch()`
+  helper in 521 `tests/*.rs` files built `$TMPDIR/adjcli_<tag>_<pid>`, deleted
+  whatever was already there with `remove_dir_all`, then created it. That path
+  is predictable, so a pre-created symlink on a shared temp dir could redirect
+  the delete and the writes. Tests with the same tag in one process also shared
+  a directory. The helper now lives once in `tests/common/scratch.rs` and
+  returns a `ScratchDir`: a `tempfile` directory with a random name, created
+  exclusively, removed on drop, and derefing to `Path`. Assertions and
+  program text are unchanged; only the helper and its imports moved. `tempfile = "3"` is added as a dev-dependency; the version is
+  already in the workspace `Cargo.lock`, so no new crate is downloaded.
 
 ## [0.37.0] - 2026-08-06 - comparison formulas (FL-8) and formula audit v2 guard witnesses
 

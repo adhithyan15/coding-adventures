@@ -80,10 +80,38 @@ fn rename_literal(lit: &BodyLiteral, renames: &mut HashMap<u64, LogicVar>) -> Bo
 ///
 /// Every other recursive descent in the stack is already capped —
 /// `adj_lang::MAX_RULE_DEPTH` in the parser, `compute::MAX_EVAL_DEPTH` in the
-/// arithmetic evaluator. The resolver was the remaining hole. 128 sits above
-/// the parser's own 90-deep rule limit, so no program the frontend accepts can
-/// reach it by legitimate nesting.
+/// arithmetic evaluator. The resolver was the remaining hole.
+///
+/// # What this cap does NOT bound
+///
+/// `depth` counts *rule applications*, not native stack frames. One level of
+/// rule nesting costs one `solve` frame, one `solve_body` frame for the body,
+/// and one further `solve_body` frame for every conjunct after the first —
+/// so a two-conjunct recursive rule burns ~3 frames (~9 KiB in a debug build)
+/// per level, and a wide body burns more. A depth of 128 therefore needs
+/// anywhere from ~1 MiB to many MiB of stack depending on body shape, which
+/// is more than a default 2 MiB thread (or a small `ulimit -s`) provides:
+/// issue #13894 aborted the process with a stack overflow *before* this cap
+/// could fire. The stack is bounded by [`MAX_RESOLVER_FRAMES`] instead; this
+/// cap stays because it also bounds the audit trail's nesting (`ProofStep::depth`).
 pub const MAX_SLD_DEPTH: usize = 128;
+
+/// The most native `solve` / `solve_body` frames one resolution may stack up.
+///
+/// This is the cap that actually protects the process stack. Unlike
+/// [`MAX_SLD_DEPTH`] it is incremented on **every** recursive call — descending
+/// into a rule body, into a goal, and along the remaining conjuncts — so it
+/// tracks real stack consumption regardless of rule shape.
+///
+/// Sizing: a debug-build frame of either function is ~3 KiB (measured: a
+/// two-conjunct recursion to depth 128 = 384 frames overflows a 1000 KiB
+/// stack and fits in 1200 KiB), so 256 frames is ~750 KiB debug and a fraction
+/// of that in release. That fits inside a 1 MiB thread with the caller's own
+/// frames to spare, well inside a 2 MiB test/worker thread, and is under a
+/// tenth of the 8 MiB main-thread default. A program that needs more
+/// is not mis-evaluated: it abstains with [`ResolutionLimitExceeded`], which
+/// the CLI reports as `search_limit_exceeded`.
+pub const MAX_RESOLVER_FRAMES: usize = 256;
 
 /// The most conjuncts a single rule body may contain.
 ///
@@ -115,7 +143,7 @@ pub struct ResolutionLimitExceeded;
 /// present a truncated search as a complete one, which is the failure mode the
 /// whole audit-trail effort is aimed at.
 pub fn enumerate_all(query: &Term, kb: &KnowledgeBase) -> ProofDAG {
-    let outcome = solve(query, kb, &Substitution::empty(), 0);
+    let outcome = solve(query, kb, &Substitution::empty(), 0, 0);
     // The limit is RECORDED on the DAG, not silently swallowed. Callers that
     // draw a negative conclusion from an empty result set must be able to see
     // that the search stopped early — see `ProofDAG::truncated`.
@@ -155,9 +183,12 @@ fn solve(
     kb: &KnowledgeBase,
     subst: &Substitution,
     depth: usize,
+    frames: usize,
 ) -> Result<Vec<(Substitution, Vec<ProofStep>)>, ResolutionLimitExceeded> {
-    // The guard that turns an infinite descent into an honest abstention.
-    if depth >= MAX_SLD_DEPTH {
+    // The guards that turn an infinite or merely too-deep descent into an
+    // honest abstention. `frames` is the one that protects the native stack
+    // (see MAX_RESOLVER_FRAMES); `depth` bounds proof-tree nesting.
+    if depth >= MAX_SLD_DEPTH || frames >= MAX_RESOLVER_FRAMES {
         return Err(ResolutionLimitExceeded);
     }
     let resolved = subst.walk(goal);
@@ -191,7 +222,9 @@ fn solve(
             // The body is proved one level DEEPER than the rule step that
             // introduces it. That single `+ 1` is what turns the flat step
             // vector into a reconstructable tree (see `ProofStep::depth`).
-            for (body_subst, body_steps) in solve_body(&renamed_body, kb, &s, depth + 1)? {
+            for (body_subst, body_steps) in
+                solve_body(&renamed_body, kb, &s, depth + 1, frames + 1)?
+            {
                 let mut steps = Vec::with_capacity(1 + body_steps.len());
                 steps.push(ProofStep {
                     goal: resolved.clone(),
@@ -215,6 +248,7 @@ fn solve_body(
     kb: &KnowledgeBase,
     subst: &Substitution,
     depth: usize,
+    frames: usize,
 ) -> Result<Vec<(Substitution, Vec<ProofStep>)>, ResolutionLimitExceeded> {
     if body.is_empty() {
         return Ok(vec![(subst.clone(), Vec::new())]);
@@ -232,8 +266,10 @@ fn solve_body(
     match first {
         BodyLiteral::Pos(t) => {
             // Find every way to prove `t`; for each, recurse on `rest`.
-            for (after_first, steps_first) in solve(t, kb, subst, depth)? {
-                for (after_rest, steps_rest) in solve_body(rest, kb, &after_first, depth)? {
+            for (after_first, steps_first) in solve(t, kb, subst, depth, frames + 1)? {
+                for (after_rest, steps_rest) in
+                    solve_body(rest, kb, &after_first, depth, frames + 1)?
+                {
                     let mut all_steps = Vec::with_capacity(steps_first.len() + steps_rest.len());
                     all_steps.extend(steps_first.iter().cloned());
                     all_steps.extend(steps_rest);
@@ -262,9 +298,9 @@ fn solve_body(
             // `FromNegation` step asserting a guard held that was never
             // actually established — a fabricated justification in the audit
             // trail, which is worse than the crash it replaces.
-            if solve(t, kb, subst, depth + 1)?.is_empty() {
+            if solve(t, kb, subst, depth + 1, frames + 1)?.is_empty() {
                 let neg_goal = subst.walk(t);
-                for (after_rest, steps_rest) in solve_body(rest, kb, subst, depth)? {
+                for (after_rest, steps_rest) in solve_body(rest, kb, subst, depth, frames + 1)? {
                     let mut all_steps = Vec::with_capacity(1 + steps_rest.len());
                     all_steps.push(ProofStep {
                         goal: neg_goal.clone(),

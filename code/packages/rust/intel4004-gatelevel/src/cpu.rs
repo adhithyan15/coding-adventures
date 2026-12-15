@@ -655,9 +655,19 @@ impl Intel4004GateLevel {
         }
 
         // FIN Pp: fetch indirect from ROM
+        //
+        // The page comes from the address of the NEXT instruction byte, not
+        // the FIN byte itself.  On the real chip the program counter has
+        // already advanced past the one-byte FIN by the time the indirect ROM
+        // fetch happens, so when FIN sits on the last byte of a page (xFF) the
+        // fetch reads from the following page (and 0xFFF wraps to page 0).
+        // This simulator's step() only advances `self.pc` AFTER execute(), so
+        // here the PC still points at the FIN byte and we add 1 explicitly.
+        // This matches the behavioural oracle, whose step() increments the PC
+        // before executing (ING04 finding F1 / X1).
         if d.is_fin != 0 {
             let p0_val = self.regs.read_pair(0);
-            let page = self.pc.read() & 0xF00;
+            let page = self.next_instruction_page();
             let rom_addr = page | (p0_val as u16);
             let rom_byte = self.rom[(rom_addr & 0xFFF) as usize];
             self.regs.write_pair(d.pair_index as usize, rom_byte);
@@ -667,8 +677,12 @@ impl Intel4004GateLevel {
 
         // JIN Pp: jump indirect
         if d.is_jin != 0 {
+            // Same rule as FIN: on the real chip JIN executes while the PC
+            // already points at the next byte, so a JIN at xFF jumps inside
+            // the NEXT page.  (Here the PC is advanced only after execute(),
+            // hence the explicit +1 in next_instruction_page.)
             let pair_val = self.regs.read_pair(d.pair_index as usize);
-            let page = self.pc.read() & 0xF00;
+            let page = self.next_instruction_page();
             self.pc.load(page | (pair_val as u16));
             return format!("JIN P{}", d.pair_index);
         }
@@ -686,6 +700,17 @@ impl Intel4004GateLevel {
         // Unknown -- advance PC to avoid infinite loop
         self.pc.increment();
         format!("UNKNOWN(0x{:02X})", d.raw)
+    }
+
+    /// Page (bits 11..8) of the byte after a one-byte instruction.
+    ///
+    /// `FIN` and `JIN` are one-byte instructions whose page-relative address
+    /// is formed, on the real chip, from the already-incremented program
+    /// counter.  This simulator has not incremented `self.pc` yet when
+    /// `execute` runs, so the +1 is applied here.  The 12-bit wrap makes
+    /// 0xFFF + 1 land on page 0.
+    fn next_instruction_page(&self) -> u16 {
+        (self.pc.read().wrapping_add(1) & 0xFFF) & 0xF00
     }
 
     /// JCN cond,addr: conditional jump using gate logic.

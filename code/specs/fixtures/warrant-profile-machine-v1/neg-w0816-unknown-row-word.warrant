@@ -1,0 +1,6 @@
+-- expect: W0816
+-- span: frobnicate
+warrant m v1 profile machine
+  refines r:
+    impl I
+    frobnicate x

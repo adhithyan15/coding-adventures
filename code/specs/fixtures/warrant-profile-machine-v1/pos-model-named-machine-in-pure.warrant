@@ -1,0 +1,7 @@
+-- expect: ok
+-- ... and in a pure v1 document: no pinned document changes meaning.
+warrant m v1
+  model machine(a: Bool) -> Bool = a
+  record refines(machine: Bool)
+  example e:
+    machine(true) == true

@@ -10,7 +10,8 @@ use board_vm_client::{BoardDescriptorInfo, BoardVmClient, RawFrameTransport, Tra
 use board_vm_host::DEFAULT_PROGRAM_ID;
 use board_vm_ir::{CAP_GPIO_CLOSE, CAP_GPIO_OPEN, CAP_GPIO_WRITE, CAP_TIME_SLEEP_MS};
 use board_vm_loopback::{
-    FakeEvent, LoopbackBoard, LOOPBACK_BOARD_ID, LOOPBACK_BOARD_NONCE, LOOPBACK_RUNTIME_ID,
+    FakeEvent, LoopbackBoard, FAKE_HAL_EVENT_CAPACITY, LOOPBACK_BOARD_ID, LOOPBACK_BOARD_NONCE,
+    LOOPBACK_RUNTIME_ID,
 };
 use board_vm_protocol::{
     decode_frame, Frame, RunStatus, CAP_FLAG_BYTECODE_CALLABLE, CAP_FLAG_PROTOCOL_FEATURE,
@@ -220,6 +221,15 @@ impl TraceAccumulator {
         self.total_events.saturating_sub(self.events.len())
     }
 
+    fn add_dropped_events(&mut self, count: u64) -> Result<(), DemoError> {
+        let count = usize::try_from(count).map_err(|_| DemoError::TraceLimit)?;
+        self.total_events = self
+            .total_events
+            .checked_add(count)
+            .ok_or(DemoError::TraceLimit)?;
+        Ok(())
+    }
+
     fn finish(self) -> Result<Self, DemoError> {
         if self.overflowed {
             Err(DemoError::TraceLimit)
@@ -274,6 +284,15 @@ impl BrowserTransport {
 
     fn clear_events(&mut self) {
         self.board.fake_hal_mut().clear_events();
+    }
+
+    fn observer_snapshot(&self) -> (bool, u64) {
+        let hal = self.board.fake_hal();
+        (hal.observer_overflowed(), hal.dropped_event_count())
+    }
+
+    fn reset_observer(&mut self) {
+        self.board.fake_hal_mut().reset_event_observer();
     }
 }
 
@@ -419,7 +438,9 @@ impl BrowserBoard {
         let elapsed_delta_ms = after_ms.checked_sub(before_ms);
 
         let mut trace = TraceAccumulator::new();
-        let run_trace_error = self.capture_events(&mut trace).err();
+        let run_trace_error = self
+            .capture_events(&mut trace, Some(instruction_budget), true)
+            .err();
         let stop_result = self.stop_and_capture(&mut trace);
 
         // Cleanup failure takes precedence because the caller must know that
@@ -436,9 +457,11 @@ impl BrowserBoard {
         if run.status != RunStatus::Running
             || run.program_id != DEFAULT_PROGRAM_ID
             || run.instructions_executed != u32::from(instruction_budget)
+            || run.open_handles != u8::from(instruction_budget >= 3)
             || stop.status != RunStatus::Stopped
             || stop.open_handles != 0
             || !self.token_pins.is_empty()
+            || trace.gpio_close_events != u8::from(instruction_budget >= 3)
         {
             return Err(DemoError::RunFailed);
         }
@@ -480,7 +503,12 @@ impl BrowserBoard {
         Ok(())
     }
 
-    fn capture_events(&mut self, trace: &mut TraceAccumulator) -> Result<(), DemoError> {
+    fn capture_events(
+        &mut self,
+        trace: &mut TraceAccumulator,
+        run_budget: Option<u16>,
+        reset_after: bool,
+    ) -> Result<(), DemoError> {
         let BrowserBoard {
             client,
             token_pins,
@@ -488,6 +516,16 @@ impl BrowserBoard {
             observed_open_tokens,
             ..
         } = self;
+        let (overflowed, dropped) = client.transport().observer_snapshot();
+        let profile_valid = match run_budget {
+            None => !overflowed && dropped == 0,
+            Some(budget) => valid_run_observer_snapshot(
+                budget,
+                client.transport().events(),
+                overflowed,
+                dropped,
+            ),
+        };
         let mut first_error = None;
         for event in client.transport().events().iter().copied() {
             #[cfg(test)]
@@ -498,7 +536,16 @@ impl BrowserBoard {
                 first_error.get_or_insert(error);
             }
         }
-        client.transport_mut().clear_events();
+        let dropped_result = trace.add_dropped_events(dropped);
+        if reset_after {
+            client.transport_mut().reset_observer();
+        } else {
+            client.transport_mut().clear_events();
+        }
+        dropped_result?;
+        if !profile_valid {
+            return Err(DemoError::TraceLimit);
+        }
         first_error.map_or(Ok(()), Err)
     }
 
@@ -508,7 +555,7 @@ impl BrowserBoard {
     ) -> Result<board_vm_client::RunReportInfo, DemoError> {
         self.cleanup_pending = true;
         let stop_result = self.client.stop();
-        let trace_result = self.capture_events(trace);
+        let trace_result = self.capture_events(trace, None, false);
         let stop = stop_result.map_err(|_| DemoError::CleanupFailed)?;
         if trace_result.is_err() || stop.status != RunStatus::Stopped || stop.open_handles != 0 {
             return Err(DemoError::CleanupFailed);
@@ -522,6 +569,35 @@ impl BrowserBoard {
         self.cleanup_pending = false;
         Ok(stop)
     }
+}
+
+fn valid_run_observer_snapshot(
+    budget: u16,
+    events: &[FakeEvent],
+    overflowed: bool,
+    dropped: u64,
+) -> bool {
+    let retained = events.len();
+    let within_budget =
+        usize::from(budget) >= retained && dropped <= u64::from(budget) - retained as u64;
+    let loss_flags_match = overflowed == (dropped != 0);
+    let bounded_prefix = dropped == 0 || retained == FAKE_HAL_EVENT_CAPACITY;
+    let fixed_run_shape = match events {
+        [] => usize::from(budget) < 3,
+        [FakeEvent::GpioOpen { pin, mode, token }, tail @ ..]
+            if usize::from(budget) >= 3 && *pin == 13 && *mode == GpioMode::Output =>
+        {
+            tail.iter().all(|event| match event {
+                FakeEvent::GpioWrite {
+                    token: event_token, ..
+                } => event_token == token,
+                FakeEvent::SleepMs(250) => true,
+                _ => false,
+            })
+        }
+        _ => false,
+    };
+    within_budget && loss_flags_match && bounded_prefix && fixed_run_shape
 }
 
 fn descriptor_matches(descriptor: &BoardDescriptorInfo) -> bool {
@@ -624,6 +700,41 @@ mod tests {
     }
 
     #[test]
+    fn run_observer_profile_rejects_loss_and_shape_mismatches() {
+        let open = FakeEvent::GpioOpen {
+            pin: 13,
+            mode: GpioMode::Output,
+            token: 7,
+        };
+        assert!(valid_run_observer_snapshot(2, &[], false, 0));
+        assert!(valid_run_observer_snapshot(3, &[open], false, 0));
+        assert!(!valid_run_observer_snapshot(3, &[], false, 0));
+        assert!(!valid_run_observer_snapshot(3, &[open], true, 0));
+        let mut full_prefix = vec![open];
+        full_prefix.extend((0..127).map(|_| FakeEvent::SleepMs(250)));
+        assert!(!valid_run_observer_snapshot(129, &full_prefix, false, 1));
+        assert!(!valid_run_observer_snapshot(129, &full_prefix, true, 0));
+        assert!(!valid_run_observer_snapshot(
+            3,
+            &[open, FakeEvent::GpioClose { token: 7 }],
+            false,
+            0
+        ));
+        assert!(!valid_run_observer_snapshot(
+            3,
+            &[
+                open,
+                FakeEvent::GpioWrite {
+                    token: 8,
+                    level: Level::High,
+                },
+            ],
+            false,
+            0
+        ));
+    }
+
+    #[test]
     fn descriptor_guard_pins_capability_ids_versions_and_flags() {
         let mut client = BrowserClient::new(BrowserTransport::new());
         client.hello(HOST_NONCE).unwrap();
@@ -705,6 +816,23 @@ mod tests {
     }
 
     #[test]
+    fn bounded_observer_boundaries_preserve_counts_and_real_stop_close() {
+        for budget in [352, 353, 354, 1_000] {
+            let mut board = BrowserBoard::new().unwrap();
+            let report = board.run_blink(budget).unwrap();
+            let (expected, _) = expected_events(budget);
+            assert_eq!(report.stop_status, RunStatus::Stopped);
+            assert_eq!(report.stop_open_handles, 0);
+            assert_eq!(report.gpio_close_events, 1);
+            assert_eq!(report.events, expected[..ORACLE_TRACE_PREFIX]);
+            assert_eq!(
+                report.omitted_event_count,
+                expected.len() - ORACLE_TRACE_PREFIX
+            );
+        }
+    }
+
+    #[test]
     fn repeated_runs_use_new_tokens_and_report_per_run_time_deltas() {
         let mut board = BrowserBoard::new().unwrap();
         let first = board.run_blink(100).unwrap();
@@ -759,7 +887,7 @@ mod tests {
                 .sleep_ms(u16::MAX)
                 .unwrap();
         }
-        board.client.transport_mut().clear_events();
+        board.client.transport_mut().reset_observer();
         assert_eq!(board.client.transport().now_ms(), u32::MAX);
     }
 
@@ -829,6 +957,31 @@ mod tests {
         board.reset().unwrap();
         assert!(board.token_pins.is_empty());
         assert!(!board.cleanup_pending);
+    }
+
+    #[test]
+    fn high_budget_predispatch_stop_failure_recovers_after_hal_loss() {
+        let mut board = BrowserBoard::new().unwrap();
+        board.client.transport_mut().fail_next_stop = true;
+        assert_eq!(board.run_blink(1_000), Err(DemoError::CleanupFailed));
+        assert_eq!(board.token_pins.live_count(), 1);
+        assert!(board.cleanup_pending);
+        board.reset().unwrap();
+        assert!(!board.cleanup_pending);
+        assert!(board.run_blink(1).is_ok());
+    }
+
+    #[test]
+    fn high_budget_lost_stop_reply_recovers_after_hal_loss() {
+        let mut board = BrowserBoard::new().unwrap();
+        board.client.transport_mut().lose_next_stop_reply = true;
+        assert_eq!(board.run_blink(1_000), Err(DemoError::CleanupFailed));
+        assert_eq!(board.token_pins.live_count(), 1);
+        assert!(board.token_pins.entries[0].unwrap().close_observed);
+        assert!(board.cleanup_pending);
+        board.reset().unwrap();
+        assert!(!board.cleanup_pending);
+        assert!(board.run_blink(1).is_ok());
     }
 
     #[test]
@@ -995,5 +1148,426 @@ mod tests {
             validate_encoded_frame(&[1, 0]),
             Err(FrameBoundsError::Malformed)
         );
+    }
+}
+// Adversarial snapshot controls for the native browser adapter.
+//
+// This is an integration fragment for the private `board_vm_browser::tests`
+// module.  It is deliberately separate from `src/lib.rs`: the cases below
+// inject malformed FakeHal snapshots and are negative controls, never
+// positive qualification evidence.  Keep the existing independent 1..=1000
+// phase oracle unchanged.
+
+#[cfg(test)]
+mod adversarial_snapshot_controls {
+    use super::*;
+    use board_vm_loopback::FakeEvent;
+    use board_vm_runtime::{BoardHal, GpioMode, Level};
+
+    // These controls use only existing private helpers when pasted into the
+    // crate's private unit-test module.  They must remain adversarial labels:
+    // no injected event is evidence that the real loopback blink emitted it.
+    #[test]
+    fn missing_open_and_late_open_reject_unknown_write_token() {
+        let mut trace = TraceAccumulator::new();
+        let mut pins = TokenPins::new();
+        assert_eq!(
+            trace.observe(
+                FakeEvent::GpioWrite {
+                    token: 1,
+                    level: Level::High,
+                },
+                &mut pins,
+            ),
+            Err(DemoError::UnknownHandleToken)
+        );
+
+        let mut late_trace = TraceAccumulator::new();
+        let mut late_pins = TokenPins::new();
+        assert_eq!(
+            late_trace.observe(
+                FakeEvent::GpioWrite {
+                    token: 7,
+                    level: Level::Low,
+                },
+                &mut late_pins,
+            ),
+            Err(DemoError::UnknownHandleToken)
+        );
+        assert_eq!(
+            late_trace.observe(
+                FakeEvent::GpioOpen {
+                    pin: 13,
+                    mode: GpioMode::Output,
+                    token: 7,
+                },
+                &mut late_pins,
+            ),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn wrong_token_close_and_write_cannot_become_cleanup_custody() {
+        let mut trace = TraceAccumulator::new();
+        let mut pins = TokenPins::new();
+        trace
+            .observe(
+                FakeEvent::GpioOpen {
+                    pin: 13,
+                    mode: GpioMode::Output,
+                    token: 1,
+                },
+                &mut pins,
+            )
+            .unwrap();
+        assert_eq!(
+            trace.observe(
+                FakeEvent::GpioWrite {
+                    token: 2,
+                    level: Level::High,
+                },
+                &mut pins,
+            ),
+            Err(DemoError::UnknownHandleToken)
+        );
+        assert_eq!(
+            trace.observe(FakeEvent::GpioClose { token: 2 }, &mut pins),
+            Err(DemoError::UnknownHandleToken)
+        );
+        assert_eq!(pins.live_count(), 1);
+        assert!(!pins.entries[0].unwrap().close_observed);
+    }
+
+    #[test]
+    fn stop_reply_loss_leaves_quarantine_until_reset_retry() {
+        let mut board = BrowserBoard::new().unwrap();
+        board.client.transport_mut().lose_next_stop_reply = true;
+        assert_eq!(board.run_blink(3), Err(DemoError::CleanupFailed));
+        assert!(board.cleanup_pending);
+        assert_eq!(board.token_pins.live_count(), 1);
+        assert!(board.token_pins.entries[0].unwrap().close_observed);
+        assert_eq!(board.run_blink(1), Err(DemoError::CleanupPending));
+        board.reset().unwrap();
+        assert!(!board.cleanup_pending);
+        assert!(board.token_pins.is_empty());
+    }
+
+    #[test]
+    fn stop_observer_loss_is_cleanup_failure_until_observer_rebaseline() {
+        let mut board = BrowserBoard::new().unwrap();
+        for _ in 0..129 {
+            board
+                .client
+                .transport_mut()
+                .board
+                .fake_hal_mut()
+                .sleep_ms(1)
+                .unwrap();
+        }
+        assert_eq!(board.reset(), Err(DemoError::CleanupFailed));
+        assert!(board.cleanup_pending);
+        board.client.transport_mut().reset_observer();
+        board.reset().unwrap();
+        assert!(!board.cleanup_pending);
+        assert!(board.token_pins.is_empty());
+    }
+
+    #[test]
+    fn trace_checked_add_overflow_is_a_trace_limit_not_a_wraparound() {
+        let mut trace = TraceAccumulator::new();
+        trace.total_events = usize::MAX;
+        let mut pins = TokenPins::new();
+        assert_eq!(
+            trace.observe(FakeEvent::SleepMs(250), &mut pins),
+            Err(DemoError::TraceLimit)
+        );
+        assert_eq!(trace.total_events, usize::MAX);
+    }
+
+    fn open(token: u32, pin: u16, mode: GpioMode) -> FakeEvent {
+        FakeEvent::GpioOpen { pin, mode, token }
+    }
+
+    fn write(token: u32) -> FakeEvent {
+        FakeEvent::GpioWrite {
+            token,
+            level: Level::High,
+        }
+    }
+
+    // This calls the private predicate extracted from capture_events.  The
+    // fixtures are deliberately adversarial and are not positive evidence.
+    #[test]
+    fn profile_predicate_accepts_only_fixed_boundaries_and_shape() {
+        assert!(valid_run_observer_snapshot(1, &[], false, 0));
+        assert!(!valid_run_observer_snapshot(3, &[], false, 0));
+        assert!(valid_run_observer_snapshot(
+            3,
+            &[open(1, 13, GpioMode::Output)],
+            false,
+            0
+        ));
+        let mut valid = vec![open(1, 13, GpioMode::Output)];
+        valid.extend(std::iter::repeat_n(FakeEvent::SleepMs(250), 127));
+        assert!(valid_run_observer_snapshot(1_000, &valid, true, 1));
+    }
+
+    #[test]
+    fn profile_predicate_rejects_missing_late_or_wrong_open_and_handle_shapes() {
+        assert!(!valid_run_observer_snapshot(3, &[write(1)], false, 0));
+        assert!(!valid_run_observer_snapshot(
+            3,
+            &[write(1), open(1, 13, GpioMode::Output)],
+            false,
+            0
+        ));
+        assert!(!valid_run_observer_snapshot(
+            3,
+            &[open(1, 12, GpioMode::Output)],
+            false,
+            0
+        ));
+        assert!(!valid_run_observer_snapshot(
+            3,
+            &[open(1, 13, GpioMode::Input)],
+            false,
+            0
+        ));
+        assert!(!valid_run_observer_snapshot(
+            14,
+            &[
+                open(1, 13, GpioMode::Output),
+                FakeEvent::GpioRead { token: 1 },
+            ],
+            false,
+            0
+        ));
+        assert!(!valid_run_observer_snapshot(
+            14,
+            &[open(1, 13, GpioMode::Output), write(99),],
+            false,
+            0
+        ));
+        assert!(!valid_run_observer_snapshot(
+            14,
+            &[open(1, 13, GpioMode::Output), open(1, 13, GpioMode::Output),],
+            false,
+            0
+        ));
+        assert!(!valid_run_observer_snapshot(
+            14,
+            &[
+                open(1, 13, GpioMode::Output),
+                FakeEvent::GpioClose { token: 1 },
+            ],
+            false,
+            0
+        ));
+    }
+
+    #[test]
+    fn profile_predicate_rejects_non250_sleep_and_loss_metadata_mismatches() {
+        assert!(!valid_run_observer_snapshot(
+            14,
+            &[open(1, 13, GpioMode::Output), FakeEvent::SleepMs(249)],
+            false,
+            0
+        ));
+        assert!(!valid_run_observer_snapshot(
+            14,
+            &[open(1, 13, GpioMode::Output), FakeEvent::SleepMs(251)],
+            false,
+            0
+        ));
+        assert!(!valid_run_observer_snapshot(
+            14,
+            &[open(1, 13, GpioMode::Output)],
+            false,
+            1
+        ));
+        assert!(!valid_run_observer_snapshot(
+            14,
+            &[open(1, 13, GpioMode::Output)],
+            true,
+            0
+        ));
+        assert!(!valid_run_observer_snapshot(
+            1_000,
+            &[open(1, 13, GpioMode::Output)],
+            true,
+            1
+        ));
+        let mut full_prefix = vec![open(1, 13, GpioMode::Output)];
+        full_prefix.extend(std::iter::repeat_n(FakeEvent::SleepMs(250), 127));
+        assert!(!valid_run_observer_snapshot(
+            1_000,
+            &full_prefix,
+            true,
+            u64::MAX
+        ));
+    }
+
+    #[test]
+    fn public_budget_bounds_remain_separate_from_snapshot_profile() {
+        let mut board = BrowserBoard::new().unwrap();
+        for budget in [0, 1_001, u16::MAX] {
+            assert_eq!(
+                board.run_blink(budget),
+                Err(DemoError::InvalidInstructionBudget),
+                "budget={budget}"
+            );
+        }
+        assert!(board.run_blink(1).is_ok());
+        assert!(board.run_blink(3).is_ok());
+        assert!(board.run_blink(1_000).is_ok());
+    }
+}
+
+#[cfg(test)]
+mod browser_gap_controls {
+    use super::*;
+    use board_vm_loopback::FakeEvent;
+    use board_vm_runtime::GpioMode;
+
+    #[test]
+    fn browser_trace_rejects_duplicate_token_custody() {
+        let mut trace = TraceAccumulator::new();
+        let mut pins = TokenPins::new();
+        let open = FakeEvent::GpioOpen {
+            pin: 13,
+            mode: GpioMode::Output,
+            token: 1,
+        };
+        assert_eq!(trace.observe(open, &mut pins), Ok(()));
+        assert_eq!(
+            trace.observe(open, &mut pins),
+            Err(DemoError::UnknownHandleToken)
+        );
+        assert_eq!(pins.live_count(), 1);
+        assert_eq!(pins.find_pin(1), Some(13));
+    }
+
+    #[test]
+    fn browser_trace_finish_rejects_finite_internal_overflow() {
+        const CONTRACT_INTERNAL_EVENTS: usize = 1008;
+        const CONTRACT_TRACE_RECORDS: usize = 24;
+        assert_eq!(MAX_INTERNAL_EVENTS, CONTRACT_INTERNAL_EVENTS);
+        assert_eq!(MAX_TRACE_RECORDS, CONTRACT_TRACE_RECORDS);
+
+        let mut trace = TraceAccumulator::new();
+        let mut pins = TokenPins::new();
+        for _ in 0..CONTRACT_INTERNAL_EVENTS {
+            assert_eq!(trace.observe(FakeEvent::SleepMs(250), &mut pins), Ok(()));
+        }
+        assert_eq!(trace.total_events, CONTRACT_INTERNAL_EVENTS);
+        assert_eq!(trace.events.len(), CONTRACT_TRACE_RECORDS);
+        assert_eq!(
+            trace.omitted_event_count(),
+            CONTRACT_INTERNAL_EVENTS - CONTRACT_TRACE_RECORDS
+        );
+        let accepted = trace
+            .finish()
+            .expect("1008 events remains within the finite limit");
+        assert_eq!(accepted.total_events, CONTRACT_INTERNAL_EVENTS);
+
+        let mut rejected = TraceAccumulator::new();
+        let mut pins = TokenPins::new();
+        for _ in 0..=CONTRACT_INTERNAL_EVENTS {
+            assert_eq!(rejected.observe(FakeEvent::SleepMs(250), &mut pins), Ok(()));
+        }
+        assert_eq!(rejected.total_events, CONTRACT_INTERNAL_EVENTS + 1);
+        assert!(matches!(rejected.finish(), Err(DemoError::TraceLimit)));
+    }
+
+    #[test]
+    fn browser_trace_handles_known_and_unknown_gpio_reads() {
+        let mut trace = TraceAccumulator::new();
+        let mut pins = TokenPins::new();
+        trace
+            .observe(
+                FakeEvent::GpioOpen {
+                    pin: 13,
+                    mode: GpioMode::Output,
+                    token: 1,
+                },
+                &mut pins,
+            )
+            .unwrap();
+        assert_eq!(
+            trace.observe(FakeEvent::GpioRead { token: 1 }, &mut pins),
+            Ok(())
+        );
+        assert_eq!(trace.events[1], DemoEvent::GpioRead { pin: 13 });
+        assert_eq!(
+            trace.observe(FakeEvent::GpioRead { token: 2 }, &mut pins),
+            Err(DemoError::UnknownHandleToken)
+        );
+        assert_eq!(pins.live_count(), 1);
+    }
+}
+
+// Test-only native browser custody/error guards.
+// Append as a private unit-test module after the existing browser tests.
+
+#[cfg(test)]
+mod browser_custody_error_guards {
+    use super::*;
+    use board_vm_runtime::BoardHal;
+
+    #[test]
+    fn browser_real_unknown_close_is_reported_once_and_drained() {
+        let mut board = BrowserBoard::new().unwrap();
+        board
+            .client
+            .transport_mut()
+            .board
+            .fake_hal_mut()
+            .gpio_close(7)
+            .unwrap();
+
+        let mut trace = TraceAccumulator::new();
+        assert_eq!(
+            board.capture_events(&mut trace, None, false),
+            Err(DemoError::UnknownHandleToken)
+        );
+        assert!(board.client.transport().events().is_empty());
+        assert!(board.token_pins.is_empty());
+
+        let mut retry_trace = TraceAccumulator::new();
+        assert_eq!(board.capture_events(&mut retry_trace, None, false), Ok(()));
+        assert!(board.client.transport().events().is_empty());
+    }
+
+    #[test]
+    fn browser_adversarial_stale_custody_stays_pending_after_stop() {
+        let mut board = BrowserBoard::new().unwrap();
+        board.token_pins.insert(77, 13).unwrap();
+
+        let mut trace = TraceAccumulator::new();
+        assert_eq!(
+            board.stop_and_capture(&mut trace),
+            Err(DemoError::CleanupFailed)
+        );
+        assert!(board.cleanup_pending);
+        assert_eq!(board.token_pins.live_count(), 1);
+        assert_eq!(board.token_pins.find_pin(77), Some(13));
+    }
+
+    #[test]
+    fn browser_real_preevent_run_rejects_profile_and_leaves_no_custody() {
+        let mut board = BrowserBoard::new().unwrap();
+        board
+            .client
+            .transport_mut()
+            .board
+            .fake_hal_mut()
+            .sleep_ms(1)
+            .unwrap();
+
+        assert_eq!(board.run_blink(1), Err(DemoError::TraceLimit));
+        assert!(!board.cleanup_pending);
+        assert!(board.token_pins.is_empty());
+        assert!(board.client.transport().events().is_empty());
     }
 }
