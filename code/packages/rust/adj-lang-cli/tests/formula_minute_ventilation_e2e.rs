@@ -10,6 +10,10 @@
 //! worked case TV = 500 mL, Rf = 12 breaths/min: 500 * 12 = 6000, and both
 //! 6000 / 12 = 500 and 6000 / 500 = 12 recover the inputs.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -20,13 +24,6 @@ fn shipped_minute_ventilation_lib() -> PathBuf {
         .join("../../../specs/data/adj-formula-stdlib/clinical/minute-ventilation.adj")
         .canonicalize()
         .expect("shipped minute-ventilation.adj must exist")
-}
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_mv_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 fn run(program: &Path) -> (bool, String) {

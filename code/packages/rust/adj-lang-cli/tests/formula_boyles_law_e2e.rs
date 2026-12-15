@@ -7,6 +7,10 @@
 //! in the `derived` section (the auditable answer). The four readings all turn on the
 //! same conserved product P₁V₁ = P₂V₂ = 12, around P₁=6, V₁=2, P₂=3, V₂=4.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -17,13 +21,6 @@ fn shipped_boyles_law_lib() -> PathBuf {
         .join("../../../specs/data/adj-formula-stdlib/chemistry/boyles-law.adj")
         .canonicalize()
         .expect("shipped boyles-law.adj must exist")
-}
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_boyle_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 fn run(program: &Path) -> (bool, String) {

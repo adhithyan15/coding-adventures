@@ -4,10 +4,10 @@
 //! One shape per process, so the high-water mark belongs to that shape:
 //!
 //! ```text
-//! cargo run --release -p hnl-builder --example worst_case -- wires_1m
-//! cargo run --release -p hnl-builder --example worst_case -- all     # re-runs itself per shape
-//! cargo run --release -p hnl-builder --example worst_case -- list    # the shape names
-//! cargo run --release -p hnl-builder --example worst_case -- mux_flat_max 70032
+//! cargo run --release -p hnl-bricks-mem --example bricks_mem_worst_case -- wires_1m
+//! cargo run --release -p hnl-bricks-mem --example bricks_mem_worst_case -- all     # re-runs itself per shape
+//! cargo run --release -p hnl-bricks-mem --example bricks_mem_worst_case -- list    # the shape names
+//! cargo run --release -p hnl-bricks-mem --example bricks_mem_worst_case -- mux_flat_max 70032
 //! ```
 //!
 //! A number after the shape name overrides its main size (and a second

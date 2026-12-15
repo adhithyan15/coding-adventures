@@ -1626,6 +1626,7 @@ impl<'a> ModelModule<'a> {
 /// an op the document does not declare
 /// an unknown embedding, or a non-identifier module/model name
 /// a model module that is not provided, or is not `profile algorithm`
+/// any offered `profile hardware` or `profile machine` module              (W0809, VER04w 9.2)
 /// a model function the module does not define
 /// a different number of parameters
 /// a parameter or result type the embedding does not map onto the model's
@@ -1643,10 +1644,14 @@ pub fn validate_realizations(
     };
     // VER04w 9.2: the realizes binding never admits a hardware model, named by a
     // realization or not: any hardware module on offer refuses the whole call.
-    if model_modules.iter().any(|m| m.profile == Profile::Hardware) {
-        return Err(CheckerError::unsupported_lane(
-            crate::parser::Lane::RealizesBinding,
-        ));
+    // VER04y 2: `profile machine` is in the same family, so it is refused the same way,
+    // with the sentence that names its own profile.
+    if let Some(m) = model_modules.iter().find(|m| m.profile.is_hardware_family()) {
+        return Err(crate::parser::LaneRefusal {
+            lane: crate::parser::Lane::RealizesBinding,
+            profile: m.profile,
+        }
+        .into());
     }
     for (i, m) in model_modules.iter().enumerate() {
         if model_modules[..i]

@@ -9,6 +9,10 @@
 //! 1.8 × (24 − 14) + 12 = 30 (anion gap), 24 − (30 − 12)/1.8 = 14 (bicarbonate). The three asserted
 //! values (1.8, 30, 14) are distinct, none a colon-anchored prefix of another rendered value.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -19,13 +23,6 @@ fn shipped_delta_ratio_lib() -> PathBuf {
         .join("../../../specs/data/adj-formula-stdlib/clinical/delta-ratio.adj")
         .canonicalize()
         .expect("shipped delta-ratio.adj must exist")
-}
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_deltaratio_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 fn run(program: &Path) -> (bool, String) {

@@ -9,15 +9,12 @@
 //! as the weakest link (P3); determinism holds (P4); and a pure computation with
 //! no differential evidence still renders derivations-only (PR-E1 unchanged).
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_rs4e2_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
 
 fn run_with(args: &[&str], program: &Path) -> (bool, String, String) {
     let out = Command::new(env!("CARGO_BIN_EXE_adj-lang-cli"))

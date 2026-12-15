@@ -9,6 +9,10 @@
 //! four asserted values (10, 40, 30, 60) are distinct, none a colon-anchored prefix of another rendered
 //! value.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -19,13 +23,6 @@ fn shipped_urine_anion_gap_lib() -> PathBuf {
         .join("../../../specs/data/adj-formula-stdlib/clinical/urine-anion-gap.adj")
         .canonicalize()
         .expect("shipped urine-anion-gap.adj must exist")
-}
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_uag_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 fn run(program: &Path) -> (bool, String) {

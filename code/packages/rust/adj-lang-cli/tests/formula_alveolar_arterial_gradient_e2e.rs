@@ -9,6 +9,10 @@
 //! three formulas INVERT around the worked case PAO2 = 100 mmHg, PaO2 = 90 mmHg: 100 − 90 =
 //! 10, and both 10 + 90 = 100 and 100 − 10 = 90 recover the inputs.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -19,13 +23,6 @@ fn shipped_aa_gradient_lib() -> PathBuf {
         .join("../../../specs/data/adj-formula-stdlib/clinical/alveolar-arterial-gradient.adj")
         .canonicalize()
         .expect("shipped alveolar-arterial-gradient.adj must exist")
-}
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_aag_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 fn run(program: &Path) -> (bool, String) {
