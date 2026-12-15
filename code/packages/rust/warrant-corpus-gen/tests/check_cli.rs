@@ -545,6 +545,37 @@ fn cli_inputs_are_capped_and_irregular_files_are_refused() {
     let _ = fs::remove_dir_all(d);
 }
 
+#[test]
+fn an_over_deep_expression_is_a_limit_refusal_like_the_oracles() {
+    // The oracle (`lower.py`) files "an expression nests deeper than 64 nodes" under `limit`.
+    // The parser now refuses such a chain before lowering, with `RecursionDepth`; the CLI must
+    // keep reporting it as `limit` (exit 2), not as a `check` error.  A neighbouring syntax
+    // error stays `check`.
+    let bin = env!("CARGO_BIN_EXE_warrant-corpus-gen");
+    let d = tmp("deep");
+    fs::write(d.join("p"), "").unwrap();
+    let run = |src: String| {
+        fs::write(d.join("d.warrant"), src).unwrap();
+        let r = Command::new(bin)
+            .current_dir(&d)
+            .args(["--warrant", "d.warrant", "--profile", "p", "--out", "o"])
+            .output()
+            .unwrap();
+        (r.status.code(), String::from_utf8_lossy(&r.stderr).into_owned())
+    };
+    let chain = |n: usize| {
+        format!("warrant m\n  model f(a: Nat) -> Int = {}\n", vec!["a"; n].join(" + "))
+    };
+    let (status, e) = run(chain(1_000));
+    assert_eq!(status, Some(2), "{e}");
+    assert!(e.contains("limit at `--warrant`"), "{e}");
+    assert!(!e.contains("check at"), "{e}");
+    let (status, e) = run("warrant m\n  model f( = a\n".to_string());
+    assert_eq!(status, Some(2), "{e}");
+    assert!(e.contains("check at `--warrant`"), "{e}");
+    let _ = fs::remove_dir_all(d);
+}
+
 #[cfg(unix)]
 #[test]
 fn check_reports_a_symlinked_chunks_directory_and_escapes_hostile_names() {
