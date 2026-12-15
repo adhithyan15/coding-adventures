@@ -85,5 +85,7 @@ LANG_MATRIX_JVM_HELPER_CACHE=fixed-temurin21 cargo test -p lang-aot --test lang_
 # toolchains this BUILD declares above (needs-toolchain: java, dotnet, elixir
 # which supplies erl), so a CI host that lost one fails instead of passing on
 # skips. llvm is not required: nothing here declares clang (lang_matrix skips it
-# when absent too).
-JAVA_TOOL_OPTIONS= _JAVA_OPTIONS= NIB_CONFORMANCE_REQUIRE_TOOLS=native,wasm,vm,jit,jvm,clr,beam cargo test -p lang-aot --test nib_conformance -- --nocapture
+# when absent too). JAVA_TOOL_OPTIONS/_JAVA_OPTIONS are not cleared here: the
+# harness removes both from every `java` child it spawns (runners.rs java_cmd),
+# and an empty inline assignment is not a form cmd /C can run on Windows.
+NIB_CONFORMANCE_REQUIRE_TOOLS=native,wasm,vm,jit,jvm,clr,beam cargo test -p lang-aot --test nib_conformance -- --nocapture

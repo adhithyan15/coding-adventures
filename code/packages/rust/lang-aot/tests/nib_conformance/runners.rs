@@ -218,13 +218,19 @@ fn tool_missing_uncached(backend: Backend) -> Option<&'static str> {
     }
 }
 
-/// `java`/`javac` without the launcher's banner.  `JAVA_TOOL_OPTIONS` and
-/// `_JAVA_OPTIONS` make the JVM print `Picked up ...` on stderr, and the JVM
-/// launcher below reads the program's result from stderr, so they are removed
-/// for the child (the harness must not depend on the caller's environment).
+/// `java`/`javac` without the launcher's banner.  `JAVA_TOOL_OPTIONS`,
+/// `_JAVA_OPTIONS` and (JDK 9+) `JDK_JAVA_OPTIONS` make the JVM print
+/// `Picked up ...` on stderr, and the JVM launcher below reads the program's
+/// result from stderr, so all three are removed for the child: the harness
+/// must not depend on the caller's environment, and options such as
+/// `-javaagent` must not reach the program under test.  This is the only
+/// place the harness launches a JVM, which is why the BUILD line needs no
+/// `JAVA_TOOL_OPTIONS=` prefix (a form Windows `cmd /C` cannot run anyway).
 fn java_cmd(program: &str) -> Command {
     let mut c = Command::new(program);
-    c.env_remove("JAVA_TOOL_OPTIONS").env_remove("_JAVA_OPTIONS");
+    c.env_remove("JAVA_TOOL_OPTIONS")
+        .env_remove("_JAVA_OPTIONS")
+        .env_remove("JDK_JAVA_OPTIONS");
     c
 }
 

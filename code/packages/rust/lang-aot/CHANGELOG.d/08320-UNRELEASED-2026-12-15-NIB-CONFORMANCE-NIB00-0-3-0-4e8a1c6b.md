@@ -11,3 +11,8 @@
   `catalogue-E10-05` called `lo`, now a built-in, so it calls `nothere` and tests E10 again.
 * Ledger regenerated against main after the narrow-wrap fix (#21538): the eight
   #21512 JIT cells pass and their mapping is removed.
+* The BUILD line no longer starts with `JAVA_TOOL_OPTIONS= _JAVA_OPTIONS=`: the
+  build-tool validator rejects an empty inline assignment because Windows
+  `cmd /C` cannot run it. The harness already removed both variables from its
+  only JVM launch (`runners.rs` `java_cmd`); it now removes `JDK_JAVA_OPTIONS`
+  too, as `lang_matrix` does, so no caller option reaches the JVM under test.
