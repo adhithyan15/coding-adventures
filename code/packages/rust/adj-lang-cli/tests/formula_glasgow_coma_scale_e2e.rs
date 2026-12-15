@@ -9,6 +9,10 @@
 //! (the auditable answer). The four formulas INVERT around the worked case E = 4, V = 5,
 //! M = 6: 4 + 5 + 6 = 15, and 15 minus any two element scores recovers the third.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -19,13 +23,6 @@ fn shipped_gcs_lib() -> PathBuf {
         .join("../../../specs/data/adj-formula-stdlib/clinical/glasgow-coma-scale.adj")
         .canonicalize()
         .expect("shipped glasgow-coma-scale.adj must exist")
-}
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_gcs_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 fn run(program: &Path) -> (bool, String) {

@@ -11,6 +11,10 @@
 //! bare `"value":N`: the 22.5 constant renders as `"value":22.5` in the derivation tree, so a bare
 //! `"value":2` would spuriously match the leading `2` of `22.5`. The adjacent form is collision-proof.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -21,13 +25,6 @@ fn shipped_homa_ir_lib() -> PathBuf {
         .join("../../../specs/data/adj-formula-stdlib/clinical/homa-ir.adj")
         .canonicalize()
         .expect("shipped homa-ir.adj must exist")
-}
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_homair_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 fn run(program: &Path) -> (bool, String) {

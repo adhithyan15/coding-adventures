@@ -7,12 +7,27 @@
     {
       "badge": "Tested",
       "path": "code/packages/python/nib-compiler",
-      "note": "6 end-to-end tests on main today (91.7% coverage); the 4004 code-generation regression suite landed with the Python lane fix (#20601)"
+      "note": "tests/run_tests.py in the Python lane reported 203 passing TAP results and exit code 0 when run for this page (6 in test_nib_compiler.py, the rest in the code-generation and fail-closed regression suites added with #20601 and #20608); the earlier 91.7% coverage figure was not re-measured and is dropped"
     },
     {
       "badge": "Cross-backend",
       "path": "code/specs/LANG-PLATFORM-MATRIX.md",
-      "note": "Nib is one of ten language variants in the execution matrix, which warns that a wired frontend is not a full language proof"
+      "note": "Nib is one of the languages in the execution matrix, where each program declares the backends it is proven on; the matrix warns that a wired frontend is not a full language proof, and lang_matrix.rs checks exit codes only"
+    },
+    {
+      "badge": "Tested",
+      "path": "code/packages/rust/nib-semantics",
+      "note": "An independent reference interpreter for the v1 semantics in NIB00, with its own lexer and parser and no dependency on the compiler crates. cargo test was run for this page: 78 tests and 1 doctest passed (catalogue 30, hostile inputs 11, operator kernels 7, semantics 30), including every operator over all 256 u4 pairs and all 65,536 u8 pairs. No backend is compared against it yet (see limitations)"
+    },
+    {
+      "badge": "Tested",
+      "path": "code/packages/rust/nib-iir-compiler",
+      "note": "The IIR route frontend (Nib to IIR, then the shared AOT and JIT backends). cargo test was run for this page: 55 tests passed, including tests/compiled_u4.rs, which enumerates every u4 pair for wrapping and saturating addition against an independent oracle on the compiled path"
+    },
+    {
+      "badge": "Planned",
+      "path": "code/specs/ING02-nib-iir-ingot4.md",
+      "note": "Proposed design for compiling Nib to the Intel 4004 and Ingot-4 through the IIR route; spec only, no implementation. ING03 (code/specs/ING03-nib-on-historical-backends.md) is the companion for the other historical backends and is also spec only"
     },
     {
       "badge": "Mirror",
@@ -24,6 +39,8 @@
   "why": "Nib is the top of the NAND-to-program story. A language with 4-bit and 8-bit integers and explicit wrapping arithmetic is small enough to be understood completely, and its target is a 1971 processor whose behaviour we simulate both as software and gate by gate. That makes a compiler bug visible: the same program can be run on two simulators and the answers compared. The first audit of the 4004 backend found that the two simulators agreed with each other on programs that were wrong, because agreement between simulators only proves the hardware model is consistent, not that the compiler preserved the program's meaning.",
   "how": [
     "The lexer and parser are generated from code/grammars/nib/nib.tokens and nib.grammar, the same grammar engine that powers the other languages. A type checker and an intermediate representation sit between the parser and the backends.",
+    "There are two routes from the front end to a backend. The IIR route (nib-iir-compiler, then the shared AOT and JIT code) serves native code, LLVM, WebAssembly, the JVM, the CLR, BEAM, the bytecode VM, the JIT and RISC-V. The older compiler-IR route (nib-ir-compiler and the ir-to-* crates) is the one that produces Intel 4004 code. LANG106 retires the compiler-IR route in Rust: a CI gate (code/scripts/compiler_ir_freeze.py) stops new packages depending on it, and deletion waits until the IIR route can reach the 4004 (ING02, proposed).",
+    "The language now has a normative v1 specification (NIB00, revision 0.2.3, with a refusal catalogue E01 to E27) and an independent reference interpreter, nib-semantics, written from that text rather than from the compiler. It is meant as the oracle for every backend. NIB00's implementation-status table lists where today's compiler differs from it.",
     "The 4004 backend lowers the IR to assembly, an assembler produces machine code, and a packager emits Intel HEX. The same front end also feeds WASM, JVM and CLR backends.",
     "The playground (nib-web) runs the TypeScript toolchain and the TypeScript 4004 simulator entirely in the page, styled with Lattice. It needs no server.",
     "Rigour found a real defect class. An audit compiled small programs and ran them on both 4004 simulators, then checked the results against the source semantics by hand. Four code-generation bugs surfaced: ADD and SUB did not clear the carry first (a stale carry leaked into the next addition), the for-loop comparison used TCS, which never yields zero, so loops never ended; the == comparison had inverted polarity; and the & operator emitted an AND mnemonic that the 4004 does not have.",
@@ -37,14 +54,17 @@
   "commands": [
     {
       "cmd": "cd code/packages/python && PYTHONPATH=$(ls -d */src | paste -sd: -) python3.12 -c \"from nib_compiler import compile_source; from intel_4004_packager import decode_hex; from intel4004_simulator import Intel4004Simulator; src = 'fn main() { let a: u4 = 5; let b: u4 = 7; let c: u4 = a +% b; }'; _, binary = decode_hex(compile_source(src).hex_text); r = Intel4004Simulator().execute(binary, max_steps=5000); print('halted', r.halted, 'R4 =', r.final_state.registers[4])\"",
-      "expected": "Prints: halted True R4 = 12. Compiles the Nib source to a 4004 binary and runs it on the behavioural simulator; c lives in register R4. Needs Python 3.12 or later, because the toolchain uses PEP 695 syntax; the default python3 on many machines is older and fails."
+      "expected": "Exit code 0; prints: halted True R4 = 12 (observed when run for this page). Compiles the Nib source to a 4004 binary and runs it on the behavioural simulator; c lives in register R4. Needs Python 3.12 or later, because the toolchain uses PEP 695 syntax; the default python3 on many machines is older and fails."
     },
     {
       "cmd": "cd code/packages/python && PYTHONPATH=$(ls -d */src | paste -sd: -) python3.12 -c \"from nib_compiler import compile_source; from intel_4004_packager import decode_hex; from intel4004_simulator import Intel4004Simulator; src = 'fn main() { let a: u4 = 15; let b: u4 = 1; let c: u4 = a +% b; let d: u4 = 2; let e: u4 = 3; let f: u4 = d +% e; }'; _, binary = decode_hex(compile_source(src).hex_text); r = Intel4004Simulator().execute(binary, max_steps=5000); print('f =', r.final_state.registers[7])\"",
-      "expected": "Before #20601 it printed f = 6 even though 2 + 3 is 5: the carry from 15 + 1 leaked into the second addition (the stale-carry bug). With #20601 on main, which clears carry before ADD, it prints f = 5. Not re-run for this page; the claim rests on the merged fix and its regression tests."
+      "expected": "Exit code 0; prints f = 5 (observed when run for this page). Before #20601 it printed f = 6 even though 2 + 3 is 5: the carry from 15 + 1 leaked into the second addition (the stale-carry bug). The pre-fix output was not re-run for this page; that part rests on the merged fix and its regression tests. Needs Python 3.12 or later."
     }
   ],
   "limitations": [
+    "The compiler does not yet match the v1 semantics. NIB00's implementation-status table, from an audit of 2026-12-14 (506 probes over 8 backends), lists 21 differences. Several are silent on every backend: a parenthesised expression over variables keeps only its first variable (#21472), bcd addition does not decimal-adjust (#21473), and a for variable overwrites an outer variable of the same name (#21474). Others make LLVM, JVM, CLR, WASM or BEAM reject valid programs, and the front end accepts programs the spec refuses (wrong arity, missing return, out-of-range literals, recursion). That table was read, not re-run, for this page.",
+    "The reference interpreter is not yet used as an oracle: no crate or test in the repository depends on nib-semantics, so no backend has been compared with it. It covers v1 only; two proposed additions in section N17 (conversion built-ins and refusing mixed operator precedence) wait on the owner and are not implemented.",
+    "The Intel 4004 output the playground and the commands above rely on comes from the older compiler-IR route, which is frozen and slated for removal in Rust. The IIR route cannot yet compile Nib for the 4004 or Ingot-4 (issue #21114). ING02 and ING03, which design the replacement and the other historical backends, are proposals with no implementation.",
     "The playground does not yet show a register or memory view, and there is no short tutorial.",
     "Agreement between the behavioural and gate-level simulators is not proof the compiler is right. The new regression tests use source-level oracles for that reason, but coverage is a handful of constructs, not the whole language."
   ],
@@ -78,6 +98,36 @@
       "pr": 20616,
       "date": "2026-12-01",
       "note": "Merged into the Rust fix branch, and so onto main with #20605: the Rust nib-ir-compiler rejects unsupported constructs instead of dropping them."
+    },
+    {
+      "pr": 21100,
+      "date": "2026-12-09",
+      "note": "LANG106 spec: retire the frontend to compiler-IR route in Rust and freeze it elsewhere."
+    },
+    {
+      "pr": 21104,
+      "date": "2026-12-10",
+      "note": "LANG106 phase 0: a CI gate that freezes the compiler-IR route against new dependents."
+    },
+    {
+      "pr": 21140,
+      "date": "2026-12-12",
+      "note": "jit-core compiles Nib u4 arithmetic canaries (nib-iir-compiler compiled_u4 tests)."
+    },
+    {
+      "pr": 21429,
+      "date": "2026-12-14",
+      "note": "ING02 and ING03 specs: Nib through the IIR route to Ingot-4, and Nib on the other historical backends (proposals)."
+    },
+    {
+      "pr": 21499,
+      "date": "2026-12-14",
+      "note": "NIB00 gains the normative v1 semantics, the refusal catalogue and an implementation-status table."
+    },
+    {
+      "pr": 21501,
+      "date": "2026-12-14",
+      "note": "nib-semantics: an independent reference interpreter for the v1 semantics."
     }
   ],
   "paths": [
@@ -88,6 +138,12 @@
     "code/specs/NIB00-nib-language.md",
     "code/specs/NIB01-intel-4004-backend.md",
     "code/packages/python/nib-compiler",
+    "code/packages/rust/nib-semantics",
+    "code/packages/rust/nib-iir-compiler",
+    "code/specs/ING02-nib-iir-ingot4.md",
+    "code/specs/ING03-nib-on-historical-backends.md",
+    "code/specs/LANG106-retire-compiler-ir-route.md",
+    "code/scripts/compiler_ir_freeze.py",
     "code/packages/python/ir-to-intel-4004-compiler",
     "code/packages/typescript/ir-to-intel-4004-compiler",
     "code/packages/python/intel4004-simulator",
@@ -100,5 +156,9 @@
   "usedBy": [
     "nibble-4"
   ],
-  "posts": ["2026-12-20-small-languages-as-historical-snapshots"]
+  "posts": ["2026-12-20-small-languages-as-historical-snapshots"],
+  "measuredAt": {
+    "sha": "338e8379456",
+    "date": "2026-12-14"
+  }
 }

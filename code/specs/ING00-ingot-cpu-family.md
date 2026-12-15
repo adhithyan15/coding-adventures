@@ -111,7 +111,7 @@ never influence another's colour), **mask semantics** against a Warrant *vector*
 machine (a masked lane retains its old value; an unmasked lane takes the
 scalar result), and a **timing contract** (the sync pulses and blanking
 intervals are exactly the VGA numbers, so a real monitor locks on). Its
-detailed design belongs to its own future spec (#21023). After it, an **SIMT
+detailed design is [GPU00](GPU00-ingot-g1.md) (#21023). After it, an **SIMT
 compute core with external RAM** is the natural next step on the GPU branch.
 
 ---
@@ -368,6 +368,11 @@ VER29-conformant spelling is therefore **`contract.ingot4-isa.step`**, with
 `ingot4-isa` the Rust package holding the ISA machine (section 4.3). `ingot4.isa.step`
 remains the informal name in issues and prose. A software proof (#21021) cites
 the contract id; it never cites the netlist directly.
+
+The id stays **open**, with the reason "impl is not the bound netlist", until
+#20812 binds the netlist to the claim by digest: a `checked` `refines` row over
+two Warrant machines is not a statement about any netlist
+([VER04y](VER04y-warrant-machine-refines.md) 12.1).
 
 ---
 

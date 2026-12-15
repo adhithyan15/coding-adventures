@@ -9,6 +9,10 @@
 //! (VC), 6 − 3 − 2 = 1 (TV), 6 − 1 − 2 = 3 (IRV), 6 − 1 − 3 = 2 (ERV). The four asserted values
 //! (6, 1, 3, 2) are distinct single digits, none a colon-anchored prefix of another rendered value.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -19,13 +23,6 @@ fn shipped_vc_lib() -> PathBuf {
         .join("../../../specs/data/adj-formula-stdlib/clinical/vital-capacity.adj")
         .canonicalize()
         .expect("shipped vital-capacity.adj must exist")
-}
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_vc_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 fn run(program: &Path) -> (bool, String) {

@@ -62,11 +62,62 @@ pub enum FakeEvent {
     SleepMs(u16),
 }
 
+pub const FAKE_HAL_EVENT_CAPACITY: usize = 128;
+
+#[derive(Debug, PartialEq, Eq)]
+struct EventObserver<const CAPACITY: usize> {
+    events: Vec<FakeEvent>,
+    overflowed: bool,
+    dropped_events: u64,
+}
+
+impl<const CAPACITY: usize> EventObserver<CAPACITY> {
+    fn new() -> Self {
+        Self {
+            events: Vec::with_capacity(CAPACITY),
+            overflowed: false,
+            dropped_events: 0,
+        }
+    }
+
+    fn record(&mut self, event: FakeEvent) {
+        if self.events.len() < CAPACITY {
+            self.events.push(event);
+        } else {
+            self.overflowed = true;
+            self.dropped_events = self.dropped_events.saturating_add(1);
+        }
+    }
+
+    fn clear_events(&mut self) {
+        self.events.clear();
+    }
+
+    fn reset(&mut self) {
+        self.events.clear();
+        self.overflowed = false;
+        self.dropped_events = 0;
+    }
+}
+
+impl<const CAPACITY: usize> Clone for EventObserver<CAPACITY> {
+    fn clone(&self) -> Self {
+        debug_assert!(self.events.len() <= CAPACITY);
+        let mut events = Vec::with_capacity(CAPACITY);
+        events.extend_from_slice(&self.events);
+        Self {
+            events,
+            overflowed: self.overflowed,
+            dropped_events: self.dropped_events,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FakeHal {
     now_ms: u32,
     next_token: u32,
-    events: Vec<FakeEvent>,
+    observer: EventObserver<FAKE_HAL_EVENT_CAPACITY>,
     #[cfg(test)]
     close_failures_remaining: usize,
 }
@@ -76,7 +127,7 @@ impl FakeHal {
         Self {
             now_ms: 0,
             next_token: 1,
-            events: Vec::new(),
+            observer: EventObserver::new(),
             #[cfg(test)]
             close_failures_remaining: 0,
         }
@@ -87,11 +138,31 @@ impl FakeHal {
     }
 
     pub fn events(&self) -> &[FakeEvent] {
-        &self.events
+        &self.observer.events
     }
 
+    /// Clear buffered events while preserving sticky overflow evidence.
     pub fn clear_events(&mut self) {
-        self.events.clear();
+        self.observer.clear_events();
+    }
+
+    /// Whether this observer has dropped any events since its last reset.
+    pub fn observer_overflowed(&self) -> bool {
+        self.observer.overflowed
+    }
+
+    /// Cumulative number of dropped events since the last observer reset.
+    pub fn dropped_event_count(&self) -> u64 {
+        self.observer.dropped_events
+    }
+
+    /// Clear buffered events and reset overflow evidence and the drop counter.
+    pub fn reset_event_observer(&mut self) {
+        self.observer.reset();
+    }
+
+    fn push_event(&mut self, event: FakeEvent) {
+        self.observer.record(event);
     }
 }
 
@@ -112,22 +183,22 @@ impl BoardHal for FakeHal {
         }
         let token = self.next_token;
         self.next_token = self.next_token.wrapping_add(1).max(1);
-        self.events.push(FakeEvent::GpioOpen { pin, mode, token });
+        self.push_event(FakeEvent::GpioOpen { pin, mode, token });
         Ok(token)
     }
 
     fn gpio_write(&mut self, token: u32, level: Level) -> Result<(), HalError> {
-        self.events.push(FakeEvent::GpioWrite { token, level });
+        self.push_event(FakeEvent::GpioWrite { token, level });
         Ok(())
     }
 
     fn gpio_read(&mut self, token: u32) -> Result<Level, HalError> {
-        self.events.push(FakeEvent::GpioRead { token });
+        self.push_event(FakeEvent::GpioRead { token });
         Ok(Level::Low)
     }
 
     fn gpio_close(&mut self, token: u32) -> Result<(), HalError> {
-        self.events.push(FakeEvent::GpioClose { token });
+        self.push_event(FakeEvent::GpioClose { token });
         #[cfg(test)]
         if self.close_failures_remaining > 0 {
             self.close_failures_remaining -= 1;
@@ -138,7 +209,7 @@ impl BoardHal for FakeHal {
 
     fn sleep_ms(&mut self, duration_ms: u16) -> Result<(), HalError> {
         self.now_ms = self.now_ms.wrapping_add(duration_ms as u32);
-        self.events.push(FakeEvent::SleepMs(duration_ms));
+        self.push_event(FakeEvent::SleepMs(duration_ms));
         Ok(())
     }
 
@@ -710,10 +781,196 @@ mod tests {
     use board_vm_host::{write_blink_module, BlinkProgram, HostSession, DEFAULT_PROGRAM_ID};
     use board_vm_protocol::{
         decode_caps_report_header, decode_error_payload, decode_frame, decode_hello_ack,
-        decode_run_report_header, encode_run_request, RunRequest,
+        decode_run_report_header, encode_hello, encode_program_begin, encode_program_chunk,
+        encode_program_end, encode_run_request, Hello, ProgramBegin, ProgramChunk, ProgramEnd,
+        ProgramFormat, RunRequest,
     };
 
     type Board = LoopbackBoard<256, 8, 8>;
+
+    #[test]
+    fn observer_capacity_preserves_first_events_and_drops_newest() {
+        let mut observer = EventObserver::<FAKE_HAL_EVENT_CAPACITY>::new();
+        for value in 0..=FAKE_HAL_EVENT_CAPACITY {
+            observer.record(FakeEvent::SleepMs(value as u16));
+        }
+
+        let expected: Vec<FakeEvent> = (0..FAKE_HAL_EVENT_CAPACITY)
+            .map(|value| FakeEvent::SleepMs(value as u16))
+            .collect();
+        assert_eq!(observer.events, expected);
+        assert!(observer.overflowed);
+        assert_eq!(observer.dropped_events, 1);
+
+        observer.record(FakeEvent::SleepMs(999));
+        assert_eq!(observer.events, expected);
+        assert!(observer.overflowed);
+        assert_eq!(observer.dropped_events, 2);
+    }
+
+    #[test]
+    fn observer_zero_capacity_and_drop_count_saturation_are_defined() {
+        let mut empty = EventObserver::<0>::new();
+        empty.record(FakeEvent::SleepMs(1));
+        assert!(empty.events.is_empty());
+        assert!(empty.overflowed);
+        assert_eq!(empty.dropped_events, 1);
+
+        let mut saturated = EventObserver::<1>::new();
+        saturated.record(FakeEvent::SleepMs(1));
+        saturated.dropped_events = u64::MAX - 1;
+        saturated.record(FakeEvent::SleepMs(2));
+        assert_eq!(saturated.dropped_events, u64::MAX);
+        saturated.record(FakeEvent::SleepMs(3));
+        assert_eq!(saturated.dropped_events, u64::MAX);
+        assert_eq!(saturated.events, vec![FakeEvent::SleepMs(1)]);
+        assert!(saturated.overflowed);
+    }
+
+    #[test]
+    fn observer_clear_preserves_overflow_until_full_reset() {
+        let mut observer = EventObserver::<1>::new();
+        observer.record(FakeEvent::SleepMs(1));
+        observer.record(FakeEvent::SleepMs(2));
+        observer.clear_events();
+        assert!(observer.events.is_empty());
+        assert!(observer.overflowed);
+        assert_eq!(observer.dropped_events, 1);
+
+        observer.record(FakeEvent::SleepMs(3));
+        assert_eq!(observer.events, vec![FakeEvent::SleepMs(3)]);
+        assert!(observer.overflowed);
+        assert_eq!(observer.dropped_events, 1);
+
+        observer.reset();
+        assert!(observer.events.is_empty());
+        assert!(!observer.overflowed);
+        assert_eq!(observer.dropped_events, 0);
+        observer.record(FakeEvent::SleepMs(4));
+        assert_eq!(observer.events, vec![FakeEvent::SleepMs(4)]);
+    }
+
+    #[test]
+    fn public_fake_hal_clear_preserves_overflow_until_explicit_reset() {
+        let mut hal = FakeHal::new();
+        for _ in 0..=FAKE_HAL_EVENT_CAPACITY {
+            hal.sleep_ms(1).unwrap();
+        }
+        assert!(hal.observer_overflowed());
+        assert_eq!(hal.dropped_event_count(), 1);
+
+        hal.clear_events();
+        assert!(hal.events().is_empty());
+        assert!(hal.observer_overflowed());
+        assert_eq!(hal.dropped_event_count(), 1);
+
+        hal.sleep_ms(2).unwrap();
+        assert_eq!(hal.events(), &[FakeEvent::SleepMs(2)]);
+        assert!(hal.observer_overflowed());
+        assert_eq!(hal.dropped_event_count(), 1);
+
+        hal.reset_event_observer();
+        assert!(hal.events().is_empty());
+        assert!(!hal.observer_overflowed());
+        assert_eq!(hal.dropped_event_count(), 0);
+        hal.sleep_ms(3).unwrap();
+        assert_eq!(hal.events(), &[FakeEvent::SleepMs(3)]);
+    }
+
+    #[test]
+    fn observer_clone_keeps_full_reservation_and_evidence() {
+        let mut original = EventObserver::<FAKE_HAL_EVENT_CAPACITY>::new();
+        for value in 0..FAKE_HAL_EVENT_CAPACITY {
+            original.record(FakeEvent::SleepMs(value as u16));
+        }
+        original.record(FakeEvent::SleepMs(999));
+        original.clear_events();
+        assert!(original.events.is_empty());
+        assert_eq!(original.events.capacity(), FAKE_HAL_EVENT_CAPACITY);
+        assert!(original.overflowed);
+        assert_eq!(original.dropped_events, 1);
+        original.record(FakeEvent::SleepMs(777));
+
+        let mut cloned = original.clone();
+        let reserved_capacity = cloned.events.capacity();
+        assert_eq!(reserved_capacity, FAKE_HAL_EVENT_CAPACITY);
+        assert_eq!(cloned.events, vec![FakeEvent::SleepMs(777)]);
+        assert!(cloned.overflowed);
+        assert_eq!(cloned.dropped_events, 1);
+        for value in 0..FAKE_HAL_EVENT_CAPACITY - 1 {
+            cloned.record(FakeEvent::SleepMs(value as u16));
+            assert_eq!(cloned.events.capacity(), reserved_capacity);
+        }
+        assert_eq!(cloned.events.len(), FAKE_HAL_EVENT_CAPACITY);
+        assert!(cloned.overflowed);
+        assert_eq!(cloned.dropped_events, 1);
+    }
+
+    #[test]
+    fn public_mutable_fake_hal_records_each_existing_event_operation() {
+        let mut board = Board::new();
+        let hal = board.fake_hal_mut();
+        let token = hal.gpio_open(13, GpioMode::Output).unwrap();
+        assert_eq!(token, 1);
+        hal.gpio_write(token, Level::High).unwrap();
+        assert_eq!(hal.gpio_read(token), Ok(Level::Low));
+        hal.gpio_close(token).unwrap();
+        hal.sleep_ms(7).unwrap();
+
+        assert_eq!(
+            hal.events(),
+            &[
+                FakeEvent::GpioOpen {
+                    pin: 13,
+                    mode: GpioMode::Output,
+                    token: 1,
+                },
+                FakeEvent::GpioWrite {
+                    token: 1,
+                    level: Level::High,
+                },
+                FakeEvent::GpioRead { token: 1 },
+                FakeEvent::GpioClose { token: 1 },
+                FakeEvent::SleepMs(7),
+            ]
+        );
+        assert_eq!(hal.now_ms(), 7);
+        assert!(!hal.observer_overflowed());
+        assert_eq!(hal.dropped_event_count(), 0);
+        let event_count = hal.events().len();
+        assert_eq!(hal.capabilities(), CapabilitySet::blink_mvp());
+        assert_eq!(hal.now_ms(), 7);
+        assert_eq!(hal.pwm_write(13, 128), Err(HalError::UnsupportedMode));
+        assert_eq!(hal.events().len(), event_count);
+    }
+
+    #[test]
+    fn observer_overflow_does_not_change_hal_results_or_cleanup() {
+        let mut hal = FakeHal::new();
+        for _ in 0..FAKE_HAL_EVENT_CAPACITY {
+            hal.sleep_ms(1).unwrap();
+        }
+        let token = hal.gpio_open(13, GpioMode::Output).unwrap();
+        assert_eq!(token, 1);
+        assert_eq!(hal.now_ms(), FAKE_HAL_EVENT_CAPACITY as u32);
+        assert!(hal.observer_overflowed());
+        assert_eq!(hal.dropped_event_count(), 1);
+        assert_eq!(hal.events().len(), FAKE_HAL_EVENT_CAPACITY);
+        assert_eq!(hal.events()[0], FakeEvent::SleepMs(1));
+        assert_eq!(
+            hal.events()[FAKE_HAL_EVENT_CAPACITY - 1],
+            FakeEvent::SleepMs(1)
+        );
+
+        hal.close_failures_remaining = 1;
+        assert_eq!(hal.gpio_close(token), Err(HalError::BoardFault));
+        assert_eq!(hal.gpio_close(token), Ok(()));
+        assert_eq!(hal.dropped_event_count(), 3);
+        let next = hal.gpio_open(12, GpioMode::Output).unwrap();
+        assert_eq!(next, 2);
+        assert_eq!(hal.dropped_event_count(), 4);
+        assert_eq!(hal.events().len(), FAKE_HAL_EVENT_CAPACITY);
+    }
 
     #[test]
     fn board_request_admission_matches_bounded_exhaustive_oracle() {
@@ -771,8 +1028,7 @@ mod tests {
             received_len: 2,
             active: true,
         };
-        board.fake_hal_mut().now_ms = 55;
-        board.fake_hal_mut().events.push(FakeEvent::SleepMs(55));
+        board.fake_hal_mut().sleep_ms(55).unwrap();
 
         let before_program = board.program;
         let before_program_len = board.program_len;
@@ -921,6 +1177,228 @@ mod tests {
         );
     }
 
+    #[test]
+    fn defaults_and_unsupported_gpio_mode_preserve_public_hal_contract() {
+        let mut hal = FakeHal::default();
+        assert_eq!(hal, FakeHal::new());
+        assert_eq!(hal.now_ms(), 0);
+        assert!(hal.events().is_empty());
+        assert!(!hal.observer_overflowed());
+        assert_eq!(hal.dropped_event_count(), 0);
+
+        assert_eq!(
+            BoardHal::gpio_open(&mut hal, 9, GpioMode::InputPullup),
+            Err(HalError::UnsupportedMode)
+        );
+        assert!(hal.events().is_empty());
+        assert_eq!(BoardHal::gpio_open(&mut hal, 9, GpioMode::Output), Ok(1));
+        assert_eq!(
+            hal.events(),
+            &[FakeEvent::GpioOpen {
+                pin: 9,
+                mode: GpioMode::Output,
+                token: 1,
+            }]
+        );
+
+        let mut clock = FakeHal::new();
+        BoardHal::sleep_ms(&mut clock, 13).unwrap();
+        let clock_view: &dyn BoardHal = &clock;
+        assert_eq!(clock_view.now_ms(), 13);
+        assert_eq!(clock.events(), &[FakeEvent::SleepMs(13)]);
+
+        let mut board = Board::default();
+        assert_eq!(board.fake_hal(), &FakeHal::new());
+        let mut raw = [0u8; 16];
+        let raw_len = encode_frame(
+            &Frame {
+                flags: 0,
+                message_type: MessageType::PING,
+                request_id: 7,
+                payload: &[],
+            },
+            &mut raw,
+        )
+        .unwrap();
+        let mut payload_out = [0u8; 16];
+        let mut response = [0u8; 32];
+        let response_len = board
+            .handle_raw_frame(&raw[..raw_len], &mut payload_out, &mut response)
+            .unwrap();
+        let frame = decode_frame(&response[..response_len]).unwrap();
+        assert_eq!(frame.message_type, MessageType::PONG);
+        assert_eq!(frame.request_id, 7);
+        assert!(frame.payload.is_empty());
+    }
+
+    #[test]
+    fn rejected_protocol_operations_return_stable_errors_without_state_changes() {
+        let mut board = Board::new();
+        board.fake_hal_mut().sleep_ms(13).unwrap();
+        let before_hal = board.fake_hal().clone();
+        let before_program = board.program;
+        let before_program_len = board.program_len;
+        let before_program_id = board.program_id;
+        let before_upload = board.upload;
+
+        let mut begin_payload = [0u8; 16];
+        let begin_len = encode_program_begin(
+            &ProgramBegin {
+                program_id: 0x1234,
+                format: ProgramFormat::BvmModule,
+                total_len: 257,
+                program_crc32: 0,
+            },
+            &mut begin_payload,
+        )
+        .unwrap();
+        let mut chunk_payload = [0u8; 16];
+        let chunk_len = encode_program_chunk(
+            &ProgramChunk {
+                program_id: 0x1234,
+                offset: 0,
+                bytes: &[],
+            },
+            &mut chunk_payload,
+        )
+        .unwrap();
+        let mut end_payload = [0u8; 8];
+        let end_len =
+            encode_program_end(&ProgramEnd { program_id: 0x1234 }, &mut end_payload).unwrap();
+
+        let mut hello_payload = [0u8; 32];
+        let hello_len = encode_hello(
+            &Hello {
+                min_version: 2,
+                max_version: 3,
+                host_name: "test-host",
+                host_nonce: 0xA1B2_C3D4,
+            },
+            &mut hello_payload,
+        )
+        .unwrap();
+        let mut run_payload = [0u8; 32];
+        let run_len = encode_run_request(
+            &RunRequest {
+                program_id: 0x9999,
+                flags: 0,
+                instruction_budget: 10,
+                time_budget_ms: 0,
+            },
+            &mut run_payload,
+        )
+        .unwrap();
+
+        let cases = [
+            (MessageType::HELLO, &[][..], ERROR_INVALID_FRAME),
+            (
+                MessageType::HELLO,
+                &hello_payload[..hello_len],
+                ERROR_INVALID_FRAME,
+            ),
+            (
+                MessageType::PROGRAM_BEGIN,
+                &begin_payload[..begin_len],
+                ERROR_PAYLOAD_TOO_LARGE,
+            ),
+            (
+                MessageType::PROGRAM_CHUNK,
+                &chunk_payload[..chunk_len],
+                ERROR_INVALID_PROGRAM,
+            ),
+            (
+                MessageType::PROGRAM_END,
+                &end_payload[..end_len],
+                ERROR_INVALID_PROGRAM,
+            ),
+            (
+                MessageType::RUN,
+                &run_payload[..run_len],
+                ERROR_INVALID_PROGRAM,
+            ),
+            (MessageType::CAPS_QUERY, &[1u8][..], ERROR_INVALID_FRAME),
+            (MessageType::STOP, &[1u8][..], ERROR_INVALID_FRAME),
+            (MessageType::RESET_VM, &[1u8][..], ERROR_INVALID_FRAME),
+            (MessageType::PING, &[1u8][..], ERROR_INVALID_FRAME),
+        ];
+        let mut raw = [0u8; 64];
+        let mut payload_out = [0u8; 96];
+        let mut response = [0u8; 128];
+        for (offset, (message_type, payload, expected_code)) in cases.into_iter().enumerate() {
+            let request_id = 40 + offset as u16;
+            let raw_len = encode_frame(
+                &Frame {
+                    flags: 0,
+                    message_type,
+                    request_id,
+                    payload,
+                },
+                &mut raw,
+            )
+            .unwrap();
+            let response_len = board
+                .handle_raw_frame(&raw[..raw_len], &mut payload_out, &mut response)
+                .unwrap();
+            let frame = decode_frame(&response[..response_len]).unwrap();
+            assert_eq!(frame.flags, FLAG_IS_RESPONSE | FLAG_IS_ERROR_RESPONSE);
+            assert_eq!(frame.message_type, MessageType::ERROR);
+            let error = decode_error_payload(frame.payload).unwrap();
+            assert_eq!(error.code, expected_code);
+            assert_eq!(error.request_id, request_id);
+            assert_eq!(board.fake_hal(), &before_hal);
+            assert_eq!(board.program, before_program);
+            assert_eq!(board.program_len, before_program_len);
+            assert_eq!(board.program_id, before_program_id);
+            assert_eq!(board.upload, before_upload);
+        }
+
+        let mut valid_hello = [0u8; 32];
+        let valid_hello_len = encode_hello(
+            &Hello {
+                min_version: 1,
+                max_version: 1,
+                host_name: "test-host",
+                host_nonce: 0xA1B2_C3D4,
+            },
+            &mut valid_hello,
+        )
+        .unwrap();
+        for (offset, (message_type, payload)) in [
+            (MessageType::HELLO, &valid_hello[..valid_hello_len]),
+            (MessageType::CAPS_QUERY, &[][..]),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let request_id = 80 + offset as u16;
+            let raw_len = encode_frame(
+                &Frame {
+                    flags: 0,
+                    message_type,
+                    request_id,
+                    payload,
+                },
+                &mut raw,
+            )
+            .unwrap();
+            let mut too_small_payload = [0u8; 1];
+            let response_len = board
+                .handle_raw_frame(&raw[..raw_len], &mut too_small_payload, &mut response)
+                .unwrap();
+            let frame = decode_frame(&response[..response_len]).unwrap();
+            let error = decode_error_payload(frame.payload).unwrap();
+            assert_eq!(frame.message_type, MessageType::ERROR);
+            assert_eq!(error.code, ERROR_INVALID_FRAME);
+            assert_eq!(error.message, "invalid frame");
+            assert_eq!(error.request_id, request_id);
+            assert_eq!(board.fake_hal(), &before_hal);
+            assert_eq!(board.program, before_program);
+            assert_eq!(board.program_len, before_program_len);
+            assert_eq!(board.program_id, before_program_id);
+            assert_eq!(board.upload, before_upload);
+        }
+    }
+
     fn handle(board: &mut Board, request: &[u8], payload: &mut [u8], response: &mut [u8]) -> usize {
         board
             .handle_raw_frame(request, payload, response)
@@ -992,12 +1470,14 @@ mod tests {
         );
 
         let mut owned_by_fake_hal = None;
+        let mut observed_opens = 0usize;
+        let mut observed_closes = 0usize;
         for cycle in 1u32..=300 {
             assert_eq!(
                 owned_by_fake_hal, None,
                 "cycle {cycle} starts with leaked HAL ownership"
             );
-            let event_start = board.fake_hal().events().len();
+            board.fake_hal_mut().clear_events();
             let run = session
                 .run_background_frame(DEFAULT_PROGRAM_ID, 100, &mut host_payload, &mut request)
                 .unwrap();
@@ -1013,7 +1493,7 @@ mod tests {
             assert_eq!(decoder.finish(), Ok(()));
             assert_eq!(report.status, ProtocolRunStatus::Running);
             assert_eq!(report.open_handles, 1);
-            let run_events = &board.fake_hal().events()[event_start..];
+            let run_events = board.fake_hal().events().to_vec();
             let opened: Vec<u32> = run_events
                 .iter()
                 .filter_map(|event| match event {
@@ -1022,9 +1502,10 @@ mod tests {
                 })
                 .collect();
             assert_eq!(opened, vec![cycle], "cycle {cycle} HAL open trace");
+            observed_opens += opened.len();
             owned_by_fake_hal = opened.first().copied();
 
-            let event_start = board.fake_hal().events().len();
+            board.fake_hal_mut().clear_events();
             let stop = session.stop_frame(&mut request).unwrap();
             let response_len = handle(
                 &mut board,
@@ -1038,37 +1519,26 @@ mod tests {
             assert_eq!(decoder.finish(), Ok(()));
             assert_eq!(report.status, ProtocolRunStatus::Stopped);
             assert_eq!(report.open_handles, 0);
-            let closed: Vec<u32> = board.fake_hal().events()[event_start..]
+            let closed: Vec<u32> = board
+                .fake_hal()
+                .events()
                 .iter()
                 .filter_map(|event| match event {
                     FakeEvent::GpioClose { token } => Some(*token),
                     _ => None,
                 })
                 .collect();
-            assert_eq!(
-                closed,
-                vec![cycle],
-                "cycle {cycle} HAL close trace"
-            );
+            assert_eq!(closed, vec![cycle], "cycle {cycle} HAL close trace");
+            observed_closes += closed.len();
             assert_eq!(owned_by_fake_hal.take(), Some(cycle));
+            assert!(board.fake_hal().events().len() <= FAKE_HAL_EVENT_CAPACITY);
         }
 
         assert_eq!(owned_by_fake_hal, None);
-        let all_events = board.fake_hal().events();
-        assert_eq!(
-            all_events
-                .iter()
-                .filter(|event| matches!(event, FakeEvent::GpioOpen { .. }))
-                .count(),
-            300
-        );
-        assert_eq!(
-            all_events
-                .iter()
-                .filter(|event| matches!(event, FakeEvent::GpioClose { .. }))
-                .count(),
-            300
-        );
+        assert_eq!(observed_opens, 300);
+        assert_eq!(observed_closes, 300);
+        assert!(!board.fake_hal().observer_overflowed());
+        assert_eq!(board.fake_hal().dropped_event_count(), 0);
     }
 
     #[test]

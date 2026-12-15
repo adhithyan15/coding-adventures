@@ -64,7 +64,9 @@ pub use datetime::{
 };
 pub use differential::{differential, Differential, DifferentialDecision, RankedHypothesis};
 pub use dimension::{dimensioned_value, DimError, DimOp, Dimension, Dimensioned};
-pub use enumerate::{enumerate_all, ResolutionLimitExceeded, MAX_SLD_DEPTH};
+pub use enumerate::{
+    enumerate_all, ResolutionLimitExceeded, MAX_RESOLVER_FRAMES, MAX_SLD_DEPTH,
+};
 pub use govern::{
     enumerate_governing, ConflictStatus, GovernStatus, GovernedAnswer, GovernedResult,
 };

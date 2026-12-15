@@ -9,6 +9,10 @@
 //! GFR = 120 mL/min, RPF = 600 mL/min: 120 ÷ 600 = 0.2, and both 0.2 × 600 = 120 and
 //! 120 ÷ 0.2 = 600 recover the inputs.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -19,13 +23,6 @@ fn shipped_ff_lib() -> PathBuf {
         .join("../../../specs/data/adj-formula-stdlib/clinical/filtration-fraction.adj")
         .canonicalize()
         .expect("shipped filtration-fraction.adj must exist")
-}
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_ff_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 fn run(program: &Path) -> (bool, String) {

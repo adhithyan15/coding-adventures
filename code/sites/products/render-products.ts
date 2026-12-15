@@ -51,7 +51,7 @@ import { renderRecentActivity } from "./render-activity.ts";
 import { gitRepoIo } from "./docs-generators.ts";
 import { docsHref, docsInventory, docsRoutes, renderDocs } from "./render-docs.ts";
 import { createSiteDiagrams, diagramRoute } from "./diagrams.ts";
-import { BADGES, DATA_ROOT, LINES, MEASURED_AT, STATUSES, STATUS_MEANINGS, lineId, parseProductModel, type ProductModel } from "./model.ts";
+import { BADGES, DATA_ROOT, LINES, STATUSES, STATUS_MEANINGS, lineId, parseProductModel, type ProductModel } from "./model.ts";
 import { indexPackages, loadPackages, parsePackages, slugsOfLine, type PackagesIndex } from "./packages-model.ts";
 import { createTranspilerLatticeCompiler } from "@coding-adventures/forme-style-lattice/src/transpiler.ts";
 import { loadSiteCss } from "./site-styles.ts";
@@ -457,7 +457,7 @@ export function renderProductPage(model: ProductModel, all: readonly ProductMode
   if (model.screenshots.length > 0) {
     sections.push(section("screenshots", "What it renders today", screenshotFigures(model, assets)));
   }
-  sections.push(section("evidence", "Evidence", `<p class="asof">As of <code>${html(MEASURED_AT.sha)}</code>, ${html(MEASURED_AT.date)}.</p>
+  sections.push(section("evidence", "Evidence", `<p class="asof">As of ${commitLink(model.measuredAt.sha)}, ${html(model.measuredAt.date)}.</p>
     <ul class="evidence">${model.evidence.map(e => `<li>${evidenceBadge(e.badge, "span")} <span>${html(e.note)}</span> ${sourceLink(e.path)}</li>`).join("")}</ul>`));
   if (model.limitations.length > 0) {
     sections.push(section("not-done", "What is not done yet", `<ul>${model.limitations.map(item => `<li>${html(item)}</li>`).join("")}</ul>`));
@@ -514,7 +514,7 @@ export function atAGlance(model: ProductModel): string {
     cell(`${BASE}/products/#status-key`, `${statusGlyph(model.status)}${html(model.status)}`, "Status", " glance-text"),
     ...counts.map(([badge, n]) => cell("#evidence", String(n), `${html(badge)}<span class="sr-only"> evidence ${n === 1 ? "item" : "items"}</span>`)),
     cell(gaps > 0 ? "#not-done" : null, String(gaps), `known ${gaps === 1 ? "gap" : "gaps"}`),
-    cell("#evidence", html(MEASURED_AT.date), `Measured at <code>${html(MEASURED_AT.sha)}</code>`, " glance-text"),
+    cell("#evidence", html(model.measuredAt.date), `Measured at <code>${html(model.measuredAt.sha)}</code>`, " glance-text"),
   ];
   return `<section class="glance" aria-labelledby="glance-title"><h2 id="glance-title" class="glance-title">At a glance</h2>
     <ul class="glance-grid">${cells.join("")}</ul></section>`;
@@ -578,6 +578,11 @@ function linkList(items: readonly string[], known: ReadonlySet<string>, empty: s
 function sourceLink(path: string): string {
   const kind = /\.[A-Za-z0-9]+$/.test(path) ? "blob" : "tree";
   return `<a href="${REPO_URL}/${kind}/main/${attr(path)}"><code>${html(path)}</code></a>`;
+}
+
+/** A commit id links to the commit on GitHub; the id was validated as hex by the parser. */
+function commitLink(sha: string): string {
+  return `<a href="${REPO_URL}/commit/${attr(sha)}"><code>${html(sha)}</code></a>`;
 }
 
 function paragraphs(items: readonly string[]): string {

@@ -9,6 +9,10 @@
 //! answer). The six readings INVERT around the worked case P1 = 2, V1 = 3, T1 = 6,
 //! P2 = 4, V2 = 3, T2 = 12 (P1V1/T1 = 2*3/6 = 1 = 4*3/12 = P2V2/T2).
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -19,13 +23,6 @@ fn shipped_combined_gas_law_lib() -> PathBuf {
         .join("../../../specs/data/adj-formula-stdlib/chemistry/combined-gas-law.adj")
         .canonicalize()
         .expect("shipped combined-gas-law.adj must exist")
-}
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_combgas_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 fn run(program: &Path) -> (bool, String) {

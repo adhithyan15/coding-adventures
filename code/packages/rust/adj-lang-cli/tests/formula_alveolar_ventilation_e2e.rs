@@ -10,6 +10,10 @@
 //! VT = 500, VD = 150, RR = 12: (500 − 150) × 12 = 4200; 4200 / (500 − 150) = 12;
 //! 4200/12 + 150 = 500; 500 − 4200/12 = 150.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -20,13 +24,6 @@ fn shipped_alveolar_ventilation_lib() -> PathBuf {
         .join("../../../specs/data/adj-formula-stdlib/clinical/alveolar-ventilation.adj")
         .canonicalize()
         .expect("shipped alveolar-ventilation.adj must exist")
-}
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_alvvent_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 fn run(program: &Path) -> (bool, String) {
