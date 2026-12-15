@@ -1262,7 +1262,18 @@ Four things the implementation decided that the text above left open:
   `encode_portable`) is `I<value>` and exists only so that the encoders stay
   total: no corpus or evidence record contains a `Bits` value (section 10).
 - A shape error in a hand-built tree (mixed widths, a non-canonical value, a
-  literal out of range, wrong arity) is W0702, never a panic.
+  literal out of range, wrong arity, a static argument on an overloaded name such
+  as `shl<8>(a, 1)`) is W0702, never a panic. This is promised for every operator
+  that *computes* on `Bits`, `==` and `!=` included (both operands `Bits`, one
+  valid width, canonical values); a non-canonical value that is only passed
+  through (`model f(a) = a`) is not inspected, because the entry that builds the
+  environment decides the shape of the inputs it supplies.
+- The evaluator accepts any non-negative integer as a shift count or bit index
+  (a `Nat` parameter or a `U8` works); that the count is a literal is the
+  checker's rule (W0811), not the evaluator's. A count too large for a `u64`
+  saturates to `u64::MAX` (every count of `N` or more has one answer, 4.2: no
+  narrowing before the range check), and a `bits<N>(k)` whose `k` does not fit a
+  `u64` is out of range (W0702), never reduced modulo `2^64`.
 
 *Wildcard sites (slice 4).* The audit is recorded in
 `code/packages/rust/warrant-grammar/CHANGELOG.d/00177-ver04w-slice4-bits-evaluator.md`:

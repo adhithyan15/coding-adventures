@@ -1803,8 +1803,18 @@ impl<'a> Evaluator<'a> {
         span: (usize, usize),
     ) -> Result<EvalValue, CodegenError> {
         match op {
-            BinaryOp::Eq => Ok(EvalValue::Bool(self.values_equal(&left, &right))),
-            BinaryOp::NotEq => Ok(EvalValue::Bool(!self.values_equal(&left, &right))),
+            BinaryOp::Eq | BinaryOp::NotEq => {
+                // `==` on `Bits` computes on the values, so it checks their shape first
+                // like every other `Bits` operator: both sides `Bits`, one valid width,
+                // canonical values (else W0702).  A `Bits` against an `Int` is therefore
+                // an error here, exactly as `a < 10` is, and not a quiet `false`.
+                if let (EvalValue::Bits { .. }, _) | (_, EvalValue::Bits { .. }) = (&left, &right) {
+                    let (_, a, b) = bits_pair(&left, &right, "equality", span)?;
+                    return Ok(EvalValue::Bool((a == b) == (op == BinaryOp::Eq)));
+                }
+                let equal = self.values_equal(&left, &right);
+                Ok(EvalValue::Bool(equal == (op == BinaryOp::Eq)))
+            }
             BinaryOp::And => {
                 let a = left.as_bool().ok_or_else(|| CodegenError {
                     code: DiagnosticCode::W0702,
@@ -2040,6 +2050,11 @@ impl<'a> Evaluator<'a> {
             kind: CodegenErrorKind::EvaluationError(format!("{name}: {msg}")),
             span,
         };
+        // The overloaded names take no static argument; a checked document never
+        // writes one, so on a hand-built tree it is refused, not silently ignored.
+        if overloaded && !widths.is_empty() {
+            return Err(bad("this form takes no static argument"));
+        }
         let arity = |n: usize| -> Result<(), CodegenError> {
             if args.len() == n {
                 Ok(())
@@ -2071,11 +2086,18 @@ impl<'a> Evaluator<'a> {
                 _ => Err(bad("a literal static argument is required")),
             }
         };
-        // A shift count or bit index: an arbitrary `u64`, never narrowed here.
+        // A shift count or bit index: any non-negative integer.  The evaluator does
+        // not insist on a literal (the checker does, W0811).  A count too large for a
+        // `u64` **saturates** to `u64::MAX` instead of wrapping with `as`: every count
+        // of `N` or more has one answer (VER04w 4.2, no narrowing before the range
+        // check), and `2^64` must mean "at least N", never `0`.
         let count = |i: usize| -> Result<u64, CodegenError> {
-            args.get(i)
-                .and_then(EvalValue::as_u64)
-                .ok_or_else(|| bad("count must be a natural number"))
+            let n = args
+                .get(i)
+                .and_then(EvalValue::as_i128)
+                .filter(|n| *n >= 0)
+                .ok_or_else(|| bad("count must be a natural number"))?;
+            Ok(u64::try_from(n).unwrap_or(u64::MAX))
         };
         Ok(Some(match name {
             // `bits<N>(k)`: the literal `k` must fit, `0 <= k < 2^N` (the checker said
@@ -2084,9 +2106,12 @@ impl<'a> Evaluator<'a> {
                 arity(1)?;
                 let ty = bits::BitsTy::from_written(static_literal(0)?)
                     .ok_or_else(|| bad("width outside 1..=MAX_BITS_WIDTH"))?;
+                // Range-check the exact integer; an `i128` that does not fit a `u64`
+                // is out of range too, never truncated by `as` into a valid-looking `k`.
                 let k = args
                     .first()
-                    .and_then(EvalValue::as_u64)
+                    .and_then(EvalValue::as_i128)
+                    .and_then(|k| u64::try_from(k).ok())
                     .filter(|k| ty.contains(*k))
                     .ok_or_else(|| bad("literal outside 0..2^N"))?;
                 // `contains` bounded `k` by `mask(N) < 2^16`: the narrowing is exact.

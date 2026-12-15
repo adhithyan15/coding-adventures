@@ -276,7 +276,7 @@ enum Mutant {
     BitIndexMasked,
     /// `to_bits` as truncation toward zero instead of Euclidean.
     ToBitsTruncating,
-    /// `extract` with the bounds swapped in the field width.
+    /// `extract` reading the field one bit too high (`lo + 1`).
     ExtractOffByOne,
 }
 
@@ -352,6 +352,11 @@ fn sweep_source(n: u32) -> String {
         "model m_ite(c: Bool, a: {t}, b: {t}) -> {t} = if c then a else b"
     ));
     lines.push(format!("model m_tonat(a: {t}) -> Nat = to_nat(a)"));
+    // `bits<N>(k)` for every k in 0..2^N, in decimal and (for k >= 10) hexadecimal.
+    for k in 0..(1u32 << n) {
+        lines.push(format!("model m_lit_{k}() -> {t} = bits<{n}>({k})"));
+        lines.push(format!("model m_lith_{k}() -> {t} = bits<{n}>(0x{k:x})"));
+    }
     for k in counts(n) {
         for op in ["shl", "shr", "sar"] {
             lines.push(format!("model m_{op}_{k}(a: {t}) -> {t} = {op}(a, {k})"));
@@ -420,16 +425,14 @@ fn sweep(n: u32, mutant: Mutant) -> (u64, u64) {
         for &a in &all {
             for &b in &all {
                 let args = [bv(a), bv(b)];
+                // `AddNoWrap` keeps the width and drops only the reduction, so it
+                // differs from the model exactly when the sum overflows `2^N`.
                 let add = if mutant == Mutant::AddNoWrap {
-                    (a + b) % (modulus * 2)
+                    a + b
                 } else {
                     (a + b) % modulus
                 };
-                check(
-                    "m_add",
-                    &args,
-                    bits(n + u32::from(mutant == Mutant::AddNoWrap), add as u32),
-                );
+                check("m_add", &args, bits(n, add as u32));
                 let sub = (a as i128 - b as i128).rem_euclid(modulus as i128) as u128;
                 check("m_sub", &args, bv(sub));
                 check("m_and", &args, bv(a & b));
@@ -466,6 +469,10 @@ fn sweep(n: u32, mutant: Mutant) -> (u64, u64) {
                     );
                 }
             }
+        }
+        for k in 0..modulus {
+            check(&format!("m_lit_{k}"), &[], bv(k));
+            check(&format!("m_lith_{k}"), &[], bv(k));
         }
         for &a in &all {
             check("m_not", &[bv(a)], bv(modulus - 1 - a));
@@ -510,8 +517,9 @@ fn sweep(n: u32, mutant: Mutant) -> (u64, u64) {
             }
             for hi in 0..n {
                 for lo in 0..=hi {
-                    let width = hi - lo + 1 + u32::from(mutant == Mutant::ExtractOffByOne);
-                    let want = (a >> lo) % (1u128 << width);
+                    // The off-by-one: the field starts one bit too high.
+                    let start = lo + u32::from(mutant == Mutant::ExtractOffByOne);
+                    let want = (a >> start) % (1u128 << (hi - lo + 1));
                     check(
                         &format!("m_ex_{hi}_{lo}"),
                         &[bv(a)],
@@ -594,7 +602,8 @@ fn every_operator_agrees_with_the_u128_reference_at_widths_1_to_4() {
         let pairs = v * v * (11 + 2 + 4);
         let singles = v * (2 + 3 * c + bit_indices + fields + 2 * extends);
         let to_bits_cases = 141 + 3 + 8 + 256 + 256;
-        assert_eq!(cases, pairs + singles + to_bits_cases, "N = {n}");
+        let literals = 2 * v;
+        assert_eq!(cases, pairs + singles + to_bits_cases + literals, "N = {n}");
         total += cases;
     }
     assert!(total > 10_000, "only {total} cases");
@@ -603,8 +612,15 @@ fn every_operator_agrees_with_the_u128_reference_at_widths_1_to_4() {
 #[test]
 fn every_mutant_reference_is_caught_by_the_sweep() {
     for mutant in MUTANTS {
-        let caught = (1..=4).any(|n| sweep(n, mutant).1 > 0);
-        assert!(caught, "{mutant:?} was not detected at any width 1..=4");
+        // Killed at **every** width 1..=4, except where the mutant is equivalent by
+        // construction: `ToBitsTruncating` at N = 1, where truncating toward zero and
+        // taking the absolute value gives the same bit as the Euclidean modulus
+        // (-1 % 2 = -1 -> 1, and -2^k % 2 = 0 either way).
+        for n in 1..=4u32 {
+            let equivalent = mutant == Mutant::ToBitsTruncating && n == 1;
+            let killed = sweep(n, mutant).1 > 0;
+            assert_eq!(killed, !equivalent, "{mutant:?} at N = {n}");
+        }
     }
 }
 
@@ -751,6 +767,40 @@ fn an_ill_typed_tree_is_reported_not_trapped() {
         (
             "model f(a: Bits<4>) -> Bits<4> = to_bits(1)",
             vec![b4.clone()],
+        ),
+        // a static argument on an overloaded name is refused, not ignored
+        (
+            "model f(a: Bits<4>) -> Bits<4> = shl<8>(a, 1)",
+            vec![b4.clone()],
+        ),
+        (
+            "model f(a: Bits<4>) -> Bits<4> = bit_not<8>(a)",
+            vec![b4.clone()],
+        ),
+        (
+            "model f(a: Bits<4>) -> Nat = to_nat<8>(a)",
+            vec![b4.clone()],
+        ),
+        (
+            "model f(a: Bits<4>) -> Bool = bit<8>(a, 1)",
+            vec![b4.clone()],
+        ),
+        // `==` and `!=` check the shape of their operands like every other operator
+        (
+            "model f(a: Bits<4>, b: Bits<4>) -> Bool = a == b",
+            vec![b4.clone(), EvalValue::Int(9)],
+        ),
+        (
+            "model f(a: Bits<4>, b: Bits<4>) -> Bool = a != b",
+            vec![big.clone(), big.clone()],
+        ),
+        (
+            "model f(a: Bits<4>, b: Bits<4>) -> Bool = a != b",
+            vec![zero_width.clone(), zero_width.clone()],
+        ),
+        (
+            "model f(a: Bits<4>, b: Bits<4>) -> Bool = a == b",
+            vec![b4.clone(), b5.clone()],
         ),
         // wrong arity
         ("model f(a: Bits<4>) -> Bool = bit(a)", vec![b4.clone()]),
@@ -914,24 +964,30 @@ fn a_bits_value_is_a_value_like_any_other() {
         "model list(a: Bits<4>) -> List<Bits<4>> = [a, a, a]",
         "model opt(a: Bits<4>) -> Option<Bits<4>> = Some(a)",
         "model same(a: Bits<4>) -> Bool = Some(a) == Some(a)",
+        "model opt_eq(a: Bits<4>, b: Bits<5>) -> Bool = Some(a) == Some(b)",
         "model pass(a: Bits<4>) -> Nat = match a with x -> to_nat(x)",
         "model wild(a: Bits<4>) -> Nat = match a with _ -> 7",
     ]);
     with_file(&src, false, |file| {
         let mut ev = Evaluator::new_hardware(file, CodegenLimits::default());
         let (a4, a5) = (bits(4, 9), bits(5, 9));
-        // The checker would refuse `a == b` of two widths; the evaluator, handed one
-        // anyway, says they are different values.
+        // At top level `==` checks its operands' shape (W0702 for two widths); the
+        // same pair inside an aggregate reaches `values_equal`, where the width is
+        // part of the value, so they are simply different.
+        for m in ["eq", "ne"] {
+            let e = call(&mut ev, file, m, &[a4.clone(), a5.clone()]).expect_err(m);
+            assert!(is_w0702(e.code), "{m}");
+        }
         assert_eq!(
-            call(&mut ev, file, "eq", &[a4.clone(), a5.clone()]).unwrap(),
-            EvalValue::Bool(false)
-        );
-        assert_eq!(
-            call(&mut ev, file, "ne", &[a4.clone(), a5.clone()]).unwrap(),
+            call(&mut ev, file, "eq", &[a4.clone(), a4.clone()]).unwrap(),
             EvalValue::Bool(true)
         );
         assert_eq!(
-            call(&mut ev, file, "eq", &[a4.clone(), bits(5, 9)]).unwrap(),
+            call(&mut ev, file, "ne", &[a4.clone(), bits(4, 3)]).unwrap(),
+            EvalValue::Bool(true)
+        );
+        assert_eq!(
+            call(&mut ev, file, "opt_eq", &[a4.clone(), a5.clone()]).unwrap(),
             EvalValue::Bool(false)
         );
         // Aggregates hold them, and the aggregate meters see one leaf each.
@@ -991,4 +1047,76 @@ fn the_ordinary_entries_still_refuse_a_hardware_document() {
         let e = call(&mut ev, file, "f", &[bits(4, 1)]).expect_err("gate");
         assert_eq!(e.code, DiagnosticCode::W0809);
     });
+}
+
+#[test]
+fn a_count_beyond_u64_saturates_and_a_literal_beyond_u64_is_refused() {
+    // VER04w 4.2, no narrowing before the range check: a count held in an `i128`
+    // that does not fit a `u64` means "at least N" (one answer for every such
+    // count), never its low 64 bits.  `2^64` would wrap to 0, `2^64 + 1` to 1.
+    let two64 = 1i128 << 64;
+    let src = hw(&[
+        "model l(a: Bits<4>, n: Int) -> Bits<4> = shl(a, n)",
+        "model r(a: Bits<4>, n: Int) -> Bits<4> = shr(a, n)",
+        "model s(a: Bits<4>, n: Int) -> Bits<4> = sar(a, n)",
+        "model b(a: Bits<4>, n: Int) -> Bool = bit(a, n)",
+        "model k(n: Int) -> Bits<4> = bits<4>(n)",
+    ]);
+    with_file(&src, false, |file| {
+        let mut ev = Evaluator::new_hardware(file, CodegenLimits::default());
+        let nine = bits(4, 9);
+        for n in [two64, two64 + 1, two64 + 4, i128::MAX] {
+            let int = EvalValue::Int(n);
+            let args = [nine.clone(), int];
+            assert_eq!(
+                call(&mut ev, file, "l", &args).unwrap(),
+                bits(4, 0),
+                "shl {n}"
+            );
+            assert_eq!(
+                call(&mut ev, file, "r", &args).unwrap(),
+                bits(4, 0),
+                "shr {n}"
+            );
+            assert_eq!(
+                call(&mut ev, file, "s", &args).unwrap(),
+                bits(4, 15),
+                "sar {n}"
+            );
+            assert_eq!(
+                call(&mut ev, file, "b", &args).unwrap(),
+                EvalValue::Bool(false),
+                "bit {n}"
+            );
+            // `bits<4>(k)` with such a `k` is out of range, not `k mod 2^64`.
+            let e = call(&mut ev, file, "k", &[EvalValue::Int(n.saturating_add(3))]);
+            assert!(e.is_err_and(|e| is_w0702(e.code)), "bits<4>({n})");
+        }
+        // The largest exact count is still exact, and a negative one is refused.
+        let max = EvalValue::Int(i128::from(u64::MAX));
+        assert_eq!(
+            call(&mut ev, file, "l", &[nine.clone(), max]).unwrap(),
+            bits(4, 0)
+        );
+        let neg = call(&mut ev, file, "l", &[nine, EvalValue::Int(-1)]);
+        assert!(neg.is_err_and(|e| is_w0702(e.code)));
+    });
+    // The source form: `18446744073709551615 + 4` is the `Int` 2^64 + 3, not 3.
+    let src = hw(&["model f(a: Bits<4>) -> Bits<4> = bits<4>(18446744073709551615 + 4)"]);
+    assert!(is_w0702(code_of(&src, "f", &[bits(4, 1)])));
+}
+
+#[test]
+fn a_bits_literal_out_of_range_is_refused_by_the_checker_at_every_width() {
+    for n in 1..=4u32 {
+        for k in [1u64 << n, (1 << n) + 1, u64::MAX] {
+            let src = hw(&[&format!("model f() -> Bits<{n}> = bits<{n}>({k})")]);
+            let doc = SourceDocument::admit(src.as_bytes(), SourceLimits::default()).unwrap();
+            let layout = capture_layout(&doc, LayoutLimits::default()).unwrap();
+            let file =
+                parse_hardware_document(&layout, &doc, ParserLimits::default()).expect("parse");
+            let e = check_hardware(&file).expect_err("literal out of range");
+            assert_eq!(e.code.to_string(), "W0301", "bits<{n}>({k})");
+        }
+    }
 }

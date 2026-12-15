@@ -52,6 +52,21 @@ arm was added; "wildcard right" means the wildcard stays and a comment says why.
 | `warrant-corpus-gen` `Value::from_eval` | arm: refused as a `level` error |
 | `driver.rs` `value_drives_big`, `value_nonempty` `_ => true` | wildcard right: the driver refuses a hardware document, so a `Bits` never drives an exercise |
 
+## Review fixes
+
+- A shift count or bit index that does not fit a `u64` saturates to `u64::MAX`
+  (was: `as` truncation, so `shl(9, 2^64)` returned 9); `bits<N>(k)` with such a `k`
+  is W0702. `EvalValue::as_u64` is unchanged.
+- `==` and `!=` on `Bits` check the shape of both operands like every other operator
+  (W0702 for a `Bits` against an `Int`, mixed widths, a non-canonical or zero-width
+  value); a pass-through of a non-canonical value is not inspected.
+- A static argument on an overloaded name (`shl<8>(a, 1)`, `to_nat<8>(a)`) is W0702.
+- Tests: the two mutants `AddNoWrap` and `ExtractOffByOne` now differ only where the
+  mutation shows, and every mutant is asserted killed at each width 1..=4 (the one
+  equivalence, `ToBitsTruncating` at `N = 1`, is asserted exactly); `bits<N>(k)` for
+  every `k` in decimal and hex is in the sweep; out-of-range literals are refused by
+  the checker.
+
 ## Not changed
 
 No semantic divergence from VER04w. Two decisions the spec left open are written in
