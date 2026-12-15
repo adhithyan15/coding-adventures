@@ -567,6 +567,12 @@ export class HelmholtzCavity {
   }
 }
 
+const DEFAULT_NOISE_CUTOFF_HZ = 2_200.0;
+
+function computeNoiseLpAlpha(sr: number, cutoffHz: number): number {
+  return clampScalar(1.0 - Math.exp((-TAU * cutoffHz) / sr), 1.0e-6, 1.0);
+}
+
 /**
  * Shared mallet/finger impact pulse + deterministic noise transient + pitch contour.
  */
@@ -578,6 +584,8 @@ export class StrikeExcitation {
   #noiseEnv: number;
   #noiseDecayMul: number;
   #noiseAmp: number;
+  #noiseLpState: number;
+  #noiseLpAlpha: number;
   #bendEnv: number;
   #bendDecayMul: number;
   #bendStartCents: number;
@@ -595,11 +603,19 @@ export class StrikeExcitation {
     this.#noiseEnv = 0.0;
     this.#noiseDecayMul = 0.99;
     this.#noiseAmp = 0.0;
+    this.#noiseLpState = 0.0;
+    this.#noiseLpAlpha = computeNoiseLpAlpha(sr, DEFAULT_NOISE_CUTOFF_HZ);
     this.#bendEnv = 0.0;
     this.#bendDecayMul = 0.999;
     this.#bendStartCents = 0.0;
     this.#bendEndCents = 0.0;
     this.#rng = rng;
+  }
+
+  /** Configure the passive 1-pole low-pass cutoff frequency (Hz) applied to the noise transient. */
+  setNoiseCutoffHz(cutoffHz: number): void {
+    const validHz = validateFrequencyHz("noise_cutoff_hz", cutoffHz, this.#sampleRateHz);
+    this.#noiseLpAlpha = computeNoiseLpAlpha(this.#sampleRateHz, validHz);
   }
 
   /** Trigger a new impact pulse, noise burst, and optional pitch contour atomically. */
@@ -659,6 +675,7 @@ export class StrikeExcitation {
     this.#pulsePos = 0;
     this.#pulseAmp = 0.0;
     this.#noiseEnv = 0.0;
+    this.#noiseLpState = 0.0;
     this.#bendEnv = 0.0;
   }
 
@@ -671,6 +688,8 @@ export class StrikeExcitation {
     copy.#noiseEnv = this.#noiseEnv;
     copy.#noiseDecayMul = this.#noiseDecayMul;
     copy.#noiseAmp = this.#noiseAmp;
+    copy.#noiseLpState = this.#noiseLpState;
+    copy.#noiseLpAlpha = this.#noiseLpAlpha;
     copy.#bendEnv = this.#bendEnv;
     copy.#bendDecayMul = this.#bendDecayMul;
     copy.#bendStartCents = this.#bendStartCents;
@@ -687,9 +706,16 @@ export class StrikeExcitation {
       drive += this.#pulseAmp * Math.sin(Math.PI * phase);
       this.#pulsePos += 1;
     }
-    if (this.#noiseEnv > 0.0) {
-      drive += this.#noiseEnv * this.#noiseAmp * this.#rng.nextBipolar();
-      this.#noiseEnv = flushDenormalUnchecked(this.#noiseEnv * this.#noiseDecayMul);
+    if (this.#noiseEnv > 0.0 || this.#noiseLpState !== 0.0) {
+      let rawNoise = 0.0;
+      if (this.#noiseEnv > 0.0) {
+        rawNoise = this.#noiseEnv * this.#noiseAmp * this.#rng.nextBipolar();
+        this.#noiseEnv = flushDenormalUnchecked(this.#noiseEnv * this.#noiseDecayMul);
+      }
+      const filtered =
+        this.#noiseLpState + this.#noiseLpAlpha * (rawNoise - this.#noiseLpState);
+      this.#noiseLpState = flushDenormalUnchecked(filtered);
+      drive += this.#noiseLpState;
     }
     let bendCents: number;
     if (this.#bendEnv > 0.0) {

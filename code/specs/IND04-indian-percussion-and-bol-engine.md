@@ -1,6 +1,6 @@
 # IND04 — Indian Percussion Physical Synthesis & Deterministic Bol/Tala Engine
 
-**Status**: V1 specification (`indian-percussion` Rust crate).
+**Status**: V1.1 specification (`indian-percussion` across Rust, Python, TypeScript, ISO C17, ISO C++17).
 
 ## 1. Overview
 
@@ -134,9 +134,24 @@ v_next = r_i * (sin(omega_i) * u + cos(omega_i) * v)
 For *syahi* / *soru*-loaded treble membranes (*Dayan*, *Mridangam Valanthalai*,
 *Pakhawaj Dayan*), mode ratios align closely to harmonic integers
 `[1.0, 2.0, 3.0, 4.0, 5.0]` plus rim partials (`1.59, 2.92, 4.15`), weighted
-by radial strike position (`Na`/`Ta` suppresses `n=1` and excites `n=2,3`;
-`Tin` balances `1,2,3`; `Tun` emphasizes `n=1`; `Te`/`Ti` uses heavy center
-damping).
+by radial strike position (`Na`/`Ta` balances fundamental `0.48` with singing
+2nd harmonic `1.05*h + 0.15` and restrained upper partials `0.50*h, 0.18*h, 0.07*h`
+plus short skin slap `0.20, 0.10`; `Tin` balances `1,2,3`; `Tun` emphasizes `n=1`;
+`Te`/`Ti` uses heavy center damping). On *Dayan* `Na`/`Ta`/`Tin`, a subtle
+natural membrane-tension pitch-drop (`+35 -> 0` cents over `18 ms`) models the
+initial finger-impact displacement while preserving stroke decay scaling and
+passive pole bounds (`|p| < 1`).
+
+Tuned *Tabla* modal tables and balance (`TablaConfig`):
+- **Dayan (`DAYAN_MODE_SPECS`)**: `1.00 (gain=1.00, decay=0.38s)`,
+  `2.00 (0.72, 0.28s)`, `3.00 (0.32, 0.13s)`, `4.00 (0.11, 0.055s)`,
+  `5.00 (0.04, 0.028s)`, `1.59 (0.13, 0.032s)`, `2.92 (0.06, 0.020s)`, scaled by
+  `0.72` at output (`dayan_level = 0.72`).
+- **Bayan (`BAYAN_MODE_SPECS`)**: `BayanConfig` defaults `fundamental_hz = 82.41`
+  (E2), `cavity_hz = 96.0`, `cavity_coupling = 0.55`, `heel_pressure = 0.25`,
+  `damping = 0.18`; mode table `1.00 (1.60, 0.52s)`, `1.58 (0.28, 0.18s)`,
+  `2.00 (0.18, 0.12s)`, `2.68 (0.06, 0.045s)`, `3.45 (0.03, 0.022s)`, scaled by
+  `0.92` at output (`bayan_level = 1.25`).
 
 ### 3.2 Coupled Helmholtz Cavity (`HelmholtzCavity`)
 For kettle and pot drums (*Bayan*, *Ghatam*, *Mridangam/Pakhawaj* barrels), a
@@ -149,14 +164,28 @@ cavity_drive   = membrane_displacement * k_rad
 ```
 
 Heel pressure or abdomen occlusion `p in [0.0, 1.0]` smoothly scales the active
-resonant pitch (upward *meend* / *gumki* glide) via `cents_to_ratio` and
-bounded one-pole smoothing.
+resonant pitch (upward *meend* / *gumki* glide) via `cents_to_ratio` without
+double-counting: on *Bayan*, `heel_cents = heel_pressure * 260.0` is applied once
+as the pitch baseline while `Ge`/`Ghe` glide smoothly from `heel_cents - 110` up
+to `heel_cents + 170` cents over `140 ms` (supporting live `set_heel_pressure`
+updates without retriggering).
 
-### 3.3 Strike Transient & Metallic Jingle Burst
-Strike impacts combine a velocity-scaled half-sine mallet/palm impulse with a
-short exponentially decaying deterministic `SplitMix64` noise burst. For
-**Kanjira**, an additional high-frequency brass *ghungroo* resonator cluster
-(`~4.2 kHz - 9.8 kHz`) is excited by the burst envelope.
+### 3.3 Strike Transient, Passive Noise Low-Pass & Metallic Jingle Burst
+Strike impacts combine a velocity-scaled half-sine mallet/palm/finger-pad impulse
+(`pulse_ms = 2.4 / 3.0 / 3.2` on *Dayan* `Na`/`Tin`/`Tun`; `8.0 / 8.8` on *Bayan*
+`Ge`/`Ghe`) with a short exponentially decaying deterministic `SplitMix64` noise
+burst shaped by a passive 1-pole low-pass filter inside `StrikeExcitation`:
+
+```text
+y[n] = y[n-1] + alpha * (x[n] - y[n-1]),   0 < alpha = 1 - exp(-2*pi*f_c / sr) <= 1
+```
+
+State `noise_lp_state` is FTZ-flushed via `flush_denormal` on every sample and
+cleared on `reset()`. Default warm cutoffs use `2200 Hz` for *Dayan* finger-pad
+skin slap and `700 Hz` for *Bayan* palm thump (configurable via
+`set_noise_cutoff_hz`). For **Kanjira**, an additional high-frequency brass
+*ghungroo* resonator cluster (`~4.2 kHz - 9.8 kHz`) is excited by the burst
+envelope.
 
 ## 4. Deterministic *Bol* Parser & *Tala* Renderer
 

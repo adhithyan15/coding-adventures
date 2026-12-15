@@ -28,21 +28,21 @@ from indian_percussion.modal import (
 )
 
 DAYAN_MODE_SPECS: tuple[ModeSpec, ...] = (
-    ModeSpec(ratio=1.00, gain=1.00, decay_seconds=0.42),
-    ModeSpec(ratio=2.00, gain=0.85, decay_seconds=0.34),
-    ModeSpec(ratio=3.00, gain=0.62, decay_seconds=0.25),
-    ModeSpec(ratio=4.00, gain=0.40, decay_seconds=0.17),
-    ModeSpec(ratio=5.00, gain=0.26, decay_seconds=0.12),
-    ModeSpec(ratio=1.59, gain=0.35, decay_seconds=0.06),
-    ModeSpec(ratio=2.92, gain=0.24, decay_seconds=0.045),
+    ModeSpec(ratio=1.00, gain=1.00, decay_seconds=0.38),
+    ModeSpec(ratio=2.00, gain=0.72, decay_seconds=0.28),
+    ModeSpec(ratio=3.00, gain=0.32, decay_seconds=0.13),
+    ModeSpec(ratio=4.00, gain=0.11, decay_seconds=0.055),
+    ModeSpec(ratio=5.00, gain=0.04, decay_seconds=0.028),
+    ModeSpec(ratio=1.59, gain=0.13, decay_seconds=0.032),
+    ModeSpec(ratio=2.92, gain=0.06, decay_seconds=0.020),
 )
 
 BAYAN_MODE_SPECS: tuple[ModeSpec, ...] = (
-    ModeSpec(ratio=1.00, gain=1.15, decay_seconds=0.55),
-    ModeSpec(ratio=1.58, gain=0.55, decay_seconds=0.32),
-    ModeSpec(ratio=2.00, gain=0.48, decay_seconds=0.28),
-    ModeSpec(ratio=2.68, gain=0.28, decay_seconds=0.14),
-    ModeSpec(ratio=3.45, gain=0.16, decay_seconds=0.08),
+    ModeSpec(ratio=1.00, gain=1.60, decay_seconds=0.52),
+    ModeSpec(ratio=1.58, gain=0.28, decay_seconds=0.18),
+    ModeSpec(ratio=2.00, gain=0.18, decay_seconds=0.12),
+    ModeSpec(ratio=2.68, gain=0.06, decay_seconds=0.045),
+    ModeSpec(ratio=3.45, gain=0.03, decay_seconds=0.022),
 )
 
 
@@ -135,11 +135,11 @@ class DayanConfig:
 class BayanConfig:
     """Configuration for the *Bayan* (left-hand kettle bass tabla)."""
 
-    fundamental_hz: float = 98.0
-    cavity_hz: float = 132.0
-    cavity_coupling: float = 0.48
-    heel_pressure: float = 0.35
-    damping: float = 0.20
+    fundamental_hz: float = 82.41
+    cavity_hz: float = 96.0
+    cavity_coupling: float = 0.55
+    heel_pressure: float = 0.25
+    damping: float = 0.18
     seed: int = 0x1D04_0002
 
     def validate(self, sample_rate_hz: float) -> BayanConfig:
@@ -171,8 +171,8 @@ class TablaConfig:
 
     dayan: DayanConfig = DayanConfig()
     bayan: BayanConfig = BayanConfig()
-    dayan_level: float = 0.90
-    bayan_level: float = 0.95
+    dayan_level: float = 0.72
+    bayan_level: float = 1.25
 
     def validate(self, sample_rate_hz: float) -> TablaConfig:
         """Validate and canonicalize stored fields against ``sample_rate_hz``."""
@@ -204,7 +204,14 @@ class TablaConfig:
 class Dayan:
     """Synthesizes the *Dayan* (loaded *syahi* harmonic-series modal membrane)."""
 
-    __slots__ = ("_config", "_bank", "_excitation")
+    __slots__ = (
+        "_config",
+        "_bank",
+        "_excitation",
+        "_stroke_decay_scale",
+        "_last_bend_cents",
+        "_bend_dirty",
+    )
 
     def __init__(self, sample_rate_hz: float, config: DayanConfig) -> None:
         sr = validate_sample_rate(sample_rate_hz)
@@ -216,6 +223,10 @@ class Dayan:
             sr, cfg.fundamental_hz, DAYAN_MODE_SPECS
         )
         self._excitation: StrikeExcitation = StrikeExcitation(sr, cfg.seed)
+        self._excitation.set_noise_cutoff_hz(2_200.0)
+        self._stroke_decay_scale: float = 1.0
+        self._last_bend_cents: float = 0.0
+        self._bend_dirty: bool = False
 
     def clone(self) -> Dayan:
         """Return an independent deep copy of this ``Dayan``."""
@@ -223,6 +234,9 @@ class Dayan:
         copy._config = self._config
         copy._bank = self._bank.clone()
         copy._excitation = self._excitation.clone()
+        copy._stroke_decay_scale = self._stroke_decay_scale
+        copy._last_bend_cents = self._last_bend_cents
+        copy._bend_dirty = self._bend_dirty
         return copy
 
     def trigger(self, stroke: DayanStroke, velocity: float) -> None:
@@ -235,15 +249,16 @@ class Dayan:
 
         if stroke in (DayanStroke.NA, DayanStroke.TA):
             raw_weights = [
-                0.18,
-                1.25 * h + 0.15,
-                1.05 * h + 0.1,
-                0.60 * h,
-                0.32 * h,
-                0.52,
-                0.35,
+                0.48,
+                1.05 * h + 0.15,
+                0.50 * h,
+                0.18 * h,
+                0.07 * h,
+                0.20,
+                0.10,
             ]
-            stroke_decay, pulse_ms, noise_amp, noise_ms = 0.85, 1.4, 0.38, 5.0
+            stroke_decay, pulse_ms, noise_amp, noise_ms = 0.85, 2.4, 0.16, 5.0
+            b_start, b_end, b_ms = 35.0, 0.0, 18.0
         elif stroke is DayanStroke.TIN:
             raw_weights = [
                 0.95,
@@ -254,7 +269,8 @@ class Dayan:
                 0.25,
                 0.14,
             ]
-            stroke_decay, pulse_ms, noise_amp, noise_ms = 1.25, 2.0, 0.24, 7.0
+            stroke_decay, pulse_ms, noise_amp, noise_ms = 1.25, 3.0, 0.11, 7.0
+            b_start, b_end, b_ms = 35.0, 0.0, 18.0
         elif stroke is DayanStroke.TUN:
             raw_weights = [
                 1.30,
@@ -265,26 +281,34 @@ class Dayan:
                 0.12,
                 0.06,
             ]
-            stroke_decay, pulse_ms, noise_amp, noise_ms = 1.45, 2.5, 0.15, 6.0
+            stroke_decay, pulse_ms, noise_amp, noise_ms = 1.45, 3.2, 0.08, 6.0
+            b_start, b_end, b_ms = 0.0, 0.0, 20.0
         elif stroke in (DayanStroke.TE, DayanStroke.TI):
             raw_weights = [0.32, 0.22, 0.14, 0.08, 0.04, 0.62, 0.48]
             stroke_decay, pulse_ms, noise_amp, noise_ms = 0.14, 1.1, 0.55, 3.5
+            b_start, b_end, b_ms = 0.0, 0.0, 20.0
         else:
             raw_weights = [0.26, 0.28, 0.16, 0.09, 0.05, 0.50, 0.38]
             stroke_decay, pulse_ms, noise_amp, noise_ms = 0.18, 1.2, 0.48, 3.8
+            b_start, b_end, b_ms = 0.0, 0.0, 20.0
 
         decay_scale = clamp_float(stroke_decay * damp_factor, 0.02, 8.0)
         next_bank = self._bank.clone()
         next_bank.set_stroke_weights_in_place(raw_weights, decay_scale)
         next_exc = self._excitation.clone()
-        next_exc.trigger(vel, pulse_ms, noise_amp, noise_ms, 0.0, 0.0, 20.0)
+        next_exc.trigger(vel, pulse_ms, noise_amp, noise_ms, b_start, b_end, b_ms)
         self._bank = next_bank
         self._excitation = next_exc
+        self._stroke_decay_scale = decay_scale
+        self._bend_dirty = True
 
     def reset(self) -> None:
         """Reset modal and excitation state to silence."""
         self._bank.reset()
         self._excitation.reset()
+        self._stroke_decay_scale = 1.0
+        self._last_bend_cents = 0.0
+        self._bend_dirty = False
 
     def sample_rate_hz(self) -> float:
         """Configured sample rate in Hertz."""
@@ -296,9 +320,17 @@ class Dayan:
 
     def process_sample(self) -> float:
         """Advance by one sample."""
-        drive, _ = self._excitation.next_step()
+        drive, contour_cents = self._excitation.next_step()
+        target_cents = flush_denormal_unchecked(
+            clamp_float(contour_cents, -1200.0, 1200.0)
+        )
+        if self._bend_dirty or abs(target_cents - self._last_bend_cents) > 0.25:
+            ratio = cents_to_ratio(target_cents)
+            self._bank.modulate_in_place(ratio, self._stroke_decay_scale)
+            self._last_bend_cents = target_cents
+            self._bend_dirty = False
         out = self._bank.process_sample(drive)
-        return safe_soft_clip(out * 0.9)
+        return safe_soft_clip(out * 0.72)
 
     def render_block(self, output: list[float]) -> None:
         """Fill ``output`` with samples (``len(output) <= MAX_BLOCK_SAMPLES``)."""
@@ -313,6 +345,9 @@ class Dayan:
             self._config == other._config
             and self._bank == other._bank
             and self._excitation == other._excitation
+            and self._stroke_decay_scale == other._stroke_decay_scale
+            and self._last_bend_cents == other._last_bend_cents
+            and self._bend_dirty == other._bend_dirty
         )
 
 
@@ -324,6 +359,7 @@ class Bayan:
         "_bank",
         "_cavity",
         "_excitation",
+        "_stroke_decay_scale",
         "_last_bend_cents",
         "_bend_dirty",
     )
@@ -341,6 +377,8 @@ class Bayan:
             sr, cfg.cavity_hz, 0.42, cfg.cavity_coupling, 0.65
         )
         self._excitation: StrikeExcitation = StrikeExcitation(sr, cfg.seed)
+        self._excitation.set_noise_cutoff_hz(700.0)
+        self._stroke_decay_scale: float = 1.0
         self._last_bend_cents: float = 0.0
         self._bend_dirty: bool = False
 
@@ -351,6 +389,7 @@ class Bayan:
         copy._bank = self._bank.clone()
         copy._cavity = self._cavity.clone()
         copy._excitation = self._excitation.clone()
+        copy._stroke_decay_scale = self._stroke_decay_scale
         copy._last_bend_cents = self._last_bend_cents
         copy._bend_dirty = self._bend_dirty
         return copy
@@ -371,20 +410,15 @@ class Bayan:
             raise PercussionError.invalid_configuration("expected BayanStroke")
         vel = validate_unit("velocity", velocity)
         damp_factor = 1.15 - 0.65 * self._config.damping
-        heel_cents = self._config.heel_pressure * 550.0
 
         if stroke is BayanStroke.GE:
             weights = [1.20, 0.52, 0.45, 0.20, 0.10]
-            stroke_decay, pulse_ms, noise_amp, noise_ms = 1.15, 4.2, 0.18, 8.0
-            b_start = heel_cents - 110.0
-            b_end = heel_cents + 240.0 * self._config.heel_pressure
-            b_ms = 110.0
+            stroke_decay, pulse_ms, noise_amp, noise_ms = 1.15, 8.0, 0.08, 7.0
+            b_start, b_end, b_ms = -110.0, 170.0, 140.0
         elif stroke is BayanStroke.GHE:
             weights = [1.35, 0.62, 0.52, 0.25, 0.14]
-            stroke_decay, pulse_ms, noise_amp, noise_ms = 1.28, 4.8, 0.22, 9.5
-            b_start = heel_cents - 140.0
-            b_end = heel_cents + 300.0 * self._config.heel_pressure
-            b_ms = 125.0
+            stroke_decay, pulse_ms, noise_amp, noise_ms = 1.28, 8.8, 0.10, 8.0
+            b_start, b_end, b_ms = -110.0, 170.0, 140.0
         elif stroke in (BayanStroke.KE, BayanStroke.KA):
             weights = [0.24, 0.18, 0.16, 0.42, 0.35]
             stroke_decay, pulse_ms, noise_amp, noise_ms = 0.12, 1.6, 0.65, 5.0
@@ -401,6 +435,7 @@ class Bayan:
         next_exc.trigger(vel, pulse_ms, noise_amp, noise_ms, b_start, b_end, b_ms)
         self._bank = next_bank
         self._excitation = next_exc
+        self._stroke_decay_scale = decay_scale
         self._bend_dirty = True
 
     def reset(self) -> None:
@@ -408,6 +443,7 @@ class Bayan:
         self._bank.reset()
         self._cavity.reset()
         self._excitation.reset()
+        self._stroke_decay_scale = 1.0
         self._last_bend_cents = 0.0
         self._bend_dirty = False
 
@@ -418,22 +454,19 @@ class Bayan:
     def process_sample(self) -> float:
         """Advance by one sample."""
         drive, contour_cents = self._excitation.next_step()
+        heel_cents = self._config.heel_pressure * 260.0
         target_cents = flush_denormal_unchecked(
-            clamp_float(
-                contour_cents + self._config.heel_pressure * 180.0,
-                -1200.0,
-                1200.0,
-            )
+            clamp_float(contour_cents + heel_cents, -1200.0, 1200.0)
         )
         if self._bend_dirty or abs(target_cents - self._last_bend_cents) > 0.25:
             ratio = cents_to_ratio(target_cents)
-            self._bank.modulate_in_place(ratio, 1.0)
+            self._bank.modulate_in_place(ratio, self._stroke_decay_scale)
             self._cavity.modulate(math.sqrt(ratio), 1.0)
             self._last_bend_cents = target_cents
             self._bend_dirty = False
         mem = self._bank.process_sample_coupled(drive, self._cavity.membrane_feedback())
         cav = self._cavity.process_sample(mem)
-        return safe_soft_clip((mem + cav) * 0.72)
+        return safe_soft_clip((mem + cav) * 0.92)
 
     def render_block(self, output: list[float]) -> None:
         """Fill ``output`` with samples (``len(output) <= MAX_BLOCK_SAMPLES``)."""
@@ -449,6 +482,7 @@ class Bayan:
             and self._bank == other._bank
             and self._cavity == other._cavity
             and self._excitation == other._excitation
+            and self._stroke_decay_scale == other._stroke_decay_scale
             and self._last_bend_cents == other._last_bend_cents
             and self._bend_dirty == other._bend_dirty
         )
