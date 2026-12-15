@@ -797,34 +797,16 @@ filesystem safety or cross-platform runtime parity. Do not replace the pinned
 operations with pathname checks, check-then-open, or replace-capable rename
 fallbacks to make an unsupported host appear to pass.
 
-Darwin's `/var` and `/tmp` are platform-provided symlink aliases for
-`/private/var` and `/private/tmp`. Before the pinned component walk, the adapter
-may translate only those exact root prefixes to their canonical targets, and
-only after `lstat` confirms the prefix is a symlink and `readlink` matches the
-platform's fixed relative target (`private/var` or `private/tmp`) or its
-equivalent absolute target. The descriptor walk then starts at `/` and still
-opens every canonical component with `O_NOFOLLOW`; every component after the
-one verified platform alias remains subject to the ordinary no-follow rule.
-This narrowly accepts OS temp roots without accepting a caller-selected
-symlinked directory beneath `/var` or `/tmp`. Never apply `Path.resolve`,
-`realpath`, or general symlink expansion to a caller-supplied path. On other
-hosts, or if either Darwin alias is missing or has an unexpected target, do not
-rewrite the path. Tests must cover a synthetic Darwin alias on Linux, successful
-opening of its canonical target, rejection of a symlink below that target, and
-rejection of an unexpected alias target. Such simulation is not a native Darwin
-filesystem result; hosted macOS CI remains required.
-
-**Contract correction:** the preceding platform-alias paragraph was an
-incorrect draft and does not authorize path normalization in the CLI. The
-runtime `_open_directory` contract remains unchanged: every caller-supplied
+The runtime `_open_directory` contract is unchanged: every caller-supplied
 component is opened with `O_NOFOLLOW`, including a `/var` or `/tmp` spelling.
-Do not resolve a public CLI path or add a runtime exception for these aliases.
+Never resolve a public CLI path or add a runtime exception for platform aliases.
 Tests that create their own trusted `TemporaryDirectory` fixture may resolve
 that newly-created fixture root strictly at the test-fixture boundary, before
-adding symlinks or passing derived paths to the adapter. The Linux alias
+adding symlinks or passing derived paths to the adapter. A Linux alias
 simulation must show that the raw alias path is rejected, the canonical trusted
 fixture root works, and an explicitly-created symlink beneath that root is
-still rejected. This test setup rule cannot be used for caller-supplied paths.
+still rejected. This test setup rule cannot be used for caller-supplied paths;
+hosted macOS CI is required to qualify native Darwin behavior.
 
 The Windows package suite still runs portable installed-plan validation,
 absolute-binding checks, refusal controls, and the zero-observed-tests

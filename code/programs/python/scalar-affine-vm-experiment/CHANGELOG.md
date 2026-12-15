@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Canonicalize only test-owned temporary roots before invoking the strict
+  no-follow filesystem adapter. Keep caller-supplied paths and provider
+  behavior unchanged; verify raw Darwin-style aliases and nested user symlinks
+  with Linux controls, then qualify native macOS behavior in hosted CI.
+
 - Keep installed-plan path preflight and zero-test refusal checks portable on
   Windows by constructing host-absolute temporary bindings and serializing
   Linux-pinned profile identities separately. Run mutation controls there over
