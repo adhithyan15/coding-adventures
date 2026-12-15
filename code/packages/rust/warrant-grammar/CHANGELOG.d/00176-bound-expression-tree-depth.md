@@ -46,3 +46,12 @@ the identifier pass walks refinements at the enclosing depth.  New tests
 `a_refinement_chain_counts_toward_the_quantifier_depth` (at the limit and one
 past it) and `nested_quantifier_refinements_get_the_depth_diagnostic`
 (2, 12 and 20 levels of 60 terms) fail without the fix.
+
+The `emit_bool_model` example's test of a 301-term flat `and` chain now
+expects the parser's depth refusal (W0001, `recursion depth limit exceeded`)
+rather than the node quota: under the example's `max_depth: 32` the chain is
+about 300 levels deep, and depth is now measured. A new test,
+`refuses_wide_shallow_trees_by_node_quota_before_checking`, keeps the node
+quota covered with a balanced tree of 512 leaves that is only about 18 levels
+deep. The macOS CI build caught this; the local loop had run the release test
+binaries but not the example's own tests, which `BUILD` runs separately.

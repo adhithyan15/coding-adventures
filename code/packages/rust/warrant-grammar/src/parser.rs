@@ -2867,7 +2867,8 @@ impl<'a> Parser<'a> {
 
         if matches!(self.peek_kind(), Some(LayoutTokenKind::Symbol("=>"))) {
             self.advance()?;
-            let right = self.parse_expression()?; // Right associative
+            // Right associative.
+            let right = self.parse_expression()?;
             // A wrapper node: measured (see `wrapped_depth`).
             self.wrapped_depth([&left, &right])?;
             let sp_start = self.expr_span(&left).0;
