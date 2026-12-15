@@ -16,3 +16,8 @@
   `cmd /C` cannot run it. The harness already removed both variables from its
   only JVM launch (`runners.rs` `java_cmd`); it now removes `JDK_JAVA_OPTIONS`
   too, as `lang_matrix` does, so no caller option reaches the JVM under test.
+* The BUILD line no longer names `native` in `NIB_CONFORMANCE_REQUIRE_TOOLS`. The
+  harness already requires `native` on linux and macOS (`parse_required`). On a
+  Windows host the column cannot run (no native linker there), so naming it
+  failed the Windows build every time ("column native: 404 cell(s) not run").
+  The other columns are unchanged.
