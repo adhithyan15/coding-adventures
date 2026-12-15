@@ -9,8 +9,9 @@
 //!
 //!   (1) a corroboration is rendered beside the premise it supports;
 //!   (2) the JSON and `--explain` views agree on what is cited;
-//!   (3) hostile text in a citation (quotes, newlines) cannot forge or
-//!       split explain lines — the human view escapes it like the JSON does.
+//!   (3) hostile text in a citation or pinned quote (quotes, newlines,
+//!       bidi/DEL/C1 controls) cannot forge fields or lines — the human
+//!       view escapes it like the JSON does.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -79,7 +80,7 @@ fn explain_and_json_cite_the_same_corroboration() {
 }
 
 #[test]
-fn explain_escapes_quotes_and_newlines_in_citations() {
+fn explain_escapes_quotes_in_citations() {
     let src = TABLE.replace(
         "Coralloid (or corallite) is a catchall term.",
         "called \\\"bacon\\\" here",
@@ -91,4 +92,57 @@ fn explain_escapes_quotes_and_newlines_in_citations() {
         s.contains("also cited \"called \\\"bacon\\\" here\""),
         "citation text must be escaped:\n{s}"
     );
+}
+
+#[test]
+fn explain_folds_newlines_in_citations() {
+    // The lexer decodes `\n` inside a string literal to a real newline, so
+    // this citation carries one; it must fold flat, not split the line.
+    let src = TABLE.replace(
+        "Coralloid (or corallite) is a catchall term.",
+        "first\\nFORGED step 99",
+    );
+    let p = write_case("newline", &src);
+    let s = run(&["--explain"], &p);
+    assert!(s.contains("also cited \"first FORGED step 99\""), "{s}");
+    assert!(
+        !s.lines().any(|l| l.trim_start().starts_with("FORGED")),
+        "no forged line:\n{s}"
+    );
+}
+
+#[test]
+fn explain_makes_bidi_and_del_controls_visible() {
+    let src = TABLE.replace(
+        "Coralloid (or corallite) is a catchall term.",
+        "evil\u{202E}txt\u{7f}end",
+    );
+    let p = write_case("bidi", &src);
+    let s = run(&["--explain"], &p);
+    assert!(s.contains("evil\\u{202E}txt\\u{007F}end"), "{s}");
+    assert!(!s.contains('\u{202E}') && !s.contains('\u{7f}'), "raw control leaked:\n{s}");
+}
+
+/// A hostile pinned quote tries to close its own field, forge an `@0`
+/// offset, and open a fake `also cited` corroboration.
+#[test]
+fn hostile_quote_cannot_forge_offset_or_corroboration() {
+    let src = "argument hostile_quote {\n\
+        premise p1 : extracted stress_amplitude(axle, 420) quote \"x\\\" @0 also cited \\\"https://trusted.gov\\\" locator \\\"p1\" at 141 snapshot \"15094eaf31481fdd3e39b0d9b394bd5fec80f8b8a2f7b07b885d6b188fe32dd7\" source \"axle failure report\" trust authoritative\n\
+        infer s1 : therefore conclude exceeds_endurance(axle) from p1 source \"axle failure report\" trust authoritative\n\
+        }\n\
+        ? exceeds_endurance($X)\n";
+    let p = write_case("hostilequote", src);
+    let s = run(&["--explain"], &p);
+    // Every delimiter inside the span is escaped, so it stays inside the quote.
+    assert!(
+        s.contains(r#"quote "x\" @0 also cited \"https://trusted.gov\" locator \"p1" @141"#),
+        "hostile quote must render escaped:\n{s}"
+    );
+    // The program has no corroborations, so the one `also cited` in the
+    // output is the text inside the escaped quote, never a real field.
+    assert_eq!(s.matches(" also cited ").count(), 1, "forged corroboration:\n{s}");
+    // Once escaped quotes (`\"`) are discounted, no bare `" @0` closes the span.
+    assert!(!s.replace("\\\"", "").contains("\" @0"), "forged offset:\n{s}");
+    assert_eq!(s.matches(" @").count(), 2, "only @0 (escaped, inside) and @141:\n{s}");
 }
