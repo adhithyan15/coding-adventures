@@ -1096,7 +1096,8 @@ LF. Existing completion allocations occur before request comparison; encoded
 byte budgets are not a total heap/RSS bound. Only builtin Linux/amd64 captures
 are admitted, with the existing typed capture limits and no new tool tags.
 
-This pure API performs no host operation and has no CLI or consumer caller.
+The internal nativecapture scalar identity helpers provide a pure provider
+foundation; they have no CLI or consumer caller. This API performs no host operation.
 Successful completion validates supplied producer assertions; it does not prove
 native execution, tests, quiescence, cleanup, truth, authentication, or freshness.
 It grants no cache lookup/restore/skip, site, Warrant, or SDK authority. Existing
