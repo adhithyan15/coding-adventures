@@ -1,0 +1,5 @@
+-- expect: W0814
+-- span: refines
+warrant m v1 profile hardware
+  refines r:
+    impl I

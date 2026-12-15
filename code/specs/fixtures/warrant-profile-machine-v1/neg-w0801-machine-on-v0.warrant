@@ -1,0 +1,3 @@
+-- expect: W0801
+warrant m profile machine
+  model f(a: Bool) -> Bool = a

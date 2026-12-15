@@ -1,0 +1,5 @@
+-- expect: W0816
+warrant m v1 profile machine
+  refines r:
+    impl I
+    steps 1 + 1

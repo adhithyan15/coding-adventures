@@ -62,6 +62,12 @@ pub enum DiagnosticCode {
     /// W0809: a `profile hardware` document reached an entry point that is not the
     /// hardware lane (VER04w section 9); the text is the sentence of 9.2.
     W0809,
+    /// W0814: a `machine` or `refines` declaration outside `profile machine` (VER04y 6).
+    W0814,
+    /// W0815: a `machine` declaration no checker has read yet (VER04y slice 2, fail closed).
+    W0815,
+    /// W0816: a `refines` declaration no checker has read yet (VER04y slice 2, fail closed).
+    W0816,
 }
 
 impl fmt::Display for DiagnosticCode {
@@ -83,6 +89,9 @@ impl fmt::Display for DiagnosticCode {
             Self::W0711 => write!(f, "W0711"),
             Self::W0502 => write!(f, "W0502"),
             Self::W0809 => write!(f, "W0809"),
+            Self::W0814 => write!(f, "W0814"),
+            Self::W0815 => write!(f, "W0815"),
+            Self::W0816 => write!(f, "W0816"),
         }
     }
 }
@@ -113,6 +122,13 @@ pub enum CodegenErrorKind {
     /// W0809 (VER04w 9.2): the document is `profile hardware` and this entry is not
     /// the hardware lane; carries the lane that refused.
     UnsupportedLane(Lane),
+    /// W0809 for a gated profile other than `hardware`: today `profile machine`
+    /// (VER04y 2), whose sentence names `machine`.
+    UnsupportedLaneFor(Lane, crate::parser::Profile),
+    /// A `machine` or `refines` declaration reached an evaluator before the machine
+    /// checker exists (VER04y slice 3): W0815 or W0816 under `profile machine`,
+    /// W0814 in any other profile.  Fail closed: nothing in such a document is run.
+    MachineNotChecked(String),
 }
 
 /// Codegen and compilation error.
@@ -127,7 +143,24 @@ impl fmt::Display for CodegenError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         // The one diagnostic whose whole text a specification fixes (VER04w 9.2).
         if let CodegenErrorKind::UnsupportedLane(lane) = &self.kind {
-            return write!(f, "{}", LaneRefusal { lane: *lane });
+            return write!(
+                f,
+                "{}",
+                LaneRefusal {
+                    lane: *lane,
+                    profile: crate::parser::Profile::Hardware
+                }
+            );
+        }
+        if let CodegenErrorKind::UnsupportedLaneFor(lane, profile) = &self.kind {
+            return write!(
+                f,
+                "{}",
+                LaneRefusal {
+                    lane: *lane,
+                    profile: *profile
+                }
+            );
         }
         write!(f, "{}: {:?}", self.code, self.kind)
     }
@@ -147,7 +180,15 @@ impl CodegenError {
 
 impl From<LaneRefusal> for CodegenError {
     fn from(r: LaneRefusal) -> Self {
-        Self::unsupported_lane(r.lane)
+        if r.profile == crate::parser::Profile::Hardware {
+            Self::unsupported_lane(r.lane)
+        } else {
+            Self {
+                code: DiagnosticCode::W0809,
+                kind: CodegenErrorKind::UnsupportedLaneFor(r.lane, r.profile),
+                span: (0, 0),
+            }
+        }
     }
 }
 
@@ -765,11 +806,15 @@ pub struct Evaluator<'a> {
     /// Set at construction for a `profile hardware` document built by the ordinary
     /// [`Evaluator::new`]: every fallible call returns W0809 before doing any work
     /// (VER04w 9.1).  `None` for every other document and for `new_hardware`.
-    refusal: Option<Lane>,
-    /// The document is `profile hardware`, whichever entry built the evaluator
+    refusal: Option<LaneRefusal>,
+    /// VER04y slice 2, fail closed: set when the document holds a `machine` or
+    /// `refines` declaration, which nothing checks until slice 3.  Every fallible
+    /// call returns it, so an unchecked claim can never be reported as passing.
+    unchecked: Option<CodegenError>,
+    /// The gated profile (`hardware` or `machine`) of the document, whichever entry built the evaluator
     /// (including `new_hardware`).  Nothing in the profile contributes evidence
     /// (VER04w 10), so [`extract_example_case`] refuses when this is set.
-    hardware: bool,
+    hardware: Option<crate::parser::Profile>,
 }
 
 impl<'a> Evaluator<'a> {
@@ -777,7 +822,7 @@ impl<'a> Evaluator<'a> {
     /// is recorded as refused (lane `rust-eval`) and [`Evaluator::eval`] returns W0809
     /// for it.
     pub fn new(file: &'a WarrantFile<'a>, limits: CodegenLimits) -> Self {
-        let refusal = refuse_in_lane(file, Lane::RustEval).err().map(|r| r.lane);
+        let refusal = refuse_in_lane(file, Lane::RustEval).err();
         Self::build(file, limits, refusal)
     }
 
@@ -787,7 +832,11 @@ impl<'a> Evaluator<'a> {
         Self::build(file, limits, None)
     }
 
-    fn build(file: &'a WarrantFile<'a>, limits: CodegenLimits, refusal: Option<Lane>) -> Self {
+    fn build(
+        file: &'a WarrantFile<'a>,
+        limits: CodegenLimits,
+        refusal: Option<LaneRefusal>,
+    ) -> Self {
         let mut models = HashMap::new();
         let mut ctors = HashMap::new();
         let mut adts = HashMap::new();
@@ -825,7 +874,8 @@ impl<'a> Evaluator<'a> {
             ctors,
             adts,
             refusal,
-            hardware: file.profile == crate::parser::Profile::Hardware,
+            unchecked: unchecked_machine_refusal(file),
+            hardware: file.profile.is_hardware_family().then_some(file.profile),
         }
     }
 
@@ -1054,8 +1104,11 @@ impl<'a> Evaluator<'a> {
         env: &HashMap<&'a str, EvalValue>,
     ) -> Result<EvalValue, CodegenError> {
         // The lane gate: first, before any work is charged (VER04w 9.1).
-        if let Some(lane) = self.refusal {
-            return Err(CodegenError::unsupported_lane(lane));
+        if let Some(refusal) = self.refusal {
+            return Err(refusal.into());
+        }
+        if let Some(unchecked) = &self.unchecked {
+            return Err(unchecked.clone());
         }
         if self.depth == 0 {
             self.read_copy = 0;
@@ -2027,8 +2080,8 @@ impl<'a> Evaluator<'a> {
         args: &[EvalValue],
         span: (usize, usize),
     ) -> Result<Option<EvalValue>, CodegenError> {
-        let hardware_only =
-            self.hardware && matches!(name, "bits" | "to_bits" | "extract" | "zext" | "sext");
+        let hardware_only = self.hardware.is_some()
+            && matches!(name, "bits" | "to_bits" | "extract" | "zext" | "sext");
         let overloaded = matches!(
             name,
             "bit_and"
@@ -2818,6 +2871,10 @@ pub fn run_hardware_examples(
     limits: CodegenLimits,
 ) -> Result<Vec<(String, bool)>, CodegenError> {
     let mut evaluator = Evaluator::new_hardware(file, limits);
+    // A document with no example would never reach `eval`; refuse it here too.
+    if let Some(unchecked) = &evaluator.unchecked {
+        return Err(unchecked.clone());
+    }
     let env = HashMap::new();
     let mut outcomes = Vec::new();
     for decl in &file.declarations {
@@ -2833,6 +2890,31 @@ pub fn run_hardware_examples(
         }
     }
     Ok(outcomes)
+}
+
+/// The fail-closed refusal for a document holding an unchecked `machine` or
+/// `refines` declaration (VER04y slice 2), or `None` when it holds neither.
+fn unchecked_machine_refusal(file: &WarrantFile<'_>) -> Option<CodegenError> {
+    use crate::parser::{Declaration, Profile};
+    let (which, span) = file.declarations.iter().find_map(|d| match d {
+        Declaration::Machine(m) => Some(("machine", m.span)),
+        Declaration::Refines(r) => Some(("refines", r.span)),
+        _ => None,
+    })?;
+    let code = if file.profile != Profile::Machine {
+        DiagnosticCode::W0814
+    } else if which == "machine" {
+        DiagnosticCode::W0815
+    } else {
+        DiagnosticCode::W0816
+    };
+    Some(CodegenError {
+        code,
+        kind: CodegenErrorKind::MachineNotChecked(format!(
+            "`{which}` declarations are parsed but not yet checked (VER04y slice 3)"
+        )),
+        span,
+    })
 }
 
 fn expr_span(expr: &Expression<'_>) -> (usize, usize) {
@@ -2890,8 +2972,12 @@ pub fn extract_example_case<'a>(
     body: &'a Expression<'a>,
     evaluator: &mut Evaluator<'a>,
 ) -> Result<ExampleCase, CodegenError> {
-    if evaluator.hardware {
-        return Err(CodegenError::unsupported_lane(Lane::RustL0));
+    if let Some(profile) = evaluator.hardware {
+        return Err(LaneRefusal {
+            lane: Lane::RustL0,
+            profile,
+        }
+        .into());
     }
     let span = expr_span(body);
     let (left, right) = match body {
@@ -4384,7 +4470,8 @@ mod read_copy_guard_tests {
             ctors: HashMap::new(),
             adts: HashMap::new(),
             refusal: None,
-            hardware: false,
+            unchecked: None,
+            hardware: None,
         };
         let span = (0, 0);
         let binder_ref = || Expression::Reference {
