@@ -741,6 +741,17 @@ fn an_ill_typed_tree_is_reported_not_trapped() {
             "model f(a: Bits<4>, n: Bits<4>) -> Bool = bit(a, n)",
             vec![b4.clone(), b4.clone()],
         ),
+        // a hardware form with no static argument at all
+        (
+            "model f(a: Bits<4>) -> Bits<2> = extract(a)",
+            vec![b4.clone()],
+        ),
+        ("model f(a: Bits<4>) -> Bits<8> = zext(a)", vec![b4.clone()]),
+        ("model f(a: Bits<4>) -> Bits<4> = bits(1)", vec![b4.clone()]),
+        (
+            "model f(a: Bits<4>) -> Bits<4> = to_bits(1)",
+            vec![b4.clone()],
+        ),
         // wrong arity
         ("model f(a: Bits<4>) -> Bool = bit(a)", vec![b4.clone()]),
         ("model f(a: Bits<4>) -> Bits<4> = shl(a)", vec![b4.clone()]),
