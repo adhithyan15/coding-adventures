@@ -129,6 +129,51 @@
       "depends_on": [],
       "discharge_plan": "A test: the control path and the claim path share the builder.",
       "used_by": "every row"
+    },
+    {
+      "id": "cut.rom.function-of-address",
+      "layer": "gate",
+      "kind": "declared",
+      "status": "floor",
+      "bucket": "a",
+      "floor": true,
+      "title": "An attached ROM or external program memory answers as a function of its address",
+      "statement": "A memory attached at a ROM cut (an image, an external EEPROM, a boot ROM) outputs a value that depends only on the address currently presented (for the `sync1` form, the registered address), and the address reaches the cut unchanged and stable for the access (ING05 section 4.1, `rom-cut`). The cut has no rung: nothing is proved about a memory that is not ours. Generalises `gate.rom.latency-zero` to every read form.",
+      "depends_on": [
+        "gate.memory.abstraction"
+      ],
+      "discharge_plan": null,
+      "used_by": "every chip row whose evidence crosses a ROM cut (ING05 section 7, brick `rom-image` and the `rom-cut` contract)"
+    },
+    {
+      "id": "cut.sram.contract",
+      "layer": "gate",
+      "kind": "declared",
+      "status": "floor",
+      "bucket": "a",
+      "floor": true,
+      "title": "An attached SRAM obeys the sram-port contract",
+      "statement": "A memory attached at an SRAM cut obeys the `sram-port` contract (ING05 section 4.1): a write takes effect at the clock edge when `we`; a read returns the last value written to that address (or the reset value if the contract declares `init: zero`, otherwise an arbitrary value the chip proof must not depend on); `rw_collision` fixes what a read of the address being written sees. The macro itself is outside our gates and the cut has no rung.",
+      "depends_on": [
+        "gate.memory.abstraction"
+      ],
+      "discharge_plan": null,
+      "used_by": "every chip row whose evidence crosses an SRAM cut (ING05 section 7, `sram-port` and `ram-model`)"
+    },
+    {
+      "id": "gate.cdc.async-input-synchronised",
+      "layer": "gate",
+      "kind": "model",
+      "status": "assumed",
+      "bucket": "a",
+      "floor": false,
+      "title": "An asynchronous pin is treated as synchronous after two flop stages",
+      "statement": "The semantics are two-valued with ideal flip-flops (`gate.sequential.ideal-dff`); a real asynchronous input can violate setup and hold. An input that crosses clock domains is treated as already synchronous after the two stages of the `input-sync` brick (ING05 section 4.1). The claim checks the structure (two flops, no combinational path from the pin to logic) and never the resolution of metastability.",
+      "depends_on": [
+        "gate.sequential.ideal-dff"
+      ],
+      "discharge_plan": "A structural lint over the flat netlist: no path from a top-level asynchronous input to any flop except an `input-sync` or `reset-sync` flop (ING05 section 6, item 8).",
+      "used_by": "every row of a chip with an asynchronous pin (ING05 sections 4.1 and 6)"
     }
   ]
 }
