@@ -1,0 +1,841 @@
+//! Brick claims (ING05 section 2, slice K1b): the id family, the trailer, the `brick-claim` and
+//! `brick-cite` lines, and what `check` refuses.
+//!
+//! The fixtures are real: a combinational brick (a 4-bit adder, one claim: `miter` and
+//! `exhaustive`) and a sequential brick (the mod-3 counter: reset, invariant base and step, and
+//! a step claim under the invariant) are proved by `gen`, the claim lines are *derived* from
+//! the rows, and a chip receipt that cites the adder is built around them. Then every position
+//! of every line is damaged, one at a time, and the result must be a typed error, never a panic.
+
+mod common;
+use common::*;
+use hw_proof::brick::{
+    claim_sha, derive_claim, parse_receipt, parse_row_line, spec_source_of_files,
+    verify_chip_cites, verify_cite, verify_claims, with_lines, BrickReceipt, BrickTag, CiteLine,
+    ClaimLine,
+};
+use hw_proof::{BrickError, BrickKind, Claim, Code, Job, Limits};
+
+const ADDER: &str = "gate/brick/ripple-adder/width4";
+const COUNTER: &str = "gate/brick/mod3-counter/states3";
+
+fn adder_tag() -> BrickTag {
+    BrickTag::new("ripple-adder", 1, "width=4", None).unwrap()
+}
+
+fn counter_tag(contract: Option<&str>) -> BrickTag {
+    BrickTag::new("mod3-counter", 1, "states=3", contract).unwrap()
+}
+
+/// The adder brick receipt text (no claim line yet).
+fn adder_receipt() -> String {
+    let net = adder(4);
+    let spec = AdderSpec { w: 4, bug: false };
+    let claim = Claim::comb(ADDER, "adder spec v1", &spec)
+        .with_native(adder_native(4))
+        .with_brick(adder_tag());
+    let jobs = [Job { claim, net: &net }];
+    hw_proof::gen("brick", &Limits::default(), &jobs)
+        .unwrap()
+        .text
+}
+
+/// The counter brick receipt text: reset, invariant, step under the invariant.
+fn counter_receipt(contract: Option<&str>) -> String {
+    let net = counter_spare(false);
+    let (rst, not3, spec) = (RstInput, NotThree, CounterSpec);
+    let reset = Claim::reset(
+        &format!("{COUNTER}/reset"),
+        "reset spec",
+        &rst,
+        &[false, false],
+    )
+    .with_brick(counter_tag(contract));
+    let inv: Claim = Claim::invariant(&format!("{COUNTER}/inv"), "inv spec", &rst)
+        .with_predicate(&not3)
+        .into();
+    let inv = inv.with_brick(counter_tag(contract));
+    let step = Claim::step(&format!("{COUNTER}/step"), "counter spec", &spec)
+        .with_inv(
+            &format!("{COUNTER}/inv"),
+            &format!("{COUNTER}/reset"),
+            &not3,
+        )
+        .with_rst(&rst)
+        .with_brick(counter_tag(contract));
+    let jobs = [
+        Job {
+            claim: reset,
+            net: &net,
+        },
+        Job {
+            claim: inv,
+            net: &net,
+        },
+        Job {
+            claim: step,
+            net: &net,
+        },
+    ];
+    hw_proof::gen("brick", &Limits::default(), &jobs)
+        .unwrap()
+        .text
+}
+
+fn rows_of(text: &str) -> Vec<hw_proof::brick::RowLine> {
+    parse_receipt(text).unwrap().rows
+}
+
+/// The adder receipt with its derived claim line.
+fn adder_brick() -> (String, ClaimLine) {
+    let text = adder_receipt();
+    let claim = derive_claim(
+        &rows_of(&text),
+        "ripple-adder",
+        1,
+        "width=4",
+        BrickKind::Comb,
+    )
+    .unwrap();
+    let full = with_lines(&text, &[claim.render().unwrap()]).unwrap();
+    (full, claim)
+}
+
+fn counter_brick() -> (String, ClaimLine) {
+    let text = counter_receipt(None);
+    let claim = derive_claim(
+        &rows_of(&text),
+        "mod3-counter",
+        1,
+        "states=3",
+        BrickKind::Seq,
+    )
+    .unwrap();
+    let full = with_lines(&text, &[claim.render().unwrap()]).unwrap();
+    (full, claim)
+}
+
+/// A chip receipt (chip token `chip1`) whose rows are a plain adder claim, plus a citation.
+fn chip_with_cite(claim: &ClaimLine) -> (String, CiteLine) {
+    let net = adder(4);
+    let spec = AdderSpec { w: 4, bug: false };
+    let job = Job {
+        claim: Claim::comb("gate/chip1/adder", "adder spec v1", &spec),
+        net: &net,
+    };
+    let text = hw_proof::gen("chip1", &Limits::default(), &[job])
+        .unwrap()
+        .text;
+    let cite = CiteLine {
+        name: claim.name.clone(),
+        version: claim.version,
+        params: claim.params.clone(),
+        module: "adder".into(),
+        module_sha: claim.module_sha.clone(),
+        claim_sha: claim.claim_sha.clone(),
+        relies: claim.requires.clone(),
+    };
+    (with_lines(&text, &[cite.render().unwrap()]).unwrap(), cite)
+}
+
+// ------------------------------------------------------------------ the id family --
+
+#[test]
+fn the_engine_accepts_the_brick_id_family_with_chip_token_brick() {
+    let text = adder_receipt();
+    assert!(text.starts_with("hw-proof 1\nchip brick\n"));
+    let ids: Vec<String> = rows_of(&text).into_iter().map(|r| r.id).collect();
+    assert_eq!(
+        ids,
+        [format!("{ADDER}/miter"), format!("{ADDER}/exhaustive")]
+    );
+    // Every row ends with the brick trailer, and a block row prints the kind `block`.
+    for line in text.lines().filter(|l| l.starts_with("claim ")) {
+        assert!(
+            line.ends_with(
+                " kind block bounded - cites - brick ripple-adder v1 params width=4 contract -"
+            ),
+            "{line}"
+        );
+    }
+}
+
+#[test]
+fn a_brick_claim_needs_the_brick_chip_and_the_chip_token_needs_a_brick_claim() {
+    let net = adder(4);
+    let spec = AdderSpec { w: 4, bug: false };
+    let l = Limits::default();
+    let run = |chip: &str, id: &str, tag: Option<BrickTag>| {
+        let c = Claim::comb(id, "s", &spec);
+        let c = match tag {
+            Some(t) => c.with_brick(t),
+            None => c,
+        };
+        hw_proof::gen(
+            chip,
+            &l,
+            &[Job {
+                claim: c,
+                net: &net,
+            }],
+        )
+    };
+    // A tag in a chip receipt; no tag under the chip token; an id outside the tag's prefix.
+    for (chip, id, tag) in [
+        ("chip1", "gate/chip1/x", Some(adder_tag())),
+        ("brick", ADDER, None),
+        ("brick", "gate/brick/ripple-adder/width8", Some(adder_tag())),
+        ("brick", "gate/brick/other/width4", Some(adder_tag())),
+        (
+            "brick",
+            "gate/brick/ripple-adder/width4x",
+            Some(adder_tag()),
+        ),
+        ("brick", "gate/brick/ripple-adder", Some(adder_tag())),
+    ] {
+        let e = run(chip, id, tag).unwrap_err();
+        assert_eq!(e.code(), Some(Code::Hw10), "{chip} {id}: {e}");
+    }
+    assert!(run("brick", &format!("{ADDER}/sub"), Some(adder_tag())).is_ok());
+    assert!(run("brick", ADDER, Some(adder_tag())).is_ok());
+}
+
+#[test]
+fn a_chip_receipt_without_bricks_is_byte_for_byte_what_it_was() {
+    let net = adder(4);
+    let spec = AdderSpec { w: 4, bug: false };
+    let job = Job {
+        claim: Claim::comb("gate/chip1/adder", "adder spec v1", &spec),
+        net: &net,
+    };
+    let text = hw_proof::gen("chip1", &Limits::default(), &[job])
+        .unwrap()
+        .text;
+    assert!(
+        !text.contains("brick"),
+        "no brick word in a chip receipt:\n{text}"
+    );
+    for line in text.lines().filter(|l| l.starts_with("claim ")) {
+        assert!(
+            line.ends_with(" label sat-drat_checked")
+                || line.ends_with("exhaustive_full")
+                || !line.contains(" kind "),
+            "{line}"
+        );
+    }
+}
+
+// ----------------------------------------------------------------------- round trips --
+
+#[test]
+fn the_comb_brick_round_trips_through_the_reader_and_the_verifier() {
+    let (text, claim) = adder_brick();
+    assert_eq!(
+        claim.requires,
+        [format!("{ADDER}/exhaustive"), format!("{ADDER}/miter")]
+    );
+    let parsed = parse_receipt(&text).unwrap();
+    assert_eq!(parsed.chip, "brick");
+    assert_eq!(parsed.claims, std::slice::from_ref(&claim));
+    let verified = verify_claims(&parsed).unwrap();
+    assert_eq!(verified.len(), 1);
+    assert_eq!(verified[0].contract, None);
+    // The line is canonical: render(parse(line)) == line.
+    let line = claim.render().unwrap();
+    assert_eq!(ClaimLine::parse(&line).unwrap().render().unwrap(), line);
+    // claim-sha is the digest of exactly the listed rows, in id order.
+    let rows = parsed.rows.iter().collect::<Vec<_>>();
+    assert_eq!(claim_sha(&rows).unwrap(), claim.claim_sha);
+    let mut reversed = rows.clone();
+    reversed.reverse();
+    assert_eq!(
+        claim_sha(&reversed).unwrap(),
+        claim.claim_sha,
+        "order of the list is irrelevant"
+    );
+    assert!(
+        claim_sha(&[rows[0], rows[0]]).is_err(),
+        "a row listed twice"
+    );
+}
+
+#[test]
+fn the_sequential_brick_lists_reset_step_and_every_invariant_row() {
+    let (text, claim) = counter_brick();
+    assert_eq!(
+        claim.requires,
+        [
+            format!("{COUNTER}/inv/base"),
+            format!("{COUNTER}/inv/step"),
+            format!("{COUNTER}/reset"),
+            format!("{COUNTER}/step/exhaustive"),
+            format!("{COUNTER}/step/miter"),
+        ]
+    );
+    let parsed = parse_receipt(&text).unwrap();
+    verify_claims(&parsed).unwrap();
+    // A contract digest travels on every row and in the claim-sha.
+    let digest = "ab".repeat(32);
+    let with = counter_receipt(Some(&digest));
+    assert!(with
+        .lines()
+        .filter(|l| l.starts_with("claim "))
+        .all(|l| l.ends_with(&format!(" contract sha256:{digest}"))));
+    let c2 = derive_claim(
+        &rows_of(&with),
+        "mod3-counter",
+        1,
+        "states=3",
+        BrickKind::Seq,
+    )
+    .unwrap();
+    assert_ne!(
+        c2.claim_sha, claim.claim_sha,
+        "the contract is inside the digest"
+    );
+    let v = verify_claims(
+        &parse_receipt(&with_lines(&with, &[c2.render().unwrap()]).unwrap()).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(v[0].contract.as_deref(), Some(digest.as_str()));
+}
+
+#[test]
+fn a_chip_receipt_citing_the_brick_round_trips() {
+    let (brick_text, claim) = adder_brick();
+    let (chip_text, cite) = chip_with_cite(&claim);
+    let chip = parse_receipt(&chip_text).unwrap();
+    assert_eq!(chip.chip, "chip1");
+    assert_eq!(chip.cites, std::slice::from_ref(&cite));
+    let line = cite.render().unwrap();
+    assert_eq!(CiteLine::parse(&line).unwrap(), cite);
+    assert!(!line.contains("method") && !line.contains("verdict") && !line.contains("cnf"));
+    let brick = parse_receipt(&brick_text).unwrap();
+    verify_chip_cites(&chip, std::slice::from_ref(&brick)).unwrap();
+    // A citation may rely on a subset.
+    let mut part = cite.clone();
+    part.relies = vec![claim.requires[1].clone()];
+    let verified = verify_claims(&brick).unwrap();
+    assert!(verify_cite(&part, &verified).is_ok());
+}
+
+// ------------------------------------------------------------------------ refusals --
+
+fn rebuilt(text: &str, f: impl Fn(&mut ClaimLine)) -> BrickReceipt {
+    let mut p = parse_receipt(text).unwrap();
+    f(&mut p.claims[0]);
+    p
+}
+
+#[test]
+fn a_claim_missing_a_required_obligation_is_refused_even_with_a_matching_digest() {
+    let (text, claim) = adder_brick();
+    let parsed = parse_receipt(&text).unwrap();
+    let rows: Vec<_> = parsed.rows.iter().collect();
+    for keep in [vec![0usize], vec![1usize]] {
+        let kept: Vec<_> = keep.iter().map(|&i| rows[i]).collect();
+        let sha = claim_sha(&kept).unwrap();
+        let p = rebuilt(&text, |c| {
+            c.requires = kept.iter().map(|r| r.id.clone()).collect();
+            c.claim_sha = sha.clone();
+        });
+        match verify_claims(&p) {
+            Err(BrickError::MissingObligation(id)) => assert!(id.starts_with(ADDER), "{id}"),
+            other => panic!("expected a missing obligation, got {other:?}"),
+        }
+    }
+    // The sequential brick: drop each required id in turn, with the digest recomputed.
+    let (ctext, cclaim) = counter_brick();
+    let cparsed = parse_receipt(&ctext).unwrap();
+    for drop in 0..cclaim.requires.len() {
+        let kept: Vec<String> = cclaim
+            .requires
+            .iter()
+            .enumerate()
+            .filter(|(k, _)| *k != drop)
+            .map(|(_, s)| s.clone())
+            .collect();
+        let rows: Vec<_> = cparsed
+            .rows
+            .iter()
+            .filter(|r| kept.contains(&r.id))
+            .collect();
+        let sha = claim_sha(&rows).unwrap();
+        let p = rebuilt(&ctext, |c| {
+            c.requires = kept.clone();
+            c.claim_sha = sha.clone();
+        });
+        assert!(
+            matches!(verify_claims(&p), Err(BrickError::MissingObligation(_))),
+            "dropping {} must be refused",
+            cclaim.requires[drop]
+        );
+    }
+    let _ = claim;
+}
+
+#[test]
+fn a_claim_sha_mismatch_a_module_mismatch_and_an_unknown_row_are_typed_refusals() {
+    let (text, claim) = adder_brick();
+    let p = rebuilt(&text, |c| c.claim_sha = "0".repeat(64));
+    assert!(matches!(
+        verify_claims(&p),
+        Err(BrickError::ClaimShaMismatch { .. })
+    ));
+    let p = rebuilt(&text, |c| {
+        c.module_sha = format!("hnlf-sha256:{}", "1".repeat(64))
+    });
+    assert!(matches!(
+        verify_claims(&p),
+        Err(BrickError::ModuleShaMismatch(_))
+    ));
+    let p = rebuilt(&text, |c| c.requires.push(format!("{ADDER}/zzz")));
+    assert!(matches!(verify_claims(&p), Err(BrickError::UnknownRow(_))));
+    let p = rebuilt(&text, |c| c.version = 2);
+    assert!(matches!(
+        verify_claims(&p),
+        Err(BrickError::UnknownClaim(_))
+    ));
+    // A claim line for a key none of the rows has, in a receipt whose rows are uncovered.
+    let mut p = parse_receipt(&text).unwrap();
+    p.claims.clear();
+    assert!(verify_claims(&p).is_err(), "rows that no claim line covers");
+    let mut p = parse_receipt(&text).unwrap();
+    p.rows.push(p.rows[0].clone());
+    assert!(verify_claims(&p).is_err(), "an uncovered or repeated row");
+    // A kind that contradicts the rows.
+    let (ctext, _) = counter_brick();
+    let p = rebuilt(&ctext, |c| c.kind = BrickKind::Comb);
+    assert!(matches!(
+        verify_claims(&p),
+        Err(BrickError::KindMismatch(_))
+    ));
+    let p = rebuilt(&text, |c| c.kind = BrickKind::Seq);
+    assert!(matches!(
+        verify_claims(&p),
+        Err(BrickError::MissingObligation(_))
+    ));
+    let _ = claim;
+}
+
+#[test]
+fn a_citation_that_disagrees_with_its_claim_is_refused() {
+    let (brick_text, claim) = adder_brick();
+    let (_, cite) = chip_with_cite(&claim);
+    let verified = verify_claims(&parse_receipt(&brick_text).unwrap()).unwrap();
+    let mut c = cite.clone();
+    c.claim_sha = "f".repeat(64);
+    assert!(matches!(
+        verify_cite(&c, &verified),
+        Err(BrickError::ClaimShaMismatch { .. })
+    ));
+    let mut c = cite.clone();
+    c.module_sha = format!("hnlf-sha256:{}", "2".repeat(64));
+    assert!(matches!(
+        verify_cite(&c, &verified),
+        Err(BrickError::ModuleShaMismatch(_))
+    ));
+    let mut c = cite.clone();
+    c.relies.push(format!("{ADDER}/zzz"));
+    assert!(matches!(
+        verify_cite(&c, &verified),
+        Err(BrickError::RelianceNotInClaim(_))
+    ));
+    let mut c = cite.clone();
+    c.params = "width=8".into();
+    assert!(matches!(
+        verify_cite(&c, &verified),
+        Err(BrickError::UnknownClaim(_))
+    ));
+    let mut c = cite;
+    c.name = "other".into();
+    assert!(matches!(
+        verify_cite(&c, &verified),
+        Err(BrickError::UnknownClaim(_))
+    ));
+    // A brick receipt cannot be a citing chip; a chip receipt carries no claim.
+    let b = parse_receipt(&brick_text).unwrap();
+    assert!(verify_chip_cites(&b, &[]).is_err());
+}
+
+#[test]
+fn receipt_level_damage_is_refused() {
+    let (text, claim) = adder_brick();
+    let cite_line = chip_with_cite(&claim).1.render().unwrap();
+    let claim_line = claim.render().unwrap();
+    let rows: Vec<&str> = text.lines().filter(|l| l.starts_with("claim ")).collect();
+    let head: Vec<&str> = text.lines().take(4).collect();
+    let mk = |parts: &[&str]| format!("{}\n", parts.join("\n"));
+    let bad = [
+        // sections out of order
+        mk(&[&head[..], &[claim_line.as_str()], &rows, &["end"]].concat()),
+        mk(&[
+            &head[..],
+            &rows,
+            &[cite_line.as_str()],
+            &[claim_line.as_str()],
+            &["end"],
+        ]
+        .concat()),
+        // a cite in a brick receipt, a claim line twice
+        mk(&[
+            &head[..],
+            &rows,
+            &[claim_line.as_str(), cite_line.as_str()],
+            &["end"],
+        ]
+        .concat()),
+        mk(&[
+            &head[..],
+            &rows,
+            &[claim_line.as_str(), claim_line.as_str()],
+            &["end"],
+        ]
+        .concat()),
+        // unknown verb, no end, no newline, header damage
+        mk(&[&head[..], &rows, &["bogus x"], &["end"]].concat()),
+        mk(&[&head[..], &rows].concat()),
+        text.trim_end().to_string(),
+        text.replacen("hw-proof 1", "hw-proof 2", 1),
+        text.replacen("chip brick", "chip", 1),
+        text.replacen("budget", "bud", 1),
+        text.replacen("enum-bits", "bits", 1),
+        // a row without the trailer inside a brick receipt
+        text.replacen(
+            " kind block bounded - cites - brick ripple-adder v1 params width=4 contract -",
+            "",
+            1,
+        ),
+        String::new(),
+        "\n".into(),
+    ];
+    for (k, t) in bad.iter().enumerate() {
+        assert!(parse_receipt(t).is_err(), "case {k} must be refused:\n{t}");
+    }
+    // A chip receipt may not hold a brick-claim line or a tagged row.
+    let chip_text = chip_with_cite(&claim).0;
+    let with_claim = with_lines(
+        &chip_text.replace(&cite_line, ""),
+        std::slice::from_ref(&claim_line),
+    )
+    .unwrap();
+    assert!(parse_receipt(&with_claim).is_err());
+    let relabelled = text.replacen("chip brick", "chip chip1", 1);
+    assert!(parse_receipt(&relabelled).is_err());
+}
+
+// --------------------------------------------------------- every malformed position --
+
+/// Every way to damage `line` at every word: replaced by hostile text, deleted, duplicated, an
+/// extra word added, the case flipped, a byte cut. `ok` says whether a changed line may still
+/// be accepted (a list cut at a comma is a shorter list); otherwise it must be refused.
+fn damage(line: &str, parse: &dyn Fn(&str) -> bool, may_stay_valid: &dyn Fn(&str) -> bool) {
+    let words: Vec<&str> = line.split(' ').collect();
+    let garbage = [
+        "Z@",
+        "",
+        "-",
+        "v0",
+        "\u{1}",
+        "ünï",
+        "a b",
+        "sha256:",
+        "0".repeat(70).leak() as &str,
+    ];
+    let mut tried = 0;
+    for k in 0..words.len() {
+        for g in garbage {
+            let mut w: Vec<&str> = words.clone();
+            w[k] = g;
+            let t = w.join(" ");
+            if t != line && !parse(&t) {
+                tried += 1;
+            } else if t != line {
+                assert!(
+                    may_stay_valid(&t),
+                    "word {k} replaced by {g:?} was accepted: {t}"
+                );
+            }
+        }
+        let mut w = words.clone();
+        w.remove(k);
+        assert!(!parse(&w.join(" ")), "word {k} deleted was accepted");
+        let mut w = words.clone();
+        w.insert(k, words[k]);
+        assert!(!parse(&w.join(" ")), "word {k} duplicated was accepted");
+        let mut w = words.clone();
+        w.push("x");
+        assert!(!parse(&w.join(" ")), "an extra word was accepted");
+    }
+    assert!(tried > words.len());
+    // Case flip of the whole line, doubled spaces, a trailing space, a leading space, a tab.
+    for t in [
+        line.to_uppercase(),
+        line.replacen(' ', "  ", 1),
+        format!("{line} "),
+        format!(" {line}"),
+        line.replacen(' ', "\t", 1),
+        line.replace(' ', "\n"),
+        format!("{line}\n"),
+    ] {
+        assert!(!parse(&t), "accepted: {t:?}");
+    }
+    // Every prefix and every single-byte deletion: no panic, and a changed line that is still
+    // accepted must be one the caller allows.
+    for cut in 0..line.len() {
+        if line.is_char_boundary(cut) {
+            let t = &line[..cut];
+            if parse(t) {
+                assert!(may_stay_valid(t), "prefix accepted: {t}");
+            }
+        }
+        let mut t = line.to_string();
+        t.remove(cut);
+        if parse(&t) {
+            assert!(may_stay_valid(&t), "byte {cut} deleted, accepted: {t}");
+        }
+    }
+    // Over-long lines.
+    assert!(!parse(&format!("{line} {}", "x".repeat(9000))));
+}
+
+#[test]
+fn every_malformed_brick_claim_line_is_refused() {
+    let (_, claim) = counter_brick();
+    let line = claim.render().unwrap();
+    // A list cut at a comma, or a digit lost from nowhere, may still be a line: ids are free
+    // text, so only the digest check (`verify_claims`) can tell. Those are the only survivors.
+    let survivor = |t: &str| t.contains("requires ") && ClaimLine::parse(t).is_ok();
+    damage(&line, &|t| ClaimLine::parse(t).is_ok(), &survivor);
+    assert!(ClaimLine::parse(&line).is_ok());
+}
+
+#[test]
+fn every_malformed_brick_cite_line_is_refused() {
+    let (_, claim) = adder_brick();
+    let line = chip_with_cite(&claim).1.render().unwrap();
+    let survivor = |t: &str| t.contains(" relies ") && CiteLine::parse(t).is_ok();
+    damage(&line, &|t| CiteLine::parse(t).is_ok(), &survivor);
+}
+
+#[test]
+fn every_malformed_trailer_and_row_is_refused() {
+    let digest = "cd".repeat(32);
+    let text = counter_receipt(Some(&digest));
+    let row = text
+        .lines()
+        .find(|l| l.contains("/step/miter"))
+        .unwrap()
+        .to_string();
+    assert!(parse_row_line(&row).is_ok());
+    let survivor = |t: &str| parse_row_line(t).map(|r| r.text == t).unwrap_or(false);
+    damage(&row, &|t| parse_row_line(t).is_ok(), &survivor);
+    // Targeted trailer damage.
+    let tail = format!("brick mod3-counter v1 params states=3 contract sha256:{digest}");
+    assert!(row.ends_with(&tail));
+    let base = row.strip_suffix(&tail).unwrap().to_string();
+    for t in [
+        "brick Mod3 v1 params states=3 contract -",
+        "brick mod3-counter v0 params states=3 contract -",
+        "brick mod3-counter v01 params states=3 contract -",
+        "brick mod3-counter vx params states=3 contract -",
+        "brick mod3-counter v4294967296 params states=3 contract -",
+        "brick mod3-counter v1 params states=03 contract -",
+        "brick mod3-counter v1 params States=3 contract -",
+        "brick mod3-counter v1 params b=1;a=2 contract -",
+        "brick mod3-counter v1 params a=1;a=2 contract -",
+        "brick mod3-counter v1 params a= contract -",
+        "brick mod3-counter v1 params =1 contract -",
+        "brick mod3-counter v1 params states=3; contract -",
+        "brick mod3-counter v1 params states=3 contract sha256:xyz",
+        "brick mod3-counter v1 params states=3 contract sha256:ABCDEF",
+        "brick mod3-counter v1 params states=3 contract abcd",
+        "brick mod3-counter v1 params states=3 contrakt -",
+        "brick mod3-counter v1 parms states=3 contract -",
+        "brik mod3-counter v1 params states=3 contract -",
+        "brick mod3-counter v1 params states=3 other states=3 contract -",
+        "brick mod3-counter v1 params states=4 contract -",
+        "brick other v1 params states=3 contract -",
+        "brick mod3--counter v1 params states=3 contract -",
+        "brick -mod3 v1 params states=3 contract -",
+        "brick mod3- v1 params states=3 contract -",
+        "brick verified v1 params states=3 contract -",
+    ] {
+        let t = format!("{base}{t}");
+        assert!(parse_row_line(&t).is_err(), "accepted: {t}");
+    }
+    // `kind block` is only for a brick row; a trio with a brick-less `block` kind is refused,
+    // and a block kind may not carry a bound or cites.
+    let plain = row.replace(&format!(" {tail}"), "");
+    assert!(parse_row_line(&plain).is_ok());
+    assert!(parse_row_line(&plain.replace(" kind step-equiv", " kind block")).is_err());
+    let block = text
+        .lines()
+        .find(|l| l.contains("kind step-equiv"))
+        .unwrap();
+    let as_block = block.replace(" kind step-equiv bounded -", " kind block bounded 3");
+    assert!(parse_row_line(&as_block).is_err());
+}
+
+#[test]
+fn the_name_params_and_slug_rules() {
+    use hw_proof::brick::{canonical_params, name_grammar, params_grammar, slug};
+    assert_eq!(
+        canonical_params(&[
+            ("write_ports", "2"),
+            ("width", "4"),
+            ("regs", "16"),
+            ("read_ports", "1")
+        ])
+        .unwrap(),
+        "read_ports=1;regs=16;width=4;write_ports=2"
+    );
+    assert_eq!(
+        slug("read_ports=1;regs=16;width=4;write_ports=2").unwrap(),
+        "readports1regs16width4writeports2"
+    );
+    // Over 40 bytes: the first 12 hex digits of sha256(params).
+    let long = "image=sha256:".to_string() + &"a".repeat(64);
+    let s = slug(&long).unwrap();
+    assert_eq!(s.len(), 12);
+    assert!(s.bytes().all(|b| b.is_ascii_hexdigit()));
+    assert_eq!(s, slug(&long).unwrap());
+    for bad in [
+        "",
+        "a",
+        "a=",
+        "=a",
+        "a=1;",
+        ";a=1",
+        "B=1",
+        "a=A",
+        "a=1 b=2",
+        "b=1;a=1",
+        "a=1;a=2",
+        "a=00",
+        "a=-1",
+        "a=1;;b=2",
+        "a.b=1",
+        "a=sha256:zz",
+    ] {
+        assert!(params_grammar(bad).is_err(), "{bad:?}");
+        assert!(slug(bad).is_err(), "{bad:?}");
+    }
+    assert!(canonical_params(&[]).is_err());
+    assert!(canonical_params(&[("a", "1"), ("a", "2")]).is_err());
+    for ok in ["a", "ripple-adder", "x1", "regfile", "a-b-c"] {
+        assert!(name_grammar(ok).is_ok(), "{ok}");
+    }
+    for bad in [
+        "",
+        "A",
+        "1a",
+        "-a",
+        "a-",
+        "a--b",
+        "a_b",
+        "a b",
+        &"a".repeat(65),
+        "verified",
+    ] {
+        assert!(name_grammar(bad).is_err(), "{bad:?}");
+    }
+    assert!(BrickTag::new("a", 0, "k=1", None).is_err());
+    assert!(BrickTag::new("a", 1, "k=1", Some("zz")).is_err());
+    assert!(BrickTag::new("a", 1, "k=1", Some(&"0".repeat(64))).is_ok());
+    // The error type is a std error and a Failure with HW10.
+    let e = BrickTag::new("A", 1, "k=1", None).unwrap_err();
+    assert!(!e.to_string().is_empty());
+    let f: hw_proof::Failure = e.into();
+    assert_eq!(f.code(), Some(Code::Hw10));
+}
+
+// ----------------------------------------------------------------------- spec digest --
+
+#[test]
+fn the_spec_digest_over_model_files_is_ordered_framed_and_leaves_the_string_api_alone() {
+    let a: &[u8] = b"fn add(a, b) {}\n";
+    let b: &[u8] = b"fn sub(a, b) {}\n";
+    let one = spec_source_of_files(&[("b.rs", b), ("a.rs", a)]).unwrap();
+    let two = spec_source_of_files(&[("a.rs", a), ("b.rs", b)]).unwrap();
+    assert_eq!(one, two, "the caller's order does not matter");
+    // Moving a byte across a file boundary, or swapping the names, changes the bytes.
+    let moved = spec_source_of_files(&[
+        ("a.rs", &a[..a.len() - 1]),
+        ("b.rs", &[&a[a.len() - 1..], b].concat()),
+    ])
+    .unwrap();
+    assert_ne!(one, moved);
+    let swapped = spec_source_of_files(&[("a.rs", b), ("b.rs", a)]).unwrap();
+    assert_ne!(one, swapped);
+    for bad in [
+        vec![],
+        vec![("a.rs", a), ("a.rs", b)],
+        vec![("", a)],
+        vec![("a b.rs", a)],
+        vec![("a\n.rs", a)],
+    ] {
+        assert!(matches!(
+            spec_source_of_files(&bad),
+            Err(BrickError::ModelFiles(_))
+        ));
+    }
+    let many: Vec<(String, Vec<u8>)> = (0..65).map(|k| (format!("f{k}.rs"), vec![])).collect();
+    let many: Vec<(&str, &[u8])> = many
+        .iter()
+        .map(|(n, b)| (n.as_str(), b.as_slice()))
+        .collect();
+    assert!(spec_source_of_files(&many).is_err());
+    let huge = vec![0u8; (4 << 20) + 1];
+    assert!(spec_source_of_files(&[("a.rs", &huge)]).is_err());
+
+    // Through a claim: a list changes the `spec` digest, the same list gives the same digest,
+    // and the string constructor still hashes its string (so old receipts are unchanged).
+    let net = adder(4);
+    let spec = AdderSpec { w: 4, bug: false };
+    let spec_of = |c: Claim<'_>| {
+        let text = hw_proof::gen(
+            "chip1",
+            &Limits::default(),
+            &[Job {
+                claim: c,
+                net: &net,
+            }],
+        )
+        .unwrap()
+        .text;
+        let line = text
+            .lines()
+            .find(|l| l.starts_with("claim "))
+            .unwrap()
+            .to_string();
+        let w: Vec<&str> = line.split(' ').collect();
+        w[w.iter().position(|x| *x == "spec").unwrap() + 1].to_string()
+    };
+    let by_string = spec_of(Claim::comb("gate/chip1/x", "adder spec v1", &spec));
+    let by_files = spec_of(
+        Claim::comb("gate/chip1/x", "ignored", &spec)
+            .with_model_files(&[("a.rs", a), ("b.rs", b)])
+            .unwrap(),
+    );
+    let by_files2 = spec_of(
+        Claim::comb("gate/chip1/x", "other", &spec)
+            .with_model_files(&[("b.rs", b), ("a.rs", a)])
+            .unwrap(),
+    );
+    let by_other = spec_of(
+        Claim::comb("gate/chip1/x", "x", &spec)
+            .with_model_files(&[("a.rs", a)])
+            .unwrap(),
+    );
+    assert_eq!(by_files, by_files2);
+    assert_ne!(by_files, by_string);
+    assert_ne!(by_files, by_other);
+    assert_eq!(
+        by_string,
+        coding_adventures_sha256::sha256_hex(b"adder spec v1")
+    );
+    assert!(Claim::comb("gate/chip1/x", "x", &spec)
+        .with_model_files(&[])
+        .is_err());
+}

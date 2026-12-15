@@ -516,6 +516,7 @@ pub fn prove(claim: &Claim<'_>, net: &FlatNetlist, limits: &Limits) -> Result<Re
         kind: citing_kind(claim),
         bounded: None,
         cites: Vec::new(),
+        brick: None,
     }];
 
     // A row is emitted for an enumeration only when it supports its own label. The `full`
@@ -569,6 +570,7 @@ pub fn prove(claim: &Claim<'_>, net: &FlatNetlist, limits: &Limits) -> Result<Re
             kind: citing_kind(claim),
             bounded: None,
             cites: Vec::new(),
+            brick: None,
         });
     }
 
