@@ -9,7 +9,7 @@ sections 3 and 5 name the first consumers), [VER18](VER18-hardware-proofs.md)
 (receipts, rungs, citation closure), [VER04w](VER04w-warrant-bits.md) (Warrant
 `Bits<N>`, the language for brick contracts), [PF46](PF46-ingot-4-cpu.md) and
 [PF46d](PF46d-ingot-4-top-level.md) (Ingot-4, the worked example).
-**Sibling documents (not edited here):** ING04 (the Ingot-4004 chip), GPU00 (the
+**Sibling documents (not edited here):** ING04 (the Ingot-4X chip), GPU00 (the
 Ingot-G1 GPU) and the future **ING06** (the Level 2 bus adapter). **ING05 owns
 every brick slice and the receipt format**; ING04 section 13.2 and GPU00 slices
 S1 and S2 are pointers to the slice ids of section 7. Ownership and the
@@ -41,11 +41,11 @@ byte-for-byte unchanged. Third, it states what v1 can and cannot do (claims are 
 module; only instance-form bricks are citable; substitution is a separate engine
 slice). Fourth, it lists the
 **v1 catalogue** (section 4) and a **slice plan** (section 7), ordered so that
-the bricks shared by Ingot-4004's memory chips, the two microcontrollers
+the bricks shared by Ingot-4X's memory chips, the two microcontrollers
 (Ingot-4M and Ingot-8M), Ingot-8 and the GPU come first.
 
 ```
-  chip crates (data + wiring)          ingot4-netlist  ingot4004-netlist  ingot8-netlist  ingot-g1 ...
+  chip crates (data + wiring)          ingot4-netlist  ingot4x-netlist  ingot8-netlist  ingot-g1 ...
         |  cite by lock file                    \            |                /
         v                                        v           v               v
   brick family crates (builders)       hnl-bricks-comb  -mem  -io  -bus        (kit, no chip names)
@@ -652,7 +652,7 @@ proposed.json` keep working. **Retiring the old chip-scoped ids is a separate
 change that the owner approves** (owner questions, section 8); this document
 keeps them. Chip-specific blocks (`ingot4_alu`, `ingot4_decoder`, `acc_cy`) keep
 their chip-scoped claims until a second consumer exists. `pc` is promoted to
-`pc-counter` (4.1) because Ingot-4004 needs the same thing; that promotion is a
+`pc-counter` (4.1) because Ingot-4X needs the same thing; that promotion is a
 slice that is *allowed* to change netlists and regenerate receipts, with
 `check-cpu` green as acceptance.
 
@@ -661,7 +661,7 @@ slice that is *allowed* to change netlists and regenerate receipts, with
 ## 4. The v1 catalogue
 
 Ordering is by *need*, shared bricks first (section 7 turns it into slices).
-Consumer tags: **4** = today's Ingot-4; **4004** = Ingot-4004 (ING04) and its
+Consumer tags: **4** = today's Ingot-4; **4X** = Ingot-4X (ING04) and its
 memory chips; **4M** = Ingot-4M; **8** = Ingot-8 (ING01 section 3); **8M** =
 Ingot-8M; **G1** = the GPU (GPU00). Each card gives *Params, Interface,
 Contract, Oracle, Proof, Sabotage, Consumers*. "Rung" is what the real instance's
@@ -685,7 +685,7 @@ only *brick* in the cut family is the **`sync1` register** (`read-reg`): the
 address or data register of a synchronous read, a single registered bus of
 `width` bits with its own small claim (twin and real exhaustive).
 *Sabotage of `read-reg`:* captures one clock late; enable ignored.
-*Consumers:* 4, 4004, 4M, 8, 8M.
+*Consumers:* 4, 4X, 4M, 8, 8M.
 
 **`rom-image` (contents are a parameter).**
 *Params:* `addr_w` (1..=16), `data_w` (1..=16), `image` (blob, 2.3), `read`.
@@ -789,7 +789,7 @@ wider tables by SAT. Rung `exhaustive` where it fits, which is rare and strong.
 shared decode must be caught); off-by-one on a range end; `en` ignored; `hit`
 computed from the wrong subset.
 *Consumers:* 8M and 4M port space, MMIO for later RV32 MCUs, chip select inside
-`rom-port-chip` and `ram-reg-chip` (4004).
+`rom-port-chip` and `ram-reg-chip` (4X).
 
 **`shift-register`.**
 *Params:* `width` (1..=16), `dir` (`left`, `right`), `ser_in`, `par_in`, `par_out`.
@@ -804,27 +804,27 @@ no chip in it.)
 **10-bit instance is fully exhaustive on the real instance**. Rung `exhaustive`.
 *Sabotage:* direction swapped; load and shift both applied; `ser_out` from the
 wrong bit.
-*Consumers:* 4004 (as the 10-bit parallel-output register), UART, SPI.
+*Consumers:* 4X (as the 10-bit parallel-output register), UART, SPI.
 
 **`pc-counter`.** *Params:* `width` (1..=16). *Interface:* `load_val load en clk
 rst` -> `q`, `next`. *Contract:* load beats count; reset to 0. Promoted from
 `ingot4_pc_w8/w12` (ING04 needs the same counter); a slice that regenerates
 `ingot4` receipts (3.3). *Oracle:* the `u64` modular counter. *Proof:* twin
 exhaustive, real SAT under reset (as today's `pc` claims). *Sabotage:* load and
-count both applied; wrap width off by one. *Consumers:* 4, 4004.
+count both applied; wrap width off by one. *Consumers:* 4, 4X.
 
 **`bcd-adjust` (`w=4`).** *Interface:* `acc[w] cy` -> `acc'[w] cy'`. *Contract:* if
 `acc > 9` or `cy`, add 6; carry as the 4004 DAA defines. *Oracle:*
 `intel4004-simulator` DAA plus a separately written decimal-adjust function.
 *Proof:* 5 input bits: exhaustive. *Sabotage:* adds 6 at `acc = 9`; ignores `cy`.
-*Consumers:* 4004.
+*Consumers:* 4X.
 
 **`onehot-encode`.** *Params:* `in_w` (1..=16), `out_w`, `invalid` (the code for
 "not exactly one bit set"). *Contract:* index of the single set bit, else
 `invalid`. (The 4004 KBP table is `in_w=4, out_w=4, invalid=15` with the chip's
 own mapping on top, which stays chip-local; the brick has no chip name.)
 *Oracle:* a loop over bit positions. *Proof:* exhaustive. *Sabotage:* two-bit input
-returns the lower index; zero input returns 0. *Consumers:* 4004.
+returns the lower index; zero input returns 0. *Consumers:* 4X.
 
 ### 4.2 Timing, serial and housekeeping peripherals (microcontrollers)
 
@@ -915,7 +915,7 @@ oracle a `VecDeque` model, invariant "occupancy <= depth", sabotage: full flag o
 entry late. `irq-controller`: single line, then vectored with priority and masking;
 needed from Ingot-80 on, **not** by the first MCUs.
 
-### 4.3 The Ingot-4004 memory-chip set
+### 4.3 The Ingot-4X memory-chip set
 
 The MCS-4-style chips are bricks whose **slave interface is `cbus4`**, the bus
 defined in ING04 section 5.2: a single clock and a *combinational* `rdata`.
@@ -933,7 +933,7 @@ that `rom-port-chip` and `ram-reg-chip` satisfy it, and the slices. *Oracle:*
 (ING04 owns the oracle ledger). *Proof:* the monitor as a `Pred` over the
 slaves' netlists (`step` claim under reset, `checked`); twin exhaustive.
 *Sabotage:* a slave that registers `rdata` (violates the combinational rule); a
-slave whose `rdata` depends on a strobe it drives. *Consumers:* 4004, 4M.
+slave whose `rdata` depends on a strobe it drives. *Consumers:* 4X, 4M.
 
 **`rom-port-chip` (4001-like).** *Params:* contents (`rom-image` blob, or a `rom-cut`
 at `addr_w=8, data_w=8`), `port_mode` (`in`, `out`, `bidir`). *Contract:* behind
@@ -996,7 +996,7 @@ per-lane `regfile`) are assembled by GPU00 from the `comb` and `mem` families.
 
 ### 4.6 Which consumer needs which brick
 
-| Brick | 4 | 4004 | 4M | 8 | 8M | G1 |
+| Brick | 4 | 4X | 4M | 8 | 8M | G1 |
 |---|---|---|---|---|---|---|
 | `regfile`, `stack` (cited by Ingot-4) | x | x | x | x | x | x |
 | adders, mux, decoder, register, counter (own claims; cited only in instance form) | | x | x | x | x | x |
@@ -1114,7 +1114,7 @@ The owner has decided that **either microcontroller may come first and Ingot-8
 will also be built**. All three are planned as consumers of the same shared
 bricks; this document does not rank them. The consumers:
 
-* **Ingot-4M**: Ingot-4004 (ING04) plus the memory-chip bricks, **polled**.
+* **Ingot-4M**: Ingot-4X (ING04) plus the memory-chip bricks, **polled**.
 * **Ingot-8** (ING01 section 3): the 8008-compatible core with RAM and ports.
 * **Ingot-8M** (ING01 section 5.1): Ingot-8 plus on-chip peripherals on the port
   space.
@@ -1123,7 +1123,7 @@ bricks; this document does not rank them. The consumers:
 
 | MCU part | Brick(s) | Ingot-4M | Ingot-8M | Notes |
 |---|---|---|---|---|
-| CPU core | Ingot-4004 / Ingot-8 (chip crates) | x | x | The only chip-specific part |
+| CPU core | Ingot-4X / Ingot-8 (chip crates) | x | x | The only chip-specific part |
 | Program ROM | `rom-image` (on-die) or the `rom-cut` contract (external) | x | x | |
 | Boot ROM | `rom-image` | optional | x | 16-64 bytes, software validated by lock-step |
 | Data RAM | `ram-flops` (at most 1,024 bits) behind the `sram-port` contract | x (320 bits, `ram-reg-chip`) | x only if within the cap, else a macro | See the size note in 4.1 |
@@ -1144,7 +1144,7 @@ not depend on the MCU order.
 
 | Brick | Unlocks |
 |---|---|
-| `rom-image`, `rom-cut` contract | Ingot-4004 with a ROM chip; code memory of 4M, 8, 8M; both boot ROMs |
+| `rom-image`, `rom-cut` contract | Ingot-4X with a ROM chip; code memory of 4M, 8, 8M; both boot ROMs |
 | `ram-flops`, `sram-port`/`ram-model` | Ingot-8 whole-chip proof (RAM contract); 4M data RAM; 8M SRAM |
 | `port-latch`, `gpio` | the first visible output (blink); the 4001/4002-like ports |
 | `port-decoder` | a second peripheral without re-proving the first, on every MCU |
@@ -1296,7 +1296,7 @@ Closed by the owner's earlier decision: the order of the two microcontrollers
   `brick-cite`), with the rule that only instance-form bricks are citable.
 * ING01 4.2 places `sram-port` at "2M"; it moves earlier, as a *contract* with no
   rung plus the `ram-flops` brick, because Ingot-8's whole-chip proof and
-  Ingot-4004's memory chips need it.
+  Ingot-4X's memory chips need it.
 * ING01 5 treats Ingot-8M as the first MCU; this document plans Ingot-4M, Ingot-8M
   and Ingot-8 as consumers of the same shared bricks, per the owner's decision.
 * ING01 5.1's "256 B" on-die SRAM is reconciled with the engine's 1,024-state-bit
