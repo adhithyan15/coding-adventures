@@ -1,0 +1,5 @@
+-- expect: W0815
+-- span: flavour
+warrant m v1 profile machine
+  machine M:
+    flavour S

@@ -990,3 +990,16 @@ fn a_natural_pair_with_one_numeric_state_field_is_not_fault_eligible() {
         "CC11 must not admit a fault that the evidence writer refuses"
     );
 }
+
+/// VER04y slice 2: `machine` and `refines` exist only in `profile machine`, and a block
+/// is wrapped in a header with no profile, so the ordinary parser refuses either with
+/// W0814 and no declaration fact is produced (a machine is never a contract or an
+/// obligation block).
+#[test]
+fn declarations_of_block_refuses_machine_and_refines_declarations() {
+    use vos_manifest::warrant::declarations_of_block;
+    for block in ["  machine M:\n    state S\n", "  refines r:\n    impl I\n"] {
+        let e = declarations_of_block(block).expect_err(block);
+        assert!(format!("{e:?}").contains("W0814"), "{e:?}");
+    }
+}
