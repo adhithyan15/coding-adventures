@@ -502,6 +502,93 @@ fn the_identifier_length_rule_reads_machine_and_refines_names() {
     });
 }
 
+#[test]
+fn the_identifier_length_rule_reaches_every_machine_and_refines_name_position() {
+    // Each position gets the one over-long name in turn, in a document relabelled
+    // `Pure` so that the length pass (E20, W0602) runs before any other refusal.
+    let long = "a".repeat(129);
+    let base = |m: &str, rows: &[(&str, String)]| -> String {
+        let mut s = format!("warrant m v1 profile machine\n  machine {m}:\n    state S\n");
+        s.push_str("  refines r:\n");
+        for (k, v) in rows {
+            s.push_str(&format!("    {k} {v}\n"));
+        }
+        s
+    };
+    let positions: Vec<String> = vec![
+        base(&long, &[("impl", "I".into())]),
+        base("M", &[("impl", long.clone())]),
+        base("M", &[("spec", long.clone())]),
+        base("M", &[("abs", long.clone())]),
+        base("M", &[("inv", long.clone())]),
+        base("M", &[("boundary", long.clone())]),
+        base("M", &[("ext 1", long.clone())]),
+        base("M", &[("done 1", long.clone())]),
+        base("M", &[("obs 1", long.clone())]),
+        base("M", &[("control", format!("p.{long}"))]),
+        base("M", &[("steps", "2".into())]),
+        format!("warrant m v1 profile machine\n  refines {long}:\n    impl I\n"),
+    ];
+    for (i, src) in positions.iter().enumerate() {
+        file_of(src, |file| {
+            let mut p = file.clone();
+            p.profile = Profile::Pure;
+            let e = check_warrant(&p).unwrap_err();
+            if i == 10 {
+                // No identifier is over-long here: the declaration is out of profile.
+                assert_eq!(e.code, DiagnosticCode::W0814, "{src}");
+            } else {
+                assert_eq!(e.code, DiagnosticCode::W0602, "{i}: {e}");
+            }
+        });
+    }
+}
+
+#[test]
+fn a_machine_document_is_checked_exactly_like_a_hardware_document() {
+    // The hardware profile's own corpus, relabelled `profile machine`, must get the
+    // same verdict from the checker (the family check, VER04y 3): the one allowed
+    // difference is a document that uses `machine` or `refines` as a name.
+    let dir = corpus_dir().join("../warrant-profile-hardware-v1");
+    let mut compared = 0;
+    for entry in std::fs::read_dir(&dir).expect("hardware corpus").flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !name.ends_with(".warrant") {
+            continue;
+        }
+        let hw = std::fs::read_to_string(entry.path()).unwrap();
+        if !hw.contains("profile hardware") || hw.contains("machine") || hw.contains("refines") {
+            continue;
+        }
+        let mach = hw.replacen("profile hardware", "profile machine", 1);
+        let verdict = |src: &str| -> Option<String> {
+            with_parse(src, |r| {
+                r.ok()
+                    .map(|f| match check_hardware(f) {
+                        Ok(_) => "ok".to_string(),
+                        Err(e) => e.code.to_string(),
+                    })
+            })
+        };
+        // The `Bits` width codes do not depend on the profile name; compare verdicts.
+        assert_eq!(verdict(&hw), verdict(&mach), "{name}");
+        compared += 1;
+    }
+    assert!(compared > 20, "only {compared} hardware documents compared");
+}
+
+#[test]
+fn the_diagnostic_codes_and_the_lane_sentence_print() {
+    for (c, t) in [
+        (DiagnosticCode::W0814, "W0814"),
+        (DiagnosticCode::W0815, "W0815"),
+        (DiagnosticCode::W0816, "W0816"),
+        (DiagnosticCode::W0810, "W0810"),
+    ] {
+        assert_eq!(c.to_string(), t);
+    }
+}
+
 // ── Hostile inputs (VER04y 14) ──────────────────────────────────────────────
 
 fn admit_parse(src: &[u8]) -> Result<(), String> {
