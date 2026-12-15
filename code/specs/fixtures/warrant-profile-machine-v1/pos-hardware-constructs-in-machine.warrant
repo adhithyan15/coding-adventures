@@ -1,0 +1,5 @@
+-- expect: ok
+-- profile machine admits everything profile hardware does: Bits, concat, a Bits<16> field.
+warrant m v1 profile machine
+  record R(a: Bits<16>, b: Bits<1>)
+  model f(a: Bits<8>, b: Bits<8>) -> Bits<16> = concat(a, b)

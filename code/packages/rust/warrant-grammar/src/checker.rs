@@ -20,8 +20,8 @@ use crate::fixed::FixedTy;
 use crate::parser::{
     refuse_in_lane, AssumptionsDecl, BinaryOp, BoundDecl, Declaration, EnsuresDecl, Expression,
     FieldDecl, InputDecl, LabelsDecl, Lane, LaneRefusal, Literal, MatchArm, ModelDecl, OpDecl,
-    Parameter, Pattern, Profile, ProjKey, QualifiedName, TypeExpr, UnaryOp, VectorsDecl, Version,
-    WarrantFile, Width, MAX_PATTERN_DEPTH,
+    Parameter, Pattern, Profile, ProjKey, QualifiedName, RefinesRow, TypeExpr, UnaryOp,
+    VectorsDecl, Version, WarrantFile, Width, MAX_PATTERN_DEPTH,
 };
 use crate::patterns::{self, PTy, Pat};
 
@@ -306,6 +306,17 @@ pub enum DiagnosticCode {
     /// outside its range or is not an integer literal (VER04w 4.2, "the one width
     /// rule"): `zext<17>`, `extract<16,0>`, `shl(a, n)`, `bit(a, i)`.
     W0811,
+    /// W0814: a `machine` or `refines` declaration in a document that is not
+    /// `profile machine`, or one of the two words used as a name inside one
+    /// (VER04y section 2).
+    W0814,
+    /// W0815: a malformed `machine`.  Slice 2 raises it only for a `machine` the
+    /// checker cannot yet check (fail closed); the row rules of VER04y 4.3 are
+    /// slice 3.
+    W0815,
+    /// W0816: a malformed `refines`; as W0815, the row rules of VER04y 5.4 are
+    /// slice 3.
+    W0816,
 }
 
 impl fmt::Display for DiagnosticCode {
@@ -336,6 +347,9 @@ impl fmt::Display for DiagnosticCode {
             Self::W0809 => write!(f, "W0809"),
             Self::W0810 => write!(f, "W0810"),
             Self::W0811 => write!(f, "W0811"),
+            Self::W0814 => write!(f, "W0814"),
+            Self::W0815 => write!(f, "W0815"),
+            Self::W0816 => write!(f, "W0816"),
         }
     }
 }
@@ -437,6 +451,9 @@ pub enum CheckerErrorKind {
     /// W0809 (VER04w 9.2): the document is `profile hardware` and this entry is not
     /// the hardware lane; carries the lane that refused.
     UnsupportedLane(Lane),
+    /// W0809 for a document in a profile other than `hardware` that is gated the same
+    /// way: today `profile machine` (VER04y 2), whose sentence names `machine`.
+    UnsupportedLaneFor(Lane, Profile),
     /// A rule of the hardware profile that has its own message (VER04w 3.5, 4.2 and
     /// 6): the text is the whole message, for example `multiplication on Bits is not
     /// in the hardware profile`.  The code says which class: W0301 for a typing
@@ -470,8 +487,23 @@ impl fmt::Display for CheckerError {
             ),
             // The one diagnostic whose whole text a specification fixes (VER04w 9.2).
             CheckerErrorKind::UnsupportedLane(lane) => {
-                write!(f, "{}", LaneRefusal { lane: *lane })
+                write!(
+                    f,
+                    "{}",
+                    LaneRefusal {
+                        lane: *lane,
+                        profile: Profile::Hardware
+                    }
+                )
             }
+            CheckerErrorKind::UnsupportedLaneFor(lane, profile) => write!(
+                f,
+                "{}",
+                LaneRefusal {
+                    lane: *lane,
+                    profile: *profile
+                }
+            ),
             // The messages of VER04w section 6 are fixed text: print them as such.
             CheckerErrorKind::BitsRule(msg) => write!(f, "{}: {msg}", self.code),
             kind => write!(f, "{}: {:?}", self.code, kind),
@@ -493,7 +525,15 @@ impl CheckerError {
 
 impl From<LaneRefusal> for CheckerError {
     fn from(r: LaneRefusal) -> Self {
-        Self::unsupported_lane(r.lane)
+        if r.profile == Profile::Hardware {
+            Self::unsupported_lane(r.lane)
+        } else {
+            Self {
+                code: DiagnosticCode::W0809,
+                kind: CheckerErrorKind::UnsupportedLaneFor(r.lane, r.profile),
+                span: (0, 0),
+            }
+        }
     }
 }
 
@@ -718,7 +758,7 @@ pub struct Checker<'a> {
     /// Set at construction when the document is `profile hardware` and the entry is
     /// not the hardware lane; the first fallible call ([`Checker::check`]) returns it
     /// before doing any work (VER04w 9.1).  `Checker::new` stays infallible.
-    refusal: Option<Lane>,
+    refusal: Option<LaneRefusal>,
     work_count: usize,
     depth: usize,
     /// Shape nodes expanded for the current `match` (capped, see `pty_of`).
@@ -761,7 +801,7 @@ impl<'a> Checker<'a> {
     /// is recorded as refused (lane `rust-check`) and [`Checker::check`] returns
     /// W0809 for it.
     pub fn new(file: &'a WarrantFile<'a>, limits: CheckerLimits) -> Self {
-        let refusal = refuse_in_lane(file, Lane::RustCheck).err().map(|r| r.lane);
+        let refusal = refuse_in_lane(file, Lane::RustCheck).err();
         Self::build(file, limits, refusal)
     }
 
@@ -771,7 +811,11 @@ impl<'a> Checker<'a> {
         Self::build(file, limits, None)
     }
 
-    fn build(file: &'a WarrantFile<'a>, limits: CheckerLimits, refusal: Option<Lane>) -> Self {
+    fn build(
+        file: &'a WarrantFile<'a>,
+        limits: CheckerLimits,
+        refusal: Option<LaneRefusal>,
+    ) -> Self {
         Self {
             file,
             limits,
@@ -828,8 +872,8 @@ impl<'a> Checker<'a> {
     /// Primary entry point: perform all checking passes.
     pub fn check(mut self) -> Result<CheckedWarrantModule, CheckerError> {
         // The lane gate: first, before any pass reads the document.
-        if let Some(lane) = self.refusal {
-            return Err(CheckerError::unsupported_lane(lane));
+        if let Some(refusal) = self.refusal {
+            return Err(refusal.into());
         }
         // Pass 0a (algorithm profile): the profile is a restriction, so a
         // document that opts in is refused before anything else is resolved.
@@ -840,7 +884,7 @@ impl<'a> Checker<'a> {
         }
         // Pass 0b (hardware profile, VER04w 2, 4.3 and 3.6): the same restriction
         // for an AST built without the parser.
-        if self.file.profile == Profile::Hardware {
+        if self.file.profile.is_hardware_family() {
             // A profile requires `v1` (VER04w 2; the parser's rule, W0801 "a profile on
             // a v0 document").  `version` and `profile` are public fields, so a hand-built
             // `Version::V0` hardware document would otherwise check: its v0 rules (for
@@ -1070,6 +1114,15 @@ impl<'a> Checker<'a> {
                     }
                     self.vectors.push(v);
                 }
+                // VER04y: reached only by a document that is not `profile machine`
+                // (a hardware-family document is refused by `check_hardware_profile`
+                // first), so the declaration is out of its profile.
+                Declaration::Machine(d) => {
+                    return Err(machine_decl_refusal(self.file.profile, "machine", d.span));
+                }
+                Declaration::Refines(d) => {
+                    return Err(machine_decl_refusal(self.file.profile, "refines", d.span));
+                }
                 // WX-G: one `ensures` block per operation (W0201); that the
                 // operation exists is checked once every operation is known.
                 Declaration::Ensures(en) => {
@@ -1272,7 +1325,7 @@ impl<'a> Checker<'a> {
             //   2. the width is range-checked again (W0811): the parser has done so,
             //      but a hand-built `TypeExpr::Bits { width: 99, .. }` has not.
             TypeExpr::Bits { width, span } => {
-                if this.file.profile != Profile::Hardware {
+                if !this.file.profile.is_hardware_family() {
                     return Err(CheckerError {
                         code: DiagnosticCode::W0808,
                         kind: CheckerErrorKind::BitsRule(
@@ -2935,7 +2988,7 @@ impl<'a> Checker<'a> {
         // 2a'. The five hardware built-ins (VER04w 3.5), in scope only in a
         // `profile hardware` document.  In every other document these are ordinary
         // names, so a pure v1 document may still call its own model `extract`.
-        if self.file.profile == Profile::Hardware && HARDWARE_FUNCTIONS.contains(&first) {
+        if self.file.profile.is_hardware_family() && HARDWARE_FUNCTIONS.contains(&first) {
             return self.typecheck_hardware_builtin(first, widths, args, env, allow_ops, span);
         }
 
@@ -5377,9 +5430,20 @@ fn check_hardware_profile(file: &WarrantFile<'_>) -> Result<(), CheckerError> {
             span,
         }
     }
-    fn name_ok(name: &str, span: (usize, usize)) -> Result<(), CheckerError> {
+    // VER04y 2: in `profile machine` (`machine == true`) the two declaration words are
+    // reserved too, with their own code (W0814); VER04w 3.6's five are W0810.
+    fn name_ok(machine: bool, name: &str, span: (usize, usize)) -> Result<(), CheckerError> {
         if matches!(name, "bits" | "to_bits" | "extract" | "zext" | "sext") {
             return Err(refuse("reserved name", span));
+        }
+        if machine && matches!(name, "machine" | "refines") {
+            return Err(CheckerError {
+                code: DiagnosticCode::W0814,
+                kind: CheckerErrorKind::ProfileRefusal(
+                    "name reserved by the machine profile".to_string(),
+                ),
+                span,
+            });
         }
         Ok(())
     }
@@ -5424,36 +5488,46 @@ fn check_hardware_profile(file: &WarrantFile<'_>) -> Result<(), CheckerError> {
         }
         Ok(depth + 1)
     }
-    fn params_ok(params: &[Parameter<'_>], depth: usize) -> Result<(), CheckerError> {
+    fn params_ok(
+        machine: bool,
+        params: &[Parameter<'_>],
+        depth: usize,
+    ) -> Result<(), CheckerError> {
         for p in params {
-            name_ok(p.name, p.span)?;
+            name_ok(machine, p.name, p.span)?;
             ty_ok(&p.param_type)?;
             if let Some(r) = &p.refinement {
-                expr_ok(r, depth)?;
+                expr_ok(machine, r, depth)?;
             }
         }
         Ok(())
     }
-    fn pattern_ok(p: &Pattern<'_>, span: (usize, usize), depth: usize) -> Result<(), CheckerError> {
+    fn pattern_ok(
+        machine: bool,
+        p: &Pattern<'_>,
+        span: (usize, usize),
+        depth: usize,
+    ) -> Result<(), CheckerError> {
         let d = deeper(depth, span)?;
         match p {
             Pattern::None | Pattern::Wild | Pattern::Bool(_) => Ok(()),
-            Pattern::Some(q) | Pattern::Ok(q) | Pattern::Err(q) => pattern_ok(q, span, d),
-            Pattern::Tuple(qs) => qs.iter().try_for_each(|q| pattern_ok(q, span, d)),
+            Pattern::Some(q) | Pattern::Ok(q) | Pattern::Err(q) => pattern_ok(machine, q, span, d),
+            Pattern::Tuple(qs) => qs.iter().try_for_each(|q| pattern_ok(machine, q, span, d)),
             Pattern::Ctor { name, args } => {
                 if let Some(last) = name.segments.last() {
-                    name_ok(last, span)?;
+                    name_ok(machine, last, span)?;
                 }
-                args.iter().try_for_each(|q| pattern_ok(q, span, d))
+                args.iter()
+                    .try_for_each(|q| pattern_ok(machine, q, span, d))
             }
         }
     }
-    fn expr_ok(e: &Expression<'_>, depth: usize) -> Result<(), CheckerError> {
+    fn expr_ok(machine: bool, e: &Expression<'_>, depth: usize) -> Result<(), CheckerError> {
         let d = deeper(depth, body_span(e))?;
         match e {
             Expression::Quantified { binders, body, .. } => {
-                params_ok(binders, d)?;
-                expr_ok(body, d)
+                params_ok(machine, binders, d)?;
+                expr_ok(machine, body, d)
             }
             Expression::Conditional {
                 condition,
@@ -5461,35 +5535,36 @@ fn check_hardware_profile(file: &WarrantFile<'_>) -> Result<(), CheckerError> {
                 else_branch,
                 ..
             } => {
-                expr_ok(condition, d)?;
-                expr_ok(then_branch, d)?;
-                expr_ok(else_branch, d)
+                expr_ok(machine, condition, d)?;
+                expr_ok(machine, then_branch, d)?;
+                expr_ok(machine, else_branch, d)
             }
             Expression::Match { target, arms, .. } => {
-                expr_ok(target, d)?;
+                expr_ok(machine, target, d)?;
                 for a in arms {
-                    pattern_ok(&a.pattern, a.span, d)?;
-                    expr_ok(&a.body, d)?;
+                    pattern_ok(machine, &a.pattern, a.span, d)?;
+                    expr_ok(machine, &a.body, d)?;
                 }
                 Ok(())
             }
             Expression::Binary { left, right, .. } => {
-                expr_ok(left, d)?;
-                expr_ok(right, d)
+                expr_ok(machine, left, d)?;
+                expr_ok(machine, right, d)
             }
-            Expression::Unary { operand, .. } => expr_ok(operand, d),
-            Expression::Grouped { inner, .. } => expr_ok(inner, d),
-            Expression::Project { base, .. } => expr_ok(base, d),
+            Expression::Unary { operand, .. } => expr_ok(machine, operand, d),
+            Expression::Grouped { inner, .. } => expr_ok(machine, inner, d),
+            Expression::Project { base, .. } => expr_ok(machine, base, d),
             Expression::List { elements, .. } | Expression::Tuple { elements, .. } => {
-                elements.iter().try_for_each(|x| expr_ok(x, d))
+                elements.iter().try_for_each(|x| expr_ok(machine, x, d))
             }
             Expression::Reference { args, .. } => args
                 .iter()
                 .flat_map(|l| l.iter())
-                .try_for_each(|x| expr_ok(x, d)),
+                .try_for_each(|x| expr_ok(machine, x, d)),
             Expression::Literal { .. } => Ok(()),
         }
     }
+    let machine = file.profile == Profile::Machine;
     for decl in &file.declarations {
         match decl {
             Declaration::Op(d) => return Err(refuse("op declaration", d.span)),
@@ -5498,46 +5573,104 @@ fn check_hardware_profile(file: &WarrantFile<'_>) -> Result<(), CheckerError> {
             Declaration::Bound(d) => return Err(refuse("bound declaration", d.span)),
             Declaration::Vectors(d) => return Err(refuse("vectors table", d.span)),
             Declaration::Ensures(d) => return Err(refuse("ensures block", d.span)),
+            // VER04y: fail closed.  Slice 2 reads `machine` and `refines`; slice 3
+            // checks them.  Until then a document that holds one is refused rather
+            // than accepted unchecked.
+            Declaration::Machine(d) => {
+                return Err(machine_decl_refusal(file.profile, "machine", d.span));
+            }
+            Declaration::Refines(d) => {
+                return Err(machine_decl_refusal(file.profile, "refines", d.span));
+            }
             Declaration::Model(m) => {
-                name_ok(m.name, m.span)?;
-                params_ok(&m.params, 0)?;
+                name_ok(machine, m.name, m.span)?;
+                params_ok(machine, &m.params, 0)?;
                 ty_ok(&m.target_type)?;
                 if let Some(b) = &m.body {
-                    expr_ok(b, 0)?;
+                    expr_ok(machine, b, 0)?;
                 }
             }
             Declaration::Error(e) => {
-                name_ok(e.name, e.span)?;
+                name_ok(machine, e.name, e.span)?;
                 for v in &e.variants {
-                    name_ok(v, e.span)?;
+                    name_ok(machine, v, e.span)?;
                 }
             }
             Declaration::Record(r) => {
-                name_ok(r.name, r.span)?;
+                name_ok(machine, r.name, r.span)?;
                 for f in &r.fields {
                     ty_ok(&f.ty)?;
                 }
             }
             Declaration::Variant(v) => {
-                name_ok(v.name, v.span)?;
+                name_ok(machine, v.name, v.span)?;
                 for c in &v.ctors {
-                    name_ok(c.name, c.span)?;
+                    name_ok(machine, c.name, c.span)?;
                     for f in &c.fields {
                         ty_ok(&f.ty)?;
                     }
                 }
             }
-            Declaration::Example(d) => expr_ok(&d.body, 0)?,
-            Declaration::Claim(d) => expr_ok(&d.body, 0)?,
+            Declaration::Example(d) => expr_ok(machine, &d.body, 0)?,
+            Declaration::Claim(d) => expr_ok(machine, &d.body, 0)?,
             Declaration::Assumptions(AssumptionsDecl::Environment { rows, .. }) => {
                 for row in rows {
-                    expr_ok(&row.expr, 0)?;
+                    expr_ok(machine, &row.expr, 0)?;
                 }
             }
             Declaration::Assumptions(AssumptionsDecl::Platform { .. }) => {}
         }
     }
     Ok(())
+}
+
+/// The model, machine and path-segment names a `refines` row mentions, for the
+/// 128-byte identifier rule.
+fn refines_row_names<'r, 'a>(row: &'r RefinesRow<'a>) -> Box<dyn Iterator<Item = &'a str> + 'r> {
+    match row {
+        RefinesRow::Impl { name, .. }
+        | RefinesRow::Spec { name, .. }
+        | RefinesRow::Abs { name, .. }
+        | RefinesRow::Inv { name, .. }
+        | RefinesRow::Boundary { name, .. }
+        | RefinesRow::Ext { name, .. }
+        | RefinesRow::Done { name, .. }
+        | RefinesRow::Obs { name, .. } => Box::new(std::iter::once(*name)),
+        RefinesRow::Steps { .. } => Box::new(std::iter::empty()),
+        RefinesRow::Control { paths, .. } => {
+            Box::new(paths.iter().flat_map(|p| p.segments.iter().copied()))
+        }
+    }
+}
+
+/// The refusal of a `machine` or `refines` declaration that reaches the checker
+/// (VER04y 2).  Out of profile it is W0814.  In `profile machine` it is the
+/// *fail-closed* refusal of slice 2, which parses the declarations and leaves their
+/// checking to slice 3: W0815 for a `machine`, W0816 for a `refines`.
+///
+/// ```text
+/// profile hardware / algorithm / pure    W0814  construct needs `profile machine`
+/// profile machine                        W0815 / W0816  not checked yet (slice 3)
+/// ```
+fn machine_decl_refusal(profile: Profile, which: &str, span: (usize, usize)) -> CheckerError {
+    if profile != Profile::Machine {
+        return CheckerError {
+            code: DiagnosticCode::W0814,
+            kind: CheckerErrorKind::ProfileRefusal("construct needs `profile machine`".to_string()),
+            span,
+        };
+    }
+    CheckerError {
+        code: if which == "machine" {
+            DiagnosticCode::W0815
+        } else {
+            DiagnosticCode::W0816
+        },
+        kind: CheckerErrorKind::ProfileRefusal(format!(
+            "`{which}` declarations are parsed but not yet checked (VER04y slice 3)"
+        )),
+        span,
+    }
 }
 
 fn check_identifier_lengths(file: &WarrantFile<'_>) -> Result<(), CheckerError> {
@@ -5621,6 +5754,16 @@ fn check_identifier_lengths(file: &WarrantFile<'_>) -> Result<(), CheckerError> 
             Declaration::Ensures(e) => {
                 ident_ok(e.op, e.span)?;
                 e.rows.iter().try_for_each(ident_expr)?;
+            }
+            Declaration::Machine(m) => {
+                ident_ok(m.name, m.span)?;
+                m.rows.iter().try_for_each(|r| ident_ok(r.name, r.span))?;
+            }
+            Declaration::Refines(r) => {
+                ident_ok(r.name, r.span)?;
+                for row in &r.rows {
+                    refines_row_names(row).try_for_each(|n| ident_ok(n, row.span()))?;
+                }
             }
         }
     }

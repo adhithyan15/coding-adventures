@@ -1,0 +1,9 @@
+-- expect: ok
+-- Canonical leaf paths: a plain field, a dotted field path, a tuple index path, a mixed path.
+warrant m v1 profile machine
+  refines r:
+    impl I
+    spec S
+    abs  a
+    steps 1
+    control pc lo.cy 0.1 a.0.b 12

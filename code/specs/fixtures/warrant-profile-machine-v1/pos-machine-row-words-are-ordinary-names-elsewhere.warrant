@@ -1,0 +1,5 @@
+-- expect: ok
+-- The row words are contextual too: here `state`, `inputs`, `step` are field and model names.
+warrant m v1 profile machine
+  record R(state: Bool, inputs: Bool, step: Bool, out: Bool)
+  model init(r: R) -> Bool = r.state

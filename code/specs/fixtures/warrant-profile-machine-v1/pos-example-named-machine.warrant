@@ -1,0 +1,5 @@
+-- expect: ok
+-- The reservation covers models, bindings, constructors, records and types; an example's name is none of those.
+warrant m v1 profile machine
+  example machine:
+    true

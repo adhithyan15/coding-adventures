@@ -1,6 +1,6 @@
 # KILN15: Native request caller assertions
 
-Status: specification only. The scalar helpers and caller acquisition described here are unimplemented. CLI and output activation require separate review and authorization.
+Status: scalar identity helpers implemented as provider foundations; caller acquisition remains unimplemented. CLI and output activation require separate review and authorization.
 
 ## Purpose and limits
 

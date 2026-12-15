@@ -1,0 +1,4 @@
+-- expect: W0814
+warrant m v1
+  refines r:
+    impl I

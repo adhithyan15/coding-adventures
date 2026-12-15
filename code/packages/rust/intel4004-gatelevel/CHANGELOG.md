@@ -4,6 +4,21 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+### Fixed
+
+- `FIN` and `JIN` on the last byte of a ROM page (`0xFF`) now use the page of
+  the next instruction byte, matching `intel4004-simulator` and published 4004
+  behaviour (ING04 finding F1, slice O3). Previously `FIN` at `0x0FF` with
+  `P0=0x10` read `ROM[0x010]` (now `ROM[0x110]`) and `JIN` at `0x0FF` with
+  `P1=0x20` jumped to `0x020` (now `0x120`); `0xFFF` wraps to page 0. No other
+  oracle deviation (DCL, SRC latching, stack ring, port loopback) changed.
+
+### Tests
+
+- `tests/page_end.rs`: FIN/JIN probes at `xFF`, FIN at `xFE`, JCN/ISZ at `xFE`
+  and `xFF`, and a seeded lock-step differential against the behavioural
+  oracle over random programs with the PC forced to `xFE`/`xFF`.
+
 ### Added
 
 - Exact 1,428-DFF persistent-state topology and owned full-machine snapshots.

@@ -50,7 +50,7 @@ use std::path::Path;
 
 use coding_adventures_warrant_grammar::layout::{capture_layout, LayoutLimits};
 use coding_adventures_warrant_grammar::parser::{
-    parse_document, Lane, LaneRefusal, ParserErrorKind, ParserLimits,
+    parse_document, Lane, LaneRefusal, ParserErrorKind, ParserLimits, Profile,
 };
 use coding_adventures_warrant_grammar::source::{SourceDocument, SourceLimits};
 
@@ -195,6 +195,8 @@ fn go(a: &Args, err: &mut dyn Write) -> Result<String, Failure> {
                 "--warrant",
                 LaneRefusal {
                     lane: Lane::CorpusV2,
+                    // `hardware` or `machine`: the lane sentence names the profile refused.
+                    profile: e.refused_profile().unwrap_or(Profile::Hardware),
                 }
                 .to_string(),
             )

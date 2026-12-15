@@ -178,6 +178,8 @@ dependencies = [
 name = "adjudication-ir"
 version = "0.5.0"
 dependencies = [
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
  "logic-core",
 ]
 
@@ -7824,7 +7826,7 @@ dependencies = [
 
 [[package]]
 name = "hnl-bricks-mem"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "gate-netlist-format",
  "hardware-vm",
