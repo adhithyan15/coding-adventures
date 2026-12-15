@@ -1631,4 +1631,5 @@ members = [
   "sim-gba-audio-timer",
   "physics2d-kinematic",
   "game-anim-tick",
+  "audio-edit-core",
 ]
