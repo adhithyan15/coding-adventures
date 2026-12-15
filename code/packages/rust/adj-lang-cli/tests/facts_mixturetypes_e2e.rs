@@ -120,7 +120,7 @@ fn only_citation(span: &str) -> String {
 fn shipped_table() -> String {
     let adj = std::fs::read_to_string(facts_stdlib().join("chemistry/mixture-types.adj"))
         .expect("read shipped mixture-types.adj");
-    adj[adj.find("table mixture_example").expect("table")..].to_string()
+    common::table_onward(&adj, "mixture_example").to_string()
 }
 
 #[test]

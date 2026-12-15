@@ -44,7 +44,7 @@ fn place_lib(dir: &Path) {
 fn shipped_table() -> String {
     let adj = std::fs::read_to_string(facts_stdlib().join("language/idiom-meaning.adj"))
         .expect("read shipped idiom-meaning.adj");
-    adj[adj.find("table idiom_meaning").expect("table")..].to_string()
+    common::table_onward(&adj, "idiom_meaning").to_string()
 }
 
 const LOCATOR: &str = "https://www.oxfordinternationalenglish.com/30-useful-english-idiomatic-expressions-their-meanings/";
@@ -326,14 +326,14 @@ fn apostrophes_are_the_pages_own_curly_ones() {
     }
     // Guard: every `cites` token must sit on a line the quote-start collection
     // sees, or the apostrophe check below would miss it.
-    let cites_lines = body.lines().filter(|l| l.trim_start().starts_with("cites \"")).count();
+    let cites_lines = common::raw_lines_where_code(&body, |c| c.trim_start().starts_with("cites \""));
     assert_eq!(
-        cites_lines,
+        cites_lines.len(),
         common::count_code_word(&body, "cites"),
         "every cites token is on a line that starts with `cites \"`, so the apostrophe check sees it"
     );
     assert!(
-        !body.lines().any(|l| l.trim_start().starts_with("cites \"") && l.contains('\'')),
+        !cites_lines.iter().any(|l| l.contains('\'')),
         "no shipped cites line carries a straight apostrophe"
     );
 }

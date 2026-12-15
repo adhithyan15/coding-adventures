@@ -71,7 +71,7 @@ fn row_citation(sentence: &str) -> String {
 fn shipped_table() -> String {
     let adj = std::fs::read_to_string(facts_stdlib().join("meteorology/cloud-signal.adj"))
         .expect("read shipped cloud-signal.adj");
-    adj[adj.find("table cloud_signal").expect("table")..].to_string()
+    common::table_onward(&adj, "cloud_signal").to_string()
 }
 
 fn ask(tag: &str, query: &str) -> String {

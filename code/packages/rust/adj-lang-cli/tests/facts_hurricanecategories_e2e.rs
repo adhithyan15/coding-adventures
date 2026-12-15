@@ -150,7 +150,7 @@ fn only_citation(span: &str) -> String {
 fn shipped_table() -> String {
     let adj = std::fs::read_to_string(facts_stdlib().join("meteorology/hurricane-categories.adj"))
         .expect("read shipped hurricane-categories.adj");
-    adj[adj.find("table damage_level").expect("table")..].to_string()
+    common::table_onward(&adj, "damage_level").to_string()
 }
 
 #[test]

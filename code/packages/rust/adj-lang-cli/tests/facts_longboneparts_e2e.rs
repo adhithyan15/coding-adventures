@@ -54,7 +54,7 @@ const ROWS: [(&str, &str, &str); 5] = [
 fn shipped_table() -> String {
     let adj = std::fs::read_to_string(facts_stdlib().join("anatomy/long-bone-parts.adj"))
         .expect("read shipped long-bone-parts.adj");
-    adj[adj.find("table long_bone_part").expect("table")..].to_string()
+    common::table_onward(&adj, "long_bone_part").to_string()
 }
 
 /// The whole citation a row's answer must carry. The serializer writes a

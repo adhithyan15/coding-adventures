@@ -54,7 +54,7 @@ const ROWS: [(&str, &str, &str); 5] = [
 fn shipped_table() -> String {
     let adj = std::fs::read_to_string(facts_stdlib().join("anatomy/lung-lobe-names.adj"))
         .expect("read shipped lung-lobe-names.adj");
-    adj[adj.find("table lung_lobe_name").expect("table")..].to_string()
+    common::table_onward(&adj, "lung_lobe_name").to_string()
 }
 
 /// The whole citation a row's answer must carry: its own sentence as the

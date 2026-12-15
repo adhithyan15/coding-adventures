@@ -217,6 +217,62 @@ pub fn has_code_word(text: &str, word: &str) -> bool {
     count_code_word(text, word) > 0
 }
 
+/// The part of a shipped `.adj` file from its `table <name>` declaration to
+/// the end, for the tests that scan one table.
+///
+/// A `cites` or any other statement above the table would be outside a scan
+/// that starts at the table, so this checks the preamble before slicing:
+///
+/// 1. Every line above the declaration is blank or comment-only, as
+///    [`adj_code_lines`] reads it. Any code above it panics.
+/// 2. The declaration is the first code on its own physical line. The search
+///    matches code lines only, so a `table <name>` inside a comment or string
+///    is skipped, and the slice starts at a line start, never mid-string.
+///
+/// Together these make the returned text the whole of the file's code from the
+/// table on, and the preamble has none.
+#[allow(dead_code)]
+pub fn table_onward<'a>(adj: &'a str, name: &str) -> &'a str {
+    let code = adj_code_lines(adj);
+    let line_no = code
+        .iter()
+        .position(|l| declares_table(l, name))
+        .unwrap_or_else(|| panic!("no code line declares `table {name}`"));
+    let preamble_code: Vec<&String> = code[..line_no].iter().filter(|l| !l.trim().is_empty()).collect();
+    assert!(
+        preamble_code.is_empty(),
+        "only comments may precede `table {name}`, but found code above it: {preamble_code:?}"
+    );
+    let offset: usize = adj.split_inclusive('\n').take(line_no).map(str::len).sum();
+    &adj[offset..]
+}
+
+/// True when this CODE line begins `table <name>` and the name is not a longer
+/// identifier (`table cloud_signal_x` is not `table cloud_signal`).
+fn declares_table(code_line: &str, name: &str) -> bool {
+    let Some(rest) = code_line.trim_start().strip_prefix("table ") else {
+        return false;
+    };
+    rest.trim_start()
+        .strip_prefix(name)
+        .is_some_and(|after| !after.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_'))
+}
+
+/// The ORIGINAL text of each line whose CODE satisfies `pred`.
+///
+/// Selection uses [`adj_code_lines`], so comments are dropped and string
+/// contents are blanked. A line inside a multi-line string can therefore never
+/// match, even when its raw text starts like a statement. The returned text is
+/// the raw line at the same index, so callers can check indentation or look at
+/// characters that the code view blanks, such as an apostrophe in a string.
+#[allow(dead_code)]
+pub fn raw_lines_where_code(text: &str, pred: impl Fn(&str) -> bool) -> Vec<&str> {
+    let raw: Vec<&str> = text.lines().collect();
+    let code = adj_code_lines(text);
+    assert_eq!(raw.len(), code.len(), "the code view must align with the text line for line");
+    code.iter().zip(raw).filter(|(c, _)| pred(c)).map(|(_, r)| r).collect()
+}
+
 /// How many times `word` appears as an IDENT token of CODE in `text`, across
 /// every line, outside every comment and string.
 ///

@@ -166,7 +166,7 @@ fn only_citation(span: &str) -> String {
 fn shipped_table() -> String {
     let adj = std::fs::read_to_string(facts_stdlib().join("astronomy/solar-eclipse-type.adj"))
         .expect("read shipped solar-eclipse-type.adj");
-    adj[adj.find("table solar_eclipse_type").expect("table")..].to_string()
+    common::table_onward(&adj, "solar_eclipse_type").to_string()
 }
 
 #[test]

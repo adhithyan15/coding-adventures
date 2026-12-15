@@ -176,7 +176,7 @@ fn shipped_table() -> String {
         facts_stdlib().join("meteorology/hurricane-category-home-damage.adj"),
     )
     .expect("read shipped hurricane-category-home-damage.adj");
-    adj[adj.find("table hurricane_home_damage").expect("table")..].to_string()
+    common::table_onward(&adj, "hurricane_home_damage").to_string()
 }
 
 #[test]

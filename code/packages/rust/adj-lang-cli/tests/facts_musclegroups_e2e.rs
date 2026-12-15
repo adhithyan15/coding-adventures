@@ -76,7 +76,7 @@ fn row_citation(muscle: &str) -> String {
 fn shipped_table() -> String {
     let adj = std::fs::read_to_string(facts_stdlib().join("anatomy/muscle-groups.adj"))
         .expect("read shipped muscle-groups.adj");
-    adj[adj.find("table muscle_region").expect("table")..].to_string()
+    common::table_onward(&adj, "muscle_region").to_string()
 }
 
 fn ask(tag: &str, query: &str) -> String {

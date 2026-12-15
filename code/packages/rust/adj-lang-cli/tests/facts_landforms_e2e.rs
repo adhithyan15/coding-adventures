@@ -52,7 +52,7 @@ const ROWS: [(&str, &str, &str); 5] = [
 fn shipped_table() -> String {
     let adj = std::fs::read_to_string(facts_stdlib().join("geography/landforms.adj"))
         .expect("read shipped landforms.adj");
-    adj[adj.find("table landform_description").expect("table")..].to_string()
+    common::table_onward(&adj, "landform_description").to_string()
 }
 
 /// The whole primary citation, as the serializer emits it.
@@ -144,7 +144,7 @@ fn no_row_carries_a_source_and_no_cites_is_table_level() {
         5,
         "every row opens its own block"
     );
-    let cites: Vec<&str> = body.lines().filter(|l| l.trim_start().starts_with("cites \"")).collect();
+    let cites: Vec<&str> = common::raw_lines_where_code(&body, |c| c.trim_start().starts_with("cites \""));
     // The token count, not the line-start count, decides the number of
     // corroborations; the guard then ties the collection to that count so no
     // `cites` can sit off the line start unseen.

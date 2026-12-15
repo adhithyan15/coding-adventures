@@ -14,10 +14,18 @@
   scans ADJ tokens outside comments and strings. Each of those files gains
   `mod common;`. A line-start COUNT has the same blind spot, so a new
   `common::count_code_word` now drives the `cites` counts in `mitosisphases`,
-  `idiommeaning`, `landforms` and `landformsecondaryfeature`; where a test still
-  collects line-start `cites` lines (positions, the curly-apostrophe check), it
-  first asserts that collection's length equals the token count, so no `cites`
-  can sit off a line start unseen. `has_code_word` is now `count_code_word > 0`.
+  `idiommeaning`, `landforms` and `landformsecondaryfeature`. `has_code_word` is
+  now `count_code_word > 0`. Where a test still collects `cites` lines for their
+  positions or text (the curly-apostrophe check), it selects them from the CODE
+  view (`common::raw_lines_where_code`: comments dropped, string contents
+  blanked) and reads the original text at those indices, then asserts that the
+  selection's length equals the token count. A `cites` in a multi-line string,
+  or off the line start, can therefore not hide from or pad those checks.
+- Shipped-table scans no longer start at a bare `find("table <name>")`. The
+  shared `common::table_onward` asserts that everything above the declaration
+  is comment-only and that the declaration is the first code on its line, then
+  slices from that line. A `cites` added to a preamble fails the test, and a
+  lookalike inside a comment or string cannot start the scan mid-string.
 
 - `--explain` renders a premise's `cites` corroborations (#13898). A table has
   one primary `source` envelope, so a row grounded by another sentence carries

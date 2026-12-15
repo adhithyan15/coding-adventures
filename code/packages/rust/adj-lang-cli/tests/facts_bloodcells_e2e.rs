@@ -93,7 +93,7 @@ fn only_citation(span: &str) -> String {
 fn shipped_table() -> String {
     let adj = std::fs::read_to_string(facts_stdlib().join("biology/blood-cell-types.adj"))
         .expect("read shipped blood-cell-types.adj");
-    adj[adj.find("table blood_cell_function").expect("table")..].to_string()
+    common::table_onward(&adj, "blood_cell_function").to_string()
 }
 
 #[test]

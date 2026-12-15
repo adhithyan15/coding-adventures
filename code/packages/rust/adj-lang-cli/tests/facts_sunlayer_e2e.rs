@@ -75,7 +75,7 @@ fn only_citation(span: &str) -> String {
 fn shipped_table() -> String {
     let adj = std::fs::read_to_string(facts_stdlib().join("astronomy/sun-layer.adj"))
         .expect("read shipped sun-layer.adj");
-    adj[adj.find("table sun_layer").expect("table")..].to_string()
+    common::table_onward(&adj, "sun_layer").to_string()
 }
 
 #[test]

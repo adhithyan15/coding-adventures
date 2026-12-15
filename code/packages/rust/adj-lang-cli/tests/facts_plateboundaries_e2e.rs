@@ -214,7 +214,7 @@ fn scale() -> Vec<(&'static str, &'static str, &'static str)> {
 fn shipped_table() -> String {
     let adj = std::fs::read_to_string(facts_stdlib().join("earth-science/plate-boundaries.adj"))
         .expect("read shipped plate-boundaries.adj");
-    adj[adj.find("table boundary_motion").expect("table")..].to_string()
+    common::table_onward(&adj, "boundary_motion").to_string()
 }
 
 #[test]

@@ -51,7 +51,7 @@ const ROWS: [(&str, &str, &str); 4] = [
 fn shipped_table() -> String {
     let adj = std::fs::read_to_string(facts_stdlib().join("biology/mitosis-phases.adj"))
         .expect("read shipped mitosis-phases.adj");
-    adj[adj.find("table mitosis_phase").expect("table")..].to_string()
+    common::table_onward(&adj, "mitosis_phase").to_string()
 }
 
 /// The whole primary citation, as the serializer emits it.

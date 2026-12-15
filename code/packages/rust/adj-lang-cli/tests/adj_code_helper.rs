@@ -6,7 +6,7 @@
 
 mod common;
 
-use common::{adj_code_lines, code_idents, count_code_word, has_code_word};
+use common::{adj_code_lines, code_idents, count_code_word, has_code_word, raw_lines_where_code, table_onward};
 
 fn one(line: &str) -> String {
     let v = adj_code_lines(line);
@@ -199,4 +199,43 @@ fn count_is_whole_word_and_agrees_with_has() {
     for text in ["cites \"x\"", "% cites", "row (a, b)", "", "x cites"] {
         assert_eq!(has_code_word(text, "cites"), count_code_word(text, "cites") > 0, "{text:?}");
     }
+}
+
+#[test]
+fn table_onward_starts_at_the_declaration_when_the_preamble_is_comments() {
+    let adj = "% header, which cites nothing\n\n% table fake_one {\ntable t {\n    row (a)\n}\n";
+    assert_eq!(table_onward(adj, "t"), "table t {\n    row (a)\n}\n");
+}
+
+#[test]
+fn table_onward_skips_a_lookalike_inside_a_comment() {
+    // A `table t {` inside a comment is not a declaration; the real one is.
+    let adj = "% table t { is only a comment\n\ntable t {\n}\n";
+    assert_eq!(table_onward(adj, "t"), "table t {\n}\n");
+}
+
+#[test]
+#[should_panic(expected = "only comments may precede")]
+fn table_onward_rejects_a_string_above_the_table() {
+    // A string above the table is code, so the scan would start inside it.
+    let _ = table_onward("source \"table t { quoted\"\ntable t {\n}\n", "t");
+}
+
+#[test]
+#[should_panic(expected = "only comments may precede")]
+fn table_onward_rejects_code_above_the_table() {
+    let _ = table_onward("cites \"x\" locator \"y\"\ntable t {\n}\n", "t");
+}
+
+#[test]
+#[should_panic(expected = "no code line declares")]
+fn table_onward_does_not_match_a_longer_name() {
+    let _ = table_onward("table t_long {\n}\n", "t");
+}
+
+#[test]
+fn raw_lines_where_code_ignores_a_string_line_that_looks_like_a_statement() {
+    let text = "    source \"line one\n    cites \\\"not code\\\" here\"\n    cites \"real\" locator \"p\"\n";
+    let hits = raw_lines_where_code(text, |c| c.trim_start().starts_with("cites \""));
+    assert_eq!(hits, vec!["    cites \"real\" locator \"p\""]);
 }
