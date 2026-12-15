@@ -159,10 +159,11 @@ fn hostile_quote_text_is_safe_in_both_views() {
     }
     assert!(seen, "hostile citation present in JSON: {}", head(&j, 600));
 
-    // Prose: line breaks fold to spaces, so no output line is forged.
+    // Prose: line breaks fold to spaces, so no output line is forged; quotes and
+    // backslashes are escaped so the span cannot end its own field.
     let e = explain(&prog);
     assert!(
-        e.contains("quote \"line1 FORGED step 99 verified line3 with \"q\" and \\ plus é\" @141"),
+        e.contains("quote \"line1 FORGED step 99 verified line3 with \\\"q\\\" and \\\\ plus é\" @141"),
         "folded span visible in prose: {e:?}"
     );
     assert!(
