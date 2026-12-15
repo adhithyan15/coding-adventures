@@ -12,8 +12,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from test_release_descriptor import compact, fixture
 import test_public_cli as cli_tests
+from test_release_descriptor import compact, fixture
 
 from scalar_affine_vm_experiment.producer_qualification import run_local_command_check
 

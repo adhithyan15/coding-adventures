@@ -2,7 +2,7 @@
 category: Cross-platform & Windows BUILD_windows
 ---
 
-# Linux-pinned test identities still need host-absolute fixture paths
+# Linux-pinned test identities need host-absolute fixture paths
 
 The NN59 installed-plan preflight describes a Linux profile, but its test
 controller first constructs `pathlib.Path` bindings on the host running the
