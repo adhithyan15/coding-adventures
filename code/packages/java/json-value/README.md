@@ -61,7 +61,7 @@ All failures raise the unchecked `JsonValueError`: invalid JSON (with
 line/column when known), invalid numbers such as `01` or `1e`, raw control
 characters or bad escapes in strings, out-of-range decimals such as `1e999`,
 non-`String` map keys, unsupported native types, and nesting deeper than
-`JsonValues.MAX_DEPTH` (128, the deepest the recursive grammar parser handles on a default 1 MB thread stack; a linear pre-scan rejects deeper text before parsing, and the limit also catches self-referential native data).
+`JsonValues.MAX_DEPTH` (128, the deepest the recursive grammar parser handles on a default 1 MB thread stack; a linear pre-scan rejects deeper text before parsing, and the limit also catches self-referential native data). Number literals longer than `JsonValues.MAX_NUMBER_LENGTH` (4,300 characters, CPython's default digit limit) are rejected before `BigInteger` sees them, since parsing digits costs quadratic time.
 
 ## Where it fits
 

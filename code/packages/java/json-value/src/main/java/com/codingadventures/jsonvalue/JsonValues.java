@@ -139,6 +139,11 @@ public final class JsonValues {
                 }
             } else if (c == ']' || c == '}') {
                 depth--;
+                if (depth < 0) {
+                    // A closer with nothing open. Stop here rather than let a
+                    // negative count buy extra nesting headroom later on.
+                    throw new JsonValueError("unbalanced '" + c + "' in JSON text");
+                }
             }
         }
     }
@@ -279,7 +284,21 @@ public final class JsonValues {
      */
     private static final Pattern NUMBER = Pattern.compile("-?(?:0|[1-9][0-9]*)(\\.[0-9]+)?([eE][+-]?[0-9]+)?");
 
+    /**
+     * Longest number literal accepted, in characters.
+     *
+     * <p>{@code new BigInteger(String)} takes time quadratic in the digit
+     * count, so a few megabytes of digits in hostile input would cost seconds
+     * of CPU. 4,300 matches CPython's default {@code int_max_str_digits}, the
+     * same defence for the same reason, and is far beyond any real value.
+     */
+    public static final int MAX_NUMBER_LENGTH = 4300;
+
     private static JsonValue parseNumber(String text) {
+        if (text.length() > MAX_NUMBER_LENGTH) {
+            throw new JsonValueError(
+                    "JSON number is longer than " + MAX_NUMBER_LENGTH + " characters");
+        }
         if (!NUMBER.matcher(text).matches()) {
             throw new JsonValueError("invalid JSON number: " + text);
         }

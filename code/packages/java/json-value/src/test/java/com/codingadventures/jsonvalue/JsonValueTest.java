@@ -59,6 +59,8 @@ public final class JsonValueTest {
         add(suite, "parseNullIsError", JsonValueTest::parseNullIsError);
         add(suite, "deepNestingIsRejectedNotCrashed", JsonValueTest::deepNestingIsRejectedNotCrashed);
         add(suite, "nestingAtTheLimitParses", JsonValueTest::nestingAtTheLimitParses);
+        add(suite, "strayClosersCannotBuyNestingHeadroom", JsonValueTest::strayClosersCannotBuyNestingHeadroom);
+        add(suite, "hugeNumbersAreRejectedCheaply", JsonValueTest::hugeNumbersAreRejectedCheaply);
         add(suite, "bracketsInsideStringsDoNotCountAsNesting", JsonValueTest::bracketsInsideStringsDoNotCountAsNesting);
         add(suite, "errorMessagesCarryPosition", JsonValueTest::errorMessagesCarryPosition);
         // to_native / from_native (D20 cases 21-38)
@@ -366,6 +368,22 @@ public final class JsonValueTest {
         // The same limit holds for objects.
         String obj = "{\"a\":".repeat(n + 1) + "1" + "}".repeat(n + 1);
         expect(fails(obj)).toBeTrue();
+    }
+
+    static void strayClosersCannotBuyNestingHeadroom() {
+        expect(fails("]")).toBeTrue();
+        int n = JsonValues.MAX_DEPTH + 10;
+        expect(fails("]".repeat(20) + "[".repeat(n) + "]".repeat(n))).toBeTrue();
+    }
+
+    static void hugeNumbersAreRejectedCheaply() {
+        int max = JsonValues.MAX_NUMBER_LENGTH;
+        expect(fails("1".repeat(max))).toBeFalse();
+        expect(fails("1".repeat(max + 1))).toBeTrue();
+        // Five million digits: must fail fast on length, not grind in BigInteger.
+        long start = System.nanoTime();
+        expect(fails("[" + "9".repeat(5_000_000) + "]")).toBeTrue();
+        expect((System.nanoTime() - start) / 1_000_000 < 5_000).toBeTrue();
     }
 
     static void bracketsInsideStringsDoNotCountAsNesting() {
