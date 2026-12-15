@@ -16,6 +16,8 @@ from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
 
+from fixture_path_support import trusted_temporary_root
+
 APP_ROOT = Path(__file__).resolve().parents[1]
 REPO_ROOT = Path(__file__).resolve().parents[5]
 TEST_ROOT = APP_ROOT / "tests"
@@ -210,7 +212,7 @@ class PublicLifecycleCliTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temp = tempfile.TemporaryDirectory(prefix="nn59-cli-")
         self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name)
+        self.root = trusted_temporary_root(self.temp.name)
         self.run_root = self.root / "runs"
         self.run_root.mkdir()
         self.physical_invocations: list[dict[str, object]] = []

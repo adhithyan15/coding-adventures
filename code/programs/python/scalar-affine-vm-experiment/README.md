@@ -25,8 +25,15 @@ not full manifest metadata bytes:
 
 ```sh
 export PYTHONPATH=code/programs/python/scalar-affine-vm-experiment/src:code/packages/python/neural-graph-vm/src:code/packages/python/neural-network/src:code/packages/python/multi-directed-graph/src
-mkdir -p /tmp/nn59-runs
+export NN59_DEMO_ROOT="$(mktemp -d /tmp/nn59-demo.XXXXXX)"
+export NN59_DEMO_ROOT="$(cd "$NN59_DEMO_ROOT" && pwd -P)"
+export NN59_RUNS="$NN59_DEMO_ROOT/runs"
+mkdir -m 700 "$NN59_RUNS"
 ```
+
+The pinned directory adapter rejects symlinked path components. The example
+creates its own temporary root and passes its physical path to the CLI; do not
+apply this step to arbitrary caller-selected paths.
 
 The caller supplies a compact context as one literal argument. Include source
 revision, exact digests for the generator, every application Python file and
@@ -36,7 +43,7 @@ the closed schema. This caller-side example builds a real identity list from
 the checkout; the application does not acquire these host services itself:
 
 ```sh
-python3 - <<'PY' > /tmp/nn59-context.json
+python3 - <<'PY' > "$NN59_DEMO_ROOT/nn59-context.json"
 import hashlib, json, platform, subprocess, sys, tomllib
 from pathlib import Path
 app = Path('code/programs/python/scalar-affine-vm-experiment')
@@ -55,7 +62,7 @@ context = dict(format='NN59-context-v1', run_id='demo',
     platform=f'{sys.platform}-{platform.machine()}')
 print(json.dumps(context, separators=(',', ':'), ensure_ascii=True), end='')
 PY
-python3 -m scalar_affine_vm_experiment train --run-root /tmp/nn59-runs --context-json "$(cat /tmp/nn59-context.json)"
+python3 -m scalar_affine_vm_experiment train --run-root "$NN59_RUNS" --context-json "$(cat "$NN59_DEMO_ROOT/nn59-context.json")"
 ```
 
 For an installed wheel, provide the three fixed task inputs explicitly on
@@ -64,7 +71,7 @@ wheel contains the program, not the checkout dataset/config/graph layout:
 
 ```sh
 /path/to/runtime/bin/python -B -I -m scalar_affine_vm_experiment train \
-  --run-root /tmp/nn59-runs --context-json "$CONTEXT" \
+  --run-root "$NN59_RUNS" --context-json "$CONTEXT" \
   --dataset-file /path/to/rows.jsonl \
   --config-file /path/to/run-config.json \
   --graph-file /path/to/graph.json
@@ -94,7 +101,7 @@ updates. To stop at step 137, add `--checkpoint-at 137` to `train`, using a
 fresh ID. To continue, supply a context with another fresh ID:
 
 ```sh
-python3 -m scalar_affine_vm_experiment resume --run-root /tmp/nn59-runs --source-run-id demo-checkpoint --context-json "$NEW_CONTEXT"
+python3 -m scalar_affine_vm_experiment resume --run-root "$NN59_RUNS" --source-run-id demo-checkpoint --context-json "$NEW_CONTEXT"
 ```
 
 Offline inference reads exactly `graph.json`, `vm-state.json`, and
@@ -102,7 +109,7 @@ Offline inference reads exactly `graph.json`, `vm-state.json`, and
 file. Take the inventory digest from the completed receipt or release record:
 
 ```sh
-python3 -m scalar_affine_vm_experiment infer --bundle-root /tmp/nn59-runs/demo --input-file /tmp/nn59-runs/demo/inference-input.json --output-root /tmp/nn59-inference-new --expected-inventory-sha256 "$INVENTORY_SHA256"
+python3 -m scalar_affine_vm_experiment infer --bundle-root "$NN59_RUNS/demo" --input-file "$NN59_RUNS/demo/inference-input.json" --output-root "$NN59_DEMO_ROOT/inference-new" --expected-inventory-sha256 "$INVENTORY_SHA256"
 ```
 
 The output root must be new; its parent and the run root must already exist.

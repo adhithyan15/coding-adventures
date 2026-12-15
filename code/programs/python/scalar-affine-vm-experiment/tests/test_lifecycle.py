@@ -13,6 +13,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from fixture_path_support import trusted_temporary_root
 from scalar_affine_vm_experiment import cli
 from scalar_affine_vm_experiment.cli import _atomic_create_at, _open_directory, _stage_name, _write_run
 from scalar_affine_vm_experiment.lifecycle import (
@@ -219,7 +220,7 @@ class CheckpointAndInferenceTests(unittest.TestCase):
     @unittest.skipUnless(_has_posix_pinned_filesystem(), "POSIX pinned-directory publisher is unsupported on this host")
     def test_write_failure_leaves_no_receipt_and_never_overwrites(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            root = trusted_temporary_root(directory)
             files = _publication_files()
             with (
                 patch("scalar_affine_vm_experiment.cli._atomic_create_at", side_effect=OSError("full")),
@@ -249,7 +250,7 @@ class PublisherAtomicityTests(unittest.TestCase):
     def test_deterministic_exclusive_stage_handles_short_writes(self) -> None:
         payload = b"complete receipt bytes"
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            root = trusted_temporary_root(directory)
             directory_fd = _open_directory(root)
             actual_write = os.write
 
@@ -267,7 +268,7 @@ class PublisherAtomicityTests(unittest.TestCase):
     def test_stage_collision_is_foreign_and_never_removed_or_overwritten(self) -> None:
         payload = b"receipt"
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            root = trusted_temporary_root(directory)
             stage = root / _stage_name(payload)
             stage.write_bytes(b"foreign")
             directory_fd = _open_directory(root)
@@ -282,7 +283,7 @@ class PublisherAtomicityTests(unittest.TestCase):
     def test_precommit_link_failure_cleans_owned_stage_and_publishes_nothing(self) -> None:
         payload = b"precommit link fault"
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            root = trusted_temporary_root(directory)
             directory_fd = _open_directory(root)
             try:
                 with patch("scalar_affine_vm_experiment.cli.os.link", side_effect=OSError("unsupported")), self.assertRaisesRegex(OSError, "unsupported"):
@@ -295,7 +296,7 @@ class PublisherAtomicityTests(unittest.TestCase):
     def test_no_progress_write_fails_before_commit_and_cleans_stage(self) -> None:
         payload = b"short write fault"
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            root = trusted_temporary_root(directory)
             directory_fd = _open_directory(root)
             try:
                 with patch("scalar_affine_vm_experiment.cli.os.write", return_value=0), self.assertRaisesRegex(OSError, "no progress"):
@@ -308,7 +309,7 @@ class PublisherAtomicityTests(unittest.TestCase):
     def test_stage_readback_fault_retains_no_success_record(self) -> None:
         payload = b"readback fault"
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            root = trusted_temporary_root(directory)
             directory_fd = _open_directory(root)
             actual_read = cli._read_at
 
@@ -328,7 +329,7 @@ class PublisherAtomicityTests(unittest.TestCase):
     def test_postcommit_cleanup_fault_returns_committed_diagnostic_without_unlinking_target(self) -> None:
         payload = b"committed despite private alias cleanup fault"
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            root = trusted_temporary_root(directory)
             directory_fd = _open_directory(root)
             try:
                 with patch("scalar_affine_vm_experiment.cli.os.unlink", side_effect=OSError("cleanup denied")) as unlink:
@@ -346,7 +347,7 @@ class PublisherAtomicityTests(unittest.TestCase):
     def test_foreign_replacement_is_retained_and_never_unlinked(self) -> None:
         payload = b"ownership check"
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            root = trusted_temporary_root(directory)
             directory_fd = _open_directory(root)
             actual_read = cli._read_at
             stage = _stage_name(payload)
@@ -374,7 +375,7 @@ class PublisherAtomicityTests(unittest.TestCase):
     def test_existing_publication_target_is_never_overwritten(self) -> None:
         payload = b"new receipt"
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            root = trusted_temporary_root(directory)
             target = root / "run_receipt.json"
             target.write_bytes(b"original")
             directory_fd = _open_directory(root)

@@ -42,7 +42,7 @@ def _has_posix_pinned_filesystem() -> bool:
 class TrustedTemporaryRootAliasTests(unittest.TestCase):
     def test_trusted_fixture_root_canonicalizes_alias_but_untrusted_symlink_stays_denied(self):
         with tempfile.TemporaryDirectory() as temporary:
-            base = Path(temporary)
+            base = Path(temporary).resolve(strict=True)
             canonical_parent = base / "private" / "var"
             canonical_parent.mkdir(parents=True)
             alias = base / "var"
@@ -352,7 +352,7 @@ class UnsupportedFilesystemCapabilityTests(unittest.TestCase):
 
     def test_open_and_read_adapters_type_refuse_before_filesystem_calls(self):
         with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
+            root = trusted_temporary_root(temporary)
             selected = root / "selected.json"
             selected.write_bytes(b"sentinel")
             with (
@@ -379,7 +379,7 @@ class UnsupportedFilesystemCapabilityTests(unittest.TestCase):
 
     def test_train_resume_and_infer_refuse_without_reads_vm_or_output_mutation(self):
         with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
+            root = trusted_temporary_root(temporary)
             run_root = root / "runs"
             run_root.mkdir()
             existing_run = run_root / "existing"
@@ -433,7 +433,7 @@ class UnsupportedFilesystemCapabilityTests(unittest.TestCase):
 class ScopedAdapterTests(unittest.TestCase):
     def test_read_bindings_independence_denial_and_native_links(self):
         with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
+            root = trusted_temporary_root(temporary)
             (root / "a").write_bytes(b"a")
             (root / "b").write_bytes(b"b")
             left = cli._ReadScope(root, {"a": 1})
@@ -460,7 +460,7 @@ class ScopedAdapterTests(unittest.TestCase):
 
     def test_pinned_parent_survives_replacement_without_touching_outside(self):
         with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
+            root = trusted_temporary_root(temporary)
             selected = root / "selected"
             selected.mkdir()
             outside = root / "outside"
@@ -474,7 +474,7 @@ class ScopedAdapterTests(unittest.TestCase):
 
     def test_precommit_close_failure_and_postcommit_stream_failure(self):
         with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
+            root = trusted_temporary_root(temporary)
             fd = cli._open_directory(root)
             actual_close = os.close
 
@@ -496,7 +496,7 @@ class ScopedAdapterTests(unittest.TestCase):
 
     def test_exact_output_allowlists_and_byte_limits(self):
         with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
+            root = trusted_temporary_root(temporary)
             fd = cli._open_directory(root)
             try:
                 for name in ("../run_receipt.json", "foreign.json", "graph.json"):
@@ -519,7 +519,7 @@ class ScopedAdapterTests(unittest.TestCase):
 
     def test_mode_read_recording_no_context_io_and_denied_binding(self):
         with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
+            root = trusted_temporary_root(temporary)
             reads = []
             actual = cli._read_at
 
@@ -571,7 +571,7 @@ class PublicationFailureMatrix(unittest.TestCase):
     def test_foreign_stage_symlink_and_hardlink_sentinels_are_preserved(self):
         for kind in ("symlink", "hardlink"):
             with self.subTest(kind=kind), tempfile.TemporaryDirectory() as temporary:
-                root = Path(temporary)
+                root = trusted_temporary_root(temporary)
                 sentinel = root / "sentinel"
                 sentinel.write_bytes(b"outside")
                 stage = root / cli._stage_name(b"payload")
@@ -591,7 +591,7 @@ class PublicationFailureMatrix(unittest.TestCase):
 
     def test_stage_fstat_failure_retains_one_possible_orphan_and_closes_writer(self):
         with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
+            root = trusted_temporary_root(temporary)
             fd = cli._open_directory(root)
             actual_close = os.close
             closed = []
@@ -615,7 +615,7 @@ class PublicationFailureMatrix(unittest.TestCase):
 
     def test_published_token_is_consumed_and_cannot_release_replacement_alias(self):
         with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
+            root = trusted_temporary_root(temporary)
             fd = cli._open_directory(root)
             try:
                 stage = cli._OwnedStage(fd, "run_receipt.json", b"payload")
@@ -644,7 +644,7 @@ class PublicationFailureMatrix(unittest.TestCase):
 
     def test_payload_write_and_readback_faults_leave_incomplete_directory(self):
         with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
+            root = trusted_temporary_root(temporary)
             for label, target, effect in [("write", "_write_all", OSError("disk full")), ("readback", "_read_at", None)]:
                 with self.subTest(label=label):
                     binding = patch.object(cli, target, side_effect=effect) if effect else patch.object(cli, target, return_value=b"wrong")
@@ -654,7 +654,7 @@ class PublicationFailureMatrix(unittest.TestCase):
 
     def test_changed_input_is_rejected_and_pinned_read_is_closed(self):
         with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
+            root = trusted_temporary_root(temporary)
             (root / "payload").write_bytes(b"a")
             fd = cli._open_directory(root)
             real_fstat = os.fstat
@@ -692,7 +692,7 @@ class SeededLifecycleProperties(unittest.TestCase):
     @unittest.skipUnless(_has_posix_pinned_filesystem(), "POSIX pinned-directory reads are unsupported on this host")
     def test_actual_reader_exact_byte_limits_and_one_over(self):
         with tempfile.TemporaryDirectory() as temporary:
-            path = Path(temporary) / "bounded"
+            path = trusted_temporary_root(temporary) / "bounded"
             for limit in (128, 4096, 8192, 16384, 32768):
                 path.write_bytes(b"x" * limit)
                 self.assertEqual(len(cli._read_bounded(path, limit)), limit)
@@ -715,7 +715,7 @@ class InstalledInputBindingTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="nn59-bindings-")
         self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name)
+        self.root = trusted_temporary_root(self.temp.name)
         self.runs = self.root / "runs"
         self.runs.mkdir()
         inputs = _inputs()
