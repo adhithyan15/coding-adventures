@@ -274,7 +274,10 @@ pub fn parse_versions(bytes: &[u8]) -> Result<Vec<VersionRow>, VersionsError> {
 }
 
 /// Compare the committed table with the current rows (see the module docs for the table of
-/// refusals). Both are validated; `current` need not be sorted.
+/// refusals). Both slices are checked for length (at most `MAX_VERSION_ROWS`) and for
+/// duplicate keys; `current` need not be sorted. The row *contents* are not re-validated
+/// here: build rows with [`VersionRow::new`] or [`parse_versions`], which enforce the word
+/// grammar and field bounds, before calling this.
 pub fn check_versions(
     committed: &[VersionRow],
     current: &[VersionRow],
