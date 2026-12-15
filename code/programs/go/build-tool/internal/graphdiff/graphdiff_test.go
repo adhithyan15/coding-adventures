@@ -384,6 +384,8 @@ func TestStructuralValidationAndPrecedence(t *testing.T) {
 	}
 }
 
+// Diagnostic probe: this comment-only edit marks go/programs/build-tool as
+// changed so CI exercises its Windows tests without any Python-port content.
 func TestBoundaryDigestAndCallerInputsAreStable(t *testing.T) {
 	boundary := loadBoundary(t)
 	digest, err := boundary.Digest()
