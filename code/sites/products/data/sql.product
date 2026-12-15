@@ -109,5 +109,9 @@
     "grammar-engine"
   ],
   "usedBy": [],
-  "posts": []
+  "posts": [],
+  "measuredAt": {
+    "sha": "338e8379456",
+    "date": "2026-12-14"
+  }
 }

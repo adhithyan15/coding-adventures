@@ -1,0 +1,130 @@
+{
+  "slug": "safex",
+  "name": "SafeX",
+  "line": "Languages & Compilers",
+  "status": "Prototype",
+  "evidence": [
+    {
+      "badge": "Tested",
+      "path": "code/packages/rust/regex-engine/src/checked.rs",
+      "note": "39 unit tests in the checked module and the program validator pass (run for this page: cargo test --locked --lib checked); the legacy engine's own suites are separate"
+    },
+    {
+      "badge": "Conformance",
+      "path": "code/packages/rust/regex-engine/tests/safex_language_conformance.rs",
+      "note": "an independent test-only evaluator is compared with the checked compiler and matcher over 4,329 generated patterns and 57 inputs in both full-match and search modes (493,506 comparisons; the counts are constants the test asserts); 10 tests pass"
+    },
+    {
+      "badge": "Conformance",
+      "path": "code/packages/rust/regex-engine/tests/safex_source_language.rs",
+      "note": "an independent source-grammar recognizer agrees with the production parser on all 65,641 token sequences of length 0 to 3 over a 40-token alphabet (fixture code/specs/fixtures/safex-v0/source_tokens.json); 11 tests pass"
+    },
+    {
+      "badge": "Conformance",
+      "path": "code/packages/rust/regex-engine/tests/safex_unicode_qualification.rs",
+      "note": "an explicit full Unicode-scalar and UTF-8 offset qualification test is marked ignored so the normal suite stays fast; it passed when run with --ignored for this page (4.71 s in a release build)"
+    }
+  ],
+  "pitch": "A regular-expression engine whose patterns are checked before they run: unsupported syntax is rejected with a stable diagnostic, and every compile and match step is metered against explicit limits.",
+  "why": "Programs often match user-supplied or file-supplied patterns. A backtracking engine can take exponential time on a hostile pattern, and even a linear-time engine can be handed a huge pattern, a huge input or a huge repeat count. SafeX defines a small regular-language profile and a typed API that makes the failure modes visible: a pattern that is malformed, a pattern that uses a feature the profile does not allow, and a pattern or input that exceeds a budget are three different errors, and none of them looks like a successful no-match. There is no fallback to another engine.",
+  "how": [
+    "A pattern is compiled with CheckedPattern::compile(source, CompileLimits). Only that call can produce a CheckedPattern; matching takes the typed value, never a raw string. The accepted v0 grammar is case-sensitive: scalar literals, explicit scalar-range classes, groups, alternation, greedy repetition, dot and ^/$. Shorthand classes, Unicode properties, word boundaries, inline flags, lazy quantifiers, lookaround, backreferences and unknown escapes are refused as unsupported.",
+    "Compilation is metered: source bytes, parse steps, syntax-tree nodes, nesting depth, capture groups, repeat bound, compiler steps, emitted instructions and program bytes each have their own limit. The default profile allows 4,096 source bytes and 8,192 instructions. Exceeding a limit returns a resource error, not a truncated program.",
+    "Compile errors carry a stable diagnostic identifier and, where the error comes from the source text, a half-open UTF-8 byte span. After the emitter runs, a validator re-checks the emitted program (jump targets, slot counts, class payloads) before the CheckedPattern is built, so a compiler regression cannot silently reach the matcher.",
+    "Matching runs a Pike VM (a Thompson NFA simulation that advances all candidate matches in lockstep), so cost grows with pattern size times input length rather than exponentially. MatchMode::FullMatch and MatchMode::Search return a boolean only. Input bytes, scalar decode steps, VM work steps, live threads and workspace memory have independent limits (the default allows 1,048,576 input bytes and 20,000,000 match steps). Ok(false) means a completed no-match; a limit hit is a typed MatchError.",
+    "Evidence is layered and independent of the engine: a test-only denotational evaluator that shares no code with the parser or VM, a separate recognizer for the source grammar, and a fixed-domain Unicode-scalar test. The first production consumer is the Mosaic package-manifest validator, which checks six fixed name and path shapes with checked patterns."
+  ],
+  "demo": {
+    "kind": "none",
+    "href": "",
+    "label": ""
+  },
+  "commands": [
+    {
+      "cmd": "cd code/packages/rust/regex-engine && cargo test --locked --lib checked",
+      "expected": "Exit code 0. Ends with: test result: ok. 39 passed; 0 failed; 0 ignored; 0 measured; 28 filtered out. Needs a Rust toolchain; the first run downloads the crate's dependencies."
+    },
+    {
+      "cmd": "cd code/packages/rust/regex-engine && cargo test --locked --release --test safex_language_conformance --test safex_source_language --test safex_unicode_qualification",
+      "expected": "Exit code 0. Three result lines: 10 passed (bounded semantic conformance), 11 passed (source-grammar recognizer), and 1 passed with 1 ignored (the full Unicode-scalar test, which needs --ignored). Takes about half a minute on a cold build."
+    },
+    {
+      "cmd": "cd code/packages/rust/regex-engine && cargo test --locked --release --test safex_unicode_qualification -- --ignored",
+      "expected": "Exit code 0. Prints: test full_unicode_scalar_primitive_and_utf8_offset_qualification ... ok, with test result: ok. 1 passed, finished in about 5 s."
+    }
+  ],
+  "limitations": [
+    "Only the Rust lane exists. There are no Python, TypeScript, Ruby or Java bindings, and nothing here shows that another language's engine would agree.",
+    "The checked profile answers one question: does the pattern match, as a boolean. Captures, match extents, iteration and replacement are not part of the checked API; they remain in the older Regex and RegexBuilder interfaces, which are not covered by the checked guarantees.",
+    "The accepted syntax is small on purpose. Patterns written for other engines (shorthand classes such as \\d, \\b, case-insensitive flags, lazy quantifiers, lookaround, backreferences) are refused rather than translated, so existing patterns usually need rewriting.",
+    "The evidence is bounded. The semantic comparison covers patterns of syntax-tree cost up to 3 over inputs of at most 2 scalars from a fixed alphabet; the grammar comparison covers token sequences up to length 3. Neither covers all pattern or input strings. Property-based testing and coverage-guided fuzzing, which the language specification lists as a third evidence layer, were not found in the crate.",
+    "The work bound is stated for pattern size times input length as counted by the engine's own meters; wall-clock time is not measured or promised. The language specification describes the work as a proposed contract, and no independent security review is recorded in the repository.",
+    "One production consumer exists: the Mosaic package-manifest validator, which uses six fixed patterns. The Engram search engine uses the same crate through its older, unchecked interface.",
+    "The full Unicode-scalar qualification is marked ignored, so the default cargo test run does not execute it; it has to be requested with --ignored."
+  ],
+  "timeline": [
+    {
+      "pr": 21179,
+      "date": "2026-12-12",
+      "note": "The SafeX language and resource contract for the Rust v0 profile is specified."
+    },
+    {
+      "pr": 21209,
+      "date": "2026-12-12",
+      "note": "Resource-limited checked compilation: the typed CheckedPattern, a closed v0 grammar and independent compile limits."
+    },
+    {
+      "pr": 21226,
+      "date": "2026-12-12",
+      "note": "Bounded full-match and search execution with separate input, decode, work, thread and memory limits."
+    },
+    {
+      "pr": 21314,
+      "date": "2026-12-12",
+      "note": "Stable diagnostic identifiers and UTF-8 byte spans for compile errors."
+    },
+    {
+      "pr": 21259,
+      "date": "2026-12-13",
+      "note": "Bounded conformance: an independent evaluator and source-grammar recognizer compared with the checked engine."
+    },
+    {
+      "pr": 21340,
+      "date": "2026-12-13",
+      "note": "The emitted VM program is validated, with the cost charged to the compile budget, before a CheckedPattern is constructed."
+    },
+    {
+      "pr": 21382,
+      "date": "2026-12-14",
+      "note": "The Mosaic package-manifest validator checks its six name and path shapes with checked patterns."
+    },
+    {
+      "pr": 21489,
+      "date": "2026-12-14",
+      "note": "Fixed-domain qualification of Unicode scalar primitives and UTF-8 offsets."
+    }
+  ],
+  "paths": [
+    "code/packages/rust/regex-engine",
+    "code/packages/rust/mosaic-package-manifest",
+    "code/specs/SAFEX00-checked-pattern-language.md",
+    "code/specs/SAFEX03-rust-checked-compilation.md",
+    "code/specs/SAFEX04-rust-boolean-execution.md",
+    "code/specs/SAFEX05-rust-language-evidence.md",
+    "code/specs/SAFEX07-mosaic-manifest-checked-patterns.md",
+    "code/specs/SAFEX10-independent-source-language-oracle.md",
+    "code/specs/SAFEX13-rust-compile-diagnostics.md",
+    "code/specs/SAFEX14-rust-unicode-scalar-qualification.md",
+    "code/specs/SAFEX18-rust-emitted-program-validation.md",
+    "code/specs/fixtures/safex-v0/source_tokens.json"
+  ],
+  "builtFrom": [],
+  "usedBy": [
+    "mosaic"
+  ],
+  "posts": [],
+  "measuredAt": {
+    "sha": "338e8379456",
+    "date": "2026-12-14"
+  }
+}

@@ -1,0 +1,90 @@
+{
+  "slug": "vintage-cpus",
+  "name": "Vintage CPU Simulators",
+  "line": "Machines",
+  "status": "Ready",
+  "evidence": [
+    {
+      "badge": "Tested",
+      "path": "code/packages/rust/mos6502-simulator",
+      "note": "60 unit tests, 3 completion-contract tests and 1 doc-test, all passing (exit code 0, about 3 seconds on a warm build) when run for this page. The README states 93.87% core line coverage (704 of 750 lines); that figure was read, not re-measured."
+    },
+    {
+      "badge": "Tested",
+      "path": "code/packages/rust/pdp8-simulator",
+      "note": "14 integration tests in tests/simulator.rs passed when run for this page (exit code 0). The crate's own unit-test target holds 0 tests."
+    },
+    {
+      "badge": "Tested",
+      "path": "code/packages/rust/mos6502-gatelevel",
+      "note": "The gate-level partner has 83 unit tests, 5 completion-contract tests, 2 halt-integrity tests and 7 doc-tests, all passing (exit code 0, 17 seconds including compilation) when run for this page."
+    },
+    {
+      "badge": "Mirror",
+      "path": "code/packages/rust",
+      "note": "Counted with ls for this page: 65 directories under code/packages/rust end in -simulator and 44 end in -gatelevel. Seven of the 65 are not hardware instruction sets (cpu-simulator, device-simulator, os-kernel-simulator, unix-history-simulator and the jvm, wasm and clr bytecode simulators), leaving 58 CPU simulators. Earlier Python, Go and TypeScript ports exist for a subset: directory names ending in -simulator number 35, 14 and 14 in those lanes, including bytecode machines."
+    }
+  ],
+  "pitch": "A catalogue of 58 instruction-set simulators for processors from the 1948 Manchester Baby to the Apple M1, 44 of which have a gate-level companion, each a Rust crate with its own tests and specification.",
+  "why": "A compiler back end, a debugger or a lesson on computer architecture needs something to run the machine code on, and few people own an IBM 704, a PDP-8 or a CDC 6600. Writing each processor as a small, deterministic, inspectable program removes that barrier, and writing a second version whose arithmetic and logic flow through the repository's own logic gates shows how the instruction set sits on top of gates. Each simulator follows the published documentation for its machine. They are teaching tools and test targets, not verified models of the original silicon.",
+  "how": [
+    "Two crates per processor. The functional simulator (crate name ending -simulator) carries out instructions with host-language operations, and the gate-level companion (ending -gatelevel) routes data-path arithmetic and logic through the repository's logic-gate and arithmetic packages. The backlog describes the gate-level crates as ISA-level educational models, not transistor-accurate die models, and says host integers are still used for control flow, addresses and trace bookkeeping.",
+    "A common contract. Reset, load, single-step, bounded execution and state inspection are meant to be deterministic, and invalid programs or out-of-range memory accesses are meant to fail closed without a panic. The completion contract in the backlog also requires a gate-level crate to carry differential tests against its functional partner. The 6502 crates were checked here and have a test file named completion_contract.rs.",
+    "Coverage of eras. The set runs from mainframes (Manchester Baby, EDSAC, IAS machine, IBM 704, GE-225, CDC 6600, IBM System/360 and 370, PDP-10) and minicomputers (PDP-8, PDP-11, VAX-11/780, Data General Nova), through 8-bit and 16-bit microprocessors (4004, 8008, 8080, 8085, 8086, 6502, 6800, 6809, Z80, 8051, 1802, MSP430, AVR, PIC16F84A), to RISC and modern cores (MIPS, SPARC V8 and V9, Alpha, PowerPC 601, PA-RISC, ARM1 through ARMv7-A and Cortex-M, AArch64, Apple M1, RISC-V RV32I and RV64I, OpenRISC, Xtensa).",
+    "Sources. The roadmap and backlog record what each target is based on, usually the vendor's published programming manual, and for a few the vendor's open RTL. Per-crate READMEs say which instructions are covered.",
+    "How this page relates to others. The Build a Computer page covers the browser labs for the ARM1, the Busicom calculator and ENIAC, and the Nibble-4 page covers the repository's own 4-bit CPU. The Wayback collection lists a card for each gate-level crate. This page is the catalogue of the instruction-set simulators themselves.",
+    "A few simulators are used by other work: the Nib compiler's output is run on the 4004 simulators, the Dartmouth BASIC compiler targets the GE-225 simulator, a blog post runs Hamurabi on the PDP-8 simulators, and the ARM7TDMI simulator appears in the game-console work."
+  ],
+  "demo": { "kind": "none", "href": "", "label": "" },
+  "commands": [
+    {
+      "cmd": "cd code/packages/rust && cargo test --offline -p mos6502-simulator",
+      "expected": "Exit code 0. Three result lines: test result: ok. 60 passed; 0 failed, test result: ok. 3 passed; 0 failed, and test result: ok. 1 passed; 0 failed (the doc-test). About 3 seconds after the first build."
+    },
+    {
+      "cmd": "cd code/packages/rust && cargo test --offline -p pdp8-simulator",
+      "expected": "Exit code 0. Prints Running tests/simulator.rs and test result: ok. 14 passed; 0 failed. The unit-test and doc-test targets report 0 tests. About 2 seconds."
+    },
+    {
+      "cmd": "cd code/packages/rust && cargo test --offline -p coding-adventures-mos6502-gatelevel",
+      "expected": "Exit code 0. Four result lines, each ok: 83 passed, 5 passed, 2 passed, and 7 passed (doc-tests). About 17 seconds including compilation."
+    }
+  ],
+  "limitations": [
+    "No third-party conformance suite was found. A search of the Rust packages for the well-known external processor test suites (Klaus Dormann's 6502 tests, SingleStepTests, nestest, ZEXALL, Visual6502 traces) found no use of them. The 6502 README says its 151 official opcodes are pinned to a full-state oracle generated by the repository's earlier Python implementation, so agreement shows consistency with that reference, not with real silicon.",
+    "The gate-level crates are educational ISA-level models. Control flow, addresses and bookkeeping use host integers, and the backlog says this is not a transistor-accurate die model. Where a processor's internals are not public, the backlog states that no topology is invented.",
+    "Coverage is bounded and not uniform. The 6502 simulator implements the 151 official opcodes; the other 105 opcodes are rejected rather than emulated. Several crates are described in the backlog as bounded subsets (for example integer cores, or a single device profile), and some entries are noted there as awaiting independent review or still in publication. Which instructions each crate supports is in its own README, and only three crates were run for this page.",
+    "Not every simulator has a gate-level partner: there are 44 gate-level crates against 58 CPU simulators, and the backlog lists a few pairs (for example PA-RISC 1.0 gate work) as pending.",
+    "Test results here cover three crates. The other 63 simulator crates and 43 gate-level crates were not run for this page, so no repository-wide pass count is claimed. Coverage figures quoted from READMEs or the backlog were not re-measured.",
+    "There is no hosted demo and no package-registry release for the simulators in this catalogue. They run from a source checkout with cargo, and a few have browser or command-line front ends listed on other pages.",
+    "Peripheral and system behaviour is mostly out of scope. The roadmap's planning notes say, for example, that System/360 channel I/O is not to be simulated; whole machines (boards, video, storage) are covered only for a few systems, such as the Busicom calculator and ENIAC pages."
+  ],
+  "timeline": [
+    { "pr": 117, "date": "2026-03-21", "note": "Intel 4004 behavioural and gate-level simulators in six languages, the first processors in the set." },
+    { "pr": 2030, "date": "2026-05-04", "note": "Zilog Z80 simulator (layer 07k); the CPU simulator roadmap starts with this change." },
+    { "pr": 13198, "date": "2026-08-27", "note": "Rust Manchester Baby functional simulator, with the Rust CPU simulator backlog that tracks a functional and a gate-level crate for each target." },
+    { "pr": 13377, "date": "2026-08-28", "note": "CDC 6600 functional simulator in Rust." },
+    { "pr": 15684, "date": "2026-09-21", "note": "DEC PDP-8 functional simulator in Rust." },
+    { "pr": 18120, "date": "2026-10-24", "note": "DEC PDP-8 gate-level simulator in Rust." },
+    { "pr": 18179, "date": "2026-10-25", "note": "Cortex-M3 functional simulator, with the expansion backlog that adds processors beyond the original matrix." }
+  ],
+  "paths": [
+    "code/specs/CPU-SIMULATOR-ROADMAP.md",
+    "code/specs/RUST-CPU-SIMULATOR-BACKLOG.md",
+    "code/specs/RUST-CPU-EXPANSION-BACKLOG.md",
+    "code/packages/rust/mos6502-simulator",
+    "code/packages/rust/mos6502-gatelevel",
+    "code/packages/rust/pdp8-simulator",
+    "code/packages/rust/pdp8-gatelevel",
+    "code/packages/rust/ibm704-simulator",
+    "code/packages/rust/cdc6600-simulator",
+    "code/packages/rust/z80-simulator",
+    "code/packages/rust/intel8086-simulator",
+    "code/packages/rust/arm1-simulator",
+    "code/packages/rust/riscv-simulator"
+  ],
+  "builtFrom": [],
+  "usedBy": ["nibble-4", "games-and-emulation"],
+  "posts": ["2026-12-09-hamurabi-on-a-pdp-8"],
+  "measuredAt": { "sha": "338e8379456", "date": "2026-12-14" }
+}

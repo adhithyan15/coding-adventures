@@ -9,6 +9,10 @@
 //! (73 − 50)/2.3 + 60 = 70 (height back from the male IBW). The three asserted values (73, 68.5, 70)
 //! are distinct, none a colon-anchored prefix of another rendered value.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -19,13 +23,6 @@ fn shipped_ibw_lib() -> PathBuf {
         .join("../../../specs/data/adj-formula-stdlib/clinical/ideal-body-weight.adj")
         .canonicalize()
         .expect("shipped ideal-body-weight.adj must exist")
-}
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_ibw_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 fn run(program: &Path) -> (bool, String) {

@@ -11,6 +11,10 @@
 //! 100 × 20 × 4 / (0.8 × 80) = 125 (serum Na), 100 × 20 × 4 / (0.8 × 125) = 80 (urine Cr). The five
 //! asserted values (0.8, 20, 4, 125, 80) are distinct, none a colon-anchored prefix of another.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -21,13 +25,6 @@ fn shipped_fena_lib() -> PathBuf {
         .join("../../../specs/data/adj-formula-stdlib/clinical/fractional-excretion-of-sodium.adj")
         .canonicalize()
         .expect("shipped fractional-excretion-of-sodium.adj must exist")
-}
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_fena_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 fn run(program: &Path) -> (bool, String) {
