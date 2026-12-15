@@ -1290,6 +1290,9 @@ DnsName _readName(List<int> input, _Cursor cursor) {
         _validateEncodedNameLen(name);
         return name;
       }
+      // Proof of dead arm: this branch only runs for prefix-00
+      // length bytes, which top out at 63 by construction; the source
+      // keeps this guard, so the lane mirrors it.
       if (len > _maxLabelLen) {
         throw LabelTooLong(length: len);
       }
