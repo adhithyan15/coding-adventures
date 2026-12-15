@@ -2,9 +2,9 @@
   "schema": "hw-claims-v1",
   "chip": "demo",
   "receipts": [
-    {"file": "receipts/chip.txt", "sha256": "66e48219dd510ba4b0771893384b9415d8e7bdaf23603d9156b2a3ee3bb164e8"},
-    {"file": "receipts/brick-mod3-counter.txt", "sha256": "f0ba2858f1bb256eb128d15a582c33cfc810ede1b1b84c03bbb581f744e54ea5"},
-    {"file": "receipts/brick-ripple-adder.txt", "sha256": "5a090b3a2ac05d8f9429b7572c69f45441959dd537bdcf13992dc9148bbb4a52"}
+    {"file": "receipts/chip.txt", "sha256": "189a40e83ccba1f8924f656f98a3b07f2e6b925f815ce028715ee78394d4b0c5"},
+    {"file": "receipts/brick-mod3-counter.txt", "sha256": "d3d24894baada2eeebcbbaa40977058f2032dd24be40783b3731ecfa3327c54a"},
+    {"file": "receipts/brick-ripple-adder.txt", "sha256": "976574d82bfa1df1a9c4ebce5586c43d1de43fabc534b3030a0fce7b3e323480"}
   ],
   "claims": [
     {"id": "gate/demo/adder/miter", "symbol": "adder", "receipt": "receipts/chip.txt", "kind": "block", "method": "sat-drat", "domain": "-", "rung": "checked", "cites": [], "assumptions": ["gate.model.is-netlist", "gate.primitives.correct", "gate.reset.async-controls-state-independent", "gate.sequential.ideal-dff", "gate.single-clock-domain", "tcb.bitblast.encoding-correct", "tcb.drat.checker-correct", "tcb.hnl.from-netlist-correct", "tcb.hw-proof.control-faithful"], "exhaustive": null, "proof": {"label": "checked", "certificate": "cnf:sha256:620fe45b7eb7f346fbf98b67941547f72166b217d6da0fd0c4f3b9fe13ce02a0", "certificate_kind": "miter"}, "evidence": ["gate/demo/adder/miter"]},
@@ -17,7 +17,7 @@
     {"id": "gate/brick/ripple-adder/width4/exhaustive", "symbol": "adder", "receipt": "receipts/brick-ripple-adder.txt", "kind": "block", "method": "enumerated", "domain": "full", "rung": "exhaustive", "cites": [], "assumptions": ["gate.model.is-netlist", "gate.primitives.correct", "gate.reset.async-controls-state-independent", "gate.sequential.ideal-dff", "gate.single-clock-domain"], "exhaustive": {"cases": 512, "status": "pass", "domain": "full"}, "proof": null, "evidence": ["gate/brick/ripple-adder/width4/exhaustive"]}
   ],
   "brick_cites": [
-    {"brick": "mod3-counter", "version": 1, "params": "states=3", "claim_sha": "sha256:a180a433e4fba45f11f3b97b770fbdb5a8d409b779627875388bddf5621b2274", "relies": ["gate/brick/mod3-counter/states3/inv/base", "gate/brick/mod3-counter/states3/inv/step", "gate/brick/mod3-counter/states3/reset", "gate/brick/mod3-counter/states3/step/exhaustive", "gate/brick/mod3-counter/states3/step/miter"], "label": "re-run"},
-    {"brick": "ripple-adder", "version": 1, "params": "width=4", "claim_sha": "sha256:6b11dc32e9315b5dd82f6fa8755619929f587e025956efdd0ddc7a9f4a2668c3", "relies": ["gate/brick/ripple-adder/width4/exhaustive", "gate/brick/ripple-adder/width4/miter"], "label": "pinned"}
+    {"brick": "mod3-counter", "version": 1, "params": "states=3", "claim_sha": "sha256:5abc3f897f794e4a1631bee9f96cb6ef3488161d084254c495d6de427b72ae14", "relies": ["gate/brick/mod3-counter/states3/inv/base", "gate/brick/mod3-counter/states3/inv/step", "gate/brick/mod3-counter/states3/reset", "gate/brick/mod3-counter/states3/step/exhaustive", "gate/brick/mod3-counter/states3/step/miter"], "label": "re-run"},
+    {"brick": "ripple-adder", "version": 1, "params": "width=4", "claim_sha": "sha256:27ecd4a5cfca69481a9a50d4922a208e2705058f49c67a74c8f7eda112a8109b", "relies": ["gate/brick/ripple-adder/width4/exhaustive", "gate/brick/ripple-adder/width4/miter"], "label": "pinned"}
   ]
 }

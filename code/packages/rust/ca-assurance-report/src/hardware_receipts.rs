@@ -50,6 +50,10 @@ use crate::json::JsonValue;
 pub const MAX_ROWS: usize = 4096;
 /// The longest receipt line, in bytes.
 pub const MAX_LINE: usize = 8192;
+/// The most ids one row's `cites` list holds.
+pub const MAX_CITES: usize = 256;
+/// The most `/`-separated segments an id of the brick family has (ING00 6.1).
+const MAX_SEGMENTS: usize = 16;
 
 /// The fields of a claim line, in file order, between the id and the optional trailer.
 const FIELDS: [&str; 25] = [
@@ -241,23 +245,15 @@ pub fn parse_row(line: &str) -> Result<ReceiptRow, HwError> {
         got.insert(*name, pair[1]);
     }
     let f = |k: &str| got[k];
+    if !id_ok(id) {
+        return bad(format!("{id}: the row id is not an identifier"));
+    }
+    if let Err(why) = check_head(&got) {
+        return bad(format!("{id}: {why}"));
+    }
     let method = f("method");
-    let verdict_ok = match method {
-        "enumerated" => f("verdict") == "enumerated-equal",
-        "sat-drat" | "induction" => f("verdict") == "unsat",
-        _ => return bad(format!("{id}: unknown method {method:?}")),
-    };
-    if !verdict_ok {
-        return bad(format!("{id}: the verdict does not fit the method"));
-    }
     let cnf = opt(f("cnf"));
-    if cnf.is_some_and(|c| !is_hex64(c)) || (method == "enumerated") == cnf.is_some() {
-        return bad(format!("{id}: the cnf digest does not fit the method"));
-    }
     let domain = f("domain");
-    if !(domain == "-" || domain == "full" || domain.starts_with("restricted:")) {
-        return bad(format!("{id}: domain {domain:?}"));
-    }
     let num = |what: &str, s: &str| -> Result<Option<u64>, HwError> {
         match opt(s) {
             None => Ok(None),
@@ -277,9 +273,6 @@ pub fn parse_row(line: &str) -> Result<ReceiptRow, HwError> {
     };
     let k = num32("k", f("k"))?;
     let cases = num("cases", f("cases"))?;
-    if method == "enumerated" && cases.is_none_or(|n| n == 0) {
-        return bad(format!("{id}: an enumeration needs a positive case count"));
-    }
     let trailer = rest.len() > head;
     // The kind is one of the slice-2 kinds, or `block` (a brick row of the slice-1 shape).
     if trailer && !KIND_WORDS.contains(&f("kind")) {
@@ -302,11 +295,18 @@ pub fn parse_row(line: &str) -> Result<ReceiptRow, HwError> {
     }
     if let Some(b) = &brick {
         let prefix = brick_prefix(&b.name, &b.params);
-        if !id.starts_with(&format!("{prefix}/")) || id.len() == prefix.len() + 1 {
+        if !id.starts_with(&format!("{prefix}/"))
+            || id.len() == prefix.len() + 1
+            || !brick_id_ok(id)
+        {
             return bad(format!(
-                "{id}: a brick row's id is gate/brick/<name>/<slug>/<obligation>"
+                "{id}: a brick row's id is gate/brick/<name>/<slug>/<obligation>, at most {MAX_SEGMENTS} segments, none empty"
             ));
         }
+    } else if id.starts_with("gate/brick/") {
+        return bad(format!(
+            "{id}: the brick id family belongs to rows with the brick trailer"
+        ));
     }
     let bounded = if trailer {
         num32("bounded", f("bounded"))?
@@ -318,8 +318,10 @@ pub fn parse_row(line: &str) -> Result<ReceiptRow, HwError> {
     } else {
         Vec::new()
     };
-    if cites.iter().any(|c| c.is_empty()) {
-        return bad(format!("{id}: cites holds an empty id"));
+    if cites.len() > MAX_CITES || cites.iter().any(|c| !id_ok(c)) {
+        return bad(format!(
+            "{id}: cites is a list of 1 to {MAX_CITES} ids, or -"
+        ));
     }
     Ok(ReceiptRow {
         id: id.to_string(),
@@ -337,6 +339,233 @@ pub fn parse_row(line: &str) -> Result<ReceiptRow, HwError> {
         text: line.to_string(),
         module_sha: f("module-sha").to_string(),
     })
+}
+
+/// The `iface` field as a **reader** takes it: `-`, or comma-separated `key=value` parts, the
+/// first `K=<1 to 3 digits, no leading zero>`, each key lowercase letters, each value 0 to 256
+/// characters of `[A-Za-z0-9_./:+-]`, 1 to 4096 bytes in all. (`hw-proof`'s reader checks the
+/// same shape; the writer's full grammar is stricter and is enforced when a row is written.)
+fn iface_ok(w: &str) -> bool {
+    if w == "-" {
+        return true;
+    }
+    if w.is_empty() || w.len() > 4096 {
+        return false;
+    }
+    let mut parts = w.split(',');
+    let k_ok = match parts.next().and_then(|k| k.strip_prefix("K=")) {
+        Some(n) => {
+            (1..=3).contains(&n.len())
+                && n.bytes().all(|b| b.is_ascii_digit())
+                && !n.starts_with('0')
+        }
+        None => false,
+    };
+    k_ok && parts.all(|p| match p.split_once('=') {
+        Some((key, value)) => {
+            !key.is_empty()
+                && key.bytes().all(|b| b.is_ascii_lowercase())
+                && value.len() <= 256
+                && value.bytes().all(|b| {
+                    b.is_ascii_alphanumeric()
+                        || matches!(b, b'_' | b'.' | b'/' | b':' | b'+' | b'-')
+                })
+        }
+        None => false,
+    })
+}
+
+/// The exact label strings of VER18 8.6, written out again here (this crate does not depend on
+/// `hw-proof`). A row prints its label with spaces as `_`.
+fn label_ok(token: &str) -> bool {
+    const SAT: &str =
+        "SAT-miter, DRAT certificate checked by drat-check; assumes the encoder and the checker";
+    const FIXED: [&str; 6] = [
+        "block, exhaustive over the full input domain; specification checked against a native function",
+        "block, exhaustive over a restricted domain; not a claim about all states",
+        SAT,
+        "inductive invariant, DRAT certificates checked by drat-check; assumes the encoder and the checker",
+        "step refinement of the netlist to the ISA model including memory-port observations, DRAT certificate checked; model is Rust, not Warrant",
+        "correct given supplied bytes: next state only, memory ports not observed; not a basis for gate.isa-equivalence",
+    ];
+    let label = token.replace('_', " ");
+    if FIXED.contains(&label.as_str()) {
+        return true;
+    }
+    if label == format!("{SAT}; collapsed (constant-fold)")
+        || label == format!("{SAT}; collapsed (propagation-only)")
+    {
+        return true;
+    }
+    // `bounded model check to N clocks after reset, ...` with N a plain number from 1 (u32).
+    label
+        .strip_prefix("bounded model check to ")
+        .and_then(|r| r.strip_suffix(" clocks after reset, DRAT certificate checked by drat-check"))
+        .and_then(plain_number)
+        .is_some_and(|n| (1..=u64::from(u32::MAX)).contains(&n))
+}
+
+/// A digest or `-`.
+fn hex_or_dash(w: &str) -> bool {
+    w == "-" || is_hex64(w)
+}
+
+/// An id or `-`.
+fn id_or_dash(w: &str) -> bool {
+    w == "-" || id_ok(w)
+}
+
+/// `-` or a plain number.
+fn num_or_dash(w: &str) -> bool {
+    w == "-" || plain_number(w).is_some()
+}
+
+/// **The reading grammar of the 25 head fields**: one value grammar per field, the same one
+/// `hw-proof`'s `brick::parse_row_line` applies (written separately; the differential tests in
+/// `test_brick_cites.rs` and `hw-proof/tests/brick_fixture.rs` damage every word of a row and
+/// require the two to agree).
+///
+/// ```text
+///   netlist, module-sha      hnlf-sha256:<64 hex>
+///   module, inv, reset, env  an id (inv/reset/env: or -)
+///   method / verdict / cnf   enumerated + enumerated-equal + cnf -
+///                            sat-drat or induction + unsat + cnf <64 hex>
+///   k                        - or a number <= u32::MAX; an induction row needs k >= 1
+///   cases                    - or a number; an enumerated row needs cases >= 1
+///   and vars clauses
+///   control-index            - or a number
+///   domain                   - | full | restricted:<id>[+<id>...]
+///   spec                     <64 hex>;  abs: - or <64 hex>
+///   iface                    see iface_ok
+///   collapsed                no | constant-fold | propagation-only | -
+///   control                  sat | sat-reset-network | killed
+///   conj-controls            - or <number>/<number>
+///   witness                  witnessed | none
+///   diff-start               - | loaded | reachable-only
+///   label                    one of the exact labels of VER18 8.6, spaces written as `_`
+/// ```
+fn check_head(got: &std::collections::BTreeMap<&str, &str>) -> Result<(), String> {
+    let f = |k: &str| got.get(k).copied().unwrap_or("-");
+    let hnlf = |w: &str| w.strip_prefix("hnlf-sha256:").is_some_and(is_hex64);
+    if !hnlf(f("netlist")) || !hnlf(f("module-sha")) {
+        return Err("netlist or module-sha is not hnlf-sha256:<64 hex>".to_string());
+    }
+    if !id_ok(f("module")) {
+        return Err("the module is not an identifier".to_string());
+    }
+    let (method, verdict) = (f("method"), f("verdict"));
+    let fits = matches!(
+        (method, verdict),
+        ("enumerated", "enumerated-equal") | ("sat-drat" | "induction", "unsat")
+    );
+    if !fits {
+        return Err("the method and the verdict do not fit".to_string());
+    }
+    let cnf = f("cnf");
+    if !hex_or_dash(cnf) || (method == "enumerated") != (cnf == "-") {
+        return Err("the cnf digest does not fit the method".to_string());
+    }
+    let k = match f("k") {
+        "-" => None,
+        w => match plain_number(w) {
+            None => return Err("k must be a plain number or -".to_string()),
+            Some(n) => match u32::try_from(n) {
+                Ok(n) => Some(n),
+                Err(_) => return Err("k is too large".to_string()),
+            },
+        },
+    };
+    if method == "induction" && k.is_none_or(|n| n == 0) {
+        return Err("an induction row needs k >= 1".to_string());
+    }
+    for name in ["cases", "and", "vars", "clauses", "control-index"] {
+        if !num_or_dash(f(name)) {
+            return Err(format!("{name} must be a plain number or -"));
+        }
+    }
+    if method == "enumerated" && plain_number(f("cases")).is_none_or(|n| n == 0) {
+        return Err("an enumerated row needs a positive case count".to_string());
+    }
+    if !domain_ok(f("domain")) {
+        return Err("the domain is malformed".to_string());
+    }
+    if !is_hex64(f("spec")) || !hex_or_dash(f("abs")) {
+        return Err("spec or abs is not 64 hex digits".to_string());
+    }
+    if !iface_ok(f("iface")) {
+        return Err("the iface field is malformed".to_string());
+    }
+    if !id_or_dash(f("inv")) || !id_or_dash(f("reset")) || !id_or_dash(f("env")) {
+        return Err("inv, reset or env is not an identifier or -".to_string());
+    }
+    if !matches!(
+        f("collapsed"),
+        "no" | "constant-fold" | "propagation-only" | "-"
+    ) {
+        return Err("collapsed is no, constant-fold, propagation-only or -".to_string());
+    }
+    let conj_ok = f("conj-controls") == "-"
+        || f("conj-controls")
+            .split_once('/')
+            .is_some_and(|(a, b)| plain_number(a).is_some() && plain_number(b).is_some());
+    if !matches!(f("control"), "sat" | "sat-reset-network" | "killed")
+        || !conj_ok
+        || !matches!(f("witness"), "witnessed" | "none")
+        || !matches!(f("diff-start"), "-" | "loaded" | "reachable-only")
+        || !label_ok(f("label"))
+    {
+        return Err("the control, witness, diff-start or label is malformed".to_string());
+    }
+    Ok(())
+}
+
+/// `-`, `full`, or `restricted:` and one or more ids joined by `+`, 1 to 256 characters of
+/// `[A-Za-z0-9_./:+-]` in all.
+fn domain_ok(d: &str) -> bool {
+    let chars = !d.is_empty()
+        && d.len() <= 256
+        && d.bytes().all(|b| {
+            b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'/' | b':' | b'+' | b'-')
+        });
+    chars
+        && match d.strip_prefix("restricted:") {
+            Some(ids) => ids.split('+').all(id_ok),
+            None => d == "-" || d == "full",
+        }
+}
+
+/// The id grammar of a row or listed id inside the brick family (ING00 6.1): at most
+/// [`MAX_SEGMENTS`] segments, none empty, none `.` or `..`.
+fn brick_id_ok(id: &str) -> bool {
+    let n = id.split('/').count();
+    n <= MAX_SEGMENTS
+        && id
+            .split('/')
+            .all(|s| !s.is_empty() && s != "." && s != "..")
+}
+
+/// A chip token: 1 to 64 of `[a-z0-9_-]`, starting with a letter or digit, and no forbidden
+/// word.
+fn chip_ok(c: &str) -> bool {
+    let b = c.as_bytes();
+    !b.is_empty()
+        && b.len() <= 64
+        && (b[0].is_ascii_lowercase() || b[0].is_ascii_digit())
+        && b.iter()
+            .all(|x| x.is_ascii_lowercase() || x.is_ascii_digit() || matches!(x, b'_' | b'-'))
+        && !has_forbidden_word(c)
+}
+
+/// `budget <route|reduced> conflicts <n> check-work <n>`.
+fn budget_ok(line: &str) -> bool {
+    let w: Vec<&str> = line.split(' ').collect();
+    w.len() == 6
+        && w[0] == "budget"
+        && matches!(w[1], "route" | "reduced")
+        && w[2] == "conflicts"
+        && plain_number(w[3]).is_some()
+        && w[4] == "check-work"
+        && plain_number(w[5]).is_some()
 }
 
 // ---------------------------------------------------------------------------------------
@@ -521,7 +750,7 @@ fn list_of(word: &str, prefix: &str, what: &str) -> Result<Vec<String>, HwError>
     }
     let inside = format!("{prefix}/");
     for (k, id) in ids.iter().enumerate() {
-        if !id_ok(id) || !id.starts_with(&inside) || id.len() == inside.len() {
+        if !id_ok(id) || !id.starts_with(&inside) || id.len() == inside.len() || !brick_id_ok(id) {
             return bad("a listed id is outside the brick's id family");
         }
         if k > 0 && ids[k - 1] >= *id {
@@ -631,11 +860,14 @@ pub fn parse_receipt_full(text: &str) -> Result<Receipt, HwError> {
     if lines.len() < 5 || lines[0] != "hw-proof 1" || lines[lines.len() - 1] != "end" {
         return bad("not a hw-proof 1 receipt (header or `end` missing)");
     }
-    let Some(chip) = lines[1].strip_prefix("chip ").filter(|c| token_ok(c)) else {
-        return bad("the second line must be `chip <name>`");
+    let Some(chip) = lines[1].strip_prefix("chip ").filter(|c| chip_ok(c)) else {
+        return bad("the second line must be `chip <name>` with a plain chip name");
     };
-    if !lines[2].starts_with("budget ") || !lines[3].starts_with("enum-bits ") {
-        return bad("the budget and enum-bits lines are missing");
+    let bits_ok = lines[3]
+        .strip_prefix("enum-bits ")
+        .is_some_and(|n| plain_number(n).is_some());
+    if !budget_ok(lines[2]) || !bits_ok {
+        return bad("the budget and enum-bits lines are malformed");
     }
     let body_lines = &lines[4..lines.len() - 1];
     if body_lines.len() > MAX_ROWS {
@@ -668,7 +900,13 @@ pub fn parse_receipt_full(text: &str) -> Result<Receipt, HwError> {
                 }
                 out.claims.push(c);
             }
-            _ => out.cites.push(parse_brick_cite(line)?),
+            _ => {
+                let c = parse_brick_cite(line)?;
+                if out.cites.last().is_some_and(|l| l.key >= c.key) {
+                    return bad("brick-cite lines are strictly ascending by key");
+                }
+                out.cites.push(c);
+            }
         }
     }
     let ids: BTreeSet<&str> = out.rows.iter().map(|r| r.id.as_str()).collect();
@@ -924,16 +1162,18 @@ fn derive_brick_claims(file: &str, r: &Receipt) -> Result<Vec<Derived>, HwError>
                     "{key}: an invariant base has no step or the reverse"
                 ));
             }
+            // Every step row cites a reset and **every** invariant base of the key.
+            let base_ids: Vec<&str> = mine
+                .iter()
+                .filter(|x| kind_of(x) == "invariant-base")
+                .map(|x| x.id.as_str())
+                .collect();
             for row in mine.iter().filter(|x| kind_of(x) == "step-equiv") {
                 let reset = row.cites.iter().any(|c| resets.contains(&c.as_str()));
-                let inv = bases.is_empty()
-                    || row.cites.iter().any(|c| {
-                        mine.iter()
-                            .any(|x| &x.id == c && kind_of(x) == "invariant-base")
-                    });
+                let inv = base_ids.iter().all(|b| row.cites.iter().any(|c| c == b));
                 if !reset || !inv {
                     return bad(format!(
-                        "{key}: a step row must cite a reset and an invariant base"
+                        "{key}: a step row must cite a reset and every invariant base"
                     ));
                 }
             }
@@ -943,7 +1183,9 @@ fn derive_brick_claims(file: &str, r: &Receipt) -> Result<Vec<Derived>, HwError>
                 "{key}: the required obligation {missing} is not listed"
             ));
         }
-        let mut text = String::new();
+        // The preimage names the claim's kind first, so a pin of the digest also pins the
+        // completeness rule the claim was derived under (see `hw-proof`'s `claim_sha`).
+        let mut text = format!("brick-claim-sha 1\nkind {}\n", c.kind);
         for id in &c.requires {
             match mine.iter().find(|row| &row.id == id) {
                 Some(row) => {
@@ -1056,6 +1298,12 @@ pub fn cross_check(manifest: &str, pinned: &[(String, String)]) -> Result<(), Hw
         if r.chip == "brick" {
             claims.extend(derive_brick_claims(file, r)?.into_iter().map(|d| (k, d)));
         }
+    }
+    // One claim per key across the pinned brick receipts: a citation must not be satisfiable by
+    // whichever receipt happens to come first.
+    let mut keys = BTreeSet::new();
+    if !claims.iter().all(|(_, d)| keys.insert(&d.line.key)) {
+        return bad("the same brick key is claimed in two pinned brick receipts".into());
     }
     let mut relied: Vec<BTreeSet<&str>> = vec![BTreeSet::new(); receipts.len()];
     for c in &cites {

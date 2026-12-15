@@ -113,6 +113,29 @@ fn variants(line: &str) -> BTreeSet<String> {
             upper.as_str(),
             grown.as_str(),
             cut,
+            // Probes aimed at the value grammars of the 25 row fields.
+            "0",
+            "1",
+            "01",
+            "4294967296",
+            "restricted:",
+            "restricted:a+",
+            "restricted:a+b",
+            "a:b",
+            "a@b",
+            "a+b",
+            "proved",
+            "K=1",
+            "K=1,x=",
+            "K=01",
+            "no",
+            "unsat",
+            "sat",
+            "full",
+            "1/2",
+            "a,b",
+            "hnlf-sha256:0000000000000000000000000000000000000000000000000000000000000000",
+            "0000000000000000000000000000000000000000000000000000000000000000",
         ] {
             let mut w = words.clone();
             w[k] = g;
@@ -137,6 +160,23 @@ fn variants(line: &str) -> BTreeSet<String> {
     out
 }
 
+/// The rows damaged word by word: one of each shape the three receipts hold.
+fn whole_rows(counter: &str, chip: &str, adder: &str) -> Vec<String> {
+    let pick = |text: &str, needle: &str| -> String {
+        text.lines()
+            .find(|l| l.starts_with("claim ") && l.contains(needle))
+            .unwrap()
+            .to_string()
+    };
+    vec![
+        pick(adder, "/miter "),
+        pick(counter, "kind reset "),
+        pick(counter, "kind invariant-step "),
+        pick(counter, "kind step-equiv "),
+        pick(chip, "gate/demo/"),
+    ]
+}
+
 /// What the corpus damages: (kind tag, the line, how to ask this crate's parser).
 fn corpus(counter: &str, chip: &str, adder: &str) -> Vec<(&'static str, String)> {
     let claim = counter
@@ -157,6 +197,13 @@ fn corpus(counter: &str, chip: &str, adder: &str) -> Vec<(&'static str, String)>
     }
     for v in variants(&row[at + 1..]) {
         out.push(("tail", format!("{} {v}", &row[..at])));
+    }
+    // Every word of whole rows: a brick block row, and the reset, invariant and step rows of
+    // the sequential brick (with its cites), and a plain row of the chip receipt.
+    for whole in whole_rows(counter, chip, adder) {
+        for v in variants(&whole) {
+            out.push(("row", v));
+        }
     }
     out
 }

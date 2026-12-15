@@ -104,7 +104,7 @@ pub mod refine;
 pub(crate) mod refine_prove;
 pub mod solve;
 
-pub use brick::{BrickError, BrickKind, BrickTag, CiteLine, ClaimLine};
+pub use brick::{BrickError, BrickKind, BrickSpec, BrickTag, CiteLine, ClaimLine};
 pub use capabilities::PureCapabilities;
 pub use claim::{Claim, Kind, NativeIo, NativeOut, Pred, PredicateClaim, Spec, SpecIo, SpecOut};
 pub use domain::{BvDomain, Concrete, DomainFault, Lanes, Symbolic, MAX_WIDTH};

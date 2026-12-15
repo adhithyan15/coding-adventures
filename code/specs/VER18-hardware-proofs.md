@@ -1315,15 +1315,24 @@ or CNF**:
 ```
 
 Order in a receipt: `claim` rows, then `brick-claim` lines (ascending by key), then `brick-cite`
-lines, then `end`. `claim-sha` is the SHA-256 of the receipt text lines of exactly the listed rows,
-in ascending byte order of the row id, each followed by `\n`. The reader refuses: a listed id that is
+lines, then `end`; each of the two line sections is strictly ascending by key, with no key twice.
+`claim-sha` is the SHA-256 of the preimage `brick-claim-sha 1\n`, `kind <comb|seq>\n`, then the
+receipt text lines of exactly the listed rows, in ascending byte order of the row id, each followed by
+`\n`. The kind is in the preimage so that a pinned `claim-sha` also commits to the completeness rule
+the claim was derived under. The reader refuses: a listed id that is
 not a row of the key; a claim that does not list what its kind requires (`comb`: `<P>/miter`, and
 `<P>/exhaustive` when the receipt has it; `seq`: a `reset` row, a functional step row, every
 `invariant-base` with its `invariant-step`, every `step-equiv` row citing a reset row and, with
-invariants, a base); a `claim-sha` that differs from the listed rows; a row of the key whose module
+invariants, **every** base; a `comb` claim with any row that is not a block row); a `claim-sha` that differs from the listed rows; a row of the key whose module
 digest differs from the claim's; and a `brick-cite` whose key has no claim, whose `claim-sha` or
 `module-sha` differs from the claim's, or that relies on an id the claim does not list. (`P` is
-`gate/brick/<name>/<slug>`.)
+`gate/brick/<name>/<slug>`.) Every head field of a `claim` row has one value grammar that both
+readers apply (ids, digests, `k` up to `u32` and at least 1 on an induction row, a case count of at
+least 1 on an enumerated row, `domain`, `iface` shape, `collapsed`, `control`, the exact labels), and
+the `budget` and `enum-bits` lines have theirs. Completeness is derived from the receipt's own rows:
+the kit's lock reader (K1a) must take a brick's kind and declared invariants from its registration
+and compare them with what the claim lists, because a generator that dropped a reset or an invariant
+row would otherwise look complete.
 
 **The manifest-chip rule.** `ca-assurance-report` still requires the manifest's `chip` to equal the
 chip of every pinned receipt, with one exception: a pinned receipt of chip token `brick` is admitted

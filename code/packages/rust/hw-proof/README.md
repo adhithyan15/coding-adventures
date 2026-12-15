@@ -343,6 +343,11 @@ let receipt = brick::with_lines(&text, &[line.render()?])?;
 brick::verify_claims(&brick::parse_receipt(&receipt)?)?;       // what `check` recomputes
 ```
 
+`claim-sha` is over `brick-claim-sha 1`, the kind and the listed rows. `gen_brick` / `check_brick`
+generate and check a brick receipt with its claim lines in one call, and `CiteLine::parse_with_verb`
+reads the citation shape under another verb (the K1a lock line). Completeness comes from the receipt's
+own rows: K1a takes the kind and the invariants from the registration.
+
 `check` refuses, as `BrickError`, a claim that lacks a required obligation, a `claim-sha` mismatch and
 any malformed line. `ca-assurance-report` reads the same lines with its own parser and labels each
 citation **pinned** or **re-run** (VER18 8.8.1).

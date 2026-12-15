@@ -30,6 +30,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Tests `tests/brick.rs` (round trips, refusals, damage at every word and byte) and
   `tests/brick_fixture.rs` (regenerates the committed fixture read by `ca-assurance-report`).
 
+### Review round (ING05 K1b)
+- **The row reader takes the committed Ingot-4 receipts again (H1).** `brick::parse_row_line` had
+  refused the refine rows of `cpu.txt` (`method sat-drat k 2`). `k` is now checked after the method:
+  an induction row needs `k >= 1`, other rows may carry a `k` up to `u32`. A test reads both committed
+  receipts (36 and 12 rows) through this reader and the report's.
+- A `comb` claim now requires every row of its key to be a block row (M1), and a `seq` step row must
+  cite **every** invariant base (M4). `claim-sha` is now over `brick-claim-sha 1`, the kind, and the
+  listed rows (M4), so a pinned digest commits to the kind. The doc of `required_ids` (now public)
+  states that completeness comes from the receipt's own rows and that K1a must take the kind and the
+  invariants from the registration.
+- **One value grammar per head field (M3)**, applied by this reader and by the report's: ids, digests,
+  numbers, `domain`, the `iface` shape (up to 4096 bytes), `collapsed`, `control`, `label`, the cites
+  list (at most 256 ids), and the `budget`/`enum-bits`/`chip` lines. The 25-field list is now the
+  writer's own table (`receipt::ROW_FIELDS`, used by `Row::render`), not a third copy.
+- Refused on read as well as at generation (L4): brick ids with empty segments or more than 16
+  segments, and a `gate/brick/` row without the brick trailer. `brick-cite` lines are strictly
+  ascending, no key twice (L6); one key may not be claimed in two pinned brick receipts (L3).
+- `spec_source_of_files` is domain-separated from the string API (it starts with the byte `0xFF`) and
+  takes canonical relative names (L5).
+- New: `gen_brick`, `check_brick`, `BrickSpec`; `with_lines` validates what it inserts;
+  `CiteLine::{render_with_verb, parse_with_verb}` for the lock line of K1a; `required_ids`,
+  `brick_id_grammar`.
+
 ### Changed
 - `Row` gains the public field `brick` (`None` for every existing producer).
 - `receipt::{hex64, sha_id, known_label}` are `pub(crate)`; a new `plain_u64`.

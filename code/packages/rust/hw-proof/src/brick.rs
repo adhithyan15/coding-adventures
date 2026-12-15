@@ -45,8 +45,8 @@
 //!   `brick ... contract ...` words, all or none. A slice-1 block row has no `kind`; a brick
 //!   row always has the whole trailer (a trailer without a kind is not parseable), so such a
 //!   row prints the kind `block`. Rows outside a brick never print `block`.
-//! * `claim-sha` is the SHA-256 of the **receipt text lines of exactly the required rows**, in
-//!   byte order of the row id, each followed by `\n` ([`claim_sha`]). Those lines carry the
+//! * `claim-sha` is the SHA-256 of the claim's kind and the **receipt text lines of exactly
+//!   the required rows**, in byte order of the row id, each followed by `\n` ([`claim_sha`]). Those lines carry the
 //!   `spec` digest, the `iface` digests and the brick trailer, so the digest covers what was
 //!   checked and under which assumptions.
 //! * `brick-cite` has **no method, verdict or CNF**. It is not a row: it is a citation.
@@ -69,9 +69,11 @@
 //! `spec`: files sorted by name, each framed with its name and length. The single caller-given
 //! string of `Claim::comb(id, source, ..)` is unchanged, so receipts that exist stay identical.
 
-use crate::error::echo;
+use crate::error::{echo, Failure};
+use crate::limits::Limits;
+use crate::receipt::Job;
 use crate::receipt::{
-    domain_grammar, hex64, id_token, known_label, plain_u64, sha_id, token, RowKind, MAX_CITES,
+    domain_grammar, hex64, id_token, known_label, plain_u64, sha_id, RowKind, MAX_CITES,
 };
 use coding_adventures_sha256::sha256_hex;
 use std::collections::BTreeSet;
@@ -83,6 +85,9 @@ pub const BRICK_CHIP: &str = "brick";
 pub const ID_FAMILY: &str = "gate/brick/";
 /// The longest receipt line read (the same bound as the report's independent reader).
 pub const MAX_LINE: usize = 8192;
+
+/// The most `/`-separated segments an id of the brick family has (ING00 6.1).
+pub const MAX_SEGMENTS: usize = 16;
 /// The most rows a receipt holds (the same bound as the report's reader).
 pub const MAX_ROWS: usize = 4096;
 /// The most ids a `requires` or `relies` list holds (keeps a line under [`MAX_LINE`]).
@@ -387,6 +392,21 @@ fn version_word(w: &str) -> Result<u32, BrickError> {
     }
 }
 
+/// The id grammar of a row or listed id **inside the brick family** (ING00 6.1), checked on
+/// read as well as at generation: at most [`MAX_SEGMENTS`] `/`-separated segments, none empty
+/// (no `//`, no leading or trailing `/`), none of them `.` or `..`.
+pub fn brick_id_grammar(id: &str) -> Result<(), BrickError> {
+    let segments: Vec<&str> = id.split('/').collect();
+    if segments.len() > MAX_SEGMENTS
+        || segments
+            .iter()
+            .any(|s| s.is_empty() || *s == "." || *s == "..")
+    {
+        return Err(BrickError::IdFamily(echo(id)));
+    }
+    Ok(())
+}
+
 /// Read the seven brick words of a trailer (`brick`, name, `vN`, `params`, p, `contract`, c).
 fn tag_from_words(w: &[&str]) -> Result<BrickTag, BrickError> {
     let bad = |m| Err(BrickError::Trailer(m));
@@ -415,35 +435,8 @@ fn tag_from_words(w: &[&str]) -> Result<BrickTag, BrickError> {
 
 // ------------------------------------------------------------------------- row lines --
 
-/// The fixed fields of a claim row, in file order (VER18 8.2): the same list the report's reader
-/// keeps, written again.
-const FIELDS: [&str; 25] = [
-    "netlist",
-    "module",
-    "module-sha",
-    "method",
-    "k",
-    "domain",
-    "cases",
-    "and",
-    "vars",
-    "clauses",
-    "cnf",
-    "spec",
-    "abs",
-    "iface",
-    "inv",
-    "reset",
-    "env",
-    "verdict",
-    "collapsed",
-    "control",
-    "control-index",
-    "conj-controls",
-    "witness",
-    "diff-start",
-    "label",
-];
+/// The fixed fields of a claim row, in file order (VER18 8.2): the writer's own table.
+const FIELDS: [&str; 25] = crate::receipt::ROW_FIELDS;
 
 /// One parsed `claim` row: what the brick checks need, plus the exact text (for `claim-sha`).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -481,19 +474,60 @@ fn kind_of(word: &str) -> Option<RowKind> {
     .find(|k| k.as_str() == word)
 }
 
+/// The value of a field of a parsed row (`-` for a name the row does not have).
+fn field<'a>(
+    value: &std::collections::BTreeMap<&'static str, &'a str>,
+    k: &'static str,
+) -> &'a str {
+    value.get(k).copied().unwrap_or("-")
+}
+
 /// A number or `-`.
 fn num_or_dash(w: &str) -> bool {
     w == "-" || plain_u64(w).is_some()
 }
 
-/// The `iface` field: `-` or 1 to 512 characters of `[A-Za-z0-9_=,./:+-]` (`K=1,inv=<hex>,...`).
+/// `-` or a plain number that fits `u32` (`k` and `bounded`); `None` if it is neither.
+fn num32_or_dash(w: &str) -> Option<Option<u32>> {
+    if w == "-" {
+        return Some(None);
+    }
+    plain_u64(w).and_then(|n| u32::try_from(n).ok()).map(Some)
+}
+
+/// The `iface` field as a **reader** takes it: `-`, or comma-separated `key=value` parts, the
+/// first `K=<1 to 3 digits, no leading zero>`, each key lowercase letters, each value 0 to 256
+/// characters of `[A-Za-z0-9_./:+-]` (a value may be empty: `bonly=`), 1 to 4096 bytes in all.
+/// The writer's full grammar (`iface_grammar`: which parts, in which order, with which digests)
+/// is stricter and is enforced when a row is written; a reader checks the shape only, and the
+/// report's reader checks exactly the same shape.
 fn iface_ok(w: &str) -> bool {
-    !w.is_empty()
-        && w.len() <= 512
-        && w.bytes().all(|b| {
-            b.is_ascii_alphanumeric()
-                || matches!(b, b'_' | b'=' | b',' | b'.' | b'/' | b':' | b'+' | b'-')
+    if w == "-" {
+        return true;
+    }
+    if w.is_empty() || w.len() > 4096 {
+        return false;
+    }
+    let mut parts = w.split(',');
+    let k_ok = parts
+        .next()
+        .and_then(|k| k.strip_prefix("K="))
+        .is_some_and(|n| {
+            (1..=3).contains(&n.len())
+                && n.bytes().all(|b| b.is_ascii_digit())
+                && !n.starts_with('0')
+        });
+    k_ok && parts.all(|p| {
+        p.split_once('=').is_some_and(|(key, value)| {
+            !key.is_empty()
+                && key.bytes().all(|b| b.is_ascii_lowercase())
+                && value.len() <= 256
+                && value.bytes().all(|b| {
+                    b.is_ascii_alphanumeric()
+                        || matches!(b, b'_' | b'.' | b'/' | b':' | b'+' | b'-')
+                })
         })
+    })
 }
 
 /// A digest or `-`.
@@ -504,6 +538,99 @@ fn hex_or_dash(w: &str) -> bool {
 /// An id or `-`.
 fn id_or_dash(w: &str) -> bool {
     w == "-" || id_token("an id", w).is_ok()
+}
+
+/// **The reading grammar of the 25 head fields**: one value grammar per field, the same one the
+/// report's reader applies (`hardware_receipts::check_head`, written separately). `f` gives the
+/// value of a field by name. The first failure is returned as the reason.
+///
+/// ```text
+///   netlist, module-sha      hnlf-sha256:<64 hex>
+///   module, inv, reset, env  an id (inv/reset/env: or -)
+///   method / verdict / cnf   enumerated + enumerated-equal + cnf -
+///                            sat-drat or induction + unsat + cnf <64 hex>
+///   k                        - or a number <= u32::MAX; an induction row needs k >= 1
+///   cases                    - or a number; an enumerated row needs cases >= 1
+///   and vars clauses
+///   control-index            - or a number
+///   domain                   - | full | restricted:<id>[+<id>...]
+///   spec                     <64 hex>;  abs: - or <64 hex>
+///   iface                    see iface_ok
+///   collapsed                no | constant-fold | propagation-only | -
+///   control                  sat | sat-reset-network | killed
+///   conj-controls            - or <number>/<number>
+///   witness                  witnessed | none
+///   diff-start               - | loaded | reachable-only
+///   label                    one of the exact labels of VER18 8.6, spaces written as `_`
+/// ```
+fn check_head(value: &std::collections::BTreeMap<&'static str, &str>) -> Result<(), &'static str> {
+    let f = |k: &'static str| field(value, k);
+    if sha_id("a netlist digest", f("netlist")).is_err()
+        || sha_id("a module digest", f("module-sha")).is_err()
+    {
+        return Err("netlist or module-sha is not hnlf-sha256:<64 hex>");
+    }
+    if id_token("a module name", f("module")).is_err() {
+        return Err("the module is not an identifier");
+    }
+    let (method, verdict) = (f("method"), f("verdict"));
+    let fits = matches!(
+        (method, verdict),
+        ("enumerated", "enumerated-equal") | ("sat-drat" | "induction", "unsat")
+    );
+    if !fits {
+        return Err("the method and the verdict do not fit");
+    }
+    let cnf = f("cnf");
+    if !hex_or_dash(cnf) || (method == "enumerated") != (cnf == "-") {
+        return Err("the cnf digest does not fit the method");
+    }
+    let Some(k) = num32_or_dash(f("k")) else {
+        return Err("k is a number up to u32 or -");
+    };
+    if (method == "induction") && k.is_none_or(|n| n == 0) {
+        return Err("an induction row needs k >= 1");
+    }
+    if !["cases", "and", "vars", "clauses", "control-index"]
+        .iter()
+        .all(|n| num_or_dash(f(n)))
+    {
+        return Err("a count field is not a plain number or -");
+    }
+    if method == "enumerated" && plain_u64(f("cases")).is_none_or(|n| n == 0) {
+        return Err("an enumerated row needs a positive case count");
+    }
+    if domain_grammar(f("domain")).is_err() {
+        return Err("the domain is malformed");
+    }
+    if hex64("a spec digest", f("spec")).is_err() || !hex_or_dash(f("abs")) {
+        return Err("spec or abs is not 64 hex digits");
+    }
+    if !iface_ok(f("iface")) {
+        return Err("the iface field is malformed");
+    }
+    if !id_or_dash(f("inv")) || !id_or_dash(f("reset")) || !id_or_dash(f("env")) {
+        return Err("inv, reset or env is not an identifier or -");
+    }
+    if !matches!(
+        f("collapsed"),
+        "no" | "constant-fold" | "propagation-only" | "-"
+    ) {
+        return Err("collapsed is no, constant-fold, propagation-only or -");
+    }
+    let conj_ok = f("conj-controls") == "-"
+        || f("conj-controls")
+            .split_once('/')
+            .is_some_and(|(a, b)| plain_u64(a).is_some() && plain_u64(b).is_some());
+    if !matches!(f("control"), "sat" | "sat-reset-network" | "killed")
+        || !conj_ok
+        || !matches!(f("witness"), "witnessed" | "none")
+        || !matches!(f("diff-start"), "-" | "loaded" | "reachable-only")
+        || !known_label(&f("label").replace('_', " "))
+    {
+        return Err("the control, witness, diff-start or label is malformed");
+    }
+    Ok(())
 }
 
 /// Read one `claim` row, strictly: every field in order, every value in its grammar, the
@@ -545,54 +672,11 @@ pub fn parse_row_line(line: &str) -> Result<RowLine, BrickError> {
         }
         value.insert(*name, pair[1]);
     }
-    let f = |k: &str| value.get(k).copied().unwrap_or("-");
-    if sha_id("a netlist digest", f("netlist")).is_err()
-        || sha_id("a module digest", f("module-sha")).is_err()
-        || id_token("a module name", f("module")).is_err()
-    {
-        return bad("netlist, module or module-sha is malformed");
+    if let Err(why) = check_head(&value) {
+        return bad(why);
     }
-    let (method, verdict) = (f("method"), f("verdict"));
-    let fits = matches!(
-        (method, verdict),
-        ("enumerated", "enumerated-equal") | ("sat-drat" | "induction", "unsat")
-    );
-    if !fits {
-        return bad("the method and the verdict do not fit");
-    }
-    let cnf = f("cnf");
-    if !hex_or_dash(cnf) || (method == "enumerated") != (cnf == "-") {
-        return bad("the cnf digest does not fit the method");
-    }
-    let numbers_ok = ["k", "cases", "and", "vars", "clauses", "control-index"]
-        .iter()
-        .all(|n| num_or_dash(f(n)));
-    if !numbers_ok || (method == "induction") == (f("k") == "-") {
-        return bad("a count field is not a plain number or -");
-    }
-    if domain_grammar(f("domain")).is_err()
-        || hex64("a spec digest", f("spec")).is_err()
-        || !hex_or_dash(f("abs"))
-        || !iface_ok(f("iface"))
-        || !id_or_dash(f("inv"))
-        || !id_or_dash(f("reset"))
-        || !id_or_dash(f("env"))
-        || token("a collapse", f("collapsed")).is_err()
-    {
-        return bad("a digest, domain or id field is malformed");
-    }
-    let conj_ok = f("conj-controls") == "-"
-        || f("conj-controls")
-            .split_once('/')
-            .is_some_and(|(a, b)| plain_u64(a).is_some() && plain_u64(b).is_some());
-    if !matches!(f("control"), "sat" | "sat-reset-network" | "killed")
-        || !conj_ok
-        || !matches!(f("witness"), "witnessed" | "none")
-        || !matches!(f("diff-start"), "-" | "loaded" | "reachable-only")
-        || !known_label(&f("label").replace('_', " "))
-    {
-        return bad("the control, witness, diff-start or label is malformed");
-    }
+    let f = |k: &'static str| field(&value, k);
+    let method = f("method");
     let (kind, cites, brick) = if rest.len() == head {
         (None, Vec::new(), None)
     } else {
@@ -601,8 +685,8 @@ pub fn parse_row_line(line: &str) -> Result<RowLine, BrickError> {
             "block" if has_brick => None,
             w => Some(kind_of(w).ok_or(BrickError::Trailer("an unknown kind"))?),
         };
-        if !num_or_dash(f("bounded")) || f("bounded").len() > 10 {
-            return Err(BrickError::Trailer("bounded is a number or -"));
+        if num32_or_dash(f("bounded")).is_none() {
+            return Err(BrickError::Trailer("bounded is a number up to u32, or -"));
         }
         let cites: Vec<String> = if f("cites") == "-" {
             Vec::new()
@@ -627,6 +711,10 @@ pub fn parse_row_line(line: &str) -> Result<RowLine, BrickError> {
         if !words[1].starts_with(&prefix) || words[1].len() == prefix.len() {
             return Err(BrickError::IdFamily(echo(words[1])));
         }
+        brick_id_grammar(words[1])?;
+    } else if words[1].starts_with("gate/brick/") {
+        // The brick id family belongs to the brick receipt and its trailer.
+        return Err(BrickError::IdFamily(echo(words[1])));
     }
     Ok(RowLine {
         id: words[1].to_string(),
@@ -712,7 +800,7 @@ fn id_list(
         if id_token("a listed id", id).is_err() {
             return Err(err("a listed id is not an identifier"));
         }
-        if !id.starts_with(prefix) || id.len() == prefix.len() {
+        if !id.starts_with(prefix) || id.len() == prefix.len() || brick_id_grammar(id).is_err() {
             return Err(err("a listed id is outside the brick's id family"));
         }
         if k > 0 && ids[k - 1] >= *id {
@@ -762,6 +850,22 @@ fn key_words(
     let v = version_word(w[1])?;
     params_grammar(w[3])?;
     Ok((w[0].to_string(), v, w[3].to_string()))
+}
+
+/// A line verb: 1 to 32 of `[a-z-]`, starting with a letter, not ending in `-`.
+fn verb_grammar(verb: &str) -> Result<(), BrickError> {
+    let b = verb.as_bytes();
+    if b.is_empty()
+        || b.len() > 32
+        || !b[0].is_ascii_lowercase()
+        || verb.ends_with('-')
+        || !b.iter().all(|c| c.is_ascii_lowercase() || *c == b'-')
+    {
+        return Err(BrickError::CiteLine(
+            "a line verb is lowercase words joined by -",
+        ));
+    }
+    Ok(())
 }
 
 impl ClaimLine {
@@ -835,8 +939,17 @@ impl ClaimLine {
 }
 
 impl CiteLine {
-    /// The line, after validating every part.
+    /// The line, after validating every part, as a `brick-cite` line.
     pub fn render(&self) -> Result<String, BrickError> {
+        self.render_with_verb("brick-cite")
+    }
+
+    /// The same line under another verb. The lock line of the kit's `brick-versions.lock`
+    /// (K1a) has the shape of a citation (a key, a module, its digest, the claim digest, what is
+    /// relied on) and is read and written by this one grammar, so the two cannot drift. The
+    /// verb is one lowercase word, with `-` allowed inside.
+    pub fn render_with_verb(&self, verb: &str) -> Result<String, BrickError> {
+        verb_grammar(verb)?;
         let prefix = format!(
             "{}/",
             BrickTag::new(&self.name, self.version, &self.params, None)?.claim_prefix()?
@@ -853,16 +966,22 @@ impl CiteLine {
         let list = self.relies.join(",");
         id_list(&list, &prefix, BrickError::CiteLine)?;
         Ok(format!(
-            "brick-cite {} v{} params {} module {} module-sha {} claim-sha sha256:{} relies {list}",
+            "{verb} {} v{} params {} module {} module-sha {} claim-sha sha256:{} relies {list}",
             self.name, self.version, self.params, self.module, self.module_sha, self.claim_sha
         ))
     }
 
     /// Read a `brick-cite` line.
     pub fn parse(line: &str) -> Result<CiteLine, BrickError> {
+        Self::parse_with_verb(line, "brick-cite")
+    }
+
+    /// Read a line of the citation shape under `verb` (see [`CiteLine::render_with_verb`]).
+    pub fn parse_with_verb(line: &str, verb: &str) -> Result<CiteLine, BrickError> {
+        verb_grammar(verb)?;
         let w = words_of(line, BrickError::CiteLine)?;
-        if w.len() != 13 || w[0] != "brick-cite" {
-            return Err(BrickError::CiteLine("thirteen words from `brick-cite`"));
+        if w.len() != 13 || w[0] != verb {
+            return Err(BrickError::CiteLine("thirteen words from the verb"));
         }
         let (name, version, params) = key_words(&w[1..5], BrickError::CiteLine)?;
         if w[5] != "module" || w[7] != "module-sha" || w[9] != "claim-sha" || w[11] != "relies" {
@@ -904,6 +1023,40 @@ pub struct BrickReceipt {
     pub cites: Vec<CiteLine>,
 }
 
+/// The chip token of a receipt: 1 to 64 of `[a-z0-9_-]`, starting with a letter or digit, and no
+/// word a receipt never contains (the writer's own rule, `receipt::chip_name`).
+fn chip_name(chip: &str) -> Result<(), BrickError> {
+    let b = chip.as_bytes();
+    let ok = !b.is_empty()
+        && b.len() <= 64
+        && (b[0].is_ascii_lowercase() || b[0].is_ascii_digit())
+        && b.iter()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, b'_' | b'-'));
+    if ok && crate::labels::forbidden_word_in_id(chip).is_none() {
+        Ok(())
+    } else {
+        Err(BrickError::Receipt("a chip name"))
+    }
+}
+
+/// `budget <route|reduced> conflicts <n> check-work <n>`: exactly the writer's header line.
+fn budget_line_ok(line: &str) -> bool {
+    let w: Vec<&str> = line.split(' ').collect();
+    w.len() == 6
+        && w[0] == "budget"
+        && matches!(w[1], "route" | "reduced")
+        && w[2] == "conflicts"
+        && plain_u64(w[3]).is_some()
+        && w[4] == "check-work"
+        && plain_u64(w[5]).is_some()
+}
+
+/// `enum-bits <n>`.
+fn enum_bits_line_ok(line: &str) -> bool {
+    line.strip_prefix("enum-bits ")
+        .is_some_and(|n| plain_u64(n).is_some())
+}
+
 /// Read a receipt, strictly. Refuses: a missing header or `end`, a section out of order, an
 /// unparseable line, more rows than [`MAX_ROWS`], brick tags outside a `brick` receipt, a row
 /// without a tag inside one, a `brick-claim` in a chip receipt, a `brick-cite` in a brick
@@ -920,11 +1073,11 @@ pub fn parse_receipt(text: &str) -> Result<BrickReceipt, BrickError> {
     let Some(chip) = lines[1].strip_prefix("chip ") else {
         return bad("the second line is `chip <name>`");
     };
-    if chip.is_empty() || chip.len() > 64 || !chip.bytes().all(|b| b.is_ascii_graphic()) {
-        return bad("the chip name is not a plain token");
+    if chip_name(chip).is_err() {
+        return bad("the chip name is 1 to 64 of [a-z0-9_-], starting with a letter or digit");
     }
-    if !lines[2].starts_with("budget ") || !lines[3].starts_with("enum-bits ") {
-        return bad("the budget and enum-bits lines are missing");
+    if !budget_line_ok(lines[2]) || !enum_bits_line_ok(lines[3]) {
+        return bad("the budget and enum-bits lines are malformed");
     }
     let mut out = BrickReceipt {
         chip: chip.to_string(),
@@ -962,7 +1115,18 @@ pub fn parse_receipt(text: &str) -> Result<BrickReceipt, BrickError> {
                 }
                 out.claims.push(c);
             }
-            _ => out.cites.push(CiteLine::parse(line)?),
+            _ => {
+                let c = CiteLine::parse(line)?;
+                // Ascending by key and no key twice, like `brick-claim`: one citation per
+                // brick claim, in one order, so a manifest list can be compared by position.
+                if let Some(last) = out.cites.last() {
+                    let a = (&last.name, last.version, &last.params);
+                    if a >= (&c.name, c.version, &c.params) {
+                        return bad("brick-cite lines are strictly ascending by key");
+                    }
+                }
+                out.cites.push(c);
+            }
         }
     }
     let ids: BTreeSet<&str> = out.rows.iter().map(|r| r.id.as_str()).collect();
@@ -985,16 +1149,30 @@ pub fn parse_receipt(text: &str) -> Result<BrickReceipt, BrickError> {
 
 // ----------------------------------------------------------------------------- claim-sha --
 
-/// The digest of a set of rows: `sha256` over each row's text followed by `\n`, rows in
-/// ascending byte order of their ids. `rows` need not be sorted. A row id given twice is an
-/// error: a digest must not depend on how many times a row is listed.
-pub fn claim_sha(rows: &[&RowLine]) -> Result<String, BrickError> {
+/// The digest of a claim: `sha256` over the preimage
+///
+/// ```text
+///   brick-claim-sha 1\n
+///   kind <comb|seq>\n
+///   <row text>\n          (each listed row's receipt line, in ascending byte order of its id)
+/// ```
+///
+/// `rows` need not be sorted. A row id given twice is an error: a digest must not depend on how
+/// many times a row is listed.
+///
+/// **Why the kind is in the preimage** (and not only on the claim line): the kind decides what a
+/// claim must list, so a `seq` claim that is re-labelled `comb` would pass a checker that only
+/// recomputes the row digest. With the kind inside the digest, the `claim-sha` a chip's
+/// `brick-cite` pins commits to the completeness rule the claim was derived under, and the cite
+/// line keeps its thirteen words. The two readers (this one and the report's) hash the same
+/// preimage.
+pub fn claim_sha(kind: BrickKind, rows: &[&RowLine]) -> Result<String, BrickError> {
     let mut sorted: Vec<&&RowLine> = rows.iter().collect();
     sorted.sort_by(|a, b| a.id.cmp(&b.id));
     if sorted.windows(2).any(|w| w[0].id == w[1].id) {
         return Err(BrickError::Receipt("a row is listed twice"));
     }
-    let mut bytes = Vec::new();
+    let mut bytes = format!("brick-claim-sha 1\nkind {}\n", kind.word()).into_bytes();
     for r in sorted {
         bytes.extend_from_slice(r.text.as_bytes());
         bytes.push(b'\n');
@@ -1013,30 +1191,36 @@ pub struct VerifiedClaim {
 
 /// The minimum a claim of `kind` must list, derived from the rows of its own key (ING05 2.2).
 ///
-/// * `Comb`: the functional row `<P>/miter` (a `sat-drat` block row) must exist; `<P>/exhaustive`
-///   is required exactly when the receipt has it ("when the enumerable domain fits"). No row of
-///   the key may be a reset, invariant or step row.
+/// * `Comb`: every row of the key is a block row (no kind word: no reset, invariant, step, bmc
+///   or refine row); the functional row `<P>/miter` (a `sat-drat` block row) must exist;
+///   `<P>/exhaustive` is required exactly when the receipt has it ("when the enumerable domain
+///   fits").
 /// * `Seq`: at least one `reset` row and one functional step row (a `step-equiv` row, or a block
 ///   `.../miter` row); every `reset`, `step-equiv`, `invariant-base`, `invariant-step` row and
 ///   every block `miter`/`exhaustive` row; each invariant base has its step and the other way
-///   round; every `step-equiv` row cites a reset row and, if the key has invariants, a base and
-///   its step. `P` is [`BrickTag::claim_prefix`].
-fn required_ids(
+///   round; every `step-equiv` row cites a reset row and **every** invariant base of the key.
+///   `P` is [`BrickTag::claim_prefix`].
+///
+/// **What this does not know.** Completeness is derived from the receipt's own rows and from
+/// the `kind` its claim line states, so a brick whose generator *dropped* a reset or an invariant
+/// row (and so never listed it) looks complete. Nothing in the receipt can say which invariants
+/// the brick was registered with. The kit's lock reader (K1a) must therefore take the brick's
+/// `kind` and its declared invariant set from the **registration**, not from the receipt, and
+/// compare them with what the claim lists. The `kind` is part of the `claim-sha` preimage
+/// ([`claim_sha`]), so a pinned citation also commits to the kind its claim was derived under.
+pub fn required_ids(
     kind: BrickKind,
     prefix: &str,
     rows: &[&RowLine],
 ) -> Result<BTreeSet<String>, BrickError> {
-    let stateful = |r: &&RowLine| {
-        r.kind.is_some_and(|k| {
-            !matches!(k, RowKind::Bmc | RowKind::Refine | RowKind::ResetSecondForm)
-        })
-    };
     let mut need = BTreeSet::new();
     match kind {
         BrickKind::Comb => {
-            if rows.iter().any(stateful) {
+            // Every row of a comb brick is a block row: a `/miter` that is a bmc, refine or
+            // second-form reset row says something else than "the circuit equals its model".
+            if rows.iter().any(|r| r.kind.is_some()) {
                 return Err(BrickError::KindMismatch(
-                    "a comb brick has a reset, invariant or step row",
+                    "a comb brick has only block rows: no reset, invariant, step, bmc or refine row",
                 ));
             }
             let miter = format!("{prefix}/miter");
@@ -1094,16 +1278,19 @@ fn required_ids(
                     "an invariant base has no step, or a step no base",
                 ));
             }
+            // Every step row cites a reset row and **every** invariant base of the key: a step
+            // that rests on only some of the brick's invariants is not the step the claim means.
+            let base_ids: Vec<&str> = rows
+                .iter()
+                .filter(|x| x.kind == Some(RowKind::InvariantBase))
+                .map(|x| x.id.as_str())
+                .collect();
             for r in rows.iter().filter(|r| r.kind == Some(RowKind::StepEquiv)) {
                 let cites_reset = r.cites.iter().any(|c| resets.contains(&c.as_str()));
-                let cites_inv = bases.is_empty()
-                    || r.cites.iter().any(|c| {
-                        rows.iter()
-                            .any(|x| &x.id == c && x.kind == Some(RowKind::InvariantBase))
-                    });
-                if !cites_reset || !cites_inv {
+                let cites_bases = base_ids.iter().all(|b| r.cites.iter().any(|c| c == b));
+                if !cites_reset || !cites_bases {
                     return Err(BrickError::KindMismatch(
-                        "a step row must cite a reset row and, when the brick has invariants, an invariant base",
+                        "a step row must cite a reset row and every invariant base of the brick",
                     ));
                 }
             }
@@ -1151,18 +1338,57 @@ pub fn derive_claim(
         module_sha: first.module_sha.clone(),
         kind,
         requires: need.into_iter().collect(),
-        claim_sha: claim_sha(&chosen)?,
+        claim_sha: claim_sha(kind, &chosen)?,
     })
 }
 
 /// Insert extra lines (`brick-claim` lines, then `brick-cite` lines, already rendered) before
 /// the closing `end` of a generated receipt. The receipt's own rows stay byte for byte.
+///
+/// The lines are **validated** first: each is read back with the reader's own grammar
+/// ([`ClaimLine::parse`], [`CiteLine::parse`]), `brick-claim` lines come before `brick-cite`
+/// lines, each section is strictly ascending by key, and the receipt must not already hold such
+/// a line. So what this returns is always a text [`parse_receipt`] accepts line by line.
 pub fn with_lines(receipt: &str, lines: &[String]) -> Result<String, BrickError> {
     let Some(head) = receipt.strip_suffix("end\n") else {
         return Err(BrickError::Receipt(
             "a receipt ends with `end` and a newline",
         ));
     };
+    if head
+        .lines()
+        .any(|l| l.starts_with("brick-claim ") || l.starts_with("brick-cite "))
+    {
+        return Err(BrickError::Receipt("the receipt already has brick lines"));
+    }
+    let mut section = 1;
+    let mut last: Option<(String, u32, String)> = None;
+    for l in lines {
+        let (at, key) = if l.starts_with("brick-claim ") {
+            let c = ClaimLine::parse(l)?;
+            (1, (c.name, c.version, c.params))
+        } else if l.starts_with("brick-cite ") {
+            let c = CiteLine::parse(l)?;
+            (2, (c.name, c.version, c.params))
+        } else {
+            return Err(BrickError::Receipt("an inserted line is not a brick line"));
+        };
+        if at < section {
+            return Err(BrickError::Receipt(
+                "inserted lines: brick-claim first, then brick-cite",
+            ));
+        }
+        if at != section {
+            section = at;
+            last = None;
+        }
+        if last.as_ref().is_some_and(|k| *k >= key) {
+            return Err(BrickError::Receipt(
+                "inserted lines are strictly ascending by key",
+            ));
+        }
+        last = Some(key);
+    }
     let mut out = head.to_string();
     for l in lines {
         out.push_str(l);
@@ -1170,6 +1396,59 @@ pub fn with_lines(receipt: &str, lines: &[String]) -> Result<String, BrickError>
     }
     out.push_str("end\n");
     Ok(out)
+}
+
+// ------------------------------------------------------------------------- the generator --
+
+/// One brick to claim: its key and whether it is combinational or sequential.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BrickSpec {
+    /// Kebab-case name.
+    pub name: String,
+    /// The version.
+    pub version: u32,
+    /// Canonical params.
+    pub params: String,
+    /// Combinational or sequential.
+    pub kind: BrickKind,
+}
+
+/// Generate a brick receipt **with** its `brick-claim` lines: [`gen`](crate::receipt::gen) for
+/// the chip token `brick`, then [`derive_claim`] for each of `bricks` (the rows of the receipt
+/// are read back by [`parse_row_line`], so the digest is over the very text that is emitted),
+/// then [`with_lines`]. The result passes [`verify_claims`]. Every brick key that appears on a
+/// job must be listed in `bricks`, and the reverse (a row no claim covers is an error).
+pub fn gen_brick(
+    limits: &Limits,
+    jobs: &[Job<'_>],
+    bricks: &[BrickSpec],
+) -> Result<String, Failure> {
+    let generated = crate::receipt::gen(BRICK_CHIP, limits, jobs)?;
+    let parsed = parse_receipt(&generated.text)?;
+    let mut keyed: Vec<&BrickSpec> = bricks.iter().collect();
+    keyed.sort_by(|a, b| (&a.name, a.version, &a.params).cmp(&(&b.name, b.version, &b.params)));
+    let mut lines = Vec::with_capacity(keyed.len());
+    for b in keyed {
+        lines.push(derive_claim(&parsed.rows, &b.name, b.version, &b.params, b.kind)?.render()?);
+    }
+    let text = with_lines(&generated.text, &lines)?;
+    // What was written must be what a checker accepts.
+    verify_claims(&parse_receipt(&text)?)?;
+    Ok(text)
+}
+
+/// Check a committed brick receipt the way `check` does a chip receipt: regenerate it with
+/// [`gen_brick`], require byte equality with `committed` (a difference is the usual stale-receipt
+/// refusal), and return the verified claims.
+pub fn check_brick(
+    limits: &Limits,
+    jobs: &[Job<'_>],
+    bricks: &[BrickSpec],
+    committed: &str,
+) -> Result<Vec<VerifiedClaim>, Failure> {
+    let text = gen_brick(limits, jobs, bricks)?;
+    crate::receipt::compare(committed, &text)?;
+    Ok(verify_claims(&parse_receipt(committed)?)?)
 }
 
 /// Verify every `brick-claim` line of a brick receipt: its rows exist and agree on the module
@@ -1228,7 +1507,7 @@ pub fn verify_claims(receipt: &BrickReceipt) -> Result<Vec<VerifiedClaim>, Brick
                 None => return Err(BrickError::UnknownRow(echo(id))),
             }
         }
-        let computed = claim_sha(&chosen)?;
+        let computed = claim_sha(c.kind, &chosen)?;
         if computed != c.claim_sha {
             return Err(BrickError::ClaimShaMismatch {
                 stated: c.claim_sha.clone(),
@@ -1292,9 +1571,21 @@ pub fn verify_chip_cites(chip: &BrickReceipt, bricks: &[BrickReceipt]) -> Result
             "a brick receipt cites nothing in this version",
         ));
     }
-    let mut all = Vec::new();
+    let mut all: Vec<VerifiedClaim> = Vec::new();
     for b in bricks {
-        all.extend(verify_claims(b)?);
+        for v in verify_claims(b)? {
+            // One claim per key across the pinned brick receipts: a citation must not be
+            // satisfiable by whichever receipt happens to come first.
+            if all.iter().any(|o| {
+                (&o.line.name, o.line.version, &o.line.params)
+                    == (&v.line.name, v.line.version, &v.line.params)
+            }) {
+                return Err(BrickError::Receipt(
+                    "the same brick key is claimed in two pinned brick receipts",
+                ));
+            }
+            all.push(v);
+        }
     }
     for c in &chip.cites {
         verify_cite(c, &all)?;
@@ -1307,7 +1598,7 @@ pub fn verify_chip_cites(chip: &BrickReceipt, bricks: &[BrickReceipt]) -> Result
 /// The bytes that are hashed into a row's `spec` digest for a list of model files.
 ///
 /// ```text
-///   spec-files 1\n
+///   0xFF spec-files 1\n
 ///   file <name> <byte-length>\n<bytes>\n          (files in ascending byte order of name)
 /// ```
 ///
@@ -1315,11 +1606,16 @@ pub fn verify_chip_cites(chip: &BrickReceipt, bricks: &[BrickReceipt]) -> Result
 /// the end of one file to the start of the next without changing the digest, and lets two files
 /// swap names. Naming and measuring each file makes the encoding injective. Why by name: the
 /// brick registration lists its model files by path, and sorting by path is a defined order the
-/// caller does not control. Names are `[A-Za-z0-9_./-]`, 1 to 256 bytes, unique; at most
-/// [`MAX_MODEL_FILES`] files and [`MAX_MODEL_BYTES`] bytes in all.
+/// caller does not control. Names are paths **relative to the brick's source directory** (the
+/// directory its registration lives in): `[A-Za-z0-9_./-]`, 1 to 256 bytes, no leading `/`, no
+/// `//`, no `./` or `..` segment, no trailing `/`, unique; at most [`MAX_MODEL_FILES`] files and
+/// [`MAX_MODEL_BYTES`] bytes in all.
 ///
-/// A one-file list does **not** hash like the single string of `Claim::comb(id, source, ..)`:
-/// that API is unchanged, so an existing receipt keeps its `spec` digest.
+/// **Domain separation from the string API.** The single-string constructors hash the UTF-8
+/// bytes of their `&str`, and a `&str` can never contain the byte `0xFF`. This encoding starts
+/// with it, so no string source can equal the bytes of any file list, and a one-file list does
+/// not hash like the same text passed as a string. The string API is unchanged, so an existing
+/// receipt keeps its `spec` digest.
 pub fn spec_source_of_files(files: &[(&str, &[u8])]) -> Result<Vec<u8>, BrickError> {
     let bad = |m| Err(BrickError::ModelFiles(m));
     if files.is_empty() || files.len() > MAX_MODEL_FILES {
@@ -1333,9 +1629,14 @@ pub fn spec_source_of_files(files: &[(&str, &[u8])]) -> Result<Vec<u8>, BrickErr
             && name.len() <= 256
             && name
                 .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'/' | b'-'));
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'/' | b'-'))
+            && name
+                .split('/')
+                .all(|seg| !seg.is_empty() && seg != "." && seg != "..");
         if !name_ok {
-            return bad("a file name is 1 to 256 bytes of [A-Za-z0-9_./-]");
+            return bad(
+                "a file name is a relative path of 1 to 256 bytes of [A-Za-z0-9_./-], with no empty, `.` or `..` segment",
+            );
         }
         if k > 0 && sorted[k - 1].0 == *name {
             return bad("a file is listed twice");
@@ -1345,7 +1646,7 @@ pub fn spec_source_of_files(files: &[(&str, &[u8])]) -> Result<Vec<u8>, BrickErr
     if total > MAX_MODEL_BYTES {
         return bad("more than 4 MiB of model source");
     }
-    let mut out = b"spec-files 1\n".to_vec();
+    let mut out = b"\xffspec-files 1\n".to_vec();
     for (name, bytes) in sorted {
         out.extend_from_slice(format!("file {name} {}\n", bytes.len()).as_bytes());
         out.extend_from_slice(bytes);

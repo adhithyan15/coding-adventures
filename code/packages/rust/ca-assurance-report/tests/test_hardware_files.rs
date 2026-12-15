@@ -829,7 +829,12 @@ fn a_receipt_needs_its_header_and_its_budget_lines() {
     ] {
         assert!(parse_receipt(text).is_err(), "{what} was accepted");
     }
-    assert!(parse_receipt("hw-proof 1\nchip c\nbudget b\nenum-bits 1\nend\n").is_ok());
+    assert!(parse_receipt(
+        "hw-proof 1\nchip c\nbudget route conflicts 1 check-work 1\nenum-bits 1\nend\n"
+    )
+    .is_ok());
+    // The header lines have a grammar of their own, like the rows.
+    assert!(parse_receipt("hw-proof 1\nchip c\nbudget b\nenum-bits 1\nend\n").is_err());
 }
 
 // ---------------------------------------------------------------------------

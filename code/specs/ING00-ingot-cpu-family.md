@@ -323,7 +323,8 @@ action**.
   brick's lowercase kebab-case name, `<slug>` is the id-safe form of its
   canonical parameter string (ING05 section 2.3), and `<obligation>` is one or
   more segments (`miter`, `exhaustive`, `inv/base`, ...). That is **five or
-  more segments**, so it is *not* a four-segment per-chip id; the two families
+  more segments** (at most 16, none empty, none `.` or `..`; a chip receipt may not hold a
+  `gate/brick/` row), so it is *not* a four-segment per-chip id; the two families
   never overlap because `brick` is reserved as a chip token. These are receipt
   and hardware-manifest row ids, which `ca-assurance-report --check-hw-claims`
   reads as plain tokens: they are not matched against an evidence-kind pattern

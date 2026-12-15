@@ -347,6 +347,37 @@ pub fn rungs(rows: &[Row]) -> Vec<Rung> {
 /// The most rows one row may cite (a bound on the line length).
 pub(crate) const MAX_CITES: usize = 256;
 
+/// The 25 fixed fields of a `claim` row, in file order (VER18 8.2): the single table
+/// [`Row::render`] writes by and `brick::parse_row_line` reads by. (The report's reader keeps its
+/// own copy on purpose: two independent readers are the point.)
+pub(crate) const ROW_FIELDS: [&str; 25] = [
+    "netlist",
+    "module",
+    "module-sha",
+    "method",
+    "k",
+    "domain",
+    "cases",
+    "and",
+    "vars",
+    "clauses",
+    "cnf",
+    "spec",
+    "abs",
+    "iface",
+    "inv",
+    "reset",
+    "env",
+    "verdict",
+    "collapsed",
+    "control",
+    "control-index",
+    "conj-controls",
+    "witness",
+    "diff-start",
+    "label",
+];
+
 /// A domain field: `-`, `full`, or `restricted:<id>[+<id>]`, so 1 to 256 characters of
 /// `[A-Za-z0-9_./:+-]` (no space, no `=` and no `,`, so it can never forge another field).
 pub(crate) fn token(what: &str, s: &str) -> Result<(), Failure> {
@@ -1074,35 +1105,44 @@ impl Row {
             }
             String::new()
         };
-        Ok(format!(
-            "claim {} netlist {} module {} module-sha {} method {} k {} domain {} cases {} and {} vars {} clauses {} cnf {} spec {} abs {} iface {} inv {} reset {} env {} verdict {} collapsed {} control {} control-index {} conj-controls {} witness {} diff-start {} label {}{tail}",
-            self.id,
-            self.netlist,
-            self.module,
-            self.module_sha,
-            self.method.as_str(),
+        // The values in the order of [`ROW_FIELDS`]: the one table the writer and the brick
+        // reader (`brick::parse_row_line`) both go by, so they cannot drift apart.
+        let values: [String; 25] = [
+            self.netlist.clone(),
+            self.module.clone(),
+            self.module_sha.clone(),
+            self.method.as_str().to_string(),
             dash(&self.k),
-            self.domain,
+            self.domain.clone(),
             dash(&self.cases),
             dash(&self.ands),
             dash(&self.vars),
             dash(&self.clauses),
             dash(&self.cnf),
-            self.spec,
+            self.spec.clone(),
             dash(&self.abs),
             dash(&self.iface),
             dash(&self.inv),
             dash(&self.reset),
             dash(&self.env),
-            verdict,
-            collapsed,
-            control,
+            verdict.to_string(),
+            collapsed.to_string(),
+            control.to_string(),
             dash(&self.control_index),
             conj,
-            if self.witness { "witnessed" } else { "none" },
-            self.diff_start.unwrap_or("-"),
+            if self.witness { "witnessed" } else { "none" }.to_string(),
+            self.diff_start.unwrap_or("-").to_string(),
             label_token(&self.label),
-        ))
+        ];
+        let mut line = format!("claim {}", self.id);
+        for (name, value) in ROW_FIELDS.iter().zip(&values) {
+            line.push(' ');
+            line.push_str(name);
+            line.push(' ');
+            line.push_str(value);
+        }
+        line.push_str(&tail);
+        Ok(line)
     }
 }
 
@@ -1368,6 +1408,7 @@ fn check_job_list(chip: &str, limits: &Limits, jobs: &[Job<'_>]) -> Result<(), F
             (Some(tag), true) => {
                 let p = tag.claim_prefix()?;
                 let id = job.claim.id.as_str();
+                crate::brick::brick_id_grammar(id)?;
                 if id != p && !(id.starts_with(&p) && id[p.len()..].starts_with('/')) {
                     return Err(hw10(format!(
                         "claim id {:?} must be {p} or start with {p}/ (the id family of its brick tag)",
@@ -1541,6 +1582,7 @@ fn finish(e: &Entry<'_>, rows: &[Row], cites: &[String]) -> Result<Emitted, Fail
         if let Some(tag) = &r.brick {
             // A brick row lives in `gate/brick/<name>/<slug>/...`, strictly inside its claim.
             let prefix = format!("{}/", tag.claim_prefix()?);
+            crate::brick::brick_id_grammar(&r.id)?;
             if !r.id.starts_with(&prefix) || r.id.len() == prefix.len() {
                 return Err(hw10(format!(
                     "the row {} is outside the id family of its brick claim (gate/brick/<name>/<slug>/<obligation>)",

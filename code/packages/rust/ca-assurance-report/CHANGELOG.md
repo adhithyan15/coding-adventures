@@ -19,6 +19,15 @@
   accept exactly the same lines). `test_hardware.rs` expects 12 proposed ids (three added for ING05).
   `effect_certificate.json` regenerated (only `source_digest`).
 
+- **Brick review round (ING05 K1b).** The row reader applies the same value grammar per head field as
+  `hw-proof`'s (ids, digests, numbers, `domain`, `iface` shape, `collapsed`, `control`, the exact
+  labels, at most 256 cites) and the `chip`, `budget` and `enum-bits` lines; the damage corpus now
+  covers every word of five whole rows. A chip receipt may not hold a `gate/brick/` row; brick ids have
+  at most 16 non-empty segments; `brick-cite` lines are strictly ascending; one brick key may not be
+  claimed in two pinned receipts; `claim-sha` is over `brick-claim-sha 1`, the kind and the rows; a
+  step row must cite every invariant base. One negative test per refusal of `cross_check`, each
+  confirmed to fail when its check is removed. Formatting-only churn in files this slice does not
+  change was reverted.
 - The hardware evidence reader checks input directories below the pinned roots and opens leaf files without following links on Unix and Windows. The gate requires a stable, trusted checkout.
 - On Unix the leaf open uses `std::fs::OpenOptions` with `libc::O_NOFOLLOW | libc::O_NONBLOCK` (the standard library adds `O_CLOEXEC`) instead of `rustix`. The behaviour is the same, and `libc` is already on the repository's approved Rust dependency list, whereas `rustix` is not; the third-party dependency policy refused the new name. The capability analyzer counts any `libc::` path as foreign-function use, so `required_capabilities.json` declares `ffi:call` with target `libc` (only the two flag constants are read; no foreign function is called), and `src/capabilities.rs` and the effect certificate are regenerated.
 

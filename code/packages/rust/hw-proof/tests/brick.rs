@@ -245,16 +245,16 @@ fn the_comb_brick_round_trips_through_the_reader_and_the_verifier() {
     assert_eq!(ClaimLine::parse(&line).unwrap().render().unwrap(), line);
     // claim-sha is the digest of exactly the listed rows, in id order.
     let rows = parsed.rows.iter().collect::<Vec<_>>();
-    assert_eq!(claim_sha(&rows).unwrap(), claim.claim_sha);
+    assert_eq!(claim_sha(claim.kind, &rows).unwrap(), claim.claim_sha);
     let mut reversed = rows.clone();
     reversed.reverse();
     assert_eq!(
-        claim_sha(&reversed).unwrap(),
+        claim_sha(claim.kind, &reversed).unwrap(),
         claim.claim_sha,
         "order of the list is irrelevant"
     );
     assert!(
-        claim_sha(&[rows[0], rows[0]]).is_err(),
+        claim_sha(claim.kind, &[rows[0], rows[0]]).is_err(),
         "a row listed twice"
     );
 }
@@ -334,7 +334,7 @@ fn a_claim_missing_a_required_obligation_is_refused_even_with_a_matching_digest(
     let rows: Vec<_> = parsed.rows.iter().collect();
     for keep in [vec![0usize], vec![1usize]] {
         let kept: Vec<_> = keep.iter().map(|&i| rows[i]).collect();
-        let sha = claim_sha(&kept).unwrap();
+        let sha = claim_sha(claim.kind, &kept).unwrap();
         let p = rebuilt(&text, |c| {
             c.requires = kept.iter().map(|r| r.id.clone()).collect();
             c.claim_sha = sha.clone();
@@ -360,7 +360,7 @@ fn a_claim_missing_a_required_obligation_is_refused_even_with_a_matching_digest(
             .iter()
             .filter(|r| kept.contains(&r.id))
             .collect();
-        let sha = claim_sha(&rows).unwrap();
+        let sha = claim_sha(cclaim.kind, &rows).unwrap();
         let p = rebuilt(&ctext, |c| {
             c.requires = kept.clone();
             c.claim_sha = sha.clone();
@@ -667,6 +667,13 @@ fn every_malformed_trailer_and_row_is_refused() {
     // `kind block` is only for a brick row; a trio with a brick-less `block` kind is refused,
     // and a block kind may not carry a bound or cites.
     let plain = row.replace(&format!(" {tail}"), "");
+    // Without its tag the row may not sit in the brick id family (a chip row cannot pose as a
+    // brick row); under a chip's own id it is a plain slice 2 row.
+    assert!(matches!(
+        parse_row_line(&plain),
+        Err(BrickError::IdFamily(_))
+    ));
+    let plain = plain.replacen("gate/brick/mod3-counter/states3/", "gate/chip1/", 1);
     assert!(parse_row_line(&plain).is_ok());
     assert!(parse_row_line(&plain.replace(" kind step-equiv", " kind block")).is_err());
     let block = text
@@ -1076,4 +1083,310 @@ fn the_reader_bounds_a_receipt() {
     assert!(parse_row_line("claim").is_err() && parse_row_line("").is_err());
     let odd = format!("{row} x");
     assert!(parse_row_line(&odd).is_err());
+}
+
+// ------------------------------------------------ the committed Ingot-4 receipts (H1) --
+
+/// Both committed Ingot-4 receipts are plain chip receipts: this reader must take every row of
+/// them. (A first version refused `cpu.txt` because its refine rows print `method sat-drat k 2`:
+/// a `k` on a row that is not an induction row.)
+#[test]
+fn this_reader_takes_every_row_of_both_committed_ingot4_receipts() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../programs/rust/ingot4-proofs/receipts");
+    for (file, rows) in [("blocks.txt", 36), ("cpu.txt", 12)] {
+        let text = std::fs::read_to_string(dir.join(file)).unwrap();
+        let r = parse_receipt(&text).unwrap_or_else(|e| panic!("{file}: {e}"));
+        assert_eq!(r.rows.len(), rows, "{file}");
+        assert!(r.claims.is_empty() && r.cites.is_empty());
+        assert!(r.rows.iter().all(|row| row.brick.is_none()));
+    }
+}
+
+// ------------------------------------------------- the review round: M1, M3, M4, L3 to L6 --
+
+use hw_proof::brick::{brick_id_grammar, check_brick, gen_brick, required_ids, BrickSpec};
+
+/// `text` with the first line containing `needle` rewritten by `f`.
+fn edit_line(text: &str, needle: &str, f: impl Fn(&str) -> String) -> String {
+    let line = text.lines().find(|l| l.contains(needle)).unwrap();
+    text.replacen(line, &f(line), 1)
+}
+
+/// The claim lines of `text` recomputed over their listed rows (so a forged receipt is wrong in
+/// one way only).
+fn reclaimed(text: &str) -> BrickReceipt {
+    let mut p = parse_receipt(text).unwrap();
+    for c in &mut p.claims {
+        let rows: Vec<_> = p
+            .rows
+            .iter()
+            .filter(|r| c.requires.contains(&r.id))
+            .collect();
+        c.claim_sha = claim_sha(c.kind, &rows).unwrap();
+    }
+    p
+}
+
+#[test]
+fn a_comb_claim_whose_miter_is_not_a_block_row_is_refused() {
+    let (text, _) = adder_brick();
+    assert!(verify_claims(&reclaimed(&text)).is_ok());
+    for kind in ["refine", "bmc", "reset-second-form", "reset"] {
+        let forged = edit_line(&text, "/miter ", |l| {
+            l.replacen("kind block", &format!("kind {kind}"), 1)
+        });
+        match verify_claims(&reclaimed(&forged)) {
+            Err(BrickError::KindMismatch(m)) => assert!(m.contains("block rows"), "{m}"),
+            other => panic!("{kind}: {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn a_step_row_cites_every_invariant_base_and_the_kind_is_in_the_digest() {
+    let text = counter_receipt(None);
+    let rows = rows_of(&text);
+    let prefix = COUNTER;
+    let key: Vec<&hw_proof::brick::RowLine> = rows.iter().collect();
+    assert!(required_ids(BrickKind::Seq, prefix, &key).is_ok());
+    // A second invariant: its base and step rows appear, but the step row cites only the first.
+    let mut more = rows.clone();
+    for r in rows.iter().filter(|r| r.id.contains("/inv/")) {
+        let mut copy = r.clone();
+        copy.id = copy.id.replace("/inv/", "/inv2/");
+        more.push(copy);
+    }
+    let key: Vec<&hw_proof::brick::RowLine> = more.iter().collect();
+    match required_ids(BrickKind::Seq, prefix, &key) {
+        Err(BrickError::KindMismatch(m)) => assert!(m.contains("every invariant base"), "{m}"),
+        other => panic!("{other:?}"),
+    }
+    // Citing both bases is complete again.
+    for r in &mut more {
+        if r.kind == Some(hw_proof::receipt::RowKind::StepEquiv) {
+            r.cites.push(format!("{COUNTER}/inv2/base"));
+        }
+    }
+    let key: Vec<&hw_proof::brick::RowLine> = more.iter().collect();
+    assert!(required_ids(BrickKind::Seq, prefix, &key).is_ok());
+    // The kind is part of what `claim-sha` commits to.
+    let all: Vec<&hw_proof::brick::RowLine> = rows.iter().collect();
+    assert_ne!(
+        claim_sha(BrickKind::Comb, &all).unwrap(),
+        claim_sha(BrickKind::Seq, &all).unwrap()
+    );
+}
+
+#[test]
+fn the_same_key_in_two_brick_receipts_is_refused() {
+    let (text, claim) = adder_brick();
+    let (chip, _) = chip_with_cite(&claim);
+    let chip = parse_receipt(&chip).unwrap();
+    let one = parse_receipt(&text).unwrap();
+    assert!(verify_chip_cites(&chip, std::slice::from_ref(&one)).is_ok());
+    assert!(matches!(
+        verify_chip_cites(&chip, &[one.clone(), one]),
+        Err(BrickError::Receipt(m)) if m.contains("two pinned brick receipts")
+    ));
+}
+
+#[test]
+fn brick_cite_lines_must_be_ascending_without_repeats() {
+    let (_, claim) = adder_brick();
+    let (chip, cite) = chip_with_cite(&claim);
+    let line = cite.render().unwrap();
+    assert!(parse_receipt(&chip).is_ok());
+    let doubled = chip.replacen(&line, &format!("{line}\n{line}"), 1);
+    assert!(matches!(
+        parse_receipt(&doubled),
+        Err(BrickError::Receipt(m)) if m.contains("ascending")
+    ));
+}
+
+#[test]
+fn the_brick_id_grammar_holds_on_read_and_at_generation() {
+    assert!(brick_id_grammar("gate/brick/a/b/c").is_ok());
+    for bad in [
+        "gate/brick//x",
+        "gate/brick/x/",
+        "/gate/brick/x",
+        "gate/brick/./x",
+        "gate/brick/../x",
+        "a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p/q",
+    ] {
+        assert!(brick_id_grammar(bad).is_err(), "{bad}");
+    }
+    assert!(brick_id_grammar("a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p").is_ok());
+    // Generation: a brick claim whose id has an empty segment never gets a row.
+    let net = adder(4);
+    let spec = AdderSpec { w: 4, bug: false };
+    let claim = Claim::comb(&format!("{ADDER}//deep"), "adder spec v1", &spec)
+        .with_native(adder_native(4))
+        .with_brick(adder_tag());
+    let jobs = [Job { claim, net: &net }];
+    assert!(hw_proof::gen("brick", &Limits::default(), &jobs).is_err());
+    // On read: a listed id with an empty segment.
+    let (text, _) = adder_brick();
+    let forged = text.replace(&format!("{ADDER}/miter"), &format!("{ADDER}//miter"));
+    assert!(parse_receipt(&forged).is_err());
+}
+
+#[test]
+fn model_file_names_are_relative_canonical_and_the_encoding_is_separate_from_strings() {
+    for bad in ["../x", "/x", "a//b", "./a", "a/", "a/./b", "a/../b", "."] {
+        assert!(
+            spec_source_of_files(&[(bad, b"x")]).is_err(),
+            "accepted {bad}"
+        );
+    }
+    assert!(spec_source_of_files(&[("src/a.rs", b"x"), ("b.v", b"y")]).is_ok());
+    // No `&str` can start with the byte 0xFF, so no string source equals a file-list encoding.
+    let bytes = spec_source_of_files(&[("a", b"x")]).unwrap();
+    assert_eq!(bytes[0], 0xFF);
+    assert!(std::str::from_utf8(&bytes).is_err());
+}
+
+#[test]
+fn the_generator_helpers_compose_gen_derive_with_lines_and_compare() {
+    let net = adder(4);
+    let spec = AdderSpec { w: 4, bug: false };
+    let claim = Claim::comb(ADDER, "adder spec v1", &spec)
+        .with_native(adder_native(4))
+        .with_brick(adder_tag());
+    let jobs = [Job { claim, net: &net }];
+    let spec_row = BrickSpec {
+        name: "ripple-adder".into(),
+        version: 1,
+        params: "width=4".into(),
+        kind: BrickKind::Comb,
+    };
+    let text = gen_brick(&Limits::default(), &jobs, std::slice::from_ref(&spec_row)).unwrap();
+    assert_eq!(text, adder_brick().0);
+    let verified = check_brick(
+        &Limits::default(),
+        &jobs,
+        std::slice::from_ref(&spec_row),
+        &text,
+    )
+    .unwrap();
+    assert_eq!(verified.len(), 1);
+    // A stale receipt is the usual refusal; an unclaimed key and a wrong kind are refused too.
+    assert!(check_brick(
+        &Limits::default(),
+        &jobs,
+        std::slice::from_ref(&spec_row),
+        &text.replace("conflicts", "conflictz")
+    )
+    .is_err());
+    assert!(gen_brick(&Limits::default(), &jobs, &[]).is_err());
+    let seq = BrickSpec {
+        kind: BrickKind::Seq,
+        ..spec_row
+    };
+    assert!(gen_brick(&Limits::default(), &jobs, &[seq]).is_err());
+}
+
+#[test]
+fn with_lines_validates_what_it_inserts() {
+    let (text, claim) = adder_brick();
+    let base = text.replace(&format!("{}\n", claim.render().unwrap()), "");
+    let good = claim.render().unwrap();
+    assert!(with_lines(&base, std::slice::from_ref(&good)).is_ok());
+    // Not a brick line, a malformed one, out of order, twice, and one inserted over another.
+    assert!(with_lines(&base, &["claim x".to_string()]).is_err());
+    assert!(with_lines(&base, &[good.replace("kind comb", "kind other")]).is_err());
+    assert!(with_lines(&base, &[good.clone(), good.clone()]).is_err());
+    assert!(with_lines(&text, std::slice::from_ref(&good)).is_err());
+    let (_, cite) = chip_with_cite(&claim);
+    let c = cite.render().unwrap();
+    assert!(with_lines(&base, &[c.clone(), good.clone()]).is_err());
+    assert!(with_lines(&base, &[good, c]).is_ok());
+}
+
+#[test]
+fn a_citation_shaped_line_can_carry_another_verb() {
+    let (_, claim) = adder_brick();
+    let (_, cite) = chip_with_cite(&claim);
+    let lock = cite.render_with_verb("brick-lock").unwrap();
+    assert!(lock.starts_with("brick-lock ripple-adder v1 "));
+    assert_eq!(
+        CiteLine::parse_with_verb(&lock, "brick-lock").unwrap(),
+        cite
+    );
+    assert!(CiteLine::parse(&lock).is_err());
+    assert!(CiteLine::parse_with_verb(&lock, "other").is_err());
+    for bad in ["", "Lock", "a b", "x-", "1x"] {
+        assert!(cite.render_with_verb(bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn every_head_field_has_one_value_grammar() {
+    // A value in every field that the grammar must refuse, one at a time, on a real row.
+    let (text, _) = counter_brick();
+    let row = text
+        .lines()
+        .find(|l| l.contains("kind step-equiv"))
+        .unwrap();
+    let words: Vec<&str> = row.split(' ').collect();
+    let bad = |field: &str, value: &str| {
+        let at = words.iter().position(|w| *w == field).unwrap() + 1;
+        let mut w = words.clone();
+        w[at] = value;
+        w.join(" ")
+    };
+    for (field, value) in [
+        ("netlist", "hnlf-sha256:xyz"),
+        ("module-sha", "sha256:abc"),
+        ("module", "proved.x"),
+        ("module", "a:b"),
+        ("module", "a@b"),
+        ("spec", "xyz"),
+        ("abs", "xyz"),
+        ("iface", "K=0"),
+        ("iface", "x=1"),
+        ("iface", "K=1,Bad=1"),
+        ("inv", "a+b"),
+        ("reset", "verified"),
+        ("env", "a:b"),
+        ("domain", "restricted:"),
+        ("domain", "restricted:a+"),
+        ("domain", "other"),
+        ("collapsed", "maybe"),
+        ("control", "none"),
+        ("control-index", "01"),
+        ("conj-controls", "1-2"),
+        ("witness", "yes"),
+        ("diff-start", "never"),
+        ("label", "made_up_label"),
+        ("and", "1.5"),
+        ("vars", "-1"),
+        ("clauses", "0x10"),
+        ("k", "4294967296"),
+        ("cites", "a,,b"),
+        ("cites", "a:b"),
+        ("bounded", "4294967296"),
+    ] {
+        assert!(
+            parse_row_line(&bad(field, value)).is_err(),
+            "{field} {value}"
+        );
+    }
+    // An enumerated row needs a positive case count, `-` and `0` are refused.
+    let en = text
+        .lines()
+        .find(|l| l.contains("method enumerated"))
+        .unwrap();
+    for v in ["-", "0"] {
+        let w: Vec<&str> = en.split(' ').collect();
+        let at = w.iter().position(|x| *x == "cases").unwrap() + 1;
+        let mut w = w.clone();
+        w[at] = v;
+        assert!(parse_row_line(&w.join(" ")).is_err(), "cases {v}");
+    }
+    // The values the committed Ingot-4 rows use stay readable (see the receipts test above):
+    // a `k` on a sat-drat row, a `k` of 0 on a bmc-like row, a restricted enumeration.
+    assert!(parse_row_line(&bad("k", "2")).is_ok());
+    assert!(parse_row_line(&bad("k", "0")).is_ok());
 }
