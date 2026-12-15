@@ -18,7 +18,7 @@
 //!   evidence generators and planner         rust-evidence    W0809
 //!   corpus::generate_corpus                 corpus-v1        W0809
 //!   DomainEnv                               rust-domain      W0809
-//!   validate_realizations                   (not W0809)      W0806: not `profile algorithm`
+//!   validate_realizations                   realizes-binding W0809 (any offered machine module)
 //!   parse_hardware_document / check_hardware / Evaluator::new_hardware   accept
 //! ```
 //!
@@ -254,10 +254,9 @@ fn the_domain_resolver_refuses_a_machine_file() {
     });
 }
 
-// ---- the realizes binding: its own refusal, not W0809 ----------------------------------
+// ---- the realizes binding: W0809, named or not (VER04w 9.2/9.3, VER04y 2) --------------
 
-#[test]
-fn a_machine_model_is_refused_by_the_realizes_binding_with_w0806_not_w0809() {
+fn realizes_with(named: bool) -> coding_adventures_warrant_grammar::checker::CheckerError {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../../specs/fixtures/warrant-profile-algorithm-v1");
     let ops_src = std::fs::read_to_string(dir.join("bind-ops.warrant")).unwrap();
@@ -273,17 +272,29 @@ fn a_machine_model_is_refused_by_the_realizes_binding_with_w0806_not_w0809() {
     mfile.profile = Profile::Machine;
     let m = ModelModule::new(&mfile, &mchecked);
     let mut r = BTreeMap::new();
-    r.insert(
-        "nand_gate".to_string(),
-        coding_adventures_warrant_grammar::binding::Realization {
-            module: "logic_gates_model".into(),
-            model: "nand_gate".into(),
-            embedding: "int-by-value".into(),
-            panic_messages: Vec::new(),
-        },
-    );
-    let e = validate_realizations(&ops, &r, &[m]).expect_err("refused");
-    assert_eq!(e.code, CheckDiag::W0806, "{e}");
+    if named {
+        r.insert(
+            "nand_gate".to_string(),
+            coding_adventures_warrant_grammar::binding::Realization {
+                module: "logic_gates_model".into(),
+                model: "nand_gate".into(),
+                embedding: "int-by-value".into(),
+                panic_messages: Vec::new(),
+            },
+        );
+    }
+    validate_realizations(&ops, &r, &[m]).expect_err("refused")
+}
+
+#[test]
+fn an_offered_machine_module_is_refused_by_the_realizes_binding_with_w0809() {
+    for named in [true, false] {
+        let e = realizes_with(named);
+        assert_eq!(e.code, CheckDiag::W0809, "named={named}: {e}");
+        let text = e.to_string();
+        assert!(text.contains("`machine` profile"), "{text}");
+        assert!(text.contains("(lane: realizes-binding)"), "{text}");
+    }
 }
 
 // ---- evaluator and generators -----------------------------------------------------------
