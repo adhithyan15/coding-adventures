@@ -114,7 +114,7 @@ the analogous Ingot-4 blocks; all are estimates):
 | Cells, whole chip (est.) | **~1,750** (1,930 with Ingot-4-style glue) | ~1,040 (1,140 with glue) | ~1,250 (1,380 with glue) | ~810 (890 with glue) |
 | Flip-flops (est.) | ~229 | ~139 | ~169 | ~109 |
 | Golden shaders expressible (section 8: 6 shaders) | 6 of 6 | 6 of 6 (coarser) | 3 of 6 (no checkerboard, XOR pattern or `x < 81` compare) | 3 of 6 |
-| Proof reuse | ALU, regfile, decoder re-proved at new widths (cheap: ALU is 2^20 inputs, exhaustive) | same | **receipts for `ingot4_alu` and `acc_cy` cited at their exact parameters** | same |
+| Proof reuse | ALU, regfile, decoder re-checked at new widths (cheap: ALU is 2^20 inputs, exhaustive) | same | **receipts for `ingot4_alu` and `acc_cy` cited at their exact parameters** | same |
 
 How to read the table:
 
@@ -126,10 +126,10 @@ How to read the table:
 * **G0's proof reuse is real but small.** G0 can cite the existing
   `ingot4-proofs` receipts for `ingot4_alu` (`gate/ingot4/alu/miter` and
   `.../exhaustive`) and the accumulator block at *exactly* the parameters they
-  were proved at (ING01 section 4.3: a brick claim at width W is not a claim at
+  were checked at (ING01 section 4.3: a brick claim at width W is not a claim at
   2W). But the saving is a few seconds of proof time per block; the 8-bit ALU is
   2^20 inputs, comfortably inside the `enum_bits` limit of `hw-proof` (2^30
-  patterns), so G1 proves its own ALU exhaustively too.
+  patterns), so G1 checks its own ALU exhaustively too.
 * **G0 fails the teaching goal.** The Ingot-4 ALU has no `AND`, `OR` or `XOR`
   (PF46 section 6.4: ops HOLD, PASS_B, ADD, SUB, IAC, CMA, CLC, CMC, TCC, CLB,
   RAL, RAR, TCS). Adding them changes the block's contract, which is exactly
@@ -927,7 +927,7 @@ lane**, and the pixel pins see a lane only through its display register.
 machine-checked):*
 
 1. **The function of a lane.** All four lanes are instances of the *same*
-   module `ig1_lane`, which has `lane_id` as an **input port**. P3 and P4 prove,
+   module `ig1_lane`, which has `lane_id` as an **input port**. P3 and P4 check,
    for all values of every input including `lane_id`, that one instance's next
    state equals the spec `lane_step(own state, shared, k)`. So **the function of
    every lane is established by proving one module once**.
@@ -952,8 +952,8 @@ machine-checked):*
 
 From (1), (2) and (3): lane `i`'s next state is `lane_step(own, shared, i)` and
 depends on nothing else, and the shared side depends on no lane. Proving one
-*lane module* proves every lane's behaviour; the structural check and the four
-miters prove the four copies do not touch each other.
+*lane module* checks every lane's behaviour; the structural check and the four
+miters check that the four copies do not touch each other.
 
 ### 7.4 The Warrant vector machine (mask semantics)
 
@@ -1014,7 +1014,7 @@ changed since `END`, except `d` at slot 15" (1-induction) as `inv`.
 > **Where these proofs live.** T-a to T-d for the generic brick (canonical
 > coordinates) are **brick proofs** in `brick-proofs` under
 > `gate/brick/vga-timing/...`, and `ingotg1` cites them through `bricks.lock`; only
-> the glue (`ig1_lead`) is proved in `ingotg1-proofs`. The contract text and the
+> the glue (`ig1_lead`) is checked in `ingotg1-proofs`. The contract text and the
 > VGA numbers of this section stay here as the chip's requirement on the brick.
 
 * **T-a: next-state, split (P6a, P6b).** `(h, v) -> (h', v')` and the wrap
@@ -1241,7 +1241,7 @@ image rotation.
 | G1-09 | `ingotg1-proofs`: P1-P4, P8, P10 (and the glue proof of P6b), receipts and `evidence/hw-claims.json` | receipts regenerate byte-identically; `check` re-verifies; every control SAT with replay | L | D |
 | G1-10 | Non-interference P5 (4 miters) and P5s (structural), budget P7, P6d simulation wired in | 4 miters UNSAT with DRAT accepted; cross-wire and `moff -> done` sabotage rejected; B1 enumerated | M | D |
 | G1-11 | `ingotg1-render`: frame renderer, reference images, VCD | pixel-exact against the closed-form image for S1..S6, T1, T2 at the listed frames; writes PPM; capability-limited | M | H |
-| G1-12 | Per-lane Warrant machine + `refines` (needs #20811) and P9 | the Warrant machine and the Rust `BvDomain` lane model proved equal by one miter; refinement `checked`; **or** P9 recorded `pending` | L | D |
+| G1-12 | Per-lane Warrant machine + `refines` (needs #20811) and P9 | the Warrant machine and the Rust `BvDomain` lane model checked equal by one miter; refinement `checked`; **or** P9 recorded `pending` | L | D |
 | G1-13 | Tiny Tapeout package `tt_um_ingot_g1` (after #21022 settles the test-bench choice, and after the O7 name clearance) | passes the template lint/test/harden CI; submission and payment remain owner actions | M | H |
 
 Dependencies: G1-02, G1-03 and the ING05 brick (G1-01) start together, with G1-02
