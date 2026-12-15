@@ -789,6 +789,7 @@ members = [
     "aero-flight-model",
     "render3d-gpu-bridge",
     "game-labyrinth3d",
+    "bsp3d-quake-c-bridge",
     "polynomial",
     "protobuf",
     "fsrs",

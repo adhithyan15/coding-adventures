@@ -1,0 +1,19 @@
+{
+  "schema": "warrant-assurance-profile-v1",
+  "name": "bsp3d-quake-c-bridge",
+  "kind": "transform",
+  "rows": {
+    "326": {
+      "applicability": "excluded",
+      "reason": "no keys: the package takes and generates no cryptographic key material; operands are bounded 3D BSP geometry/PVS byte streams, QuakeC progs.dat bytecode blobs, and RGBA8 pixel containers"
+    },
+    "327": {
+      "applicability": "excluded",
+      "reason": "pure geometry and bytecode transform: package implements deterministic 3D BSP parsing/traversal, QuakeC lifting to InterpreterIR, sandboxed vm-core ticking, and non-cryptographic FNV-1a frame digests only, no cipher or MAC"
+    },
+    "407": {
+      "applicability": "excluded",
+      "reason": "bounded work per call: BSP depth, node/leaf/face/vertex/PVS counts, QuakeC statement/function/global/entity counts, and VM execution steps are strictly capped by MAX_BSP_DEPTH, MAX_NODES, MAX_LEAVES, MAX_QC_STATEMENTS, MAX_QC_ENTITIES, and MAX_VM_STEPS"
+    }
+  }
+}
