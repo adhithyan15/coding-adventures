@@ -5,8 +5,8 @@ entry receives one explicit callback, not those ambient services. Cached capture
 below are labelled controlled LOCAL fixtures, never fresh producer/public proof.
 """
 
-import copy
 import base64
+import copy
 import hashlib
 import json
 import os
