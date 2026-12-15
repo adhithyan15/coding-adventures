@@ -318,6 +318,18 @@ class NeuralFrameworkCIGateTests(unittest.TestCase):
         )
         self.assertNotEqual(completed.returncode, 0)
 
+        missing_result = env.copy()
+        missing_result.pop("SAFEX_PROFILE_RESULT")
+        completed = subprocess.run(
+            [shutil.which("bash"), "--noprofile", "--norc", "-c", script],
+            env=missing_result,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=10,
+        )
+        self.assertNotEqual(completed.returncode, 0)
+
     @unittest.skipUnless(shutil.which("bash"), "roll-up uses Bash, available on CI")
     def test_actual_rollup_requires_selected_metadata_consumers(self) -> None:
         script = textwrap.dedent(self.rollup.split("        run: |\n", 1)[1])
