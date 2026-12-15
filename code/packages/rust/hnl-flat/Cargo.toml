@@ -29,4 +29,6 @@ hnl = ["dep:gate-netlist-format"]
 # `--features hnl`.
 [dev-dependencies]
 hnl-builder = { path = "../hnl-builder" }
+hnl-bricks-comb = { path = "../hnl-bricks-comb" }
+hnl-bricks-mem = { path = "../hnl-bricks-mem" }
 hardware-vm = { path = "../hardware-vm" }

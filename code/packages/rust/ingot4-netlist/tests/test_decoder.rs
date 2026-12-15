@@ -9,7 +9,7 @@ mod common;
 use common::blocks::*;
 use common::oracle::alu_instruction;
 use common::*;
-use hnl_builder::datapath::is_zero;
+use hnl_bricks_comb::is_zero;
 use hnl_builder::NetlistBuilder;
 use ingot4_netlist::{alu_op, jcn_taken, jcn_taken_module};
 use intel4004_gatelevel::decoder::decode as oracle_decode;
