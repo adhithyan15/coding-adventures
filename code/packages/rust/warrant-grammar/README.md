@@ -617,10 +617,32 @@ the default entries refuse it with `W0809` and a lane id (`rust-parse`,
 `realizes-binding`, `rust-domain`). Opt in with `parse_hardware_document`, `check_hardware` and
 `Evaluator::new_hardware`. Other diagnostics: `W0808` (`Bits<` without the
 profile), `W0810` (construct or reserved name not admitted), `W0811` (bad width).
-The checker answers `W0202` for any `Bits` type until slice 3, and refuses with
+The checker types `Bits` (slice 3, below) and refuses with
 `W0810` an AST that holds an unadmitted construct or a reserved name even when it
 did not come from the parser. `type_mentions`, `tuple1_field_flip_last_eligible`
 and `inout_descriptor` cannot return an error, so they fail closed for a hardware
 file. Fixtures:
 `code/specs/fixtures/warrant-profile-hardware-v1/`, driven by
 `tests/profile_hardware.rs` and `tests/hardware_lane_gate.rs`.
+
+### `Bits<N>` in the checker (VER04w slice 3)
+
+`check_hardware` types the hardware profile: `Type::Bits(u32)`, `1 <= N <= 16`
+(`bits::MAX_BITS_WIDTH`), with `+ - == != < <= > >=` (unsigned), `if`, `bit_and
+bit_or bit_xor bit_not shl shr sar`, `extract<hi,lo>`, `concat`, `zext<M>`,
+`sext<M>`, `bit`, `to_nat`, `to_bits<N>` and the literal `bits<N>(k)`. There is no
+width inference and no implicit conversion: `a + 1` is `W0301`. A written width or
+static argument out of range, or a shift count or bit index that is not an integer
+literal, is `W0811`; the operators of VER04w section 6 (`*`, `div`, `rem`, a shift
+by a `Bits` amount, `rotl`, `rotr`, `popcount`, `clz`, `ctz`, unary `-`) are `W0301`
+with a message that names them. `bits`, `to_bits`, `extract`, `zext` and `sext` are
+reserved only in a hardware document. `src/bits.rs` holds the value semantics
+(total `u32` functions, checked against a `u128` reference); the evaluator and the
+circuit builder come in slices 4 and 5.
+
+A model body starts on the line of its `=`; the two-line form is `W0001`.
+
+```text
+warrant adder v1 profile hardware
+  model sum_of(a: Bits<4>, b: Bits<4>, cin: Bool) -> Bits<4> = extract<3,0>(zext<5>(a) + zext<5>(b) + (if cin then bits<5>(1) else bits<5>(0)))
+```

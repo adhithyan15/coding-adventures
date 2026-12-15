@@ -1,0 +1,4 @@
+-- expect: W0301
+-- message: concat of Bits<9> and Bits<8> is wider than 16 bits
+warrant m v1 profile hardware
+  model f(a: Bits<9>, b: Bits<8>) -> Bits<16> = concat(a, b)

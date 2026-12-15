@@ -1,0 +1,4 @@
+-- expect: W0811
+-- span: sext<17>(a)
+warrant m v1 profile hardware
+  model f(a: Bits<4>) -> Bits<16> = sext<17>(a)

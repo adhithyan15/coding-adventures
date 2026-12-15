@@ -107,16 +107,27 @@ fn predecessor_validation_checks_later_arms_of_nested_variants() {
     );
     let error = generate_from(&spec, &bindings).expect_err("later nested payload is unsupported");
     assert_eq!(error.code, DiagnosticCode::W0701);
-    assert!(format!("{error:?}").contains("tuple1-wrong-ctor"), "{error:?}");
+    assert!(
+        format!("{error:?}").contains("tuple1-wrong-ctor"),
+        "{error:?}"
+    );
 }
 
 #[test]
 fn predecessor_payloads_refuse_unbounded_nat_at_generation() {
     use coding_adventures_warrant_grammar::codegen::DiagnosticCode;
-    let spec = SPEC.replace("Ready(value: I16, spare: U16)", "Ready(value: Nat, spare: U16)")
+    let spec = SPEC
+        .replace(
+            "Ready(value: I16, spare: U16)",
+            "Ready(value: Nat, spare: U16)",
+        )
         .replace("Ready(-32768i16, 0u16)", "Ready(0, 0u16)");
     let bindings = BINDINGS.replace("Ready(value:i16,spare:u16)", "Ready(value:usize,spare:u16)");
-    let error = generate_from(&spec, &bindings).expect_err("Nat predecessor payload is outside the fixed-width subset");
+    let error = generate_from(&spec, &bindings)
+        .expect_err("Nat predecessor payload is outside the fixed-width subset");
     assert_eq!(error.code, DiagnosticCode::W0701);
-    assert!(format!("{error:?}").contains("tuple1-wrong-ctor"), "{error:?}");
+    assert!(
+        format!("{error:?}").contains("tuple1-wrong-ctor"),
+        "{error:?}"
+    );
 }

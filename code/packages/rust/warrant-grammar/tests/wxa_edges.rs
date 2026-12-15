@@ -19,7 +19,10 @@ use coding_adventures_warrant_grammar::parser::{
 };
 use coding_adventures_warrant_grammar::source::{SourceDocument, SourceLimits};
 
-fn with_file<R>(src: &str, f: impl FnOnce(&coding_adventures_warrant_grammar::parser::WarrantFile) -> R) -> R {
+fn with_file<R>(
+    src: &str,
+    f: impl FnOnce(&coding_adventures_warrant_grammar::parser::WarrantFile) -> R,
+) -> R {
     let doc = SourceDocument::admit(src.as_bytes(), SourceLimits::default()).expect("admit");
     let layout = capture_layout(&doc, LayoutLimits::default()).expect("layout");
     let file = parse_document(&layout, &doc, ParserLimits::default()).expect("parse");
@@ -42,11 +45,22 @@ fn checker_pattern_and_declaration_refusals() {
     let m = |pat: &str, ty: &str| {
         format!("warrant t v1\n  error E = A | B\n  model m(x: {ty}) -> Nat = match x with {pat} -> 1 | _ -> 2\n")
     };
-    for (pat, ty) in [("Err(_)", "Option<U8>"), ("Some(_)", "Result<U8, E>"), ("Ok(_)", "Bool")] {
-        assert_eq!(check_code(&m(pat, ty)), (D::W0301, K::IncompatibleMatchArms), "{pat}");
+    for (pat, ty) in [
+        ("Err(_)", "Option<U8>"),
+        ("Some(_)", "Result<U8, E>"),
+        ("Ok(_)", "Bool"),
+    ] {
+        assert_eq!(
+            check_code(&m(pat, ty)),
+            (D::W0301, K::IncompatibleMatchArms),
+            "{pat}"
+        );
     }
     // `E.CASE` against a non-error scrutinee; a qualified pattern of three segments.
-    assert_eq!(check_code(&m("E.A", "U8")), (D::W0301, K::IncompatibleMatchArms));
+    assert_eq!(
+        check_code(&m("E.A", "U8")),
+        (D::W0301, K::IncompatibleMatchArms)
+    );
     let (c, k) = check_code(&m("a.b.c", "U8"));
     assert_eq!((c, matches!(k, K::UnboundConstructor(_))), (D::W0202, true));
     // Matching an error value (a binder from `Err(e)`) by its cases is exhaustive.
@@ -103,7 +117,10 @@ fn the_ground_evaluator_projects_through_a_binder_chain() {
             unreachable!()
         };
         let mut ev = Evaluator::new(f, CodegenLimits::default());
-        assert_eq!(ev.eval(&ex.body, &HashMap::new()).unwrap(), EvalValue::Bool(true));
+        assert_eq!(
+            ev.eval(&ex.body, &HashMap::new()).unwrap(),
+            EvalValue::Bool(true)
+        );
         // `None` patterns and an Option scrutinee.
     });
     let src = "warrant t v1\n  example e:\n    (match None with None -> 1 | Some(x) -> 2) == 1\n";
@@ -112,7 +129,10 @@ fn the_ground_evaluator_projects_through_a_binder_chain() {
             unreachable!()
         };
         let mut ev = Evaluator::new(f, CodegenLimits::default());
-        assert_eq!(ev.eval(&ex.body, &HashMap::new()).unwrap(), EvalValue::Bool(true));
+        assert_eq!(
+            ev.eval(&ex.body, &HashMap::new()).unwrap(),
+            EvalValue::Bool(true)
+        );
     });
 }
 
@@ -126,7 +146,12 @@ fn operations_are_found_inside_tuples_and_projections() {
                 let Expression::Binary { left, .. } = &ex.body else {
                     panic!("eq")
                 };
-                assert_eq!(find_operation_in_expr(left, &names), Some("f"), "{}", ex.name);
+                assert_eq!(
+                    find_operation_in_expr(left, &names),
+                    Some("f"),
+                    "{}",
+                    ex.name
+                );
             }
         }
         let empty: HashSet<&str> = HashSet::new();
@@ -188,11 +213,29 @@ fn bindings(lines: &[String]) -> Result<(), String> {
 fn binding_file_limits_and_name_checks() {
     let op = "op f export=f faults=a".to_string();
     // 257 fields and 257 constructors are over the cap; 256 are fine.
-    let fields = |n: usize| (0..n).map(|i| format!("f{i}:u8")).collect::<Vec<_>>().join(",");
-    assert!(bindings(&[format!("struct T path=a::B fields={}", fields(256)), op.clone()]).is_ok());
-    let e = bindings(&[format!("struct T path=a::B fields={}", fields(257)), op.clone()]).unwrap_err();
+    let fields = |n: usize| {
+        (0..n)
+            .map(|i| format!("f{i}:u8"))
+            .collect::<Vec<_>>()
+            .join(",")
+    };
+    assert!(bindings(&[
+        format!("struct T path=a::B fields={}", fields(256)),
+        op.clone()
+    ])
+    .is_ok());
+    let e = bindings(&[
+        format!("struct T path=a::B fields={}", fields(257)),
+        op.clone(),
+    ])
+    .unwrap_err();
     assert!(e.contains("too many fields"), "{e}");
-    let ctors = |n: usize| (0..n).map(|i| format!("C{i}")).collect::<Vec<_>>().join(",");
+    let ctors = |n: usize| {
+        (0..n)
+            .map(|i| format!("C{i}"))
+            .collect::<Vec<_>>()
+            .join(",")
+    };
     assert!(bindings(&[format!("enum T path=a::B ctors={}", ctors(256)), op.clone()]).is_ok());
     let e = bindings(&[format!("enum T path=a::B ctors={}", ctors(257)), op.clone()]).unwrap_err();
     assert!(e.contains("too many constructors"), "{e}");
@@ -265,7 +308,10 @@ fn the_translator_refuses_what_the_checker_would_have_refused() {
     // Wrong constructor arity, and an unknown constructor in a pattern, an
     // error case on a non-constructor, a pattern with the wrong field count.
     let cases = [
-        ("f(a) == f(a) and R(a, a) == R(a, a)", "constructor `R` expects 1 arguments"),
+        (
+            "f(a) == f(a) and R(a, a) == R(a, a)",
+            "constructor `R` expects 1 arguments",
+        ),
         (
             "(match R(a) with Zzz(x) -> true | _ -> false) and f(a) == f(a)",
             "unknown constructor `Zzz`",
@@ -277,7 +323,10 @@ fn the_translator_refuses_what_the_checker_would_have_refused() {
     ];
     for (body, want) in cases {
         let e = generate(&claim_doc("", body), OPF).unwrap_err();
-        assert!(e.contains("W0701") && e.contains(want.split('`').next().unwrap()), "{body}: {e}");
+        assert!(
+            e.contains("W0701") && e.contains(want.split('`').next().unwrap()),
+            "{body}: {e}"
+        );
     }
     // A binder of a type the generator cannot enumerate, a symbolic width, a
     // recursive alias, and a v0 document with an Option binder.
@@ -288,7 +337,8 @@ fn the_translator_refuses_what_the_checker_would_have_refused() {
         let e = generate(src, OPF).unwrap_err();
         assert!(e.contains("W0701"), "{what}: {e}");
     }
-    let v0 = "warrant t\n  op g(a: U8) -> U8\n  claim c:\n    forall o: Option<U8>. g(1u8) == g(1u8)\n";
+    let v0 =
+        "warrant t\n  op g(a: U8) -> U8\n  claim c:\n    forall o: Option<U8>. g(1u8) == g(1u8)\n";
     let e = generate(v0, &["op g export=g faults=or-for-xor"]).unwrap_err();
     assert!(e.contains("W0701"), "{e}");
     let sym = "warrant t v1\n  op f(a: U8) -> (U8, U8)\n  claim c:\n    forall z: Bytes<N>. f(0u8) == f(0u8)\n";
@@ -310,7 +360,8 @@ fn composite_adapter_refusals() {
     let e = generate(src, &["op g export=g args=bytes<3> faults=swap-components"]).unwrap_err();
     assert!(e.contains("W0701"), "{e}");
     // A non-host `args=` entry on a composite operation.
-    let src = "warrant t v1\n  op g(a: U8) -> (U8, U8)\n  claim c:\n    forall a: U8. g(a) == g(a)\n";
+    let src =
+        "warrant t v1\n  op g(a: U8) -> (U8, U8)\n  claim c:\n    forall a: U8. g(a) == g(a)\n";
     let e = generate(src, &["op g export=g args=9z9 faults=swap-components"]).unwrap_err();
     assert!(e.contains("W0701"), "{e}");
     // A parameter a default host type cannot be derived for: Result.

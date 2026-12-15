@@ -91,7 +91,10 @@ fn checked_in_wxv_harness_and_table_copies_match_the_fixtures_and_generator() {
         return;
     }
     let on_disk = std::fs::read_to_string(root.join(GENERATED)).expect("harness is checked in");
-    assert_eq!(on_disk, text, "{GENERATED} is stale; rerun with WARRANT_REGEN=1");
+    assert_eq!(
+        on_disk, text,
+        "{GENERATED} is stale; rerun with WARRANT_REGEN=1"
+    );
     for (rel, bytes) in set.files() {
         let copy = std::fs::read(root.join(&rel)).unwrap_or_else(|_| panic!("{rel} is checked in"));
         assert_eq!(copy, bytes, "{rel} is stale; rerun with WARRANT_REGEN=1");

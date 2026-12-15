@@ -1,0 +1,6 @@
+-- expect: ok
+warrant m v1 profile hardware
+  model a() -> Bits<4> = bits<4>(9)
+  model b() -> Bits<4> = bits<4>(0xf)
+  model c() -> Bits<16> = bits<16>(65535)
+  model d() -> Bits<1> = bits<1>(0)

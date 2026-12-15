@@ -1,8 +1,8 @@
 //! Compiled, public-export controls for the opt-in WX-FAULT2 adapter fault.
 
 use coding_adventures_test_bootstrap::run::Options;
-use wx_fault2_harness::{Fault, V};
 use std::process::Command;
+use wx_fault2_harness::{Fault, V};
 
 // The generated evidence module deliberately includes generic helpers and
 // claim bodies that a single fixture may not exercise; keep generated-code
@@ -30,7 +30,12 @@ mod wx_fault2_harness {
         }
 
         pub fn direct(ready: bool, visible: bool, nested: Nested, code: u8) -> Status {
-            Status { ready, visible, nested, code }
+            Status {
+                ready,
+                visible,
+                nested,
+                code,
+            }
         }
 
         pub fn wrapped(
@@ -88,25 +93,33 @@ mod wx_fault2_harness {
         HARNESS_BOOL_FIELD_FLIP_OPS
     }
 
-    pub fn attack_check(
-        attack: Option<&str>,
-        fault: Option<&str>,
-    ) -> Result<(), String> {
+    pub fn attack_check(attack: Option<&str>, fault: Option<&str>) -> Result<(), String> {
         check_attack(attack, fault, HARNESS_OPS)
     }
 
-    pub fn bool_attack_check(
-        attack: Option<&str>,
-        fault: Option<&str>,
-    ) -> Result<(), String> {
+    pub fn bool_attack_check(attack: Option<&str>, fault: Option<&str>) -> Result<(), String> {
         check_bool_field_attack(attack, fault, HARNESS_BOOL_FIELD_FLIP_OPS)
     }
 
     pub fn raw_wrapped(accepted: bool, fault: Fault) -> V {
-        let nested = V::Con("Nested", 0, "Nested", vec![V::Bool(false), V::Fixed(F::U8, 7)]);
-        op_wrapped(&[], &[V::Bool(accepted), V::Bool(false), V::Bool(true), nested, V::Fixed(F::U8, 9)], fault)
+        let nested = V::Con(
+            "Nested",
+            0,
+            "Nested",
+            vec![V::Bool(false), V::Fixed(F::U8, 7)],
+        );
+        op_wrapped(
+            &[],
+            &[
+                V::Bool(accepted),
+                V::Bool(false),
+                V::Bool(true),
+                nested,
+                V::Fixed(F::U8, 9),
+            ],
+            fault,
+        )
     }
-
 }
 
 #[test]
@@ -119,7 +132,12 @@ fn boolean_flip_changes_only_first_direct_bool_and_preserves_wrappers() {
             vec![
                 V::Bool(ready),
                 V::Bool(true),
-                V::Con("Nested", 0, "Nested", vec![V::Bool(false), V::Fixed(wx_fault2_harness::F::U8, 7)]),
+                V::Con(
+                    "Nested",
+                    0,
+                    "Nested",
+                    vec![V::Bool(false), V::Fixed(wx_fault2_harness::F::U8, 7)],
+                ),
                 V::Fixed(wx_fault2_harness::F::U8, 9),
             ],
         )
@@ -132,7 +150,12 @@ fn boolean_flip_changes_only_first_direct_bool_and_preserves_wrappers() {
             vec![
                 V::Bool(!ready),
                 V::Bool(true),
-                V::Con("Nested", 0, "Nested", vec![V::Bool(false), V::Fixed(wx_fault2_harness::F::U8, 7)]),
+                V::Con(
+                    "Nested",
+                    0,
+                    "Nested",
+                    vec![V::Bool(false), V::Fixed(wx_fault2_harness::F::U8, 7)],
+                ),
                 V::Fixed(wx_fault2_harness::F::U8, 9),
             ],
         )
@@ -148,7 +171,10 @@ fn boolean_flip_changes_only_first_direct_bool_and_preserves_wrappers() {
             V::Opt(Some(Box::new(flipped(input))))
         );
     }
-    assert_eq!(wx_fault2_harness::bool_flip(V::Err("REJECTED".into())), V::Err("REJECTED".into()));
+    assert_eq!(
+        wx_fault2_harness::bool_flip(V::Err("REJECTED".into())),
+        V::Err("REJECTED".into())
+    );
     assert_eq!(wx_fault2_harness::bool_flip(V::Opt(None)), V::Opt(None));
 
     let numeric = status(false);
@@ -159,7 +185,12 @@ fn boolean_flip_changes_only_first_direct_bool_and_preserves_wrappers() {
         vec![
             V::Bool(false),
             V::Bool(true),
-            V::Con("Nested", 0, "Nested", vec![V::Bool(false), V::Fixed(wx_fault2_harness::F::U8, 7)]),
+            V::Con(
+                "Nested",
+                0,
+                "Nested",
+                vec![V::Bool(false), V::Fixed(wx_fault2_harness::F::U8, 7)],
+            ),
             V::Fixed(wx_fault2_harness::F::U8, 8),
         ],
     );
@@ -185,25 +216,49 @@ fn aimed_fault_must_select_a_bound_operation_and_generated_controls_are_nonvacuo
     assert!(wx_fault2_harness::bool_attack_check(Some("direct"), Some("bool-field-flip")).is_ok());
     assert!(wx_fault2_harness::attack_check(Some("missing"), Some("bool-field-flip")).is_err());
     assert!(wx_fault2_harness::attack_check(Some("direct"), None).is_err());
-    let err = wx_fault2_harness::bool_attack_check(Some("plain"), Some("bool-field-flip"))
-        .unwrap_err();
+    let err =
+        wx_fault2_harness::bool_attack_check(Some("plain"), Some("bool-field-flip")).unwrap_err();
     assert!(err.contains("does not bind fault"), "{err}");
 
     let (summary, outcomes) = wx_fault2_harness::build_suite(Fault::None)
         .run_recorded(&Options::default(), &mut Vec::new())
         .expect("recorded run");
-    assert_eq!(summary.failed, 0, "failed outcomes: {:#?}", outcomes.iter().filter(|outcome| !outcome.passed()).collect::<Vec<_>>());
+    assert_eq!(
+        summary.failed,
+        0,
+        "failed outcomes: {:#?}",
+        outcomes
+            .iter()
+            .filter(|outcome| !outcome.passed())
+            .collect::<Vec<_>>()
+    );
     let caught: Vec<_> = outcomes
         .iter()
-        .filter(|outcome| outcome.id.contains("/negctl/") && outcome.id.ends_with("/bool-field-flip"))
+        .filter(|outcome| {
+            outcome.id.contains("/negctl/") && outcome.id.ends_with("/bool-field-flip")
+        })
         .collect();
-    assert_eq!(caught.len(), 12, "each opted-in operation needs exhaustive, property, and fuzz controls");
+    assert_eq!(
+        caught.len(),
+        12,
+        "each opted-in operation needs exhaustive, property, and fuzz controls"
+    );
     assert!(caught.iter().all(|outcome| outcome.passed()));
-    assert!(outcomes.iter().any(|outcome| outcome.id.contains("numeric/field-flip")));
-    assert!(outcomes.iter().any(|outcome| outcome.id.contains("both/field-flip")));
-    assert!(outcomes.iter().any(|outcome| outcome.id.contains("direct_status_matches")));
-    assert!(outcomes.iter().any(|outcome| outcome.id.contains("wrapped_status_matches")));
-    assert!(outcomes.iter().any(|outcome| outcome.id.contains("optional_status_matches")));
+    assert!(outcomes
+        .iter()
+        .any(|outcome| outcome.id.contains("numeric/field-flip")));
+    assert!(outcomes
+        .iter()
+        .any(|outcome| outcome.id.contains("both/field-flip")));
+    assert!(outcomes
+        .iter()
+        .any(|outcome| outcome.id.contains("direct_status_matches")));
+    assert!(outcomes
+        .iter()
+        .any(|outcome| outcome.id.contains("wrapped_status_matches")));
+    assert!(outcomes
+        .iter()
+        .any(|outcome| outcome.id.contains("optional_status_matches")));
 }
 
 #[test]
@@ -217,7 +272,9 @@ fn injected_fault_is_detected_by_the_arithmetic_claims_not_setup_failure() {
         .filter(|outcome| !outcome.passed() && !outcome.id.contains("/negctl/"))
         .collect();
     assert!(summary.failed > 0 && !failed_claims.is_empty());
-    assert!(failed_claims.iter().any(|outcome| outcome.id.contains("direct_status_matches")));
+    assert!(failed_claims
+        .iter()
+        .any(|outcome| outcome.id.contains("direct_status_matches")));
 }
 
 #[test]
@@ -239,8 +296,13 @@ fn aimed_existing_but_non_opted_operation_exits_two_in_a_fresh_process() {
         .env("WARRANT_EVIDENCE_ATTACK", "plain")
         .output()
         .expect("spawn isolated generated-harness check");
-    assert_eq!(output.status.code(), Some(2), "stdout={} stderr={}",
-        String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+    assert_eq!(
+        output.status.code(),
+        Some(2),
+        "stdout={} stderr={}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
     assert!(
         String::from_utf8_lossy(&output.stderr).contains("does not bind fault `bool-field-flip`"),
         "stderr={}",

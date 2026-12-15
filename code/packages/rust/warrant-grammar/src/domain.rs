@@ -117,16 +117,17 @@
 //!   produce is the caller's responsibility.
 
 pub use crate::checker::{resolve_post_slot, slot_shape, PostSlot, SlotShape};
-pub use crate::corpus::{driven_descriptor, inout_descriptor, DrivenDescriptor, InoutDescriptor};
 use crate::codegen::{CodegenError, EvalValue};
-use crate::evidence::{resolve_claim_tys, ty_of_type, TyEnv};
+pub use crate::corpus::{driven_descriptor, inout_descriptor, DrivenDescriptor, InoutDescriptor};
 pub use crate::evidence::{
     claim_domain, product_size, DOMAIN_BYTES_BUDGET, EXHAUSTIVE_BUDGET, MAX_FIXED_WIDTH,
     MAX_TYPE_NODES,
 };
+use crate::evidence::{resolve_claim_tys, ty_of_type, TyEnv};
 use crate::fixed::{self, FixedTy};
 use crate::parser::{Declaration, Expression, Parameter, TypeExpr, Version, WarrantFile};
 
+pub use crate::evidence::ErrName;
 /// The resolved descriptor tree of one binder (VER04r section 5.1).
 ///
 /// This is the generator's internal binder type under its stable public name;
@@ -147,7 +148,6 @@ use crate::parser::{Declaration, Expression, Parameter, TypeExpr, Version, Warra
 /// assert_eq!(d.nth(130), None);
 /// ```
 pub use crate::evidence::Ty as Domain;
-pub use crate::evidence::ErrName;
 
 /// The four-letter alphabet of the short byte-string domains (VER04i 2.6).
 const ALPHABET: [u8; 4] = [0x00, 0x01, 0x80, 0xff];
@@ -217,8 +217,12 @@ impl Domain {
                 312 => u64::MAX,
                 _ => u64::MAX ^ (1u64 << (i - 313)),
             }),
-            Domain::Fx(f) if f.bits() <= 16 => EvalValue::from_fixed(*f, FixedTy::min(*f) + i128::from(i)),
-            Domain::Fx(f) | Domain::FxEdge(f) => EvalValue::from_fixed(*f, fixed::edge_domain(*f)[i as usize]),
+            Domain::Fx(f) if f.bits() <= 16 => {
+                EvalValue::from_fixed(*f, FixedTy::min(*f) + i128::from(i))
+            }
+            Domain::Fx(f) | Domain::FxEdge(f) => {
+                EvalValue::from_fixed(*f, fixed::edge_domain(*f)[i as usize])
+            }
             Domain::Bytes => EvalValue::Bytes(bytes_d1_nth(i)),
             // The base domain, then the `00`/`a5` fills per hinted length,
             // in the same order the prelude enumerates.
@@ -234,7 +238,11 @@ impl Domain {
             }
             Domain::BytesN(n) => EvalValue::Bytes(bytes_n_nth(*n, i)),
             Domain::Tuple(cs) => EvalValue::Tuple(unrank_components(cs, i)),
-            Domain::Data { name, ctors, record } => {
+            Domain::Data {
+                name,
+                ctors,
+                record,
+            } => {
                 let mut rest = i;
                 for (index, (ctor, fields)) in ctors.iter().enumerate() {
                     let n = product_size(fields).expect("size checked by the caller");
@@ -486,7 +494,10 @@ impl<'a> ProductIter<'a> {
     /// yields nothing).  `None` when the product overflows a `u64` or `start`
     /// is past the end.
     pub fn new(domains: &'a [Domain], start: u64) -> Option<ProductIter<'a>> {
-        let sizes: Vec<u64> = domains.iter().map(Domain::domain_size).collect::<Option<_>>()?;
+        let sizes: Vec<u64> = domains
+            .iter()
+            .map(Domain::domain_size)
+            .collect::<Option<_>>()?;
         let total = checked_product(&sizes)?;
         (start <= total).then_some(ProductIter {
             domains,
@@ -560,7 +571,11 @@ impl<'a> DomainEnv<'a> {
     /// for a type it cannot enumerate, `W0706` for a type that expands to more
     /// than [`MAX_TYPE_NODES`] nodes, `W0707` for a `Bytes<N>` over
     /// [`MAX_FIXED_WIDTH`].
-    pub fn domain_of_type(&self, t: &TypeExpr<'a>, span: (usize, usize)) -> Result<Domain, CodegenError> {
+    pub fn domain_of_type(
+        &self,
+        t: &TypeExpr<'a>,
+        span: (usize, usize),
+    ) -> Result<Domain, CodegenError> {
         if let Some(r) = self.refusal {
             return Err(r.into());
         }
@@ -663,7 +678,8 @@ pub fn resolve_binders<'a>(
     if let Some(r) = env.refusal {
         return Err(r.into());
     }
-    let (domains, demoted) = resolve_claim_tys(binders, claim_body, &env.env, env.v1, budget, label, span)?;
+    let (domains, demoted) =
+        resolve_claim_tys(binders, claim_body, &env.env, env.v1, budget, label, span)?;
     let (product, bytes) = claim_domain(&domains).expect("an in-budget claim fits a u64");
     Ok(ResolvedBinders {
         domains,
@@ -756,10 +772,12 @@ pub fn op_post_slot<'a>(
         return Ok(None);
     }
     let result = ty_of_type(&decl.return_type, &env.env, true, decl.span, 0)?;
-    Ok(resolve_post_slot_of(&posts, &result).map(|slot| OpPostSlot {
-        slot,
-        inout,
-        posts,
-        result,
-    }))
+    Ok(
+        resolve_post_slot_of(&posts, &result).map(|slot| OpPostSlot {
+            slot,
+            inout,
+            posts,
+            result,
+        }),
+    )
 }

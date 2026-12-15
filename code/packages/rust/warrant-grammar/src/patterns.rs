@@ -155,7 +155,10 @@ pub fn useful(
     }
     // A row of wildcards matches everything `q` matches: not useful, and no
     // need to expand the shape at all.
-    if rows.iter().any(|r| r.iter().all(|p| matches!(p, Pat::Wild))) {
+    if rows
+        .iter()
+        .any(|r| r.iter().all(|p| matches!(p, Pat::Wild)))
+    {
         return Ok(false);
     }
     let ty = &tys[0];
