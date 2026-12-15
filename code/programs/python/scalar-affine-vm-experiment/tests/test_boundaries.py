@@ -20,6 +20,7 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
+from fixture_path_support import trusted_temporary_root
 from test_lifecycle import _context, _inputs, _publication_files
 
 import scalar_affine_vm_experiment.lifecycle as core
@@ -35,6 +36,40 @@ def _has_posix_pinned_filesystem() -> bool:
         and hasattr(os, "supports_dir_fd")
         and all(operation in os.supports_dir_fd for operation in required)
     )
+
+
+@unittest.skipUnless(_has_posix_pinned_filesystem(), "POSIX pinned-directory adapter is unsupported on this host")
+class TrustedTemporaryRootAliasTests(unittest.TestCase):
+    def test_trusted_fixture_root_canonicalizes_alias_but_untrusted_symlink_stays_denied(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            canonical_parent = base / "private" / "var"
+            canonical_parent.mkdir(parents=True)
+            alias = base / "var"
+            alias.symlink_to(Path("private") / "var", target_is_directory=True)
+            raw_fixture_root = alias / "fixture"
+            raw_fixture_root.mkdir()
+
+            # This reproduces the Darwin system-alias path shape on Linux. The
+            # existing no-follow adapter must reject the raw alias path.
+            with self.assertRaises(OSError) as old_path_error:
+                cli._open_directory(raw_fixture_root)
+
+            fixture_root = trusted_temporary_root(raw_fixture_root)
+            self.assertEqual(
+                fixture_root,
+                raw_fixture_root.resolve(strict=True),
+                f"trusted temp root was not canonicalized after raw alias failure: {old_path_error.exception}",
+            )
+            descriptor = cli._open_directory(fixture_root)
+            os.close(descriptor)
+
+            outside = canonical_parent / "outside"
+            outside.mkdir()
+            selected_alias = fixture_root / "untrusted-parent"
+            selected_alias.symlink_to(outside, target_is_directory=True)
+            with self.assertRaises(OSError):
+                cli._open_directory(selected_alias)
 
 
 class ClosedFormatTests(unittest.TestCase):
