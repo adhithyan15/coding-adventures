@@ -42,7 +42,9 @@ fn generate(spec: &str, b: &EvidenceBindingFile) -> Result<String, (DiagnosticCo
     let file = parse_document(&layout, &doc, ParserLimits::default()).expect("parse");
     generate_evidence_harness(&file, &b.manifest, &options(b, spec)).map_err(|e| {
         let msg = match &e.kind {
-            CodegenErrorKind::UnsupportedTarget(m) | CodegenErrorKind::MissingBinding(m) => m.clone(),
+            CodegenErrorKind::UnsupportedTarget(m) | CodegenErrorKind::MissingBinding(m) => {
+                m.clone()
+            }
             other => format!("{other:?}"),
         };
         (e.code, msg)
@@ -59,14 +61,26 @@ fn checked_in_bindings_files_parse() {
     assert_eq!(g.manifest.package, "gf256");
     assert_eq!(g.exhaustive_budget, 1 << 24);
     assert_eq!(g.manifest.bindings.len(), 6);
-    assert_eq!(g.arg_types["power"], vec!["u8".to_string(), "u32".to_string()]);
+    assert_eq!(
+        g.arg_types["power"],
+        vec!["u8".to_string(), "u32".to_string()]
+    );
     let divide = &g.manifest.bindings["divide"];
-    assert_eq!(divide.error_normalization.as_ref().unwrap().error_case, "DIVIDE_BY_ZERO");
+    assert_eq!(
+        divide.error_normalization.as_ref().unwrap().error_case,
+        "DIVIDE_BY_ZERO"
+    );
 
     let c = parse_evidence_bindings(CT_BINDINGS).expect("ct-compare bindings");
-    assert_eq!(c.exhaustive_budget, 400_000, "ct-compare keeps the default budget");
+    assert_eq!(
+        c.exhaustive_budget, 400_000,
+        "ct-compare keeps the default budget"
+    );
     assert!(c.manifest.bindings["select_bytes"].fresh);
-    assert_eq!(c.manifest.bindings["eq_fixed"].static_params, vec!["N".to_string()]);
+    assert_eq!(
+        c.manifest.bindings["eq_fixed"].static_params,
+        vec!["N".to_string()]
+    );
 }
 
 #[test]
@@ -87,7 +101,10 @@ fn fault_enum_lists_only_the_faults_a_package_uses() {
     // ct-compare uses exactly the five original faults and none of gf256's.
     assert!(CT_CHECKED_IN.contains("MissingError,\n}"));
     assert!(!CT_CHECKED_IN.contains("OrForXor"));
-    assert!(!CT_CHECKED_IN.contains("fn fault_for"), "scalar scoping is gated");
+    assert!(
+        !CT_CHECKED_IN.contains("fn fault_for"),
+        "scalar scoping is gated"
+    );
     // gf256 uses none of ct-compare's byte-slice faults except missing-error.
     assert!(GF_CHECKED_IN.contains("MissingError"));
     assert!(GF_CHECKED_IN.contains("GeneratorShift"));
@@ -102,7 +119,10 @@ fn bindings_reader_rejects_typos_instead_of_weakening_evidence() {
     assert!(parse_evidence_bindings(&ok).is_ok());
     let cases: [(&str, String); 8] = [
         ("unknown key", format!("{ok}sead 3\n")),
-        ("unknown op option", format!("{base}op a export=a faults=invert colour=red\n")),
+        (
+            "unknown op option",
+            format!("{base}op a export=a faults=invert colour=red\n"),
+        ),
         ("no faults", format!("{base}op a export=a\n")),
         ("no export", format!("{base}op a faults=invert\n")),
         ("duplicate op", format!("{ok}op a export=a faults=invert\n")),
@@ -111,11 +131,16 @@ fn bindings_reader_rejects_typos_instead_of_weakening_evidence() {
         ("no ops", base.to_string()),
     ];
     for (what, text) in cases {
-        assert!(parse_evidence_bindings(&text).is_err(), "{what} must be rejected");
+        assert!(
+            parse_evidence_bindings(&text).is_err(),
+            "{what} must be rejected"
+        );
     }
     // A required key that is missing is named.
     let missing = ok.replace("output o\n", "");
-    assert!(parse_evidence_bindings(&missing).unwrap_err().contains("output"));
+    assert!(parse_evidence_bindings(&missing)
+        .unwrap_err()
+        .contains("output"));
 }
 
 #[test]
@@ -131,7 +156,11 @@ fn exhaustive_budget_is_enforced_per_package() {
 #[test]
 fn unknown_scalar_fault_is_refused() {
     let mut b = gf();
-    b.manifest.bindings.get_mut("add").unwrap().negative_controls = vec!["bit-rot".into()];
+    b.manifest
+        .bindings
+        .get_mut("add")
+        .unwrap()
+        .negative_controls = vec!["bit-rot".into()];
     let (code, msg) = generate(GF_SPEC, &b).unwrap_err();
     assert_eq!(code, DiagnosticCode::W0701);
     assert!(msg.contains("bit-rot"), "{msg}");
@@ -140,7 +169,11 @@ fn unknown_scalar_fault_is_refused() {
 #[test]
 fn missing_error_fault_needs_a_fallible_operation() {
     let mut b = gf();
-    b.manifest.bindings.get_mut("add").unwrap().negative_controls = vec!["missing-error".into()];
+    b.manifest
+        .bindings
+        .get_mut("add")
+        .unwrap()
+        .negative_controls = vec!["missing-error".into()];
     let (code, msg) = generate(GF_SPEC, &b).unwrap_err();
     assert_eq!(code, DiagnosticCode::W0701);
     assert!(msg.contains("fallible"), "{msg}");
@@ -155,7 +188,8 @@ fn argument_types_must_match_the_parameter_list() {
     assert!(msg.contains("arg_types"), "{msg}");
 
     let mut b = gf();
-    b.arg_types.insert("power".into(), vec!["u8".into(), "i128".into()]);
+    b.arg_types
+        .insert("power".into(), vec!["u8".into(), "i128".into()]);
     let (_, msg) = generate(GF_SPEC, &b).unwrap_err();
     assert!(msg.contains("i128"), "{msg}");
 }
@@ -182,7 +216,10 @@ fn scalar_adapter_has_one_arm_per_declared_fault() {
     let body = &GF_CHECKED_IN[start..start + 1400];
     assert!(body.contains("u32::try_from(args[1].u64v())"), "{body}");
     assert!(body.contains("fault_for(\"power\", fault)"), "{body}");
-    assert!(body.contains("Fault::AltPoly => gf256::Field::new(0x11B).power(p0, p1)"), "{body}");
+    assert!(
+        body.contains("Fault::AltPoly => gf256::Field::new(0x11B).power(p0, p1)"),
+        "{body}"
+    );
     assert!(body.contains("Fault::GeneratorShift"), "{body}");
     assert!(body.contains("Fault::ExpMod256"), "{body}");
     assert!(!body.contains("Fault::OrForXor"), "{body}");
@@ -198,7 +235,10 @@ fn exhaustive_budget_is_capped_at_two_to_the_26() {
     assert!(at(1 << 24).is_ok());
     assert!(at(1 << 26).is_ok());
     let e = at((1 << 26) + 1).unwrap_err();
-    assert!(e.contains("exhaustive_budget") && e.contains("67108864"), "{e}");
+    assert!(
+        e.contains("exhaustive_budget") && e.contains("67108864"),
+        "{e}"
+    );
     assert!(at(u64::MAX).is_err());
 }
 
@@ -230,26 +270,60 @@ fn spec_and_output_are_plain_relative_paths_pinned_to_the_package() {
         assert!(b.validate_paths(bad).is_err(), "package arg {bad:?}");
     }
     let with = |from: &str, to: &str| parse_evidence_bindings(&ok.replace(from, to));
-    for bad in ["/etc/p.warrant", "../p.warrant", "code/specs/../p.warrant", "C:/p.warrant", "code\\specs\\p.warrant"] {
-        assert!(with("code/specs/p.warrant", bad).is_err(), "spec {bad:?} rejected by the parser");
+    for bad in [
+        "/etc/p.warrant",
+        "../p.warrant",
+        "code/specs/../p.warrant",
+        "C:/p.warrant",
+        "code\\specs\\p.warrant",
+    ] {
+        assert!(
+            with("code/specs/p.warrant", bad).is_err(),
+            "spec {bad:?} rejected by the parser"
+        );
     }
-    for bad in ["/tmp/e.rs", "code/packages/rust/p/tests/generated/../../e.rs", "../e.rs"] {
-        assert!(with("code/packages/rust/p/tests/generated/e.rs", bad).is_err(), "output {bad:?} rejected by the parser");
+    for bad in [
+        "/tmp/e.rs",
+        "code/packages/rust/p/tests/generated/../../e.rs",
+        "../e.rs",
+    ] {
+        assert!(
+            with("code/packages/rust/p/tests/generated/e.rs", bad).is_err(),
+            "output {bad:?} rejected by the parser"
+        );
     }
     // Plain but not pinned: another package's spec, a deeper or non-.rs output.
     for (from, to) in [
         ("code/specs/p.warrant", "code/specs/other.warrant"),
-        ("code/packages/rust/p/tests/generated/e.rs", "code/packages/rust/other/tests/generated/e.rs"),
-        ("code/packages/rust/p/tests/generated/e.rs", "code/packages/rust/p/tests/generated/sub/e.rs"),
-        ("code/packages/rust/p/tests/generated/e.rs", "code/packages/rust/p/src/lib.rs"),
-        ("code/packages/rust/p/tests/generated/e.rs", "code/packages/rust/p/tests/generated/e.txt"),
+        (
+            "code/packages/rust/p/tests/generated/e.rs",
+            "code/packages/rust/other/tests/generated/e.rs",
+        ),
+        (
+            "code/packages/rust/p/tests/generated/e.rs",
+            "code/packages/rust/p/tests/generated/sub/e.rs",
+        ),
+        (
+            "code/packages/rust/p/tests/generated/e.rs",
+            "code/packages/rust/p/src/lib.rs",
+        ),
+        (
+            "code/packages/rust/p/tests/generated/e.rs",
+            "code/packages/rust/p/tests/generated/e.txt",
+        ),
     ] {
         let b = with(from, to).expect("plain relative path parses");
-        assert!(b.validate_paths("p").is_err(), "{to} must not be pinned-valid");
+        assert!(
+            b.validate_paths("p").is_err(),
+            "{to} must not be pinned-valid"
+        );
     }
     // The checked-in files satisfy the pin.
     gf().validate_paths("gf256").unwrap();
-    parse_evidence_bindings(CT_BINDINGS).unwrap().validate_paths("ct-compare").unwrap();
+    parse_evidence_bindings(CT_BINDINGS)
+        .unwrap()
+        .validate_paths("ct-compare")
+        .unwrap();
 }
 
 #[test]
@@ -268,13 +342,25 @@ fn the_generator_refuses_a_hand_built_manifest_with_a_hostile_export() {
 #[test]
 fn proofs_not_live_is_a_per_op_declaration() {
     let g = gf();
-    assert_eq!(g.proofs_not_live.len(), 6, "every gf256 op declares its proofs not live");
+    assert_eq!(
+        g.proofs_not_live.len(),
+        6,
+        "every gf256 op declares its proofs not live"
+    );
     assert!(g.proofs_not_live.contains_key("power"));
     let c = parse_evidence_bindings(CT_BINDINGS).unwrap();
-    assert!(c.proofs_not_live.is_empty(), "ct-compare proves its operations");
-    let t = format!("{BASE}op a export=a faults=invert proofs_not_live=x\nop b export=b faults=invert\n");
+    assert!(
+        c.proofs_not_live.is_empty(),
+        "ct-compare proves its operations"
+    );
+    let t = format!(
+        "{BASE}op a export=a faults=invert proofs_not_live=x\nop b export=b faults=invert\n"
+    );
     let b = parse_evidence_bindings(&t).unwrap();
     assert_eq!(b.proofs_not_live.keys().collect::<Vec<_>>(), vec!["a"]);
     // An empty reason is a malformed option, not a declaration.
-    assert!(parse_evidence_bindings(&format!("{BASE}op a export=a faults=invert proofs_not_live=\n")).is_err());
+    assert!(parse_evidence_bindings(&format!(
+        "{BASE}op a export=a faults=invert proofs_not_live=\n"
+    ))
+    .is_err());
 }

@@ -1,0 +1,5 @@
+-- expect: W0811
+-- span: n
+-- message: a shift count must be an integer literal
+warrant m v1 profile hardware
+  model f(a: Bits<4>, n: Nat) -> Bits<4> = shl(a, n)

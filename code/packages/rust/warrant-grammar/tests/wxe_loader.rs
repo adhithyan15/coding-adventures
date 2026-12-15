@@ -17,6 +17,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use coding_adventures_sha256::sha256_hex;
+use coding_adventures_test_bootstrap::tfv::{parse_file, Value};
 use coding_adventures_warrant_grammar::binding::parse_evidence_bindings;
 use coding_adventures_warrant_grammar::checker::check_warrant;
 use coding_adventures_warrant_grammar::codegen::{CodegenError, DiagnosticCode};
@@ -30,7 +31,6 @@ use coding_adventures_warrant_grammar::source::{SourceDocument, SourceLimits};
 use coding_adventures_warrant_grammar::vectors::{
     check_value, read_fixture, Shape, MAX_TABLE_FILE_BYTES,
 };
-use coding_adventures_test_bootstrap::tfv::{parse_file, Value};
 
 /// A temporary fixtures root that removes itself.
 struct Root(PathBuf);
@@ -125,7 +125,10 @@ fn a_good_table_loads_with_its_bytes_digest_and_rows() {
             dir: "tests/generated/tables",
             tables: &tables,
         };
-        assert_eq!(set.files(), vec![("tests/generated/tables/t1.tfv".to_string(), text.as_bytes())]);
+        assert_eq!(
+            set.files(),
+            vec![("tests/generated/tables/t1.tfv".to_string(), text.as_bytes())]
+        );
     });
 }
 
@@ -147,7 +150,11 @@ fn a_flipped_byte_is_w0708_and_a_garbage_file_is_a_digest_error_not_a_parse_erro
     let mut bad = text.clone().into_bytes();
     bad[10] ^= 1;
     root.write("t.tfv", &bad);
-    let e = load(&root, &doc("t.tfv", &sha256_hex(text.as_bytes()), 2, COLS, HOLDS)).unwrap_err();
+    let e = load(
+        &root,
+        &doc("t.tfv", &sha256_hex(text.as_bytes()), 2, COLS, HOLDS),
+    )
+    .unwrap_err();
     assert_eq!(e.code, DiagnosticCode::W0708);
     assert!(format!("{e}").contains("does not match the pin"), "{e}");
     // A file that is not TFV at all, with the wrong pin: still a pin error,
@@ -161,7 +168,10 @@ fn a_flipped_byte_is_w0708_and_a_garbage_file_is_a_digest_error_not_a_parse_erro
     root.write("t.tfv", garbage);
     let e = load(&root, &doc("t.tfv", &sha256_hex(garbage), 1, COLS, HOLDS)).unwrap_err();
     assert_eq!(e.code, DiagnosticCode::W0708);
-    assert!(format!("{e}").contains("malformed TFV") || format!("{e}").contains("records"), "{e}");
+    assert!(
+        format!("{e}").contains("malformed TFV") || format!("{e}").contains("records"),
+        "{e}"
+    );
 }
 
 #[test]
@@ -171,9 +181,16 @@ fn the_pin_must_be_the_files_own_digest_not_merely_well_formed() {
     root.write("t.tfv", text.as_bytes());
     let upper = sha256_hex(text.as_bytes());
     // A digest of different data, however well formed, is refused.
-    let e = load(&root, &doc("t.tfv", &sha256_hex(b"something else"), 2, COLS, HOLDS)).unwrap_err();
+    let e = load(
+        &root,
+        &doc("t.tfv", &sha256_hex(b"something else"), 2, COLS, HOLDS),
+    )
+    .unwrap_err();
     assert_eq!(e.code, DiagnosticCode::W0708);
-    assert_eq!(load(&root, &doc("t.tfv", &upper, 2, COLS, HOLDS)).unwrap(), 2);
+    assert_eq!(
+        load(&root, &doc("t.tfv", &upper, 2, COLS, HOLDS)).unwrap(),
+        2
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -184,7 +201,11 @@ fn the_pin_must_be_the_files_own_digest_not_merely_well_formed() {
 fn a_row_count_off_by_one_in_either_direction_is_w0708() {
     let text = good();
     for rows in [1, 3] {
-        assert_eq!(code(load_bytes(text.as_bytes(), rows)), DiagnosticCode::W0708, "{rows}");
+        assert_eq!(
+            code(load_bytes(text.as_bytes(), rows)),
+            DiagnosticCode::W0708,
+            "{rows}"
+        );
     }
 }
 
@@ -204,24 +225,52 @@ fn a_row_count_mismatch_is_found_before_the_rows_are_parsed() {
 #[test]
 fn malformed_tfv_odd_hex_duplicate_ids_and_a_missing_header_are_w0708() {
     for (what, text) in [
-        ("odd hex", "tfv 1\nr1 R2 Kmsg X0 Kmd X01020304\n".to_string()),
-        ("uppercase hex", "tfv 1\nr1 R2 Kmsg X0A Kmd X01020304\n".to_string()),
+        (
+            "odd hex",
+            "tfv 1\nr1 R2 Kmsg X0 Kmd X01020304\n".to_string(),
+        ),
+        (
+            "uppercase hex",
+            "tfv 1\nr1 R2 Kmsg X0A Kmd X01020304\n".to_string(),
+        ),
         (
             "duplicate id",
             "tfv 1\nr1 R2 Kmsg X Kmd X01020304\nr1 R2 Kmsg X Kmd X01020304\n".to_string(),
         ),
         ("no header", "r1 R2 Kmsg X Kmd X01020304\n".to_string()),
-        ("bad header", "tfv 2\nr1 R2 Kmsg X Kmd X01020304\n".to_string()),
-        ("trailing token", "tfv 1\nr1 R2 Kmsg X Kmd X01020304 x\n".to_string()),
-        ("count lies", "tfv 1\nr1 R3 Kmsg X Kmd X01020304\n".to_string()),
-        ("double space", "tfv 1\nr1  R2 Kmsg X Kmd X01020304\n".to_string()),
-        ("carriage return", "tfv 1\r\nr1 R2 Kmsg X Kmd X01020304\r\n".to_string()),
+        (
+            "bad header",
+            "tfv 2\nr1 R2 Kmsg X Kmd X01020304\n".to_string(),
+        ),
+        (
+            "trailing token",
+            "tfv 1\nr1 R2 Kmsg X Kmd X01020304 x\n".to_string(),
+        ),
+        (
+            "count lies",
+            "tfv 1\nr1 R3 Kmsg X Kmd X01020304\n".to_string(),
+        ),
+        (
+            "double space",
+            "tfv 1\nr1  R2 Kmsg X Kmd X01020304\n".to_string(),
+        ),
+        (
+            "carriage return",
+            "tfv 1\r\nr1 R2 Kmsg X Kmd X01020304\r\n".to_string(),
+        ),
     ] {
         let rows = text.lines().filter(|l| l.starts_with('r')).count().max(1) as u64;
-        assert_eq!(code(load_bytes(text.as_bytes(), rows)), DiagnosticCode::W0708, "{what}");
+        assert_eq!(
+            code(load_bytes(text.as_bytes(), rows)),
+            DiagnosticCode::W0708,
+            "{what}"
+        );
     }
     // Not UTF-8.
-    assert_eq!(code(load_bytes(&[0xff, 0xfe, 0x00], 1)), DiagnosticCode::W0708);
+    assert_eq!(
+        code(load_bytes(&[0xff, 0xfe, 0x00], 1)),
+        DiagnosticCode::W0708
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -244,20 +293,35 @@ fn a_missing_extra_or_misnamed_field_and_an_out_of_range_value_are_w0710() {
         ("Bytes<2> too long", "tfv 1\nr1 R2 Ka I1 Kb X010203\n"),
     ] {
         root.write("t.tfv", text.as_bytes());
-        let r = load(&root, &doc("t.tfv", &sha256_hex(text.as_bytes()), 1, cols, holds));
+        let r = load(
+            &root,
+            &doc("t.tfv", &sha256_hex(text.as_bytes()), 1, cols, holds),
+        );
         assert_eq!(r.expect_err(what).code, DiagnosticCode::W0710, "{what}");
     }
     // The in-range edges are fine.
-    for ok in ["tfv 1\nr1 R2 Ka I0 Kb X0102\n", "tfv 1\nr1 R2 Ka I255 Kb X0102\n"] {
+    for ok in [
+        "tfv 1\nr1 R2 Ka I0 Kb X0102\n",
+        "tfv 1\nr1 R2 Ka I255 Kb X0102\n",
+    ] {
         root.write("t.tfv", ok.as_bytes());
-        load(&root, &doc("t.tfv", &sha256_hex(ok.as_bytes()), 1, cols, holds)).expect(ok);
+        load(
+            &root,
+            &doc("t.tfv", &sha256_hex(ok.as_bytes()), 1, cols, holds),
+        )
+        .expect(ok);
     }
 }
 
 #[test]
 fn every_value_shape_of_section_4_9_has_a_checker() {
     let parse_value = |text: &str| -> Value {
-        parse_file(&format!("tfv 1\nr R1 Kv {text}\n")).unwrap().remove(0).fields.remove(0).1
+        parse_file(&format!("tfv 1\nr R1 Kv {text}\n"))
+            .unwrap()
+            .remove(0)
+            .fields
+            .remove(0)
+            .1
     };
     let u8s = Shape::fixed(coding_adventures_warrant_grammar::fixed::FixedTy::U8);
     let ok = |text: &str, shape: &Shape| check_value(&parse_value(text), shape, 0);
@@ -267,11 +331,17 @@ fn every_value_shape_of_section_4_9_has_a_checker() {
     assert!(ok("I0", &Shape::nat()).is_ok());
     assert!(ok("I-1", &Shape::nat()).is_err());
     assert!(ok("I-1", &Shape::int()).is_ok());
-    assert!(ok("I99999999999999999999999999999999999999999999", &Shape::int()).is_err());
+    assert!(ok(
+        "I99999999999999999999999999999999999999999999",
+        &Shape::int()
+    )
+    .is_err());
     // Option: L0 | L1 x
     let opt = Shape::Opt(Box::new(u8s.clone()));
     assert!(ok("L0", &opt).is_ok() && ok("L1 I5", &opt).is_ok());
-    assert!(ok("L1 I500", &opt).is_err() && ok("L2 I1 I2", &opt).is_err() && ok("I5", &opt).is_err());
+    assert!(
+        ok("L1 I500", &opt).is_err() && ok("L2 I1 I2", &opt).is_err() && ok("I5", &opt).is_err()
+    );
     // List and tuple/record
     let list = Shape::List(Box::new(u8s.clone()));
     assert!(ok("L3 I1 I2 I3", &list).is_ok() && ok("L2 I1 I300", &list).is_err());
@@ -282,8 +352,14 @@ fn every_value_shape_of_section_4_9_has_a_checker() {
     let var = Shape::Variant(vec![("A".into(), vec![u8s.clone()]), ("B".into(), vec![])]);
     assert!(ok("L2 S41 L1 I3", &var).is_ok());
     assert!(ok(&format!("L2 S{} L0", "42"), &var).is_ok());
-    assert!(ok(&format!("L2 S{} L0", "43"), &var).is_err(), "unknown constructor");
-    assert!(ok(&format!("L2 S{} L0", "41"), &var).is_err(), "A takes a field");
+    assert!(
+        ok(&format!("L2 S{} L0", "43"), &var).is_err(),
+        "unknown constructor"
+    );
+    assert!(
+        ok(&format!("L2 S{} L0", "41"), &var).is_err(),
+        "A takes a field"
+    );
     assert!(ok("L1 I1", &var).is_err());
     // Result: M1 S"ok" v | M1 S"err" S<CASE>
     let res = Shape::Result(Box::new(u8s), vec!["X".into(), "Y".into()]);
@@ -327,14 +403,27 @@ fn a_map_with_more_than_one_entry_is_w0709_without_the_quadratic_key_check() {
         n = 10_000
     );
     let started = std::time::Instant::now();
-    assert_eq!(code(load_bytes(hostile.as_bytes(), 1)), DiagnosticCode::W0709);
+    assert_eq!(
+        code(load_bytes(hostile.as_bytes(), 1)),
+        DiagnosticCode::W0709
+    );
     assert!(started.elapsed() < std::time::Duration::from_secs(5));
     // A one-entry map is the Result shape and is not refused by the scan.
     let ok = "tfv 1\nr1 R2 Ka I1 Kb M1 S6f6b I7\n";
     let root = Root::new();
     root.write("t.tfv", ok.as_bytes());
     let cols = "    column a: U8\n    column b: Result<U8, E>\n";
-    load(&root, &doc("t.tfv", &sha256_hex(ok.as_bytes()), 1, cols, "f(b\"\") == f(b\"\") and a == a and b == b")).unwrap();
+    load(
+        &root,
+        &doc(
+            "t.tfv",
+            &sha256_hex(ok.as_bytes()),
+            1,
+            cols,
+            "f(b\"\") == f(b\"\") and a == a and b == b",
+        ),
+    )
+    .unwrap();
 }
 
 #[test]
@@ -344,7 +433,16 @@ fn nesting_beyond_64_containers_is_w0709() {
     let root = Root::new();
     root.write("t.tfv", text.as_bytes());
     let cols = "    column msg: Bytes\n";
-    let r = load(&root, &doc("t.tfv", &sha256_hex(text.as_bytes()), 1, cols, "f(msg) == f(msg)"));
+    let r = load(
+        &root,
+        &doc(
+            "t.tfv",
+            &sha256_hex(text.as_bytes()),
+            1,
+            cols,
+            "f(msg) == f(msg)",
+        ),
+    );
     assert_eq!(r.expect_err("too deep").code, DiagnosticCode::W0709);
 }
 
@@ -356,14 +454,20 @@ fn nesting_beyond_64_containers_is_w0709() {
 fn a_missing_file_a_directory_and_a_bad_path_are_w0708() {
     let root = Root::new();
     let missing = doc("nope.tfv", &"0".repeat(64), 1, COLS, HOLDS);
-    assert_eq!(load(&root, &missing).unwrap_err().code, DiagnosticCode::W0708);
+    assert_eq!(
+        load(&root, &missing).unwrap_err().code,
+        DiagnosticCode::W0708
+    );
     fs::create_dir(root.path().join("adir")).unwrap();
     let dir = doc("adir", &"0".repeat(64), 1, COLS, HOLDS);
     assert_eq!(load(&root, &dir).unwrap_err().code, DiagnosticCode::W0708);
     // A file in the middle of the path is not a directory.
     root.write("f.tfv", b"x");
     let through = doc("f.tfv/x", &"0".repeat(64), 1, COLS, HOLDS);
-    assert_eq!(load(&root, &through).unwrap_err().code, DiagnosticCode::W0708);
+    assert_eq!(
+        load(&root, &through).unwrap_err().code,
+        DiagnosticCode::W0708
+    );
     // The fixtures root itself must exist.
     let gone = Root::new();
     let path = gone.path().to_path_buf();
@@ -403,7 +507,16 @@ fn the_size_cap_is_16_mib_and_is_checked_before_the_file_is_read() {
 fn paths_that_escape_the_fixtures_root_are_refused() {
     let root = Root::new();
     root.write("ok.bin", b"x");
-    for bad in ["../x", "a/../ok.bin", "/etc/passwd", "a//b", "./ok.bin", "ok.bin/", "a\\b", ""] {
+    for bad in [
+        "../x",
+        "a/../ok.bin",
+        "/etc/passwd",
+        "a//b",
+        "./ok.bin",
+        "ok.bin/",
+        "a\\b",
+        "",
+    ] {
         let e = read_fixture(root.path(), bad, 100).unwrap_err();
         assert!(e.contains("path rules"), "{bad:?}: {e}");
     }
@@ -421,19 +534,40 @@ fn a_symlink_anywhere_below_the_root_is_refused() {
     fs::create_dir(root.path().join("d")).unwrap();
     root.write("d/inner.tfv", good().as_bytes());
     // A symlinked file, to a file inside and a file outside the root.
-    symlink(root.path().join("real.tfv"), root.path().join("link-in.tfv")).unwrap();
-    symlink(outside.path().join("secret.tfv"), root.path().join("link-out.tfv")).unwrap();
+    symlink(
+        root.path().join("real.tfv"),
+        root.path().join("link-in.tfv"),
+    )
+    .unwrap();
+    symlink(
+        outside.path().join("secret.tfv"),
+        root.path().join("link-out.tfv"),
+    )
+    .unwrap();
     // A symlinked directory component.
     symlink(outside.path(), root.path().join("dirlink")).unwrap();
     symlink(root.path().join("d"), root.path().join("dirlink-in")).unwrap();
     // A symlink loop.
     symlink(root.path().join("loop-b"), root.path().join("loop-a")).unwrap();
     symlink(root.path().join("loop-a"), root.path().join("loop-b")).unwrap();
-    for bad in ["link-in.tfv", "link-out.tfv", "dirlink/secret.tfv", "dirlink-in/inner.tfv", "loop-a"] {
+    for bad in [
+        "link-in.tfv",
+        "link-out.tfv",
+        "dirlink/secret.tfv",
+        "dirlink-in/inner.tfv",
+        "loop-a",
+    ] {
         let e = read_fixture(root.path(), bad, 1 << 20).unwrap_err();
-        assert!(e.contains("symlink") || e.contains("does not exist"), "{bad}: {e}");
+        assert!(
+            e.contains("symlink") || e.contains("does not exist"),
+            "{bad}: {e}"
+        );
         let src = doc(bad, &sha256_hex(good().as_bytes()), 2, COLS, HOLDS);
-        assert_eq!(load(&root, &src).unwrap_err().code, DiagnosticCode::W0708, "{bad}");
+        assert_eq!(
+            load(&root, &src).unwrap_err().code,
+            DiagnosticCode::W0708,
+            "{bad}"
+        );
     }
     // The real files still load.
     assert!(read_fixture(root.path(), "real.tfv", 1 << 20).is_ok());
@@ -488,7 +622,10 @@ fn gen(src: &str, root: &Root, dir: &str) -> Result<String, CodegenError> {
     let file = parse_document(&layout, &d, ParserLimits::default()).unwrap();
     let checked = check_warrant(&file).expect("type checks");
     let tables = load_document_tables(&file, root.path())?;
-    let set = TableSet { dir, tables: &tables };
+    let set = TableSet {
+        dir,
+        tables: &tables,
+    };
     compile_rust_evidence_harness_with_tables(&file, &checked, &bindings(), &options(), &set)
 }
 
@@ -503,8 +640,13 @@ fn the_generated_harness_embeds_the_copy_pins_it_and_hashes_it() {
     root.write("t.tfv", text.as_bytes());
     let src = claimed(&doc("t.tfv", &sha256_hex(text.as_bytes()), 2, COLS, HOLDS));
     let out = gen(&src, &root, "tests/generated/tables").expect("generates");
-    assert!(out.contains("include_bytes!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/tests/generated/tables/t1.tfv\"))"));
-    assert!(out.contains(&format!("const TABLE_T1_SHA256: &str = \"{}\";", sha256_hex(text.as_bytes()))));
+    assert!(out.contains(
+        "include_bytes!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/tests/generated/tables/t1.tfv\"))"
+    ));
+    assert!(out.contains(&format!(
+        "const TABLE_T1_SHA256: &str = \"{}\";",
+        sha256_hex(text.as_bytes())
+    )));
     assert!(out.contains("const TABLE_T1_ROWS: usize = 2;"));
     assert!(out.contains("pub fn tab_t1(fault: Fault)"));
     assert!(out.contains("warrant/t/table/t1"));
@@ -536,8 +678,9 @@ fn the_generator_refuses_tables_the_loader_did_not_verify() {
         tables: &tables,
     };
     let checked = check_warrant(&file).unwrap();
-    let e = compile_rust_evidence_harness_with_tables(&file, &checked, &bindings(), &options(), &set)
-        .unwrap_err();
+    let e =
+        compile_rust_evidence_harness_with_tables(&file, &checked, &bindings(), &options(), &set)
+            .unwrap_err();
     assert_eq!(e.code, DiagnosticCode::W0708);
     // A hostile directory for the copies (it ends up in a string literal).
     for dir in ["../x", "/abs", "a\"b", "a b", "a\\b", ""] {
@@ -567,15 +710,42 @@ fn a_table_whose_expected_column_is_constant_is_not_discriminating_w0601() {
     assert_eq!(e.code, DiagnosticCode::W0601);
     assert!(format!("{e}").contains("not discriminating"), "{e}");
     // The mirrored spelling is caught too.
-    let mirrored = claimed(&doc("t.tfv", &sha256_hex(text.as_bytes()), 3, COLS, "md == f(msg)"));
-    assert_eq!(gen(&mirrored, &root, "tests/generated/tables").unwrap_err().code, DiagnosticCode::W0601);
+    let mirrored = claimed(&doc(
+        "t.tfv",
+        &sha256_hex(text.as_bytes()),
+        3,
+        COLS,
+        "md == f(msg)",
+    ));
+    assert_eq!(
+        gen(&mirrored, &root, "tests/generated/tables")
+            .unwrap_err()
+            .code,
+        DiagnosticCode::W0601
+    );
     // One varying row is enough; and so is a table of a single row.
     let varied = "tfv 1\nr1 R2 Kmsg X00 Kmd X01020304\nr2 R2 Kmsg X01 Kmd X01020305\n";
     root.write("t.tfv", varied.as_bytes());
-    gen(&claimed(&doc("t.tfv", &sha256_hex(varied.as_bytes()), 2, COLS, HOLDS)), &root, "tests/generated/tables").unwrap();
+    gen(
+        &claimed(&doc(
+            "t.tfv",
+            &sha256_hex(varied.as_bytes()),
+            2,
+            COLS,
+            HOLDS,
+        )),
+        &root,
+        "tests/generated/tables",
+    )
+    .unwrap();
     let one = "tfv 1\nr1 R2 Kmsg X00 Kmd X01020304\n";
     root.write("t.tfv", one.as_bytes());
-    gen(&claimed(&doc("t.tfv", &sha256_hex(one.as_bytes()), 1, COLS, HOLDS)), &root, "tests/generated/tables").unwrap();
+    gen(
+        &claimed(&doc("t.tfv", &sha256_hex(one.as_bytes()), 1, COLS, HOLDS)),
+        &root,
+        "tests/generated/tables",
+    )
+    .unwrap();
 }
 
 #[test]
@@ -589,7 +759,10 @@ fn tables_whose_names_collide_when_upper_cased_are_refused() {
         "  vectors AB:\n    source \"t.tfv\"\n    sha256 b\"{pin}\"\n    rows 2\n{COLS}    holds {HOLDS}\n"
     );
     let src = claimed(&format!("{one}{second}"));
-    assert_eq!(gen(&src, &root, "tests/generated/tables").unwrap_err().code, DiagnosticCode::W0701);
+    assert_eq!(
+        gen(&src, &root, "tests/generated/tables").unwrap_err().code,
+        DiagnosticCode::W0701
+    );
 }
 
 #[test]
@@ -604,7 +777,10 @@ fn composite_columns_generate_with_the_composite_prelude() {
     let out = gen(&src, &root, "tests/generated/tables").expect("generates");
     assert!(out.contains("Ty::Data(\"R\""), "{out}");
     assert!(out.contains("Ty::Res("));
-    assert!(out.contains("(Ty::Res(t, cases), Value::Map(pairs))"), "the composite decoder is emitted");
+    assert!(
+        out.contains("(Ty::Res(t, cases), Value::Map(pairs))"),
+        "the composite decoder is emitted"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -616,16 +792,30 @@ fn record_ids_that_start_with_m_are_not_map_headers() {
     let root = Root::new();
     let text = "tfv 1\nMax-case R2 Kmsg X Kmd X00000000\nM5 R2 Kmsg X01 Kmd X00000000\nM R2 Kmsg X02 Kmd X00000000\n";
     root.write("t.tfv", text.as_bytes());
-    assert_eq!(load(&root, &doc("t.tfv", &sha256_hex(text.as_bytes()), 3, COLS, HOLDS)).unwrap(), 3);
+    assert_eq!(
+        load(
+            &root,
+            &doc("t.tfv", &sha256_hex(text.as_bytes()), 3, COLS, HOLDS)
+        )
+        .unwrap(),
+        3
+    );
     // A real big map after such an id is still refused.
     let hostile = "tfv 1\nM5 R2 Kmsg X Kmd M2 S61 T S62 T\n";
-    assert_eq!(code(load_bytes(hostile.as_bytes(), 1)), DiagnosticCode::W0709);
+    assert_eq!(
+        code(load_bytes(hostile.as_bytes(), 1)),
+        DiagnosticCode::W0709
+    );
 }
 
 #[test]
 fn a_record_with_too_many_tokens_is_refused_before_parsing() {
     use coding_adventures_warrant_grammar::vectors::MAX_ROW_TOKENS;
-    let line = format!("r1 R1 Kmsg L{} {}", MAX_ROW_TOKENS, "I1 ".repeat(MAX_ROW_TOKENS));
+    let line = format!(
+        "r1 R1 Kmsg L{} {}",
+        MAX_ROW_TOKENS,
+        "I1 ".repeat(MAX_ROW_TOKENS)
+    );
     let text = format!("tfv 1\n{}\n", line.trim_end());
     assert_eq!(code(load_bytes(text.as_bytes(), 1)), DiagnosticCode::W0602);
 }
@@ -640,8 +830,13 @@ fn table_count_and_aggregate_bytes_are_capped() {
         )
     };
     let head = "warrant t v1\n  op f(m: Bytes) -> Bytes<4>\n  labels f:\n    m public\n";
-    let many: String = (0..=MAX_DOCUMENT_TABLES).map(|i| table(i, "x.tfv", &"0".repeat(64))).collect();
-    assert_eq!(load(&root, &format!("{head}{many}")).unwrap_err().code, DiagnosticCode::W0602);
+    let many: String = (0..=MAX_DOCUMENT_TABLES)
+        .map(|i| table(i, "x.tfv", &"0".repeat(64)))
+        .collect();
+    assert_eq!(
+        load(&root, &format!("{head}{many}")).unwrap_err().code,
+        DiagnosticCode::W0602
+    );
     // Five tables over one ~14 MiB file: 70 MiB held together is over 64 MiB.
     let big = format!("tfv 1\nr1 R1 Kmsg X{}\n", "ab".repeat(7 * 1024 * 1024));
     root.write("big.tfv", big.as_bytes());
@@ -659,7 +854,10 @@ fn table_count_and_aggregate_bytes_are_capped() {
 fn a_fifo_is_refused_without_blocking() {
     let root = Root::new();
     let fifo = root.path().join("pipe.tfv");
-    let made = std::process::Command::new("mkfifo").arg(&fifo).status().expect("mkfifo");
+    let made = std::process::Command::new("mkfifo")
+        .arg(&fifo)
+        .status()
+        .expect("mkfifo");
     assert!(made.success());
     let started = std::time::Instant::now();
     let e = read_fixture(root.path(), "pipe.tfv", 1 << 20).unwrap_err();

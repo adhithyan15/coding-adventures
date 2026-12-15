@@ -19,7 +19,7 @@
 //! Reset is asynchronous and clears all 64 flops: the architecture resets the
 //! register file on purpose so simulation and silicon agree (PF46 Q5).
 
-use hnl_builder::datapath::{self, RegFileCfg};
+use hnl_bricks_mem::RegFileCfg;
 use hnl_builder::{Bus, NetlistBuilder, Sig};
 
 /// The register-file shape: 16 registers, 4 bits, 1 read port, 2 write ports.
@@ -52,18 +52,18 @@ pub fn regfile(
     raddr: &Bus,
 ) -> Bus {
     let writes = [
-        datapath::WritePort {
+        hnl_bricks_mem::WritePort {
             we: w0.we,
             addr: w0.addr.clone(),
             data: w0.data.clone(),
         },
-        datapath::WritePort {
+        hnl_bricks_mem::WritePort {
             we: w1.we,
             addr: w1.addr.clone(),
             data: w1.data.clone(),
         },
     ];
-    datapath::regfile(
+    hnl_bricks_mem::regfile(
         b,
         REGFILE_CFG,
         clk,
@@ -80,7 +80,7 @@ pub fn regfile(
 /// name.  Ports: `clk`, `rst`, `we0`, `waddr0[4]`, `wdata0[4]`, `we1`,
 /// `waddr1[4]`, `wdata1[4]`, `raddr0[4]`; output `rdata0[4]`.
 pub fn regfile_module(b: &mut NetlistBuilder) -> String {
-    datapath::regfile_module(b, REGFILE_CFG)
+    hnl_bricks_mem::regfile_module(b, REGFILE_CFG)
 }
 
 /// Instance form of [`regfile`].
@@ -94,18 +94,18 @@ pub fn regfile_inst(
     raddr: &Bus,
 ) -> Bus {
     let writes = [
-        datapath::WritePort {
+        hnl_bricks_mem::WritePort {
             we: w0.we,
             addr: w0.addr.clone(),
             data: w0.data.clone(),
         },
-        datapath::WritePort {
+        hnl_bricks_mem::WritePort {
             we: w1.we,
             addr: w1.addr.clone(),
             data: w1.data.clone(),
         },
     ];
-    datapath::regfile_inst(
+    hnl_bricks_mem::regfile_inst(
         b,
         inst,
         REGFILE_CFG,

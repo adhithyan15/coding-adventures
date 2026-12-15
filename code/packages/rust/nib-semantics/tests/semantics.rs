@@ -192,11 +192,14 @@ fn n5_comparisons_and_logic() {
 
 #[test]
 fn n6_precedence() {
-    // & | ^ bind tighter than + and shifts; shifts tighter than +.
-    assert_eq!(typed("u8", "1 + 6 & 3"), 3); // 1 + (6 & 3)
-    assert_eq!(typed("u8", "6 & 3 + 1"), 3); // (6 & 3) + 1 = 3
-    assert_eq!(typed("u8", "1 + 1 << 2"), 5); // 1 + (1 << 2)
-    assert_eq!(typed("u8", "1 << 2 + 1"), 5); // (1 << 2) + 1
+    // & | ^ bind tighter than + and shifts; shifts tighter than +.  Mixing
+    // those levels without parentheses is E28 (N17 14b, see tests/n17.rs), so
+    // the parse is observed here through the parenthesised spellings and through
+    // the comparison levels, which may sit above any of them.
+    assert_eq!(typed("u8", "1 + (6 & 3)"), 3);
+    assert_eq!(typed("u8", "(6 & 3) + 1"), 3);
+    assert_eq!(typed("u8", "1 + (1 << 2)"), 5);
+    assert_eq!(typed("u8", "(1 << 2) + 1"), 5);
     assert_eq!(typed("u8", "(1 + 6) & 3"), 3);
     assert_eq!(typed("u8", "10 - 3 - 2"), 5); // left associative
     assert_eq!(typed("u8", "1 << 1 << 2"), 8);
@@ -596,9 +599,24 @@ fn main() -> u8 {
 }
 
 #[test]
+fn example_2_nibble_extraction() {
+    // The spec's Example 2 (normative form, N17 14a): `hi`, `lo`, `widen`.
+    let src = "
+fn high_nibble(x: u8) -> u4 {
+    return hi(x);
+}
+fn low_nibble(x: u8) -> u4 {
+    return lo(x);
+}
+fn main() -> u8 {
+    return widen(high_nibble(0xAB)) + widen(low_nibble(0xAB));
+}";
+    assert_eq!(run_full(src), (21, statics(&[])));
+}
+
+#[test]
 fn example_2_nibble_extraction_0_2_0_form() {
-    // 14a (`hi`, `lo`, `widen`) is not implemented; the spec gives the 0.2.0
-    // form, which returns u8 values, and the same result r = 21.
+    // The older shift-and-mask spelling gives the same result, r = 21.
     let src = "
 fn high_nibble(x: u8) -> u8 { return (x & 0xF0) >> 4; }
 fn low_nibble(x: u8) -> u8 { return x & 0x0F; }

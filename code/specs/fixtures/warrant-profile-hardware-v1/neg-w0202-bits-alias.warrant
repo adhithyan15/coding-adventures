@@ -1,4 +1,0 @@
--- expect: W0202
--- span: Bits<4>
-warrant m v1 profile hardware
-  model Nibble = Bits<4>

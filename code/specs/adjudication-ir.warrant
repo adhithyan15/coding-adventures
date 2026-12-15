@@ -1,0 +1,116 @@
+-- ADJ warrant program / adjudication-ir slice 1 -- edge endpoint table.
+--
+-- Warrant document for rust/adjudication-ir, slice 1 of the package
+-- warrant: the closed relation matrix `relation_endpoint_constraints`
+-- (which node kinds each edge relation accepts at each end), pinned
+-- through the `endpoint_evidence` shims. Relations are byte
+-- discriminants 0-33 in declaration order (33 closed relations, then
+-- the `DomainSpecific` escape hatch); kinds are 0-17 in declaration
+-- order. Each shim returns two bits: bit 0 allow-source, bit 1
+-- allow-target.
+--
+-- The models below re-derive the table from the ADJ01 grouping intent
+-- (structural edges hang off Section, rule-modification off Rule,
+-- identity off Entity, the escape hatch accepts anything), not by
+-- copying the Rust match arms; the grid claims arbitrate the two.
+--
+-- The function is total (all 65,536 inputs defined, sentinel included),
+-- so one bare op plus the sentinel pins covers it completely; the
+-- `try_endpoint_bits` Result twin stays unbound (scalar-Result ops need
+-- panic normalization, which a multi-error Result export cannot give)
+-- and is pinned instead by unit tests proving full-grid agreement with
+-- the bound twin.
+--
+-- Stated gaps (recorded, not faked):
+--   * everything outside the endpoint table (per-node laws, per-edge
+--     laws beyond kinds, duplicates, dangling refs, self-loops,
+--     acyclicity, coverage, propagation) is later slices;
+--   * `DomainSpecific` names: the table arm is name-agnostic, so names
+--     are out of scope (name validation is a per-edge law for slice 2);
+--   * out-of-domain inputs pin the sentinel (bare twin) and the error
+--     (Result twin); the discriminant bounds themselves are unit-tested.
+warrant adjudication_ir v1
+
+  -- Kind predicates, one per table predicate (U8 in and out: 1/0).
+  model p_any(k: U8) -> U8 = 1u8
+  model p_section_only(k: U8) -> U8 = if k == 6u8 then 1u8 else 0u8
+  model p_rule_only(k: U8) -> U8 = if k == 3u8 then 1u8 else 0u8
+  model p_exception_only(k: U8) -> U8 = if k == 4u8 then 1u8 else 0u8
+  model p_entity_only(k: U8) -> U8 = if k == 7u8 then 1u8 else 0u8
+  model p_rule_or_entity(k: U8) -> U8 = if k == 3u8 then 1u8 else (if k == 7u8 then 1u8 else 0u8)
+  model p_entity_or_fact(k: U8) -> U8 = if k == 7u8 then 1u8 else (if k == 0u8 then 1u8 else 0u8)
+  model p_fact_only(k: U8) -> U8 = if k == 0u8 then 1u8 else 0u8
+  model p_rule_or_fact(k: U8) -> U8 = if k == 3u8 then 1u8 else (if k == 0u8 then 1u8 else 0u8)
+  model p_fact_or_query(k: U8) -> U8 = if k == 0u8 then 1u8 else (if k == 1u8 then 1u8 else 0u8)
+  model p_non_entity(k: U8) -> U8 = if k == 7u8 then 0u8 else 1u8
+
+  -- Source dispatch, in relation order. Single-line sum of arms
+  -- (exactly one matches, so the sum is the dispatch); specified
+  -- in-domain only (r <= 33), like its callers.
+  model src_ok(r: U8, k: U8) -> U8 = (if r == 0u8 then p_section_only(k) else 0u8) + (if r == 1u8 then p_section_only(k) else 0u8) + (if r == 2u8 then p_section_only(k) else 0u8) + (if r == 3u8 then p_non_entity(k) else 0u8) + (if r == 4u8 then p_entity_only(k) else 0u8) + (if r == 5u8 then p_any(k) else 0u8) + (if r == 6u8 then p_exception_only(k) else 0u8) + (if r == 7u8 then p_rule_only(k) else 0u8) + (if r == 8u8 then p_rule_only(k) else 0u8) + (if r == 9u8 then p_rule_only(k) else 0u8) + (if r == 10u8 then p_rule_only(k) else 0u8) + (if r == 11u8 then p_rule_only(k) else 0u8) + (if r == 12u8 then p_rule_only(k) else 0u8) + (if r == 13u8 then p_rule_only(k) else 0u8) + (if r == 14u8 then p_fact_only(k) else 0u8) + (if r == 15u8 then p_fact_or_query(k) else 0u8) + (if r == 16u8 then p_rule_only(k) else 0u8) + (if r == 17u8 then p_any(k) else 0u8) + (if r == 18u8 then p_any(k) else 0u8) + (if r == 19u8 then p_section_only(k) else 0u8) + (if r == 20u8 then p_any(k) else 0u8) + (if r == 21u8 then p_any(k) else 0u8) + (if r == 22u8 then p_any(k) else 0u8) + (if r == 23u8 then p_any(k) else 0u8) + (if r == 24u8 then p_rule_only(k) else 0u8) + (if r == 25u8 then p_rule_only(k) else 0u8) + (if r == 26u8 then p_rule_only(k) else 0u8) + (if r == 27u8 then p_rule_only(k) else 0u8) + (if r == 28u8 then p_rule_or_entity(k) else 0u8) + (if r == 29u8 then p_any(k) else 0u8) + (if r == 30u8 then p_any(k) else 0u8) + (if r == 31u8 then p_any(k) else 0u8) + (if r == 32u8 then p_any(k) else 0u8) + (if r == 33u8 then p_any(k) else 0u8)
+  -- Target dispatch, in relation order (same shape).
+  model tgt_ok(r: U8, k: U8) -> U8 = (if r == 0u8 then p_any(k) else 0u8) + (if r == 1u8 then p_section_only(k) else 0u8) + (if r == 2u8 then p_section_only(k) else 0u8) + (if r == 3u8 then p_entity_only(k) else 0u8) + (if r == 4u8 then p_entity_only(k) else 0u8) + (if r == 5u8 then p_any(k) else 0u8) + (if r == 6u8 then p_rule_only(k) else 0u8) + (if r == 7u8 then p_rule_only(k) else 0u8) + (if r == 8u8 then p_rule_only(k) else 0u8) + (if r == 9u8 then p_rule_only(k) else 0u8) + (if r == 10u8 then p_rule_only(k) else 0u8) + (if r == 11u8 then p_entity_or_fact(k) else 0u8) + (if r == 12u8 then p_any(k) else 0u8) + (if r == 13u8 then p_entity_or_fact(k) else 0u8) + (if r == 14u8 then p_fact_only(k) else 0u8) + (if r == 15u8 then p_rule_or_fact(k) else 0u8) + (if r == 16u8 then p_entity_only(k) else 0u8) + (if r == 17u8 then p_section_only(k) else 0u8) + (if r == 18u8 then p_section_only(k) else 0u8) + (if r == 19u8 then p_section_only(k) else 0u8) + (if r == 20u8 then p_section_only(k) else 0u8) + (if r == 21u8 then p_any(k) else 0u8) + (if r == 22u8 then p_any(k) else 0u8) + (if r == 23u8 then p_any(k) else 0u8) + (if r == 24u8 then p_entity_only(k) else 0u8) + (if r == 25u8 then p_entity_only(k) else 0u8) + (if r == 26u8 then p_rule_only(k) else 0u8) + (if r == 27u8 then p_rule_only(k) else 0u8) + (if r == 28u8 then p_rule_or_entity(k) else 0u8) + (if r == 29u8 then p_entity_only(k) else 0u8) + (if r == 30u8 then p_any(k) else 0u8) + (if r == 31u8 then p_entity_only(k) else 0u8) + (if r == 32u8 then p_any(k) else 0u8) + (if r == 33u8 then p_any(k) else 0u8)
+
+  -- Bit packing: bit 0 source, bit 1 target. No wrap: both are 0/1.
+  model table_bits(r: U8, k: U8) -> U8 = src_ok(r, k) + 2u8 * tgt_ok(r, k)
+
+  op endpoint_bits(relation: U8, kind: U8) -> U8
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels endpoint_bits:
+    relation public
+    kind public
+
+  input endpoint_bits.relation:
+    hostile
+    ensures no_panic, terminates
+  input endpoint_bits.kind:
+    hostile
+    ensures no_panic, terminates
+
+  -- Spot intents, both twins.
+  example contains_section_source:
+    endpoint_bits(0u8, 6u8) == 3u8
+  example contains_fact_source_refused:
+    endpoint_bits(0u8, 0u8) == 2u8
+  example same_as_entity_only:
+    endpoint_bits(4u8, 7u8) == 3u8
+  example same_as_fact_refused:
+    endpoint_bits(4u8, 0u8) == 0u8
+  example excepts_split:
+    endpoint_bits(6u8, 4u8) == 1u8
+  example excepts_rule_target:
+    endpoint_bits(6u8, 3u8) == 2u8
+  example derived_from_facts:
+    endpoint_bits(14u8, 0u8) == 3u8
+  example escape_hatch_open:
+    endpoint_bits(33u8, 11u8) == 3u8
+
+  -- Boundary: the last valid discriminants work, the first invalid ones
+  -- pin the sentinel (bare) and the error (Result, relation first).
+  example last_valid:
+    endpoint_bits(33u8, 17u8) == 3u8
+  example bad_relation_sentinel:
+    endpoint_bits(34u8, 0u8) == 255u8
+  example bad_kind_sentinel:
+    endpoint_bits(0u8, 18u8) == 255u8
+  example both_bad_pins_sentinel:
+    endpoint_bits(255u8, 255u8) == 255u8
+
+  -- The whole grid agrees with the model, both twins.
+  claim grid_bare:
+    forall r: U8, k: U8 | r <= 33u8 and k <= 17u8. endpoint_bits(r, k) == table_bits(r, k)
+
+  -- Out-of-domain pins, both twins.
+  claim sentinel_bad_relation:
+    forall r: U8, k: U8 | r >= 34u8. endpoint_bits(r, k) == 255u8
+  claim sentinel_bad_kind:
+    forall r: U8, k: U8 | r <= 33u8 and k >= 18u8. endpoint_bits(r, k) == 255u8
+
+  -- The escape hatch accepts every kind.
+  claim escape_hatch_open_law:
+    forall k: U8 | k <= 17u8. endpoint_bits(33u8, k) == 3u8

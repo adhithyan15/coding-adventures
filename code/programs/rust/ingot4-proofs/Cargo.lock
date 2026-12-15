@@ -72,6 +72,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "hnl-bricks-comb"
+version = "0.1.0"
+dependencies = [
+ "hnl-builder",
+]
+
+[[package]]
+name = "hnl-bricks-mem"
+version = "0.1.0"
+dependencies = [
+ "hnl-bricks-comb",
+ "hnl-builder",
+]
+
+[[package]]
 name = "hnl-builder"
 version = "0.1.0"
 dependencies = [
@@ -113,6 +128,8 @@ version = "0.2.0"
 dependencies = [
  "gate-netlist-format",
  "hardware-vm",
+ "hnl-bricks-comb",
+ "hnl-bricks-mem",
  "hnl-builder",
 ]
 
@@ -123,6 +140,8 @@ dependencies = [
  "coding_adventures_sha256",
  "cpu-lockstep",
  "hnl-aig",
+ "hnl-bricks-comb",
+ "hnl-bricks-mem",
  "hnl-builder",
  "hnl-flat",
  "hw-proof",

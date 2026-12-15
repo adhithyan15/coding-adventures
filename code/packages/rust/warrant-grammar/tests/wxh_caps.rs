@@ -29,7 +29,9 @@ mod harness {
             Exec::Finished(Err(_), p) => Seen::Panicked(p),
             Exec::Tripped(p) => Seen::Tripped(p),
             Exec::Refused => Seen::Refused,
-            Exec::TimedOut(_) | Exec::Lost => panic!("the supervisor timed out (see tests/wxh_supervisor.rs)"),
+            Exec::TimedOut(_) | Exec::Lost => {
+                panic!("the supervisor timed out (see tests/wxh_supervisor.rs)")
+            }
         }
     }
 
@@ -65,9 +67,15 @@ fn abandoned_workers_and_the_bytes_they_hold_are_capped() {
             Seen::Refused => break tripped,
             other => panic!("{other:?}"),
         }
-        assert!(tripped < harness::MAX_ABANDONED as u64, "the bytes cap never fired");
+        assert!(
+            tripped < harness::MAX_ABANDONED as u64,
+            "the bytes cap never fired"
+        );
     };
-    assert!(held >= harness::MAX_HELD, "refused at {held} held bytes, under the cap");
+    assert!(
+        held >= harness::MAX_HELD,
+        "refused at {held} held bytes, under the cap"
+    );
     assert!(refused_after >= 25, "refused too early ({refused_after})");
     // Once refused, a perfectly harmless call is refused as well: nothing runs.
     assert_eq!(harness::exec(|| V::Bool(true)), Seen::Refused);

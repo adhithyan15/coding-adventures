@@ -1,4 +1,0 @@
--- expect: W0202
--- span: Bits<004>
-warrant m v1 profile hardware
-  model T = Bits<004>

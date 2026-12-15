@@ -1,0 +1,3 @@
+-- expect: ok
+warrant m v1 profile hardware
+  model f(a: Bits<2>) -> Bool = forall b: Bits<2>. a == a
