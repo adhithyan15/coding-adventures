@@ -7,9 +7,10 @@
 > progress) and ADJ104 (planned) are the evidence ladder; their result
 > documents are not part of this spec and are cited by number only.
 >
-> **Revision 4** folds in a third review (precise digest scope, independent
-> recomputation, execution attestation, two implementations, and smaller
-> items); Q15 to Q17 record the owner decisions it raises.
+> **Revision 4** folds in a third and fourth review (precise digest scope,
+> independent recomputation and its completeness limits, an unpredictable
+> sample seed, execution attestation, two implementations, and smaller
+> items); Q15 to Q17 record the owner decisions they raise.
 >
 > **Revision 3.** Two security reviews are folded in. The trust-anchoring
 > protocol (authenticated log, registry, signatures, erasure) lives in its own
