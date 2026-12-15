@@ -187,7 +187,10 @@ the L0, evidence and corpus generators, `warrant-corpus-gen`) refuse. **The
 (`v0_compat.rs:216` hashes `file.declarations`, and a v0 or algorithm document
 has none of the new variants). The `realizes` binding keeps its own refusal,
 W0806, for a model module that is not algorithm profile (VER04w 9.3); it is not
-W0809. The TypeScript lanes and the Python oracle refuse the header
+W0809. (As built in slice 2, amendment: `validate_realizations` is untouched, so for
+`profile machine` this is exactly what happens. For `profile hardware` VER04w 9.3's W0809 with
+lane `realizes-binding` stays as implemented; the two profiles differ here.) The TypeScript
+lanes and the Python oracle refuse the header
 (`UnsupportedProfile` / "the only profile is `algorithm`"); making that text say
 "unsupported in this lane" is the follow-up **#21391**, which already covers
 `hardware` and now covers `machine` too. **The gate lands in the same PR as the
@@ -395,7 +398,13 @@ machine_row  = ( "state" | "inputs" | "init" | "step" | "inv" | "out" ) NAME NEW
 ```
 
 Each row's second word is the **name** of a type (`state`, `inputs`) or of a
-model (the rest). Row words are contextual (recognised only inside a machine
+model (the rest). Exactly one name per row and one row per line: `state S T` and
+`state S inputs I` are **W0815**, read by the parser (slice 2).
+
+**Layout note (amendment).** The Rust parser reads a `model` body as one logical line
+(there is no continuation line after `=`). The examples of 4.4 and 6.4 wrap long bodies for
+reading; the fixtures (`code/specs/fixtures/warrant-profile-machine-v1/`) hold each body on
+one line, and nothing else in the examples changes. Row words are contextual (recognised only inside a machine
 block). The block uses the same layout rules as `claim` (`INDENT`/`DEDENT`).
 
 ```text
@@ -483,6 +492,31 @@ transition.
 refines_decl = "refines" NAME COLON NEWLINE INDENT refines_row { refines_row } DEDENT ;
 refines_row  = ROWWORD ( INT | [ INT ] NAME { NAME } ) NEWLINE ;   -- ROWWORD is one of the words below; ONE row per line
 ```
+
+**As built in slice 2 (amendment, 2026-12-15).** The general production above is
+narrowed to the fixed shape of each row word, which is what the table says anyway;
+the parser reads exactly these and nothing looser:
+
+```text
+refines_row = ( "impl" | "spec" | "abs" | "inv" | "boundary" ) NAME NEWLINE
+            | "steps" INT NEWLINE
+            | "control" path { path } NEWLINE
+            | ( "ext" | "done" | "obs" ) INT NAME NEWLINE ;
+path        = seg { "." seg } ;           -- NO space around the dots: lo.cy, 0.1, a.0.b
+seg         = NAME | INT ;                -- a field name or a tuple index
+INT         = "0" | digit1 { digit } ;    -- ASCII digits, no sign, no suffix, no leading zero, fits a u64
+```
+
+`control` takes **leaf paths**, not bare names, because a canonical leaf path is dot-joined
+(3.6: `lo.cy`, `0.1`), which `NAME { NAME }` cannot spell. A second name on a one-name row
+is how "two rows on one line" shows up, and it is W0816. `impl netlist ...` is refused
+**by the parser** (W0816). A row word outside the ten (`refines`), or outside the six
+(`machine`), is W0816 / W0815 in the parser. The parser keeps every row in source order,
+duplicates included, and bounds what it will hold (64 rows per machine, 256 per refines,
+1,024 paths per `control` row, 16 segments per path; over any of them is W0815 or W0816).
+The missing, doubled and out-of-range row rules of 4.3 and 5.4 are still the checker's
+(slice 3), and until slice 3 lands the checker refuses a document that holds a `machine`
+or `refines` (fail closed, W0815 / W0816).
 
 | Row | Form | Required | Meaning |
 |---|---|---|---|
@@ -985,9 +1019,9 @@ bit-blast budget.
 
 | Code | Phase | Trigger |
 |---|---|---|
-| `W0814` | parse, check | `machine` or `refines` in a document without `profile machine`; a name reserved by the machine profile used as a model, binding, constructor, record or type |
-| `W0815` | check | a malformed `machine`: missing, duplicate or unknown row, wrong model or type kind, wrong signature or result (4.3) |
-| `W0816` | check | a malformed `refines`: missing, duplicate, out-of-range or wrong-arity row; `abs` not wiring, coverage, completeness, partial-leaf or out-of-range `bit`; `impl` equal to `spec`; `steps` out of range; reserved `impl` kind (5.4) |
+| `W0814` | parse, check (slice 2: the parser reads both triggers) | `machine` or `refines` in a document without `profile machine`; a name reserved by the machine profile used as a model, binding, constructor, record or type |
+| `W0815` | parse (shape), check (rows) | a malformed `machine`: missing, duplicate or unknown row, wrong model or type kind, wrong signature or result (4.3) |
+| `W0816` | parse (shape), check (rows) | a malformed `refines`: missing, duplicate, out-of-range or wrong-arity row; `abs` not wiring, coverage, completeness, partial-leaf or out-of-range `bit`; `impl` equal to `spec`; `steps` out of range; reserved `impl` kind (5.4) |
 | `W0817` | check | an aggregate that is not a hardware value: a field outside `Bool`/`Bits<N>`/FT, depth over 4, leaf-bit limit exceeded, a path or identifier over 256 bytes (3.2, 3.6) |
 | `W0818` | discharge | **refuted**: a SAT result replayed and confirmed by the evaluator; the detail names the row and the part (`inv/base`, `inv/step`, `init`, `refine (a)..(e)`) and prints the decoded counterexample |
 | `W0819` | discharge | **inconclusive only**: a budget exhausted (conflicts, checker work, ANDs, solves) or the solver answered `Unknown`; the detail carries the reason string |
