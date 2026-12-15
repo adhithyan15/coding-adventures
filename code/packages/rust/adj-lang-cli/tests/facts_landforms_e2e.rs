@@ -11,6 +11,8 @@
 //! to be mountain's definition, and so was the primary source of every other
 //! answer; it is now the thesaurus's own description, which names no landform.
 
+mod common;
+
 #[path = "common/scratch.rs"]
 mod scratch;
 use scratch::scratch;
@@ -143,7 +145,15 @@ fn no_row_carries_a_source_and_no_cites_is_table_level() {
         "every row opens its own block"
     );
     let cites: Vec<&str> = body.lines().filter(|l| l.trim_start().starts_with("cites \"")).collect();
-    assert_eq!(cites.len(), 5, "one corroboration per row: {cites:?}");
+    // The token count, not the line-start count, decides the number of
+    // corroborations; the guard then ties the collection to that count so no
+    // `cites` can sit off the line start unseen.
+    assert_eq!(common::count_code_word(&body, "cites"), 5, "one corroboration per row");
+    assert_eq!(
+        cites.len(),
+        common::count_code_word(&body, "cites"),
+        "every cites token is on a line the collection sees: {cites:?}"
+    );
     assert!(cites.iter().all(|l| l.starts_with("        cites \"")), "no table-level `cites`: {cites:?}");
     let source_lines: Vec<&str> = body.lines().filter(|l| l.trim_start().starts_with("source \"")).collect();
     assert_eq!(

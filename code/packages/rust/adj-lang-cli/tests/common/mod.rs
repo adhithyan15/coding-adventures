@@ -210,6 +210,35 @@ fn number_len(b: &[u8], i: usize) -> usize {
 /// `cites` is NOT a reserved word in ADJ: an atom may be spelled `cites`, and
 /// such an atom trips this check too. That errs on the safe side -- it can
 /// only make a test stricter, never let a corroboration through.
+// Some test crates use only `count_code_word`; the rest call this. Allowing
+// dead code here keeps `-D warnings` clean in the crates that do not.
+#[allow(dead_code)]
 pub fn has_code_word(text: &str, word: &str) -> bool {
-    adj_code_lines(text).iter().any(|line| code_idents(line).contains(&word))
+    count_code_word(text, word) > 0
+}
+
+/// How many times `word` appears as an IDENT token of CODE in `text`, across
+/// every line, outside every comment and string.
+///
+/// Use this for a COUNT, not a line-start filter. A `cites` appended to an
+/// existing code line raises this number, while `lines().filter(starts_with)`
+/// does not move. Tests that also need the lines themselves should assert that
+/// their line collection has this many entries, so no token can hide off the
+/// line start.
+///
+/// ```text
+/// text                                      count of "cites"
+/// ---------------------------------------   ----------------
+/// % cites nothing                           0
+///     trust consensus  % cites here         0
+///     source "the author cites a study"     0
+///     cites "x" locator "y"                 1
+///     source "s" cites "x" locator "y"      1
+///     2cites                                1
+/// ```
+pub fn count_code_word(text: &str, word: &str) -> usize {
+    adj_code_lines(text)
+        .iter()
+        .map(|line| code_idents(line).iter().filter(|w| **w == word).count())
+        .sum()
 }

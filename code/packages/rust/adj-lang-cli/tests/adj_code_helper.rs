@@ -1,12 +1,12 @@
-//! Tests for `common::adj_code_lines`, `common::code_idents` and
-//! `common::has_code_word`, which the "no `cites`" arms use.
+//! Tests for `common::adj_code_lines`, `common::code_idents`,
+//! `common::count_code_word` and `common::has_code_word`, which the "no `cites`" arms use.
 //!
 //! Each case that must NOT count as a `cites` is paired with one that must --
 //! a reader that blanked everything would pass the first half alone.
 
 mod common;
 
-use common::{adj_code_lines, code_idents, has_code_word};
+use common::{adj_code_lines, code_idents, count_code_word, has_code_word};
 
 fn one(line: &str) -> String {
     let v = adj_code_lines(line);
@@ -172,4 +172,31 @@ fn an_unterminated_string_runs_to_the_end_of_the_text() {
     // The second line is all string content -- no code, but still a line.
     assert_eq!(adj_code_lines(open).len(), open.lines().count());
     assert_eq!(adj_code_lines(open), vec!["    source \"".to_string(), String::new()]);
+}
+
+#[test]
+fn count_counts_every_token_not_just_line_starts() {
+    // A `cites` appended to a code line is a real corroboration, so it counts
+    // even though no line starts with it.
+    assert_eq!(count_code_word("    source \"s\" cites \"x\" locator \"y\"", "cites"), 1);
+    assert_eq!(count_code_word("    cites \"x\"\n    cites \"y\"", "cites"), 2);
+    assert_eq!(count_code_word("    source \"s\" cites \"x\" cites \"y\"", "cites"), 2);
+}
+
+#[test]
+fn count_ignores_comments_and_string_contents() {
+    assert_eq!(count_code_word("% cites nothing", "cites"), 0);
+    assert_eq!(count_code_word("    trust consensus  % cites here", "cites"), 0);
+    assert_eq!(count_code_word("    source \"the author cites a study\"", "cites"), 0);
+    assert_eq!(count_code_word("    source \"50% of \\\"cites\\\"\"", "cites"), 0);
+}
+
+#[test]
+fn count_is_whole_word_and_agrees_with_has() {
+    assert_eq!(count_code_word("citesX", "cites"), 1);
+    assert_eq!(count_code_word("cites_x", "cites"), 0);
+    assert_eq!(count_code_word("2cites", "cites"), 1);
+    for text in ["cites \"x\"", "% cites", "row (a, b)", "", "x cites"] {
+        assert_eq!(has_code_word(text, "cites"), count_code_word(text, "cites") > 0, "{text:?}");
+    }
 }
