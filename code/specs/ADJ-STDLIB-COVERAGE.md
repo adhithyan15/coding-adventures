@@ -589,5 +589,7 @@ not be lexed; 4: nothing could be screened (no verdict).
 which is cited by a `source` span in `adj-facts-stdlib`: 0 passing, 0 failing,
 832 `unscreened_no_bytes`. The screen therefore delivers no verdict on the current
 corpus; it becomes meaningful as each library's pages are pinned into the CAS.
-Not wired into CI as a gate: a blocking gate with 100% unscreened would either
-fail permanently or pass vacuously.
+CI runs the screen's unit tests (the `contracts-adj-stdlib` gate selects on the script
+and its test) but not a corpus run: a blocking corpus gate with 100% unscreened would
+either fail permanently (exit 4) or pass vacuously. Issue #14444 stays open until
+pages are pinned and a corpus gate is meaningful.

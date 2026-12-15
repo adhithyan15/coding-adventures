@@ -188,6 +188,7 @@ class MetadataConsumerSplitTests(unittest.TestCase):
             "cargo build --manifest-path code/packages/rust/adj-lang-cli/Cargo.toml --bin adj-formula-audit",
             "python3 -m unittest discover -s code/scripts/tests -p 'test_adj_stdlib_report.py'",
             "python3 -m unittest discover -s code/scripts/tests -p 'test_adj_stdlib_manifest.py'",
+            "python3 -m unittest discover -s code/scripts/tests -p 'test_adj_stdlib_contiguity_screen.py'",
             "python3 -m unittest discover -s code/scripts/tests -p 'test_adj_stdlib_provenance.py'",
             "python3 code/scripts/adj_stdlib_report.py --format json --fail-on-unreferenced-tests",
             "python3 code/scripts/adj_stdlib_manifest.py --validate-json-schema",

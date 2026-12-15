@@ -8,5 +8,7 @@
 
   First real run: 832 spans in 362 of 723 libraries, 339 distinct locators; 0 passing, 0 failing, 832
   `unscreened_no_bytes`, because none of the cited pages is pinned in the CAS (it pins 7 MathWorld/OpenStax
-  bodies, none cited by a facts span). No `.adj` change. Earlier changelog figures that came from the
+  bodies, none cited by a facts span). No `.adj` change. CI runs the unit tests only (the `contracts-adj-stdlib`
+  gate now selects on the script and its test); the corpus run is deliberately not a gate because it would exit 4
+  until pages are pinned. #14444 stays open until they are. Earlier changelog figures that came from the
   scratchpad instrument ("563 values examined, 60 non-contiguous ...") remain unreproduced by any commit.
