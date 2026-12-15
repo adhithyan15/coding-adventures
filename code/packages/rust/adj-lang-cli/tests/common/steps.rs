@@ -75,15 +75,20 @@ pub struct Steps(Vec<Step>);
 impl Steps {
     /// Parse the CLI's stdout and take `recall[0].answers[0].steps`.
     pub fn from_cli_output(out: &str) -> Steps {
-        let v: Value = serde_json::from_str(out).unwrap_or_else(|e| panic!("stdout is JSON: {e}: {out}"));
+        let v: Value =
+            serde_json::from_str(out).unwrap_or_else(|e| panic!("stdout is JSON: {e}: {out}"));
         Steps::from_json(&v["recall"][0]["answers"][0]["steps"])
     }
 
     /// Parse a `steps` array value.
     pub fn from_json(steps: &Value) -> Steps {
-        let arr = steps.as_array().unwrap_or_else(|| panic!("`steps` is an array: {steps}"));
+        let arr = steps
+            .as_array()
+            .unwrap_or_else(|| panic!("`steps` is an array: {steps}"));
         let text = |s: &Value, k: &str| -> String {
-            s[k].as_str().unwrap_or_else(|| panic!("step field `{k}` is a string: {s}")).to_string()
+            s[k].as_str()
+                .unwrap_or_else(|| panic!("step field `{k}` is a string: {s}"))
+                .to_string()
         };
         Steps(
             arr.iter()
@@ -109,7 +114,13 @@ impl Steps {
     /// The single step whose goal predicate is `name`; panics on zero or many.
     pub fn by_predicate(&self, name: &str) -> &Step {
         let hits: Vec<&Step> = self.0.iter().filter(|s| s.predicate() == name).collect();
-        assert_eq!(hits.len(), 1, "expected exactly one step for `{name}`, found {}: {:?}", hits.len(), self.0);
+        assert_eq!(
+            hits.len(),
+            1,
+            "expected exactly one step for `{name}`, found {}: {:?}",
+            hits.len(),
+            self.0
+        );
         hits[0]
     }
 }
@@ -151,18 +162,24 @@ mod tests {
 
     #[test]
     fn assert_citation_accepts_exact_match() {
-        Steps::from_json(&sample()).by_predicate("q").assert_citation("fact", "S1", "L1", "authoritative");
+        Steps::from_json(&sample())
+            .by_predicate("q")
+            .assert_citation("fact", "S1", "L1", "authoritative");
     }
 
     #[test]
     #[should_panic(expected = "drifted")]
     fn assert_citation_rejects_changed_source() {
-        Steps::from_json(&sample()).by_predicate("q").assert_citation("fact", "S1x", "L1", "authoritative");
+        Steps::from_json(&sample())
+            .by_predicate("q")
+            .assert_citation("fact", "S1x", "L1", "authoritative");
     }
 
     #[test]
     #[should_panic(expected = "drifted")]
     fn assert_citation_rejects_corroborations() {
-        Steps::from_json(&sample()).by_predicate("r").assert_citation("fact", "S2", "L2", "consensus");
+        Steps::from_json(&sample())
+            .by_predicate("r")
+            .assert_citation("fact", "S2", "L2", "consensus");
     }
 }
