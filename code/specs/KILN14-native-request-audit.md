@@ -87,3 +87,7 @@ Producer negative controls are typed-value cases: wrong package/target/plan/BUIL
 ## Compatibility and gate
 
 KILN11 v1/v2 and KILN13 APIs, behavior, bytes, and goldens remain unchanged. KILN13 builtin-only Linux amd64 eligibility applies to both phases. No consumer, CLI, application, Python, CAS, cache, site, Warrant, SDK, host service, or native execution integration is included. Independent full normative/vector review and root acceptance are required before committing these specification files. Implementation requires a separate release after the reviewed specification is committed.
+
+## Caller-owned expectation acquisition
+
+The future caller's independent acquisition of the expected request, including atomic input/product seals, source provenance, exact bounds, state and error ordering, and separate activation requirements, is specified in [KILN15: Native request caller assertions](KILN15-native-request-caller-assertions.md). Existing KILN14 request comparison and producer behavior remain as specified here; this addition does not activate a CLI path or change current v1/v2 behavior.

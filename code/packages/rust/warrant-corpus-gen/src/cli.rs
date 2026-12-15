@@ -200,6 +200,18 @@ fn go(a: &Args, err: &mut dyn Write) -> Result<String, Failure> {
                 }
                 .to_string(),
             )
+        } else if e.kind() == ParserErrorKind::RecursionDepth {
+            // The oracle files "an expression nests deeper than 64 nodes" under `limit`
+            // (`lower.py`: `OracleError("limit", ...)`), and so does this generator's own
+            // lowering (`lower.rs`).  The parser now refuses an over-deep tree first
+            // (`RecursionDepth`, warrant-grammar issue #21525), before lowering sees it, so
+            // that refusal is the same resource bound and keeps the same category instead of
+            // turning into a `check` error.  Every other parser refusal is still `check`.
+            GenError::new(
+                code::LIMIT,
+                "--warrant",
+                "an expression nests deeper than the parser's depth limit",
+            )
         } else {
             GenError::new(code::CHECK, "--warrant", format!("{e:?}"))
         }
