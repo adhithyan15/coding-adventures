@@ -24,4 +24,7 @@ What to do differently:
   `NODE_OPTIONS=--max-old-space-size=2048` to mimic the smaller runner.
 - If the delta is small, the real problem is missing headroom. Set the limit
   explicitly rather than trimming the change.
+- Search for every place that starts the same build, not only the npm script.
+  Tests that run `execFile(process.execPath, [forme.mjs, ...])` need the flag
+  too. Here the reproducible-build test ran out of heap on the next macOS run.
 - `--trace-gc` is rejected in `NODE_OPTIONS` (exit 9); pass it as a `node` flag.
