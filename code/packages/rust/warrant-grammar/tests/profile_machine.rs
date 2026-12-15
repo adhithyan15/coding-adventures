@@ -706,9 +706,8 @@ fn crlf_line_endings_read_the_same_machine_as_lf() {
         Err(_) => {}
         Ok(doc) => {
             let layout = capture_layout(&doc, LayoutLimits::default()).unwrap();
-            match parse_hardware_document(&layout, &doc, ParserLimits::default()) {
-                Ok(f) => assert_eq!(format!("{:?}", rows_of(&f)), lf_rows),
-                Err(_) => {}
+            if let Ok(f) = parse_hardware_document(&layout, &doc, ParserLimits::default()) {
+                assert_eq!(format!("{:?}", rows_of(&f)), lf_rows);
             }
         }
     }
