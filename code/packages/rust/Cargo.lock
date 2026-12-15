@@ -16605,6 +16605,7 @@ dependencies = [
  "paint-vm-cairo",
  "text-flow",
  "text-interfaces",
+ "text-native-cairo",
  "url-parser",
 ]
 

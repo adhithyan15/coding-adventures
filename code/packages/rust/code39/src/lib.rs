@@ -260,7 +260,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(any(target_os = "windows", target_vendor = "apple"))]
+    #[cfg(any(target_os = "linux", target_os = "windows", target_vendor = "apple"))]
     fn human_readable_text_emits_glyph_runs_when_enabled() {
         let mut options = PaintBarcode1DOptions::default();
         options.render_config.include_human_readable_text = true;
@@ -305,7 +305,7 @@ mod tests {
         );
     }
 
-    #[cfg(all(not(target_os = "windows"), not(target_vendor = "apple")))]
+    #[cfg(not(any(target_os = "linux", target_os = "windows", target_vendor = "apple")))]
     #[test]
     fn human_readable_text_waits_for_platform_text_backend() {
         let mut options = PaintBarcode1DOptions::default();
