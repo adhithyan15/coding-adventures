@@ -1306,6 +1306,9 @@ fn value_drives_big(v: &EvalValue, driven: &Ty) -> bool {
         (Ty::Nat | Ty::NatCount, EvalValue::U8(n)) => *n >= 2,
         (Ty::Nat | Ty::NatCount, EvalValue::U64(n)) => *n >= 2,
         (Ty::Nat | Ty::NatCount, EvalValue::Fixed(_, n)) => *n >= 2,
+        // `_ => true` is right for `EvalValue::Bits` (VER04w slice 4): the driver
+        // refuses a `profile hardware` document (it contributes no evidence, VER04w
+        // 10), so a `Bits` value never drives an exercise; and `Ty` has no `Bits`.
         _ => true,
     }
 }
@@ -1315,6 +1318,7 @@ fn value_nonempty(v: &EvalValue, t: &Ty) -> bool {
     match (t, v) {
         (Ty::Bytes | Ty::BytesN(_), EvalValue::Bytes(b)) => !b.is_empty(),
         (Ty::List(_), EvalValue::List(es)) => !es.is_empty(),
+        // As above: `Bits` never reaches the driver, and a scalar is "non-empty".
         _ => true,
     }
 }
