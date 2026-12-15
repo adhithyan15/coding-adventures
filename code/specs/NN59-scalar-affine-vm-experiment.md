@@ -797,6 +797,22 @@ filesystem safety or cross-platform runtime parity. Do not replace the pinned
 operations with pathname checks, check-then-open, or replace-capable rename
 fallbacks to make an unsupported host appear to pass.
 
+The Windows package suite still runs portable installed-plan validation,
+absolute-binding checks, refusal controls, and the zero-observed-tests
+rejection. Those fixtures must use paths that are absolute on the host that
+constructs them; because an installed profile is pinned to Linux, the
+serialized fixture then uses canonical POSIX absolute path identities. A
+root-relative POSIX spelling such as `/fixture/...` is not an absolute
+Windows host path and must not be used to construct the fixture.
+
+The installed-output capture suite and the successful real public-CLI
+controller oracle require the pinned Linux installed runtime and POSIX native
+filesystem adapter. They run on Linux only; they are not Windows runtime or
+filesystem claims. Keep the portable zero-test rejection independent of that
+successful native oracle, so Windows still proves that a controller cannot
+admit a command that selected no tests. Linux continues to run the full
+installed-output and real CLI capture suites without skips.
+
 The run-context JSON is supplied only as the literal bytes of one
 `--context-json` CLI argument in train/resume modes. The adapter converts that
 single argument to UTF-8 bytes, enforces its 4,096-byte bound, and passes those
