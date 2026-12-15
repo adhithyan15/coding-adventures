@@ -1090,7 +1090,7 @@ pub fn load_fixture_page(origin: &str) -> Result<BrowserPage, String> {
 }
 
 pub fn capture(origin: &str) -> Result<VisualFixtureCapture, String> {
-    capture_page(load_fixture_page(origin)?)
+    capture_page_with(load_fixture_page(origin)?, render_fixture_scene)
 }
 
 pub fn capture_subresource_lifecycle(origin: &str) -> Result<SubresourceLifecycleCapture, String> {
@@ -1116,6 +1116,7 @@ pub fn capture_subresource_lifecycle(origin: &str) -> Result<SubresourceLifecycl
             .viewport()
             .ok_or_else(|| "fixture navigation did not retain a viewport".to_string())?
             .viewport_scene(),
+        render_fixture_scene,
     )?;
     let mut completions = Vec::new();
     let mut requests = navigation.requests.clone();
@@ -1134,28 +1135,35 @@ pub fn capture_subresource_lifecycle(origin: &str) -> Result<SubresourceLifecycl
         navigation,
         pending,
         completions,
-        completed: capture_page(page)?,
+        completed: capture_page_with(page, render_fixture_scene)?,
     })
 }
 
 pub fn capture_page(page: BrowserPage) -> Result<VisualFixtureCapture, String> {
+    capture_page_with(page, render_cairo_scene)
+}
+
+fn capture_page_with(
+    page: BrowserPage,
+    render: fn(&PaintScene) -> Result<PixelContainer, String>,
+) -> Result<VisualFixtureCapture, String> {
     let geometry = geometry_snapshot(&page);
     let mut viewport = BrowserViewport::new(page, VIEWPORT_HEIGHT);
-    let initial = screenshot(&viewport.viewport_scene())?;
+    let initial = screenshot(&viewport.viewport_scene(), render)?;
     let image_scroll_offset_y = geometry
         .elements
         .iter()
         .find(|element| element.id == "image-row")
         .map(|element| viewport.set_scroll_offset_y(element.rect.y - 16.0))
         .unwrap_or_default();
-    let image = screenshot(&viewport.viewport_scene())?;
+    let image = screenshot(&viewport.viewport_scene(), render)?;
     let scroll_offset_y = geometry
         .elements
         .iter()
         .find(|element| element.id == "scroll-anchor")
         .map(|element| viewport.set_scroll_offset_y(element.rect.y - 16.0))
         .unwrap_or_else(|| viewport.scroll_command(BrowserScrollCommand::DocumentEnd));
-    let scrolled = screenshot(&viewport.viewport_scene())?;
+    let scrolled = screenshot(&viewport.viewport_scene(), render)?;
     Ok(VisualFixtureCapture {
         geometry,
         initial,
@@ -1206,18 +1214,93 @@ fn required_id(id: &str) -> Option<&'static str> {
         .find(|required| *required == id)
 }
 
-fn screenshot(scene: &PaintScene) -> Result<ScreenshotSnapshot, String> {
-    let full = paint_vm_cairo::render(scene).map_err(|error| format!("{error:?}"))?;
+fn screenshot(
+    scene: &PaintScene,
+    render: fn(&PaintScene) -> Result<PixelContainer, String>,
+) -> Result<ScreenshotSnapshot, String> {
+    let full = render(scene)?;
     let mut structural_scene = scene.clone();
     mask_platform_text(&mut structural_scene.instructions);
-    let structural =
-        paint_vm_cairo::render(&structural_scene).map_err(|error| format!("{error:?}"))?;
+    let structural = render_cairo_scene(&structural_scene)?;
     Ok(ScreenshotSnapshot {
         full_probe: probe(&full),
         structural_probe: probe(&structural),
         full,
         structural,
     })
+}
+
+// Fixture text uses scalar values as glyph IDs to make layout independent
+// of host fonts. Only the Linux screenshot adapter lowers those named fixture
+// runs to Cairo text at their existing positions. Production glyph runs still
+// go through Cairo's strict font-binding check.
+fn render_fixture_scene(scene: &PaintScene) -> Result<PixelContainer, String> {
+    #[cfg(target_os = "linux")]
+    let projected = {
+        let mut projected = scene.clone();
+        projected.instructions =
+            project_fixture_glyphs(std::mem::take(&mut projected.instructions))?;
+        projected
+    };
+    #[cfg(target_os = "linux")]
+    let scene = &projected;
+
+    render_cairo_scene(scene)
+}
+
+fn render_cairo_scene(scene: &PaintScene) -> Result<PixelContainer, String> {
+    paint_vm_cairo::render(scene).map_err(|error| format!("{error:?}"))
+}
+
+#[cfg(target_os = "linux")]
+fn project_fixture_glyphs(
+    instructions: Vec<PaintInstruction>,
+) -> Result<Vec<PaintInstruction>, String> {
+    use paint_instructions::PaintText;
+
+    let mut projected = Vec::with_capacity(instructions.len());
+    for instruction in instructions {
+        match instruction {
+            PaintInstruction::GlyphRun(run)
+                if matches!(
+                    run.font_ref.as_str(),
+                    "sans" | "sans-rtl" | "sans-cjk" | "sans-symbol"
+                ) =>
+            {
+                for glyph in run.glyphs {
+                    let character = char::from_u32(glyph.glyph_id)
+                        .filter(|character| *character != '\0')
+                        .ok_or_else(|| {
+                            format!("invalid scalar in fixture glyph: {}", glyph.glyph_id)
+                        })?;
+                    projected.push(PaintInstruction::Text(PaintText {
+                        base: run.base.clone(),
+                        x: glyph.x,
+                        y: glyph.y,
+                        text: character.to_string(),
+                        font_ref: Some("sans".into()),
+                        font_size: run.font_size,
+                        fill: run.fill.clone(),
+                        text_align: None,
+                    }));
+                }
+            }
+            PaintInstruction::Group(mut group) => {
+                group.children = project_fixture_glyphs(group.children)?;
+                projected.push(PaintInstruction::Group(group));
+            }
+            PaintInstruction::Layer(mut layer) => {
+                layer.children = project_fixture_glyphs(layer.children)?;
+                projected.push(PaintInstruction::Layer(layer));
+            }
+            PaintInstruction::Clip(mut clip) => {
+                clip.children = project_fixture_glyphs(clip.children)?;
+                projected.push(PaintInstruction::Clip(clip));
+            }
+            other => projected.push(other),
+        }
+    }
+    Ok(projected)
 }
 
 fn mask_platform_text(instructions: &mut Vec<PaintInstruction>) {
@@ -1565,7 +1648,7 @@ mod tests {
                 "file"
             ]
         );
-        let pixels = paint_vm_cairo::render(&page.paint.scene).expect("control fixture cairo");
+        let pixels = render_fixture_scene(&page.paint.scene).expect("control fixture cairo");
         assert_eq!((pixels.width, pixels.height), (VIEWPORT_WIDTH as u32, 504));
         assert!(pixels.data.iter().any(|channel| *channel != 0));
     }

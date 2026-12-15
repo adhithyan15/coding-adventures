@@ -348,6 +348,54 @@ available, and a compact message string when space permits.
 - Hardware smoke test: supported Arduino board blinks onboard LED after upload.
 - Eject smoke test: reboot board and verify stored blink program starts.
 
+## CLI loopback demo server amendment
+
+The current CLI gains a separate `serve` command only after the owned TCP
+server specification is promoted. Its initial grammar is:
+
+```text
+board-vm serve --demo --once [--bind 127.0.0.1:0]
+                [--background-budget 1..=100000]
+                [--frame-timeout-ms 1..=60000]
+                [--idle-timeout-ms 1..=300000]
+                [--write-timeout-ms 1..=30000]
+```
+
+`--demo` and `--once` are required. Defaults are bind `127.0.0.1:0`,
+background budget `13`, frame timeout `1000 ms`, idle timeout `30000 ms`, and
+write timeout `1000 ms`. Bind port `0` is valid and requests an ephemeral
+port. `--bind` accepts only a numeric loopback IPv4 or IPv6 socket address;
+hostnames are rejected before DNS resolution. A non-loopback bind, zero or
+out-of-range budget/timeout, duplicate, missing, unknown, or malformed option
+is rejected before listener or device factory creation, prints the diagnostic
+to stderr plus usage, and exits `2`.
+
+One server instance owns the listener and admits at most one active peer. Each
+accepted peer receives a fresh demo device/HAL. The process polls once per
+iteration with at most a 1 ms idle delay; server frame/idle/write deadlines
+remain finite, and writes retry only the unwritten suffix.
+
+After a successful bind and before waiting for the first peer, it writes and
+flushes exactly one line terminated by LF:
+`serve listening=<selected-loopback-address> demo=true`, where the address is
+the selected numeric loopback socket address. Clean peer EOF followed by
+verified cleanup exits `0`.
+Typed refusal, terminal protocol/device server error, cleanup failure, or
+`CleanupPending` exits `2` and reports its typed reason. Recoverable device
+error frames are served through the server API and are not automatically a
+process-terminal error. CleanupPending never triggers an implicit retry; Drop
+is not a cleanup guarantee. No peer-lifetime, signal-shutdown, or hardware
+guarantee is implied by this initial command.
+
+Accepted and foreground terminal/refused transitions schedule no background
+work. An Idle or Served slice may have HAL effects before a background error
+closes the peer or enters CleanupPending.
+
+The bounded process oracle uses canonical literal Blink vectors, STOP, and
+half-close, then checks exact response correlation and clean exit. It does not
+assume that a second TCP connect is refused while the first peer is active; it
+may queue until cleanup completes.
+
 ## Future Extensions
 
 - PWM motors with frequency, duty cycle, direction pins, and ramping.

@@ -1,0 +1,17 @@
+warrant pc_increment v1 profile hardware
+  model Pc = Bits<12>
+
+  -- The Ingot-4 program counter step (VER04w 13.2): either fall through to the next
+  -- address, or take a page-relative jump, which keeps the high nibble (the page) of
+  -- the PC and replaces the low byte with the offset.  concat plus extract, at the
+  -- widest Ingot-4 width.  21 input bits (12 + 8 + 1), so the differential samples it.
+  model page_of(pc: Pc) -> Bits<4> = extract<11,8>(pc)
+
+  model next_pc(pc: Pc, offset: Bits<8>, jump: Bool) -> Pc = if jump then concat(page_of(pc), offset) else pc + bits<12>(1)
+
+  example falls_through:   -- 0x2ff + 1 = 0x300: the carry runs into the page
+    next_pc(bits<12>(767), bits<8>(0), false) == bits<12>(768)
+  example wraps_at_the_top:   -- 0xfff + 1 wraps to 0
+    next_pc(bits<12>(4095), bits<8>(0), false) == bits<12>(0)
+  example jumps_within_the_page:   -- page 0x2, offset 0x5a -> 0x25a
+    next_pc(bits<12>(0x2ff), bits<8>(0x5a), true) == bits<12>(0x25a)

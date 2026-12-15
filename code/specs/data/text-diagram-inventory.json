@@ -12474,7 +12474,7 @@
       "review": "needs_review"
     },
     {
-      "path": "code/packages/rust/hnl-builder/src/datapath/arith.rs",
+      "path": "code/packages/rust/hnl-bricks-comb/src/arith.rs",
       "lineStart": 1,
       "lineEnd": 18,
       "context": "source_comment",
@@ -12483,7 +12483,7 @@
       "review": "needs_review"
     },
     {
-      "path": "code/packages/rust/hnl-builder/src/datapath/arith.rs",
+      "path": "code/packages/rust/hnl-bricks-comb/src/arith.rs",
       "lineStart": 32,
       "lineEnd": 39,
       "context": "source_comment",
@@ -12492,7 +12492,7 @@
       "review": "needs_review"
     },
     {
-      "path": "code/packages/rust/hnl-builder/src/datapath/arith.rs",
+      "path": "code/packages/rust/hnl-bricks-comb/src/arith.rs",
       "lineStart": 78,
       "lineEnd": 84,
       "context": "source_comment",
@@ -12501,7 +12501,7 @@
       "review": "needs_review"
     },
     {
-      "path": "code/packages/rust/hnl-builder/src/datapath/select.rs",
+      "path": "code/packages/rust/hnl-bricks-comb/src/select.rs",
       "lineStart": 26,
       "lineEnd": 33,
       "context": "source_comment",
@@ -12510,7 +12510,7 @@
       "review": "needs_review"
     },
     {
-      "path": "code/packages/rust/hnl-builder/src/datapath/select.rs",
+      "path": "code/packages/rust/hnl-bricks-comb/src/select.rs",
       "lineStart": 113,
       "lineEnd": 121,
       "context": "source_comment",
@@ -12519,27 +12519,27 @@
       "review": "needs_review"
     },
     {
-      "path": "code/packages/rust/hnl-builder/src/datapath/seq.rs",
-      "lineStart": 25,
-      "lineEnd": 31,
+      "path": "code/packages/rust/hnl-bricks-mem/src/seq.rs",
+      "lineStart": 22,
+      "lineEnd": 28,
       "context": "source_comment",
       "kind": "unicode",
       "sourceSha256": "01ff0592c8ac54a69681ce6a8d97e841452935f88f55af81a3994e5e22cd3282",
       "review": "needs_review"
     },
     {
-      "path": "code/packages/rust/hnl-builder/src/datapath/seq.rs",
-      "lineStart": 108,
-      "lineEnd": 113,
+      "path": "code/packages/rust/hnl-bricks-mem/src/seq.rs",
+      "lineStart": 105,
+      "lineEnd": 110,
       "context": "source_comment",
       "kind": "unicode",
       "sourceSha256": "8aa2567d497c6a853033645b525b5cbd8edd17b65da826bbe778661c5bdf702f",
       "review": "needs_review"
     },
     {
-      "path": "code/packages/rust/hnl-builder/src/datapath/seq.rs",
-      "lineStart": 304,
-      "lineEnd": 311,
+      "path": "code/packages/rust/hnl-bricks-mem/src/seq.rs",
+      "lineStart": 301,
+      "lineEnd": 308,
       "context": "source_comment",
       "kind": "unicode",
       "sourceSha256": "33fffd83e3404ec483294e41f6c2e821144ce5e2135427f72f90ea47fd66741f",

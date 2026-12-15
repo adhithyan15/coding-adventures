@@ -17,4 +17,6 @@ text-native = { path = "../text-native" }
 venture-browser-core = { path = "../venture-browser-core" }
 
 [dev-dependencies]
+paint-instructions = { path = "../paint-instructions" }
 venture-browser-visual-fixtures = { path = "../venture-browser-visual-fixtures" }
+png = { path = "../png" }
