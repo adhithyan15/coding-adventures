@@ -843,6 +843,18 @@ Burch-Dill), which is outside v1 and will be a new claim kind, not an edit of th
 * **Cone discipline.** `Env` and `Rst` contain input bits only; when a memory port is observed, `Rst` contains bits of declared reset inputs only and `Env` no bit of a declared data input (above); `done_k` and `obs_k` obey the causality rules above.
 * **Boundary-only conjuncts** (HQ8). A conjunct that is part of `Boundary` but not of the all-state inductive `Inv` is allowed only if it is established solely by the reset claim (second form) and by (b), and is listed individually in the receipt as `boundary-only`; it gets its own conjunct control (section 7.2). `phase` is such a conjunct. It is not folded into `Inv`.
 
+**Generalised driver (VER04y 7.2).** The `refine` driver is not tied to a netlist:
+it runs over a `TransitionSystem` (state, input, next-state and output edges, an
+identity digest, a control provider and an optional replay engine). `NetlistSystem`
+is the path described above; a Warrant `machine` is the second implementation
+(`WarrantSystem`, VER04y). Two obligations are added for systems that have them:
+**(e)** `A.inv(abs(s_c))`, the specification's own invariant, if it has one, and
+**`init`**, `for all s with I.init(s): Boundary(s) and A.init(abs(s)) and
+A.inv(abs(s))`, which for a system with no reset pin takes the place of the
+second-form reset claim of 5.3. The netlist system keeps the (a) to (d) of this
+section unchanged and has no (e) or `init` row. Section 14.7 records what moves
+into the netlist system.
+
 ### 5.7 What `step-equiv` and `refine` do not cover
 
 Outputs at clocks the claim does not observe, the order of internal events within a clock, and
@@ -1202,7 +1214,11 @@ appears in any label (the pattern of `vos-model-sat` `labels.rs`).
 | `bmc(N)` | `bounded model check to N clocks after reset, DRAT certificate checked by drat-check` |
 | `refine` with every memory-port observation | `step refinement of the netlist to the ISA model including memory-port observations, DRAT certificate checked; model is Rust, not Warrant` |
 | `refine` without a memory-port observation | `correct given supplied bytes: next state only, memory ports not observed; not a basis for gate.isa-equivalence` |
+| `refine` of a Warrant machine to a Warrant machine, `out` observed in full (VER04y 7.5) | `step refinement of a Warrant machine to a Warrant machine; outputs compared: the implementation machine's own declared out; not a statement about any netlist; not a basis for gate.isa-equivalence; DRAT certificates checked by drat-check; assumes the encoder, the lowering and the checker` |
+| `refine` of a Warrant machine to a Warrant machine, no `out` (VER04y 7.5) | `correct given supplied inputs: next state only, no outputs observed; not a statement about any netlist; not a basis for gate.isa-equivalence` |
 | a control | the row's label is unchanged; the control is the field `control` |
+
+The two Warrant-machine rows take, when the two `step` models share model text, the suffix `; implementation and specification share model text (<names>): the semantics of the shared models rest on the lock-step test (tested), not on this claim` (VER04y 7.5).
 
 **Forbidden words** in any label: `proved`, `verified`, `shipped`, `certified-correct`, `proof of
 correctness`, `silicon`, `fabricated`. (`checked` is the word.) `proved` appears in the report
@@ -1385,7 +1401,9 @@ proposed in VER13's entry schema form; the text below is the content, not an edi
 |---|---|---|---|
 | `gate.clocking.bounded-cycles-per-instruction` | Every instruction completes within `K` clocks, and the clock count of an instruction is the specification's `c` (not data-dependent beyond the opcode). Generalises `gate.clocking.one-instruction-per-cycle` (which is the case `K = 1`). | `refine` (a), the clock count of VER13 `StepCount` | the `refine` claim's (b) and (b') with the specification-side `c`, not (a) alone (section 5.6) |
 | `gate.reset.single-clock` | Reset is asserted for a whole clock cycle (held across the edge), the release is synchronous to the clock, and reset is not asserted mid-instruction in `refine`. | `reset`, `refine` Env | declared model (floor), with the reset claim quantifying over all states |
-| `gate.isa-model.rust-not-warrant` | The specification machine in these claims is a Rust model (interim, #20805), not a Warrant `machine` (Rust-lane profile, #20811, #21020). Until it is, the refinement is to a model whose own fidelity to the oracles is by lock-step, not proof. | `refine`, `step-equiv` | state the gap; discharge when the model is the Warrant machine and bound to the netlist digest (#20812) |
+| `gate.isa-model.rust-not-warrant` (unchanged by VER04y: it concerns a *netlist* refinement, and a Warrant spec machine can replace the Rust one only in a claim whose impl is the bound netlist, #20812) | The specification machine in these claims is a Rust model (interim, #20805), not a Warrant `machine` (Rust-lane profile, #20811, #21020). Until it is, the refinement is to a model whose own fidelity to the oracles is by lock-step, not proof. | `refine`, `step-equiv` | state the gap; discharge when the model is the Warrant machine and bound to the netlist digest (#20812) |
+| `gate.isa-model.warrant-matches-rust` | The Warrant ISA machine (VER04y 11) equals the Rust `ingot4_isa` model on the lock-step corpus. Added by VER04y (#21626); it does **not** retire `gate.isa-model.rust-not-warrant`, which is unchanged. | a `refine` of a Warrant machine (VER04y) | lock-step differential of the Warrant machine against the Rust model: `tested`, never `checked` |
+| `tcb.warrant.lowering-agrees` | The lowering of VER04y (aggregates, wiring, `DomainBackend`) computes what the Warrant evaluator computes. Added by VER04y (#21626). | a `refine` of a Warrant machine (VER04y) | the agreement argument of VER04w 8.3 extended to aggregates by the differential of VER04y 14 |
 | `gate.isa-model.matches-oracles` | The Rust ISA model agrees with `intel4004-simulator` and `intel4004-gatelevel` on the corpus (PF46 section 10.1) | `refine` | lock-step differential, exhaustive per instruction footprint, sampled elsewhere (#20805) |
 | `gate.rom.latency-zero` | Program memory returns its byte in the same clock as the address, and answers every address. (Split out of `gate.memory.abstraction` for the ROM case.) | `refine` | declared model |
 | `gate.reset.async-controls-state-independent` | The asynchronous controls of every flip-flop are functions of primary inputs only (section 3.5) | `reset`, all sequential | structural check in `hnl-aig` (rejection `HW01`); discharged per netlist |
@@ -1956,6 +1974,10 @@ Where the implementation made a call the text left open:
 What was built, where it settles an open point, and where it diverges from the text above. Every
 divergence is also in the commit message of the change that made it.
 
+*Amended by VER04y 7.2 (#21626):* the driver described here is the `NetlistSystem` of a generalised
+`TransitionSystem` driver; the `Rst` requirement, the `Boundary` and `Inv` minima and the second-form
+citation below are properties of that netlist system (14.7).
+
 * **New vocabulary, a new trait.** `Machine` (not `Spec`): `step`, `init`, `ext`, `done`, `obs` and the optional
   class predicates are six separately causal functions of the specification, each handed **all K clocks** of
   inputs so that the engine checks the cone of what it returned (a function that was only ever given the clocks
@@ -2219,6 +2241,26 @@ Section 8.8 sketched the emitter; this is what was built, and where it differs.
 * **Ceiling.** No row is above `checked`, and a SAT or induction row must list the two open `tcb.*` ids of
   the encoder and the checker or it is refused. Of the 48 rows, 8 are enumerations (seven `exhaustive`, one restricted and `tested`) and 40 are
   `checked` (30 `sat-drat`, 10 `induction(1)`).
+
+### 14.7 The refine driver over a `TransitionSystem` (VER04y 7.2, slice 6a; #21626)
+
+Recorded here because 14.5 describes the slice-3 driver as netlist-bound. VER04y 7.2 generalises it, and
+what 14.5 lists as requirements of the driver become properties of the **netlist system**:
+
+* **`Rst`.** The claim-declared reset predicate over input bits (5.3) is required by `NetlistSystem`; a
+  system with no reset pin (a Warrant machine) has `init` instead (5.6, generalised driver).
+* **`Inv` and `Boundary` minima.** The rule that a `refine` claim names at least one `Boundary` and one
+  `Inv` conjunct belongs to the netlist system. A Warrant machine may have no invariant (the claim then
+  records `inv=none`), and its `Boundary` conjuncts are those of its own model.
+* **The second-form citation.** The `refine` row's citation of a second-form `reset` claim (5.3, 14.5)
+  is a property of the netlist system. A Warrant system cites its `init` row instead.
+* **Controls and replay.** The netlist mutations (`mutate::apply`, the reset-network edit) and the flat
+  replay on `CutAig::step64` and `hnl_flat::Machine` come from the system's control provider and optional
+  replay engine; a Warrant system supplies per-conjunct controls plus the `Sabotaged<B>` mutants of
+  VER04w 13.3 and replays through the evaluator.
+* **Acceptance.** Every committed Ingot-4 receipt (`ingot4-proofs/receipts/cpu.txt`, `blocks.txt`) is
+  **byte-identical** after the generalisation; the digests, `iface` lines and labels of 8.2 and 8.6 are
+  unchanged for the netlist system. There is no second Bad-builder and no fake netlist.
 
 ## 15. Amendments to other specifications
 

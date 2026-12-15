@@ -193,7 +193,15 @@ is a 3-segment id and cannot collide with the longer forms.
 An id *exists* (can be resolved) only if the lower package's own Warrant
 document declares what it names:
 
-* functional: a `claim <claim>:` block in `code/specs/<package>.warrant`;
+* functional: a `claim <claim>:` block in `code/specs/<package>.warrant`, **or** a
+  `refines <claim>:` declaration in `code/specs/hardware/<package>.warrant` (a
+  second lookup, VER04y 12.1; hardware documents stay out of the top level, VER04w
+  11). It is an **error if both locations define the package**. The reader of the
+  second location is **existence-only**: it finds the name and reads nothing else,
+  so `vos-link` need not accept `profile machine`. `<package>` must match
+  VER04y 9.1's grammar (ASCII letter first, then letters, digits, `_` or `-`, at
+  most 64 bytes) before it is joined to `code/specs/hardware/`, and the resolved
+  path must stay inside that directory;
 * timing: an operation `<op>` with at least one `labels` row classed `secret`
   (so the document asks for a constant-time obligation);
 * resource: an operation `<op>` with a `bound` row for `<metric>`;

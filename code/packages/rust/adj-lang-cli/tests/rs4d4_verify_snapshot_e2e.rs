@@ -14,16 +14,13 @@
 //! `ContentHash::of` the verifier uses, so the test never hard-codes a digest
 //! and can never drift from the implementation's hashing.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use logic_engine::ContentHash;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjverify_d4_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
 
 fn write(dir: &Path, name: &str, src: &str) -> PathBuf {
     let p = dir.join(name);

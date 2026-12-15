@@ -10,6 +10,10 @@
 //! conserved product M₁V₁ = M₂V₂ = 12: with M₁=4, V₁=3, M₂=2, V₂=6, each of the four
 //! recovers the fourth quantity from the other three.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -20,13 +24,6 @@ fn shipped_dilution_lib() -> PathBuf {
         .join("../../../specs/data/adj-formula-stdlib/chemistry/dilution.adj")
         .canonicalize()
         .expect("shipped dilution.adj must exist")
-}
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_dilut_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 fn run(program: &Path) -> (bool, String) {

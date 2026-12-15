@@ -10,6 +10,10 @@
 //! (82 − 0.4 × 100)/0.6 = 70 (ideal). The three asserted values (82, 100, 70) are distinct, none a
 //! colon-anchored prefix of another rendered value.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -20,13 +24,6 @@ fn shipped_abw_lib() -> PathBuf {
         .join("../../../specs/data/adj-formula-stdlib/clinical/adjusted-body-weight.adj")
         .canonicalize()
         .expect("shipped adjusted-body-weight.adj must exist")
-}
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_abw_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 fn run(program: &Path) -> (bool, String) {

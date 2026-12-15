@@ -33,6 +33,10 @@
 
 mod common;
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -74,16 +78,6 @@ fn facts_stdlib() -> PathBuf {
 fn lib_text() -> String {
     std::fs::read_to_string(facts_stdlib().join("biology/insulin-glucagon-trigger.adj"))
         .expect("read shipped insulin-glucagon-trigger.adj")
-}
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "adjcli_insulinglucagontrigger_{tag}_{}",
-        std::process::id()
-    ));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 fn run(program: &Path) -> (bool, String) {

@@ -21,15 +21,12 @@
 //!   (e) BACKWARD COMPATIBILITY: a table whose rows write no block behaves exactly
 //!       as before — every row inherits the whole envelope.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::Path;
 use std::process::Command;
-
-fn scratch(tag: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_rs5e_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
 
 fn run(program: &Path) -> (bool, String, String) {
     let out = Command::new(env!("CARGO_BIN_EXE_adj-lang-cli"))

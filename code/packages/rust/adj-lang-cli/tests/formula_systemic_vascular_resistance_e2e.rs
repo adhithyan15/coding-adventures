@@ -13,6 +13,10 @@
 //! 6400 (= 80 × 80), so a bare numeric substring could spuriously match. The name-anchored adjacent form is
 //! collision-proof.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -23,13 +27,6 @@ fn shipped_svr_lib() -> PathBuf {
         .join("../../../specs/data/adj-formula-stdlib/clinical/systemic-vascular-resistance.adj")
         .canonicalize()
         .expect("shipped systemic-vascular-resistance.adj must exist")
-}
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_svr_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 fn run(program: &Path) -> (bool, String) {

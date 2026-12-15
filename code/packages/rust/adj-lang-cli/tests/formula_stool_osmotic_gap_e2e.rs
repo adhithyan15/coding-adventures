@@ -11,6 +11,10 @@
 //! `"value":N`: the derivation carries the constants 290 and 2 and the intermediates 50/100, so a bare
 //! numeric substring could spuriously match. The name-anchored adjacent form is collision-proof.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -21,13 +25,6 @@ fn shipped_sog_lib() -> PathBuf {
         .join("../../../specs/data/adj-formula-stdlib/clinical/stool-osmotic-gap.adj")
         .canonicalize()
         .expect("shipped stool-osmotic-gap.adj must exist")
-}
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_sog_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 fn run(program: &Path) -> (bool, String) {

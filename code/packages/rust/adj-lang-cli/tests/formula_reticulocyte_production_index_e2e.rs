@@ -9,6 +9,10 @@
 //! 2 × 45 / 6 = 15 (hematocrit). The three asserted values (2, 6, 15) are distinct, none a
 //! colon-anchored prefix of another rendered value.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -19,13 +23,6 @@ fn shipped_rpi_lib() -> PathBuf {
         .join("../../../specs/data/adj-formula-stdlib/clinical/reticulocyte-production-index.adj")
         .canonicalize()
         .expect("shipped reticulocyte-production-index.adj must exist")
-}
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_rpi_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 fn run(program: &Path) -> (bool, String) {
