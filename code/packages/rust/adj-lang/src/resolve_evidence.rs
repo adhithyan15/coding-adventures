@@ -332,9 +332,13 @@ pub fn parse_markers() -> Result<Vec<u8>, ResolveEvidenceError> {
 /// Decode a projection to marker indices (test helper).
 #[cfg(test)]
 fn decode(bytes: &[u8]) -> Vec<u16> {
-    bytes
-        .chunks_exact(2)
-        .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+    // `as_chunks` (not `chunks_exact`): same trailing-remainder
+    // semantics, and clippy's chunks_exact_to_as_chunks lint (deny
+    // warnings on CI) requires it.
+    let (chunks, _remainder) = bytes.as_chunks::<2>();
+    chunks
+        .iter()
+        .map(|pair| u16::from_le_bytes(*pair))
         .collect()
 }
 
