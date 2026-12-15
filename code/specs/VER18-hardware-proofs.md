@@ -1140,7 +1140,7 @@ end
 | `witness` | non-vacuity (section 6.4). |
 | `diff-start` | whether the differential test could load arbitrary states (section 4.1). |
 | `label` | one of the exact strings of section 8.6, spelled with `_` for spaces. |
-| `kind`, `bounded`, `cites` | **optional trailer** (slice 2), present only on a row of a new kind or a row that cites, so slice-1 rows are byte-identical. `kind` is `reset`, `invariant-base`, `invariant-step`, `bmc`, `step-equiv` or `comb-equiv`; `bounded` is `N` for a `bmc(N)` row and `-` otherwise; `cites` is the comma-separated sorted ids of the rows the row rests on (section 8.8), or `-`. A `bmc` row has `k N` and the `bounded(N)` label, and a row with `bounded` or `cites` but no `kind` is malformed (`HW10`). |
+| `kind`, `bounded`, `cites` | **optional trailer** (slice 2), present only on a row of a new kind or a row that cites, so slice-1 rows are byte-identical. `kind` is `reset`, `invariant-base`, `invariant-step`, `bmc`, `step-equiv` or `comb-equiv`; `bounded` is `N` for a `bmc(N)` row and `-` otherwise; `cites` is the comma-separated sorted ids of the rows the row rests on (section 8.8), or `-`. A `bmc` row has `k N` and the `bounded(N)` label, and a row with `bounded` or `cites` but no `kind` is malformed (`HW10`). **Brick trailer (ING05 2.4, K1b):** a row of a brick claim carries, after `cites`, seven more words `brick <name> v<N> params <canonical> contract <sha256:hex or ->`, all or none, and on such a row `kind` may be `block` (a slice-1 row, which has no kind of its own, so that the trailer is never half there; `block` is refused on any row without the brick words). |
 
 ### 8.3 `gen` and `check`
 
@@ -1299,6 +1299,51 @@ enumeration. The emitter writes only the manifest fields of VER01; it MUST NOT w
   all**; absence is the fail-closed signal.
 * The gate then computes the rung (section 2.4). The release gate sees `checked` printed beside the
   generator label.
+
+
+#### 8.8.1 Cross-file citations of brick claims: *pinned* and *re-run* (amendment, ING05 K1b)
+
+Section 8.8 closes a citation **inside one run's job list**. A brick claim (ING05 section 2) is
+cited **across files**: a chip's receipt names a claim that lives in a brick receipt (chip token
+`brick`, ids `gate/brick/<name>/<slug>/<obligation>`), which the chip's own run did not prove. Two
+line shapes carry it, both outside the `claim` row grammar because they have **no method, verdict
+or CNF**:
+
+```text
+  brick-claim <name> v<N> params <p> module-sha <hnlf> kind <comb|seq> requires <ids> claim-sha sha256:<hex>
+  brick-cite  <name> v<N> params <p> module <M> module-sha <hnlf> claim-sha sha256:<hex> relies <ids>
+```
+
+Order in a receipt: `claim` rows, then `brick-claim` lines (ascending by key), then `brick-cite`
+lines, then `end`. `claim-sha` is the SHA-256 of the receipt text lines of exactly the listed rows,
+in ascending byte order of the row id, each followed by `\n`. The reader refuses: a listed id that is
+not a row of the key; a claim that does not list what its kind requires (`comb`: `<P>/miter`, and
+`<P>/exhaustive` when the receipt has it; `seq`: a `reset` row, a functional step row, every
+`invariant-base` with its `invariant-step`, every `step-equiv` row citing a reset row and, with
+invariants, a base); a `claim-sha` that differs from the listed rows; a row of the key whose module
+digest differs from the claim's; and a `brick-cite` whose key has no claim, whose `claim-sha` or
+`module-sha` differs from the claim's, or that relies on an id the claim does not list. (`P` is
+`gate/brick/<name>/<slug>`.)
+
+**The manifest-chip rule.** `ca-assurance-report` still requires the manifest's `chip` to equal the
+chip of every pinned receipt, with one exception: a pinned receipt of chip token `brick` is admitted
+**only if a `brick-cite` in the chip's own receipts reaches it**, and then only the rows that
+citations rely on enter the manifest (each equal to its receipt line). A brick receipt that is
+pinned and cited by nothing is refused.
+
+**Two labels, one per citation.** A citing row ranks no higher than its weakest cited row (8.8), and
+the manifest says how the citation was established:
+
+| Label | Meaning | What the report itself checked |
+|---|---|---|
+| **pinned** | the chip's `check` re-derived the lock, the module digest and the `claim-sha`; the brick's own rows were **not** re-run for this citation. The brick receipt is trusted to be current because its own CI job re-runs it. | `claim-sha` recomputed from the receipt text, required obligations present, relied rows equal to their lines |
+| **re-run** | the chip's `check --deep` (the release gate) also regenerated the cited brick claims in memory (miters, DRAT, enumerations, controls) and they matched. | the same; the report cannot see the re-run, so the label is the chip client's statement, as the receipt itself is |
+
+The manifest lists them in an optional top-level `brick_cites` array (one entry per `brick-cite`
+line, in order: `brick`, `version`, `params`, `claim_sha`, `relies`, `label`); a manifest without
+citations has no such key and is read exactly as before. The report prints one line per citation,
+`brick-cite <name> v<N> params <p> | pinned|re-run | <rung> | relies <n>`, with the rung of the
+weakest relied row, and a total of each label. Nothing here says `proved`.
 
 ---
 
