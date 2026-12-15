@@ -1,0 +1,17 @@
+{
+ "runs": [
+  {
+   "X_records": "a4563b38b9ac4b7f26936786c4024e9c9406a7e8f3caf95a7293b162c0c6ba8c",
+   "G_texts": "53e5fd4057cdcf3362b664ea7dbf16bd09b817e04170aa6de92c9a0a73c15c8b",
+   "S1_records": "accf3dbfca318072b96e423374adb4199be912db70ec1646ed4ad2bbf55f662f",
+   "n_queries": 300
+  },
+  {
+   "X_records": "a4563b38b9ac4b7f26936786c4024e9c9406a7e8f3caf95a7293b162c0c6ba8c",
+   "G_texts": "53e5fd4057cdcf3362b664ea7dbf16bd09b817e04170aa6de92c9a0a73c15c8b",
+   "S1_records": "accf3dbfca318072b96e423374adb4199be912db70ec1646ed4ad2bbf55f662f",
+   "n_queries": 300
+  }
+ ],
+ "bit_identical": true
+}

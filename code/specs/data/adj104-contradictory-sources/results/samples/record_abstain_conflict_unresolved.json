@@ -1,0 +1,373 @@
+{
+ "abstained": true,
+ "answer": null,
+ "arm": "X",
+ "claims": [
+  {
+   "corr": false,
+   "id": 1,
+   "pol": "pos",
+   "pos": 45,
+   "src": "diary",
+   "tier": 2,
+   "value": "Lazo",
+   "value_bytes": [
+    69,
+    73
+   ]
+  },
+  {
+   "corr": false,
+   "id": 2,
+   "pol": "pos",
+   "pos": 91,
+   "src": "diary",
+   "tier": 2,
+   "value": "Naketo",
+   "value_bytes": [
+    132,
+    138
+   ]
+  }
+ ],
+ "claims_sha256": "2c3177686ea8c23a2c25d24efa06235ca2ca098447f3ec7349cd77575506e260",
+ "input": {
+  "length": 166,
+  "query": {
+   "name": "Bede",
+   "slot": "parent_of_record"
+  },
+  "query_text": "?|Bede|",
+  "sha256": "557185f55d60a9fd40e04264eae20b749445d79a0b983cf40614e94c12f7af81"
+ },
+ "model": {
+  "arch": {
+   "D": 64,
+   "DP": 64,
+   "L": 128,
+   "NH": 4,
+   "NL": 2,
+   "V": 82,
+   "arm": "X",
+   "ptr": true
+  },
+  "code_sha256": "340b7729bb40f38db2c6effac5f25f33dc2513d2997427d5a7719070e981d755",
+  "param_count": 131841,
+  "weights_sha256": "904cf669df09b2c51d10d41c91ec82c1a74f7712bbbb6c3e114e841e60c4ce6f"
+ },
+ "numerics": {
+  "backend": "cpu",
+  "devices": "[CpuDevice(id=0)]",
+  "dtype": "float32",
+  "jax": "0.12.1",
+  "numpy": "2.5.5",
+  "optax": "0.2.9",
+  "xla_flags": "--xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=1"
+ },
+ "policy": {
+  "digest_sha256": "625cc7e609b9b01e86f23136d9228716ed1829dfb139c7d360f700fe897657b0",
+  "id": "P1_reliability",
+  "spec": {
+   "id": "P1_reliability",
+   "rank": [
+    "tier",
+    "corr"
+   ],
+   "text": "higher source tier wins; at equal tier a Correction beats a non-correction; any remaining tie between different values is conflict_unresolved; a negation retracts a value only if it outranks every claim asserting it",
+   "tier": {
+    "diary": 2,
+    "plain": 1,
+    "registry": 3,
+    "rumor": 0
+   },
+   "version": 1
+  },
+  "version": 1
+ },
+ "reason": "conflict_unresolved",
+ "record_sha256": "cd1c1aac3f83b59f4a759a85a2ca1608faba4c36dfcb5fb39161cf922f2db763",
+ "resolution": {
+  "abstained": true,
+  "answer": null,
+  "disputed": true,
+  "overridden": [],
+  "reason": "conflict_unresolved",
+  "source": "rulebook",
+  "trace": "equal rank for different values ['Lazo', 'Naketo']",
+  "winner": [
+   1,
+   2
+  ]
+ },
+ "schema": "adj104.record/1",
+ "sentences": [
+  {
+   "byte_end": 44,
+   "byte_start": 0,
+   "candidate": false,
+   "idx": 0,
+   "rel": "none",
+   "source": "prefilter",
+   "text": "Rumor has it that Bifi's mother is not Poko.",
+   "tokens": []
+  },
+  {
+   "byte_end": 90,
+   "byte_start": 45,
+   "candidate": true,
+   "corr": "base",
+   "idx": 1,
+   "logits_sha256": "bc6dba675f491b81b6a89a950a6171b5f387cf88d0a14f0bc8fe663b3b9750b9",
+   "output_sha256": "d1caf808426c22a9fa25e51d54dc15a31d7dcd806a03fde528c7db1f60595b94",
+   "pol": "pos",
+   "rel": "parent",
+   "source": "model:X",
+   "src": "diary",
+   "text": "According to the diary, Lazo has a son, Bede.",
+   "tokens": [
+    {
+     "kind": "label",
+     "label": "parent"
+    },
+    {
+     "kind": "label",
+     "label": "pos"
+    },
+    {
+     "kind": "label",
+     "label": "diary"
+    },
+    {
+     "kind": "label",
+     "label": "base"
+    },
+    {
+     "c": "L",
+     "doc_byte": 69,
+     "ev_ptr": 24,
+     "kind": "copy"
+    },
+    {
+     "c": "a",
+     "doc_byte": 70,
+     "ev_ptr": 25,
+     "kind": "copy"
+    },
+    {
+     "c": "z",
+     "doc_byte": 71,
+     "ev_ptr": 26,
+     "kind": "copy"
+    },
+    {
+     "c": "o",
+     "doc_byte": 72,
+     "ev_ptr": 27,
+     "kind": "copy"
+    },
+    {
+     "kind": "label",
+     "label": "eos"
+    }
+   ],
+   "value": "Lazo",
+   "value_bytes": [
+    69,
+    73
+   ],
+   "value_span": [
+    24,
+    28
+   ]
+  },
+  {
+   "byte_end": 139,
+   "byte_start": 91,
+   "candidate": true,
+   "corr": "base",
+   "idx": 2,
+   "logits_sha256": "5d93a643b6dd1eba10f53b2b13dba2dc1ce4d60edea02b7ddc7ef1ea5328d0f5",
+   "output_sha256": "dc55e0e1693759d6ef0f56c24ec30fea34da543d520fe180db087c4f95d5389d",
+   "pol": "pos",
+   "rel": "parent",
+   "source": "model:X",
+   "src": "diary",
+   "text": "According to the diary, Bede's mother is Naketo.",
+   "tokens": [
+    {
+     "kind": "label",
+     "label": "parent"
+    },
+    {
+     "kind": "label",
+     "label": "pos"
+    },
+    {
+     "kind": "label",
+     "label": "diary"
+    },
+    {
+     "kind": "label",
+     "label": "base"
+    },
+    {
+     "c": "N",
+     "doc_byte": 132,
+     "ev_ptr": 41,
+     "kind": "copy"
+    },
+    {
+     "c": "a",
+     "doc_byte": 133,
+     "ev_ptr": 42,
+     "kind": "copy"
+    },
+    {
+     "c": "k",
+     "doc_byte": 134,
+     "ev_ptr": 43,
+     "kind": "copy"
+    },
+    {
+     "c": "e",
+     "doc_byte": 135,
+     "ev_ptr": 44,
+     "kind": "copy"
+    },
+    {
+     "c": "t",
+     "doc_byte": 136,
+     "ev_ptr": 45,
+     "kind": "copy"
+    },
+    {
+     "c": "o",
+     "doc_byte": 137,
+     "ev_ptr": 46,
+     "kind": "copy"
+    },
+    {
+     "kind": "label",
+     "label": "eos"
+    }
+   ],
+   "value": "Naketo",
+   "value_bytes": [
+    132,
+    138
+   ],
+   "value_span": [
+    41,
+    47
+   ]
+  },
+  {
+   "byte_end": 166,
+   "byte_start": 140,
+   "candidate": false,
+   "idx": 3,
+   "rel": "none",
+   "source": "prefilter",
+   "text": "Poko has a daughter, Bifi.",
+   "tokens": []
+  }
+ ],
+ "training": {
+  "arch": {
+   "D": 64,
+   "DP": 64,
+   "L": 128,
+   "NH": 4,
+   "NL": 2,
+   "V": 82,
+   "arm": "X",
+   "ptr": true
+  },
+  "arm": "X",
+  "batch_size": 64,
+  "code_sha256": "340b7729bb40f38db2c6effac5f25f33dc2513d2997427d5a7719070e981d755",
+  "data_config": {
+   "conds": [
+    "agree1",
+    "agree2",
+    "conf_tier",
+    "conf_tie",
+    "correction",
+    "near_name",
+    "negation",
+    "neg_other",
+    "three_way",
+    "absent"
+   ],
+   "labels": [
+    "parent",
+    "none",
+    "unmapped",
+    "pos",
+    "neg",
+    "registry",
+    "diary",
+    "plain",
+    "rumor",
+    "corr",
+    "base"
+   ],
+   "neg_templates": [
+    "{P} is not {C}'s {gp}.",
+    "{C}'s {gp} is not {P}."
+   ],
+   "policy": null,
+   "tags": {
+    "diary": "According to the diary, ",
+    "plain": "",
+    "registry": "According to the registry, ",
+    "rumor": "Rumor has it that "
+   },
+   "templates": [
+    "{P} is {C}'s {gp}.",
+    "{C}'s {gp} is {P}.",
+    "{C} is the {gc} of {P}.",
+    "{P} is the {gp} of {C}.",
+    "{P} has a {gc}, {C}."
+   ],
+   "weights": [
+    0.08,
+    0.1,
+    0.16,
+    0.12,
+    0.12,
+    0.1,
+    0.1,
+    0.06,
+    0.08,
+    0.08
+   ]
+  },
+  "data_seed": 2000,
+  "final_loss": 0.00967464130371809,
+  "hparams": {
+   "final_frac": 0.05,
+   "lr": 0.001,
+   "warmup": 200,
+   "wd": 0.01
+  },
+  "init_seed": 0,
+  "manifest_def": "sha256 over int32 bytes of every batch x then y, in step order",
+  "numerics": {
+   "backend": "cpu",
+   "devices": "[CpuDevice(id=0)]",
+   "dtype": "float32",
+   "jax": "0.12.1",
+   "numpy": "2.5.5",
+   "optax": "0.2.9",
+   "xla_flags": "--xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=1"
+  },
+  "optimizer": "adamw",
+  "param_count": 131841,
+  "schedule": "warmup_cosine_decay",
+  "steps": 7000,
+  "train_seconds": 2495.7810583114624,
+  "training_data_manifest_sha256": "d9085e3ba135a99bda3ef178a1b191f791db2a6d94e2873cbbe6ddee6c3d49a2",
+  "weights_sha256": "904cf669df09b2c51d10d41c91ec82c1a74f7712bbbb6c3e114e841e60c4ce6f"
+ }
+}
