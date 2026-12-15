@@ -14,6 +14,10 @@
 //!   (d) BACK-COMPAT: the single-expression sugar (`formula f(...) = <expr>`) is
 //!       unchanged — the block form is purely additive.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -22,13 +26,6 @@ fn stdlib() -> PathBuf {
         .join("../../../specs/data/adj-formula-stdlib")
         .canonicalize()
         .expect("shipped adj-formula-stdlib must exist")
-}
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_rs2_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 fn run(program: &Path) -> (bool, String) {

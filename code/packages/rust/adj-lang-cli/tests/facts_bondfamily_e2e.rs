@@ -9,6 +9,10 @@
 //! each bond's single defining TOKEN, not its family) -- discovered via a
 //! header-revisit of that table's own already-cited LibreTexts sentence.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -17,13 +21,6 @@ fn facts_stdlib() -> PathBuf {
         .join("../../../specs/data/adj-facts-stdlib")
         .canonicalize()
         .expect("shipped adj-facts-stdlib must exist")
-}
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_bondfamily_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 fn run(program: &Path) -> (bool, String) {

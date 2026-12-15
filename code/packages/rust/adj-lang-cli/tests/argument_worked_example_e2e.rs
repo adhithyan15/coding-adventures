@@ -16,6 +16,10 @@
 //! This is the closing rung of the arc: spec → surface → grounding gate → verify →
 //! worked example.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use logic_engine::ContentHash;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -25,13 +29,6 @@ fn data_dir() -> PathBuf {
     // adj-lang-cli → rust → packages → code, then specs/data/adj-argument-ir.
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../../specs/data/adj-argument-ir")
-}
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("argwe_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 #[test]

@@ -13,6 +13,10 @@
 //! This is the empirical proof of the AC-1 finding: whole-paper composition needs zero new
 //! constructs, and grounding stays per-paragraph.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use logic_engine::ContentHash;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -21,13 +25,6 @@ use std::process::Command;
 fn data_dir() -> PathBuf {
     // adj-lang-cli → rust → packages → code, then specs/data/adj-argument-ir/composition.
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../specs/data/adj-argument-ir/composition")
-}
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("compwe_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 /// Place every `*.source.txt` paragraph in `data_dir` as a content-addressed snapshot

@@ -16,6 +16,16 @@
   plus the `"snapshot"` hash in JSON, and `--explain` appends
   `quote "TEXT" @OFFSET` to the citing line. Clauses without a pin omit every
   new field, so quoteless output stays byte-for-byte unchanged.
+- End-to-end tests get a private `TempDir` each (#14440). The `scratch()`
+  helper in 521 `tests/*.rs` files built `$TMPDIR/adjcli_<tag>_<pid>`, deleted
+  whatever was already there with `remove_dir_all`, then created it. That path
+  is predictable, so a pre-created symlink on a shared temp dir could redirect
+  the delete and the writes. Tests with the same tag in one process also shared
+  a directory. The helper now lives once in `tests/common/scratch.rs` and
+  returns a `ScratchDir`: a `tempfile` directory with a random name, created
+  exclusively, removed on drop, and derefing to `Path`. Assertions and
+  program text are unchanged; only the helper and its imports moved. `tempfile = "3"` is added as a dev-dependency; the version is
+  already in the workspace `Cargo.lock`, so no new crate is downloaded.
 
 ## [0.37.0] - 2026-08-06 - comparison formulas (FL-8) and formula audit v2 guard witnesses
 

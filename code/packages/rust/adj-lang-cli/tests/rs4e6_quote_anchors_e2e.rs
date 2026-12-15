@@ -4,6 +4,10 @@
 //! pinned span now rides with its citation in both views, and clauses
 //! without a pin render exactly as before.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -35,13 +39,6 @@ fn explain(program: &Path) -> String {
     let (ok, out, err) = run(&["--explain"], program);
     assert!(ok, "--explain exited non-zero: {err}");
     out
-}
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_rs4e6_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 fn write(dir: &Path, name: &str, src: &str) -> PathBuf {
