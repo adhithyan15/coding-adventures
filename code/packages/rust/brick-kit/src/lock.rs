@@ -147,12 +147,6 @@ impl Lock {
         }
         Ok(out)
     }
-
-    /// The `brick-cite` lines a chip receipt gets for this lock (step 3 of ING05 2.5): the same
-    /// fields under the verb `brick-cite`, ready for `hw_proof::brick::with_lines`.
-    pub fn cite_lines(&self) -> Result<Vec<String>, BrickError> {
-        self.lines.iter().map(CiteLine::render).collect()
-    }
 }
 
 fn key_of(c: &CiteLine) -> (&str, u32, &str) {

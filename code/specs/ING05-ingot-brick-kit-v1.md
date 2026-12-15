@@ -211,7 +211,15 @@ BrickKey = ( name, version, params, module-sha )
   higher than the registered one; a current row the table lacks; a table row
   with no current row. The last two are the "a bump rewrites the table" rule,
   and `render_versions` writes it. The digests come from the caller (the proofs
-  program), because `brick-kit` builds no netlists.
+  program), because `brick-kit` builds no netlists. An empty current set and a
+  committed table that holds a key twice are refused. **The table cannot enforce
+  the bump alone:** a change that edits a builder and regenerates the table in
+  the same commit leaves table and build in agreement. `check_transition(base,
+  head)` therefore compares the table at the merge base with the head and
+  refuses the same `(name, vN, params)` with another digest, a brick whose
+  highest version goes down, and a retired `(name, vN)` that returns. K3's CI is
+  to feed it the merge-base table; until K3 lands the bump rule is enforced by
+  review of the table's diff.
 * `params`: a canonical string (rules in 2.3).
 * `module-sha`: as above.
 
@@ -292,13 +300,19 @@ parameter set with the module the builder emits. A declared invariant is the par
 of a row id between the claim prefix and `/base` or `/step` (`inv` stands for
 `<P>/inv/base` and `<P>/inv/step`; one to four segments of `[a-z][a-z0-9_-]*`).
 A claim matches its registration when the version and parameter set are
-registered, the `kind` is equal, and the invariants its `invariant-base` and
+registered, every row of the claim is about the module name the registration
+gives that parameter set, the `kind` is equal, and the invariants its `invariant-base` and
 `invariant-step` rows name are **exactly** the declared ones: a declared one with
 no rows is "missing" (the dropped-invariant case), a row set that is not declared
 is "undeclared". A `comb` brick declares none. The registration is also where the
 slug collision check, the module-name injectivity (inside a brick and across the
 registry) and the grammar of every part are enforced, at registration, failing
-closed and leaving the registry unchanged.
+closed and leaving the registry unchanged. **Residual.** A registration declares
+only the kind and the invariants: a dropped `exhaustive`, `reset` or step row, or
+a `seq` brick that declares zero invariants and so cannot be told from one that
+lost them, is not caught at registration. The slice that covers it is K3's
+`conform` (checklist item 4: the registered `prove(params)` produces the rows of
+the required list), and until K3 lands it is caught by review of the receipt.
 
 Receipt ids for brick rows use a distinct family so brick rows are never
 confused with a chip's, and the receipt's chip token is `brick`:
@@ -447,7 +461,13 @@ on one line only; and the module is a netlist identifier
 (`[A-Za-z_][A-Za-z0-9_]*`), which is narrower than the receipt grammar
 (`/`, `.` and `-` are refused). Before step 1 the chip's `check` also resolves
 each line in the **registration** (step 0): the brick at that version and that
-parameter set must be registered. A lock with no line is refused rather than
+parameter set must be registered, and the line's `module` must be **the module
+name the registration gives that parameter set**. The module digest is the
+caller's: the module `M` must be reachable from the chip's top (a module that is
+defined and never instantiated is not in the chip), which `brick-kit` cannot see
+and K3's `brick-proofs` enforces when it builds the closure. `check_lock` returns
+the step-3 `brick-cite` line with each passing line, and offers no way to render
+one for an unchecked lock. A lock with no line is refused rather than
 read as "cites nothing"; a chip with no citations has no `bricks.lock`.
 
 `check` for the chip, in order, failing closed at each step:

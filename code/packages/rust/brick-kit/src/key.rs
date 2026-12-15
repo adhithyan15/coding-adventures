@@ -62,14 +62,38 @@ use std::fmt;
 /// assert!(brick_kit::module_sha_grammar(&ok.to_uppercase()).is_err());
 /// ```
 pub fn module_sha_grammar(s: &str) -> Result<(), BrickError> {
-    match s.strip_prefix("hnlf-sha256:") {
-        Some(h) if h.len() == 64 && h.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) => {
-            Ok(())
-        }
-        _ => Err(BrickError::ModuleShaMismatch(
-            "a module digest is hnlf-sha256:<64 hex>",
-        )),
+    probe("v1", s).map(|_| ())
+}
+
+/// `N` of a `v<N>` word, by the receipt readers' own rule (a plain number from 1 that fits
+/// `u32`).
+///
+/// ```
+/// assert_eq!(brick_kit::key::version_word("v12").unwrap(), 12);
+/// assert!(brick_kit::key::version_word("v012").is_err());
+/// assert!(brick_kit::key::version_word("v0").is_err());
+/// ```
+pub fn version_word(w: &str) -> Result<u32, BrickError> {
+    let sha = format!("hnlf-sha256:{}", "0".repeat(64));
+    probe(w, &sha)
+}
+
+/// Read a throwaway citation line with `version` and `module_sha` words in place, so the
+/// grammar applied is exactly `hw_proof::brick`'s and cannot drift from it. A word with a
+/// space or a non-printable byte could change the *shape* of the line, so it is refused first.
+fn probe(version: &str, module_sha: &str) -> Result<u32, BrickError> {
+    if version
+        .bytes()
+        .chain(module_sha.bytes())
+        .any(|b| !b.is_ascii_graphic())
+    {
+        return Err(BrickError::Version("an empty or unprintable word"));
     }
+    let line = format!(
+        "probe probe {version} params k=1 module m module-sha {module_sha} claim-sha sha256:{} relies gate/brick/probe/k1/miter",
+        "0".repeat(64)
+    );
+    CiteLine::parse_with_verb(&line, "probe").map(|c| c.version)
 }
 
 /// The key of one brick claim: `(name, version, params, module-sha)`.
@@ -239,6 +263,15 @@ impl Params {
     /// assert!(Params::new().token("mode", "Fast").canonical().is_err());
     /// ```
     pub fn canonical(&self) -> Result<String, BrickError> {
+        // Each key and value is checked **on its own** before the pairs are joined: `;` and `=`
+        // are the joiners, so a key `a=1;b` or a value `a;z=c` would otherwise print as two
+        // pairs and two different parameter sets would share one string.
+        for (k, v) in &self.pairs {
+            if k.contains([';', '=']) || v.contains([';', '=']) {
+                return Err(BrickError::Params("a key or value holds `;` or `=`"));
+            }
+            brick::params_grammar(&format!("{k}={v}"))?;
+        }
         let pairs: Vec<(&str, &str)> = self
             .pairs
             .iter()

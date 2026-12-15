@@ -370,3 +370,48 @@ fn the_module_name_grammar_is_a_netlist_identifier() {
         assert!(module_name_grammar(bad).is_err(), "{bad:?}");
     }
 }
+
+#[test]
+fn a_collision_across_the_pair_separator_is_rejected() {
+    // `a=x1;b=2` and `a=x1b2` both slug to `ax1b2`: the `;` is dropped like any punctuation.
+    assert_eq!(
+        hw_proof::brick::slug("a=x1;b=2").unwrap(),
+        hw_proof::brick::slug("a=x1b2").unwrap()
+    );
+    let mut r = Registry::new();
+    let err = r
+        .register(
+            comb("toy")
+                .param_set("a=x1;b=2", "m1")
+                .param_set("a=x1b2", "m2"),
+        )
+        .unwrap_err();
+    assert!(matches!(err, RegistryError::SlugCollision(..)));
+}
+
+#[test]
+fn a_hashed_slug_can_collide_with_a_literal_one() {
+    // Search for a long params string whose 12-digit hash, read as `<letter><rest>`, is the
+    // literal slug of another valid params string.
+    let long_key = "k".repeat(41);
+    let mut found = None;
+    for n in 0..5000u32 {
+        let long = format!("{long_key}={n}");
+        let hashed = hw_proof::brick::slug(&long).unwrap();
+        assert_eq!(hashed.len(), 12);
+        let literal = format!("{}={}", &hashed[..1], &hashed[1..]);
+        if hashed.as_bytes()[0].is_ascii_lowercase()
+            && hw_proof::brick::params_grammar(&literal).is_ok()
+            && hw_proof::brick::slug(&literal).unwrap() == hashed
+        {
+            found = Some((long, literal));
+            break;
+        }
+    }
+    let (long, literal) = found.expect("a collision exists in the first 5000 candidates");
+    let mut r = Registry::new();
+    let err = r
+        .register(comb("toy").param_set(&long, "m1").param_set(&literal, "m2"))
+        .unwrap_err();
+    assert!(matches!(err, RegistryError::SlugCollision(..)), "{err}");
+}

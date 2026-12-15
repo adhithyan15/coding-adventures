@@ -14,11 +14,21 @@
 //! closure that answers "what is the module-as-top digest of module `M`?", and the receipts
 //! are passed as text. The caller (the proofs program) reads files; this crate does not.
 //!
+//! ## Step 0: the brick is registered, and the module is its module
+//!
+//! The lock line's key must resolve in the registry (name, current version, registered
+//! parameter set) and its `module` must be the module name the registration gives that
+//! parameter set. Every row of the claim is held to the same name by
+//! [`crate::Registry::compare_claim`].
+//!
 //! ## Step 1: the module is the one that was calibrated
 //!
 //! The chip is rebuilt by the caller; for each lock line the module `M` is found by name and
 //! converted module-as-top, and its `hnlf-sha256` must equal the lock's `module-sha`.
-//! A module that is missing, or whose bytes changed by one cell, fails here, and nothing about
+//! **Closure contract.** `module_sha` is the caller's, and the module `M` must be *reachable
+//! from the chip's top* (a module that is defined but never instantiated is not in the chip);
+//! this crate cannot see netlists, so K3's `brick-proofs` enforces that when it builds the
+//! closure. A module that is missing, or whose bytes changed by one cell, fails here, and nothing about
 //! the brick's receipt is read to excuse it.
 //!
 //! ## Step 2: the claim is there, complete, and is what the brick is declared to be
@@ -135,6 +145,9 @@ pub struct Checked {
     pub relied: usize,
     /// How many rows the claim lists.
     pub listed: usize,
+    /// The `brick-cite` line for the chip's receipt (step 3). It exists only for a line that
+    /// passed steps 0 to 2: there is no way to obtain one for a lock that was not checked.
+    pub cite_line: String,
 }
 
 /// Parse and verify every brick receipt; one key may be claimed once across them.
@@ -179,9 +192,23 @@ pub fn check_lock(
     // Step 0 and step 1, over every line.
     for (i, cite) in lock.lines().iter().enumerate() {
         let line = i + 1;
-        registry
+        let (_, set) = registry
             .lookup(&cite.name, cite.version, &cite.params)
             .map_err(|mismatch| CheckError::Registration { line, mismatch })?;
+        // The chip's module is the module the brick's builder emits for this parameter set.
+        if set.module != cite.module {
+            return Err(CheckError::Registration {
+                line,
+                mismatch: Mismatch::Module(
+                    crate::echo(&format!(
+                        "{} v{} params {}",
+                        cite.name, cite.version, cite.params
+                    )),
+                    crate::echo(&set.module),
+                    crate::echo(&cite.module),
+                ),
+            });
+        }
         match module_sha(&cite.module) {
             None => {
                 return Err(CheckError::ModuleMissing {
@@ -209,16 +236,19 @@ pub fn check_lock(
         registry
             .compare_claim(claim)
             .map_err(|mismatch| CheckError::Declared { line, mismatch })?;
-        out.push(checked(cite, claim));
+        out.push(checked(cite, claim)?);
     }
     Ok(out)
 }
 
-fn checked(cite: &CiteLine, claim: &VerifiedClaim) -> Checked {
-    Checked {
+fn checked(cite: &CiteLine, claim: &VerifiedClaim) -> Result<Checked, CheckError> {
+    // The line was validated when the lock was built, so it renders.
+    let cite_line = cite.render().map_err(CheckError::Receipt)?;
+    Ok(Checked {
         key: BrickKey::of_cite(cite),
         kind: claim.line.kind,
         relied: cite.relies.len(),
         listed: claim.line.requires.len(),
-    }
+        cite_line,
+    })
 }

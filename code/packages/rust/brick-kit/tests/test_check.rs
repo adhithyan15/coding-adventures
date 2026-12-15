@@ -35,8 +35,7 @@ fn step_0_the_brick_must_be_registered_at_that_version_and_params() {
     let reg_with = |version: u32, params: &str| {
         let mut r = Registry::new();
         r.register(
-            Registration::new("ripple-adder", version, BrickKind::Comb)
-                .param_set(params, "ripple_adder_x"),
+            Registration::new("ripple-adder", version, BrickKind::Comb).param_set(params, "adder"),
         )
         .unwrap();
         r
@@ -82,14 +81,14 @@ fn step_1_a_module_whose_digest_changed_is_refused() {
     let lock = both();
     let other = format!("hnlf-sha256:{}", "7".repeat(64));
     let modules = |m: &str| {
-        if m == "adder4" {
+        if m == "adder" {
             Some(other.clone())
         } else {
             chip_modules(&lock)(m)
         }
     };
     let err = check_lock(&lock, &registry(), &modules, &[ADDER, COUNTER]).unwrap_err();
-    // `adder4` is on line 2 of the sorted lock.
+    // `adder` is on line 2 of the sorted lock.
     match &err {
         CheckError::ModuleSha {
             line,
@@ -97,7 +96,7 @@ fn step_1_a_module_whose_digest_changed_is_refused() {
             found,
         } => {
             assert_eq!(*line, 2);
-            assert_eq!(module, "adder4");
+            assert_eq!(module, "adder");
             assert_eq!(found, &other);
         }
         e => panic!("{e}"),
@@ -166,7 +165,7 @@ fn step_2_reliance_must_be_inside_closed_and_at_least_the_minimum() {
     let prefix = "gate/brick/mod3-counter/states3";
     let id = |s: &str| format!("{prefix}/{s}");
     let run = |relies: Vec<String>| {
-        let lock = lock_of(vec![cite_of(COUNTER, "mod3_counter", Some(&relies))]);
+        let lock = lock_of(vec![cite_of(COUNTER, "mod3", Some(&relies))]);
         check_lock(&lock, &registry(), &chip_modules(&lock), &[COUNTER])
     };
     // Outside the claim.
@@ -200,7 +199,7 @@ fn step_2_reliance_must_be_inside_closed_and_at_least_the_minimum() {
     // A combinational citation must rely on the miter, not only on the exhaustive row.
     let lock = lock_of(vec![cite_of(
         ADDER,
-        "adder4",
+        "adder",
         Some(&["gate/brick/ripple-adder/width4/exhaustive".to_string()]),
     )]);
     assert!(matches!(
@@ -283,14 +282,14 @@ fn a_claim_whose_kind_differs_from_the_registration_is_refused() {
         .register(
             Registration::new("ripple-adder", 1, BrickKind::Seq)
                 .invariant("inv")
-                .param_set("width=4", "ripple_adder_w4"),
+                .param_set("width=4", "adder"),
         )
         .unwrap();
     wrong
         .register(
             Registration::new("mod3-counter", 1, BrickKind::Seq)
                 .invariant("inv")
-                .param_set("states=3", "mod3_counter_s3"),
+                .param_set("states=3", "mod3"),
         )
         .unwrap();
     // The adder's receipt says comb; its registration says seq.
@@ -306,7 +305,7 @@ fn a_claim_whose_kind_differs_from_the_registration_is_refused() {
     // And the other way round: a sequential claim for a brick registered combinational.
     let mut comb = Registry::new();
     comb.register(
-        Registration::new("mod3-counter", 1, BrickKind::Comb).param_set("states=3", "m3"),
+        Registration::new("mod3-counter", 1, BrickKind::Comb).param_set("states=3", "mod3"),
     )
     .unwrap();
     let lock = lock_of(vec![counter_cite()]);
@@ -326,8 +325,8 @@ fn a_claim_with_an_undeclared_or_missing_invariant_is_refused() {
     let modules = chip_modules(&lock);
     let reg = |invs: &[&str]| {
         let mut r = Registry::new();
-        let mut g = Registration::new("mod3-counter", 1, BrickKind::Seq)
-            .param_set("states=3", "mod3_counter_s3");
+        let mut g =
+            Registration::new("mod3-counter", 1, BrickKind::Seq).param_set("states=3", "mod3");
         for i in invs {
             g = g.invariant(i);
         }
@@ -386,7 +385,7 @@ fn a_dropped_invariant_is_caught_only_by_the_registration() {
     let verified = brick::verify_claims(&brick::parse_receipt(&text).unwrap()).unwrap();
     assert_eq!(verified.len(), 1);
     // The lock pins that claim; the registry declares `inv`.
-    let cite = cite_of(&text, "mod3_counter", None);
+    let cite = cite_of(&text, "mod3", None);
     let lock = lock_of(vec![cite]);
     let err = check_lock(&lock, &registry(), &chip_modules(&lock), &[&text]).unwrap_err();
     assert!(
@@ -455,6 +454,7 @@ fn every_prefix_and_every_damaged_byte_of_a_receipt_is_a_verdict() {
     for text in [ADDER, COUNTER] {
         let bytes = text.as_bytes();
         // Every strict prefix is refused (there is no `end` yet or the line is cut).
+        let original = verify_receipts(&[text]).unwrap();
         for n in 0..bytes.len() - 1 {
             if let Ok(s) = std::str::from_utf8(&bytes[..n]) {
                 assert!(
@@ -463,16 +463,54 @@ fn every_prefix_and_every_damaged_byte_of_a_receipt_is_a_verdict() {
                 );
             }
         }
-        // A single damaged byte anywhere either fails or leaves a receipt that still verifies
-        // (a digit changed inside a field the readers do not constrain); it never panics.
+        // A single damaged byte anywhere is refused or leaves the verified claims unchanged.
         for i in (0..bytes.len()).step_by(7) {
             for b in *b"0z \n/" {
                 let mut copy = bytes.to_vec();
                 copy[i] = b;
                 if let Ok(s) = std::str::from_utf8(&copy) {
-                    let _ = verify_receipts(&[s]);
+                    // Refused, or the very claims of the original (a byte outside every
+                    // hashed row, such as the budget line).
+                    if let Ok(claims) = verify_receipts(&[s]) {
+                        assert_eq!(claims, original, "byte {i} -> {}", b as char);
+                    }
                 }
             }
         }
     }
+}
+
+#[test]
+fn step_0_the_chips_module_must_be_the_registered_module() {
+    // The lock cites `adder_other` (and the chip has it with the right digest), but the
+    // registration says the module of this parameter set is `adder`.
+    let lock = lock_of(vec![cite_of(ADDER, "adder_other", None)]);
+    let err = check_lock(&lock, &registry(), &chip_modules(&lock), &[ADDER]).unwrap_err();
+    match &err {
+        CheckError::Registration {
+            line: 1,
+            mismatch: Mismatch::Module(_, reg, got),
+        } => assert_eq!((reg.as_str(), got.as_str()), ("adder", "adder_other")),
+        e => panic!("{e}"),
+    }
+    assert!(err.to_string().contains("registered as module adder"));
+}
+
+#[test]
+fn every_row_of_a_claim_must_be_about_the_registered_module() {
+    // The receipt's rows say `module adder`; this registry registers the parameter set under
+    // another module name.
+    let mut other = Registry::new();
+    other
+        .register(
+            Registration::new("ripple-adder", 1, BrickKind::Comb).param_set("width=4", "other"),
+        )
+        .unwrap();
+    let claims = verify_receipts(&[ADDER]).unwrap();
+    let err = other.compare_claim(&claims[0]).unwrap_err();
+    assert!(
+        matches!(err, Mismatch::Module(_, ref reg, ref got) if reg == "other" && got == "adder")
+    );
+    // And the matching registry accepts it.
+    assert!(registry().compare_claim(&claims[0]).is_ok());
 }

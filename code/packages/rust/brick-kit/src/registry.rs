@@ -46,6 +46,7 @@
 //!
 //! [`Registry::compare_claim`] holds a verified `brick-claim` against its registration: same
 //! version, same `kind`, and exactly the declared invariants (no fewer, no more).
+//! (and that every row of the claim is about the registered module of that parameter set).
 //! [`Registry::compare_receipt`] does the same for a whole brick receipt and also demands a
 //! claim for every registered parameter set of the bricks it covers.
 
@@ -196,6 +197,9 @@ pub enum Mismatch {
     MissingInvariant(String, String),
     /// The claim has invariant rows the registration does not declare (key, invariant).
     UndeclaredInvariant(String, String),
+    /// The module differs from the registered one (key, registered, found): in a lock line,
+    /// or in a row of a claim.
+    Module(String, String, String),
     /// A registered parameter set of a brick the receipt covers has no claim (name, params).
     MissingParamSet(String, String),
     /// A receipt holds no claim.
@@ -227,6 +231,10 @@ impl fmt::Display for Mismatch {
             Mismatch::UndeclaredInvariant(k, i) => write!(
                 f,
                 "{k}: the claim has invariant rows {i} that the registration does not declare"
+            ),
+            Mismatch::Module(k, reg, got) => write!(
+                f,
+                "{k} is registered as module {reg} but the module here is {got}"
             ),
             Mismatch::MissingParamSet(n, p) => {
                 write!(
@@ -422,8 +430,16 @@ impl Registry {
     /// is neither a row nor listed, and shows here as [`Mismatch::MissingInvariant`].
     pub fn compare_claim(&self, claim: &VerifiedClaim) -> Result<(), Mismatch> {
         let line = &claim.line;
-        let (reg, _) = self.lookup(&line.name, line.version, &line.params)?;
+        let (reg, set) = self.lookup(&line.name, line.version, &line.params)?;
         let key = crate::echo(&line.key());
+        // Every row of the claim is about the module the builder emits for this parameter set.
+        if let Some(r) = claim.rows.iter().find(|r| r.module != set.module) {
+            return Err(Mismatch::Module(
+                key,
+                crate::echo(&set.module),
+                crate::echo(&r.module),
+            ));
+        }
         if reg.kind != line.kind {
             return Err(Mismatch::Kind(key, reg.kind, line.kind));
         }

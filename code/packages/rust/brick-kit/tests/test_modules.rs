@@ -212,3 +212,76 @@ fn a_rebuilt_netlist_digests_the_same() {
     assert_ne!(a, module_sha(&toy_xor(4, true), "toy_xor_w4"));
     assert_ne!(a, module_sha(&toy_xor(8, false), "toy_xor_w8"));
 }
+
+// ------------------------------------------------- real digests wired into check_lock --
+
+mod common;
+
+/// The 4-bit adder of the K1b fixture (`hw-proof`'s test design), as a **module** `adder` of a
+/// chip netlist, instantiated by the chip's top so that it is reachable from it.
+fn chip_with_adder(flip: bool) -> Netlist {
+    use hnl_builder::Sig;
+    fn full_adder(b: &mut NetlistBuilder, x: Sig, y: Sig, c: Sig) -> (Sig, Sig) {
+        let s = b.cell("XOR3", &[x, y, c]);
+        let xy = b.and(x, y);
+        let xc = b.and(x, c);
+        let yc = b.and(y, c);
+        let cout = b.or_n(&[xy, xc, yc]);
+        (s, cout)
+    }
+    let mut chip = NetlistBuilder::new("chip");
+    chip.define_module("adder", |b| {
+        let a = b.input("a", 4);
+        let x = b.input("b", 4);
+        let mut carry = b.input_bit("cin");
+        let mut sum = Vec::new();
+        for k in 0..4 {
+            let (s, c) = full_adder(b, a[k], x[k], carry);
+            sum.push(s);
+            carry = c;
+        }
+        if flip {
+            let inverted = b.not(sum[0]);
+            sum[0] = inverted;
+        }
+        b.output_bus("sum", &sum);
+        b.output_sig("cout", carry);
+    });
+    let a = chip.input("a", 4);
+    let x = chip.input("b", 4);
+    let cin = chip.input_bit("cin");
+    let o = chip.instance(
+        "u_adder",
+        "adder",
+        &[("a", &a), ("b", &x), ("cin", &vec![cin])],
+    );
+    let sum = chip.out_bus(&o, "sum");
+    chip.output_bus("sum", &sum);
+    chip.finish().expect("the chip builds")
+}
+
+#[test]
+fn a_real_module_digest_passes_step_1_when_it_matches_and_fails_when_it_does_not() {
+    use common::*;
+    let lock = lock_of(vec![adder_cite()]);
+    let modules_of =
+        |nl: Netlist| move |m: &str| nl.modules.contains_key(m).then(|| module_sha(&nl, m));
+    // The real adder module digests to exactly what the committed brick receipt pins.
+    let good = chip_with_adder(false);
+    assert_eq!(module_sha(&good, "adder"), claim_of(ADDER).module_sha);
+    let checked = brick_kit::check_lock(&lock, &registry(), &modules_of(good), &[ADDER]).unwrap();
+    assert_eq!(checked.len(), 1);
+    // One inverter in the chip's adder: a different module digest, refused at step 1.
+    let bad = chip_with_adder(true);
+    let err = brick_kit::check_lock(&lock, &registry(), &modules_of(bad), &[ADDER]).unwrap_err();
+    assert!(
+        matches!(err, brick_kit::CheckError::ModuleSha { line: 1, .. }),
+        "{err}"
+    );
+    // A chip with no such module.
+    let none = |_: &str| None;
+    assert!(matches!(
+        brick_kit::check_lock(&lock, &registry(), &none, &[ADDER]).unwrap_err(),
+        brick_kit::CheckError::ModuleMissing { .. }
+    ));
+}

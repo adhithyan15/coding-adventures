@@ -47,7 +47,7 @@ fn check_errors_read_as_sentences() {
     wrong
         .register(
             Registration::new("ripple-adder", 1, BrickKind::Seq)
-                .param_set("width=4", "w4")
+                .param_set("width=4", "adder")
                 .invariant("inv"),
         )
         .unwrap();

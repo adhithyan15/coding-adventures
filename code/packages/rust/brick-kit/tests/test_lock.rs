@@ -3,7 +3,7 @@
 
 mod common;
 use brick_kit::lock::{parse_lock, MAX_LOCK_BYTES, MAX_LOCK_LINES};
-use brick_kit::{Lock, LockError};
+use brick_kit::{check_lock, Lock, LockError};
 use common::*;
 use hw_proof::brick::CiteLine;
 
@@ -30,14 +30,14 @@ fn the_lock_line_is_the_citation_line_with_another_verb() {
     let cite = adder_cite();
     let lock = lock_of(vec![cite.clone()]);
     let as_lock = lock.render().unwrap();
-    let as_cite = lock.cite_lines().unwrap();
-    assert_eq!(as_cite.len(), 1);
+    // Step 3's line exists only for a lock that passed `check_lock`.
+    let checked = check_lock(&lock, &registry(), &chip_modules(&lock), &[ADDER]).unwrap();
     assert_eq!(
         as_lock.trim_end().replacen("brick ", "brick-cite ", 1),
-        as_cite[0]
+        checked[0].cite_line
     );
     // ... and the receipt reader accepts the emitted line.
-    assert_eq!(CiteLine::parse(&as_cite[0]).unwrap(), cite);
+    assert_eq!(CiteLine::parse(&checked[0].cite_line).unwrap(), cite);
 }
 
 #[test]
@@ -116,7 +116,7 @@ fn order_duplicates_and_shared_modules_are_refused() {
     );
     // One module cited as two bricks.
     let mut shared = counter_cite();
-    shared.module = "adder4".to_string();
+    shared.module = "adder".to_string();
     let text = format!("{}\n{a}\n", shared.render_with_verb("brick").unwrap());
     assert_eq!(
         parse_lock(text.as_bytes()).unwrap_err(),
@@ -232,14 +232,21 @@ fn a_thousand_random_looking_files_never_panic() {
     // A cheap deterministic corpus: every prefix and every single-byte damage of a real lock.
     let text = format!("{}\n{}\n", counter_line(), adder_line());
     let bytes = text.as_bytes();
+    // A prefix is refused unless it stops at a line boundary, where it is a (shorter) lock that
+    // writes back to exactly those bytes.
     for n in 0..bytes.len() {
-        let _ = parse_lock(&bytes[..n]);
+        if let Ok(lock) = parse_lock(&bytes[..n]) {
+            assert_eq!(lock.render().unwrap().as_bytes(), &bytes[..n], "prefix {n}");
+        }
     }
     for i in 0..bytes.len() {
         for b in [0u8, b' ', b'\n', b'\r', 0x7f, 0xc3, b'-', b'/'] {
             let mut copy = bytes.to_vec();
             copy[i] = b;
-            let _ = parse_lock(&copy);
+            // Refused, or the same bytes, or a lock that is the canonical spelling of them.
+            if let Ok(lock) = parse_lock(&copy) {
+                assert_eq!(lock.render().unwrap().as_bytes(), &copy[..], "byte {i}");
+            }
         }
     }
 }

@@ -4,7 +4,8 @@
 
 mod common;
 use brick_kit::versions::{
-    check_versions, parse_versions, render_versions, MAX_VERSIONS_BYTES, MAX_VERSION_ROWS,
+    check_transition, check_versions, parse_versions, render_versions, MAX_VERSIONS_BYTES,
+    MAX_VERSION_ROWS,
 };
 use brick_kit::{Registration, Registry, VersionRow, VersionsError};
 use common::variants;
@@ -102,12 +103,25 @@ fn a_new_parameter_set_a_retired_one_and_a_regression_are_each_refused() {
         check_versions(&committed, &grown).unwrap_err(),
         VersionsError::Unrecorded(_)
     ));
-    // A parameter set that was retired.
-    let none: [VersionRow; 0] = [];
+    // A parameter set that was retired (the build still has another one).
+    let other = [row("zed", 1, "w=1", 'c')];
     assert!(matches!(
-        check_versions(&committed, &none).unwrap_err(),
+        check_versions(&committed, &other).unwrap_err(),
+        VersionsError::Unrecorded(_)
+    ));
+    let retired = [
+        row("ripple-adder", 3, "width=4", 'a'),
+        row("old", 1, "w=1", 'd'),
+    ];
+    assert!(matches!(
+        check_versions(&retired, &committed).unwrap_err(),
         VersionsError::Stale(_)
     ));
+    // An empty build vouches for nothing.
+    assert_eq!(
+        check_versions(&committed, &[]).unwrap_err(),
+        VersionsError::EmptyCurrent
+    );
     // The registration went back to v2 although the table has v3.
     let back = [row("ripple-adder", 2, "width=4", 'a')];
     let err = check_versions(&committed, &back).unwrap_err();
@@ -249,7 +263,13 @@ fn every_prefix_and_damaged_byte_of_a_table_is_a_verdict() {
         for b in [0u8, b' ', b'\n', b'\r', 0xc3, b'-'] {
             let mut copy = bytes.to_vec();
             copy[i] = b;
-            let _ = parse_versions(&copy);
+            if let Ok(rows) = parse_versions(&copy) {
+                assert_eq!(
+                    render_versions(&rows).unwrap().as_bytes(),
+                    &copy[..],
+                    "byte {i}"
+                );
+            }
         }
     }
 }
@@ -268,4 +288,66 @@ fn version_errors_read_as_sentences() {
     }
     let bad = VersionRow::new("Bad", 1, "w=1", &sha('a')).unwrap_err();
     assert!(VersionsError::Brick(2, bad).to_string().contains("line 2"));
+}
+
+#[test]
+fn the_committed_table_may_not_hold_a_key_twice() {
+    let a = row("a", 1, "w=1", 'a');
+    let dup = [a.clone(), a.clone()];
+    assert!(matches!(
+        check_versions(&dup, &[a]).unwrap_err(),
+        VersionsError::DuplicateCommitted(_)
+    ));
+}
+
+fn parse(rows: &[VersionRow]) -> Vec<VersionRow> {
+    // Both sides of a transition are read by the same reader.
+    parse_versions(render_versions(rows).unwrap().as_bytes()).unwrap()
+}
+
+#[test]
+fn a_change_that_regenerates_the_table_is_caught_against_the_base() {
+    let base = parse(&[row("add", 1, "w=4", 'a'), row("add", 1, "w=8", 'b')]);
+    // Builder edited AND table regenerated: head agrees with the build, so check_versions is
+    // green, but the base shows the netlist moved under v1.
+    let head = parse(&[row("add", 1, "w=4", 'c'), row("add", 1, "w=8", 'b')]);
+    assert!(check_versions(&head, &head).is_ok());
+    let err = check_transition(&base, &head).unwrap_err();
+    assert!(matches!(err, VersionsError::ShaChangedWithoutBump(ref k) if k.contains("w=4")));
+    // Unchanged, bump, new parameter set, new brick, removal: all fine.
+    assert!(check_transition(&base, &base).is_ok());
+    assert!(check_transition(
+        &base,
+        &parse(&[row("add", 2, "w=4", 'c'), row("add", 2, "w=8", 'b')])
+    )
+    .is_ok());
+    let grown = parse(&[
+        row("add", 1, "w=4", 'a'),
+        row("add", 1, "w=8", 'b'),
+        row("add", 1, "w=16", 'e'),
+        row("new", 1, "w=1", 'f'),
+    ]);
+    assert!(check_transition(&base, &grown).is_ok());
+    assert!(check_transition(&base, &parse(&[row("other", 1, "w=1", 'f')])).is_ok());
+}
+
+#[test]
+fn a_version_going_back_or_a_retired_version_returning_is_refused() {
+    let base = parse(&[row("add", 2, "w=4", 'b')]);
+    // v2 back to v1 with another netlist.
+    let back = parse(&[row("add", 1, "w=4", 'a')]);
+    let err = check_transition(&base, &back).unwrap_err();
+    assert!(matches!(err, VersionsError::MaxVersionDecreased(_)));
+    assert!(err.to_string().contains("went down"));
+    // v1 comes back beside v2.
+    let both = parse(&[row("add", 1, "w=4", 'a'), row("add", 2, "w=4", 'b')]);
+    let err = check_transition(&base, &both).unwrap_err();
+    assert!(matches!(err, VersionsError::RetiredVersionReturned(_)));
+    assert!(err.to_string().contains("versions only go up"));
+    // A base that itself held v1 and v2 keeps both without complaint.
+    assert!(check_transition(&both, &both).is_ok());
+    // Duplicate keys in either side are refused.
+    let dup = [row("add", 1, "w=4", 'a'), row("add", 1, "w=4", 'a')];
+    assert!(check_transition(&dup, &base).is_err());
+    assert!(check_transition(&base, &dup).is_err());
 }

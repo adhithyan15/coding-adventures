@@ -1,6 +1,6 @@
 [package]
 name = "brick-kit"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "The brick kit library (ING05 slice K1a): the brick key, canonical params and slugs, blob encodings, the registration (kind, declared invariants, slug and module-name checks), the bricks.lock reader and its checks against brick receipts, and the brick-versions.lock test. Pure: bytes in, verdict out."
 license = "MIT"

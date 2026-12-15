@@ -20,6 +20,10 @@
 //! answer one address, which is a bug in the table, not a parameter. We refuse **before**
 //! hashing so a broken table can never obtain a key.
 //!
+//! The digest is not the bare SHA-256 of those bytes: it is taken over
+//! `brick-blob 1\n<image <bytes-per-word> | table>\n` followed by the bytes, so an image, a table
+//! and an image of another word size never share a digest even when their bytes coincide.
+//!
 //! **What a digest cannot do: appear in a module name by itself.** `NetlistBuilder` shares a
 //! module by name, so a ROM builder that names its module `rom_w8` for every image would hand
 //! the second image the first one's netlist. Blob-parameterised builders therefore put
@@ -78,9 +82,15 @@ pub struct Blob {
 }
 
 impl Blob {
-    fn of(bytes: &[u8]) -> Blob {
+    /// The digest of `brick-blob 1\n<what>\n` followed by the canonical bytes. The leading
+    /// words **separate the domains**: without them an image of `[1, 2]` at 8 bits and one
+    /// word `0x0201` at 16 bits would hash alike, and so would an image and a table whose bytes
+    /// coincide, and the empty image, the empty table and `sha256("")`.
+    fn of(what: &str, bytes: &[u8]) -> Blob {
+        let mut pre = format!("brick-blob 1\n{what}\n").into_bytes();
+        pre.extend_from_slice(bytes);
         Blob {
-            digest: sha256_hex(bytes),
+            digest: sha256_hex(&pre),
         }
     }
 
@@ -138,11 +148,14 @@ pub fn image_bytes(words: &[u64], data_w: u32) -> Result<Vec<u8>, BlobError> {
 /// assert_eq!(image(&[1, 2], 8).unwrap(), image(&[1, 2, 0, 0, 0], 8).unwrap());
 /// // A zero in the middle does.
 /// assert_ne!(image(&[1, 0, 2], 8).unwrap(), image(&[1, 2], 8).unwrap());
-/// // The data width is a *separate* parameter of the key, not part of the digest.
+/// // The data width is a *separate* parameter of the key; only the bytes per word are hashed.
 /// assert_eq!(image(&[1, 2], 8).unwrap(), image(&[1, 2], 5).unwrap());
 /// ```
 pub fn image(words: &[u64], data_w: u32) -> Result<Blob, BlobError> {
-    Ok(Blob::of(&image_bytes(words, data_w)?))
+    Ok(Blob::of(
+        &format!("image {}", data_w.div_ceil(8)),
+        &image_bytes(words, data_w)?,
+    ))
 }
 
 /// One range of a decode table: the addresses `base .. base + size` select `select`.
@@ -203,5 +216,5 @@ pub fn table_bytes(records: &[TableRecord]) -> Result<Vec<u8>, BlobError> {
 
 /// The blob of a decode table (see [`table_bytes`]).
 pub fn table(records: &[TableRecord]) -> Result<Blob, BlobError> {
-    Ok(Blob::of(&table_bytes(records)?))
+    Ok(Blob::of("table", &table_bytes(records)?))
 }

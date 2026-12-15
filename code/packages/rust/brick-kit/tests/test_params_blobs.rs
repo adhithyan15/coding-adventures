@@ -64,7 +64,7 @@ fn a_blob_param_is_a_digest_value() {
     let p = Params::new().int("data_w", 8).blob("image", &b);
     assert_eq!(
         p.canonical().unwrap(),
-        "data_w=8;image=sha256:039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81"
+        "data_w=8;image=sha256:894b54ec14f8296630a966f68ce4a5407be8805ba31e0aaafea328a8753bb396"
     );
     // The slug of a long params string is the first 12 hex digits of its digest.
     let params = p.canonical().unwrap();
@@ -183,16 +183,16 @@ fn an_image_encodes_as_little_endian_words_of_the_declared_width() {
     assert_eq!(image_bytes(&[1], 64).unwrap(), vec![1, 0, 0, 0, 0, 0, 0, 0]);
     assert_eq!(image_bytes(&[u64::MAX], 64).unwrap(), vec![0xff; 8]);
     assert_eq!(image_bytes(&[0x1_0000], 17).unwrap(), vec![0, 0, 1]);
-    // Known digest: sha256 of the bytes 01 02 03.
+    // Known digest: sha256 of `brick-blob 1\nimage 1\n` then the bytes 01 02 03.
     assert_eq!(
         image(&[1, 2, 3], 8).unwrap().digest(),
-        "039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81"
+        "894b54ec14f8296630a966f68ce4a5407be8805ba31e0aaafea328a8753bb396"
     );
     assert_eq!(
         image(&[1, 2, 3], 8).unwrap().param_value(),
-        "sha256:039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81"
+        "sha256:894b54ec14f8296630a966f68ce4a5407be8805ba31e0aaafea328a8753bb396"
     );
-    assert_eq!(image(&[1, 2, 3], 8).unwrap().name_tag(), "039058c6f2c0");
+    assert_eq!(image(&[1, 2, 3], 8).unwrap().name_tag(), "894b54ec14f8");
 }
 
 #[test]
@@ -204,7 +204,7 @@ fn trailing_zero_words_do_not_change_the_key_but_inner_ones_do() {
     // An all-zero image is the empty image: it digests the empty byte string.
     assert_eq!(
         image(&[0, 0, 0], 8).unwrap().digest(),
-        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        "1d0def50fa0eac8c87e1cb46e0601f722f041c8c4e01df0f66bdece220ecfbbe"
     );
     assert_eq!(image(&[], 8).unwrap(), image(&[0], 8).unwrap());
 }
@@ -243,7 +243,7 @@ fn a_table_is_sorted_aligned_and_free_of_overlap() {
     assert_eq!(table(&[a, b, c]).unwrap(), table(&[c, a, b]).unwrap());
     assert_eq!(
         table(&[a, b]).unwrap().digest(),
-        "6bff6abfc6b55c6dd89af55c3923890eb20d3290cf5aae7cfd36726bdf446993"
+        "993cb6c032663209ebadc4cb6d267665535bc731f7b8b705a5b4b8391253de3b"
     );
     let bytes = table_bytes(&[b, a]).unwrap();
     assert_eq!(&bytes[..8], &0u64.to_le_bytes());
@@ -330,4 +330,80 @@ fn blob_errors_say_what_is_wrong() {
         assert!(e.to_string().contains(word), "{e}");
     }
     let _ = blob::MAX_TABLE_RECORDS;
+}
+
+#[test]
+fn params_cannot_smuggle_a_joiner_in_a_key_or_a_value() {
+    // Before the fix each of these printed as two pairs, so two parameter sets shared a string.
+    let two = Params::new().int("a", 1).int("b", 2).canonical().unwrap();
+    assert_eq!(two, "a=1;b=2");
+    for p in [
+        Params::new().int("a=1;b", 2),
+        Params::new().token("mode", "a;z=c"),
+        Params::new().token("mode", "a;z"),
+        Params::new().token("mode", "a=b"),
+        Params::new().token("a=b", "c"),
+        Params::new().token("a;b", "c"),
+        Params::new().token("a b", "c"),
+        Params::new().token("", "c"),
+    ] {
+        assert!(p.canonical().is_err(), "{p:?}");
+    }
+    // The old test case that passed for the wrong reason (`a;b=c` fails the whole-string
+    // grammar too): still refused, now by the key rule.
+    assert!(Params::new().token("a;b", "c").canonical().is_err());
+}
+
+#[test]
+fn the_blob_domains_are_separated() {
+    // Same bytes under two word sizes.
+    assert_ne!(image(&[0x0201], 16).unwrap(), image(&[1, 2], 8).unwrap());
+    // An image and a table whose canonical bytes coincide.
+    assert_eq!(
+        image_bytes(&[0, 16, 1], 64).unwrap(),
+        table_bytes(&[TableRecord {
+            base: 0,
+            size: 16,
+            select: 1
+        }])
+        .unwrap()
+    );
+    assert_ne!(
+        image(&[0, 16, 1], 64).unwrap(),
+        table(&[TableRecord {
+            base: 0,
+            size: 16,
+            select: 1
+        }])
+        .unwrap()
+    );
+    // The empty image, the empty table and sha256("") are three digests.
+    let empty = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+    let (i, t) = (image(&[0, 0], 8).unwrap(), table(&[]).unwrap());
+    assert_ne!(i, t);
+    assert_ne!(i.digest(), empty);
+    assert_ne!(t.digest(), empty);
+}
+
+#[test]
+fn the_version_and_digest_grammars_are_the_receipt_readers() {
+    use brick_kit::key::version_word;
+    assert_eq!(version_word("v1").unwrap(), 1);
+    assert_eq!(version_word("v4294967295").unwrap(), u32::MAX);
+    for bad in [
+        "",
+        "v",
+        "v0",
+        "v01",
+        "1",
+        "V1",
+        "v4294967296",
+        "v 1",
+        "v1\n",
+        "v-1",
+    ] {
+        assert!(version_word(bad).is_err(), "{bad:?}");
+    }
+    assert!(module_sha_grammar("hnlf-sha256:00 x").is_err());
+    assert!(module_sha_grammar("").is_err());
 }

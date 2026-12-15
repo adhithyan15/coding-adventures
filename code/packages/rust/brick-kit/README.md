@@ -38,7 +38,7 @@ in-repo `sha256`.  Slice K3 (templates, the `brick-proofs` program, `conform`) b
 | `registry` | `Registry` / `Registration`: kind, declared invariants, parameter sets; refuses equal slugs, shared module names, malformed parts; `compare_claim` holds a claim against it |
 | `lock` | `bricks.lock` reader and writer: a `brick-cite` line with the verb `brick`, strict, with a size and line cap |
 | `check` | `check_lock`: steps 0 to 2 of ING05 2.5 (registered, module digest, claim complete and what the registration says) |
-| `versions` | the `brick-versions.lock` table and the test that a module-sha change without a `vN` bump fails |
+| `versions` | the `brick-versions.lock` table; `check_versions` (table vs build) and `check_transition` (merge-base table vs head: a module-sha change without a `vN` bump fails) |
 
 ## Usage
 

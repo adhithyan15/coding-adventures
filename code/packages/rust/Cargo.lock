@@ -1442,7 +1442,7 @@ dependencies = [
 
 [[package]]
 name = "brick-kit"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "coding_adventures_sha256",
  "gate-netlist-format",

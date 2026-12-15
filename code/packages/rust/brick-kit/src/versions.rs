@@ -20,6 +20,9 @@
 //! | a current row the table lacks (a new parameter set, or a bumped version) | [`VersionsError::Unrecorded`]: rewrite the table |
 //! | a table row no current row matches (a retired parameter set or version) | [`VersionsError::Stale`]: rewrite the table |
 //!
+//! [`check_transition`] compares the table at the merge base with the head, which is what
+//! makes the rule bite when a change edits a builder *and* regenerates the table.
+//!
 //! "Rewrite the table" is deliberate friction: a bump is a decision, and the diff of this file
 //! in the pull request is where a reviewer sees that a brick's netlist changed and that the
 //! version moved with it. [`render_versions`] writes the table.
@@ -134,6 +137,15 @@ pub enum VersionsError {
     Stale(String),
     /// The current rows hold a key twice (the key).
     DuplicateCurrent(String),
+    /// The committed table holds a key twice (the key).
+    DuplicateCommitted(String),
+    /// There are no current rows: an empty build cannot vouch for anything.
+    EmptyCurrent,
+    /// The highest version of a brick went down between the base and the head (the key of the
+    /// head row, or the brick).
+    MaxVersionDecreased(String),
+    /// A `(name, version)` that was retired before the base comes back in the head (the key).
+    RetiredVersionReturned(String),
 }
 
 impl fmt::Display for VersionsError {
@@ -165,6 +177,20 @@ impl fmt::Display for VersionsError {
             VersionsError::DuplicateCurrent(k) => {
                 write!(f, "{k}: the current rows hold this key twice")
             }
+            VersionsError::DuplicateCommitted(k) => {
+                write!(f, "{k}: brick-versions.lock holds this key twice")
+            }
+            VersionsError::EmptyCurrent => {
+                write!(f, "there are no current rows to compare with brick-versions.lock")
+            }
+            VersionsError::MaxVersionDecreased(k) => write!(
+                f,
+                "{k}: the highest version of this brick went down since the base"
+            ),
+            VersionsError::RetiredVersionReturned(k) => write!(
+                f,
+                "{k}: a version retired before the base is back; versions only go up"
+            ),
         }
     }
 }
@@ -234,7 +260,7 @@ pub fn parse_versions(bytes: &[u8]) -> Result<Vec<VersionRow>, VersionsError> {
                 "brick-version <name> v<N> params <p> module-sha <h>",
             ));
         }
-        let Some(version) = w[2].strip_prefix('v').and_then(plain_version) else {
+        let Some(version) = crate::key::version_word(w[2]).ok() else {
             return Err(VersionsError::Line(n, "the version is v<N>, N from 1"));
         };
         let row =
@@ -247,23 +273,20 @@ pub fn parse_versions(bytes: &[u8]) -> Result<Vec<VersionRow>, VersionsError> {
     Ok(rows)
 }
 
-/// `N` of `vN`: plain decimal digits, no leading zero, from 1, fits `u32`.
-fn plain_version(n: &str) -> Option<u32> {
-    let b = n.as_bytes();
-    let plain = !b.is_empty() && b.iter().all(u8::is_ascii_digit) && (b[0] != b'0');
-    if plain {
-        n.parse::<u32>().ok()
-    } else {
-        None
-    }
-}
-
 /// Compare the committed table with the current rows (see the module docs for the table of
 /// refusals). Both are validated; `current` need not be sorted.
 pub fn check_versions(
     committed: &[VersionRow],
     current: &[VersionRow],
 ) -> Result<(), VersionsError> {
+    if current.is_empty() {
+        return Err(VersionsError::EmptyCurrent);
+    }
+    let mut seen = committed.to_vec();
+    seen.sort();
+    if let Some(w) = seen.windows(2).find(|w| same_key(&w[0], &w[1])) {
+        return Err(VersionsError::DuplicateCommitted(w[1].key()));
+    }
     let mut now = current.to_vec();
     now.sort();
     for pair in now.windows(2) {
@@ -294,6 +317,80 @@ pub fn check_versions(
         .find(|t| !now.iter().any(|c| same_key(t, c)))
     {
         return Err(VersionsError::Stale(t.key()));
+    }
+    Ok(())
+}
+
+/// Compare the table **at the merge base** with the table **at the head** of a change: the
+/// check that makes the bump rule bite.
+///
+/// [`check_versions`] compares the committed table with the *build*, which catches an edit that
+/// forgot to regenerate the table. It cannot catch a change that edits a builder **and**
+/// regenerates the table in the same commit, because then the table and the build agree. Only a
+/// comparison with the table as it was *before* the change can see that the netlist moved. K3's
+/// CI feeds this function the table at the merge base (parsed with [`parse_versions`], as the
+/// head's is). Until K3 lands the bump rule is enforced by review of the table's diff.
+///
+/// Refused:
+///
+/// * the same `(name, vN, params)` with a different `module-sha` (the netlist changed, the
+///   version did not): [`VersionsError::ShaChangedWithoutBump`];
+/// * a brick whose **highest** version is lower in the head than in the base (v2 back to v1 with
+///   another netlist): [`VersionsError::MaxVersionDecreased`];
+/// * a head row of a version **below** the base's highest for that brick, which the base did
+///   not have (a retired version returning): [`VersionsError::RetiredVersionReturned`].
+///
+/// New bricks, new parameter sets at the current version, a bump, and the removal of a brick or
+/// of retired rows are all allowed.
+///
+/// ```
+/// use brick_kit::versions::{check_transition, VersionRow, VersionsError};
+/// let sha = |c: char| format!("hnlf-sha256:{}", c.to_string().repeat(64));
+/// let row = |v, c| VersionRow::new("adder", v, "width=4", &sha(c)).unwrap();
+/// // The change edits the builder AND regenerates the table: same version, new digest.
+/// assert!(matches!(
+///     check_transition(&[row(1, 'a')], &[row(1, 'b')]),
+///     Err(VersionsError::ShaChangedWithoutBump(_))
+/// ));
+/// // A bump is fine; going back is not.
+/// assert!(check_transition(&[row(1, 'a')], &[row(2, 'b')]).is_ok());
+/// assert!(matches!(
+///     check_transition(&[row(2, 'b')], &[row(1, 'a')]),
+///     Err(VersionsError::MaxVersionDecreased(_))
+/// ));
+/// ```
+pub fn check_transition(base: &[VersionRow], head: &[VersionRow]) -> Result<(), VersionsError> {
+    for rows in [base, head] {
+        let mut sorted = rows.to_vec();
+        sorted.sort();
+        if let Some(w) = sorted.windows(2).find(|w| same_key(&w[0], &w[1])) {
+            return Err(VersionsError::DuplicateCommitted(w[1].key()));
+        }
+    }
+    let max_of = |rows: &[VersionRow], name: &str| {
+        rows.iter()
+            .filter(|r| r.name == name)
+            .map(|r| r.version)
+            .max()
+    };
+    for h in head {
+        if let Some(b) = base.iter().find(|b| same_key(b, h)) {
+            if b.module_sha != h.module_sha {
+                return Err(VersionsError::ShaChangedWithoutBump(h.key()));
+            }
+        }
+    }
+    for b in base {
+        let head_max = max_of(head, &b.name);
+        if head_max.is_some_and(|m| m < max_of(base, &b.name).unwrap_or(0)) {
+            return Err(VersionsError::MaxVersionDecreased(crate::echo(&b.name)));
+        }
+    }
+    for h in head {
+        let base_max = max_of(base, &h.name).unwrap_or(0);
+        if h.version < base_max && !base.iter().any(|b| same_key(b, h)) {
+            return Err(VersionsError::RetiredVersionReturned(h.key()));
+        }
     }
     Ok(())
 }

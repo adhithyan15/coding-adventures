@@ -83,7 +83,9 @@ pub use key::{module_sha_grammar, BrickKey, Params};
 pub use lock::{parse_lock, Lock, LockError};
 pub use names::{check_module_names, module_name_grammar, NameError};
 pub use registry::{Mismatch, ParamSet, Registration, Registry, RegistryError};
-pub use versions::{check_versions, parse_versions, render_versions, VersionRow, VersionsError};
+pub use versions::{
+    check_transition, check_versions, parse_versions, render_versions, VersionRow, VersionsError,
+};
 
 /// A short, single-line, printable echo of untrusted text for an error message: at most 160
 /// characters, anything that is not printable ASCII shown as `?`, and **withheld entirely**

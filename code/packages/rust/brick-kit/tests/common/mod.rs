@@ -40,11 +40,11 @@ pub fn cite_of(text: &str, module: &str, relies: Option<&[String]>) -> CiteLine 
 }
 
 pub fn adder_cite() -> CiteLine {
-    cite_of(ADDER, "adder4", None)
+    cite_of(ADDER, "adder", None)
 }
 
 pub fn counter_cite() -> CiteLine {
-    cite_of(COUNTER, "mod3_counter", None)
+    cite_of(COUNTER, "mod3", None)
 }
 
 /// A lock of the given lines, sorted into canonical order first.
@@ -58,14 +58,14 @@ pub fn registry() -> Registry {
     let mut r = Registry::new();
     r.register(
         Registration::new("ripple-adder", 1, BrickKind::Comb)
-            .param_set("width=4", "ripple_adder_w4")
+            .param_set("width=4", "adder")
             .param_set("width=2", "ripple_adder_w2"),
     )
     .unwrap();
     r.register(
         Registration::new("mod3-counter", 1, BrickKind::Seq)
             .invariant("inv")
-            .param_set("states=3", "mod3_counter_s3"),
+            .param_set("states=3", "mod3"),
     )
     .unwrap();
     r
