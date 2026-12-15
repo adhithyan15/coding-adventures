@@ -77,7 +77,7 @@
 //! back from [`build_top`] as `Err(BuildError)`.
 
 use gate_netlist_format::Netlist;
-use hnl_builder::datapath::is_zero;
+use hnl_bricks_comb::is_zero;
 use hnl_builder::{BuildError, Bus, NetlistBuilder, Sig};
 
 use crate::pc::check_addr_width;

@@ -2,6 +2,34 @@
 
 ## Unreleased
 
+- Test: `const_folder_still_refuses_calls_on_an_unchecked_ast` keeps the
+  folder's own "calls are not const-expressions" backstop pinned now that the
+  checker refuses calls in initialisers first (E24).
+
+- Fix a silent wrong-value bug in `const`/`static` folding: every literal of an
+  initialiser was folded at the DECLARED type, so with `bool` the operands of a
+  comparison collapsed to 0/1 before comparing (`const K: bool = 3 == 12;` was
+  true, `static s: bool = 200 > 100;` was false, `A == 6` with `A: u8 = 5` was
+  true).  Each node now folds at the type the checker recorded for it (NIB00
+  N1: two literals compare as `u8`, a const at its declared type) and the
+  declared type only applies to the result.  `tests/const_fold_types.rs`
+  covers comparisons, `&&`/`||`, `!`, u4 operands and unchanged non-bool
+  globals; `tests/chain_typing.rs` pins that the third and later operands of an
+  operator chain are typed (#21519), failing on the first-two-operands checker.
+
+- Tests for the stricter type checker: `sibling_typing_gives_every_narrow_op_its_width_hint`
+  and `saturating_add_of_a_call_result_clamps_at_the_type_maximum` pin the
+  width hint on `f() + 1 == 2`, a call on the right of a comparison, `x == 15 + 1`
+  (#21503) and chains (#21519).  `parenthesised_operands_in_every_operator_position_use_both_variables`
+  now returns `bool` from the comparison cases (a comparison is a `bool`;
+  `-> u8` was `nib.E05-return-type`).  No `*` or `/` in new tests (NIB00 E25).
+- Pin the narrow-width wrap contract (#21502, #21512): unit tests assert every
+  narrow `add`/`sub`/`mul`/`shl` carries its `u8`/`u4` hint, including
+  arithmetic over call results.  `tests/jit_e2e.rs` gains a test that compiles
+  every function and runs `main` through `JITCore::execute`, asserting
+  `exec_count > 0`, so the compiled (not interpreted) tier is proven to wrap.
+  The lowering itself needed no change: the fix is the checker typing calls
+  (nib-type-checker) and the JIT constant folder masking (jit-core).
 - Fix a silent wrong-result bug: a parenthesised expression over variables
   (`(a + b)`, `a + (b & c)`, `~(a & b)`, `!(x == 4)`) compiled to just its
   first variable, because `compile_primary` resolved a primary through a

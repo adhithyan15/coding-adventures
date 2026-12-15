@@ -178,18 +178,28 @@ mod tests {
 
     #[test]
     fn out_of_range_yields_sentinel_and_errors() {
-        for bad in [RELATION_COUNT, 100, u8::MAX] {
-            assert_eq!(endpoint_bits(bad, 0), ENDPOINT_SENTINEL);
-            assert_eq!(try_endpoint_bits(bad, 0), Err(EndpointError::BadRelation));
+        // Exhaustive over both axes (65,536 pairs, milliseconds): no
+        // sampling left in the Result twin's error path. Relation is
+        // checked first when both are bad.
+        for relation in 0..=u8::MAX {
+            for kind in 0..=u8::MAX {
+                let bad_relation = relation >= RELATION_COUNT;
+                let bad_kind = kind >= KIND_COUNT;
+                if !bad_relation && !bad_kind {
+                    continue;
+                }
+                assert_eq!(
+                    endpoint_bits(relation, kind),
+                    ENDPOINT_SENTINEL,
+                    "missing sentinel at ({relation}, {kind})"
+                );
+                let expected = if bad_relation {
+                    Err(EndpointError::BadRelation)
+                } else {
+                    Err(EndpointError::BadKind)
+                };
+                assert_eq!(try_endpoint_bits(relation, kind), expected);
+            }
         }
-        for bad in [KIND_COUNT, 100, u8::MAX] {
-            assert_eq!(endpoint_bits(0, bad), ENDPOINT_SENTINEL);
-            assert_eq!(try_endpoint_bits(0, bad), Err(EndpointError::BadKind));
-        }
-        // Relation is checked first when both are bad.
-        assert_eq!(
-            try_endpoint_bits(u8::MAX, u8::MAX),
-            Err(EndpointError::BadRelation)
-        );
     }
 }

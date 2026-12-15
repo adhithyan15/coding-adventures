@@ -258,7 +258,8 @@ fn the_checker_walker_finds_a_banned_name_inside_every_expression_form() {
     assert_eq!(checked, 15);
 }
 
-/// The walker's own depth cap (4,096 levels, W0602): a hand-built AST has no parser
+/// The walker's own depth cap (256 levels, W0602; lowered from 4,096 by #21525,
+/// which a debug build overflowed a 2 MB stack at roughly 680 levels): a hand-built AST has no parser
 /// limits, so a chain of `not not not ... e` can be as deep as memory allows.  The
 /// walk must refuse it instead of following it down the stack.  The bottom of each
 /// chain holds a reserved quantifier binder, so W0810 proves the walk reached the
@@ -295,8 +296,8 @@ fn the_checker_walker_refuses_a_hand_built_chain_deeper_than_its_cap() {
     std::thread::Builder::new()
         .stack_size(256 * 1024 * 1024)
         .spawn(|| {
-            // 4,000 levels of `not`: under the cap, the walk reaches the reserved binder.
-            let e = check_hardware(&hardware_file_with_chain(4_000)).expect_err("refused");
+            // 200 levels of `not`: under the cap, the walk reaches the reserved binder.
+            let e = check_hardware(&hardware_file_with_chain(200)).expect_err("refused");
             assert_eq!(e.code, CheckDiag::W0810, "{e}");
             // 100,000 levels: refused at the cap with W0602, before the binder.
             let e = check_hardware(&hardware_file_with_chain(100_000)).expect_err("refused");
