@@ -2761,6 +2761,160 @@ class AdjStdlibProvenanceTests(unittest.TestCase):
 
         waitpid.assert_not_called()
 
+    def test_guardian_reaping_echild_before_deadline_is_terminal_success(self) -> None:
+        clock = [0.0]
+        with (
+            mock.patch.object(guardian.time, "monotonic", side_effect=lambda: clock[0]),
+            mock.patch.object(guardian.os, "WNOHANG", 1, create=True),
+            mock.patch.object(
+                guardian.os,
+                "waitpid",
+                side_effect=ChildProcessError("no children"),
+            ) as waitpid,
+        ):
+            self.assertTrue(guardian._reap_children(1.0))
+        waitpid.assert_called_once_with(-1, 1)
+
+    def test_guardian_reaping_zero_then_child_then_echild_uses_positive_dispatch(self) -> None:
+        clock = [0.0]
+        polls: list[tuple[int, int]] = []
+
+        def waitpid(_pid: int, _options: int) -> tuple[int, int]:
+            if len(polls) == 0:
+                polls.append((0, 0))
+                return polls[-1]
+            if len(polls) == 1:
+                polls.append((1234, 0))
+                return polls[-1]
+            raise ChildProcessError("no children")
+
+        def sleep(duration: float) -> None:
+            self.assertGreater(duration, 0.0)
+            self.assertLessEqual(duration, 0.01)
+            clock[0] += duration
+
+        with (
+            mock.patch.object(guardian.time, "monotonic", side_effect=lambda: clock[0]),
+            mock.patch.object(guardian.os, "WNOHANG", 1, create=True),
+            mock.patch.object(guardian.time, "sleep", side_effect=sleep),
+            mock.patch.object(guardian.os, "waitpid", side_effect=waitpid),
+        ):
+            self.assertTrue(guardian._reap_children(1.0))
+        self.assertEqual(polls, [(0, 0), (1234, 0)])
+
+    def test_guardian_reaping_zero_poll_clips_residual_after_poll(self) -> None:
+        clock = [0.0]
+        sleep_calls: list[float] = []
+        poll_count = [0]
+
+        def waitpid(_pid: int, _options: int) -> tuple[int, int]:
+            poll_count[0] += 1
+            self.assertLess(poll_count[0], 10, "zero-child poll spun past finite guard")
+            clock[0] += 0.002
+            return (0, 0)
+
+        def sleep(duration: float) -> None:
+            sleep_calls.append(duration)
+            clock[0] += duration
+
+        with (
+            mock.patch.object(guardian.time, "monotonic", side_effect=lambda: clock[0]),
+            mock.patch.object(guardian.os, "WNOHANG", 1, create=True),
+            mock.patch.object(guardian.time, "sleep", side_effect=sleep),
+            mock.patch.object(guardian.os, "waitpid", side_effect=waitpid),
+        ):
+            self.assertFalse(guardian._reap_children(0.005))
+        self.assertTrue(sleep_calls)
+        self.assertAlmostEqual(sleep_calls[0], 0.003, places=9)
+
+    def test_guardian_reaping_echild_after_deadline_is_refused(self) -> None:
+        clock = [0.0]
+
+        def waitpid(_pid: int, _options: int) -> tuple[int, int]:
+            clock[0] = 1.0
+            raise ChildProcessError("no children")
+
+        with (
+            mock.patch.object(guardian.time, "monotonic", side_effect=lambda: clock[0]),
+            mock.patch.object(guardian.os, "WNOHANG", 1, create=True),
+            mock.patch.object(guardian.os, "waitpid", side_effect=waitpid),
+        ):
+            self.assertFalse(guardian._reap_children(1.0))
+
+    def test_guardian_reaping_nonfinite_deadline_fails_without_poll(self) -> None:
+        for deadline in (float("nan"), float("inf"), float("-inf")):
+            with mock.patch.object(guardian.os, "waitpid") as waitpid:
+                self.assertFalse(guardian._reap_children(deadline))
+            waitpid.assert_not_called()
+
+    def test_guardian_reaping_other_wait_error_fails_closed(self) -> None:
+        with (
+            mock.patch.object(guardian.time, "monotonic", return_value=0.0),
+            mock.patch.object(guardian.os, "WNOHANG", 1, create=True),
+            mock.patch.object(guardian.os, "waitpid", side_effect=OSError(4, "interrupted")),
+        ):
+            self.assertFalse(guardian._reap_children(1.0))
+
+    def test_guardian_reaping_positive_children_continue_until_deadline(self) -> None:
+        clock = [0.0]
+        pids: list[int] = []
+
+        def waitpid(_pid: int, _options: int) -> tuple[int, int]:
+            self.assertLess(len(pids), 4, "positive-child reap spun past finite guard")
+            pids.append(1000 + len(pids))
+            clock[0] += 0.003
+            return (pids[-1], 0)
+
+        with (
+            mock.patch.object(guardian.time, "monotonic", side_effect=lambda: clock[0]),
+            mock.patch.object(guardian.os, "WNOHANG", 1, create=True),
+            mock.patch.object(guardian.os, "waitpid", side_effect=waitpid),
+        ):
+            self.assertFalse(guardian._reap_children(0.005))
+        self.assertEqual(pids, [1000, 1001])
+
+    def test_guardian_reaping_zero_at_deadline_does_not_sleep(self) -> None:
+        clock = [0.0]
+
+        def waitpid(_pid: int, _options: int) -> tuple[int, int]:
+            clock[0] = 1.0
+            return (0, 0)
+
+        with (
+            mock.patch.object(guardian.time, "monotonic", side_effect=lambda: clock[0]),
+            mock.patch.object(guardian.os, "WNOHANG", 1, create=True),
+            mock.patch.object(guardian.os, "waitpid", side_effect=waitpid),
+            mock.patch.object(guardian.time, "sleep") as sleep,
+        ):
+            self.assertFalse(guardian._reap_children(1.0))
+        sleep.assert_not_called()
+
+    def test_public_supervise_rejects_invalid_cleanup_bounds_before_open_or_fork(self) -> None:
+        for bound in (
+            float("nan"),
+            float("inf"),
+            float("-inf"),
+            0.0,
+            -1.0,
+            True,
+            10**400,
+        ):
+            with (
+                mock.patch.object(guardian.sys, "platform", "linux"),
+                mock.patch.object(guardian.os, "fork", create=True) as fork,
+                mock.patch.object(guardian.os, "open") as open_file,
+                self.assertRaises(guardian.GuardianError) as raised,
+            ):
+                guardian.supervise(
+                    ["fixture"],
+                    control_fd=5,
+                    cgroup_root="/delegated",
+                    cleanup_timeout_seconds=bound,
+                )
+            self.assertEqual(raised.exception.code, "CLEANUP_BOUND_INVALID")
+            fork.assert_not_called()
+            open_file.assert_not_called()
+
     def test_guardian_status_bytes_round_trip_through_verifier_contract(self) -> None:
         status = {
             "cleanup_confirmed": True,
@@ -8805,7 +8959,7 @@ class AdjStdlibProvenanceTests(unittest.TestCase):
             b"<mrow><mtext>3 \xc3\x97 4</mtext></mrow>"
             b"</annotation-xml></semantics></math>"
         )
-        result = "3 × 4".encode("utf-8")
+        result = "3 × 4".encode()
         transform = provenance.build_text_transform(
             source_sha256=provenance.sha256_bytes(source),
             source=source,
@@ -8925,7 +9079,7 @@ class AdjStdlibProvenanceTests(unittest.TestCase):
         # A bidi override inside quoted evidence makes the DISPLAYED text differ
         # from the bytes that were pinned.
         self._mathml_raises(
-            "<math><mtext>a‮b</mtext></math>".encode(),
+            "<math><mtext>a\u202eb</mtext></math>".encode(),
             "control or format character",
         )
 
@@ -8953,7 +9107,7 @@ class AdjStdlibProvenanceTests(unittest.TestCase):
                 + b'="'
                 + value
                 + b'">is false</mtext></mrow></math>',
-                r"unsupported attributes \['%s'\]" % attribute.decode(),
+                rf"unsupported attributes \['{attribute.decode()}'\]",
             )
 
     def test_mathml_transform_rejects_hiding_by_indirection_on_leaves(self) -> None:
@@ -8964,7 +9118,7 @@ class AdjStdlibProvenanceTests(unittest.TestCase):
         for attribute in (b"class", b"id"):
             self._mathml_raises(
                 b"<math><mtext " + attribute + b'="x">SECRET</mtext></math>',
-                r"unsupported attributes \['%s'\]" % attribute.decode(),
+                rf"unsupported attributes \['{attribute.decode()}'\]",
             )
 
     def test_mathml_transform_rejects_character_remapping_mathvariant(self) -> None:
