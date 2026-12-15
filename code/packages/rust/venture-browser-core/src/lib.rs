@@ -9795,13 +9795,26 @@ mod tests {
         };
 
         let theme = mosaic_html_theme();
+        // The Linux Cairo painter only accepts glyph IDs from its own text
+        // backend's domain (`cairo:` font bindings), so a fake shaper's
+        // `fake:mosaic` glyphs are refused at raster time. Drive this
+        // end-to-end rasterization test with the real Cairo text backend on
+        // Linux; other hosts keep the deterministic fakes.
+        #[cfg(target_os = "linux")]
+        let (shaper, metrics, resolver) = (
+            text_native_cairo::CairoTextShaper::new(),
+            text_native_cairo::CairoFontMetrics::new(),
+            text_native_cairo::CairoFontResolver::new(),
+        );
+        #[cfg(not(target_os = "linux"))]
+        let (shaper, metrics, resolver) = (FakeShaper, FakeMetrics, FakeResolver);
         let pipeline = BrowserPagePipeline::new(
             &theme,
             HtmlPaintViewport::new(220.0, 100.0, 1.0),
             &MonoMeasurer,
-            &FakeShaper,
-            &FakeMetrics,
-            &FakeResolver,
+            &shaper,
+            &metrics,
+            &resolver,
         );
         let page = pipeline
             .load(requested, &fetcher)

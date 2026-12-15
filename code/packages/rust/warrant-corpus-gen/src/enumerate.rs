@@ -114,6 +114,7 @@ pub fn enumerate_analysed(
     analysis: Analysis,
     observer: &mut dyn FnMut(&SuiteView<'_>) -> Result<(), GenError>,
 ) -> Result<Enumeration, GenError> {
+    crate::lower::refuse_hardware(file)?;
     let suites = {
         let lowered = &analysis.lowered;
         for (claim, _) in &profile.slim_chunks {

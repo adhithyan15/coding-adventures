@@ -1,0 +1,4 @@
+-- expect: W0301
+-- span: 4294967297
+warrant m v1 profile hardware
+  model f() -> Bits<16> = bits<16>(4294967297)

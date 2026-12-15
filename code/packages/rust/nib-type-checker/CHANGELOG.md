@@ -2,6 +2,58 @@
 
 ## Unreleased
 
+- Round-3 review fix: a reserved word (`break continue u4 u8 bcd bool`) used
+  as the name of a top-level `fn`, `const` or `static` is now
+  `nib.E26-syntax` even when nothing refers to it (N15); `fn bool() { }`,
+  `const bcd: u8 = 1;` and `static break: u8 = 1;` were accepted.
+
+- Review fixes, each pinned by a unit test: a `const`/`static` initialiser is
+  checked for constness BEFORE its type (NIB00 N9), in declaration order, so
+  any call (`main()`, `nosuch()`, a void or wrong-arity call) and any name that
+  is a `static` or a not-yet-declared `const` is `nib.E24-nonconst-init`
+  (never E22, E10, E23, E07 or E02); a name that resolves to nothing at all
+  stays `nib.E09-unknown-name`, as N9 says.  `return 300;` in a void function
+  is `nib.E05-return-type` (no range check, `E23` for a void call).  A `bool`
+  `for` variable is `nib.E19-for-var-type` and its bounds are not checked.
+  `break`, `continue` and the type names used as a name are `nib.E26-syntax`
+  (N15).  `*`, `/`, `%` are still accepted: refusing them (E25) is the D3
+  removal, #21486.
+
+- Rewrite expression typing to follow NIB00 N1 and N2-N5 (checked against the
+  `nib-semantics` reference checker, not depended on): a literal-only operand
+  takes its SIBLING's type first, then the position's expected type, then the
+  default `u8`; the expected type is no longer pushed into an operator's
+  operands.  Fixes valid programs refused as "U8 vs U4" (`if f() + 1 == 2`,
+  `1 + f() == 2`, `f() << 1 == 2`, `let b: bool = f() + 200 == 201`), #21503
+  (`x == 15 + 1` beside a u4) and #21504 (`x < ~0` beside a u8), and the
+  #21502 shapes where the call is the right operand (`x == f() + f()`,
+  `4 == f() + 10`, `f() +? 10`).  Every operand of a chain of any length is
+  typed (#21519), a comparison has type `bool`, and `while` bodies and
+  expression statements are now checked too.
+- Calls: arity (E07), argument type (E08), unknown callee (E10), `main()`
+  (E22) and a void call used as a value (E23) are refused with the catalogue
+  id at the start of the message (`nib.E07-arity: ...`).  `print` stays the
+  compiler's one built-in.
+- A local (parameter, `let`, `for` variable) that shadows a function name is
+  `nib.E12-duplicate-local`.
+- New refusals follow from the stricter typing: literal range `nib.E01`,
+  operator domains `nib.E03` (`-`, `+%`, bit operators and shifts on `bcd`;
+  arithmetic on `bool`), `if`/`while` condition `nib.E04`, `return` type
+  `nib.E05`, unknown name `nib.E09`.  Programs that relied on the old laxness
+  (`let r: u4 = x == y`, `+%` on `bcd`, a `bool` returned from a `-> u8`
+  function) were invalid per NIB00 and their tests were corrected.
+- Remaining divergences from the reference checker: `while`, `*`, `/`, `%`
+  are accepted (E25); a `return <value>` in a void function is not refused
+  (E05); a `for` variable of type `bool` (E19), E15/E16 call-graph limits,
+  E24 initialiser checks and `main` signature checks (E20/E21) are not done.
+- Fix #21502: a call expression had no type, so `a() - b()` (and any
+  arithmetic with a call operand) was left untyped and the lowering fell back
+  to the unmasked `i64` hint; a u8 subtraction going below zero gave -10 instead
+  of 246 on BEAM/CLR/JIT/JVM/VM/WASM.  The checker now records every function's
+  signature, types a call as the callee's declared return type, and infers each
+  argument with the parameter type as its expected width.  A binary arithmetic
+  node with one typed operand takes that type, and with none takes the context's
+  numeric width.
 - Type-check `shift_expr` with the same numeric operand and result rules as
   additive and multiplicative expressions.
 - Record the type of parenthesized nested expressions, preserving their narrow

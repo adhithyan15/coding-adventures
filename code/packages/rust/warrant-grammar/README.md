@@ -607,3 +607,65 @@ function, a model file not in `profile algorithm`, and an arity or type mismatch
 between the op and the model function under the chosen embedding.  The corpus is
 `code/specs/fixtures/warrant-profile-algorithm-v1/`, driven by
 `tests/profile_algorithm.rs`.
+
+## `profile hardware` and the lane gate (VER04w slice 2)
+
+`warrant NAME v1 profile hardware` parses to `Profile::Hardware`, and `Bits<N>`
+(1..=16) parses to `TypeExpr::Bits`. Only the Rust lane implements the profile, so
+the default entries refuse it with `W0809` and a lane id (`rust-parse`,
+`rust-check`, `rust-eval`, `rust-l0`, `rust-evidence`, `corpus-v1`, `corpus-v2`,
+`realizes-binding`, `rust-domain`). Opt in with `parse_hardware_document`, `check_hardware` and
+`Evaluator::new_hardware`. Other diagnostics: `W0808` (`Bits<` without the
+profile), `W0810` (construct or reserved name not admitted), `W0811` (bad width).
+The checker types `Bits` (slice 3, below) and refuses with
+`W0810` an AST that holds an unadmitted construct or a reserved name even when it
+did not come from the parser. `type_mentions`, `tuple1_field_flip_last_eligible`
+and `inout_descriptor` cannot return an error, so they fail closed for a hardware
+file. Fixtures:
+`code/specs/fixtures/warrant-profile-hardware-v1/`, driven by
+`tests/profile_hardware.rs` and `tests/hardware_lane_gate.rs`.
+
+### `Bits<N>` in the checker (VER04w slice 3)
+
+`check_hardware` types the hardware profile: `Type::Bits(u32)`, `1 <= N <= 16`
+(`bits::MAX_BITS_WIDTH`), with `+ - == != < <= > >=` (unsigned), `if`, `bit_and
+bit_or bit_xor bit_not shl shr sar`, `extract<hi,lo>`, `concat`, `zext<M>`,
+`sext<M>`, `bit`, `to_nat`, `to_bits<N>` and the literal `bits<N>(k)`. There is no
+width inference and no implicit conversion: `a + 1` is `W0301`. A written width or
+static argument out of range, or a shift count or bit index that is not an integer
+literal, is `W0811`; the operators of VER04w section 6 (`*`, `div`, `rem`, a shift
+by a `Bits` amount, `rotl`, `rotr`, `popcount`, `clz`, `ctz`, unary `-`) are `W0301`
+with a message that names them. `bits`, `to_bits`, `extract`, `zext` and `sext` are
+reserved only in a hardware document. `src/bits.rs` holds the value semantics
+(total `u32` functions, checked against a `u128` reference); the evaluator and the
+circuit builder come in slices 4 and 5.
+
+A model body starts on the line of its `=`; the two-line form is `W0001`.
+
+### `Bits<N>` in the evaluator (VER04w slice 4)
+
+`Evaluator::new_hardware` evaluates a hardware document: `EvalValue::Bits { width,
+value }` holds a canonical `value < 2^width`, every form of VER04w 3.5 evaluates
+(arithmetic wraps modulo `2^N`; `concat` puts its first argument high; `zext<M>` and
+`sext<M>` take the target width; a shift count or bit index of `N` or more is decided
+before any host shift), and `codegen::run_hardware_examples` runs every `example` of
+a document and reports `(name, passed)`. The budgets are the ordinary ones: work or
+depth past `CodegenLimits` is `W0703`. The first hardware document is
+`code/specs/hardware/nibble-alu.warrant`.
+
+```rust
+let results = run_hardware_examples(&file, CodegenLimits::default())?;
+assert!(results.iter().all(|(_, passed)| *passed));
+```
+
+```text
+warrant adder v1 profile hardware
+  model sum_of(a: Bits<4>, b: Bits<4>, cin: Bool) -> Bits<4> = extract<3,0>(zext<5>(a) + zext<5>(b) + (if cin then bits<5>(1) else bits<5>(0)))
+```
+
+### Bit-blasting (VER04w slice 5)
+
+The circuit builder is the separate crate `warrant-bitblast`. It owns `W0812` (a model
+that cannot be bit-blasted: `*`, `to_nat`, `match`, tuples, lists, quantifiers, an
+unknown model) and `W0813` (a bit-blast budget: AND gates, input bits, lowering nodes,
+lowering depth), as `BlastCode`, because the diagnostic enums here are per phase.

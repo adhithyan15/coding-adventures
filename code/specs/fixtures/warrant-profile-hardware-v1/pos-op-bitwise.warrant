@@ -1,0 +1,5 @@
+-- expect: ok
+warrant m v1 profile hardware
+  model f(a: Bits<4>, b: Bits<4>) -> Bits<4> = bit_and(a, b)
+  model g(a: Bits<4>, b: Bits<4>) -> Bits<4> = bit_or(a, b)
+  model h(a: Bits<4>, b: Bits<4>) -> Bits<4> = bit_xor(a, b)

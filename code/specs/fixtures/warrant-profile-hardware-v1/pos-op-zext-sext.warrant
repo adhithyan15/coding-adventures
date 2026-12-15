@@ -1,0 +1,7 @@
+-- expect: ok
+warrant m v1 profile hardware
+  model z(a: Bits<4>) -> Bits<8> = zext<8>(a)
+  model s(a: Bits<4>) -> Bits<8> = sext<8>(a)
+  model same(a: Bits<4>) -> Bits<4> = zext<4>(a)
+  model same2(a: Bits<4>) -> Bits<4> = sext<4>(a)
+  model top(a: Bits<1>) -> Bits<16> = sext<16>(a)

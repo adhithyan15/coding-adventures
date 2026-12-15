@@ -1,0 +1,5 @@
+-- expect: W0810
+-- span: ensures
+warrant m v1 profile hardware
+  ensures f:
+    result == 0

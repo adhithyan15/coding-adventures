@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.3.0]
+
+- Route Linux text measurement and shaping through the new Cairo ASCII/LTR
+  stage. Other non-Apple targets retain the explicit unimplemented backend.
+
 ## [0.2.0]
 
 ### Added

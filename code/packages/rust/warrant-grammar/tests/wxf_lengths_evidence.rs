@@ -165,13 +165,7 @@ fn rechunking_edges_and_unmarked_control() {
         V::List(vec![V::Bytes(vec![]), V::Bytes(vec![])]),
         "empty edge"
     );
-    let one = relate_many(
-        V::List(vec![V::Bytes(vec![0x09])]),
-        Ty::ListDriven,
-        3,
-        1,
-        1,
-    );
+    let one = relate_many(V::List(vec![V::Bytes(vec![0x09])]), Ty::ListDriven, 3, 1, 1);
     assert_eq!(flat_bytes(&one[0]), vec![0x09]);
     // Unmarked lists still clone on modes 2-3 (the pre-existing relation).
     let prev = V::List(vec![V::Bytes(vec![0x01]), V::Bytes(vec![0x02])]);
@@ -211,10 +205,7 @@ fn manifest_records_hinted_domains() {
     manifest_result.expect("write lengths evidence manifest");
     let manifest = std::fs::read_to_string(&out).expect("manifest written");
     let _ = std::fs::remove_file(&out);
-    assert!(
-        manifest.contains("bytes_d1+lengths(55,64)"),
-        "{manifest}"
-    );
+    assert!(manifest.contains("bytes_d1+lengths(55,64)"), "{manifest}");
     // The honesty check: every suite passes, so the assertions above see a
     // working harness, not vacuous failures (negctls fail: `scan([m]) ==
     // scan([m])` is a self-comparison no drive rewrite can catch).

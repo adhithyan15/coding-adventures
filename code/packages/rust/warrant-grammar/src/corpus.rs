@@ -70,6 +70,8 @@ pub fn inout_descriptor(
     checked: &crate::checker::CheckedWarrantModule,
     op: &str,
 ) -> Option<InoutDescriptor> {
+    // Outside the lane (VER04w 9.1): a hardware document has no descriptor.
+    crate::parser::refuse_in_lane(file, crate::parser::Lane::RustEvidence).ok()?;
     let decl = file.declarations.iter().find_map(|d| match d {
         Declaration::Op(o) if o.name == op => Some(o),
         _ => None,
@@ -82,9 +84,15 @@ pub fn inout_descriptor(
         .filter(|(p, _)| p.inout)
         .map(|(_, (_, t))| t.clone())
         .collect();
-    let slot = crate::checker::resolve_post_slot(&posts, &crate::checker::slot_shape(&ck.return_type))?;
+    let slot =
+        crate::checker::resolve_post_slot(&posts, &crate::checker::slot_shape(&ck.return_type))?;
     Some(InoutDescriptor {
-        inout: decl.params.iter().filter(|p| p.inout).map(|p| p.name.to_string()).collect(),
+        inout: decl
+            .params
+            .iter()
+            .filter(|p| p.inout)
+            .map(|p| p.name.to_string())
+            .collect(),
         post_slot: slot.name(),
     })
 }
@@ -139,7 +147,11 @@ fn canonical_type(ty: &TypeExpr<'_>) -> Result<String, CorpusError> {
         TypeExpr::Result {
             ok_type, err_name, ..
         } => Ok(format!("Result<{},{}>", canonical_type(ok_type)?, err_name)),
-        _ => Err(err(
+        TypeExpr::List { .. }
+        | TypeExpr::Option { .. }
+        | TypeExpr::Named { .. }
+        | TypeExpr::Tuple { .. }
+        | TypeExpr::Bits { .. } => Err(err(
             "W0701: unsupported type in warrant-corpus-v1 v0 profile",
         )),
     }
@@ -230,7 +242,13 @@ fn domain(ty: &TypeExpr<'_>) -> Result<(String, Vec<EvalValue>), CorpusError> {
         TypeExpr::Named { name: "Nat", .. } => {
             Ok(("nat_0_64".into(), (0u64..=64).map(EvalValue::Nat).collect()))
         }
-        _ => Err(err(
+        TypeExpr::Bytes { .. }
+        | TypeExpr::List { .. }
+        | TypeExpr::Option { .. }
+        | TypeExpr::Result { .. }
+        | TypeExpr::Named { .. }
+        | TypeExpr::Tuple { .. }
+        | TypeExpr::Bits { .. } => Err(err(
             "W0701: unsupported binder in warrant-corpus-v1 v0 profile",
         )),
     }
@@ -261,7 +279,17 @@ fn encode_stream_value(value: &EvalValue, out: &mut Vec<u8>) -> Result<(), Corpu
             out.push(0x51);
             put_string(out, variant)?;
         }
-        _ => return Err(err("W0701: unsupported stream value in v0 profile")),
+        // `Bits` has no corpus level (VER04w 10: there is no `ir.bits`), so it is
+        // refused here exactly as the other values v0 cannot encode are.
+        EvalValue::Int(_)
+        | EvalValue::Fixed(..)
+        | EvalValue::Bits { .. }
+        | EvalValue::List(_)
+        | EvalValue::Option(_)
+        | EvalValue::Tuple(_)
+        | EvalValue::Con { .. } => {
+            return Err(err("W0701: unsupported stream value in v0 profile"))
+        }
     }
     Ok(())
 }
@@ -310,7 +338,15 @@ fn typed_json(value: &EvalValue, ty: &str) -> Result<String, CorpusError> {
             json_string(ty),
             json_string(variant)
         )),
-        _ => Err(err("W0701: unsupported example value in v0 profile")),
+        // `Bits` has no corpus level (VER04w 10: there is no `ir.bits`), so it is
+        // refused here exactly as the other values v0 cannot encode are.
+        EvalValue::Int(_)
+        | EvalValue::Fixed(..)
+        | EvalValue::Bits { .. }
+        | EvalValue::List(_)
+        | EvalValue::Option(_)
+        | EvalValue::Tuple(_)
+        | EvalValue::Con { .. } => Err(err("W0701: unsupported example value in v0 profile")),
     }
 }
 
@@ -532,6 +568,10 @@ pub fn generate_corpus(
     file: &WarrantFile<'_>,
     spec_bytes: &[u8],
 ) -> Result<(String, String), CorpusError> {
+    // The lane gate (VER04w 9.1): the v1 corpus is a digest-equal cross-lane
+    // guarantee, and the hardware profile has no part in it (VER04w 10).
+    crate::parser::refuse_in_lane(file, crate::parser::Lane::CorpusV1)
+        .map_err(|r| err(r.to_string()))?;
     if file.version != Version::V0 || file.name != "ct_compare" {
         return Err(err(
             "W0701: only warrant ct_compare v0 is supported by warrant-corpus-v1 WD-003",
@@ -931,6 +971,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn stream_encoding_refuses_every_value_the_v0_profile_has_no_form_for() {
+        for value in [
+            EvalValue::Int(1),
+            EvalValue::List(Vec::new()),
+            EvalValue::Option(None),
+            EvalValue::Tuple(vec![EvalValue::Bool(true)]),
+        ] {
+            let mut out = Vec::new();
+            let e = encode_stream_value(&value, &mut out).unwrap_err();
+            assert_eq!(e.0, "W0701: unsupported stream value in v0 profile");
+            assert!(out.is_empty(), "nothing is written for a refused value");
+        }
+    }
+
+    #[test]
     fn stream_framing_golden_vectors_pin_context_and_case_order() {
         let binders = vec![("x".to_string(), "Bool".to_string())];
         let prefix = stream_context("warrant/x", &binders, "Bool").unwrap();
@@ -1023,7 +1078,9 @@ mod tests {
         let b = crate::binding::parse_evidence_bindings(text).expect("bindings parse");
         assert_eq!(
             driven_descriptor(&b, "d"),
-            Some(DrivenDescriptor { driven: "chunks".into() })
+            Some(DrivenDescriptor {
+                driven: "chunks".into()
+            })
         );
         assert_eq!(driven_descriptor(&b, "e"), None);
         assert_eq!(driven_descriptor(&b, "missing"), None);

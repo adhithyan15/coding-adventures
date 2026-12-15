@@ -1049,8 +1049,19 @@ mod tests {
 
     #[test]
     fn a_for_bound_that_does_not_fit_the_loop_type_is_an_error() {
-        let error = compile("fn main() { for i: u4 in 0..16 { } }").unwrap_err();
-        assert!(error.message.contains("does not fit"), "{error}");
+        // The type checker refuses it first (`nib.E01-literal-range`), so the
+        // IR compiler never sees the program.
+        let checked = check_source("fn main() { for i: u4 in 0..16 { } }");
+        assert!(!checked.ok);
+        assert!(
+            checked
+                .errors
+                .iter()
+                .any(|e| e.message.contains("nib.E01-literal-range")
+                    && e.message.contains("does not fit")),
+            "{:?}",
+            checked.errors
+        );
         assert!(compile("fn main() { for i: u8 in 0..16 { } }").is_ok());
     }
 
@@ -1151,9 +1162,16 @@ mod tests {
             wrap_mask_of("fn main() { let a: u8 = 1; let r: u8 = a +% 1; }"),
             255
         );
-        assert_eq!(
-            wrap_mask_of("fn main() { let a: bcd = 1; let r: bcd = a +% 1; }"),
-            255
+        // `+%` is not defined on `bcd` (NIB00 N3, `nib.E03-operator-type`), so
+        // the type checker refuses what this test used to assert a mask for.
+        let checked = check_source("fn main() { let a: bcd = 1; let r: bcd = a +% 1; }");
+        assert!(
+            checked
+                .errors
+                .iter()
+                .any(|e| e.message.contains("nib.E03-operator-type")),
+            "{:?}",
+            checked.errors
         );
     }
 

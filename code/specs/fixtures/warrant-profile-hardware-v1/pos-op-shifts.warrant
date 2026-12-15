@@ -1,0 +1,9 @@
+-- expect: ok
+warrant m v1 profile hardware
+  model l(a: Bits<4>) -> Bits<4> = shl(a, 1)
+  model r(a: Bits<4>) -> Bits<4> = shr(a, 4)
+  model s(a: Bits<4>) -> Bits<4> = sar(a, 9)
+  model big1(a: Bits<4>) -> Bits<4> = shl(a, 4294967296)
+  model big2(a: Bits<4>) -> Bits<4> = shr(a, 18446744073709551615)
+  model big3(a: Bits<1>) -> Bits<1> = sar(a, 18446744073709551615)
+  model zero(a: Bits<16>) -> Bits<16> = shl(a, 0)

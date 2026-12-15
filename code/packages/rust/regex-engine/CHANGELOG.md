@@ -2,6 +2,10 @@
 
 ## 0.6.0 — Unreleased
 
+### Bounded checked VM model tests
+
+- Added finite model comparisons for three checked-compiler-produced VM graphs over 15 short ASCII inputs in `FullMatch` and `Search`, including exact and one-under work-budget checks. This regression evidence does not establish compiler correctness or source-language semantics.
+
 ### Structured SafeX compile diagnostics
 
 - Checked compilation now returns stable diagnostic IDs and optional UTF-8 byte
@@ -27,6 +31,10 @@
   remain typed errors with no legacy-engine fallback.
 - Captures, extents, iteration, and replacement remain outside the checked v0
   runtime until their own resource accounting is implemented.
+
+### Unicode scalar qualification
+
+- Add an ignored, fixed-domain Unicode scalar qualification for four source families and UTF-8 marker offsets; its finite scope and exclusions are specified in SAFEX14.
 
 ### SafeX evidence development
 
