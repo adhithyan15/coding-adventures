@@ -112,5 +112,9 @@
   ],
   "builtFrom": [],
   "usedBy": [],
-  "posts": ["2026-12-07-nesting-dolls-supply-chain-defence"]
+  "posts": ["2026-12-07-nesting-dolls-supply-chain-defence"],
+  "measuredAt": {
+    "sha": "0822dfc28cb",
+    "date": "2026-12-09"
+  }
 }
