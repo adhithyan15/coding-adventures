@@ -4,6 +4,10 @@ All notable changes to this package are documented here.
 
 ## [0.1.0] - Unreleased
 
+### Changed (VER04y slice 2)
+
+- `warrant::declaration_span` covers the two new `Declaration` variants (`machine`, `refines`). A `machine` or `refines` in a block is refused by the parser (W0814: the block header has no `profile machine`), so no declaration fact is ever produced for one; `tests/warrant.rs` pins it.
+
 ### Added (VOS-D189)
 
 - `warrant::OpFact::exact_natural_pair` adds a checked, alias-resolved signature fact for the exact `(Out, Impl)` successor shape. The existing broad `Impl`-mentioning successor fields remain unchanged; wrong-slot, nested, wrapped, extra-state, reordered-state, and `inout` signatures remain outside the new classification.
