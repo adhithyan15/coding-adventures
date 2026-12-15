@@ -2,7 +2,7 @@
 ///
 /// Transcribed from the Rust `knxnet-ip-protocol` crate: the same
 /// request encoding, the same HPAI/DIB gates in the same order, and the
-/// same 18-variant error vocabulary with byte-exact messages.
+/// same 19-variant error vocabulary with byte-exact messages.
 library;
 
 /// Crate version this lane mirrors.
@@ -138,18 +138,37 @@ enum KnxMedium {
         KnxMedium.internetProtocol => 'ip',
       };
 
-  static KnxMedium fromCode(int code) => switch (code) {
-        0x02 => KnxMedium.twistedPair,
-        0x04 => KnxMedium.powerLine,
-        0x10 => KnxMedium.radioFrequency,
-        0x20 => KnxMedium.internetProtocol,
-        _ => throw UnsupportedMedium(code),
+  int get asCode => switch (this) {
+        KnxMedium.twistedPair => 0x02,
+        KnxMedium.powerLine => 0x04,
+        KnxMedium.radioFrequency => 0x10,
+        KnxMedium.internetProtocol => 0x20,
       };
+
+  static KnxMedium fromCode(int code) {
+    _checkByte(code, 'code');
+    return switch (code) {
+      0x02 => KnxMedium.twistedPair,
+      0x04 => KnxMedium.powerLine,
+      0x10 => KnxMedium.radioFrequency,
+      0x20 => KnxMedium.internetProtocol,
+      _ => throw UnsupportedMedium(code),
+    };
+  }
 }
 
 /// One supported service family: id plus version.
 final class SupportedServiceFamily {
   const SupportedServiceFamily({required this.familyId, required this.version});
+
+  factory SupportedServiceFamily.checked({
+    required int familyId,
+    required int version,
+  }) {
+    _checkByte(familyId, 'familyId');
+    _checkByte(version, 'version');
+    return SupportedServiceFamily(familyId: familyId, version: version);
+  }
 
   final int familyId;
   final int version;
@@ -255,7 +274,7 @@ final class SearchResponse {
   String toString() => 'SearchResponse(${medium.asString} @ $controlEndpoint)';
 }
 
-/// Base of the 18-variant KNXnet/IP failure vocabulary. [toString]
+/// Base of the 19-variant KNXnet/IP failure vocabulary. [toString]
 /// mirrors the Rust `Display` text byte-for-byte; [debugName] is the
 /// class name.
 sealed class KnxnetIpError implements Exception {
