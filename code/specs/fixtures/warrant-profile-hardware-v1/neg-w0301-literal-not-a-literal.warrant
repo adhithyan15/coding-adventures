@@ -1,0 +1,4 @@
+-- expect: W0301
+-- span: x
+warrant m v1 profile hardware
+  model f(x: Nat) -> Bits<4> = bits<4>(x)

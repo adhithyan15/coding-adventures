@@ -127,6 +127,11 @@ impl WorkMeter {
         self.used = next;
         Ok(())
     }
+
+    #[cfg(test)]
+    pub(crate) fn used_steps(&self) -> usize {
+        self.used
+    }
 }
 
 /// Per-operation scalar-decoding counter, independent from VM work.

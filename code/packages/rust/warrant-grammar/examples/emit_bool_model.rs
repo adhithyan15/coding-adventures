@@ -283,11 +283,39 @@ mod tests {
 
     #[test]
     fn refuses_deep_flat_binary_chains_before_checking() {
+        // A flat chain `a and a and ... and b` is a left-leaning tree: each
+        // `and` sits one level above the previous one, so 301 terms make a
+        // tree about 300 levels deep. The parser measures that depth (W0001)
+        // and refuses it against this tool's `max_depth: 32`, before the
+        // checker or the emitter ever walks the tree.
         let body = format!(
             "first_vote{} and second_vote",
             " and first_vote".repeat(300)
         );
         let error = emit(model(&body).as_bytes(), Lane::Rust).unwrap_err();
+        assert!(
+            error.to_string().contains("recursion depth limit exceeded"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn refuses_wide_shallow_trees_by_node_quota_before_checking() {
+        // The depth limit alone would let a *wide* tree through: a balanced
+        // tree of 2^k leaves is only about 2k levels deep (one `and` plus one
+        // pair of parentheses per level). With k = 9 that is 512 leaves and
+        // roughly 1,500 nodes, but only ~18 levels -- under `max_depth: 32`
+        // and far over `max_nodes: 256`. So this input reaches, and is
+        // refused by, the node quota.
+        fn balanced(levels: u32) -> String {
+            if levels == 0 {
+                "first_vote".to_string()
+            } else {
+                let half = balanced(levels - 1);
+                format!("({half} and {half})")
+            }
+        }
+        let error = emit(model(&balanced(9)).as_bytes(), Lane::Rust).unwrap_err();
         assert!(
             error.to_string().contains("ast node quota exceeded"),
             "{error}"

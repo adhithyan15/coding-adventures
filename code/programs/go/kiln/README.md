@@ -1076,3 +1076,36 @@ clean tree). The weak key contains `kiln:root` (the absolute `--root`) and
 recorder or every lookup says `no-manifest`. Skipping (M3) must run Kiln and its
 policy from the base revision; this stage reads whatever tree it is given. See
 KILN04 section 9.1.
+
+
+## Native request audit receipt (KILN14)
+
+`internal/nativeaction.MakeNativeRequestReceipt(prepared, products, expected)`
+returns a canonical completion-time audit document for both build and test.
+The caller supplies an independent, stable `Request`: package/target and
+plan/BUILD/runner identities, full source modes, ordered step argv/cwd identities,
+and original test-product identities and initial modes. Any mismatch refuses
+with nil output and an error. Caller inputs must remain exclusively unmodified
+during the synchronous call; the encoder retains no caller memory.
+
+The encoder calls `Prepared.Complete` once, validates the expected request,
+preflights both existing KILN13 action-key budgets and the entire new document,
+then computes keys and emits bytes from that one owned completion. The new
+`kiln.native-request-audit.v1` document is at most 256 KiB including its final
+LF. Existing completion allocations occur before request comparison; encoded
+byte budgets are not a total heap/RSS bound. Only builtin Linux/amd64 captures
+are admitted, with the existing typed capture limits and no new tool tags.
+
+This pure API performs no host operation and has no CLI or consumer caller.
+The internal `nativecapture` package also provides scalar plan and effective
+argv identity helpers as a provider foundation. Plan identity runs full plan
+preflight, including the shared preimage limit; argv identity validates only
+its own name and operands. Both use borrowed inputs, which callers must not
+mutate concurrently during projection. These helpers do not acquire caller
+assertions or activate CLI/output behavior.
+Successful completion validates supplied producer assertions; it does not prove
+native execution, tests, quiescence, cleanup, truth, authentication, or freshness.
+It grants no cache lookup/restore/skip, site, Warrant, or SDK authority. Existing
+`MapNativeAction`, KILN11 legacy receipts, and action-key semantics remain intact.
+See [KILN14](../../../specs/KILN14-native-request-audit.md) for the exact typed
+contract and the complete normative byte vectors.

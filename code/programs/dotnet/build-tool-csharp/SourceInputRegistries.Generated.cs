@@ -1977,7 +1977,6 @@ internal static class SourceInputRegistryProjection
           "code/packages/rust/adjudication-connector",
           "code/packages/rust/adjudication-contract-demo",
           "code/packages/rust/adjudication-coverage",
-          "code/packages/rust/adjudication-ir",
           "code/packages/rust/adjudication-pipeline",
           "code/packages/rust/adjudication-polarity-modality",
           "code/packages/rust/adjudication-round-trip",

@@ -247,7 +247,7 @@ pointer, all 64 register bits), and PF46 section 6.4 gives "push wins when both 
 "port 1 wins a same-register write". But section 6.4 is titled "as built" and was written from
 the `ingot4-netlist` crate, so for those facts the specifications are *not* an independent
 source of the netlist's behaviour (the same rules are in the headers of `stack.rs`, `regs.rs`
-and `hnl-builder/src/datapath/seq.rs`). One fact is in no PF46 text: the pointer is two bits, so
+and `hnl-bricks-mem/src/seq.rs`). One fact is in no PF46 text: the pointer is two bits, so
 the value 3 exists though it counts modulo 3. A step claim holds for every state, so the stack
 spec says what the netlist does there (it indexes like 2, a push writes slot 2 and wraps to 0,
 a pop goes to 2); this slice added that line to PF46 section 6.4, and it is not reachable from

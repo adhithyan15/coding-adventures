@@ -91,6 +91,16 @@ A separate implementation PR adds README, Go BUILD/transitive dependency closure
 
 No full network backend, hardware support, MCU emulation, HIL, universal CWE exclusion, full VER adoption, or all-18 completion is claimed. #21326 remains separate from Go build-tool #21237 and virtual board #20933.
 
+### 8.1. Go client library line measurement
+
+For this slice, measure physical source lines by compiler block entry. Bind the exact production file set, hashes, build configuration, Go toolchain, instrumentation source, raw profile and reporter. Account for every physical line in the selected library, including generated production source. Keep tests and dependencies separate. Derive eligibility from source before reading execution counts.
+
+- Count each file and line once if it contains an executable statement token, a switch or select clause header, or an `else`. Include multiline statements, in-body declarations, one-line function bodies and empty arms. Blank lines, comments, structural delimiters, signatures and non-executable declarations alone add no lines.
+- Map each statement token to its unique containing profile block using one-based, half-open byte columns. Under Go 1.26.1 `src/cmd/cover/cover.go`, map each clause header to the unique entry starting immediately after its colon (`clause.Colon+1`) and each `else` to the entry immediately after the keyword (`elseOffset+4`). Include zero-statement entry counters. Retain all associations on shared lines, including `else if`.
+- Credit a line only if every associated counter is positive. Reject missing or ambiguous mappings, orphan profile rows, source drift and unsupported layouts. Revalidate the mapping on instrumentation changes. Retain the per-line counter ledger and integer totals. Require a nonempty denominator and `100 * hit_lines >= 95 * eligible_lines`.
+
+Exercise the reporter with missing and orphan mappings, an unentered empty arm and a mixed-hit line. Report Go statement coverage separately. Entry counts establish no individual operand, branch or machine-instruction coverage.
+
 ## 9. Decisions before implementation
 
 - Confirm `ExchangeRawFrame`, ownership, cancellation and cooperative close contract.

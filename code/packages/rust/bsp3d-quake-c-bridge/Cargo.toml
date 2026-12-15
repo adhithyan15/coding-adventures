@@ -1,0 +1,36 @@
+[package]
+name = "bsp3d-quake-c-bridge"
+version = "0.1.0"
+edition = "2021"
+description = "Deterministic zero-allocation (steady-state) 3D BSP traversal, PVS visibility, raster3d-soft renderer, and QuakeC bytecode lifter executing on InterpreterIR and vm-core"
+license = "MIT"
+
+[dependencies]
+interpreter-ir = { path = "../interpreter-ir" }
+math3d = { path = "../math3d" }
+pixel-container = { path = "../pixel-container" }
+raster3d-soft = { path = "../raster3d-soft" }
+vm-core = { path = "../vm-core" }
+
+[dev-dependencies]
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
+coding_adventures_sha256 = { path = "../sha256" }
+capability-runtime-conformance = { path = "../capability-runtime-conformance" }
+
+[[test]]
+name = "conformance"
+path = "tests/conformance.rs"
+
+[[test]]
+name = "hostile_inputs"
+path = "tests/hostile_inputs.rs"
+
+[[test]]
+name = "microbenchmarks"
+path = "tests/microbenchmarks.rs"
+harness = false
+
+[[test]]
+name = "runtime_capability"
+path = "tests/runtime_capability.rs"
+harness = false

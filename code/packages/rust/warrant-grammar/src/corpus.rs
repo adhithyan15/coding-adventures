@@ -84,9 +84,15 @@ pub fn inout_descriptor(
         .filter(|(p, _)| p.inout)
         .map(|(_, (_, t))| t.clone())
         .collect();
-    let slot = crate::checker::resolve_post_slot(&posts, &crate::checker::slot_shape(&ck.return_type))?;
+    let slot =
+        crate::checker::resolve_post_slot(&posts, &crate::checker::slot_shape(&ck.return_type))?;
     Some(InoutDescriptor {
-        inout: decl.params.iter().filter(|p| p.inout).map(|p| p.name.to_string()).collect(),
+        inout: decl
+            .params
+            .iter()
+            .filter(|p| p.inout)
+            .map(|p| p.name.to_string())
+            .collect(),
         post_slot: slot.name(),
     })
 }
@@ -273,8 +279,11 @@ fn encode_stream_value(value: &EvalValue, out: &mut Vec<u8>) -> Result<(), Corpu
             out.push(0x51);
             put_string(out, variant)?;
         }
+        // `Bits` has no corpus level (VER04w 10: there is no `ir.bits`), so it is
+        // refused here exactly as the other values v0 cannot encode are.
         EvalValue::Int(_)
         | EvalValue::Fixed(..)
+        | EvalValue::Bits { .. }
         | EvalValue::List(_)
         | EvalValue::Option(_)
         | EvalValue::Tuple(_)
@@ -329,8 +338,11 @@ fn typed_json(value: &EvalValue, ty: &str) -> Result<String, CorpusError> {
             json_string(ty),
             json_string(variant)
         )),
+        // `Bits` has no corpus level (VER04w 10: there is no `ir.bits`), so it is
+        // refused here exactly as the other values v0 cannot encode are.
         EvalValue::Int(_)
         | EvalValue::Fixed(..)
+        | EvalValue::Bits { .. }
         | EvalValue::List(_)
         | EvalValue::Option(_)
         | EvalValue::Tuple(_)
@@ -1066,7 +1078,9 @@ mod tests {
         let b = crate::binding::parse_evidence_bindings(text).expect("bindings parse");
         assert_eq!(
             driven_descriptor(&b, "d"),
-            Some(DrivenDescriptor { driven: "chunks".into() })
+            Some(DrivenDescriptor {
+                driven: "chunks".into()
+            })
         );
         assert_eq!(driven_descriptor(&b, "e"), None);
         assert_eq!(driven_descriptor(&b, "missing"), None);

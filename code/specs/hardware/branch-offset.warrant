@@ -1,0 +1,18 @@
+warrant branch_offset v1 profile hardware
+  model Pc = Bits<12>
+
+  -- A sign-extended branch offset (VER04w 13.2): the 8-bit offset is a signed
+  -- displacement, so sext (not zext) widens it before it is added to the PC.
+  -- sext at N = 8 -> 12 here, and at N = 1 -> 12 in `sign_fill`.
+  model target(pc: Pc, off: Bits<8>) -> Pc = pc + sext<12>(off)
+
+  model sign_fill(s: Bits<1>) -> Pc = sext<12>(s)
+
+  example forward:   -- 0x010 + 0x05 = 0x015
+    target(bits<12>(16), bits<8>(5)) == bits<12>(21)
+  example backward:   -- 0x010 + (-1) = 0x00f
+    target(bits<12>(16), bits<8>(255)) == bits<12>(15)
+  example sign_fill_one:
+    sign_fill(bits<1>(1)) == bits<12>(4095)
+  example sign_fill_zero:
+    sign_fill(bits<1>(0)) == bits<12>(0)

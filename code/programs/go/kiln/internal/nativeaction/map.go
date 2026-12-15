@@ -215,32 +215,19 @@ func add(total *uint64, n uint64) bool {
 	return true
 }
 
-// MapNativeAction returns one audit key and retains no caller-owned objects.
-// Prepare established the plan/handoff joins; Complete validates the original
-// product association once. Neither operation proves that supplied facts are
-// true. This mapper must never be used as cache or execution-skip authority.
-func MapNativeAction(prepared *nativecapture.Prepared, products []nativecapture.ProductInput, phase string) ([32]byte, error) {
-	var zero [32]byte
-	if phase != "build" && phase != "test" {
-		return zero, fmt.Errorf("invalid phase")
-	}
-	if prepared == nil {
-		return zero, fmt.Errorf("nil prepared")
-	}
-	s, snapshot, _, err := prepared.Complete(products)
-	if err != nil {
-		return zero, err
-	}
+// These private layers borrow the one owned completion. Counting is separate
+// from key emission so the request encoder can preflight BOTH phases first.
+func validateCompleted(s nativecapture.Snapshot, snapshot []byte) error {
 	if s.Schema != nativecapture.SnapshotSchema || s.Profile != nativecapture.Profile ||
 		s.Platform.OS != "linux" || s.Platform.Arch != "amd64" ||
 		len(s.Tools) != 0 || len(s.Phases) != 2 || len(snapshot) == 0 {
-		return zero, fmt.Errorf("snapshot eligibility")
+		return fmt.Errorf("snapshot eligibility")
 	}
 	if !validID(s.FrozenBuild, 1<<20, false) ||
 		!validID(s.ExpandedPlan, 16<<20, false) ||
 		!validID(s.Runner.Identity, 64<<20, true) ||
 		s.Runner.Mode != 320 {
-		return zero, fmt.Errorf("snapshot identity")
+		return fmt.Errorf("snapshot identity")
 	}
 	for i, p := range s.Phases {
 		want := "build"
@@ -248,45 +235,49 @@ func MapNativeAction(prepared *nativecapture.Prepared, products []nativecapture.
 			want = "test"
 		}
 		if p.Name != want || len(p.SourceInputs) > 4096 || len(p.ProductInputs) > 256 || len(p.Steps) > 256 {
-			return zero, fmt.Errorf("phase structure")
+			return fmt.Errorf("phase structure")
 		}
 		if i == 0 && len(p.ProductInputs) != 0 {
-			return zero, fmt.Errorf("build products")
+			return fmt.Errorf("build products")
 		}
 		for _, st := range p.Steps {
 			if st.Kind != "builtin" || st.Action != "" || st.Configuration != nil ||
 				!validID(st.Argv, 16<<20, false) || !validID(st.Cwd, 4096, false) {
-				return zero, fmt.Errorf("step eligibility")
+				return fmt.Errorf("step eligibility")
 			}
 		}
 	}
-	selected := s.Phases[0]
-	if phase == "test" {
-		selected = s.Phases[1]
-	}
-	for _, x := range selected.SourceInputs {
+	return nil
+}
+
+func validateMappedPhase(s nativecapture.Snapshot, p nativecapture.Phase) error {
+	for _, x := range p.SourceInputs {
 		if x.Mode < 0 || x.Mode > 4095 {
-			return zero, fmt.Errorf("source input mode")
+			return fmt.Errorf("source input mode")
 		}
 		f, ok := findSource(s.SourceFiles, x.Path)
 		if !ok || !validID(f.Identity, 16<<20, false) {
-			return zero, fmt.Errorf("source input join")
+			return fmt.Errorf("source input join")
 		}
 	}
-	for _, x := range selected.ProductInputs {
+	for _, x := range p.ProductInputs {
 		if x.Mode < 0 || x.Mode > 4095 || !validID(x.Identity, 16<<20, false) {
-			return zero, fmt.Errorf("product input")
+			return fmt.Errorf("product input")
 		}
 	}
 
+	return nil
+}
+
+func measureMappedPhase(s nativecapture.Snapshot, phase string, p nativecapture.Phase) (uint64, error) {
 	// No complete recipe or action digest copy exists until BOTH encoded
 	// budgets pass. The fixed framing overhead is derived from KILN02; each
 	// file row adds a length-framed path, two tags and a framed 32-byte digest.
 	counter := &writer{}
-	recipe(counter, s, phase, selected)
+	recipe(counter, s, phase, p)
 	counter.raw("\n")
 	if counter.err != nil || counter.n > maxRecipeBytes {
-		return zero, fmt.Errorf("recipe size")
+		return 0, fmt.Errorf("recipe size")
 	}
 	rlen := counter.n
 
@@ -294,34 +285,39 @@ func MapNativeAction(prepared *nativecapture.Prepared, products []nativecapture.
 	if !add(&total, uint64(len(s.Target))) ||
 		!add(&total, uint64(len(phase))) ||
 		!add(&total, rlen) {
-		return zero, fmt.Errorf("preimage size overflow")
+		return 0, fmt.Errorf("preimage size overflow")
 	}
-	for _, x := range selected.SourceInputs {
+	for _, x := range p.SourceInputs {
 		if !add(&total, 50) || !add(&total, uint64(len(x.Path))) {
-			return zero, fmt.Errorf("preimage size overflow")
+			return 0, fmt.Errorf("preimage size overflow")
 		}
 	}
-	for _, x := range selected.ProductInputs {
+	for _, x := range p.ProductInputs {
 		if !add(&total, 50) || !add(&total, uint64(len(x.Path))) {
-			return zero, fmt.Errorf("preimage size overflow")
+			return 0, fmt.Errorf("preimage size overflow")
 		}
 	}
 	if total > maxPreimage || rlen > maxPreimage-total {
-		return zero, fmt.Errorf("preimage size")
+		return 0, fmt.Errorf("preimage size")
 	}
 
+	return rlen, nil
+}
+
+func keyFromCompletedPhase(s nativecapture.Snapshot, phase string, p nativecapture.Phase, rlen uint64) ([32]byte, error) {
+	var zero [32]byte
 	// The emission pass uses the very same field order and escaping routine.
 	// Snapshot values cannot change during this synchronous call; concurrent
 	// mutation of products is forbidden by the caller ownership contract.
 	emitter := &writer{b: make([]byte, 0, int(rlen))}
-	recipe(emitter, s, phase, selected)
+	recipe(emitter, s, phase, p)
 	emitter.raw("\n")
 	if emitter.err != nil || emitter.n != rlen {
 		return zero, fmt.Errorf("recipe encoding")
 	}
 
-	inputs := make([]ak.FileEntry, 0, len(selected.SourceInputs))
-	for _, x := range selected.SourceInputs {
+	inputs := make([]ak.FileEntry, 0, len(p.SourceInputs))
+	for _, x := range p.SourceInputs {
 		f, _ := findSource(s.SourceFiles, x.Path)
 		digest := make([]byte, 32)
 		for i := range digest {
@@ -343,8 +339,8 @@ func MapNativeAction(prepared *nativecapture.Prepared, products []nativecapture.
 		}
 		inputs = append(inputs, ak.FileEntry{Path: x.Path, Kind: ak.KindFile, Exec: exec, Digest: digest})
 	}
-	reads := make([]ak.FileEntry, 0, len(selected.ProductInputs))
-	for _, x := range selected.ProductInputs {
+	reads := make([]ak.FileEntry, 0, len(p.ProductInputs))
+	for _, x := range p.ProductInputs {
 		digest := make([]byte, 32)
 		for i := range digest {
 			var v byte
@@ -379,4 +375,37 @@ func MapNativeAction(prepared *nativecapture.Prepared, products []nativecapture.
 		Tools:            []ak.Tool{},
 		Env:              []ak.EnvVar{},
 	})
+}
+
+// MapNativeAction returns one audit key and retains no caller-owned objects.
+// Prepare established the plan/handoff joins; Complete validates the original
+// product association once. Neither operation proves that supplied facts are
+// true. This mapper must never be used as cache or execution-skip authority.
+func MapNativeAction(prepared *nativecapture.Prepared, products []nativecapture.ProductInput, phase string) ([32]byte, error) {
+	var zero [32]byte
+	if phase != "build" && phase != "test" {
+		return zero, fmt.Errorf("invalid phase")
+	}
+	if prepared == nil {
+		return zero, fmt.Errorf("nil prepared")
+	}
+	s, snapshot, _, err := prepared.Complete(products)
+	if err != nil {
+		return zero, err
+	}
+	if err := validateCompleted(s, snapshot); err != nil {
+		return zero, err
+	}
+	selected := s.Phases[0]
+	if phase == "test" {
+		selected = s.Phases[1]
+	}
+	if err := validateMappedPhase(s, selected); err != nil {
+		return zero, err
+	}
+	rlen, err := measureMappedPhase(s, phase, selected)
+	if err != nil {
+		return zero, err
+	}
+	return keyFromCompletedPhase(s, phase, selected, rlen)
 }

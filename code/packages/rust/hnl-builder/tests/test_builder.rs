@@ -198,7 +198,14 @@ fn feedback_via_preallocated_q() {
     let rst = b.input("rst", 1)[0];
     let q = b.wires("q", 4);
     let one = b.konst(true);
-    let (d, _) = hnl_builder::datapath::incrementer(&mut b, &q, one);
+    // The incrementer brick lives in `hnl-bricks-comb` (the builder crate cannot
+    // depend on it); the same ripple of XOR / AND gates is written out here.
+    let mut carry = one;
+    let mut d = Vec::new();
+    for &bit in &q {
+        d.push(b.xor(bit, carry));
+        carry = b.and(bit, carry);
+    }
     b.dff_r_bus_into(&d, clk, rst, &q);
     b.output_bus("q", &q);
     let nl = b.finish().unwrap();

@@ -293,6 +293,11 @@ the `JCN`, which is its second clock.
 | **C - RAM profile (3)** | `SRC`, `RDM`, `WRM` | **Not in v1.** Backend-reachable, never emitted from Nib source. Specified as a later profile if Nib `static` variables are ever lowered to RAM. Adds 64+ flops of RAM and an address register. |
 | **D - everything else** | `INC`, `ISZ`, `FIN`, `JIN`, `STC`, `DAC`, `DAA`, `KBP`, `DCL`, `WMP`, `WRR`, `WPM`, `WR0-3`, `RD0-3`, `RDR`, `SBM`, `ADM` | **Out of scope.** Unimplemented opcodes decode as `NOP` (documented, deterministic), so a stray byte never wedges the machine. The lock-step harness treats any golden program containing one as a harness error. |
 
+> **Pointer (added with ING04).** The Tier C and Tier D opcodes above are specified, with
+> their gap analysis, bricks, verification plan and slices, in
+> [ING04](ING04-ingot-4x.md) (Ingot-4X, the full 4004-compatible chip). That spec does not
+> change this table or Ingot-4 v1.
+
 So **v1 hardware = 16 + 3 + 2 = 21 opcodes**; the *measured Nib subset*
 is the 16 of Tier A (19 with `&`). The harness reports implemented opcodes not
 yet exercised by any golden program (`NOP`, `TCS`, and any of `CLB`/`RAL`/`RAR`

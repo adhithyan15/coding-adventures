@@ -77,7 +77,7 @@ fn base_op(op: &str) -> &str {
     if let Some(pos) = op.rfind('_') {
         let suffix = &op[pos + 1..];
         let known_types = [
-            "u8","u16","u32","u64","i8","i16","i32","i64","bool","f32","f64","str","any","void",
+            "u4","u8","u16","u32","u64","i8","i16","i32","i64","bool","f32","f64","str","any","void",
         ];
         if known_types.contains(&suffix) {
             return &op[..pos];
@@ -293,7 +293,14 @@ fn try_fold_binary(instr: &CIRInstr) -> Option<CIROperand> {
             _ => None,
         };
         if let Some(v) = result {
-            return Some(CIROperand::Int(v));
+            // The fold must produce exactly what the *compiled* instruction
+            // would have produced.  `generic_jit` follows every narrow
+            // `add_u8` / `sub_u8` / `shl_u4` ... with a `MASK_WIDTH`, so the
+            // result is reduced modulo 2^width.  Folding with plain i64
+            // wrapping arithmetic skipped that reduction: `200u8 + 100u8`
+            // became the constant 300 and `0u8 - 1` became -1, silently
+            // diverging from the interpreter (#21512).
+            return Some(CIROperand::Int(wrap_to_width(v, ty)));
         }
         // Boolean comparisons over integers.
         let bool_result: Option<bool> = match base {
@@ -367,6 +374,23 @@ fn try_fold_binary(instr: &CIRInstr) -> Option<CIROperand> {
     None
 }
 
+/// Reduce `v` modulo 2^width for the narrow unsigned types the compiled tier
+/// masks (`u4`/`u8`/`u16`/`u32`); every other type keeps full machine width.
+///
+/// This is the constant-folding twin of `narrow_width_bits` + `MASK_WIDTH` in
+/// `generic_jit` and of vm-core's `mask_result`: all three MUST agree, or a
+/// folded constant differs from the value the same instruction computes at run
+/// time.
+fn wrap_to_width(v: i64, ty: &str) -> i64 {
+    match ty {
+        "u4" => v & 0xF,
+        "u8" => v & 0xFF,
+        "u16" => v & 0xFFFF,
+        "u32" => v & 0xFFFF_FFFF,
+        _ => v,
+    }
+}
+
 /// Return the `const_<type>` mnemonic for a given type string.
 fn const_op_for_ty(ty: &str) -> String {
     format!("const_{ty}")
@@ -406,6 +430,36 @@ mod tests {
         let ret = opt.iter().find(|i| i.op == "ret_u8").unwrap();
         // The ret's src should be the folded literal 8.
         assert_eq!(ret.srcs[0], CIROperand::Int(8), "ret should have folded literal");
+    }
+
+    #[test]
+    fn folded_narrow_results_wrap_modulo_the_width() {
+        // #21512: the folder used full i64 arithmetic, so `200u8 + 100u8`
+        // became 300 and `0u8 - 1` became -1 in the constant pool even though
+        // the same instruction, compiled, masks to 44 / 255.
+        let cases: &[(&str, &str, i64, i64, i64)] = &[
+            ("add_u8", "u8", 200, 100, 44),
+            ("sub_u8", "u8", 0, 1, 255),
+            ("mul_u8", "u8", 16, 17, 16),
+            ("shl_u8", "u8", 1, 8, 0),
+            ("add_u4", "u4", 15, 3, 2),
+            ("sub_u4", "u4", 3, 5, 14),
+            ("add_u16", "u16", 65535, 2, 1),
+            // Full-width types keep full width.
+            ("add_i64", "i64", 200, 100, 300),
+            ("sub_i64", "i64", 0, 1, -1),
+        ];
+        for (op, ty, a, b, want) in cases {
+            let cir = vec![
+                CIRInstr::new(format!("const_{ty}"), Some("a"), ints(&[*a]), *ty),
+                CIRInstr::new(format!("const_{ty}"), Some("b"), ints(&[*b]), *ty),
+                CIRInstr::new(*op, Some("z"), vars(&["a", "b"]), *ty),
+                CIRInstr::new(format!("ret_{ty}"), None::<&str>, vars(&["z"]), *ty),
+            ];
+            let opt = CIROptimizer::new().run(cir);
+            let ret = opt.iter().find(|i| i.op.starts_with("ret_")).unwrap();
+            assert_eq!(ret.srcs[0], CIROperand::Int(*want), "{op}({a}, {b})");
+        }
     }
 
     #[test]
