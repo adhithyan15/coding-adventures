@@ -79,6 +79,11 @@ npx tsc --noEmit
 npm run deploy:dry-run   # needs GITHUB_TOKEN; lists writes, touches nothing
 ```
 
+`npm run build` runs Forme with `--max-old-space-size=4096`. The site has about
+2,200 pages, all built in one process, and the peak is above V8's default heap
+on some runners (macOS). Raise the limit there rather than with an inline
+`NODE_OPTIONS=` prefix, which Windows shells do not understand.
+
 Set `PORTFOLIO_PRIVACY_WORDLIST` to an untracked file of private words to extend
 the privacy lint; if set but unreadable the build fails.
 
