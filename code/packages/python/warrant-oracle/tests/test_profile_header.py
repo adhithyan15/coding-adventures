@@ -30,6 +30,32 @@ def test_an_algorithm_document_is_named_and_refused_as_a_level() -> None:
     assert err.value.level == "profile.algorithm"
 
 
+def test_the_profile_machine_lane_refusal_document_is_a_parse_error() -> None:
+    """VER04y 2, slice 8: the shared ``profile machine`` fixture is refused by this reader.
+
+    The oracle knows one profile, ``algorithm``, so any other name is the W0801-shaped
+    ``parse`` error.  Its wording differs from the Rust W0809 sentence; aligning the two
+    is the separate open issue #21391, so this test pins today's exact message and does
+    not assert the Rust one.  The fixture is the one document every lane test uses.
+    """
+    path = (
+        Path(__file__).resolve().parents[4]
+        / "specs"
+        / "fixtures"
+        / "warrant-profile-machine-v1"
+        / "lane-refusal.warrant"
+    )
+    source = path.read_bytes()
+    assert b"profile machine" in source
+    with pytest.raises(OracleError) as err:
+        parse_source(source)
+    assert err.value.code == "parse"
+    assert err.value.level is None
+    assert str(err.value) == "parse: line 5: the only profile is `algorithm`"
+    # Control: the same text without the clause is an ordinary pure document.
+    assert parse_source(source.replace(b" profile machine", b"")).version == "v1"
+
+
 @pytest.mark.parametrize(
     "header",
     [

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- VER04y slice 8: a test feeds the shared `profile machine` lane-refusal fixture (`code/specs/fixtures/warrant-profile-machine-v1/lane-refusal.warrant`) to `parseWarrant` and pins the existing refusal (`[W0001] UnsupportedProfile at line 5:25: a profile header is not supported by the v0 pure-profile compiler`). Test only; the wording is unchanged (aligning it with the Rust W0809 sentence is #21391).
 - TS-TB-TYPE: Fixed constructor parameter contravariance in `Expectation.toThrow` and `Expectation.toBeInstanceOf` (`src/matchers.ts`, re-exported via `src/index.ts`) by replacing `new (...args: unknown[]) => ...` with `Constructor<T = unknown> = abstract new (...args: never[]) => T`, so built-in (`RangeError`, `TypeError`), zero-arg, abstract, and custom typed-argument constructors type-check cleanly under `strict: true`. Added strict type-checked unit tests in `tests/matchers.test.ts`.
 - Added a strict, no-emit consumer type fixture to both platform BUILD files. Runtime strip-types tests do not type-check constructor call sites; the fixture verifies accepted constructor variants and rejects non-Error `toThrow` arguments and non-constructible `toBeInstanceOf` values.
 - ADL-001a (VER33 4.9): a `profile NAME` clause in a document header is refused by name (`UnsupportedProfile`, still W0001) instead of failing as a generic unexpected token; this compiler implements the v0 pure profile only. The syntax-corpus test now counts 61 cases and expects that refusal for the profile-header cases.

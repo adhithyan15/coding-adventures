@@ -1,6 +1,6 @@
 [package]
 name = "vos-model-sat"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2021"
 description = "Host model-SAT lane of the verified-OS program (VOS-040a, VOS31): an N-parametric AIG encoder of the sched contract model and its ten lemmas, with mutant encoders and three cross-checks against the Warrant evaluator and a plain Rust reference; and, from VOS-040b, the solve, DRAT certificate, control, premise witness and committed-table lane with gen and check"
 # An evidence-only host program, not a published package (VOS-D104, checked by `vos-link check-publish`).

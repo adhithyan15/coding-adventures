@@ -80,6 +80,12 @@ fn is_hardware(src: &str) -> bool {
         .is_some_and(|l| l.contains("profile hardware"))
 }
 
+fn is_machine(src: &str) -> bool {
+    src.lines()
+        .find(|l| l.starts_with("warrant "))
+        .is_some_and(|l| l.contains("profile machine"))
+}
+
 fn parse_err_hw(src: &str) -> (ParserErrorKind, String, Option<(usize, usize)>) {
     let doc = SourceDocument::admit(src.as_bytes(), SourceLimits::default()).expect("admit");
     let layout = capture_layout(&doc, LayoutLimits::default()).expect("layout");
@@ -191,7 +197,11 @@ fn every_document_case_has_its_authored_outcome() {
 #[test]
 fn no_top_level_spec_declares_the_hardware_profile() {
     // VER04w 11: two other tests read every top-level `code/specs/*.warrant`
-    // non-recursively and must never be handed a hardware document.
+    // non-recursively and must never be handed a hardware document.  VER04y 2 and
+    // 13 (slice 8) extend the same rule to `profile machine`: it is the other member
+    // of the hardware family, read by the same two tests, so it stays out of the top
+    // level for the same reason.  `is_machine` reads the header the way `is_hardware`
+    // does; a file may not hold both words (the parser refuses two profiles, W0801).
     let mut n = 0;
     for entry in std::fs::read_dir(repo_root().join("code/specs")).expect("code/specs") {
         let path = entry.unwrap().path();
@@ -202,10 +212,32 @@ fn no_top_level_spec_declares_the_hardware_profile() {
                 "{} declares profile hardware",
                 path.display()
             );
+            assert!(
+                !is_machine(&src),
+                "{} declares profile machine",
+                path.display()
+            );
             n += 1;
         }
     }
     assert!(n > 10, "scanned only {n} documents");
+}
+
+#[test]
+fn the_top_level_scan_recognises_a_machine_header() {
+    // A scan that cannot fail proves nothing: the header reader must say yes to the
+    // shared machine fixture and no to an ordinary document and to a hardware one.
+    let machine = std::fs::read_to_string(
+        repo_root().join("code/specs/fixtures/warrant-profile-machine-v1/lane-refusal.warrant"),
+    )
+    .unwrap();
+    assert!(is_machine(&machine) && !is_hardware(&machine));
+    assert!(!is_machine(
+        "warrant m v1\n  model f(a: Bool) -> Bool = a\n"
+    ));
+    assert!(!is_machine(
+        &machine.replace("profile machine", "profile hardware")
+    ));
 }
 
 // ── The header ──────────────────────────────────────────────────────────────
