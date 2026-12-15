@@ -7265,11 +7265,16 @@ jobs:
     env:
       CARGO_INCREMENTAL: "0"
       RUST_TEST_THREADS: "1"
-      CARGO_HOME: ${{ runner.temp }}/safex-cargo-home/${{ github.run_id }}-${{ github.run_attempt }}
-      CARGO_TARGET_DIR: ${{ runner.temp }}/safex-rust-target/${{ github.run_id }}-${{ github.run_attempt }}
-      SAFEX_ARTIFACT_DIR: ${{ runner.temp }}/safex-rust-qualification/${{ github.run_id }}-${{ github.run_attempt }}
       SAFEX_PROFILE_SELECTED: ${{ needs.detect.outputs.run_safex_rust_qualification }}
     steps:
+      - name: Initialize SafeX runtime paths
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf 'CARGO_HOME=%s\n' "$RUNNER_TEMP/safex-cargo-home/${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_ENV"
+          printf 'CARGO_TARGET_DIR=%s\n' "$RUNNER_TEMP/safex-rust-target/${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_ENV"
+          printf 'SAFEX_ARTIFACT_DIR=%s\n' "$RUNNER_TEMP/safex-rust-qualification/${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_ENV"
+
       - name: Checkout qualification inputs
         uses: actions/checkout@v7
         with:
