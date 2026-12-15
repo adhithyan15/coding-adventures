@@ -1,0 +1,4 @@
+-- expect: W0301
+warrant m v1 profile hardware
+  model g(a: Bits<4>) -> Bits<4> = a
+  model f(a: Bits<5>) -> Bits<4> = g(a)

@@ -4,11 +4,11 @@
 //! beside a named-error one), and the text it emits for the conversions.
 //! `tests/wxn_evidence.rs` compiles and runs the output.
 
-use coding_adventures_warrant_grammar::binding::{HostTy, parse_evidence_bindings, parse_host_ty};
+use coding_adventures_warrant_grammar::binding::{parse_evidence_bindings, parse_host_ty, HostTy};
 use coding_adventures_warrant_grammar::codegen::DiagnosticCode;
-use coding_adventures_warrant_grammar::evidence::{EvidenceOptions, generate_evidence_harness};
-use coding_adventures_warrant_grammar::layout::{LayoutLimits, capture_layout};
-use coding_adventures_warrant_grammar::parser::{ParserLimits, parse_document};
+use coding_adventures_warrant_grammar::evidence::{generate_evidence_harness, EvidenceOptions};
+use coding_adventures_warrant_grammar::layout::{capture_layout, LayoutLimits};
+use coding_adventures_warrant_grammar::parser::{parse_document, ParserLimits};
 use coding_adventures_warrant_grammar::source::{SourceDocument, SourceLimits};
 
 const FIXTURE: &str = include_str!("fixtures/wxn.warrant");

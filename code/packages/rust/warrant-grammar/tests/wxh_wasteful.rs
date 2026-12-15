@@ -24,7 +24,10 @@ fn equal_results_with_ten_times_the_allocation_fail_the_heap_bound() {
     assert!(m.contains("heap bound of"), "{m}");
     // The answer itself is right: the examples that only error allocate nothing
     // and pass.
-    for id in ["example/one_byte_over_the_limit", "example/short_header_is_corrupt"] {
+    for id in [
+        "example/one_byte_over_the_limit",
+        "example/short_header_is_corrupt",
+    ] {
         let o = outcome(id);
         assert!(o.passed(), "{id}: {}", message(o));
     }

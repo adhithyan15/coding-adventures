@@ -18,7 +18,10 @@ include!("support/wxh_runner.rs");
 #[test]
 fn the_bomb_examples_fail_with_the_observer_note_and_the_process_survives() {
     let run = run_once();
-    assert!(run.failed > 0, "the vulnerable subject must fail the evidence");
+    assert!(
+        run.failed > 0,
+        "the vulnerable subject must fail the evidence"
+    );
     for id in [
         "example/tiny_bomb_is_rejected",
         "example/tiny_bomb_under_a_huge_limit_is_corrupt",
@@ -52,7 +55,9 @@ fn a_claim_that_reaches_the_bomb_through_a_limit_fails_too() {
     let caught = run_once()
         .outcomes
         .iter()
-        .filter(|o| o.id.contains("/exhaustive/") || o.id.contains("/property/") || o.id.contains("/fuzz/"))
+        .filter(|o| {
+            o.id.contains("/exhaustive/") || o.id.contains("/property/") || o.id.contains("/fuzz/")
+        })
         .filter(|o| !o.passed())
         .count();
     assert!(caught > 0, "no generated suite noticed the bomb");

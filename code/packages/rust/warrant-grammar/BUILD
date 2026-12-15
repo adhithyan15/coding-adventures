@@ -4,6 +4,9 @@
 cargo test -p coding_adventures_warrant_grammar
 cargo test --locked -p coding_adventures_warrant_grammar --example emit_bool_model
 cargo clippy -p coding_adventures_warrant_grammar --all-targets -- -D warnings
+# VER04w 13.4: the cap and the width guards must hold in release too (a debug_assert! vanishes there).
+cargo test --release -p coding_adventures_warrant_grammar --test bits_checker
+cargo test --release -p coding_adventures_warrant_grammar --lib bits::
 cargo run -q -p coding_adventures_warrant_grammar --example regenerate -- --check
 python3 ../../../scripts/warrant_negctl.py -- cargo test -q -p coding_adventures_warrant_grammar --test self_corpus -- --sabotage always-pass
 python3 ../../../scripts/warrant_syntax_corpus.py

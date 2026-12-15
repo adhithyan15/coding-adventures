@@ -28,11 +28,7 @@ fn bindings_text(budget: u64, lines: &[&str]) -> String {
     s
 }
 
-fn generate(
-    src: &str,
-    budget: u64,
-    lines: &[&str],
-) -> Result<String, (DiagnosticCode, String)> {
+fn generate(src: &str, budget: u64, lines: &[&str]) -> Result<String, (DiagnosticCode, String)> {
     let b = parse_evidence_bindings(&bindings_text(budget, lines)).expect("bindings parse");
     let doc = SourceDocument::admit(src.as_bytes(), SourceLimits::default()).expect("admit");
     let layout = capture_layout(&doc, LayoutLimits::default()).expect("layout");
@@ -87,7 +83,12 @@ const F_BINDING: &[&str] = &["op f export=f faults=swap-components"];
 
 #[test]
 fn composite_binders_enumerate_their_component_domains() {
-    let text = generate(&doc("", "p: (U8, Bool), q: Option<Bool>"), REFERENCE, F_BINDING).unwrap();
+    let text = generate(
+        &doc("", "p: (U8, Bool), q: Option<Bool>"),
+        REFERENCE,
+        F_BINDING,
+    )
+    .unwrap();
     assert_eq!(
         tys_of(&text),
         "Ty::Tuple(&[Ty::Fx(F::U8), Ty::Bool]), Ty::Opt(&Ty::Bool)"
@@ -122,7 +123,10 @@ fn composite_binders_enumerate_their_component_domains() {
 fn the_demotion_rule_reaches_into_composites_leftmost_first() {
     // (U16, U16): 65536 * 65536 -> 281 * 65536 (still over) -> 281 * 281.
     let text = generate(&doc("", "p: (U16, U16)"), REFERENCE, F_BINDING).unwrap();
-    assert_eq!(tys_of(&text), "Ty::Tuple(&[Ty::FxEdge(F::U16), Ty::FxEdge(F::U16)])");
+    assert_eq!(
+        tys_of(&text),
+        "Ty::Tuple(&[Ty::FxEdge(F::U16), Ty::FxEdge(F::U16)])"
+    );
     assert_eq!(demoted_of(&text), "\"p.0\", \"p.1\"");
     // A composite binder's domain is materialised whole, so the 64 MiB byte
     // budget bites inside it even when the case budget is raised: both leaves
@@ -147,7 +151,9 @@ fn the_demotion_rule_reaches_into_composites_leftmost_first() {
     assert_eq!(demoted_of(&text), "\"a.P.0\", \"a.Q.0\"");
     // Two such binders cannot be made to fit: demotion is exhausted, W0706.
     assert_eq!(
-        generate(&doc("", "a: V, b: V"), REFERENCE, F_BINDING).unwrap_err().0,
+        generate(&doc("", "a: V, b: V"), REFERENCE, F_BINDING)
+            .unwrap_err()
+            .0,
         DiagnosticCode::W0706
     );
     // Demotion order is depth first across binders, left to right.
@@ -160,8 +166,14 @@ fn what_cannot_be_demoted_is_w0706_and_never_sampled() {
     // (U16, U8, U8): the one U16 demoted gives 281 * 256 * 256 = 18.4M elements,
     // over both the case and the byte budget, even raised: W0706.
     let src = doc("", "p: (U16, U8, U8)");
-    assert_eq!(generate(&src, REFERENCE, F_BINDING).unwrap_err().0, DiagnosticCode::W0706);
-    assert_eq!(generate(&src, RAISED, F_BINDING).unwrap_err().0, DiagnosticCode::W0706);
+    assert_eq!(
+        generate(&src, REFERENCE, F_BINDING).unwrap_err().0,
+        DiagnosticCode::W0706
+    );
+    assert_eq!(
+        generate(&src, RAISED, F_BINDING).unwrap_err().0,
+        DiagnosticCode::W0706
+    );
     // A tuple of eight bytes overflows a u64 product: W0706, not a wrapped 0.
     let src = doc("", "p: (U8, U8, U8, U8, U8, U8, U8, U8)");
     let (code, msg) = generate(&src, RAISED, F_BINDING).unwrap_err();
@@ -170,42 +182,75 @@ fn what_cannot_be_demoted_is_w0706_and_never_sampled() {
     // 64), so two binders fit and three (38M cases) do not.
     let two = doc("", "l: List<List<U8>>, m: List<List<U8>>");
     assert!(generate(&two, REFERENCE, F_BINDING).is_ok());
-    let three = doc("", "l: List<List<U8>>, m: List<List<U8>>, n: List<List<U8>>");
-    assert_eq!(generate(&three, REFERENCE, F_BINDING).unwrap_err().0, DiagnosticCode::W0706);
+    let three = doc(
+        "",
+        "l: List<List<U8>>, m: List<List<U8>>, n: List<List<U8>>",
+    );
+    assert_eq!(
+        generate(&three, REFERENCE, F_BINDING).unwrap_err().0,
+        DiagnosticCode::W0706
+    );
     // The case budget counts the product of component domains.
     let src = doc("", "p: (Bytes, Bytes, Bytes)");
-    assert_eq!(generate(&src, REFERENCE, F_BINDING).unwrap_err().0, DiagnosticCode::W0706);
+    assert_eq!(
+        generate(&src, REFERENCE, F_BINDING).unwrap_err().0,
+        DiagnosticCode::W0706
+    );
     // The byte budget counts the per-element cost: 337 * 337 lists of bytes
     // fit the case budget but the bytes bound refuses a wide-enough tuple.
     let src = doc("", "p: (List<U8>, List<U8>, List<U8>)");
-    assert_eq!(generate(&src, RAISED, F_BINDING).unwrap_err().0, DiagnosticCode::W0706);
+    assert_eq!(
+        generate(&src, RAISED, F_BINDING).unwrap_err().0,
+        DiagnosticCode::W0706
+    );
 }
 
 #[test]
 fn the_generator_s_sizes_equal_the_closed_forms_at_the_budget_boundary() {
     // Result<Bool,E> x Option<Bool> x List<Bool> x U8 = 4 * 3 * 15 * 256 = 46,080.
-    let src = doc("", "r: Result<Bool, E>, o: Option<Bool>, l: List<Bool>, a: U8");
+    let src = doc(
+        "",
+        "r: Result<Bool, E>, o: Option<Bool>, l: List<Bool>, a: U8",
+    );
     assert!(generate(&src, 46_080, F_BINDING).is_ok());
-    assert_eq!(generate(&src, 46_079, F_BINDING).unwrap_err().0, DiagnosticCode::W0706);
+    assert_eq!(
+        generate(&src, 46_079, F_BINDING).unwrap_err().0,
+        DiagnosticCode::W0706
+    );
     // (U64, Nat) is 377 * 65 = 24,505 (the example of section 4.7).
     let src = doc("", "p: (U64, Nat)");
     assert!(generate(&src, 24_505, F_BINDING).is_ok());
-    assert_eq!(generate(&src, 24_504, F_BINDING).unwrap_err().0, DiagnosticCode::W0706);
+    assert_eq!(
+        generate(&src, 24_504, F_BINDING).unwrap_err().0,
+        DiagnosticCode::W0706
+    );
     // A variant is a sum of products: P(Bool) | Q(Bool, Bool) | Z = 2 + 4 + 1.
     let src = "warrant t v1\n  variant W = P(a: Bool) | Q(a: Bool, b: Bool) | Z\n  op f(a: U8) -> (U8, U8)\n  claim c:\n    forall w: W. f(0u8) == f(0u8)\n";
     assert!(generate(src, 7, F_BINDING).is_ok());
-    assert_eq!(generate(src, 6, F_BINDING).unwrap_err().0, DiagnosticCode::W0706);
+    assert_eq!(
+        generate(src, 6, F_BINDING).unwrap_err().0,
+        DiagnosticCode::W0706
+    );
     // Option 1 + n and Result n + cases.
     let src = doc("", "o: Option<U8>");
     assert!(generate(&src, 257, F_BINDING).is_ok());
-    assert_eq!(generate(&src, 256, F_BINDING).unwrap_err().0, DiagnosticCode::W0706);
+    assert_eq!(
+        generate(&src, 256, F_BINDING).unwrap_err().0,
+        DiagnosticCode::W0706
+    );
     let src = doc("", "r: Result<U8, E>");
     assert!(generate(&src, 258, F_BINDING).is_ok());
-    assert_eq!(generate(&src, 257, F_BINDING).unwrap_err().0, DiagnosticCode::W0706);
+    assert_eq!(
+        generate(&src, 257, F_BINDING).unwrap_err().0,
+        DiagnosticCode::W0706
+    );
     // List<U8> is 1 + 16 + 256 + 64 = 337.
     let src = doc("", "l: List<U8>");
     assert!(generate(&src, 337, F_BINDING).is_ok());
-    assert_eq!(generate(&src, 336, F_BINDING).unwrap_err().0, DiagnosticCode::W0706);
+    assert_eq!(
+        generate(&src, 336, F_BINDING).unwrap_err().0,
+        DiagnosticCode::W0706
+    );
 }
 
 #[test]
@@ -214,7 +259,11 @@ fn only_documents_that_use_composites_switch_the_prelude_on() {
     // output (no WX-A machinery in it).
     let src = "warrant t v1\n  op g(a: U8, b: U8) -> U8\n  claim c:\n    forall a: U8, b: U8. g(a, b) == a + b\n";
     let text = generate(src, REFERENCE, &["op g export=g faults=saturate-add"]).unwrap();
-    assert!(!text.contains("Unreachable") && !text.contains("pat_match") && !text.contains("domain_take"));
+    assert!(
+        !text.contains("Unreachable")
+            && !text.contains("pat_match")
+            && !text.contains("domain_take")
+    );
     // A match in a model switches it on; so does a tuple type in a binder.
     let src = "warrant t v1\n  op g(a: U8, b: U8) -> U8\n  model m(o: Option<U8>) -> U8 = match o with None -> 0u8 | Some(x) -> x\n  claim c:\n    forall a: U8, b: U8. g(a, b) == a + b\n";
     let text = generate(src, REFERENCE, &["op g export=g faults=saturate-add"]).unwrap();
@@ -278,23 +327,23 @@ fn a_fault_must_apply_to_the_declared_result() {
     }
     // Inapplicable: each is W0701 at generation, never a silently inert fault.
     for (ret, fault, extra) in [
-        ("(U8, Bool)", "drop-consumed", ""),          // second component not numeric
+        ("(U8, Bool)", "drop-consumed", ""), // second component not numeric
         ("(U8, Bool)", "off-by-one-consumed", ""),
-        ("(U8, Bool)", "swap-components", ""),         // heterogeneous
+        ("(U8, Bool)", "swap-components", ""), // heterogeneous
         ("Rec", "swap-components", ""),
-        ("NoNum", "field-zero", ""),                   // no numeric field
-        ("Vr", "field-zero", ""),                      // a variant is not a record
-        ("NoNum", "field-flip", ""),                   // field-flip applies exactly where field-zero does
+        ("NoNum", "field-zero", ""), // no numeric field
+        ("Vr", "field-zero", ""),    // a variant is not a record
+        ("NoNum", "field-flip", ""), // field-flip applies exactly where field-zero does
         ("Vr", "field-flip", ""),
         // VOS-039c: field-flip-last needs TWO numeric fields, else it would only duplicate field-flip.
-        ("Rec", "field-flip-last", ""),                // one numeric field
-        ("NoNum", "field-flip-last", ""),              // none
-        ("Vr", "field-flip-last", ""),                 // a variant is not a record
-        ("Rec", "wrong-ctor", ""),                     // one constructor
-        ("(U8, U8)", "ok-as-err", ""),                 // not a Result
-        ("Result<U8, E>", "ok-as-err", "error=X"),     // the payload is not composite
-        ("(U8, U8)", "missing-error", ""),             // total operation
-        ("(U8, U8)", "saturate-add", ""),              // a scalar fault
+        ("Rec", "field-flip-last", ""),            // one numeric field
+        ("NoNum", "field-flip-last", ""),          // none
+        ("Vr", "field-flip-last", ""),             // a variant is not a record
+        ("Rec", "wrong-ctor", ""),                 // one constructor
+        ("(U8, U8)", "ok-as-err", ""),             // not a Result
+        ("Result<U8, E>", "ok-as-err", "error=X"), // the payload is not composite
+        ("(U8, U8)", "missing-error", ""),         // total operation
+        ("(U8, U8)", "saturate-add", ""),          // a scalar fault
         ("(U8, U8)", "no-such-fault", ""),
     ] {
         let r = attack(ret, fault, extra);
@@ -305,7 +354,12 @@ fn a_fault_must_apply_to_the_declared_result() {
 
 #[test]
 fn faults_appear_in_the_generated_adapter_and_the_fault_enum() {
-    let text = attack("Result<(U8, Nat), E>", "off-by-one-consumed,drop-consumed,ok-as-err", "error=X").unwrap();
+    let text = attack(
+        "Result<(U8, Nat), E>",
+        "off-by-one-consumed,drop-consumed,ok-as-err",
+        "error=X",
+    )
+    .unwrap();
     assert!(text.contains("Fault::OffByOneConsumed => fault_off_by_one_consumed(v),"));
     assert!(text.contains("Fault::DropConsumed => fault_drop_consumed(v),"));
     assert!(text.contains("Fault::OkAsErr => fault_ok_as_err(v, \"X\"),"));
@@ -495,13 +549,24 @@ fn host_types_parse() {
     assert_eq!(parse_host_ty("Tlv").unwrap(), HostTy::Named("Tlv".into()));
     // Any other identifier names a declared host type (checked at file level).
     assert_eq!(parse_host_ty("u7").unwrap(), HostTy::Named("u7".into()));
-    for bad in ["", "(u8)", "(u8,u8,u8,u8,u8,u8,u8,u8,u8)", "opt<>", "list<u8", "a b", "foo::Bar"] {
+    for bad in [
+        "",
+        "(u8)",
+        "(u8,u8,u8,u8,u8,u8,u8,u8,u8)",
+        "opt<>",
+        "list<u8",
+        "a b",
+        "foo::Bar",
+    ] {
         assert!(parse_host_ty(bad).is_err(), "{bad:?}");
     }
     // Nesting is bounded.
     let deep = format!("{}u8{}", "opt<".repeat(9), ">".repeat(9));
     assert!(parse_host_ty(&deep).is_err());
-    assert_eq!(split_top("a,(b,c),opt<d,e>,f"), vec!["a", "(b,c)", "opt<d,e>", "f"]);
+    assert_eq!(
+        split_top("a,(b,c),opt<d,e>,f"),
+        vec!["a", "(b,c)", "opt<d,e>", "f"]
+    );
 }
 
 #[test]
@@ -522,7 +587,10 @@ fn the_bindings_file_describes_host_structs_enums_returns_and_errors() {
         panic!("struct")
     };
     assert_eq!(
-        fields.iter().map(|f| (f.name.as_str(), f.ty.clone())).collect::<Vec<_>>(),
+        fields
+            .iter()
+            .map(|f| (f.name.as_str(), f.ty.clone()))
+            .collect::<Vec<_>>(),
         vec![
             ("tag", HostTy::Int("u8".into())),
             ("constructed", HostTy::Bool),
@@ -534,23 +602,35 @@ fn the_bindings_file_describes_host_structs_enums_returns_and_errors() {
         panic!("enum")
     };
     assert_eq!(
-        ctors.iter().map(|(c, fs)| (c.as_str(), fs.len())).collect::<Vec<_>>(),
+        ctors
+            .iter()
+            .map(|(c, fs)| (c.as_str(), fs.len()))
+            .collect::<Vec<_>>(),
         vec![("Circle", 1), ("Rect", 2), ("Empty", 0), ("Tup", 2)]
     );
     let op = &b.hosts.ops["decode"];
     assert_eq!(op.args.as_ref().unwrap().len(), 2);
     assert_eq!(
         op.ret,
-        Some(HostTy::Tuple(vec![HostTy::Int("u64".into()), HostTy::Int("usize".into())]))
+        Some(HostTy::Tuple(vec![
+            HostTy::Int("u64".into()),
+            HostTy::Int("usize".into())
+        ]))
     );
     let errs = op.errors.as_ref().unwrap();
     assert_eq!(errs.path, "subject::LebErr");
     assert_eq!(
         errs.map,
-        vec![("Truncated".into(), "TRUNCATED".into()), ("Overlong".into(), "OVERLONG".into())]
+        vec![
+            ("Truncated".into(), "TRUNCATED".into()),
+            ("Overlong".into(), "OVERLONG".into())
+        ]
     );
     // The scalar `args=` strings are still recorded as before.
-    assert_eq!(b.arg_types["decode"], vec!["bytes".to_string(), "usize".to_string()]);
+    assert_eq!(
+        b.arg_types["decode"],
+        vec!["bytes".to_string(), "usize".to_string()]
+    );
 }
 
 #[test]
@@ -564,7 +644,10 @@ fn malformed_host_lines_are_refused() {
         ("struct T path=a::B fields=a-b:u8", "not an identifier"),
         ("struct T path=a::B fields=a:zz9z", "host type"),
         ("struct T path=a-b fields=a:u8", "not a Rust path"),
-        ("struct T path=a::B fields=a:Unknown", "has no `struct` or `enum`"),
+        (
+            "struct T path=a::B fields=a:Unknown",
+            "has no `struct` or `enum`",
+        ),
         ("struct T path=a::B ctors=A", "unknown or malformed"),
         ("enum T path=a::B fields=a:u8", "unknown or malformed"),
         ("enum T path=a::B ctors=A,A", "invalid or repeated"),
@@ -575,7 +658,10 @@ fn malformed_host_lines_are_refused() {
         ("op f export=f errors=a::B/V faults=a", "Variant=CASE"),
         ("op f export=f errors=a-b/V=C faults=a", "Rust path"),
         ("op f export=f errors=a::B/V=1x faults=a", "identifiers"),
-        ("op f export=f args=Missing faults=a", "has no `struct` or `enum`"),
+        (
+            "op f export=f args=Missing faults=a",
+            "has no `struct` or `enum`",
+        ),
     ] {
         let lines: Vec<&str> = if line.starts_with("op ") {
             vec![line]
@@ -597,7 +683,8 @@ fn malformed_host_lines_are_refused() {
     assert!(parse_evidence_bindings(&two).unwrap_err().contains("twice"));
     // `args=` entries that are not host types do not fail the parse (the
     // scalar adapters have their own check) ...
-    let b = parse_evidence_bindings(&bindings_text(1000, &["op f export=f args=9z9 faults=a"])).unwrap();
+    let b = parse_evidence_bindings(&bindings_text(1000, &["op f export=f args=9z9 faults=a"]))
+        .unwrap();
     assert!(!b.hosts.ops.contains_key("f"));
     assert_eq!(b.arg_types["f"], vec!["9z9".to_string()]);
 }
@@ -653,18 +740,39 @@ fn host_binding_errors_are_diagnosed_at_generation() {
     };
     // Wrong argument count in args=.
     refused(
-        with(&[], &["op h export=h args=u8 ret=(u8,u8) faults=drop-consumed", HOST_OPS[1], HOST_OPS[2]]),
+        with(
+            &[],
+            &[
+                "op h export=h args=u8 ret=(u8,u8) faults=drop-consumed",
+                HOST_OPS[1],
+                HOST_OPS[2],
+            ],
+        ),
         DiagnosticCode::W0701,
     );
     // A host integer of the wrong width or signedness for a fixed-width type.
     let m = refused(
-        with(&[], &["op h export=h args=u16,Rec ret=(u8,u8) faults=drop-consumed", HOST_OPS[1], HOST_OPS[2]]),
+        with(
+            &[],
+            &[
+                "op h export=h args=u16,Rec ret=(u8,u8) faults=drop-consumed",
+                HOST_OPS[1],
+                HOST_OPS[2],
+            ],
+        ),
         DiagnosticCode::W0701,
     );
     assert!(m.contains("does not fit"), "{m}");
     // A `Nat` accepts unsigned host integers only.
     refused(
-        with(&[], &["op h export=h args=u8,Rec ret=(u8,i32) faults=drop-consumed", HOST_OPS[1], HOST_OPS[2]]),
+        with(
+            &[],
+            &[
+                "op h export=h args=u8,Rec ret=(u8,i32) faults=drop-consumed",
+                HOST_OPS[1],
+                HOST_OPS[2],
+            ],
+        ),
         DiagnosticCode::W0701,
     );
     // A struct whose fields do not fit the record.
@@ -713,17 +821,31 @@ fn host_binding_errors_are_diagnosed_at_generation() {
     // A fallible export with neither error= nor errors= is W0704.
     for fault in ["missing-error", "ok-as-err"] {
         let op = format!("op k export=k faults={fault}");
-        refused(with(&[], &[HOST_OPS[0], &op, HOST_OPS[2]]), DiagnosticCode::W0704);
+        refused(
+            with(&[], &[HOST_OPS[0], &op, HOST_OPS[2]]),
+            DiagnosticCode::W0704,
+        );
     }
     // errors= naming a case that is not an error case of the operation.
     refused(
-        with(&[], &[HOST_OPS[0], "op k export=k errors=subject::KE/V=NOPE faults=ok-as-err", HOST_OPS[2]]),
+        with(
+            &[],
+            &[
+                HOST_OPS[0],
+                "op k export=k errors=subject::KE/V=NOPE faults=ok-as-err",
+                HOST_OPS[2],
+            ],
+        ),
         DiagnosticCode::W0701,
     );
     // errors= is accepted when the cases are right, and maps variants by name.
     let text = gen_host(&with(
         &[],
-        &[HOST_OPS[0], "op k export=k errors=subject::KE/Vx=X,Vy=Y faults=ok-as-err", HOST_OPS[2]],
+        &[
+            HOST_OPS[0],
+            "op k export=k errors=subject::KE/Vx=X,Vy=Y faults=ok-as-err",
+            HOST_OPS[2],
+        ],
     ))
     .unwrap();
     assert!(text.contains("subject::KE::Vx { .. } => V::Err(\"X\".into()),"));
@@ -732,7 +854,13 @@ fn host_binding_errors_are_diagnosed_at_generation() {
     // A static width or a `fresh` output on a composite operation is refused.
     let src = "warrant t v1\n  op h<N: Nat>(a: Bytes<N>) -> (U8, U8)\n  claim c:\n    forall a: Bytes<2>. h<2>(a) == h<2>(a)\n";
     assert_eq!(
-        generate(src, REFERENCE, &["op h export=h static=N faults=swap-components"]).unwrap_err().0,
+        generate(
+            src,
+            REFERENCE,
+            &["op h export=h static=N faults=swap-components"]
+        )
+        .unwrap_err()
+        .0,
         DiagnosticCode::W0701
     );
     // A host type missing for a record or variant: composites have no default

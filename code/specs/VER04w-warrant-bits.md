@@ -1,7 +1,10 @@
 # VER04w — Warrant `Bits<N>` and the hardware profile (WX-HW)
 
-**Status:** Specification only. Nothing here is implemented and no code changes
-with it. It is the normative text for the first slice of GitHub issue #20810
+**Status:** Slices 1 to 3 are implemented: the specification (slice 1), the
+`profile hardware` header, the `Bits<N>` type and the lane gate in the parser
+(slice 2), and the checker, `src/bits.rs` and the fixture corpus (slice 3).
+Slices 4 to 6 (evaluator, bit-blasting, aggregates) are not. It is the
+normative text for the first slice of GitHub issue #20810
 (`Bits<N>`, the first of the three Warrant features that ING00 section 5 says
 the Ingot chip family needs). The implementation slices are 2 to 6 (section 14).
 Every code line number in this document was read from `origin/main` at
@@ -164,8 +167,7 @@ warrant nibble_alu v1 profile hardware
   model Nibble = Bits<4>
 
   -- 4-bit add with carry in and carry out: a 5-bit sum, then split.
-  model add_c(a: Nibble, b: Nibble, cin: Bool) -> Bits<5> =
-    zext<5>(a) + zext<5>(b) + (if cin then bits<5>(1) else bits<5>(0))
+  model add_c(a: Nibble, b: Nibble, cin: Bool) -> Bits<5> = zext<5>(a) + zext<5>(b) + (if cin then bits<5>(1) else bits<5>(0))
 
   model sum_of(a: Nibble, b: Nibble, cin: Bool) -> Nibble = extract<3,0>(add_c(a, b, cin))
   model carry_of(a: Nibble, b: Nibble, cin: Bool) -> Bool = bit(add_c(a, b, cin), 4)
@@ -312,7 +314,13 @@ builtin or be shadowed by it, and a reader could not tell which `extract` ran.
 
 Width checking is entirely in the checker and needs no solver, because every
 width is a literal. A check that fails is reported with the code below and a
-span on the offending token. All of these are decided before evaluation or
+span on the offending token, with one exception: a width or static argument
+that the *checker* refuses (W0811 for `zext<M>`, `sext<M>`, `to_bits<N>`,
+`extract<hi,lo>`, `bits<N>(k)`, a shift count or a bit index) is reported on the
+span of the whole call. The AST's `Width` (`Literal(u64)` or `Named(&str)`) carries
+no span of its own, and giving it one would change a public type for no gain; a
+`Bits<N>` *type* is checked by the parser, which does span the width token. All of
+these are decided before evaluation or
 bit-blasting, so neither downstream stage ever sees an ill-typed expression.
 
 ### 4.2 The rules, with their codes
@@ -333,6 +341,9 @@ bit-blasting, so neither downstream stage ever sees an ill-typed expression.
 | `extract<hi,lo>` with `hi < lo` or `hi >= N` | range relation | W0301 |
 | `concat(a, b)` with `A + B > 16` | result too wide | W0301 |
 | `zext<M>` or `sext<M>` with `M < N` | narrowing | W0301 |
+| a wrong number of static arguments or operands: `bits<4,4>(1)`, `bits(1)`, `bits<4>()`, `extract<0>(a)`, `zext<8>(a, b)` | arity | W0301 (`ArityMismatch`, as for every other built-in) |
+| a `Bits` type in an AST whose profile is not `hardware` (the `profile` field is public, so a hardware AST can be relabelled) | the checker's own gate | **W0808** |
+| an AST with `profile hardware` whose `version` is not `v1` (both fields are public; the parser refuses the header, section 2) | a profile requires `v1` | W0801 (the existing "profile on a v0 document" case) |
 | a construct the profile does not admit (section 4.3) | not in the profile | **W0810** |
 | a model leaves the blastable fragment (section 8.4) | not bit-blastable | **W0812** |
 | the circuit exceeds a budget (section 12) | budget exhausted | **W0813** |
@@ -388,7 +399,7 @@ The registry is VER04i section 2.6.1 ("Diagnostic codes"). This document adds:
 
 | Code | Raised by | Meaning |
 |---|---|---|
-| `W0808` | parsing | a hardware construct (`Bits<..>`) in a document that did not declare `profile hardware` |
+| `W0808` | parsing, checking | a hardware construct (`Bits<..>`) in a document that did not declare `profile hardware`; the checker raises it too, for a `Bits` type in an AST whose `profile` is not `hardware` (4.2) |
 | `W0809` | every non-hardware Rust entry point | unsupported in this lane (section 9; exact text in 9.2) |
 | `W0810` | parsing, checking | a construct the hardware profile does not admit (4.3) |
 | `W0811` | checking | a written width or static argument outside its range or not an integer literal (4.2) |
@@ -512,7 +523,7 @@ else is refused **by name**, never by silently failing to parse:
 |---|---|---|
 | `a * b` on `Bits` | W0301 "multiplication on Bits is not in the hardware profile" | no chip on the planned path multiplies; `BvDomain` has no `mul`; a multiplier is quadratic in gates |
 | `div`, `rem`, `div_trunc`, `rem_trunc` on `Bits` | W0301 "division on Bits is not in the hardware profile" | Warrant division returns `Option` (`None` for a zero divisor); SMT-LIB `bvudiv a 0 = 2^N - 1`. Admitting it would create two meanings for one word |
-| `shl`, `shr`, `sar` whose amount is a `Bits` value | W0301 "shift by a Bits amount is not in the hardware profile" | needs a barrel shifter; not in `BvDomain`; no need yet |
+| `shl`, `shr`, `sar` whose amount is a `Bits` value | W0301 "shift by a Bits amount is not in the hardware profile" | needs a barrel shifter; not in `BvDomain`; no need yet. This refusal **wins over** the W0811 "count must be a literal" rule of 3.5: a `Bits` count is not a literal either, and the message names the real reason. Any other non-literal count (a `Nat` parameter, `1 + 1`) is W0811 |
 | `rotl`, `rotr`, `popcount`, `clz`, `ctz` on `Bits` | W0301 "<name> on Bits is not in the hardware profile" | no need. A rotate through carry is `concat` and `extract` (section 13.2) |
 | unary `- a` | W0301 "negation on Bits is not in the hardware profile" | same rule as the unsigned fixed types: write `bits<N>(0) - a` |
 | `<` and friends meaning *signed* order | not spelled; no token exists | the order operators are unsigned; the sign bit is `bit(a, N-1)` |
@@ -1186,6 +1197,16 @@ a comment why the wildcard is right for `Bits`: around lines 518, 543, 2471,
 2497, 2511, 2585, 2666-2682, 2807, 2814, 2847, 2873, 2877 (which defaults to
 `Type::Bool`), 3062 (`concat`: section 3.5 wants a `Bits` arm), 3481, 3638, 3674
 and 4285 (line numbers at the slice-2 head).
+
+*Implemented (slice 3).* The wildcard audit is recorded in
+`code/packages/rust/warrant-grammar/CHANGELOG.d/00175-ver04w-slice3-bits-checker.md`.
+Three things the implementation fixed that the text above left open:
+`to_nat` is overloaded on `Bits` but `to_int` is not (a `Bits` value has no sign,
+so `to_int(a)` is W0301 like any non-fixed operand); `bits<N>(k)` with a `k` that
+is not a bare integer literal (`-1`, `5u8`, a name) is W0301, and the literal
+`bits<N>(k)` accepts both decimal and lowercase hexadecimal `k`; a `model` body
+must start on the line of its `=` (the layout rule of the existing parser), so
+the example of 3.1 is written with `add_c`'s body on one line.
 
 Replacing the W0202 `TypeExpr::Bits` arm in the checker must keep a backstop
 against a hardware AST relabelled to `Profile::Pure` (the `profile` field is

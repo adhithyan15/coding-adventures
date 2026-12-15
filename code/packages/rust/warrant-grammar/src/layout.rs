@@ -425,9 +425,8 @@ pub fn capture_layout<'a>(
                     }
                     // Literal suffix: u8 u16 u32 u64 i8 i16 i32 i64.  Longest
                     // first so that `5u16` is not read as `5u1` + `6`.
-                    const SUFFIXES: [&[u8]; 8] = [
-                        b"u64", b"u32", b"u16", b"i64", b"i32", b"i16", b"u8", b"i8",
-                    ];
+                    const SUFFIXES: [&[u8]; 8] =
+                        [b"u64", b"u32", b"u16", b"i64", b"i32", b"i16", b"u8", b"i8"];
                     if let Some(sfx) = SUFFIXES
                         .iter()
                         .find(|sfx| line_bytes[idx..].starts_with(sfx))
