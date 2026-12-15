@@ -18,8 +18,9 @@ use coding_adventures_ca_assurance_report::catalogue::CatalogueSet;
 use coding_adventures_ca_assurance_report::hardware::{
     check_hw_claims, check_hw_claims_at, parse_proposal, HwError, PROPOSAL_PATH,
 };
+use coding_adventures_ca_assurance_report::hardware_receipts;
 use coding_adventures_ca_assurance_report::hardware_receipts::{
-    cross_check, manifest_brick_cites, parse_brick_cite, parse_brick_claim, parse_receipt,
+    cross_check, echo, manifest_brick_cites, parse_brick_cite, parse_brick_claim, parse_receipt,
     parse_receipt_full, parse_row, CiteLabel,
 };
 use coding_adventures_ca_assurance_report::json::JsonValue;
@@ -139,10 +140,9 @@ fn a_chip_without_citations_prints_exactly_what_it_printed_before() {
         &set.catalogue,
     )
     .unwrap();
-    let manifest = fs::read_to_string(
-        root.join("code/programs/rust/ingot4-proofs/evidence/hw-claims.json"),
-    )
-    .unwrap();
+    let manifest =
+        fs::read_to_string(root.join("code/programs/rust/ingot4-proofs/evidence/hw-claims.json"))
+            .unwrap();
     let report = check_hw_claims(&manifest, &set.catalogue, &proposal).unwrap();
     assert!(report.brick_cites.is_empty());
     let text = report.render();
@@ -215,7 +215,10 @@ fn the_manifest_chip_rule_admits_a_brick_receipt_only_through_a_citation() {
         .replacen("4b0c5\"},\n  ],", "4b0c5\"}\n  ],", 1);
     // (the claims of the brick receipts are still listed; the citation refusal comes first)
     let e = cross_check(&only_chip, &pinned()[..1]).unwrap_err().0;
-    assert!(e.contains("names a claim no pinned brick receipt holds"), "{e}");
+    assert!(
+        e.contains("names a claim no pinned brick receipt holds"),
+        "{e}"
+    );
 }
 
 #[test]
@@ -247,7 +250,11 @@ fn a_manifest_must_carry_exactly_the_relied_rows_and_the_cites() {
     // with the receipt's brick-cite can refuse it.
     let mark = "\"claim_sha\": \"sha256:";
     let at = manifest.find(mark).unwrap() + mark.len();
-    let digit = if manifest[at..].starts_with('0') { "1" } else { "0" };
+    let digit = if manifest[at..].starts_with('0') {
+        "1"
+    } else {
+        "0"
+    };
     let other_sha = format!("{}{digit}{}", &manifest[..at], &manifest[at + 1..]);
     refused(&other_sha, &set, "differs from the receipt's brick-cite");
     // A manifest row whose id no longer names a receipt row.
@@ -403,6 +410,356 @@ fn variants(line: &str) -> BTreeSet<String> {
     out
 }
 
+/// The committed Ingot-4 receipts (plain chip receipts: refine, reset-second-form, invariant and
+/// step-equiv rows, every `collapsed` spelling), read from the repository. Never rewritten.
+fn ingot4_receipt(name: &str) -> String {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../programs/rust/ingot4-proofs/receipts");
+    std::fs::read_to_string(dir.join(name)).unwrap()
+}
+
+/// `n` ids of the brick `prefix`, ascending, joined by commas.
+fn id_list(prefix: &str, n: usize) -> String {
+    (0..n)
+        .map(|i| format!("{prefix}/a{i:03}"))
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+/// A `bmc` row by hand: the committed reset row of `cpu.txt` with its kind, bound and label
+/// changed together (`n` is the bound the label and the `bounded` word say).
+fn bmc_row(cpu: &str, n: u32, kind_word: &str) -> String {
+    let reset = cpu.lines().find(|l| l.contains(" kind reset ")).unwrap();
+    let label = reset
+        .split(' ')
+        .skip_while(|w| *w != "label")
+        .nth(1)
+        .unwrap();
+    let (head, _) = reset.split_once(" kind reset ").unwrap();
+    let label_n = format!(
+        "bounded_model_check_to_{n}_clocks_after_reset,_DRAT_certificate_checked_by_drat-check"
+    );
+    format!(
+        "{} kind {kind_word} bounded {n} cites -",
+        head.replacen(label, &label_n, 1)
+    )
+}
+
+/// Edits that land **inside** one word (a params string, an id list, a version, the characters a
+/// row never holds), whole rows of every shape of the Ingot-4 receipts, and whole receipts
+/// damaged section by section. Both parsers must accept exactly the survivors of these as well.
+fn extras(counter: &str, chip: &str, adder: &str) -> Vec<(&'static str, String)> {
+    let mut out: Vec<(&'static str, String)> = Vec::new();
+    let find = |text: &str, start: &str| -> String {
+        text.lines()
+            .find(|l| l.starts_with(start))
+            .unwrap()
+            .to_string()
+    };
+    let claim = find(counter, "brick-claim ");
+    let cite = find(chip, "brick-cite mod3");
+    let old = "gate/brick/mod3-counter/states3/";
+    // Params: order, duplicates, leading zero, empty value, a digest value, forbidden words. The
+    // listed ids are moved to the new slug so the params are the only thing that is wrong.
+    let h = "a".repeat(64);
+    let params = [
+        "states=3;zz=1",
+        "zz=1;states=3",
+        "states=3;states=4",
+        "states=3;states=3",
+        "states=03",
+        "states=0",
+        "states=",
+        "=3",
+        "states",
+        "states=3;",
+        ";states=3",
+        "states=3;;zz=1",
+        "states=proved",
+        "states=improved",
+        "states=unverified",
+        "proved=3",
+        "states=certified_correct",
+        "states=proof_of_correctness",
+        "states=silicon",
+        "states=a_b",
+        "states=_a",
+        "States=3",
+        "states=3 ",
+    ];
+    let digest = [
+        format!("states=sha256:{h}"),
+        format!("states=sha256:{}", &h[1..]),
+        format!("states=SHA256:{h}"),
+    ];
+    for p in params.iter().map(|p| p.to_string()).chain(digest) {
+        let alnum: String = p
+            .chars()
+            .filter(char::is_ascii_alphanumeric)
+            .collect::<String>()
+            .to_lowercase();
+        let new = format!("gate/brick/mod3-counter/{alnum}/");
+        for (kind, line) in [("claim", &claim), ("cite", &cite)] {
+            out.push((
+                kind,
+                line.replacen("params states=3", &format!("params {p}"), 1)
+                    .replace(old, &new),
+            ));
+        }
+    }
+    // Versions.
+    for v in [
+        "v01",
+        "v4294967296",
+        "v4294967295",
+        "v0",
+        "v+1",
+        "V1",
+        "1",
+        "v",
+        "v1.0",
+        "v 1",
+    ] {
+        for (kind, line) in [("claim", &claim), ("cite", &cite)] {
+            out.push((
+                kind,
+                line.replacen(" v1 params", &format!(" {v} params"), 1),
+            ));
+        }
+    }
+    // Lists: order, duplicates, 64 and 65 ids, `..`, a 17th segment, empty items.
+    let prefix = "gate/brick/mod3-counter/states3";
+    let first = claim.split(' ').nth(10).unwrap().to_string();
+    let ids: Vec<&str> = first.split(',').collect();
+    let rev = ids.iter().rev().cloned().collect::<Vec<_>>().join(",");
+    let twice = format!("{},{}", ids[0], ids.join(","));
+    let lists = [
+        rev,
+        twice,
+        id_list(prefix, 64),
+        id_list(prefix, 65),
+        id_list(prefix, 1),
+        format!("{prefix}/../reset"),
+        format!("{prefix}/./reset"),
+        format!("{prefix}//reset"),
+        format!("{prefix}/{}reset", "s/".repeat(12)),
+        format!("{prefix}/{}reset", "s/".repeat(11)),
+        format!("{first},"),
+        format!(",{first}"),
+        format!("{prefix}/"),
+        prefix.to_string(),
+        "gate/brick/mod3-counter/states4/reset".to_string(),
+        "".to_string(),
+        "-".to_string(),
+        format!("{prefix}/reset,{prefix}/reset"),
+        format!("{prefix}/proved"),
+    ];
+    for l in &lists {
+        let mut w: Vec<String> = claim.split(' ').map(str::to_string).collect();
+        w[10] = l.clone();
+        out.push(("claim", w.join(" ")));
+        let mut w: Vec<String> = cite.split(' ').map(str::to_string).collect();
+        w[12] = l.clone();
+        out.push(("cite", w.join(" ")));
+    }
+    // Rows: the characters a row never holds, the contract, the line and the cites caps.
+    let row = find(adder, "claim gate/brick/ripple-adder/width4/miter ");
+    let contract = format!("contract sha256:{h}");
+    out.push(("row", row.replacen("contract -", &contract, 1)));
+    out.push((
+        "row",
+        row.replacen("contract -", &format!("contract sha256:{}", &h[1..]), 1),
+    ));
+    out.push((
+        "row",
+        row.replacen(
+            "contract -",
+            &format!("contract sha256:{}", h.to_uppercase()),
+            1,
+        ),
+    ));
+    for c in ["\"", "\\", "\t", "\r", "\u{7f}", "\u{0}", "\u{a0}"] {
+        out.push((
+            "row",
+            row.replacen("module adder", &format!("module ad{c}der"), 1),
+        ));
+        out.push((
+            "row",
+            row.replacen("width4/miter", &format!("width4/mi{c}ter"), 1),
+        ));
+        out.push((
+            "row",
+            row.replacen("contract -", &format!("contract {c}"), 1),
+        ));
+    }
+    out.push(("row", format!("{row} {}", "x".repeat(8200))));
+    out.push(("row", format!("{row}{}", "x".repeat(8200))));
+    out.push((
+        "row",
+        row.replacen(
+            "width4/miter",
+            &format!("width4/{}miter", "s/".repeat(12)),
+            1,
+        ),
+    ));
+    out.push((
+        "row",
+        row.replacen(
+            "width4/miter",
+            &format!("width4/{}miter", "s/".repeat(11)),
+            1,
+        ),
+    ));
+    out.push(("row", row.replacen("width4/miter", "width4/../miter", 1)));
+    out.push(("row", row.replacen("width4/miter", "width4/./miter", 1)));
+    out.push(("row", row.replacen("width4/miter", "width4//miter", 1)));
+    out.push(("row", row.replacen("width4/miter", "width4/miter/", 1)));
+    out.push(("row", row.replacen("gate/brick/", "gate/brik/", 1)));
+    // Ingot-4 rows (no brick words) and the shapes a brick receipt never prints.
+    let (blocks, cpu) = (ingot4_receipt("blocks.txt"), ingot4_receipt("cpu.txt"));
+    let refine = find(&cpu, "claim gate/ingot4/cpu-w8/refine ");
+    let (head, _) = refine.split_once(" cites ").unwrap();
+    let many = |n: usize| {
+        (0..n)
+            .map(|i| format!("a{i:03}"))
+            .collect::<Vec<_>>()
+            .join(",")
+    };
+    for n in [1, 64, 255, 256, 257, 300] {
+        out.push(("row", format!("{head} cites {}", many(n))));
+    }
+    out.push(("row", format!("{head} cites {},{}", many(2), many(2))));
+    out.push(("row", format!("{head} cites ,")));
+    for n in [0, 1, 4, 4294967295u32] {
+        for kind in ["bmc", "reset", "refine", "step-equiv"] {
+            out.push(("row", bmc_row(&cpu, n, kind)));
+        }
+    }
+    let bmc = bmc_row(&cpu, 4, "bmc");
+    out.push(("row", bmc.replacen("bounded 4", "bounded 5", 1)));
+    out.push(("row", bmc.replacen("bounded 4", "bounded -", 1)));
+    out.push(("row", bmc.replacen("bounded 4", "bounded 04", 1)));
+    out.push(("row", bmc.replacen("_to_4_", "_to_04_", 1)));
+    for (text, needle) in [
+        (&cpu, "kind refine"),
+        (&cpu, "kind reset-second-form"),
+        (&cpu, "kind invariant-base"),
+        (&cpu, "collapsed propagation-only"),
+        (&cpu, "collapsed no "),
+        (&blocks, "collapsed constant-fold"),
+        (&blocks, "collapsed - "),
+        (&blocks, "method enumerated"),
+    ] {
+        if let Some(l) = text
+            .lines()
+            .find(|l| l.starts_with("claim ") && l.contains(needle))
+        {
+            out.push(("row", l.to_string()));
+            for v in [
+                "collapsed yes",
+                "collapsed No",
+                "collapsed constant_fold",
+                "collapsed",
+            ] {
+                if let Some((a, b)) = l.split_once("collapsed ") {
+                    let rest = b.split_once(' ').map(|x| x.1).unwrap_or("");
+                    out.push(("row", format!("{a}{v} {rest}")));
+                }
+            }
+        }
+    }
+    // Receipts: the header, the chip line, the budget and enum-bits lines, the ends, the order of
+    // the sections, and the chip rules.
+    for (name, text) in [("brick", adder), ("brick", counter), ("chip", chip)] {
+        let _ = name;
+        let lines: Vec<&str> = text.lines().collect();
+        let join = |l: &[&str]| format!("{}\n", l.join("\n"));
+        out.push(("receipt", text.to_string()));
+        for from_to in [
+            ("hw-proof 1", "hw-proof 2"),
+            ("hw-proof 1", "hw-proof  1"),
+            ("hw-proof 1", "HW-PROOF 1"),
+            ("hw-proof 1", "hw-proof 1 "),
+            ("hw-proof 1", ""),
+            ("chip brick", "chip Brick"),
+            ("chip brick", "chip proved-chip"),
+            ("chip brick", "chip -brick"),
+            ("chip brick", "chip "),
+            ("chip brick", "chip a b"),
+            ("chip brick", "chip brick "),
+            ("chip demo", "chip brick"),
+            ("chip demo", "chip proved-demo"),
+            ("chip demo", "chip improved-demo"),
+            ("chip demo", "chip demo_2"),
+            ("budget route", "budget fast"),
+            ("budget route", "budget reduced"),
+            ("conflicts 50000", "conflicts 050000"),
+            ("conflicts 50000", "conflicts -"),
+            ("check-work 2147483648", "check-work x"),
+            ("enum-bits 30", "enum-bits 0"),
+            ("enum-bits 30", "enum-bits 030"),
+            ("enum-bits 30", "enum-bits"),
+        ] {
+            if text.contains(from_to.0) {
+                out.push(("receipt", text.replacen(from_to.0, from_to.1, 1)));
+            }
+        }
+        out.push(("receipt", text.trim_end().to_string()));
+        out.push(("receipt", format!("{text}x\n")));
+        out.push(("receipt", format!("{text}\n")));
+        out.push(("receipt", text.replace('\n', "\r\n")));
+        out.push(("receipt", text.replacen("end\n", "", 1)));
+        out.push(("receipt", text.replacen("end\n", "end \n", 1)));
+        let mut k = 4;
+        while k < lines.len() - 1 {
+            let mut v = lines.clone();
+            v.insert(k, "");
+            out.push(("receipt", join(&v)));
+            let mut v = lines.clone();
+            v.swap(k, k + 1);
+            out.push(("receipt", join(&v)));
+            let mut v = lines.clone();
+            v.insert(k, lines[k]);
+            out.push(("receipt", join(&v)));
+            let mut v = lines.clone();
+            v.remove(k);
+            out.push(("receipt", join(&v)));
+            k += 1;
+        }
+    }
+    // The chip rules: a brick line in a chip receipt, a cite in a brick receipt, a tagged row in
+    // a chip receipt, an untagged row in a brick receipt.
+    let adder_claim = find(adder, "brick-claim ");
+    let adder_row = find(adder, "claim gate/brick/ripple-adder/width4/miter ");
+    out.push((
+        "receipt",
+        chip.replacen("brick-cite ", &format!("{adder_claim}\nbrick-cite "), 1),
+    ));
+    out.push((
+        "receipt",
+        chip.replacen("brick-cite ", &format!("{adder_row}\nbrick-cite "), 1),
+    ));
+    out.push((
+        "receipt",
+        adder.replacen("end\n", &format!("{cite}\nend\n"), 1),
+    ));
+    let plain = adder_row.rsplit_once(" kind ").unwrap().0.replacen(
+        "gate/brick/ripple-adder/width4/miter",
+        "gate/x/miter",
+        1,
+    );
+    out.push(("receipt", adder.replacen(&adder_row, &plain, 1)));
+    // Rows past the cap, and a receipt of exactly the cap.
+    let head: String = adder.lines().take(4).map(|l| format!("{l}\n")).collect();
+    for n in [4095, 4096, 4097] {
+        out.push((
+            "receipt",
+            format!("{head}{}end\n", format!("{adder_row}\n").repeat(n)),
+        ));
+    }
+    out
+}
+
 #[test]
 fn this_parser_refuses_every_damaged_line_but_the_survivors_the_other_one_lists() {
     let counter = fixture("receipts/brick-mod3-counter.txt");
@@ -439,6 +796,7 @@ fn this_parser_refuses_every_damaged_line_but_the_survivors_the_other_one_lists(
     ] {
         all.extend(variants(&whole).into_iter().map(|v| ("row", v)));
     }
+    all.extend(extras(&counter, &chip, &adder));
     let survivors: BTreeSet<String> = fixture("survivors.txt")
         .lines()
         .map(str::to_string)
@@ -448,10 +806,11 @@ fn this_parser_refuses_every_damaged_line_but_the_survivors_the_other_one_lists(
         let accepted = match kind {
             "claim" => parse_brick_claim(&line).is_ok(),
             "cite" => parse_brick_cite(&line).is_ok(),
+            "receipt" => parse_receipt_full(&line).is_ok(),
             _ => parse_row(&line).is_ok(),
         };
         if accepted {
-            seen.insert(format!("{kind}\t{line}"));
+            seen.insert(format!("{kind}\t{}", line.replace('\n', "\\n")));
         } else {
             refused_count += 1;
         }
@@ -711,6 +1070,21 @@ fn invariant_bases_must_equal_invariant_steps() {
     });
     let (m, set) = brick_set(COUNTER_FILE, &forged);
     refused(&m, &set, "an invariant base has no step or the reverse");
+    // The same the other way round: the base row is gone and its step stays.
+    let base = "gate/brick/mod3-counter/states3/inv/base";
+    let mut forged: String = text
+        .lines()
+        .filter(|l| !l.starts_with(&format!("claim {base} ")))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    forged = edit_line(&forged, "brick-claim ", |l| {
+        l.replacen(&format!("{base},"), "", 1)
+    });
+    forged = edit_line(&forged, "kind step-equiv", |l| {
+        l.replacen(&format!("{base},"), "", 1)
+    });
+    let (m, set) = brick_set(COUNTER_FILE, &forged);
+    refused(&m, &set, "an invariant base has no step or the reverse");
 }
 
 #[test]
@@ -791,7 +1165,10 @@ fn the_header_lines_and_the_chip_token_have_their_grammar() {
         ("enum-bits 30", "enum-bits x"),
     ] {
         let e = parse_receipt_full(&adder.replace(from, to)).unwrap_err().0;
-        assert!(e.contains("budget and enum-bits lines are malformed"), "{to}: {e}");
+        assert!(
+            e.contains("budget and enum-bits lines are malformed"),
+            "{to}: {e}"
+        );
     }
     for chip in ["Brick", "-brick", "a b", "proved-chip", &"a".repeat(65)] {
         let forged = adder.replacen("chip brick", &format!("chip {chip}"), 1);
@@ -845,4 +1222,708 @@ fn a_citation_must_rely_on_the_rows_its_relied_rows_cite() {
     assert_ne!(forged, chip);
     let (m, set) = with_receipt("receipts/chip.txt", &forged);
     refused(&m, &set, "which it does not rely on");
+}
+
+// -------------------------------------------- one isolating negative test per refusal (M3) --
+//
+// Every test below forges one thing and asserts the message of the one check that refuses it.
+// Each was proved by deleting that check once and watching the test fail.
+
+/// The row of the adder receipt whose id ends with `tail`.
+fn adder_row(tail: &str) -> String {
+    fixture(ADDER_FILE)
+        .lines()
+        .find(|l| l.starts_with("claim ") && l.split(' ').nth(1).is_some_and(|i| i.ends_with(tail)))
+        .unwrap()
+        .to_string()
+}
+
+/// A row without its seven brick words.
+fn without_brick_words(row: &str) -> String {
+    row.rsplit_once(" brick ").unwrap().0.to_string()
+}
+
+/// The adder's `brick-claim` and the chip's adder `brick-cite`, as lines.
+fn adder_claim_line() -> String {
+    fixture(ADDER_FILE)
+        .lines()
+        .find(|l| l.starts_with("brick-claim "))
+        .unwrap()
+        .to_string()
+}
+fn adder_cite_line() -> String {
+    fixture("receipts/chip.txt")
+        .lines()
+        .find(|l| l.starts_with("brick-cite ripple-adder"))
+        .unwrap()
+        .to_string()
+}
+
+fn err_of<T>(r: Result<T, HwError>) -> String {
+    match r {
+        Ok(_) => panic!("accepted"),
+        Err(e) => e.0,
+    }
+}
+
+#[test]
+fn a_brick_name_with_a_forbidden_word_is_refused() {
+    let claim = adder_claim_line();
+    assert!(parse_brick_claim(&claim).is_ok());
+    for name in ["proved-adder", "adder-verified", "silicon"] {
+        let e = err_of(parse_brick_claim(&claim.replacen("ripple-adder", name, 1)));
+        assert!(
+            e.contains("the name is not lowercase kebab-case"),
+            "{name}: {e}"
+        );
+    }
+    // The same word is no harm to its neighbours: `improved` is not `proved`.
+    let ok = claim.replacen("ripple-adder", "improved-adder", 1);
+    assert!(!err_of(parse_brick_claim(&ok)).contains("kebab"));
+}
+
+#[test]
+fn params_must_be_sorted_unique_and_free_of_forbidden_words() {
+    let mk = |params: &str| {
+        let alnum: String = params.chars().filter(char::is_ascii_alphanumeric).collect();
+        let slug = if alnum.len() <= 40 {
+            alnum
+        } else {
+            sha256_hex(params.as_bytes())[..12].to_string()
+        };
+        let prefix = format!("gate/brick/ripple-adder/{slug}");
+        format!(
+            "brick-claim ripple-adder v1 params {params} module-sha hnlf-sha256:{} kind comb requires {prefix}/miter claim-sha sha256:{}",
+            "1".repeat(64),
+            "2".repeat(64)
+        )
+    };
+    assert!(parse_brick_claim(&mk("a=1;b=2")).is_ok());
+    for bad in [
+        "b=2;a=1",
+        "a=1;a=2",
+        "a=01",
+        "a=",
+        "A=1",
+        "a=1;b=proved",
+        "a=verified",
+        "proved=1",
+        "a=shipped",
+        "a=certified_correct",
+        "a=proof_of_correctness",
+    ] {
+        let e = err_of(parse_brick_claim(&mk(bad)));
+        assert!(e.contains("the params are not canonical"), "{bad}: {e}");
+    }
+    // `improved` is not `proved`, `unverified` is not `verified`.
+    assert!(parse_brick_claim(&mk("a=improved;b=unverified")).is_ok());
+    // A value that is a digest is fine.
+    assert!(parse_brick_claim(&mk(&format!("a=sha256:{}", "3".repeat(64)))).is_ok());
+    // 512 bytes is the cap: 513 is refused for being long, nothing else.
+    let long = |n: usize| format!("a={}", "x".repeat(n - 2));
+    assert_eq!(long(512).len(), 512);
+    assert!(parse_brick_claim(&mk(&long(512))).is_ok());
+    let e = err_of(parse_brick_claim(&mk(&long(513))));
+    assert!(e.contains("the params are not canonical"), "{e}");
+}
+
+#[test]
+fn a_listed_id_with_a_dot_dot_segment_or_outside_the_family_is_refused() {
+    let claim = adder_claim_line();
+    let miter = "gate/brick/ripple-adder/width4/miter";
+    for id in [
+        "gate/brick/ripple-adder/width4/../miter",
+        "gate/brick/ripple-adder/width4//miter",
+        "gate/brick/ripple-adder/width5/miter",
+        "gate/brick/ripple-adder/width4/",
+    ] {
+        let e = err_of(parse_brick_claim(&claim.replace(miter, id)));
+        assert!(e.contains("outside the brick's id family"), "{id}: {e}");
+    }
+}
+
+#[test]
+fn a_list_has_at_most_sixty_four_ids_and_is_strictly_ascending() {
+    let cite = adder_cite_line();
+    let relies = cite.rsplit(' ').next().unwrap();
+    let ids = |n: usize| -> String {
+        (0..n)
+            .map(|i| format!("gate/brick/ripple-adder/width4/a{i:02}"))
+            .collect::<Vec<_>>()
+            .join(",")
+    };
+    assert!(parse_brick_cite(&cite.replace(relies, &ids(64))).is_ok());
+    let e = err_of(parse_brick_cite(&cite.replace(relies, &ids(65))));
+    assert!(e.contains("more than 64 ids"), "{e}");
+    // Out of order, and a repeat.
+    let a = "gate/brick/ripple-adder/width4/a";
+    let b = "gate/brick/ripple-adder/width4/b";
+    for list in [format!("{b},{a}"), format!("{a},{a}")] {
+        let e = err_of(parse_brick_cite(&cite.replace(relies, &list)));
+        assert!(e.contains("ids are strictly ascending"), "{list}: {e}");
+    }
+    assert!(parse_brick_cite(&cite.replace(relies, &format!("{a},{b}"))).is_ok());
+}
+
+#[test]
+fn the_block_kind_belongs_to_a_brick_row_with_no_bound_and_no_cites() {
+    let row = adder_row("/miter");
+    assert!(parse_row(&row).is_ok());
+    // Without the seven brick words.
+    let e = err_of(parse_row(&without_brick_words(&row)));
+    assert!(e.contains("the kind block is for a brick row"), "{e}");
+    // With a citation of its own.
+    let e = err_of(parse_row(&row.replacen(
+        "cites -",
+        "cites gate/brick/ripple-adder/width4/exhaustive",
+        1,
+    )));
+    assert!(e.contains("the kind block is for a brick row"), "{e}");
+}
+
+#[test]
+fn a_row_line_has_a_length_cap_and_a_cites_cap() {
+    let row = adder_row("/miter");
+    // MAX_LINE is 8192 bytes: the same row padded past it is `too long`, not malformed.
+    let e = err_of(parse_row(&format!("{row} {}", "x".repeat(8192))));
+    assert!(e.contains("a receipt line is too long"), "{e}");
+    // Cites: 256 ids are the most. (A refine row of the committed Ingot-4 receipt.)
+    let dir =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../programs/rust/ingot4-proofs/receipts");
+    let cpu = fs::read_to_string(dir.join("cpu.txt")).unwrap();
+    let refine = cpu.lines().find(|l| l.contains("kind refine")).unwrap();
+    let (head, tail) = refine.split_once(" cites ").unwrap();
+    assert_eq!(tail.split(',').count(), 3);
+    let many = |n: usize| {
+        (0..n)
+            .map(|i| format!("a{i:03}"))
+            .collect::<Vec<_>>()
+            .join(",")
+    };
+    assert!(parse_row(&format!("{head} cites {}", many(256))).is_ok());
+    let e = err_of(parse_row(&format!("{head} cites {}", many(257))));
+    assert!(e.contains("cites is a list of"), "{e}");
+}
+
+#[test]
+fn a_receipt_holds_at_most_4096_rows_and_4_mib() {
+    let adder = fixture(ADDER_FILE);
+    let head: String = adder.lines().take(4).map(|l| format!("{l}\n")).collect();
+    let row = adder_row("/miter");
+    let rows = |n: usize| format!("{head}{}end\n", format!("{row}\n").repeat(n));
+    // 4096 copies pass the count and fall to the duplicate-id check; 4097 stop at the count.
+    let e = err_of(parse_receipt_full(&rows(4096)));
+    assert!(e.contains("a row id appears twice"), "{e}");
+    let e = err_of(parse_receipt_full(&rows(4097)));
+    assert!(e.contains("too many rows"), "{e}");
+    // The byte cap comes first.
+    let e = err_of(parse_receipt_full(&format!(
+        "{adder}{}",
+        " ".repeat(4 * 1024 * 1024)
+    )));
+    assert!(e.contains("at most 4 MiB"), "{e}");
+}
+
+#[test]
+fn a_brick_receipt_cites_nothing_and_every_row_has_the_trailer() {
+    let adder = fixture(ADDER_FILE);
+    // A brick-cite line in a brick receipt.
+    let with_cite = adder.replacen("end\n", &format!("{}\nend\n", adder_cite_line()), 1);
+    let e = err_of(parse_receipt_full(&with_cite));
+    assert!(e.contains("cites nothing"), "{e}");
+    // A row with no trailer (and an id outside the brick family, so only the trailer is wrong).
+    let plain = without_brick_words(&adder_row("/exhaustive"))
+        .split(" kind ")
+        .next()
+        .unwrap()
+        .replacen(
+            "gate/brick/ripple-adder/width4/exhaustive",
+            "gate/other/exhaustive",
+            1,
+        );
+    let forged = adder.replacen(&adder_row("/exhaustive"), &plain, 1);
+    let e = err_of(parse_receipt_full(&forged));
+    assert!(e.contains("the brick trailer on every row"), "{e}");
+}
+
+#[test]
+fn a_chip_receipt_holds_no_brick_claim_line_and_no_brick_trailer() {
+    let chip = fixture("receipts/chip.txt");
+    let with_claim = chip.replacen(
+        "brick-cite ",
+        &format!("{}\nbrick-cite ", adder_claim_line()),
+        1,
+    );
+    let e = err_of(parse_receipt_full(&with_claim));
+    assert!(e.contains("belong to the chip token `brick`"), "{e}");
+    // A tagged row (with an id of the family, as a brick row has it).
+    let with_row = chip.replacen(
+        "brick-cite ",
+        &format!("{}\nbrick-cite ", adder_row("/miter")),
+        1,
+    );
+    let e = err_of(parse_receipt_full(&with_row));
+    assert!(e.contains("belong to the chip token `brick`"), "{e}");
+}
+
+#[test]
+fn a_comb_miter_must_be_a_sat_drat_row() {
+    // The `exhaustive` row (enumerated), renamed `miter`, and the real miter removed.
+    let adder = fixture(ADDER_FILE);
+    let miter = adder_row("/miter");
+    let exhaustive = adder_row("/exhaustive");
+    let renamed = exhaustive.replacen("width4/exhaustive", "width4/miter", 1);
+    let forged: String = adder
+        .lines()
+        .filter(|l| *l != miter)
+        .map(|l| {
+            if l == exhaustive {
+                renamed.clone()
+            } else if l.starts_with("brick-claim ") {
+                l.replace(
+                    "gate/brick/ripple-adder/width4/exhaustive,gate/brick/ripple-adder/width4/miter",
+                    "gate/brick/ripple-adder/width4/miter",
+                )
+            } else {
+                l.to_string()
+            }
+        })
+        .map(|l| format!("{l}\n"))
+        .collect();
+    let (m, set) = brick_set(ADDER_FILE, &forged);
+    refused(
+        &m,
+        &set,
+        "the required obligation gate/brick/ripple-adder/width4/miter is missing",
+    );
+}
+
+#[test]
+fn a_seq_brick_needs_a_reset_and_a_sat_drat_functional_row() {
+    let text = fixture(COUNTER_FILE);
+    let reset = "gate/brick/mod3-counter/states3/reset";
+    let miter = "gate/brick/mod3-counter/states3/step/miter";
+    let exhaustive = "gate/brick/mod3-counter/states3/step/exhaustive";
+    let line_of = |id: &str| {
+        text.lines()
+            .find(|l| l.starts_with(&format!("claim {id} ")))
+            .unwrap()
+            .to_string()
+    };
+    let drop_from_claim = |l: &str, id: &str| {
+        if l.starts_with("brick-claim ") {
+            l.replacen(&format!(",{id}"), "", 1)
+                .replacen(&format!("{id},"), "", 1)
+        } else {
+            l.to_string()
+        }
+    };
+    let wanted = "a seq brick needs a reset row and a step row";
+    // No functional row at all: both step rows are gone (and the claim stops listing them).
+    let forged: String = text
+        .lines()
+        .filter(|l| *l != line_of(miter) && *l != line_of(exhaustive))
+        .map(|l| {
+            format!(
+                "{}\n",
+                drop_from_claim(&drop_from_claim(l, miter), exhaustive)
+            )
+        })
+        .collect();
+    let (m, set) = brick_set(COUNTER_FILE, &forged);
+    refused(&m, &set, wanted);
+    // The only step row is an enumerated `block` row named `miter`: it is not a SAT row.
+    let enumerated = line_of(exhaustive)
+        .replacen("step/exhaustive", "step/miter", 1)
+        .replacen("kind step-equiv", "kind block", 1);
+    let enumerated = {
+        let (head, tail) = enumerated.split_once(" cites ").unwrap();
+        let (_, brick) = tail.split_once(" brick ").unwrap();
+        format!("{head} cites - brick {brick}")
+    };
+    let forged: String = text
+        .lines()
+        .filter(|l| *l != line_of(exhaustive))
+        .map(|l| {
+            let l = if l == line_of(miter) {
+                enumerated.clone()
+            } else {
+                l.to_string()
+            };
+            format!("{}\n", drop_from_claim(&l, exhaustive))
+        })
+        .collect();
+    let (m, set) = brick_set(COUNTER_FILE, &forged);
+    refused(&m, &set, wanted);
+    // No reset row: the claim loses it, and the step rows no longer cite it.
+    let strip = |l: &str| {
+        l.replacen(&format!(",{reset}"), "", 1)
+            .replacen(&format!("{reset},"), "", 1)
+    };
+    let forged: String = text
+        .lines()
+        .filter(|l| *l != line_of(reset))
+        .map(|l| format!("{}\n", strip(l)))
+        .collect();
+    let (m, set) = brick_set(COUNTER_FILE, &forged);
+    refused(&m, &set, wanted);
+}
+
+// ------------------------------------------------------ the manifest's brick_cites reader --
+
+fn cites_of(manifest: &str) -> Result<Vec<hardware_receipts::ManifestCite>, HwError> {
+    manifest_brick_cites(&JsonValue::parse(manifest).expect("json"))
+}
+
+const ADDER_ENTRY_RELIES: &str =
+    "\"relies\": [\"gate/brick/ripple-adder/width4/exhaustive\", \"gate/brick/ripple-adder/width4/miter\"]";
+
+#[test]
+fn a_brick_cites_entry_has_exactly_its_keys_and_a_string_version() {
+    let manifest = fixture("evidence/hw-claims.json");
+    assert_eq!(cites_of(&manifest).unwrap().len(), 2);
+    let wanted = "an entry needs exactly brick, version";
+    let edits: [(&str, &str); 9] = [
+        (
+            "\"version\": \"v1\", \"params\": \"width=4\"",
+            "\"version\": 1, \"params\": \"width=4\"",
+        ),
+        (
+            "\"version\": \"v1\", \"params\": \"width=4\"",
+            "\"version\": 1.0, \"params\": \"width=4\"",
+        ),
+        (
+            "\"version\": \"v1\", \"params\": \"width=4\"",
+            "\"version\": 1e0, \"params\": \"width=4\"",
+        ),
+        (
+            "\"version\": \"v1\", \"params\": \"width=4\"",
+            "\"version\": \"v01\", \"params\": \"width=4\"",
+        ),
+        (
+            "\"version\": \"v1\", \"params\": \"width=4\"",
+            "\"version\": \"v0\", \"params\": \"width=4\"",
+        ),
+        (
+            "\"version\": \"v1\", \"params\": \"width=4\"",
+            "\"version\": \"v4294967296\", \"params\": \"width=4\"",
+        ),
+        (
+            "\"label\": \"pinned\", \"requires\": 2}",
+            "\"label\": \"pinned\", \"requires\": 2, \"note\": 1}",
+        ),
+        (
+            "\"label\": \"pinned\", \"requires\": 2}",
+            "\"label\": \"pinned\"}",
+        ),
+        (
+            "\"label\": \"pinned\", \"requires\": 2}",
+            "\"label\": \"pinned\", \"requires\": 0}",
+        ),
+    ];
+    for (from, to) in edits {
+        assert!(manifest.contains(from), "{from}");
+        let e = err_of(cites_of(&manifest.replacen(from, to, 1)));
+        assert!(e.contains(wanted), "{to}: {e}");
+    }
+    // `requires` above 64, and a `requires` below the number of relied ids.
+    let e = err_of(cites_of(&manifest.replacen(
+        "\"requires\": 2}",
+        "\"requires\": 65}",
+        1,
+    )));
+    assert!(e.contains(wanted), "{e}");
+    let e = err_of(cites_of(
+        &manifest
+            .replacen(ADDER_ENTRY_RELIES, ADDER_ENTRY_RELIES, 1)
+            .replacen("\"requires\": 2}", "\"requires\": 1}", 1),
+    ));
+    assert!(
+        e.contains("requires is at least the number of relied ids"),
+        "{e}"
+    );
+}
+
+#[test]
+fn a_relies_element_is_one_id_and_the_array_has_at_most_sixty_four() {
+    let manifest = fixture("evidence/hw-claims.json");
+    let p = "gate/brick/ripple-adder/width4";
+    for list in [
+        format!("[\"{p}/exhaustive,{p}/miter\"]"),
+        format!("[\"{p}/exhaustive\", 7]"),
+        format!("[\"{p}/exhaustive\", null]"),
+    ] {
+        let e = err_of(cites_of(&manifest.replacen(
+            ADDER_ENTRY_RELIES,
+            &format!("\"relies\": {list}"),
+            1,
+        )));
+        assert!(
+            e.contains("relies is an array of single id strings"),
+            "{list}: {e}"
+        );
+    }
+    let e = err_of(cites_of(&manifest.replacen(
+        ADDER_ENTRY_RELIES,
+        "\"relies\": []",
+        1,
+    )));
+    assert!(e.contains("relies holds 1 to 64 ids"), "{e}");
+    let many = |n: usize| {
+        let ids: Vec<String> = (0..n).map(|i| format!("\"{p}/a{i:02}\"")).collect();
+        format!("\"relies\": [{}]", ids.join(", "))
+    };
+    let at = |n: usize| {
+        manifest.replacen(ADDER_ENTRY_RELIES, &many(n), 1).replacen(
+            "\"requires\": 2}",
+            "\"requires\": 64}",
+            1,
+        )
+    };
+    assert!(cites_of(&at(64)).is_ok());
+    let e = err_of(cites_of(&at(65)));
+    assert!(e.contains("relies holds 1 to 64 ids"), "{e}");
+}
+
+#[test]
+fn a_brick_cites_array_has_at_most_4096_entries() {
+    let manifest = fixture("evidence/hw-claims.json");
+    let entry = manifest
+        .lines()
+        .find(|l| l.contains("\"brick\": \"ripple-adder\""))
+        .unwrap()
+        .trim()
+        .trim_end_matches(',')
+        .to_string();
+    let doc = |n: usize| {
+        format!(
+            "{{\"brick_cites\": [{}]}}",
+            vec![entry.as_str(); n].join(",")
+        )
+    };
+    assert_eq!(cites_of(&doc(4096)).unwrap().len(), 4096);
+    let e = err_of(cites_of(&doc(4097)));
+    assert!(e.contains("too many entries"), "{e}");
+}
+
+#[test]
+fn a_manifest_entry_with_a_forbidden_word_in_its_params_is_refused() {
+    let manifest = fixture("evidence/hw-claims.json");
+    // (`improved` is not `proved`: the entry is refused for its ids, not for its params.)
+    let e = err_of(cites_of(&manifest.replacen("width=4", "width=improved", 1)));
+    assert!(!e.contains("name or params are not canonical"), "{e}");
+    let e = err_of(cites_of(&manifest.replacen("width=4", "width=verified", 1)));
+    assert!(e.contains("name or params are not canonical"), "{e}");
+    let e = err_of(cites_of(&manifest.replacen(
+        "\"ripple-adder\"",
+        "\"proved-adder\"",
+        1,
+    )));
+    assert!(e.contains("name or params are not canonical"), "{e}");
+}
+
+// ----------------------------------------------------------- reliance and the report side --
+
+#[test]
+fn a_citation_must_rely_on_at_least_what_its_kind_needs() {
+    let chip = fixture("receipts/chip.txt");
+    let p = "gate/brick/ripple-adder/width4";
+    // comb: the miter row.
+    let forged = edit_line(&chip, "brick-cite ripple-adder", |l| {
+        l.replace(
+            &format!("{p}/exhaustive,{p}/miter"),
+            &format!("{p}/exhaustive"),
+        )
+    });
+    assert_ne!(forged, chip);
+    let (m, set) = with_receipt("receipts/chip.txt", &forged);
+    refused(
+        &m,
+        &set,
+        "relies on less than its comb claim needs at least",
+    );
+    // seq: the functional step rows (the reset and the invariants alone are not the brick).
+    let q = "gate/brick/mod3-counter/states3";
+    let forged = edit_line(&chip, "brick-cite mod3-counter", |l| {
+        l.replace(&format!(",{q}/step/exhaustive"), "")
+            .replace(&format!(",{q}/step/miter"), "")
+    });
+    assert_ne!(forged, chip);
+    let (m, set) = with_receipt("receipts/chip.txt", &forged);
+    refused(&m, &set, "relies on less than its seq claim needs at least");
+}
+
+#[test]
+fn an_invariant_base_pairs_with_the_step_of_the_same_stem_by_exact_id() {
+    // `inv/base` with a step of another name is not a pair, even when the counts agree.
+    let text = fixture(COUNTER_FILE);
+    let q = "gate/brick/mod3-counter/states3";
+    let forged = text
+        .replace(&format!("{q}/inv/step"), &format!("{q}/inw/step"))
+        .lines()
+        .map(|l| {
+            if l.starts_with("brick-claim ") {
+                // Keep the listing ascending: inv/base < inw/step < reset.
+                l.to_string()
+            } else {
+                l.to_string()
+            }
+        })
+        .map(|l| format!("{l}\n"))
+        .collect::<String>();
+    let (m, set) = brick_set(COUNTER_FILE, &forged);
+    refused(&m, &set, "an invariant base has no step or the reverse");
+}
+
+#[test]
+fn bounded_goes_with_the_kind_bmc_and_its_label() {
+    // A chip row of the committed Ingot-4 receipt, made into a bmc row by hand.
+    let dir =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../programs/rust/ingot4-proofs/receipts");
+    let cpu = fs::read_to_string(dir.join("cpu.txt")).unwrap();
+    let reset = cpu.lines().find(|l| l.contains("kind reset ")).unwrap();
+    let label = reset
+        .split(' ')
+        .skip_while(|w| *w != "label")
+        .nth(1)
+        .unwrap();
+    let (head, tail) = reset.split_once(" kind reset ").unwrap();
+    assert!(tail.starts_with("bounded - cites -"));
+    let bmc_label = |n: u32| {
+        format!(
+            "bounded_model_check_to_{n}_clocks_after_reset,_DRAT_certificate_checked_by_drat-check"
+        )
+    };
+    let bmc = |n: u32, bounded: &str, kind: &str, lab: &str| {
+        let head = head.replacen(label, lab, 1);
+        format!("{head} kind {kind} bounded {bounded} cites -")
+    };
+    let wanted = "bounded and the bmc label go with the kind bmc, and agree";
+    // N = 4 agrees; the same row passes only when label, kind and bound all say so.
+    assert!(parse_row(&bmc(4, "4", "bmc", &bmc_label(4))).is_ok());
+    // N = 0 is not a bound: the label does not read as a bmc label at all.
+    let e = err_of(parse_row(&bmc(0, "0", "bmc", &bmc_label(0))));
+    assert!(
+        e.contains("the control, witness, diff-start or label is malformed"),
+        "{e}"
+    );
+    assert!(parse_row(&bmc(1, "1", "bmc", &bmc_label(1))).is_ok());
+    for row in [
+        bmc(4, "5", "bmc", &bmc_label(4)),
+        bmc(4, "-", "bmc", &bmc_label(4)),
+        bmc(4, "4", "reset", &bmc_label(4)),
+        bmc(4, "4", "reset", label),
+        bmc(4, "4", "bmc", label),
+    ] {
+        let e = err_of(parse_row(&row));
+        assert!(e.contains(wanted), "{row}: {e}");
+    }
+}
+
+// ------------------------------------------------------------ the full path and the caps --
+
+/// The report of `manifest` over the fixture receipts, in a scratch repository with the real
+/// trust files (the path `check` takes).
+fn run_report(
+    manifest: &str,
+    tag: &str,
+) -> Result<coding_adventures_ca_assurance_report::hardware::HwReport, HwError> {
+    let root = std::env::temp_dir().join(format!("brick-cite-{tag}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let dst = root.join("code/assumptions");
+    fs::create_dir_all(&dst).unwrap();
+    for f in [
+        "catalogue-v1.json",
+        "evidence-kinds.json",
+        "non-claims.json",
+    ] {
+        fs::copy(real_root().join("code/assumptions").join(f), dst.join(f)).unwrap();
+    }
+    fs::copy(real_root().join(PROPOSAL_PATH), root.join(PROPOSAL_PATH)).unwrap();
+    let pkg = root.join("pkg");
+    fs::create_dir_all(pkg.join("evidence")).unwrap();
+    fs::create_dir_all(pkg.join("receipts")).unwrap();
+    fs::write(pkg.join("evidence/hw-claims.json"), manifest).unwrap();
+    for f in FILES {
+        fs::write(pkg.join(f), fixture(f)).unwrap();
+    }
+    let r = check_hw_claims_at(&root, &pkg, &pkg.join("evidence/hw-claims.json"), &FILES);
+    let _ = fs::remove_dir_all(&root);
+    r
+}
+
+#[test]
+fn a_relied_id_must_be_a_row_of_the_manifest() {
+    let manifest = fixture("evidence/hw-claims.json");
+    run_report(&manifest, "ok").expect("the fixture passes");
+    // The citation relies on one more id of the brick's family than the manifest has as a row.
+    let p = "gate/brick/ripple-adder/width4";
+    let forged = manifest
+        .replacen(
+            ADDER_ENTRY_RELIES,
+            &format!("\"relies\": [\"{p}/exhaustive\", \"{p}/miter\", \"{p}/zzz\"]"),
+            1,
+        )
+        .replacen("\"requires\": 2}", "\"requires\": 3}", 1);
+    let e = err_of(run_report(&forged, "row"));
+    assert!(e.contains("which is not a row of the manifest"), "{e}");
+}
+
+#[test]
+fn at_most_256_receipts_are_pinned_and_a_long_name_is_echoed_short() {
+    let names: Vec<String> = (0..257).map(|i| format!("receipts/r{i:03}.txt")).collect();
+    let manifest = |n: usize| {
+        let files: Vec<String> = names[..n]
+            .iter()
+            .map(|f| format!("{{\"file\": \"{f}\", \"sha256\": \"{}\"}}", "0".repeat(64)))
+            .collect();
+        format!(
+            "{{\"chip\": \"demo\", \"receipts\": [{}]}}",
+            files.join(",")
+        )
+    };
+    let pinned = |n: usize| -> Vec<(String, String)> {
+        names[..n]
+            .iter()
+            .map(|f| (f.clone(), String::new()))
+            .collect()
+    };
+    let e = err_of(cross_check(&manifest(257), &pinned(257)));
+    assert!(e.contains("more than 256 pinned receipts"), "{e}");
+    // 256 pass the cap and meet the digest of the first (empty) file instead.
+    let e = err_of(cross_check(&manifest(256), &pinned(256)));
+    assert!(
+        e.contains("its SHA-256 is not the one the manifest lists"),
+        "{e}"
+    );
+    // A manifest that lists a hostile, very long name is echoed at 160 characters, with no
+    // control character in the message.
+    let hostile = format!("receipts/{}\u{1b}[2J.txt", "x".repeat(1000));
+    let m = format!(
+        "{{\"chip\": \"demo\", \"receipts\": [{{\"file\": \"{}\", \"sha256\": \"{}\"}}]}}",
+        hostile.replace('\u{1b}', "\\u001b"),
+        "0".repeat(64)
+    );
+    let e = err_of(cross_check(
+        &m,
+        &[("receipts/a.txt".to_string(), String::new())],
+    ));
+    assert!(
+        e.contains("the manifest does not choose its receipts"),
+        "{e}"
+    );
+    assert!(e.len() < 600, "{}", e.len());
+    assert!(!e.chars().any(char::is_control), "{e:?}");
+    assert!(e.contains("..."), "{e}");
+}
+
+#[test]
+fn echo_cuts_at_160_characters_and_replaces_what_is_not_printable() {
+    assert_eq!(echo("plain text"), "plain text");
+    assert_eq!(echo("a\nb\u{1b}c\u{e9}"), "a?b?c?");
+    let long = "y".repeat(161);
+    let e = echo(&long);
+    assert_eq!(e.len(), 163);
+    assert!(e.ends_with("..."));
+    assert_eq!(echo(&"y".repeat(160)), "y".repeat(160));
 }

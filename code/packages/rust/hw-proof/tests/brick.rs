@@ -514,12 +514,14 @@ fn receipt_level_damage_is_refused() {
     }
     // A chip receipt may not hold a brick-claim line or a tagged row.
     let chip_text = chip_with_cite(&claim).0;
-    let with_claim = with_lines(
-        &chip_text.replace(&cite_line, ""),
-        std::slice::from_ref(&claim_line),
-    )
-    .unwrap();
-    assert!(parse_receipt(&with_claim).is_err());
+    let without_cite = chip_text.replace(&format!("{cite_line}\n"), "");
+    assert!(!without_cite.contains("brick-cite") && !without_cite.contains("\n\n"));
+    assert!(parse_receipt(&without_cite).is_ok());
+    let with_claim = with_lines(&without_cite, std::slice::from_ref(&claim_line)).unwrap();
+    assert_eq!(
+        parse_receipt(&with_claim).unwrap_err(),
+        BrickError::Receipt("brick rows and brick-claim lines belong to the chip token `brick`")
+    );
     let relabelled = text.replacen("chip brick", "chip chip1", 1);
     assert!(parse_receipt(&relabelled).is_err());
 }
@@ -873,6 +875,7 @@ fn every_error_has_a_message_without_a_forbidden_word() {
         BrickError::ModuleShaMismatch("m"),
         BrickError::RelianceNotInClaim("gate/x".into()),
         BrickError::RelianceNotClosed("gate/x".into()),
+        BrickError::RelianceBelowMinimum("m"),
         BrickError::ModelFiles("f"),
     ];
     for e in all {
@@ -1133,7 +1136,8 @@ fn reclaimed(text: &str) -> BrickReceipt {
 fn a_comb_claim_whose_miter_is_not_a_block_row_is_refused() {
     let (text, _) = adder_brick();
     assert!(verify_claims(&reclaimed(&text)).is_ok());
-    let bmc_label = "bounded_model_check_to_4_clocks_after_reset,_DRAT_certificate_checked_by_drat-check";
+    let bmc_label =
+        "bounded_model_check_to_4_clocks_after_reset,_DRAT_certificate_checked_by_drat-check";
     for kind in ["refine", "bmc", "reset-second-form", "reset"] {
         let forged = edit_line(&text, "/miter ", |l| {
             if kind == "bmc" {
@@ -1427,4 +1431,411 @@ fn a_citation_must_rely_on_the_rows_its_relied_rows_cite() {
         Err(BrickError::RelianceNotClosed(id)) => assert!(id.ends_with("/inv/base"), "{id}"),
         other => panic!("{other:?}"),
     }
+}
+
+// ----------------------------------------- one isolating negative test per refusal (round 2) --
+//
+// Each forges one thing and asserts the error it must get. Each was proved by deleting the check
+// it names once and watching the test fail.
+
+use hw_proof::brick::{minimum_reliance, params_grammar};
+use std::collections::BTreeSet;
+
+fn ingot4_cpu() -> String {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../programs/rust/ingot4-proofs/receipts");
+    std::fs::read_to_string(dir.join("cpu.txt")).unwrap()
+}
+
+fn counter_rows() -> Vec<hw_proof::brick::RowLine> {
+    rows_of(&counter_receipt(None))
+}
+
+#[test]
+fn a_row_line_has_a_length_cap_and_a_cites_cap() {
+    let (text, _) = adder_brick();
+    let row = text.lines().find(|l| l.contains("/miter ")).unwrap();
+    assert_eq!(
+        parse_row_line(&format!("{row} {}", "x".repeat(8192))).unwrap_err(),
+        BrickError::RowLine("the line is too long")
+    );
+    // 256 cites are the most (a refine row of the committed Ingot-4 receipt).
+    let cpu = ingot4_cpu();
+    let refine = cpu.lines().find(|l| l.contains("kind refine")).unwrap();
+    let (head, _) = refine.split_once(" cites ").unwrap();
+    let many = |n: usize| {
+        (0..n)
+            .map(|i| format!("a{i:03}"))
+            .collect::<Vec<_>>()
+            .join(",")
+    };
+    assert!(parse_row_line(&format!("{head} cites {}", many(256))).is_ok());
+    assert_eq!(
+        parse_row_line(&format!("{head} cites {}", many(257))).unwrap_err(),
+        BrickError::Trailer("cites is a list of ids or -")
+    );
+}
+
+#[test]
+fn a_brick_claim_and_a_brick_cite_line_have_a_length_cap() {
+    let (_, claim) = adder_brick();
+    let line = claim.render().unwrap();
+    assert!(ClaimLine::parse(&line).is_ok());
+    assert_eq!(
+        ClaimLine::parse(&format!("{line} {}", "x".repeat(8192))).unwrap_err(),
+        BrickError::ClaimLine("the line is too long")
+    );
+    let cite = chip_with_cite(&claim).1.render().unwrap();
+    assert_eq!(
+        CiteLine::parse(&format!("{cite} {}", "x".repeat(8192))).unwrap_err(),
+        BrickError::CiteLine("the line is too long")
+    );
+}
+
+#[test]
+fn a_chip_receipt_holds_no_brick_claim_line_and_no_tagged_row() {
+    let (text, claim) = adder_brick();
+    let chip = chip_with_cite(&claim).0;
+    let cite_line = chip.lines().find(|l| l.starts_with("brick-cite ")).unwrap();
+    let plain = chip.replace(&format!("{cite_line}\n"), "");
+    let want =
+        BrickError::Receipt("brick rows and brick-claim lines belong to the chip token `brick`");
+    // A brick-claim line only.
+    let with_claim = with_lines(&plain, &[claim.render().unwrap()]).unwrap();
+    assert_eq!(parse_receipt(&with_claim).unwrap_err(), want);
+    // A tagged row only.
+    let tagged = text.lines().find(|l| l.contains("/miter ")).unwrap();
+    let with_row = plain.replacen("\nend\n", &format!("\n{tagged}\nend\n"), 1);
+    assert_eq!(parse_receipt(&with_row).unwrap_err(), want);
+}
+
+#[test]
+fn a_brick_receipt_has_the_trailer_on_every_row_and_cites_nothing() {
+    let (text, claim) = adder_brick();
+    let cite = chip_with_cite(&claim).1.render().unwrap();
+    let with_cite = text.replacen("end\n", &format!("{cite}\nend\n"), 1);
+    assert_eq!(
+        parse_receipt(&with_cite).unwrap_err(),
+        BrickError::Receipt("a brick receipt cites nothing in this version")
+    );
+    let row = text.lines().find(|l| l.contains("/exhaustive ")).unwrap();
+    let plain = row.rsplit_once(" kind ").unwrap().0.replacen(
+        "gate/brick/ripple-adder/width4/exhaustive",
+        "gate/x/exhaustive",
+        1,
+    );
+    assert_eq!(
+        parse_receipt(&text.replacen(row, &plain, 1)).unwrap_err(),
+        BrickError::Receipt("every row of a brick receipt carries the brick trailer")
+    );
+}
+
+#[test]
+fn a_comb_miter_must_be_a_sat_drat_row() {
+    let (text, _) = adder_brick();
+    let rows = rows_of(&text);
+    let exhaustive = rows.iter().find(|r| r.id.ends_with("/exhaustive")).unwrap();
+    // The enumerated row, renamed `miter`, and the real miter gone.
+    let renamed = parse_row_line(
+        &exhaustive
+            .text
+            .replacen("width4/exhaustive", "width4/miter", 1),
+    )
+    .unwrap();
+    assert_eq!(renamed.method, "enumerated");
+    assert_eq!(
+        required_ids(BrickKind::Comb, ADDER, &[&renamed]).unwrap_err(),
+        BrickError::MissingObligation(format!("{ADDER}/miter"))
+    );
+}
+
+#[test]
+fn a_seq_step_row_cites_a_reset_and_every_base_with_its_step() {
+    let rows = counter_rows();
+    let refs: Vec<&hw_proof::brick::RowLine> = rows.iter().collect();
+    assert!(required_ids(BrickKind::Seq, COUNTER, &refs).is_ok());
+    let want = BrickError::KindMismatch(
+        "a step row must cite a reset row and every invariant base with its step",
+    );
+    let reset = format!("{COUNTER}/reset");
+    let base = format!("{COUNTER}/inv/base");
+    let step = format!("{COUNTER}/inv/step");
+    for drop in [&reset, &base, &step] {
+        let forged: Vec<_> = rows
+            .iter()
+            .map(|r| {
+                if r.kind == Some(hw_proof::RowKind::StepEquiv) {
+                    let kept: Vec<&str> = r
+                        .cites
+                        .iter()
+                        .map(String::as_str)
+                        .filter(|c| c != drop)
+                        .collect();
+                    let (head, tail) = r.text.split_once(" cites ").unwrap();
+                    let (_, brick) = tail.split_once(" brick ").unwrap();
+                    parse_row_line(&format!("{head} cites {} brick {brick}", kept.join(",")))
+                        .unwrap()
+                } else {
+                    r.clone()
+                }
+            })
+            .collect();
+        let refs: Vec<&hw_proof::brick::RowLine> = forged.iter().collect();
+        assert_eq!(
+            required_ids(BrickKind::Seq, COUNTER, &refs).unwrap_err(),
+            want,
+            "{drop}"
+        );
+    }
+}
+
+#[test]
+fn a_seq_base_pairs_with_the_step_of_the_same_stem_by_exact_id() {
+    let rows = counter_rows();
+    // `inv/step` renamed `inw/step`: one base, one step, no pair.
+    let forged: Vec<_> = rows
+        .iter()
+        .map(|r| {
+            if r.id == format!("{COUNTER}/inv/step") {
+                parse_row_line(&r.text.replacen("inv/step", "inw/step", 1)).unwrap()
+            } else {
+                r.clone()
+            }
+        })
+        .collect();
+    let refs: Vec<&hw_proof::brick::RowLine> = forged.iter().collect();
+    assert_eq!(
+        required_ids(BrickKind::Seq, COUNTER, &refs).unwrap_err(),
+        BrickError::KindMismatch(
+            "an invariant base has no step, or a step no base (<S>/base and <S>/step)"
+        )
+    );
+}
+
+#[test]
+fn a_seq_step_without_its_base_is_unpaired_too() {
+    let rows = counter_rows();
+    let kept: Vec<_> = rows
+        .iter()
+        .filter(|r| r.id != format!("{COUNTER}/inv/base"))
+        .cloned()
+        .collect();
+    let refs: Vec<&hw_proof::brick::RowLine> = kept.iter().collect();
+    assert_eq!(
+        required_ids(BrickKind::Seq, COUNTER, &refs).unwrap_err(),
+        BrickError::KindMismatch(
+            "an invariant base has no step, or a step no base (<S>/base and <S>/step)"
+        )
+    );
+}
+
+#[test]
+fn a_seq_functional_miter_must_be_a_sat_drat_row() {
+    let rows = counter_rows();
+    // Only an enumerated block row named `miter` as the step row: not a SAT row.
+    let enumerated = {
+        let exh = rows
+            .iter()
+            .find(|r| r.id.ends_with("/step/exhaustive"))
+            .unwrap();
+        let (head, tail) = exh.text.split_once(" cites ").unwrap();
+        let (_, brick) = tail.split_once(" brick ").unwrap();
+        let line = format!("{head} cites - brick {brick}")
+            .replacen("kind step-equiv", "kind block", 1)
+            .replacen("step/exhaustive", "step/miter", 1);
+        parse_row_line(&line).unwrap()
+    };
+    let kept: Vec<_> = rows
+        .iter()
+        .filter(|r| !r.id.contains("/step/"))
+        .cloned()
+        .chain([enumerated])
+        .collect();
+    let refs: Vec<&hw_proof::brick::RowLine> = kept.iter().collect();
+    assert_eq!(
+        required_ids(BrickKind::Seq, COUNTER, &refs).unwrap_err(),
+        BrickError::MissingObligation(format!("{COUNTER}/.../miter"))
+    );
+}
+
+#[test]
+fn a_citation_relies_on_at_least_the_minimum_its_kind_needs() {
+    let adder_rows = rows_of(&adder_brick().0);
+    let set = |ids: &[&str]| -> BTreeSet<String> { ids.iter().map(|s| s.to_string()).collect() };
+    let low = |m| Err(BrickError::RelianceBelowMinimum(m));
+    let check = |kind, prefix: &str, rows: &[hw_proof::brick::RowLine], ids: &[&str]| {
+        let owned = set(ids);
+        let relied: BTreeSet<&str> = owned.iter().map(String::as_str).collect();
+        minimum_reliance(kind, prefix, rows, &relied)
+    };
+    let miter = format!("{ADDER}/miter");
+    let exh = format!("{ADDER}/exhaustive");
+    assert!(check(BrickKind::Comb, ADDER, &adder_rows, &[&miter]).is_ok());
+    assert_eq!(
+        check(BrickKind::Comb, ADDER, &adder_rows, &[&exh]),
+        low("a comb citation relies on the miter row")
+    );
+    let rows = counter_rows();
+    let id = |t: &str| format!("{COUNTER}/{t}");
+    let all = [
+        id("reset"),
+        id("inv/base"),
+        id("inv/step"),
+        id("step/miter"),
+        id("step/exhaustive"),
+    ];
+    let all: Vec<&str> = all.iter().map(String::as_str).collect();
+    assert!(check(BrickKind::Seq, COUNTER, &rows, &all).is_ok());
+    let without = |gone: &[&str]| -> Vec<&str> {
+        all.iter()
+            .cloned()
+            .filter(|i| !gone.iter().any(|g| i.ends_with(g)))
+            .collect()
+    };
+    assert_eq!(
+        check(BrickKind::Seq, COUNTER, &rows, &without(&["/reset"])),
+        low("a seq citation relies on a reset row")
+    );
+    assert_eq!(
+        check(
+            BrickKind::Seq,
+            COUNTER,
+            &rows,
+            &without(&["/step/miter", "/step/exhaustive"])
+        ),
+        low("a seq citation relies on a functional step row")
+    );
+    assert_eq!(
+        check(BrickKind::Seq, COUNTER, &rows, &without(&["/inv/base"])),
+        low("a seq citation relies on every invariant base and step")
+    );
+    assert_eq!(
+        check(BrickKind::Seq, COUNTER, &rows, &without(&["/inv/step"])),
+        low("a seq citation relies on every invariant base and step")
+    );
+}
+
+#[test]
+fn a_model_file_name_has_at_most_256_bytes() {
+    let ok = "a".repeat(256);
+    let long = "a".repeat(257);
+    assert!(spec_source_of_files(&[(&ok, b"x")]).is_ok());
+    assert!(matches!(
+        spec_source_of_files(&[(&long, b"x")]),
+        Err(BrickError::ModelFiles(m)) if m.contains("1 to 256 bytes")
+    ));
+}
+
+#[test]
+fn a_chip_name_has_no_forbidden_word() {
+    let (text, _) = adder_brick();
+    let want = BrickError::Receipt(
+        "the chip name is 1 to 64 of [a-z0-9_-], starting with a letter or digit",
+    );
+    // (on a brick receipt the chip name is `brick`; the name check comes before the chip rules)
+    for chip in [
+        "proved-chip",
+        "chip-verified",
+        "silicon_chip",
+        "certified-correct",
+    ] {
+        let forged = text.replacen("chip brick", &format!("chip {chip}"), 1);
+        assert_eq!(parse_receipt(&forged).unwrap_err(), want, "{chip}");
+    }
+    // `improved` and `unverified` are other words: the name is read, and then the chip rules
+    // refuse the brick rows, not the name.
+    let forged = text.replacen("chip brick", "chip improved-chip", 1);
+    assert_ne!(parse_receipt(&forged).unwrap_err(), want);
+}
+
+#[test]
+fn params_have_a_512_byte_cap_and_no_forbidden_word() {
+    let at = |n: usize| format!("a={}", "x".repeat(n - 2));
+    assert!(params_grammar(&at(512)).is_ok());
+    assert_eq!(
+        params_grammar(&at(513)).unwrap_err(),
+        BrickError::Params("1 to 512 bytes")
+    );
+    let want = BrickError::Params("carries a word a receipt never contains");
+    for bad in [
+        "a=proved",
+        "a=1;b=verified",
+        "proved=1",
+        "a=certified_correct",
+        "a=proof_of_correctness",
+        "a=silicon",
+        "a=fabricated",
+        "a=shipped",
+    ] {
+        assert_eq!(params_grammar(bad).unwrap_err(), want, "{bad}");
+    }
+    assert!(params_grammar("a=improved;b=unverified").is_ok());
+}
+
+#[test]
+fn a_reader_takes_at_most_4_mib_and_4096_lines_and_256_brick_receipts() {
+    let (text, claim) = adder_brick();
+    assert_eq!(
+        parse_receipt(&format!("{text}{}", " ".repeat(4 * 1024 * 1024))).unwrap_err(),
+        BrickError::Receipt("a receipt is at most 4 MiB")
+    );
+    let head: String = text.lines().take(4).map(|l| format!("{l}\n")).collect();
+    let row = text.lines().find(|l| l.contains("/miter ")).unwrap();
+    assert_eq!(
+        parse_receipt(&format!("{head}{}end\n", format!("{row}\n").repeat(4097))).unwrap_err(),
+        BrickError::Receipt("too many lines")
+    );
+    // 4096 lines pass the count and meet the duplicate row id instead.
+    assert_eq!(
+        parse_receipt(&format!("{head}{}end\n", format!("{row}\n").repeat(4096))).unwrap_err(),
+        BrickError::Receipt("a row id appears twice")
+    );
+    let chip = parse_receipt(&chip_with_cite(&claim).0).unwrap();
+    let brick = parse_receipt(&text).unwrap();
+    let many = vec![brick.clone(); 257];
+    assert_eq!(
+        verify_chip_cites(&chip, &many).unwrap_err(),
+        BrickError::Receipt("more than 256 brick receipts")
+    );
+    // Within the cap, the same key twice is the refusal.
+    assert_eq!(
+        verify_chip_cites(&chip, &many[..2]).unwrap_err(),
+        BrickError::Receipt("the same brick key is claimed in two pinned brick receipts")
+    );
+}
+
+#[test]
+fn bounded_goes_with_the_kind_bmc_and_its_label() {
+    let cpu = ingot4_cpu();
+    let reset = cpu.lines().find(|l| l.contains(" kind reset ")).unwrap();
+    let label = reset
+        .split(' ')
+        .skip_while(|w| *w != "label")
+        .nth(1)
+        .unwrap();
+    let (head, _) = reset.split_once(" kind reset ").unwrap();
+    let bmc_label = |n: u32| {
+        format!(
+            "bounded_model_check_to_{n}_clocks_after_reset,_DRAT_certificate_checked_by_drat-check"
+        )
+    };
+    let row = |bound: &str, kind: &str, lab: &str| {
+        format!(
+            "{} kind {kind} bounded {bound} cites -",
+            head.replacen(label, lab, 1)
+        )
+    };
+    assert!(parse_row_line(&row("4", "bmc", &bmc_label(4))).is_ok());
+    let want = BrickError::RowLine("bounded and the bmc label go with the kind bmc, and agree");
+    for r in [
+        row("5", "bmc", &bmc_label(4)),
+        row("-", "bmc", &bmc_label(4)),
+        row("4", "reset", &bmc_label(4)),
+        row("4", "reset", label),
+        row("4", "bmc", label),
+    ] {
+        assert_eq!(parse_row_line(&r).unwrap_err(), want, "{r}");
+    }
+    // N = 0 is no bound: the label is not a bmc label.
+    assert!(parse_row_line(&row("0", "bmc", &bmc_label(0))).is_err());
 }

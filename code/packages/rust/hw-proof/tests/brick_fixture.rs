@@ -177,6 +177,356 @@ fn whole_rows(counter: &str, chip: &str, adder: &str) -> Vec<String> {
     ]
 }
 
+/// The committed Ingot-4 receipts (plain chip receipts: refine, reset-second-form, invariant and
+/// step-equiv rows, every `collapsed` spelling), read from the repository. Never rewritten.
+fn ingot4_receipt(name: &str) -> String {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../programs/rust/ingot4-proofs/receipts");
+    std::fs::read_to_string(dir.join(name)).unwrap()
+}
+
+/// `n` ids of the brick `prefix`, ascending, joined by commas.
+fn id_list(prefix: &str, n: usize) -> String {
+    (0..n)
+        .map(|i| format!("{prefix}/a{i:03}"))
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+/// A `bmc` row by hand: the committed reset row of `cpu.txt` with its kind, bound and label
+/// changed together (`n` is the bound the label and the `bounded` word say).
+fn bmc_row(cpu: &str, n: u32, kind_word: &str) -> String {
+    let reset = cpu.lines().find(|l| l.contains(" kind reset ")).unwrap();
+    let label = reset
+        .split(' ')
+        .skip_while(|w| *w != "label")
+        .nth(1)
+        .unwrap();
+    let (head, _) = reset.split_once(" kind reset ").unwrap();
+    let label_n = format!(
+        "bounded_model_check_to_{n}_clocks_after_reset,_DRAT_certificate_checked_by_drat-check"
+    );
+    format!(
+        "{} kind {kind_word} bounded {n} cites -",
+        head.replacen(label, &label_n, 1)
+    )
+}
+
+/// Edits that land **inside** one word (a params string, an id list, a version, the characters a
+/// row never holds), whole rows of every shape of the Ingot-4 receipts, and whole receipts
+/// damaged section by section. Both parsers must accept exactly the survivors of these as well.
+fn extras(counter: &str, chip: &str, adder: &str) -> Vec<(&'static str, String)> {
+    let mut out: Vec<(&'static str, String)> = Vec::new();
+    let find = |text: &str, start: &str| -> String {
+        text.lines()
+            .find(|l| l.starts_with(start))
+            .unwrap()
+            .to_string()
+    };
+    let claim = find(counter, "brick-claim ");
+    let cite = find(chip, "brick-cite mod3");
+    let old = "gate/brick/mod3-counter/states3/";
+    // Params: order, duplicates, leading zero, empty value, a digest value, forbidden words. The
+    // listed ids are moved to the new slug so the params are the only thing that is wrong.
+    let h = "a".repeat(64);
+    let params = [
+        "states=3;zz=1",
+        "zz=1;states=3",
+        "states=3;states=4",
+        "states=3;states=3",
+        "states=03",
+        "states=0",
+        "states=",
+        "=3",
+        "states",
+        "states=3;",
+        ";states=3",
+        "states=3;;zz=1",
+        "states=proved",
+        "states=improved",
+        "states=unverified",
+        "proved=3",
+        "states=certified_correct",
+        "states=proof_of_correctness",
+        "states=silicon",
+        "states=a_b",
+        "states=_a",
+        "States=3",
+        "states=3 ",
+    ];
+    let digest = [
+        format!("states=sha256:{h}"),
+        format!("states=sha256:{}", &h[1..]),
+        format!("states=SHA256:{h}"),
+    ];
+    for p in params.iter().map(|p| p.to_string()).chain(digest) {
+        let alnum: String = p
+            .chars()
+            .filter(char::is_ascii_alphanumeric)
+            .collect::<String>()
+            .to_lowercase();
+        let new = format!("gate/brick/mod3-counter/{alnum}/");
+        for (kind, line) in [("claim", &claim), ("cite", &cite)] {
+            out.push((
+                kind,
+                line.replacen("params states=3", &format!("params {p}"), 1)
+                    .replace(old, &new),
+            ));
+        }
+    }
+    // Versions.
+    for v in [
+        "v01",
+        "v4294967296",
+        "v4294967295",
+        "v0",
+        "v+1",
+        "V1",
+        "1",
+        "v",
+        "v1.0",
+        "v 1",
+    ] {
+        for (kind, line) in [("claim", &claim), ("cite", &cite)] {
+            out.push((
+                kind,
+                line.replacen(" v1 params", &format!(" {v} params"), 1),
+            ));
+        }
+    }
+    // Lists: order, duplicates, 64 and 65 ids, `..`, a 17th segment, empty items.
+    let prefix = "gate/brick/mod3-counter/states3";
+    let first = claim.split(' ').nth(10).unwrap().to_string();
+    let ids: Vec<&str> = first.split(',').collect();
+    let rev = ids.iter().rev().cloned().collect::<Vec<_>>().join(",");
+    let twice = format!("{},{}", ids[0], ids.join(","));
+    let lists = [
+        rev,
+        twice,
+        id_list(prefix, 64),
+        id_list(prefix, 65),
+        id_list(prefix, 1),
+        format!("{prefix}/../reset"),
+        format!("{prefix}/./reset"),
+        format!("{prefix}//reset"),
+        format!("{prefix}/{}reset", "s/".repeat(12)),
+        format!("{prefix}/{}reset", "s/".repeat(11)),
+        format!("{first},"),
+        format!(",{first}"),
+        format!("{prefix}/"),
+        prefix.to_string(),
+        "gate/brick/mod3-counter/states4/reset".to_string(),
+        "".to_string(),
+        "-".to_string(),
+        format!("{prefix}/reset,{prefix}/reset"),
+        format!("{prefix}/proved"),
+    ];
+    for l in &lists {
+        let mut w: Vec<String> = claim.split(' ').map(str::to_string).collect();
+        w[10] = l.clone();
+        out.push(("claim", w.join(" ")));
+        let mut w: Vec<String> = cite.split(' ').map(str::to_string).collect();
+        w[12] = l.clone();
+        out.push(("cite", w.join(" ")));
+    }
+    // Rows: the characters a row never holds, the contract, the line and the cites caps.
+    let row = find(adder, "claim gate/brick/ripple-adder/width4/miter ");
+    let contract = format!("contract sha256:{h}");
+    out.push(("row", row.replacen("contract -", &contract, 1)));
+    out.push((
+        "row",
+        row.replacen("contract -", &format!("contract sha256:{}", &h[1..]), 1),
+    ));
+    out.push((
+        "row",
+        row.replacen(
+            "contract -",
+            &format!("contract sha256:{}", h.to_uppercase()),
+            1,
+        ),
+    ));
+    for c in ["\"", "\\", "\t", "\r", "\u{7f}", "\u{0}", "\u{a0}"] {
+        out.push((
+            "row",
+            row.replacen("module adder", &format!("module ad{c}der"), 1),
+        ));
+        out.push((
+            "row",
+            row.replacen("width4/miter", &format!("width4/mi{c}ter"), 1),
+        ));
+        out.push((
+            "row",
+            row.replacen("contract -", &format!("contract {c}"), 1),
+        ));
+    }
+    out.push(("row", format!("{row} {}", "x".repeat(8200))));
+    out.push(("row", format!("{row}{}", "x".repeat(8200))));
+    out.push((
+        "row",
+        row.replacen(
+            "width4/miter",
+            &format!("width4/{}miter", "s/".repeat(12)),
+            1,
+        ),
+    ));
+    out.push((
+        "row",
+        row.replacen(
+            "width4/miter",
+            &format!("width4/{}miter", "s/".repeat(11)),
+            1,
+        ),
+    ));
+    out.push(("row", row.replacen("width4/miter", "width4/../miter", 1)));
+    out.push(("row", row.replacen("width4/miter", "width4/./miter", 1)));
+    out.push(("row", row.replacen("width4/miter", "width4//miter", 1)));
+    out.push(("row", row.replacen("width4/miter", "width4/miter/", 1)));
+    out.push(("row", row.replacen("gate/brick/", "gate/brik/", 1)));
+    // Ingot-4 rows (no brick words) and the shapes a brick receipt never prints.
+    let (blocks, cpu) = (ingot4_receipt("blocks.txt"), ingot4_receipt("cpu.txt"));
+    let refine = find(&cpu, "claim gate/ingot4/cpu-w8/refine ");
+    let (head, _) = refine.split_once(" cites ").unwrap();
+    let many = |n: usize| {
+        (0..n)
+            .map(|i| format!("a{i:03}"))
+            .collect::<Vec<_>>()
+            .join(",")
+    };
+    for n in [1, 64, 255, 256, 257, 300] {
+        out.push(("row", format!("{head} cites {}", many(n))));
+    }
+    out.push(("row", format!("{head} cites {},{}", many(2), many(2))));
+    out.push(("row", format!("{head} cites ,")));
+    for n in [0, 1, 4, 4294967295u32] {
+        for kind in ["bmc", "reset", "refine", "step-equiv"] {
+            out.push(("row", bmc_row(&cpu, n, kind)));
+        }
+    }
+    let bmc = bmc_row(&cpu, 4, "bmc");
+    out.push(("row", bmc.replacen("bounded 4", "bounded 5", 1)));
+    out.push(("row", bmc.replacen("bounded 4", "bounded -", 1)));
+    out.push(("row", bmc.replacen("bounded 4", "bounded 04", 1)));
+    out.push(("row", bmc.replacen("_to_4_", "_to_04_", 1)));
+    for (text, needle) in [
+        (&cpu, "kind refine"),
+        (&cpu, "kind reset-second-form"),
+        (&cpu, "kind invariant-base"),
+        (&cpu, "collapsed propagation-only"),
+        (&cpu, "collapsed no "),
+        (&blocks, "collapsed constant-fold"),
+        (&blocks, "collapsed - "),
+        (&blocks, "method enumerated"),
+    ] {
+        if let Some(l) = text
+            .lines()
+            .find(|l| l.starts_with("claim ") && l.contains(needle))
+        {
+            out.push(("row", l.to_string()));
+            for v in [
+                "collapsed yes",
+                "collapsed No",
+                "collapsed constant_fold",
+                "collapsed",
+            ] {
+                if let Some((a, b)) = l.split_once("collapsed ") {
+                    let rest = b.split_once(' ').map(|x| x.1).unwrap_or("");
+                    out.push(("row", format!("{a}{v} {rest}")));
+                }
+            }
+        }
+    }
+    // Receipts: the header, the chip line, the budget and enum-bits lines, the ends, the order of
+    // the sections, and the chip rules.
+    for (name, text) in [("brick", adder), ("brick", counter), ("chip", chip)] {
+        let _ = name;
+        let lines: Vec<&str> = text.lines().collect();
+        let join = |l: &[&str]| format!("{}\n", l.join("\n"));
+        out.push(("receipt", text.to_string()));
+        for from_to in [
+            ("hw-proof 1", "hw-proof 2"),
+            ("hw-proof 1", "hw-proof  1"),
+            ("hw-proof 1", "HW-PROOF 1"),
+            ("hw-proof 1", "hw-proof 1 "),
+            ("hw-proof 1", ""),
+            ("chip brick", "chip Brick"),
+            ("chip brick", "chip proved-chip"),
+            ("chip brick", "chip -brick"),
+            ("chip brick", "chip "),
+            ("chip brick", "chip a b"),
+            ("chip brick", "chip brick "),
+            ("chip demo", "chip brick"),
+            ("chip demo", "chip proved-demo"),
+            ("chip demo", "chip improved-demo"),
+            ("chip demo", "chip demo_2"),
+            ("budget route", "budget fast"),
+            ("budget route", "budget reduced"),
+            ("conflicts 50000", "conflicts 050000"),
+            ("conflicts 50000", "conflicts -"),
+            ("check-work 2147483648", "check-work x"),
+            ("enum-bits 30", "enum-bits 0"),
+            ("enum-bits 30", "enum-bits 030"),
+            ("enum-bits 30", "enum-bits"),
+        ] {
+            if text.contains(from_to.0) {
+                out.push(("receipt", text.replacen(from_to.0, from_to.1, 1)));
+            }
+        }
+        out.push(("receipt", text.trim_end().to_string()));
+        out.push(("receipt", format!("{text}x\n")));
+        out.push(("receipt", format!("{text}\n")));
+        out.push(("receipt", text.replace('\n', "\r\n")));
+        out.push(("receipt", text.replacen("end\n", "", 1)));
+        out.push(("receipt", text.replacen("end\n", "end \n", 1)));
+        let mut k = 4;
+        while k < lines.len() - 1 {
+            let mut v = lines.clone();
+            v.insert(k, "");
+            out.push(("receipt", join(&v)));
+            let mut v = lines.clone();
+            v.swap(k, k + 1);
+            out.push(("receipt", join(&v)));
+            let mut v = lines.clone();
+            v.insert(k, lines[k]);
+            out.push(("receipt", join(&v)));
+            let mut v = lines.clone();
+            v.remove(k);
+            out.push(("receipt", join(&v)));
+            k += 1;
+        }
+    }
+    // The chip rules: a brick line in a chip receipt, a cite in a brick receipt, a tagged row in
+    // a chip receipt, an untagged row in a brick receipt.
+    let adder_claim = find(adder, "brick-claim ");
+    let adder_row = find(adder, "claim gate/brick/ripple-adder/width4/miter ");
+    out.push((
+        "receipt",
+        chip.replacen("brick-cite ", &format!("{adder_claim}\nbrick-cite "), 1),
+    ));
+    out.push((
+        "receipt",
+        chip.replacen("brick-cite ", &format!("{adder_row}\nbrick-cite "), 1),
+    ));
+    out.push((
+        "receipt",
+        adder.replacen("end\n", &format!("{cite}\nend\n"), 1),
+    ));
+    let plain = adder_row.rsplit_once(" kind ").unwrap().0.replacen(
+        "gate/brick/ripple-adder/width4/miter",
+        "gate/x/miter",
+        1,
+    );
+    out.push(("receipt", adder.replacen(&adder_row, &plain, 1)));
+    // Rows past the cap, and a receipt of exactly the cap.
+    let head: String = adder.lines().take(4).map(|l| format!("{l}\n")).collect();
+    for n in [4095, 4096, 4097] {
+        out.push((
+            "receipt",
+            format!("{head}{}end\n", format!("{adder_row}\n").repeat(n)),
+        ));
+    }
+    out
+}
+
 /// What the corpus damages: (kind tag, the line, how to ask this crate's parser).
 fn corpus(counter: &str, chip: &str, adder: &str) -> Vec<(&'static str, String)> {
     let claim = counter
@@ -205,13 +555,20 @@ fn corpus(counter: &str, chip: &str, adder: &str) -> Vec<(&'static str, String)>
             out.push(("row", v));
         }
     }
+    out.extend(extras(counter, chip, adder));
     out
+}
+
+/// A corpus entry as `survivors.txt` spells it: one line, the newlines of a receipt escaped.
+fn entry(kind: &str, line: &str) -> String {
+    format!("{kind}\t{}", line.replace('\n', "\\n"))
 }
 
 fn accepts(kind: &str, line: &str) -> bool {
     match kind {
         "claim" => ClaimLine::parse(line).is_ok(),
         "cite" => CiteLine::parse(line).is_ok(),
+        "receipt" => parse_receipt(line).is_ok(),
         _ => parse_row_line(line).is_ok(),
     }
 }
@@ -267,7 +624,7 @@ fn build() -> Fixture {
     let survivors: Vec<String> = corpus(&counter_full, &chip, &adder_full)
         .into_iter()
         .filter(|(k, l)| accepts(k, l))
-        .map(|(k, l)| format!("{k}\t{l}\n"))
+        .map(|(k, l)| format!("{}\n", entry(k, &l)))
         .collect();
     let manifest = manifest(&chip, &counter_full, &adder_full);
     Fixture {
@@ -448,7 +805,7 @@ fn every_damaged_line_is_refused_but_the_listed_survivors() {
     let mut seen = BTreeSet::new();
     let mut refused = 0;
     for (kind, line) in corpus(&counter, &chip, &adder) {
-        let entry = format!("{kind}\t{line}");
+        let entry = entry(kind, &line);
         if accepts(kind, &line) {
             assert!(survivors.contains(&entry), "an unlisted survivor: {entry}");
             seen.insert(entry);
