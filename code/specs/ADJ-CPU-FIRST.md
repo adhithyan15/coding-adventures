@@ -328,6 +328,10 @@ steer the weaker path or force costly escalation.
   near-duplicate documents (for example, shared shingles above a stated
   threshold) count as **one** source, so a copied document cannot supply its
   own corroboration. *Check:* two near-duplicate uploads confirm nothing.
+  *Residual risk:* shingle-based near-duplicate detection is evaded by
+  paraphrase. For decision-critical claims, prefer independence grounded in
+  **registered source identity** (8A.4): confirmation from two distinct
+  registered sources, not from two documents that merely look different.
   Disagreement yields `unresolved_conflict`. A claim that is **T2-only**
   yields a `needs_independent_confirmation` escalation to T3 (an escalation
   trigger, section 6.1), not an abstention loop. If T3 **capacity** is
@@ -646,8 +650,12 @@ exactly.
   hash, so an edit to an unrelated vocabulary entry does not flag every case.
 - **8.3.1-R3 (leaves and root).** Each slice yields a leaf
   `(slice-id, digest)`. Leaves are sorted by `slice-id` (byte order) and
-  combined as an RFC 6962-style Merkle root. The record stores the root and,
-  for audit, the leaf list.
+  combined as an RFC 6962-style Merkle root. The record stores the root and the
+  leaf list, and **both are covered by the record hash** (8.1-R2). Before using
+  a case's digests, the gate recomputes the Merkle root from the stored leaf
+  list and compares it with the stored root, and **rejects on a mismatch**.
+  *Check:* a record whose leaf list was edited while the root was left alone is
+  rejected by the gate.
 - **8.3.1-R4 (empty set).** A slice the case did not consult is **absent**, not
   represented by a zero digest. An empty set that *was* consulted (a predicate
   with no claims, which matters for abstentions) has the explicit canonical
@@ -655,9 +663,24 @@ exactly.
   and "not consulted" never collide. *Check:* a case consulting an empty
   predicate flags when a claim for it appears; a case that never consulted it
   does not.
-- **8.3.1-R5.** The leaf list for a case is recomputed independently by the
-  replay principal (11.1-R8); the engine's own report is never trusted alone.
-  *Check:* a doctored leaf list is detected (11.1-R8).
+- **8.3.1-R5 (what recomputation does and does not verify).** The replay
+  principal recomputes the digest of every **listed** leaf (11.1-R8); the
+  engine's own report is not trusted alone for those values. Recomputation
+  verifies only the *values* of the listed leaves. It **cannot detect an omitted
+  slice id**: a case that consulted a slice and failed to list it looks
+  complete. Completeness therefore rests on (i) the sampled full re-run of
+  untouched cases (11.1-R8, with its unpredictable seed) and (ii) the
+  maximum-interval full replay (11.1-R9). *Check:* a fixture engine that omits
+  one consulted slice is caught by the full replay, and by the sampled re-run
+  with probability that is reported, not assumed.
+  Under `single_impl_replay` (11.1-R10) the recomputation shares code and
+  assumptions with the engine and is **not independent** of it.
+  *Optional:* record the consulted-slice set from a separately built,
+  instrumented engine and compare it with the listed set; this narrows the
+  omission window but is not required.
+  *Residual risk:* an omitted slice can go undetected for at most `N`
+  corrections or `T` days (the 11.1-R9 bound), and any decision rendered stale
+  in that window is repaired by the re-verification after detection.
 
 ### 8.4 A concrete example
 
@@ -917,6 +940,10 @@ person per role; at least three administrators.
   referencing decision is rejected with the error `unauthorized_correction_ref`.
   *Check:* a decision citing an unknown, duplicated or invalid-signature
   correction digest is rejected.
+  A correction resubmitted after a rollback carries a **new approval epoch** (a
+  field inside the signed body), so its intent digest is distinct from the
+  rolled-back one and the old digest cannot be reused. *Check:* resubmit a
+  rolled-back correction with the same epoch; it is rejected as a duplicate.
 
 ### 8A.4 Registered sources and producers
 
@@ -929,14 +956,20 @@ person per role; at least three administrators.
   scope; and an in-place change to a registered input (new bytes, same name)
   MUST each be rejected.
 - **8A.4-R2 (producer revocation).** A `RegistryRecord` that revokes a producer
-  carries `effective_from_sequence` (possibly retroactive). Outputs appended
-  **after** that position are **invalid** (rejected). Outputs appended
-  **before** it but at or after the suspected compromise point are **suspect**:
-  they remain in force until reviewed, are listed as `suspect_output`, and each
+  carries `effective_from_sequence` (possibly retroactive) and a **mandatory
+  `suspected_from_sequence`** (the earliest position at which the producer may
+  have been compromised; it defaults to the producer's registration position,
+  so omission widens, never narrows, the suspect window). Outputs appended
+  **at or after** `effective_from_sequence` are **invalid** (rejected). Outputs
+  appended **before** it but at or after `suspected_from_sequence` are
+  **suspect**: they remain in force until reviewed, but only until a **review
+  deadline** (a registry parameter, Q16); after the deadline they become
+  **non-reusable** (15.5-R1) and stay listed. Each suspect output is listed as
+  `suspect_output`, and each
   dependent decision is listed as `producer_revoked_dependency` through the
   blast-radius protocol (11.1). Revocation also invalidates reuse of the
   producer's outputs (15.5-R1). Dependents are not rewritten automatically; they are corrected by
-  explicit corrections. *Check:* revoke a producer retroactively; later outputs are rejected, earlier ones are classified suspect, reuse fails and dependents
+  explicit corrections. *Check:* revoke a producer retroactively; later outputs are rejected, earlier ones inside the suspect window are classified suspect, one past its review deadline stops being reusable, reuse fails and dependents
   are enumerated.
 
 ### 8A.5 Payloads, personal data and erasure
@@ -962,7 +995,11 @@ person per role; at least three administrators.
   a signed replay report covering the affected decisions MUST already be in the
   log. If none exists, the decisions are classified `unverified_erased`, a
   distinct, weaker status than `verified_pre_erasure`, and appear in the report.
-  *Check:* erase with no prior report; the status is `unverified_erased`.
+  `unverified_erased` decisions are **non-confirming** (they cannot satisfy
+  5.5-R2), **non-reusable** (15.5-R1) and **excluded from `verified` counts**
+  (section 13). *Check:* erase with no prior report; the status is
+  `unverified_erased`, and the decision neither confirms a claim, nor is reused,
+  nor appears in a `verified` metric.
 - **8A.5-R4.** Replay's access to payload keys is an explicit scoped
   capability `read:payload-key(by hash)` (section 10.1), listed in its
   manifest. *Negative control:* a replay asking for a key outside its grant or
@@ -1188,18 +1225,40 @@ the `considered_digests` each decision records (8.3).
   `replay_binary_hash` and an **execution attestation**: what ran (binary and
   configuration hashes), on which inputs (log range and checkpoint), and the
   output digest. A signature that attests only schema validity is not
-  accepted. *Check:* a report with a valid schema but a binary hash outside the
-  registered set, or an output digest that does not match the report body, is
-  rejected.
+  accepted. The attestation is a **claim made under the replay principal's
+  trust**: it is checked for consistency (registered binary hash, matching
+  output digest) but is not independent proof that the binary ran as stated.
+  The promoter MAY promote on `single_impl_replay`, and the promotion is
+  labelled as such (consistent with the Q17 default); it is never labelled
+  `verified`. *Check:* a report with a valid schema but a binary hash outside
+  the registered set, or an output digest that does not match the report body,
+  is rejected; a `single_impl_replay` promotion carries that label in the log.
 - **11.1-R8 (do not trust self-reported digests).** The replay principal
   recomputes every case's `considered_digests` independently of the engine that
   derived the case. For each correction, a **hash-selected sample of `k`
-  untouched cases** is fully re-run, with the sample seed derived from the
-  correction digest (so it cannot be steered by the submitter). On any mismatch,
-  further corrections are **frozen** and everything since the last clean full
-  replay is re-verified. *Checks:* a doctored digest in an unflagged case is
-  caught by recomputation; a sample whose seed differs from the correction
-  digest is rejected; a mismatch freezes the promoter.
+  untouched cases** is fully re-run. A seed derived only from the correction
+  digest could be ground by its author (by varying rationale or nonce fields
+  until the sample misses a doctored case), so the **seed is derived from a
+  value the submitter cannot know when the correction is fixed**:
+  `seed = Sign_replay(correction_digest || first_checkpoint_hash_after_last_approval)`,
+  where `Sign_replay` is the replay principal's deterministic signature (or VRF
+  output), and the checkpoint is the first one published after the last
+  approval signature's log position. The report records the derivation
+  (inputs, checkpoint, signature) and the promoter **verifies it**. The
+  submitter cannot predict the checkpoint hash or the signature when fixing the
+  correction; the remaining lever is to withdraw and re-approve to obtain a new
+  checkpoint, which needs a new approval epoch (8A.3-R4), is logged, and counts
+  against the correction rate. The seed is therefore unpredictable to the
+  submitter, not secret from the replay principal, which is a trusted
+  component (15.10). On any mismatch, further corrections are **frozen** and
+  everything since the last clean full replay is re-verified. **Unfreezing**
+  needs the two-person correction approvers (8A.2-R5) **and** a clean full
+  replay. *Checks:* a doctored digest in a listed leaf of an unflagged case is
+  caught by recomputation; a report whose seed does not match the signed
+  derivation is rejected by the promoter; varying the correction's rationale or
+  nonce does not let the author predict the sample (seed depends on a later
+  checkpoint); a mismatch freezes the promoter, and a single approver cannot
+  unfreeze it.
 - **11.1-R9 (maximum audit interval).** A **full corpus replay** MUST occur at
   least every `N` corrections or `T` days, whichever comes first, in addition to
   the version-change audit. *Check:* the promoter refuses to promote once
@@ -1688,7 +1747,9 @@ itself append-only.
   correction, a full corpus replay at least every `N` corrections or `T` days
   (11.1-R8, R9). *Proposed defaults:* `k` = the larger of 32 and 1% of
   unflagged cases, capped at 1000; `N` = 100 corrections; `T` = 30 days.
-  These are proposals to be replaced by measured cost, not findings.
+  The suspect-output review deadline (8A.4-R2) is also a Q16 parameter;
+  *proposed default:* 14 days. These are proposals to be replaced by measured
+  cost, not findings.
 - **Q17. Does the two-implementation requirement block P3?** 11.1-R10 requires
   two independent replay implementations. *Safe default:* it does **not** block
   P3; P3 and P4 ship with status `single_impl_replay`, the label `verified` is
