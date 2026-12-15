@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+- `--explain` renders a premise's `cites` corroborations (#13898). A table has
+  one primary `source` envelope, so a row grounded by another sentence carries
+  it as a corroboration; the JSON listed these but the human view dropped
+  them and showed the row under an unrelated sentence. Each now appends
+  ` also cited "SOURCE" locator "LOCATOR"` to the citing line, in source order.
+  Citation `source`/`locator` text is now escaped (`"` and `\` backslash-escaped,
+  control characters folded to spaces) so a hostile span cannot forge a field
+  boundary or an output line; benign text renders byte-identical. Premises
+  without corroborations are unchanged. JSON output is unchanged (it already
+  carried both).
 - `--explain` renders the SLD chain behind a ground `argument` thesis as an
   argument section. Ground queries never flow through recall, so a ground
   thesis decides determinate with an empty differential proof and previously

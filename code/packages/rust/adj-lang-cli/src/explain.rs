@@ -989,7 +989,7 @@ fn prose_flat(text: &str) -> String {
 /// identifies the span for a person.
 fn fmt_prov(p: &Provenance) -> String {
     let loc = match &p.locator {
-        Some(l) => format!(" locator \"{}\"", l),
+        Some(l) => format!(" locator \"{}\"", cite_text(l)),
         None => String::new(),
     };
     let quote = match (p.quote.text(), p.quote.byte_offset()) {
@@ -997,13 +997,47 @@ fn fmt_prov(p: &Provenance) -> String {
         (Some(text), None) => format!(" quote \"{}\"", prose_flat(text)),
         (None, _) => String::new(),
     };
+    // #13898: a table has ONE primary envelope, so a row grounded by another
+    // sentence carries that sentence as a `cites` corroboration (ADJ-A9). The
+    // JSON always listed them; the human view used to drop them, showing the
+    // row under a sentence that does not ground it. Each is appended, in
+    // source order, as ` also cited "SOURCE" locator "LOCATOR"`.
+    let corroborations: String = p
+        .corroborations
+        .iter()
+        .map(|c| {
+            format!(
+                " also cited \"{}\" locator \"{}\"",
+                cite_text(&c.source),
+                cite_text(&c.locator)
+            )
+        })
+        .collect();
     format!(
-        "source \"{}\"{} trust {}{}",
-        p.source,
+        "source \"{}\"{} trust {}{}{}",
+        cite_text(&p.source),
         loc,
         fmt_trust(&p.trust_tier),
-        quote
+        quote,
+        corroborations
     )
+}
+
+/// Citation text made safe to sit between the double quotes of an explain
+/// line. Backslash and `"` are backslash-escaped so content can never be
+/// mistaken for the closing delimiter, and C0 controls (newline above all)
+/// fold to spaces so a hostile span cannot forge a new output line — the same
+/// two threats the JSON path's `esc` answers, in this line-oriented spelling.
+/// Benign text renders byte-identical.
+fn cite_text(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in prose_flat(text).chars() {
+        if c == '"' || c == '\\' {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
 }
 
 /// The stable spelling of a trust tier (mirrors the JSON `trust` field).
