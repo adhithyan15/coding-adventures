@@ -39,8 +39,8 @@ an external 16-byte ROM, and 16 is not arbitrary: it is exactly the number of
 clocks in which the beam crosses the four-by-four screen pixels that the four
 lanes are responsible for (section 4). The chip is built *only* from the kit
 that already exists (`hnl-builder`, `hardware-vm::hnl`, `hnl-aig`, `hw-proof`,
-`hnl-verilog`, `vcd-writer`) plus two small new bricks, a **mask unit** and a
-**vga-timing** generator.
+`hnl-verilog`, `vcd-writer`) plus one **kit brick** (the `vga-timing` generator, owned by ING05) and a small
+chip-local mask unit (`ig1_mask`).
 
 ```text
    external ROM (16 bytes)              Ingot-G1 (tt_um_ingot_g1)                 VGA monitor
@@ -77,7 +77,8 @@ and a thing we must prove:
    is the part of the design that is new to our kit.
 
 The fourth idea, **beam racing**, is not about GPUs in general. It is how we
-avoid memory: a 640x480 frame at 6 bits per pixel is 230,400 bits, orders of
+avoid memory: a 640x480 frame at 6 bits per pixel is 1,843,200 bits (even a 160x240
+shader-pixel image at 6 bits is 230,400), orders of
 magnitude beyond a Tiny Tapeout tile (Ingot-4 itself has 113 flops). So we
 never store a pixel. A pixel's colour is a *function* of where the beam is,
 computed in the few clocks before the beam needs it, exactly as the first
@@ -110,8 +111,8 @@ the analogous Ingot-4 blocks; all are estimates):
 | Colour | 6-bit (2 bits per channel) | 6-bit | 4-bit RGBI-style, 16 colours | 16 colours |
 | Lane datapath | new 8-bit ALU (and/or/xor/add/sub/shift) | same | **`ingot4_alu` verbatim** (109 cells): add, sub, shifts-through-carry, **no and/or/xor** | same |
 | Cells per lane (est.) | ~350 | ~350 | ~220 | ~220 |
-| Cells, whole chip (est.) | **~1,740** (1,900 with Ingot-4-style glue) | ~1,020 (1,120 with glue) | ~1,240 (1,360 with glue) | ~790 (870 with glue) |
-| Flip-flops (est.) | ~217 | ~127 | ~157 | ~97 |
+| Cells, whole chip (est.) | **~1,750** (1,930 with Ingot-4-style glue) | ~1,040 (1,140 with glue) | ~1,250 (1,380 with glue) | ~810 (890 with glue) |
+| Flip-flops (est.) | ~229 | ~139 | ~169 | ~109 |
 | Golden shaders expressible (section 8: 6 shaders) | 6 of 6 | 6 of 6 (coarser) | 3 of 6 (no checkerboard, XOR pattern or `x < 81` compare) | 3 of 6 |
 | Proof reuse | ALU, regfile, decoder re-proved at new widths (cheap: ALU is 2^20 inputs, exhaustive) | same | **receipts for `ingot4_alu` and `acc_cy` cited at their exact parameters** | same |
 
@@ -120,7 +121,8 @@ How to read the table:
 * **The fixed cost dominates.** About 330 cells (the VGA counters and sync
   decode, the shared decoder, the colour mux and output registers, the frame
   counter) are paid whatever the lane count, so halving the lanes saves about
-  *39%* of G1's cells, not 50%, and quartering the lane width saves about 29%.
+  *41%* of G1's cells (716 of 1,753), not 50%, and halving the lane width (8 to
+  4 bits) saves about 29%.
 * **G0's proof reuse is real but small.** G0 can cite the existing
   `ingot4-proofs` receipts for `ingot4_alu` (`gate/ingot4/alu/miter` and
   `.../exhaustive`) and the accumulator block at *exactly* the parameters they
@@ -149,8 +151,8 @@ the smallest design that has *all three* GPU ideas at full strength and can
 draw every golden shader, **but make `lanes` (2 or 4) and `W` (4 or 8)
 construction parameters from the first slice** so that G1-2L and a 4-bit
 instance fall out for free, and **pre-register G1-2L as the fallback** with an
-explicit trigger: if Yosys `stat` on the written Verilog exceeds the area the
-owner is prepared to buy (open question O1), build the 2-lane instance instead
+explicit trigger: if the Yosys `stat` (taken early, slice G1-07) exceeds the area
+the owner is prepared to buy (open question O1), build the 2-lane instance instead
 of redesigning. The 4-bit instance is kept only as a fast test configuration
 and as a way to cite Ingot-4 receipts (open question O2 asks the owner whether
 G0 should be built as a product anyway). The recommendation is not silent: the
@@ -158,7 +160,7 @@ numbers are the table above, and section 11 lists the owner decisions that can
 overturn it.
 
 One honest caveat: **the issue text estimates 1,000-1,500 cells for G1; this
-spec estimates ~1,740-1,900.** The difference is almost entirely the four
+spec estimates ~1,750-1,930.** The difference is almost entirely the four
 register files (4 lanes x 118 cells = 472) and four 8-bit ALUs with their
 result muxes (about 660). If the owner wants a one-tile chip, the fallback is
 the answer, not a smaller estimate.
@@ -270,6 +272,13 @@ Design notes, so the table reads as a design and not a list:
 * **`OUT` keeps the low six bits.** A colour is `RRGGBB`; `OUT` of `0xFF` is
   white (63), `OUT` of `0x30` is red. Because `OUT` is predicated, a masked lane
   *keeps its previous colour*.
+* **Which operands are reads.** `MOV` reads only `rs`; `LDI` and `RDS` read no
+  register; `SHL`/`SHR`/`NOT`/`SWP` read `rd`; the other two-register ops and
+  `CMPEQ`/`CMPLT` read `rd` and `rs`; `OUT` reads `rs`. This matters for the
+  validity rule of section 2.5.
+* **Floating ROM pins.** Pull-ups on the `rom_data` pins are recommended: an
+  undriven bus then reads `0xFF` = `END`, which freezes the lanes, whereas
+  pull-downs read `0x00` = a no-op; either is safe and defined.
 * **`END` is optional but cheap.** The group is 16 clocks no matter what. `END`
   (one flop, about five cells) makes the bytes after it irrelevant, so a ROM
   image may be shorter than 16 bytes and the pins carrying unused addresses may
@@ -309,20 +318,41 @@ Worked example: `if (x < 81) colour = red else colour = blue` (golden S6):
 
 ### 2.5 Shader validity (the one rule the hardware does not enforce)
 
-Registers are reset only by `rst`, **not cleared per group** (clearing 128 bits
-per chip would cost about 128 cells; section 6). So an unwritten register holds
-whatever the lane computed on the *previous* group. To keep a colour a pure
-function of `(x, y, frame)` a shader must obey:
+Registers and the colour register are reset only by `rst`, **not cleared per
+group** (clearing 128+ bits per chip would cost about 128 cells; section 6). So
+an unwritten resource holds whatever the lane computed on the *previous* group.
+To keep a colour a pure function of `(x, y, frame)` a shader must obey a rule
+that covers **every per-lane resource: `r0..r3` and the colour register `c`**:
 
-> **Define-before-use.** A register may be read only after it has been written
-> by an instruction that executed with `m_eff = 1` in **every** lane, that is,
-> by a write that is not preceded in the program by an unrestored `CMP`/`MNOT`.
+> **Define-before-use.** A resource is *defined* at a program point if it was
+> written under the **full mask** (every lane active: since slot 0 or since the
+> last `MSET`, with no `CMP` since), **or** it was written under some mask `M`
+> and again under `MNOT` of that same `M`, with no `CMP` or `MSET` in between.
+> A resource may be **read** only when defined, and **`c` must be defined by
+> `END` or by slot 15** (whichever executes last).
 
-The ROM validator (a Rust function in the lock-step crate, section 9) checks
-this statically on the straight-line program; a violating shader is rejected,
-and the golden shaders pass. The hardware behaviour for a violating shader is
-still defined (the stale value is read), only not *useful*. In S6 above, `r1`,
-`r2`, `r3` are all loaded *before* the `CMPLT` for exactly this reason.
+Why the second clause is sound at any nesting depth: `MNOT` is an *exact
+complement* of `m_eff` (section 2.4), so the writes under `M` and under `NOT M`
+together reach every lane. (What `M` itself is, after how many `CMP`s, does not
+matter.) The validator tracks the mask as an identity-and-polarity pair: a `CMP`
+creates a fresh identity, `MNOT` flips the polarity, `MSET` and slot 0 reset it
+to "full".
+
+Details the validator applies: bytes after `END` are ignored; the padding byte
+`0x00` (`MOV r0,r0`) is exempt (it is a no-op, so reading `r0` there is not a
+violation); `MOV` reads only `rs`, and `LDI`/`RDS` read nothing (section 2.3).
+
+*Counterexample the rule rejects:* `RDS r0,X; LDI r1,8; CMPLT r0,r1; OUT r0;
+END`. For `x >= 8` the `OUT` is masked off and the lane shows the **previous
+group's** colour, so the image is not a function of `(x, y, f)`; `c` is not
+defined at `END`, and the validator refuses it.
+
+*Why S6 is pure:* `r0..r3` are all written under the full mask before the
+`CMPLT` (so every read after it is of a defined register), and `c` is written by
+`OUT r2` under `M` and by `OUT r3` under `MNOT` of the same `M` (no `CMP` or
+`MSET` between), so `c` is defined at `END`. S3 defines `c` by an `OUT` under the
+full mask before its `CMPEQ`. The hardware behaviour for a violating shader is
+still defined (the stale value is read), only not *useful*.
 
 ---
 
@@ -385,12 +415,28 @@ Ingot-4)" accordingly:
   wrap for a reason worth teaching: a line is **800 clocks = 50 x 16**, so
   `h[3:0]` is 15 at `h = 799` and 0 at `h = 0`.
 * There are no two-byte instructions, so there is no phase and no IR.
-* What *is* reused from Ingot-4 is its **external-ROM contract** (PF46 section
-  7.2, PF46d section 8): the ROM is outside the netlist; `rom_addr` is a pure
-  function of flops; `rom_data` must be a pure function of `rom_addr` valid
-  before the next rising edge; an unprogrammed address reads `0x00` (`NOP`); the
-  core's only data-dependent input from it is the byte pins. The id
-  `gate.memory.external-rom-combinational` (ING00 section 6.2) applies.
+* What *is* reused from Ingot-4 is the **external-ROM port idea** (PF46 section
+  7.2, PF46d section 8): the ROM is outside the netlist, the core drives an
+  address from flops and its only data-dependent input from the ROM is the byte
+  pins. It is **not** the same-clock contract: G1 registers the byte (below).
+  The id is **`gate.memory.external-rom-registered-1clk`** (a proposal; the
+  Ingot-4 id `gate.memory.external-rom-combinational` of ING00 section 6.2 does
+  not apply): the core samples `rom_data` on every rising edge into an 8-bit
+  instruction register `ir` (`DFF_R`, reset to `0x00` = a no-op) and executes
+  `ir` on the next clock. The external source therefore has **a full clock
+  period** to answer, and may ignore the address altogether and stream 16 bytes
+  cyclically, synchronised by `grp` (as an RP2040 PIO program would).
+* **Presenting the address one clock early (default, 0 cells).** The byte
+  executed in slot `t` must be on the pins during clock `t-1`. Default: the pins
+  carry `rom_addr = t`, and the **assembler rotates the ROM image by one** so
+  that address `a` holds the byte of slot `(a+1) mod 16`. The alternative
+  (`rom_addr = (t+1) mod 16`, a 4-bit modular incrementer, about 4-7 cells, image
+  stored naturally) is kept for boards that want an unrotated image. **No timing
+  constant, strobe or display window changes either way** (a one-clock shift of
+  the *group* would break `RDS X` in slot 15, because `g = h[9:4]` changes in the
+  middle of it; this design shifts only the byte, not the group). After reset
+  `ir = 0x00`, so slot 0 of the very first group executes a no-op: that is the
+  only visible effect, once.
 * The decoder is a new module built with the *recipe* of `ingot4-netlist`'s
   decoder (AND/OR/NOT networks over the byte; every output gated by "running"),
   with the gating signal `NOT done` in place of `NOT halted`. It is generated
@@ -416,12 +462,13 @@ code that does not exist. Paths are on `main`.
 | `h`, `v`, `f` counters | 59 / 60 / 32 | `datapath::up_counter` (4W cells; load = wrap) | Param |
 | Constant compares for the sync/active decode | ~60 | `datapath::equals_const` and comparisons | Param |
 | Output registers (8 `DFF_R`) | 8 | `NetlistBuilder::dff_r_bus_into` | As is |
-| **`vga-timing` brick** (counters + decode + the contract) | ~190 | composes the three rows above; has its own README, spec model, proof template (ING01 section 4.1) | **New brick** |
-| **Mask unit** `ig1_mask` (`moff`, forcing at slot 0, `CMP`/`MSET`/`MNOT` update, write-enable gating) | ~10 per lane | tiny; a brick so it has a contract and a sabotage set | **New brick** |
+| **`vga-timing` brick** (counters, hsync, vsync, active, `line_end`, `frame_end`; canonical 640x480@60 coordinates, total next-state) | ~190 | **ING05 kit brick** (slice B14, moved early); its proofs are brick proofs, cited by the chip through `bricks.lock` | Kit brick (cited) |
+| **Lead glue** (`ig1_lead`): `rom_addr`, `start`, `dload`, `g`, `y`, `f`/`hold`, the 16-clock lead, `grp`/`frm` | ~55 (section 4.6) | chip-local in `ingotg1-netlist` | New, chip-local |
+| **Mask unit** `ig1_mask` (`moff`, forcing at slot 0, `CMP`/`MSET`/`MNOT`, write-enable gating) | ~10 per lane | chip-local (ING05 drops `mask-unit` from its v1 brick list) | New, chip-local |
 | Shared decoder `ig1_decoder` | ~70 | recipe of `ingot4-netlist/src/decoder.rs` (78 cells for 21 opcodes) | New (recipe reused) |
 | ROM validator, shader assembler | n/a | Rust tool, section 9 | New |
 | `hnl-flat`, `hnl-aig`, `hw-proof`, `drat-check`, `bit-blaster`, `hnl-verilog`, `hardware-vm::hnl`, `vcd-writer` | n/a | kit crates, used unchanged | As is |
-| `cpu-lockstep` | n/a | its `Oracle` trait and `ArchState` are Ingot-4-shaped (`REGISTER_COUNT = 16`, `acc`, `stack`): **needs a generic state type or a G1-local harness** (slice S7); no change to the 4-bit adapters | Param (design call) |
+| `cpu-lockstep` | n/a | its `Oracle` trait and `ArchState` are Ingot-4-shaped (`REGISTER_COUNT = 16`, `acc`, `stack`): **G1 uses a G1-local per-clock 4-lane harness** (slice G1-08); generalising `cpu-lockstep` is deferred to Ingot-8 | Param (design call) |
 | PC, return stack, IR, phase, `jcn_taken`, `acc_cy` | n/a | Ingot-4 blocks **not used** by G1 (`acc_cy` is used only by the optional G0 instance) | Not used |
 
 ### 3.5 State inventory and flip-flop count
@@ -434,32 +481,49 @@ code that does not exist. Paths are on `main`.
 | `d` x 4 lanes | 24 | 0 |
 | `h` (10), `v` (10), `f` (8) | 28 | 0 |
 | `done` | 1 | 0 (running) |
-| output registers: 6 colour + hsync + vsync | 8 | 0 |
-| **Total** | **217** | |
+| instruction register `ir` (section 3.3) | 8 | `0x00` (no-op) |
+| output registers: 6 colour + `hs` + `vs`, **stored active-high** (a 0 is "inactive"); the pins are `hsync_n = NOT hs`, `vsync_n = NOT vs` (2 inverters after the flops) | 8 | 0 (pins high) |
+| `grp`, `frm` (registered strobes for the pins) | 2 | 0 |
+| `hold` synchroniser (2 flops) | 2 | 0 |
+| **Total** | **229** | |
 
-(Ingot-4 at `W = 8`: 113. G1 is about 1.9x in state, 2.2x in cells.) **Reset**
+(Ingot-4 at `W = 8`: 113. G1 is about 2.0x in state, 2.2x in cells.) **Reset**
 is Ingot-4's convention (PF46d section 7): asynchronous, active high inside,
 all flops, the wrapper inverts `rst_n`. After reset, `h = v = f = 0` and the
-first slot executes on the first clock. The reset pin values at the pins are
-not pulses a monitor can lock to; the first visible frame is the first complete
+first slot executes on the first clock. At reset the pins read colour 0 and **both syncs high (inactive)**, because the
+flops hold the active-high `hs`/`vs`; the pins are not pulses a monitor can
+lock to; the first visible frame is the first complete
 frame after reset (section 4.5).
 
 ### 3.6 Critical path (to be measured, not claimed)
 
-`h` flop -> `uio[3:0]` pad -> external ROM -> `ui_in` pad -> decoder -> regfile
-read mux -> 8-bit ripple adder -> result mux -> regfile write-enable mux ->
-flop. Inside the chip this is roughly 30 gate levels, a few nanoseconds; the
-period is 39.7 ns at 25.175 MHz. The pads and the external ROM dominate, not our
-gates. If the owner's board cannot answer a ROM read inside the period, the
-relaxation is a registered instruction byte (8 flops, plus one extra decode of
-the "next" address), which costs about 25 cells and shifts the whole group by
-one clock (open question O5). The base design follows Ingot-4's same-clock ROM
-because that is the contract already written and tested. **Caveat:** PF46
+Because the instruction byte is registered, the longest on-chip path is
+`ir` flop -> decoder -> regfile read mux -> 8-bit ripple adder -> result mux ->
+regfile write-enable mux -> flop: roughly 30 gate levels, a few nanoseconds
+against a period of 39.7 ns at 25.175 MHz. The *external* path (`rom_addr` pads
+-> ROM -> `rom_data` pads -> `ir`) now has the whole period, instead of a share
+of it. **The pad-delay and external-ROM access figures are unverified**; they
+are to be checked against the Tiny Tapeout documentation and the board. PF46
 section 7.2 judged the same-clock round trip "trivially true at the slow clocks
-(kHz to low MHz) a demo board supports"; at 25 MHz it is *not* trivial (two pad
-delays and the ROM's access time inside 40 ns), so this is the one assumption
-inherited from Ingot-4 that does not carry over for free, and O5 is the
-question that most affects the board design.
+(kHz to low MHz) a demo board supports"; at 25 MHz that is not trivial, which is
+why G1 does not inherit it: the registered byte costs 8 flops (and 0 cells with
+the rotated-image default).
+
+### 3.7 Brick and block names (one place)
+
+Names used in this spec for the shared blocks, in one table so that a later
+reconciliation with the ING04/ING05 naming is a one-place edit:
+
+| Role | Name in this spec | Module / crate |
+|---|---|---|
+| timing generator (`clk rst -> h v hsync vsync active line_end frame_end`) | `vga-timing` | ING05 kit brick (canonical coordinates; cited via `bricks.lock`) |
+| G1 timing glue (lead, strobes, `g`, `y`, `f`) | `lead-glue` | `ig1_lead`, chip-local |
+| external ROM port (registered byte, address one early) | `rom-port` | `ig1_rom_port` |
+| lane register file (4 x 8, 2R1W) | `lane-regfile` | `datapath::regfile` instance (kit name unchanged; adders keep their kit names too) |
+| lane ALU | `lane-alu` | `ig1_lane_alu` |
+| mask unit | `ig1-mask` | `ig1_mask`, chip-local (not a kit brick) |
+| shader decoder | `shader-decoder` | `ig1_decoder` |
+| lane | `lane` | `ig1_lane` |
 
 ---
 
@@ -561,9 +625,19 @@ canonical VGA coordinates `(h', v')` by one group, `h' = h - 16`:
   same for hsync, vsync and colour, **no relative timing at the pins changes**.
 * **Documented deviation.** `v` changes at stored `h = 0`, which is canonical
   `h' = 784` (inside the back porch, 16 clocks before the canonical line
-  start), so the **vsync edges lead the canonical position by 16 clocks**.
-  Monitors that lock on the pulse width and rate do not care; an exact
-  alignment costs about 30 more cells (O6).
+  start), so the **vsync edges lead the canonical position by 16 clocks**:
+  vsync changes 128 clocks after the hsync leading edge (canonical `h' = 784`
+  against `656`), where 144 is the common figure. Monitors lock on the pulse
+  width and rate and do not care; this is accepted (O6, recorded default). An
+  exact alignment would cost about 30 more cells.
+
+### 4.2a Stored-coordinate view versus the generic brick (see 4.6)
+
+Sections 4.2 and 4.4 derive the pipeline in *stored* coordinates (`h = h' + 16`)
+because that makes every constant one compare. The `vga-timing` brick is generic
+and counts in **canonical** coordinates; section 4.6 says how G1 realises the
+same pipeline on it. The two views are equivalent; the stored view is the
+derivation, 4.6 is the build.
 
 ### 4.3 What happens if the shader is longer than the budget
 
@@ -594,18 +668,56 @@ This is defined, in three layers:
    g = h[9:4]   y = v[8:1]   (the shader's x for lane k is 4*g + k)
    next h   = (h >= 799) ? 0 : h + 1        (self-correcting: any h >= 800 goes to 0)
    next v   = (h >= 799) ? ((v >= 524) ? 0 : v + 1) : v
-   next f   = (h >= 799 AND v >= 524 AND NOT hold) ? f + 1 : f
+   next f   = (h >= 799 AND v >= 524 AND NOT hold_s) ? f + 1 : f     (hold_s = synchronised hold)
+   done_eff = done AND NOT start                  (mirrors m_eff: END is forgotten at slot 0)
+   next done = ( byte == END ) OR done_eff        (the byte on `ir`, section 3.3)
+   grp <= ( t == 15 )          frm <= ( h == 799 AND v == 524 )     (registered strobes, high in slot 0 / at h = v = 0)
 ```
+
+`hs` and `vs` are stored **active-high** (`hs = 672 <= h < 768`) and the pins
+are `hsync_n = NOT hs`, `vsync_n = NOT vs`, so the reset image (all flops 0)
+puts both sync pins **high**. `done_eff` is why `END` ends only the current
+group: at slot 0 the lanes run again even though `done` is still 1 from the
+previous group, and if the slot-0 byte is itself `END` the flop is set again.
 
 Blanking: during `NOT active` the colour pins are held at 0 (black), as a
 monitor requires. The visible area is exactly `640 x 480` screen pixels.
 
 ### 4.5 Reset and the first frame
 
-After reset `h = v = f = 0`; hsync/vsync pins are the registered decode of the
-reset counters (high: inactive). The first frame drawn is `f = 0`. A monitor
+After reset `h = v = f = 0` and `hs = vs = 0`, so the sync pins read **high
+(inactive)** (the flops store active-high sync, section 3.5). The first frame drawn is `f = 0`. A monitor
 needs a few frames to lock, so the first visible frame is not special; no
 "valid" pin is provided.
+
+### 4.6 Realisation on the generic `vga-timing` brick
+
+The brick (ING05, slice B14) has the interface `clk rst -> h v hsync vsync
+active line_end frame_end` in canonical coordinates `(h', v')` with a total
+next-state (any state returns to the legal orbit). Everything G1-specific is
+chip-local glue, `ig1_lead`, in `ingotg1-netlist`:
+
+```text
+   t        = h'[3:0]                      (16 = 0 mod 16, so the slot number needs no offset)
+   rom_addr = t  (rotated image)  or  (t+1) mod 16
+   start    = ( t == 0 )          dload = ( t == 15 )
+   g        = (h' + 16) >> 4  mod 50       lead: the group COMPUTED now is the one DISPLAYED next
+   y_comp   = ((h' >= 784) ? (v' + 1) mod 525 : v') >> 1       (the next line's y during the pre-roll)
+   f        increments 16 clocks before frame_end (decode of (h' = 783, v' = 524)), unless hold_s
+   colour   = d[h'[3:2]] gated by the brick's `active`;  hs, vs from the brick's hsync, vsync
+```
+
+* The display side is the brick's canonical `active`, `hsync`, `vsync`: **the
+  vsync lead of section 4.2 disappears** (sync is canonical; O6 is moot on this
+  path).
+* The glue costs about **+55 cells** over section 6.3 (a 6-bit modular
+  incrementer for `g`, a 9-bit incrementer and mux for `y_comp`, and the `f`
+  decode), so the G1 estimate on the brick path is about 1,810 cells before glue
+  (~1,990 with it). Section 6.4's table is the stored-coordinate estimate; this
+  is the figure for the brick path, to be replaced by Yosys (G1-07).
+* The brick has no knowledge of shaders: the constants 16, 784, 783 and 524 are
+  glue parameters. The `grp` and `frm` strobes and the `hs`/`vs` active-high
+  storage of section 3.5 apply to the pins after the brick.
 
 ---
 
@@ -623,10 +735,10 @@ commitment.**
                        uo_out[4] = R0   uo_out[5] = G0   uo_out[6] = B0   uo_out[7] = hsync_n
                      (R1 = c[5], R0 = c[4], G1 = c[3], G0 = c[2], B1 = c[1], B0 = c[0])
  ui_in[7:0]    IN    rom_data: the shader byte for rom_addr (the ROM contract of PF46d section 8)
- uio[3:0]      OUT   rom_addr = h[3:0]        (the shader PC; 16 addresses)
- uio[4]        OUT   grp: high during slot 0 (group start; lets a microcontroller ROM resynchronise)
- uio[5]        OUT   frm: high for one clock when the frame counter increments (new frame)
- uio[6]        IN    hold: while high, the frame counter does not advance (a still image)
+ uio[3:0]      OUT   rom_addr = h[3:0] with a rotated ROM image (default), or (h[3:0]+1) mod 16 (section 3.3)
+ uio[4]        OUT   grp: registered; high during slot 0 (group start; lets a streaming ROM resynchronise)
+ uio[5]        OUT   frm: registered; high for one clock at h = v = 0, once per frame, **whether or not hold is high**
+ uio[6]        IN    hold: while high (after a 2-flop synchroniser) the frame counter does not advance (a still image)
  uio[7]        IN    reserved; tie low
  uio_oe        = 0011_1111     (bits 5:0 outputs)
  clk           IN    pixel clock, 25.175 MHz nominal
@@ -634,26 +746,30 @@ commitment.**
  ena           IN    unused
 ```
 
-* **The VGA output order is from memory of the Tiny Tapeout "Tiny VGA" PMOD
-  and of the community VGA designs that use it** (two bits per channel, with
-  the sync wires sharing the byte). No file in this repository records it, so it
-  is **an owner check** (O3) against the PMOD's schematic before the package
-  slice. The core is unaffected: the wrapper is a renaming layer and the
+* **The VGA output order** (two bits per channel, sync wires sharing the byte)
+  is taken from two public sources: the `mole99/tiny-vga` README on GitHub (Pmod
+  pins 1-4 are R1 G1 B1 VS, pins 7-10 are R0 G0 B0 HS, VCC 3V3) and the
+  `TinyTapeout/vga-playground` example `src/examples/stripes/project.v`
+  (`uo_out = {hsync, B[0], G[0], R[0], vsync, B[1], G[1], R[1]}`). Both agree
+  with the map above. The owner confirms they own the PMOD (O3). The core is
+  unaffected: the wrapper is a renaming layer and the
   core exposes `{r[1:0], g[1:0], b[1:0], hsync_n, vsync_n}`.
 * **Why 6-bit colour.** It is what the PMOD can display: 2 bits per channel,
   64 colours. `OUT` keeps the low six bits of a register, so a lane's byte is
   `xxRRGGBB`.
 * **How the shader reaches the chip.** The ROM is read **every clock**, a byte
   for each of the 16 slots of every group, i.e. continuously, not once per
-  frame. This is the Ingot-4 external-ROM scheme (PF46 section 7.2 option B: a
-  ROM outside the chip, chosen there so any program can run). A microcontroller
+  frame. This is the Ingot-4 external-ROM *port* (PF46 section 7.2 option B: a
+  ROM outside the chip, chosen there so any program can run), with the byte
+  **registered** on the way in (section 3.3), so the source has a full period. A microcontroller
   or a 16-byte memory can act as the ROM. A *once-per-frame load into an on-chip
   shader store* would need 128 more flops plus load logic (about 260 cells) and a
   load protocol on the pins; it is rejected for G1 and only worth revisiting if
-  the board cannot do same-clock ROM (O5). A *hard-wired on-chip shader* is the
+  the board's ROM device cannot supply a byte per clock (O5). A *hard-wired on-chip shader* is the
   PF46 Option A shape (about 60-100 cells for 16 bytes) and cannot run a
   different shader after tape-out; rejected for the same reason PF46 rejected it.
-* `grp` and `frm` are debug and handshake aids; with `ui_in` fully used by
+* `grp` and `frm` are registered (they would otherwise be combinational decodes
+  driving pads) and are debug and handshake aids; with `ui_in` fully used by
   `rom_data` and `uo_out` fully used by VGA, `uio` is the only place left.
   A shader switch (the ROM's content changing) should happen right after `frm`;
   the bytes of a shader changing mid-frame are legal (the chip reads whatever
@@ -706,26 +822,41 @@ applied to G1 as a **+10% glue allowance**.
 
 | Instance | Lanes x W | Cells before glue | With +10% glue | Flops |
 |---|---|---:|---:|---:|
-| **G1** | 4 x 8 | 4 x 352 + 329 = **1,737** | **~1,910** | 217 |
-| G1-2L | 2 x 8 | 2 x 352 + 317 = 1,021 | ~1,120 | 127 |
-| G0 | 4 x 4, Ingot-4 blocks | 4 x 219 + 359 = 1,235 | ~1,360 | 157 |
-| G0-2L | 2 x 4 | about 790 | about 870 | 97 |
+| **G1** | 4 x 8 | 4 x 352 + 345 = **1,753** | **~1,930** | 229 |
+| G1-2L | 2 x 8 | 2 x 352 + 333 = 1,037 | ~1,140 | 139 |
+| G0 | 4 x 4, Ingot-4 blocks | 4 x 219 + 375 = 1,251 | ~1,380 | 169 |
+| G0-2L | 2 x 4 | about 810 | about 890 | 109 |
 
-(G0 per lane: `ingot4_alu` 109 + `acc_cy` 10 + 4 x 4 regfile 50 + operand and
-write muxes 12 + `RDS` 12 + mask 10 + `c` 8 + `d` 8 = 219; its decoder is the
-Ingot-4 decoder 78 plus about 30 for the new ops.)
+(The shared part is 329 cells from 6.3 plus 16 for the `ir` (8), the two sync
+inverters, the `grp`/`frm` strobes and the `hold` synchroniser; the 2-lane
+shared part is 12 cells smaller for a 2:1 colour mux.) G0 per lane: `ingot4_alu`
+109 + `acc_cy` 10 + 4 x 4 regfile 50 + operand and write muxes 12 + `RDS` 12 +
+mask 10 + `c` 8 + `d` 8 = 219; its decoder is the Ingot-4 decoder 78 plus about
+30 for the new ops.
+
+**Area in gate-equivalents, not cells.** A flop is not a gate: a sky130 reset
+flop (`dfrtp`) is about 25 um2, several NAND2s (about 3.75 um2 each; the review
+that prompted this section used 4-5 GE per reset flop, a first-principles figure
+here is nearer 6-7 GE; to be measured). There are 229 of them. A rough figure:
+229 flops x about 5.5 GE = ~1,260 GE, plus ~1,520 combinational cells x about
+2 GE = ~3,040 GE, so **G1 is about 4,300 GE, roughly 16,000 um2 of cell area**;
+G1-2L about 2,500 GE (~9,500 um2). Against a Tiny Tapeout 1x1 tile of roughly
+16,000 um2 at 100% (usable area much less after placement), **G1 is a 1x2 tile
+design and G1-2L is a 1x1 candidate**: the recorded default of O1 assumes 1x2
+for G1. These are order-of-magnitude figures, not measurements.
 
 **Range and confidence.** The ALU is the least certain line (Ingot-4's ALU has
 a more complex op set per bit than the cheap bitwise ops added here, but a
 wider result mux); call the G1 total **1,500-2,300 cells before glue-removal**.
-Tiny Tapeout's "tile" is on the order of a thousand to two thousand standard
-cells (PF46 section 7.2, from memory), so G1 is **one tile at best and probably
-two**, G1-2L probably one. **None of this is a measurement.**
+Tiny Tapeout's tile size and price are to be re-read from the current
+documentation. **None of this is a measurement.**
 
 ### 6.5 The rule
 
 **Yosys `stat` on the Verilog that `hnl-verilog` writes decides the real
-number** (PF46 section 9, "Honest accounting"), before any package decision, and
+number** (PF46 section 9, "Honest accounting"), before any package decision
+**and before the per-configuration proofs**: the Verilog + Yosys spike is slice
+G1-07, right after the top level (G1-06), so G1 vs G1-2L is decided early, and
 the Tiny Tapeout tile limits are re-read from the current documentation at that
 time. This section is replaced by that figure when it exists. The fallback
 trigger of section 1.3 is evaluated against *that* figure, not against this one.
@@ -763,97 +894,103 @@ receipts directory (`receipts/blocks.txt`, `receipts/cpu.txt`) and an
 
 | # | Claim | Method (VER18) | Domain / size | Sabotage control (must be rejected) | Rung reached |
 |---|---|---|---|---|---|
-| P1 | **Lane ALU** equals its spec for every `(op, a, b)` | `enumerated`, `domain: full`, plus `sat-drat` miter | 4 op bits + 8 + 8 = 2^20 inputs; limit is 2^30 patterns | change `ADD` carry-in; swap `SHL`/`SHR`; make `CMPLT` signed | `exhaustive` and `checked` |
+| P1 | **Lane ALU** equals its spec for every `(op, a, b)` | `enumerated`, `domain: full`, plus `sat-drat` miter | 4 op bits + 8 + 8 = 2^20 inputs | change `ADD` carry-in; swap `SHL`/`SHR`; make `CMPLT` signed | `exhaustive` and `checked` |
 | P2 | **Decoder** is total and correct: every byte 0..255 yields the table row of section 2.3 (reserved bytes are `NOP`, `done` gates every state-changing line) | `enumerated`, `domain: full` + miter | 2^8 x 2 (`done`) = 512 | drop one reserved code to a real op; ignore `done` | `exhaustive` and `checked` |
-| P3 | **Lane step** (registers, `c`, `moff`) equals the scalar spec `lane_step` for all state and inputs | `sat-drat` miter on the `ig1_lane` module with `lane_id` a *free input* | state 45 bits + byte 8 + `g` 6 + `y` 8 + `f` 8 + lane 2 + `start` etc. = about 80 bits: SAT, not enumeration | in the lane, wire `OUT` to the wrong register field | `checked` |
-| P4 | **Mask semantics**: for every lane, every state and every byte: (M1) a predicated op with `m_eff = 0` leaves `r0..r3` and `c` unchanged; (M2) with `m_eff = 1` the result equals the unpredicated scalar result; (M3) the mask update table of section 2.4 (including forcing at `t = 0`, `CMP` as AND, `MNOT` as invert, `MSET`); (M4) after `END` nothing changes until `t = 0` | `sat-drat` miter of the lane (or the whole array) against the **vector machine** of 7.4 | as P3 | write `c` ignoring the mask; make `CMP` replace rather than AND; let `MNOT` read the raw `m` instead of `m_eff`; make `END` not freeze `OUT` | `checked` |
-| P5 | **Lane non-interference** (7.3) | structural check + 2-copy SAT miter, 12 ordered pairs | flat top netlist, about 2,000 cells, 217 flops | cross-wire lane 0's `r1` read port to lane 1's `rs` mux; feed lane 2's `moff` into lane 3's write enable | `checked` (SAT) and `exhaustive` (the structural check is a total graph traversal) |
-| P6 | **Timing contract** (7.5) | next-state and decode functions: `enumerated`, `domain: full`; pin-level run-lengths over the closed orbit: simulation | `(h, v)` = 2^20 states | hsync 95 clocks; `vsync` positive polarity; `h` wrapping at 798 | `exhaustive` for the functions; the orbit check is `tested` or `bounded(N)` as in 7.5 |
-| P7 | **Shader budget** (7.6) | structural + exhaustive | 2^10 values of `h` | group wraps at 15 instead of 16 | `exhaustive` |
-| P8 | **Reset**: every flop reaches its documented value after one reset clock, including `moff = 0` (active), `done = 0`, `h = v = f = 0` | `reset`, first form (VER18 section 5.3) | all 217 flops | reset the `done` flop to 1 | `checked` |
-| P9 | **Whole-array refinement** (stretch): the array module (lanes, decoder, `done`, display regs) with `(byte, g, y, f, t-strobes)` as free inputs refines the vector machine at `K = 1` | `refine` (VER18 section 5.6) cites invariants and the second-form reset | 217 minus timing = 180 flops, one clock per instruction | any P3/P4 sabotage | `checked` (`LABEL_REFINE_OBS` only if a port is observed) |
-| P10 | **Hostile ROM**: any 16-byte (or longer) image, any bytes, runs bounded with no panic; reserved bytes `NOP` | tests + P2 | 2^8 per byte; random 16-byte images | n/a | `tested` (the byte semantics themselves are P2) |
+| P3 | **Lane step** (registers, `c`, `moff`) equals the scalar spec `lane_step` for all state and inputs | `sat-drat` miter on the `ig1_lane` module with `lane_id` a *free input* | about 80 bits: SAT, not enumeration | wire `OUT` to the wrong register field | `checked` |
+| P4 | **Mask semantics**: for every lane, state and byte: (M1) a predicated op with `m_eff = 0` leaves `r0..r3` and `c` unchanged; (M2) with `m_eff = 1` the result equals the unpredicated scalar result; (M3) the mask update table of section 2.4 (forcing at `t = 0`, `CMP` as AND, `MNOT` as exact complement, `MSET`); (M4) `END` sets `done`, `done` freezes every lane write, **and `done_eff = done AND NOT start` clears it at slot 0 (a slot-0 byte that is not `END` runs)** | `sat-drat` miter of the lane (and the shared `done` logic) against the **vector machine** of 7.4 | as P3 | write `c` ignoring the mask; make `CMP` replace rather than AND; let `MNOT` read the raw `m`; make `END` not freeze `OUT`; **never clear `done` (stuck after the first `END`)**; **clear `done` one slot late** | `checked` |
+| P5 | **Lane non-interference, one step** (7.3) | **4** two-copy SAT miters: lane `i` fixed (state equal, copies share all shared state and inputs), all other lanes free to differ | flat top, about 2,000 cells, 229 flops | cross-wire lane 0's `r1` read port to lane 1's `rs` mux; feed lane 2's `moff` into lane 3's write enable | `checked` |
+| P5s | **Lane non-interference, structural** (7.3): the cones of `h, v, f, done, ir, rom_addr, grp, frm`, the sync flops contain **no lane flop**; the colour output flops depend on lanes only through `d[h[3:2]]`; each lane reads only shared nets and its own | graph traversal of the flat netlist (cone of influence) | the whole netlist | feed a lane's `moff` into `done`; feed lane 1's `d` into the `grp` strobe | reported under the **`structural`** kind, not `exhaustive` |
+| P6a | **Timing brick next-state**: `(h, v) -> (h', v')`, `line_end`, `frame_end` (canonical) | `enumerated`, `domain: full`, on the brick's sub-module | 2^20 | `h` wraps at 798 or 800; `v` wraps at 524 | `exhaustive`; **a brick proof: `gate/brick/vga-timing/...` in `brick-proofs`, cited by G1 through `bricks.lock`** |
+| P6b | **Glue counters**: `(f, hold_s, wrap-decode) -> f'` and the lead decode (`g`, `y_comp`, `f` increment point) | `enumerated`, `domain: full`, on `ig1_lead` sub-modules | 2^10 (`f`), 2^20 (`g`, `y_comp` from `(h', v')`) | `f` increments every line; `g` without the +1; `y_comp` without the next-line step | `exhaustive` (chip proof, `ingotg1-proofs`) |
+| P6c | **Brick decode**: `(h, v) -> (hsync, vsync, active)` | `enumerated`, `domain: full`, on the brick's decode sub-module (before any output flop) | 2^20 | hsync 95 clocks; vsync polarity; `active` one clock long | `exhaustive` (`gate/brick/vga-timing/...`, cited) |
+| P6d | **Timing at the pins** (7.5 T-d), brick plus glue | from-reset simulation against the spec (**not a `bmc` claim**: `MAX_BMC_DEPTH` is 32) | 840,000 clocks | any P6a-c sabotage | `tested`; the weakest part of the timing contract is reported as `tested` |
+| P7 | **Shader budget** (7.6) | structural + enumeration | 2^10 values of `h` | group wraps at 15 instead of 16 | `exhaustive` |
+| P8 | **Reset**: every flop reaches its documented value after one reset clock, including `moff = 0`, `done = 0`, `ir = 0x00`, `h = v = f = 0`, `hs = vs = 0` (**sync pins high**) | `reset`, first form (VER18 section 5.3) | all 229 flops | reset `done` to 1; store sync active-low | `checked` |
+| P9 | **Per-lane refinement** (stretch): `ig1_lane` refines the *per-lane* Warrant machine of 7.4 at `K = 1`; the vector result comes from the 7.3 composition lemma | `refine` (VER18 section 5.6) | one lane, about 85 input bits | any P3/P4 sabotage | `checked` |
+| P10 | **Hostile ROM**: any image, any bytes, runs bounded with no panic; reserved bytes `NOP` | tests + P2 | 2^8 per byte; random images | n/a | `tested` |
+
+Sizing note (M3): `hw-proof`'s enumeration limit is on *words times AND
+nodes* (`MAX_ENUM_WORK`, 2^30), not just on input bits, and `hw-proof/src/limits.rs`
+itself uses a 29-bit adder as its example of something that does not fit.
+So the timing brick and the glue are built as **sub-modules** (the brick's
+next-state and decode, `ig1_lead`'s counters) such that no enumerated cut includes the eight
+output flops (37 bits), and each cut is 2^20 or less.
 
 ### 7.3 Lane non-interference, and why proving one lane then suffices
 
 *Statement.* For lanes `i != j`, the next value of every flop of lane `i`
 (`r0..r3`, `moff`, `c`, `d`) is a function of **lane `i`'s own state and the
-shared signals only**; lane `j`'s state does not occur. Equivalently, changing
-any bit of lane `j`'s state, with lane `i`'s state and every shared signal held
-fixed, cannot change lane `i`'s next state or its contribution to any output.
+shared signals only**; and, the other direction, **nothing shared depends on any
+lane**, and the pixel pins see a lane only through its display register.
 
-*Why proving one lane suffices (a composition lemma, with its two premises
-machine-checked, so it is not an argument by symmetry alone):*
+*Why proving one lane suffices (a composition lemma whose premises are
+machine-checked):*
 
 1. **The function of a lane.** All four lanes are instances of the *same*
-   module `ig1_lane`, which has `lane_id` as an **input port**. P3 and P4
-   prove, for *all* values of every input including `lane_id`, that one
-   instance's next state equals the spec `lane_step(own state, shared, k)`.
-   Because `lane_id` is free in the proof, the result holds for each of the four
-   constants it is tied to. So **the function of every lane is established by
-   proving one module once**.
-2. **The wiring of the top.** The module `ig1_lane` has, by its port list, no
-   input that could carry another lane's state. The *top* netlist decides what
-   each port is connected to. P5's structural check walks the flattened top
-   netlist and asserts: every net read by lane `i`'s instance is either (a) a
-   shared net (a counter output, the byte, a decoder line), or (b) an output of
-   lane `i`'s own instance, and `lane_id` is tied to the constant `i`. This is a
-   total graph traversal, so it is exhaustive over the netlist.
-3. **The miter backs the structural check.** P5 also runs a two-copy SAT
-   miter on the flat top, once per ordered pair (12 pairs): two copies of the
-   top share every shared input and lane `i`'s state, but lane `j`'s state is
-   free to differ; the question is whether any lane-`i` flop's next value can
-   differ. UNSAT, certified by DRAT and re-checked by `drat-check`, is the
-   machine-checked statement; it does **not** assume symmetry, so a top-level
-   wiring mistake that the structural check somehow missed is still caught. Each
-   miter is small (about 2,000 cells, 217 flops), so all 12 are cheap.
+   module `ig1_lane`, which has `lane_id` as an **input port**. P3 and P4 prove,
+   for all values of every input including `lane_id`, that one instance's next
+   state equals the spec `lane_step(own state, shared, k)`. So **the function of
+   every lane is established by proving one module once**.
+2. **The wiring of the top: P5s (structural).** A total traversal of the flat
+   netlist asserts (a) every net read by lane `i`'s instance is a shared net or
+   an output of lane `i`'s own instance, and `lane_id` is tied to the constant
+   `i`; (b) the cones of influence of `h, v, f, done, ir, rom_addr, grp, frm` and
+   the sync flops contain **no lane flop** (so a lane cannot perturb the timing,
+   the fetch or the strobes: the *shared* side is lane-free); (c) the colour
+   output flops depend on lane flops only through `d[h[3:2]]`. This closes the
+   direction a one-step miter does not see (lane to shared state, and the
+   multi-step consequence). It is reported under the **`structural`** evidence
+   kind, with its own sabotage controls (a lane's `moff` fed into `done`).
+3. **The miters back the structural check (P5).** **Four** miters, one per
+   lane: two copies of the top share every shared input and **all shared state**
+   and lane `i`'s state, while all *other* lanes' states are free and may differ;
+   the question is whether any lane-`i` flop's next value can differ. UNSAT,
+   certified by DRAT and re-checked by `drat-check`, is the machine-checked
+   statement; it assumes no symmetry. (A pair `(i, j)` miter is the special case
+   where only lane `j` differs; fixing `i` and freeing all the others covers all
+   `j` at once, so 4 miters replace the 12 ordered pairs.)
 
 From (1), (2) and (3): lane `i`'s next state is `lane_step(own, shared, i)` and
-depends on nothing else, for each `i`. Proving one *lane module* proves all
-lanes' behaviour; the wiring check and the miters are what prove that the four
-copies do not touch each other.
-
-The vector-machine proof P9 would imply non-interference too (the spec machine
-is a product of independent lane steps), but P5 is kept as its own check: it is
-smaller, it works before the Warrant machine exists, and it has its own
-sabotage.
+depends on nothing else, and the shared side depends on no lane. Proving one
+*lane module* proves every lane's behaviour; the structural check and the four
+miters prove the four copies do not touch each other.
 
 ### 7.4 The Warrant vector machine (mask semantics)
 
-*What it is.* The specification of the whole shader array, written once and
-used twice: as a Rust model on `hw_proof::BvDomain` (`ingotg1-isa`, section 9),
-and, when #20811 lands (`machine` and `refines`, VER04w section 15), as a
-Warrant `machine` over `Bits<N>` in `contract.ingotg1-isa.step`. The Rust form
-comes first (as `ingot4-isa` #20805 preceded the Warrant machine #21020), and
-the two are checked equal by one miter (VER04w section 15, "Comparison with the
-Rust `BvDomain` ISA").
+*What it is.* The specification of the shader array, written once and used
+twice: as a Rust model on `hw_proof::BvDomain` (`ingotg1-isa`, section 9), and,
+when #20811 lands (`machine` and `refines`, VER04w section 15), as a Warrant
+`machine` over `Bits<N>` in `contract.ingotg1-isa.step`. The Rust form comes
+first (as `ingot4-isa` #20805 preceded the Warrant machine #21020).
+
+*The machine is written per lane, not per array.* The Warrant `max_input_bits`
+ceiling is **160** (VER04w section 12); a 4-lane machine would be about 215
+input bits (4 x 46 state bits plus the ext inputs). So the Warrant machine is
+**one lane with `lane_id` as an `ext` input** (about 85 bits), and the vector
+result is obtained from the section 7.3 composition lemma rather than from a
+4-lane document. (Raising the ceiling is the alternative; it is a VER04w change,
+not made here.)
 
 *Shape (the syntax is illustrative: #20811 owns it).*
 
 ```text
-   fields   (all Bits<N>, N <= 16, at most 32 fields: VER04w section 15)
-     for k in 0..3:  l{k}_r0 l{k}_r1 l{k}_r2 l{k}_r3 : Bits<8>
-                     l{k}_moff : Bits<1>     l{k}_c : Bits<6>     l{k}_d : Bits<6>     (7 per lane, 28)
-     done : Bits<1>                                                                      (29 fields)
-   ext      byte : Bits<8>   g : Bits<6>   y : Bits<8>   f : Bits<8>   t : Bits<4>
+   fields   (all Bits<N>, N <= 16)
+     r0 r1 r2 r3 : Bits<8>     moff : Bits<1>     c : Bits<6>     d : Bits<6>     done : Bits<1>     (8 fields)
+   ext      byte : Bits<8>   g : Bits<6>   y : Bits<8>   f : Bits<8>   t : Bits<4>   lane_id : Bits<2>
 
-   step(state, ext) = state with each lane replaced by  lane_step(l{k}_*, byte, 4*g+k, y, f, k, t)
-                      and done by  END_or_hold(...)        <- a record of independent lane steps
+   step(state, ext) = lane_step(state, byte, 4*g + lane_id, y, f, lane_id, t)
 ```
 
-The vector is **a record of four lane records**, not a 32-bit packed value,
-because Warrant `Bits` is capped at 16 (VER04w section 1.1, owner decision 1);
-29 fields fit under the 32-field limit. The machine is written at 4 lanes and
-`W = 8` only, one Warrant document per configuration, as the Ingot-4 machine is
-written at `W = 12` only (VER04w section 15.3). A 2-lane or 4-bit instance is
-another document, not a parameter.
-
-*Mask claims as ensures-style statements* (each is also a miter in 7.2 row P4):
-`M1` masked-lane retention, `M2` unmasked-lane agreement with the scalar
-result, `M3` the mask update, `M4` `END` freezes. The refinement
-`refines(netlist, ig1_array_vec, abs, inv, 1)` (P9) uses wiring-only `abs` (the
-flop-to-field map) and the invariant `done` implies "nothing changed since
-`END`" (inductive, provable by 1-induction) as `inv`.
+`W = 8` only, one Warrant document per configuration (VER04w section 15.3). The
+vector semantics ("four lanes, no interaction") is then `ig1_array = lane x 4`
+with `lane_id = 0..3` and the shared signals broadcast, which is exactly what
+P5s and P5 check on the netlist. The Rust `BvDomain` model **is** also written
+for the 4-lane array, so the 4-lane netlist can be compared with it directly (a
+SAT miter, not a Warrant document). *Mask claims* `M1` retention, `M2` agreement
+with the scalar result, `M3` the mask update, `M4` the `done` rules: each is a
+miter in 7.2 row P4. The refinement `refines(ig1_lane, lane_machine, abs, inv, 1)`
+(P9) uses a wiring-only `abs` and the invariant "`done` implies no lane flop has
+changed since `END`, except `d` at slot 15" (1-induction) as `inv`.
 
 ### 7.5 The timing contract
 
@@ -861,47 +998,53 @@ flop-to-field map) and the invariant `done` implies "nothing changed since
 
 > **T1 (rates).** `h` counts `0,1,...,799,0,...`; `v` increments exactly when
 > `h` wraps, counts `0..524`, wraps; `f` increments exactly when both wrap and
-> `hold = 0`.
+> `hold_s = 0`.
 > **T2 (pulses at the pins).** `hsync_n` is low for exactly 96 consecutive
 > clocks every 800; `vsync_n` is low for exactly 2 x 800 consecutive clocks every
-> 420,000; both are high otherwise. The visible colour is non-zero only inside
-> an `active` window of exactly 640 consecutive clocks on 480 consecutive lines.
+> 420,000; both are high otherwise **and in reset**. The visible colour is
+> non-zero only inside an `active` window of exactly 640 consecutive clocks on
+> 480 consecutive lines.
 > **T3 (porches).** Between the active window and the next `hsync_n` falling
 > edge there are exactly 16 clocks, and between the `hsync_n` rising edge and
 > the next active window exactly 48; vertically, 10 lines before and 33 after
-> the `vsync_n` pulse. (vsync edges lead by 16 clocks, section 4.2.)
+> the `vsync_n` pulse. (On the stored-coordinate realisation vsync edges lead by 16 clocks, 4.2; on the brick path, 4.6, they do not.)
 
 *Checks:*
 
-* **T-a: the next-state functions.** The combinational function
-  `(h, v, f, hold) -> (h', v', f')` is compared with the spec function of 4.4
-  by **enumeration over all 2^20 `(h, v)` values** (and all of `f`/`hold`:
-  2^29 patterns, 2^23 words, inside the limit) with `domain: full`, *including
-  the unreachable states* `h >= 800`, `v >= 525`: the spec defines them (they
-  go to 0), so the property holds from **any** state, and a corrupted counter
-  self-heals. Rung `exhaustive`.
-* **T-b: the decode functions.** `(h, v) -> (hsync_n, vsync_n, active, start,
-  dload, rom_addr)` against the spec, all 2^20 values, `domain: full`. Rung
-  `exhaustive`.
+> **Where these proofs live.** T-a to T-d for the generic brick (canonical
+> coordinates) are **brick proofs** in `brick-proofs` under
+> `gate/brick/vga-timing/...`, and `ingotg1` cites them through `bricks.lock`; only
+> the glue (`ig1_lead`) is proved in `ingotg1-proofs`. The contract text and the
+> VGA numbers of this section stay here as the chip's requirement on the brick.
+
+* **T-a: next-state, split (P6a, P6b).** `(h, v) -> (h', v')` and the wrap
+  detect, by **enumeration over all 2^20 `(h, v)` values** with `domain: full`,
+  *including the unreachable states* `h >= 800`, `v >= 525` (the spec defines
+  them: they go to 0, so a corrupted counter self-heals). Separately,
+  `(f, hold_s, wrap) -> f'` over 2^10. The two are different sub-modules so no
+  enumerated cut is large (7.2 sizing note). Rung `exhaustive`.
+* **T-b: the decode functions (P6c).** `(h, v) -> (hs, vs, active, start, dload,
+  rom_addr)` against the spec, all 2^20 values, `domain: full`, on the decode
+  sub-module before the output flops. Rung `exhaustive`.
 * **T-c: the pin-level statement (T2, T3) about the spec machine.** Run the
-  *spec* (a few lines of integer code) for two frames (840,000 clocks) and check
-  the run lengths and gaps. This is cheap, and `tested`; it is a check that the
-  *spec* encodes the VGA numbers, independent of the netlist.
-* **T-d: the netlist against the spec at the pins.** Simulate the `vga-timing`
-  netlist from reset for two frames (840,000 clocks, about 190 cells: seconds)
-  and compare **every pin every clock** with the spec. Because T-a is a
-  statement about *all* states, one frame from reset visits every legal state
-  and the orbit closes (state at clock 420,000 equals state at clock 0, which is
-  checked), the combination is: the netlist's transition and output functions
-  equal the spec's everywhere (T-a, T-b), and the spec has the VGA run lengths
-  (T-c). **The honest label of the whole timing contract is the weakest of its
-  parts: `exhaustive` for T-a and T-b, `tested` for T-c and T-d, so the chain is
-  reported `tested` until `hw-proof` can express "the spec orbit closes" as an
-  invariant claim; then it becomes `checked`.** A `bounded(840000)` receipt is
-  recorded for T-d as that claim's honest rung.
+  *spec* (a few lines of integer code) for two frames and check the run lengths
+  and gaps. Cheap; `tested`; it checks the *spec* encodes the VGA numbers,
+  independent of the netlist.
+* **T-d: the netlist against the spec at the pins (P6d).** Simulate the timing
+  netlist from reset for two frames (840,000 clocks) and compare **every pin
+  every clock** with the spec. **Orbit closure applies to `(h, v)` only** (state
+  at clock 420,000 equals state at clock 0 *in `(h, v)`*, checked); `f` is not
+  periodic over one frame, so this run is made with `hold = 1`, and `f`'s
+  increment is checked separately by the second frame of a `hold = 0` run.
+  This is a **from-reset simulation, not a `bmc` claim** (`hw-proof`'s
+  `MAX_BMC_DEPTH` is 32, so it cannot be recorded as `bounded(840000)`): it is
+  reported `tested`, and the timing contract's overall rung is the **weakest of
+  its parts, `tested`**, until `hw-proof` can express "the spec orbit closes" as
+  an invariant claim.
 * **Sabotage:** hsync 95 clocks; polarity flipped; `h` wraps at 798 or 800;
-  `v` wraps at 524; active window one clock too long. Each must fail T-a, T-b
-  or T-d, and the counterexample replays.
+  `v` wraps at 524; active window one clock too long; `hs` stored active-low
+  (pins low in reset). Each must fail T-a, T-b or T-d with a replayable
+  counterexample.
 
 ### 7.6 The shader budget check
 
@@ -919,18 +1062,20 @@ constant assertion and a unit test on `ShaderImage::new`.
 ### 7.7 Reset
 
 P8 as in the table: first form of the VER18 reset claim, listing every flop.
-The deliberate choice that `moff` and `done` reset to 0 makes "all flops 0" the
-reset image, so the claim is one line (`init = 0`) and the cell library needs
-only `DFF_R`.
+The deliberate choices that `moff`, `done`, `ir` and the **active-high** `hs`/
+`vs` reset to 0 make "all flops 0" the reset image, so the claim is one line
+(`init = 0`), the cell library needs only `DFF_R`, and the reset pins read
+**sync inactive (high)**, colour 0.
 
 ### 7.8 Evidence ids (proposals, following ING00 section 6.3)
 
 `gate/ingotg1/truth-table/lane-alu`, `.../decoder`; `gate/ingotg1/drat/lane`,
-`.../mask`, `.../noninterference`; `gate/ingotg1/step-equivalence/array` (P9);
+`.../mask`, `.../noninterference`; `gate/ingotg1/structural/noninterference` (P5s); `gate/ingotg1/step-equivalence/array` (P9);
 `gate/ingotg1/structural/lane-wiring`, `.../budget`; `gate/ingotg1/reset/core`;
-`gate/ingotg1/timing/next-state`, `.../decode`, `.../pins` (a new kind, pattern
-`gate/*/timing/*`, needs an entry in `code/assumptions/evidence-kinds.json` as the
-two new kinds of ING00 section 6.3 did); `gate/ingotg1/step-differential/lockstep`
+the timing brick's own evidence is `gate/brick/vga-timing/...` (owned by
+ING05's `brick-proofs`, cited through `bricks.lock`, **not**
+`gate/ingotg1/timing/...`); the glue's is `gate/ingotg1/truth-table/lead-glue`;
+`gate/ingotg1/step-differential/lockstep`
 (section 9). The chip token `ingotg1` is a proposal: confirm it against the
 id grammar of ING00 section 6.1 before committing the catalogue.
 
@@ -980,6 +1125,24 @@ Checks on the table (done by hand here; the golden slice recomputes them):
   `LDI r1,5 = 0x95`, `LDI r2,1 = 0xA1`, `LDI r2,3 = 0xA3`, `LDI r3,3 = 0xB3`;
   `OUT r2 = 0xE2`, `OUT r3 = 0xE3`; `MNOT = 0xE5`.
 
+**Directed tests (not golden images).** Two more programs are run by the
+lock-step and the renderer alongside S1-S6, because S1-S6 use neither `MSET` nor
+a nested compare:
+
+| # | Name | Source | Bytes | `C(x, y, f)` |
+|---|---|---|---|---|
+| T1 | `MSET`: two sequential `if`s | `RDS r0,X` ; `LDI r1,1` ; `AND r0,r1` ; `LDI r2,0` ; `LDI r3,3` ; `OUT r3` ; `CMPEQ r0,r2` ; `LDI r3,12` ; `OUT r3` ; `MSET` ; `CMPEQ r0,r1` ; `LDI r3,3` ; `SWP r3` ; `OUT r3` ; `END` | `D0 91 31 A0 B3 E3 62 BC E3 E4 61 B3 CF E3 FF` | `12` (green) if `x` even, `48` (red) if `x` odd |
+| T2 | nested compare | `RDS r0,X` ; `LDI r1,6` ; `SWP r1` ; `LDI r2,13` ; `LDI r3,0` ; `OUT r3` ; `CMPLT r0,r1` ; `CMPLT r2,r0` ; `NOT r3` ; `OUT r3` ; `END` | `D0 96 C7 AD B0 E3 71 78 CE E3 FF` | `63` if `14 <= x < 96` else `0` |
+
+Without the `MSET` in T1 the second compare would AND with the first mask (even
+AND odd = empty) and odd lanes would stay blue, so the test fails if `MSET` is
+broken. T2's second `CMPLT` narrows the first mask (`m <- m AND (13 < x)`), the
+nesting-downward rule of 2.4; the boundary `14` splits group 3 (`x = 12..15`), so
+it diverges inside a group. Both define every register and `c` under the full
+mask before use (2.5). Bytes: `LDI r1,1 = 0x91`, `LDI r2,0 = 0xA0`, `LDI r3,12 =
+0xBC`, `AND r0,r1 = 0x31`, `CMPEQ r0,r1 = 0x61`, `SWP r3 = 0xCF`, `LDI r1,6 = 0x96`,
+`LDI r2,13 = 0xAD`, `CMPLT r2,r0 = 0x78`.
+
 **The reference image.** For frame `f`, the pixel at screen column `px` and
 row `py` is `C(px >> 2, py >> 1, f)` mapped to 8-bit channels
 (`channel * 85`), written as PPM P6. It is computed by hand-written closed-form
@@ -1014,8 +1177,8 @@ ISA model), so it is an independent oracle for the ISA model and the netlist.
   call; symbolic mode builds the AIG for P3-P5. A concrete-only unit test checks
   every instruction row of section 2.3 for every `(a, b)` at 8 bits.
 * **The netlist** `code/packages/rust/ingotg1-netlist`: `build_lane`,
-  `build_array`, `build_timing` (the `vga-timing` brick lives in a kit crate;
-  the chip crate only wires it), `build_top(lanes, w)` for `lanes in {2, 4}`,
+  `build_array`, `build_lead` (the `vga-timing` brick lives in a kit crate, ING05;
+  the chip crate wires it and adds the lead glue), `build_top(lanes, w)` for `lanes in {2, 4}`,
   `w in {4, 8}`. A harness `TopGpu` mirrors `ingot4-netlist`'s `TopCpu`: feed
   `rom_data` from a 16-byte image, tick the clock, read pins. **A word on
   "lanes":** `hardware-vm::hnl` already has *simulator lanes* (the 64 bit-parallel
@@ -1025,15 +1188,16 @@ ISA model), so it is an independent oracle for the ISA model and the netlist.
   can be simulated at once by loading counter state per simulator lane, which is
   how a whole-frame render stays fast.
 * **Lock-step.** `cpu-lockstep`'s `Oracle` trait and `ArchState` are
-  Ingot-4-shaped (`REGISTER_COUNT = 16`, `acc`, `stack`), so slice S7 either
-  generalises the crate to an associated state type (a change to a kit crate,
-  needing its own tests and CHANGELOG) or writes a G1-local harness with the same
-  first-divergence report and mutation-test hook. The decision is part of S7, and
-  the lesson from Ingot-4 applies: **a lock-step that reads only flop state never
-  sees faults in output pins, gating or reset** (`lessons.d/a-lock-step-that-reads-only-flip-flop-state-never-sees-faults.md`),
-  so the adapter must also compare the **pins** every clock, run a "dirty"
-  netlist (random initial register contents, since registers are not cleared per
-  group) and run past `END`.
+  Ingot-4-shaped (`REGISTER_COUNT = 16`, `acc`, `stack`). **G1 uses a G1-local
+  per-clock 4-lane harness** (slice G1-08) with the same first-divergence report
+  and mutation-test hook; generalising `cpu-lockstep` to an associated state type
+  is deferred to Ingot-8, where a second user justifies it. The lesson from
+  Ingot-4 applies: **a lock-step that reads only flop state never sees faults in
+  output pins, gating or reset**
+  (`lessons.d/a-lock-step-that-reads-only-flip-flop-state-never-sees-faults.md`),
+  so the harness must also compare the **pins** every clock, run a "dirty" netlist
+  (random initial register contents, since registers are not cleared per group)
+  and run past `END`.
 * **There is no historical oracle** for an original design (Ingot-4 had two 4004
   simulators). Independence comes from (a) the closed form, (d) a differently
   written interpreter, and the Verilator / Yosys votes of the Verilog slice (the
@@ -1055,54 +1219,58 @@ ISA model), so it is an independent oracle for the ISA model and the netlist.
 
 ## 10. Slice plan
 
-One PR per slice, in dependency order. Sizes are rough (S = under 300 lines,
-M = 300-1,000, L = more). **H** = mechanical, suitable for a fast model once the
-spec is fixed; **D** = design-heavy, wants a stronger model or a human review of
-the design. All slices are **Rust only**; no slice touches the frozen Python
-`hardware-vm` HNL simulator or `nibble4-netlist`.
+One PR per slice, in dependency order. Slices are named **G1-00..G1-13** so
+they do not collide with the shader ids S1..S6. Sizes are rough (S = under 300
+lines, M = 300-1,000, L = more). **H** = mechanical, suitable for a fast model
+once the spec is fixed; **D** = design-heavy. All slices are **Rust only**; none
+touches the frozen Python `hardware-vm` HNL simulator or `nibble4-netlist`. **O5
+(the ROM device) is decided before G1-01**, because it fixes `rom_addr` and the
+image rotation.
 
 | # | Slice | Acceptance criteria | Size | Kind |
 |---|---|---|---|---|
-| S0 | **This spec** (GPU00) + the ING00 pointer | merged; owner has answered O1-O3 or accepted the defaults | S | done |
-| S1 | `vga-timing` brick: `build_timing(params)` (counters, sync/active decode, strobes) with the contract of 7.5; its spec model (`BvDomain` and plain integer), README with the timing diagram, CHANGELOG | netlist validates and flattens; T-a, T-b exhaustive over 2^20; T-d two-frame pin check; sabotage set rejected; gates G1-G3 | M | D (the stored-coordinate offsets) |
-| S2 | Mask unit brick `ig1_mask` (forcing at slot 0, `CMP`/`MSET`/`MNOT`, write-enable gating) | exhaustive over its small input space; sabotage (replace-not-AND, raw-`m` for `MNOT`) | S | H |
-| S3 | `ingotg1-isa`: `lane_step` on `BvDomain`, vector wrapper, assembler, validator, `ShaderImage`, the closed-form reference (a) and the plain interpreter (d) | every row of 2.3 unit-tested at 8 bits; goldens assemble to the bytes of section 8; validator rejects the sabotage shaders; >95% line and branch | M | D (the ISA is the contract) |
-| S4 | Lane datapath, `ig1_lane`, width and lane-count parameterised: regfile via `datapath::regfile`, ALU, `RDS` mux, compare, `c`/`d`, mask | lane netlist simulates equal to `lane_step` on random state (64 per call); P1 ALU exhaustive; counts recorded in the README | L | D (the ALU) |
-| S5 | Shader decode + `done` + shared control: `ig1_decoder` generated from the ISA table | P2 exhaustive over 512; every byte decodes; reserved bytes `NOP` | M | H once the table is data |
-| S6 | `build_top(lanes, w)` + `TopGpu` harness: timing, decoder, lanes, display mux, output registers; pin map of section 5 | simulates S1..S6 to the right colours at `(x, y)` samples; counts `stat`-style table in the README (cells, flops); reset check | L | D |
-| S7 | Lock-step: either generalise `cpu-lockstep` or a G1 harness; pin comparison; dirty-state and past-`END` runs; mutation hook | (b) = (c) = (d) = (a) on all goldens at several `f`; mutation sweep kills at least 99% | M | D (the harness shape) |
-| S8 | `ingotg1-proofs` program: P1-P4, P8, P10 with sabotage, receipts and `evidence/hw-claims.json` | receipts regenerate byte-identically; `check` re-verifies; every control SAT with replay | L | D (specs, sabotage choice) |
-| S9 | Non-interference P5 (structural + 12 miters) and budget P7, timing P6 wired into the proofs program | the 12 miters UNSAT with DRAT accepted; sabotage cross-wire SAT; B1 enumerated | M | D |
-| S10 | `ingotg1-render` frame renderer + reference images + VCD | pixel-exact against the closed-form image for S1..S6 at the listed frames; writes PPM; capability-limited | M | H |
-| S11 | Warrant vector machine + `refines` (needs #20811) and P9 | the Warrant machine and the Rust `BvDomain` model proved equal by one miter; refinement `checked`; **or** P9 recorded `pending` if #20811 has not landed | L | D |
-| S12 | Verilog (`hnl-verilog`) + Verilator lint + Yosys `stat` and equivalence | the Yosys cell count replaces section 6; decision on G1 vs G1-2L **recorded** | M | H (the tools exist) |
-| S13 | Tiny Tapeout package `tt_um_ingot_g1` (info.yaml, docs, tests replaying S1..S6 through the pin map), after #21022 settles the test-bench choice | passes the template lint/test/harden CI; submission and payment remain owner actions | M | H |
+| G1-00 | **This spec** (GPU00) + the ING00 pointer | merged; owner has answered the owner-marked questions of section 11 or accepted the defaults | S | done |
+| G1-01 | **Pointer: the ING05 `vga-timing` brick slice (B14, moved early).** G1 owns no timing-brick code; it waits for the brick and cites its `brick-proofs` receipts (`gate/brick/vga-timing/...`) through `bricks.lock` | the brick exists with the generic interface (`clk rst -> h v hsync vsync active line_end frame_end`, total next-state) and its receipts; the requirement text of section 7.5 is met by it | (ING05) | D |
+| G1-02 | `ig1_mask`: **chip-local** mask unit (`moff`, forcing at slot 0, `CMP`/`MSET`/`MNOT`, `done_eff`, write-enable gating) | exhaustive over its small input space; sabotage (replace-not-AND, raw-`m` for `MNOT`, `done` never cleared). **Sequenced after G1-03**: it depends on the `m_eff`/`done_eff` semantics that G1-03's model fixes | S | H |
+| G1-03 | `ingotg1-isa`: `lane_step` on `BvDomain`, 4-lane wrapper, assembler (with the image rotation), validator (2.5), `ShaderImage`, the closed-form reference and the plain interpreter | every row of 2.3 unit-tested at 8 bits; goldens and T1, T2 assemble to the bytes of section 8; validator rejects the counterexample of 2.5; >95% line and branch | M | D |
+| G1-04 | Lane datapath `ig1_lane` (`lanes`, `W` parameters): regfile via `datapath::regfile`, `ig1_lane_alu`, `RDS` mux, compare, `c`/`d`; **chip-local** | lane netlist equals `lane_step` on random state (64 per call); P1 exhaustive; counts in the README | L | D |
+| G1-05 | Shader decoder `ig1_decoder` (+ `done`, `ir` capture), generated from the ISA table; chip-local | P2 exhaustive over 512; every byte decodes | M | H |
+| G1-06 | `build_top(lanes, w)` + `TopGpu`: brick, `ig1_lead` glue, decoder, lanes, display mux, output registers, pin map of section 5 | S1..S6, T1, T2 give the right colours at sampled `(x, y)`; counts table (cells, flops); reset check (sync pins high) | L | D |
+| G1-07 | **Verilog + Yosys `stat` spike** (`hnl-verilog`, Verilator lint, Yosys equivalence) | the Yosys figure replaces section 6; **G1 vs G1-2L decided and recorded before any per-configuration proof** | M | H |
+| G1-08 | G1-local per-clock 4-lane lock-step harness; pin comparison; dirty-state and past-`END` runs; mutation hook | model = netlist = plain interpreter = closed form on all goldens at several `f`; mutation sweep kills at least 99% | M | D |
+| G1-09 | `ingotg1-proofs`: P1-P4, P8, P10 (and the glue proof of P6b), receipts and `evidence/hw-claims.json` | receipts regenerate byte-identically; `check` re-verifies; every control SAT with replay | L | D |
+| G1-10 | Non-interference P5 (4 miters) and P5s (structural), budget P7, P6d simulation wired in | 4 miters UNSAT with DRAT accepted; cross-wire and `moff -> done` sabotage rejected; B1 enumerated | M | D |
+| G1-11 | `ingotg1-render`: frame renderer, reference images, VCD | pixel-exact against the closed-form image for S1..S6, T1, T2 at the listed frames; writes PPM; capability-limited | M | H |
+| G1-12 | Per-lane Warrant machine + `refines` (needs #20811) and P9 | the Warrant machine and the Rust `BvDomain` lane model proved equal by one miter; refinement `checked`; **or** P9 recorded `pending` | L | D |
+| G1-13 | Tiny Tapeout package `tt_um_ingot_g1` (after #21022 settles the test-bench choice, and after the O7 name clearance) | passes the template lint/test/harden CI; submission and payment remain owner actions | M | H |
 
-Dependencies: S1, S2, S3 are independent and can run in parallel; S4 needs S3
-(the model) and S2; S5 needs S3; S6 needs S1, S4, S5; S7 and S10 need S6 and S3;
-S8 and S9 need S4, S5, S6; S12 needs S6; S13 needs S12 and #21022. The
-quality gates of ING00 section 9 apply to every slice, and a gate not met is
-recorded **pending** in the crate README and the issue, never skipped.
+Dependencies: G1-02, G1-03 and the ING05 brick (G1-01) start together, with G1-02
+landing after G1-03; G1-04 needs G1-03 and G1-02; G1-05 needs G1-03; G1-06 needs
+G1-01, G1-04, G1-05; G1-07 needs G1-06; G1-08 and G1-11 need G1-06 and G1-03;
+G1-09 and G1-10 need G1-04, G1-05, G1-06 (and the O1 decision from G1-07 for which
+configurations to prove); G1-13 needs G1-07 and #21022. The quality gates of ING00
+section 9 apply to every slice; a gate not met is recorded **pending**, never
+skipped.
 
 ---
 
-## 11. Open questions for the owner
+## 11. Open questions, with recorded defaults
 
-None of these is decided by this spec; each states what the spec assumes if the
-owner does not answer.
+Each question has a **recorded default** that the spec assumes; the column
+"Owner?" marks the ones that genuinely need the owner (money, hardware, names).
 
-| # | Question | Default assumed |
-|---|---|---|
-| **O1** | **How much area is the owner prepared to buy?** A 1x1 tile or 1x2? G1 is estimated at ~1,900 cells (probably two tiles) and G1-2L at ~1,100 (probably one). Is the trigger in section 1.3 ("build the 2-lane instance if Yosys exceeds the budget") acceptable? | Build G1; fall back to G1-2L on a Yosys result above the owner's budget |
-| **O2** | **4-bit or 8-bit lanes?** Should G0 (4-bit lanes, citing the existing Ingot-4 ALU receipts) be built as a product, or only as a test instance? | 8-bit is the product; 4-bit is a test configuration |
-| **O3** | **Colour depth and PMOD.** Is the target board the "Tiny VGA" PMOD (2 bits per channel, 6-bit colour) with the pin order of section 5, or another? The order in section 5 is from memory, not from this repository. | 6-bit colour, Tiny VGA order, to be verified |
-| **O4** | **Pixel clock and monitor.** Is 25.175 MHz (59.94 Hz) or 25.200 MHz (60.00 Hz) the board's clock, and has the owner a monitor to test? The tolerance quoted is the standard's, not a measurement. | 25.175 MHz nominal |
-| **O5** | **ROM scheme.** Does the board's ROM (a microcontroller or memory) answer within one 40 ns clock including pad delays? If not, accept the registered-instruction option (+8 flops, about +25 cells, group shifted by one clock), or a once-per-frame on-chip shader store (+260 cells)? | Same-clock ROM, as Ingot-4 |
-| **O6** | **vsync alignment.** Accept the documented 16-clock lead of the vsync edges (free), or pay about 30 cells for canonical alignment? | Accept the lead |
-| **O7** | **Naming and trademark.** The family name "Ingot" has had **no trademark search** (ING00 section 1 item 4); "GPU" in a product title and the chip name `Ingot-G1` should be cleared before any public page, `info.yaml` or tape-out metadata uses them. | Owner action before S13 |
-| **O8** | **Per-group register clear.** Spend about 128 cells to clear registers at slot 0 (removing the define-before-use rule of 2.5), or keep the rule? | Keep the rule |
-| **O9** | **Frame `f` and `hold`.** Is a still-image `hold` pin wanted, or should that pin be given to another debug signal? | `hold` on `uio[6]` |
-| **O10** | **Next step on the GPU branch.** ING00 names an SIMT compute core with external RAM ("Ingot-G2") next. Should G2 reuse G1's lane module unchanged (it can, via `lanes` and `W`), or is a different lane designed? | Reuse |
+| # | Question | Recorded default | Owner? |
+|---|---|---|---|
+| **O1** | Area: G1 or G1-2L? | **Parametric G1, decided on an early Yosys figure (G1-07, in gate-equivalents); assume 1x2 tiles.** G1-2L is the pre-registered fallback if the figure exceeds the owner's budget | **Owner** (it costs money) |
+| **O2** | 4-bit or 8-bit lanes? | 8-bit is the product; 4-bit only as a test configuration | no |
+| **O3** | Colour depth and PMOD | Tiny VGA, 6-bit colour, pin order of section 5 (from `mole99/tiny-vga` and `TinyTapeout/vga-playground`) | **Owner** confirms they own the PMOD |
+| **O4** | Pixel clock and monitor | 25.175 MHz nominal; the design is clock-agnostic (one clock, no dividers) | **Owner**, for the monitor test |
+| **O5** | ROM scheme | **Registered instruction byte (8 `DFF_R`), rotated image (0 cells) by default, `(t+1) mod 16` as the alternative**; the source may stream 16 bytes cyclically synchronised by `grp`. Pull-ups on the data pins | **Owner** names the ROM device on the board |
+| **O6** | vsync alignment | Moot on the brick path (canonical sync, 4.6); on a stored-coordinate build, accept the 16-clock lead (monitors lock) | no |
+| **O7** | Naming and trademark | "Ingot", "Ingot-G1" and "GPU" in a product title are cleared **before G1-13**; no public page or `info.yaml` uses them before that (ING00 section 1 item 4) | **Owner** |
+| **O8** | Per-group register clear | Keep the define-before-use rule in the form of 2.5 (covers `r0..r3` and `c`); no clear (saves about 128 cells) | no |
+| **O9** | `hold` pin | `hold` on `uio[6]`, with a 2-flop synchroniser; `frm` pulses whether or not `hold` is high | no |
+| **O10** | Next step on the GPU branch | `lanes` and `W` stay parametric so G2 can reuse the lane; G2 itself is deferred | no |
 
 ---
 
@@ -1115,6 +1283,6 @@ owner does not answer.
   target is a design intent until the external flow reports.
 * Hardware evidence stays at `checked` at most; "proved" is never used.
 * The cell, flop and area numbers are **estimates**; the first measured figure
-  is the Yosys `stat` of S12, and this document is updated with it.
+  is the Yosys `stat` of G1-07, and this document is updated with it.
 * The nothing-new-in-Python rule holds: the Python `hardware-vm` HNL simulator
   and `nibble4-netlist` are untouched and nothing here depends on them.
