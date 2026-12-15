@@ -1,0 +1,4 @@
+-- expect: W0815
+warrant m v1 profile machine
+  machine M:
+    state 4

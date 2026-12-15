@@ -27,6 +27,10 @@
 //! `liquid` was never queried by this test before, which is exactly why the
 //! stitched quotation went unnoticed. It is queried now.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -62,31 +66,6 @@ fn facts_stdlib() -> PathBuf {
 fn lib_text() -> String {
     std::fs::read_to_string(facts_stdlib().join("chemistry/states-of-matter.adj"))
         .expect("read shipped states-of-matter.adj")
-}
-
-/// A scratch directory unique to THIS CALL, not merely to this tag.
-///
-/// The first version keyed the path on `tag + process id` alone. Tests run in
-/// parallel threads of ONE process, and two different tests here both call
-/// `ask("solid", ..)` and `ask("gas", ..)` from inside loops -- so they derive
-/// the SAME path, and each begins with `remove_dir_all` followed by
-/// `create_dir_all`. One thread can therefore delete the files another is
-/// about to read.
-///
-/// That is an intermittent failure by construction: it flakes rather than
-/// fails, which is worse, because a green run proves nothing. The counter
-/// makes every call's directory distinct, so the race cannot occur at all.
-fn scratch(tag: &str) -> PathBuf {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    static SEQ: AtomicUsize = AtomicUsize::new(0);
-    let n = SEQ.fetch_add(1, Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!(
-        "adjcli_factssom_{tag}_{}_{n}",
-        std::process::id()
-    ));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 fn run(program: &Path) -> (bool, String) {

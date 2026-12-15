@@ -9,6 +9,10 @@
 //! DBP = 80 mmHg: 120 − 80 = 40, and both 40 + 80 = 120 and 120 − 40 = 80 recover the
 //! inputs.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -19,13 +23,6 @@ fn shipped_pulse_pressure_lib() -> PathBuf {
         .join("../../../specs/data/adj-formula-stdlib/clinical/pulse-pressure.adj")
         .canonicalize()
         .expect("shipped pulse-pressure.adj must exist")
-}
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_pp_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 fn run(program: &Path) -> (bool, String) {

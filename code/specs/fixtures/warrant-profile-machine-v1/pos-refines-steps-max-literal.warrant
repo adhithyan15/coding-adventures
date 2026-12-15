@@ -1,0 +1,8 @@
+-- expect: ok
+-- The parser reads any u64 literal for `steps`; the range 1..=8 is the checker's.
+warrant m v1 profile machine
+  refines r:
+    impl I
+    spec S
+    abs  a
+    steps 18446744073709551615

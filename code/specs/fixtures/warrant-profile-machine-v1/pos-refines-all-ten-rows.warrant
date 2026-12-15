@@ -1,0 +1,14 @@
+-- expect: ok
+-- Every row word of VER04y 5.1 once, with `inv` and `steps 1` (the five-argument form plus the rest).
+warrant m v1 profile machine
+  refines r:
+    impl     I
+    spec     S
+    abs      a
+    steps    1
+    inv      i
+    boundary b
+    control  p
+    ext 1 e1
+    done 1 d1
+    obs 1 o1

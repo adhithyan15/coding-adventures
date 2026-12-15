@@ -1,0 +1,16 @@
+-- expect: ok
+-- All six row words, in a different order from the spec's example (rows are order-free).
+warrant m v1 profile machine
+  record S(a: Bits<4>)
+  record I(b: Bool)
+  model init_s(s: S) -> Bool = true
+  model step_s(s: S, i: I) -> S = s
+  model inv_s(s: S) -> Bool = true
+  model out_s(s: S) -> S = s
+  machine M:
+    out    out_s
+    inv    inv_s
+    step   step_s
+    init   init_s
+    inputs I
+    state  S

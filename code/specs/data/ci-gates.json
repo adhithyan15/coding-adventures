@@ -482,9 +482,11 @@
         "code/scripts/adj_stdlib_report.py",
         "code/scripts/adj_stdlib_manifest.py",
         "code/scripts/adj_stdlib_provenance.py",
+        "code/scripts/adj_stdlib_contiguity_screen.py",
         "code/scripts/tests/test_adj_stdlib_report.py",
         "code/scripts/tests/test_adj_stdlib_manifest.py",
         "code/scripts/tests/test_adj_stdlib_provenance.py",
+        "code/scripts/tests/test_adj_stdlib_contiguity_screen.py",
         "code/scripts/tests/**"
       ]
     },

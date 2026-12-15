@@ -11,6 +11,10 @@
 //! `"value":N`: the derivation tree carries the intermediates 20 (= 40 − 20) and 10000 (= 500 × 20), so a
 //! bare numeric substring could spuriously match. The name-anchored adjacent form is collision-proof.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -21,13 +25,6 @@ fn shipped_vd_lib() -> PathBuf {
         .join("../../../specs/data/adj-formula-stdlib/clinical/physiologic-dead-space.adj")
         .canonicalize()
         .expect("shipped physiologic-dead-space.adj must exist")
-}
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_vd_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 fn run(program: &Path) -> (bool, String) {

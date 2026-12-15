@@ -12,6 +12,10 @@
 //! the two inversions land on integers. The assertions match the ADJACENT `"name":...,"value":...` pair the
 //! engine renders, rather than a bare `"value":N`, so a substring cannot spuriously match.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -22,13 +26,6 @@ fn shipped_tsat_lib() -> PathBuf {
         .join("../../../specs/data/adj-formula-stdlib/clinical/transferrin-saturation.adj")
         .canonicalize()
         .expect("shipped transferrin-saturation.adj must exist")
-}
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_tsat_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 fn run(program: &Path) -> (bool, String) {

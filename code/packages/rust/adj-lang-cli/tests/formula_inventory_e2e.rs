@@ -1,16 +1,9 @@
-use std::fs;
-use std::path::PathBuf;
-use std::process::Command;
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
 
-fn scratch(tag: &str) -> PathBuf {
-    let path = std::env::temp_dir().join(format!(
-        "adj_formula_inventory_{tag}_{}",
-        std::process::id()
-    ));
-    let _ = fs::remove_dir_all(&path);
-    fs::create_dir_all(&path).unwrap();
-    path
-}
+use std::fs;
+use std::process::Command;
 
 fn inventory(path: &std::path::Path) -> std::process::Output {
     Command::new(env!("CARGO_BIN_EXE_adj-formula-inventory"))
