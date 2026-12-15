@@ -14,6 +14,10 @@
 mod scratch;
 use scratch::scratch;
 
+#[path = "common/steps.rs"]
+mod steps;
+use steps::Steps;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -115,29 +119,35 @@ fn anaphase_derives_third_with_dual_citations() {
         ),
         "the SEER citation is the page's own contiguous lead-in, with its locator: {out}"
     );
-    // The OTHER composed library gets the same treatment, and for the same
-    // reason. Round 2 closed the SEER needle and left this one as the bare
-    // host `ef.edu` -- so a fabricated `cites` appended to ordinal-numbers.adj
-    // carrying the exact composite this installment deleted, under an
-    // attacker-controlled locator, kept every assertion green. Half-closing a
-    // provenance container is not closing it (#14735).
-    //
-    // BUT BE CLEAR ABOUT WHAT THIS NEEDLE DOES NOT DO, because the first
-    // version of this comment overstated it. `mitosis-phase-ordinal-position`
-    // carries its OWN INLINE COPY of this citation, and the duplicate covers
-    // symmetrically IN BOTH DIRECTIONS: the copy satisfies this needle when
-    // ordinal-numbers.adj drifts, and ordinal-numbers.adj satisfies it when the
-    // rule drifts. Four single-file mutations therefore ship green -- either
-    // side's `source` text and either side's locator (including a look-alike
-    // suffix). Both copies would have to be mutated together to redden this.
-    // So this needle constrains the SHAPE of the citation, not its content;
-    // the SEER needle above genuinely does constrain content, which is why the
-    // same mutation reddens there and not here. Filed as #14745.
-    assert!(
-        out.contains(
-            "\"source\":\"1 one first, 2 two second, 3 three third, 4 four fourth, 5 five fifth\",\"locator\":\"https://www.ef.edu/english-resources/english-grammar/numbers-english/\",\"trust\":\"consensus\",\"corroborations\":[]"
-        ),
-        "carries citations from BOTH composed libraries (mitosis-phase-order.adj and ordinal-numbers.adj): {out}"
+    // PER-STEP CITATION PINS (#14745). `mitosis-phase-ordinal-position.adj`
+    // carries its OWN inline copy of the ordinal-numbers citation, so a
+    // whole-output `contains` needle is satisfied by EITHER copy: truncating
+    // ordinal-numbers.adj's own `source` left the suite green. Here each proof
+    // step is checked on its own envelope, identified by its goal's predicate
+    // (not array position), so a step can only be satisfied by its own
+    // library's citation. Three steps, three independent pins.
+    let steps = Steps::from_cli_output(&out);
+    assert_eq!(steps.len(), 3, "rule + two fact steps: {out}");
+    // The rule's own citation (mitosis-phase-ordinal-position.adj).
+    steps.by_predicate("mitosis_phase_ordinal_position").assert_citation(
+        "rule",
+        "1 one first, 2 two second, 3 three third, 4 four fourth, 5 five fifth",
+        "https://www.ef.edu/english-resources/english-grammar/numbers-english/",
+        "consensus",
+    );
+    // mitosis-phase-order.adj's own citation.
+    steps.by_predicate("mitosis_phase_order").assert_citation(
+        "fact",
+        "The four phases of mitosis are",
+        "https://training.seer.cancer.gov/disease/cancer/biology/cycle.html",
+        "authoritative",
+    );
+    // ordinal-numbers.adj's own citation: only this step can satisfy it.
+    steps.by_predicate("ordinal_number").assert_citation(
+        "fact",
+        "1 one first, 2 two second, 3 three third, 4 four fourth, 5 five fifth",
+        "https://www.ef.edu/english-resources/english-grammar/numbers-english/",
+        "consensus",
     );
     // AND A STRUCTURAL BOUND OVER THE WHOLE OUTPUT, which is the only thing here
     // that actually closes the container class (#14735).
