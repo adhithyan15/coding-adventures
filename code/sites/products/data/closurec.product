@@ -118,5 +118,9 @@
   "usedBy": [],
   "posts": [
     "2026-12-16-post-mortem-the-loop-that-stalled"
-  ]
+  ],
+  "measuredAt": {
+    "sha": "338e8379456",
+    "date": "2026-12-14"
+  }
 }
