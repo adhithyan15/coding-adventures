@@ -4087,6 +4087,8 @@ impl BrowserDocument {
     pub fn from_document(document: &Document) -> Self {
         let html = find_first_element_in_nodes(&document.children, "html");
         let head = find_first_element_in_nodes(&document.children, "head");
+        // Early CERN HTML used <HEADER> for metadata; the tree builder places
+        // that legacy element in BODY, so recover its title when HEAD is empty.
         let body = find_first_element_in_nodes(&document.children, "body");
         let body_children = body
             .map(|element| element.children.as_slice())
@@ -4095,6 +4097,10 @@ impl BrowserDocument {
         let mut summary = Self {
             title: head
                 .and_then(|element| find_first_element_in_nodes(&element.children, "title"))
+                .or_else(|| {
+                    find_first_element_in_nodes(&document.children, "header")
+                        .and_then(|element| find_first_element_in_nodes(&element.children, "title"))
+                })
                 .map(element_text),
             base_href: head
                 .and_then(|element| find_first_element_in_nodes(&element.children, "base"))
@@ -30659,6 +30665,19 @@ mod tests {
         assert_eq!(render_link.target.as_deref(), Some("_blank"));
         assert_eq!(render_link.rel_tokens, vec!["next", "external", "noopener"]);
         assert_eq!(render_link.download.as_deref(), Some("next.html"));
+    }
+
+    #[test]
+    fn browser_document_title_supports_early_cern_header_spelling() {
+        let document = parse_html(
+            "<HEADER><TITLE>The World Wide Web project</TITLE></HEADER>\
+             <BODY><H1>World Wide Web</H1><P>Early page</P></BODY>",
+        )
+        .unwrap();
+        assert_eq!(
+            BrowserDocument::from_document(&document).title.as_deref(),
+            Some("The World Wide Web project")
+        );
     }
 
     #[test]

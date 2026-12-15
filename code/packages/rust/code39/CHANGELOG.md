@@ -2,6 +2,14 @@
 
 All notable changes to this package will be documented in this file.
 
+## [Unreleased]
+
+### Changed
+
+- Human-readable text now has a Linux backend (`text-native-cairo`), so the
+  glyph-run test runs on Linux and the "missing platform text backend" test is
+  limited to hosts with no text backend, matching `barcode-layout-1d`.
+
 ## [0.1.0] - 2026-03-25
 
 ### Added

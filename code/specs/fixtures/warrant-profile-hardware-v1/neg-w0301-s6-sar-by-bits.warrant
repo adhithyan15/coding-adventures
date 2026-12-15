@@ -1,0 +1,4 @@
+-- expect: W0301
+-- message: shift by a Bits amount is not in the hardware profile
+warrant m v1 profile hardware
+  model f(a: Bits<4>, b: Bits<4>) -> Bits<4> = sar(a, b)

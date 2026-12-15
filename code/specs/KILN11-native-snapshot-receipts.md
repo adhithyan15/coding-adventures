@@ -300,3 +300,7 @@ raw config/argv evidence is not retained, a reader cannot independently
 reconstruct it from its digest. The trusted producer/caller can lie, replay
 facts or misstate expected identities; no truth, authenticity, freshness,
 determinism, cache eligibility, Warrant or approval authority follows.
+
+## Caller-owned KILN14 expectations
+
+A future explicitly selected KILN14 audit may compare its captured facts with a caller-owned expected request. The acquisition contract, field provenance, sealing lifecycle, bounds, refusal behavior, and acceptance controls are specified in [KILN15: Native request caller assertions](KILN15-native-request-caller-assertions.md). This cross-reference does not change KILN11 capture, canonical bytes, limits, receipt behavior, or current application selection.

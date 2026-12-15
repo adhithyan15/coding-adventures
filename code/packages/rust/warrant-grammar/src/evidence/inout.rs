@@ -866,7 +866,7 @@ pub(super) fn check_examples_against_ensures<'a>(
     file: &'a WarrantFile<'a>,
     ensures_of: &BTreeMap<&str, &'a EnsuresDecl<'a>>,
 ) -> Result<(), CodegenError> {
-    use crate::codegen::{CodegenLimits, EvalValue, Evaluator, extract_example_case};
+    use crate::codegen::{extract_example_case, CodegenLimits, EvalValue, Evaluator};
     if ensures_of.is_empty() {
         return Ok(());
     }

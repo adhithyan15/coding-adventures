@@ -1,0 +1,4 @@
+-- expect: ok
+warrant m v1 profile hardware
+  model e(a: Bits<4>, b: Bits<4>) -> Bool = a == b
+  model n(a: Bits<4>, b: Bits<4>) -> Bool = a != b

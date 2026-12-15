@@ -18,7 +18,9 @@ fn main() {
         }
     }
     if let Err(error) = chief_of_staff_daemon::run_from_env() {
-        eprintln!("{error}");
+        use std::io::Write;
+        let msg = format!("{error}\n");
+        let _ = std::io::stderr().write_all(msg.as_bytes());
         std::process::exit(1);
     }
 }

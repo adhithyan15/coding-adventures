@@ -1,0 +1,27 @@
+[package]
+name = "play-gba"
+version = "0.1.0"
+edition = "2021"
+description = "Playable Shell 7: deterministic Game Boy Advance console host (Mode 0-5 PPU, DMA0-3, DirectSound + DMG APU, Timers 0-3, ARM7TDMI CPU) across ASCII, headless, and window modes"
+license = "MIT"
+publish = false
+
+[workspace]
+
+[lib]
+name = "play_gba"
+path = "src/lib.rs"
+
+[[bin]]
+name = "play-gba"
+path = "src/main.rs"
+
+[dependencies]
+sim-gba-ppu-dma = { path = "../../../packages/rust/sim-gba-ppu-dma" }
+sim-gba-audio-timer = { path = "../../../packages/rust/sim-gba-audio-timer" }
+arm7tdmi-simulator = { path = "../../../packages/rust/arm7tdmi-simulator" }
+pixel-container = { path = "../../../packages/rust/pixel-container" }
+audio-mixer-realtime = { path = "../../../packages/rust/audio-mixer-realtime" }
+window-core = { path = "../../../packages/rust/window-core" }
+window-cadence-input = { path = "../../../packages/rust/window-cadence-input" }
+coding_adventures_sha256 = { path = "../../../packages/rust/sha256" }

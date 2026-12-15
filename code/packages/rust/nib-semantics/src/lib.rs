@@ -2,7 +2,7 @@
 //!
 //! An independent **reference interpreter for Nib**, implementing the normative
 //! semantics of `code/specs/NIB00-nib-language.md` (sections N1 to N16 and the
-//! refusal catalogue E01 to E27) directly.
+//! refusal catalogue E01 to E28) directly.
 //!
 //! Every Nib backend (native, LLVM, WASM, JVM, CLR, BEAM, the VM, the JIT, and
 //! later the 4004 and Ingot-4) is checked against this crate, so it is
@@ -43,18 +43,20 @@
 //! See the `limits` module for the documented values.  A program past a limit
 //! is refused with `nib.E27-limit`; it never panics or overflows the stack.
 //!
-//! ## N17 extension points (deliberately NOT implemented)
+//! ## N17: conversion built-ins and mixed precedence (implemented)
 //!
-//! Section N17 of NIB00 holds two proposals still waiting on the owner:
+//! Both owner decisions of NIB00 N17 (accepted 2026-12-14, spec 0.3.0) are
+//! implemented here:
 //!
-//! * **14a**: four conversion built-ins `lo hi widen digit`.
-//! * **14b**: mixing `& | ^`, shifts and `+ - +% +?` without parentheses is
-//!   refused as `nib.E28-mixed-precedence`.
+//! * **14a**: four total conversion built-ins `lo(u8) -> u4`, `hi(u8) -> u4`,
+//!   `widen(u4) -> u8` and `digit(bcd) -> u4`.  They are plain identifiers to
+//!   the lexer and parser; the checker resolves them (arity E07, argument type
+//!   E08, name clashes E11/E12/E09) and the interpreter evaluates them.
+//! * **14b**: mixing the additive (`+ - +% +?`), shift (`<< >>`) and bitwise
+//!   (`& | ^`) levels without parentheses is `nib.E28-mixed-precedence`.
 //!
-//! Neither is implemented here: `lo(x)` is today `nib.E10-unknown-function`,
-//! and `a + b & c` means `a + (b & c)`.  The places where they would go are
-//! marked `N17-14A` and `N17-14B` in `check.rs`; the parser already records
-//! which expressions were parenthesised, which 14b needs.
+//! The production frontend (`nib-type-checker` / `nib-iir-compiler`) does not
+//! implement either yet; the spec's status table tracks that as S22.
 
 #![forbid(unsafe_code)]
 
@@ -76,8 +78,9 @@ use limits::MAX_SOURCE_BYTES;
 /// Check Nib source text.
 ///
 /// Order of work: source size (E27), lexing (E26, all lexical errors, which
-/// beat E25), the closed E25 scan on the token stream, parsing (E26, E27), and
-/// finally the semantic checks (E01 to E24).
+/// beat E25), the closed E25 scan on the token stream, parsing (E26, E27),
+/// the E28 mixed-precedence scan over the expression tree, and finally the
+/// semantic checks (E01 to E24).
 pub fn check(source: &str) -> Result<TypedProgram, Refusal> {
     if source.len() > MAX_SOURCE_BYTES {
         return Err(Refusal::no_pos(

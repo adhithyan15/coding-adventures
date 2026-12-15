@@ -58,3 +58,11 @@ The repository acceptance vector is the complete JSON object in [KILN13-native-a
 ## Acceptance
 
 Before implementation: independent contract review; commit KILN02 amendment and KILN13 together. Preserve all old vectors. Add semantics-3 vector(s) exactly matching the companion fixture; verify preimage formula against KILN02 framing; verify phase isolation, source/product mode and digest behavior, absence of external snapshot-SHA binding, unknown/malformed joins, tool/config refusal, canonical escaping, exact budget limits and overflow refusal, no alias retention. Native acquisition checks remain separate and must test source capture before copies and original product association before test mutation. No cache lookup/skip tests imply authority.
+
+## Separate request-audit contract
+
+[KILN14](KILN14-native-request-audit.md) specifies a separately gated pure,
+completion-time request-audit encoder. It does not change this mapper's API,
+semantics-3 keys, existing receipt formats, or runtime/cache behavior. That
+encoder is implemented as a pure producer; application and consumer activation
+remain separate.

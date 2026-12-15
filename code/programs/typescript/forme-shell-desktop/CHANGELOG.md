@@ -2,12 +2,19 @@
 
 ## Unreleased
 
+### Changed
+
+- The FM-B072 release gate no longer requires a macOS host. The native app is
+  not shipped yet, so macOS is a deferred host: Linux and Windows are the
+  required hosts, and this package's `BUILD` still runs the native gate on
+  Darwin in the ordinary build job and the daily full build.
+
 ### Added
 
 - Added the FM-B072 supported-platform release composition, which runs the
   checked-in desktop product front beside the live-site, API-v2, benchmark,
   browser-budget, and external exact-head security-review policy on Linux,
-  macOS, and Windows and contributes one bounded host attestation to the
+  macOS, and Windows (macOS later made non-required, see Changed) and contributes one bounded host attestation to the
   aggregate technical verdict.
 - Added the FM09 Tauri v2 product boundary and restrictive main-window CSP.
 - Added contained, crash-safe native project storage with opaque
