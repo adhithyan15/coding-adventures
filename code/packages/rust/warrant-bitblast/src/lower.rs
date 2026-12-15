@@ -68,6 +68,7 @@
 //! `bit-blaster` is unreachable from any tree, not only from checked text.
 
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use coding_adventures_warrant_grammar::bits::MAX_BITS_WIDTH;
 use coding_adventures_warrant_grammar::checker::{CheckedWarrantModule, Type};
@@ -220,7 +221,8 @@ pub fn lower<'a, B: Backend>(
     limits: LowerLimits,
 ) -> Result<B::V, BlastError> {
     limits.validate()?;
-    let decl = find_model(file, model).ok_or_else(|| BlastError::unknown_model(model))?;
+    let models = model_table(file);
+    let decl = *models.get(model).ok_or_else(|| BlastError::unknown_model(model))?;
     let sig = signature(checked, decl)?;
     if args.len() != sig.params.len() {
         return Err(BlastError::bad_arguments(model, format!("expected {} arguments, got {}", sig.params.len(), args.len())));
@@ -234,7 +236,8 @@ pub fn lower<'a, B: Backend>(
     }
     let mut lowerer = Lowerer {
         b,
-        file,
+        models,
+        sigs: HashMap::new(),
         checked,
         limits,
         nodes: 0,
@@ -255,12 +258,19 @@ pub(crate) struct Signature {
     pub(crate) result: Ty,
 }
 
-/// Find the model `name` with a body (an alias like `model Nibble = Bits<4>` has none).
-fn find_model<'f, 'a>(file: &'f WarrantFile<'a>, name: &str) -> Option<&'f ModelDecl<'a>> {
-    file.declarations.iter().find_map(|d| match d {
-        Declaration::Model(m) if m.name == name && m.body.is_some() => Some(m),
-        _ => None,
-    })
+/// Every model WITH a body (an alias like `model Nibble = Bits<4>` has none), by name,
+/// built once per lowering: a call is then a hash lookup, not a scan of the document.
+/// The first declaration of a name wins, as a linear scan would have it.
+fn model_table<'x, 'a>(file: &'x WarrantFile<'a>) -> HashMap<&'a str, &'x ModelDecl<'a>> {
+    let mut table = HashMap::new();
+    for d in &file.declarations {
+        if let Declaration::Model(m) = d {
+            if m.body.is_some() {
+                table.entry(m.name).or_insert(m);
+            }
+        }
+    }
+    table
 }
 
 /// The signature of `decl` from the checker's types, or `W0812` naming the parameter
@@ -284,7 +294,10 @@ pub(crate) fn signature(checked: &CheckedWarrantModule, decl: &ModelDecl<'_>) ->
 
 struct Lowerer<'x, 'a, B: Backend> {
     b: &'x mut B,
-    file: &'x WarrantFile<'a>,
+    /// The models with bodies, by name (see `model_table`).
+    models: HashMap<&'a str, &'x ModelDecl<'a>>,
+    /// Signatures already derived, so an inlined call does not rebuild its own.
+    sigs: HashMap<&'a str, Rc<Signature>>,
     checked: &'x CheckedWarrantModule,
     limits: LowerLimits,
     /// Expression nodes visited so far, inlined bodies included.
@@ -497,7 +510,7 @@ impl<'x, 'a, B: Backend> Lowerer<'x, 'a, B> {
         if let Some(v) = self.builtin(name, widths, args, env, span)? {
             return Ok(v);
         }
-        if find_model(self.file, name).is_some() {
+        if self.models.contains_key(name) {
             if !widths.is_empty() {
                 return Err(self.ill_typed(format!("the model `{name}` takes no static argument"), span));
             }
@@ -516,8 +529,15 @@ impl<'x, 'a, B: Backend> Lowerer<'x, 'a, B> {
         env: &Env<'a, B::V>,
         span: (usize, usize),
     ) -> Result<Val<B::V>, BlastError> {
-        let decl = find_model(self.file, name).ok_or_else(|| BlastError::unknown_model(name))?;
-        let sig = signature(self.checked, decl)?;
+        let decl = *self.models.get(name).ok_or_else(|| BlastError::unknown_model(name))?;
+        let sig = match self.sigs.get(decl.name) {
+            Some(s) => Rc::clone(s),
+            None => {
+                let s = Rc::new(signature(self.checked, decl)?);
+                self.sigs.insert(decl.name, Rc::clone(&s));
+                s
+            }
+        };
         if args.len() != sig.params.len() {
             return Err(self.ill_typed(format!("`{name}` takes {} arguments, given {}", sig.params.len(), args.len()), span));
         }
@@ -743,16 +763,17 @@ fn strip_groups<'x, 'a>(mut e: &'x Expression<'a>) -> &'x Expression<'a> {
     e
 }
 
-/// The value of a constant integer expression: a literal, possibly negated or
-/// parenthesised.
+/// The value of a constant integer expression: an UNSUFFIXED integer literal,
+/// possibly negated and parenthesised (VER04w 5.1, "literal x only").
+///
+/// A suffixed literal (`200u8`, `-128i8`) is deliberately not accepted: the
+/// evaluator wraps a fixed-width negation (`-(-128i8)` is `-128i8`), and this
+/// function negates in `i128`, so the two would disagree.  Refusing the typed forms
+/// is cheaper than reimplementing every wrap rule, and it is W0812, not a silent
+/// wrong answer.
 fn const_int(e: &Expression<'_>) -> Option<i128> {
     match strip_groups(e) {
-        Expression::Literal { lit, .. } => match lit {
-            Literal::Int(n) | Literal::U64(n) => Some(i128::from(*n)),
-            Literal::U8(n) => Some(i128::from(*n)),
-            Literal::Fixed(_, v) => Some(*v),
-            Literal::Bool(_) | Literal::Bytes(_) => None,
-        },
+        Expression::Literal { lit: Literal::Int(n), .. } => Some(i128::from(*n)),
         Expression::Unary { op: UnaryOp::Neg, operand, .. } => const_int(operand)?.checked_neg(),
         _ => None,
     }

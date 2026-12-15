@@ -104,11 +104,12 @@ fn signatures_outside_bool_and_bits_are_w0812() {
         "model f(a: Bits<4>) -> Nat = 1",
     ] {
         let src = hw(&[line]);
-        if let Ok(r) = with_doc(&src, |file, checked| blast_model(file, checked, "f", BlastLimits::default())) {
-            let e = r.expect_err(line);
-            assert_eq!(e.code, BlastCode::W0812, "{line}: {e}");
-            assert!(matches!(e.kind, BlastErrorKind::NotBlastable(_)), "{line}: {e}");
-        }
+        // the front end must ACCEPT the line, or the test checks nothing
+        let r = with_doc(&src, |file, checked| blast_model(file, checked, "f", BlastLimits::default()))
+            .unwrap_or_else(|e| panic!("{line}: the front end refused it: {e:?}"));
+        let e = r.expect_err(line);
+        assert_eq!(e.code, BlastCode::W0812, "{line}: {e}");
+        assert!(matches!(e.kind, BlastErrorKind::NotBlastable(_)), "{line}: {e}");
     }
 }
 
@@ -205,4 +206,36 @@ fn a_callee_of_the_wrong_result_type_is_refused() {
         })
     });
     assert!(matches!(e.kind, BlastErrorKind::IllTyped(_)), "{e}");
+}
+
+/// H1: a suffixed literal under `to_bits` is not blastable.  The evaluator wraps a
+/// fixed-width negation (`-(-128i8)` is `-128i8`, so `to_bits<16>` of it is 65408),
+/// while the lowering would negate in `i128` and get 128: refusing the typed forms is
+/// what keeps the two from disagreeing.  Unsuffixed literals still agree (catalogue).
+#[test]
+fn a_suffixed_literal_under_to_bits_is_w0812() {
+    for lit in [
+        "200u8",
+        "5u16",
+        "-128i8",
+        "-(-128i8)",
+        "-32768i16",
+        "-(-32768i16)",
+        "-9223372036854775808i64",
+        "-(-9223372036854775808i64)",
+        "18446744073709551615u64",
+    ] {
+        let src = hw(&[&format!("model f(y: Bool) -> Bits<16> = if y then to_bits<16>({lit}) else bits<16>(0)")]);
+        let r = with_doc(&src, |file, checked| blast_model(file, checked, "f", BlastLimits::default()))
+            .unwrap_or_else(|e| panic!("{lit}: the front end refused it: {e:?}"));
+        let e = r.expect_err(lit);
+        assert_eq!(e.code, BlastCode::W0812, "{lit}: {e}");
+        assert!(e.to_string().contains("to_bits"), "{lit}: {e}");
+    }
+    // the unsuffixed forms, negated and parenthesised, still blast, to the right value
+    let src = hw(&["model f(y: Bool) -> Bits<16> = if y then to_bits<16>(-(128)) else bits<16>(0)"]);
+    let v = with_checked(&src, |file, checked| {
+        blast_model(file, checked, "f", BlastLimits::default()).unwrap().evaluate(&[1])
+    });
+    assert_eq!(v, Some(vec![65408]));
 }

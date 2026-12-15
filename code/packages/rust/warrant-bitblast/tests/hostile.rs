@@ -190,10 +190,10 @@ fn resources_nesting_to_the_depth_limit_and_one_past() {
         }
         hw(&[&format!("model f(a: Bits<4>) -> Bits<4> = {e}")])
     };
-    // The parser spends about two levels of ITS depth limit (64 by default, 128 at the
-    // ceiling used here) per nesting, so text cannot reach a nesting of 64: the front end
-    // refuses first.  The lowering counter is the second line of defence, and an explicit
-    // limit is how it is exercised.
+    // Nested text costs the parser about two of its own levels per nesting, so a nesting
+    // of 64 cannot be written as one expression; an explicit smaller limit exercises the
+    // counter on nesting here, and the call-chain tests below reach the DEFAULT limit of
+    // 64 through the front end as it ships (a 65-model chain).
     let blast = |src: &str, model: &str, limits: BlastLimits| {
         with_checked_limits(src, 1024, |file, checked| blast_model(file, checked, model, limits))
             .expect("front end")
@@ -286,7 +286,7 @@ fn resources_wiring_only_fan_out_is_stopped_by_the_node_budget_not_the_depth_lim
     // THE assertion of 13.4: the detail is the node budget, so the depth limit (which
     // this chain stays far below) is not what refused it
     assert_eq!(err.budget_detail(), Some("lowering nodes"), "{err}");
-    assert!(took.as_secs() < 10, "the node budget must bound the time, took {took:?}");
+    assert!(took.as_secs_f64() < 2.0, "the node budget must bound the time (spec: about 2 s), took {took:?}");
     // no AND gate is built: the chain is pure wiring (build a smaller one that fits)
     let ok = blast(&fan_out_chain(5), "m5", BlastLimits::default()).expect("5 levels fit");
     assert_eq!(ok.aig.num_ands(), 0, "a wiring-only chain builds no AND gate");
@@ -304,10 +304,10 @@ fn resources_a_call_chain_of_seventy_models_is_refused_for_depth_without_a_stack
         }
         hw(&lines.iter().map(String::as_str).collect::<Vec<_>>())
     };
-    // The DEFAULT checker already refuses a chain this long (W0602, its own depth limit
-    // of 64): the lowering's counter is the second line of defence, so to reach it the
-    // checker's limit is raised here.  A document is never blasted without a checked
-    // module, so this is the only way text can get a 70-model chain to the lowering.
+    // The DEFAULT checker refuses a chain this long (W0602, its own depth limit of 64),
+    // so to push 70 models through the checker its limit is raised here.  A chain of 65
+    // (below) is the longest the shipped front end admits, and the lowering refuses that
+    // one at the default limits.
     let long = chain(70);
     assert_eq!(with_doc(&long, |_, _| ()).unwrap_err().code(), "W0602");
     let started = Instant::now();
@@ -319,6 +319,12 @@ fn resources_a_call_chain_of_seventy_models_is_refused_for_depth_without_a_stack
     assert_eq!(err.code, BlastCode::W0813);
     assert_eq!(err.budget_detail(), Some("lowering depth"), "{err}");
     assert!(started.elapsed().as_secs() < 10);
+    // the shipped front end admits 65 models (m0..m64), and the lowering counter, at
+    // its default limit, is what refuses them
+    let shipped = chain(65);
+    assert!(with_doc(&shipped, |_, _| ()).is_ok(), "the default front end must admit 65 models");
+    let err = blast(&shipped, "m64", BlastLimits::default()).unwrap_err();
+    assert_eq!((err.code, err.budget_detail()), (BlastCode::W0813, Some("lowering depth")));
     // a chain just inside the limit still lowers (one level per model, plus the leaf
     // `x` and the argument `x` of the innermost call)
     let ok = chain(60);
@@ -635,4 +641,33 @@ fn fuzz_the_unmutated_corpus_is_the_baseline() {
     }
     assert!(fate.checked > 20, "{fate:?}");
     assert!(fate.models_blasted > 20, "{fate:?}");
+}
+
+/// Recursion is refused by the checker, so a recursive tree reaches `lower` only through
+/// a hostile document with a well-typed twin; the depth counter is then the ONLY thing
+/// between it and a stack overflow.
+#[test]
+fn resources_recursion_is_stopped_by_the_depth_counter_alone() {
+    let cases = [
+        // direct: f(a) = f(a)
+        (
+            hw(&["model f(a: Bits<4>) -> Bits<4> = a"]),
+            hw(&["model f(a: Bits<4>) -> Bits<4> = f(a)"]),
+        ),
+        // mutual: f -> g -> f
+        (
+            hw(&["model g(a: Bits<4>) -> Bits<4> = a", "model f(a: Bits<4>) -> Bits<4> = a"]),
+            hw(&["model g(a: Bits<4>) -> Bits<4> = f(a)", "model f(a: Bits<4>) -> Bits<4> = g(a)"]),
+        ),
+    ];
+    for (twin, evil) in cases {
+        let err = with_checked(&twin, |_, checked| {
+            with_parsed(&evil, |file| {
+                let mut be = AigBackend::new(1 << 16);
+                let a = be.input(4);
+                lower(&mut be, file, checked, "f", &[a], LowerLimits::default()).unwrap_err()
+            })
+        });
+        assert_eq!((err.code, err.budget_detail()), (BlastCode::W0813, Some("lowering depth")), "{err}");
+    }
 }

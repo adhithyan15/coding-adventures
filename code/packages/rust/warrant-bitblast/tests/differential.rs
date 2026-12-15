@@ -27,7 +27,7 @@ use coding_adventures_test_bootstrap::tfv::Value;
 use coding_adventures_test_bootstrap::Verdict;
 
 mod support;
-use support::backends::Mutant;
+use support::backends::{Mutant, Sabotaged, SabotagedPrimitives};
 use support::catalog;
 use support::diff::{self, Entry, Prepared, Regime, EXHAUSTIVE_BITS};
 
@@ -188,6 +188,21 @@ fn main() {
         let killed = diff::killed_by(p, Mutant::ShlOffByOne);
         // POSITIVE: the equivalent mutant is not killed.  (Under sabotage this passes.)
         ctx.deep_equal(&Value::Bool(killed), &Value::Bool(false))
+    });
+    // 6f. a mutant of a PRIMITIVE is seen through the trait's default bodies and not
+    // through the overriding backend (L3): `slice` off by one changes `bit` only where
+    // `bit` is the default body.  This is why `killed_by` tries both shapes.
+    suite.add("control/default-body-mutant-is-seen-by-the-primitives-wrapper-only", |ctx| {
+        let p = sweep().iter().find(|p| p.id == "bit/n2/i0").expect("bit/n2/i0");
+        let through_defaults = diff::run_on(p, SabotagedPrimitives::new(diff::primary(), Some(Mutant::SliceOffByOne)))
+            .expect("lowers")
+            .mismatches;
+        let through_overrides = diff::run_on(p, Sabotaged::new(diff::primary(), Some(Mutant::SliceOffByOne)))
+            .expect("lowers")
+            .mismatches;
+        let a = ctx.deep_equal(&Value::Bool(through_defaults > 0), &Value::Bool(true));
+        let b = ctx.deep_equal(&Value::Bool(through_overrides == 0), &Value::Bool(true));
+        if matches!(a, Verdict::Pass) { b } else { a }
     });
     // 6e. the labels are only "exhaustive" and "sampled".
     suite.add("control/labels", |ctx| {

@@ -391,6 +391,8 @@ struct Gen<'r> {
     rng: &'r mut Rng,
     /// Parameters: name and width (0 means Bool).
     params: Vec<(String, u32)>,
+    /// The widths at which a helper model `h<w>` has been called (L4: inlining).
+    called: std::collections::BTreeSet<u32>,
 }
 
 impl Gen<'_> {
@@ -409,7 +411,7 @@ impl Gen<'_> {
             return format!("bits<{w}>({})", self.rng.below(1u64 << w));
         }
         let d = depth - 1;
-        match self.rng.below(13) {
+        match self.rng.below(14) {
             0 => format!("({} + {})", self.bits(w, d), self.bits(w, d)),
             1 => format!("({} - {})", self.bits(w, d), self.bits(w, d)),
             2 => format!("bit_and({}, {})", self.bits(w, d), self.bits(w, d)),
@@ -436,6 +438,11 @@ impl Gen<'_> {
                 let from = self.rng.range(1, u64::from(w)) as u32;
                 let name = if self.rng.flip() { "zext" } else { "sext" };
                 format!("{name}<{w}>({})", self.bits(from, d))
+            }
+            12 => {
+                // a call of the helper model `h<w>`, which the lowering must inline
+                self.called.insert(w);
+                format!("h{w}({}, {})", self.bits(w, d), self.bits(w, d))
             }
             _ => {
                 let x = self.rng.pick(&["0", "1", "-1", "19", "-17", "255"]);
@@ -493,12 +500,22 @@ pub fn random(seed: u64, count: usize) -> Vec<Entry> {
             .collect();
         let result_width = if rng.below(4) == 0 { 0 } else { rng.range(1, 12) as u32 };
         let depth = rng.range(2, 6) as u32;
-        let mut g = Gen { rng: &mut rng, params: params.clone() };
+        let mut g = Gen { rng: &mut rng, params: params.clone(), called: Default::default() };
         let (ty, body) = if result_width == 0 {
             ("Bool".to_string(), g.boolean(depth))
         } else {
             (format!("Bits<{result_width}>"), g.bits(result_width, depth))
         };
+        // each helper calls another model, so a call chain is inlined too
+        let helpers: String = g
+            .called
+            .iter()
+            .map(|w| {
+                format!(
+                    "  model s{w}(x: Bits<{w}>) -> Bits<{w}> = shl(x, 1)\n  model h{w}(x: Bits<{w}>, y: Bits<{w}>) -> Bits<{w}> = bit_xor(s{w}(x) + y, x)\n"
+                )
+            })
+            .collect();
         let plist: Vec<String> = params
             .iter()
             .map(|(n, w)| format!("{n}: {}", if *w == 0 { "Bool".to_string() } else { format!("Bits<{w}>") }))
@@ -507,7 +524,7 @@ pub fn random(seed: u64, count: usize) -> Vec<Entry> {
         out.push(Entry {
             id: format!("random/s{seed}/{i}"),
             family: "random",
-            src: doc(&line),
+            src: format!("{}{helpers}", doc(&line)),
             model: "f".to_string(),
             reference: None,
             expect_const: None,

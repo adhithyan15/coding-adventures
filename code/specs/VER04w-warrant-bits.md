@@ -1,14 +1,15 @@
 # VER04w — Warrant `Bits<N>` and the hardware profile (WX-HW)
 
-**Status:** Slices 1 to 4 are implemented: the specification (slice 1), the
+**Status:** Slices 1 to 5 are implemented: the specification (slice 1), the
 `profile hardware` header, the `Bits<N>` type and the lane gate in the parser
-(slice 2), the checker, `src/bits.rs` and the fixture corpus (slice 3), and the
+(slice 2), the checker, `src/bits.rs` and the fixture corpus (slice 3), the
 evaluator, `EvalValue::Bits` and the first hardware document (slice 4), and the
 bit-blaster `warrant-bitblast` with its differential (slice 5).
-Slice 6 (aggregates) is not. It is the
+Slice 6 (aggregates) moved to #20811 as its first slice (decided at the slice 5
+review; see 14 and 16.2). It is the
 normative text for the first slice of GitHub issue #20810
 (`Bits<N>`, the first of the three Warrant features that ING00 section 5 says
-the Ingot chip family needs). The implementation slices are 2 to 6 (section 14).
+the Ingot chip family needs). The implementation slices of #20810 are 2 to 5; slice 6 belongs to #20811 (section 14).
 Every code line number in this document was read from `origin/main` at
 `45d01dd04b8` (2026-12-13) and is a pointer, not a promise: a slice that finds a
 line moved updates the pointer in its own PR. Claims about what a crate does are
@@ -1310,24 +1311,54 @@ widths and **`sampled`** above.
    named `result`; `Blasted::evaluate` and `AigBackend::with_aig` were added for tests.
 5. `*`, `to_nat`, `match`, tuples, lists, quantifiers and projections are W0812; an
    ill-typed tree handed to the lowering is W0812 `IllTyped`, never a panic.
-6. The default checker (W0602, depth 64) refuses a 70-model call chain and the default
-   parser (W0001) refuses nesting of about 30 calls before the lowering depth counter can
-   fire, so the 13.4 depth tests raise the front-end limits (`with_checked_limits`) and
-   exercise the counter with an explicit smaller `max_depth`.
+6. The lowering depth counter IS reachable at the default limit: a 65-model call chain
+   (`m0` to `m64`) passes the default parser and checker and is refused by the lowering
+   with W0813 "lowering depth". Direct and mutual recursion handed to `lower` (through a
+   well-typed twin, since the checker refuses recursion) are stopped by that counter alone.
+   A 70-model chain needs a raised checker limit (the default is W0602 at depth 64), and
+   a nesting of 64 in one expression cannot be written (the parser spends about two of its
+   levels per nesting), so those two tests use `with_checked_limits` or a smaller explicit
+   `max_depth`.
 7. Mutants of derived operators are applied twice: `Sabotaged` forwards every method;
    `SabotagedPrimitives` forwards only the primitives, so the trait's default bodies
    run over the mutated primitive. A mutant counts as killed if either kills it.
 8. Hardware composites added to `code/specs/hardware/`: `pc-increment`,
    `rotate-through-carry`, `branch-offset` (with `nibble-alu`, the four of 13.2).
 9. The differential is a TF01 `harness = false` test; it takes about 54 s in debug and
-   7 s in release, so BUILD also runs it in `--release`.
+   7 s in release, so BUILD also runs it in `--release`; the coverage run passes
+   `--timeout 900` because the debug differential is silent for longer than tarpaulin's
+   60 s default.
+10. `to_bits<N>(x)` accepts an UNSUFFIXED integer literal, optionally negated and
+    parenthesised, and nothing else ("literal x only", 5.1). A suffixed literal (`200u8`,
+    `-128i8`, `-(-128i8)`, an `i16` or `i64` minimum) is W0812: the evaluator wraps a
+    fixed-width negation (`-(-128i8)` is `-128i8`, so `to_bits<16>` gives 65408), while the
+    lowering negated in `i128` (128). The review found that mismatch; the typed forms are
+    refused rather than reimplemented, and `tests/lowering.rs` pins each.
+11. The mutant sweep (13.3) is a subset: widths 1 to 5 of the one- and two-operand
+    families and literals, concats whose id is shorter than 14 characters, the Bool
+    operators, the composites and 24 random models. Every one of the 13 mutants is killed
+    inside it; the full catalogue is not re-run per mutant.
+12. The fan-out chain of 13.4 (ten levels, four calls per level) must be refused by the
+    node budget in under 2 s (it takes well under 0.5 s in debug); the test asserts 2 s.
+13. Two guards in `diff.rs` (the "lowering refused" and the circuit-constant-bits checks
+    on the second backend) are implied by the mismatch check against the evaluator and
+    cannot fire alone; they stay as readable diagnostics, not as independent oracles.
+    The negative control `default-body-mutant-is-seen-by-the-primitives-wrapper-only`
+    shows the two backend shapes differ: a `slice` mutant is seen through the trait
+    defaults and not through the overriding backend.
+14. `lower` builds a name table of the models once, and caches each signature, so an
+    inlined call is a hash lookup (it was a linear scan of the document, twice per call).
+15. `warrant-bitblast` never depends on `hw-proof`; the BUILD file pins it with
+    `cargo tree` (BUILD only: the Windows file has no portable negation).
 
 ### Slice 6: aggregates (about 300 + 400)
 
 Tuples and records of `Bool` and `Bits` as model parameters and results:
 projection, construction, flattening into named ports (`state.pc`,
-`state.regs_3`). This is the bridge to #20811 and can be deferred into it if the
-owner prefers a smaller #20810.
+`state.regs_3`). This is the bridge to #20811 and is **the first slice of #20811**
+(decided at the slice 5 review: #20810's done condition is met by slice 5, a record is
+needed only by `machine` and `refines` state types, and the change is additive because
+`lower` takes arguments as values and ports are named).
 
 *Acceptance:* a record-in, record-out step model agrees exhaustively; port names
 and order are pinned by a golden file; a record with a non-blastable field is
@@ -1401,8 +1432,8 @@ this document; it is decided in 1.1 item 3 and 9.3.
 1. **`to_bits` from `F32`/`F64`.** Excluded here because W0810 refuses the float
    types in a hardware document; revisit only if a chip model needs a float
    constant, which none planned does.
-2. **Whether slice 6 belongs to #20810 or #20811** (14, slice 6). The owner
-   chooses at slice 5 review.
+2. ~~Whether slice 6 belongs to #20810 or #20811.~~ Closed at the slice 5 review: it is
+   the first slice of #20811 (14, slice 6).
 
 ### 16.3 Risks
 
