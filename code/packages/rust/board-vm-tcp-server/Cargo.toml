@@ -1,0 +1,18 @@
+[package]
+name = "board-vm-tcp-server"
+version = "0.1.0"
+edition = "2021"
+description = "Owned bounded TCP service for Board VM devices"
+
+[dependencies]
+board-vm-device = { path = "../board-vm-device" }
+board-vm-protocol = { path = "../board-vm-protocol" }
+board-vm-runtime = { path = "../board-vm-runtime" }
+
+[dev-dependencies]
+board-vm-host = { path = "../board-vm-host" }
+board-vm-ir = { path = "../board-vm-ir" }
+board-vm-loopback = { path = "../board-vm-loopback" }
+
+[lib]
+path = "src/lib.rs"
