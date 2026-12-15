@@ -21,7 +21,7 @@
 
 ## 1. Motivation
 
-The owner's framing, in his words:
+The owner's framing, in the owner's own words:
 
 > "LLMs are exceptionally good at taking messy often contradictory input from
 > humans and then condensing them into something we can reason over... that
