@@ -745,7 +745,7 @@ through the module path (a prerequisite of S12, because the existing Nib `bcd`
 static test depends on it), and **S11b** adds register statics on `Ingot4`.
 
 **Deferred future work (owner note, 2026-12-14).** A full-compatibility
-"Ingot-4004" chip (issue #21427), implementing the whole 4004 instruction set (RAM, `DAA`,
+"Ingot-4X" chip (issue #21427), implementing the whole 4004 instruction set (RAM, `DAA`,
 `INC`, `ISZ`, I/O, ...), may come later. It would host option B's RAM statics and
 `bcd` arithmetic natively and would be a separate chip with its own profile. Nothing
 in this spec builds toward it except that `Profile` keeps `Full4004` distinct from
@@ -1086,7 +1086,7 @@ The old section 10.2 (H0-H13) is now ING03 section 2.
 
 | # | Question | Decision |
 |---|---|---|
-| Q1 | Statics on Ingot-4 | **A: registers**; refuse (`statics-over-budget`) when they do not fit; RAM stays on the full 4004. A full-compatibility "Ingot-4004" chip may come later (issue #21427); **deferred future work, nothing scheduled** (section 6) |
+| Q1 | Statics on Ingot-4 | **A: registers**; refuse (`statics-over-budget`) when they do not fit; RAM stays on the full 4004. A full-compatibility "Ingot-4X" chip may come later (issue #21427); **deferred future work, nothing scheduled** (section 6) |
 | Q2 | Default ROM size for `--emit=ingot4` | **256 bytes** (Tiny Tapeout `W=8`); `--rom-bytes` widens (`W=12` = 4096) |
 | Q3 | `bcd` arithmetic on Ingot-4 | **refuse** (`bcd-arith-unspecified`): `DAA` is outside the 21 opcodes |
 | Q4 | Enforce NIB00's call-depth and no-recursion invariants in the type checker | **yes (default kept)**, with the caveat that the legaliser still enforces the same limits, because other frontends feed the same backend and the type checker only covers Nib |
@@ -1104,7 +1104,7 @@ target (those are B-M2 width chains). No non-Nib frontend on Ingot-4 in this spe
 ING01 B-M3). No change to any wide backend, the default Nib IIR, the `Backend`
 trait, or the byte output of `compile`/`compile_function`. No deletion of Route A
 for any language except the 4004 half of Nib on Rust (LANG106 scope; `nib-ir-compiler`
-survives until its wasm, JVM and CLR wrappers move). The "Ingot-4004" chip is future
+survives until its wasm, JVM and CLR wrappers move). The "Ingot-4X" chip is future
 work, not part of this spec. Filing the issues above.
 
 ---
