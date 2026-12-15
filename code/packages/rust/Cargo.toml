@@ -832,6 +832,7 @@ members = [
     "game-clock",
     "game-input-frame",
     "game-entity-handles",
+    "game-grid-nav",
     "game-pong",
     "game-breakout",
     "game-monster-rpg",
