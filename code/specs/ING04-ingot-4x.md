@@ -1,4 +1,4 @@
-# ING04 - Ingot-4004: a fully 4004-compatible CPU, built from reusable validated bricks
+# ING04 - Ingot-4X: a fully 4004-compatible CPU, built from reusable validated bricks
 
 **Status:** Draft, revised after review (2026-12-15). Spec only: no implementation code, no new crates.
 **Parent:** ING00 (the family and the chip contract), ING01 (section 4 bricks, section 5
@@ -9,10 +9,11 @@ format, kit crates, every brick slice, the `brick-models` crate) and **ING06** (
 spec and its `nibble-bus-adapter`). This spec **owns**: the instruction set, the oracle ledger,
 the `cbus4` signal semantics, and the chip (core, decoder, ALU, `acc-cy`, top level). It does **not**
 own brick builders, brick claims or brick reference models; it cites them.
-**Working name:** **Ingot-4004** (owner direction; "Ingot-4C" is retired). The trademark position of
-"4004" in a product name is an **owner check** (section 14, Q1); until it is answered the name is
-internal only. PF46 section 2 and ING00 section 1 bar "Intel 4004", "i4004" and "MCS-4" as product
-names; this spec uses them only to describe the *instruction set* and the *historical bus*.
+**Name:** **Ingot-4X** ("4" for the 4-bit Ingot family, "X" for the extended, full
+instruction set). Settled by the owner on 2026-12-15, replacing the earlier working names
+"Ingot-4C" and "Ingot-4004". The name deliberately carries no "4004": PF46 section 2 and ING00
+section 1 bar "Intel 4004", "i4004" and "MCS-4" as product names, and this spec uses those terms
+only to describe the *instruction set* and the *historical bus*.
 **Tracking:** GitHub issues, not this file.
 **Verified against:** the repository at `origin/main` 8c0683c5d06 (2026-12-15), by reading the
 Rust sources and by running both oracles on probe programs (section 3), and amended after an
@@ -25,7 +26,7 @@ findings F1, F4, F5, F6 and F8.
 ## 0. The one-paragraph version
 
 Ingot-4 (PF46) runs 21 opcodes: 20 real 4004 instructions of the 46, plus the repository's `HLT`
-convention. Ingot-4004 is the chip that runs **all 46**, with architectural effects identical to
+convention. Ingot-4X is the chip that runs **all 46**, with architectural effects identical to
 the two Rust 4004 oracles under a named profile (section 3.3), built as a **composition of
 separately validated bricks**, not one big netlist. The CPU core keeps its registers, ALU, program
 counter and return stack; everything the 4004 family keeps *outside* the CPU (program ROM, data
@@ -35,7 +36,7 @@ ROM, RAM and port bricks later serve the first microcontroller (Ingot-4M, sectio
 Ingot-8M and the GPU branch.
 
 ```
-                      Ingot-4004 core  (the only new "chip" logic)
+                      Ingot-4X core  (the only new "chip" logic)
    program ROM  <--cut--  fetch / decode / PC / stack / R0..R15 / ACC / CY / ALU+DAA+KBP
    (rom-cut)                                   |
                                                |  cbus4   (inner interface, section 5.2)
@@ -228,7 +229,7 @@ PF46 section 6.4 defines ALU op codes 13 to 15 as "reserved, behave as `HOLD`", 
 ALU proofs rely on that. K1 needs four new result behaviours (`DAC`, `DAA`, `KBP`, `STC`). Either
 the op field widens to 5 bits or `STC` becomes a carry-write control. **Either way the Ingot-4
 decoder proof (all 256 bytes) and ALU proof (`domain: full`) are redone**, because the ALU,
-decoders and `acc-cy` are **chip-local** (not kit bricks): that is why Ingot-4004 gets sibling chip
+decoders and `acc-cy` are **chip-local** (not kit bricks): that is why Ingot-4X gets sibling chip
 crates rather than an in-place edit (5.5).
 
 ### 4.2 Tier K2: a second ROM read (1 instruction)
@@ -341,7 +342,7 @@ Names are those of ING05. All are parameterised; "new" means no code exists toda
 branch, **4M** Ingot-4M (section 11). Per the owner's ruling the **ALU, decoders and `acc-cy` are
 chip-local**; no `alu-slice` extraction is planned by this spec.
 
-| Block of Ingot-4004 | Brick or chip-local | Exists today? | Parameters | Reused by |
+| Block of Ingot-4X | Brick or chip-local | Exists today? | Parameters | Reused by |
 |---|---|---|---|---|
 | 4-bit ripple adder, full adder, incrementer, decrementer, `is_zero`, `equals_const` | kit builders (`hnl-builder::datapath::arith`) | yes (builder; their claims are new work, ING05) | width 4 | 8, 8M, 51M, G |
 | ALU (add, sub, inc, dec, rotate, `TCS/TCC/DAC`, B-source mux) | **chip-local** (`alu.rs` today) | yes, grows | width 4 | none (Ingot-8 builds its own) |
@@ -362,7 +363,7 @@ chip-local**; no `alu-slice` extraction is planned by this spec.
 - **Kit and bricks:** ING05 owns the kit crates and names them; **`brick-models`** holds every
   reference model (`ram-model`, `port-model`, `rom-model`, `cbus4-model`) on `BvDomain`. This spec
   does not place models.
-- **Chip crates**, siblings of Ingot-4's: `ingot4004-isa`, `ingot4004-netlist`, `ingot4004-proofs`.
+- **Chip crates**, siblings of Ingot-4's: `ingot4x-isa`, `ingot4x-netlist`, `ingot4x-proofs`.
   They depend on the kit and on bricks, **not on `ingot4-netlist`** (a chip-to-chip dependency is not
   covered by ING00 9.3), so the regfile/stack/pc extraction (an ING05 slice) comes before K2.
   Ingot-4's proofs must stay green through that extraction.
@@ -381,7 +382,7 @@ Reference: `src/top.rs` and `src/{alu,acc,regs,pc,stack,decoder}.rs`.
 | `acc-cy` | **grows** | `STC`; `DAA` carry rule `CY OR cout` |
 | Decoder | **grows** | from 21 to 47 defined terms (46 + `HLT`); `0x2_` odd and `0x3_` stop being `NOP`; the I/O family keyed by `opa` |
 | Fetch/phase (`top.rs`) | **grows** | phase gets a third value for `FIN`'s data clock; `rom_addr = fin_clock ? {PC[W-1:8],R0,R1} : PC` |
-| **`core_en`** | **new, added now** | a clock-enable input: `run = NOT halted AND core_en`; with `core_en = 0` **every state flop holds** (the same gating style as `HALTED`, PF46d 4.2: gate the write enables, never the clock). **Tied high in Level 1.** It is part of the netlist from the first Ingot-4004 build so that Level 2's multi-clock machine cycle (ING06) does not change the core's netlist hash later. The refinement includes it: the ISA step for `core_en = 0` is the identity with consumed 0, like `halted` |
+| **`core_en`** | **new, added now** | a clock-enable input: `run = NOT halted AND core_en`; with `core_en = 0` **every state flop holds** (the same gating style as `HALTED`, PF46d 4.2: gate the write enables, never the clock). **Tied high in Level 1.** It is part of the netlist from the first Ingot-4X build so that Level 2's multi-clock machine cycle (ING06) does not change the core's netlist hash later. The refinement includes it: the ISA step for `core_en = 0` is the identity with consumed 0, like `halted` |
 | `ISZ`/`INC` | **new path** | a 4-bit incrementer on the register read port, `is_zero`, `JCN` target logic |
 | `cbus4` master | **new** | strobes decoded from the I/O family, `wdata = ACC`. `SRC` reads a *pair* (two registers) in one clock, so the register file gets a **second read mux** (4 x 16:1, about 60 `MUX2`); the same port serves `FIN` (needs `R0`,`R1` while the opcode names `Pp`) and `JIN`. Master-side rule: no `cbus4` output and no `rom_addr` depends combinationally on `rdata` (5.2) |
 | `DCL` | **new** | 3 flops from `ACC[2:0]`; decode to `cm_ram[3:0]` in one replaceable block (F5) |
@@ -444,7 +445,7 @@ Tapeout documentation before any commitment** (PF46 7.2).
 - `dfxtp_1` about 20 um2, `dfrtp_1` (async reset) about 25 um2, `mux2_1` about 11 um2,
   `nand2_1` about 3.75 um2. A 1x1 tile is on the order of 0.018 mm2 at roughly half to two thirds
   utilisation.
-- **Core.** PF46's 113 to 129 flops are about 1 to 2 tiles. Ingot-4004 adds 4 flops, a second
+- **Core.** PF46's 113 to 129 flops are about 1 to 2 tiles. Ingot-4X adds 4 flops, a second
   register-read mux (about 700 um2), the `INC/ISZ` incrementer and zero detect (about 15 cells),
   `DAA` (about 25), `KBP` (about 12), the `FIN` address mux (about 130 um2), about 30 decode terms,
   the `cbus4` strobes and the `core_en` gating (about 45 cells). **+250 to +400 cells, +15 to
@@ -510,7 +511,7 @@ Brick-level proof templates, sabotage sets and claims belong to ING05; the table
   one-hot or zero; in `published`, `cm_ram` may be multi-hot, so this invariant is not asserted
   there (and `rdata` is the defined OR, 5.2).
 - **Whole-CPU refinement** (VER18 5.6): the core with its slaves **cut** refines an extended
-  `ingot4004-isa` step model,
+  `ingot4x-isa` step model,
   `step(state, byte0, byte1, fin_byte, rdata, test, core_en) -> (state', io)`, a stuttering
   refinement with `K = 2` for two-byte instructions and for `FIN` (clock 2 observed on `rom_addr`).
   **`core_en` is part of the claim:** with `core_en = 0` the step is the identity (state holds,
@@ -523,7 +524,7 @@ Brick-level proof templates, sabotage sets and claims belong to ING05; the table
 ### 10.3 Three-way lock-step on the full-ISA corpus
 
 Programs we write ourselves; no third-party ROM images. They live in
-`code/specs/data/ingot4004/corpus/` as assembler source plus generated hex and expected state, with
+`code/specs/data/ingot4x/corpus/` as assembler source plus generated hex and expected state, with
 `gen` and `check` binaries (ING00 4.4).
 
 | Class | Programs |
@@ -550,7 +551,7 @@ harness reports `agree`, `oracle-disagreement` or `oracle-vs-published`.
 
 07d2's 256-first-byte differential missed F1; a reviewer's randomised fuzz found it immediately. So
 the **oracle ledger slice O1 and the ISA-model slice K1 both include** a differential fuzz that runs
-the behavioural oracle, the gate-level oracle **and the `ingot4004-isa` model** on random ROMs and
+the behavioural oracle, the gate-level oracle **and the `ingot4x-isa` model** on random ROMs and
 **random initial states**: PC forced to `xFE` and `xFF` (and the other page ends), the stack, RAM,
 status, ports and registers seeded through the oracles' restore/field interfaces, step limit fixed
 identically for all three (PF46 10.1). **Common-mode limit:** `TEST = 1` (asserted), `RDR` from real
@@ -578,16 +579,16 @@ swap by `ram-src-dcl-order`. The harness must fail within the first affected ins
 
 ## 11. Ingot-4M: the planned first microcontroller
 
-**Ingot-4M** = Ingot-4004 + `rom-port-chip` (built with `rom-image` or `rom-cut`) + one
+**Ingot-4M** = Ingot-4X + `rom-port-chip` (built with `rom-image` or `rom-cut`) + one
 `ram-reg-chip` + `port-latch` ports + optional `shift-register`, on one die, **polled I/O, no
 interrupts** (the 4004 has none; ING01 5.1 makes the same choice for Ingot-8M). **Status: planned
-follow-on to Ingot-4004.** The owner has decided the build order between Ingot-4M and Ingot-8 does
+follow-on to Ingot-4X.** The owner has decided the build order between Ingot-4M and Ingot-8 does
 not matter and that both are built. It is assembly of bricks plus a top wrapper.
 
 ```
         +-------------------------- Ingot-4M ---------------------------+
  ui_in-->| input port-latch (RDR reads pins via sync2)                   |
-uo_out<--| output port-latch (WRR/WMP drive pins)    Ingot-4004 core      |
+uo_out<--| output port-latch (WRR/WMP drive pins)    Ingot-4X core      |
   uio<-->| shift-register w=10 (serial / display)  rom-port-chip (64-256 B) |
          |                                  ram-reg-chip x1 (R1)         |
          +---------------------------------------------------------------+
@@ -619,14 +620,14 @@ uo_out<--| output port-latch (WRR/WMP drive pins)    Ingot-4004 core      |
 - **Assembler:** `intel-4004-assembler` targets every Level 1 instruction except the 15 mnemonics of
   F14; slice A1 adds them and the `ISZ` page check (F15). Programs assembled today run unmodified.
 - **Nib / IIR route** (ING02, ING03): the 4004 backends use the Ingot-4 subset plus
-  `SRC/RDM/WRM/DCL/WR_n/RD_n` for module globals. After Ingot-4004 those have hardware. **Bank
+  `SRC/RDM/WRM/DCL/WR_n/RD_n` for module globals. After Ingot-4X those have hardware. **Bank
   encoding hazard (F5):** the backend's `LDM bank; DCL` with `bank = slot / 64` uses code 3 for the
   fourth bank, correct only on the oracles' `DCL`. Slice O4 changes it to the published codes
   `0/1/2/4` **in the same PR** as any oracle `DCL` correction (decided by the owner; default: not
   corrected). **Which statics could move to RAM** (PF46 Tier C note): statics beyond the free
   registers, and arrays; a compiler change (ING02 slice), not hardware.
 - **Packager:** Intel HEX loads unchanged into any `rom-cut` model.
-- **Backend profile:** the ING01 6.5 profile for `Ingot-4004` lists all 46 instructions; the
+- **Backend profile:** the ING01 6.5 profile for `Ingot-4X` lists all 46 instructions; the
   `isa-table` for it is data checked against the decoder (ING01 4.4).
 
 ---
@@ -671,10 +672,10 @@ extraction, then `cbus4`.
 
 | Slice | Content | Acceptance | Size | Model | GPU parallel |
 |---|---|---|---|---|---|
-| **K0** | **`ISA-ingot4004-step-model.md`**: the written step-model spec for `ingot4004-isa` (state, `step` signature incl. `fin_byte`, `rdata`, `core_en`, `io`, halted/illegal/page rules), before any K1 code | reviewed; matches this spec | M | S | yes |
+| **K0** | **`ISA-ingot4x-step-model.md`**: the written step-model spec for `ingot4x-isa` (state, `step` signature incl. `fin_byte`, `rdata`, `core_en`, `io`, halted/illegal/page rules), before any K1 code | reviewed; matches this spec | M | S | yes |
 | **C2** | **Lock-step trace extension** (RAM digest, status, ports, `dcl`, `src`), old tuples stay valid. **Comes before C1 and K3** | a deliberately aliased RAM is caught within its first read-back | M | S | no (shared `cpu-lockstep`) |
-| **K1** | `ingot4004-isa`: the 46-instruction model on `BvDomain`; **acceptance includes the state-randomised fuzz of 10.3.1** | concrete and symbolic; unit tests against both oracles over all defined bytes; fuzz clean except tagged findings | L | S | yes |
-| **K2** | `ingot4004-netlist` core: decoder, ALU ops, second register read, `INC`/`ISZ`, `FIN` clock, `DCL`, `core_en`, `cbus4` master | block tests; core runs G1-G7 unchanged | L | S | yes |
+| **K1** | `ingot4x-isa`: the 46-instruction model on `BvDomain`; **acceptance includes the state-randomised fuzz of 10.3.1** | concrete and symbolic; unit tests against both oracles over all defined bytes; fuzz clean except tagged findings | L | S | yes |
+| **K2** | `ingot4x-netlist` core: decoder, ALU ops, second register read, `INC`/`ISZ`, `FIN` clock, `DCL`, `core_en`, `cbus4` master | block tests; core runs G1-G7 unchanged | L | S | yes |
 | **C4** | **Lock-step port-environment adapter** for F4: a model of the loop-back port and RAM environment so oracles and netlist see the same `RDR` | `WRR`/`RDR` programs agree | S | S | no (shared) |
 | **K3** | System top, Level 1: core + 4 `ram-reg-chip` + `rom-port-chip` + ports, W=12 and the W=8 window; TT wrappers P1/P2 (with `sync2` and the tie-high TEST note) | netlist validates; sim runs | M | S | yes |
 | **K4** | **W=8 profile guard**: the harness rejects (as a harness error) programs that leave the 256-byte window or use banks other than 0 on the R1 profile | guard test | S | H | yes |
@@ -682,7 +683,7 @@ extraction, then `cbus4`.
 | **C3** | Three-way run; reports `agree` / `oracle-disagreement` / `oracle-vs-published`; **confirms the runner normalises the oracles' differing `JCN` strings** | corpus agrees three ways except tagged programs | M | S | no |
 | **P1** | Extended decoder and ALU block proofs (exhaustive + SAT, calibrated). **Sonnet review required** | `domain: full` for the 256-byte decoder | M | H + S review | yes |
 | **P2** | Reset proof (both forms), invariants incl. `phase != 3`, per-class miters | UNSAT with accepted certificates, sabotage SAT | M | S | yes |
-| **P3** | Whole-CPU refinement against `ingot4004-isa`, slaves cut, **including `core_en`** and `FIN` | `checked`, mutation sweep as VER18 12.4.2 | L | S | yes |
+| **P3** | Whole-CPU refinement against `ingot4x-isa`, slaves cut, **including `core_en`** and `FIN` | `checked`, mutation sweep as VER18 12.4.2 | L | S | yes |
 | **P4** | Composition proof: core + brick models refines the system machine; cites brick claims | `checked` at the parameters checked | L | S | no |
 | **P5** | Mutation controls for every new chip block | each caught or shown equivalent | M | H | yes |
 
@@ -703,14 +704,14 @@ parallel with K0; C2 before C1/K3; K1; K2; K3, K4; C1; C4; C3; P1 to P5; Z1; M1 
 
 | # | Question | Recorded default |
 |---|---|---|
-| **Q1** | **Name and trademark.** Is "Ingot-4004" acceptable given PF46 section 2 bars "Intel 4004", "i4004", "MCS-4"? | **Owner** clears the name; "Ingot-4004" stays **internal only** until then; fallback "Ingot-4D" |
+| **Q1** | **Name.** | **Settled (owner, 2026-12-15): Ingot-4X.** The product name carries no "4004" or other third-party mark; a routine name search happens with the tape-out metadata |
 | **Q2** | Which level first? | Level 1, **plus the `core_en` hook in the core now** |
 | **Q3** | Ship the TT die with `HLT` (`0x01`) enabled? | `HLT` on |
 | **Q4** | RAM: on die oracle-identical (R4), one bank (R1), or external via Level 2? | R4 for simulation and FPGA; R1 for first silicon |
 | **Q5** | Tiny Tapeout PC width and pins (W=12 costs 12 address pins) | P1 with W=8 |
 | **Q6** | Resolve the X items against the primary documentation (X2, X3, X5 confirm; X6, X7, X8 open) | as 3.4; until then the netlist follows the behavioural oracle on F1 and the published polarity on `TEST` |
 | **Q7** | Do the oracle crates get corrected? | Keep the oracle `DCL`, `SRC` chip select, port loop-back and stack ring as the named `single-chip-per-bank` profile; **correct only F1** (gate-level). If `DCL` is ever corrected, the backend bank encoding changes in the same PR (O4) |
-| **Q8** | Chip crates: siblings or a profile in `ingot4-netlist`? | sibling `ingot4004-*` crates |
+| **Q8** | Chip crates: siblings or a profile in `ingot4-netlist`? | sibling `ingot4x-*` crates |
 | **Q9** | `onehot-encode`: kit brick or chip-local? `shift-register` in scope for Level 1? | kit brick; `shift-register` optional until a display demo |
 | **Q10** | `cbus4` chip select: model the 4 chips per bank or keep 4 x 1? | 4 x 1 (matches the oracles), with `chip_select` and `src_latch` parameters so Level 2 can use 16 chips and `Selected` |
 
@@ -724,4 +725,5 @@ parallel with K0; C2 before C1/K3; K1; K2; K3, K4; C1; C4; C3; P1 to P5; Z1; M1 
 - No third-party ROM images in the corpus.
 - No edits to `intel4004-simulator` or `intel4004-gatelevel` as part of the netlist work; corrections
   are separate, owner-approved PRs (O3, Q7).
-- No product page, `info.yaml` or tape-out metadata until Q1 is answered.
+- Product pages, `info.yaml` and tape-out metadata use the name Ingot-4X and describe the chip as
+  "4004-instruction-set compatible", never as a 4004.

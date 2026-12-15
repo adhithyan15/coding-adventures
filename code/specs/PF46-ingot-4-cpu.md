@@ -295,7 +295,7 @@ the `JCN`, which is its second clock.
 
 > **Pointer (added with ING04).** The Tier C and Tier D opcodes above are specified, with
 > their gap analysis, bricks, verification plan and slices, in
-> [ING04](ING04-ingot-4004.md) (Ingot-4004, the full 4004-compatible chip). That spec does not
+> [ING04](ING04-ingot-4x.md) (Ingot-4X, the full 4004-compatible chip). That spec does not
 > change this table or Ingot-4 v1.
 
 So **v1 hardware = 16 + 3 + 2 = 21 opcodes**; the *measured Nib subset*
