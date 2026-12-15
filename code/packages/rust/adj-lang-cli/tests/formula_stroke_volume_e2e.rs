@@ -9,6 +9,10 @@
 //! worked case EDV = 120 mL, ESV = 50 mL: 120 − 50 = 70, and both 70 + 50 = 120 and
 //! 120 − 70 = 50 recover the inputs.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -19,13 +23,6 @@ fn shipped_stroke_volume_lib() -> PathBuf {
         .join("../../../specs/data/adj-formula-stdlib/clinical/stroke-volume.adj")
         .canonicalize()
         .expect("shipped stroke-volume.adj must exist")
-}
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_sv_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 fn run(program: &Path) -> (bool, String) {

@@ -1,0 +1,22 @@
+# Warrant binding manifest (VER04 section 6) for code/specs/adjudication-ir.warrant.
+#
+# Warrant binding manifest (VER04 section 6) for code/specs/adjudication-ir.warrant.
+#
+# Slice 1: endpoint-constraint table only (see the warrant header for the
+# stated gaps). The bound function is total, so one bare op plus the
+# sentinel pins covers it. v1 scalar ops take faults from the v1 registry
+# only; saturate-add/sub are the generic wrong-function mutants (the
+# logic-gates precedent for non-arithmetic scalar ops) and the grid
+# claims catch any divergence. The Result twin stays unbound (scalar
+# Result needs panic normalization) and is pinned by full-grid-agreement
+# unit tests against the bound twin instead.
+package adjudication_ir
+revision 0.75.0
+spec code/specs/adjudication-ir.warrant
+output code/packages/rust/adjudication-ir/tests/generated/warrant_evidence.rs
+seed 0x41444A5F49525F57
+property_cases 4096
+fuzz_iterations 5000
+negctl_fuzz_iterations 1000
+
+op endpoint_bits export=endpoint_bits faults=saturate-add,saturate-sub

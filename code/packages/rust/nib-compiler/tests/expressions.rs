@@ -10,8 +10,10 @@
 //! Expression temporaries live above the variables, so they never move the
 //! variables.
 //!
-//! Comparison results are bound with `let r: u4` because the Rust type checker
-//! infers a comparison as its operand type rather than `bool`.
+//! Comparison results are bound with `let r: bool`: a comparison has type
+//! `bool` (NIB00 N5), and the type checker refuses `let r: u4 = x == y`
+//! (`nib.E02-type-mismatch`).  These tests used to bind them as `u4` only
+//! because an older checker typed a comparison as its operand type.
 
 use intel4004_simulator::Intel4004Simulator;
 use nib_compiler::compile_source;
@@ -24,9 +26,14 @@ fn run(source: &str) -> Vec<u8> {
     sim.registers.clone()
 }
 
-/// Value of `let r: u4 = <expr>;` as the first (and only) variable, in R2.
+/// Value of `let r: <ty> = <expr>;` as the first (and only) variable, in R2.
+/// The binding type follows the expression: `bool` for a comparison, else `u4`.
 fn eval(expr: &str) -> u8 {
-    run(&format!("fn main() {{ let r: u4 = {expr}; }}"))[2]
+    let is_comparison = [" == ", " != ", " < ", " > ", " <= ", " >= "]
+        .iter()
+        .any(|op| expr.contains(op));
+    let ty = if is_comparison { "bool" } else { "u4" };
+    run(&format!("fn main() {{ let r: {ty} = {expr}; }}"))[2]
 }
 
 #[test]
@@ -84,7 +91,7 @@ fn comparisons_over_all_u4_pairs() {
         for x in 0..16u8 {
             for y in 0..16u8 {
                 let regs = run(&format!(
-                    "fn main() {{ let x: u4 = {x}; let y: u4 = {y}; let r: u4 = x {op} y; }}"
+                    "fn main() {{ let x: u4 = {x}; let y: u4 = {y}; let r: bool = x {op} y; }}"
                 ));
                 assert_eq!(regs[4], oracle(x, y) as u8, "{x} {op} {y}");
             }
@@ -121,7 +128,7 @@ fn comparison_operands_may_be_expressions() {
 fn stale_carry_does_not_affect_subtraction_or_comparison() {
     // 15 + 1 overflows and leaves carry set; the next statements must not care.
     let regs = run("fn main() { let a: u4 = 15; let b: u4 = a +% 1; \
-         let c: u4 = 9 - 4; let d: u4 = 1 < 2; let e: u4 = 2 < 1; }");
+         let c: u4 = 9 - 4; let d: bool = 1 < 2; let e: bool = 2 < 1; }");
     assert_eq!(regs[3], 0);
     assert_eq!(regs[4], 5);
     assert_eq!(regs[5], 1);

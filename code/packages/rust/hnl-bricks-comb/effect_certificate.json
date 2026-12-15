@@ -1,0 +1,17 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/hnl-bricks-comb",
+  "source_digest": "49c53007c9f2dda4a6f1d36cdca2aecde9878b1ec5e86bf5c2cfa56ed28695df",
+  "manifest_digest": "b66dba56e6f9665bd411ff767e68499123520e5a9c0824f758e01739d0bf8659",
+  "declared_effects": [],
+  "entry_points": [
+    {
+      "name": "clog2",
+      "signature": "pub fn clog2(n: usize) -> usize",
+      "effects": []
+    }
+  ],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}

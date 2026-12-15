@@ -4,15 +4,12 @@
 //! provenance, with 0 answer-time model calls. Abstention (no grounded edge) is
 //! an explicit empty answer set, not a fabricated value.
 
-use std::path::{Path, PathBuf};
-use std::process::Command;
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
 
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_recall_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
+use std::path::Path;
+use std::process::Command;
 
 fn write(dir: &Path, name: &str, src: &str) {
     std::fs::write(dir.join(name), src).unwrap();

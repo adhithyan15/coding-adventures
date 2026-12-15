@@ -1297,6 +1297,21 @@ func TestADJStdlibDirectInputsFireWithoutAnyAffectedPackage(t *testing.T) {
 	}
 }
 
+func TestADJStdlibContiguityScreenFiresGate(t *testing.T) {
+	reg := loadRealRegistry(t)
+	for _, path := range []string{
+		"code/scripts/adj_stdlib_contiguity_screen.py",
+		"code/scripts/tests/test_adj_stdlib_contiguity_screen.py",
+	} {
+		t.Run(path, func(t *testing.T) {
+			got := mustEvaluate(t, reg, map[string]bool{}, []string{path}, false)
+			if !got["contracts-adj-stdlib"] {
+				t.Errorf("contracts-adj-stdlib must fire for %s", path)
+			}
+		})
+	}
+}
+
 func TestADJStdlibNearMissDoesNotFire(t *testing.T) {
 	reg := loadRealRegistry(t)
 	got := mustEvaluate(t, reg, map[string]bool{}, []string{

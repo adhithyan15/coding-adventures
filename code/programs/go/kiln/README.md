@@ -1,5 +1,7 @@
 # Kiln
 
+The private native request assertion owner is an unwired provider foundation. It retains bounded caller intent and original product identity metadata; it does not attest to execution or activate audit output. Consumer integration remains separate.
+
 Kiln is a language-agnostic, content-addressed build system. The design is in
 [KILN00](../../../specs/KILN00-kiln-build-system.md); this program is its Go
 implementation, built up one spec at a time.
@@ -1097,6 +1099,12 @@ byte budgets are not a total heap/RSS bound. Only builtin Linux/amd64 captures
 are admitted, with the existing typed capture limits and no new tool tags.
 
 This pure API performs no host operation and has no CLI or consumer caller.
+The internal `nativecapture` package also provides scalar plan and effective
+argv identity helpers as a provider foundation. Plan identity runs full plan
+preflight, including the shared preimage limit; argv identity validates only
+its own name and operands. Both use borrowed inputs, which callers must not
+mutate concurrently during projection. These helpers do not acquire caller
+assertions or activate CLI/output behavior.
 Successful completion validates supplied producer assertions; it does not prove
 native execution, tests, quiescence, cleanup, truth, authentication, or freshness.
 It grants no cache lookup/restore/skip, site, Warrant, or SDK authority. Existing

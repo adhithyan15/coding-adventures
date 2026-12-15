@@ -1,0 +1,27 @@
+[package]
+name = "warrant-bitblast"
+version = "0.1.0"
+edition = "2021"
+description = "VER04w slice 5: lower a hardware-profile Warrant model over Bool and Bits<N> to a bit-blaster and-inverter graph, behind a Backend trait shaped like hw-proof's BvDomain"
+license = "MIT"
+readme = "README.md"
+
+# The dependency direction is normative (VER04w 8.2, 15): this crate depends on
+# `warrant-grammar` (the parsed and checked model) and `bit-blaster` (the circuit
+# builder), and NEVER on `hw-proof`.  `Backend` has the shape of `BvDomain` so that
+# #20811 can implement it for any `BvDomain` from a crate that already depends on
+# `hw-proof`.
+[dependencies]
+bit-blaster = { path = "../bit-blaster" }
+coding_adventures_warrant_grammar = { path = "../warrant-grammar" }
+
+[dev-dependencies]
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
+
+# VER04w 13.3 item 4: the differential binary has no libtest harness.  It speaks TAP
+# through the TF01 runner and accepts `--sabotage always-pass`, which BUILD runs under
+# `code/scripts/warrant_negctl.py` to prove the differential can report a failure.
+[[test]]
+name = "differential"
+path = "tests/differential.rs"
+harness = false

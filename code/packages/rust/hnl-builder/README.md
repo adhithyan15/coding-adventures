@@ -7,12 +7,26 @@ first Ingot-4 CPU, and is meant to be reused by every later chip (Ingot-8, a
 tiny GPU, ...).  It contains **no chip-specific code**: instruction encodings
 belong to the chip crates that use it.
 
-Two layers:
+This crate is the **core only**: `NetlistBuilder` (`builder`): ports, wires,
+every built-in gate, n-ary gate trees, muxes, flip-flops with pre-allocated
+feedback outputs, sub-modules (hierarchy), deterministic names, `finish()`.
 
-| layer | what it gives you |
-|---|---|
-| `NetlistBuilder` (`builder`) | ports, wires, every built-in gate, n-ary gate trees, muxes, flip-flops with pre-allocated feedback outputs, sub-modules (hierarchy), deterministic names, `finish()` |
-| `datapath` | width/depth-parametric blocks: half/full/ripple adders, incrementer, decrementer, subtractor, equality, zero detect, mux trees, decoders, registers, register files, up-counters (PC), LIFO stacks. Each is an **inline** function, a **module** definition and an **instance** helper |
+> **The `datapath` module moved (ING05 slice K2).**  The width/depth-parametric
+> blocks that used to be `hnl_builder::datapath` were moved whole, with no edit
+> to any function, into two brick crates.  The old path no longer exists and
+> there is no re-export:
+>
+> | was | now |
+> |---|---|
+> | `datapath::{half,full,ripple}_adder*`, `incrementer*`, `decrementer*`, `subtractor*`, `equal*`, `is_zero*`, `equals_const`, `mux_tree*`, `decoder*`, `clog2`, `MAX_DECODER_BITS`, `MAX_PORTS` | [`hnl-bricks-comb`](../hnl-bricks-comb) |
+> | `datapath::register*`, `regfile*` (`RegFileCfg`, `WritePort`), `up_counter*`, `stack*` (`StackCfg`, `StackOut`) | [`hnl-bricks-mem`](../hnl-bricks-mem) (depends on `hnl-bricks-comb`) |
+>
+> Module names come from the parameters (`regfile_16x4_r1w2`), and an HNLF
+> identity is the SHA-256 of the flat file, which holds no crate path, so the
+> move changed no netlist hash.  The matching tests and the `cell_counts` and
+> `worst_case` examples moved with the code.  Dependency direction:
+> `gate-netlist-format` <- `hnl-builder` <- `hnl-bricks-comb` <-
+> `hnl-bricks-mem`; this crate depends on neither.
 
 Bit order everywhere is **LSB first** (`bus[0]` is bit 0).
 
@@ -23,8 +37,11 @@ Bit order everywhere is **LSB first** (`bus[0]` is bit 0).
 
 ## A 4-bit counter in ~10 lines
 
+(The counter block comes from `hnl-bricks-mem`; add it as a dependency next to this crate.)
+
 ```rust
-use hnl_builder::{datapath, NetlistBuilder};
+use hnl_bricks_mem::up_counter;
+use hnl_builder::NetlistBuilder;
 
 let mut b = NetlistBuilder::new("counter4");
 let clk = b.input("clk", 1)[0];
@@ -32,7 +49,7 @@ let rst = b.input("rst", 1)[0];
 let en = b.input("en", 1)[0];
 let load = b.konst(false);
 let zero = b.konst_bus(0, 4);
-let (q, _carry) = datapath::up_counter(&mut b, &zero, load, en, clk, rst);
+let (q, _carry) = up_counter(&mut b, &zero, load, en, clk, rst);
 b.output_bus("q", &q);
 let netlist = b.finish().expect("valid build");   // Err(BuildError) on misuse
 assert!(netlist.validate().ok());
@@ -42,7 +59,7 @@ Feedback (a value that depends on its own flop) uses a pre-allocated output:
 
 ```rust
 let q = b.wires("q", 4);                       // 1. allocate the Qs
-let (d, _) = datapath::incrementer(&mut b, &q, one);   // 2. use them
+let (d, _) = hnl_bricks_comb::incrementer(&mut b, &q, one);   // 2. use them
 b.dff_r_bus_into(&d, clk, rst, &q);            // 3. close the loop
 ```
 
@@ -63,7 +80,8 @@ through `serde_json::Value` for byte-stable text.)
 
 ## Datapath blocks and cell counts
 
-Flattened cell counts (`cargo run -p hnl-builder --example cell_counts`);
+These blocks now live in `hnl-bricks-comb` and `hnl-bricks-mem`.  Flattened cell counts
+(`cargo run -p hnl-bricks-mem --example cell_counts`);
 formulas are asserted by the tests.
 
 | block | configuration | cells | formula |
@@ -258,10 +276,10 @@ PASS: effect certificate for 'rust/hnl-builder' verified (label: proved, entry_p
 
 ### Worst case at the limits
 
-`cargo run --release -p hnl-builder --example worst_case -- all` runs each
+`cargo run --release -p hnl-bricks-mem --example worst_case -- all` runs each
 shape in its own process and prints wall time and the process high-water mark
 (`VmHWM`), **including `finish()`** and therefore `validate()` and
-`flatten()`.  `tests/hostile_release.rs` runs the shapes serially and
+`flatten()`.  `hnl-bricks-mem/tests/hostile_release.rs` (moved with the example, because one shape is a register file) runs the shapes serially and
 asserts <= 2 s and <= **230 MiB** for every shape with the **default**
 limits (256 MiB with every limit raised to its ceiling), and pins the
 refusal reason of every refused shape.
@@ -458,8 +476,7 @@ llvm-profdata merge -sparse /tmp/hnl-cov/prof/*.profraw -o /tmp/hnl-cov/all.prof
 llvm-cov report --show-branch-summary --instr-profile=/tmp/hnl-cov/all.profdata \
   $(for f in /tmp/hnl-cov/debug/deps/{test_,hostile_,hnl_builder-}*; do
       [ -x "$f" ] && [ "${f##*.}" != d ] && echo -object $f; done) \
-  --sources src/builder.rs src/datapath/arith.rs src/datapath/mod.rs \
-            src/datapath/select.rs src/datapath/seq.rs
+  --sources src/builder.rs
 ```
 
 Result: branches 462, missed 19 (95.9%); lines 2331, missed 21 (99.1%).
@@ -490,9 +507,8 @@ it dead today):
   `_ => Vec::new()` arm of the mux-tree `chunks(2)` match: `chunks(2)` never
   yields an empty slice or one of three.
 - short-circuit arms of one `assert!` in the in-file unit tests.
-- `datapath/seq.rs` `writes.first()` else-arm in `regfile` (the write-port
-  count is validated against the config earlier) and one arm of the
-  `regfile_check` port-count `||`.
+- (moved to `hnl-bricks-mem`, with `seq.rs`: the `writes.first()` else-arm in `regfile` and one arm of the
+  `regfile_check` port-count `||`.)
 
 | Independently publishable: narrow public API, no chip-specific code, `hardware-vm` only a dev-dependency | pass |
 | VER31 F8: zero third-party runtime dependencies | **pending (transitive)**: `gate-netlist-format` depends on `serde`/`serde_json`; this crate adds none |
@@ -501,7 +517,17 @@ it dead today):
 
 ## Testing
 
+Test files that exercise the datapath blocks (`test_arith`, `test_select`,
+`test_seq`, `test_props`, `test_integration`, `hostile_arith`, `hostile_fuzz`,
+`hostile_release`, and the datapath-using tests formerly in `hostile_input`,
+`hostile_resource` and `test_branches`, such as
+`huge_blocks_hit_the_documented_cap_before_building_anything` and
+`observed_library_generators_are_iterative`) moved with the code to
+`hnl-bricks-comb/tests` and `hnl-bricks-mem/tests`.  Where the tables above
+name one of them, look in those crates.
+
 ```text
 cargo test -p hnl-builder                      # everything
-cargo run -p hnl-builder --example cell_counts # the table above
+cargo test -p hnl-bricks-comb -p hnl-bricks-mem  # the datapath tests
+cargo run -p hnl-bricks-mem --example cell_counts # the table above (moved)
 ```

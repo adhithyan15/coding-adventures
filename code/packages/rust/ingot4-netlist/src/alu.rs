@@ -72,7 +72,7 @@
 //! The `TCS` result `9 + cy` needs no adder: `9 = 1001`, `10 = 1010`, so bit 3
 //! is 1, bit 2 is 0, bit 1 is `cy` and bit 0 is `~cy`.
 
-use hnl_builder::datapath::ripple_adder;
+use hnl_bricks_comb::ripple_adder;
 use hnl_builder::{Bus, NetlistBuilder, Sig};
 
 use crate::{one, NIBBLE};

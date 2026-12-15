@@ -21,3 +21,6 @@ text-interfaces = { path = "../text-interfaces" }
 
 [dev-dependencies]
 paint-vm-cairo = { path = "../paint-vm-cairo" }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+text-native-cairo = { path = "../text-native-cairo" }

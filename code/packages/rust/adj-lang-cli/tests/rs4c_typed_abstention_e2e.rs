@@ -20,15 +20,12 @@
 //! absence at all. Reporting that as "no grounded support" would launder a
 //! resource limit into a claim about the knowledge base.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_rs4c_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
 
 fn run(program: &Path) -> (bool, String, String) {
     let out = Command::new(env!("CARGO_BIN_EXE_adj-lang-cli"))
@@ -334,4 +331,58 @@ fn an_unrecognized_sensitivity_value_redacts_rather_than_leaking() {
         s.contains("patient_free_text_secret"),
         "an explicit false value must disable redaction: {s}"
     );
+}
+
+// ---------------------------------------------------------------------------
+// (4) Issue #13894 — a two-conjunct recursive body is bounded by the NATIVE
+//     STACK, not by MAX_SLD_DEPTH, so it used to abort with no JSON at all.
+// ---------------------------------------------------------------------------
+
+/// The program from the issue: the first conjunct succeeds, the second is the
+/// recursive call, so every level costs several resolver frames.
+#[cfg(unix)]
+#[test]
+fn a_two_conjunct_recursive_body_abstains_even_on_a_small_stack() {
+    let dir = scratch("two_conjunct");
+    let p = write(
+        &dir,
+        "case.adj",
+        r#"table t {
+    columns x, y
+    row (a, b)
+    source "s"
+    locator "l"
+    trust authoritative
+}
+
+rule { head: p($A, $B)
+       when: t($A, $B), p($A, $B)
+       source "s"
+       locator "l"
+       trust authoritative }
+
+? p(a, $B)
+"#,
+    );
+    // `ulimit -s 1024` shrinks the main thread's stack to 1 MiB, the regime in
+    // which the unbounded resolver aborted (it needs ~1.1 MiB in a debug
+    // build). Run through `sh` so the limit applies to the child only.
+    let out = Command::new("sh")
+        .arg("-c")
+        .arg("ulimit -s 1024 && exec \"$0\" \"$1\"")
+        .arg(env!("CARGO_BIN_EXE_adj-lang-cli"))
+        .arg(&p)
+        .output()
+        .expect("run adj-lang-cli under sh");
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert!(
+        out.status.success(),
+        "must exit cleanly, not abort; stderr={stderr}"
+    );
+    assert!(
+        stdout.contains("\"reason\":\"search_limit_exceeded\""),
+        "typed abstention expected: {stdout}"
+    );
+    assert!(!stderr.contains("overflowed its stack"), "{stderr}");
 }

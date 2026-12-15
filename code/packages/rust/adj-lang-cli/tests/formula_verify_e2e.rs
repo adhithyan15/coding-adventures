@@ -4,19 +4,16 @@
 //! the formula must quote its source bytes, and every numeric input must quote
 //! the bytes from which it was decomposed. This fixture exercises all three.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use logic_engine::ContentHash;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const DOC: &str = "Formula: total is a plus b. Input a is 7. Input b is 5.";
 const NESTED_DOC: &str = "Outer: ratio is quotient. Inner: quotient is dividend divided by divisor. Input n is 9. Input d is 3.";
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjverify_formula_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
 
 fn offset(doc: &str, quote: &str) -> usize {
     doc.find(quote)

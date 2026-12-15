@@ -8,6 +8,10 @@
 //! HR = 140 /min, SBP = 70 mmHg: 140 ÷ 70 = 2, 2 × 70 = 140, and 140 ÷ 2 = 70. The three
 //! asserted values (2, 140, 70) are chosen so none is a substring of another rendered value.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -18,13 +22,6 @@ fn shipped_si_lib() -> PathBuf {
         .join("../../../specs/data/adj-formula-stdlib/clinical/shock-index.adj")
         .canonicalize()
         .expect("shipped shock-index.adj must exist")
-}
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_si_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 fn run(program: &Path) -> (bool, String) {

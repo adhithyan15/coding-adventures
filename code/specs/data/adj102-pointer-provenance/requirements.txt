@@ -1,0 +1,11 @@
+# Pinned versions used for every number in FINDINGS.md (CPU run, Python 3.13).
+# `jax` pulls in jaxlib, ml-dtypes, opt-einsum and scipy; they are pinned too
+# so the environment is reproducible byte-for-byte.
+jax==0.12.1
+jaxlib==0.12.1
+optax==0.2.9
+numpy==2.5.5
+scipy==1.18.1
+ml-dtypes==0.7.0
+opt-einsum==3.4.0
+absl-py==2.5.1

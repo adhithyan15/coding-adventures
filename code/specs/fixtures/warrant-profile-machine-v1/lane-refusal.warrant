@@ -1,0 +1,9 @@
+-- expect: ok
+-- The one document every lane test of `profile machine` uses (VER04y 2, slice 8 shares it):
+-- a valid machine-profile model file with no machine yet, so it stays valid when the
+-- checker learns machines (slice 3).
+warrant lane_refusal v1 profile machine
+  model id(a: Bool) -> Bool = a
+  model flip(a: Bool) -> Bool = not a
+  example id_true:
+    id(true) == true

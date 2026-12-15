@@ -15,15 +15,12 @@
 //!       endpoint (nearest-neighbour never abstains for a non-empty table), and an
 //!       empty table honestly abstains (no nearest key to invent).
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::Path;
 use std::process::Command;
-
-fn scratch(tag: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_rs5f_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
 
 /// Run the CLI, returning (exit-ok, stdout, stderr).
 fn run_full(program: &Path) -> (bool, String, String) {
