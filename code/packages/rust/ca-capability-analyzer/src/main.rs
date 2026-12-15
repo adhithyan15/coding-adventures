@@ -11,8 +11,8 @@ use std::path::PathBuf;
 use std::process::exit;
 
 use coding_adventures_ca_capability_analyzer::{
-    analyze_package, check_module_on_disk, generate_certificate, verify_certificate,
-    write_module_to_disk,
+    analyze_package, certificate::verify_effect_manifest_proof, check_module_on_disk,
+    generate_certificate, write_module_to_disk,
 };
 
 fn main() {
@@ -122,7 +122,7 @@ fn main() {
     }
 
     if let Some(cert_path) = verify_cert_path {
-        match verify_certificate(&dir, &cert_path) {
+        match verify_effect_manifest_proof(&dir, &cert_path) {
             Ok(res) => {
                 println!(
                     "PASS: effect certificate for '{}' verified (label: {}, entry_points: {}, declared_effects: {})",
