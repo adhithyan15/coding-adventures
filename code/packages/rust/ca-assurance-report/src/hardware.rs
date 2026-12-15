@@ -226,6 +226,8 @@ pub struct HwBrickCite {
     pub label: crate::hardware_receipts::CiteLabel,
     /// The obligations relied on.
     pub relies: Vec<String>,
+    /// How many rows the claim lists (`relies.len()` of them are relied on).
+    pub requires: usize,
     /// No higher than the weakest relied row (VER18 8.8).
     pub rung: Rung,
 }
@@ -272,13 +274,14 @@ impl HwReport {
         }
         for b in &self.brick_cites {
             out.push_str(&format!(
-                "brick-cite {} v{} params {} | {} | {} | relies {}\n",
+                "brick-cite {} v{} params {} | label {} (claimed) | {} | relies {}/{}\n",
                 b.name,
                 b.version,
                 b.params,
                 b.label.spelling(),
                 b.rung,
-                b.relies.len()
+                b.relies.len(),
+                b.requires
             ));
         }
         if !self.brick_cites.is_empty() {
@@ -918,6 +921,7 @@ pub fn check_hw_claims(
             params: m.params,
             label: m.label,
             relies: m.relies,
+            requires: m.requires,
             rung,
         });
     }

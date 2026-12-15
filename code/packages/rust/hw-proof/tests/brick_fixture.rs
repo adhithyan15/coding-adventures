@@ -382,8 +382,9 @@ fn manifest(chip: &str, counter: &str, adder: &str) -> String {
             .collect::<Vec<_>>()
             .join(", ");
         format!(
-            "    {{\"brick\": \"{name}\", \"version\": {version}, \"params\": \"{params}\", \"claim_sha\": \"sha256:{}\", \"relies\": [{relies}], \"label\": \"{label}\"}}",
-            c.claim_sha
+            "    {{\"brick\": \"{name}\", \"version\": \"v{version}\", \"params\": \"{params}\", \"claim_sha\": \"sha256:{}\", \"relies\": [{relies}], \"label\": \"{label}\", \"requires\": {}}}",
+            c.claim_sha,
+            c.requires.len()
         )
     };
     let receipts = files

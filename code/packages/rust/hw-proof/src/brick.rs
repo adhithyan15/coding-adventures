@@ -88,6 +88,11 @@ pub const MAX_LINE: usize = 8192;
 
 /// The most `/`-separated segments an id of the brick family has (ING00 6.1).
 pub const MAX_SEGMENTS: usize = 16;
+
+/// The most brick receipts one check reads, and the most bytes of one receipt text.
+pub const MAX_BRICK_RECEIPTS: usize = 256;
+/// The most bytes of one receipt text (the report reads 4 MiB at most as well).
+pub const MAX_RECEIPT_BYTES: usize = 4 * 1024 * 1024;
 /// The most rows a receipt holds (the same bound as the report's reader).
 pub const MAX_ROWS: usize = 4096;
 /// The most ids a `requires` or `relies` list holds (keeps a line under [`MAX_LINE`]).
@@ -148,6 +153,9 @@ pub enum BrickError {
     /// A citation relies on a row but not on a row that row cites: its rung would rest on
     /// something the chip did not pin.
     RelianceNotClosed(String),
+    /// A citation relies on less than the minimum its claim's kind needs: its rung could look
+    /// stronger than the brick.
+    RelianceBelowMinimum(&'static str),
     /// A model-file list is not acceptable.
     ModelFiles(&'static str),
 }
@@ -188,6 +196,7 @@ impl fmt::Display for BrickError {
                 f,
                 "the citation relies on a row that cites {id}, which it does not rely on"
             ),
+            BrickError::RelianceBelowMinimum(m) => write!(f, "the citation relies on too little: {m}"),
             BrickError::ModelFiles(m) => write!(f, "model files: {m}"),
         }
     }
@@ -262,6 +271,11 @@ fn param_key(k: &str) -> bool {
 pub fn params_grammar(p: &str) -> Result<(), BrickError> {
     if p.is_empty() || p.len() > MAX_PARAMS {
         return Err(BrickError::Params("1 to 512 bytes"));
+    }
+    // No word a receipt never contains (VER18 8.6) in any key or value: the params are printed
+    // in the report. Tokens are split on `=` and `;` as well as `_ . / -`.
+    if crate::labels::forbidden_word_in_id(&p.replace(['=', ';'], "/")).is_some() {
+        return Err(BrickError::Params("carries a word a receipt never contains"));
     }
     let mut last: Option<&str> = None;
     for pair in p.split(';') {
@@ -713,6 +727,19 @@ pub fn parse_row_line(line: &str) -> Result<RowLine, BrickError> {
         };
         (kind, cites, brick)
     };
+    // `bounded` belongs to a `bmc` row and its label, and to nothing else: the label says
+    // `bounded model check to N clocks` exactly when the kind is `bmc`, and `bounded` is that N.
+    let label_n = crate::labels::bmc_label_bound(&f("label").replace('_', " "));
+    let bound = if rest.len() > head {
+        num32_or_dash(f("bounded")).flatten()
+    } else {
+        None
+    };
+    let is_bmc = kind == Some(RowKind::Bmc);
+    if is_bmc != label_n.is_some() || (is_bmc && bound != label_n) || (!is_bmc && bound.is_some())
+    {
+        return bad("bounded and the bmc label go with the kind bmc, and agree");
+    }
     if let Some(tag) = &brick {
         let prefix = format!("{}/", tag.claim_prefix()?);
         if !words[1].starts_with(&prefix) || words[1].len() == prefix.len() {
@@ -800,7 +827,7 @@ fn id_list(
     err: fn(&'static str) -> BrickError,
 ) -> Result<Vec<String>, BrickError> {
     let ids: Vec<&str> = word.split(',').collect();
-    if ids.is_empty() || ids.len() > MAX_LIST {
+    if ids.len() > MAX_LIST {
         return Err(err("the list holds 1 to 64 ids"));
     }
     for (k, id) in ids.iter().enumerate() {
@@ -1070,6 +1097,9 @@ fn enum_bits_line_ok(line: &str) -> bool {
 /// receipt, claim lines not strictly ascending by key.
 pub fn parse_receipt(text: &str) -> Result<BrickReceipt, BrickError> {
     let bad = |m| Err(BrickError::Receipt(m));
+    if text.len() > MAX_RECEIPT_BYTES {
+        return bad("a receipt is at most 4 MiB");
+    }
     let Some(body) = text.strip_suffix('\n') else {
         return bad("a receipt ends with a newline");
     };
@@ -1194,9 +1224,9 @@ pub struct VerifiedClaim {
     pub line: ClaimLine,
     /// The contract digest the rows carry (`None`: `-`).
     pub contract: Option<String>,
-    /// Each row of the claim's key with the ids it cites, in file order: what a citation's
-    /// `relies` set must be closed under.
-    pub row_cites: Vec<(String, Vec<String>)>,
+    /// The rows of the claim's key, in file order: what a citation's `relies` set must be closed
+    /// under, and what its minimum is read from.
+    pub rows: Vec<RowLine>,
 }
 
 /// The minimum a claim of `kind` must list, derived from the rows of its own key (ING05 2.2).
@@ -1208,8 +1238,10 @@ pub struct VerifiedClaim {
 /// * `Seq`: at least one `reset` row and one functional step row (a `step-equiv` row, or a block
 ///   `.../miter` row); every `reset`, `step-equiv`, `invariant-base`, `invariant-step` row and
 ///   every block `miter`/`exhaustive` row; each invariant base has its step and the other way
-///   round; every `step-equiv` row cites a reset row and **every** invariant base of the key.
-///   `P` is [`BrickTag::claim_prefix`].
+///   round (`<S>/base` with `<S>/step`, paired by exact id); every `step-equiv` row cites a
+///   reset row and **every** invariant base **and its step** of the key; a block `.../miter`
+///   row counts as the functional step row only if its method is `sat-drat`. `P` is
+///   [`BrickTag::claim_prefix`].
 ///
 /// **What this does not know.** Completeness is derived from the receipt's own rows and from
 /// the `kind` its claim line states, so a brick whose generator *dropped* a reset or an invariant
@@ -1244,22 +1276,22 @@ pub fn required_ids(
             }
         }
         BrickKind::Seq => {
-            let mut resets = Vec::new();
+            let mut resets: BTreeSet<&str> = BTreeSet::new();
             let mut functional = 0;
-            let (mut bases, mut steps) = (BTreeSet::new(), BTreeSet::new());
+            let (mut bases, mut steps): (BTreeSet<&str>, BTreeSet<&str>) =
+                (BTreeSet::new(), BTreeSet::new());
             for r in rows {
-                let stem = r.id.rsplit_once('/').map_or("", |(a, _)| a).to_string();
                 match r.kind {
                     Some(RowKind::Reset) => {
-                        resets.push(r.id.as_str());
+                        resets.insert(r.id.as_str());
                         need.insert(r.id.clone());
                     }
                     Some(RowKind::InvariantBase) => {
-                        bases.insert(stem);
+                        bases.insert(r.id.as_str());
                         need.insert(r.id.clone());
                     }
                     Some(RowKind::InvariantStep) => {
-                        steps.insert(stem);
+                        steps.insert(r.id.as_str());
                         need.insert(r.id.clone());
                     }
                     Some(RowKind::StepEquiv) => {
@@ -1267,7 +1299,10 @@ pub fn required_ids(
                         need.insert(r.id.clone());
                     }
                     None if r.id.ends_with("/miter") || r.id.ends_with("/exhaustive") => {
-                        functional += usize::from(r.id.ends_with("/miter"));
+                        // The functional step row of a block-shaped sequential brick is its
+                        // `miter`, and like a comb brick's it must be a SAT row.
+                        functional +=
+                            usize::from(r.id.ends_with("/miter") && r.method == "sat-drat");
                         need.insert(r.id.clone());
                     }
                     _ => {}
@@ -1283,24 +1318,32 @@ pub fn required_ids(
                     "{prefix}/.../miter"
                 ))));
             }
-            if bases != steps {
+            // Bases and steps pair by exact id: `<S>/base` with `<S>/step`.
+            let step_of = |base: &str| base.strip_suffix("/base").map(|s| format!("{s}/step"));
+            let paired = bases
+                .iter()
+                .all(|b| step_of(b).is_some_and(|s| steps.contains(s.as_str())))
+                && steps.iter().all(|st| {
+                    st.strip_suffix("/step")
+                        .is_some_and(|s| bases.contains(format!("{s}/base").as_str()))
+                });
+            if !paired {
                 return Err(BrickError::KindMismatch(
-                    "an invariant base has no step, or a step no base",
+                    "an invariant base has no step, or a step no base (<S>/base and <S>/step)",
                 ));
             }
-            // Every step row cites a reset row and **every** invariant base of the key: a step
-            // that rests on only some of the brick's invariants is not the step the claim means.
-            let base_ids: Vec<&str> = rows
-                .iter()
-                .filter(|x| x.kind == Some(RowKind::InvariantBase))
-                .map(|x| x.id.as_str())
-                .collect();
+            // Every step row cites a reset row and **every** invariant base **and its step**: a
+            // step that rests on only some of the brick's invariants is not the step the claim
+            // means (the report's `check_closure` asks the same of a chip's own rows).
             for r in rows.iter().filter(|r| r.kind == Some(RowKind::StepEquiv)) {
-                let cites_reset = r.cites.iter().any(|c| resets.contains(&c.as_str()));
-                let cites_bases = base_ids.iter().all(|b| r.cites.iter().any(|c| c == b));
-                if !cites_reset || !cites_bases {
+                let cited: BTreeSet<&str> = r.cites.iter().map(String::as_str).collect();
+                let cites_reset = resets.iter().any(|x| cited.contains(x));
+                let cites_inv = bases.iter().all(|b| {
+                    cited.contains(b) && step_of(b).is_some_and(|s| cited.contains(s.as_str()))
+                });
+                if !cites_reset || !cites_inv {
                     return Err(BrickError::KindMismatch(
-                        "a step row must cite a reset row and every invariant base of the brick",
+                        "a step row must cite a reset row and every invariant base with its step",
                     ));
                 }
             }
@@ -1527,10 +1570,7 @@ pub fn verify_claims(receipt: &BrickReceipt) -> Result<Vec<VerifiedClaim>, Brick
         out.push(VerifiedClaim {
             line: c.clone(),
             contract,
-            row_cites: mine
-                .iter()
-                .map(|r| (r.id.clone(), r.cites.clone()))
-                .collect(),
+            rows: mine.iter().map(|r| (*r).clone()).collect(),
         });
     }
     if claimed_rows != receipt.rows.len() {
@@ -1539,6 +1579,51 @@ pub fn verify_claims(receipt: &BrickReceipt) -> Result<Vec<VerifiedClaim>, Brick
         ));
     }
     Ok(out)
+}
+
+/// What a citation must rely on at least, so that its rung (the weakest of the relied rows,
+/// VER18 8.8) cannot look stronger than the brick: for `comb`, `<P>/miter`; for `seq`, a reset
+/// row, a functional step row, and every invariant base **and** step. (Closure under row cites
+/// then adds everything those rows rest on.)
+pub fn minimum_reliance(
+    kind: BrickKind,
+    prefix: &str,
+    rows: &[RowLine],
+    relied: &BTreeSet<&str>,
+) -> Result<(), BrickError> {
+    let low = |m| Err(BrickError::RelianceBelowMinimum(m));
+    match kind {
+        BrickKind::Comb => {
+            if !relied.contains(format!("{prefix}/miter").as_str()) {
+                return low("a comb citation relies on the miter row");
+            }
+        }
+        BrickKind::Seq => {
+            let any = |f: &dyn Fn(&RowLine) -> bool| {
+                rows.iter().any(|r| relied.contains(r.id.as_str()) && f(r))
+            };
+            if !any(&|r| r.kind == Some(RowKind::Reset)) {
+                return low("a seq citation relies on a reset row");
+            }
+            let functional = |r: &RowLine| {
+                r.kind == Some(RowKind::StepEquiv)
+                    || (r.kind.is_none() && r.id.ends_with("/miter") && r.method == "sat-drat")
+            };
+            if !any(&functional) {
+                return low("a seq citation relies on a functional step row");
+            }
+            let invariants = rows.iter().filter(|r| {
+                matches!(
+                    r.kind,
+                    Some(RowKind::InvariantBase | RowKind::InvariantStep)
+                )
+            });
+            if invariants.into_iter().any(|r| !relied.contains(r.id.as_str())) {
+                return low("a seq citation relies on every invariant base and step");
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Check one citation of a chip against the verified claims of a brick receipt: the key has a
@@ -1576,13 +1661,16 @@ pub fn verify_cite<'a>(
     }
     // Closed under row cites: relying on a row means relying on the rows it cites, or the
     // citation's rung (the minimum over the relied rows) would ignore its own premises.
-    for (id, cites) in &found.row_cites {
-        if cite.relies.contains(id) {
-            if let Some(c) = cites.iter().find(|c| !cite.relies.contains(c)) {
+    let relied: BTreeSet<&str> = cite.relies.iter().map(String::as_str).collect();
+    for r in &found.rows {
+        if relied.contains(r.id.as_str()) {
+            if let Some(c) = r.cites.iter().find(|c| !relied.contains(c.as_str())) {
                 return Err(BrickError::RelianceNotClosed(echo(c)));
             }
         }
     }
+    let prefix = BrickTag::new(&cite.name, cite.version, &cite.params, None)?.claim_prefix()?;
+    minimum_reliance(found.line.kind, &prefix, &found.rows, &relied)?;
     Ok(found)
 }
 
@@ -1594,15 +1682,16 @@ pub fn verify_chip_cites(chip: &BrickReceipt, bricks: &[BrickReceipt]) -> Result
             "a brick receipt cites nothing in this version",
         ));
     }
+    if bricks.len() > MAX_BRICK_RECEIPTS {
+        return Err(BrickError::Receipt("more than 256 brick receipts"));
+    }
     let mut all: Vec<VerifiedClaim> = Vec::new();
+    let mut keys: BTreeSet<(String, u32, String)> = BTreeSet::new();
     for b in bricks {
         for v in verify_claims(b)? {
             // One claim per key across the pinned brick receipts: a citation must not be
             // satisfiable by whichever receipt happens to come first.
-            if all.iter().any(|o| {
-                (&o.line.name, o.line.version, &o.line.params)
-                    == (&v.line.name, v.line.version, &v.line.params)
-            }) {
+            if !keys.insert((v.line.name.clone(), v.line.version, v.line.params.clone())) {
                 return Err(BrickError::Receipt(
                     "the same brick key is claimed in two pinned brick receipts",
                 ));

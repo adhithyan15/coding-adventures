@@ -14,7 +14,10 @@
 //!   in the same ways `hw-proof` damages them is refused here too, except exactly the lines
 //!   listed in `survivors.txt`.
 
-use coding_adventures_ca_assurance_report::hardware::{check_hw_claims_at, HwError, PROPOSAL_PATH};
+use coding_adventures_ca_assurance_report::catalogue::CatalogueSet;
+use coding_adventures_ca_assurance_report::hardware::{
+    check_hw_claims, check_hw_claims_at, parse_proposal, HwError, PROPOSAL_PATH,
+};
 use coding_adventures_ca_assurance_report::hardware_receipts::{
     cross_check, manifest_brick_cites, parse_brick_cite, parse_brick_claim, parse_receipt,
     parse_receipt_full, parse_row, CiteLabel,
@@ -102,11 +105,15 @@ fn the_fixture_is_accepted_and_the_report_shows_both_labels() {
     assert_eq!(report.chip, "demo");
     let text = report.render();
     assert!(
-        text.contains("brick-cite mod3-counter v1 params states=3 | re-run | tested | relies 5"),
+        text.contains(
+            "brick-cite mod3-counter v1 params states=3 | label re-run (claimed) | tested | relies 5/5"
+        ),
         "{text}"
     );
     assert!(
-        text.contains("brick-cite ripple-adder v1 params width=4 | pinned | exhaustive | relies 2"),
+        text.contains(
+            "brick-cite ripple-adder v1 params width=4 | label pinned (claimed) | exhaustive | relies 2/2"
+        ),
         "{text}"
     );
     assert!(
@@ -121,12 +128,33 @@ fn the_fixture_is_accepted_and_the_report_shows_both_labels() {
 
 #[test]
 fn a_chip_without_citations_prints_exactly_what_it_printed_before() {
-    // The Ingot-4 manifests have no `brick_cites`: the report has no brick lines, and the manifest
-    // reader reports none.
+    // The Ingot-4 manifest has no `brick_cites`. Its report is rendered here and compared with
+    // the committed text, which is what the report printed before bricks existed (the `render`
+    // code only adds lines under `if !brick_cites.is_empty()`; `git diff` of the merge base
+    // shows no other change to it).
+    let root = real_root();
+    let set = CatalogueSet::load_from_root(&root).expect("the signed catalogue");
+    let proposal = parse_proposal(
+        &fs::read_to_string(root.join(PROPOSAL_PATH)).unwrap(),
+        &set.catalogue,
+    )
+    .unwrap();
+    let manifest = fs::read_to_string(
+        root.join("code/programs/rust/ingot4-proofs/evidence/hw-claims.json"),
+    )
+    .unwrap();
+    let report = check_hw_claims(&manifest, &set.catalogue, &proposal).unwrap();
+    assert!(report.brick_cites.is_empty());
+    let text = report.render();
+    assert!(!text.contains("brick"), "{text}");
+    if std::env::var_os("BRICK_WRITE_RENDER_GOLDEN").is_some() {
+        fs::write(fixture_dir().join("ingot4-render.txt"), &text).unwrap();
+    }
+    assert_eq!(text, fixture("ingot4-render.txt"));
+    let doc = JsonValue::parse(&manifest).unwrap();
+    assert!(manifest_brick_cites(&doc).unwrap().is_empty());
     let doc = JsonValue::parse(&fixture("evidence/hw-claims.json")).unwrap();
     assert_eq!(manifest_brick_cites(&doc).unwrap().len(), 2);
-    let doc = JsonValue::parse(r#"{"chip": "x"}"#).unwrap();
-    assert!(manifest_brick_cites(&doc).unwrap().is_empty());
 }
 
 #[test]
@@ -175,10 +203,19 @@ fn the_manifest_chip_rule_admits_a_brick_receipt_only_through_a_citation() {
         .collect();
     let (m, set) = with_receipt("receipts/chip.txt", &none);
     refused(&m, &set, "no brick-cite of the chip reaches it");
-    // A citation with no brick receipt pinned.
-    let (m, mut set) = (fixture("evidence/hw-claims.json"), pinned());
-    set.truncate(1);
-    assert!(cross_check(&m, &set).is_err());
+    // A citation with no brick receipt pinned: the manifest lists the chip receipt only, so the
+    // receipt list matches and the citation alone is what finds no claim.
+    let manifest = fixture("evidence/hw-claims.json");
+    let only_chip: String = manifest
+        .lines()
+        .filter(|l| !l.contains("\"file\": \"receipts/brick-"))
+        .map(|l| format!("{l}\n"))
+        .collect::<String>()
+        .replacen("c5\"},\n  ]", "c5\"}\n  ]", 1)
+        .replacen("4b0c5\"},\n  ],", "4b0c5\"}\n  ],", 1);
+    // (the claims of the brick receipts are still listed; the citation refusal comes first)
+    let e = cross_check(&only_chip, &pinned()[..1]).unwrap_err().0;
+    assert!(e.contains("names a claim no pinned brick receipt holds"), "{e}");
 }
 
 #[test]
@@ -206,8 +243,13 @@ fn a_manifest_must_carry_exactly_the_relied_rows_and_the_cites() {
     );
     let no_cites = manifest[..manifest.find(",\n  \"brick_cites\"").unwrap()].to_string() + "\n}\n";
     refused(&no_cites, &set, "lists 0 brick citations");
-    let other_sha = manifest.replacen("\"claim_sha\": \"sha256:", "\"claim_sha\": \"sha256:0", 1);
-    assert!(cross_check(&other_sha, &set).is_err());
+    // One hex digit of the first claim_sha changed: still 64 hex digits, so only the equality
+    // with the receipt's brick-cite can refuse it.
+    let mark = "\"claim_sha\": \"sha256:";
+    let at = manifest.find(mark).unwrap() + mark.len();
+    let digit = if manifest[at..].starts_with('0') { "1" } else { "0" };
+    let other_sha = format!("{}{digit}{}", &manifest[..at], &manifest[at + 1..]);
+    refused(&other_sha, &set, "differs from the receipt's brick-cite");
     // A manifest row whose id no longer names a receipt row.
     let rows_dropped = manifest.replacen(
         "\"id\": \"gate/brick/ripple-adder/width4/exhaustive\"",
@@ -589,8 +631,8 @@ fn a_manifest_citation_must_equal_the_receipts_brick_cite() {
     ));
     // Another version of the same brick.
     differs(manifest.replacen(
-        "\"brick\": \"ripple-adder\", \"version\": 1",
-        "\"brick\": \"ripple-adder\", \"version\": 2",
+        "\"brick\": \"ripple-adder\", \"version\": \"v1\"",
+        "\"brick\": \"ripple-adder\", \"version\": \"v2\"",
         1,
     ));
 }
@@ -611,9 +653,18 @@ fn a_row_no_brick_claim_covers_is_refused() {
 #[test]
 fn a_comb_claim_whose_miter_is_not_a_block_row_is_refused() {
     let text = fixture(ADDER_FILE);
+    let bmc_label =
+        "bounded_model_check_to_4_clocks_after_reset,_DRAT_certificate_checked_by_drat-check";
     for kind in ["refine", "bmc", "reset-second-form"] {
         let forged = edit_line(&text, "/miter ", |l| {
-            l.replacen("kind block", &format!("kind {kind}"), 1)
+            if kind == "bmc" {
+                // A whole bmc row: kind, bound and label agree.
+                let (head, tail) = l.split_once(" label ").unwrap();
+                let (_, tail) = tail.split_once(" kind block bounded - ").unwrap();
+                format!("{head} label {bmc_label} kind bmc bounded 4 {tail}")
+            } else {
+                l.replacen("kind block", &format!("kind {kind}"), 1)
+            }
         });
         let (m, set) = brick_set(ADDER_FILE, &forged);
         refused(&m, &set, "a comb brick has a reset, invariant or step row");
@@ -731,37 +782,57 @@ fn brick_cite_lines_are_strictly_ascending_by_key() {
 }
 
 #[test]
-fn the_brick_id_grammar_and_the_header_lines_are_checked_on_read() {
+fn the_header_lines_and_the_chip_token_have_their_grammar() {
     let adder = fixture(ADDER_FILE);
-    // Empty segments, too many segments, a `.` segment, in a brick row id.
-    for (from, to) in [
-        ("width4/miter", "width4//miter"),
-        ("width4/miter", "width4/a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/miter"),
-        ("width4/miter", "width4/./miter"),
-    ] {
-        let forged = adder.replace(from, to);
-        assert!(parse_receipt_full(&forged).is_err(), "{to}");
-    }
-    // A row of the brick family without the brick trailer, in a chip receipt.
-    let chip = fixture("receipts/chip.txt");
-    let forged = chip.replace("gate/demo/adder/miter", "gate/brick/adder/miter");
-    assert!(parse_receipt_full(&forged)
-        .unwrap_err()
-        .0
-        .contains("brick id family"));
-    // The budget and enum-bits lines have their grammar.
     for (from, to) in [
         ("budget route", "budget fast"),
         ("conflicts 50000", "conflicts 050000"),
         ("check-work 2147483648", "check-work -"),
         ("enum-bits 30", "enum-bits x"),
-        ("chip brick", "chip Brick"),
     ] {
-        assert!(
-            parse_receipt_full(&adder.replace(from, to)).is_err(),
-            "{to}"
-        );
+        let e = parse_receipt_full(&adder.replace(from, to)).unwrap_err().0;
+        assert!(e.contains("budget and enum-bits lines are malformed"), "{to}: {e}");
     }
+    for chip in ["Brick", "-brick", "a b", "proved-chip", &"a".repeat(65)] {
+        let forged = adder.replacen("chip brick", &format!("chip {chip}"), 1);
+        let e = parse_receipt_full(&forged).unwrap_err().0;
+        assert!(e.contains("plain chip name"), "{chip}: {e}");
+    }
+}
+
+#[test]
+fn a_brick_id_has_at_most_sixteen_non_empty_segments_and_no_dot_segments() {
+    let row = fixture(ADDER_FILE)
+        .lines()
+        .find(|l| l.contains("/miter "))
+        .unwrap()
+        .to_string();
+    assert!(parse_row(&row).is_ok());
+    let id = "gate/brick/ripple-adder/width4/miter";
+    let seventeen = format!("gate/brick/ripple-adder/width4/{}miter", "s/".repeat(12));
+    assert_eq!(seventeen.split('/').count(), 17);
+    for bad in [
+        seventeen.as_str(),
+        "gate/brick/ripple-adder/width4//miter",
+        "gate/brick/ripple-adder/width4/./miter",
+        "gate/brick/ripple-adder/width4/../miter",
+        "gate/brick/ripple-adder/width4/miter/",
+    ] {
+        let e = parse_row(&row.replacen(id, bad, 1)).unwrap_err().0;
+        assert!(e.contains("none empty"), "{bad}: {e}");
+    }
+    // Sixteen segments is the most.
+    let sixteen = format!("gate/brick/ripple-adder/width4/{}miter", "s/".repeat(11));
+    assert_eq!(sixteen.split('/').count(), 16);
+    assert!(parse_row(&row.replacen(id, &sixteen, 1)).is_ok());
+}
+
+#[test]
+fn a_chip_receipt_holds_no_brick_family_row() {
+    let chip = fixture("receipts/chip.txt");
+    let forged = chip.replace("gate/demo/adder/miter", "gate/brick/adder/miter");
+    let e = parse_receipt_full(&forged).unwrap_err().0;
+    assert!(e.contains("brick id family"), "{e}");
 }
 
 #[test]

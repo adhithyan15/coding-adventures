@@ -52,6 +52,10 @@ pub const MAX_ROWS: usize = 4096;
 pub const MAX_LINE: usize = 8192;
 /// The most ids one row's `cites` list holds.
 pub const MAX_CITES: usize = 256;
+/// The most receipt files one check reads, and the most bytes of one receipt text.
+pub const MAX_RECEIPTS: usize = 256;
+/// The most bytes of one receipt text.
+pub const MAX_RECEIPT_BYTES: usize = 4 * 1024 * 1024;
 /// The most `/`-separated segments an id of the brick family has (ING00 6.1).
 const MAX_SEGMENTS: usize = 16;
 
@@ -313,6 +317,16 @@ pub fn parse_row(line: &str) -> Result<ReceiptRow, HwError> {
     } else {
         None
     };
+    // `bounded` belongs to a `bmc` row and its label, and to nothing else: the label says
+    // `bounded model check to N clocks` exactly when the kind is `bmc`, and `bounded` is that N.
+    let label_n = bmc_bound(f("label"));
+    let is_bmc = trailer && f("kind") == "bmc";
+    if is_bmc != label_n.is_some() || (is_bmc && bounded != label_n) || (!is_bmc && bounded.is_some())
+    {
+        return bad(format!(
+            "{id}: bounded and the bmc label go with the kind bmc, and agree"
+        ));
+    }
     let cites: Vec<String> = if trailer && f("cites") != "-" {
         f("cites").split(',').map(str::to_string).collect()
     } else {
@@ -397,12 +411,19 @@ fn label_ok(token: &str) -> bool {
     {
         return true;
     }
-    // `bounded model check to N clocks after reset, ...` with N a plain number from 1 (u32).
+    bmc_bound(token).is_some()
+}
+
+/// The `N` of a `bounded model check to N clocks after reset, ...` label (as a table token),
+/// `N` a plain number from 1 that fits `u32`.
+fn bmc_bound(token: &str) -> Option<u32> {
+    let label = token.replace('_', " ");
     label
         .strip_prefix("bounded model check to ")
         .and_then(|r| r.strip_suffix(" clocks after reset, DRAT certificate checked by drat-check"))
         .and_then(plain_number)
-        .is_some_and(|n| (1..=u64::from(u32::MAX)).contains(&n))
+        .and_then(|n| u32::try_from(n).ok())
+        .filter(|n| *n >= 1)
 }
 
 /// A digest or `-`.
@@ -612,6 +633,10 @@ fn has_forbidden_word(id: &str) -> bool {
 /// is a plain integer, a lowercase token, or `sha256:<64 hex>`.
 fn params_ok(p: &str) -> bool {
     if p.is_empty() || p.len() > 512 {
+        return false;
+    }
+    // No word a receipt never contains in any key or value (tokens split on `=` and `;` too).
+    if has_forbidden_word(&p.replace(['=', ';'], "/")) {
         return false;
     }
     let mut last = "";
@@ -853,6 +878,9 @@ pub fn parse_receipt(text: &str) -> Result<(String, Vec<ReceiptRow>), HwError> {
 /// `brick-claim`. Row ids are unique.
 pub fn parse_receipt_full(text: &str) -> Result<Receipt, HwError> {
     let bad = |m: &str| Err(HwError(m.to_string()));
+    if text.len() > MAX_RECEIPT_BYTES {
+        return bad("a receipt is at most 4 MiB");
+    }
     let Some(body) = text.strip_suffix('\n') else {
         return bad("a receipt ends with a newline");
     };
@@ -939,8 +967,25 @@ pub fn receipt_name_ok(name: &str) -> bool {
 /// The error for a row that differs from its receipt line.
 fn differs(id: &str, field: &str, manifest: &str, receipt: &str) -> HwError {
     HwError(format!(
-        "{id}: {field} is {manifest:?} in the manifest but {receipt:?} in the receipt"
+        "{id}: {field} is {:?} in the manifest but {:?} in the receipt",
+        echo(manifest),
+        echo(receipt)
     ))
+}
+
+/// A manifest or receipt string as an error message may carry it: at most 160 characters,
+/// anything that is not printable ASCII replaced by `?`, so a hostile file cannot flood or
+/// forge a message.
+pub fn echo(s: &str) -> String {
+    let mut out: String = s
+        .chars()
+        .take(160)
+        .map(|c| if c.is_ascii_graphic() || c == ' ' { c } else { '?' })
+        .collect();
+    if s.chars().count() > 160 {
+        out.push_str("...");
+    }
+    out
 }
 
 /// How a citation of a brick was checked (VER18 8.8, amended in K1b).
@@ -976,8 +1021,10 @@ pub struct ManifestCite {
     pub claim_sha: String,
     /// The ids relied on, ascending.
     pub relies: Vec<String>,
-    /// `pinned` or `re-run`.
+    /// `pinned` or `re-run`: the claimant's statement.
     pub label: CiteLabel,
+    /// How many rows the claim lists (its `requires`), so a reader sees `relies n/m`.
+    pub requires: usize,
 }
 
 /// Read the manifest's `brick_cites` (absent means none). Shape only: each entry has exactly
@@ -995,49 +1042,62 @@ pub fn manifest_brick_cites(doc: &JsonValue) -> Result<Vec<ManifestCite>, HwErro
         return bad("too many entries");
     }
     let mut out = Vec::with_capacity(items.len());
+    const KEYS: [&str; 7] = [
+        "brick",
+        "version",
+        "params",
+        "claim_sha",
+        "relies",
+        "label",
+        "requires",
+    ];
     for item in items {
         let text = |k: &str| item.get(k).and_then(JsonValue::as_str);
-        let version = item
-            .get("version")
+        // The version is the string `v<N>`, as in a receipt: a JSON number would also read as
+        // `1.0` or `1e0`, which no receipt spells.
+        let version = text("version").and_then(version_of);
+        let requires = item
+            .get("requires")
             .and_then(JsonValue::as_i64)
-            .and_then(|n| u32::try_from(n).ok())
-            .filter(|n| *n >= 1);
-        let keys_ok = ["brick", "version", "params", "claim_sha", "relies", "label"]
-            .iter()
-            .all(|k| item.get(k).is_some())
-            && crate::hardware::only_keys_ok(
-                item,
-                &["brick", "version", "params", "claim_sha", "relies", "label"],
-            );
-        let (Some(name), Some(version), Some(params), Some(sha), true) = (
+            .and_then(|n| usize::try_from(n).ok())
+            .filter(|n| (1..=64).contains(n));
+        let keys_ok =
+            KEYS.iter().all(|k| item.get(k).is_some()) && crate::hardware::only_keys_ok(item, &KEYS);
+        let (Some(name), Some(version), Some(params), Some(sha), Some(requires), true) = (
             text("brick"),
             version,
             text("params"),
             text("claim_sha"),
+            requires,
             keys_ok,
         ) else {
-            return bad("an entry needs brick, version, params, claim_sha, relies and label");
+            return bad(
+                "an entry needs exactly brick, version (\"v<N>\"), params, claim_sha, relies, label and requires",
+            );
         };
         if !brick_name_ok(name) || !params_ok(params) {
             return bad("an entry's name or params are not canonical");
         }
         let claim_sha = format!("sha256:{}", sha_word(sha, "brick_cites")?);
         let prefix = brick_prefix(name, params);
-        let relies = item
-            .get("relies")
-            .and_then(JsonValue::as_array)
-            .map(|a| a.iter().filter_map(JsonValue::as_str).collect::<Vec<_>>())
-            .unwrap_or_default();
-        if relies.is_empty()
-            || item
-                .get("relies")
-                .and_then(JsonValue::as_array)
-                .map(<[_]>::len)
-                != Some(relies.len())
-        {
+        let Some(array) = item.get("relies").and_then(JsonValue::as_array) else {
             return bad("relies is a non-empty array of strings");
+        };
+        if array.is_empty() || array.len() > 64 {
+            return bad("relies holds 1 to 64 ids");
+        }
+        let mut relies = Vec::with_capacity(array.len());
+        for e in array {
+            // Exactly one id per element: a comma would hide two ids in one string.
+            match e.as_str() {
+                Some(id) if !id.contains(',') => relies.push(id),
+                _ => return bad("relies is an array of single id strings"),
+            }
         }
         let relies = list_of(&relies.join(","), &prefix, "brick_cites")?;
+        if requires < relies.len() {
+            return bad("requires is at least the number of relied ids");
+        }
         let label = match text("label") {
             Some("pinned") => CiteLabel::Pinned,
             Some("re-run") => CiteLabel::ReRun,
@@ -1050,6 +1110,7 @@ pub fn manifest_brick_cites(doc: &JsonValue) -> Result<Vec<ManifestCite>, HwErro
             claim_sha,
             relies,
             label,
+            requires,
         });
     }
     Ok(out)
@@ -1063,17 +1124,26 @@ fn kind_of<'a>(row: &&'a ReceiptRow) -> &'a str {
 /// A brick claim whose rows and digest were re-derived from its receipt text.
 struct Derived {
     line: BrickClaimLine,
-    /// Each row of the claim's key with the ids it cites.
-    row_cites: Vec<(String, Vec<String>)>,
+    /// The rows of the claim's key.
+    rows: Vec<DerivedRow>,
+}
+
+/// What a citation's reliance is checked against: one row of a claim's key.
+struct DerivedRow {
+    id: String,
+    kind: String,
+    method: String,
+    cites: Vec<String>,
 }
 
 /// Re-derive every `brick-claim` of a brick receipt (ING05 2.2), with code of its own: the rows of
 /// a key share one module digest and one contract; the claim lists what its kind requires
-/// (`comb`: `<P>/miter`, and `<P>/exhaustive` when the receipt has it; `seq`: a reset row, a
-/// functional step row, every invariant base with its step, every step row citing a reset and,
-/// when there are invariants, a base); it lists only rows of its key; and `claim-sha` is the
-/// SHA-256 of the listed rows' lines in id order, each followed by a newline. Every row belongs
-/// to some claim.
+/// (`comb`: only block rows, `<P>/miter` as a `sat-drat` row, and `<P>/exhaustive` when the
+/// receipt has it; `seq`: a reset row, a functional step row, every invariant base paired by
+/// exact id with its step, every step row citing a reset and **every base and its step**); it
+/// lists only rows of its key; and `claim-sha` is the SHA-256 of the preimage
+/// `brick-claim-sha 1\n`, `kind <comb|seq>\n`, then the listed rows' lines in id order, each
+/// followed by a newline. Every row belongs to some claim.
 fn derive_brick_claims(file: &str, r: &Receipt) -> Result<Vec<Derived>, HwError> {
     let bad = |m: String| Err(HwError(format!("{file}: {m}")));
     let mut out = Vec::with_capacity(r.claims.len());
@@ -1125,22 +1195,22 @@ fn derive_brick_claims(file: &str, r: &Receipt) -> Result<Vec<Derived>, HwError>
                 need.insert(row.id.as_str());
             }
         } else {
-            let stem =
-                |row: &ReceiptRow| row.id.rsplit_once('/').map_or("", |(a, _)| a).to_string();
-            let (mut bases, mut steps) = (BTreeSet::new(), BTreeSet::new());
-            let (mut resets, mut functional) = (Vec::new(), 0);
+            let mut resets: BTreeSet<&str> = BTreeSet::new();
+            let (mut bases, mut steps): (BTreeSet<&str>, BTreeSet<&str>) =
+                (BTreeSet::new(), BTreeSet::new());
+            let mut functional = 0;
             for row in &mine {
                 match kind_of(row) {
                     "reset" => {
-                        resets.push(row.id.as_str());
+                        resets.insert(row.id.as_str());
                         need.insert(row.id.as_str());
                     }
                     "invariant-base" => {
-                        bases.insert(stem(row));
+                        bases.insert(row.id.as_str());
                         need.insert(row.id.as_str());
                     }
                     "invariant-step" => {
-                        steps.insert(stem(row));
+                        steps.insert(row.id.as_str());
                         need.insert(row.id.as_str());
                     }
                     "step-equiv" => {
@@ -1148,7 +1218,10 @@ fn derive_brick_claims(file: &str, r: &Receipt) -> Result<Vec<Derived>, HwError>
                         need.insert(row.id.as_str());
                     }
                     "block" if row.id.ends_with("/miter") || row.id.ends_with("/exhaustive") => {
-                        functional += usize::from(row.id.ends_with("/miter"));
+                        // A block `miter` is the functional step row only as a SAT row.
+                        functional += usize::from(
+                            row.id.ends_with("/miter") && row.method == "sat-drat",
+                        );
                         need.insert(row.id.as_str());
                     }
                     _ => {}
@@ -1159,23 +1232,30 @@ fn derive_brick_claims(file: &str, r: &Receipt) -> Result<Vec<Derived>, HwError>
                     "{key}: a seq brick needs a reset row and a step row"
                 ));
             }
-            if bases != steps {
+            // Bases and steps pair by exact id: `<S>/base` with `<S>/step`.
+            let step_of = |b: &str| b.strip_suffix("/base").map(|s| format!("{s}/step"));
+            let paired = bases
+                .iter()
+                .all(|b| step_of(b).is_some_and(|s| steps.contains(s.as_str())))
+                && steps.iter().all(|t| {
+                    t.strip_suffix("/step")
+                        .is_some_and(|s| bases.contains(format!("{s}/base").as_str()))
+                });
+            if !paired {
                 return bad(format!(
                     "{key}: an invariant base has no step or the reverse"
                 ));
             }
-            // Every step row cites a reset and **every** invariant base of the key.
-            let base_ids: Vec<&str> = mine
-                .iter()
-                .filter(|x| kind_of(x) == "invariant-base")
-                .map(|x| x.id.as_str())
-                .collect();
+            // Every step row cites a reset and **every** invariant base **with its step**.
             for row in mine.iter().filter(|x| kind_of(x) == "step-equiv") {
-                let reset = row.cites.iter().any(|c| resets.contains(&c.as_str()));
-                let inv = base_ids.iter().all(|b| row.cites.iter().any(|c| c == b));
+                let cited: BTreeSet<&str> = row.cites.iter().map(String::as_str).collect();
+                let reset = resets.iter().any(|r| cited.contains(r));
+                let inv = bases.iter().all(|b| {
+                    cited.contains(b) && step_of(b).is_some_and(|s| cited.contains(s.as_str()))
+                });
                 if !reset || !inv {
                     return bad(format!(
-                        "{key}: a step row must cite a reset and every invariant base"
+                        "{key}: a step row must cite a reset and every invariant base with its step"
                     ));
                 }
             }
@@ -1207,9 +1287,14 @@ fn derive_brick_claims(file: &str, r: &Receipt) -> Result<Vec<Derived>, HwError>
         }
         out.push(Derived {
             line: c.clone(),
-            row_cites: mine
+            rows: mine
                 .iter()
-                .map(|row| (row.id.clone(), row.cites.clone()))
+                .map(|row| DerivedRow {
+                    id: row.id.clone(),
+                    kind: kind_of(row).to_string(),
+                    method: row.method.clone(),
+                    cites: row.cites.clone(),
+                })
                 .collect(),
         });
     }
@@ -1265,10 +1350,15 @@ pub fn cross_check(manifest: &str, pinned: &[(String, String)]) -> Result<(), Hw
     let pinned_names: Vec<&str> = pinned.iter().map(|(n, _)| n.as_str()).collect();
     if listed_names != pinned_names {
         return bad(format!(
-            "the manifest lists the receipt files {listed_names:?} but the pinned receipt set is {pinned_names:?}; the manifest does not choose its receipts"
+            "the manifest lists the receipt files {:?} but the pinned receipt set is {:?}; the manifest does not choose its receipts",
+            echo(&listed_names.join(",")),
+            echo(&pinned_names.join(","))
         ));
     }
     let chip = doc.get("chip").and_then(JsonValue::as_str).unwrap_or("");
+    if pinned.len() > MAX_RECEIPTS {
+        return bad(format!("more than {MAX_RECEIPTS} pinned receipts"));
+    }
     let mut receipts: Vec<(&String, Receipt)> = Vec::new();
     for (entry, (file, text)) in listed.iter().zip(pinned) {
         let sha = entry
@@ -1338,14 +1428,43 @@ pub fn cross_check(manifest: &str, pinned: &[(String, String)]) -> Result<(), Hw
             ));
         }
         // Closed under row cites: relying on a row means relying on the rows it cites.
-        for (id, row_cites) in &d.row_cites {
-            if c.relies.contains(id) {
-                if let Some(missing) = row_cites.iter().find(|x| !c.relies.contains(x)) {
+        let relies: BTreeSet<&str> = c.relies.iter().map(String::as_str).collect();
+        for row in &d.rows {
+            if relies.contains(row.id.as_str()) {
+                if let Some(missing) = row.cites.iter().find(|x| !relies.contains(x.as_str())) {
                     return bad(format!(
-                        "the brick-cite {key} relies on {id}, which cites {missing}, which it does not rely on"
+                        "the brick-cite {key} relies on {}, which cites {missing}, which it does not rely on",
+                        row.id
                     ));
                 }
             }
+        }
+        // At least the minimum its kind needs, so the citation's rung (the weakest relied row)
+        // cannot look stronger than the brick: `comb`: the miter; `seq`: a reset row, a
+        // functional step row, and every invariant base and step.
+        let (name, _, params) = &c.key;
+        let miter = format!("{}/miter", brick_prefix(name, params));
+        let has = |f: &dyn Fn(&DerivedRow) -> bool| {
+            d.rows.iter().any(|row| relies.contains(row.id.as_str()) && f(row))
+        };
+        let enough = if d.line.kind == "comb" {
+            relies.contains(miter.as_str())
+        } else {
+            has(&|row| row.kind == "reset")
+                && has(&|row| {
+                    row.kind == "step-equiv"
+                        || (row.kind == "block" && row.id.ends_with("/miter") && row.method == "sat-drat")
+                })
+                && d.rows
+                    .iter()
+                    .filter(|row| row.kind == "invariant-base" || row.kind == "invariant-step")
+                    .all(|row| relies.contains(row.id.as_str()))
+        };
+        if !enough {
+            return bad(format!(
+                "the brick-cite {key} relies on less than its {} claim needs at least",
+                d.line.kind
+            ));
         }
         relied[*k].extend(c.relies.iter().map(String::as_str));
     }
@@ -1370,9 +1489,14 @@ pub fn cross_check(manifest: &str, pinned: &[(String, String)]) -> Result<(), Hw
         ));
     }
     for (m, c) in stated.iter().zip(&cites) {
+        let requires = claims
+            .iter()
+            .find(|(_, d)| d.line.key == c.key)
+            .map(|(_, d)| d.line.requires.len());
         let same = (&m.name, m.version, &m.params) == (&c.key.0, c.key.1, &c.key.2)
             && m.claim_sha == format!("sha256:{}", c.claim_sha)
-            && m.relies == c.relies;
+            && m.relies == c.relies
+            && Some(m.requires) == requires;
         if !same {
             return bad(format!(
                 "the manifest's brick citation of {} differs from the receipt's brick-cite",

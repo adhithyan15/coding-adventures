@@ -1133,9 +1133,17 @@ fn reclaimed(text: &str) -> BrickReceipt {
 fn a_comb_claim_whose_miter_is_not_a_block_row_is_refused() {
     let (text, _) = adder_brick();
     assert!(verify_claims(&reclaimed(&text)).is_ok());
+    let bmc_label = "bounded_model_check_to_4_clocks_after_reset,_DRAT_certificate_checked_by_drat-check";
     for kind in ["refine", "bmc", "reset-second-form", "reset"] {
         let forged = edit_line(&text, "/miter ", |l| {
-            l.replacen("kind block", &format!("kind {kind}"), 1)
+            if kind == "bmc" {
+                // A whole bmc row: the kind, the bound and the label agree.
+                let (head, tail) = l.split_once(" label ").unwrap();
+                let (_, tail) = tail.split_once(" kind block bounded - ").unwrap();
+                format!("{head} label {bmc_label} kind bmc bounded 4 {tail}")
+            } else {
+                l.replacen("kind block", &format!("kind {kind}"), 1)
+            }
         });
         match verify_claims(&reclaimed(&forged)) {
             Err(BrickError::KindMismatch(m)) => assert!(m.contains("block rows"), "{m}"),
@@ -1167,6 +1175,7 @@ fn a_step_row_cites_every_invariant_base_and_the_kind_is_in_the_digest() {
     for r in &mut more {
         if r.kind == Some(hw_proof::receipt::RowKind::StepEquiv) {
             r.cites.push(format!("{COUNTER}/inv2/base"));
+            r.cites.push(format!("{COUNTER}/inv2/step"));
         }
     }
     let key: Vec<&hw_proof::brick::RowLine> = more.iter().collect();
