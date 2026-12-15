@@ -10,6 +10,10 @@
 //! 140 − 840/42 = 120 (current). The four asserted values (840, 42, 140, 120) are distinct, none a
 //! colon-anchored prefix of another rendered value.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -20,13 +24,6 @@ fn shipped_sodium_deficit_lib() -> PathBuf {
         .join("../../../specs/data/adj-formula-stdlib/clinical/sodium-deficit.adj")
         .canonicalize()
         .expect("shipped sodium-deficit.adj must exist")
-}
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_nadeficit_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 fn run(program: &Path) -> (bool, String) {

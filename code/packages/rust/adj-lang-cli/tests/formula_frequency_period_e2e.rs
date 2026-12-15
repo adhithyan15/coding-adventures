@@ -9,6 +9,10 @@
 //! a one-input reciprocal, so the two formulas form a clean 2-way inverter:
 //! 1 / 4 = 0.25 and 1 / 0.5 = 2.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -19,13 +23,6 @@ fn shipped_frequency_period_lib() -> PathBuf {
         .join("../../../specs/data/adj-formula-stdlib/physics/frequency-period.adj")
         .canonicalize()
         .expect("shipped frequency-period.adj must exist")
-}
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_freqper_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 fn run(program: &Path) -> (bool, String) {

@@ -108,6 +108,10 @@ pub enum Beyond {
     Vectors,
     /// `assume platform` / `assume environment` rows that assume something.
     Assume,
+    /// VER04y `machine` / `refines` declarations: a `profile machine` document is refused
+    /// whole by the lane gate before lowering, so this is the fail-closed answer for a
+    /// hand-built AST that carries one anyway.
+    Machine,
 }
 
 impl Beyond {
@@ -126,6 +130,7 @@ impl Beyond {
             Beyond::Ensures => "ensures",
             Beyond::Vectors => "vectors",
             Beyond::Assume => "assume",
+            Beyond::Machine => "machine",
         }
     }
 }
@@ -251,6 +256,7 @@ mod tests {
             Beyond::Ensures,
             Beyond::Vectors,
             Beyond::Assume,
+            Beyond::Machine,
         ]
         .iter()
         .map(|b| b.name())
@@ -269,7 +275,8 @@ mod tests {
                 "inout",
                 "ensures",
                 "vectors",
-                "assume"
+                "assume",
+                "machine"
             ]
         );
     }

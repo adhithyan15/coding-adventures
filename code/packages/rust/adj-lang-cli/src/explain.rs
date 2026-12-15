@@ -963,47 +963,90 @@ fn fmt_leaf_prov(p: &Provenance) -> String {
     }
 }
 
-/// Flatten a pin's verbatim text for the line-oriented `--explain` sink.
-///
-/// A raw newline here would forge output lines (the attack `esc`'s docs
-/// call out), so C0 controls fold to spaces, keeping tab. Benign text
-/// renders byte-identical.
-fn prose_flat(text: &str) -> String {
-    text.chars()
-        .map(|c| {
-            if c == '\t' || (c as u32) >= 0x20 {
-                c
-            } else {
-                ' '
-            }
-        })
-        .collect()
-}
-
 /// `source "S" locator "L" trust T` — the citation fields, with `locator`
 /// omitted when the clause has none. A pinned verbatim span appends as
-/// `quote "TEXT" @OFFSET` (#14979), line-breaks folded flat so a hostile
-/// pin cannot forge prose lines; clauses without one render exactly as
+/// `quote "TEXT" @OFFSET` (#14979). Every untrusted span (source, locator,
+/// quote, corroborations) goes through [`cite_text`], so a hostile pin can
+/// forge neither a closing quote, an `@N` offset, an `also cited` field nor a
+/// prose line; clauses without one render exactly as
 /// before. The snapshot hash stays in the JSON trail — 64 hex digits per
 /// prose line would bury the reading, and the text plus offset already
 /// identifies the span for a person.
 fn fmt_prov(p: &Provenance) -> String {
     let loc = match &p.locator {
-        Some(l) => format!(" locator \"{}\"", l),
+        Some(l) => format!(" locator \"{}\"", cite_text(l)),
         None => String::new(),
     };
     let quote = match (p.quote.text(), p.quote.byte_offset()) {
-        (Some(text), Some(at)) => format!(" quote \"{}\" @{at}", prose_flat(text)),
-        (Some(text), None) => format!(" quote \"{}\"", prose_flat(text)),
+        (Some(text), Some(at)) => format!(" quote \"{}\" @{at}", cite_text(text)),
+        (Some(text), None) => format!(" quote \"{}\"", cite_text(text)),
         (None, _) => String::new(),
     };
+    // #13898: a table has ONE primary envelope, so a row grounded by another
+    // sentence carries that sentence as a `cites` corroboration (ADJ-A9). The
+    // JSON always listed them; the human view used to drop them, showing the
+    // row under a sentence that does not ground it. Each is appended, in
+    // source order, as ` also cited "SOURCE" locator "LOCATOR"`.
+    let corroborations: String = p
+        .corroborations
+        .iter()
+        .map(|c| {
+            format!(
+                " also cited \"{}\" locator \"{}\"",
+                cite_text(&c.source),
+                cite_text(&c.locator)
+            )
+        })
+        .collect();
     format!(
-        "source \"{}\"{} trust {}{}",
-        p.source,
+        "source \"{}\"{} trust {}{}{}",
+        cite_text(&p.source),
         loc,
         fmt_trust(&p.trust_tier),
-        quote
+        quote,
+        corroborations
     )
+}
+
+/// Citation text made safe to sit between the double quotes of an explain
+/// line. Every field that carries untrusted page text (source, locator,
+/// quote, corroborations) passes through here, so a span can never end its
+/// own field and start another (`x" @0 also cited "…`).
+///
+/// - `"` and `\` are backslash-escaped: content cannot be mistaken for the
+///   closing delimiter.
+/// - C0 controls (newline above all) fold to spaces, tab kept: no forged
+///   output lines.
+/// - DEL, C1 controls and Unicode bidi/direction marks render VISIBLY as
+///   `\u{XXXX}` (Trojan Source): a person checking provenance sees that
+///   something was there instead of text silently reordered or hidden.
+///
+/// Benign text renders byte-identical. This is the single sanitiser (the old
+/// `prose_flat` is folded in: its only callers were the quote arms and this
+/// function, and every one prints untrusted text where a visible escape is
+/// right).
+fn cite_text(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '"' | '\\' => {
+                out.push('\\');
+                out.push(c);
+            }
+            '\t' => out.push(c),
+            c if (c as u32) < 0x20 => out.push(' '),
+            '\u{7f}'..='\u{9f}'
+            | '\u{61c}'
+            | '\u{200e}'
+            | '\u{200f}'
+            | '\u{202a}'..='\u{202e}'
+            | '\u{2066}'..='\u{2069}' => {
+                out.push_str(&format!("\\u{{{:04X}}}", c as u32));
+            }
+            c => out.push(c),
+        }
+    }
+    out
 }
 
 /// The stable spelling of a trust tier (mirrors the JSON `trust` field).
