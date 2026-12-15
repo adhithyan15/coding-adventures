@@ -7,7 +7,10 @@
 > progress) and ADJ104 (planned) are the evidence ladder; their result
 > documents are not part of this spec and are cited by number only.
 >
-> **Revision 2** folds in a security review (rollback and truncation,
+> **Revision 3.** Two security reviews are folded in. The trust-anchoring
+> protocol (authenticated log, registry, signatures, erasure) lives in its own
+> section 8A so the core architecture stays readable; its requirements are
+> normative. Revision 2 folded in a first review (rollback and truncation,
 > unauthenticated signatures, approval binding, canonicalization, cache
 > forgery, injection, self-asserted tiers, replay isolation, circular call
 > counting, personal data). Items needing an owner decision are marked
@@ -55,10 +58,14 @@ Four goals follow, and every requirement below traces to one of them.
   leaves are cited, byte-addressed facts, each attributed to a producer
   (a document, a model, a human) at an explicit trust tier.
 - **G3, replayable and deterministic.** Replaying a decision reproduces it
-  bit-for-bit, on a machine with no model and no network authority.
+  bit-for-bit, on a machine with no model and no network authority. The one
+  exception is a decision whose payload was lawfully erased (8A.5), which is
+  reported as such and never silently re-derived.
 - **G4, locally correctable.** A correction is a log entry. Before it is
   applied, the system shows exactly which outputs it will change. After it is
-  applied, the system proves every other output is byte-identical.
+  applied, the system proves every other output is byte-identical, at a cost
+  that is linear in the number of decisions for hash comparison and touches
+  only the affected decisions for re-derivation (section 11.1).
 
 This is not a new direction for the ADJ stack. ADJ-OVERVIEW already states the
 design principle "shrink the model down, push intelligence into the
@@ -229,14 +236,15 @@ judgment fact is at tier `Inferred` (model) or a new `ReviewerJudged` tier
   verdict. *Check:* engine test with a rule requiring `Authoritative` and a
   fact at `Inferred`.
 - **Requirement 5.3-R3.** `trust_tier` MUST be derived at append time from
-  the `ProducerRecord` kind and a registry policy (section 8.7). A claim whose
+  the `ProducerRecord` kind and a registry policy (section 8A.2; a static reviewed config in P1). A claim whose
   declared tier exceeds what its producer kind may hold is rejected. *Check:*
   negative control: a `large_llm` claim declaring `Authoritative` is
   rejected at append and at replay.
 - **Requirement 5.3-R4.** `Authoritative` is assignable only to claims whose
-  pointers all resolve into inputs registered as authoritative sources, never
-  to model output or human judgment. *Check:* negative control: an
-  `Authoritative` claim pointing into an unregistered input is rejected.
+  pointers all resolve into inputs registered as authoritative sources
+  (`source_registration`, 8A.4), never to model output or human judgment.
+  *Check:* negative control: an `Authoritative` claim pointing into an
+  unregistered input is rejected.
 
 ### 5.4 Pointers: admissible span, not merely matching bytes
 
@@ -282,7 +290,9 @@ abstains rather than accepts.
   passes. Truth is bounded by tiers (5.3-R3, 5.3-R4, 5.5-R3), not by
   pointers. *Check:* the report template contains this statement; a
   forged-value fixture passes the verifier and is stopped only by the tier
-  requirement.
+  requirement. *Negative control:* the same forged value inside a source that
+  **is** registered authoritative is NOT stopped, which shows that source
+  registration (8A.4), not the pointer check, is the real trust anchor.
 
 ### 5.5 Untrusted inputs, omission and escalation abuse
 
@@ -291,27 +301,42 @@ omitted conflicting claim or an over-claim. Attacker-controlled input can also
 steer the weaker path or force costly escalation.
 
 - **Requirement 5.5-R1.** The model channel presents documents as delimited
-  data under a fixed system prompt, and the extractor holds no capability
-  other than emitting claims (no tools, no fetch). *Check:* the prompt
-  template is hashed into `prompt_hash`; a static test confirms the extractor
-  is constructed with no capabilities; an injection fixture cannot cause a
-  fetch.
+  data under a fixed system prompt. The model itself has no tools; the only
+  authority involved is the T2 capability, which is held by the edge wrapper
+  (not the model) and whose only effect is to return claims. *Check:* the
+  prompt template is hashed into `prompt_hash`; a static test confirms the
+  wrapper exposes no tool, fetch or write path to the model; an injection
+  fixture cannot cause a fetch.
 - **Requirement 5.5-R2.** For each **decision-critical slot** (declared in
-  the vocabulary), an independent T0 or T1 extraction MUST agree with the
-  claim used; disagreement or absence yields the typed abstention
-  `unresolved_conflict`. This bounds omission and over-claiming. *Check:*
-  fixtures with an omitted claim and an over-claim each yield
-  `unresolved_conflict`, not an answer.
+  the vocabulary), a claim MUST be independently confirmed by one of: (i) a
+  deterministic T0 anchor; (ii) a T1 whose training manifest excludes the
+  labels of the claim under test (checked by manifest membership of the
+  claim's input hash); (iii) a second T1 with a distinct training manifest and
+  data lineage; or (iv) a sampled T3 human review. T1 agreement counts only
+  under (ii) or (iii), because a T1 distilled from T2 output shares its errors.
+  Disagreement yields `unresolved_conflict`. A claim that is **T2-only**
+  yields a `needs_independent_confirmation` escalation to T3 (an escalation
+  trigger, section 6.1), not an abstention loop; only if T3 capacity or budget
+  is exhausted does it abstain, with `escalation_budget_exceeded`. *Checks:*
+  fixtures for an omitted claim and an over-claim yield `unresolved_conflict`;
+  a T2-only critical claim produces a T3 escalation and no abstention; a T1
+  trained on the claim's own label is rejected as confirmation.
 - **Requirement 5.5-R3.** Claims sourced only from lower-provenance documents
   (for example user-uploaded material) are tiered accordingly, and high-stakes
   rules MUST demand a minimum tier from trusted sources (5.3-R2). *Check:*
   engine test: a verdict resting only on an uploaded-document claim abstains
   with `premise_below_required_tier`.
-- **Requirement 5.5-R4.** Escalation is rate-limited per submitter and per
-  decision. An exhausted budget yields the typed abstention
-  `escalation_budget_exceeded`, never a silent downgrade to a weaker path.
-  *Check:* a flood fixture exhausts the budget; the next decision abstains
-  with that reason and the log records the budget state.
+- **Requirement 5.5-R4.** Escalation budgets are keyed on an **authenticated
+  principal** (never a self-declared submitter id), with global and per-tenant
+  ceilings above them. An exhausted budget yields the typed abstention
+  `escalation_budget_exceeded`, marked **retryable**: a later retry that
+  succeeds appends a superseding `DecisionRecord` (`supersedes` set), leaving
+  the abstention in the log. The rate of forced `unresolved_conflict`
+  abstentions per input source is reported (section 13), because an attacker
+  can inject a conflicting document into another party's decision. *Check:* a
+  flood fixture exhausts one principal's budget without affecting another's;
+  the retry path produces a superseding record; an injected-conflict fixture
+  shows up in the per-source rate.
 
 ## 6. The cascade
 
@@ -324,7 +349,7 @@ steer the weaker path or force costly escalation.
 | T2 | Large LLM | Claim with pointers, judgment facts | GPU, seconds, expensive | No; made deterministic by recording |
 | T3 | Human reviewer | Claim or judgment fact, signed | Human time | No; made deterministic by recording |
 
-A tier answers or escalates. It escalates on exactly three triggers:
+A tier answers or escalates. It escalates on exactly these four triggers:
 
 1. **Low confidence**, below a per-slot threshold stored in the cascade
    config.
@@ -332,9 +357,11 @@ A tier answers or escalates. It escalates on exactly three triggers:
 3. **Conflict**: the tier's output disagrees with another claim in a way the
    precedence rules cannot resolve (for instance a T1 claim contradicting a
    higher-trust recorded claim).
+4. **Needs independent confirmation**: a decision-critical slot whose only
+   claim is T2-produced (5.5-R2); the escalation target is T3.
 
 Confidence is advisory: it MAY cause escalation (trigger 1) but MUST NOT
-suppress triggers 2 or 3 (**Requirement 6.1-R1**; *check:* a
+suppress triggers 2 to 4 (**Requirement 6.1-R1**; *check:* a
 high-confidence claim on an unmapped concept or a conflict still
 escalates).
 
@@ -369,16 +396,27 @@ output is caught by the same checker that catches a wrong T2 output.
 
 ### 6.4 The ratchet
 
-Each escalated T2/T3 output, once verified, is a labeled example (input span,
-vocabulary label, producer). A distillation job periodically trains the next
-T1 on this queue and on corrected records. The ratchet has three properties:
+Each escalated T2/T3 output is a candidate labeled example (input span,
+vocabulary label, producer). "Verified" in section 5.4 means provenance and
+position only, so a forged but well-formed value from an attacker's document
+could otherwise become a training label. The ratchet therefore has these
+properties:
 
-- It is **gated**: a new T1 is a model retrain, correction kind (c) in section
-  11, and ships only after the full-corpus replay diff is reviewed.
-- It is **measured**: the escalation rate on a held-out set of previously
-  escalated inputs falls, or the retrain is rejected.
-- It is **recorded**: the new T1's training-run manifest hash is part of every
-  future claim it produces.
+- **Trusted labels only (6.4-R1).** Distillation labels come only from claims
+  whose pointer sources are trusted inputs (registered authoritative, or
+  reviewer-confirmed), never from user-uploaded documents alone. *Check:* a
+  poisoned-label fixture (a forged value in an uploaded document) is excluded
+  from the training set, and the exclusion is logged.
+- **Gated (6.4-R2).** A new T1 is a model retrain, correction kind (c) in
+  section 11, and ships only after the full-corpus replay diff is reviewed.
+- **Measured on accuracy as well as cost (6.4-R3).** Retrain acceptance
+  requires the escalation rate on a held-out set to fall **and** a labelled
+  accuracy/error-rate gate to hold, because a backdoored T1 can lower
+  escalation by confidently emitting wrong claims. *Check:* a poisoned-label
+  negative control (a T1 trained with a backdoor that lowers escalation)
+  MUST be rejected by the accuracy gate.
+- **Recorded (6.4-R4).** The new T1's training-run manifest hash, including
+  the label-source list, is part of every future claim it produces.
 
 Rules work as a second ratchet. Each unmapped concept that becomes a
 predicate, and each reviewer-approved rule, moves reasoning from T2 to the
@@ -417,8 +455,8 @@ set, at minimum:
 | `premise_below_required_tier` | a premise exists only below the tier a rule demands |
 | `unresolved_conflict` | conflicting claims with no applicable precedence rule (a `disputed` answer), or a decision-critical slot lacking independent agreement (5.5-R2) |
 | `invalid_citation` | the pointer verifier rejected a premise |
-| `escalation_budget_exceeded` | escalation was needed but the per-submitter or per-decision budget is exhausted (5.5-R4) |
-| `payload_erased` | a needed payload was crypto-erased (section 8.8); replay degrades to this, never to a guess |
+| `escalation_budget_exceeded` | escalation was needed but the per-principal, per-tenant or global budget is exhausted; retryable via a superseding record (5.5-R4) |
+| `payload_erased` | a needed payload was crypto-erased (section 8A.5); a fresh query degrades to this, never to a guess |
 
 Typed abstention is what makes "abstention is far better than hallucination"
 operational: an abstention is a normal, countable, auditable output with a
@@ -467,8 +505,9 @@ may continue to exist as a latency optimization; it is not the record.
   normalization). *Check:* duplicate-key and normalization-variant fixtures
   are rejected or hash differently; cross-machine golden bytes.
 - **8.1-R2.** Record id = SHA-256 over the domain-separation prefix
-  `adj:<record-kind>:v<schema>\0` followed by the canonical form **with the
-  `id` field omitted** (including `id` in its own hash is circular). *Check:*
+  `adj:<record-kind>:v<schema>\0` followed by the canonical form **with `id`
+  and any signature fields (`author_sig`, `approver_sig`, `sig`) omitted**
+  (including them would be circular, and signatures must not change identity). *Check:*
   the same body under two record kinds yields different ids.
 - **8.1-R3.** Claims are addressed by their own content hash
   (`sha256:...`), never by position such as `...#0`. *Check:* reordering a
@@ -486,9 +525,11 @@ ExtractionRecord   -- one producer call: inputs, output claims with pointers
 DecisionRecord     -- one deterministic evaluation: premises, engine, proof, output
 CorrectionRecord   -- a signed override, rule fix, or model-retrain approval
 ReplayReport       -- a verification result, signed by the replay principal
-ReuseRecord        -- a cache hit: points at the original ExtractionRecord (15.5)
-CheckpointRecord   -- signed, sequenced anchor of the log head (8.6)
-RegistryRecord     -- key, person, role, scope and revocation entries (8.7)
+ReuseRecord        -- a cache hit: { original_extraction_id, reuse_key,
+                      requester_context_hash }; see 15.5-R1
+CheckpointRecord   -- signed, sequenced anchor of the log tree root (8A.1)
+RegistryRecord     -- person, key, role, scope, producer, revocation (8A.2)
+ErasureRecord      -- logged, two-person crypto-erasure of a payload (8A.5)
 CorpusRecord       -- registered corpus membership and manifest hash (11.4)
 ```
 
@@ -505,14 +546,14 @@ CorpusRecord       -- registered corpus membership and manifest hash (11.4)
 | `code_hash` | SHA-256 of the extractor wrapper code (the thing that turns a model response into claims) |
 | `training_manifest_hash` | SHA-256 of the training-run manifest, in-house models only (data hashes, seeds, optimizer config, code hash) |
 | `numerics` | precision, quantization scheme, thread count, runtime and library versions (section 9) |
-| `reviewer_id` | for `human`, a stable id; credentials live outside the log |
+| `reviewer_id` | for `human`, a pseudonymous registry id (8A.5-R1); credentials live outside the log |
 
 For hosted third-party models the weights are not hashable. The record states
 that explicitly (`weights_hash: null, weights_attestation: "provider-version-string"`)
 rather than inventing a hash. A producer MUST NOT self-declare its attestation
-level: the level is assigned by the producer registry (8.7) from how the
+level: the level is assigned by the producer registry (8A.2) from how the
 producer was onboarded, and a record whose declared level exceeds the
-registry's is rejected (**8.3-R1**; *check:* negative control). This is the honest form of "determinism by
+registry's is rejected (**8.3-R1**; *check:* negative control). Producers are registered, and revoked, by `RegistryRecord` (8A.4). This is the honest form of "determinism by
 recording, not re-execution."
 
 **ExtractionRecord**
@@ -524,7 +565,7 @@ recording, not re-execution."
 | `producer` | `ProducerRecord` hash |
 | `tier` | `T0`, `T1`, `T2`, `T3` |
 | `escalated_from` | previous `ExtractionRecord` hash, and the trigger, if any |
-| `raw_output_hash` | SHA-256 of the producer's raw response, kept in the CAS for audit |
+| `raw_output_hash` | SHA-256 of the producer's raw response; the bytes live in the erasable CAS (8A.5) and are retained only as the Q9 policy allows |
 | `claims` | list of claims, below |
 | `vocabulary_version` | hash of the predicate vocabulary used |
 | `recorded_at` | timestamp from an injected clock, informational only; never a premise |
@@ -534,7 +575,7 @@ recording, not re-execution."
 | Field | Meaning |
 |---|---|
 | `predicate` | from the vocabulary, or `unmapped` |
-| `args` | values; each copied value has a pointer |
+| `args` | values; each copied value has a pointer. Personal data is held by `payload_ref` to an erasable payload, never inline (8A.5-R1) |
 | `pointers` | list of `{input_hash, start, end}` |
 | `trust_tier` | derived at append (5.3-R3), not declared |
 | `confidence` | integer basis points, advisory; used for escalation only (6.1-R1), never as an engine premise |
@@ -551,21 +592,23 @@ recording, not re-execution."
 | `precedence_policy` | hash |
 | `output` | answer, or typed abstention with reason |
 | `proof` | the proof tree (section 9), or the absence proof for an abstention |
-| `supersedes` | previous `DecisionRecord` hash, if this is a re-derivation after a correction |
+| `supersedes` | previous `DecisionRecord` hash, if this is a re-derivation after a correction or a retry of a retryable abstention |
+| `considered_digests` | for every predicate the derivation consulted (including failed branches), the digest of that predicate's claim set and rule set at derivation time; the input to the incremental gate (11.1) |
+| `correction_ref` | for a decision derived after a correction, the correction's **intent digest** (8A.3-R3) |
 
 **CorrectionRecord**
 
 | Field | Meaning |
 |---|---|
-| `kind` | `fact_override`, `rule_fix`, `model_retrain`, `corpus_exclusion` |
+| `kind` | `fact_override`, `rule_fix`, `model_retrain`, `corpus_exclusion`, `source_registration` |
 | `target` | claim hash / rule id / producer id / input hash |
-| `new_value` | replacement claim, rule version, or producer record |
-| `citation` | pointers or reviewer rationale (a correction without one is rejected) |
+| `new_value` | replacement claim, rule version, producer record, or source registration |
+| `citation` | pointers or a `payload_ref` to the reviewer rationale (rejected if absent) |
+| `base_checkpoint_hash`, `base_sequence` | the log state the approver reviewed (8A.3-R2) |
 | `predicted_blast_radius_hash` | SHA-256 of the sorted predicted decision-id list |
-| `post_apply_set_hash` | SHA-256 of the exact post-apply record set |
-| `candidate_head_hash` | `model_retrain` only: head of the diffed candidate log |
-| `corpus_manifest_hash` | `model_retrain` only: manifest the diff covered |
-| `author_sig`, `approver_sig` | signatures per 8.7 over the record id (signatures excluded) |
+| `post_apply_set_hash` | hash of the sorted list of the **new** DecisionRecord bodies (8A.3-R3) |
+| `candidate_head_hash`, `corpus_manifest_hash` | `model_retrain` only |
+| `author_sig`, `approver_sig` | per 8A.3-R1 |
 
 ### 8.4 A concrete example
 
@@ -644,6 +687,8 @@ the correction that later changed it.
                 "trust_tier": "ReviewerJudged"},
   "citation": {"pointers": [{"input_hash": "sha256:51f0...12", "start": 405, "end": 420}],
                "rationale": "digit 0 belongs to the next token"},
+  "base_checkpoint_hash": "sha256:7e02...a9",
+  "base_sequence": 48211,
   "predicted_blast_radius_hash": "sha256:f410...3b",
   "post_apply_set_hash": "sha256:08ac...d6",
   "author_sig": {"key_id": "key:r-0041-a", "sig": "..."},
@@ -682,8 +727,9 @@ architecture the distinction collapses: **`Full` replay is defined as reading
 the recorded ExtractionRecords**, so it makes no model call and is exactly as
 deterministic as `EngineOnly`. A separate `Reproduce` mode (re-invoke the
 producer, compare against the record) remains useful as a *producer
-regression test* but is never an audit replay and requires different
-capabilities (section 10). ADJ08's treatment of `User` and `Expert` dialogue
+regression test* but is never an audit replay, requires different
+capabilities (section 10), and needs the raw response, so it is unavailable
+where the raw response was not retained or was erased (8A.5). ADJ08's treatment of `User` and `Expert` dialogue
 turns ("replayed from the recorded responses") is the pattern generalized to
 all producers.
 
@@ -698,78 +744,167 @@ format: a quote is a pointer into a hash-pinned snapshot, verified offline
 through `SnapshotStore`. This spec generalizes that from "quotes in a rulebook"
 to "every extracted claim."
 
-### 8.6 Checkpoints: anchoring the log head against rollback
+## 8A. Trust anchoring: the authenticated log, registry, signatures and erasure
 
-A Merkle DAG protects only records that other records depend on. Dropping the
-newest records (a `CorrectionRecord`, say) or presenting an older head leaves
-a consistent log with a different verdict, so the head itself must be
-anchored.
+> This section holds the protocol that makes the record log tamper-evident and
+> its corrections attributable. It is normative, but a reader who wants the
+> architecture can skip to section 9. Capability use here is bounded by section
+> 10.1: nothing in 8A grants replay a clock, a signing key, or any write path.
 
-- **8.6-R1.** The head MUST be anchored by a `CheckpointRecord` carrying
-  `sequence`, `prev_checkpoint_hash`, `head_hash` and `signer_key_id`,
-  signed.
-- **8.6-R2.** Checkpoints MUST be written to storage outside the log writer's
-  authority: a separate principal, or an external transparency log or witness.
-- **8.6-R3.** Verification MUST fail if the presented head is not a
-  descendant of the latest known checkpoint, or if `sequence` regresses.
-- **8.6-R4.** Records after the last checkpoint are explicitly **unattested**;
-  the checkpoint interval bounds the undetected-loss window, and reports MUST
-  state the count of unattested records.
-- *Checks (all MUST fail verification):* a tail-truncation test, a
-  rollback-to-an-older-valid-checkpoint test, and a fork test (two heads at
-  one sequence).
+### 8A.1 Total order, checkpoints and consistency
 
-**BLOCKED** on Q5 (signing and key custody) and Q11 (witness). Safe default
-until decided: single-writer checkpoints signed by a key held by a principal
-different from the log writer, and mirrored to a second storage location under
-a third principal; the spec claims only detection of truncation older than
-the last mirrored checkpoint.
+Hash links between records form a DAG with no total order. A head hash over a
+DAG commits only to that record's ancestors, so a record nothing depends on (a
+`CorrectionRecord`, or a fork branch) could be dropped with no mismatch, and
+"descendant of the latest checkpoint" is undefined. The log therefore keeps a
+total append order in an authenticated append-only structure.
 
-### 8.7 Identities, signatures and the registry
+- **8A.1-R1.** Every record is appended to an RFC 6962-style Merkle tree over
+  the append sequence. A `CheckpointRecord` carries `sequence`, `tree_size`,
+  `prev_checkpoint_hash`, `head_hash` (the tree root) and `signer_key_id`, and
+  is signed. The DAG links remain for dependency; the tree supplies order.
+- **8A.1-R2.** Every record, including records no head depends on, MUST be
+  provable by an inclusion proof against a checkpoint.
+- **8A.1-R3.** The checkpoint signer MUST verify a consistency proof from the
+  previous checkpoint before signing, and MUST refuse to sign a second head at
+  the same `sequence`. A signer that signs whatever head it is shown would
+  certify forks.
+- **8A.1-R4.** Checkpoints are stored outside the log writer's authority (a
+  separate principal, or an external transparency log or witness).
+- **8A.1-R5.** Verification fails if the presented head has no consistency
+  proof from the latest known checkpoint, if `sequence` or `tree_size`
+  regresses, or if two heads exist at one sequence.
+- **8A.1-R6.** Records after the last checkpoint are explicitly **unattested**;
+  the checkpoint interval bounds the undetected-loss window, and reports state
+  the unattested count.
+- **8A.1-R7 (monitor).** A named **checkpoint monitor** principal, distinct
+  from the writer and the signer, compares mirror and primary heads at least
+  once per checkpoint interval, verifies consistency proofs, and refuses or
+  alerts on any inconsistent head. *Check:* inject a mirror/primary divergence;
+  it is detected within one interval.
+- *Checks (each MUST fail verification):* drop a non-ancestor
+  `CorrectionRecord` before a checkpoint (the inclusion proof for it, or the
+  tree size, fails); present a head with no consistency proof; send two signing
+  requests for one sequence; truncate the tail; roll back to an older valid
+  checkpoint; present a fork.
 
-Author and approver are not bare id strings.
+**BLOCKED** on Q5 and Q11. *Safe default:* signer and monitor are principals
+distinct from the writer; checkpoints are mirrored to a second location under a
+third principal; detection is claimed only back to the last mirrored
+checkpoint.
 
-- **8.7-R1.** A `CorrectionRecord` is valid only if: (1) the author and
-  approver signatures verify over the SHA-256 of the canonical record
-  (signatures excluded), thereby covering `new_value`, `citation`, `target`,
-  `predicted_blast_radius_hash` and `post_apply_set_hash`; (2) each signing key
-  resolves through a registry (an append-only signed log of `RegistryRecord`s)
-  to a distinct **person**, and the key was not revoked at signing time; (3)
-  the registry grants that identity the role (author or approver) for the
-  correction's kind and target scope; (4) author and approver are different
-  persons, not merely different ids.
-- **8.7-R2.** Replay MUST verify all of 8.7-R1. A failing correction is
-  treated as absent, and the report lists it as `rejected_correction` with the
-  reason.
-- *Negative controls (each MUST be rejected):* a forged signature; a signature
-  replayed onto an altered payload; one person holding two keys; a revoked
-  key; the wrong role; an unauthorized scope.
-- **8.7-R3.** The registry also maps producers to the tier ceiling and
-  attestation level they may hold (5.3-R3, 8.3-R1).
-- **8.7-R4.** Signature replay across records is prevented because the signed
-  payload includes the domain-separated record id (8.1-R2). *Check:* a
-  signature copied to a different correction fails.
+### 8A.2 The registry and its root of trust
 
-**BLOCKED** on Q5. Safe default: Ed25519 (or the repo's available signature
-primitive), keys held in an offline or HSM-backed store outside the log
-writer, one key per person per role.
+The registry is the append-only, signed set of `RegistryRecord`s (persons,
+keys, roles, scopes, producer registrations and ceilings, revocations). It is
+stored in the same authenticated log, so it inherits 8A.1.
 
-### 8.8 Payload storage and erasure
+- **8A.2-R1 (who may change the registry).** Every `RegistryRecord` requires
+  signatures from two **existing, distinct-person administrators**. One
+  compromised administrator cannot mint a sock-puppet person to defeat
+  two-person control.
+- **8A.2-R2 (root).** A documented bootstrap ceremony creates the genesis
+  administrators, with the root key held offline and used only for the
+  genesis record and administrator-set rotation. *Check:* the ceremony script
+  is part of the repo and its output verifies against the genesis record.
+- **8A.2-R3 (validity by log position, never by clock).** A key's validity for
+  a signature is evaluated at the **log position at which the signed record was
+  appended** (its sequence under a checkpoint). Any timestamp field is
+  informational. A revocation carries `effective_from_sequence`, which MAY be
+  retroactive to the suspected compromise point. Signatures appended at or
+  after that sequence are invalid. Corrections in the suspect window (after
+  `effective_from_sequence`, before the revocation's own position) are listed
+  as `suspect_correction` in the replay report and need re-review.
+- **8A.2-R4 (complete history).** A replay's log range MUST always include the
+  complete registry history and the checkpoint chain up to the head being
+  verified (section 10.1). A scoped range that omits an applicable revocation
+  is a verification failure.
+- **8A.2-R5.** A correction is valid only if its author and approver signing
+  keys resolve to **distinct persons**, hold the role (author or approver) for
+  the correction's kind and target scope, and are valid under R3.
+- *Negative controls (each MUST be rejected):* a back-dated signature (a
+  claimed old position, appended late); a retroactive revocation applied to a
+  correction in its suspect window; a sock-puppet person added by one
+  administrator; registry history truncated out of the replay range; one person
+  holding two keys; the wrong role; an unauthorized scope.
 
-- **8.8-R1.** Payload bytes (InputRecord contents, raw producer outputs) live
-  in the CAS **separately** from the Merkle DAG, referenced by hash, so a
-  payload can be crypto-erased by destroying its key while record hashes stay
-  verifiable.
-- **8.8-R2.** After erasure, a replay that needs the payload yields the typed
-  abstention `payload_erased`, never a fabricated value. *Check:* erase a
-  payload; replay still verifies every hash and reports `payload_erased` for
-  dependent decisions.
-- **8.8-R3.** Low-entropy sensitive inputs use a keyed hash (HMAC) so the
+**BLOCKED** on Q5. *Safe default:* Ed25519 (or the repo's available signature
+primitive); keys offline or HSM-backed, outside the log writer; one key per
+person per role; at least three administrators.
+
+### 8A.3 What a signature covers
+
+- **8A.3-R1.** The record id and the signed digest are both computed over the
+  canonical body with `id`, `author_sig` and `approver_sig` omitted, under the
+  domain prefix (8.1-R2). The **author** signs the digest. The **approver**
+  signs the digest together with the author's signature, so an approval cannot
+  be moved onto a different authorship. *Check:* a signature copied onto an
+  altered body, or an approval paired with a different author signature, fails.
+- **8A.3-R2 (base state).** The correction carries `base_checkpoint_hash` and
+  `base_sequence`, and is invalid against any other base. If the log has
+  advanced when promotion happens, the gate (11.1) re-runs against the new
+  head; the approval stays valid only if the new changed set is a subset of the
+  signed list, otherwise a fresh approval is needed. *Check:* apply a signed
+  correction to a log state other than its base; it is rejected (the
+  time-of-check/time-of-use control).
+- **8A.3-R3 (non-circular post-apply set).** `post_apply_set_hash` is the hash
+  of the sorted list of the **new** `DecisionRecord` bodies. Those decisions
+  reference the correction only by its **intent digest**, the digest over the
+  correction body with `post_apply_set_hash` (and ids and signatures) also
+  omitted. The correction record itself is excluded from the set. *Check:*
+  recompute the set from the candidate log; a mutated decision body changes
+  `post_apply_set_hash` and invalidates the approval.
+
+### 8A.4 Registered sources and producers
+
+- **8A.4-R1 (`source_registration`).** Registering an input as an authoritative
+  source is a `CorrectionRecord` of kind `source_registration`: two-person under
+  8A.2, with a registry scope per source class, pinned to the input's content
+  hash, and listed in the replay report. A registered source's hash cannot
+  change in place; a new version needs a new registration. *Checks:* a
+  single-person registration; a registration outside the signer's source-class
+  scope; and an in-place change to a registered input (new bytes, same name)
+  MUST each be rejected.
+- **8A.4-R2 (producer revocation).** A `RegistryRecord` that revokes a producer
+  invalidates reuse of its outputs (15.5-R1) and lists every dependent
+  decision as `producer_revoked_dependency` through the blast-radius protocol
+  (11.1). Dependents are not rewritten automatically; they are corrected by
+  explicit corrections. *Check:* revoke a producer; reuse fails and dependents
+  are enumerated.
+
+### 8A.5 Payloads, personal data and erasure
+
+- **8A.5-R1.** Payload bytes (InputRecord contents, raw producer outputs) live
+  in the CAS separately from the Merkle structure, referenced by hash.
+  **Personal data is never inlined in hash-linked bodies**: claim argument
+  values that are personal, correction rationales and reviewer names are held
+  by `payload_ref` to an erasable payload, and reviewers appear in the log by
+  pseudonymous registry id. *Check:* a lint over record bodies rejects
+  fields flagged personal that are not `payload_ref`s.
+- **8A.5-R2.** Erasure is a logged `ErasureRecord`, two-person under 8A.2, and
+  bound to a legal-basis reference. A registry role `erasure_authority` is
+  required; no other principal can order it. Erasure destroys the payload key.
+- **8A.5-R3 (the original decision stays authoritative).** After erasure the
+  stored `DecisionRecord` is unchanged and still verifies by hash. The replay
+  report classifies each decision `verified_pre_erasure` (an earlier signed
+  bit-exact replay report for it is in the log) or `payload_erased` (no prior
+  report and the payload is gone). A fresh query that needs an erased payload
+  yields the typed abstention `payload_erased`. *Check:* erase a payload; every
+  hash still verifies, and dependents are classified, never silently re-derived.
+- **8A.5-R4.** Replay's access to payload keys is an explicit scoped
+  capability `read:payload-key(by hash)` (section 10.1), listed in its
+  manifest. *Negative control:* a replay asking for a key outside its grant or
+  for an erased key is denied.
+- **8A.5-R5.** Low-entropy sensitive inputs use a keyed hash (HMAC), so the
   public hash cannot be used for guess-and-check linkage.
+- **8A.5-R6 (Q9 default vs raw outputs).** Raw producer outputs
+  (`raw_output_hash` payloads) are retained only as the Q9 policy allows.
+  *Until Q9 is decided, the default is to retain no raw response beyond
+  the claims,* which makes `Reproduce` mode (8.5) unavailable for that producer
+  and leaves the claims, pointers and proofs as the audit record.
 
-**BLOCKED** on Q9 (retention policy), which MUST be resolved before P1. Safe
-default: all payloads encrypted at rest with per-payload keys; no raw T2
-response stored beyond the claims unless a retention rule says so.
+**BLOCKED** on Q9 (retention period, who holds `erasure_authority`, legal
+bases), which MUST be resolved before P1.
 
 ## 9. Determinism requirements per layer
 
@@ -816,7 +951,8 @@ is the full-corpus replay.
   `actual_changed` is a subset of `predicted`. A miss is a correctness bug
   in the index, and is the most important negative control in this spec.
   This corpus is **testing evidence, not proof**; the hard guarantee is the
-  independent full-replay gate in 11.1-R3, which does not trust the index.
+  incremental digest gate in 11.1-R3, which compares every decision's
+  recorded `considered_digests` and so does not trust the index.
 - **Requirement 9.1-R2.** The index SHOULD be tight enough to be useful:
   collateral (predicted but unchanged) is a reported metric.
 - **Requirement 9.1-R3.** Index entries MUST be keyed on content hashes of
@@ -852,40 +988,53 @@ The repo's current state, against this design:
 
 ### 10.1 Replay mode is a capability set with no model or network authority
 
-> **Replay holds exactly `{read:log-segment(range), read:CAS(by hash)}`,
-> as attenuated, sealed handles (VER00 section 8.6.4), and no clock,
-> randomness, process, dynamic-loading, environment, network or model
-> capability of any kind.**
+> **Replay holds exactly `{read:log-segment(range), read:CAS(by hash),
+> read:payload-key(by hash)}`, as attenuated, sealed handles (VER00 section
+> 8.6.4), and no clock, randomness, signing, process, dynamic-loading,
+> environment, network or model capability of any kind.**
 
-The read grants are scoped (CLAUDE.md rule 18): a replay is handed the log
-range and the exact content hashes it needs, not the store. Timestamps in the
-log are data, not a clock. Because each layer can be defeated individually
-(rule 19), three independent layers apply, each with a negative control that
-attempts the escape and MUST be flagged:
+- The `log-segment` range MUST always include the complete registry history and
+  the checkpoint chain up to the head being verified (8A.2-R4); it is scoped to
+  that and no more. Public keys come from the registry, which is log data, so
+  no key-lookup capability is needed.
+- Key validity is evaluated by log position (8A.2-R3), so replay needs no
+  clock. Timestamps in records are data.
+- `payload-key(by hash)` is scoped to the payload hashes the verified
+  decisions reference (CLAUDE.md rule 18).
+- **Signing is not a replay capability.** The sandboxed replay process emits
+  report bytes. A separate **replay principal** holding the signing key,
+  outside the sandbox, signs a report only after a schema validator accepts it.
+  This signer is a trusted component and is listed as an assumption (15.10).
 
-1. **Interface and manifest.** The replay entry point accepts only the two
+Because each layer can be defeated individually (rule 19), three independent
+layers apply, each with a negative control that attempts the escape and MUST be
+flagged:
+
+1. **Interface and manifest.** The replay entry point accepts only the three
    handles; its `required_capabilities.json` lists only them. A signature
    convention alone is insufficient (transitive dependencies, globals, FFI or
    environment variables bypass it), so this layer is backed by layer 2.
    *Control:* a crate that adds a client parameter fails manifest consistency.
 2. **Static analysis** (`ca-capability-analyzer`). Flags edges to HTTP
-   clients, `LlmClient` implementors, clock and randomness sources, **and**
-   process spawning, dynamic loading (`dlopen`), raw syscalls and FFI.
-   *Control:* one negative-control crate per class above; each must be
-   flagged. An unresolved analysis is **not** a pass (rule 19); this applies
-   to the 15.3 and P3 gates.
-3. **Observed sandbox** (`capability-os-sandbox`). All sockets denied
-   (AF_UNIX included), no shared memory, no inherited file descriptors or
-   credentials, under a seccomp allowlist. *Control:* a build that attempts a
-   TCP connect, a Unix-socket connect, an inherited-fd read and an
-   `execve` must each fail the job visibly.
+   clients, `LlmClient` implementors, clock and randomness sources, signing
+   code, **and** process spawning, dynamic loading (`dlopen`), raw syscalls and
+   FFI. *Control:* one negative-control crate per class; each must be flagged.
+   An unresolved analysis is **not** a pass (rule 19); this applies to the
+   15.3 and P3 gates.
+3. **Observed sandbox** (`capability-os-sandbox`). All sockets denied (AF_UNIX
+   included), no shared memory, no inherited file descriptors or credentials,
+   under a seccomp allowlist. *Control:* a build that attempts a TCP connect, a
+   Unix-socket connect, an inherited-fd read and an `execve` must each fail the
+   job visibly.
 
-- **10.1-R1.** The `ReplayReport` is signed by a replay principal distinct from
-  the log writer and from every edge principal. *Check:* a report signed by the
-  writer's key is rejected.
-- **10.1-R2.** Replay's inputs are verified against the checkpoint (8.6)
-  before use. *Check:* the 8.6 negative controls run through the replay entry
-  point.
+- **10.1-R1.** The `ReplayReport` is signed by the replay principal, which is
+  distinct from the log writer and every edge principal. Verifiers check the
+  signature **and** the signer's registry role (`replay_principal`). *Check:* a
+  report signed by the writer's key, or by a key without that role, is
+  rejected.
+- **10.1-R2.** Replay's inputs are verified against the checkpoint chain
+  (8A.1) before use. *Check:* the 8A.1 negative controls run through the replay
+  entry point.
 
 The **edge** has the opposite scrutiny: T2 grants are the narrowest set that
 works (one model id, one host, a call budget per decision), and every call
@@ -903,37 +1052,68 @@ of the repo's rule that files can always be recovered from git.
 
 For every kind, the system performs the same steps:
 
-1. **Predict.** From the index (9.1), compute the blast radius.
-2. **Show.** Present the enumerated list with each decision's current and
-   projected output, before applying anything.
-3. **Approve.** The approver's signature covers the hash of the predicted
-   list **and** the hash of the exact post-apply record set (8.7-R1).
-4. **Apply atomically** in a candidate log: append the `CorrectionRecord`,
-   recompute, append new `DecisionRecord`s.
-5. **Verify independently.** An **independent full replay**, in a different
-   process from the index builder, computes the actual changed set.
-   Promotion fails unless the actual changed set is a subset of the signed
-   list and every other record hash is byte-equal.
+1. **Predict.** From the index (9.1), compute the predicted blast radius `P`.
+2. **Show.** Present `P` with each decision's current and projected output,
+   before applying anything.
+3. **Approve.** The approver signs per 8A.3, covering `P`'s hash, the
+   post-apply set hash and the base state.
+4. **Apply** in a candidate log, then **gate** (below), then promote atomically.
+
+**The gate: sound and cheap.** The owner's goal is a *local* cost to correct,
+so the gate must not re-derive the corpus for every correction. It works from
+the `considered_digests` each decision records (8.3).
+
+- *(a) Hash-compare every decision.* For each decision, compare each stored
+  `considered_digests` entry with the current digest of that predicate's claim
+  and rule set in the candidate log. A decision with any differing entry is
+  **flagged**; the flagged set `F` is computed from digests alone, with no index
+  and no re-derivation.
+- *(b) Re-derive only `F ∪ P`.* Re-derive these decisions in the candidate log.
+  The actual changed set `C` is the decisions whose output differs.
+- *(c) Require* `C ⊆ P_signed`, and that every decision outside `F ∪ P` keeps
+  its byte-identical record.
+- *Why unflagged decisions need no re-derivation:* the engine is
+  deterministic (7-R1), and a decision's derivation reads only the predicates it
+  recorded as considered; if each of their digests is unchanged, the inputs
+  are identical, so the output is identical.
+- *Cost model.* With `N` decisions each recording `k` considered predicates,
+  step (a) is `N·k` hash comparisons (linear, no derivation, trivially
+  parallel on CPUs). Step (b) is `|F ∪ P|` derivations, which for a fact
+  override is a handful. A rule fix or a retrain widens `F` honestly. Nothing
+  scales with the cost of deriving the unchanged `N − |F ∪ P|` decisions.
+- *What the soundness depends on:* determinism, and the completeness of
+  `considered_digests` (the engine records every predicate it consults,
+  including failed branches). Both are evidence, not proof: completeness is
+  checked by an instrumented-engine test that compares the recorded set with
+  the set actually consulted over the corpus, and by a **scheduled full
+  re-derivation audit** (not per correction) run on every engine or rulebook
+  version change and on a periodic schedule, whose mismatch is an incident. A
+  `model_retrain` or an engine/rulebook version change flags nearly everything
+  by design and becomes the full replay of 11.4.
 
 - **11.1-R1.** The system MUST refuse a correction whose blast radius was not
   computed and displayed. *Check:* append without `predicted_blast_radius_hash`
   is rejected.
-- **11.1-R2.** The post-apply report states unaffected-hash equality over
-  **all** records. *Check:* tamper one unaffected record; the report fails.
-- **11.1-R3.** The full-replay equality check is a **hard gate on every
-  correction**, not a report. The index is advisory for prediction and display
-  only. *Check:* inject an index that under-predicts (drops a dependency); the
-  gate rejects promotion.
+- **11.1-R2.** The post-apply report states record-hash equality for every
+  decision outside `F ∪ P`, over **all** records. *Check:* tamper one such
+  record; the report fails.
+- **11.1-R3.** The gate (a) to (c) is a **hard gate on every correction**; the
+  index is advisory for prediction and display. *Checks:* inject an index that
+  under-predicts (drops a dependency): the digest comparison still flags the
+  affected decision and promotion either includes it in `C` and fails
+  `C ⊆ P_signed`, or succeeds only after a fresh approval. An engine that
+  consults an unrecorded predicate is caught by the completeness test.
 - **11.1-R4.** A rule fix that widens past the signed set is rejected, even if
   the widening is correct; the author re-proposes with the larger list.
-  *Check:* a rule fix whose true effect exceeds its prediction is blocked.
-- **11.1-R5.** The index builder and the verifying replay MUST run as different
-  processes with different capability sets. *Check:* process-identity assertion
-  in the report.
-- **11.1-R6.** Two-person approval (8.7-R1 (4)) applies to **all** correction
-  kinds, including `corpus_exclusion`. *Check:* single-person fixtures for
-  each kind are rejected. (Q10 asks whether low-risk kinds may relax this;
-  until decided, all kinds require two people.)
+- **11.1-R5.** The gate result is a `ReplayReport` signed by the replay
+  principal (10.1-R1). The promoter verifies that signature and the signer's
+  registry role; a self-asserted "process identity" is not accepted. The index
+  builder and the gate hold different keys. *Check:* a gate result signed by the
+  index builder's key is rejected.
+- **11.1-R6.** Two-person approval (8A.2-R5) applies to **all** correction
+  kinds, including `corpus_exclusion` and `source_registration`. *Check:*
+  single-person fixtures for each kind are rejected. (Q10 asks whether low-risk
+  kinds may relax this; until decided, all kinds require two people.)
 
 ### 11.2 Kind (a): fact or extraction override
 
@@ -941,8 +1121,9 @@ Local. A reviewer replaces one claim (as in the example in section 8.4).
 Blast radius is the decisions that list that claim in `premises`, plus any
 abstention whose considered-frontier contains the claim's predicate slot.
 
-*Locality is exact* under 9.1-R1. Cost is recomputing a handful of decisions
-on CPU.
+*Locality is exact* under 9.1-R1. Cost: one linear digest comparison over all
+decisions (no derivation) plus re-deriving the handful in `F ∪ P`, on CPU
+(11.1). G4's local-cost promise therefore holds for this kind.
 
 ### 11.3 Kind (b): rule fix
 
@@ -995,6 +1176,9 @@ this spec.
   omits an input present in the registered corpus is rejected.
 - **Requirement 11.4-R4.** Promotion verifies the candidate head equals the
   diffed head. *Check:* swap the candidate after approval; promotion fails.
+- **Requirement 11.4-R5.** Retrain acceptance also requires 6.4-R3 (the
+  labelled accuracy gate) and 6.4-R1 (trusted labels only). *Check:* the
+  poisoned-label negative control is rejected.
 
 ### 11.5 Locality as a measured property
 
@@ -1022,9 +1206,11 @@ meets every requirement in this spec.
 | Model seam | Yes | `llm-gateway/src/lib.rs` (`trait LlmClient`) | Used as an ambient dependency of the pipeline, not as a scoped capability with a call budget |
 | Capability manifests | Mostly | `adjudication-pipeline/required_capabilities.json` and 12 others; 4 missing per `ADJ-VER-adoption-roadmap.md` | S1 of that roadmap |
 | Build-tool affected-node analysis (model for the index) | Yes | `code/programs/go/build-tool/main.go` | Not applicable to claims; the idea is reused |
-| **Checkpoints, registry, signatures, witness** | **Missing** | | Sections 8.6, 8.7; blocks P3 |
+| **Authenticated total-order log, checkpoints, monitor, registry, signatures, witness** | **Missing** | | Sections 8A.1 to 8A.3; blocks P3 |
 | **Independent egress-side call counter** | **Missing** | | Section 15.3; P1/P5 |
-| **Payload/CAS separation with crypto-erasure** | **Missing** | | Section 8.8; blocks P1 |
+| **Payload/CAS separation, `payload_ref`s, erasure records** | **Missing** | | Section 8A.5; blocks P1 |
+| **`considered_digests` in decisions and the incremental gate** | **Missing** | | Section 11.1; P4 |
+| **Source registration, producer revocation, scoped reuse** | **Missing** | | Sections 8A.4, 15.5; P3/P5 |
 | **Capability manifests for adj-constraint-solver, adjudication-rulebook, adjudication-clarification, adj-lang-cli** | **Missing** | per `ADJ-VER-adoption-roadmap.md` S1 | Blocks P3 |
 | **LLM outputs as cited facts with model/prompt/weights hashes** | **Missing** | | Section 8, phase P1 |
 | **Pointer admissibility verifier and slot grammar** | **Missing** | | Section 5.4, phase P2 |
@@ -1046,8 +1232,11 @@ is not reported.
 | CPU vs GPU share | CPU-seconds and GPU-seconds (edge-measured, recorded), and cost per decision, split by tier | G1 |
 | Answered / abstained / wrong rates | answered, abstained (by reason), and, on labeled sets only, wrong among answered | Abstention is the product; wrong-among-answered is the quality bar and is reported only where ground truth exists |
 | Invalid-citation rate | claims with `byte_mismatch`, `inadmissible` or `inadmissible_unresolved` / all claims | ADJ102's 3%-class failure, measured continuously |
-| Replay bit-exactness | fraction of decisions whose replayed record hash equals the stored hash, under the no-model capability set; any value below 100% is an incident | G3 |
+| Replay bit-exactness | over **non-erased** decisions, the fraction whose replayed record hash equals the stored hash, under the no-model capability set; below 100% is an incident. The erased count (`verified_pre_erasure`, `payload_erased`) is shown separately | G3 |
 | Correction locality | per correction: predicted, actual changed, collateral; aggregate `actual ⊆ predicted` violation count (must be 0) and mean collateral | G4 |
+| Gate efficiency | per correction: `|F|`, `|F ∪ P|`, `|C|`, collateral `|F ∪ P| − |C|`, and hash-comparison versus derivation time | G4 |
+| Forced-conflict rate | `unresolved_conflict` abstentions per input source and per principal (5.5-R4) | injection and DoS signal |
+| Budget abstentions | `escalation_budget_exceeded` count, retry count and retry success | availability |
 | Time to correct | wall time from a reviewer opening a correction to a verified replay report, split into predict, approve (human), apply, verify | G4 |
 | Unmapped rate | `unmapped` claims / claims, and the queue age of unmapped items | feeds rule authoring |
 
@@ -1069,8 +1258,12 @@ that each yields audit value on its own.
   and `ExtractionRecord`; wrap the existing `llm-primitives` calls so every
   LLM call produces an `ExtractionRecord` with `model_id`, `prompt_hash`,
   `code_hash`, and `weights_attestation`. Use SHA-256 only.
-- **Prerequisite: Q9 resolved** (8.8; BLOCKED until then). Also: a cache hit
-  MUST NOT append an `ExtractionRecord` claiming a fresh call (15.5).
+- **BLOCKED on Q9** (8A.5; MUST be resolved before P1). P1 derives tiers and
+  producer ceilings from a **static, reviewed configuration file** whose hash
+  is recorded in every record, until the registry of P3 replaces it; P1 must
+  not claim registry-backed tiers. Also: a cache hit MUST NOT append an
+  `ExtractionRecord` claiming a fresh call (15.5). Personal data is stored by
+  `payload_ref` from the start (8A.5-R1).
 - Acceptance: (1) round-trip: serialize, hash, deserialize, re-hash equal;
   (2) two machines produce the same bytes for the same record (golden test);
   (3) a claim with no producer is rejected (5.3-R1); (4) a lossless converter
@@ -1088,23 +1281,24 @@ that each yields audit value on its own.
 
 ### Phase P3, replay under no authority, checkpoints and the correction log
 
-- **BLOCKED on:** Q5 (signing and key custody), Q11 (checkpoint witness) and
-  the 4 missing capability manifests (section 12; ADJ-VER roadmap S1). Safe
-  defaults are in 8.6 and 8.7; implementation may proceed against them but the
-  phase is not shippable until the owner confirms or replaces them.
-- A replay crate holding only the scoped read handles of 10.1; CI runs the
-  corpus under the sandbox; negative controls for each layer and each escape
-  class.
-- `CheckpointRecord`, registry, signed `CorrectionRecord` with all 8.7
-  rejections; no blast-radius logic yet.
-- Acceptance: bit-exact replay of the P1 log; every 10.1 and 8.7 negative
-  control fails as required; tail-truncation, rollback and fork tests fail
-  verification (8.6); an unresolved static analysis fails the gate.
+- **BLOCKED on:** Q5 (signing, key custody, root ceremony), Q11 (checkpoint
+  witness and monitor) and the 4 missing capability manifests (section 12;
+  ADJ-VER roadmap S1). Safe defaults are in 8A; implementation may proceed
+  against them but the phase is not shippable until the owner confirms or
+  replaces them.
+- A replay crate holding only the scoped handles of 10.1, with the replay
+  principal signer outside the sandbox; negative controls for each layer and
+  each escape class.
+- The authenticated tree and `CheckpointRecord` (8A.1), the registry and
+  signed `CorrectionRecord` (8A.2, 8A.3) and `source_registration` (8A.4); no
+  blast-radius logic yet.
+- Acceptance: bit-exact replay of the P1 log; every 8A and 10.1 negative
+  control fails as required; an unresolved static analysis fails the gate.
 - Experiment link: ADJ103 (in progress).
 
 ### Phase P4, dependency index and blast-radius prediction
 
-- Adds the independent full-replay promotion gate (11.1-R3 to R5).
+- Adds the incremental digest gate with signed gate results (11.1-R3 to R5), `considered_digests` in decisions, and the scheduled full re-derivation audit.
 - Index from proofs (9.1), including the abstention frontier; predicted blast
   radius shown before apply; post-apply report with the unaffected-hash
   equality statement (11.1).
@@ -1136,10 +1330,11 @@ that each yields audit value on its own.
 
 ### Phase P7, the ratchet and gated retrain
 
-- Distillation queue from verified T2/T3 outputs; the retrain gate with
-  full-corpus replay diff and enumerated-list approval (11.4).
-- Acceptance: 11.4-R1 and 11.4-R2 tests; a retrain that regresses the
-  held-out escalation rate is rejected.
+- Distillation queue limited to trusted-source labels (6.4-R1); the retrain
+  gate with full-corpus replay diff, enumerated-list approval and the accuracy
+  gate (11.4, 6.4-R3).
+- Acceptance: 11.4-R1 to R5 tests; a retrain that regresses the held-out
+  escalation rate or accuracy is rejected; the poisoned-label control fails.
 
 ### Experiment ladder
 
@@ -1192,7 +1387,8 @@ bounds, reversed, overlapping a boundary) against the verifier.
 `ExtractionRecord`; core crates cannot hold it (10.1). The call counter is
 **maintained on the egress side** (network or provider proxy), independent of
 the code that writes `ExtractionRecord`s, and is compared with the log by a
-separate verifier. A counter kept by the component that holds the capability is
+separate verifier, counting **only T2 `ExtractionRecord`s, never
+`ReuseRecord`s** (a reuse is not a call). A counter kept by the component that holds the capability is
 circular and is not accepted.
 
 *Check.* CI includes a negative-control edge crate that calls a model directly
@@ -1220,12 +1416,16 @@ that never happened.
 
 *Mitigation.* All keys are SHA-256 of content plus rulebook, engine,
 precedence and vocabulary versions (9.1-R3). **15.5-R1:** a cache hit MUST NOT
-yield an `ExtractionRecord` claiming a fresh call. Either key the cache by the
-full SHA-256 of the rendered request and have a hit append a `ReuseRecord`
-pointing at the original `ExtractionRecord`, or bypass the cache on the audit
-path. **15.5-R2:** `prompt_hash` covers the exact bytes sent (8.3).
+yield an `ExtractionRecord` claiming a fresh call. A hit appends
+`ReuseRecord{ original_extraction_id, reuse_key, requester_context_hash }`,
+where `reuse_key = SHA-256(rendered_request || producer_record_hash ||
+vocabulary_version || schema_version)`. A hit is valid only if the original
+producer is still permitted by the registry (8A.4-R2), and reuse is scoped per
+tenant unless explicitly shared, so a hit cannot reveal that another party
+submitted the same text. The audit path may instead bypass the cache.
+**15.5-R2:** `prompt_hash` covers the exact bytes sent (8.3).
 
-*Check.* Mutation test (content change under a fixed name misses); a forced
+*Check.* Mutation test (content change under a fixed name misses); a hit from a revoked producer is refused; a cross-tenant lookup misses; a forced
 fingerprint-collision fixture must not produce a fresh-call record; changing
 only `engine_version` recomputes the decision.
 
@@ -1235,12 +1435,12 @@ only `engine_version` recomputes the decision.
 a widened rule fix.
 
 *Mitigation.* Attributed, signed, cited, two-person corrections with
-registry-checked roles and scopes (8.7, 11.1-R6); overrides appear on the
+registry-checked roles and scopes (8A.2, 11.1-R6); overrides appear on the
 decision's proof as claims at tier `ReviewerJudged`; per-reviewer and
 per-rule override rates are reported; widened rule fixes are rejected
 (11.1-R4).
 
-*Check.* The 8.7 negative controls; a report test that a decision resting on
+*Check.* The 8A.2 and 8A.3 negative controls; a report test that a decision resting on
 an override says so.
 
 ### 15.7 Log tampering, rollback and truncation
@@ -1248,11 +1448,11 @@ an override says so.
 *Failure.* A record is altered, or the newest records are dropped, or an older
 valid head is presented. Merkle linkage alone detects none of the last two.
 
-*Mitigation.* Signed, monotonically sequenced checkpoints stored outside the
-writer's authority (8.6); verification fails on a non-descendant head or a
-regressing sequence; the unattested tail is reported.
+*Mitigation.* An authenticated total-order tree, signed checkpoints with
+consistency proofs stored outside the writer's authority, a named monitor, and
+a reported unattested tail (8A.1).
 
-*Check.* The tail-truncation, rollback and fork tests of 8.6; the tamper test
+*Check.* The 8A.1 checks (dropped non-ancestor correction, missing consistency proof, double-sign, truncation, rollback, fork); the tamper test
 of 11.1-R2.
 
 ### 15.8 Prompt injection and forged inputs
@@ -1277,10 +1477,16 @@ log.
 *Failure.* A valid signature is moved onto another payload, or one person
 approves their own correction under two keys.
 
-*Mitigation and check.* 8.7-R1 to R4 and their six negative controls.
+*Mitigation and check.* 8A.2 and 8A.3, with position-based key validity, retroactive revocation, administrator control of the registry, base-state binding, and their negative controls.
 
 ### 15.10 Gaps this spec admits
 
+- Trusted components: the checkpoint signer and monitor, the replay principal's
+  signer, the registry administrators and the offline root. Each is separated
+  from the log writer but each is a point of trust; compromise of the root or of
+  a quorum of administrators defeats the registry.
+- The incremental gate's soundness rests on determinism and completeness of
+  `considered_digests`, which are evidenced (11.1), not proved.
 - Admissibility grammars can be wrong. A wrong grammar causes either false
   rejections (more abstentions) or false acceptances; the second is the risk,
   and the negative-control corpus bounds but does not eliminate it.
@@ -1301,16 +1507,17 @@ One end-to-end fixture shows, in one CI run:
 2. bit-exact replay under the 10.1 capability set on two machines, with the
    signed replay report verified;
 3. a fact override and a rule fix, each with signed approval binding the
-   predicted list and post-apply set, an independent full-replay gate, and
-   every unaffected record hash equal;
+   predicted list, post-apply set and base state, the incremental digest gate
+   with a signed gate report, and every unflagged record hash equal;
 4. a model-retrain gate that refuses a subset diff, a swapped candidate head
    and an omitted corpus input, and accepts a full matching diff;
-5. every 8.6, 8.7 and 10.1 negative control failing as required, including
+5. every 8A and 10.1 negative control failing as required, including
    tail truncation, rollback, fork, forged and replayed signatures, and each
    sandbox escape;
 6. egress-side and log call counts equal, with the direct-call negative
    control flagged;
-7. a `payload_erased` replay that still verifies all hashes;
+7. an erasure whose payload is gone while every hash still verifies, with
+   dependents classified `verified_pre_erasure` or `payload_erased`;
 8. every metric in section 13 computed from the log alone.
 
 ## 17. Open questions for the owner
@@ -1329,30 +1536,38 @@ Each BLOCKED item states the safe default the spec assumes until decided.
   both migrate to, or a separate axis?
 - **Q4. ADJ07-v2 or a sibling schema.** Additive extension of `AuditTrail` or
   a new schema with a converter (8.5)?
-- **Q5. Signing scheme and key custody. BLOCKS P3 (and 8.6, 8.7).** Which
-  signature scheme, where keys live (HSM, offline, per-person), how revocation
-  is distributed, and who is the checkpoint signer. *Safe default:* per 8.6
-  and 8.7 (offline or HSM keys outside the log writer; one key per person per
-  role; distinct checkpoint principal).
-- **Q6. Abstention frontier cost.** Accept over-approximation for
-  abstentions in P4? Safe because 11.1-R3 gates on full replay regardless.
+- **Q5. Signing scheme, key custody and root ceremony. BLOCKS P3.** Signature
+  scheme, where keys live (HSM, offline, per-person), who the genesis
+  administrators and offline root holders are, how revocation is distributed,
+  and who the checkpoint signer is (8A.1 to 8A.3). *Safe default:* per 8A.2
+  (offline or HSM keys outside the log writer; one key per person per role; at
+  least three administrators; distinct checkpoint principal).
+- **Q6. Abstention frontier cost.** Accept over-approximation for abstentions
+  in P4? Safe because the digest gate (11.1) flags by predicate regardless.
 - **Q7. Integer inference stack.** In-repo or a vetted external runtime at the
   edge only?
-- **Q8. Confidence thresholds.** Versioned with the vocabulary
-  (recommended) or operational config?
-- **Q9. Personal-data retention and erasure policy. MUST be resolved before
-  P1.** Retention period for raw T2 responses and inputs, who may order
-  erasure, and whether HMAC keys are per-tenant. *Safe default:* per 8.8
-  (encrypted payloads with per-payload keys; raw responses not retained beyond
-  claims).
-- **Q10. Two-person approval scope.** All correction kinds (assumed, 11.1-R6)
-  or only some (for example a single-person fact override with post-hoc
-  review)? *Safe default:* two persons for every kind.
-- **Q11. External witness or transparency log for checkpoints. BLOCKS P3.**
-  Which external party or log anchors checkpoints, and what loss window
-  (checkpoint interval) is tolerable? *Safe default:* mirrored checkpoints
-  under a separate principal (8.6), claiming detection only back to the last
-  mirrored checkpoint.
+- **Q8. Confidence thresholds.** Versioned with the vocabulary (recommended) or
+  operational config?
+- **Q9. Personal-data retention and erasure. MUST be resolved before P1.**
+  Retention period for raw T2 responses and inputs, who holds the
+  `erasure_authority` role, the accepted legal bases, and whether HMAC keys are
+  per-tenant. *Safe default:* per 8A.5 (encrypted payloads, per-payload keys,
+  no raw response retained beyond claims, which disables `Reproduce` mode).
+- **Q10. Two-person approval scope.** All correction kinds (assumed,
+  11.1-R6) or only some? *Safe default:* two persons for every kind.
+- **Q11. Checkpoint witness and monitor. BLOCKS P3.** Which external party or
+  log anchors checkpoints, who runs the monitor, how often it compares mirror
+  and primary, and what loss window is tolerable. *Safe default:* mirrored
+  checkpoints under a separate principal with a monitor checking each interval
+  (8A.1-R7), claiming detection only back to the last mirrored checkpoint.
 - **Q12. Reviewer UI.** If the replay report and blast-radius preview are web
   pages, PF02 (every-page responsive acceptance) applies; is a reviewer UI in
   scope for P4 or later?
+- **Q13. Source classes and registration authority.** Which source classes can
+  be registered authoritative, and who holds the registry scope per class
+  (8A.4-R1)? *Safe default:* no source is authoritative until registered by two
+  persons; decision-critical rules demand registered sources.
+- **Q14. T3 review capacity and sampling.** What reviewer capacity and sampling
+  rate back `needs_independent_confirmation` (5.5-R2)? *Safe default:* every
+  T2-only claim on a decision-critical slot goes to T3; when capacity is
+  exhausted the decision abstains with `escalation_budget_exceeded`.
