@@ -1,9 +1,10 @@
 # VER04w — Warrant `Bits<N>` and the hardware profile (WX-HW)
 
-**Status:** Slices 1 to 3 are implemented: the specification (slice 1), the
+**Status:** Slices 1 to 4 are implemented: the specification (slice 1), the
 `profile hardware` header, the `Bits<N>` type and the lane gate in the parser
-(slice 2), and the checker, `src/bits.rs` and the fixture corpus (slice 3).
-Slices 4 to 6 (evaluator, bit-blasting, aggregates) are not. It is the
+(slice 2), the checker, `src/bits.rs` and the fixture corpus (slice 3), and the
+evaluator, `EvalValue::Bits` and the first hardware document (slice 4).
+Slices 5 and 6 (bit-blasting, aggregates) are not. It is the
 normative text for the first slice of GitHub issue #20810
 (`Bits<N>`, the first of the three Warrant features that ING00 section 5 says
 the Ingot chip family needs). The implementation slices are 2 to 6 (section 14).
@@ -936,9 +937,10 @@ case with `-- expect:` on line 1. One shared fixture, `lane-refusal.warrant`,
 is the document every lane test uses, so a later non-Rust change can pin the
 same case.
 
-Slice 4 adds the directory `code/specs/hardware/` together with its first
-document (the nibble ALU of 3.1), where it can be run. This slice creates
-neither.
+Slice 4 added the directory `code/specs/hardware/` together with its first
+document, `nibble-alu.warrant` (the nibble ALU of 3.1, byte for byte the fixture
+`pos-nibble-alu.warrant` without its `-- expect:` line), where it can be run:
+`tests/bits_eval.rs` runs its example and all 512 inputs of its models.
 
 ## 12. Resource limits
 
@@ -1229,6 +1231,56 @@ records why the wildcard is right: around lines 1355, 1535, 1787-1848 (the fast
 paths), 1988-2208, 2249 and 2275 (`values_equal`, where `_ => l == r` would
 compare `Bits` of different widths structurally), 2313 and 2349 (line numbers at
 the slice-2 head).
+
+*Implemented (slice 4).* `EvalValue::Bits { width, value }` and the evaluation
+of every form of 3.5 (`Evaluator::eval_bits_call`, with the arithmetic in
+`src/bits.rs`, so the checker and the evaluator share one definition); the
+public entry `codegen::run_hardware_examples`, which is what "an example runs"
+means for a hardware document (a fresh work budget per example, each body must
+be a `Bool`). The tests are `tests/bits_eval.rs` and the fixture
+`pos-worked-values.warrant` (every worked value of 5.1 as an `example`, 47 of
+them). The `u128` sweep is exhaustive at `N = 1..=4` (every operand pair or
+value, shift counts `{0, 1, N-1, N, N+1, 2N, 15, 16, 17, 32, 2^32, 2^64-1}`,
+every `extract` pair, every `zext`/`sext` target, `concat` with a 1 to 4 bit low
+half, `to_bits` from `Int`, `Nat`, `U8`, `I8`) and runs through the real parser
+and the hardware checker; nine mutant references (a masked shift count, a
+logical `sar`, a swapped `concat`, an unwrapped add, ...) must each be caught.
+Four things the implementation decided that the text above left open:
+
+- The overloaded names (`shl`, `shr`, `sar`, `bit`, `bit_and`, `bit_or`,
+  `bit_xor`, `bit_not`, `to_nat`, `concat`) are the `Bits` forms exactly when
+  their first operand is a `Bits` value; `bits`, `to_bits`, `extract`, `zext`
+  and `sext` are claimed only when the document is `profile hardware` (the
+  reservation of 3.6).
+- A `Bits` node charges one work unit, like every other node. The extra
+  `ceil(w/8) - 1` that the fixed-width shifts charge is not charged here: the
+  width is at most 16, and the circuit side of the argument (8.4) counts nodes,
+  so the two budgets stay comparable.
+- `EvalValue::Bits` has no integer view: `as_u64`, `as_i128`, `as_fixed` and
+  `as_bool` answer `None`, so no integer operator can accept one by accident;
+  `to_nat` is the only way out. Its TFV spelling (`encode_tfv`,
+  `encode_portable`) is `I<value>` and exists only so that the encoders stay
+  total: no corpus or evidence record contains a `Bits` value (section 10).
+- A shape error in a hand-built tree (mixed widths, a non-canonical value, a
+  literal out of range, wrong arity, a static argument on an overloaded name such
+  as `shl<8>(a, 1)`) is W0702, never a panic. This is promised for every operator
+  that *computes* on `Bits`, `==` and `!=` included (both operands `Bits`, one
+  valid width, canonical values); a non-canonical value that is only passed
+  through (`model f(a) = a`) is not inspected, because the entry that builds the
+  environment decides the shape of the inputs it supplies.
+- The evaluator accepts any non-negative integer as a shift count or bit index
+  (a `Nat` parameter or a `U8` works); that the count is a literal is the
+  checker's rule (W0811), not the evaluator's. A count too large for a `u64`
+  saturates to `u64::MAX` (every count of `N` or more has one answer, 4.2: no
+  narrowing before the range check), and a `bits<N>(k)` whose `k` does not fit a
+  `u64` is out of range (W0702), never reduced modulo `2^64`.
+
+*Wildcard sites (slice 4).* The audit is recorded in
+`code/packages/rust/warrant-grammar/CHANGELOG.d/00177-ver04w-slice4-bits-evaluator.md`:
+every `EvalValue` match that listed variants got an explicit `Bits` arm, and each
+remaining `_ =>` carries a comment saying why it is right for `Bits`
+(`values_equal` has an explicit `Bits`/`Bits` arm that compares the width as well
+as the value).
 
 ### Slice 5: bit-blast and differential (about 700 + 900, new crate)
 

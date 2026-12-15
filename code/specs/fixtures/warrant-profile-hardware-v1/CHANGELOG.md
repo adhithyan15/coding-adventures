@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- VER04w slice 4 (#20810): add `pos-worked-values.warrant`, every worked value of
+  VER04w 5.1 as an `example` (47 of them); `tests/bits_eval.rs` runs them in the
+  evaluator and every one must be true.
+
 - VER04w slice 3 (#20810): the checker types `Bits<N>`, so the four `neg-w0202-*`
   documents are now `pos-bits-type-*` (accepted). Add one positive and one negative
   document per row of VER04w 3.5, every refusal of section 6 with its message, the
