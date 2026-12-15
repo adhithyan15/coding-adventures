@@ -62,7 +62,9 @@ enum Tok {
     Word(String),
     Open,
     Close,
-    /// A string literal, any other character, anything that is not a word.
+    /// A string literal.
+    Str,
+    /// Any other significant character.
     Other,
 }
 
@@ -100,7 +102,7 @@ pub fn table_envelope(adj: &str) -> String {
         }
         let shaped = matches!(toks.get(i + 1), Some((Tok::Word(_), _, _)))
             && matches!(toks.get(i + 2), Some((Tok::Open, _, _)));
-        let starts_statement = *depth > 0 || i == 0 || matches!(toks[i - 1].0, Tok::Close);
+        let starts_statement = *depth > 0 || ends_statement(&toks, i);
         if !(shaped && starts_statement) {
             continue;
         }
@@ -159,6 +161,25 @@ pub fn table_envelope(adj: &str) -> String {
         );
     }
     out.join("\n")
+}
+
+/// Whether the token BEFORE `toks[i]` ends a top-level statement, so that
+/// `toks[i]` starts a new one: start of file, a `}`, or a complete
+/// `import STRING` (`import_decl = "import" STRING ;`).
+///
+/// Other statements are NOT treated as boundaries because the grammar does not
+/// make their end unambiguous from the token before: `prior`, `contributes`,
+/// `relate`, `observe`, ... end in a term followed by `{ annotation }`, and a
+/// term can itself be the word `table` (`prior 0.1 for table`); `use IDENT`,
+/// `check` and `functional term` end in a bare word that is also valid
+/// elsewhere. A real table after one of those panics "found 0", loudly.
+fn ends_statement(toks: &[(Tok, usize, i32)], i: usize) -> bool {
+    match i {
+        0 => true,
+        _ if toks[i - 1].0 == Tok::Close => true,
+        1 => false,
+        _ => toks[i - 1].0 == Tok::Str && toks[i - 2].0 == Tok::Word("import".into()),
+    }
 }
 
 /// ONE scan over `adj` that does all of: remove `%` comments, follow strings
@@ -231,7 +252,7 @@ fn scan(adj: &str) -> (Vec<Line>, Vec<(Tok, usize, i32)>) {
             }
             '"' => {
                 in_string = true;
-                toks.push((Tok::Other, line, depth));
+                toks.push((Tok::Str, line, depth));
             }
             '{' => {
                 toks.push((Tok::Open, line, depth));
@@ -325,6 +346,12 @@ table t {
     #[test]
     fn the_word_table_in_another_statement_does_not_hide_the_real_table() {
         let adj = format!("{GOOD}prior 0.1 for table\n");
+        assert!(table_envelope(&adj).contains("https://env"));
+    }
+
+    #[test]
+    fn a_table_after_an_import_is_a_declaration() {
+        let adj = format!("import \"states-of-matter.adj\"\n\n{GOOD}");
         assert!(table_envelope(&adj).contains("https://env"));
     }
 
