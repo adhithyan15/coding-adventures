@@ -403,6 +403,8 @@ fn declaration_span(d: &Declaration<'_>) -> (usize, usize) {
         Declaration::Variant(x) => x.span,
         Declaration::Vectors(x) => x.span,
         Declaration::Ensures(x) => x.span,
+        Declaration::Machine(x) => x.span,
+        Declaration::Refines(x) => x.span,
     }
 }
 

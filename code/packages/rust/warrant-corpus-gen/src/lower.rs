@@ -1079,6 +1079,10 @@ impl<'f, 'a> Lowerer<'f, 'a> {
                 | Declaration::Op(_)
                 | Declaration::Example(_)
                 | Declaration::Claim(_) => {}
+                // VER04y: a `machine` or `refines` exists only in `profile machine`, which
+                // `refuse_hardware` has refused as a whole before this pass; a hand-built
+                // AST that carries one in another profile is refused by the checker (W0814).
+                Declaration::Machine(_) | Declaration::Refines(_) => {}
             }
         }
         // Pass 1b: the type declarations (records, variants, aliases), in declaration order.  Each is a

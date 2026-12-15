@@ -97,6 +97,19 @@ pub enum ParserErrorKind {
     /// W0811: a written `Bits` width that is missing, is not an integer literal, or
     /// is outside `1..=16` (VER04w 4.2, "the one width rule").
     BadWidth,
+    /// W0814 (VER04y 2): a `machine` or `refines` declaration in a document whose
+    /// profile is not `machine`, or one of the two words used as a model, binding,
+    /// constructor, record or type name inside a `profile machine` document.
+    MachineConstruct,
+    /// W0815 (VER04y 4.3): a `machine` block the grammar of VER04y 4.1 cannot read:
+    /// no name, no colon, no rows, a row word that is not one of the six, a row
+    /// without exactly one name, or two rows on one line.
+    MalformedMachine,
+    /// W0816 (VER04y 5.1, 5.4): a `refines` block the grammar of VER04y 5.1 cannot
+    /// read: a row word that is not one of the ten, a row of the wrong shape (one
+    /// row per line), a `steps` that is not an integer literal, or the reserved
+    /// `impl netlist`.
+    MalformedRefines,
 }
 
 /// Parser error with a stable diagnostic code and safe message: `W0001` for
@@ -107,6 +120,8 @@ pub struct ParserError {
     span: Option<(usize, usize)>,
     /// Only for [`ParserErrorKind::UnsupportedLane`]: which lane refused.
     lane: Option<Lane>,
+    /// Only for [`ParserErrorKind::UnsupportedLane`]: the profile it refused.
+    profile: Profile,
 }
 
 impl ParserError {
@@ -116,21 +131,35 @@ impl ParserError {
             kind,
             span,
             lane: None,
+            profile: Profile::Hardware,
         }
     }
 
-    /// A W0809 refusal by `lane` (VER04w 9.2).
+    /// A W0809 refusal by `lane` of a `profile hardware` document (VER04w 9.2).
     pub fn unsupported_lane(lane: Lane) -> Self {
+        Self::unsupported_lane_for(lane, Profile::Hardware)
+    }
+
+    /// A W0809 refusal by `lane` of a document in `profile` (VER04w 9.2, VER04y 2):
+    /// the sentence names the profile, `hardware` or `machine`.
+    pub fn unsupported_lane_for(lane: Lane, profile: Profile) -> Self {
         Self {
             kind: ParserErrorKind::UnsupportedLane,
             span: None,
             lane: Some(lane),
+            profile,
         }
     }
 
     /// The lane that refused, for a W0809 error; `None` for every other error.
     pub fn lane(&self) -> Option<Lane> {
         self.lane
+    }
+
+    /// The profile that was refused, for a W0809 error (`hardware` or `machine`);
+    /// `None` for every other error.
+    pub fn refused_profile(&self) -> Option<Profile> {
+        self.lane.map(|_| self.profile)
     }
 
     pub fn code(&self) -> &'static str {
@@ -149,6 +178,9 @@ impl ParserError {
             ParserErrorKind::UnsupportedLane => "W0809",
             ParserErrorKind::HardwareNotAdmitted => "W0810",
             ParserErrorKind::BadWidth => "W0811",
+            ParserErrorKind::MachineConstruct => "W0814",
+            ParserErrorKind::MalformedMachine => "W0815",
+            ParserErrorKind::MalformedRefines => "W0816",
             _ => "W0001",
         }
     }
@@ -167,7 +199,14 @@ impl fmt::Display for ParserError {
         // W0809 is the one diagnostic whose full text is fixed by a specification
         // (VER04w 9.2), so it is printed as that sentence and nothing else.
         if let (ParserErrorKind::UnsupportedLane, Some(lane)) = (self.kind, self.lane) {
-            return write!(f, "{}", LaneRefusal { lane });
+            return write!(
+                f,
+                "{}",
+                LaneRefusal {
+                    lane,
+                    profile: self.profile
+                }
+            );
         }
         let msg = match self.kind {
             ParserErrorKind::InvalidLimits => "invalid parser limits",
@@ -199,6 +238,11 @@ impl fmt::Display for ParserError {
                 "not admitted in the hardware profile, or a name it reserves"
             }
             ParserErrorKind::BadWidth => "a Bits width must be an integer literal in 1..=16",
+            ParserErrorKind::MachineConstruct => {
+                "construct needs `profile machine`, or a name the machine profile reserves"
+            }
+            ParserErrorKind::MalformedMachine => "malformed `machine` declaration",
+            ParserErrorKind::MalformedRefines => "malformed `refines` declaration",
         };
         write!(f, "{}: {msg}", self.code())
     }
@@ -289,6 +333,7 @@ impl fmt::Display for Lane {
 ///
 /// ```text
 /// W0809 unsupported in this lane: this document uses the `hardware` profile, which only the Rust lane implements (lane: rust-check)
+/// W0809 unsupported in this lane: this document uses the `machine` profile, which only the Rust lane implements (lane: rust-check)
 /// ```
 ///
 /// The middle clause is ING00 section 5's sentence, word for word.  The text never
@@ -298,6 +343,9 @@ impl fmt::Display for Lane {
 pub struct LaneRefusal {
     /// The lane that refused.
     pub lane: Lane,
+    /// The profile it refused: [`Profile::Hardware`] or [`Profile::Machine`] (the
+    /// sentence names it).  Any other value prints as `hardware`, the original text.
+    pub profile: Profile,
 }
 
 impl LaneRefusal {
@@ -309,9 +357,14 @@ impl LaneRefusal {
 
 impl fmt::Display for LaneRefusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let profile = if self.profile == Profile::Machine {
+            "machine"
+        } else {
+            "hardware"
+        };
         write!(
             f,
-            "W0809 unsupported in this lane: this document uses the `hardware` profile, \
+            "W0809 unsupported in this lane: this document uses the `{profile}` profile, \
              which only the Rust lane implements (lane: {})",
             self.lane.id()
         )
@@ -333,8 +386,11 @@ impl std::error::Error for LaneRefusal {}
 /// refuse_in_lane(hardware_file, Lane::RustCheck)   Err(W0809 .. (lane: rust-check))
 /// ```
 pub fn refuse_in_lane(file: &WarrantFile<'_>, lane: Lane) -> Result<(), LaneRefusal> {
-    if file.profile == Profile::Hardware {
-        Err(LaneRefusal { lane })
+    if file.profile.is_hardware_family() {
+        Err(LaneRefusal {
+            lane,
+            profile: file.profile,
+        })
     } else {
         Ok(())
     }
@@ -385,6 +441,26 @@ pub enum Profile {
     /// Only the explicit `_hardware` entry points accept such a document; every
     /// other entry refuses it with W0809 (see [`refuse_in_lane`]).
     Hardware,
+    /// `profile machine` (VER04y): everything `profile hardware` admits, plus the two
+    /// declarations `machine` and `refines`.  It is gated exactly as `Hardware` is
+    /// (same entries, same W0809, the sentence names `machine`), and `machine` and
+    /// `refines` are reserved words only inside such a document.
+    Machine,
+}
+
+impl Profile {
+    /// `true` for the two profiles that only the explicit `_hardware` entries read:
+    /// [`Profile::Hardware`] and [`Profile::Machine`] (VER04y decision 1: machine
+    /// implies everything hardware admits).  Every rule VER04w states for "the
+    /// hardware profile" is a rule of this family.
+    ///
+    /// ```text
+    /// Pure       false      Hardware   true
+    /// Algorithm  false      Machine    true
+    /// ```
+    pub fn is_hardware_family(self) -> bool {
+        matches!(self, Profile::Hardware | Profile::Machine)
+    }
 }
 
 /// A parsed Warrant file.
@@ -418,6 +494,10 @@ pub enum Declaration<'a> {
     /// WX-G: `ensures op:` and one to 32 Bool rows over the parameters and
     /// `result` (v1 only).
     Ensures(EnsuresDecl<'a>),
+    /// VER04y 4.1: `machine NAME:` and its rows (`profile machine` only).
+    Machine(MachineDecl<'a>),
+    /// VER04y 5.1: `refines NAME:` and its rows (`profile machine` only).
+    Refines(RefinesDecl<'a>),
 }
 
 /// `ensures NAME:` (VER04k section 4.2): the postcondition rows of one operation.
@@ -523,6 +603,189 @@ pub struct CtorDecl<'a> {
 pub struct VariantDecl<'a> {
     pub name: &'a str,
     pub ctors: Vec<CtorDecl<'a>>,
+    pub span: (usize, usize),
+}
+
+// ── VER04y: `machine` and `refines` ─────────────────────────────────────────
+
+/// Most rows a `machine` block may hold.  VER04y 4.1 has six row words and each may
+/// appear once, so a valid block has at most 6; the parser keeps duplicates so the
+/// checker (slice 3) can name them (W0815), and bounds how many it will hold.
+pub const MAX_MACHINE_ROWS: usize = 64;
+/// Most rows a `refines` block may hold: `ext`, `done` and `obs` take up to
+/// `3 * MAX_REFINE_K (8)` rows and there are seven other words, so a valid block has
+/// at most 31; the rest of the budget lets the checker report a duplicate.
+pub const MAX_REFINES_ROWS: usize = 256;
+/// Most leaf paths on one `control` row: the leaf-bit ceiling of VER04y 9 (1024) is
+/// also the most leaves a state can have.
+pub const MAX_CONTROL_PATHS: usize = 1024;
+/// Most segments in one leaf path.  Aggregates nest at most 4 deep (VER04y 3.2), so
+/// a valid path has at most 4; the parser reads up to 16 and the checker refuses
+/// the rest as a path that names nothing.
+pub const MAX_PATH_SEGMENTS: usize = 16;
+
+/// The six row words of a `machine` block (VER04y 4.1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum MachineRowKind {
+    State,
+    Inputs,
+    Init,
+    Step,
+    Inv,
+    Out,
+}
+
+impl MachineRowKind {
+    /// The row word as written.
+    pub fn word(self) -> &'static str {
+        match self {
+            MachineRowKind::State => "state",
+            MachineRowKind::Inputs => "inputs",
+            MachineRowKind::Init => "init",
+            MachineRowKind::Step => "step",
+            MachineRowKind::Inv => "inv",
+            MachineRowKind::Out => "out",
+        }
+    }
+
+    fn from_word(w: &str) -> Option<Self> {
+        Some(match w {
+            "state" => MachineRowKind::State,
+            "inputs" => MachineRowKind::Inputs,
+            "init" => MachineRowKind::Init,
+            "step" => MachineRowKind::Step,
+            "inv" => MachineRowKind::Inv,
+            "out" => MachineRowKind::Out,
+            _ => return None,
+        })
+    }
+}
+
+/// One `word NAME` row of a `machine` block.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MachineRow<'a> {
+    pub kind: MachineRowKind,
+    /// The type (`state`, `inputs`) or model (the rest) the row names.
+    pub name: &'a str,
+    pub span: (usize, usize),
+}
+
+/// `machine NAME:` and its rows, in source order, duplicates kept (VER04y 4.1).
+///
+/// ```text
+/// machine Isa:
+///   state  IsaState
+///   inputs IsaIn
+///   init   isa_init
+///   step   isa_step
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MachineDecl<'a> {
+    pub name: &'a str,
+    pub rows: Vec<MachineRow<'a>>,
+    pub span: (usize, usize),
+}
+
+/// A canonical leaf path of a `control` row (VER04y 3.6): field names and tuple
+/// indices joined by `.` with no space, such as `pc`, `lo.cy` or `0.1`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LeafPath<'a> {
+    /// The segments, in order: a field name, or the digits of a tuple index.
+    pub segments: Vec<&'a str>,
+    pub span: (usize, usize),
+}
+
+/// One row of a `refines` block (VER04y 5.1).  The shapes are fixed by the row word:
+/// the parser reads exactly the shape and leaves meaning (a name that is a machine,
+/// `steps` in range, `k` in `1..=K`) to the checker.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RefinesRow<'a> {
+    /// `impl M`
+    Impl { name: &'a str, span: (usize, usize) },
+    /// `spec M`
+    Spec { name: &'a str, span: (usize, usize) },
+    /// `abs f`
+    Abs { name: &'a str, span: (usize, usize) },
+    /// `steps K`: the integer literal as written.
+    Steps { value: u64, span: (usize, usize) },
+    /// `inv f`
+    Inv { name: &'a str, span: (usize, usize) },
+    /// `boundary f`
+    Boundary { name: &'a str, span: (usize, usize) },
+    /// `control p1 p2 ...`: one or more leaf paths.
+    Control {
+        paths: Vec<LeafPath<'a>>,
+        span: (usize, usize),
+    },
+    /// `ext k f`
+    Ext {
+        index: u64,
+        name: &'a str,
+        span: (usize, usize),
+    },
+    /// `done k f`
+    Done {
+        index: u64,
+        name: &'a str,
+        span: (usize, usize),
+    },
+    /// `obs k f`
+    Obs {
+        index: u64,
+        name: &'a str,
+        span: (usize, usize),
+    },
+}
+
+impl RefinesRow<'_> {
+    /// The row word as written.
+    pub fn word(&self) -> &'static str {
+        match self {
+            RefinesRow::Impl { .. } => "impl",
+            RefinesRow::Spec { .. } => "spec",
+            RefinesRow::Abs { .. } => "abs",
+            RefinesRow::Steps { .. } => "steps",
+            RefinesRow::Inv { .. } => "inv",
+            RefinesRow::Boundary { .. } => "boundary",
+            RefinesRow::Control { .. } => "control",
+            RefinesRow::Ext { .. } => "ext",
+            RefinesRow::Done { .. } => "done",
+            RefinesRow::Obs { .. } => "obs",
+        }
+    }
+
+    /// The byte span of the whole row.
+    pub fn span(&self) -> (usize, usize) {
+        match self {
+            RefinesRow::Impl { span, .. }
+            | RefinesRow::Spec { span, .. }
+            | RefinesRow::Abs { span, .. }
+            | RefinesRow::Steps { span, .. }
+            | RefinesRow::Inv { span, .. }
+            | RefinesRow::Boundary { span, .. }
+            | RefinesRow::Control { span, .. }
+            | RefinesRow::Ext { span, .. }
+            | RefinesRow::Done { span, .. }
+            | RefinesRow::Obs { span, .. } => *span,
+        }
+    }
+}
+
+/// `refines NAME:` and its rows, in source order, duplicates kept (VER04y 5.1).
+///
+/// ```text
+/// refines acc_two_clock:
+///   impl     AccCarry2
+///   spec     AccCarry
+///   abs      acc2_abs
+///   steps    2
+///   control  phase lo c2 hib
+///   ext 1 ext1
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RefinesDecl<'a> {
+    pub name: &'a str,
+    pub rows: Vec<RefinesRow<'a>>,
     pub span: (usize, usize),
 }
 
@@ -1190,7 +1453,7 @@ impl<'a> Parser<'a> {
     /// ```
     ///
     /// The most restrictive reading: a profile requires a `v1` document, and
-    /// `algorithm` and `hardware` are the only profile names (`pure` is the
+    /// `algorithm`, `hardware` and `machine` are the only profile names (`pure` is the
     /// *absence* of a clause, never spelled).
     fn parse_profile_clause(&mut self) -> Result<(), ParserError> {
         if !matches!(self.peek_kind(), Some(LayoutTokenKind::Word("profile"))) {
@@ -1212,6 +1475,12 @@ impl<'a> Parser<'a> {
             Some(LayoutTokenKind::Word("hardware")) => {
                 self.advance()?;
                 self.profile = Profile::Hardware;
+            }
+            // VER04y: `machine` is a NAME too (decision 2), so the grammar files and
+            // their pins do not change.  It implies everything `hardware` admits.
+            Some(LayoutTokenKind::Word("machine")) => {
+                self.advance()?;
+                self.profile = Profile::Machine;
             }
             _ => return Err(bad(self)),
         }
@@ -1297,7 +1566,7 @@ impl<'a> Parser<'a> {
     /// for the word, so a field or a model that is merely *called* `driver` or
     /// `input` is not refused.
     fn refuse_declaration_in_hardware(&self) -> Result<(), ParserError> {
-        if self.profile == Profile::Hardware {
+        if self.profile.is_hardware_family() {
             return Err(ParserError::new(
                 ParserErrorKind::HardwareNotAdmitted,
                 self.current_raw_span(),
@@ -1317,11 +1586,20 @@ impl<'a> Parser<'a> {
     /// changes meaning.  With it, a model `extract` would shadow the builtin or be
     /// shadowed by it, and a reader could not tell which one ran.
     fn refuse_reserved_name(&self, name: &str, span: (usize, usize)) -> Result<(), ParserError> {
-        if self.profile == Profile::Hardware
+        if self.profile.is_hardware_family()
             && matches!(name, "bits" | "to_bits" | "extract" | "zext" | "sext")
         {
             return Err(ParserError::new(
                 ParserErrorKind::HardwareNotAdmitted,
+                Some(span),
+            ));
+        }
+        // VER04y section 2: inside `profile machine` the two declaration words are
+        // reserved names, W0814, so a reader never wonders whether `machine` is a
+        // model or the head of a declaration.  Outside the profile they are ordinary.
+        if self.profile == Profile::Machine && matches!(name, "machine" | "refines") {
+            return Err(ParserError::new(
+                ParserErrorKind::MachineConstruct,
                 Some(span),
             ));
         }
@@ -1349,7 +1627,7 @@ impl<'a> Parser<'a> {
     /// A bare `Bits` with no `<` is still an ordinary type name there.
     fn parse_bits_type(&mut self, bits_span: (usize, usize)) -> Result<TypeExpr<'a>, ParserError> {
         let has_args = matches!(self.peek_kind(), Some(LayoutTokenKind::Symbol("<")));
-        if self.profile != Profile::Hardware {
+        if !self.profile.is_hardware_family() {
             if has_args {
                 return Err(ParserError::new(
                     ParserErrorKind::HardwareConstruct,
@@ -1408,8 +1686,11 @@ impl<'a> Parser<'a> {
         // The lane gate (VER04w 9.1, layer 2): the ordinary entry refuses a hardware
         // document here, on the header, before one byte of the body is read.  It is
         // the *default*: only `parse_hardware_document` sets `accept_hardware`.
-        if self.profile == Profile::Hardware && !self.accept_hardware {
-            return Err(ParserError::unsupported_lane(Lane::RustParse));
+        if self.profile.is_hardware_family() && !self.accept_hardware {
+            return Err(ParserError::unsupported_lane_for(
+                Lane::RustParse,
+                self.profile,
+            ));
         }
         self.expect_newline()?;
         self.expect_indent()?;
@@ -1460,6 +1741,8 @@ impl<'a> Parser<'a> {
                 Declaration::Variant(v) => v.span,
                 Declaration::Vectors(v) => v.span,
                 Declaration::Ensures(e) => e.span,
+                Declaration::Machine(m) => m.span,
+                Declaration::Refines(r) => r.span,
             })
             .unwrap_or(start_span);
 
@@ -1521,6 +1804,21 @@ impl<'a> Parser<'a> {
                 self.require_v1()?;
                 self.refuse_declaration_in_hardware()?;
                 self.parse_ensures_decl().map(Declaration::Ensures)
+            }
+            // VER04y: `machine` and `refines` are contextual: a declaration head only
+            // in `profile machine`, and W0814 anywhere else.  (Before this slice the
+            // same text was the generic W0001; no pinned document contains it.)
+            Some(LayoutTokenKind::Word(word @ ("machine" | "refines"))) => {
+                if self.profile != Profile::Machine {
+                    Err(ParserError::new(
+                        ParserErrorKind::MachineConstruct,
+                        self.current_raw_span(),
+                    ))
+                } else if word == "machine" {
+                    self.parse_machine_decl().map(Declaration::Machine)
+                } else {
+                    self.parse_refines_decl().map(Declaration::Refines)
+                }
             }
             Some(_) => Err(ParserError::new(
                 ParserErrorKind::UnexpectedToken,
@@ -2303,6 +2601,334 @@ impl<'a> Parser<'a> {
         })
     }
 
+    // ── `machine` and `refines` (VER04y 4.1 and 5.1) ───────────────────────
+
+    /// Re-label the two *shape* failures of the generic reader (`UnexpectedToken`,
+    /// `UnexpectedEof`) as the malformed-declaration code of the block being read.
+    /// Budget and depth failures (`Work`, `NodeBudget`, `RecursionDepth`) keep their
+    /// own kind: a hostile document is reported as exactly what it is.
+    fn relabel(err: ParserError, kind: ParserErrorKind) -> ParserError {
+        match err.kind {
+            ParserErrorKind::UnexpectedToken | ParserErrorKind::UnexpectedEof => {
+                ParserError { kind, ..err }
+            }
+            _ => err,
+        }
+    }
+
+    /// A malformed-block error of `kind` on the current token.
+    fn malformed(&self, kind: ParserErrorKind) -> ParserError {
+        ParserError::new(kind, self.current_raw_span())
+    }
+
+    /// `machine NAME ":" NEWLINE INDENT machine_row { machine_row } DEDENT`
+    /// (VER04y 4.1), `machine_row = ROWWORD NAME NEWLINE`.
+    ///
+    /// ```text
+    /// machine AccCarry:
+    ///   state  AccState        row word, then ONE name, then end of line
+    ///   inputs AccIn
+    ///   init   acc_init
+    ///   step   acc_step
+    /// ```
+    ///
+    /// The parser reads the *shape* and keeps every row in order, duplicates
+    /// included: whether a required row is missing or a row repeats is the
+    /// checker's W0815 (slice 3).  What is refused here is a block that is not a
+    /// block of `WORD NAME` lines at all (W0815): a row word outside the six, a row
+    /// with no name or two names (one row per line), a missing colon, no rows.
+    ///
+    /// ```text
+    /// machine M:  / state S T      W0815  (two names: one row per line)
+    /// machine M:  / flavour S      W0815  (not a row word)
+    /// machine M                    W0815  (no colon)
+    /// ```
+    fn parse_machine_decl(&mut self) -> Result<MachineDecl<'a>, ParserError> {
+        self.parse_machine_inner()
+            .map_err(|e| Self::relabel(e, ParserErrorKind::MalformedMachine))
+    }
+
+    fn parse_machine_inner(&mut self) -> Result<MachineDecl<'a>, ParserError> {
+        let start_tok = self.expect_word("machine")?;
+        let start_span = self.token_span_range(start_tok);
+        let (name, name_span) = self.expect_name()?;
+        self.refuse_reserved_name(name, name_span)?;
+        self.expect_symbol(":")?;
+        self.expect_newline()?;
+        self.expect_indent()?;
+        let mut rows: Vec<MachineRow<'a>> = Vec::new();
+        let mut end;
+        loop {
+            self.count_node()?;
+            if rows.len() >= MAX_MACHINE_ROWS {
+                return Err(self.malformed(ParserErrorKind::MalformedMachine));
+            }
+            let Some(LayoutTokenKind::Word(word)) = self.peek_kind() else {
+                return Err(self.malformed(ParserErrorKind::MalformedMachine));
+            };
+            let Some(kind) = MachineRowKind::from_word(word) else {
+                return Err(self.malformed(ParserErrorKind::MalformedMachine));
+            };
+            let word_tok = self.advance()?.unwrap();
+            let word_span = self.token_span_range(word_tok);
+            let (row_name, row_name_span) = self.expect_name()?;
+            self.refuse_reserved_name(row_name, row_name_span)?;
+            // One row per line: the name must be the last token of the line.
+            if !matches!(
+                self.peek_kind(),
+                Some(LayoutTokenKind::Newline) | Some(LayoutTokenKind::Dedent) | None
+            ) {
+                return Err(self.malformed(ParserErrorKind::MalformedMachine));
+            }
+            self.expect_newline()?;
+            end = row_name_span;
+            rows.push(MachineRow {
+                kind,
+                name: row_name,
+                span: (word_span.0, row_name_span.1),
+            });
+            if matches!(self.peek_kind(), Some(LayoutTokenKind::Dedent)) {
+                break;
+            }
+        }
+        self.expect_dedent()?;
+        Ok(MachineDecl {
+            name,
+            rows,
+            span: (start_span.0, end.1),
+        })
+    }
+
+    /// `refines NAME ":" NEWLINE INDENT refines_row { refines_row } DEDENT`
+    /// (VER04y 5.1), one row per line:
+    ///
+    /// ```text
+    /// impl|spec|abs|inv|boundary  NAME
+    /// steps                       INT
+    /// control                     path { path }        path = seg { "." seg }
+    /// ext|done|obs                INT NAME
+    /// ```
+    ///
+    /// ```text
+    /// refines r:                       W0816 cases (each is a test)
+    ///   impl netlist x                 the reserved impl kind
+    ///   impl A spec B                  two rows on one line
+    ///   steps 1 + 1   steps two        not an integer literal
+    ///   ext f                          the index is missing
+    ///   frobnicate x                   not a row word
+    /// ```
+    ///
+    /// The spec's grammar writes `[ INT ] NAME { NAME }` for the general row; every
+    /// row word has in fact one fixed shape (5.1's table), so the parser reads
+    /// that shape and refuses the rest: a second name on a one-name row is exactly
+    /// "several rows on one line".  `control` takes paths rather than bare names
+    /// because a canonical leaf path is dot-joined (VER04y 3.6: `lo.cy`, `0.1`).
+    fn parse_refines_decl(&mut self) -> Result<RefinesDecl<'a>, ParserError> {
+        self.parse_refines_inner()
+            .map_err(|e| Self::relabel(e, ParserErrorKind::MalformedRefines))
+    }
+
+    fn parse_refines_inner(&mut self) -> Result<RefinesDecl<'a>, ParserError> {
+        let bad = ParserErrorKind::MalformedRefines;
+        let start_tok = self.expect_word("refines")?;
+        let start_span = self.token_span_range(start_tok);
+        let (name, name_span) = self.expect_name()?;
+        self.refuse_reserved_name(name, name_span)?;
+        self.expect_symbol(":")?;
+        self.expect_newline()?;
+        self.expect_indent()?;
+        let mut rows: Vec<RefinesRow<'a>> = Vec::new();
+        let mut end;
+        loop {
+            self.count_node()?;
+            if rows.len() >= MAX_REFINES_ROWS {
+                return Err(self.malformed(bad));
+            }
+            let Some(LayoutTokenKind::Word(word)) = self.peek_kind() else {
+                return Err(self.malformed(bad));
+            };
+            let word_tok = self.advance()?.unwrap();
+            let w0 = self.token_span_range(word_tok).0;
+            let row = match word {
+                "impl" | "spec" | "abs" | "inv" | "boundary" => {
+                    let (n, sp) = self.expect_name()?;
+                    self.refuse_reserved_name(n, sp)?;
+                    // `netlist` in M's place is reserved until #20812 (VER04y 5.1, 5.4).
+                    if word == "impl" && n == "netlist" {
+                        return Err(ParserError::new(bad, Some(sp)));
+                    }
+                    let span = (w0, sp.1);
+                    match word {
+                        "impl" => RefinesRow::Impl { name: n, span },
+                        "spec" => RefinesRow::Spec { name: n, span },
+                        "abs" => RefinesRow::Abs { name: n, span },
+                        "inv" => RefinesRow::Inv { name: n, span },
+                        _ => RefinesRow::Boundary { name: n, span },
+                    }
+                }
+                "steps" => {
+                    let (value, sp) = self.expect_int()?;
+                    RefinesRow::Steps {
+                        value,
+                        span: (w0, sp.1),
+                    }
+                }
+                "control" => {
+                    let mut paths: Vec<LeafPath<'a>> = Vec::new();
+                    loop {
+                        self.count_node()?;
+                        if paths.len() >= MAX_CONTROL_PATHS {
+                            return Err(self.malformed(bad));
+                        }
+                        paths.push(self.parse_leaf_path()?);
+                        if !matches!(
+                            self.peek_kind(),
+                            Some(LayoutTokenKind::Word(_)) | Some(LayoutTokenKind::Number(_))
+                        ) {
+                            break;
+                        }
+                    }
+                    let last = paths[paths.len() - 1].span;
+                    RefinesRow::Control {
+                        paths,
+                        span: (w0, last.1),
+                    }
+                }
+                "ext" | "done" | "obs" => {
+                    let (index, _) = self.expect_int()?;
+                    let (n, sp) = self.expect_name()?;
+                    self.refuse_reserved_name(n, sp)?;
+                    let span = (w0, sp.1);
+                    match word {
+                        "ext" => RefinesRow::Ext {
+                            index,
+                            name: n,
+                            span,
+                        },
+                        "done" => RefinesRow::Done {
+                            index,
+                            name: n,
+                            span,
+                        },
+                        _ => RefinesRow::Obs {
+                            index,
+                            name: n,
+                            span,
+                        },
+                    }
+                }
+                _ => {
+                    return Err(ParserError::new(bad, Some(self.token_span_range(word_tok))));
+                }
+            };
+            // One row per line: nothing may follow the row on its line.
+            if !matches!(
+                self.peek_kind(),
+                Some(LayoutTokenKind::Newline) | Some(LayoutTokenKind::Dedent) | None
+            ) {
+                return Err(self.malformed(bad));
+            }
+            self.expect_newline()?;
+            end = row.span();
+            rows.push(row);
+            if matches!(self.peek_kind(), Some(LayoutTokenKind::Dedent)) {
+                break;
+            }
+        }
+        self.expect_dedent()?;
+        Ok(RefinesDecl {
+            name,
+            rows,
+            span: (start_span.0, end.1),
+        })
+    }
+
+    /// An integer literal as the row grammar writes `INT`: ASCII digits only, no
+    /// leading zero (except `0` itself), no suffix, no sign, and it fits a `u64`.
+    /// `0x10`, `4u8`, `007` and `18446744073709551616` are all refused (the caller
+    /// relabels the generic failure, so the code is the block's own).
+    ///
+    /// ```text
+    /// 2  0  18446744073709551615     accepted
+    /// 02  0x2  2u8  -2  2.0  two     UnexpectedToken
+    /// ```
+    fn expect_int(&mut self) -> Result<(u64, (usize, usize)), ParserError> {
+        let Some(LayoutTokenKind::Number(text)) = self.peek_kind() else {
+            return Err(self.malformed(ParserErrorKind::UnexpectedToken));
+        };
+        let canonical = !text.is_empty()
+            && text.bytes().all(|b| b.is_ascii_digit())
+            && (text == "0" || !text.starts_with('0'));
+        let value = if canonical {
+            text.parse::<u64>().ok()
+        } else {
+            None
+        };
+        let Some(value) = value else {
+            return Err(self.malformed(ParserErrorKind::UnexpectedToken));
+        };
+        let tok = self.advance()?.unwrap();
+        Ok((value, self.token_span_range(tok)))
+    }
+
+    /// A canonical leaf path (VER04y 3.6): `seg { "." seg }` with **no space** around
+    /// the dots, `seg` a field name or the digits of a tuple index.
+    ///
+    /// ```text
+    /// pc        lo.cy        0.1        a.0.b       one path each
+    /// a . b     a .b     a. b                      W0816: dots must touch both sides
+    /// a..b      .a       a.                        W0816
+    /// ```
+    ///
+    /// At most [`MAX_PATH_SEGMENTS`] segments, so a hostile `a.a.a.a. ...` row is
+    /// refused after sixteen, not read to its end.
+    fn parse_leaf_path(&mut self) -> Result<LeafPath<'a>, ParserError> {
+        let first = self.path_segment()?;
+        let start = first.1 .0;
+        let mut end = first.1 .1;
+        let mut segments = vec![first.0];
+        while matches!(self.peek_kind(), Some(LayoutTokenKind::Symbol("."))) {
+            let dot = self.peek().unwrap();
+            if self.token_span_range(dot).0 != end {
+                break; // a dot that does not touch the previous segment ends the path
+            }
+            if segments.len() >= MAX_PATH_SEGMENTS {
+                return Err(self.malformed(ParserErrorKind::UnexpectedToken));
+            }
+            let dot_end = self.token_span_range(dot).1;
+            self.advance()?;
+            let (seg, span) = self.path_segment()?;
+            if span.0 != dot_end {
+                return Err(self.malformed(ParserErrorKind::UnexpectedToken));
+            }
+            end = span.1;
+            segments.push(seg);
+        }
+        Ok(LeafPath {
+            segments,
+            span: (start, end),
+        })
+    }
+
+    /// One path segment: a name, or the digits of a tuple index.
+    fn path_segment(&mut self) -> Result<(&'a str, (usize, usize)), ParserError> {
+        match self.peek_kind() {
+            Some(LayoutTokenKind::Word(w)) => {
+                let tok = self.advance()?.unwrap();
+                Ok((w, self.token_span_range(tok)))
+            }
+            Some(LayoutTokenKind::Number(n))
+                if !n.is_empty()
+                    && n.bytes().all(|b| b.is_ascii_digit())
+                    && (n == "0" || !n.starts_with('0')) =>
+            {
+                let tok = self.advance()?.unwrap();
+                Ok((n, self.token_span_range(tok)))
+            }
+            _ => Err(self.malformed(ParserErrorKind::UnexpectedToken)),
+        }
+    }
+
     fn parse_type(&mut self) -> Result<TypeExpr<'a>, ParserError> {
         self.count_node()?;
         self.enter_depth()?;
@@ -2380,7 +3006,7 @@ impl<'a> Parser<'a> {
                 let tok = self.advance()?.unwrap();
                 let span = self.token_span_range(tok);
                 // The two float types are not in the hardware profile (VER04w 4.3).
-                if self.profile == Profile::Hardware && matches!(name, "F32" | "F64") {
+                if self.profile.is_hardware_family() && matches!(name, "F32" | "F64") {
                     return Err(ParserError::new(
                         ParserErrorKind::HardwareNotAdmitted,
                         Some(span),
