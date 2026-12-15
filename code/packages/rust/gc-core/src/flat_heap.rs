@@ -1056,7 +1056,10 @@ impl FlatHeap {
         let mut h = self.all;
         // SAFETY: `all` and every `next` either point at a live block we own or
         // are null (list terminator).
-        while !h.is_null() {
+        loop {
+            if h.is_null() {
+                break;
+            }
             n += 1;
             h = unsafe { (*h).next };
         }
@@ -1071,7 +1074,10 @@ impl FlatHeap {
         let mut old = 0usize;
         let mut h = self.all;
         // SAFETY: list walk over blocks we own / null terminator.
-        while !h.is_null() {
+        loop {
+            if h.is_null() {
+                break;
+            }
             unsafe {
                 if (*h).generation == GEN_OLD {
                     old += 1;
@@ -1221,10 +1227,12 @@ impl FlatHeap {
         if parent >= HEADER_SIZE {
             // SAFETY: caller guarantees `parent` is a live GC payload, so its header is the
             // 32 bytes immediately before it (the flat-heap layout invariant).
-            let parent_gen =
-                unsafe { (*((parent - HEADER_SIZE) as *const FlatHeader)).generation };
-            if parent_gen == GEN_OLD {
-                self.remembered.insert(parent);
+            let header = (parent - HEADER_SIZE) as *const FlatHeader;
+            if !header.is_null() {
+                let parent_gen = unsafe { (*header).generation };
+                if parent_gen == GEN_OLD {
+                    self.remembered.insert(parent);
+                }
             }
         }
 
@@ -1624,7 +1632,10 @@ impl FlatHeap {
         // Everything white: clear the mark bit on every live block.
         // SAFETY: list walk over blocks we own / null terminator.
         let mut h = self.all;
-        while !h.is_null() {
+        loop {
+            if h.is_null() {
+                break;
+            }
             (*h).marked = false;
             h = (*h).next;
         }
@@ -1756,7 +1767,10 @@ impl FlatHeap {
         // A started stepped sweep has already freed only white (unreachable-at-the-time)
         // blocks and re-threaded the list; the remaining blocks are simply kept.
         let mut h = self.all;
-        while !h.is_null() {
+        loop {
+            if h.is_null() {
+                break;
+            }
             // SAFETY: walking blocks this heap owns, ending at the null terminator.
             unsafe {
                 (*h).marked = false;
@@ -1836,14 +1850,18 @@ impl FlatHeap {
         let mut promoted_scratch: Vec<*mut FlatHeader> = Vec::new();
         // Re-derive the live cursor *freshly* under this call's `&mut self` from the persisted
         // resume block — never carry a `self`-derived pointer across the call boundary.
-        let mut cursor: *mut *mut FlatHeader = if st.resume_after.is_null() {
+        let resume_after = st.resume_after;
+        let mut cursor: *mut *mut FlatHeader = if resume_after.is_null() {
             &mut self.all
         } else {
-            &mut (*st.resume_after).next
+            &mut (*resume_after).next
         };
         let mut visited = 0usize;
-        while visited < budget && !(*cursor).is_null() {
+        while visited < budget {
             let h = *cursor;
+            if h.is_null() {
+                break;
+            }
             // Read the successor *before* `sweep_free_or_keep`, whose `Freed` arm deallocates
             // `h` — touching `(*h).next` afterward would be a use-after-free.
             let next = (*h).next;
@@ -1861,7 +1879,7 @@ impl FlatHeap {
             }
             visited += 1;
         }
-        let done = (*cursor).is_null();
+        let done = if cursor.is_null() { true } else { (*cursor).is_null() };
         self.sweep_state = Some(st);
         done
     }
@@ -1901,13 +1919,17 @@ impl FlatHeap {
             // Promotions are recomputed by `rebuild_remembered` below, so a throwaway suffices.
             let mut promoted_scratch: Vec<*mut FlatHeader> = Vec::new();
             // Re-derive the cursor freshly under this `&mut self` from the persisted resume block.
-            let mut cursor: *mut *mut FlatHeader = if st.resume_after.is_null() {
+            let resume_after = st.resume_after;
+            let mut cursor: *mut *mut FlatHeader = if resume_after.is_null() {
                 &mut self.all
             } else {
-                &mut (*st.resume_after).next
+                &mut (*resume_after).next
             };
-            while !(*cursor).is_null() {
+            loop {
                 let h = *cursor;
+                if h.is_null() {
+                    break;
+                }
                 // As in `incremental_sweep_step`: capture the successor before the helper's
                 // `Freed` arm frees `h`.
                 let next = (*h).next;
@@ -2259,6 +2281,9 @@ impl FlatHeap {
     /// # Safety
     /// `h` is a live block owned by this heap.
     unsafe fn is_precisely_traced(&self, h: *mut FlatHeader) -> bool {
+        if h.is_null() {
+            return false;
+        }
         let kind = (*h).kind;
         kind != 0 && self.field_maps.get((kind - 1) as usize).is_some()
     }
@@ -2339,7 +2364,10 @@ impl FlatHeap {
         // Pin bits are a per-classification transient: clear them first.
         {
             let mut h = self.all;
-            while !h.is_null() {
+            loop {
+                if h.is_null() {
+                    break;
+                }
                 (*h).pinned = false;
                 h = (*h).next;
             }
@@ -2589,7 +2617,10 @@ impl FlatHeap {
         // Pin bits are a per-classification transient: clear them first.
         {
             let mut h = self.all;
-            while !h.is_null() {
+            loop {
+                if h.is_null() {
+                    break;
+                }
                 (*h).pinned = false;
                 h = (*h).next;
             }
@@ -3147,7 +3178,10 @@ impl FlatHeap {
         // freed by the sweep.
         {
             let mut h = self.all;
-            while !h.is_null() {
+            loop {
+                if h.is_null() {
+                    break;
+                }
                 (*h).marked = (*h).pinned;
                 h = (*h).next;
             }
@@ -3337,7 +3371,10 @@ impl FlatHeap {
         // left untouched (irrelevant, since `sweep(true)` never reads them).
         {
             let mut h = self.all;
-            while !h.is_null() {
+            loop {
+                if h.is_null() {
+                    break;
+                }
                 if (*h).generation == GEN_YOUNG {
                     (*h).marked = (*h).pinned;
                 }
@@ -3453,7 +3490,10 @@ impl FlatHeap {
         let mut h = self.all;
         // SAFETY: list walk over blocks we own / null.
         unsafe {
-            while !h.is_null() {
+            loop {
+                if h.is_null() {
+                    break;
+                }
                 let payload = h.add(1) as usize;
                 let end = payload + (*h).size;
                 if addr >= payload && addr <= end {
@@ -3488,8 +3528,11 @@ impl FlatHeap {
         // SAFETY: every dereferenced pointer is a live block we own; `dealloc`
         // uses the exact `Layout` `alloc_zeroed` was given (same size + align).
         unsafe {
-            while !(*cursor).is_null() {
+            loop {
                 let h = *cursor;
+                if h.is_null() {
+                    break;
+                }
                 // Minor cycle: an old object is untouched — still live, mark bit
                 // (which a minor cycle never sets) left as-is. Advance past it.
                 if young_only && (*h).generation == GEN_OLD {
@@ -3627,7 +3670,10 @@ impl FlatHeap {
         // SAFETY: list walk over live blocks we own; `points_to_live_young` only
         // reads payloads of live blocks.
         unsafe {
-            while !h.is_null() {
+            loop {
+                if h.is_null() {
+                    break;
+                }
                 if (*h).generation == GEN_OLD && self.points_to_live_young(h) {
                     self.remembered.insert(h as usize + HEADER_SIZE);
                 }
