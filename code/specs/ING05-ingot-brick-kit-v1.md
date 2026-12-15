@@ -210,7 +210,16 @@ brick kind, and a **claim-sha** over exactly those rows:
 | Brick kind | Required obligations |
 |---|---|
 | combinational | a functional row (`.../miter`) and, when the enumerable domain fits the budget, `.../exhaustive` |
-| sequential | `.../reset`, the functional step row, and for every declared invariant its `base` and `step` rows; the step row must cite **every** invariant base and a reset row (VER18 section 8.8) |
+| sequential | `.../reset`, the functional step row, and for every declared invariant its `base` and `step` rows; the step row must cite **every** invariant base **and that base's step** and a reset row (VER18 section 8.8) |
+
+**Pairing and the functional row (K1b round 2).** A base and its step pair by
+**exact id**: `<S>/base` goes with `<S>/step`, a base with no such step or a step
+with no such base is refused, and a step row (`step-equiv`) cites each base **and
+that base's step**, not only the bases. A block row named `.../miter` counts as the
+functional step row of a `seq` brick, like a `comb` brick's miter, **only as a
+`sat-drat` row**. `bounded` goes with the kind `bmc` and its label (`bounded model
+check to N clocks ...`, `N >= 1`) and with nothing else: the kind, the label and
+the number agree or the row is refused.
 
 **K1b amendment (implemented in `hw_proof::brick` and `ca-assurance-report`).**
 v1 has exactly two kinds, `comb` and `seq`. There is no `composed` kind and no
@@ -306,7 +315,13 @@ generation, a brick id has at most 16 `/`-separated segments, none empty, none
   ending in `-`, no `--`, no word a receipt never contains (VER18 8.6). `version`:
   `v<N>`, `N` a plain number from 1 that fits `u32`. `params`: at most 512 bytes,
   at least one pair, keys `[a-z][a-z0-9_]*` sorted ascending and unique, values a
-  plain integer, a lowercase token, or `sha256:<64 hex>` (a blob digest).
+  plain integer, a lowercase token, or `sha256:<64 hex>` (a blob digest). **No
+  forbidden word anywhere in `params`** (VER18 8.6): the whole string is split on
+  `=`, `;` and `_` as well as the usual `. / -`, so `width=proved` and
+  `proved=1` are refused (the params are printed in the report); `improved` and
+  `unverified` are other words and pass. The same rule is applied by `hw-proof`'s
+  `params_grammar`, the report's `params_ok` and the report's reader of the
+  manifest's `brick_cites`.
 * **Slug.** `slug` is the concatenation of `<key><value>` for each pair in the
   canonical order, with every non-alphanumeric character dropped and lowercased
   (`read_ports=1;regs=16;width=4;write_ports=2` gives `readports1regs16width4writeports2`),
@@ -353,9 +368,25 @@ enter the manifest (each equal to its receipt line). A pinned brick receipt that
 no citation reaches is refused, as is a manifest whose own chip is `brick`, and
 one key claimed in two pinned brick receipts. The manifest lists its citations
 in an optional `brick_cites` array (`brick`, `version`, `params`, `claim_sha`,
-`relies`, `label`) that must equal the receipts' `brick-cite` lines in order; the
-`label` is `pinned` or `re-run` and is **the chip client's own statement**, which
-the report cannot verify. Nothing in a receipt says `proved`; labels stay `checked`,
+`relies`, `label`, `requires`) that must equal the receipts' `brick-cite` lines in
+order. **K1b round 2 decisions.** `version` is the **string** `"v<N>"` as in a
+receipt (a JSON number would also read as `1.0` or `1e0`, spellings no receipt
+has: the report's JSON reader keeps numbers as floating point, so the string is
+the only exact form); `requires` is the count of rows the claim lists (1 to 64),
+so the report can print how much of the claim a citation relies on; each `relies`
+element is **exactly one id** (no commas) and the array is at most 64 long,
+checked before any join. The `label` is `pinned` or `re-run` and is **the chip
+client's own statement**, which the report cannot verify: it prints
+`label <x> (claimed)`, and the README says the same. The report line is
+
+```
+brick-cite <name> v<N> params <p> | label <x> (claimed) | <rung> | relies <n>/<m>
+```
+
+with `<n>` relied rows of `<m>` the claim lists. (The rung of the claim's own
+non-relied rows is not computable from the manifest, which carries only the relied
+rows, so it is not printed; `relies n/m` says how much of the claim is relied on.)
+Nothing in a receipt says `proved`; labels stay `checked`,
 `exhaustive`, `bounded(N)` (VER18 section 8.6).
 
 ### 2.5 How a chip cites a brick, and how `check` re-verifies it
@@ -382,14 +413,24 @@ list any brick it instantiates in module form.
    `cli.rs` does), find the `brick-claim` line for the key, recompute the
    `claim-sha` from the listed rows and require it to equal the lock's; require
    that **every obligation the brick kind requires (2.2) is listed** and that the
-   `relies` set the chip declares is a subset of the rows **and closed under row
-   cites** (relying on a row means relying on the rows it cites). A claim that lacks a
-   required obligation is refused, even if its other rows are perfect.
+   `relies` set the chip declares is a subset of the rows, **closed under row
+   cites** (relying on a row means relying on the rows it cites) **and includes
+   the kind's minimum** (K1b round 2): for `comb` the `<P>/miter` row; for `seq` a
+   reset row, a functional step row, and every invariant base and step. Without the
+   minimum a citation could rely on one weak row and rank above the brick. A claim
+   that lacks a required obligation is refused, even if its other rows are perfect.
 3. **Emit `brick-cite` rows** (ids stay chip-scoped, so the chip's existing
    evidence ids persist; see 3.3) recording the obligations relied on.
 4. **Report the weakest link.** A citing row ranks no higher than its weakest
    cited row (VER18 section 8.8); a citation's rung is the minimum over the
    **relied rows only**, not over every row of the claim.
+
+**What K1b does not check.** The two readers (`hw-proof` and the report) verify
+the receipts: that the claim lists what its kind needs, that `claim-sha` and the
+cite agree, and that the module digest the cite names is the claim's. They do
+**not** check that the chip netlist contains a module `M` whose module-as-top
+digest is that `module-sha`: that is step 1, and it belongs to the chip's own
+`check` (K1a and K3), which rebuilds the netlist.
 
 Two depths with two **distinct labels in the report** (a VER18 section 8.8
 amendment made in K1b):

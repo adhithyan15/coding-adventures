@@ -196,7 +196,9 @@ impl fmt::Display for BrickError {
                 f,
                 "the citation relies on a row that cites {id}, which it does not rely on"
             ),
-            BrickError::RelianceBelowMinimum(m) => write!(f, "the citation relies on too little: {m}"),
+            BrickError::RelianceBelowMinimum(m) => {
+                write!(f, "the citation relies on too little: {m}")
+            }
             BrickError::ModelFiles(m) => write!(f, "model files: {m}"),
         }
     }
@@ -275,7 +277,9 @@ pub fn params_grammar(p: &str) -> Result<(), BrickError> {
     // No word a receipt never contains (VER18 8.6) in any key or value: the params are printed
     // in the report. Tokens are split on `=` and `;` as well as `_ . / -`.
     if crate::labels::forbidden_word_in_id(&p.replace(['=', ';'], "/")).is_some() {
-        return Err(BrickError::Params("carries a word a receipt never contains"));
+        return Err(BrickError::Params(
+            "carries a word a receipt never contains",
+        ));
     }
     let mut last: Option<&str> = None;
     for pair in p.split(';') {
@@ -736,8 +740,7 @@ pub fn parse_row_line(line: &str) -> Result<RowLine, BrickError> {
         None
     };
     let is_bmc = kind == Some(RowKind::Bmc);
-    if is_bmc != label_n.is_some() || (is_bmc && bound != label_n) || (!is_bmc && bound.is_some())
-    {
+    if is_bmc != label_n.is_some() || (is_bmc && bound != label_n) || (!is_bmc && bound.is_some()) {
         return bad("bounded and the bmc label go with the kind bmc, and agree");
     }
     if let Some(tag) = &brick {
@@ -1618,7 +1621,10 @@ pub fn minimum_reliance(
                     Some(RowKind::InvariantBase | RowKind::InvariantStep)
                 )
             });
-            if invariants.into_iter().any(|r| !relied.contains(r.id.as_str())) {
+            if invariants
+                .into_iter()
+                .any(|r| !relied.contains(r.id.as_str()))
+            {
                 return low("a seq citation relies on every invariant base and step");
             }
         }

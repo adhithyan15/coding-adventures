@@ -1633,11 +1633,11 @@ fn a_brick_cites_entry_has_exactly_its_keys_and_a_string_version() {
         1,
     )));
     assert!(e.contains(wanted), "{e}");
-    let e = err_of(cites_of(
-        &manifest
-            .replacen(ADDER_ENTRY_RELIES, ADDER_ENTRY_RELIES, 1)
-            .replacen("\"requires\": 2}", "\"requires\": 1}", 1),
-    ));
+    let e = err_of(cites_of(&manifest.replacen(
+        "\"requires\": 2}",
+        "\"requires\": 1}",
+        1,
+    )));
     assert!(
         e.contains("requires is at least the number of relied ids"),
         "{e}"
@@ -1794,26 +1794,29 @@ fn bounded_goes_with_the_kind_bmc_and_its_label() {
             "bounded_model_check_to_{n}_clocks_after_reset,_DRAT_certificate_checked_by_drat-check"
         )
     };
-    let bmc = |n: u32, bounded: &str, kind: &str, lab: &str| {
+    let bmc = |bounded: &str, kind: &str, lab: &str| {
         let head = head.replacen(label, lab, 1);
         format!("{head} kind {kind} bounded {bounded} cites -")
     };
     let wanted = "bounded and the bmc label go with the kind bmc, and agree";
     // N = 4 agrees; the same row passes only when label, kind and bound all say so.
-    assert!(parse_row(&bmc(4, "4", "bmc", &bmc_label(4))).is_ok());
+    assert!(parse_row(&bmc("4", "bmc", &bmc_label(4))).is_ok());
     // N = 0 is not a bound: the label does not read as a bmc label at all.
-    let e = err_of(parse_row(&bmc(0, "0", "bmc", &bmc_label(0))));
+    let e = err_of(parse_row(&bmc("0", "bmc", &bmc_label(0))));
     assert!(
         e.contains("the control, witness, diff-start or label is malformed"),
         "{e}"
     );
-    assert!(parse_row(&bmc(1, "1", "bmc", &bmc_label(1))).is_ok());
+    assert!(parse_row(&bmc("1", "bmc", &bmc_label(1))).is_ok());
     for row in [
-        bmc(4, "5", "bmc", &bmc_label(4)),
-        bmc(4, "-", "bmc", &bmc_label(4)),
-        bmc(4, "4", "reset", &bmc_label(4)),
-        bmc(4, "4", "reset", label),
-        bmc(4, "4", "bmc", label),
+        bmc("5", "bmc", &bmc_label(4)),
+        bmc("-", "bmc", &bmc_label(4)),
+        bmc("4", "reset", &bmc_label(4)),
+        bmc("4", "reset", label),
+        bmc("4", "bmc", label),
+        // Neither the bound nor the kind differ from the label's word: the label alone is odd.
+        bmc("-", "bmc", label),
+        bmc("-", "reset", &bmc_label(4)),
     ] {
         let e = err_of(parse_row(&row));
         assert!(e.contains(wanted), "{row}: {e}");
@@ -1926,4 +1929,106 @@ fn echo_cuts_at_160_characters_and_replaces_what_is_not_printable() {
     assert_eq!(e.len(), 163);
     assert!(e.ends_with("..."));
     assert_eq!(echo(&"y".repeat(160)), "y".repeat(160));
+}
+
+#[test]
+fn a_seq_citation_must_rely_on_a_sat_drat_functional_row_and_every_invariant() {
+    // A block-shaped sequential brick: two block rows named `miter`, `step/miter` (SAT) and
+    // `alt/miter` (enumerated), and no step row, so nothing cites the invariants.
+    let q = "gate/brick/mod3-counter/states3";
+    let text = fixture(COUNTER_FILE);
+    let to_block = |l: &str| {
+        let (head, tail) = l.split_once(" cites ").unwrap();
+        let (_, brick) = tail.split_once(" brick ").unwrap();
+        format!("{head} cites - brick {brick}").replacen("kind step-equiv", "kind block", 1)
+    };
+    let line_of = |id: &str| {
+        text.lines()
+            .find(|l| l.starts_with(&format!("claim {id} ")))
+            .unwrap()
+            .to_string()
+    };
+    let miter = line_of(&format!("{q}/step/miter"));
+    let exh = line_of(&format!("{q}/step/exhaustive"));
+    let alt = to_block(&exh).replacen("step/exhaustive", "alt/miter", 1);
+    let forged: String = text
+        .lines()
+        .map(|l| {
+            if l == miter {
+                to_block(&miter)
+            } else if l == exh {
+                alt.clone()
+            } else if l.starts_with("brick-claim ") {
+                let mut w: Vec<String> = l.split(' ').map(str::to_string).collect();
+                w[10] = ["alt/miter", "inv/base", "inv/step", "reset", "step/miter"]
+                    .iter()
+                    .map(|t| format!("{q}/{t}"))
+                    .collect::<Vec<_>>()
+                    .join(",");
+                w.join(" ")
+            } else {
+                l.to_string()
+            }
+        })
+        .map(|l| format!("{l}\n"))
+        .collect();
+    let counter = reclaim(&forged);
+    let sha = counter
+        .lines()
+        .find(|l| l.starts_with("brick-claim "))
+        .unwrap()
+        .rsplit(' ')
+        .next()
+        .unwrap()
+        .to_string();
+    let rows = |ids: &[&str]| {
+        ids.iter()
+            .map(|t| format!("{q}/{t}"))
+            .collect::<Vec<_>>()
+            .join(",")
+    };
+    let chip_with = |relies: &str| {
+        edit_line(
+            &fixture("receipts/chip.txt"),
+            "brick-cite mod3-counter",
+            |l| {
+                let mut w: Vec<String> = l.split(' ').map(str::to_string).collect();
+                w[10] = sha.clone();
+                w[12] = relies.to_string();
+                w.join(" ")
+            },
+        )
+    };
+    let run = |relies: &str| {
+        let chip = chip_with(relies);
+        let (m, mut set) = with_receipt("receipts/chip.txt", &chip);
+        let old = fixture(COUNTER_FILE);
+        let m = m.replace(&sha256_hex(old.as_bytes()), &sha256_hex(counter.as_bytes()));
+        for (name, body) in &mut set {
+            if name == COUNTER_FILE {
+                *body = counter.clone();
+            }
+        }
+        cross_check(&m, &set).unwrap_err().0
+    };
+    let less = "relies on less than its seq claim needs at least";
+    // The SAT miter relied on, with the reset and one invariant row missing the other.
+    let e = run(&rows(&["alt/miter", "inv/base", "reset", "step/miter"]));
+    assert!(e.contains(less), "{e}");
+    // No reset row relied on.
+    let e = run(&rows(&["alt/miter", "inv/base", "inv/step", "step/miter"]));
+    assert!(e.contains(less), "{e}");
+    // The enumerated `miter` is not a functional step row: relying on it (and the rest) is not enough.
+    let e = run(&rows(&["alt/miter", "inv/base", "inv/step", "reset"]));
+    assert!(e.contains(less), "{e}");
+    // With the SAT miter and every invariant relied on, the minimum is met (the manifest then
+    // disagrees with the forged receipt, which is a later and different refusal).
+    let e = run(&rows(&[
+        "alt/miter",
+        "inv/base",
+        "inv/step",
+        "reset",
+        "step/miter",
+    ]));
+    assert!(!e.contains(less), "{e}");
 }

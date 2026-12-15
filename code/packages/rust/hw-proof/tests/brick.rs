@@ -1833,6 +1833,8 @@ fn bounded_goes_with_the_kind_bmc_and_its_label() {
         row("4", "reset", &bmc_label(4)),
         row("4", "reset", label),
         row("4", "bmc", label),
+        row("-", "bmc", label),
+        row("-", "reset", &bmc_label(4)),
     ] {
         assert_eq!(parse_row_line(&r).unwrap_err(), want, "{r}");
     }

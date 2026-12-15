@@ -30,6 +30,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Tests `tests/brick.rs` (round trips, refusals, damage at every word and byte) and
   `tests/brick_fixture.rs` (regenerates the committed fixture read by `ca-assurance-report`).
 
+### Review round 2 (ING05 K1b)
+- **Minimum reliance (M2).** `verify_cite` also requires `relies` to include what the kind needs
+  (`minimum_reliance`, `BrickError::RelianceBelowMinimum`): `comb`, `<P>/miter`; `seq`, a reset row, a
+  functional step row and every invariant base and step. `VerifiedClaim` carries `rows`.
+- **Params have no forbidden word (M1)**: `params_grammar` splits the whole string on `=`, `;` and `_`
+  as well as `. / -`.
+- **Exact-id pairing (L1, L5).** `<S>/base` pairs with `<S>/step` by exact id; a `step-equiv` row must
+  cite each base **and** its step and a reset row; a block `.../miter` is the functional row of a `seq`
+  brick only as a `sat-drat` row; `bounded` goes with the kind `bmc` and its label and agrees with it.
+- **Caps (L4).** At most 256 brick receipts in `verify_chip_cites`, 4 MiB per receipt in
+  `parse_receipt`; duplicate keys and the step check use `BTreeSet`s (near-linear). The dead
+  `ids.is_empty()` branch of `id_list` is gone.
+- **Tests.** One isolating test per refusal that had survived (each asserts the error and was proved
+  by deleting its check once: 65 deletions, every one killed; one needed an extra case); the vacuous
+  blank-line assert of the chip-receipt test is fixed; the shared damage corpus (`tests/brick_fixture.rs`)
+  now also damages params, id lists, versions, rows of every Ingot-4 shape (refine,
+  reset-second-form, invariant, collapsed forms, a hand-built bmc row), the characters `"` `\` tab CR,
+  the line and cites caps, and whole receipts (header, chip, budget, section order, chip rules);
+  `survivors.txt` is regenerated. `effect_certificate.json` regenerated.
+
 ### Review round (ING05 K1b)
 - **The row reader takes the committed Ingot-4 receipts again (H1).** `brick::parse_row_line` had
   refused the refine rows of `cpu.txt` (`method sat-drat k 2`). `k` is now checked after the method:

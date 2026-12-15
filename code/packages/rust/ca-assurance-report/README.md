@@ -124,12 +124,18 @@ optional `brick_cites` array, each labelled **pinned** (the chip's `check` verif
 re-derives every claim from the receipt text and prints
 
 ```text
-brick-cite mod3-counter v1 params states=3 | re-run | tested | relies 5
-brick-cite ripple-adder v1 params width=4 | pinned | exhaustive | relies 2
+brick-cite mod3-counter v1 params states=3 | label re-run (claimed) | tested | relies 5/5
+brick-cite ripple-adder v1 params width=4 | label pinned (claimed) | exhaustive | relies 2/2
 brick citations: pinned 1, re-run 1
 ```
 
-A brick receipt is admitted only through a citation. See `tests/fixtures/brick_cite/` and VER18 8.8.1.
+The `label` is the chip client's own statement: **the report cannot verify it**, so it prints
+`(claimed)`. A citation must rely on at least what its kind needs (comb: the miter row; seq: a reset
+row, a functional step row, every invariant base and step) and on every row those rows cite;
+`relies n/m` says how many of the claim's rows it relies on. In a manifest, `version` is the string
+`"v<N>"` and each entry has a `requires` count. This reader checks the receipts and the manifest; it does
+**not** check that the chip's netlist contains a module with the cited `module-sha`, which is the chip's
+own `check` (K1a and K3). A brick receipt is admitted only through a citation. See `tests/fixtures/brick_cite/` and VER18 8.8.1.
 
 ## Usage
 

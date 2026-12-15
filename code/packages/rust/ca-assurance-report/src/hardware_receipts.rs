@@ -321,7 +321,9 @@ pub fn parse_row(line: &str) -> Result<ReceiptRow, HwError> {
     // `bounded model check to N clocks` exactly when the kind is `bmc`, and `bounded` is that N.
     let label_n = bmc_bound(f("label"));
     let is_bmc = trailer && f("kind") == "bmc";
-    if is_bmc != label_n.is_some() || (is_bmc && bounded != label_n) || (!is_bmc && bounded.is_some())
+    if is_bmc != label_n.is_some()
+        || (is_bmc && bounded != label_n)
+        || (!is_bmc && bounded.is_some())
     {
         return bad(format!(
             "{id}: bounded and the bmc label go with the kind bmc, and agree"
@@ -980,7 +982,13 @@ pub fn echo(s: &str) -> String {
     let mut out: String = s
         .chars()
         .take(160)
-        .map(|c| if c.is_ascii_graphic() || c == ' ' { c } else { '?' })
+        .map(|c| {
+            if c.is_ascii_graphic() || c == ' ' {
+                c
+            } else {
+                '?'
+            }
+        })
         .collect();
     if s.chars().count() > 160 {
         out.push_str("...");
@@ -1061,8 +1069,8 @@ pub fn manifest_brick_cites(doc: &JsonValue) -> Result<Vec<ManifestCite>, HwErro
             .and_then(JsonValue::as_i64)
             .and_then(|n| usize::try_from(n).ok())
             .filter(|n| (1..=64).contains(n));
-        let keys_ok =
-            KEYS.iter().all(|k| item.get(k).is_some()) && crate::hardware::only_keys_ok(item, &KEYS);
+        let keys_ok = KEYS.iter().all(|k| item.get(k).is_some())
+            && crate::hardware::only_keys_ok(item, &KEYS);
         let (Some(name), Some(version), Some(params), Some(sha), Some(requires), true) = (
             text("brick"),
             version,
@@ -1219,9 +1227,8 @@ fn derive_brick_claims(file: &str, r: &Receipt) -> Result<Vec<Derived>, HwError>
                     }
                     "block" if row.id.ends_with("/miter") || row.id.ends_with("/exhaustive") => {
                         // A block `miter` is the functional step row only as a SAT row.
-                        functional += usize::from(
-                            row.id.ends_with("/miter") && row.method == "sat-drat",
-                        );
+                        functional +=
+                            usize::from(row.id.ends_with("/miter") && row.method == "sat-drat");
                         need.insert(row.id.as_str());
                     }
                     _ => {}
@@ -1445,7 +1452,9 @@ pub fn cross_check(manifest: &str, pinned: &[(String, String)]) -> Result<(), Hw
         let (name, _, params) = &c.key;
         let miter = format!("{}/miter", brick_prefix(name, params));
         let has = |f: &dyn Fn(&DerivedRow) -> bool| {
-            d.rows.iter().any(|row| relies.contains(row.id.as_str()) && f(row))
+            d.rows
+                .iter()
+                .any(|row| relies.contains(row.id.as_str()) && f(row))
         };
         let enough = if d.line.kind == "comb" {
             relies.contains(miter.as_str())
@@ -1453,7 +1462,9 @@ pub fn cross_check(manifest: &str, pinned: &[(String, String)]) -> Result<(), Hw
             has(&|row| row.kind == "reset")
                 && has(&|row| {
                     row.kind == "step-equiv"
-                        || (row.kind == "block" && row.id.ends_with("/miter") && row.method == "sat-drat")
+                        || (row.kind == "block"
+                            && row.id.ends_with("/miter")
+                            && row.method == "sat-drat")
                 })
                 && d.rows
                     .iter()

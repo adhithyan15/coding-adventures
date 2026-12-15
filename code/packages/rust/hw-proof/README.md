@@ -348,8 +348,12 @@ generate and check a brick receipt with its claim lines in one call, and `CiteLi
 reads the citation shape under another verb (the K1a lock line). Completeness comes from the receipt's
 own rows: K1a takes the kind and the invariants from the registration.
 
-`check` refuses, as `BrickError`, a claim that lacks a required obligation, a `claim-sha` mismatch and
-any malformed line. `ca-assurance-report` reads the same lines with its own parser and labels each
+`check` refuses, as `BrickError`, a claim that lacks a required obligation, a `claim-sha` mismatch,
+a citation that relies on less than its kind needs (comb: the miter; seq: a reset, a functional step
+row, every invariant base and step), a base without its step by exact id, and any malformed line.
+It does **not** check that the chip netlist contains a module with the cited `module-sha`: that is the
+chip's own `check` (K1a and K3). The label (pinned or re-run) is the chip client's statement; the
+report prints it as `(claimed)`. `ca-assurance-report` reads the same lines with its own parser and labels each
 citation **pinned** or **re-run** (VER18 8.8.1).
 
 ## Outcomes
