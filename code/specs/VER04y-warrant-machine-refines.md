@@ -1015,7 +1015,7 @@ measured need or to an existing constant.
 | `max_input_bits` of one blasted step (state + input leaves), `profile machine` | 256 | **512** | need: 138 for the Ingot-4 micro-architecture (129 + 9), about 190 for an Ingot-8 step; raised only by a spec change. The hardware profile keeps 64 / 160 (VER04w 12). The ceiling is **selected from `file.profile` inside `BlastLimits::validate`**, never by the caller |
 | free bits of one `refine` obligation (state + `K` x input leaves) | 512 | **2048** | = 1024 + 8 x 128, the most the three ceilings above can reach; Ingot-4 is 129 + 2 x 9 = 147. Checked before the unroll |
 | machines and `refines` claims per document | 64 / 256 | the same | document-size budget (W0602) |
-| `hw-proof` budgets (conflicts, checker work, `max_refine_ands`, solves, controls) | `hw_proof::Limits` as the caller sets them | `hw-proof`'s ceilings | **reused unchanged**: the Ingot-4 CPU rows run at 10,000 conflicts, `2^27` checker work, 8,192 refine ANDs (`ingot4-proofs`, VER18 12.4.2) |
+| `hw-proof` budgets (conflicts, checker work, `max_refine_ands`, solves, controls) | `hw_proof::Limits` as the caller sets them; the `gen`/`check` command line uses a **finite default** of 10,000 conflicts, `2^27` checker work and 8,192 refine ANDs (the Ingot-4 values) when none is given | `hw-proof`'s ceilings, which the command line cannot exceed | **reused unchanged**: the Ingot-4 CPU rows run at 10,000 conflicts, `2^27` checker work, 8,192 refine ANDs (`ingot4-proofs`, VER18 12.4.2) |
 | bit-blast work and depth | VER04w 12 (`max_lower_nodes` 1,000,000; depth 64) | same | unchanged; one depth counter across every inlined call |
 
 **Depth and the unrolled copies.** The `K` unrolled copies of `step` are fed their
@@ -1027,6 +1027,32 @@ the same `max_lower_nodes` and `max_ands` budgets, so `steps 8` over a large
 ladder, a 16-arm register-read ladder, `set` nesting) is at risk of 45 to 60 of
 the 64 allowed. Decision 16 therefore prescribes **one model per next-state
 field** (11.2) and slice 7 measures the depth.
+
+### 9.1 Names and files from a document
+
+A `.warrant` document is untrusted input. Four rules keep its names from
+reaching the file system or forging a receipt line:
+
+1. **Package names** used by the VER29 second lookup (12.1) must match the
+   identifier grammar (ASCII letter, then letters, digits, `_` or `-`; at most
+   64 bytes) **before** they are joined to `code/specs/hardware/`. `/`, `\`,
+   `.`, `..` and NUL can therefore never appear. The resolved path is
+   canonicalised and must still lie inside `code/specs/hardware/`; a symlink that
+   leaves the directory is refused, so the existence-only reader is not an
+   oracle for arbitrary paths.
+2. **The receipt path** of 7.1 uses only the basename of the document stem. `gen`
+   writes a temporary file in the same directory and renames it into place. It
+   refuses a target that is a symlink or not a regular file, and refuses to
+   overwrite a file whose first line is not a receipt header.
+3. **Field, model and machine names** are limited to the identifier grammar.
+   So a canonical leaf path (3.6), an `f<index>_<path>` identifier or an `iface`
+   value can never contain a newline, `|` or `=`, and cannot split or forge a
+   receipt row. `check`'s byte comparison is a second line of defence, not the
+   first.
+4. **Budgets are always finite.** Every `hw-proof` call made by `discharge`
+   carries the budgets of the table above (the command-line default when the
+   caller gives none), so a hostile document ends in W0819, never a hang
+   (section 14).
 
 ## 10. Why this is not circular
 
