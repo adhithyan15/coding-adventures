@@ -1224,6 +1224,9 @@ IAmResponse decodeIAm(List<int> bytes) {
   final version = _byteAt(bytes, cursor.position);
   if (version != _npduVersion) throw NpduVersion(version ?? 0);
   cursor.position += 1;
+  // Provably dead (in the Rust source too): the 8-byte minimum gate
+  // covers the direct path (control at 5 < 8) and the 14-byte
+  // forwarded gate covers the forwarded path (control at 11 < 14).
   final control = _byteAt(bytes, cursor.position);
   if (control == null) throw const TruncatedNpduAddress();
   cursor.position += 1;
