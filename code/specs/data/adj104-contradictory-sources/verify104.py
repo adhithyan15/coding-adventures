@@ -57,10 +57,13 @@ import re
 import sys
 import time
 
-import verify_record as V
-
 import adj104_core as A
 import pipeline104 as P
+
+# isort: split
+# verify_record lives in ../adj103-rulebook-inference/, which adj104_core puts
+# on sys.path; it must therefore be imported after adj104_core.
+import verify_record as V  # noqa: E402
 
 C = A.C
 MAX_SENT, MAX_CLAIMS = 256, 64
