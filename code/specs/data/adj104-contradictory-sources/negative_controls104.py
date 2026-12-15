@@ -221,6 +221,25 @@ def main():
     t["resolution"]["answer"] = t["answer"] = next(
         c["value"] for c in t["claims"] if c["id"] == win)
     case("N18b_precedence_override_winner_edited", refresh(t), skip=True)
+    def tamper_po(name, fn):
+        t = copy.deepcopy(po[0])
+        fn(t)
+        case(name, refresh(t), skip=True)
+    tamper_po("N18c_override_answer_replaced_with_Mallory_hash_refreshed", lambda t: (
+        t["resolution"].__setitem__("answer", "Mallory"), t.__setitem__("answer", "Mallory")))
+    tamper_po("N18d_override_abstained_flag_tampered", lambda t: (
+        t["resolution"].__setitem__("abstained", True), t.__setitem__("abstained", True)))
+    tamper_po("N18e_override_overridden_list_tampered",
+              lambda t: t["resolution"].__setitem__("overridden", []))
+    tamper_po("N18f_override_disputed_flag_tampered",
+              lambda t: t["resolution"].__setitem__("disputed", not t["resolution"]["disputed"]))
+    tamper_po("N18g_override_reason_tampered", lambda t: (
+        t["resolution"].__setitem__("reason", "no_claim"), t.__setitem__("reason", "no_claim")))
+    tamper_po("N18h_override_trace_and_extra_winner_tampered",
+              lambda t: t["resolution"].__setitem__("winner", t["resolution"]["winner"] + [win]))
+    t = copy.deepcopy(ov[0])
+    ent(t, lose)["tokens"] = ent(r, lose)["tokens"]
+    case("N17c_claim_override_carries_model_tokens", refresh(t), skip=True)
     # ---- arm S controls
     recS, _ = P.run_S(pS, mS, [d], "P1_reliability", with_hash=True)
     rs = recS[0]
@@ -252,6 +271,9 @@ def main():
         t["answer"], t["abstained"] = wrong, False
         caseS("S2_answer_changed_to_other_claims_value_citation_only", refresh(t, False),
               skip=True)
+    t = copy.deepcopy(rs)
+    t["claims"] = copy.deepcopy(r["claims"])
+    caseS("S3_silent_resolve_record_carries_a_claim_list", refresh(t, False), skip=True)
     out["_sample"] = dict(doc=doc, X=X, claims=r["claims"], answer=r["answer"],
                           p2_answer=d["gold"]["P2_latest"]["answer"])
     A.dump(out, outp)

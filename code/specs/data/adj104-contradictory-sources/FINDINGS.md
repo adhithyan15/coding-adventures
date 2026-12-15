@@ -19,7 +19,7 @@ defensible, auditable and cheap to correct. Headline, each point backed by a tab
    queries**, at the cost of coverage (46.5% answered-correct vs 59.2% ungated). The gate rests on a
    hand-written reader that knows the templates, so this is an in-distribution result, not a guarantee.
 2. **Auditable.** Records replay bit-for-bit in two fresh processes (300 queries, X/G/S1 digests
-   equal). The verifier rejects all 29 tampered-record controls (including a dropped conflicting
+   equal). The verifier rejects all 37 tampered-record controls (including a dropped conflicting
    claim and a policy-digest mismatch) and accepts the untampered and validly-signed ones (section 5).
 3. **Locally correctable.** A signed claim override (extractor mistake) or precedence override
    (resolution dispute) fixed **24/24** disputes, changed exactly one output each, the changed set was
@@ -201,8 +201,17 @@ Reading it:
 
 ## 5. Verifier negative controls (`negative_controls.json`)
 
-34 controls on a 2-claim conflict that P1 resolves by precedence (P1 and P2 differ). All 29 tampered
+42 controls on a 2-claim conflict that P1 resolves by precedence (P1 and P2 differ). All 37 tampered
 records are REJECTED; the 3 untampered references and the 2 validly-signed override records are VERIFIED.
+A security review found that a signed precedence override bound only the winner id, so the recorded
+answer could be replaced (hash refreshed) and still verify. Fixed: the whole resolution is rebuilt from
+the verified claims, policy and signed winner and must equal the record field by field (rows N18c to
+N18h). Also: claim overrides must carry no model tokens (N17c), arm-S records must carry no claim list
+(S3), `WARN x.replay_skipped` when replay does not run, a wider structured-failure catch, size caps on
+weights/keys files, and `code_sha256` now also covers `pipeline104.py` and `verify104.py`
+(records and samples were regenerated; training `.meta.json` files still hold the training-time hash
+over the two core files, and experiment numbers are unchanged: `evaluate104.py` rerun gives a
+byte-identical `eval_s0.json`).
 Selected rows (the file lists all):
 
 | control | failing check(s) |
@@ -220,11 +229,11 @@ Selected rows (the file lists all):
 | N10 out-of-vocabulary relation label | `g.grammar` |
 | N12 misleading `doc_byte` | `c.copy_fidelity` |
 | N15 prefilter lie (a sentence mentioning the name skipped) | `m.coverage` |
-| N17/N17b edited or forged override signature | `d.reviewer_claim` |
-| N18b precedence override winner edited | `n.precedence_override` |
+| N17/N17b/N17c edited or forged override signature; override carrying model tokens | `d.reviewer_claim` |
+| N18b to N18h precedence override: winner, answer ("Mallory"), abstained, overridden, disputed, reason, extra winner edited (hash refreshed) | `n.precedence_override` (+ `n.top_level`) |
 | N1/N1b weights byte-flip / nudge; N3, N5 | weights hash, record hash, input hash |
 | N9 field deleted, N11 too many sentences | `x.malformed`, `x.bounds` |
-| S1 candidate sentence omitted (arm S); S2 answer swapped to the other claim's value | `d.evidence_bytes`; `n.cpu_resolution` |
+| S1 candidate sentence omitted (arm S); S2 answer swapped to the other claim's value; S3 claim list on an S record | `d.evidence_bytes`; `n.cpu_resolution`; `x.s_claims` |
 
 Not tested: an adversary who controls both the signing key and the reader. HMAC demo keys are public
 by design. The verifier trusts its own reader; a template it does not know cannot be checked.

@@ -67,6 +67,7 @@ import verify_record as V  # noqa: E402
 
 C = A.C
 MAX_SENT, MAX_CLAIMS = 256, 64
+MAX_WEIGHTS_BYTES, MAX_KEYS_BYTES = 8 << 20, 1 << 16
 Res, category = V.Res, V.category
 
 
@@ -75,7 +76,8 @@ def verify(rec, doc, p, whash, keys, skip_replay=False, pins=None):
     R = Res()
     try:
         _verify(R, rec, doc, p, whash, keys, skip_replay, pins or {})
-    except (KeyError, TypeError, ValueError, IndexError, AttributeError, AssertionError) as ex:
+    except (KeyError, TypeError, ValueError, IndexError, AttributeError, AssertionError,
+            RecursionError, OverflowError, RuntimeError, MemoryError) as ex:
         R.add("x.malformed", "FAIL", f"missing or ill-typed field: {type(ex).__name__}: {ex}")
     return R
 
@@ -124,7 +126,10 @@ def _verify(R, rec, doc, p, whash, keys, skip_replay, pins):
     if arm not in ("X", "S"):
         R.add("x.malformed", "FAIL", f"unknown arm {arm!r}")
         return
-    if p is None:
+    if p is None or skip_replay:
+        R.add("x.replay_skipped", "WARN",
+              "model replay did NOT run (--skip-replay or unreadable weights): outputs were not "
+              "reproduced, only citations/support/resolution were checked", t0, c0)
         skip_replay = True
     X = rec["input"]["query"]["name"]
     if not isinstance(X, str) or not re.fullmatch(r"[A-Z][a-z]+", X):
@@ -196,8 +201,9 @@ def check_sentence(R, e, X, doc, sha, p, keys, skip_replay):
             e.get("signature", ""), P.sign(keys, e["source"], P.claim_payload(
                 sha, X, e["idx"], ex))) and e.get("original_sha256") == C.sha_bytes(
             text.encode())
+        good = good and e.get("tokens") == [] and e["rel"] in A.REL_SET
         R.add(pre + "d.reviewer_claim", "PASS" if good else "FAIL",
-              f"signed by {e['source']}", t0, c0)
+              f"signed by {e['source']}; no model tokens; relation in the closed set", t0, c0)
         if e["rel"] == "parent":
             a, b = e["value_span"]
             okv = 0 <= a < b <= len(text) and text[a:b] == e["value"] and re.fullmatch(
@@ -346,16 +352,28 @@ def _verify_X(R, rec, doc, p, keys, skip_replay, X, t0, c0):
     dec = P.decide(derived, pol, None, sha, X, keys)
     res = rec["resolution"]
     if res["source"] == "override":
-        body = P.prec_payload(sha, X, pol["id"], res["winner"][0] if res["winner"] else -1)
-        good = res.get("by") in keys and hmac.compare_digest(
-            res.get("signature", ""), P.sign(keys, res["by"], body)) and any(
-            c["id"] == res["winner"][0] and c["pol"] == "pos" for c in derived)
+        # Rebuild the WHOLE resolution from the verified claims, the verified policy and the
+        # signed winner; every recorded field (answer, abstained, reason, winner, overridden,
+        # disputed, trace, signer, signature) must equal the rebuild, so nothing outside the
+        # signed payload (input, name, policy, winner) can be edited.
+        w = res.get("winner")
+        okw = isinstance(w, list) and len(w) == 1 and isinstance(w[0], int) \
+            and not isinstance(w[0], bool) and res.get("by") in keys
+        rebuilt = P.decide(derived, pol, {(sha, X): dict(by=res["by"], winner=w[0])},
+                           sha, X, keys) if okw else None
+        sig_ok = okw and hmac.compare_digest(str(res.get("signature", "")),
+                                             rebuilt["signature"])
+        good = bool(sig_ok) and rebuilt == res and any(
+            c["id"] == w[0] and c["pol"] == "pos" for c in derived)
+        diff = [k for k in (rebuilt or {}) if rebuilt.get(k) != res.get(k)] if okw else ["winner"]
         R.add("n.precedence_override", "PASS" if good else "FAIL",
-              f"signed by {res.get('by')}; winner is a listed positive claim", t0, c0)
-        same = True
+              f"signed by {res.get('by')}; resolution rebuilt from the signed winner equals the "
+              f"record" if good else f"signature/winner invalid or recorded resolution differs "
+              f"from the rebuild in {diff}", t0, c0)
     else:
-        same = all(res.get(k) == dec[k] for k in
-                   ("answer", "abstained", "reason", "winner", "overridden", "disputed"))
+        same = res.get("source") == "rulebook" and all(
+            res.get(k) == dec[k] for k in
+            ("answer", "abstained", "reason", "winner", "overridden", "disputed", "trace"))
         R.add("n.resolution", "PASS" if same else "FAIL",
               f"rulebook {pol['id']} re-run on the listed claims gives "
               f"{dec['answer']!r}/{dec['reason']}; record has "
@@ -405,6 +423,9 @@ def _verify_X(R, rec, doc, p, keys, skip_replay, X, t0, c0):
 
 def _verify_S(R, rec, doc, p, skip_replay, X, t0, c0):
     ev, out = rec["evidence"], rec["output"]
+    if rec["claims"] != []:
+        R.add("x.s_claims", "FAIL", "an arm-S record must not carry a claim list", t0, c0)
+        return
     segs = C.segment(doc)
     cand = [sg for sg in segs if A.mentions(doc[sg[0]:sg[1]], X)]
     bad, off = [], 0
@@ -516,6 +537,10 @@ def main():
                 doc = f.read().decode()
     except (OSError, ValueError) as ex:
         R.add("x.unreadable", "FAIL", f"{type(ex).__name__}: {ex}")
+    for path, cap, what in ((a.weights, MAX_WEIGHTS_BYTES, "weights"),
+                            (a.keys, MAX_KEYS_BYTES, "keys")):
+        if path and os.path.exists(path) and os.path.getsize(path) > cap:
+            R.add("x.size", "FAIL", f"{what} file larger than {cap} bytes")
     pins = dict(w=a.expect_weights_sha256, code=a.expect_code_sha256,
                 policy=a.expect_policy_sha256)
     if not R.failed:

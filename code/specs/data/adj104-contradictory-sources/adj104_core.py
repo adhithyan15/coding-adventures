@@ -3,8 +3,8 @@ extractor, a deterministic precedence rulebook, and the baselines.
 
 Everything that must be byte-for-byte identical between the machine that
 produced an answer and the verifier that replays it lives here (and in the
-ADJ103 core it builds on).  ``code_sha256()`` covers BOTH files and is written
-into every record.
+ADJ103 core it builds on).  ``code_sha256()`` covers adj103_core, this file,
+pipeline104 and verify104, and is written into every record.
 
 THE QUESTION
 ------------
@@ -650,7 +650,9 @@ LOSS_KIND = dict(X="ptr", G="lm", S1="ptr", S2="ptr")
 
 def code_sha256():
     h = hashlib.sha256()
-    for f in (os.path.join(_A103, "adj103_core.py"), os.path.abspath(__file__)):
+    here = os.path.dirname(os.path.abspath(__file__))
+    for f in (os.path.join(_A103, "adj103_core.py"), os.path.abspath(__file__),
+              os.path.join(here, "pipeline104.py"), os.path.join(here, "verify104.py")):
         h.update(open(f, "rb").read())
         h.update(b"\0")
     return h.hexdigest()

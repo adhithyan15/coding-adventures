@@ -11,7 +11,9 @@
   "failing": [],
   "skip_replay": true,
   "verdict": "VERIFIED",
-  "warns": []
+  "warns": [
+   "x.replay_skipped"
+  ]
  },
  "N10_out_of_vocabulary_label": {
   "detail": {
@@ -22,7 +24,9 @@
   ],
   "skip_replay": true,
   "verdict": "REJECTED",
-  "warns": []
+  "warns": [
+   "x.replay_skipped"
+  ]
  },
  "N11_too_many_sentences": {
   "detail": {
@@ -33,7 +37,9 @@
   ],
   "skip_replay": true,
   "verdict": "REJECTED",
-  "warns": []
+  "warns": [
+   "x.replay_skipped"
+  ]
  },
  "N12_doc_byte_misleading_same_char": {
   "detail": {
@@ -44,7 +50,9 @@
   ],
   "skip_replay": true,
   "verdict": "REJECTED",
-  "warns": []
+  "warns": [
+   "x.replay_skipped"
+  ]
  },
  "N13_source_tag_escalated_hashes_refreshed_citation_only": {
   "detail": {
@@ -57,7 +65,9 @@
   ],
   "skip_replay": true,
   "verdict": "REJECTED",
-  "warns": []
+  "warns": [
+   "x.replay_skipped"
+  ]
  },
  "N13b_same_with_full_replay": {
   "detail": {
@@ -85,7 +95,9 @@
   ],
   "skip_replay": true,
   "verdict": "REJECTED",
-  "warns": []
+  "warns": [
+   "x.replay_skipped"
+  ]
  },
  "N15_prefilter_lie_candidate_skipped": {
   "detail": {
@@ -96,7 +108,9 @@
   ],
   "skip_replay": true,
   "verdict": "REJECTED",
-  "warns": []
+  "warns": [
+   "x.replay_skipped"
+  ]
  },
  "N16_valid_signed_claim_override_(expect_VERIFIED_with_WARN)": {
   "detail": {},
@@ -111,7 +125,7 @@
   "detail": {
    "m.claims": "2 claim(s) derived from the sentence entries; record lists 2; digest ok",
    "n.resolution": "rulebook P1_reliability re-run on the listed claims gives None/conflict_unresolved; record has 'Basadi'/None",
-   "s3.d.reviewer_claim": "signed by reviewer:carol"
+   "s3.d.reviewer_claim": "signed by reviewer:carol; no model tokens; relation in the closed set"
   },
   "failing": [
    "m.claims",
@@ -121,13 +135,14 @@
   "skip_replay": true,
   "verdict": "REJECTED",
   "warns": [
+   "x.replay_skipped",
    "a.demo_keys",
    "s3.y.attr"
   ]
  },
  "N17b_forged_signature": {
   "detail": {
-   "s3.d.reviewer_claim": "signed by reviewer:carol"
+   "s3.d.reviewer_claim": "signed by reviewer:carol; no model tokens; relation in the closed set"
   },
   "failing": [
    "s3.d.reviewer_claim"
@@ -135,6 +150,21 @@
   "skip_replay": true,
   "verdict": "REJECTED",
   "warns": [
+   "x.replay_skipped",
+   "a.demo_keys"
+  ]
+ },
+ "N17c_claim_override_carries_model_tokens": {
+  "detail": {
+   "s3.d.reviewer_claim": "signed by reviewer:carol; no model tokens; relation in the closed set"
+  },
+  "failing": [
+   "s3.d.reviewer_claim"
+  ],
+  "skip_replay": true,
+  "verdict": "REJECTED",
+  "warns": [
+   "x.replay_skipped",
    "a.demo_keys"
   ]
  },
@@ -149,7 +179,7 @@
  },
  "N18b_precedence_override_winner_edited": {
   "detail": {
-   "n.precedence_override": "signed by reviewer:dave; winner is a listed positive claim"
+   "n.precedence_override": "signature/winner invalid or recorded resolution differs from the rebuild in ['overridden', 'signature']"
   },
   "failing": [
    "n.precedence_override"
@@ -157,6 +187,93 @@
   "skip_replay": true,
   "verdict": "REJECTED",
   "warns": [
+   "x.replay_skipped",
+   "a.demo_keys"
+  ]
+ },
+ "N18c_override_answer_replaced_with_Mallory_hash_refreshed": {
+  "detail": {
+   "n.precedence_override": "signature/winner invalid or recorded resolution differs from the rebuild in ['answer']"
+  },
+  "failing": [
+   "n.precedence_override"
+  ],
+  "skip_replay": true,
+  "verdict": "REJECTED",
+  "warns": [
+   "x.replay_skipped",
+   "a.demo_keys"
+  ]
+ },
+ "N18d_override_abstained_flag_tampered": {
+  "detail": {
+   "n.precedence_override": "signature/winner invalid or recorded resolution differs from the rebuild in ['abstained']",
+   "n.top_level": "answer/abstained/reason == resolution"
+  },
+  "failing": [
+   "n.precedence_override",
+   "n.top_level"
+  ],
+  "skip_replay": true,
+  "verdict": "REJECTED",
+  "warns": [
+   "x.replay_skipped",
+   "a.demo_keys"
+  ]
+ },
+ "N18e_override_overridden_list_tampered": {
+  "detail": {
+   "n.precedence_override": "signature/winner invalid or recorded resolution differs from the rebuild in ['overridden']"
+  },
+  "failing": [
+   "n.precedence_override"
+  ],
+  "skip_replay": true,
+  "verdict": "REJECTED",
+  "warns": [
+   "x.replay_skipped",
+   "a.demo_keys"
+  ]
+ },
+ "N18f_override_disputed_flag_tampered": {
+  "detail": {
+   "n.precedence_override": "signature/winner invalid or recorded resolution differs from the rebuild in ['disputed']"
+  },
+  "failing": [
+   "n.precedence_override"
+  ],
+  "skip_replay": true,
+  "verdict": "REJECTED",
+  "warns": [
+   "x.replay_skipped",
+   "a.demo_keys"
+  ]
+ },
+ "N18g_override_reason_tampered": {
+  "detail": {
+   "n.precedence_override": "signature/winner invalid or recorded resolution differs from the rebuild in ['reason']"
+  },
+  "failing": [
+   "n.precedence_override"
+  ],
+  "skip_replay": true,
+  "verdict": "REJECTED",
+  "warns": [
+   "x.replay_skipped",
+   "a.demo_keys"
+  ]
+ },
+ "N18h_override_trace_and_extra_winner_tampered": {
+  "detail": {
+   "n.precedence_override": "signature/winner invalid or recorded resolution differs from the rebuild in ['winner']"
+  },
+  "failing": [
+   "n.precedence_override"
+  ],
+  "skip_replay": true,
+  "verdict": "REJECTED",
+  "warns": [
+   "x.replay_skipped",
    "a.demo_keys"
   ]
  },
@@ -171,7 +288,9 @@
   ],
   "skip_replay": false,
   "verdict": "REJECTED",
-  "warns": []
+  "warns": [
+   "x.replay_skipped"
+  ]
  },
  "N1b_weight_nudged_by_1e-3": {
   "detail": {
@@ -215,7 +334,9 @@
   ],
   "skip_replay": true,
   "verdict": "REJECTED",
-  "warns": []
+  "warns": [
+   "x.replay_skipped"
+  ]
  },
  "N4_pointer_on_the_childs_name_citation_only": {
   "detail": {
@@ -234,7 +355,9 @@
   ],
   "skip_replay": true,
   "verdict": "REJECTED",
-  "warns": []
+  "warns": [
+   "x.replay_skipped"
+  ]
  },
  "N4b_same_with_full_replay": {
   "detail": {
@@ -279,7 +402,9 @@
   ],
   "skip_replay": true,
   "verdict": "REJECTED",
-  "warns": []
+  "warns": [
+   "x.replay_skipped"
+  ]
  },
  "N6b_dropped_claim_entry_relabelled_none_citation_only": {
   "detail": {
@@ -292,7 +417,9 @@
   ],
   "skip_replay": true,
   "verdict": "REJECTED",
-  "warns": []
+  "warns": [
+   "x.replay_skipped"
+  ]
  },
  "N6c_same_with_full_replay": {
   "detail": {
@@ -320,7 +447,9 @@
   ],
   "skip_replay": true,
   "verdict": "REJECTED",
-  "warns": []
+  "warns": [
+   "x.replay_skipped"
+  ]
  },
  "N7_policy_digest_mismatch_hash_refreshed": {
   "detail": {
@@ -331,7 +460,9 @@
   ],
   "skip_replay": true,
   "verdict": "REJECTED",
-  "warns": []
+  "warns": [
+   "x.replay_skipped"
+  ]
  },
  "N7b_policy_spec_edited_digest_recomputed": {
   "detail": {
@@ -342,7 +473,9 @@
   ],
   "skip_replay": true,
   "verdict": "REJECTED",
-  "warns": []
+  "warns": [
+   "x.replay_skipped"
+  ]
  },
  "N7c_policy_id_swapped_to_P2_decision_kept": {
   "detail": {
@@ -353,7 +486,9 @@
   ],
   "skip_replay": true,
   "verdict": "REJECTED",
-  "warns": []
+  "warns": [
+   "x.replay_skipped"
+  ]
  },
  "N8_resolution_flipped_to_the_loser": {
   "detail": {
@@ -364,7 +499,9 @@
   ],
   "skip_replay": true,
   "verdict": "REJECTED",
-  "warns": []
+  "warns": [
+   "x.replay_skipped"
+  ]
  },
  "N9_missing_field": {
   "detail": {
@@ -395,7 +532,9 @@
   ],
   "skip_replay": true,
   "verdict": "REJECTED",
-  "warns": []
+  "warns": [
+   "x.replay_skipped"
+  ]
  },
  "S2_answer_changed_to_other_claims_value_citation_only": {
   "detail": {
@@ -407,7 +546,21 @@
   "skip_replay": true,
   "verdict": "REJECTED",
   "warns": [
+   "x.replay_skipped",
    "m.no_claim_listing"
+  ]
+ },
+ "S3_silent_resolve_record_carries_a_claim_list": {
+  "detail": {
+   "x.s_claims": "an arm-S record must not carry a claim list"
+  },
+  "failing": [
+   "x.s_claims"
+  ],
+  "skip_replay": true,
+  "verdict": "REJECTED",
+  "warns": [
+   "x.replay_skipped"
   ]
  },
  "_sample": {
