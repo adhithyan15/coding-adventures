@@ -50,3 +50,5 @@ __all__ = [
     "TransitionRecord",
     "minimize",
 ]
+
+# CI probe 6: touch a widely depended-on Python package (diagnostic only).
