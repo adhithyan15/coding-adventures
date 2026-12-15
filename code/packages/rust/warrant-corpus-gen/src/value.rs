@@ -98,6 +98,16 @@ impl Value {
                     "a list value is the reserved level ir.list",
                 ))
             }
+            // A `Bits` value exists only in a `profile hardware` document, which this
+            // generator refuses whole (`refuse_hardware`, VER04w 9.3 and 10); there is
+            // no `ir.bits` level, so a hand-built one is refused by name here too.
+            EvalValue::Bits { .. } => {
+                return Err(GenError::new(
+                    code::LEVEL,
+                    "",
+                    "a Bits value is outside every corpus level (VER04w 10)",
+                ))
+            }
         })
     }
 
@@ -172,6 +182,14 @@ mod tests {
         );
         let err = EvalValue::Result(Err(("E".into(), "BAD".into())));
         assert_eq!(Value::from_eval(&err).unwrap(), Value::Err(Rc::from("BAD")));
+    }
+
+    #[test]
+    fn a_bits_value_is_refused_by_name() {
+        // VER04w 10: `Bits` has no corpus level, so a hand-built one is refused.
+        let e = Value::from_eval(&EvalValue::Bits { width: 4, value: 9 }).unwrap_err();
+        assert_eq!(e.code, code::LEVEL);
+        assert!(e.message.contains("Bits"), "{}", e.message);
     }
 
     #[test]
