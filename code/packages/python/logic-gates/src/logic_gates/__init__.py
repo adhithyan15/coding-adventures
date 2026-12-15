@@ -79,3 +79,6 @@ __all__ = [
     "priority_encoder",
     "tri_state",
 ]
+
+# Diagnostic probe (comment only): marks python/logic-gates as changed so CI runs
+# its Windows build; see the probe PR description. No behaviour change.
