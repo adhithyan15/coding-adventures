@@ -1,0 +1,4 @@
+-- expect: W0814
+-- span: machine
+warrant m v1 profile machine
+  model machine(a: Bool) -> Bool = a

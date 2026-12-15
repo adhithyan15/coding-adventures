@@ -3,9 +3,7 @@
 //! Every example in the spec's catalogue table is encoded here with its exact
 //! id.  A program starting with `fn`, `static` or `const` is complete (`F`);
 //! any other example is the body of `fn main() -> u8 { BODY }` (`B`).  Rows and
-//! examples tagged "(if 14a accepted)" or "(if 14b accepted)" depend on N17 and
-//! are not implemented (see the crate docs); a test pins that they are *not*
-//! treated as refusals of those ids today.
+//! examples for the N17 built-ins and E28 are covered in `tests/n17.rs`.
 
 mod common;
 use common::*;
@@ -211,8 +209,8 @@ fn e10_unknown_function() {
             S::B("print(1); return 0;"),
             S::F("const K: u8 = 1; fn main() -> u8 { return K(); }"),
             S::F("static s: u8 = 1; fn main() -> u8 { return s(); }"),
-            // 14a is not implemented: `lo` is an ordinary unknown function.
-            S::B("let a: u4 = lo(0xAB); return 0;"),
+            // `lo` is a built-in now (N17 14a), but `lo_` is an unknown name.
+            S::B("let a: u4 = lo_(0xAB); return 0;"),
         ],
     );
 }
@@ -346,6 +344,8 @@ fn e18_for_bound_nonconst() {
             S::B("for i: u8 in 0..3 { for j: u8 in 0..i { } } return 0;"),
             // The lower bound too.
             S::B("let n: u8 = 3; for i: u8 in n..9 { } return 0;"),
+            // A built-in call is a call, never a constant (N17).
+            S::B("for i: u4 in 0..lo(1) { } return 0;"),
         ],
     );
 }
@@ -424,6 +424,8 @@ fn e24_nonconst_init() {
             // Any call in an initialiser is E24, even of `main` or of nothing.
             S::F("static a: u8 = main(); fn main() -> u8 { return 0; }"),
             S::F("static a: u8 = nosuch(); fn main() -> u8 { return 0; }"),
+            // A built-in call is a call, never a constant (N17).
+            S::F("const K: u4 = lo(0xAB); fn main() -> u8 { return 0; }"),
             S::F("const K: u8 = 1; static a: u8 = K + K; static b: u8 = a + 1; fn main() -> u8 { return 0; }"),
         ],
     );
@@ -638,6 +640,7 @@ fn every_id_string_is_stable() {
         "nib.E25-not-in-v1",
         "nib.E26-syntax",
         "nib.E27-limit",
+        "nib.E28-mixed-precedence",
     ];
     assert_eq!(RefusalId::ALL.len(), expected.len());
     for (id, s) in RefusalId::ALL.iter().zip(expected) {
@@ -686,18 +689,4 @@ fn n1_derived_ids() {
         let got = check(src).map(|_| ()).map_err(|r| r.id);
         assert_eq!(got, Err(*id), "wrong id for:\n{src}");
     }
-}
-
-/// N17 is not implemented: neither proposal changes what is accepted today.
-#[test]
-fn n17_is_not_implemented() {
-    // 14b: `a + b & c` is accepted and means `a + (b & c)` (no E28).
-    let (r, _) = run_full(
-        "fn main() -> u8 { let a: u8 = 1; let b: u8 = 6; let c: u8 = 3; return a + b & c; }",
-    );
-    assert_eq!(r, 3); // 1 + (6 & 3) = 1 + 2
-                      // 14a: `lo`, `hi`, `widen`, `digit` are ordinary names today.
-    accept("fn lo() { } fn main() -> u8 { return 0; }");
-    accept("const hi: u8 = 1; fn main() -> u8 { return hi; }");
-    accept("fn main() -> u8 { let digit: u8 = 1; return digit; }");
 }

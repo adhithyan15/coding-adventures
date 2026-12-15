@@ -1,0 +1,3 @@
+-- expect: W0301
+warrant m v1 profile hardware
+  model f(a: Bits<4>, b: Bits<4>) -> Option<Bits<4>> = checked_add(a, b)

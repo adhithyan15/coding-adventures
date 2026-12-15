@@ -1,0 +1,3 @@
+-- expect: W0811
+warrant m v1 profile hardware
+  model f(a: Bits<4>) -> Bits<4> = shl(a, 1 + 1)

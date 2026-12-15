@@ -1,0 +1,4 @@
+-- expect: ok
+warrant m v1 profile algorithm
+  model machine(a: Bool) -> Bool = a
+  model refines(b: Bool) -> Bool = machine(b)

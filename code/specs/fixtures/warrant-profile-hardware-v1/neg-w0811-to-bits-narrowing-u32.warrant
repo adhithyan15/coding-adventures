@@ -1,0 +1,3 @@
+-- expect: W0811
+warrant m v1 profile hardware
+  model f(x: Nat) -> Bits<1> = to_bits<4294967297>(x)

@@ -158,6 +158,12 @@ struct Compiler {
     /// name. Unlike consts, statics live in runtime module globals: unshadowed
     /// reads lower to `global_load` and assignments lower to `global_store`.
     statics: HashMap<String, String>,
+    /// Source name -> IIR slot, for names whose slot differs from the name
+    /// itself.  Only `for` loop variables appear here: each loop gets a fresh
+    /// slot (`_for<N>_<name>`) for the duration of its body so that a loop
+    /// variable can never clobber an outer variable of the same name (nor an
+    /// enclosing loop's counter).  Everything else maps to itself.
+    slots: HashMap<String, String>,
 }
 
 impl Default for Compiler {
@@ -169,6 +175,7 @@ impl Default for Compiler {
             current_loc: std::cell::Cell::new(SourceLoc::SYNTHETIC),
             consts: HashMap::new(),
             statics: HashMap::new(),
+            slots: HashMap::new(),
         }
     }
 }
@@ -212,8 +219,8 @@ impl Compiler {
     ) -> Result<(), CompileError> {
         // Collect module-scoped `const`s first, so a function body that
         // references one resolves to its folded value (see `compile_primary`).
-        self.consts = collect_consts(root)?;
-        let static_inits = collect_static_inits(root, &self.consts)?;
+        self.consts = collect_consts(root, types)?;
+        let static_inits = collect_static_inits(root, &self.consts, types)?;
         self.statics = static_inits
             .iter()
             .map(|init| (init.name.clone(), init.ty.clone()))
@@ -417,7 +424,12 @@ impl Compiler {
                         // compiler, and the AOT backends.
                         self.emit_to(
                             out,
-                            IIRInstr::new("mov", Some(name.clone()), vec![Operand::Var(v)], "any"),
+                            IIRInstr::new(
+                                "mov",
+                                Some(self.slot(&name)),
+                                vec![Operand::Var(v)],
+                                "any",
+                            ),
                         );
                     }
                 }
@@ -559,19 +571,33 @@ impl Compiler {
             .copied()
             .ok_or_else(|| CompileError::Unsupported("for_stmt missing body block".into()))?;
 
-        // The loop variable is in scope for the body. Like every other Nib slot it
-        // materialises as an `i64` register (the narrow declared type stays on the
-        // source; the IIR is machine-word-uniform).
-        env.insert(name.clone(), "i64".to_string());
+        // Both bounds are evaluated in the *enclosing* scope: in
+        // `for i in i .. 5` the `i` of the lower bound is the outer one.
+        let lo_v = self.compile_expr(lo_node, types, env, out)?;
+        // hi evaluated once into its own slot.
+        let hi_v = self.compile_expr(hi_node, types, env, out)?;
+
+        // The loop variable is in scope for the body only.  It gets a fresh,
+        // unique IIR slot, so it can never overwrite an outer variable (or an
+        // enclosing loop's counter) of the same name:
+        //
+        //   let i = 99; for i in 0..3 { }  return i;   // 99, not 3
+        //
+        // The outer bindings (type entry and slot alias) are saved here and
+        // restored after the loop.  Like every other Nib slot the counter
+        // materialises as an `i64` register (the narrow declared type stays on
+        // the source; the IIR is machine-word-uniform).
+        let loop_slot = format!("_for{}_{}", self.label_counter, name);
+        let src_name = name.clone();
+        let saved_env = env.insert(name.clone(), "i64".to_string());
+        let saved_slot = self.slots.insert(name.clone(), loop_slot.clone());
+        let name = loop_slot;
 
         // i = lo
-        let lo_v = self.compile_expr(lo_node, types, env, out)?;
         self.emit_to(
             out,
             IIRInstr::new("mov", Some(name.clone()), vec![Operand::Var(lo_v)], "i64"),
         );
-        // hi evaluated once into its own slot.
-        let hi_v = self.compile_expr(hi_node, types, env, out)?;
 
         let top_lbl = self.fresh_label();
         let end_lbl = self.fresh_label();
@@ -632,6 +658,15 @@ impl Compiler {
             out,
             IIRInstr::new("label", None, vec![Operand::Var(end_lbl)], "void"),
         );
+        // Leave the loop's scope: put the outer bindings back.
+        match saved_env {
+            Some(ty) => env.insert(src_name.clone(), ty),
+            None => env.remove(&src_name),
+        };
+        match saved_slot {
+            Some(slot) => self.slots.insert(src_name, slot),
+            None => self.slots.remove(&src_name),
+        };
         Ok(())
     }
 
@@ -806,10 +841,9 @@ impl Compiler {
             return Ok(v);
         }
 
-        // NIB04: detect a call_expr child *before* falling back to
-        // `lookup_name` (which would otherwise recursively pick up the
-        // callee's NAME token and treat the call as a bare variable
-        // reference, silently dropping all arguments).
+        // NIB04: detect a call_expr child *before* treating a NAME as a variable
+        // reference, so a call is never mistaken for a bare variable (which
+        // would silently drop all arguments).
         if let Some(call) = child_nodes(node)
             .into_iter()
             .find(|c| c.rule_name == "call_expr")
@@ -817,7 +851,7 @@ impl Compiler {
             return self.compile_call_expr(call, types, env, out);
         }
 
-        if let Some(name) = lookup_name(node) {
+        if let Some(name) = direct_name(node) {
             // A reference to a module-scoped `const` folds to its literal value
             // (LANG-FULL N5) — emit a fresh `const` instruction rather than a
             // dangling variable reference, so it needs no runtime storage and
@@ -849,10 +883,13 @@ impl Compiler {
             }
             // Otherwise it's an ordinary variable reference — return its IIR
             // name directly.
-            return Ok(name);
+            return Ok(self.slot(&name));
         }
 
-        // Fallback: if it's a parenthesised expression, recurse on the inner.
+        // A parenthesised expression `( expr )`: compile the inner expression.
+        // (Only a NAME token that is a *direct* child of `primary` is a variable
+        // reference; searching recursively used to find the first variable inside
+        // the parentheses and silently drop the rest of the expression.)
         if let Some(c) = child_nodes(node)
             .into_iter()
             .find(|c| is_expr_rule(&c.rule_name))
@@ -1331,6 +1368,14 @@ impl Compiler {
 
     // ---- Helpers --------------------------------------------------------
 
+    /// The IIR slot currently bound to source name `name` (see [`Self::slots`]).
+    fn slot(&self, name: &str) -> String {
+        self.slots
+            .get(name)
+            .cloned()
+            .unwrap_or_else(|| name.to_string())
+    }
+
     fn fresh_var(&mut self) -> String {
         let i = self.var_counter;
         self.var_counter += 1;
@@ -1361,7 +1406,10 @@ struct StaticInit {
 /// LANG-FULL N10 folds deterministic integer/boolean expressions at compile
 /// time, so a const reference in a function body compiles to a plain `const`
 /// instruction and needs no runtime storage.
-fn collect_consts(root: &GrammarASTNode) -> Result<HashMap<String, i64>, CompileError> {
+fn collect_consts(
+    root: &GrammarASTNode,
+    types: &HashMap<usize, NibType>,
+) -> Result<HashMap<String, i64>, CompileError> {
     let mut consts = HashMap::new();
     for decl in child_nodes(root) {
         // A `const_decl` may be wrapped in a generic `top_decl` node.
@@ -1389,8 +1437,15 @@ fn collect_consts(root: &GrammarASTNode) -> Result<HashMap<String, i64>, Compile
             .into_iter()
             .find(|n| is_expr_rule(&n.rule_name))
             .ok_or_else(|| CompileError::Unsupported(format!("const `{name}` missing value")))?;
-        let value = const_expr_value(value_expr, &consts, declared.as_ref())
-            .map_err(|msg| CompileError::Unsupported(format!("const `{name}`: {msg}")))?;
+        let value = const_expr_value(
+            value_expr,
+            &ConstCx {
+                vals: &consts,
+                types,
+            },
+            declared.as_ref(),
+        )
+        .map_err(|msg| CompileError::Unsupported(format!("const `{name}`: {msg}")))?;
         consts.insert(name, value);
     }
     Ok(consts)
@@ -1402,6 +1457,7 @@ fn collect_consts(root: &GrammarASTNode) -> Result<HashMap<String, i64>, Compile
 fn collect_static_inits(
     root: &GrammarASTNode,
     consts: &HashMap<String, i64>,
+    types: &HashMap<usize, NibType>,
 ) -> Result<Vec<StaticInit>, CompileError> {
     let mut statics = Vec::new();
     for decl in child_nodes(root) {
@@ -1435,18 +1491,43 @@ fn collect_static_inits(
             .into_iter()
             .find(|n| is_expr_rule(&n.rule_name))
             .ok_or_else(|| CompileError::Unsupported(format!("static `{name}` missing value")))?;
-        let value = const_expr_value(value_expr, consts, declared.as_ref())
-            .map_err(|msg| CompileError::Unsupported(format!("static `{name}`: {msg}")))?;
+        let value = const_expr_value(
+            value_expr,
+            &ConstCx {
+                vals: consts,
+                types,
+            },
+            declared.as_ref(),
+        )
+        .map_err(|msg| CompileError::Unsupported(format!("static `{name}`: {msg}")))?;
         statics.push(StaticInit { name, ty, value });
     }
     Ok(statics)
 }
 
+/// What a constant fold needs besides the expression: the values of the
+/// consts folded so far, and the types the checker recorded for every node.
+///
+/// Folding used to apply the *declared* type of the const or static to every
+/// literal in its initialiser.  With `const K: bool = 3 == 12;` that squashed
+/// `3` and `12` to `bool` (1 and 1) before comparing, so `K` was true.  NIB00
+/// N1 types the two literals of a comparison as `u8` (the declared type only
+/// applies to the comparison's *result*), so each node now folds at the type
+/// the checker recorded for it, and the declared type is only the fallback.
+struct ConstCx<'a> {
+    vals: &'a HashMap<String, i64>,
+    types: &'a HashMap<usize, NibType>,
+}
+
 fn const_expr_value(
     expr: &GrammarASTNode,
-    consts: &HashMap<String, i64>,
+    consts: &ConstCx<'_>,
     declared: Option<&NibType>,
 ) -> Result<i64, String> {
+    // The type the checker recorded for THIS node wins over the type the
+    // position declares (see `ConstCx`): that is what makes the operands of
+    // a comparison fold at their own type and only the result at `bool`.
+    let declared = lookup_node_type(expr, consts.types).or(declared);
     if let Some(v) = parse_const_literal(expr) {
         return Ok(fold_width(v, declared));
     }
@@ -1471,7 +1552,7 @@ fn const_expr_value(
 
 fn fold_single_const_child(
     node: &GrammarASTNode,
-    consts: &HashMap<String, i64>,
+    consts: &ConstCx<'_>,
     declared: Option<&NibType>,
 ) -> Result<i64, String> {
     child_nodes(node)
@@ -1483,7 +1564,7 @@ fn fold_single_const_child(
 
 fn fold_const_chain(
     node: &GrammarASTNode,
-    consts: &HashMap<String, i64>,
+    consts: &ConstCx<'_>,
     declared: Option<&NibType>,
 ) -> Result<i64, String> {
     let mut iter = node.children.iter();
@@ -1580,7 +1661,7 @@ fn fold_const_binary(
 
 fn fold_const_unary(
     node: &GrammarASTNode,
-    consts: &HashMap<String, i64>,
+    consts: &ConstCx<'_>,
     declared: Option<&NibType>,
 ) -> Result<i64, String> {
     let inner = child_nodes(node)
@@ -1602,7 +1683,7 @@ fn fold_const_unary(
 
 fn fold_const_primary(
     node: &GrammarASTNode,
-    consts: &HashMap<String, i64>,
+    consts: &ConstCx<'_>,
     declared: Option<&NibType>,
 ) -> Result<i64, String> {
     if let Some(v) = parse_const_literal(node) {
@@ -1616,6 +1697,7 @@ fn fold_const_primary(
     }
     if let Some(name) = direct_name(node) {
         return consts
+            .vals
             .get(&name)
             .copied()
             .ok_or_else(|| format!("unknown const `{name}` in const-expression"));
@@ -1732,10 +1814,6 @@ fn direct_name(node: &GrammarASTNode) -> Option<String> {
         }
         _ => None,
     })
-}
-
-fn lookup_name(node: &GrammarASTNode) -> Option<String> {
-    first_name(node).or_else(|| child_nodes(node).into_iter().find_map(lookup_name))
 }
 
 fn extract_params(fn_decl: &GrammarASTNode) -> Vec<(String, String)> {
@@ -2072,6 +2150,174 @@ mod tests {
         }
     }
 
+    /// The narrow width of every arithmetic/shift op, by op name, in `main`
+    /// (the IIR contract: the op's `type_hint` is the width every backend
+    /// masks to, so a missing hint is a silent wrong result).
+    fn arith_hints(src: &str, fn_name: &str) -> Vec<(String, String)> {
+        let m = compile_source(src, "test").expect("ok");
+        let f = m.functions.iter().find(|f| f.name == fn_name).expect("fn");
+        f.instructions
+            .iter()
+            .filter(|i| matches!(i.op.as_str(), "add" | "sub" | "mul" | "shl" | "shr"))
+            .map(|i| (i.op.clone(), i.type_hint.clone()))
+            .collect()
+    }
+
+    #[test]
+    fn narrow_arithmetic_and_shifts_carry_the_width_hint() {
+        // #21512 shapes: every narrow op must carry its width so the compiled
+        // JIT / wasm / jvm / ... masks it.
+        for (src, op, hint) in [
+            ("fn main() -> u8 { return 0 - 1; }", "sub", "u8"),
+            (
+                "fn main() -> u8 { let r: u8 = 3 - 5; return r; }",
+                "sub",
+                "u8",
+            ),
+            (
+                "fn main() -> u8 { let r: u8 = 1 << 8; return r; }",
+                "shl",
+                "u8",
+            ),
+            (
+                "fn main() -> u4 { let r: u4 = 3 - 5; return r; }",
+                "sub",
+                "u4",
+            ),
+            (
+                "fn main() -> u4 { let r: u4 = 12 +% 9; return r; }",
+                "add",
+                "u4",
+            ),
+            (
+                "const A: u8 = 200; const B: u8 = 100; fn main() -> u8 { return A +% B; }",
+                "add",
+                "u8",
+            ),
+        ] {
+            assert_eq!(
+                arith_hints(src, "main"),
+                vec![(op.to_string(), hint.to_string())],
+                "{src}"
+            );
+        }
+    }
+
+    #[test]
+    fn arithmetic_on_call_results_carries_the_width_hint() {
+        // #21502: `a() - b()` has two calls as operands.  A call used to have no
+        // type at all, so the subtraction fell back to the unmasked `i64` hint
+        // and went to -10 instead of 246 on every backend that trusts the hint.
+        let src = "static s: u8 = 0; \
+                   fn a() -> u8 { s = s + 1; return s; } \
+                   fn b() -> u8 { s = s + 10; return s; } \
+                   fn main() -> u8 { return a() - b(); }";
+        assert_eq!(
+            arith_hints(src, "main"),
+            vec![("sub".to_string(), "u8".to_string())]
+        );
+        // One call operand and one literal / variable, on either side.
+        for src in [
+            "fn f() -> u8 { return 1; } fn main() -> u8 { return f() - 2; }",
+            "fn f() -> u8 { return 1; } fn main() -> u8 { return 2 - f(); }",
+            "fn f() -> u8 { return 1; } fn main() -> u8 { let x: u8 = 2; return x - f(); }",
+        ] {
+            assert_eq!(
+                arith_hints(src, "main"),
+                vec![("sub".to_string(), "u8".to_string())],
+                "{src}"
+            );
+        }
+        // The callee's *return* type decides the width, not an argument's:
+        // `g(x)` takes a u4 and returns u8, so `g(x) - g(x)` is a u8 subtraction.
+        let src = "fn g(n: u4) -> u8 { return 200; } \
+                   fn main() -> u8 { let x: u4 = 3; return g(x) - g(x); }";
+        assert_eq!(
+            arith_hints(src, "main"),
+            vec![("sub".to_string(), "u8".to_string())]
+        );
+        // Arithmetic inside an argument is typed from the parameter.
+        let src = "fn g(n: u8) -> u8 { return n; } fn main() -> u8 { return g(3 - 5); }";
+        assert_eq!(
+            arith_hints(src, "main"),
+            vec![("sub".to_string(), "u8".to_string())]
+        );
+    }
+
+    #[test]
+    fn sibling_typing_gives_every_narrow_op_its_width_hint() {
+        // NIB00 N1: a literal takes its SIBLING's type first.  Each program
+        // below is valid per the reference checker; the (op, hint) list is the
+        // arithmetic the lowering must mask.
+        let f = "fn f() -> u8 { return 1; } ";
+        for (src, want) in [
+            // The comparison is `bool`, but the addition under it is a u8 add.
+            (format!("{f}fn main() -> u8 {{ if f() + 1 == 2 {{ return 1; }} return 0; }}"), vec![("add", "u8")]),
+            (format!("{f}fn main() -> u8 {{ if 1 + f() == 2 {{ return 1; }} return 0; }}"), vec![("add", "u8")]),
+            (format!("{f}fn main() -> u8 {{ if f() << 1 == 2 {{ return 1; }} return 0; }}"), vec![("shl", "u8")]),
+            (format!("{f}fn main() -> u8 {{ let b: bool = f() + 200 == 201; if b {{ return 1; }} return 0; }}"), vec![("add", "u8")]),
+            // A call on the RIGHT of a comparison (finding: only the first
+            // operand used to be typed).
+            (
+                "fn f() -> u8 { return 200; } fn main() -> u8 { let x: u8 = 144; if x == f() + f() { return 1; } return 0; }".to_string(),
+                vec![("add", "u8")],
+            ),
+            (
+                "fn f() -> u4 { return 9; } fn main() -> u8 { let x: u4 = 2; if x == f() + f() { return 1; } return 0; }".to_string(),
+                vec![("add", "u4")],
+            ),
+            (
+                "fn f() -> u8 { return 250; } fn main() -> u8 { if 4 == f() + 10 { return 1; } return 0; }".to_string(),
+                vec![("add", "u8")],
+            ),
+            // #21503: `15 + 1` beside a u4 variable is a u4 sum.
+            (
+                "fn main() -> u8 { let x: u4 = 0; if x == 15 + 1 { return 1; } return 0; }".to_string(),
+                vec![("add", "u4")],
+            ),
+            // #21519: every step of a chain, not the first two operands.
+            (
+                "fn main() -> u8 { let a: u8 = 1; let b: u8 = 2; let c: u8 = 3; let d: u8 = 4; let r: u8 = a + b - c + d; return r; }".to_string(),
+                vec![("add", "u8"), ("sub", "u8"), ("add", "u8")],
+            ),
+            (
+                "fn main() -> u8 { let a: u8 = 5; let r: u8 = 1 - 2 + a; return r; }".to_string(),
+                vec![("sub", "u8"), ("add", "u8")],
+            ),
+        ] {
+            let want: Vec<(String, String)> = want
+                .into_iter()
+                .map(|(o, h)| (o.to_string(), h.to_string()))
+                .collect();
+            assert_eq!(arith_hints(&src, "main"), want, "{src}");
+        }
+    }
+
+    #[test]
+    fn saturating_add_of_a_call_result_clamps_at_the_type_maximum() {
+        // `+?` reads the node's type for its MAX; an untyped call operand used
+        // to leave it at the u8 default even for a u4.
+        for (src, max) in [
+            (
+                "fn f() -> u4 { return 9; } fn main() -> u8 { let r: u4 = f() +? 10; return 0; }",
+                15,
+            ),
+            (
+                "fn f() -> u8 { return 250; } fn main() -> u8 { let r: u8 = f() +? 10; return 0; }",
+                255,
+            ),
+        ] {
+            let m = compile_source(src, "test").expect("ok");
+            let main = m.functions.iter().find(|f| f.name == "main").unwrap();
+            assert!(
+                main.instructions
+                    .iter()
+                    .any(|i| i.op == "const" && i.srcs == vec![Operand::Int(max)]),
+                "{src}: no clamp constant {max}"
+            );
+        }
+    }
+
     #[test]
     fn double_bitwise_not_is_identity() {
         // `~~x` nests two unary_exprs → `not(not(x))`. Two `not` ops must be emitted
@@ -2317,9 +2563,35 @@ mod tests {
         let err =
             compile_source("const N: u8 = f(); fn f() -> u8 { return 1; }", "test").unwrap_err();
         let msg = format!("{err:?}");
+        // NIB00 N9: the type checker refuses any call in an initialiser as
+        // `nib.E24-nonconst-init` before lowering is reached; the folder's own
+        // "calls are not const-expressions" stays as a backstop for ASTs that
+        // reach `compile_typed` unchecked.
+        assert!(
+            msg.contains("nib.E24-nonconst-init"),
+            "expected a clear const call error; got {msg}"
+        );
+    }
+
+    /// The folder's own refusal is a backstop for ASTs that reach
+    /// `compile_typed` without the checker (an embedder that skips it, or a
+    /// checker bug).  The checker now refuses first, so this test drives the
+    /// folder directly with an unchecked AST and an empty type table to keep
+    /// the backstop's message pinned.
+    #[test]
+    fn const_folder_still_refuses_calls_on_an_unchecked_ast() {
+        let root = parse_nib(
+            "const N: u8 = f(); fn f() -> u8 { return 1; } fn main() -> u8 { return N; }",
+        )
+        .expect("parses");
+        let typed = TypedAst {
+            root,
+            types: HashMap::new(),
+        };
+        let msg = format!("{:?}", compile_typed(typed, "test").unwrap_err());
         assert!(
             msg.contains("calls are not const-expressions"),
-            "expected a clear const call error; got {msg}"
+            "expected the folder's backstop refusal; got {msg}"
         );
     }
 
@@ -2671,6 +2943,137 @@ mod tests {
             !ops.contains(&"call_builtin"),
             "for loop must not leak a call_builtin; got {ops:?}"
         );
+    }
+
+    // ---- Regression: parenthesised sub-expressions and for-loop scoping ----
+
+    /// Every variable name an instruction reads (its `Operand::Var` sources).
+    fn var_reads(i: &IIRInstr) -> Vec<String> {
+        i.srcs
+            .iter()
+            .filter_map(|o| match o {
+                Operand::Var(v) => Some(v.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn parenthesised_sum_of_variables_uses_both_operands() {
+        // Before the fix `(a + b)` compiled to the bare name `a` and the IIR was
+        // just `ret a`: the `lookup_name` helper dug the first NAME token out of
+        // the `( expr )` node instead of compiling the inner expression.
+        let m = compile_source(
+            "fn main() -> u8 { let a: u8 = 1; let b: u8 = 2; return (a + b); }",
+            "test",
+        )
+        .unwrap();
+        let ins = &m.functions[0].instructions;
+        let add = ins
+            .iter()
+            .find(|i| i.op == "add")
+            .expect("`(a + b)` must emit an `add`");
+        let reads = var_reads(add);
+        assert!(reads.contains(&"a".to_string()), "add reads {reads:?}");
+        assert!(reads.contains(&"b".to_string()), "add reads {reads:?}");
+        let ret = ins.iter().find(|i| i.op == "ret").unwrap();
+        assert_eq!(var_reads(ret), vec![add.dest.clone().unwrap()]);
+    }
+
+    #[test]
+    fn parenthesised_operands_in_every_operator_position_use_both_variables() {
+        // (source, op that must appear, variables the whole program must read
+        // through that op).
+        let cases = [
+            ("(a + b) & c", "and", "u8"),
+            ("a + (b & c)", "and", "u8"),
+            // A comparison is a `bool`: returning one from a `-> u8` function is
+            // `nib.E05-return-type`, so these functions return `bool`.
+            ("a == (b + 4)", "cmp_eq", "bool"),
+            ("~(a & b)", "and", "u8"),
+            ("!(a == b)", "cmp_eq", "bool"),
+        ];
+        for (expr, op, ret) in cases {
+            let src = format!(
+                "fn main() -> {ret} {{ let a: u8 = 6; let b: u8 = 3; let c: u8 = 2; return {expr}; }}"
+            );
+            let m = compile_source(&src, "test").unwrap_or_else(|e| panic!("{expr}: {e:?}"));
+            let ins = &m.functions[0].instructions;
+            let node = ins
+                .iter()
+                .find(|i| i.op == op)
+                .unwrap_or_else(|| panic!("{expr}: no `{op}` in {ins:?}"));
+            // The inner op must read at least one source (not be elided), and the
+            // `ret` must not be a bare variable reference.
+            assert!(!var_reads(node).is_empty(), "{expr}: {node:?}");
+            let ret = ins.iter().find(|i| i.op == "ret").unwrap();
+            let rv = &var_reads(ret)[0];
+            assert!(
+                !["a", "b", "c"].contains(&rv.as_str()),
+                "{expr}: `ret {rv}` returns a bare variable (parens dropped)"
+            );
+        }
+    }
+
+    #[test]
+    fn const_folder_handles_parenthesised_const_references() {
+        // The const-expression folder never had the `lookup_name` bug: it asks
+        // for a *direct* NAME child and otherwise recurses into the inner
+        // expression.  Pin that so `(A + B)` keeps folding to the sum.
+        let m = compile_source(
+            "const A: u8 = 3; const B: u8 = (A + 4); fn main() -> u8 { return (B + A); }",
+            "test",
+        )
+        .unwrap();
+        let ins = &m.functions[0].instructions;
+        assert!(
+            ins.iter()
+                .any(|i| i.op == "const" && i.srcs == vec![Operand::Int(7)]),
+            "B must fold to 7; got {ins:?}"
+        );
+    }
+
+    #[test]
+    fn for_loop_variable_gets_its_own_slot() {
+        // The loop variable must not share an IIR slot with an outer `i`.
+        let m = compile_source(
+            "fn main() -> u8 { let i: u8 = 99; for i: u8 in 0 .. 3 { } return i; }",
+            "test",
+        )
+        .unwrap();
+        let ins = &m.functions[0].instructions;
+        let ret = ins.iter().find(|i| i.op == "ret").unwrap();
+        assert_eq!(var_reads(ret), vec!["i".to_string()], "outer i restored");
+        let cmp = ins.iter().find(|i| i.op == "cmp_lt").unwrap();
+        assert_ne!(
+            var_reads(cmp)[0],
+            "i",
+            "loop guard must test the loop's own slot, not the outer `i`"
+        );
+        // No write to the outer `i` after its `let`.
+        let writes = ins
+            .iter()
+            .filter(|i| i.dest.as_deref() == Some("i"))
+            .count();
+        assert_eq!(writes, 1, "only the `let i` may write slot `i`");
+    }
+
+    #[test]
+    fn nested_for_loops_with_the_same_name_use_distinct_slots() {
+        let m = compile_source(
+            "fn main() -> u8 { let c: u8 = 0; \
+             for i: u8 in 0 .. 3 { for i: u8 in 0 .. 4 { c = c + 1; } } return c; }",
+            "test",
+        )
+        .unwrap();
+        let guards: Vec<String> = m.functions[0]
+            .instructions
+            .iter()
+            .filter(|i| i.op == "cmp_lt")
+            .map(|i| var_reads(i)[0].clone())
+            .collect();
+        assert_eq!(guards.len(), 2);
+        assert_ne!(guards[0], guards[1], "inner and outer loop share a slot");
     }
 
     #[test]

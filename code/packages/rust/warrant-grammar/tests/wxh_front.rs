@@ -84,9 +84,11 @@ fn an_unknown_metric_stays_w0401_in_both_versions() {
 #[test]
 fn a_v0_model_may_still_be_called_output() {
     // `output` is contextual: only the metric position is special.
-    let src = "warrant t\n  model output(a: Nat) -> Int = a + 1\n  example e:\n    output(1) == 2\n";
+    let src =
+        "warrant t\n  model output(a: Nat) -> Int = a + 1\n  example e:\n    output(1) == 2\n";
     check(src).expect("a v0 model called output");
-    let src = "warrant t v1\n  model output(a: Nat) -> Int = a + 1\n  example e:\n    output(1) == 2\n";
+    let src =
+        "warrant t v1\n  model output(a: Nat) -> Int = a + 1\n  example e:\n    output(1) == 2\n";
     check(src).expect("a v1 model called output");
 }
 
@@ -212,7 +214,9 @@ fn imin_and_imax_are_reserved_in_v1_and_free_in_v0() {
     for name in ["imin", "imax"] {
         let v1 = format!("warrant t v1\n  model {name}(a: Nat) -> Nat = a\n");
         assert_eq!(code_of(&v1), DiagnosticCode::W0201, "{name} in v1");
-        let v0 = format!("warrant t\n  model {name}(a: Nat) -> Nat = a\n  example e:\n    {name}(4) == 4\n");
+        let v0 = format!(
+            "warrant t\n  model {name}(a: Nat) -> Nat = a\n  example e:\n    {name}(4) == 4\n"
+        );
         check(&v0).unwrap_or_else(|e| panic!("{name} in v0: {e:?}"));
     }
     // In a v0 document the call is the user's own model, not the built-in.

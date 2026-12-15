@@ -1,0 +1,4 @@
+-- expect: W0814
+warrant m v1 profile algorithm
+  machine M:
+    out S

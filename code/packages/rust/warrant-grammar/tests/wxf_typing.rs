@@ -192,7 +192,8 @@ fn hand_built_deep_path_is_w0711() {
     check_warrant(&file).expect("fixture must type-check");
     let text = bindings(OP_SHA1, DRIVER_SHA1);
     let mut b = parse_evidence_bindings(&text).expect("bindings parse");
-    b.manifest.bindings
+    b.manifest
+        .bindings
         .get_mut("digest_chunks")
         .expect("bound")
         .driver
@@ -536,6 +537,9 @@ fn good_driver_generates_an_adapter() {
     let out = compile_rust_evidence_harness(&file, &checked, &b, &options())
         .expect("generation must succeed");
     assert!(out.contains("fn op_digest_chunks("), "adapter missing");
-    assert!(out.contains("Digest::new()"), "constructor call missing: {out}");
+    assert!(
+        out.contains("Digest::new()"),
+        "constructor call missing: {out}"
+    );
     assert!(out.contains("driver-steps-exceeded"), "cap guard missing");
 }

@@ -239,11 +239,39 @@ class CIGateRegistryTests(unittest.TestCase):
         body = self._job_body("forme-release-platform")
         for host, runner in (
             ("linux", "ubuntu-24.04"),
-            ("macos", "macos-latest"),
             ("windows", "windows-latest"),
         ):
             self.assertIn(f"host: {host}", body)
             self.assertIn(f"os: {runner}", body)
+        # macOS is a deferred host until the native desktop app ships, so the
+        # strategy block must be EXACTLY the two supported (host, runner)
+        # pairs and the job must run on the matrix runner. Pinning the whole
+        # block as text (rather than searching for forbidden spellings) rejects
+        # every other shape too: another host, a flow-style or quoted entry, a
+        # new axis, an `exclude`, or a hard-coded macOS `runs-on`. The workflow
+        # keeps the disabled macOS entry as a comment, so comments are dropped.
+        active = "\n".join(
+            line for line in body.splitlines() if not line.lstrip().startswith("#")
+        )
+        strategy = active[active.index("    strategy:\n") : active.index("    runs-on:")]
+        self.assertEqual(
+            strategy,
+            "    strategy:\n"
+            "      fail-fast: false\n"
+            "      matrix:\n"
+            "        include:\n"
+            "          - host: linux\n"
+            "            os: ubuntu-24.04\n"
+            "          - host: windows\n"
+            "            os: windows-latest\n",
+        )
+        # The slice above is only meaningful for the job's REAL strategy, so
+        # require exactly one `strategy:` and one `runs-on` anywhere in the job
+        # (counted on the raw body, with no colon, so `"runs-on":` spellings and
+        # block-scalar decoys that imitate the pinned text are caught too).
+        self.assertEqual(body.count("strategy:"), 1)
+        self.assertEqual(body.count("runs-on"), 1)
+        self.assertIn("\n    runs-on: ${{ matrix.os }}\n", active)
         self.assertIn("test_forme_spec_map.py", body)
         self.assertIn("build-products", body)
         self.assertIn("quality:release", body)

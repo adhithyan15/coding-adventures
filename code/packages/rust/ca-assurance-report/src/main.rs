@@ -88,6 +88,12 @@ fn read_report(path: &std::path::Path) -> Result<String, String> {
     String::from_utf8(bytes).map_err(|_| "report is not UTF-8".to_string())
 }
 
+fn write_stderr_line(msg: &str) {
+    use std::io::Write;
+    let _ = std::io::stderr().write_all(msg.as_bytes());
+    let _ = std::io::stderr().write_all(b"\n");
+}
+
 fn find_default_registry() -> WeaknessRegistry {
     // Try local relative path to specs
     let candidates = [
@@ -365,7 +371,7 @@ fn main() {
         let evidence = match Evidence::load(&dir) {
             Ok(ev) => ev,
             Err(e) => {
-                eprintln!("ASSURANCE VERIFICATION FAILED: {e}");
+                write_stderr_line(&format!("ASSURANCE VERIFICATION FAILED: {e}"));
                 exit(1);
             }
         };
@@ -406,7 +412,7 @@ fn main() {
                 }
             }
             Err(e) => {
-                eprintln!("ASSURANCE VERIFICATION FAILED: {e}");
+                write_stderr_line(&format!("ASSURANCE VERIFICATION FAILED: {e}"));
                 exit(1);
             }
         }
@@ -429,7 +435,7 @@ fn main() {
                 }
             }
             Err(e) => {
-                eprintln!("ASSURANCE VERIFICATION FAILED: {e}");
+                write_stderr_line(&format!("ASSURANCE VERIFICATION FAILED: {e}"));
                 exit(1);
             }
         }
@@ -450,7 +456,7 @@ fn main() {
                 exit(0);
             }
             Err(e) => {
-                eprintln!("ASSURANCE VERIFICATION FAILED: {e}");
+                write_stderr_line(&format!("ASSURANCE VERIFICATION FAILED: {e}"));
                 exit(1);
             }
         }
@@ -497,7 +503,7 @@ fn main() {
             exit(1);
         }
         if let Err(e) = verify_evidence(&report, &evidence) {
-            eprintln!("Generated report failed evidence verification: {e}");
+            write_stderr_line(&format!("Generated report failed evidence verification: {e}"));
             exit(1);
         }
         if let Err(e) = verify_rederivation(&report, &evidence, &registry) {

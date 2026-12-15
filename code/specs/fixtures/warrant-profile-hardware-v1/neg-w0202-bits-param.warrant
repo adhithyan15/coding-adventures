@@ -1,4 +1,0 @@
--- expect: W0202
--- span: Bits<16>
-warrant m v1 profile hardware
-  model f(a: Bits<16>) -> Bool = true

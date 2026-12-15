@@ -15,12 +15,13 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
 
+use crate::bits::{self, BitsTy, MAX_BITS_INDEX, MAX_BITS_WIDTH};
 use crate::fixed::FixedTy;
 use crate::parser::{
     refuse_in_lane, AssumptionsDecl, BinaryOp, BoundDecl, Declaration, EnsuresDecl, Expression,
     FieldDecl, InputDecl, LabelsDecl, Lane, LaneRefusal, Literal, MatchArm, ModelDecl, OpDecl,
-    Parameter, Pattern, Profile, ProjKey, QualifiedName, TypeExpr, UnaryOp, VectorsDecl, Version,
-    WarrantFile, Width, MAX_PATTERN_DEPTH,
+    Parameter, Pattern, Profile, ProjKey, QualifiedName, RefinesRow, TypeExpr, UnaryOp,
+    VectorsDecl, Version, WarrantFile, Width, MAX_PATTERN_DEPTH,
 };
 use crate::patterns::{self, PTy, Pat};
 
@@ -146,6 +147,66 @@ pub const MAX_LIST_LITERAL: usize = 4096;
 /// segment (VER04k section 6.2).  v0 documents keep their unbounded names.
 pub const MAX_IDENTIFIER_BYTES: usize = 128;
 
+/// The five names the hardware profile adds (VER04w 3.5), reserved **only** inside a
+/// document that declares `profile hardware` (VER04w 3.6).  A pure v1 document may
+/// keep using them as its own model names; `is_reserved_builtin` therefore does not
+/// list them.
+const HARDWARE_FUNCTIONS: [&str; 5] = ["bits", "to_bits", "extract", "zext", "sext"];
+
+/// W0811 for a bad written width or static argument (VER04w 4.2, "the one width
+/// rule"), with a span on the offending expression.
+fn bad_width(span: (usize, usize)) -> CheckerError {
+    CheckerError {
+        code: DiagnosticCode::W0811,
+        kind: CheckerErrorKind::BitsRule(format!(
+            "a Bits width must be an integer literal in 1..={MAX_BITS_WIDTH}"
+        )),
+        span,
+    }
+}
+
+/// W0811 for an `extract` bound outside `0..=15` or not an integer literal.
+fn bad_bound(span: (usize, usize)) -> CheckerError {
+    CheckerError {
+        code: DiagnosticCode::W0811,
+        kind: CheckerErrorKind::BitsRule(format!(
+            "an extract bound must be an integer literal in 0..={MAX_BITS_INDEX}"
+        )),
+        span,
+    }
+}
+
+/// W0811 for a shift count or a bit index that is not an integer literal (v1 has no
+/// constant folding, VER04w 3.5).
+fn bad_count(what: &str, span: (usize, usize)) -> CheckerError {
+    CheckerError {
+        code: DiagnosticCode::W0811,
+        kind: CheckerErrorKind::BitsRule(format!("a {what} must be an integer literal")),
+        span,
+    }
+}
+
+/// W0301 with a message of its own (a typing relation of VER04w 4.2, or an operator
+/// of section 6).
+fn bits_w0301(msg: impl Into<String>, span: (usize, usize)) -> CheckerError {
+    CheckerError {
+        code: DiagnosticCode::W0301,
+        kind: CheckerErrorKind::BitsRule(msg.into()),
+        span,
+    }
+}
+
+/// The refusal messages of VER04w section 6, word for word.
+const MSG_MUL: &str = "multiplication on Bits is not in the hardware profile";
+const MSG_DIV: &str = "division on Bits is not in the hardware profile";
+const MSG_SHIFT_BY_BITS: &str = "shift by a Bits amount is not in the hardware profile";
+const MSG_NEG: &str = "negation on Bits is not in the hardware profile";
+
+/// `<name> on Bits is not in the hardware profile` (`rotl`, `rotr`, `popcount`, ...).
+fn excluded_on_bits(name: &str) -> String {
+    format!("{name} on Bits is not in the hardware profile")
+}
+
 /// Is `name` a built-in reserved in a document of version `version`?
 fn is_reserved_builtin(version: Version, name: &str) -> bool {
     V0_BUILTINS.contains(&name)
@@ -231,12 +292,31 @@ pub enum DiagnosticCode {
     /// (VER33 sections 4.8 and 8.2, R5): an empty or wildcard template, a
     /// duplicate, or a compiler-generated panic kind.
     W0807,
+    /// W0808: a `Bits<..>` type in a document that is not `profile hardware`
+    /// (VER04w 4.2).  The parser raises it for source text; the checker raises it
+    /// for an AST relabelled to another profile (the backstop of slice 3).
+    W0808,
     /// W0809: a `profile hardware` document reached an entry point that is not the
     /// hardware lane (VER04w section 9).  The full text is the sentence of 9.2.
     W0809,
     /// W0810: a construct or name the `hardware` profile does not admit
     /// (VER04w sections 3.6 and 4.3), found in the AST.
     W0810,
+    /// W0811: a written width or static argument of the hardware profile that is
+    /// outside its range or is not an integer literal (VER04w 4.2, "the one width
+    /// rule"): `zext<17>`, `extract<16,0>`, `shl(a, n)`, `bit(a, i)`.
+    W0811,
+    /// W0814: a `machine` or `refines` declaration in a document that is not
+    /// `profile machine`, or one of the two words used as a name inside one
+    /// (VER04y section 2).
+    W0814,
+    /// W0815: a malformed `machine`.  Slice 2 raises it only for a `machine` the
+    /// checker cannot yet check (fail closed); the row rules of VER04y 4.3 are
+    /// slice 3.
+    W0815,
+    /// W0816: a malformed `refines`; as W0815, the row rules of VER04y 5.4 are
+    /// slice 3.
+    W0816,
 }
 
 impl fmt::Display for DiagnosticCode {
@@ -263,8 +343,13 @@ impl fmt::Display for DiagnosticCode {
             Self::W0805 => write!(f, "W0805"),
             Self::W0806 => write!(f, "W0806"),
             Self::W0807 => write!(f, "W0807"),
+            Self::W0808 => write!(f, "W0808"),
             Self::W0809 => write!(f, "W0809"),
             Self::W0810 => write!(f, "W0810"),
+            Self::W0811 => write!(f, "W0811"),
+            Self::W0814 => write!(f, "W0814"),
+            Self::W0815 => write!(f, "W0815"),
+            Self::W0816 => write!(f, "W0816"),
         }
     }
 }
@@ -325,7 +410,10 @@ pub enum CheckerErrorKind {
     TooManyArms,
     /// WX-E: a table, or a document's tables together, declare more rows than the
     /// tool profile allows.
-    TableRows { rows: u64, limit: u64 },
+    TableRows {
+        rows: u64,
+        limit: u64,
+    },
     /// WX-E: a table with `rows 0`, or whose `holds` calls no operation.
     VacuousTable(String),
     /// WX-E: a column the `holds` expression never mentions.
@@ -349,7 +437,10 @@ pub enum CheckerErrorKind {
     /// WX-G: a rule of VER04k section 4.2 or 4.3 (W0713); the text says which.
     Postcondition(String),
     /// WX-G: an `ensures` block with more than [`MAX_ENSURES_ROWS`] rows.
-    TooManyEnsuresRows { len: usize, limit: usize },
+    TooManyEnsuresRows {
+        len: usize,
+        limit: usize,
+    },
     /// WX-F: a driver inconsistent with its operation (W0711); the text says
     /// which rule of VER04k 3.3 (or 3.4 rule 5) failed.
     DriverInconsistency(String),
@@ -360,6 +451,15 @@ pub enum CheckerErrorKind {
     /// W0809 (VER04w 9.2): the document is `profile hardware` and this entry is not
     /// the hardware lane; carries the lane that refused.
     UnsupportedLane(Lane),
+    /// W0809 for a document in a profile other than `hardware` that is gated the same
+    /// way: today `profile machine` (VER04y 2), whose sentence names `machine`.
+    UnsupportedLaneFor(Lane, Profile),
+    /// A rule of the hardware profile that has its own message (VER04w 3.5, 4.2 and
+    /// 6): the text is the whole message, for example `multiplication on Bits is not
+    /// in the hardware profile`.  The code says which class: W0301 for a typing
+    /// relation or an operator of section 6, W0811 for a bad width or static
+    /// argument, W0808 for `Bits` outside the profile.
+    BitsRule(String),
 }
 
 /// Semantic checking error with source span.
@@ -387,8 +487,25 @@ impl fmt::Display for CheckerError {
             ),
             // The one diagnostic whose whole text a specification fixes (VER04w 9.2).
             CheckerErrorKind::UnsupportedLane(lane) => {
-                write!(f, "{}", LaneRefusal { lane: *lane })
+                write!(
+                    f,
+                    "{}",
+                    LaneRefusal {
+                        lane: *lane,
+                        profile: Profile::Hardware
+                    }
+                )
             }
+            CheckerErrorKind::UnsupportedLaneFor(lane, profile) => write!(
+                f,
+                "{}",
+                LaneRefusal {
+                    lane: *lane,
+                    profile: *profile
+                }
+            ),
+            // The messages of VER04w section 6 are fixed text: print them as such.
+            CheckerErrorKind::BitsRule(msg) => write!(f, "{}: {msg}", self.code),
             kind => write!(f, "{}: {:?}", self.code, kind),
         }
     }
@@ -408,7 +525,15 @@ impl CheckerError {
 
 impl From<LaneRefusal> for CheckerError {
     fn from(r: LaneRefusal) -> Self {
-        Self::unsupported_lane(r.lane)
+        if r.profile == Profile::Hardware {
+            Self::unsupported_lane(r.lane)
+        } else {
+            Self {
+                code: DiagnosticCode::W0809,
+                kind: CheckerErrorKind::UnsupportedLaneFor(r.lane, r.profile),
+                span: (0, 0),
+            }
+        }
     }
 }
 
@@ -440,6 +565,11 @@ pub enum Type {
     Tuple(Vec<Type>),
     /// WX-A: a declared record or variant, nominal, by type name.
     Adt(String),
+    /// VER04w: `Bits<N>`, `1 <= N <= 16` ([`crate::bits::MAX_BITS_WIDTH`]).  Only a
+    /// `profile hardware` document can have one; the width is held as the checker
+    /// received it (a `u32`, range-checked on its `u64` source first) and a
+    /// [`crate::bits::BitsTy`] is rebuilt from it wherever a rule needs the type.
+    Bits(u32),
 }
 
 impl Type {
@@ -469,6 +599,7 @@ impl Type {
                 format!("({})", items.join(", "))
             }
             Self::Adt(n) => n.clone(),
+            Self::Bits(n) => format!("Bits<{n}>"),
         }
     }
 
@@ -484,6 +615,9 @@ impl Type {
             Self::I16 => FixedTy::I16,
             Self::I32 => FixedTy::I32,
             Self::I64 => FixedTy::I64,
+            // Wildcard audit (VER04w 14, slice 3): right for `Bits`.  A `Bits<N>` is
+            // not one of the eight fixed-width integers (it has no signedness), so
+            // `fixed()` is `None`; the `Bits` arms are separate, explicit code.
             _ => return None,
         })
     }
@@ -519,6 +653,10 @@ impl Type {
             (Type::Result(ok_a, err_a), Type::Result(ok_b, err_b)) => {
                 err_a == err_b && ok_a.is_assignable_to(ok_b)
             }
+            // Wildcard audit (VER04w 14, slice 3): right for `Bits`.  A `Bits<N>` is
+            // assignable to exactly itself, which the `self == target` test above
+            // already decided; there is no subtyping into or out of `Bits` (no
+            // implicit conversion in either direction, VER04w 3.4).
             _ => false,
         }
     }
@@ -544,6 +682,9 @@ impl Type {
             (Type::Result(ok_a, err_a), Type::Result(ok_b, err_b)) if err_a == err_b => {
                 Self::common_type(ok_a, ok_b).map(|t| Type::Result(Box::new(t), err_a.clone()))
             }
+            // Wildcard audit (VER04w 14, slice 3): right for `Bits`.  Two `Bits` types
+            // have a common type only when equal, which the `a == b` test above
+            // already decided, so `if c then Bits<4> else Bits<5>` has none.
             _ => None,
         }
     }
@@ -617,7 +758,7 @@ pub struct Checker<'a> {
     /// Set at construction when the document is `profile hardware` and the entry is
     /// not the hardware lane; the first fallible call ([`Checker::check`]) returns it
     /// before doing any work (VER04w 9.1).  `Checker::new` stays infallible.
-    refusal: Option<Lane>,
+    refusal: Option<LaneRefusal>,
     work_count: usize,
     depth: usize,
     /// Shape nodes expanded for the current `match` (capped, see `pty_of`).
@@ -660,7 +801,7 @@ impl<'a> Checker<'a> {
     /// is recorded as refused (lane `rust-check`) and [`Checker::check`] returns
     /// W0809 for it.
     pub fn new(file: &'a WarrantFile<'a>, limits: CheckerLimits) -> Self {
-        let refusal = refuse_in_lane(file, Lane::RustCheck).err().map(|r| r.lane);
+        let refusal = refuse_in_lane(file, Lane::RustCheck).err();
         Self::build(file, limits, refusal)
     }
 
@@ -670,7 +811,11 @@ impl<'a> Checker<'a> {
         Self::build(file, limits, None)
     }
 
-    fn build(file: &'a WarrantFile<'a>, limits: CheckerLimits, refusal: Option<Lane>) -> Self {
+    fn build(
+        file: &'a WarrantFile<'a>,
+        limits: CheckerLimits,
+        refusal: Option<LaneRefusal>,
+    ) -> Self {
         Self {
             file,
             limits,
@@ -727,8 +872,8 @@ impl<'a> Checker<'a> {
     /// Primary entry point: perform all checking passes.
     pub fn check(mut self) -> Result<CheckedWarrantModule, CheckerError> {
         // The lane gate: first, before any pass reads the document.
-        if let Some(lane) = self.refusal {
-            return Err(CheckerError::unsupported_lane(lane));
+        if let Some(refusal) = self.refusal {
+            return Err(refusal.into());
         }
         // Pass 0a (algorithm profile): the profile is a restriction, so a
         // document that opts in is refused before anything else is resolved.
@@ -737,9 +882,26 @@ impl<'a> Checker<'a> {
         if self.file.profile == Profile::Algorithm {
             check_algorithm_profile(self.file)?;
         }
-        // Pass 0b (hardware profile, VER04w 4.3 and 3.6): the same restriction
+        // Pass 0b (hardware profile, VER04w 2, 4.3 and 3.6): the same restriction
         // for an AST built without the parser.
-        if self.file.profile == Profile::Hardware {
+        if self.file.profile.is_hardware_family() {
+            // A profile requires `v1` (VER04w 2; the parser's rule, W0801 "a profile on
+            // a v0 document").  `version` and `profile` are public fields, so a hand-built
+            // `Version::V0` hardware document would otherwise check: its v0 rules (for
+            // instance the v0 `match` and the legacy fixed-width literals) are not the
+            // ones section 3.5 was written against.
+            //
+            //   warrant t v1 profile hardware     parses, checks
+            //   file.version = Version::V0        W0801 here, before any pass reads a body
+            if self.file.version != Version::V1 {
+                return Err(CheckerError {
+                    code: DiagnosticCode::W0801,
+                    kind: CheckerErrorKind::ProfileRefusal(
+                        "a profile requires a `v1` document".to_string(),
+                    ),
+                    span: self.file.span,
+                });
+            }
             check_hardware_profile(self.file)?;
         }
 
@@ -952,16 +1114,22 @@ impl<'a> Checker<'a> {
                     }
                     self.vectors.push(v);
                 }
+                // VER04y: reached only by a document that is not `profile machine`
+                // (a hardware-family document is refused by `check_hardware_profile`
+                // first), so the declaration is out of its profile.
+                Declaration::Machine(d) => {
+                    return Err(machine_decl_refusal(self.file.profile, "machine", d.span));
+                }
+                Declaration::Refines(d) => {
+                    return Err(machine_decl_refusal(self.file.profile, "refines", d.span));
+                }
                 // WX-G: one `ensures` block per operation (W0201); that the
                 // operation exists is checked once every operation is known.
                 Declaration::Ensures(en) => {
                     if self.ensures.insert(en.op.to_string(), en).is_some() {
                         return Err(CheckerError {
                             code: DiagnosticCode::W0201,
-                            kind: CheckerErrorKind::DuplicateContract(format!(
-                                "ensures {}",
-                                en.op
-                            )),
+                            kind: CheckerErrorKind::DuplicateContract(format!("ensures {}", en.op)),
                             span: en.span,
                         });
                     }
@@ -1149,15 +1317,29 @@ impl<'a> Checker<'a> {
                     }
                 }
             },
-            // VER04w slice 2: `Bits<N>` parses (in a hardware document) and the checker
-            // answers it with the WX-D2 precedent: W0202, "not yet implemented in this
-            // version".  Slice 3 replaces this arm with `Type::Bits` and the rules of
-            // VER04w 3.5 and 4.2; until then no `Bits` value can be typed.
-            TypeExpr::Bits { span, .. } => Err(CheckerError {
-                code: DiagnosticCode::W0202,
-                kind: CheckerErrorKind::NotYetImplemented("Bits".to_string()),
-                span: *span,
-            }),
+            // VER04w 3.2 and 4.2.  Two guards, because the AST is public:
+            //   1. the profile gate comes first (W0808): a hardware AST relabelled to
+            //      `Profile::Pure` (the `profile` field is public) must not check
+            //      through an ordinary entry, so `Bits` without the profile is refused
+            //      here exactly as the parser refuses it;
+            //   2. the width is range-checked again (W0811): the parser has done so,
+            //      but a hand-built `TypeExpr::Bits { width: 99, .. }` has not.
+            TypeExpr::Bits { width, span } => {
+                if !this.file.profile.is_hardware_family() {
+                    return Err(CheckerError {
+                        code: DiagnosticCode::W0808,
+                        kind: CheckerErrorKind::BitsRule(
+                            "a hardware construct needs `profile hardware` in the header"
+                                .to_string(),
+                        ),
+                        span: *span,
+                    });
+                }
+                match BitsTy::from_written(u64::from(*width)) {
+                    Some(t) => Ok(Type::Bits(t.width())),
+                    None => Err(bad_width(*span)),
+                }
+            }
             TypeExpr::Tuple { elems, .. } => {
                 let mut ts = Vec::with_capacity(elems.len());
                 for e in elems {
@@ -1299,6 +1481,7 @@ impl<'a> Checker<'a> {
             | Type::I16
             | Type::I32
             | Type::I64
+            | Type::Bits(_)
             | Type::Bytes
             | Type::FixedBytes(_)
             | Type::FixedBytesParam(_)
@@ -1557,6 +1740,7 @@ impl<'a> Checker<'a> {
             | Type::I16
             | Type::I32
             | Type::I64
+            | Type::Bits(_)
             | Type::FixedBytesParam(_)
             | Type::Option(_)
             | Type::Result(..)
@@ -1637,10 +1821,7 @@ impl<'a> Checker<'a> {
     /// rows (W0602), the operation has no parameter called `result` (W0203), no
     /// row calls an operation or quantifies (W0713), and each row is a `Bool`
     /// over the parameters (the pre-state) and `result` (W0301).
-    fn typecheck_ensures(
-        &mut self,
-        ops: &BTreeMap<String, CheckedOp>,
-    ) -> Result<(), CheckerError> {
+    fn typecheck_ensures(&mut self, ops: &BTreeMap<String, CheckedOp>) -> Result<(), CheckerError> {
         let blocks: Vec<&'a EnsuresDecl<'a>> = self.ensures.values().copied().collect();
         for en in blocks {
             self.charge_work(en.span)?;
@@ -1863,7 +2044,10 @@ impl<'a> Checker<'a> {
             if v.rows == 0 {
                 return Err(CheckerError {
                     code: DiagnosticCode::W0601,
-                    kind: CheckerErrorKind::VacuousTable(format!("table {} declares no rows", v.name)),
+                    kind: CheckerErrorKind::VacuousTable(format!(
+                        "table {} declares no rows",
+                        v.name
+                    )),
                     span: v.span,
                 });
             }
@@ -1935,11 +2119,8 @@ impl<'a> Checker<'a> {
         }
 
         // Labels
-        let label_list: Vec<(String, &'a LabelsDecl<'a>)> = self
-            .labels
-            .iter()
-            .map(|(k, v)| (k.clone(), *v))
-            .collect();
+        let label_list: Vec<(String, &'a LabelsDecl<'a>)> =
+            self.labels.iter().map(|(k, v)| (k.clone(), *v)).collect();
         for (op_name, lbl) in &label_list {
             let op: &'a OpDecl<'a> = *self.operations.get(op_name).ok_or(CheckerError {
                 code: DiagnosticCode::W0401,
@@ -1974,8 +2155,11 @@ impl<'a> Checker<'a> {
                 if row.name.segments.len() == 2 {
                     let proj = row.name.segments[1];
                     let record_field = if self.file.version == Version::V1 {
-                        let static_names: Vec<String> =
-                            op.static_params.iter().map(|sp| sp.name.to_string()).collect();
+                        let static_names: Vec<String> = op
+                            .static_params
+                            .iter()
+                            .map(|sp| sp.name.to_string())
+                            .collect();
                         let pty = op
                             .params
                             .iter()
@@ -1984,8 +2168,7 @@ impl<'a> Checker<'a> {
                         match pty {
                             Some(t) => match self.resolve_type(&t, &static_names)? {
                                 Type::Adt(n) => self.adts.get(&n).is_some_and(|a| {
-                                    a.is_record
-                                        && a.ctors[0].fields.iter().any(|(f, _)| f == proj)
+                                    a.is_record && a.ctors[0].fields.iter().any(|(f, _)| f == proj)
                                 }),
                                 Type::Bool
                                 | Type::Int
@@ -1998,6 +2181,7 @@ impl<'a> Checker<'a> {
                                 | Type::I16
                                 | Type::I32
                                 | Type::I64
+                                | Type::Bits(_)
                                 | Type::Bytes
                                 | Type::FixedBytes(_)
                                 | Type::FixedBytesParam(_)
@@ -2104,6 +2288,7 @@ impl<'a> Checker<'a> {
                         | other @ Type::I16
                         | other @ Type::I32
                         | other @ Type::I64
+                        | other @ Type::Bits(_)
                         | other @ Type::Bytes
                         | other @ Type::FixedBytes(_)
                         | other @ Type::FixedBytesParam(_)
@@ -2252,6 +2437,7 @@ impl<'a> Checker<'a> {
                     | Type::I16
                     | Type::I32
                     | Type::I64
+                    | Type::Bits(_)
                     | Type::Bytes
                     | Type::FixedBytes(_)
                     | Type::FixedBytesParam(_)
@@ -2346,7 +2532,10 @@ impl<'a> Checker<'a> {
                 let op_type = this.typecheck_expression(operand, env, None, allow_ops)?;
                 match op {
                     UnaryOp::Neg => {
-                        if op_type == Type::Int || op_type == Type::Nat {
+                        if matches!(op_type, Type::Bits(_)) {
+                            // VER04w 6: write `bits<N>(0) - a`.
+                            Err(bits_w0301(MSG_NEG, *span))
+                        } else if op_type == Type::Int || op_type == Type::Nat {
                             Ok(Type::Int)
                         } else if op_type.fixed().is_some_and(FixedTy::signed) {
                             // VER04j section 2.3: wrapping negation of a
@@ -2477,6 +2666,8 @@ impl<'a> Checker<'a> {
                     Some(Type::Tuple(ts)) if ts.len() == elements.len() => {
                         ts.iter().cloned().map(Some).collect()
                     }
+                    // Wildcard audit (slice 3): right for `Bits`; a `Bits` expectation
+                    // gives a tuple literal no component hints (it cannot be a tuple).
                     _ => vec![None; elements.len()],
                 };
                 let mut types = Vec::with_capacity(elements.len());
@@ -2517,6 +2708,7 @@ impl<'a> Checker<'a> {
                 }
                 let elem_expected = match expected {
                     Some(Type::List(inner)) => Some(inner.as_ref()),
+                    // Wildcard audit (slice 3): right for `Bits` (not a list).
                     _ => None,
                 };
                 let first_ty =
@@ -2564,9 +2756,10 @@ impl<'a> Checker<'a> {
                 )))
             }),
             (Type::Adt(name), ProjKey::Field(f)) => {
-                let adt = self.adts.get(name).ok_or_else(|| {
-                    err(CheckerErrorKind::NoSuchField(format!("{name}.{f}")))
-                })?;
+                let adt = self
+                    .adts
+                    .get(name)
+                    .ok_or_else(|| err(CheckerErrorKind::NoSuchField(format!("{name}.{f}"))))?;
                 if !adt.is_record {
                     return Err(err(CheckerErrorKind::ProjectNonRecord(name.clone())));
                 }
@@ -2591,6 +2784,9 @@ impl<'a> Checker<'a> {
                 expected: "a record".to_string(),
                 actual: base.display_name(),
             })),
+            // Wildcard audit (slice 3): right for `Bits`.  A `Bits` value has no
+            // components and no fields (`a.x`, `a.0` are refused: `bit(a, i)` and
+            // `extract<hi,lo>(a)` are how a bit is read).
             _ => Err(err(CheckerErrorKind::TypeMismatch {
                 expected: "a tuple or record".to_string(),
                 actual: base.display_name(),
@@ -2672,6 +2868,11 @@ impl<'a> Checker<'a> {
             Literal::U64(_) => Ok(Type::U64),
             Literal::Fixed(ty, _) => Ok(Type::from_fixed(*ty)),
             Literal::Int(_) => {
+                // Wildcard audit (slice 3): right for `Bits`.  An unsuffixed integer
+                // literal is `Nat` only where a `Nat` is expected and `Int` otherwise,
+                // **never `Bits`**: there is no width inference (VER04w 3.4), so with
+                // `a: Bits<4>` the expression `a + 1` is W0301.  A `Bits` value is
+                // written `bits<N>(k)`.
                 if let Some(Type::Nat) = expected {
                     Ok(Type::Nat)
                 } else {
@@ -2680,6 +2881,8 @@ impl<'a> Checker<'a> {
             }
             Literal::Bytes(hex) => {
                 let byte_len = (hex.len() / 2) as u64;
+                // Wildcard audit (slice 3): right for `Bits`.  A byte-string literal
+                // never becomes `Bits` (`to_bits` / `bits<N>` are the only ways in).
                 if let Some(Type::FixedBytes(n)) = expected {
                     if byte_len == *n {
                         return Ok(Type::FixedBytes(*n));
@@ -2782,6 +2985,13 @@ impl<'a> Checker<'a> {
             return self.typecheck_constructor(first, widths, args, env, allow_ops, span);
         }
 
+        // 2a'. The five hardware built-ins (VER04w 3.5), in scope only in a
+        // `profile hardware` document.  In every other document these are ordinary
+        // names, so a pure v1 document may still call its own model `extract`.
+        if self.file.profile.is_hardware_family() && HARDWARE_FUNCTIONS.contains(&first) {
+            return self.typecheck_hardware_builtin(first, widths, args, env, allow_ops, span);
+        }
+
         // 2a. v1 built-ins (WX-B/WX-C), in scope only in a v1 document.
         if self.file.version == Version::V1
             && name.segments.len() == 1
@@ -2811,6 +3021,10 @@ impl<'a> Checker<'a> {
                         span,
                     });
                 }
+                // Wildcard audit (slice 3): the `_` arms of `Some`, `Ok`, `Err` and `None`
+                // below are right for `Bits`: a `Bits` expectation is no `Option` /
+                // `Result`, so there is no inward hint, and the wrapper's own type is
+                // then compared with the expectation by the caller (a mismatch, W0301).
                 let inner_expected = match expected {
                     Some(Type::Option(inner)) => Some(inner.as_ref()),
                     _ => None,
@@ -2881,6 +3095,10 @@ impl<'a> Checker<'a> {
                 let arg_ty = self.typecheck_expression(&args[0], env, None, allow_ops)?;
                 if let Type::ErrorVariant(ev) = arg_ty {
                     let err_type = ev.split('.').next().unwrap_or(&ev).to_string();
+                    // Wildcard audit (slice 3): the default `Type::Bool` is right for
+                    // `Bits`.  `Err(e)` with no `Result` expectation (a `Bits` one
+                    // included) is typed `Result<Bool, E>`, which is not assignable to a
+                    // `Bits<N>`, so it is refused where it is used (W0301).
                     let ok_type = match expected {
                         Some(Type::Result(ok, _)) => ok.clone(),
                         _ => Box::new(Type::Bool),
@@ -2935,6 +3153,7 @@ impl<'a> Checker<'a> {
                     | Type::I16
                     | Type::I32
                     | Type::I64
+                    | Type::Bits(_)
                     | Type::Option(_)
                     | Type::Result(..)
                     | Type::ErrorVariant(_)
@@ -2999,6 +3218,7 @@ impl<'a> Checker<'a> {
                     | Type::I16
                     | Type::I32
                     | Type::I64
+                    | Type::Bits(_)
                     | Type::Option(_)
                     | Type::Result(..)
                     | Type::ErrorVariant(_)
@@ -3037,6 +3257,22 @@ impl<'a> Checker<'a> {
                 let a_ty = self.typecheck_expression(&args[0], env, None, allow_ops)?;
                 let b_ty = self.typecheck_expression(&args[1], env, None, allow_ops)?;
                 match (&a_ty, &b_ty) {
+                    // VER04w 3.5: `concat(a, b)` on `Bits` puts `a` high and needs
+                    // `A + B <= 16`.
+                    (Type::Bits(wa), Type::Bits(wb)) => {
+                        let (ta, tb) = BitsTy::new(*wa)
+                            .zip(BitsTy::new(*wb))
+                            .ok_or_else(|| bad_width(span))?;
+                        return match ta.concat(tb) {
+                            Some(t) => Ok(Type::Bits(t.width())),
+                            None => Err(bits_w0301(
+                                format!(
+                                    "concat of Bits<{wa}> and Bits<{wb}> is wider than {MAX_BITS_WIDTH} bits"
+                                ),
+                                span,
+                            )),
+                        };
+                    }
                     (Type::FixedBytes(m), Type::FixedBytes(n)) => {
                         let sum = m.checked_add(*n).ok_or(CheckerError {
                             code: DiagnosticCode::W0301,
@@ -3068,6 +3304,9 @@ impl<'a> Checker<'a> {
                         })?;
                         return Ok(Type::List(Box::new(common)));
                     }
+                    // Wildcard audit (slice 3): right for `Bits`.  The `Bits` arm is
+                    // above; `concat` of a `Bits` with anything that is not a `Bits`
+                    // (a `Bytes`, a list, an `Int`) is not matching sequences: W0301.
                     _ => {
                         return Err(CheckerError {
                             code: DiagnosticCode::W0301,
@@ -3349,9 +3588,7 @@ impl<'a> Checker<'a> {
             match widths {
                 [Width::Named(n)] => FixedTy::from_name(n)
                     .ok_or_else(|| mismatch("fixed-width type argument", (*n).to_string())),
-                [Width::Literal(n)] => {
-                    Err(mismatch("fixed-width type argument", format!("{n}")))
-                }
+                [Width::Literal(n)] => Err(mismatch("fixed-width type argument", format!("{n}"))),
                 other => Err(CheckerError {
                     code: DiagnosticCode::W0301,
                     kind: CheckerErrorKind::ArityMismatch {
@@ -3429,10 +3666,17 @@ impl<'a> Checker<'a> {
             }
             "to_int" | "to_nat" => {
                 let x = self.typecheck_expression(&list[0], env, None, allow_ops)?;
+                // `to_nat` is overloaded on `Bits` (VER04w 3.5); `to_int` is not (a
+                // `Bits` value has no sign), so it falls through to the refusal below.
+                if let (Type::Bits(n), "to_nat") = (&x, name) {
+                    return self.typecheck_bits_overload(name, *n, list, env, allow_ops, span);
+                }
                 match x.fixed() {
-                    Some(f) if name == "to_int" || !f.signed() => {
-                        Ok(if name == "to_int" { Type::Int } else { Type::Nat })
-                    }
+                    Some(f) if name == "to_int" || !f.signed() => Ok(if name == "to_int" {
+                        Type::Int
+                    } else {
+                        Type::Nat
+                    }),
                     _ => Err(mismatch(
                         if name == "to_int" {
                             "fixed-width operand"
@@ -3461,6 +3705,7 @@ impl<'a> Checker<'a> {
                     | other @ Type::I16
                     | other @ Type::I32
                     | other @ Type::I64
+                    | other @ Type::Bits(_)
                     | other @ Type::Bytes
                     | other @ Type::FixedBytes(_)
                     | other @ Type::FixedBytesParam(_)
@@ -3487,6 +3732,8 @@ impl<'a> Checker<'a> {
             }
             "unwrap_or" => {
                 let o = self.typecheck_expression(&list[0], env, None, allow_ops)?;
+                // Wildcard audit (slice 3): the `let ... else` is right for `Bits`
+                // (not an `Option`: W0301).
                 let Type::Option(inner) = o else {
                     return Err(mismatch("Option<T>", o.display_name()));
                 };
@@ -3498,6 +3745,9 @@ impl<'a> Checker<'a> {
             }
             "div" | "rem" => {
                 let a = self.typecheck_expression(&list[0], env, None, allow_ops)?;
+                if let Type::Bits(n) = a {
+                    return self.typecheck_bits_overload(name, n, list, env, allow_ops, span);
+                }
                 let b = self.typecheck_expression(&list[1], env, Some(&a), allow_ops)?;
                 match (a.fixed(), b.fixed()) {
                     (Some(f), Some(g)) if f == g && !f.signed() => {
@@ -3521,6 +3771,14 @@ impl<'a> Checker<'a> {
             "div_trunc" | "rem_trunc" | "checked_add" | "checked_sub" | "checked_mul"
             | "bit_and" | "bit_or" | "bit_xor" => {
                 let a = self.typecheck_expression(&list[0], env, None, allow_ops)?;
+                // VER04w 3.5 and 6: `bit_and bit_or bit_xor` and the division family
+                // are overloaded on `Bits`.  `checked_*` is not: it falls through to
+                // the "fixed-width operand" refusal below.
+                if let Type::Bits(n) = a {
+                    if !name.starts_with("checked_") {
+                        return self.typecheck_bits_overload(name, n, list, env, allow_ops, span);
+                    }
+                }
                 let b = self.typecheck_expression(&list[1], env, Some(&a), allow_ops)?;
                 let f = a
                     .fixed()
@@ -3539,6 +3797,13 @@ impl<'a> Checker<'a> {
             }
             "bit_not" | "popcount" | "clz" | "ctz" | "be_bytes" | "le_bytes" => {
                 let a = self.typecheck_expression(&list[0], env, None, allow_ops)?;
+                // `bit_not` is overloaded on `Bits`; `popcount clz ctz` are refused by
+                // name (VER04w 6); `be_bytes le_bytes` fall through to the refusal below.
+                if let Type::Bits(n) = a {
+                    if !name.ends_with("_bytes") {
+                        return self.typecheck_bits_overload(name, n, list, env, allow_ops, span);
+                    }
+                }
                 let f = a
                     .fixed()
                     .ok_or_else(|| mismatch("fixed-width operand", a.display_name()))?;
@@ -3551,6 +3816,11 @@ impl<'a> Checker<'a> {
             // shl shr sar rotl rotr bit: the count is a mathematical Nat.
             _ => {
                 let a = self.typecheck_expression(&list[0], env, None, allow_ops)?;
+                // `shl shr sar bit` are overloaded on `Bits` (the count is a literal);
+                // `rotl rotr` are refused by name.  Decided before the count is typed.
+                if let Type::Bits(w) = a {
+                    return self.typecheck_bits_overload(name, w, list, env, allow_ops, span);
+                }
                 let n = self.typecheck_expression(&list[1], env, Some(&Type::Nat), allow_ops)?;
                 let f = a
                     .fixed()
@@ -3565,6 +3835,239 @@ impl<'a> Checker<'a> {
                     ));
                 }
                 Ok(if name == "bit" { Type::Bool } else { a })
+            }
+        }
+    }
+
+    // ── The hardware profile's built-ins (VER04w 3.5, 4.2, 6) ───────────────
+
+    /// A shift count or bit index: an integer **literal**, any `u64` (VER04w 3.5).
+    ///
+    /// The checker does no constant folding, so anything else is W0811.  The one
+    /// exception is a *`Bits` count of a shift*, which section 6 refuses by name
+    /// before the literal rule applies (`shift` is true for `shl shr sar`).
+    fn bits_literal_count(
+        &mut self,
+        e: &Expression<'a>,
+        what: &str,
+        shift: bool,
+        env: &HashMap<String, Type>,
+        allow_ops: bool,
+    ) -> Result<u64, CheckerError> {
+        if let Expression::Literal {
+            lit: Literal::Int(n),
+            ..
+        } = e
+        {
+            return Ok(*n);
+        }
+        let span = body_span(e);
+        let t = self.typecheck_expression(e, env, Some(&Type::Nat), allow_ops)?;
+        if shift && matches!(t, Type::Bits(_)) {
+            return Err(bits_w0301(MSG_SHIFT_BY_BITS, span));
+        }
+        Err(bad_count(what, span))
+    }
+
+    /// An operand that must be a `Bits<N>`: its type, or W0301.
+    fn bits_operand(
+        &mut self,
+        e: &Expression<'a>,
+        env: &HashMap<String, Type>,
+        allow_ops: bool,
+    ) -> Result<BitsTy, CheckerError> {
+        let span = body_span(e);
+        let t = self.typecheck_expression(e, env, None, allow_ops)?;
+        match t {
+            Type::Bits(n) => BitsTy::new(n).ok_or_else(|| bad_width(span)),
+            other => Err(CheckerError {
+                code: DiagnosticCode::W0301,
+                kind: CheckerErrorKind::TypeMismatch {
+                    expected: "Bits<N>".to_string(),
+                    actual: other.display_name(),
+                },
+                span,
+            }),
+        }
+    }
+
+    /// `bits<N>(k)  to_bits<N>(x)  extract<hi,lo>(a)  zext<M>(a)  sext<M>(a)`.
+    ///
+    /// ```text
+    ///   bits<N>(k)         k: integer literal, k < 2^N                  -> Bits<N>
+    ///   to_bits<N>(x)      x: Nat | Int | any fixed-width type           -> Bits<N>
+    ///   extract<hi,lo>(a)  a: Bits<N>, lo <= hi < N                     -> Bits<hi-lo+1>
+    ///   zext<M>(a)         a: Bits<N>, N <= M <= 16                     -> Bits<M>
+    ///   sext<M>(a)         a: Bits<N>, N <= M <= 16                     -> Bits<M>
+    /// ```
+    ///
+    /// Order of checks: argument counts (W0301), then the written static arguments
+    /// (W0811, "the one width rule"), then the operand (W0301), then the relation
+    /// between the widths (W0301).  Every static argument is a `u64` and is
+    /// range-checked before any narrowing (VER04w 4.2).
+    fn typecheck_hardware_builtin(
+        &mut self,
+        name: &str,
+        widths: &[Width<'a>],
+        args: Option<&[Expression<'a>]>,
+        env: &HashMap<String, Type>,
+        allow_ops: bool,
+        span: (usize, usize),
+    ) -> Result<Type, CheckerError> {
+        let want_widths = if name == "extract" { 2 } else { 1 };
+        let arity = |expected: usize, actual: usize| CheckerError {
+            code: DiagnosticCode::W0301,
+            kind: CheckerErrorKind::ArityMismatch { expected, actual },
+            span,
+        };
+        if widths.len() != want_widths {
+            return Err(arity(want_widths, widths.len()));
+        }
+        let list = args.ok_or_else(|| arity(1, 0))?;
+        if list.len() != 1 {
+            return Err(arity(1, list.len()));
+        }
+        let mismatch = |expected: &str, actual: String| CheckerError {
+            code: DiagnosticCode::W0301,
+            kind: CheckerErrorKind::TypeMismatch {
+                expected: expected.to_string(),
+                actual,
+            },
+            span,
+        };
+        // A written static argument is an integer literal; a name is W0811.
+        let literal = |w: &Width<'a>, on_bad: fn((usize, usize)) -> CheckerError| match w {
+            Width::Literal(n) => Ok(*n),
+            Width::Named(_) => Err(on_bad(span)),
+        };
+        match name {
+            "bits" => {
+                let t = BitsTy::from_written(literal(&widths[0], bad_width)?)
+                    .ok_or_else(|| bad_width(span))?;
+                match &list[0] {
+                    Expression::Literal {
+                        lit: Literal::Int(k),
+                        ..
+                    } if t.contains(*k) => Ok(Type::Bits(t.width())),
+                    Expression::Literal {
+                        lit: Literal::Int(k),
+                        span: lit_span,
+                    } => Err(bits_w0301(
+                        format!("the literal {k} does not fit in Bits<{}>", t.width()),
+                        *lit_span,
+                    )),
+                    other => Err(bits_w0301(
+                        "bits<N>(k) needs an integer literal k (no width inference)",
+                        body_span(other),
+                    )),
+                }
+            }
+            "to_bits" => {
+                let t = BitsTy::from_written(literal(&widths[0], bad_width)?)
+                    .ok_or_else(|| bad_width(span))?;
+                let x = self.typecheck_expression(&list[0], env, None, allow_ops)?;
+                if x.is_assignable_to(&Type::Int) || x.fixed().is_some() {
+                    Ok(Type::Bits(t.width()))
+                } else {
+                    Err(mismatch(
+                        "Nat, Int or a fixed-width operand",
+                        x.display_name(),
+                    ))
+                }
+            }
+            "extract" => {
+                let hi = bits::checked_bound(literal(&widths[0], bad_bound)?)
+                    .ok_or_else(|| bad_bound(span))?;
+                let lo = bits::checked_bound(literal(&widths[1], bad_bound)?)
+                    .ok_or_else(|| bad_bound(span))?;
+                let a = self.bits_operand(&list[0], env, allow_ops)?;
+                match a.extract(hi, lo) {
+                    Some(t) => Ok(Type::Bits(t.width())),
+                    None => Err(bits_w0301(
+                        format!(
+                            "extract<{hi},{lo}> needs lo <= hi < {} for a Bits<{}> operand",
+                            a.width(),
+                            a.width()
+                        ),
+                        span,
+                    )),
+                }
+            }
+            // "zext" | "sext": `M` is the TARGET width (VER04w 5.2, trap 2).
+            _ => {
+                let m = BitsTy::from_written(literal(&widths[0], bad_width)?)
+                    .ok_or_else(|| bad_width(span))?;
+                let a = self.bits_operand(&list[0], env, allow_ops)?;
+                match a.extend_to(m.width()) {
+                    Some(t) => Ok(Type::Bits(t.width())),
+                    None => Err(bits_w0301(
+                        format!(
+                            "{name}<{}> cannot narrow a Bits<{}> operand",
+                            m.width(),
+                            a.width()
+                        ),
+                        span,
+                    )),
+                }
+            }
+        }
+    }
+
+    /// The v1 built-ins that are **overloaded on `Bits`** (VER04w 3.5), and the ones
+    /// section 6 refuses by name, once the first operand is known to be `Bits<n>`.
+    ///
+    /// ```text
+    ///   bit_and bit_or bit_xor (a, b)   same N                -> Bits<N>
+    ///   bit_not(a)                                            -> Bits<N>
+    ///   shl shr sar (a, n)              n: integer literal    -> Bits<N>
+    ///   bit(a, i)                       i: integer literal    -> Bool
+    ///   to_nat(a)                                             -> Nat
+    ///
+    ///   div rem div_trunc rem_trunc     W0301 "division on Bits ..."
+    ///   rotl rotr popcount clz ctz      W0301 "<name> on Bits ..."
+    ///   shl shr sar (a, b: Bits)        W0301 "shift by a Bits amount ..."
+    /// ```
+    fn typecheck_bits_overload(
+        &mut self,
+        name: &str,
+        width: u32,
+        list: &[Expression<'a>],
+        env: &HashMap<String, Type>,
+        allow_ops: bool,
+        span: (usize, usize),
+    ) -> Result<Type, CheckerError> {
+        let a_ty = Type::Bits(width);
+        match name {
+            "div" | "rem" | "div_trunc" | "rem_trunc" => Err(bits_w0301(MSG_DIV, span)),
+            "rotl" | "rotr" | "popcount" | "clz" | "ctz" => {
+                Err(bits_w0301(excluded_on_bits(name), span))
+            }
+            "to_nat" => Ok(Type::Nat),
+            "bit_not" => Ok(a_ty),
+            "bit_and" | "bit_or" | "bit_xor" => {
+                let b = self.typecheck_expression(&list[1], env, Some(&a_ty), allow_ops)?;
+                if b != a_ty {
+                    return Err(CheckerError {
+                        code: DiagnosticCode::W0301,
+                        kind: CheckerErrorKind::TypeMismatch {
+                            expected: a_ty.display_name(),
+                            actual: b.display_name(),
+                        },
+                        span,
+                    });
+                }
+                Ok(a_ty)
+            }
+            "shl" | "shr" | "sar" => {
+                self.bits_literal_count(&list[1], "shift count", true, env, allow_ops)?;
+                Ok(a_ty)
+            }
+            // "bit": the index is a literal; a `Bits` index is just not a literal.
+            // (Every other name the callers route here has been matched above.)
+            _ => {
+                debug_assert_eq!(name, "bit");
+                self.bits_literal_count(&list[1], "bit index", false, env, allow_ops)?;
+                Ok(Type::Bool)
             }
         }
     }
@@ -3642,6 +4145,7 @@ impl<'a> Checker<'a> {
             "take" | "drop" | "slice" => {
                 // The result has the sequence's own type for a list, so a
                 // List<T> expectation is a hint for the sequence operand.
+                // Wildcard audit (slice 3): right for `Bits` (only a list is a hint).
                 let hint = match expected {
                     Some(t @ Type::List(_)) => Some(t),
                     _ => None,
@@ -3661,6 +4165,7 @@ impl<'a> Checker<'a> {
                     | other @ Type::I16
                     | other @ Type::I32
                     | other @ Type::I64
+                    | other @ Type::Bits(_)
                     | other @ Type::Option(_)
                     | other @ Type::Result(..)
                     | other @ Type::ErrorVariant(_)
@@ -3678,6 +4183,7 @@ impl<'a> Checker<'a> {
                 Ok(result)
             }
             "replicate" => {
+                // Wildcard audit (slice 3): right for `Bits` (only a list is a hint).
                 let hint = match expected {
                     Some(Type::List(inner)) => Some(inner.as_ref()),
                     _ => None,
@@ -3802,6 +4308,28 @@ impl<'a> Checker<'a> {
                 let l_ty = self.typecheck_expression(left, env, None, allow_ops)?;
                 let r_ty = self.typecheck_expression(right, env, Some(&l_ty), allow_ops)?;
 
+                // VER04w 3.5, 4.2 and 6: `+` and `-` on `Bits<N>` wrap modulo 2^N and
+                // need the same `N` on both sides; `*` is refused by name; `Bits`
+                // mixed with anything else is W0301 (no implicit conversion).
+                if matches!(l_ty, Type::Bits(_)) || matches!(r_ty, Type::Bits(_)) {
+                    if op == BinaryOp::Mul {
+                        return Err(bits_w0301(MSG_MUL, span));
+                    }
+                    if l_ty == r_ty {
+                        return Ok(l_ty);
+                    }
+                    return Err(CheckerError {
+                        code: DiagnosticCode::W0301,
+                        kind: CheckerErrorKind::TypeMismatch {
+                            expected: format!(
+                                "Matching Bits operands, got {}",
+                                l_ty.display_name()
+                            ),
+                            actual: r_ty.display_name(),
+                        },
+                        span,
+                    });
+                }
                 if l_ty.is_assignable_to(&Type::Int) && r_ty.is_assignable_to(&Type::Int) {
                     Ok(Type::Int)
                 } else if l_ty == Type::U8 && r_ty == Type::U8 {
@@ -3833,6 +4361,8 @@ impl<'a> Checker<'a> {
                     || (l_ty == Type::U8 && r_ty == Type::U8)
                     || (l_ty == Type::U64 && r_ty == Type::U64)
                     || (l_ty.fixed().is_some() && l_ty == r_ty)
+                    // VER04w 3.5: unsigned order on two `Bits` of the same width.
+                    || (matches!(l_ty, Type::Bits(_)) && l_ty == r_ty)
                 {
                     Ok(Type::Bool)
                 } else {
@@ -4040,6 +4570,7 @@ impl<'a> Checker<'a> {
             | Type::I16
             | Type::I32
             | Type::I64
+            | Type::Bits(_)
             | Type::Bytes
             | Type::FixedBytes(_)
             | Type::FixedBytesParam(_)
@@ -4119,6 +4650,7 @@ impl<'a> Checker<'a> {
                 | Type::I16
                 | Type::I32
                 | Type::I64
+                | Type::Bits(_)
                 | Type::Bytes
                 | Type::FixedBytes(_)
                 | Type::FixedBytesParam(_)
@@ -4173,6 +4705,7 @@ impl<'a> Checker<'a> {
                 | Type::I16
                 | Type::I32
                 | Type::I64
+                | Type::Bits(_)
                 | Type::Bytes
                 | Type::FixedBytes(_)
                 | Type::FixedBytesParam(_)
@@ -4198,6 +4731,7 @@ impl<'a> Checker<'a> {
                 | Type::I16
                 | Type::I32
                 | Type::I64
+                | Type::Bits(_)
                 | Type::Bytes
                 | Type::FixedBytes(_)
                 | Type::FixedBytesParam(_)
@@ -4223,6 +4757,7 @@ impl<'a> Checker<'a> {
                 | Type::I16
                 | Type::I32
                 | Type::I64
+                | Type::Bits(_)
                 | Type::Bytes
                 | Type::FixedBytes(_)
                 | Type::FixedBytesParam(_)
@@ -4249,6 +4784,7 @@ impl<'a> Checker<'a> {
                 | Type::I16
                 | Type::I32
                 | Type::I64
+                | Type::Bits(_)
                 | Type::Bytes
                 | Type::FixedBytes(_)
                 | Type::FixedBytesParam(_)
@@ -4277,6 +4813,7 @@ impl<'a> Checker<'a> {
                 | Type::I16
                 | Type::I32
                 | Type::I64
+                | Type::Bits(_)
                 | Type::Bytes
                 | Type::FixedBytes(_)
                 | Type::FixedBytesParam(_)
@@ -4516,6 +5053,7 @@ pub fn slot_shape(ret: &Type) -> SlotShape<Type> {
             | other @ Type::I16
             | other @ Type::I32
             | other @ Type::I64
+            | other @ Type::Bits(_)
             | other @ Type::Bytes
             | other @ Type::FixedBytes(_)
             | other @ Type::FixedBytesParam(_)
@@ -4536,6 +5074,7 @@ pub fn slot_shape(ret: &Type) -> SlotShape<Type> {
         | other @ Type::I16
         | other @ Type::I32
         | other @ Type::I64
+        | other @ Type::Bits(_)
         | other @ Type::Bytes
         | other @ Type::FixedBytes(_)
         | other @ Type::FixedBytesParam(_)
@@ -4555,7 +5094,9 @@ fn ensures_row_violation(row: &Expression<'_>, ops: &HashSet<&str>) -> Option<&'
             if args.is_some() && name.segments.len() == 1 && ops.contains(name.segments[0]) {
                 return Some("call an operation");
             }
-            args.iter().flatten().find_map(|a| ensures_row_violation(a, ops))
+            args.iter()
+                .flatten()
+                .find_map(|a| ensures_row_violation(a, ops))
         }
         Expression::Binary { left, right, .. } => {
             ensures_row_violation(left, ops).or_else(|| ensures_row_violation(right, ops))
@@ -4571,8 +5112,12 @@ fn ensures_row_violation(row: &Expression<'_>, ops: &HashSet<&str>) -> Option<&'
         } => ensures_row_violation(condition, ops)
             .or_else(|| ensures_row_violation(then_branch, ops))
             .or_else(|| ensures_row_violation(else_branch, ops)),
-        Expression::Match { target, arms, .. } => ensures_row_violation(target, ops)
-            .or_else(|| arms.iter().find_map(|a| ensures_row_violation(&a.body, ops))),
+        Expression::Match { target, arms, .. } => {
+            ensures_row_violation(target, ops).or_else(|| {
+                arms.iter()
+                    .find_map(|a| ensures_row_violation(&a.body, ops))
+            })
+        }
         Expression::List { elements, .. } | Expression::Tuple { elements, .. } => {
             elements.iter().find_map(|e| ensures_row_violation(e, ops))
         }
@@ -4714,9 +5259,41 @@ fn ident_pattern(pat: &Pattern<'_>) -> Result<(), CheckerError> {
 }
 
 fn ident_expr(expr: &Expression<'_>) -> Result<(), CheckerError> {
+    ident_expr_at(expr, 0)
+}
+
+/// How deep the identifier pass may recurse before it refuses (W0602).
+///
+/// The pass is a plain recursion over the tree, so a tree of any depth costs
+/// that much stack.  The parser already bounds the trees it builds: every
+/// expression it returns is at most its `max_depth` deep (64 by default,
+/// ceiling 128), whether built by nesting, by an operator or postfix chain, or
+/// by a wrapper such as `=>`, `if`, `match`, `not` or a call (issue #21525).
+/// So this cap only matters for a hand-built AST; it is the parser's *ceiling*
+/// (128) with room to spare, small enough to be safe in a debug build on a
+/// 2 MB stack (about 3 KB a frame there).
+const MAX_IDENT_DEPTH: usize = 256;
+
+fn ident_expr_at(expr: &Expression<'_>, depth: usize) -> Result<(), CheckerError> {
+    if depth >= MAX_IDENT_DEPTH {
+        return Err(CheckerError {
+            code: DiagnosticCode::W0602,
+            kind: CheckerErrorKind::DepthBudgetExceeded,
+            span: body_span(expr),
+        });
+    }
+    let depth = depth + 1;
+    let ident_expr = |e: &Expression<'_>| ident_expr_at(e, depth);
     match expr {
         Expression::Quantified { binders, body, .. } => {
-            binders.iter().try_for_each(ident_param)?;
+            // A binder's refinement is inside this expression, so it is
+            // walked at this depth, not restarted at 0 through `ident_param`
+            // (which would let nested quantifiers escape the cap).
+            binders.iter().try_for_each(|b| {
+                ident_ok(b.name, b.span)?;
+                ident_type(&b.param_type)?;
+                b.refinement.as_ref().map_or(Ok(()), ident_expr)
+            })?;
             ident_expr(body)
         }
         Expression::Conditional {
@@ -4744,7 +5321,7 @@ fn ident_expr(expr: &Expression<'_>) -> Result<(), CheckerError> {
         Expression::Grouped { inner, .. } => ident_expr(inner),
         Expression::Literal { .. } => Ok(()),
         Expression::List { elements, .. } | Expression::Tuple { elements, .. } => {
-            elements.iter().try_for_each(ident_expr)
+            elements.iter().try_for_each(&ident_expr)
         }
         Expression::Reference {
             name,
@@ -4754,7 +5331,7 @@ fn ident_expr(expr: &Expression<'_>) -> Result<(), CheckerError> {
         } => {
             ident_qname(name)?;
             widths.iter().try_for_each(|w| ident_width(w, *span))?;
-            args.iter().flatten().try_for_each(ident_expr)
+            args.iter().flatten().try_for_each(&ident_expr)
         }
         Expression::Project { base, key, span } => {
             if let ProjKey::Field(f) = key {
@@ -4853,9 +5430,20 @@ fn check_hardware_profile(file: &WarrantFile<'_>) -> Result<(), CheckerError> {
             span,
         }
     }
-    fn name_ok(name: &str, span: (usize, usize)) -> Result<(), CheckerError> {
+    // VER04y 2: in `profile machine` (`machine == true`) the two declaration words are
+    // reserved too, with their own code (W0814); VER04w 3.6's five are W0810.
+    fn name_ok(machine: bool, name: &str, span: (usize, usize)) -> Result<(), CheckerError> {
         if matches!(name, "bits" | "to_bits" | "extract" | "zext" | "sext") {
             return Err(refuse("reserved name", span));
+        }
+        if machine && matches!(name, "machine" | "refines") {
+            return Err(CheckerError {
+                code: DiagnosticCode::W0814,
+                kind: CheckerErrorKind::ProfileRefusal(
+                    "name reserved by the machine profile".to_string(),
+                ),
+                span,
+            });
         }
         Ok(())
     }
@@ -4877,15 +5465,19 @@ fn check_hardware_profile(file: &WarrantFile<'_>) -> Result<(), CheckerError> {
     // How deep the walk may go before it refuses (W0602).  The parser builds a
     // left-associative chain such as `a + a + ... + a` in a loop, so its
     // `max_depth` does not bound the *tree* depth of that chain; only its node
-    // limit does (65,536 by default).  A recursive walk over such a chain
-    // would follow it all the way down.  This cap keeps the pass's stack use
-    // bounded whatever the AST, including one built by hand with no parser
-    // limits at all.  4,096 is far above any hardware model a person writes
-    // (a 4,096-term chain is a page of `+`), and far below a stack overflow.
+    // limit does (65,536 by default).  The parser now bounds the tree depth of
+    // every expression it returns (chains, nesting and wrapper nodes alike:
+    // issue #21525), so a parsed expression is never deeper than its
+    // `max_depth` (64, ceiling 128), plus at most `MAX_PATTERN_DEPTH` (8)
+    // levels of `match` pattern.  A recursive walk over a hand-built AST has no
+    // parser behind it, so this cap keeps the pass's stack use bounded
+    // regardless.
+    // 256 is twice the parser's ceiling, and at about 3 KB a debug frame it
+    // is under 1 MB: it fits a 2 MB stack, which the old 4,096 did not.
     //
     //   depth 0 at a declaration's top expression, +1 per expression or
     //   pattern level; refuse when a step would exceed the cap.
-    const MAX_WALK_DEPTH: usize = 4_096;
+    const MAX_WALK_DEPTH: usize = 256;
     fn deeper(depth: usize, span: (usize, usize)) -> Result<usize, CheckerError> {
         if depth >= MAX_WALK_DEPTH {
             return Err(CheckerError {
@@ -4896,36 +5488,46 @@ fn check_hardware_profile(file: &WarrantFile<'_>) -> Result<(), CheckerError> {
         }
         Ok(depth + 1)
     }
-    fn params_ok(params: &[Parameter<'_>], depth: usize) -> Result<(), CheckerError> {
+    fn params_ok(
+        machine: bool,
+        params: &[Parameter<'_>],
+        depth: usize,
+    ) -> Result<(), CheckerError> {
         for p in params {
-            name_ok(p.name, p.span)?;
+            name_ok(machine, p.name, p.span)?;
             ty_ok(&p.param_type)?;
             if let Some(r) = &p.refinement {
-                expr_ok(r, depth)?;
+                expr_ok(machine, r, depth)?;
             }
         }
         Ok(())
     }
-    fn pattern_ok(p: &Pattern<'_>, span: (usize, usize), depth: usize) -> Result<(), CheckerError> {
+    fn pattern_ok(
+        machine: bool,
+        p: &Pattern<'_>,
+        span: (usize, usize),
+        depth: usize,
+    ) -> Result<(), CheckerError> {
         let d = deeper(depth, span)?;
         match p {
             Pattern::None | Pattern::Wild | Pattern::Bool(_) => Ok(()),
-            Pattern::Some(q) | Pattern::Ok(q) | Pattern::Err(q) => pattern_ok(q, span, d),
-            Pattern::Tuple(qs) => qs.iter().try_for_each(|q| pattern_ok(q, span, d)),
+            Pattern::Some(q) | Pattern::Ok(q) | Pattern::Err(q) => pattern_ok(machine, q, span, d),
+            Pattern::Tuple(qs) => qs.iter().try_for_each(|q| pattern_ok(machine, q, span, d)),
             Pattern::Ctor { name, args } => {
                 if let Some(last) = name.segments.last() {
-                    name_ok(last, span)?;
+                    name_ok(machine, last, span)?;
                 }
-                args.iter().try_for_each(|q| pattern_ok(q, span, d))
+                args.iter()
+                    .try_for_each(|q| pattern_ok(machine, q, span, d))
             }
         }
     }
-    fn expr_ok(e: &Expression<'_>, depth: usize) -> Result<(), CheckerError> {
+    fn expr_ok(machine: bool, e: &Expression<'_>, depth: usize) -> Result<(), CheckerError> {
         let d = deeper(depth, body_span(e))?;
         match e {
             Expression::Quantified { binders, body, .. } => {
-                params_ok(binders, d)?;
-                expr_ok(body, d)
+                params_ok(machine, binders, d)?;
+                expr_ok(machine, body, d)
             }
             Expression::Conditional {
                 condition,
@@ -4933,35 +5535,36 @@ fn check_hardware_profile(file: &WarrantFile<'_>) -> Result<(), CheckerError> {
                 else_branch,
                 ..
             } => {
-                expr_ok(condition, d)?;
-                expr_ok(then_branch, d)?;
-                expr_ok(else_branch, d)
+                expr_ok(machine, condition, d)?;
+                expr_ok(machine, then_branch, d)?;
+                expr_ok(machine, else_branch, d)
             }
             Expression::Match { target, arms, .. } => {
-                expr_ok(target, d)?;
+                expr_ok(machine, target, d)?;
                 for a in arms {
-                    pattern_ok(&a.pattern, a.span, d)?;
-                    expr_ok(&a.body, d)?;
+                    pattern_ok(machine, &a.pattern, a.span, d)?;
+                    expr_ok(machine, &a.body, d)?;
                 }
                 Ok(())
             }
             Expression::Binary { left, right, .. } => {
-                expr_ok(left, d)?;
-                expr_ok(right, d)
+                expr_ok(machine, left, d)?;
+                expr_ok(machine, right, d)
             }
-            Expression::Unary { operand, .. } => expr_ok(operand, d),
-            Expression::Grouped { inner, .. } => expr_ok(inner, d),
-            Expression::Project { base, .. } => expr_ok(base, d),
+            Expression::Unary { operand, .. } => expr_ok(machine, operand, d),
+            Expression::Grouped { inner, .. } => expr_ok(machine, inner, d),
+            Expression::Project { base, .. } => expr_ok(machine, base, d),
             Expression::List { elements, .. } | Expression::Tuple { elements, .. } => {
-                elements.iter().try_for_each(|x| expr_ok(x, d))
+                elements.iter().try_for_each(|x| expr_ok(machine, x, d))
             }
             Expression::Reference { args, .. } => args
                 .iter()
                 .flat_map(|l| l.iter())
-                .try_for_each(|x| expr_ok(x, d)),
+                .try_for_each(|x| expr_ok(machine, x, d)),
             Expression::Literal { .. } => Ok(()),
         }
     }
+    let machine = file.profile == Profile::Machine;
     for decl in &file.declarations {
         match decl {
             Declaration::Op(d) => return Err(refuse("op declaration", d.span)),
@@ -4970,46 +5573,104 @@ fn check_hardware_profile(file: &WarrantFile<'_>) -> Result<(), CheckerError> {
             Declaration::Bound(d) => return Err(refuse("bound declaration", d.span)),
             Declaration::Vectors(d) => return Err(refuse("vectors table", d.span)),
             Declaration::Ensures(d) => return Err(refuse("ensures block", d.span)),
+            // VER04y: fail closed.  Slice 2 reads `machine` and `refines`; slice 3
+            // checks them.  Until then a document that holds one is refused rather
+            // than accepted unchecked.
+            Declaration::Machine(d) => {
+                return Err(machine_decl_refusal(file.profile, "machine", d.span));
+            }
+            Declaration::Refines(d) => {
+                return Err(machine_decl_refusal(file.profile, "refines", d.span));
+            }
             Declaration::Model(m) => {
-                name_ok(m.name, m.span)?;
-                params_ok(&m.params, 0)?;
+                name_ok(machine, m.name, m.span)?;
+                params_ok(machine, &m.params, 0)?;
                 ty_ok(&m.target_type)?;
                 if let Some(b) = &m.body {
-                    expr_ok(b, 0)?;
+                    expr_ok(machine, b, 0)?;
                 }
             }
             Declaration::Error(e) => {
-                name_ok(e.name, e.span)?;
+                name_ok(machine, e.name, e.span)?;
                 for v in &e.variants {
-                    name_ok(v, e.span)?;
+                    name_ok(machine, v, e.span)?;
                 }
             }
             Declaration::Record(r) => {
-                name_ok(r.name, r.span)?;
+                name_ok(machine, r.name, r.span)?;
                 for f in &r.fields {
                     ty_ok(&f.ty)?;
                 }
             }
             Declaration::Variant(v) => {
-                name_ok(v.name, v.span)?;
+                name_ok(machine, v.name, v.span)?;
                 for c in &v.ctors {
-                    name_ok(c.name, c.span)?;
+                    name_ok(machine, c.name, c.span)?;
                     for f in &c.fields {
                         ty_ok(&f.ty)?;
                     }
                 }
             }
-            Declaration::Example(d) => expr_ok(&d.body, 0)?,
-            Declaration::Claim(d) => expr_ok(&d.body, 0)?,
+            Declaration::Example(d) => expr_ok(machine, &d.body, 0)?,
+            Declaration::Claim(d) => expr_ok(machine, &d.body, 0)?,
             Declaration::Assumptions(AssumptionsDecl::Environment { rows, .. }) => {
                 for row in rows {
-                    expr_ok(&row.expr, 0)?;
+                    expr_ok(machine, &row.expr, 0)?;
                 }
             }
             Declaration::Assumptions(AssumptionsDecl::Platform { .. }) => {}
         }
     }
     Ok(())
+}
+
+/// The model, machine and path-segment names a `refines` row mentions, for the
+/// 128-byte identifier rule.
+fn refines_row_names<'r, 'a>(row: &'r RefinesRow<'a>) -> Box<dyn Iterator<Item = &'a str> + 'r> {
+    match row {
+        RefinesRow::Impl { name, .. }
+        | RefinesRow::Spec { name, .. }
+        | RefinesRow::Abs { name, .. }
+        | RefinesRow::Inv { name, .. }
+        | RefinesRow::Boundary { name, .. }
+        | RefinesRow::Ext { name, .. }
+        | RefinesRow::Done { name, .. }
+        | RefinesRow::Obs { name, .. } => Box::new(std::iter::once(*name)),
+        RefinesRow::Steps { .. } => Box::new(std::iter::empty()),
+        RefinesRow::Control { paths, .. } => {
+            Box::new(paths.iter().flat_map(|p| p.segments.iter().copied()))
+        }
+    }
+}
+
+/// The refusal of a `machine` or `refines` declaration that reaches the checker
+/// (VER04y 2).  Out of profile it is W0814.  In `profile machine` it is the
+/// *fail-closed* refusal of slice 2, which parses the declarations and leaves their
+/// checking to slice 3: W0815 for a `machine`, W0816 for a `refines`.
+///
+/// ```text
+/// profile hardware / algorithm / pure    W0814  construct needs `profile machine`
+/// profile machine                        W0815 / W0816  not checked yet (slice 3)
+/// ```
+fn machine_decl_refusal(profile: Profile, which: &str, span: (usize, usize)) -> CheckerError {
+    if profile != Profile::Machine {
+        return CheckerError {
+            code: DiagnosticCode::W0814,
+            kind: CheckerErrorKind::ProfileRefusal("construct needs `profile machine`".to_string()),
+            span,
+        };
+    }
+    CheckerError {
+        code: if which == "machine" {
+            DiagnosticCode::W0815
+        } else {
+            DiagnosticCode::W0816
+        },
+        kind: CheckerErrorKind::ProfileRefusal(format!(
+            "`{which}` declarations are parsed but not yet checked (VER04y slice 3)"
+        )),
+        span,
+    }
 }
 
 fn check_identifier_lengths(file: &WarrantFile<'_>) -> Result<(), CheckerError> {
@@ -5094,6 +5755,16 @@ fn check_identifier_lengths(file: &WarrantFile<'_>) -> Result<(), CheckerError> 
                 ident_ok(e.op, e.span)?;
                 e.rows.iter().try_for_each(ident_expr)?;
             }
+            Declaration::Machine(m) => {
+                ident_ok(m.name, m.span)?;
+                m.rows.iter().try_for_each(|r| ident_ok(r.name, r.span))?;
+            }
+            Declaration::Refines(r) => {
+                ident_ok(r.name, r.span)?;
+                for row in &r.rows {
+                    refines_row_names(row).try_for_each(|n| ident_ok(n, row.span()))?;
+                }
+            }
         }
     }
     Ok(())
@@ -5123,8 +5794,10 @@ pub fn check_warrant<'a>(file: &'a WarrantFile<'a>) -> Result<CheckedWarrantModu
 /// `profile hardware` document (VER04w 9.1).  Callers: `warrant-bitblast` and the
 /// hardware tests.
 ///
-/// In slice 2 a `Bits<N>` type in the document is answered with W0202, "not yet
-/// implemented in this version" (the WX-D2 precedent); slice 3 gives it its rules.
+/// A `Bits<N>` type is typed by the rules of VER04w 3.5 and 4.2 (a bad width is
+/// W0811, a width relation is W0301).  A hardware AST whose `version` is not `v1` is
+/// W0801, as the parser refuses the header, and a `Bits` type under any other
+/// `profile` is W0808.
 pub fn check_hardware<'a>(file: &'a WarrantFile<'a>) -> Result<CheckedWarrantModule, CheckerError> {
     Checker::new_hardware(file, CheckerLimits::default()).check()
 }

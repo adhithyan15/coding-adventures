@@ -17,7 +17,7 @@ selection behavior without requiring Cairo DLL/framework installation.
 | Image pixels | Implemented for `ImageSrc::Pixels` |
 | Linear / radial gradients | Implemented for fills and strokes referenced by `url(#id)` |
 | Text | Degraded, uses Cairo toy text API |
-| Glyph runs | Degraded, uses Cairo glyph APIs without full shaping integration |
+| Glyph runs | Linux accepts only the paired `cairo:` font recipe; Cairo glyph APIs still have no full shaping integration |
 | Layer filters / blend modes | Not implemented |
 
 ## Linux Dependencies
@@ -28,9 +28,14 @@ Native builds require Cairo development headers:
 sudo apt-get install -y libcairo2-dev
 ```
 
-Pango/HarfBuzz integration is intentionally not part of this first slice. Text
-is visible for smoke tests, but full text parity should come through the shared
-font/shaping pipeline and `pangocairo`.
+Pango/HarfBuzz integration is intentionally not part of this first slice. On
+Linux the paired `text-native-cairo` stage shapes printable ASCII/LTR text and
+this renderer uses the matching family/weight/slant recipe for those glyph
+IDs. Bindings from other glyph namespaces are refused instead of reinterpreted.
+This first slice does not implement kerning, ligatures, bidi, complex scripts,
+or font fallback. CoreText glyph IDs passed to the Cairo renderer on macOS and
+other native non-Linux combinations are not yet identity-checked; those host
+paths are outside this baseline.
 
 ## Runtime Use
 

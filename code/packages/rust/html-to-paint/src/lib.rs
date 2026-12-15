@@ -2583,21 +2583,38 @@ mod tests {
         assert!(regions[0].contains(30.0, 40.0));
     }
 
+    fn paint_cairo_fixture(
+        render: &BrowserRenderTree,
+        viewport: HtmlPaintViewport,
+    ) -> HtmlPaintOutput {
+        // Keep the fixture's deterministic layout while giving Linux Cairo
+        // glyph IDs from the same font recipe its renderer will bind.
+        #[cfg(target_os = "linux")]
+        let (shaper, metrics, resolver) = (
+            text_native_cairo::CairoTextShaper,
+            text_native_cairo::CairoFontMetrics,
+            text_native_cairo::CairoFontResolver,
+        );
+        #[cfg(not(target_os = "linux"))]
+        let (shaper, metrics, resolver) = (FakeShaper, FakeMetrics, FakeResolver);
+        html_render_tree_to_paint(
+            render,
+            &mosaic_html_theme(),
+            viewport,
+            &MonoMeasurer,
+            &shaper,
+            &metrics,
+            &resolver,
+        )
+    }
+
     #[test]
     fn canned_html_rasterizes_to_rgba_pixels_with_cairo() {
         let render = parse_browser_render_tree(
             "<h1>Mosaic</h1><p>Hello <a href='https://example.test/'>world</a>.</p>",
         )
         .unwrap();
-        let output = html_render_tree_to_paint(
-            &render,
-            &mosaic_html_theme(),
-            HtmlPaintViewport::new(200.0, 96.0, 1.0),
-            &MonoMeasurer,
-            &FakeShaper,
-            &FakeMetrics,
-            &FakeResolver,
-        );
+        let output = paint_cairo_fixture(&render, HtmlPaintViewport::new(200.0, 96.0, 1.0));
 
         let pixels = paint_vm_cairo::render(&output.scene)
             .expect("canned HTML paint scene should rasterize");
@@ -2622,15 +2639,7 @@ mod tests {
              <img src='logo.gif' width='32' height='24'>",
         )
         .unwrap();
-        let output = html_render_tree_to_paint(
-            &render,
-            &mosaic_html_theme(),
-            HtmlPaintViewport::new(160.0, 96.0, 1.0),
-            &MonoMeasurer,
-            &FakeShaper,
-            &FakeMetrics,
-            &FakeResolver,
-        );
+        let output = paint_cairo_fixture(&render, HtmlPaintViewport::new(160.0, 96.0, 1.0));
 
         let mut source = PixelContainer::new(2, 2);
         source.fill(255, 0, 255, 255);
@@ -2744,15 +2753,7 @@ mod tests {
              <p>Image follows:</p><img src='missing.gif' alt='Mosaic logo' width='80' height='24'>",
         )
         .unwrap();
-        let output = html_render_tree_to_paint(
-            &render,
-            &mosaic_html_theme(),
-            HtmlPaintViewport::new(180.0, 96.0, 1.0),
-            &MonoMeasurer,
-            &FakeShaper,
-            &FakeMetrics,
-            &FakeResolver,
-        );
+        let output = paint_cairo_fixture(&render, HtmlPaintViewport::new(180.0, 96.0, 1.0));
 
         let image = first_image(&output.scene.instructions).expect("HTML image instruction");
         assert_eq!(

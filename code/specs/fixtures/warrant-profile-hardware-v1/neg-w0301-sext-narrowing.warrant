@@ -1,0 +1,4 @@
+-- expect: W0301
+-- message: sext<3> cannot narrow a Bits<4> operand
+warrant m v1 profile hardware
+  model f(a: Bits<4>) -> Bits<3> = sext<3>(a)

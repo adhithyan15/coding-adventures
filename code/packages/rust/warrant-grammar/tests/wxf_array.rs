@@ -36,7 +36,11 @@ fn the_whole_generated_suite_passes_with_every_negative_control() {
 
 #[test]
 fn the_exhaustive_property_and_fuzz_suites_all_ran_on_the_builder_claims() {
-    for claim in ["tally_matches_the_model", "lowest_matches_the_model", "highest_matches_the_model"] {
+    for claim in [
+        "tally_matches_the_model",
+        "lowest_matches_the_model",
+        "highest_matches_the_model",
+    ] {
         for kind in ["exhaustive", "property", "fuzz"] {
             let o = outcome(&format!("{kind}/{claim}"));
             assert!(o.passed(), "{kind}/{claim}: {}", message(o));
@@ -69,7 +73,12 @@ fn each_fault_is_caught_by_every_suite_that_attacks_the_operation() {
 
 #[test]
 fn the_examples_over_literal_cells_pass() {
-    for id in ["nothing_set", "two_set", "lowest_of_cells_two_and_five", "highest_of_none_is_idle"] {
+    for id in [
+        "nothing_set",
+        "two_set",
+        "lowest_of_cells_two_and_five",
+        "highest_of_none_is_idle",
+    ] {
         let o = outcome(&format!("example/{id}"));
         assert!(o.passed(), "{id}: {}", message(o));
     }
@@ -107,7 +116,10 @@ fn a_width_other_than_a_literal_is_still_refused_and_a_document_without_fixed_is
     // The helper is emitted only for a document that builds with `fixed<N>`.
     let with = include_str!("fixtures/wxf.warrant");
     let text = generate_with(with).expect("generates");
-    assert!(text.contains("pub fn fixed_n("), "the fixed<N> helper is in the harness");
+    assert!(
+        text.contains("pub fn fixed_n("),
+        "the fixed<N> helper is in the harness"
+    );
     // Removing the builder removes the helper: every other harness is byte-identical.
     let without = with.replace(
         "match fixed<8>(concat(concat(concat(concat(concat(concat(concat(\n        be_bytes(b2u(b0)), be_bytes(b2u(b1))), be_bytes(b2u(b2))), be_bytes(b2u(b3))),\n        be_bytes(b2u(b4))), be_bytes(b2u(b5))), be_bytes(b2u(b6))), be_bytes(b2u(b7))))\n    with Some(b) -> b | None -> b\"0000000000000000\")",
@@ -115,5 +127,8 @@ fn a_width_other_than_a_literal_is_still_refused_and_a_document_without_fixed_is
     );
     assert_ne!(without, with, "the builder text was replaced");
     let text = generate_with(&without).expect("generates without the builder");
-    assert!(!text.contains("fixed_n"), "no fixed<N> helper without a fixed<N> call");
+    assert!(
+        !text.contains("fixed_n"),
+        "no fixed<N> helper without a fixed<N> call"
+    );
 }

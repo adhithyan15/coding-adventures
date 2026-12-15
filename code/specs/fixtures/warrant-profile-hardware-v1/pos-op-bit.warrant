@@ -1,0 +1,5 @@
+-- expect: ok
+warrant m v1 profile hardware
+  model b0(a: Bits<4>) -> Bool = bit(a, 0)
+  model b3(a: Bits<4>) -> Bool = bit(a, 3)
+  model far(a: Bits<4>) -> Bool = bit(a, 18446744073709551615)
