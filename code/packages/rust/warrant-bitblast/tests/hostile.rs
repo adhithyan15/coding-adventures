@@ -289,7 +289,7 @@ fn resources_wiring_only_fan_out_is_stopped_by_the_node_budget_not_the_depth_lim
     assert!(took.as_secs_f64() < 2.0, "the node budget must bound the time (spec: about 2 s), took {took:?}");
     // no AND gate is built: the chain is pure wiring (build a smaller one that fits)
     let ok = blast(&fan_out_chain(5), "m5", BlastLimits::default()).expect("5 levels fit");
-    assert_eq!(ok.aig.num_ands(), 0, "a wiring-only chain builds no AND gate");
+    assert_eq!(ok.aig().num_ands(), 0, "a wiring-only chain builds no AND gate");
     // the same chain stays under the depth limit: a depth-only limit does not refuse it
     let depth_only = BlastLimits { max_lower_nodes: 1_000_000, max_depth: 64, ..BlastLimits::default() };
     assert_eq!(blast(&src, "m10", depth_only).unwrap_err().budget_detail(), Some("lowering nodes"));
@@ -574,7 +574,7 @@ fn pipeline(bytes: &[u8], fate: &mut Fate) {
         match blast_model(&file, &checked, &name, BlastLimits::default()) {
             Ok(b) => {
                 fate.models_blasted += 1;
-                for p in b.outputs.iter().chain(&b.inputs) {
+                for p in b.outputs().iter().chain(b.inputs()) {
                     assert!(p.bits.width() <= 16, "{name}: a port of width {}", p.bits.width());
                 }
             }
@@ -670,4 +670,50 @@ fn resources_recursion_is_stopped_by_the_depth_counter_alone() {
         });
         assert_eq!((err.code, err.budget_detail()), (BlastCode::W0813, Some("lowering depth")), "{err}");
     }
+}
+
+// ============================================================ bounded diagnostics ====
+
+#[test]
+fn diagnostics_echo_hostile_names_bounded_and_sanitised() {
+    // The model name is the caller's string, not the document's: a megabyte, a newline and an
+    // escape must not reach the refusal verbatim.
+    let hostile = format!("m\n\u{1b}[31m\u{e9}{}", "z".repeat(1_000_000));
+    let err = blast(
+        &hw(&["model f(a: Bits<4>) -> Bits<4> = a"]),
+        &hostile,
+        BlastLimits::default(),
+    )
+    .expect_err("no such model");
+    let text = err.to_string();
+    assert!(text.len() < 1024, "message is {} bytes", text.len());
+    assert!(
+        !text.contains('\n') && !text.contains('\u{1b}') && text.is_ascii(),
+        "{text:?}"
+    );
+    assert!(
+        err.model.len() <= 160 && err.model.starts_with("m??[31m?"),
+        "{:?}",
+        err.model
+    );
+}
+
+#[test]
+fn blasted_ports_are_read_through_getters_and_evaluate_refuses_misuse() {
+    let b = blast(
+        &hw(&["model f(a: Bits<4>, b: Bool) -> Bits<4> = if b then a else bit_not(a)"]),
+        "f",
+        BlastLimits::default(),
+    )
+    .expect("blasts");
+    assert_eq!(b.inputs().len(), 2);
+    assert_eq!(b.outputs().len(), 1);
+    assert_eq!(b.aig().num_inputs(), b.input_bits());
+    assert_eq!(b.evaluate(&[0b0101, 1]), Some(vec![0b0101]));
+    assert_eq!(b.evaluate(&[0b0101, 0]), Some(vec![0b1010]));
+    // wrong count and out-of-range values are refused, not panicked on
+    assert_eq!(b.evaluate(&[]), None);
+    assert_eq!(b.evaluate(&[0b0101, 2]), None);
+    assert_eq!(b.evaluate(&[16, 0]), None);
+    assert_eq!(b.evaluate(&[u32::MAX, u32::MAX]), None);
 }
