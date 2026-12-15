@@ -1,0 +1,19 @@
+warrant rotate_through_carry v1 profile hardware
+  model Nibble = Bits<4>
+
+  -- A rotate is concat and extract (VER04w 6, 13.2).  Each result is 5 bits: the
+  -- carry out is the high bit and the rotated nibble is the low four.
+  model bit_to_bits(c: Bool) -> Bits<1> = if c then bits<1>(1) else bits<1>(0)
+
+  -- rotate left through carry: {a3, a2 a1 a0, c}
+  model rcl(a: Nibble, c: Bool) -> Bits<5> = concat(bit_to_bits(bit(a, 3)), concat(extract<2,0>(a), bit_to_bits(c)))
+
+  -- rotate right through carry: {a0, c, a3 a2 a1}
+  model rcr(a: Nibble, c: Bool) -> Bits<5> = concat(bit_to_bits(bit(a, 0)), concat(bit_to_bits(c), extract<3,1>(a)))
+
+  example rcl_nine_with_carry:   -- 1001 and carry 1 -> 1 0011
+    rcl(bits<4>(9), true) == bits<5>(19)
+  example rcr_nine_with_carry:   -- 1001 and carry 1 -> 1 1100
+    rcr(bits<4>(9), true) == bits<5>(28)
+  example rcl_then_rcr_restores:
+    extract<3,0>(rcr(extract<3,0>(rcl(bits<4>(9), true)), bit(rcl(bits<4>(9), true), 4))) == bits<4>(9)

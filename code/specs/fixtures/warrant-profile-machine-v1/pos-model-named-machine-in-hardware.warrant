@@ -1,0 +1,5 @@
+-- expect: ok
+-- `machine` and `refines` are contextual: ordinary names in a hardware document.
+warrant m v1 profile hardware
+  model machine(a: Bool) -> Bool = a
+  model refines(machine: Bool) -> Bool = machine

@@ -1,0 +1,315 @@
+{
+  "evidence_seed": "4702965683994124119",
+  "module": "adjudication_ir",
+  "schema": "warrant-test-evidence-v1",
+  "source_sha256": "b91cf1c3efc3faee0efcd41f5ca27f08359edd98ed0457a466fc1aee009c3441",
+  "spec": "code/specs/adjudication-ir.warrant",
+  "spec_sha256": "cb42f02f8d91ba75ee840f72d1ebed313d7be8c1316e135bfe919b2cf79568aa",
+  "tests": [
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adjudication_ir/example/contains_section_source",
+      "kind": "example",
+      "op": "endpoint_bits",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adjudication_ir/example/contains_fact_source_refused",
+      "kind": "example",
+      "op": "endpoint_bits",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adjudication_ir/example/same_as_entity_only",
+      "kind": "example",
+      "op": "endpoint_bits",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adjudication_ir/example/same_as_fact_refused",
+      "kind": "example",
+      "op": "endpoint_bits",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adjudication_ir/example/excepts_split",
+      "kind": "example",
+      "op": "endpoint_bits",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adjudication_ir/example/excepts_rule_target",
+      "kind": "example",
+      "op": "endpoint_bits",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adjudication_ir/example/derived_from_facts",
+      "kind": "example",
+      "op": "endpoint_bits",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adjudication_ir/example/escape_hatch_open",
+      "kind": "example",
+      "op": "endpoint_bits",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adjudication_ir/example/last_valid",
+      "kind": "example",
+      "op": "endpoint_bits",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adjudication_ir/example/bad_relation_sentinel",
+      "kind": "example",
+      "op": "endpoint_bits",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adjudication_ir/example/bad_kind_sentinel",
+      "kind": "example",
+      "op": "endpoint_bits",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adjudication_ir/example/both_bad_pins_sentinel",
+      "kind": "example",
+      "op": "endpoint_bits",
+      "verdict": "pass"
+    },
+    {
+      "cases": 612,
+      "claim": "grid_bare",
+      "demoted": [],
+      "discarded": 64924,
+      "domain": "r: U8 full(256); k: U8 full(256)",
+      "id": "warrant/adjudication_ir/exhaustive/grid_bare",
+      "kind": "exhaustive",
+      "op": "endpoint_bits",
+      "verdict": "pass"
+    },
+    {
+      "cases": 4096,
+      "claim": "grid_bare",
+      "discarded": 81669,
+      "equal_cases": 1544,
+      "id": "warrant/adjudication_ir/property/grid_bare",
+      "kind": "property",
+      "op": "endpoint_bits",
+      "seed": "16550453303974945544",
+      "verdict": "pass"
+    },
+    {
+      "admitted": 1293,
+      "claim": "grid_bare",
+      "id": "warrant/adjudication_ir/fuzz/grid_bare",
+      "iterations": 5000,
+      "kind": "fuzz",
+      "op": "endpoint_bits",
+      "seed": "3191080331118273586",
+      "verdict": "pass"
+    },
+    {
+      "cases": 56832,
+      "claim": "sentinel_bad_relation",
+      "demoted": [],
+      "discarded": 8704,
+      "domain": "r: U8 full(256); k: U8 full(256)",
+      "id": "warrant/adjudication_ir/exhaustive/sentinel_bad_relation",
+      "kind": "exhaustive",
+      "op": "endpoint_bits",
+      "verdict": "pass"
+    },
+    {
+      "cases": 4096,
+      "claim": "sentinel_bad_relation",
+      "discarded": 666,
+      "equal_cases": 1045,
+      "id": "warrant/adjudication_ir/property/sentinel_bad_relation",
+      "kind": "property",
+      "op": "endpoint_bits",
+      "seed": "3128636423166230672",
+      "verdict": "pass"
+    },
+    {
+      "admitted": 1823,
+      "claim": "sentinel_bad_relation",
+      "id": "warrant/adjudication_ir/fuzz/sentinel_bad_relation",
+      "iterations": 5000,
+      "kind": "fuzz",
+      "op": "endpoint_bits",
+      "seed": "14116780694377596596",
+      "verdict": "pass"
+    },
+    {
+      "cases": 8092,
+      "claim": "sentinel_bad_kind",
+      "demoted": [],
+      "discarded": 57444,
+      "domain": "r: U8 full(256); k: U8 full(256)",
+      "id": "warrant/adjudication_ir/exhaustive/sentinel_bad_kind",
+      "kind": "exhaustive",
+      "op": "endpoint_bits",
+      "verdict": "pass"
+    },
+    {
+      "cases": 4096,
+      "claim": "sentinel_bad_kind",
+      "discarded": 45595,
+      "equal_cases": 729,
+      "id": "warrant/adjudication_ir/property/sentinel_bad_kind",
+      "kind": "property",
+      "op": "endpoint_bits",
+      "seed": "13071131872063136797",
+      "verdict": "pass"
+    },
+    {
+      "admitted": 1715,
+      "claim": "sentinel_bad_kind",
+      "id": "warrant/adjudication_ir/fuzz/sentinel_bad_kind",
+      "iterations": 5000,
+      "kind": "fuzz",
+      "op": "endpoint_bits",
+      "seed": "15337984441181263241",
+      "verdict": "pass"
+    },
+    {
+      "cases": 18,
+      "claim": "escape_hatch_open_law",
+      "demoted": [],
+      "discarded": 238,
+      "domain": "k: U8 full(256)",
+      "id": "warrant/adjudication_ir/exhaustive/escape_hatch_open_law",
+      "kind": "exhaustive",
+      "op": "endpoint_bits",
+      "verdict": "pass"
+    },
+    {
+      "cases": 4096,
+      "claim": "escape_hatch_open_law",
+      "discarded": 52817,
+      "equal_cases": 0,
+      "id": "warrant/adjudication_ir/property/escape_hatch_open_law",
+      "kind": "property",
+      "op": "endpoint_bits",
+      "seed": "16088333105871675964",
+      "verdict": "pass"
+    },
+    {
+      "admitted": 2107,
+      "claim": "escape_hatch_open_law",
+      "id": "warrant/adjudication_ir/fuzz/escape_hatch_open_law",
+      "iterations": 5000,
+      "kind": "fuzz",
+      "op": "endpoint_bits",
+      "seed": "4355003351835462464",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "contains_section_source",
+      "claim": "",
+      "fault": "saturate-add",
+      "id": "warrant/adjudication_ir/negctl/example/endpoint_bits/saturate-add",
+      "kind": "negctl",
+      "op": "endpoint_bits",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "contains_section_source",
+      "claim": "",
+      "fault": "saturate-sub",
+      "id": "warrant/adjudication_ir/negctl/example/endpoint_bits/saturate-sub",
+      "kind": "negctl",
+      "op": "endpoint_bits",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "grid_bare",
+      "claim": "",
+      "fault": "saturate-add",
+      "id": "warrant/adjudication_ir/negctl/exhaustive/endpoint_bits/saturate-add",
+      "kind": "negctl",
+      "op": "endpoint_bits",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "grid_bare",
+      "claim": "",
+      "fault": "saturate-sub",
+      "id": "warrant/adjudication_ir/negctl/exhaustive/endpoint_bits/saturate-sub",
+      "kind": "negctl",
+      "op": "endpoint_bits",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "grid_bare",
+      "claim": "",
+      "fault": "saturate-add",
+      "id": "warrant/adjudication_ir/negctl/property/endpoint_bits/saturate-add",
+      "kind": "negctl",
+      "op": "endpoint_bits",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "grid_bare",
+      "claim": "",
+      "fault": "saturate-sub",
+      "id": "warrant/adjudication_ir/negctl/property/endpoint_bits/saturate-sub",
+      "kind": "negctl",
+      "op": "endpoint_bits",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "grid_bare",
+      "claim": "",
+      "fault": "saturate-add",
+      "id": "warrant/adjudication_ir/negctl/fuzz/endpoint_bits/saturate-add",
+      "kind": "negctl",
+      "op": "endpoint_bits",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "grid_bare",
+      "claim": "",
+      "fault": "saturate-sub",
+      "id": "warrant/adjudication_ir/negctl/fuzz/endpoint_bits/saturate-sub",
+      "kind": "negctl",
+      "op": "endpoint_bits",
+      "target": "fuzz",
+      "verdict": "pass"
+    }
+  ],
+  "warrant_version": "v1"
+}

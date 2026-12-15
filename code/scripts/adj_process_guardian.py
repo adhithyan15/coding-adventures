@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Linux cgroup-v2 guardian for ADJ trusted helper commands.
 
 The verifier owns the write end of a private control pipe.  EOF requests the
@@ -12,6 +11,7 @@ import argparse
 import ctypes
 import errno
 import json
+import math
 import os
 import selectors
 import signal
@@ -276,15 +276,26 @@ def create_command_cgroup(root_fd: int) -> CgroupHandle:
 
 
 def _reap_children(deadline: float) -> bool:
+    if not math.isfinite(deadline):
+        return False
+    # Check the absolute deadline before every poll so a positive-child storm
+    # cannot make the cleanup loop unbounded.
     while True:
         if time.monotonic() >= deadline:
             return False
         try:
             child, _status = os.waitpid(-1, os.WNOHANG)
         except ChildProcessError:
-            return True
-        if child <= 0:
-            return True
+            return time.monotonic() < deadline
+        except OSError:
+            return False
+        if child == 0:
+            # A zero WNOHANG result is not ECHILD; back off only while time
+            # remains, without extending the absolute deadline.
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return False
+            time.sleep(min(0.01, remaining))
 
 
 def cleanup_command_cgroup(
@@ -406,9 +417,18 @@ def supervise(
         )
     if not command:
         raise GuardianError("COMMAND_INVALID", "guarded command must not be empty")
-    if cleanup_timeout_seconds <= 0:
+    try:
+        cleanup_bound_valid = (
+            not isinstance(cleanup_timeout_seconds, bool)
+            and math.isfinite(cleanup_timeout_seconds)
+            and cleanup_timeout_seconds > 0
+        )
+    except (OverflowError, TypeError):
+        cleanup_bound_valid = False
+    if not cleanup_bound_valid:
         raise GuardianError(
-            "CLEANUP_BOUND_INVALID", "guardian cleanup bound must be positive"
+            "CLEANUP_BOUND_INVALID",
+            "guardian cleanup bound must be finite and positive",
         )
     root_flags = (
         os.O_RDONLY

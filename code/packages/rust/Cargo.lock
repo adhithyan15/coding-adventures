@@ -178,6 +178,8 @@ dependencies = [
 name = "adjudication-ir"
 version = "0.5.0"
 dependencies = [
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
  "logic-core",
 ]
 
@@ -16904,6 +16906,15 @@ version = "0.1.0"
 [[package]]
 name = "wall-clock"
 version = "0.1.0"
+
+[[package]]
+name = "warrant-bitblast"
+version = "0.1.0"
+dependencies = [
+ "bit-blaster",
+ "coding_adventures_test_bootstrap",
+ "coding_adventures_warrant_grammar",
+]
 
 [[package]]
 name = "wasi"

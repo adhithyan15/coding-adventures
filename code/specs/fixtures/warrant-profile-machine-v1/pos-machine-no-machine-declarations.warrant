@@ -1,0 +1,6 @@
+-- expect: ok
+-- A `profile machine` document with no machine or refines is a hardware document in all but name.
+warrant m v1 profile machine
+  model f(a: Bits<4>, b: Bits<4>) -> Bits<4> = a + b
+  example e:
+    f(bits<4>(1), bits<4>(2)) == bits<4>(3)

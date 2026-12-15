@@ -625,6 +625,39 @@ file. Fixtures:
 `code/specs/fixtures/warrant-profile-hardware-v1/`, driven by
 `tests/profile_hardware.rs` and `tests/hardware_lane_gate.rs`.
 
+### `profile machine`, `machine` and `refines` (VER04y slice 2)
+
+`warrant NAME v1 profile machine` parses to `Profile::Machine`: everything `profile
+hardware` admits, plus two declarations whose heads are *contextual* words (the shared
+grammar and tokens do not change; elsewhere `machine` is an ordinary name):
+
+```text
+machine AccCarry:           refines acc_two_clock:
+  state  AccState             impl     AccCarry2        impl|spec|abs|inv|boundary NAME
+  inputs AccIn                spec     AccCarry         steps INT
+  init   acc_init             abs      acc2_abs         control path { path }   (lo.cy, 0.1)
+  step   acc_step             steps    2                ext|done|obs INT NAME
+  out    acc_out              control  phase lo c2 hib
+```
+
+They parse to `Declaration::Machine` and `Declaration::Refines`, rows kept in source
+order, duplicates included. One row per line: a second name or a second row word on a
+line is `W0815` / `W0816`, as is a row word outside the block's set, a non-literal
+`steps`, a malformed leaf path and the reserved `impl netlist`. `W0814` is a `machine`
+or `refines` outside `profile machine` and the two words used as names inside it.
+
+The gate is the hardware gate, extended: `Profile::is_hardware_family()` covers both
+profiles, the `_hardware` entries read `file.profile` (no parameter), and every other
+entry refuses with the `W0809` sentence naming the `machine` profile. Slice 2 is the
+parser only: `check_hardware` refuses a document that holds a machine or refines
+(fail closed, `W0815` / `W0816`) until slice 3 gives them their rules; so do
+`Evaluator::new_hardware` and `run_hardware_examples`, and `validate_realizations`
+refuses an offered machine module with `W0809` (lane `realizes-binding`). A model
+body that spans lines is wrapped in parentheses, which is how the spec's worked
+examples are written. Fixtures:
+`code/specs/fixtures/warrant-profile-machine-v1/`, driven by `tests/profile_machine.rs`
+and `tests/machine_lane_gate.rs`.
+
 ### `Bits<N>` in the checker (VER04w slice 3)
 
 `check_hardware` types the hardware profile: `Type::Bits(u32)`, `1 <= N <= 16`
@@ -662,3 +695,10 @@ assert!(results.iter().all(|(_, passed)| *passed));
 warrant adder v1 profile hardware
   model sum_of(a: Bits<4>, b: Bits<4>, cin: Bool) -> Bits<4> = extract<3,0>(zext<5>(a) + zext<5>(b) + (if cin then bits<5>(1) else bits<5>(0)))
 ```
+
+### Bit-blasting (VER04w slice 5)
+
+The circuit builder is the separate crate `warrant-bitblast`. It owns `W0812` (a model
+that cannot be bit-blasted: `*`, `to_nat`, `match`, tuples, lists, quantifiers, an
+unknown model) and `W0813` (a bit-blast budget: AND gates, input bits, lowering nodes,
+lowering depth), as `BlastCode`, because the diagnostic enums here are per phase.

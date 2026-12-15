@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Tests: a `for` bound that does not fit its loop type and `+%` on `bcd` are
+  now refused by the type checker (`nib.E01-literal-range`, `nib.E03-operator-type`)
+  before the IR compiler runs; the tests assert the checker's refusal.
 - Compile `if` / `else`, `for lo..hi` (end bound evaluated once, 0/1 loop test,
   empty and reversed ranges run zero times), `&` and `&&` (IR `AND`). `return`
   now emits `RET`, so an early return from inside an `if` or `for` leaves the
