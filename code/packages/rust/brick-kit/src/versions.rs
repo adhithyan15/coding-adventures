@@ -200,11 +200,11 @@ impl std::error::Error for VersionsError {}
 /// Write the table: the header, then each row in ascending `(name, version, params)` order.
 /// Rows are validated and a key twice is refused.
 pub fn render_versions(rows: &[VersionRow]) -> Result<String, VersionsError> {
-    let mut sorted = rows.to_vec();
-    sorted.sort();
-    if sorted.len() > MAX_VERSION_ROWS {
+    if rows.len() > MAX_VERSION_ROWS {
         return Err(VersionsError::File("too many rows"));
     }
+    let mut sorted = rows.to_vec();
+    sorted.sort();
     let mut out = format!("{HEADER}\n");
     for (i, r) in sorted.iter().enumerate() {
         VersionRow::new(&r.name, r.version, &r.params, &r.module_sha)
@@ -282,43 +282,61 @@ pub fn check_versions(
     if current.is_empty() {
         return Err(VersionsError::EmptyCurrent);
     }
-    let mut seen = committed.to_vec();
-    seen.sort();
-    if let Some(w) = seen.windows(2).find(|w| same_key(&w[0], &w[1])) {
-        return Err(VersionsError::DuplicateCommitted(w[1].key()));
-    }
-    let mut now = current.to_vec();
-    now.sort();
-    for pair in now.windows(2) {
-        if same_key(&pair[0], &pair[1]) {
-            return Err(VersionsError::DuplicateCurrent(pair[1].key()));
-        }
-    }
-    for c in &now {
-        let exact = committed.iter().find(|t| same_key(t, c));
-        match exact {
-            Some(t) if t.module_sha != c.module_sha => {
-                return Err(VersionsError::ShaChangedWithoutBump(c.key()))
+    let table = Index::of(committed, VersionsError::DuplicateCommitted)?;
+    let now = Index::of(current, VersionsError::DuplicateCurrent)?;
+    for (k, sha) in &now.rows {
+        match table.rows.get(k) {
+            Some(t) if t != sha => {
+                return Err(VersionsError::ShaChangedWithoutBump(key_text(k)));
             }
             Some(_) => {}
             None => {
-                if committed
-                    .iter()
-                    .any(|t| t.name == c.name && t.version > c.version)
-                {
-                    return Err(VersionsError::VersionRegressed(c.key()));
+                if table.max.get(&k.0).is_some_and(|m| *m > k.1) {
+                    return Err(VersionsError::VersionRegressed(key_text(k)));
                 }
-                return Err(VersionsError::Unrecorded(c.key()));
+                return Err(VersionsError::Unrecorded(key_text(k)));
             }
         }
     }
-    if let Some(t) = committed
-        .iter()
-        .find(|t| !now.iter().any(|c| same_key(t, c)))
-    {
-        return Err(VersionsError::Stale(t.key()));
+    if let Some(k) = table.rows.keys().find(|k| !now.rows.contains_key(*k)) {
+        return Err(VersionsError::Stale(key_text(k)));
     }
     Ok(())
+}
+
+type RowKey = (String, u32, String);
+
+fn key_text(k: &RowKey) -> String {
+    crate::echo(&format!("{} v{} params {}", k.0, k.1, k.2))
+}
+
+/// A table indexed once: `(name, version, params) -> sha` and `name -> highest version`, so a
+/// comparison is `O(n log n)` and not a scan per row.
+struct Index {
+    rows: std::collections::BTreeMap<RowKey, String>,
+    max: std::collections::BTreeMap<String, u32>,
+}
+
+impl Index {
+    /// Index `rows` (at most [`MAX_VERSION_ROWS`]); a key twice is `dup(key)`.
+    fn of(rows: &[VersionRow], dup: fn(String) -> VersionsError) -> Result<Index, VersionsError> {
+        if rows.len() > MAX_VERSION_ROWS {
+            return Err(VersionsError::File("too many rows"));
+        }
+        let mut idx = Index {
+            rows: Default::default(),
+            max: Default::default(),
+        };
+        for r in rows {
+            let k = (r.name.clone(), r.version, r.params.clone());
+            if idx.rows.insert(k.clone(), r.module_sha.clone()).is_some() {
+                return Err(dup(key_text(&k)));
+            }
+            let m = idx.max.entry(r.name.clone()).or_insert(0);
+            *m = (*m).max(r.version);
+        }
+        Ok(idx)
+    }
 }
 
 /// Compare the table **at the merge base** with the table **at the head** of a change: the
@@ -341,7 +359,10 @@ pub fn check_versions(
 ///   not have (a retired version returning): [`VersionsError::RetiredVersionReturned`].
 ///
 /// New bricks, new parameter sets at the current version, a bump, and the removal of a brick or
-/// of retired rows are all allowed.
+/// of retired rows are all allowed. **Removing a whole brick is allowed, and so is an empty
+/// head:** a later change could then bring the brick back at `v1` with another digest, reusing a
+/// retired `(name, vN)`. A comparison of two tables cannot see across changes; stopping that
+/// needs history or an explicit retirement record, a K3 follow-up that is not handled here.
 ///
 /// ```
 /// use brick_kit::versions::{check_transition, VersionRow, VersionsError};
@@ -360,36 +381,22 @@ pub fn check_versions(
 /// ));
 /// ```
 pub fn check_transition(base: &[VersionRow], head: &[VersionRow]) -> Result<(), VersionsError> {
-    for rows in [base, head] {
-        let mut sorted = rows.to_vec();
-        sorted.sort();
-        if let Some(w) = sorted.windows(2).find(|w| same_key(&w[0], &w[1])) {
-            return Err(VersionsError::DuplicateCommitted(w[1].key()));
+    let old = Index::of(base, VersionsError::DuplicateCommitted)?;
+    let new = Index::of(head, VersionsError::DuplicateCommitted)?;
+    for (k, sha) in &new.rows {
+        if old.rows.get(k).is_some_and(|b| b != sha) {
+            return Err(VersionsError::ShaChangedWithoutBump(key_text(k)));
         }
     }
-    let max_of = |rows: &[VersionRow], name: &str| {
-        rows.iter()
-            .filter(|r| r.name == name)
-            .map(|r| r.version)
-            .max()
-    };
-    for h in head {
-        if let Some(b) = base.iter().find(|b| same_key(b, h)) {
-            if b.module_sha != h.module_sha {
-                return Err(VersionsError::ShaChangedWithoutBump(h.key()));
-            }
+    for (name, old_max) in &old.max {
+        if new.max.get(name).is_some_and(|m| m < old_max) {
+            return Err(VersionsError::MaxVersionDecreased(crate::echo(name)));
         }
     }
-    for b in base {
-        let head_max = max_of(head, &b.name);
-        if head_max.is_some_and(|m| m < max_of(base, &b.name).unwrap_or(0)) {
-            return Err(VersionsError::MaxVersionDecreased(crate::echo(&b.name)));
-        }
-    }
-    for h in head {
-        let base_max = max_of(base, &h.name).unwrap_or(0);
-        if h.version < base_max && !base.iter().any(|b| same_key(b, h)) {
-            return Err(VersionsError::RetiredVersionReturned(h.key()));
+    for k in new.rows.keys() {
+        let base_max = old.max.get(&k.0).copied().unwrap_or(0);
+        if k.1 < base_max && !old.rows.contains_key(k) {
+            return Err(VersionsError::RetiredVersionReturned(key_text(k)));
         }
     }
     Ok(())

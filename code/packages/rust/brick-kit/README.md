@@ -33,7 +33,7 @@ in-repo `sha256`.  Slice K3 (templates, the `brick-proofs` program, `conform`) b
 | module | what |
 |---|---|
 | `key` | `BrickKey` = `(name, version, params, module-sha)`; `Params` builds the canonical `key=value;...` string; the slug and the row-id prefix |
-| `blob` | canonical encodings and digests of a ROM image (trailing zero words trimmed) and a decode table (sorted, aligned, no overlap) |
+| `blob` | canonical encodings and digests of a ROM image (trailing zero words trimmed; the digest does not bind depth or exact data width, so a ROM brick's params carry both as their own keys) and a decode table (sorted, aligned, no overlap) |
 | `names` | `check_module_names`: a builder's module names are pure and injective in the parameters |
 | `registry` | `Registry` / `Registration`: kind, declared invariants, parameter sets; refuses equal slugs, shared module names, malformed parts; `compare_claim` holds a claim against it |
 | `lock` | `bricks.lock` reader and writer: a `brick-cite` line with the verb `brick`, strict, with a size and line cap |

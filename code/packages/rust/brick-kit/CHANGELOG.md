@@ -18,6 +18,10 @@ Review round 1 of K1a.
   of repeating their grammar (`key::version_word`).
 - `Lock::cite_lines` removed: the step-3 line is `Checked::cite_line`, so it exists only for a
   checked lock.
+- `check_versions` and `check_transition` index both tables once (`O(n log n)`) and refuse a slice
+  over `MAX_VERSION_ROWS`; `render_versions` checks the length before sorting. Removing a brick
+  passes `check_transition` (pinned by a test; reintroduction needs history, a K3 follow-up).
+  The blob docs state that depth and data width must be their own params keys.
 - Tests: real module digests wired into `check_lock`, slug collisions across `;` and hashed against
   literal, damaged-input tests now assert the verdict. The closure contract (the module must be
   reachable from the chip's top; K3 enforces it) is documented.

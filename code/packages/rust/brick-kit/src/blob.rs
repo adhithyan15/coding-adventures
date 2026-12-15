@@ -142,6 +142,11 @@ pub fn image_bytes(words: &[u64], data_w: u32) -> Result<Vec<u8>, BlobError> {
 
 /// The blob of a ROM image (see [`image_bytes`]).
 ///
+/// **The digest binds neither the depth nor the exact data width.** Trailing zero words are
+/// dropped, and a word is `ceil(data_w / 8)` bytes, so `[1]` and `[1, 0, 0, 0]` share a digest
+/// (they read alike everywhere), as do widths 5 and 8. **Every ROM brick's params must therefore
+/// carry the depth and the data width as their own keys** (`depth=..;data_w=..;image=sha256:..`).
+///
 /// ```
 /// use brick_kit::blob::image;
 /// // Trailing zeros do not change the key: both read the same everywhere.

@@ -407,3 +407,11 @@ fn the_version_and_digest_grammars_are_the_receipt_readers() {
     assert!(module_sha_grammar("hnlf-sha256:00 x").is_err());
     assert!(module_sha_grammar("").is_err());
 }
+
+#[test]
+fn an_image_digest_binds_neither_depth_nor_exact_width() {
+    // Pinned: depth and data width must be their own params keys.
+    assert_eq!(image(&[1], 8).unwrap(), image(&[1, 0, 0, 0], 8).unwrap());
+    assert_eq!(image(&[1], 5).unwrap(), image(&[1], 8).unwrap());
+    assert_ne!(image(&[1], 8).unwrap(), image(&[1], 9).unwrap());
+}

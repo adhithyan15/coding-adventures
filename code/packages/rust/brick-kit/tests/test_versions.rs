@@ -351,3 +351,34 @@ fn a_version_going_back_or_a_retired_version_returning_is_refused() {
     assert!(check_transition(&dup, &base).is_err());
     assert!(check_transition(&base, &dup).is_err());
 }
+
+#[test]
+fn over_cap_slices_are_refused_by_every_function() {
+    let one = row("a", 1, "w=1", 'a');
+    let many = vec![one.clone(); MAX_VERSION_ROWS + 1];
+    let cap = VersionsError::File("too many rows");
+    assert_eq!(
+        check_versions(&many, std::slice::from_ref(&one)).unwrap_err(),
+        cap
+    );
+    assert_eq!(
+        check_versions(std::slice::from_ref(&one), &many).unwrap_err(),
+        cap
+    );
+    assert_eq!(
+        check_transition(&many, std::slice::from_ref(&one)).unwrap_err(),
+        cap
+    );
+    assert_eq!(
+        check_transition(std::slice::from_ref(&one), &many).unwrap_err(),
+        cap
+    );
+}
+
+#[test]
+fn removing_a_brick_passes_the_transition() {
+    // Pinned, not accidental: two tables cannot see a later reintroduction (K3 follow-up).
+    let base = [row("a", 3, "w=1", 'a'), row("b", 1, "w=1", 'b')];
+    assert!(check_transition(&base, &[row("b", 1, "w=1", 'b')]).is_ok());
+    assert!(check_transition(&base, &[]).is_ok());
+}

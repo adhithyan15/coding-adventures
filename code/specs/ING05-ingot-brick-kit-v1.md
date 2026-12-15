@@ -219,7 +219,10 @@ BrickKey = ( name, version, params, module-sha )
   refuses the same `(name, vN, params)` with another digest, a brick whose
   highest version goes down, and a retired `(name, vN)` that returns. K3's CI is
   to feed it the merge-base table; until K3 lands the bump rule is enforced by
-  review of the table's diff.
+  review of the table's diff. Removing a whole brick (or an empty head) passes, and a later change could then
+  bring it back at `v1` with another digest; two tables cannot see across changes,
+  so stopping a reintroduction from reusing a retired `(name, vN)` needs history or
+  an explicit retirement record, a K3 follow-up not handled in K1a.
 * `params`: a canonical string (rules in 2.3).
 * `module-sha`: as above.
 
@@ -355,8 +358,13 @@ generation, a brick id has at most 16 `/`-separated segments, none empty, none
     `size` that is zero or not a power of two, a `base` that is not a multiple
     of `size`, or a range that passes `u64::MAX`; *overlapping* means two ranges
     that share an address. An image is at most 4 Mi words, a table at most 4096
-    records, and the image data width is a separate `params` key (it is not
-    part of the digest). The digest is the plain SHA-256 of the encoding.
+    records. The digest is SHA-256 over `brick-blob 1\n`, then `image
+    <bytes-per-word>\n` or `table\n`, then the encoding: the leading words separate
+    the domains, so an image at another word size, a table with the same bytes and
+    the empty blob never share a digest (nor equal the SHA-256 of the empty
+    string). The digest binds neither depth nor exact data width (trailing zero
+    words are dropped, a word is `ceil(data_w/8)` bytes), so every ROM brick's
+    params carry depth and data width as their own keys.
 * **Bounds and grammars (K1b).** `name`: `[a-z][a-z0-9-]*`, at most 64 bytes, not
   ending in `-`, no `--`, no word a receipt never contains (VER18 8.6). `version`:
   `v<N>`, `N` a plain number from 1 that fits `u32`. `params`: at most 512 bytes,
