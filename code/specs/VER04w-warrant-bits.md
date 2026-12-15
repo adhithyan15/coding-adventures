@@ -1265,7 +1265,7 @@ Four things the implementation decided that the text above left open:
   literal out of range, wrong arity) is W0702, never a panic.
 
 *Wildcard sites (slice 4).* The audit is recorded in
-`code/packages/rust/warrant-grammar/CHANGELOG.d/00176-ver04w-slice4-bits-evaluator.md`:
+`code/packages/rust/warrant-grammar/CHANGELOG.d/00177-ver04w-slice4-bits-evaluator.md`:
 every `EvalValue` match that listed variants got an explicit `Bits` arm, and each
 remaining `_ =>` carries a comment saying why it is right for `Bits`
 (`values_equal` has an explicit `Bits`/`Bits` arm that compares the width as well
