@@ -642,6 +642,22 @@ circuit builder come in slices 4 and 5.
 
 A model body starts on the line of its `=`; the two-line form is `W0001`.
 
+### `Bits<N>` in the evaluator (VER04w slice 4)
+
+`Evaluator::new_hardware` evaluates a hardware document: `EvalValue::Bits { width,
+value }` holds a canonical `value < 2^width`, every form of VER04w 3.5 evaluates
+(arithmetic wraps modulo `2^N`; `concat` puts its first argument high; `zext<M>` and
+`sext<M>` take the target width; a shift count or bit index of `N` or more is decided
+before any host shift), and `codegen::run_hardware_examples` runs every `example` of
+a document and reports `(name, passed)`. The budgets are the ordinary ones: work or
+depth past `CodegenLimits` is `W0703`. The first hardware document is
+`code/specs/hardware/nibble-alu.warrant`.
+
+```rust
+let results = run_hardware_examples(&file, CodegenLimits::default())?;
+assert!(results.iter().all(|(_, passed)| *passed));
+```
+
 ```text
 warrant adder v1 profile hardware
   model sum_of(a: Bits<4>, b: Bits<4>, cin: Bool) -> Bits<4> = extract<3,0>(zext<5>(a) + zext<5>(b) + (if cin then bits<5>(1) else bits<5>(0)))
