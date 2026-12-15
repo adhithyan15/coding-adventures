@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Test programs that bound a comparison with `let r: u4 = x == y` now use
+  `let r: bool` (NIB00 N5: a comparison is a `bool`; the type checker refuses
+  the old form with `nib.E02-type-mismatch`).
 - Added `tests/ingot4_golden.rs`: each Ingot-4 golden program
   (`code/specs/data/ingot4/golden/G1`-`G7`, `G5e`) compiles to the ROM image
   committed in its `expect.json`.  Moved here from `ingot4-netlist`, which
