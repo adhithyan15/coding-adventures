@@ -238,11 +238,22 @@ pin validator remains the authority that checks workflow inputs against
 `mise.toml` and the toolchain-pin registry.
 
 The job uses `ubuntu-latest` as the current CI Linux lane and sets
-`CARGO_INCREMENTAL=0` and `RUST_TEST_THREADS=1`. The serial test-harness
-setting and fixed `--show-output` argument keep test status records separate
-from test-body diagnostics; the verifier retains its strict line grammar.
-The job sets `CARGO_HOME` to a unique, job-local directory under `RUNNER_TEMP`
-before installing Rust and creates no Cargo config there.
+`CARGO_INCREMENTAL=0`, `RUST_TEST_THREADS=1`, and the validated SafeX selector
+at job level. The serial test-harness setting and fixed `--show-output`
+argument keep test status records separate from test-body diagnostics; the
+verifier retains its strict line grammar.
+
+The first Bash step, before checkout and pinned Rust setup, writes these three
+run-scoped paths to `$GITHUB_ENV`:
+
+- `CARGO_HOME=$RUNNER_TEMP/safex-cargo-home/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT`
+- `CARGO_TARGET_DIR=$RUNNER_TEMP/safex-rust-target/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT`
+- `SAFEX_ARTIFACT_DIR=$RUNNER_TEMP/safex-rust-qualification/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT`
+
+These values match the helper's exact per-run path contract. The runner context
+is not available in job-level `env`, so the path values are initialized in this
+step rather than as job-level expressions. The step runs before checkout and
+Rust setup so every later action and command receives the isolated paths.
 The profile preflight requires both `$CARGO_HOME/config` and
 `$CARGO_HOME/config.toml` to be absent. This avoids inheriting a developer or
 runner home config while keeping Cargo's dependency cache scoped to this job.
