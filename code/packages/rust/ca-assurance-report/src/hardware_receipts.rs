@@ -1063,6 +1063,8 @@ fn kind_of<'a>(row: &&'a ReceiptRow) -> &'a str {
 /// A brick claim whose rows and digest were re-derived from its receipt text.
 struct Derived {
     line: BrickClaimLine,
+    /// Each row of the claim's key with the ids it cites.
+    row_cites: Vec<(String, Vec<String>)>,
 }
 
 /// Re-derive every `brick-claim` of a brick receipt (ING05 2.2), with code of its own: the rows of
@@ -1203,7 +1205,13 @@ fn derive_brick_claims(file: &str, r: &Receipt) -> Result<Vec<Derived>, HwError>
                 c.claim_sha
             ));
         }
-        out.push(Derived { line: c.clone() });
+        out.push(Derived {
+            line: c.clone(),
+            row_cites: mine
+                .iter()
+                .map(|row| (row.id.clone(), row.cites.clone()))
+                .collect(),
+        });
     }
     if covered != r.rows.len() {
         return bad("a row carries a brick key that no brick-claim line covers".into());
@@ -1328,6 +1336,16 @@ pub fn cross_check(manifest: &str, pinned: &[(String, String)]) -> Result<(), Hw
             return bad(format!(
                 "the brick-cite {key} relies on {id}, which the claim does not list"
             ));
+        }
+        // Closed under row cites: relying on a row means relying on the rows it cites.
+        for (id, row_cites) in &d.row_cites {
+            if c.relies.contains(id) {
+                if let Some(missing) = row_cites.iter().find(|x| !c.relies.contains(x)) {
+                    return bad(format!(
+                        "the brick-cite {key} relies on {id}, which cites {missing}, which it does not rely on"
+                    ));
+                }
+            }
         }
         relied[*k].extend(c.relies.iter().map(String::as_str));
     }

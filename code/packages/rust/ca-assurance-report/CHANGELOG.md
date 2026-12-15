@@ -25,7 +25,7 @@
   covers every word of five whole rows. A chip receipt may not hold a `gate/brick/` row; brick ids have
   at most 16 non-empty segments; `brick-cite` lines are strictly ascending; one brick key may not be
   claimed in two pinned receipts; `claim-sha` is over `brick-claim-sha 1`, the kind and the rows; a
-  step row must cite every invariant base. One negative test per refusal of `cross_check`, each
+  step row must cite every invariant base; a citation's `relies` must be closed under row cites. One negative test per refusal of `cross_check`, each
   confirmed to fail when its check is removed. Formatting-only churn in files this slice does not
   change was reverted.
 - The hardware evidence reader checks input directories below the pinned roots and opens leaf files without following links on Unix and Windows. The gate requires a stable, trusted checkout.

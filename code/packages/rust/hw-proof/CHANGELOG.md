@@ -53,6 +53,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `CiteLine::{render_with_verb, parse_with_verb}` for the lock line of K1a; `required_ids`,
   `brick_id_grammar`.
 
+- `verify_cite` also requires `relies` to be closed under row cites (`BrickError::RelianceNotClosed`; `VerifiedClaim::row_cites`).
+
 ### Changed
 - `Row` gains the public field `brick` (`None` for every existing producer).
 - `receipt::{hex64, sha_id, known_label}` are `pub(crate)`; a new `plain_u64`.

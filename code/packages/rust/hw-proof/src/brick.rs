@@ -145,6 +145,9 @@ pub enum BrickError {
     ModuleShaMismatch(&'static str),
     /// A citation relies on an obligation the claim does not list.
     RelianceNotInClaim(String),
+    /// A citation relies on a row but not on a row that row cites: its rung would rest on
+    /// something the chip did not pin.
+    RelianceNotClosed(String),
     /// A model-file list is not acceptable.
     ModelFiles(&'static str),
 }
@@ -181,6 +184,10 @@ impl fmt::Display for BrickError {
                     "the citation relies on {id}, which the claim does not list"
                 )
             }
+            BrickError::RelianceNotClosed(id) => write!(
+                f,
+                "the citation relies on a row that cites {id}, which it does not rely on"
+            ),
             BrickError::ModelFiles(m) => write!(f, "model files: {m}"),
         }
     }
@@ -1187,6 +1194,9 @@ pub struct VerifiedClaim {
     pub line: ClaimLine,
     /// The contract digest the rows carry (`None`: `-`).
     pub contract: Option<String>,
+    /// Each row of the claim's key with the ids it cites, in file order: what a citation's
+    /// `relies` set must be closed under.
+    pub row_cites: Vec<(String, Vec<String>)>,
 }
 
 /// The minimum a claim of `kind` must list, derived from the rows of its own key (ING05 2.2).
@@ -1517,6 +1527,10 @@ pub fn verify_claims(receipt: &BrickReceipt) -> Result<Vec<VerifiedClaim>, Brick
         out.push(VerifiedClaim {
             line: c.clone(),
             contract,
+            row_cites: mine
+                .iter()
+                .map(|r| (r.id.clone(), r.cites.clone()))
+                .collect(),
         });
     }
     if claimed_rows != receipt.rows.len() {
@@ -1559,6 +1573,15 @@ pub fn verify_cite<'a>(
         .find(|r| !found.line.requires.contains(r))
     {
         return Err(BrickError::RelianceNotInClaim(echo(id)));
+    }
+    // Closed under row cites: relying on a row means relying on the rows it cites, or the
+    // citation's rung (the minimum over the relied rows) would ignore its own premises.
+    for (id, cites) in &found.row_cites {
+        if cite.relies.contains(id) {
+            if let Some(c) = cites.iter().find(|c| !cite.relies.contains(c)) {
+                return Err(BrickError::RelianceNotClosed(echo(c)));
+            }
+        }
     }
     Ok(found)
 }

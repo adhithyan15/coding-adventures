@@ -763,3 +763,15 @@ fn the_brick_id_grammar_and_the_header_lines_are_checked_on_read() {
         );
     }
 }
+
+#[test]
+fn a_citation_must_rely_on_the_rows_its_relied_rows_cite() {
+    let chip = fixture("receipts/chip.txt");
+    let base = "gate/brick/mod3-counter/states3/inv/base";
+    let forged = edit_line(&chip, "brick-cite mod3-counter", |l| {
+        l.replacen(&format!("{base},"), "", 1)
+    });
+    assert_ne!(forged, chip);
+    let (m, set) = with_receipt("receipts/chip.txt", &forged);
+    refused(&m, &set, "which it does not rely on");
+}

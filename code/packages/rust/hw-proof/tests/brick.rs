@@ -872,6 +872,7 @@ fn every_error_has_a_message_without_a_forbidden_word() {
         },
         BrickError::ModuleShaMismatch("m"),
         BrickError::RelianceNotInClaim("gate/x".into()),
+        BrickError::RelianceNotClosed("gate/x".into()),
         BrickError::ModelFiles("f"),
     ];
     for e in all {
@@ -1389,4 +1390,32 @@ fn every_head_field_has_one_value_grammar() {
     // a `k` on a sat-drat row, a `k` of 0 on a bmc-like row, a restricted enumeration.
     assert!(parse_row_line(&bad("k", "2")).is_ok());
     assert!(parse_row_line(&bad("k", "0")).is_ok());
+}
+
+#[test]
+fn a_citation_must_rely_on_the_rows_its_relied_rows_cite() {
+    let (text, claim) = counter_brick();
+    let brick = parse_receipt(&text).unwrap();
+    let verified = verify_claims(&brick).unwrap();
+    let (chip, cite) = {
+        let (c, cite) = chip_with_cite(&claim);
+        (parse_receipt(&c).unwrap(), cite)
+    };
+    let _ = chip;
+    assert!(verify_cite(&cite, &verified).is_ok());
+    // Drop the invariant base from `relies`: the step row still cites it.
+    let base = format!("{COUNTER}/inv/base");
+    let open = CiteLine {
+        relies: cite
+            .relies
+            .iter()
+            .filter(|r| **r != base)
+            .cloned()
+            .collect(),
+        ..cite
+    };
+    match verify_cite(&open, &verified) {
+        Err(BrickError::RelianceNotClosed(id)) => assert!(id.ends_with("/inv/base"), "{id}"),
+        other => panic!("{other:?}"),
+    }
 }

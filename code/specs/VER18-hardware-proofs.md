@@ -1325,7 +1325,7 @@ not a row of the key; a claim that does not list what its kind requires (`comb`:
 `invariant-base` with its `invariant-step`, every `step-equiv` row citing a reset row and, with
 invariants, **every** base; a `comb` claim with any row that is not a block row); a `claim-sha` that differs from the listed rows; a row of the key whose module
 digest differs from the claim's; and a `brick-cite` whose key has no claim, whose `claim-sha` or
-`module-sha` differs from the claim's, or that relies on an id the claim does not list. (`P` is
+`module-sha` differs from the claim's, or that relies on an id the claim does not list, or on a row without relying on the rows that row cites (`relies` is closed under row cites; the citation's rung is the minimum over the relied rows only). (`P` is
 `gate/brick/<name>/<slug>`.) Every head field of a `claim` row has one value grammar that both
 readers apply (ids, digests, `k` up to `u32` and at least 1 on an induction row, a case count of at
 least 1 on an enumerated row, `domain`, `iface` shape, `collapsed`, `control`, the exact labels), and

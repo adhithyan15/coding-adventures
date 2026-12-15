@@ -210,15 +210,28 @@ brick kind, and a **claim-sha** over exactly those rows:
 | Brick kind | Required obligations |
 |---|---|
 | combinational | a functional row (`.../miter`) and, when the enumerable domain fits the budget, `.../exhaustive` |
-| sequential | `.../reset`, the functional step row, and for every declared invariant its `base` and `step` rows; the step row must cite the invariant and reset rows (VER18 section 8.8) |
-| composed | as above, plus the claims it `contains` (recorded, see 5.1) |
+| sequential | `.../reset`, the functional step row, and for every declared invariant its `base` and `step` rows; the step row must cite **every** invariant base and a reset row (VER18 section 8.8) |
+
+**K1b amendment (implemented in `hw_proof::brick` and `ca-assurance-report`).**
+v1 has exactly two kinds, `comb` and `seq`. There is no `composed` kind and no
+`contains` list in v1: both readers reject extra words and fail closed, and a
+later amendment may add `contains` (5.1). The line is
 
 ```
-brick-claim <name> v<N> params <canonical> module-sha <hnlf-sha256> requires <id,id,...> claim-sha <sha256>
+brick-claim <name> v<N> params <canonical> module-sha hnlf-sha256:<hex> kind <comb|seq> requires <id,id,...> claim-sha sha256:<hex>
 ```
 
-`claim-sha` is the SHA-256 of the **receipt text lines of exactly the required
-rows, in id order**. Those lines already carry the specification digest (`spec`)
+The `kind` word is new: without it a sequential brick that omitted its reset row
+is indistinguishable from a combinational one. `requires` is **strictly
+ascending**, holds 1 to 64 ids, every id inside `gate/brick/<name>/<slug>/`, and
+may list **more** than the minimum below. A brick receipt cites nothing in v1.
+
+`claim-sha` is the SHA-256 of the preimage `brick-claim-sha 1\n`, then
+`kind <comb|seq>\n`, then **the receipt text lines of exactly the listed rows,
+in ascending byte order of the row id, each followed by `\n`**. The kind is in
+the preimage (not in the `brick-cite` line, which keeps its thirteen words) so
+that a pinned `claim-sha` also commits to the completeness rule the claim was
+derived under: re-labelling a `seq` claim `comb` changes the digest. Those lines already carry the specification digest (`spec`)
 and the interface digests (`iface`: the structural digests of `Env`, `Inv` and
 `Rst`, VER18 section 8.2), so the claim-sha covers *what was checked and under
 which assumptions*, not only that something passed. Editing a model, an
@@ -231,6 +244,28 @@ a stale engine cannot hide behind an old receipt. **Outside this repository the
 key is not sufficient** (a copied receipt would need the engine commit as well);
 the kit makes no claim about out-of-repo reuse.
 
+**Required obligations, as implemented** (`hw_proof::brick::required_ids`; the
+report re-derives them with separate code). `P` is `gate/brick/<name>/<slug>`.
+
+* `comb`: every row of the key is a **block row** (no reset, invariant, step, bmc
+  or refine row); `<P>/miter` exists with method `sat-drat` and is listed;
+  `<P>/exhaustive` is listed **when the receipt has it** (the checker cannot know
+  whether the domain was enumerable, so presence in the receipt decides).
+* `seq`: at least one `reset` row; a functional step row (a `step-equiv` row, or a
+  block `.../miter` row); every `reset`, `step-equiv`, `invariant-base` and
+  `invariant-step` row and every block `miter`/`exhaustive` row; each invariant
+  base has its step and the reverse; every `step-equiv` row cites a reset row and
+  **every** invariant base of the key.
+* Every listed id is a row of the key, every row of a receipt belongs to some
+  claim, the rows of a claim agree on `module-sha` and on the contract digest,
+  and one key is claimed by at most one pinned brick receipt.
+
+**What the receipt cannot say.** Completeness is derived from the receipt's own
+rows and from the `kind` its claim line states, so a generator that dropped a
+reset or an invariant row would look complete. The **kind and the declared
+invariant set must come from the registration** (K1a's `brick-versions.lock` and
+builder registry), compared with what the claim lists.
+
 Receipt ids for brick rows use a distinct family so brick rows are never
 confused with a chip's, and the receipt's chip token is `brick`:
 
@@ -238,11 +273,18 @@ confused with a chip's, and the receipt's chip token is `brick`:
 gate/brick/<name>/<slug>/<obligation>          e.g. gate/brick/regfile/readports1regs16width4writeports2/miter
 ```
 
-The id family is **settled with a default** (owner questions, section 8): it needs
-a short ING00 section 6.1 id-grammar amendment and an `evidence-kinds.json` row,
-both done in slice K1b, which begins by checking that `hw-proof` accepts a
-`gate/brick/` id with chip token `brick` (and, if it demands the `gate/<chip>/`
-prefix, makes the smallest change that does).
+The id family is **settled with a default** (owner questions, section 8): it needed
+a short ING00 section 6.1 id-grammar amendment, made in slice K1b. `hw-proof`
+already accepted a `gate/brick/` id with chip token `brick` (`check_job_list`
+requires `gate/<chip>/`, and `brick` is a valid chip token); K1b added the rule
+that every claim of chip `brick` carries a brick tag whose prefix its id extends.
+**No `evidence-kinds.json` row was added** (struck from the K1b scope): hardware
+row ids are read as plain tokens by `--check-hw-claims` and are never matched
+against an evidence-kind pattern, and changing that file would change its digest
+and invalidate every committed `assurance_report.json` pin. Add a row when a
+manifest that matches by pattern first carries brick ids. On read and at
+generation, a brick id has at most 16 `/`-separated segments, none empty, none
+`.` or `..`, and a chip receipt may not hold a `gate/brick/` row.
 
 ### 2.3 Canonical parameters, slugs, blobs and names
 
@@ -260,13 +302,19 @@ prefix, makes the smallest change that does).
   * *table:* records `(base, size, select)` as fixed-width little-endian
     integers, **sorted by `base` ascending** (entry order in the source does not
     matter); overlapping or misaligned tables are an error before hashing.
+* **Bounds and grammars (K1b).** `name`: `[a-z][a-z0-9-]*`, at most 64 bytes, not
+  ending in `-`, no `--`, no word a receipt never contains (VER18 8.6). `version`:
+  `v<N>`, `N` a plain number from 1 that fits `u32`. `params`: at most 512 bytes,
+  at least one pair, keys `[a-z][a-z0-9_]*` sorted ascending and unique, values a
+  plain integer, a lowercase token, or `sha256:<64 hex>` (a blob digest).
 * **Slug.** `slug` is the concatenation of `<key><value>` for each pair in the
   canonical order, with every non-alphanumeric character dropped and lowercased
   (`read_ports=1;regs=16;width=4;write_ports=2` gives `readports1regs16width4writeports2`),
   when that is at most 40 bytes; otherwise the first 12 hex digits of
   `sha256(params)`. **Collision rule:** within one brick two distinct parameter
   sets must not share a slug; `brick-kit` checks this at registration and fails
-  closed. The trailer's full `params` string is the truth; the slug is only an id
+  closed (a **registration-time** check in K1a: the receipt readers cannot see the
+  other parameter sets). The trailer's full `params` string is the truth; the slug is only an id
   component.
 * **Module names are injective in the parameters.** Every builder's module name
   is a pure function of its parameters, and distinct parameters give distinct
@@ -289,14 +337,25 @@ trailer region or as new line types so that existing rows stay byte-identical:
 
 | Addition | Meaning |
 |---|---|
-| trailer trio on every row of a brick claim: `brick <name> v<N> params <canonical>` and `contract sha256:<hex or ->` | The key minus the hash, and the contract digest (`-` until K6). The trailer is a **fixed trio** parsed in two places (`hw-proof` and `ca-assurance-report/src/hardware_receipts.rs:72`); both change in K1b |
-| `brick-claim` line (2.2) | The manifest row: required ids and `claim-sha` |
-| row kind `brick-cite` (in a *chip's* receipt) | "This chip's module `<M>` has `module-sha` equal to brick claim `<key>`; it relies on obligations `<ids>`". **It has no method, no verdict and no CNF**, which today's row parsers require; K1b gives it its own line grammar rather than a row with dashes |
+| trailer on every row of a brick claim: the existing trio plus seven words, `kind <k or block> bounded <n or -> cites <ids or -> brick <name> v<N> params <canonical> contract <sha256:hex or ->`, all or none | The key minus the hash, and the contract digest (`-` until K6). A slice-1 brick row (no kind) prints `kind block bounded - cites -`; `block` is refused on a row without the brick words. Parsed in two places (`hw-proof` and `ca-assurance-report/src/hardware_receipts.rs`); both changed in K1b |
+| `brick-claim` line (2.2) | The manifest row: kind, required ids and `claim-sha` |
+| `brick-cite` line (in a *chip's* receipt), exactly `brick-cite <name> v<N> params <p> module <M> module-sha <h> claim-sha sha256:<hex> relies <ids>` | "This chip's module `<M>` has `module-sha` equal to brick claim `<key>`; it relies on obligations `<ids>`". **It has no method, no verdict and no CNF**, which today's row parsers require; it has its own line grammar rather than a row with dashes |
 
-The report currently requires the manifest's chip to equal the receipt's chip
-(`hardware_receipts.rs:326`); a chip's manifest that cites brick rows would fail
-that, so K1b amends it to allow rows of chip token `brick` that are reached
-through a `brick-cite`. Nothing in a receipt says `proved`; labels stay `checked`,
+Line order in a receipt: `claim` rows, then `brick-claim` lines **strictly
+ascending by key**, then `brick-cite` lines **strictly ascending by key** (no key
+twice), then `end`. Both readers also apply one value grammar to every one of the
+25 head fields and to the `chip`, `budget` and `enum-bits` lines.
+
+The report required the manifest's chip to equal the receipt's chip; K1b amends
+that to admit a receipt of chip token `brick` **only if a `brick-cite` in the
+chip's own receipts reaches it**, and then only the rows the citations rely on
+enter the manifest (each equal to its receipt line). A pinned brick receipt that
+no citation reaches is refused, as is a manifest whose own chip is `brick`, and
+one key claimed in two pinned brick receipts. The manifest lists its citations
+in an optional `brick_cites` array (`brick`, `version`, `params`, `claim_sha`,
+`relies`, `label`) that must equal the receipts' `brick-cite` lines in order; the
+`label` is `pinned` or `re-run` and is **the chip client's own statement**, which
+the report cannot verify. Nothing in a receipt says `proved`; labels stay `checked`,
 `exhaustive`, `bounded(N)` (VER18 section 8.6).
 
 ### 2.5 How a chip cites a brick, and how `check` re-verifies it
@@ -323,12 +382,14 @@ list any brick it instantiates in module form.
    `cli.rs` does), find the `brick-claim` line for the key, recompute the
    `claim-sha` from the listed rows and require it to equal the lock's; require
    that **every obligation the brick kind requires (2.2) is listed** and that the
-   `relies` set the chip declares is a subset of the rows. A claim that lacks a
+   `relies` set the chip declares is a subset of the rows **and closed under row
+   cites** (relying on a row means relying on the rows it cites). A claim that lacks a
    required obligation is refused, even if its other rows are perfect.
 3. **Emit `brick-cite` rows** (ids stay chip-scoped, so the chip's existing
    evidence ids persist; see 3.3) recording the obligations relied on.
 4. **Report the weakest link.** A citing row ranks no higher than its weakest
-   cited row (VER18 section 8.8).
+   cited row (VER18 section 8.8); a citation's rung is the minimum over the
+   **relied rows only**, not over every row of the claim.
 
 Two depths with two **distinct labels in the report** (a VER18 section 8.8
 amendment made in K1b):
@@ -385,7 +446,15 @@ Independence is enforced mechanically:
 * **The `spec` digest hashes every model file the brick uses**, not a single
   caller-supplied string (today `hw-proof` takes one string at `prove.rs:481`).
   The brick registration lists its model files; `brick-proofs` hashes their
-  bytes (sorted, concatenated) into `spec`, and a test checks the list equals
+  bytes into `spec` with `Claim::with_model_files`
+  (`hw_proof::brick::spec_source_of_files`): `0xFF`, `spec-files 1`, then per file
+  `file <name> <len>`, the bytes and a newline, **sorted by name** (plain
+  concatenation would let bytes move between files). Names are paths relative to
+  the brick's source directory and canonical (no leading `/`, no `//`, no `./`,
+  `.` or `..` segment, no trailing `/`); at most 64 files and 4 MiB. The leading
+  `0xFF` byte cannot start a `&str`, so the encoding is domain-separated from the
+  single-string API, whose digests are unchanged: **a one-file list does not hash
+  like the same text as a string**, and a test checks the list equals
   the set of files the model module actually imports.
 * **Model sabotage** is kept: a deliberately wrong model (one operator swapped)
   must be rejected against the unmutated netlist, which shows the model is not
@@ -1071,6 +1140,8 @@ chip checks, at chip level:
 6. **Cut assumptions.** The ROM and RAM contracts and the external pins are stated
    as chip assumptions (`cut.rom.function-of-address`, `cut.sram.contract`,
    `gate.cdc.async-input-synchronised`), with a rung that never exceeds them.
+   (Proposals only: the `cut.*` family is not in VER13's family list, so the
+   owner must add it or the ids must be renamed before signing.)
 7. **One clock domain.** A single clock, and **no clock driven by logic** (a
    structural lint over the flat netlist: every flop's clock pin is the
    top-level clock input).
@@ -1181,9 +1252,9 @@ dummy bricks in two branches and merges them without conflict.
 
 | # | Slice | Who | Size | Depends on | Acceptance |
 |---|---|---|---|---|---|
-| **K1b** | **hw-proof and report side of the brick claim.** Brick id family and chip token `brick` (first, check `hw-proof` accepts it; the ING00 6.1 grammar amendment and `evidence-kinds.json` row); the trailer trio (`brick`, `contract`) parsed in `hw-proof` **and** `hardware_receipts.rs:72`; the `brick-claim` line; the `brick-cite` line grammar (no method, verdict or CNF); the manifest-chip rule (`hardware_receipts.rs:326`) amended; the **VER18 section 8.8 amendment** for pinned cross-file citations with the *pinned* versus *re-run* labels in the report; the spec digest over a list of model files (replacing the single string at `prove.rs:481`); assumption ids `cut.rom.function-of-address`, `cut.sram.contract`, `gate.cdc.async-input-synchronised` | Sonnet | L: 1,200 | this spec | Existing `ingot4-proofs check*` byte-identical; a fixture brick receipt and chip citing receipt round-trip through both parsers; every malformed trailer, `brick-claim` and `brick-cite` position rejected, never a panic; the `ca-assurance-report` fixture shows both labels |
+| **K1b** | **hw-proof and report side of the brick claim** (issue #21567; **implemented**). Brick id family and chip token `brick` (the ING00 6.1 grammar amendment; **no `evidence-kinds.json` row**, see 2.2); the trailer (`brick`, `contract`) parsed in `hw-proof` **and** `hardware_receipts.rs`; the `brick-claim` line with `kind`, the `claim-sha` and the required-obligations check (`derive_claim`, `verify_claims`, `gen_brick`, `check_brick`); the `brick-cite` line grammar (no method, verdict or CNF); the manifest-chip rule amended; the **VER18 section 8.8.1 amendment** for pinned cross-file citations with the *pinned* versus *re-run* labels in the report; the spec digest over a list of model files (`Claim::with_model_files`; the single string stays); assumption ids `cut.rom.function-of-address`, `cut.sram.contract`, `gate.cdc.async-input-synchronised` as **proposals** in `ingot4-ids.proposed.json`. **The `cut.*` family is not in VER13's family list: the owner must add the family, or the ids must be renamed, before signing.** | Sonnet | L: 1,200 | this spec | Existing `ingot4-proofs check*` byte-identical; a fixture brick receipt and chip citing receipt round-trip through both parsers; every malformed trailer, `brick-claim` and `brick-cite` position rejected, never a panic; the `ca-assurance-report` fixture shows both labels |
 | **K2** | **Crate split** (3.3): `hnl-bricks-comb`, `hnl-bricks-mem`, `datapath` deleted, imports fixed | Haiku | M: 500 moved, 200 edited | none (parallel with K1b) | `ingot4-proofs check`, `check-cpu`, `check-evidence` and the `hnl-verilog` goldens pass with **no receipt or golden file changed**; `cargo build --workspace` green; moved tests pass in the new crates |
-| **K1a** | **`brick-kit` library.** `BrickKey`, canonical params (2.3), slug and collision check, blob encodings, module-name injectivity test harness, lock and `brick-claim` parsing, the `claim-sha`, the required-obligations check, the `brick-versions.lock` test (module-sha change without `vN` bump fails) | Sonnet | M: 1,000 | K1b (receipt types), K2 | Every failure of 2.5 steps 1-2 has a test; hostile lock and claim corpora at every position; two bricks with equal slugs rejected; two blob variants build as two distinct modules |
+| **K1a** | **`brick-kit` library** (issue #21569). **Re-scoped after K1b**, which already implements `brick-claim` parsing, the `claim-sha`, the required-obligations check and `derive_claim` in `hw_proof::brick` (reuse it; do not rewrite it). K1a is now: `BrickKey`, canonical params (2.3) built on `hw_proof::brick::canonical_params`, slug **collision check at registration**, blob encodings, module-name injectivity test harness, the `bricks.lock` reader (a citation-shaped line, read with `CiteLine::parse_with_verb`), the `brick-versions.lock` test (module-sha change without `vN` bump fails), and taking each brick's **kind and declared invariants from the registration** to compare with the claim | Sonnet | M: 700 | K1b (receipt types), K2 | Every failure of 2.5 steps 1-2 has a test; hostile lock corpora at every position; two bricks with equal slugs rejected; two blob variants build as two distinct modules; a claim whose kind or invariants differ from the registration is refused |
 | **SUB** | **Abstract-block substitution in `hw-proof`** (VER18 10.1 step 3), including the 5.2 item 12 checks (dependency edges, acyclicity, digest-equal spec). **Validated on Ingot-4 against the monolithic verdict**; no brick or chip claim may depend on it until the verdicts agree | Sonnet | XL: 2,200 | K1b | Substituted `refine` of Ingot-4 agrees with `cpu.txt`'s monolithic verdict; a planted wrong spec is caught; conflicts of both runs printed side by side; the report still refuses to say "composed" for chips that have not yet run it |
 | **K3** | **Template, `brick-proofs`, `conform`.** Skeletons of `brick-models` and `brick-proofs`, `prove(params)` registration (one file per brick, directory-driven), independence tests, `conform` and `conform --chip`, the worked brick (`ripple-adder` at `w=4` in instance form, twin `w=2`), the dummy-bricks merge test | Sonnet | L: 1,600 | K1a, K1b, K2 | `conform` passes the worked brick and **fails** five planted defects (model imports builder, missing control, missing contract, lock not pinned, required obligation missing) |
 | **K4** | **Sweep harness.** Generalise `ingot4-netlist/tests/test_sabotage.rs` `survivors`: every single-cell mutation, the equivalent-mutant proof *under the claim's `Env`/`Inv`*, the full SAT sweep on the real instance, mutation score from `mutate.rs` catalogue names | Sonnet | M: 800 | K3 | Reproduces "ALU: 0 survivors"; a planted equivalent mutant is `equivalent` with a DRAT-checked proof under `Env`/`Inv`; a planted live mutant fails the gate |
@@ -1254,8 +1325,8 @@ Closed by the owner's earlier decision: the order of the two microcontrollers
 **Settled with defaults** (proceed on these unless the owner objects):
 
 1. **Brick id family.** `gate/brick/<name>/<slug>/<obligation>` with chip token
-   `brick`. Note: this is an **ING00 section 6.1 amendment** (and an
-   `evidence-kinds.json` row), made in K1b.
+   `brick`. Note: this is an **ING00 section 6.1 amendment**, made in K1b (no
+   `evidence-kinds.json` row was needed, see 2.2).
 2. **Crate layout.** `hnl-builder` keeps only `NetlistBuilder`; families
    `hnl-bricks-comb`, `-mem`, `-io`, `-bus`; `brick-kit`, `brick-models`,
    one `brick-proofs` program and library (section 3).
