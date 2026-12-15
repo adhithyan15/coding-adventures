@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Reject nonempty successful legacy `ping()` PONG payloads with the existing
+  `ProtocolError::PayloadLengthMismatch`. Regression coverage exercises literal
+  payload lengths 0, 1, 3, 4, and 5; refusal performs no retry and consumes no
+  second response.
+
 - Configure the disposable RESET lockfile fixture to disable Git auto garbage
   collection and maintenance in its local repository config before committing.
   The test still makes a real Git commit and keeps its byte-strict source and
