@@ -1,0 +1,12 @@
+-- expect: ok
+-- row: VER04y 4.3 state: a bare Bits<N> is one leaf
+warrant t v1 profile machine
+  record I(x: Bits<4>)
+  model W = Bits<12>
+  model w_init(s: W) -> Bool = s == bits<12>(0)
+  model w_step(s: W, e: I) -> W = s + zext<12>(e.x)
+  machine M:
+    state W
+    inputs I
+    init w_init
+    step w_step

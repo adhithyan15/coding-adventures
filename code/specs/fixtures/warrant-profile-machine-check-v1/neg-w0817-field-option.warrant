@@ -1,0 +1,12 @@
+-- expect: W0817
+-- row: VER04y 3.2 a field of Option
+warrant t v1 profile machine
+  record Bad4(o: Option<Bool>)
+  record I(x: Bits<4>)
+  model s_init(s: Bad4) -> Bool = true
+  model s_step(s: Bad4, e: I) -> Bad4 = s
+  machine M:
+    state Bad4
+    inputs I
+    init s_init
+    step s_step

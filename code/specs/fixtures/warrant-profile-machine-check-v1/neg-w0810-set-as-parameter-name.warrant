@@ -1,0 +1,4 @@
+-- expect: W0810
+-- row: VER04y 3.5 set is reserved: a parameter
+warrant t v1 profile hardware
+  model f(set: Bool) -> Bool = set

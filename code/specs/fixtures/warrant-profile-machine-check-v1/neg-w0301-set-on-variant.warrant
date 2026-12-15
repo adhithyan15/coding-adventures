@@ -1,0 +1,5 @@
+-- expect: W0301
+-- row: VER04y 3.5 set on a variant
+warrant t v1 profile hardware
+  variant V = A(x: Bool) | B
+  model f(a: V) -> V = set<x>(a, true)

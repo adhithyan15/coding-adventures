@@ -1,0 +1,12 @@
+-- expect: ok
+-- row: VER04y 4.3 blastable fragment: a `match` on a tuple is the blaster's W0812, never the checker's
+warrant t v1 profile machine
+  record S(a: Bits<4>, c: Bool)
+  record I(x: Bits<4>)
+  model s_init(s: S) -> Bool = not s.c
+  model s_step(s: S, e: I) -> S = match (s.c, e.x == bits<4>(0)) with (true, _) -> s | (false, _) -> S(e.x, s.c)
+  machine M:
+    state S
+    inputs I
+    init s_init
+    step s_step

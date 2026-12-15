@@ -1,0 +1,4 @@
+-- expect: W0810
+-- row: VER04y 3.5 set is reserved in a machine document too
+warrant t v1 profile machine
+  model set(a: Bool) -> Bool = a
