@@ -7,19 +7,19 @@ mod common;
 use coding_adventures_ca_assurance_report::checker::{
     verify_assurance_report, CheckError, CheckVerdict,
 };
-use coding_adventures_ca_assurance_report::{generate_ct_compare_report, AuditProfile};
+use coding_adventures_ca_assurance_report::evidence::MAX_COUNT;
 use coding_adventures_ca_assurance_report::json::JsonValue;
 use coding_adventures_ca_assurance_report::matrix::{
     build_weakness_matrix, AuditEvidence, LanguageSafetyProfile, PackageAuditContext,
     WeaknessStatus,
 };
-use coding_adventures_ca_assurance_report::Evidence;
-use coding_adventures_ca_assurance_report::evidence::MAX_COUNT;
 use coding_adventures_ca_assurance_report::registry::WeaknessRegistry;
 use coding_adventures_ca_assurance_report::report::{
     AssuranceReport, ExhaustiveEvidence, FuzzEvidence, ModelLemmaEvidence, OperationObservation,
     ProofEvidence,
 };
+use coding_adventures_ca_assurance_report::Evidence;
+use coding_adventures_ca_assurance_report::{generate_ct_compare_report, AuditProfile};
 
 /// The real, checked-in evidence of `rust/ct-compare` (VER04h): the report is
 /// derived from it, never written by hand.
@@ -34,7 +34,8 @@ fn real_evidence() -> Evidence {
 fn discharge_unchecked(report: &mut AssuranceReport) {
     for c in &mut report.claims {
         if let Some(p) = c.proof.as_mut() {
-            p.assumptions.retain(|a| !a.ends_with(":unchecked") && !a.ends_with("-unchecked"));
+            p.assumptions
+                .retain(|a| !a.ends_with(":unchecked") && !a.ends_with("-unchecked"));
         }
     }
 }
@@ -53,8 +54,10 @@ fn evid() -> AuditEvidence {
         oob_ids: vec!["warrant/m/proof/op/constant-time".into()],
         oob_label: "bounded(8)".into(),
         // Profiles are data: the ct-compare adopter's own file supplies the static sentences.
-        profile: AuditProfile::load(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../ct-compare"))
-            .expect("ct-compare profile loads"),
+        profile: AuditProfile::load(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../ct-compare"),
+        )
+        .expect("ct-compare profile loads"),
         all_ops_step_bounded: true,
         ..AuditEvidence::default()
     }
@@ -156,7 +159,8 @@ fn test_ct_compare_report_generation_and_self_check() {
 #[test]
 fn test_sabotage_non_live_rung_marked_as_pass() {
     let registry = WeaknessRegistry::embedded();
-    let mut report = generate_ct_compare_report("a1a722f32c5", &registry, &real_evidence()).unwrap();
+    let mut report =
+        generate_ct_compare_report("a1a722f32c5", &registry, &real_evidence()).unwrap();
 
     // Sabotage: attempt to mark verdict as pass while E2 is not-live
     report.verdict = "pass".into();
@@ -173,7 +177,8 @@ fn test_sabotage_non_live_rung_marked_as_pass() {
 #[test]
 fn test_sabotage_unapproved_exemption_marked_as_pass() {
     let registry = WeaknessRegistry::embedded();
-    let mut report = generate_ct_compare_report("a1a722f32c5", &registry, &real_evidence()).unwrap();
+    let mut report =
+        generate_ct_compare_report("a1a722f32c5", &registry, &real_evidence()).unwrap();
 
     // Make all rungs pass, but leave exemption unapproved
     report.rungs.e2 = "pass".into();
@@ -191,7 +196,8 @@ fn test_sabotage_unapproved_exemption_marked_as_pass() {
 #[test]
 fn test_sabotage_missing_weakness_row() {
     let registry = WeaknessRegistry::embedded();
-    let mut report = generate_ct_compare_report("a1a722f32c5", &registry, &real_evidence()).unwrap();
+    let mut report =
+        generate_ct_compare_report("a1a722f32c5", &registry, &real_evidence()).unwrap();
 
     // Sabotage: omit CWE-787 from the matrix
     report.weaknesses.retain(|r| r.cwe != 787);
@@ -208,7 +214,8 @@ fn test_sabotage_missing_weakness_row() {
 #[test]
 fn test_sabotage_duplicate_weakness_row() {
     let registry = WeaknessRegistry::embedded();
-    let mut report = generate_ct_compare_report("a1a722f32c5", &registry, &real_evidence()).unwrap();
+    let mut report =
+        generate_ct_compare_report("a1a722f32c5", &registry, &real_evidence()).unwrap();
 
     // Sabotage: duplicate first row
     let dup = report.weaknesses[0].clone();
@@ -226,7 +233,8 @@ fn test_sabotage_duplicate_weakness_row() {
 #[test]
 fn test_sabotage_unauthorized_cwe208_exclusion() {
     let registry = WeaknessRegistry::embedded();
-    let mut report = generate_ct_compare_report("a1a722f32c5", &registry, &real_evidence()).unwrap();
+    let mut report =
+        generate_ct_compare_report("a1a722f32c5", &registry, &real_evidence()).unwrap();
 
     // Sabotage: illegally mark CWE-208 as excluded
     for w in &mut report.weaknesses {
@@ -249,7 +257,8 @@ fn test_sabotage_unauthorized_cwe208_exclusion() {
 #[test]
 fn test_sabotage_uncovered_public_symbols() {
     let registry = WeaknessRegistry::embedded();
-    let mut report = generate_ct_compare_report("a1a722f32c5", &registry, &real_evidence()).unwrap();
+    let mut report =
+        generate_ct_compare_report("a1a722f32c5", &registry, &real_evidence()).unwrap();
 
     // Sabotage: add an exported symbol without claims
     report
@@ -268,7 +277,8 @@ fn test_sabotage_uncovered_public_symbols() {
 #[test]
 fn test_sabotage_invalid_package_format() {
     let registry = WeaknessRegistry::embedded();
-    let mut report = generate_ct_compare_report("a1a722f32c5", &registry, &real_evidence()).unwrap();
+    let mut report =
+        generate_ct_compare_report("a1a722f32c5", &registry, &real_evidence()).unwrap();
 
     // Sabotage: bad package prefix
     report.package = "npm/ct-compare".into();
@@ -365,7 +375,8 @@ fn test_cli_execution_and_flags() {
     assert_eq!(out.status.code(), Some(2));
 
     // 6. Generating needs evidence manifests: an empty directory is an error.
-    let empty = std::env::temp_dir().join(format!("test_ca_assurance_empty_{}", std::process::id()));
+    let empty =
+        std::env::temp_dir().join(format!("test_ca_assurance_empty_{}", std::process::id()));
     let _ = std::fs::create_dir_all(&empty);
     let out = std::process::Command::new(bin)
         .args(["--package-dir", empty.to_str().unwrap(), "--generate"])
@@ -387,7 +398,11 @@ fn test_cli_execution_and_flags() {
         ])
         .output()
         .expect("binary must run");
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(stdout.contains("Generated assurance report"));
 
@@ -401,30 +416,58 @@ fn test_cli_execution_and_flags() {
         .expect("binary must run");
     assert_eq!(out.status.code(), Some(1));
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(stderr.contains("--allow-unverified") && stderr.contains("unverified::"), "{stderr}");
+    assert!(
+        stderr.contains("--allow-unverified") && stderr.contains("unverified::"),
+        "{stderr}"
+    );
     // ... and accepted, visibly, with the explicit flag.
     let out = std::process::Command::new(bin)
-        .args(["--check", report_file.to_str().unwrap(), "--allow-unverified"])
+        .args([
+            "--check",
+            report_file.to_str().unwrap(),
+            "--allow-unverified",
+        ])
         .output()
         .expect("binary must run");
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(stdout.contains("ASSURANCE VERDICT: REPORT-ONLY"));
     assert!(stdout.contains("accepted by --allow-unverified"));
     // Every accepted id is named, and the flag is marked temporary (WD-008).
     assert!(stdout.contains("WD-008"), "{stdout}");
-    let named = stdout.lines().filter(|l| l.trim_start().starts_with("accepted unverified: unverified::")).count();
+    let named = stdout
+        .lines()
+        .filter(|l| {
+            l.trim_start()
+                .starts_with("accepted unverified: unverified::")
+        })
+        .count();
     let announced: usize = stdout
         .lines()
         .find_map(|l| l.strip_prefix("note: ")?.split(' ').next()?.parse().ok())
         .expect("count in the note");
-    assert!(announced >= 1 && named == announced, "named {named} of {announced}:
-{stdout}");
+    assert!(
+        announced >= 1 && named == announced,
+        "named {named} of {announced}:
+{stdout}"
+    );
 
     // 8. The same report fails closed once its evidence is corrupted.
-    sandbox.edit("evidence/test-manifest.json", r#""verdict": "pass""#, r#""verdict": "fail""#);
+    sandbox.edit(
+        "evidence/test-manifest.json",
+        r#""verdict": "pass""#,
+        r#""verdict": "fail""#,
+    );
     let out = std::process::Command::new(bin)
-        .args(["--check", report_file.to_str().unwrap(), "--allow-unverified"])
+        .args([
+            "--check",
+            report_file.to_str().unwrap(),
+            "--allow-unverified",
+        ])
         .output()
         .expect("binary must run");
     assert_eq!(out.status.code(), Some(1));
@@ -442,7 +485,8 @@ fn test_cli_execution_and_flags() {
 #[test]
 fn test_full_pass_verdict_when_all_rungs_pass() {
     let registry = WeaknessRegistry::embedded();
-    let mut report = generate_ct_compare_report("a1a722f32c5", &registry, &real_evidence()).unwrap();
+    let mut report =
+        generate_ct_compare_report("a1a722f32c5", &registry, &real_evidence()).unwrap();
 
     // Discharge every exemption (CWE-208 with proof down to gate level; the
     // unsafe-exception classes with evidence of some tool's making).
@@ -497,11 +541,19 @@ fn test_json_edge_cases_and_coverage() {
     use coding_adventures_ca_assurance_report::json::JsonValue;
 
     // Test numbers: decimal, negative, exponential
-    let val = JsonValue::parse(r#"{"exp": 1e2, "float": 0.5, "empty_arr": [], "empty_obj": {}}"#).unwrap();
+    let val = JsonValue::parse(r#"{"exp": 1e2, "float": 0.5, "empty_arr": [], "empty_obj": {}}"#)
+        .unwrap();
     assert_eq!(val.get("exp").and_then(|v| v.as_i64()), Some(100));
     assert_eq!(val.get("float").and_then(|v| v.as_i64()), None);
-    assert_eq!(val.get("empty_arr").and_then(|v| v.as_array()), Some(&[][..]));
-    assert!(val.get("empty_obj").and_then(|v| v.as_object()).unwrap().is_empty());
+    assert_eq!(
+        val.get("empty_arr").and_then(|v| v.as_array()),
+        Some(&[][..])
+    );
+    assert!(val
+        .get("empty_obj")
+        .and_then(|v| v.as_object())
+        .unwrap()
+        .is_empty());
 
     // Display trait
     let display_str = format!("{}", val);
@@ -577,7 +629,8 @@ fn test_checker_edge_cases_and_rejections() {
     assert!(!registry.is_empty());
     assert_eq!(registry.len(), 26);
 
-    let mut report = generate_ct_compare_report("a1a722f32c5", &registry, &real_evidence()).unwrap();
+    let mut report =
+        generate_ct_compare_report("a1a722f32c5", &registry, &real_evidence()).unwrap();
 
     // 1. Empty reason for excluded row
     for w in &mut report.weaknesses {
@@ -591,7 +644,8 @@ fn test_checker_edge_cases_and_rejections() {
     ));
 
     // 2. Unknown CWE in report
-    let mut report = generate_ct_compare_report("a1a722f32c5", &registry, &real_evidence()).unwrap();
+    let mut report =
+        generate_ct_compare_report("a1a722f32c5", &registry, &real_evidence()).unwrap();
     report.weaknesses[0].cwe = 99999;
     assert!(matches!(
         verify_assurance_report(&report, &registry),
@@ -599,12 +653,17 @@ fn test_checker_edge_cases_and_rejections() {
     ));
 
     // 3. Unknown verdict
-    let mut report = generate_ct_compare_report("a1a722f32c5", &registry, &real_evidence()).unwrap();
+    let mut report =
+        generate_ct_compare_report("a1a722f32c5", &registry, &real_evidence()).unwrap();
     report.rungs.e2 = "pass".into();
     for e in &mut report.exemptions {
         e.approved = true;
     }
-    for w in report.weaknesses.iter_mut().filter(|w| w.status == WeaknessStatus::Exemption) {
+    for w in report
+        .weaknesses
+        .iter_mut()
+        .filter(|w| w.status == WeaknessStatus::Exemption)
+    {
         w.approved = Some(true);
     }
     report.verdict = "unrecognized-verdict".into();
@@ -614,19 +673,28 @@ fn test_checker_edge_cases_and_rejections() {
     ));
 
     // 4. Enforced report-only mode when all rungs pass
-    let mut report = generate_ct_compare_report("a1a722f32c5", &registry, &real_evidence()).unwrap();
+    let mut report =
+        generate_ct_compare_report("a1a722f32c5", &registry, &real_evidence()).unwrap();
     report.rungs.e2 = "pass".into();
     report.exemptions.clear();
-    for w in report.weaknesses.iter_mut().filter(|w| w.status == WeaknessStatus::Exemption) {
+    for w in report
+        .weaknesses
+        .iter_mut()
+        .filter(|w| w.status == WeaknessStatus::Exemption)
+    {
         w.status = WeaknessStatus::Discharged;
     }
     report.claims[0].proof.as_mut().unwrap().label = "proved-to-gate-level".into();
     report.verdict = "report-only".into();
     let verdict = verify_assurance_report(&report, &registry).unwrap();
-    assert_eq!(verdict, CheckVerdict::ReportOnly("enforced report-only mode".into()));
+    assert_eq!(
+        verdict,
+        CheckVerdict::ReportOnly("enforced report-only mode".into())
+    );
 
     // 5. Invalid rung status
-    let mut report = generate_ct_compare_report("a1a722f32c5", &registry, &real_evidence()).unwrap();
+    let mut report =
+        generate_ct_compare_report("a1a722f32c5", &registry, &real_evidence()).unwrap();
     report.rungs.e1 = "fail".into();
     assert!(matches!(
         verify_assurance_report(&report, &registry),
@@ -634,14 +702,16 @@ fn test_checker_edge_cases_and_rejections() {
     ));
 
     // 6. Failing claim property or fuzz
-    let mut report = generate_ct_compare_report("a1a722f32c5", &registry, &real_evidence()).unwrap();
+    let mut report =
+        generate_ct_compare_report("a1a722f32c5", &registry, &real_evidence()).unwrap();
     report.claims[0].property.status = "fail".into();
     assert!(matches!(
         verify_assurance_report(&report, &registry),
         Err(CheckError::FailingClaim(_))
     ));
 
-    let mut report = generate_ct_compare_report("a1a722f32c5", &registry, &real_evidence()).unwrap();
+    let mut report =
+        generate_ct_compare_report("a1a722f32c5", &registry, &real_evidence()).unwrap();
     report.claims[0].fuzz.as_mut().unwrap().status = "crash".into();
     assert!(matches!(
         verify_assurance_report(&report, &registry),
@@ -649,7 +719,8 @@ fn test_checker_edge_cases_and_rejections() {
     ));
 
     // 7. Missing evidence on discharged row
-    let mut report = generate_ct_compare_report("a1a722f32c5", &registry, &real_evidence()).unwrap();
+    let mut report =
+        generate_ct_compare_report("a1a722f32c5", &registry, &real_evidence()).unwrap();
     let row_400 = report.weaknesses.iter_mut().find(|w| w.cwe == 400).unwrap();
     row_400.evidence.clear();
     assert!(matches!(
@@ -658,7 +729,8 @@ fn test_checker_edge_cases_and_rejections() {
     ));
 
     // 8. Discharged CWE-208 without gate-level proof label
-    let mut report = generate_ct_compare_report("a1a722f32c5", &registry, &real_evidence()).unwrap();
+    let mut report =
+        generate_ct_compare_report("a1a722f32c5", &registry, &real_evidence()).unwrap();
     let row_208 = report.weaknesses.iter_mut().find(|w| w.cwe == 208).unwrap();
     row_208.status = WeaknessStatus::Discharged;
     row_208.evidence = vec!["wir-proof-only".into()];
@@ -668,7 +740,8 @@ fn test_checker_edge_cases_and_rejections() {
     ));
 
     // 9. Mismatched exemption between matrix and exemptions list
-    let mut report = generate_ct_compare_report("a1a722f32c5", &registry, &real_evidence()).unwrap();
+    let mut report =
+        generate_ct_compare_report("a1a722f32c5", &registry, &real_evidence()).unwrap();
     report.exemptions[0].approved = true; // matrix says false
     assert!(matches!(
         verify_assurance_report(&report, &registry),
@@ -676,10 +749,15 @@ fn test_checker_edge_cases_and_rejections() {
     ));
 
     // 10. Capabilities analyzer failure when verdict is pass
-    let mut report = generate_ct_compare_report("a1a722f32c5", &registry, &real_evidence()).unwrap();
+    let mut report =
+        generate_ct_compare_report("a1a722f32c5", &registry, &real_evidence()).unwrap();
     report.rungs.e2 = "pass".into();
     report.exemptions.clear();
-    for w in report.weaknesses.iter_mut().filter(|w| w.status == WeaknessStatus::Exemption) {
+    for w in report
+        .weaknesses
+        .iter_mut()
+        .filter(|w| w.status == WeaknessStatus::Exemption)
+    {
         w.status = WeaknessStatus::Discharged;
     }
     report.claims[0].proof.as_mut().unwrap().label = "proved-to-gate-level".into();
@@ -729,14 +807,22 @@ fn test_matrix_builder_violations() {
     for cwe in [125, 787] {
         let row = rows.iter().find(|r| r.cwe == cwe).unwrap();
         assert_eq!(row.status, WeaknessStatus::Discharged, "CWE-{cwe}");
-        assert!(row.evidence.contains(&"warrant/m/proof/op/constant-time".to_string()));
+        assert!(row
+            .evidence
+            .contains(&"warrant/m/proof/op/constant-time".to_string()));
     }
     // Without bounds-checked proofs the OOB classes fall back to exemptions too.
     let mut no_oob = unsafe_ev;
     no_oob.oob_ids.clear();
-    let ctx = PackageAuditContext { evidence: no_oob, ..ctx };
+    let ctx = PackageAuditContext {
+        evidence: no_oob,
+        ..ctx
+    };
     let rows = build_weakness_matrix(&registry, &ctx).unwrap();
-    assert_eq!(rows.iter().find(|r| r.cwe == 125).unwrap().status, WeaknessStatus::Exemption);
+    assert_eq!(
+        rows.iter().find(|r| r.cwe == 125).unwrap().status,
+        WeaknessStatus::Exemption
+    );
 
     // Undeclared / unhandled capability triggers open row error
     let ctx = PackageAuditContext {
@@ -815,9 +901,18 @@ fn test_matrix_builder_violations() {
     assert!(build_weakness_matrix(&registry, &ctx).is_err());
 
     // WeaknessStatus parsing
-    assert_eq!("excluded".parse::<WeaknessStatus>(), Ok(WeaknessStatus::Excluded));
-    assert_eq!("discharged".parse::<WeaknessStatus>(), Ok(WeaknessStatus::Discharged));
-    assert_eq!("exemption".parse::<WeaknessStatus>(), Ok(WeaknessStatus::Exemption));
+    assert_eq!(
+        "excluded".parse::<WeaknessStatus>(),
+        Ok(WeaknessStatus::Excluded)
+    );
+    assert_eq!(
+        "discharged".parse::<WeaknessStatus>(),
+        Ok(WeaknessStatus::Discharged)
+    );
+    assert_eq!(
+        "exemption".parse::<WeaknessStatus>(),
+        Ok(WeaknessStatus::Exemption)
+    );
     assert!("other".parse::<WeaknessStatus>().is_err());
 }
 
@@ -826,13 +921,16 @@ fn test_report_deserialization_failures() {
     assert!(AssuranceReport::from_json_str("[]").is_err());
     assert!(AssuranceReport::from_json_str("{}").is_err());
     assert!(AssuranceReport::from_json_str(r#"{"package": "rust/foo"}"#).is_err());
-    assert!(AssuranceReport::from_json_str(r#"{"package": "rust/foo", "capabilities": {}}"#).is_err());
+    assert!(
+        AssuranceReport::from_json_str(r#"{"package": "rust/foo", "capabilities": {}}"#).is_err()
+    );
 }
 
 #[test]
 fn typed_report_counts_reject_present_invalid_numbers_and_keep_legacy_defaults() {
     let registry = WeaknessRegistry::embedded();
-    let mut report = generate_ct_compare_report("a1a722f32c5", &registry, &real_evidence()).unwrap();
+    let mut report =
+        generate_ct_compare_report("a1a722f32c5", &registry, &real_evidence()).unwrap();
     let claim = &mut report.claims[0];
     claim.property.cases = 0;
     claim.exhaustive = Some(ExhaustiveEvidence {
@@ -864,16 +962,24 @@ fn typed_report_counts_reject_present_invalid_numbers_and_keep_legacy_defaults()
         replacement: &str,
     ) -> String {
         let object_marker = format!("\"{object_key}\": {{");
-        let object_start = json.find(&object_marker).expect("count object exists") + object_marker.len();
+        let object_start =
+            json.find(&object_marker).expect("count object exists") + object_marker.len();
         let field_marker = format!("\"{field}\": ");
         let value_start = object_start
-            + json[object_start..].find(&field_marker).expect("count field exists")
+            + json[object_start..]
+                .find(&field_marker)
+                .expect("count field exists")
             + field_marker.len();
         let value_end = value_start
             + json[value_start..]
                 .find([',', '\n', '}'])
                 .expect("count value ends");
-        format!("{}{}{}", &json[..value_start], replacement, &json[value_end..])
+        format!(
+            "{}{}{}",
+            &json[..value_start],
+            replacement,
+            &json[value_end..]
+        )
     }
 
     let count_fields = [
@@ -893,7 +999,11 @@ fn typed_report_counts_reject_present_invalid_numbers_and_keep_legacy_defaults()
         }
     }
 
-    for exact in ["9007199254740992", "9007199254740992.0", "9007199254740992e0"] {
+    for exact in [
+        "9007199254740992",
+        "9007199254740992.0",
+        "9007199254740992e0",
+    ] {
         let mut json = baseline.clone();
         for (object, field) in count_fields {
             json = replace_numeric_field(&json, object, field, exact);
@@ -936,7 +1046,8 @@ fn lane_count_serialization_keeps_over_limit_and_u64_max_tokens_exact() {
         .find(|lane| !lane.cases_by_label.is_empty())
         .expect("ct-compare has live lane counts");
     lane.cases_by_label.clear();
-    lane.cases_by_label.insert("above-limit".into(), MAX_COUNT + 1);
+    lane.cases_by_label
+        .insert("above-limit".into(), MAX_COUNT + 1);
     lane.cases_by_label.insert("u64-max".into(), u64::MAX);
 
     let serialized = report.to_json_string();
@@ -999,7 +1110,9 @@ fn typed_report_counts_preserve_oversized_u64_for_rejection() {
 
     let error = AssuranceReport::from_json_str(&serialized).unwrap_err();
     assert!(
-        error.to_string().contains("operation observation.calls_attempted"),
+        error
+            .to_string()
+            .contains("operation observation.calls_attempted"),
         "MAX_COUNT + 1 must remain visible to the strict reader: {error}"
     );
 }

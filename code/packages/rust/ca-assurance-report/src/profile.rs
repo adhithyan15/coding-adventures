@@ -157,10 +157,17 @@ impl AuditProfile {
     /// name alone pins only a label; the kind is what the security rule keys on
     /// (a decompressor's CWE-409 is never excluded), so the BUILD line pins it too
     /// and an author cannot flip it in the file and regenerate.
-    pub fn verify_pin(&self, name: Option<&str>, kind: Option<ProfileKind>) -> Result<(), ProfileError> {
+    pub fn verify_pin(
+        &self,
+        name: Option<&str>,
+        kind: Option<ProfileKind>,
+    ) -> Result<(), ProfileError> {
         if let Some(want) = name {
             if want != self.name {
-                return bad(format!("--profile `{want}` but {PROFILE_FILE} is named `{}`", self.name));
+                return bad(format!(
+                    "--profile `{want}` but {PROFILE_FILE} is named `{}`",
+                    self.name
+                ));
             }
         }
         if let Some(want) = kind {
@@ -189,7 +196,9 @@ impl AuditProfile {
         let sha256 = sha256_hex(bytes);
         let text = std::str::from_utf8(bytes).or_else(|_| bad("not UTF-8"))?;
         let v = JsonValue::parse(text).or_else(|e| bad(format!("not valid JSON: {e}")))?;
-        let obj = v.as_object().ok_or_else(|| ProfileError("must be a JSON object".into()))?;
+        let obj = v
+            .as_object()
+            .ok_or_else(|| ProfileError("must be a JSON object".into()))?;
         exact_keys(obj, &["schema", "name", "kind", "rows"], "profile")?;
 
         match obj.get("schema").and_then(|s| s.as_str()) {
@@ -199,7 +208,12 @@ impl AuditProfile {
         }
 
         let name = string_field(obj, "name")?;
-        if name.is_empty() || name.len() > 64 || !name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') {
+        if name.is_empty()
+            || name.len() > 64
+            || !name
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        {
             return bad(format!("`name` {name:?} must match [a-z0-9-]{{1,64}}"));
         }
         let kind: ProfileKind = string_field(obj, "kind")?.parse().map_err(ProfileError)?;
@@ -251,7 +265,9 @@ impl AuditProfile {
         }
         for cwe in REQUIRED_ROWS {
             if !rows.contains_key(&cwe) {
-                return bad(format!("missing required row {cwe}: nothing defaults to a sentence"));
+                return bad(format!(
+                    "missing required row {cwe}: nothing defaults to a sentence"
+                ));
             }
         }
         // The rule that a decompressor's CWE-409 is never excluded: such a
@@ -262,11 +278,20 @@ impl AuditProfile {
                  discharged from `output`/`heap` bound rows",
             );
         }
-        Ok(AuditProfile { name, kind, rows, sha256 })
+        Ok(AuditProfile {
+            name,
+            kind,
+            rows,
+            sha256,
+        })
     }
 }
 
-fn exact_keys(obj: &BTreeMap<String, JsonValue>, keys: &[&str], what: &str) -> Result<(), ProfileError> {
+fn exact_keys(
+    obj: &BTreeMap<String, JsonValue>,
+    keys: &[&str],
+    what: &str,
+) -> Result<(), ProfileError> {
     for k in obj.keys() {
         if !keys.contains(&k.as_str()) {
             return bad(format!("{what} has unknown key `{k}`"));
@@ -291,16 +316,24 @@ fn string_field(obj: &BTreeMap<String, JsonValue>, key: &str) -> Result<String, 
 /// One line of printable ASCII, no padding, not the reserved suffix.
 fn check_reason(cwe: u32, reason: &str) -> Result<(), ProfileError> {
     if reason.is_empty() || reason.len() > MAX_REASON_BYTES {
-        return bad(format!("row {cwe}: reason must be 1 to {MAX_REASON_BYTES} bytes"));
+        return bad(format!(
+            "row {cwe}: reason must be 1 to {MAX_REASON_BYTES} bytes"
+        ));
     }
     if !reason.bytes().all(|b| (b' '..=b'~').contains(&b)) {
-        return bad(format!("row {cwe}: reason must be one line of printable ASCII"));
+        return bad(format!(
+            "row {cwe}: reason must be one line of printable ASCII"
+        ));
     }
     if reason.trim() != reason {
-        return bad(format!("row {cwe}: reason has leading or trailing whitespace"));
+        return bad(format!(
+            "row {cwe}: reason has leading or trailing whitespace"
+        ));
     }
     if reason.contains(RESERVED_SUFFIX) {
-        return bad(format!("row {cwe}: reason may not contain the reserved marker `{RESERVED_SUFFIX}`"));
+        return bad(format!(
+            "row {cwe}: reason may not contain the reserved marker `{RESERVED_SUFFIX}`"
+        ));
     }
     Ok(())
 }

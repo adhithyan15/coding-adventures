@@ -15,8 +15,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use coding_adventures_ca_assurance_report::{
-    generate_package_report, verify_assurance_report, verify_evidence, verify_profile, AssuranceReport,
-    AuditProfile, CheckVerdict, Evidence, EvidenceCheckError as E, WeaknessRegistry, WeaknessStatus,
+    generate_package_report, verify_assurance_report, verify_evidence, verify_profile,
+    AssuranceReport, AuditProfile, CheckVerdict, Evidence, EvidenceCheckError as E,
+    WeaknessRegistry, WeaknessStatus,
 };
 
 fn pkg_dir(name: &str) -> PathBuf {
@@ -43,9 +44,17 @@ fn the_lzw_report_discharges_cwe_409_from_its_own_bound_rows_and_matches_the_fil
     let dir = pkg_dir("lzw");
     let ev = Evidence::load(&dir).expect("lzw manifests load");
     let facts = ev.decompression_bounds();
-    assert_eq!(facts.ops, vec!["compress".to_string(), "decompress".to_string()], "both operations declare `output`");
+    assert_eq!(
+        facts.ops,
+        vec!["compress".to_string(), "decompress".to_string()],
+        "both operations declare `output`"
+    );
     assert!(facts.unproven.is_empty(), "{:?}", facts.unproven);
-    assert_eq!(facts.ids.len(), 6, "exhaustive + property + fuzz for each of two operations");
+    assert_eq!(
+        facts.ids.len(),
+        6,
+        "exhaustive + property + fuzz for each of two operations"
+    );
     assert!(facts.max_observed_heap > 0 && facts.max_observed_heap <= facts.bound_at_max);
 
     let report = lzw_report(&ev).expect("report derives from the lzw manifests");
@@ -55,7 +64,11 @@ fn the_lzw_report_discharges_cwe_409_from_its_own_bound_rows_and_matches_the_fil
         Ok(CheckVerdict::ReportOnly(_))
     ));
     let r409 = report.weaknesses.iter().find(|w| w.cwe == 409).unwrap();
-    assert_eq!(r409.status, WeaknessStatus::Discharged, "never the false exclusion");
+    assert_eq!(
+        r409.status,
+        WeaknessStatus::Discharged,
+        "never the false exclusion"
+    );
     assert_eq!(r409.evidence, facts.ids);
 
     let text = fs::read_to_string(dir.join("assurance_report.json")).unwrap();
@@ -72,7 +85,11 @@ fn the_lzw_report_discharges_cwe_409_from_its_own_bound_rows_and_matches_the_fil
     // TODO(LGE-RUST-V1-REGEN): drop the legacy-sentence normalisation once every rust assurance_report.json is regenerated.
     let legacy = coding_adventures_ca_assurance_report::matrix::LEGACY_SAFE_RUST_MEMORY_REASON;
     let current = coding_adventures_ca_assurance_report::matrix::SAFE_RUST_MEMORY_REASON;
-    assert_eq!(fresh.to_json_string(), on_disk.to_json_string().replace(legacy, current), "regenerate assurance_report.json");
+    assert_eq!(
+        fresh.to_json_string(),
+        on_disk.to_json_string().replace(legacy, current),
+        "regenerate assurance_report.json"
+    );
 }
 
 #[test]
@@ -81,8 +98,18 @@ fn the_lzw_static_rows_describe_a_compressor() {
     let report = lzw_report(&ev).unwrap();
     for cwe in [326, 327, 407] {
         let row = report.weaknesses.iter().find(|w| w.cwe == cwe).unwrap();
-        for foreign in ["LEB128", "GF(2^8)", "comparison", "integer encoding", "logic gates"] {
-            assert!(!row.reason.contains(foreign), "CWE-{cwe} names {foreign}: {}", row.reason);
+        for foreign in [
+            "LEB128",
+            "GF(2^8)",
+            "comparison",
+            "integer encoding",
+            "logic gates",
+        ] {
+            assert!(
+                !row.reason.contains(foreign),
+                "CWE-{cwe} names {foreign}: {}",
+                row.reason
+            );
         }
     }
     let r407 = report.weaknesses.iter().find(|w| w.cwe == 407).unwrap();
@@ -95,16 +122,25 @@ fn the_lzw_static_rows_describe_a_compressor() {
 fn dropping_an_output_bound_suite_from_the_manifest_stops_the_report() {
     let mut ev = Evidence::load(&pkg_dir("lzw")).unwrap();
     let before = ev.tests.len();
-    ev.tests.retain(|t| !(t.kind == "fuzz" && t.op == "decompress" && t.claim == "decompress/output-bound"));
+    ev.tests.retain(|t| {
+        !(t.kind == "fuzz" && t.op == "decompress" && t.claim == "decompress/output-bound")
+    });
     assert!(ev.tests.len() < before, "the fixture must remove something");
     let err = lzw_report(&ev).expect_err("no fuzz output-bound suite: open row");
-    assert!(err.contains("CWE-409") && err.contains("no fuzz suite"), "{err}");
+    assert!(
+        err.contains("CWE-409") && err.contains("no fuzz suite"),
+        "{err}"
+    );
 }
 
 #[test]
 fn a_failing_output_bound_suite_stops_the_report() {
     let mut ev = Evidence::load(&pkg_dir("lzw")).unwrap();
-    for t in ev.tests.iter_mut().filter(|t| t.kind == "exhaustive" && t.claim == "decompress/output-bound") {
+    for t in ev
+        .tests
+        .iter_mut()
+        .filter(|t| t.kind == "exhaustive" && t.claim == "decompress/output-bound")
+    {
         t.verdict = "fail".into();
     }
     let err = lzw_report(&ev).expect_err("a failing bound is not evidence");
@@ -114,7 +150,11 @@ fn a_failing_output_bound_suite_stops_the_report() {
 #[test]
 fn an_observed_peak_over_its_bound_stops_the_report() {
     let mut ev = Evidence::load(&pkg_dir("lzw")).unwrap();
-    let t = ev.tests.iter_mut().find(|t| t.op == "decompress" && t.max_observed_heap.is_some()).unwrap();
+    let t = ev
+        .tests
+        .iter_mut()
+        .find(|t| t.op == "decompress" && t.max_observed_heap.is_some())
+        .unwrap();
     t.max_observed_heap = Some(t.bound_at_max.unwrap() + 1);
     let err = lzw_report(&ev).expect_err("a peak over the heap bound is a failure");
     assert!(err.contains("CWE-409") && err.contains("over its"), "{err}");
@@ -158,33 +198,57 @@ fn an_output_bound_suite_that_ran_zero_cases_stops_the_report() {
             .unwrap();
         t.cases = 0;
         let err = lzw_report(&ev).expect_err("a suite that ran nothing is not evidence");
-        assert!(err.contains("CWE-409") && err.contains("ran no cases"), "{kind}: {err}");
+        assert!(
+            err.contains("CWE-409") && err.contains("ran no cases"),
+            "{kind}: {err}"
+        );
     }
     // A fuzz suite counts its `iterations`, not `cases`.
     let mut ev = Evidence::load(&pkg_dir("lzw")).unwrap();
-    let t = ev.tests.iter_mut().find(|t| t.kind == "fuzz" && t.claim == "compress/output-bound").unwrap();
+    let t = ev
+        .tests
+        .iter_mut()
+        .find(|t| t.kind == "fuzz" && t.claim == "compress/output-bound")
+        .unwrap();
     t.iterations = 0;
     t.cases = 0;
     let err = lzw_report(&ev).expect_err("a fuzz suite with zero iterations is not evidence");
-    assert!(err.contains("CWE-409") && err.contains("ran no cases"), "{err}");
+    assert!(
+        err.contains("CWE-409") && err.contains("ran no cases"),
+        "{err}"
+    );
 }
 
 #[test]
 fn an_output_bound_entry_missing_its_observed_peak_stops_the_report() {
     let mut ev = Evidence::load(&pkg_dir("lzw")).unwrap();
-    let t = ev.tests.iter_mut().find(|t| t.kind == "property" && t.claim == "decompress/output-bound").unwrap();
+    let t = ev
+        .tests
+        .iter_mut()
+        .find(|t| t.kind == "property" && t.claim == "decompress/output-bound")
+        .unwrap();
     t.max_observed_heap = None;
     let err = lzw_report(&ev).expect_err("an unobserved output-bound entry is not evidence");
-    assert!(err.contains("CWE-409") && err.contains("max_observed_heap"), "{err}");
+    assert!(
+        err.contains("CWE-409") && err.contains("max_observed_heap"),
+        "{err}"
+    );
 }
 
 #[test]
 fn an_output_bound_entry_missing_its_bound_stops_the_report() {
     let mut ev = Evidence::load(&pkg_dir("lzw")).unwrap();
-    let t = ev.tests.iter_mut().find(|t| t.kind == "fuzz" && t.claim == "compress/output-bound").unwrap();
+    let t = ev
+        .tests
+        .iter_mut()
+        .find(|t| t.kind == "fuzz" && t.claim == "compress/output-bound")
+        .unwrap();
     t.bound_at_max = None;
     let err = lzw_report(&ev).expect_err("a peak with no bound to compare to is not evidence");
-    assert!(err.contains("CWE-409") && err.contains("bound_at_max"), "{err}");
+    assert!(
+        err.contains("CWE-409") && err.contains("bound_at_max"),
+        "{err}"
+    );
 }
 
 #[test]
@@ -193,13 +257,29 @@ fn the_facts_that_step_6c_re_derives_flag_both_holes() {
     // are unproven.  (An earlier rung/claim comparison also notices a changed case count, so the
     // facts are asserted directly rather than through the first error `verify_evidence` hits.)
     let (_, mut ev) = good();
-    ev.tests.iter_mut().find(|t| t.kind == "exhaustive" && t.claim == "compress/output-bound").unwrap().cases = 0;
+    ev.tests
+        .iter_mut()
+        .find(|t| t.kind == "exhaustive" && t.claim == "compress/output-bound")
+        .unwrap()
+        .cases = 0;
     let facts = ev.decompression_bounds();
-    assert!(facts.unproven.iter().any(|u| u.contains("ran no cases")), "{:?}", facts.unproven);
+    assert!(
+        facts.unproven.iter().any(|u| u.contains("ran no cases")),
+        "{:?}",
+        facts.unproven
+    );
     let (_, mut ev) = good();
-    ev.tests.iter_mut().find(|t| t.kind == "fuzz" && t.claim == "decompress/output-bound").unwrap().bound_at_max = None;
+    ev.tests
+        .iter_mut()
+        .find(|t| t.kind == "fuzz" && t.claim == "decompress/output-bound")
+        .unwrap()
+        .bound_at_max = None;
     let facts = ev.decompression_bounds();
-    assert!(facts.unproven.iter().any(|u| u.contains("bound_at_max")), "{:?}", facts.unproven);
+    assert!(
+        facts.unproven.iter().any(|u| u.contains("bound_at_max")),
+        "{:?}",
+        facts.unproven
+    );
 }
 
 // ---- --check refuses a report that disagrees with the manifests -------------
@@ -215,7 +295,8 @@ fn with_false_exclusion() -> (AssuranceReport, Evidence) {
     let (mut report, ev) = good();
     let row = report.weaknesses.iter_mut().find(|w| w.cwe == 409).unwrap();
     row.status = WeaknessStatus::Excluded;
-    row.reason = "pure computation: package implements no decompression or archive decoding routines".into();
+    row.reason =
+        "pure computation: package implements no decompression or archive decoding routines".into();
     row.evidence = vec!["unverified::ast-audit::no-compression-routines".into()];
     (report, ev)
 }
@@ -234,7 +315,9 @@ fn check_rejects_a_false_exclusion_of_cwe_409() {
     // Layer 2, step 6c: a forger who also adds the catalogue entry still fails,
     // because the document bounds an output and so the class is not excludable.
     let (mut report, ev) = with_false_exclusion();
-    report.assumptions.push("att.ast-audit.no-compression-routines".into());
+    report
+        .assumptions
+        .push("att.ast-audit.no-compression-routines".into());
     report.assumptions.sort();
     assert!(
         matches!(verify_evidence(&report, &ev), Err(E::EvidenceMismatch(m)) if m.contains("CWE-409") && m.contains("excluded")),
@@ -247,10 +330,19 @@ fn check_rejects_a_false_exclusion_of_cwe_409() {
 fn check_rejects_a_discharge_the_manifest_does_not_support() {
     let (report, mut ev) = good();
     // The report is untouched; the manifest loses its fuzz suite for decompress.
-    ev.tests.retain(|t| !(t.kind == "fuzz" && t.op == "decompress" && t.claim == "decompress/output-bound"));
-    let err = verify_evidence(&report, &ev).expect_err("the report cites an id the manifest no longer holds");
+    ev.tests.retain(|t| {
+        !(t.kind == "fuzz" && t.op == "decompress" && t.claim == "decompress/output-bound")
+    });
+    let err = verify_evidence(&report, &ev)
+        .expect_err("the report cites an id the manifest no longer holds");
     // Either the dangling id or the incomplete bound evidence: both are refusals.
-    assert!(matches!(err, E::UnknownEvidence(_) | E::EvidenceMismatch(_) | E::UncoveredClaim(_)), "{err}");
+    assert!(
+        matches!(
+            err,
+            E::UnknownEvidence(_) | E::EvidenceMismatch(_) | E::UncoveredClaim(_)
+        ),
+        "{err}"
+    );
 }
 
 #[test]
@@ -267,10 +359,17 @@ fn check_rejects_a_discharge_that_cites_only_some_of_the_suites() {
 #[test]
 fn check_rejects_a_discharge_when_a_suite_failed() {
     let (report, mut ev) = good();
-    for t in ev.tests.iter_mut().filter(|t| t.kind == "property" && t.claim == "compress/output-bound") {
+    for t in ev
+        .tests
+        .iter_mut()
+        .filter(|t| t.kind == "property" && t.claim == "compress/output-bound")
+    {
         t.verdict = "fail".into();
     }
-    assert!(verify_evidence(&report, &ev).is_err(), "a failing suite cannot support a discharge");
+    assert!(
+        verify_evidence(&report, &ev).is_err(),
+        "a failing suite cannot support a discharge"
+    );
 }
 
 #[test]
@@ -294,7 +393,8 @@ fn lzw_without_output_rows() -> Evidence {
     for op in ev.spec.ops.iter_mut() {
         op.has_output_bound = false;
     }
-    ev.tests.retain(|test| !test.claim.ends_with("/output-bound"));
+    ev.tests
+        .retain(|test| !test.claim.ends_with("/output-bound"));
     ev
 }
 
@@ -303,8 +403,14 @@ fn lzw_without_output_rows() -> Evidence {
 fn generate_with(ev: &Evidence, profile: AuditProfile) -> AssuranceReport {
     let mut ev = ev.clone();
     ev.profile = profile;
-    generate_package_report("rust/lzw", "0.1.0", "c0ffee", &WeaknessRegistry::embedded(), &ev)
-        .expect("report generates")
+    generate_package_report(
+        "rust/lzw",
+        "0.1.0",
+        "c0ffee",
+        &WeaknessRegistry::embedded(),
+        &ev,
+    )
+    .expect("report generates")
 }
 
 fn profile_of(name: &str) -> AuditProfile {
@@ -317,8 +423,14 @@ fn the_report_records_its_profile_and_digest_and_the_json_round_trips_them() {
     assert_eq!(report.profile, "lossless-compression");
     assert_eq!(report.profile_sha256, ev.profile.sha256);
     let json = report.to_json_string();
-    assert!(json.contains("\"profile\": \"lossless-compression\""), "{json}");
-    assert!(json.contains(&format!("\"profile_sha256\": \"{}\"", ev.profile.sha256)), "{json}");
+    assert!(
+        json.contains("\"profile\": \"lossless-compression\""),
+        "{json}"
+    );
+    assert!(
+        json.contains(&format!("\"profile_sha256\": \"{}\"", ev.profile.sha256)),
+        "{json}"
+    );
     let back = AssuranceReport::from_json_str(&json).unwrap();
     assert_eq!(back.profile, "lossless-compression");
     assert_eq!(back.to_json_string(), json, "byte-stable");
@@ -330,9 +442,18 @@ fn a_report_with_no_profile_or_no_digest_is_refused() {
     let json = report.to_json_string();
     let missing = json.replace("  \"profile\": \"lossless-compression\",\n", "");
     assert_ne!(missing, json, "the fixture must remove the line");
-    assert!(AssuranceReport::from_json_str(&missing).is_err(), "a pre-profile report cannot be checked");
-    let lines: Vec<&str> = json.lines().filter(|l| !l.contains("\"profile_sha256\"")).collect();
-    assert!(AssuranceReport::from_json_str(&lines.join("\n")).is_err(), "no digest, no binding");
+    assert!(
+        AssuranceReport::from_json_str(&missing).is_err(),
+        "a pre-profile report cannot be checked"
+    );
+    let lines: Vec<&str> = json
+        .lines()
+        .filter(|l| !l.contains("\"profile_sha256\""))
+        .collect();
+    assert!(
+        AssuranceReport::from_json_str(&lines.join("\n")).is_err(),
+        "no digest, no binding"
+    );
 }
 
 #[test]
@@ -345,7 +466,8 @@ fn check_rejects_an_excluded_cwe_409_row_under_a_decompressor_profile() {
     assert_eq!(row.status, WeaknessStatus::Excluded);
     let mut transform_ev = ev.clone();
     transform_ev.profile = profile_of("ct-compare");
-    verify_evidence(&report, &transform_ev).expect("a transform-profile exclusion is internally consistent");
+    verify_evidence(&report, &transform_ev)
+        .expect("a transform-profile exclusion is internally consistent");
     // ...but the same row checked against the decompressor profile file is refused (the bound
     // file, not the report, says what the package is).  The digest check fires first, and with the
     // digest forged the CWE-409 rule still refuses.
@@ -368,5 +490,8 @@ fn check_rejects_a_recorded_profile_that_differs_from_the_requested_one() {
         Err(E::EvidenceMismatch(m)) if m.contains("comparison") && m.contains("lossless-compression")
     ));
     assert!(verify_profile(&report, Some("comparison")).is_ok());
-    assert!(verify_profile(&report, None).is_ok(), "no profile requested: the recorded one stands");
+    assert!(
+        verify_profile(&report, None).is_ok(),
+        "no profile requested: the recorded one stands"
+    );
 }

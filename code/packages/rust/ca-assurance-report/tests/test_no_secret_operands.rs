@@ -86,7 +86,8 @@ fn ctx(evidence: AuditEvidence) -> PackageAuditContext {
         has_pbt_coverage: true,
         has_fuzz_coverage: true,
         evidence: AuditEvidence {
-            profile: AuditProfile::load(&pkg_dir("wasm-leb128")).expect("an adopter's profile loads"),
+            profile: AuditProfile::load(&pkg_dir("wasm-leb128"))
+                .expect("an adopter's profile loads"),
             all_ops_step_bounded: true,
             step_not_live: vec!["warrant/m/proof/op/steps-bound".into()],
             step_unproven: vec!["warrant/m/proof/op/steps-bound".into()],
@@ -96,10 +97,16 @@ fn ctx(evidence: AuditEvidence) -> PackageAuditContext {
     }
 }
 
-fn row208(evidence: AuditEvidence) -> Result<coding_adventures_ca_assurance_report::WeaknessRow, String> {
+fn row208(
+    evidence: AuditEvidence,
+) -> Result<coding_adventures_ca_assurance_report::WeaknessRow, String> {
     build_weakness_matrix(&WeaknessRegistry::embedded(), &ctx(evidence))
         .map_err(|e| e.to_string())
-        .map(|rows| rows.into_iter().find(|r| r.cwe == 208).expect("CWE-208 row"))
+        .map(|rows| {
+            rows.into_iter()
+                .find(|r| r.cwe == 208)
+                .expect("CWE-208 row")
+        })
 }
 
 // ---------------------------------------------------------------------------
@@ -130,7 +137,8 @@ fn no_secret_operand_and_no_ct_obligation_is_not_applicable() {
 fn without_the_attestation_the_row_still_fails_closed() {
     // The default evidence has no attestation: an absent fact is never read
     // as "no secrets".
-    let err = row208(AuditEvidence::default()).expect_err("no attestation, no CT evidence: open row");
+    let err =
+        row208(AuditEvidence::default()).expect_err("no attestation, no CT evidence: open row");
     assert!(err.contains("CWE-208"), "{err}");
 }
 
@@ -145,7 +153,11 @@ fn a_secret_label_with_a_not_live_proof_stays_applicable_and_unaddressed() {
         ..AuditEvidence::default()
     })
     .unwrap();
-    assert!(row.reason.contains("applicable and unaddressed"), "{}", row.reason);
+    assert!(
+        row.reason.contains("applicable and unaddressed"),
+        "{}",
+        row.reason
+    );
     assert!(row.evidence.is_empty());
 }
 
@@ -167,11 +179,20 @@ fn a_failed_constant_time_obligation_is_never_not_applicable() {
 #[test]
 fn the_attestation_exists_only_for_an_all_public_document() {
     let leb = Evidence::load(&pkg_dir("wasm-leb128")).expect("wasm-leb128 evidence loads");
-    assert!(leb.attestation_ids().contains(ATTEST), "every operand of wasm-leb128 is labelled public");
+    assert!(
+        leb.attestation_ids().contains(ATTEST),
+        "every operand of wasm-leb128 is labelled public"
+    );
     let gf = Evidence::load(&pkg_dir("gf256")).unwrap();
-    assert!(!gf.attestation_ids().contains(ATTEST), "gf256 labels its operands secret");
+    assert!(
+        !gf.attestation_ids().contains(ATTEST),
+        "gf256 labels its operands secret"
+    );
     let ct = Evidence::load(&pkg_dir("ct-compare")).unwrap();
-    assert!(!ct.attestation_ids().contains(ATTEST), "ct-compare labels its operands secret");
+    assert!(
+        !ct.attestation_ids().contains(ATTEST),
+        "ct-compare labels its operands secret"
+    );
 }
 
 /// A throw-away copy of a package's evidence inputs, for edits.
@@ -183,7 +204,8 @@ struct Copy {
 impl Copy {
     fn new(name: &str, spec: &str, tag: &str) -> Copy {
         let real = pkg_dir(name);
-        let root = std::env::temp_dir().join(format!("ver04h-nosecret-{tag}-{}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("ver04h-nosecret-{tag}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         let pkg = root.join("code/packages/rust").join(name);
         fs::create_dir_all(pkg.join("evidence")).unwrap();
@@ -197,18 +219,29 @@ impl Copy {
                 fs::copy(entry.path(), pkg.join("src").join(entry.file_name())).unwrap();
             }
         }
-        for f in ["effect_certificate.json", "evidence.bindings", "Cargo.toml", "assurance-profile.json"] {
+        for f in [
+            "effect_certificate.json",
+            "evidence.bindings",
+            "Cargo.toml",
+            "assurance-profile.json",
+        ] {
             fs::copy(real.join(f), pkg.join(f)).unwrap();
         }
         fs::create_dir_all(root.join("code/specs")).unwrap();
         fs::copy(
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../specs").join(spec),
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../../specs")
+                .join(spec),
             root.join("code/specs").join(spec),
         )
         .unwrap();
         let assumptions = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../assumptions");
         fs::create_dir_all(root.join("code/assumptions")).unwrap();
-        for f in ["catalogue-v1.json", "evidence-kinds.json", "non-claims.json"] {
+        for f in [
+            "catalogue-v1.json",
+            "evidence-kinds.json",
+            "non-claims.json",
+        ] {
             fs::copy(assumptions.join(f), root.join("code/assumptions").join(f)).unwrap();
         }
         Copy { root, pkg }
@@ -230,12 +263,23 @@ impl Drop for Copy {
 #[test]
 fn one_secret_label_or_one_unlabelled_operand_withdraws_the_attestation() {
     let cp = Copy::new("wasm-leb128", "wasm-leb128.warrant", "secret");
-    cp.edit_spec("wasm-leb128.warrant", "labels decode_signed:\n    data public", "labels decode_signed:\n    data secret");
+    cp.edit_spec(
+        "wasm-leb128.warrant",
+        "labels decode_signed:\n    data public",
+        "labels decode_signed:\n    data secret",
+    );
     let ev = Evidence::load(&cp.pkg).unwrap();
-    assert!(!ev.attestation_ids().contains(ATTEST), "a secret label withdraws it");
+    assert!(
+        !ev.attestation_ids().contains(ATTEST),
+        "a secret label withdraws it"
+    );
 
     let cp = Copy::new("wasm-leb128", "wasm-leb128.warrant", "unlabelled");
-    cp.edit_spec("wasm-leb128.warrant", "    max_bits public\n  labels decode_signed_bounded:", "  labels decode_signed_bounded:");
+    cp.edit_spec(
+        "wasm-leb128.warrant",
+        "    max_bits public\n  labels decode_signed_bounded:",
+        "  labels decode_signed_bounded:",
+    );
     let err = Evidence::load(&cp.pkg).unwrap_err();
     assert!(
         err.0.contains("W0401") && err.0.contains("Missing secrecy label"),
@@ -262,7 +306,11 @@ fn wasm_leb128_report_derives_verifies_and_matches_the_checked_in_file() {
 
     let r208 = report.weaknesses.iter().find(|w| w.cwe == 208).unwrap();
     assert_eq!(r208.status, WeaknessStatus::Excluded);
-    assert!(r208.reason.starts_with("no secret inputs"), "{}", r208.reason);
+    assert!(
+        r208.reason.starts_with("no secret inputs"),
+        "{}",
+        r208.reason
+    );
     assert_eq!(
         r208.evidence,
         vec![
@@ -271,13 +319,19 @@ fn wasm_leb128_report_derives_verifies_and_matches_the_checked_in_file() {
         ]
     );
     assert!(!report.exemptions.iter().any(|x| x.id == NA_ID));
-    assert!(report.exemptions.iter().any(|x| x.id == "EXEMPT-CWE-400-NO-STEP-PROOF"));
+    assert!(report
+        .exemptions
+        .iter()
+        .any(|x| x.id == "EXEMPT-CWE-400-NO-STEP-PROOF"));
 
     // The static rows describe a varint codec, not GF(2^8) or comparisons.
     for cwe in [326, 327, 407] {
         let row = report.weaknesses.iter().find(|w| w.cwe == cwe).unwrap();
         assert!(row.reason.contains("LEB128"), "CWE-{cwe}: {}", row.reason);
-        assert!(!row.reason.contains("GF(2^8)") && !row.reason.contains("comparison"), "CWE-{cwe}");
+        assert!(
+            !row.reason.contains("GF(2^8)") && !row.reason.contains("comparison"),
+            "CWE-{cwe}"
+        );
     }
 
     let text = fs::read_to_string(dir.join("assurance_report.json")).unwrap();
@@ -294,7 +348,11 @@ fn wasm_leb128_report_derives_verifies_and_matches_the_checked_in_file() {
     // TODO(LGE-RUST-V1-REGEN): drop the legacy-sentence normalisation once every rust assurance_report.json is regenerated.
     let legacy = coding_adventures_ca_assurance_report::matrix::LEGACY_SAFE_RUST_MEMORY_REASON;
     let current = coding_adventures_ca_assurance_report::matrix::SAFE_RUST_MEMORY_REASON;
-    assert_eq!(fresh.to_json_string(), on_disk.to_json_string().replace(legacy, current), "regenerate assurance_report.json");
+    assert_eq!(
+        fresh.to_json_string(),
+        on_disk.to_json_string().replace(legacy, current),
+        "regenerate assurance_report.json"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -308,7 +366,11 @@ fn forge_not_applicable(with_attestation: bool) -> (AssuranceReport, Evidence) {
     let mut report = gf_report(&ev);
     let row = report.weaknesses.iter_mut().find(|w| w.cwe == 208).unwrap();
     row.reason = "not applicable: no secret operands".into();
-    row.evidence = if with_attestation { vec![ATTEST.into()] } else { vec![] };
+    row.evidence = if with_attestation {
+        vec![ATTEST.into()]
+    } else {
+        vec![]
+    };
     let x = report.exemptions.iter_mut().find(|x| x.cwe == 208).unwrap();
     x.id = NA_ID.into();
     x.kind = "not-applicable".into();
@@ -361,13 +423,20 @@ fn the_logic_gates_report_uses_the_boolean_logic_sentences_and_matches_its_manif
         let row = report.weaknesses.iter().find(|w| w.cwe == cwe).unwrap();
         // None of the other profiles' subjects may leak into a gate library's report.
         for foreign in ["LEB128", "GF(2^8)", "comparison", "integer encoding"] {
-            assert!(!row.reason.contains(foreign), "CWE-{cwe} names {foreign}: {}", row.reason);
+            assert!(
+                !row.reason.contains(foreign),
+                "CWE-{cwe} names {foreign}: {}",
+                row.reason
+            );
         }
     }
     let row = report.weaknesses.iter().find(|w| w.cwe == 407).unwrap();
     assert!(row.reason.contains("at most 16 inputs"), "{}", row.reason);
     // The CWE-208 row is excluded under no-secret-inputs: every operand is public.
-    assert!(report.weaknesses.iter().any(|w| w.cwe == 208 && w.status == WeaknessStatus::Excluded));
+    assert!(report
+        .weaknesses
+        .iter()
+        .any(|w| w.cwe == 208 && w.status == WeaknessStatus::Excluded));
     assert!(!report.exemptions.iter().any(|x| x.id == NA_ID));
     // And the checked-in report is exactly what the manifests derive.
     let text = fs::read_to_string(pkg_dir("logic-gates").join("assurance_report.json")).unwrap();
@@ -384,7 +453,11 @@ fn the_logic_gates_report_uses_the_boolean_logic_sentences_and_matches_its_manif
     // TODO(LGE-RUST-V1-REGEN): drop the legacy-sentence normalisation once every rust assurance_report.json is regenerated.
     let legacy = coding_adventures_ca_assurance_report::matrix::LEGACY_SAFE_RUST_MEMORY_REASON;
     let current = coding_adventures_ca_assurance_report::matrix::SAFE_RUST_MEMORY_REASON;
-    assert_eq!(fresh.to_json_string(), on_disk.to_json_string().replace(legacy, current), "regenerate assurance_report.json");
+    assert_eq!(
+        fresh.to_json_string(),
+        on_disk.to_json_string().replace(legacy, current),
+        "regenerate assurance_report.json"
+    );
 }
 
 #[test]
@@ -423,13 +496,24 @@ fn the_arithmetic_report_uses_the_bit_arithmetic_sentences_and_matches_its_manif
             "decoder",
             "CMOS",
         ] {
-            assert!(!row.reason.contains(foreign), "CWE-{cwe} names {foreign}: {}", row.reason);
+            assert!(
+                !row.reason.contains(foreign),
+                "CWE-{cwe} names {foreign}: {}",
+                row.reason
+            );
         }
     }
     let row = report.weaknesses.iter().find(|w| w.cwe == 407).unwrap();
-    assert!(row.reason.contains("linear in the operand length"), "{}", row.reason);
+    assert!(
+        row.reason.contains("linear in the operand length"),
+        "{}",
+        row.reason
+    );
     // The CWE-208 row is excluded under no-secret-inputs: every operand is public.
-    assert!(report.weaknesses.iter().any(|w| w.cwe == 208 && w.status == WeaknessStatus::Excluded));
+    assert!(report
+        .weaknesses
+        .iter()
+        .any(|w| w.cwe == 208 && w.status == WeaknessStatus::Excluded));
     assert!(!report.exemptions.iter().any(|x| x.id == NA_ID));
     // And the checked-in report is exactly what the manifests derive.
     let text = fs::read_to_string(pkg_dir("arithmetic").join("assurance_report.json")).unwrap();
@@ -446,7 +530,11 @@ fn the_arithmetic_report_uses_the_bit_arithmetic_sentences_and_matches_its_manif
     // TODO(LGE-RUST-V1-REGEN): drop the legacy-sentence normalisation once every rust assurance_report.json is regenerated.
     let legacy = coding_adventures_ca_assurance_report::matrix::LEGACY_SAFE_RUST_MEMORY_REASON;
     let current = coding_adventures_ca_assurance_report::matrix::SAFE_RUST_MEMORY_REASON;
-    assert_eq!(fresh.to_json_string(), on_disk.to_json_string().replace(legacy, current), "regenerate assurance_report.json");
+    assert_eq!(
+        fresh.to_json_string(),
+        on_disk.to_json_string().replace(legacy, current),
+        "regenerate assurance_report.json"
+    );
 }
 
 #[test]
@@ -472,15 +560,17 @@ fn leb_attestation_under_another_exemption() -> (AssuranceReport, Evidence) {
     row.approved = Some(false);
     row.reason = "not applicable: no secret operands".into();
     row.evidence = vec![ATTEST.into()];
-    report.exemptions.push(coding_adventures_ca_assurance_report::ComputedExemption {
-        id: "EXEMPT-CWE-208-GATE-LEVEL".into(),
-        kind: "weakness-floor".into(),
-        cwe: 208,
-        approved: false,
-        rationale: "not applicable: no secret operands".into(),
-        evidence: vec![ATTEST.into()],
-        assumptions: vec![],
-    });
+    report
+        .exemptions
+        .push(coding_adventures_ca_assurance_report::ComputedExemption {
+            id: "EXEMPT-CWE-208-GATE-LEVEL".into(),
+            kind: "weakness-floor".into(),
+            cwe: 208,
+            approved: false,
+            rationale: "not applicable: no secret operands".into(),
+            evidence: vec![ATTEST.into()],
+            assumptions: vec![],
+        });
     (report, ev)
 }
 

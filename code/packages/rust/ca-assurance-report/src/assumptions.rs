@@ -75,7 +75,12 @@ pub const BASELINE_RUNG: &str = "R0";
 /// Claim kinds owned by the report as a whole rather than by one claim.
 pub const REPORT_SCOPE_KINDS: [&str; 3] = ["weakness-row", "capability", "report"];
 /// Labels that assert a proof and therefore must list assumptions (AC-2).
-pub const PROVED_FAMILY: [&str; 4] = ["proved", "proved-per-run", "proved-to-isa", "proved-to-gate-level"];
+pub const PROVED_FAMILY: [&str; 4] = [
+    "proved",
+    "proved-per-run",
+    "proved-to-isa",
+    "proved-to-gate-level",
+];
 
 /// One AC rule violation.  The variant is the spec's diagnostic name; the
 /// message says what and where.
@@ -122,10 +127,20 @@ impl AssumptionCheckError {
     fn message(&self) -> &str {
         use AssumptionCheckError::*;
         match self {
-            CatalogueDrift(m) | UnknownAssumption(m) | EmptyAssumptions(m) | UnevidencedDischarge(m)
-            | SilentlyDroppedAssumption(m) | LabelOutranksAssumptions(m) | PartialUmbrella(m)
-            | StackMismatch(m) | FloorDischarged(m) | PinMismatch(m) | UnusedAssumption(m)
-            | StaleAttestation(m) | NonClaimReported(m) | ExemptionAssumptionMismatch(m) => m,
+            CatalogueDrift(m)
+            | UnknownAssumption(m)
+            | EmptyAssumptions(m)
+            | UnevidencedDischarge(m)
+            | SilentlyDroppedAssumption(m)
+            | LabelOutranksAssumptions(m)
+            | PartialUmbrella(m)
+            | StackMismatch(m)
+            | FloorDischarged(m)
+            | PinMismatch(m)
+            | UnusedAssumption(m)
+            | StaleAttestation(m)
+            | NonClaimReported(m)
+            | ExemptionAssumptionMismatch(m) => m,
         }
     }
 }
@@ -165,7 +180,10 @@ pub fn label_matches(kind: &str, label: &str) -> bool {
 fn applies(e: &Assumption, package: &str, label: Option<&str>, kinds: &BTreeSet<&str>) -> bool {
     e.names_package(package)
         && label.is_none_or(|l| e.applies_to.labels.iter().any(|k| label_matches(k, l)))
-        && e.applies_to.claims.iter().any(|c| kinds.contains(c.as_str()))
+        && e.applies_to
+            .claims
+            .iter()
+            .any(|c| kinds.contains(c.as_str()))
 }
 
 /// Is `e` discharged in the catalogue itself for `stack`?
@@ -192,7 +210,10 @@ pub fn op_claim_kinds(ev: &Evidence, op: &str) -> BTreeSet<&'static str> {
 
 /// The Warrant operation behind a report claim (`symbol` is the export).
 fn op_of_symbol<'a>(ev: &'a Evidence, symbol: &str) -> Option<&'a str> {
-    ev.proofs.iter().find(|p| p.function == symbol).map(|p| p.op.as_str())
+    ev.proofs
+        .iter()
+        .find(|p| p.function == symbol)
+        .map(|p| p.op.as_str())
 }
 
 /// Rank of a rung: `R0` (no discharge) < `R0+` < `R1` < ... < `R4`.
@@ -237,13 +258,20 @@ fn closure(
         if !seen.insert(id.clone()) {
             continue;
         }
-        let e = cat.get(&id).ok_or_else(|| format!("`{id}` is not a catalogue id"))?;
+        let e = cat
+            .get(&id)
+            .ok_or_else(|| format!("`{id}` is not a catalogue id"))?;
         if is_discharged(e) {
             discharged.insert(id);
             continue;
         }
         required.insert(id);
-        for next in e.depends_on.iter().chain(e.refines.iter()).chain(e.refined_by.iter()) {
+        for next in e
+            .depends_on
+            .iter()
+            .chain(e.refines.iter())
+            .chain(e.refined_by.iter())
+        {
             queue.push_back(next.clone());
         }
     }
@@ -290,14 +318,29 @@ pub fn derive_claim_assumptions(
         .iter()
         .map(|id| {
             let e = cat.get(id).expect("closure only yields catalogue ids");
-            let rows: Vec<_> = e.discharged_by.iter().filter(|d| d.stack == stack).collect();
-            let pinned = rows.iter().find(|d| !d.pinned.is_empty()).map(|d| d.pinned.clone()).unwrap_or_default();
+            let rows: Vec<_> = e
+                .discharged_by
+                .iter()
+                .filter(|d| d.stack == stack)
+                .collect();
+            let pinned = rows
+                .iter()
+                .find(|d| !d.pinned.is_empty())
+                .map(|d| d.pinned.clone())
+                .unwrap_or_default();
             DischargedAssumption {
                 id: id.clone(),
-                rung: e.discharge.as_ref().map(|d| d.rung.clone()).unwrap_or_default(),
+                rung: e
+                    .discharge
+                    .as_ref()
+                    .map(|d| d.rung.clone())
+                    .unwrap_or_default(),
                 stack: stack.to_string(),
                 evidence: rows.iter().map(|d| d.evidence.clone()).collect(),
-                scope: pinned.get("artefact_sha256").map(|a| format!("for build {a}")).unwrap_or_default(),
+                scope: pinned
+                    .get("artefact_sha256")
+                    .map(|a| format!("for build {a}"))
+                    .unwrap_or_default(),
                 pinned,
             }
         })
@@ -340,10 +383,18 @@ pub fn derive_report_assumptions(
 ) -> Result<Vec<String>, String> {
     let cat = &set.catalogue;
     let kinds: BTreeSet<&str> = REPORT_SCOPE_KINDS.into_iter().collect();
-    let mut seeds: Vec<String> =
-        cat.entries.iter().filter(|e| applies(e, package, None, &kinds)).map(|e| e.id.clone()).collect();
+    let mut seeds: Vec<String> = cat
+        .entries
+        .iter()
+        .filter(|e| applies(e, package, None, &kinds))
+        .map(|e| e.id.clone())
+        .collect();
     for u in unverified {
-        seeds.push(cat.by_alias(u).map(|e| e.id.clone()).ok_or_else(|| format!("`{u}` is no catalogue alias"))?);
+        seeds.push(
+            cat.by_alias(u)
+                .map(|e| e.id.clone())
+                .ok_or_else(|| format!("`{u}` is no catalogue alias"))?,
+        );
     }
     let (required, _) = closure(cat, seeds, &|e| catalogue_discharged(e, HOST_STACK))?;
     Ok(required.into_iter().collect())
@@ -360,7 +411,9 @@ fn exemption_selector(id: &str) -> Option<Selector> {
         // about cc, mc, uarch, gate or phys; plus the WIR cost model, which is
         // only discharged by replacement lower down the ladder.
         let below_wir: [&str; 5] = ["cc", "mc", "uarch", "gate", "phys"];
-        return Some(Box::new(move |e| below_wir.contains(&e.layer.as_str()) || e.id == "wir.cost.step-model"));
+        return Some(Box::new(move |e| {
+            below_wir.contains(&e.layer.as_str()) || e.id == "wir.cost.step-model"
+        }));
     }
     if id == "EXEMPT-CWE-400-NO-STEP-PROOF"
         || id == "EXEMPT-CWE-400-MISSING-STEP-BOUNDS"
@@ -379,9 +432,15 @@ fn exemption_selector(id: &str) -> Option<Selector> {
     // matrix emits the same unsafe-exception record for 125/787 when the
     // bounds-checked proofs are unproven, so the row covers every
     // memory-safety class (implementation clarification, AS-001a part 2).
-    let cwe: u32 = id.strip_prefix("EXEMPT-CWE-")?.strip_suffix("-UNSAFE-EXCEPTION")?.parse().ok()?;
+    let cwe: u32 = id
+        .strip_prefix("EXEMPT-CWE-")?
+        .strip_suffix("-UNSAFE-EXCEPTION")?
+        .parse()
+        .ok()?;
     if MEMORY_SAFETY_CWES.contains(&cwe) {
-        return Some(Box::new(|e| e.id == "src.rust.unsafe-region.sound" || e.id == "wir.lowering.volatile-by-name"));
+        return Some(Box::new(|e| {
+            e.id == "src.rust.unsafe-region.sound" || e.id == "wir.lowering.volatile-by-name"
+        }));
     }
     None
 }
@@ -393,8 +452,9 @@ pub fn derive_exemption_assumptions(
     exemption_id: &str,
     claims: &[ClaimEvidence],
 ) -> Result<Vec<String>, String> {
-    let select = exemption_selector(exemption_id)
-        .ok_or_else(|| format!("exemption `{exemption_id}` has no derivation rule in VER13 section 3.9"))?;
+    let select = exemption_selector(exemption_id).ok_or_else(|| {
+        format!("exemption `{exemption_id}` has no derivation rule in VER13 section 3.9")
+    })?;
     let remaining: BTreeSet<&str> = claims
         .iter()
         .filter_map(|c| c.proof.as_ref())
@@ -402,7 +462,10 @@ pub fn derive_exemption_assumptions(
         .collect();
     let mut out = Vec::new();
     for id in remaining {
-        let e = set.catalogue.get(id).ok_or_else(|| format!("`{id}` is not a catalogue id"))?;
+        let e = set
+            .catalogue
+            .get(id)
+            .ok_or_else(|| format!("`{id}` is not a catalogue id"))?;
         if select(e) {
             out.push(id.to_string());
         }
@@ -447,18 +510,30 @@ pub fn check_assumptions(
     }
 
     // ---- AC-1: every listed id is a canonical catalogue id, once ----------
-    let proofs: Vec<(&ClaimEvidence, &crate::report::ProofEvidence)> =
-        report.claims.iter().filter_map(|c| c.proof.as_ref().map(|p| (c, p))).collect();
+    let proofs: Vec<(&ClaimEvidence, &crate::report::ProofEvidence)> = report
+        .claims
+        .iter()
+        .filter_map(|c| c.proof.as_ref().map(|p| (c, p)))
+        .collect();
     let mut lists: Vec<(String, Vec<&str>)> = vec![(
         "report assumptions".into(),
         report.assumptions.iter().map(String::as_str).collect(),
     )];
     for (c, p) in &proofs {
-        lists.push((format!("claim {} assumptions", c.id), p.assumptions.iter().map(String::as_str).collect()));
-        lists.push((format!("claim {} discharged", c.id), p.discharged.iter().map(|d| d.id.as_str()).collect()));
+        lists.push((
+            format!("claim {} assumptions", c.id),
+            p.assumptions.iter().map(String::as_str).collect(),
+        ));
+        lists.push((
+            format!("claim {} discharged", c.id),
+            p.discharged.iter().map(|d| d.id.as_str()).collect(),
+        ));
     }
     for x in &report.exemptions {
-        lists.push((format!("exemption {} assumptions", x.id), x.assumptions.iter().map(String::as_str).collect()));
+        lists.push((
+            format!("exemption {} assumptions", x.id),
+            x.assumptions.iter().map(String::as_str).collect(),
+        ));
     }
     for (where_, ids) in &lists {
         let mut seen = BTreeSet::new();
@@ -468,10 +543,14 @@ pub fn check_assumptions(
                     Some(e) => format!(" (it is an alias of `{}`: cite the id)", e.id),
                     None => String::new(),
                 };
-                return Err(A::UnknownAssumption(format!("{where_}: `{id}` is not a catalogue id{hint}")));
+                return Err(A::UnknownAssumption(format!(
+                    "{where_}: `{id}` is not a catalogue id{hint}"
+                )));
             }
             if !seen.insert(*id) {
-                return Err(A::UnknownAssumption(format!("{where_}: `{id}` is listed twice")));
+                return Err(A::UnknownAssumption(format!(
+                    "{where_}: `{id}` is listed twice"
+                )));
             }
         }
     }
@@ -501,7 +580,8 @@ pub fn check_assumptions(
 
     // ---- AC-2: a proved-family label never has an empty list --------------
     for (c, p) in &proofs {
-        let proved_family = PROVED_FAMILY.contains(&p.label.as_str()) || label_matches("bounded(k)", &p.label);
+        let proved_family =
+            PROVED_FAMILY.contains(&p.label.as_str()) || label_matches("bounded(k)", &p.label);
         if proved_family && p.assumptions.is_empty() {
             return Err(A::EmptyAssumptions(format!(
                 "claim {} has label {} and no assumptions (even proved-to-gate-level lists the phys.* floor)",
@@ -513,7 +593,10 @@ pub fn check_assumptions(
     // ---- AC-7: stacks are known and discharges match the claim's stack ----
     for (c, p) in &proofs {
         if !STACKS.contains(&p.stack.as_str()) {
-            return Err(A::StackMismatch(format!("claim {}: unknown stack {:?} (one of {STACKS:?})", c.id, p.stack)));
+            return Err(A::StackMismatch(format!(
+                "claim {}: unknown stack {:?} (one of {STACKS:?})",
+                c.id, p.stack
+            )));
         }
         if let Some(d) = p.discharged.iter().find(|d| d.stack != p.stack) {
             return Err(A::StackMismatch(format!(
@@ -558,7 +641,11 @@ pub fn check_assumptions(
         for d in &p.discharged {
             let e = cat.get(&d.id).expect("AC-1 resolved every id");
             let where_ = format!("claim {}: discharged `{}`", c.id, d.id);
-            let required = e.discharge.as_ref().map(|x| x.rung.as_str()).unwrap_or("R4");
+            let required = e
+                .discharge
+                .as_ref()
+                .map(|x| x.rung.as_str())
+                .unwrap_or("R4");
             match (rung_rank(&d.rung), rung_rank(required)) {
                 (Some(got), Some(need)) if got >= need && got > 0 => {}
                 _ => {
@@ -574,19 +661,39 @@ pub fn check_assumptions(
     }
     // Entries the catalogue itself marks discharged must be backed by this
     // package's manifests, digest for digest.
-    for e in cat.entries.iter().filter(|e| e.status == "discharged" && e.names_package(package)) {
+    for e in cat
+        .entries
+        .iter()
+        .filter(|e| e.status == "discharged" && e.names_package(package))
+    {
         for row in &e.discharged_by {
             let where_ = format!("catalogue entry `{}`", e.id);
-            check_discharge_evidence(ev, e, std::slice::from_ref(&row.evidence), Some(&row.digest), &where_)?;
-            check_pins(ev, std::slice::from_ref(&row.evidence), &row.pinned, None, &where_)?;
+            check_discharge_evidence(
+                ev,
+                e,
+                std::slice::from_ref(&row.evidence),
+                Some(&row.digest),
+                &where_,
+            )?;
+            check_pins(
+                ev,
+                std::slice::from_ref(&row.evidence),
+                &row.pinned,
+                None,
+                &where_,
+            )?;
         }
     }
 
     // ---- AC-4: nothing applicable or reachable is silently dropped --------
     let mut used: BTreeSet<String> = BTreeSet::new();
     for (c, p) in &proofs {
-        let op = op_of_symbol(ev, &c.symbol)
-            .ok_or_else(|| A::SilentlyDroppedAssumption(format!("claim {}: no proof obligation names `{}`", c.id, c.symbol)))?;
+        let op = op_of_symbol(ev, &c.symbol).ok_or_else(|| {
+            A::SilentlyDroppedAssumption(format!(
+                "claim {}: no proof obligation names `{}`",
+                c.id, c.symbol
+            ))
+        })?;
         let kinds = op_claim_kinds(ev, op);
         let here: BTreeSet<&str> = p.discharged.iter().map(|d| d.id.as_str()).collect();
         let seeds = cat
@@ -597,8 +704,10 @@ pub fn check_assumptions(
             .chain(p.assumptions.iter().cloned())
             .chain(p.discharged.iter().map(|d| d.id.clone()));
         let stack = p.stack.clone();
-        let (required, reached) = closure(cat, seeds, &|e| here.contains(e.id.as_str()) || catalogue_discharged(e, &stack))
-            .map_err(A::UnknownAssumption)?;
+        let (required, reached) = closure(cat, seeds, &|e| {
+            here.contains(e.id.as_str()) || catalogue_discharged(e, &stack)
+        })
+        .map_err(A::UnknownAssumption)?;
         let listed: BTreeSet<&str> = p.assumptions.iter().map(String::as_str).collect();
         let missing: Vec<&String> = required
             .iter()
@@ -612,20 +721,35 @@ pub fn check_assumptions(
                 p.label,
                 kinds,
                 missing.len(),
-                missing.iter().take(8).map(|s| s.as_str()).collect::<Vec<_>>().join(", ")
+                missing
+                    .iter()
+                    .take(8)
+                    .map(|s| s.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
             )));
         }
         used.extend(required);
         used.extend(reached);
     }
-    let report_required = derive_report_assumptions(set, package, &unverified).map_err(A::UnknownAssumption)?;
+    let report_required =
+        derive_report_assumptions(set, package, &unverified).map_err(A::UnknownAssumption)?;
     let listed: BTreeSet<&str> = report.assumptions.iter().map(String::as_str).collect();
-    let missing: Vec<&str> = report_required.iter().map(String::as_str).filter(|id| !listed.contains(id)).collect();
+    let missing: Vec<&str> = report_required
+        .iter()
+        .map(String::as_str)
+        .filter(|id| !listed.contains(id))
+        .collect();
     if !missing.is_empty() {
         return Err(A::SilentlyDroppedAssumption(format!(
             "the report-scope list omits {} assumption(s): {}",
             missing.len(),
-            missing.iter().take(8).copied().collect::<Vec<_>>().join(", ")
+            missing
+                .iter()
+                .take(8)
+                .copied()
+                .collect::<Vec<_>>()
+                .join(", ")
         )));
     }
     used.extend(report_required);
@@ -633,7 +757,10 @@ pub fn check_assumptions(
     // ---- AC-5: a label never outranks what it still assumes ---------------
     for (c, p) in &proofs {
         if rung_rank(&p.rung).is_none() {
-            return Err(A::LabelOutranksAssumptions(format!("claim {}: unknown rung {:?}", c.id, p.rung)));
+            return Err(A::LabelOutranksAssumptions(format!(
+                "claim {}: unknown rung {:?}",
+                c.id, p.rung
+            )));
         }
         if p.remaining_by_layer != remaining_by_layer(cat, &p.assumptions) {
             return Err(A::LabelOutranksAssumptions(format!(
@@ -641,7 +768,9 @@ pub fn check_assumptions(
                 c.id, p.remaining_by_layer
             )));
         }
-        let Some(floor) = label_floor_layer(&p.label) else { continue };
+        let Some(floor) = label_floor_layer(&p.label) else {
+            continue;
+        };
         for id in &p.assumptions {
             let e = cat.get(id).expect("AC-1 resolved every id");
             if e.is_floor() {
@@ -673,15 +802,26 @@ pub fn check_assumptions(
             )));
         }
         for w in report.weaknesses.iter().filter(|w| w.cwe == nc.cwe) {
-            let cites_proof = w.evidence.iter().any(|e| ev.proofs.iter().any(|p| p.id == *e && p.kind == nc.claim));
-            if matches!(w.status, WeaknessStatus::Discharged | WeaknessStatus::Excluded) || cites_proof {
+            let cites_proof = w
+                .evidence
+                .iter()
+                .any(|e| ev.proofs.iter().any(|p| p.id == *e && p.kind == nc.claim));
+            if matches!(
+                w.status,
+                WeaknessStatus::Discharged | WeaknessStatus::Excluded
+            ) || cites_proof
+            {
                 return Err(A::NonClaimReported(format!(
                     "{package} declares CWE-{} `{}` a non-claim ({}), but the row is {}{}",
                     nc.cwe,
                     nc.claim,
                     nc.source,
                     w.status.as_str(),
-                    if cites_proof { " and cites a proof" } else { "" }
+                    if cites_proof {
+                        " and cites a proof"
+                    } else {
+                        ""
+                    }
                 )));
             }
         }
@@ -689,7 +829,8 @@ pub fn check_assumptions(
 
     // ---- AC-13: exemptions list exactly what they derive from --------------
     for x in &report.exemptions {
-        let want = derive_exemption_assumptions(set, &x.id, &report.claims).map_err(A::ExemptionAssumptionMismatch)?;
+        let want = derive_exemption_assumptions(set, &x.id, &report.claims)
+            .map_err(A::ExemptionAssumptionMismatch)?;
         let got: BTreeSet<&str> = x.assumptions.iter().map(String::as_str).collect();
         let want_set: BTreeSet<&str> = want.iter().map(String::as_str).collect();
         if got != want_set {
@@ -733,13 +874,23 @@ fn check_discharge_evidence(
 ) -> Result<(), AssumptionCheckError> {
     use AssumptionCheckError as A;
     if evidence.is_empty() {
-        return Err(A::UnevidencedDischarge(format!("{where_}: no evidence ids")));
+        return Err(A::UnevidencedDischarge(format!(
+            "{where_}: no evidence ids"
+        )));
     }
-    let accepted = e.discharge.as_ref().map(|d| d.evidence_kinds.as_slice()).unwrap_or(&[]);
+    let accepted = e
+        .discharge
+        .as_ref()
+        .map(|d| d.evidence_kinds.as_slice())
+        .unwrap_or(&[]);
     for id in evidence {
         let kind = match ev.catalogue.kinds.classify(id) {
             Ok(Some(k)) => k,
-            Ok(None) => return Err(A::UnevidencedDischarge(format!("{where_}: `{id}` matches no evidence kind"))),
+            Ok(None) => {
+                return Err(A::UnevidencedDischarge(format!(
+                    "{where_}: `{id}` matches no evidence kind"
+                )))
+            }
             Err(m) => return Err(A::UnevidencedDischarge(format!("{where_}: {m}"))),
         };
         if !accepted.contains(&kind.kind) {
@@ -755,7 +906,9 @@ fn check_discharge_evidence(
             )));
         }
         let Some((manifest, verdict)) = ev.manifest_entry(id) else {
-            return Err(A::UnevidencedDischarge(format!("{where_}: `{id}` is absent from every manifest")));
+            return Err(A::UnevidencedDischarge(format!(
+                "{where_}: `{id}` is absent from every manifest"
+            )));
         };
         if manifest != kind.manifest {
             return Err(A::UnevidencedDischarge(format!(
@@ -764,10 +917,16 @@ fn check_discharge_evidence(
             )));
         }
         if verdict != kind.verdict {
-            return Err(A::UnevidencedDischarge(format!("{where_}: `{id}` has verdict {verdict}, not {}", kind.verdict)));
+            return Err(A::UnevidencedDischarge(format!(
+                "{where_}: `{id}` has verdict {verdict}, not {}",
+                kind.verdict
+            )));
         }
         if let Some(digest) = digest {
-            let want = ev.manifest_sha256.get(manifest).map(|h| format!("sha256:{h}"));
+            let want = ev
+                .manifest_sha256
+                .get(manifest)
+                .map(|h| format!("sha256:{h}"));
             if want.as_deref() != Some(digest) {
                 return Err(A::UnevidencedDischarge(format!(
                     "{where_}: digest {digest} is not the {manifest} manifest's digest {want:?}"
@@ -795,7 +954,9 @@ fn check_pins(
             continue;
         }
         if pinned.is_empty() {
-            return Err(A::PinMismatch(format!("{where_}: per-run evidence `{id}` without a pinned build tuple")));
+            return Err(A::PinMismatch(format!(
+                "{where_}: per-run evidence `{id}` without a pinned build tuple"
+            )));
         }
         match ev.pinned.get(id) {
             None => {
@@ -811,9 +972,17 @@ fn check_pins(
             Some(_) => {}
         }
         if let Some(scope) = scope {
-            let want = format!("for build {}", pinned.get("artefact_sha256").map(String::as_str).unwrap_or(""));
+            let want = format!(
+                "for build {}",
+                pinned
+                    .get("artefact_sha256")
+                    .map(String::as_str)
+                    .unwrap_or("")
+            );
             if scope != want {
-                return Err(A::PinMismatch(format!("{where_}: scope must say {want:?}, not {scope:?}")));
+                return Err(A::PinMismatch(format!(
+                    "{where_}: scope must say {want:?}, not {scope:?}"
+                )));
             }
         }
     }

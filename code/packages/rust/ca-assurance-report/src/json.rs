@@ -60,10 +60,7 @@ impl JsonValue {
         if format!("{number:.0}") == raw {
             JsonValue::Number(number)
         } else {
-            JsonValue::InexactNumber(InexactNumber {
-                value: number,
-                raw,
-            })
+            JsonValue::InexactNumber(InexactNumber { value: number, raw })
         }
     }
 

@@ -48,7 +48,9 @@ impl fmt::Display for CheckError {
             CheckError::FailingClaim(e) => write!(f, "Claim failure: {e}"),
             CheckError::MissingEvidence(e) => write!(f, "Missing evidence for discharged row: {e}"),
             CheckError::MismatchedExemption(e) => write!(f, "Mismatched exemption state: {e}"),
-            CheckError::CapabilitiesViolation(e) => write!(f, "Capabilities summary violation: {e}"),
+            CheckError::CapabilitiesViolation(e) => {
+                write!(f, "Capabilities summary violation: {e}")
+            }
             CheckError::UncoveredSymbols(syms) => {
                 write!(f, "Public exported symbols without claims: {:?}", syms)
             }
@@ -125,7 +127,9 @@ pub fn verify_assurance_report(
                         || c.id.contains("constant_time")
                         || c.id.contains("secret")
                         || c.evidence.iter().any(|e| {
-                            e.contains("constant-time") || e.contains("constant_time") || e.contains("secret")
+                            e.contains("constant-time")
+                                || e.contains("constant_time")
+                                || e.contains("secret")
                         })
                 });
                 if has_ct_claims {
@@ -133,8 +137,14 @@ pub fn verify_assurance_report(
                         "CWE-208 cannot be excluded for a package with constant-time claims; secret inputs exist".into(),
                     ));
                 }
-                let has_audit = row.evidence.iter().any(|e| e == "capability-audit::no-secret-inputs");
-                let has_public = row.evidence.iter().any(|e| e == "warrant-spec::all-operands-public");
+                let has_audit = row
+                    .evidence
+                    .iter()
+                    .any(|e| e == "capability-audit::no-secret-inputs");
+                let has_public = row
+                    .evidence
+                    .iter()
+                    .any(|e| e == "warrant-spec::all-operands-public");
                 if !has_audit || !has_public {
                     return Err(CheckError::InvalidExclusion(
                         "CWE-208 cannot be excluded: exclusion requires both 'capability-audit::no-secret-inputs' and 'warrant-spec::all-operands-public' in evidence".into(),
@@ -303,7 +313,13 @@ pub fn verify_assurance_report(
 
     let non_live_rungs: Vec<&str> = rungs
         .iter()
-        .filter_map(|(name, status)| if *status == "not-live" { Some(*name) } else { None })
+        .filter_map(|(name, status)| {
+            if *status == "not-live" {
+                Some(*name)
+            } else {
+                None
+            }
+        })
         .collect();
 
     if !non_live_rungs.is_empty() && report.verdict == "pass" {

@@ -69,7 +69,8 @@ impl WeaknessRegistry {
 
     /// Return the embedded canonical registry v1 (snapshot).
     pub fn embedded() -> Self {
-        const EMBEDDED_JSON: &str = include_str!("../../../../specs/data/weakness-registry-v1.json");
+        const EMBEDDED_JSON: &str =
+            include_str!("../../../../specs/data/weakness-registry-v1.json");
         Self::load_from_str(EMBEDDED_JSON)
             .expect("embedded weakness-registry-v1.json must be valid")
     }
@@ -108,10 +109,9 @@ impl WeaknessRegistry {
                 RegistryError::Validation(format!("classes[{i}] must be an object"))
             })?;
 
-            let cwe = c_obj
-                .get("cwe")
-                .and_then(|v| v.as_u32())
-                .ok_or_else(|| RegistryError::Validation(format!("classes[{i}].cwe missing or not u32")))?;
+            let cwe = c_obj.get("cwe").and_then(|v| v.as_u32()).ok_or_else(|| {
+                RegistryError::Validation(format!("classes[{i}].cwe missing or not u32"))
+            })?;
 
             if !seen_cwes.insert(cwe) {
                 return Err(RegistryError::Validation(format!(
@@ -140,13 +140,21 @@ impl WeaknessRegistry {
             let applies_to = c_obj
                 .get("applies_to")
                 .and_then(|v| v.as_array())
-                .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|x| x.as_str().map(String::from))
+                        .collect()
+                })
                 .unwrap_or_default();
 
             let safe_subsets = c_obj
                 .get("safe_subsets")
                 .and_then(|v| v.as_array())
-                .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|x| x.as_str().map(String::from))
+                        .collect()
+                })
                 .unwrap_or_default();
 
             let exclusion_rationale = c_obj
@@ -157,13 +165,21 @@ impl WeaknessRegistry {
             let attack_patterns = c_obj
                 .get("attack_patterns")
                 .and_then(|v| v.as_array())
-                .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|x| x.as_str().map(String::from))
+                        .collect()
+                })
                 .unwrap_or_default();
 
             let required_evidence = c_obj
                 .get("required_evidence")
                 .and_then(|v| v.as_array())
-                .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|x| x.as_str().map(String::from))
+                        .collect()
+                })
                 .unwrap_or_default();
 
             let minimum_proof_label = c_obj
