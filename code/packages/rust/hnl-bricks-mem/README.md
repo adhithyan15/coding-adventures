@@ -48,6 +48,6 @@ assert!(b.finish().expect("valid build").validate().ok());
 `cargo test -p hnl-bricks-mem` runs the sequential tests (`test_seq`, `test_props`,
 `test_integration`, `test_feedback`), the hostile suites (`hostile_arith`, `hostile_fuzz`,
 `hostile_input`, `hostile_resource`, `test_branches`) and, in release, `hostile_release`,
-which drives `examples/worst_case.rs` shape by shape.  `examples/cell_counts.rs` prints the
+which drives `examples/bricks_mem_worst_case.rs` shape by shape.  `examples/cell_counts.rs` prints the
 flattened cell-count table of every block (`cargo run -p hnl-bricks-mem --example cell_counts`).
 The crate is pure (no capability, no unsafe); its `effect_certificate.json` is re-verified in BUILD.
