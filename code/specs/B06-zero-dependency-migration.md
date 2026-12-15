@@ -134,6 +134,15 @@ Python package is a sibling `coding-adventures-*` package.
 | 2 each | `windows`, `chrono`, `clap`, `cc`, `bitflags`, `subtle`, `unicode-general-category` | platform / misc |
 | 1 each | `wgpu`, `uefi`, `zstd`, `zeroize`, `webpki-roots`, `unicode-bidi`, `wasm-bindgen-test` | specialised |
 
+### Java and Kotlin
+
+Not covered by the inventory above. The JVM lanes (JUnit, jackson,
+kotlinx-serialization-json, JaCoCo, the Kotlin Gradle plugin, and Gradle
+itself) are inventoried, tiered and sequenced in B06a
+(`code/specs/B06a-jvm-maven-free.md`). Its scope is the build/test critical
+path: publishing our own packages to Maven Central stays allowed. No Maven
+or Gradle allowlist exists yet.
+
 ### Go — effectively already there
 
 Only `golang.org/x/sys v0.43.0` and `golang.org/x/text v0.41.0`. Every other

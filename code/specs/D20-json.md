@@ -541,6 +541,15 @@ next_indent = indent * (depth + 1)
 
 ---
 
+## Java and Kotlin lanes
+
+The Java lane will implement `json-value` and `json-serializer` (neither
+exists yet; only `json-lexer` and `json-parser` do), with tests on
+`java/test-bootstrap`. The Kotlin lane consumes the Java packages rather than
+reimplementing them, as `test-bootstrap-kt` does for the Java bootstrap. These
+packages exist so the 33 Java and Kotlin builds that declare jackson-databind
+can drop it; see B06a (`code/specs/B06a-jvm-maven-free.md`).
+
 ## Dependencies
 
 ```
