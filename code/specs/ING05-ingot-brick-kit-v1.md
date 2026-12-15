@@ -29,7 +29,7 @@ and a golden corpus". Today that is only half true. Ingot-4 has good blocks
 filed under the *chip* (`gate/ingot4/...`), so no second chip can cite them;
 the small generators in `hnl-builder::datapath` have no claims of their own;
 there is no receipt that names a brick and its parameters; and nothing checks
-that a chip's instance of a block is the netlist that was proved. This document
+that a chip's instance of a block is the netlist that was checked. This document
 closes those gaps in three moves. First, it defines **"well validated"** as a
 list of mechanical checks (section 2), centred on a *brick claim*: a receipt
 keyed by `(name, version, params, netlist hash)` that a chip cites through a
@@ -220,7 +220,7 @@ brick-claim <name> v<N> params <canonical> module-sha <hnlf-sha256> requires <id
 `claim-sha` is the SHA-256 of the **receipt text lines of exactly the required
 rows, in id order**. Those lines already carry the specification digest (`spec`)
 and the interface digests (`iface`: the structural digests of `Env`, `Inv` and
-`Rst`, VER18 section 8.2), so the claim-sha covers *what was proved and under
+`Rst`, VER18 section 8.2), so the claim-sha covers *what was checked and under
 which assumptions*, not only that something passed. Editing a model, an
 environment predicate, an invariant or a reset predicate changes it.
 
@@ -403,7 +403,7 @@ no-op control):
 2. **Sweep.** For a brick with an exhaustive row, **every** single-cell mutation
    of the module is run through the check with **zero unexplained survivors**
    (the pattern of `ingot4-netlist/tests/test_sabotage.rs`). A survivor is
-   allowed only if it is **proved equivalent under the claim's own `Env` and
+   allowed only if it is **checked equivalent under the claim's own `Env` and
    `Inv`**: a miter between mutant and original, with the claim's environment
    and invariant as constraints, is UNSAT with DRAT. (Equivalence over *all*
    inputs is too strict for a sequential brick that is only specified on
@@ -445,7 +445,7 @@ The numbers, stated exactly (they are limits of the engine, not of this document
 | larger, sequential, up to 1,024 state bits | `step` claim under a reset claim, with invariants where needed | `checked` |
 | sliced bricks (wide adders, ALUs) | slice composition (ING01 4.3): exhaust the slice, SAT the composition | `checked`, both receipts recorded |
 | multipliers and dividers beyond 8x8 | exhaust to 8x8, then structure plus SAT per row, else `bounded(N)` and say so | `exhaustive` / `bounded(N)` |
-| memories | one cell or line exhaustively; the array by SAT at a small instance plus an invariant; parametric symmetry stays a stated assumption | `checked` at the instances proved |
+| memories | one cell or line exhaustively; the array by SAT at a small instance plus an invariant; parametric symmetry stays a stated assumption | `checked` at the instances checked |
 
 Every brick ships **two instances**: the **real** one and an **enumerable
 twin** (same generator, tiny parameters), which is evidence that the generator and
@@ -698,7 +698,7 @@ zeros.
 independent reading of the same table.
 *Proof:* **exhaustive over every address** (`addr_w <= 16`) for images that fit
 the `MAX_ENUM_WORK` budget (2.9); a larger image is SAT against the table. This is
-the one memory brick whose *contents* are proved, because the contents are part
+the one memory brick whose *contents* are checked, because the contents are part
 of the hash. Rung `exhaustive`.
 *Sabotage:* one image word changed; the top address bit ignored; an unlisted word
 reading 1; two images that differ in one word must give different module names
@@ -760,7 +760,7 @@ with ideal DFFs (VER18 section 3.6, the ideal-DFF assumption; the catalogue id i
 confirmed in K1b, expected `gate.sequential.ideal-dff`) and a **new
 clock-domain-crossing assumption id** (proposed
 `gate.cdc.async-input-synchronised`) says the pin is treated as already
-synchronous after two stages. The claim proves the *structure* (two flops, no
+synchronous after two stages. The claim checks the *structure* (two flops, no
 combinational path from pin to logic) and states the assumption; it does not
 prove metastability resolution.
 *Oracle:* a separately written port-file model; for the 4004 era the
@@ -1029,7 +1029,7 @@ register file is about as large as its netlist. Therefore, in v1:
 * **Every brick claim is monolithic over its own flattened module**, including
   the submodules it instantiates. A brick built from other bricks (`ram-flops`
   from `regfile`, `rom-port-chip` from `rom-image`, `port-latch`,
-  `port-decoder`) proves its own whole module; it does **not** "prove only the
+  `port-decoder`) checks its own whole module; it does **not** "check only the
   glue".
 * **Containment is recorded as `contains`** in the `brick-claim` line (a list of
   keys of the bricks whose module-as-top appears inside this one). `contains` is
@@ -1049,10 +1049,10 @@ verdict** (the two must agree, VER29 VQ4) before any brick claim or chip proof
 depends on it. Until `SUB` has merged and agreed, no document may describe a
 chip as "composed from proved bricks" (the VER18 section 10.1 rule stands).
 
-### 5.2 What a chip must still prove
+### 5.2 What a chip must still check
 
 A brick claim never covers the chip's own obligations. Even after `SUB`, each
-chip proves, at chip level:
+chip checks, at chip level:
 
 1. **Wiring.** Every port connected to the right signal, widths right, no floating
    input; all glue logic lives in a named glue module with its own claim (VER18
@@ -1097,7 +1097,7 @@ chip proves, at chip level:
 ### 5.3 Composition inside the kit, honestly stated
 
 A parameterised composition (a memory of `n` banks, an N-slice adder) is only as
-strong as the instances proved. Slice composition (2.9) proves *this* N; the kit
+strong as the instances checked. Slice composition (2.9) checks *this* N; the kit
 does not claim "for all N". When a chip needs an N not in a receipt, its program
 adds that instance to the brick's parameter list (a slice-sized change).
 
@@ -1197,7 +1197,7 @@ dummy bricks in two branches and merges them without conflict.
 | **B14** | **`vga-timing`** (generic, 4.5). Placed early on purpose: the owner asked for the GPU first | Sonnet | M: 900 | K3 | The three-part pattern of 2.10 with the weakest reported; twin exhaustive; all five sabotages rejected; next-state total |
 | **B1a** | **Retro-claims, combinational:** `full-adder`, `ripple-adder` (w2, w4, w8), `incrementer`, `decrementer`, `subtractor`, `equal`, `is-zero`, `mux-tree`, `decoder`. Instance form only; no change to Ingot-4's inline calls (2.1) | Haiku | M: 1,000 | **K4** | Each passes `conform`; full real-instance sweeps; Ingot-4 receipts byte-identical |
 | **B1b** | **Retro-claims, sequential, and the first citations:** `register`, `up-counter`, `regfile`, `stack`; move `regfile`/`stack` claims to brick scope; Ingot-4 pins them in `bricks.lock` and emits `brick-cite` rows | Haiku | M: 900 | B1a, K1a | By hash the module in Ingot-4's top equals the brick's module-as-top; `gate/ingot4/regfile-*` and `stack-*` ids unchanged as `brick-cite` rows; `check-evidence` unchanged; `check --deep` passes |
-| **B2** | **`rom-image`, `read-reg`, the `rom-cut` contract and `rom-model`** | Sonnet | M: 700 | K3 | Image proved over every address at `addr_w=8`; module names differ per image; the cut contract and assumption id written once and referenced by ING04 and the Ingot-8 spec; vote shows the image in Verilog |
+| **B2** | **`rom-image`, `read-reg`, the `rom-cut` contract and `rom-model`** | Sonnet | M: 700 | K3 | Image checked over every address at `addr_w=8`; module names differ per image; the cut contract and assumption id written once and referenced by ING04 and the Ingot-8 spec; vote shows the image in Verilog |
 | **B3** | **`ram-flops`, the `sram-port` contract and `ram-model`** | Sonnet | L: 1,100 | B1b (`regfile`), B2 | `ram-flops` refines `ram-model` for each `rw_collision`, **monolithic**, with `regfile` under `contains`; the 1,024-bit cap enforced by a typed error; `block-ram` agrees with `ram-model`; twin exhaustive; measured cell counts in the README |
 | **B4** | **`port-latch`, `input-sync`, `gpio`** | Haiku | M: 600 | K3 | Twin exhaustive; `intel4004-simulator` `WRR/RDR/WMP` vectors replay; the structural check of `input-sync` rejects a direct pin |
 | **B5** | **`port-decoder`, `mmio-decoder`** | Sonnet | M: 700 | K3 | Three properties each a claim; exhaustive over all `2^addr_w`; overlapping and misaligned tables rejected by the builder; digest in module names |
