@@ -1132,6 +1132,9 @@ ObjectIdentifier _decodeOid(List<int> bytes) {
     firstArc = 2;
     secondArc = first - 80;
   }
+  // Provably dead (in the Rust source too): the overflow gate caps
+  // every subidentifier at 33554431 << 7 | 127 = 2^32 - 1, so the
+  // second arc (first - 80) and the rest can never exceed u32::MAX.
   if (secondArc > _u32Max) {
     throw const InvalidOid('OID second arc is out of range');
   }
@@ -1290,8 +1293,9 @@ class _Reader {
         wide = (wide << 8) | BigInt.from(byte);
       }
       if (wide < BigInt.from(128)) throw const NonCanonicalLength();
-      // Rust `checked_mul`/`checked_add` on 64-bit usize overflow
-      // exactly past 2^64 - 1.
+      // Provably dead (in the Rust source too): at most 8 octets reach
+      // here, so `wide` tops out at exactly 2^64 - 1 and the checked
+      // accumulation cannot overflow — only the `end` sum below can.
       if (wide > _u64Max) throw const LengthOverflow();
       wideLength = wide;
     }
