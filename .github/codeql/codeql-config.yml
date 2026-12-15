@@ -1,0 +1,12 @@
+name: "CodeQL Rust Config"
+
+# Exclude dedicated test, example, bench, fuzz, and extracted test-module files
+# from CodeQL Rust extraction without disabling or weakening any security query.
+paths-ignore:
+  - "**/tests/**"
+  - "**/examples/**"
+  - "**/benches/**"
+  - "**/fuzz/**"
+  - "**/*_test.rs"
+  - "**/*_tests.rs"
+  - "**/tests.rs"

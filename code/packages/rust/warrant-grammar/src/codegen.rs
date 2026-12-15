@@ -11,6 +11,7 @@ use std::fmt;
 use std::path::Path;
 
 use crate::binding::BindingManifest;
+use crate::bits;
 use crate::checker::{CheckedWarrantModule, V1_FUNCTIONS};
 use crate::fixed::{self, FixedTy};
 use crate::parser::{
@@ -256,6 +257,7 @@ fn dsize(v: &EvalValue) -> u128 {
         | EvalValue::U8(_)
         | EvalValue::U64(_)
         | EvalValue::Fixed(..)
+        | EvalValue::Bits { .. }
         | EvalValue::Option(_) => 0,
     }
 }
@@ -310,6 +312,21 @@ pub enum EvalValue {
     /// variants; [`EvalValue::as_fixed`] and [`EvalValue::from_fixed`] map
     /// between the two spellings so every operation sees one shape.
     Fixed(FixedTy, i128),
+    /// VER04w slice 4: a `Bits<N>` value of a `profile hardware` document.
+    ///
+    /// The invariant is `1 <= width <= MAX_BITS_WIDTH` and `value < 2^width` (the
+    /// canonical form, as `Fixed` keeps its value in range): every constructor below
+    /// goes through [`crate::bits`], which masks, so a `Bits` value that was built is
+    /// always canonical.  The width travels with the value because, unlike the fixed
+    /// types, the width is not one of a closed set: `Bits<4>` and `Bits<5>` holding
+    /// the same integer are different values (and `==` says so, see `values_equal`).
+    ///
+    /// It is a new **variant**, not a new field of an old one, so the pinned v0
+    /// `Debug` hashes of every other value stay still.
+    Bits {
+        width: u32,
+        value: u32,
+    },
     Bytes(Vec<u8>),
     List(Vec<EvalValue>),
     Option(Option<Box<EvalValue>>),
@@ -374,6 +391,7 @@ fn read_copy_footprint(
         | EvalValue::U8(_)
         | EvalValue::U64(_)
         | EvalValue::Fixed(..)
+        | EvalValue::Bits { .. }
         | EvalValue::Bytes(_) => 0,
     };
     let child_depth = container_depth + depth_increment;
@@ -417,7 +435,8 @@ fn read_copy_footprint(
         | EvalValue::Nat(_)
         | EvalValue::U8(_)
         | EvalValue::U64(_)
-        | EvalValue::Fixed(_, _) => &[],
+        | EvalValue::Fixed(_, _)
+        | EvalValue::Bits { .. } => &[],
     };
     for child in children {
         let cost = read_copy_footprint(child, child_depth, remaining - total)?;
@@ -433,6 +452,9 @@ impl EvalValue {
     pub fn as_bool(&self) -> Option<bool> {
         match self {
             Self::Bool(b) => Some(*b),
+            // Every other variant, `Bits` included, is not a `Bool`: a `Bits` value
+            // and a `Bool` are different types (VER04w 3.2) and meet only through
+            // `bit(a, i)` and `if`.
             _ => None,
         }
     }
@@ -440,6 +462,7 @@ impl EvalValue {
     pub fn as_bytes(&self) -> Option<&[u8]> {
         match self {
             Self::Bytes(b) => Some(b.as_slice()),
+            // Not a byte string (`Bits` included).
             _ => None,
         }
     }
@@ -450,6 +473,10 @@ impl EvalValue {
             Self::U8(n) => Some(*n as u64),
             Self::Int(i) if *i >= 0 => Some(*i as u64),
             Self::Fixed(_, v) if *v >= 0 => Some(*v as u64),
+            // `Bits` is deliberately **not** an integer here: it has no implicit
+            // conversion to a count or an index (VER04w 3.5); `to_nat(a)` is the one
+            // way out, and it builds a `Nat` explicitly.
+            Self::Bits { .. } => None,
             _ => None,
         }
     }
@@ -460,6 +487,9 @@ impl EvalValue {
             Self::Nat(n) | Self::U64(n) => Some(*n as i128),
             Self::U8(n) => Some(*n as i128),
             Self::Fixed(_, v) => Some(*v),
+            // As for `as_u64`: no implicit integer view of a `Bits` value, so no
+            // integer operator or numeric built-in can accept one by accident.
+            Self::Bits { .. } => None,
             _ => None,
         }
     }
@@ -471,6 +501,9 @@ impl EvalValue {
             Self::U8(n) => Some((FixedTy::U8, i128::from(*n))),
             Self::U64(n) => Some((FixedTy::U64, i128::from(*n))),
             Self::Fixed(ty, v) => Some((*ty, *v)),
+            // `Bits` is not one of the eight fixed types (VER04w 6: `Bits` has its
+            // own operator table), so no fixed-width path ever sees one.
+            Self::Bits { .. } => None,
             _ => None,
         }
     }
@@ -493,6 +526,10 @@ impl EvalValue {
             Self::Nat(n) | Self::U64(n) => format!("I{n}"),
             Self::U8(n) => format!("I{n}"),
             Self::Fixed(_, v) => format!("I{v}"),
+            // The unsigned value.  No corpus or evidence record contains a `Bits`
+            // value (VER04w 10: there is no `ir.bits` level), so this spelling is
+            // never read back; it exists so that the encoder stays total.
+            Self::Bits { value, .. } => format!("I{value}"),
             Self::Bytes(bytes) => format!("X{}", hex_encode(bytes)),
             Self::List(items) => {
                 let mut out = format!("L{}", items.len());
@@ -552,6 +589,7 @@ impl EvalValue {
             Self::Nat(n) | Self::U64(n) => out.push_str(&format!("I{n}")),
             Self::U8(n) => out.push_str(&format!("I{n}")),
             Self::Fixed(_, v) => out.push_str(&format!("I{v}")),
+            Self::Bits { value, .. } => out.push_str(&format!("I{value}")),
             Self::Bytes(b) => out.push_str(&format!("X{}", hex_encode(b))),
             Self::List(items) | Self::Tuple(items) => list(out, items),
             Self::Option(None) => out.push_str("L0"),
@@ -597,7 +635,15 @@ impl EvalValue {
             } => 1 + max_of(fields),
             // L2 S<ctor> L<k> ...: the outer pair and the field list.
             Self::Con { fields, .. } => 2 + max_of(fields),
-            _ => 0,
+            // Scalars (a `Bits` value is one) are not containers.
+            Self::Bool(_)
+            | Self::Int(_)
+            | Self::Nat(_)
+            | Self::U8(_)
+            | Self::U64(_)
+            | Self::Fixed(..)
+            | Self::Bits { .. }
+            | Self::Bytes(_) => 0,
         }
     }
 
@@ -626,7 +672,16 @@ impl EvalValue {
             }
             Self::Con { fields, .. } => 1 + fields.iter().map(Self::leaves).sum::<usize>(),
             Self::Option(Some(inner)) | Self::Result(Ok(inner)) => 1 + inner.leaves(),
-            _ => 1,
+            // One leaf: a scalar, `Bits` included (it is a single machine word).
+            Self::Bool(_)
+            | Self::Int(_)
+            | Self::Nat(_)
+            | Self::U8(_)
+            | Self::U64(_)
+            | Self::Fixed(..)
+            | Self::Bits { .. }
+            | Self::Option(None)
+            | Self::Result(Err(_)) => 1,
         }
     }
 }
@@ -1130,6 +1185,7 @@ impl<'a> Evaluator<'a> {
                         | EvalValue::U8(_)
                         | EvalValue::U64(_)
                         | EvalValue::Fixed(..)
+                        | EvalValue::Bits { .. }
                         | EvalValue::Bytes(_)
                         | EvalValue::List(_)
                         | EvalValue::Option(_)
@@ -1170,6 +1226,7 @@ impl<'a> Evaluator<'a> {
                         | EvalValue::U8(_)
                         | EvalValue::U64(_)
                         | EvalValue::Fixed(..)
+                        | EvalValue::Bits { .. }
                         | EvalValue::Bytes(_)
                         | EvalValue::List(_)
                         | EvalValue::Option(_)
@@ -1242,6 +1299,7 @@ impl<'a> Evaluator<'a> {
                     | EvalValue::U8(_)
                     | EvalValue::U64(_)
                     | EvalValue::Fixed(..)
+                    | EvalValue::Bits { .. }
                     | EvalValue::Bytes(_)
                     | EvalValue::List(_)
                     | EvalValue::Option(_)
@@ -1357,6 +1415,8 @@ impl<'a> Evaluator<'a> {
                 .and_then(|cs| cs.get(*index))
                 .and_then(|(_, names)| names.iter().position(|n| *n == f))
                 .and_then(|pos| fields.get(pos)),
+            // Anything else (a `Bits` value included) has no components: a `Bits`
+            // value is a scalar, and `x.0` on it is refused by the checker.
             _ => None,
         };
         match found {
@@ -1382,6 +1442,15 @@ impl<'a> Evaluator<'a> {
         let mut evaled_args = Vec::with_capacity(args.len());
         for a in args {
             evaled_args.push(self.eval(a, env)?);
+        }
+
+        // VER04w slice 4: the `Bits<N>` forms.  `bits to_bits extract zext sext` exist
+        // only in a hardware document; the overloaded names (`shl`, `bit`, `concat`,
+        // ...) are the `Bits` forms exactly when their first operand is a `Bits`
+        // value.  Each node was charged one work unit by `eval`; a `Bits` value owns
+        // no heap data, so there is nothing for the data meter to see.
+        if let Some(v) = self.eval_bits_call(name, widths, &evaled_args, span)? {
+            return Ok(v);
         }
 
         // v1 built-ins cannot be shadowed (the checker reserves their names).
@@ -1432,6 +1501,7 @@ impl<'a> Evaluator<'a> {
                     | EvalValue::U8(_)
                     | EvalValue::U64(_)
                     | EvalValue::Fixed(..)
+                    | EvalValue::Bits { .. }
                     | EvalValue::Option(_)
                     | EvalValue::Result(_)
                     | EvalValue::Tuple(_)
@@ -1478,6 +1548,7 @@ impl<'a> Evaluator<'a> {
                     | EvalValue::U8(_)
                     | EvalValue::U64(_)
                     | EvalValue::Fixed(..)
+                    | EvalValue::Bits { .. }
                     | EvalValue::Option(_)
                     | EvalValue::Result(_)
                     | EvalValue::Tuple(_)
@@ -1537,6 +1608,9 @@ impl<'a> Evaluator<'a> {
                         res.extend_from_slice(b);
                         Ok(EvalValue::List(res))
                     }
+                    // Two `Bits` never get here: `eval_bits_call` took them above.  A
+                    // `Bits` mixed with anything else is a defect the checker refuses
+                    // (W0301), so this wildcard reports it as W0702.
                     _ => Err(CodegenError {
                         code: DiagnosticCode::W0702,
                         kind: CodegenErrorKind::EvaluationError(
@@ -1583,6 +1657,7 @@ impl<'a> Evaluator<'a> {
                     | EvalValue::U8(_)
                     | EvalValue::U64(_)
                     | EvalValue::Fixed(..)
+                    | EvalValue::Bits { .. }
                     | EvalValue::List(_)
                     | EvalValue::Option(_)
                     | EvalValue::Result(_)
@@ -1664,6 +1739,7 @@ impl<'a> Evaluator<'a> {
                     | EvalValue::U8(_)
                     | EvalValue::U64(_)
                     | EvalValue::Fixed(..)
+                    | EvalValue::Bits { .. }
                     | EvalValue::Bytes(_)
                     | EvalValue::List(_)
                     | EvalValue::Option(_)
@@ -1727,8 +1803,18 @@ impl<'a> Evaluator<'a> {
         span: (usize, usize),
     ) -> Result<EvalValue, CodegenError> {
         match op {
-            BinaryOp::Eq => Ok(EvalValue::Bool(self.values_equal(&left, &right))),
-            BinaryOp::NotEq => Ok(EvalValue::Bool(!self.values_equal(&left, &right))),
+            BinaryOp::Eq | BinaryOp::NotEq => {
+                // `==` on `Bits` computes on the values, so it checks their shape first
+                // like every other `Bits` operator: both sides `Bits`, one valid width,
+                // canonical values (else W0702).  A `Bits` against an `Int` is therefore
+                // an error here, exactly as `a < 10` is, and not a quiet `false`.
+                if let (EvalValue::Bits { .. }, _) | (_, EvalValue::Bits { .. }) = (&left, &right) {
+                    let (_, a, b) = bits_pair(&left, &right, "equality", span)?;
+                    return Ok(EvalValue::Bool((a == b) == (op == BinaryOp::Eq)));
+                }
+                let equal = self.values_equal(&left, &right);
+                Ok(EvalValue::Bool(equal == (op == BinaryOp::Eq)))
+            }
             BinaryOp::And => {
                 let a = left.as_bool().ok_or_else(|| CodegenError {
                     code: DiagnosticCode::W0702,
@@ -1769,6 +1855,17 @@ impl<'a> Evaluator<'a> {
                 Ok(EvalValue::Bool(!a || b))
             }
             BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge => {
+                // `Bits` order is **unsigned** (VER04w 5.1: `bvult bvule bvugt bvuge`),
+                // and the two widths must agree.
+                if let (EvalValue::Bits { .. }, _) | (_, EvalValue::Bits { .. }) = (&left, &right) {
+                    let (_, a, b) = bits_pair(&left, &right, "comparison", span)?;
+                    return Ok(EvalValue::Bool(match op {
+                        BinaryOp::Lt => bits::ult(a, b),
+                        BinaryOp::Le => bits::ule(a, b),
+                        BinaryOp::Gt => bits::ugt(a, b),
+                        _ => bits::uge(a, b),
+                    }));
+                }
                 let a = left.as_i128().ok_or_else(|| CodegenError {
                     code: DiagnosticCode::W0702,
                     kind: CodegenErrorKind::EvaluationError("Comparison expects integers".into()),
@@ -1789,6 +1886,11 @@ impl<'a> Evaluator<'a> {
                 Ok(EvalValue::Bool(res))
             }
             BinaryOp::Add => {
+                // `a + b` modulo `2^N` (VER04w 5.1): the wrap-around is the whole point.
+                if let (EvalValue::Bits { .. }, _) | (_, EvalValue::Bits { .. }) = (&left, &right) {
+                    let (ty, a, b) = bits_pair(&left, &right, "add", span)?;
+                    return Ok(bits_value(ty, bits::add(ty, a, b)));
+                }
                 if let (EvalValue::U64(a), EvalValue::U64(b)) = (&left, &right) {
                     return Ok(EvalValue::U64(a.wrapping_add(*b)));
                 }
@@ -1818,6 +1920,11 @@ impl<'a> Evaluator<'a> {
                 Ok(EvalValue::Int(sum))
             }
             BinaryOp::Sub => {
+                // `a - b` modulo `2^N`: `3 - 5 = 14` at `N = 4`.
+                if let (EvalValue::Bits { .. }, _) | (_, EvalValue::Bits { .. }) = (&left, &right) {
+                    let (ty, a, b) = bits_pair(&left, &right, "sub", span)?;
+                    return Ok(bits_value(ty, bits::sub(ty, a, b)));
+                }
                 if let (EvalValue::U64(a), EvalValue::U64(b)) = (&left, &right) {
                     return Ok(EvalValue::U64(a.wrapping_sub(*b)));
                 }
@@ -1847,6 +1954,17 @@ impl<'a> Evaluator<'a> {
                 Ok(EvalValue::Int(diff))
             }
             BinaryOp::Mul => {
+                // Multiplication is excluded from the profile (VER04w 6); the checker
+                // refuses it (W0301), so only a hand-built tree gets here.
+                if let (EvalValue::Bits { .. }, _) | (_, EvalValue::Bits { .. }) = (&left, &right) {
+                    return Err(CodegenError {
+                        code: DiagnosticCode::W0702,
+                        kind: CodegenErrorKind::EvaluationError(
+                            "multiplication on Bits is not in the hardware profile".into(),
+                        ),
+                        span,
+                    });
+                }
                 if let (EvalValue::U64(a), EvalValue::U64(b)) = (&left, &right) {
                     return Ok(EvalValue::U64(a.wrapping_mul(*b)));
                 }
@@ -1876,6 +1994,229 @@ impl<'a> Evaluator<'a> {
                 Ok(EvalValue::Int(prod))
             }
         }
+    }
+
+    // ── `Bits<N>` (VER04w sections 5.1 and 7) ──────────────────────────────
+
+    /// The `Bits<N>` forms of VER04w 3.5, over already evaluated operands.
+    ///
+    /// `Ok(None)` means "not a `Bits` form": a user model, a v0 built-in or a v1
+    /// built-in on a fixed-width operand, which the caller then handles.  The five
+    /// names that exist only in the hardware profile (`bits to_bits extract zext
+    /// sext`) are claimed only when the document is a hardware document, so a pure v1
+    /// document that names a model `extract` is untouched.  The names that already
+    /// exist for the fixed types (`shl`, `bit`, `concat`, ...) are claimed only when
+    /// the first operand is a `Bits` value: that is the overloading of VER04w 3.5.
+    ///
+    /// The arithmetic is all in [`crate::bits`]; this function only unpacks operands,
+    /// checks that the shapes fit (a failure is a defect of a hand-built tree,
+    /// reported as W0702, never a panic: the checker refused every ill-typed source
+    /// document), and packs the result.
+    ///
+    /// ```text
+    ///   bits<4>(9)            literal, 0 <= k < 2^N           Bits<4> 1001
+    ///   extract<2,1>(1011)    bits 2..1, high first           Bits<2> 01
+    ///   concat(10, 101)       first argument is the HIGH part Bits<5> 10101
+    ///   zext<8>(1001)         M is the TARGET width           Bits<8> 00001001
+    ///   shl(1001, 1)          count is a Nat literal          Bits<4> 0010   (18 mod 16)
+    /// ```
+    fn eval_bits_call(
+        &self,
+        name: &str,
+        widths: &[Width<'a>],
+        args: &[EvalValue],
+        span: (usize, usize),
+    ) -> Result<Option<EvalValue>, CodegenError> {
+        let hardware_only =
+            self.hardware && matches!(name, "bits" | "to_bits" | "extract" | "zext" | "sext");
+        let overloaded = matches!(
+            name,
+            "bit_and"
+                | "bit_or"
+                | "bit_xor"
+                | "bit_not"
+                | "shl"
+                | "shr"
+                | "sar"
+                | "bit"
+                | "to_nat"
+                | "concat"
+        ) && matches!(args.first(), Some(EvalValue::Bits { .. }));
+        if !(hardware_only || overloaded) {
+            return Ok(None);
+        }
+        let bad = |msg: &str| CodegenError {
+            code: DiagnosticCode::W0702,
+            kind: CodegenErrorKind::EvaluationError(format!("{name}: {msg}")),
+            span,
+        };
+        // The overloaded names take no static argument; a checked document never
+        // writes one, so on a hand-built tree it is refused, not silently ignored.
+        if overloaded && !widths.is_empty() {
+            return Err(bad("this form takes no static argument"));
+        }
+        let arity = |n: usize| -> Result<(), CodegenError> {
+            if args.len() == n {
+                Ok(())
+            } else {
+                Err(bad("wrong number of arguments"))
+            }
+        };
+        // The `i`-th operand as a canonical `Bits` value: its type and its integer.
+        let operand = |i: usize| -> Result<(bits::BitsTy, u32), CodegenError> {
+            match args.get(i) {
+                Some(EvalValue::Bits { width, value }) => {
+                    canonical_bits(*width, *value).ok_or_else(|| bad("malformed Bits value"))
+                }
+                _ => Err(bad("Bits operand expected")),
+            }
+        };
+        let same = |a: bits::BitsTy, b: bits::BitsTy| -> Result<(), CodegenError> {
+            if a == b {
+                Ok(())
+            } else {
+                Err(bad("operand widths differ"))
+            }
+        };
+        // A static argument `<N>`: a literal, range-checked on the `u64` before it is
+        // narrowed (VER04w 4.2), the same order the checker used.
+        let static_literal = |i: usize| -> Result<u64, CodegenError> {
+            match widths.get(i) {
+                Some(Width::Literal(n)) => Ok(*n),
+                _ => Err(bad("a literal static argument is required")),
+            }
+        };
+        // A shift count or bit index: any non-negative integer.  The evaluator does
+        // not insist on a literal (the checker does, W0811).  A count too large for a
+        // `u64` **saturates** to `u64::MAX` instead of wrapping with `as`: every count
+        // of `N` or more has one answer (VER04w 4.2, no narrowing before the range
+        // check), and `2^64` must mean "at least N", never `0`.
+        let count = |i: usize| -> Result<u64, CodegenError> {
+            let n = args
+                .get(i)
+                .and_then(EvalValue::as_i128)
+                .filter(|n| *n >= 0)
+                .ok_or_else(|| bad("count must be a natural number"))?;
+            Ok(u64::try_from(n).unwrap_or(u64::MAX))
+        };
+        Ok(Some(match name {
+            // `bits<N>(k)`: the literal `k` must fit, `0 <= k < 2^N` (the checker said
+            // W0301 otherwise); `k` arrives as the `Int` the literal evaluates to.
+            "bits" => {
+                arity(1)?;
+                let ty = bits::BitsTy::from_written(static_literal(0)?)
+                    .ok_or_else(|| bad("width outside 1..=MAX_BITS_WIDTH"))?;
+                // Range-check the exact integer; an `i128` that does not fit a `u64`
+                // is out of range too, never truncated by `as` into a valid-looking `k`.
+                let k = args
+                    .first()
+                    .and_then(EvalValue::as_i128)
+                    .and_then(|k| u64::try_from(k).ok())
+                    .filter(|k| ty.contains(*k))
+                    .ok_or_else(|| bad("literal outside 0..2^N"))?;
+                // `contains` bounded `k` by `mask(N) < 2^16`: the narrowing is exact.
+                bits_value(
+                    ty,
+                    u32::try_from(k).map_err(|_| bad("literal outside 0..2^N"))?,
+                )
+            }
+            // `to_bits<N>(x)`: `x` modulo `2^N`, Euclidean; `to_bits<4>(-1) = 15`.
+            "to_bits" => {
+                arity(1)?;
+                let ty = bits::BitsTy::from_written(static_literal(0)?)
+                    .ok_or_else(|| bad("width outside 1..=MAX_BITS_WIDTH"))?;
+                let x = args
+                    .first()
+                    .and_then(EvalValue::as_i128)
+                    .ok_or_else(|| bad("integer operand expected"))?;
+                bits_value(ty, bits::to_bits(ty, x))
+            }
+            "extract" => {
+                arity(1)?;
+                let (ty, a) = operand(0)?;
+                let hi = bits::checked_bound(static_literal(0)?)
+                    .ok_or_else(|| bad("bound outside 0..=MAX_BITS_INDEX"))?;
+                let lo = bits::checked_bound(static_literal(1)?)
+                    .ok_or_else(|| bad("bound outside 0..=MAX_BITS_INDEX"))?;
+                let out = ty
+                    .extract(hi, lo)
+                    .ok_or_else(|| bad("bounds must satisfy lo <= hi < N"))?;
+                bits_value(out, bits::extract(a, hi, lo))
+            }
+            "concat" => {
+                arity(2)?;
+                let (high, a) = operand(0)?;
+                let (low, b) = operand(1)?;
+                let out = high
+                    .concat(low)
+                    .ok_or_else(|| bad("result wider than MAX_BITS_WIDTH"))?;
+                bits_value(out, bits::concat(a, b, low))
+            }
+            // `zext<M>` and `sext<M>`: `M` is the TARGET width (VER04w 5.2, trap 2).
+            "zext" | "sext" => {
+                arity(1)?;
+                let (ty, a) = operand(0)?;
+                let target = bits::checked_width(static_literal(0)?)
+                    .ok_or_else(|| bad("target width outside 1..=MAX_BITS_WIDTH"))?;
+                let out = ty
+                    .extend_to(target)
+                    .ok_or_else(|| bad("target narrower than the operand"))?;
+                bits_value(
+                    out,
+                    if name == "zext" {
+                        bits::zext(a)
+                    } else {
+                        bits::sext(a, ty, out)
+                    },
+                )
+            }
+            "bit_and" | "bit_or" | "bit_xor" => {
+                arity(2)?;
+                let (ty, a) = operand(0)?;
+                let (tb, b) = operand(1)?;
+                same(ty, tb)?;
+                bits_value(
+                    ty,
+                    match name {
+                        "bit_and" => bits::bit_and(ty, a, b),
+                        "bit_or" => bits::bit_or(ty, a, b),
+                        _ => bits::bit_xor(ty, a, b),
+                    },
+                )
+            }
+            "bit_not" => {
+                arity(1)?;
+                let (ty, a) = operand(0)?;
+                bits_value(ty, bits::bit_not(ty, a))
+            }
+            // The count is decided against `N` as a `u64` inside `bits`, before any
+            // host shift: `shl(a, 4294967296)` is `0`, not `a << 0`.
+            "shl" | "shr" | "sar" => {
+                arity(2)?;
+                let (ty, a) = operand(0)?;
+                let n = count(1)?;
+                bits_value(
+                    ty,
+                    match name {
+                        "shl" => bits::shl(ty, a, n),
+                        "shr" => bits::shr(ty, a, n),
+                        _ => bits::sar(ty, a, n),
+                    },
+                )
+            }
+            "bit" => {
+                arity(2)?;
+                let (ty, a) = operand(0)?;
+                EvalValue::Bool(bits::bit(ty, a, count(1)?))
+            }
+            "to_nat" => {
+                arity(1)?;
+                let (_, a) = operand(0)?;
+                EvalValue::Nat(bits::to_nat(a))
+            }
+            // The two lists above are the only names this function claims.
+            _ => return Ok(None),
+        }))
     }
 
     // ── WX-B / WX-C built-ins (VER04j sections 2.5 and 3.5) ────────────────
@@ -1929,6 +2270,11 @@ impl<'a> Evaluator<'a> {
             Some(x) => some(EvalValue::from_fixed(ty, x)),
             None => EvalValue::Option(None),
         };
+        // A `Bits` operand never gets this far: `eval_bits_call` took every
+        // overloaded name on a `Bits` first operand (`fx` below would answer W0702 for
+        // one, `as_fixed` being `None` for `Bits`), so no fixed-width path below can
+        // read a `Bits` value as an integer.
+        //
         // Shifts, rotates and popcount charge ceil(w/8) work units in total;
         // `eval` already charged one for the call node itself.
         if matches!(name, "shl" | "shr" | "sar" | "rotl" | "rotr" | "popcount") {
@@ -1990,6 +2336,9 @@ impl<'a> Evaluator<'a> {
                         ty,
                     )
                 }
+                // Not a fixed-width pair: the `Int` / `Nat` path.  A `Bits` operand
+                // has no integer view (`as_i128` is `None`), so `div`/`rem` on `Bits`
+                // is W0702 here, as the checker's W0301 says (VER04w 6).
                 _ => {
                     let (a, b) = (int(0)?, int(1)?);
                     let r = if name == "div" {
@@ -2137,6 +2486,7 @@ impl<'a> Evaluator<'a> {
                 let len = match args.first() {
                     Some(EvalValue::Bytes(b)) => b.len(),
                     Some(EvalValue::List(xs)) => xs.len(),
+                    // `Bits` is not a sequence: W0702 (the checker says W0301).
                     _ => return Err(bad("sequence operand expected")),
                 };
                 // [start, start + l) of the input, from the clamped counts:
@@ -2178,6 +2528,8 @@ impl<'a> Evaluator<'a> {
                         self.reserve_read_copy_sequence(part.iter(), span)?;
                         Ok(EvalValue::List(part.to_vec()))
                     }
+                    // Unreachable for any operand `len` accepted above; the same
+                    // refusal as there (a `Bits` is not a sequence).
                     _ => Err(bad("sequence operand expected")),
                 }
             }
@@ -2223,6 +2575,7 @@ impl<'a> Evaluator<'a> {
                         | EvalValue::Nat(_)
                         | EvalValue::U64(_)
                         | EvalValue::Fixed(..)
+                        | EvalValue::Bits { .. }
                         | EvalValue::Bytes(_)
                         | EvalValue::List(_)
                         | EvalValue::Option(_)
@@ -2248,6 +2601,20 @@ impl<'a> Evaluator<'a> {
             (EvalValue::Int(_) | EvalValue::Nat(_), EvalValue::Int(_) | EvalValue::Nat(_)) => {
                 l.as_i128() == r.as_i128()
             }
+            // `Bits<4>` 9 and `Bits<5>` 9 are different values: the width is part of
+            // the value.  The checker never lets two widths meet in `==` (W0301); this
+            // arm makes the evaluator say the same thing, instead of leaving it to the
+            // structural `l == r` below, which only happens to agree.
+            (
+                EvalValue::Bits {
+                    width: w1,
+                    value: v1,
+                },
+                EvalValue::Bits {
+                    width: w2,
+                    value: v2,
+                },
+            ) => w1 == w2 && v1 == v2,
             (EvalValue::Option(a), EvalValue::Option(b)) => match (a, b) {
                 (Some(x), Some(y)) => self.values_equal(x, y),
                 (None, None) => true,
@@ -2277,6 +2644,9 @@ impl<'a> Evaluator<'a> {
                     && a.len() == b.len()
                     && a.iter().zip(b).all(|(x, y)| self.values_equal(x, y))
             }
+            // Every remaining pair is structural.  For `Bits` that is right: the
+            // `Bits`/`Bits` pair was decided above, and a `Bits` against any other
+            // variant is unequal under the derived `PartialEq`.
             _ => l == r,
         }
     }
@@ -2338,6 +2708,7 @@ impl<'a> Evaluator<'a> {
                         | EvalValue::U8(_)
                         | EvalValue::U64(_)
                         | EvalValue::Fixed(..)
+                        | EvalValue::Bits { .. }
                         | EvalValue::Bytes(_)
                         | EvalValue::List(_)
                         | EvalValue::Option(_)
@@ -2351,6 +2722,10 @@ impl<'a> Evaluator<'a> {
                     true
                 }
             }
+            // Every other (pattern, value) pair does not match.  For a `Bits` value
+            // that is right: it is opaque to `match` (VER04w 4.2; the checker refuses
+            // `Some`, `Ok`, a literal or a tuple pattern on it), so only `_` and a
+            // binder, both handled above, can reach it.
             _ => false,
         })
     }
@@ -2378,6 +2753,86 @@ impl<'a> Evaluator<'a> {
             span,
         })
     }
+}
+
+/// A `Bits` value of type `ty`, from a value already reduced into `0..2^N`.
+fn bits_value(ty: bits::BitsTy, value: u32) -> EvalValue {
+    EvalValue::Bits {
+        width: ty.width(),
+        value,
+    }
+}
+
+/// The type and integer of a stored `Bits` value, or `None` if the pair breaks the
+/// invariant `1 <= width <= MAX_BITS_WIDTH`, `value < 2^width`.  Only a hand-built
+/// `EvalValue` can break it: every value this module builds goes through
+/// [`bits_value`] from a masked integer.
+fn canonical_bits(width: u32, value: u32) -> Option<(bits::BitsTy, u32)> {
+    let ty = bits::BitsTy::new(width)?;
+    (value <= ty.mask()).then_some((ty, value))
+}
+
+/// The two operands of a binary operator as `Bits` of one width, or W0702.  The
+/// checker refuses mixed widths and mixed types (W0301), so this guards a
+/// hand-built tree only.
+fn bits_pair(
+    left: &EvalValue,
+    right: &EvalValue,
+    what: &str,
+    span: (usize, usize),
+) -> Result<(bits::BitsTy, u32, u32), CodegenError> {
+    let bad = |msg: &str| CodegenError {
+        code: DiagnosticCode::W0702,
+        kind: CodegenErrorKind::EvaluationError(format!("{what}: {msg}")),
+        span,
+    };
+    match (left, right) {
+        (
+            EvalValue::Bits {
+                width: wa,
+                value: a,
+            },
+            EvalValue::Bits {
+                width: wb,
+                value: b,
+            },
+        ) if wa == wb => {
+            let (ty, a) = canonical_bits(*wa, *a).ok_or_else(|| bad("malformed Bits value"))?;
+            let (_, b) = canonical_bits(*wb, *b).ok_or_else(|| bad("malformed Bits value"))?;
+            Ok((ty, a, b))
+        }
+        (EvalValue::Bits { .. }, EvalValue::Bits { .. }) => Err(bad("operand widths differ")),
+        _ => Err(bad("both operands must be Bits")),
+    }
+}
+
+/// Run every `example` of a hardware-profile document (VER04w 7): each body is a
+/// `Bool` expression, evaluated under the hardware lane's evaluator with a fresh work
+/// budget per example.  Returns `(name, passed)` in declaration order; a budget
+/// breach (W0703) or any evaluation error stops the run and is returned.
+///
+/// This is the whole of "an example runs": the evaluator already knows every form,
+/// so the only thing to add is the loop and the `Bool` check.
+pub fn run_hardware_examples(
+    file: &WarrantFile<'_>,
+    limits: CodegenLimits,
+) -> Result<Vec<(String, bool)>, CodegenError> {
+    let mut evaluator = Evaluator::new_hardware(file, limits);
+    let env = HashMap::new();
+    let mut outcomes = Vec::new();
+    for decl in &file.declarations {
+        if let crate::parser::Declaration::Example(ex) = decl {
+            evaluator.reset_work();
+            let value = evaluator.eval(&ex.body, &env)?;
+            let passed = value.as_bool().ok_or_else(|| CodegenError {
+                code: DiagnosticCode::W0702,
+                kind: CodegenErrorKind::EvaluationError("an example body must be a Bool".into()),
+                span: expr_span(&ex.body),
+            })?;
+            outcomes.push((ex.name.to_string(), passed));
+        }
+    }
+    Ok(outcomes)
 }
 
 fn expr_span(expr: &Expression<'_>) -> (usize, usize) {
@@ -3309,6 +3764,7 @@ pub fn compile_example_to_tfv(
                 | EvalValue::U8(_)
                 | EvalValue::U64(_)
                 | EvalValue::Fixed(..)
+                | EvalValue::Bits { .. }
                 | EvalValue::Bytes(_)
                 | EvalValue::List(_)
                 | EvalValue::Option(_)
@@ -3771,6 +4227,7 @@ fn generate_case_body(case: &ExampleCase, eq_u64_export: &str) -> Result<String,
                 | EvalValue::U8(_)
                 | EvalValue::U64(_)
                 | EvalValue::Fixed(..)
+                | EvalValue::Bits { .. }
                 | EvalValue::Bytes(_)
                 | EvalValue::List(_)
                 | EvalValue::Option(_)

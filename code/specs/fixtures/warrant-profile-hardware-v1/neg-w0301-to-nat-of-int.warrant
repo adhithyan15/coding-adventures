@@ -1,0 +1,3 @@
+-- expect: W0301
+warrant m v1 profile hardware
+  model f(a: Int) -> Nat = to_nat(a)

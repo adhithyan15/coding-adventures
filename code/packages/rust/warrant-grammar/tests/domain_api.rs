@@ -12,8 +12,8 @@ use coding_adventures_warrant_grammar::checker::check_warrant;
 use coding_adventures_warrant_grammar::codegen::{CodegenErrorKind, DiagnosticCode, EvalValue};
 use coding_adventures_warrant_grammar::domain::{
     inout_descriptor, op_post_slot, rank_product, resolve_binders, resolve_post_slot,
-    resolve_post_slot_of, slot_shape, unrank_product, Demotion, Domain, DomainEnv, ErrName, PostSlot,
-    ProductIter, SlotShape, DOMAIN_BYTES_BUDGET, EXHAUSTIVE_BUDGET, MAX_FIXED_WIDTH,
+    resolve_post_slot_of, slot_shape, unrank_product, Demotion, Domain, DomainEnv, ErrName,
+    PostSlot, ProductIter, SlotShape, DOMAIN_BYTES_BUDGET, EXHAUSTIVE_BUDGET, MAX_FIXED_WIDTH,
 };
 use coding_adventures_warrant_grammar::fixed::FixedTy;
 use coding_adventures_warrant_grammar::layout::{capture_layout, LayoutLimits};
@@ -92,7 +92,11 @@ fn bytes_n(n: usize) -> Vec<Vec<u8>> {
 /// patterns read in two's complement plus `-1..=-255`, ascending, no duplicates.
 fn fx_edge(t: FixedTy) -> Vec<i128> {
     let w = t.bits();
-    let max: u128 = if w == 64 { u64::MAX as u128 } else { (1u128 << w) - 1 };
+    let max: u128 = if w == 64 {
+        u64::MAX as u128
+    } else {
+        (1u128 << w) - 1
+    };
     let mut patterns: Vec<u128> = (0..=255u128).filter(|v| *v <= max).collect();
     patterns.extend((8..w).map(|i| 1u128 << i));
     patterns.push(max);
@@ -103,7 +107,13 @@ fn fx_edge(t: FixedTy) -> Vec<i128> {
     let sign = 1u128 << (w - 1);
     let mut set: BTreeSet<i128> = patterns
         .into_iter()
-        .map(|p| if p & sign != 0 { p as i128 - (1i128 << w) } else { p as i128 })
+        .map(|p| {
+            if p & sign != 0 {
+                p as i128 - (1i128 << w)
+            } else {
+                p as i128
+            }
+        })
         .collect();
     set.extend((1..=255i128).map(|k| -k).filter(|v| *v >= FixedTy::min(t)));
     set.into_iter().collect()
@@ -140,12 +150,24 @@ fn materialize(d: &Domain) -> Vec<EvalValue> {
             .into_iter()
             .map(|v| EvalValue::U64(v as u64))
             .collect(),
-        Domain::Fx(f) if f.bits() <= 16 => (FixedTy::min(*f)..=FixedTy::max(*f)).map(|v| EvalValue::from_fixed(*f, v)).collect(),
-        Domain::Fx(f) | Domain::FxEdge(f) => fx_edge(*f).into_iter().map(|v| EvalValue::from_fixed(*f, v)).collect(),
+        Domain::Fx(f) if f.bits() <= 16 => (FixedTy::min(*f)..=FixedTy::max(*f))
+            .map(|v| EvalValue::from_fixed(*f, v))
+            .collect(),
+        Domain::Fx(f) | Domain::FxEdge(f) => fx_edge(*f)
+            .into_iter()
+            .map(|v| EvalValue::from_fixed(*f, v))
+            .collect(),
         Domain::Bytes => bytes_d1().into_iter().map(EvalValue::Bytes).collect(),
-        Domain::BytesN(n) => bytes_n(*n as usize).into_iter().map(EvalValue::Bytes).collect(),
+        Domain::BytesN(n) => bytes_n(*n as usize)
+            .into_iter()
+            .map(EvalValue::Bytes)
+            .collect(),
         Domain::Tuple(cs) => product(cs).into_iter().map(EvalValue::Tuple).collect(),
-        Domain::Data { name, ctors, record } => {
+        Domain::Data {
+            name,
+            ctors,
+            record,
+        } => {
             let mut out = Vec::new();
             for (index, (ctor, fields)) in ctors.iter().enumerate() {
                 for fs in product(fields) {
@@ -162,12 +184,23 @@ fn materialize(d: &Domain) -> Vec<EvalValue> {
         }
         Domain::Opt(t) => {
             let mut out = vec![EvalValue::Option(None)];
-            out.extend(materialize(t).into_iter().map(|x| EvalValue::Option(Some(Box::new(x)))));
+            out.extend(
+                materialize(t)
+                    .into_iter()
+                    .map(|x| EvalValue::Option(Some(Box::new(x)))),
+            );
             out
         }
         Domain::Res(t, cases, err) => {
-            let mut out: Vec<EvalValue> = materialize(t).into_iter().map(|x| EvalValue::Result(Ok(Box::new(x)))).collect();
-            out.extend(cases.iter().map(|c| EvalValue::Result(Err((err.0.clone(), c.clone())))));
+            let mut out: Vec<EvalValue> = materialize(t)
+                .into_iter()
+                .map(|x| EvalValue::Result(Ok(Box::new(x))))
+                .collect();
+            out.extend(
+                cases
+                    .iter()
+                    .map(|c| EvalValue::Result(Err((err.0.clone(), c.clone())))),
+            );
             out
         }
         Domain::List(t) => {
@@ -186,7 +219,11 @@ fn materialize(d: &Domain) -> Vec<EvalValue> {
             for a in &narrow {
                 for b in &narrow {
                     for c in &narrow {
-                        out.push(EvalValue::List(vec![(*a).clone(), (*b).clone(), (*c).clone()]));
+                        out.push(EvalValue::List(vec![
+                            (*a).clone(),
+                            (*b).clone(),
+                            (*c).clone(),
+                        ]));
                     }
                 }
             }
@@ -198,7 +235,14 @@ fn materialize(d: &Domain) -> Vec<EvalValue> {
 }
 
 fn leaf_domains() -> Vec<Domain> {
-    let mut v = vec![Domain::Bool, Domain::U8, Domain::U64, Domain::Nat, Domain::NatCount, Domain::Bytes];
+    let mut v = vec![
+        Domain::Bool,
+        Domain::U8,
+        Domain::U64,
+        Domain::Nat,
+        Domain::NatCount,
+        Domain::Bytes,
+    ];
     v.extend([0, 1, 2, 3, 4, 5, 16].map(Domain::BytesN));
     for f in FixedTy::ALL {
         v.push(Domain::Fx(f));
@@ -236,15 +280,26 @@ fn composite_domains() -> Vec<Domain> {
         rec("Span", vec![Domain::Fx(FixedTy::U8), Domain::Bool]),
         shape.clone(),
         Domain::Opt(Box::new(shape.clone())),
-        Domain::Res(Box::new(Domain::Bool), vec!["TRUNCATED".into(), "OVERLONG".into()], ErrName("LebError".into())),
-        Domain::Res(Box::new(Domain::Tuple(vec![Domain::Bool, Domain::Bool])), vec!["E".into()], ErrName("E".into())),
+        Domain::Res(
+            Box::new(Domain::Bool),
+            vec!["TRUNCATED".into(), "OVERLONG".into()],
+            ErrName("LebError".into()),
+        ),
+        Domain::Res(
+            Box::new(Domain::Tuple(vec![Domain::Bool, Domain::Bool])),
+            vec!["E".into()],
+            ErrName("E".into()),
+        ),
         // Lists: the length-1/2 rule uses the first 16 values, length 3 the first 4.
         Domain::List(Box::new(Domain::Bool)),
         Domain::List(Box::new(Domain::Nat)),
         Domain::List(Box::new(Domain::Opt(Box::new(Domain::Bool)))),
         Domain::List(Box::new(Domain::BytesN(0))),
         Domain::Opt(Box::new(Domain::List(Box::new(shape)))),
-        Domain::Tuple(vec![Domain::Opt(Box::new(Domain::Tuple(vec![Domain::Bool, Domain::Bool]))), Domain::List(Box::new(Domain::Bool))]),
+        Domain::Tuple(vec![
+            Domain::Opt(Box::new(Domain::Tuple(vec![Domain::Bool, Domain::Bool]))),
+            Domain::List(Box::new(Domain::Bool)),
+        ]),
     ]
 }
 
@@ -291,11 +346,25 @@ fn composite_sizes_follow_the_closed_forms() {
     };
     assert_eq!(variant.domain_size(), Some(2 + 1));
     assert_eq!(Domain::Opt(Box::new(Domain::U8)).domain_size(), Some(257));
-    assert_eq!(Domain::Res(Box::new(Domain::Bool), vec!["X".into(), "Y".into()], ErrName("E".into())).domain_size(), Some(4));
+    assert_eq!(
+        Domain::Res(
+            Box::new(Domain::Bool),
+            vec!["X".into(), "Y".into()],
+            ErrName("E".into())
+        )
+        .domain_size(),
+        Some(4)
+    );
     // d = min(16, 65) = 16, e = min(4, 65) = 4.
-    assert_eq!(Domain::List(Box::new(Domain::Nat)).domain_size(), Some(1 + 16 + 256 + 64));
+    assert_eq!(
+        Domain::List(Box::new(Domain::Nat)).domain_size(),
+        Some(1 + 16 + 256 + 64)
+    );
     // d = e = 2.
-    assert_eq!(Domain::List(Box::new(Domain::Bool)).domain_size(), Some(1 + 2 + 4 + 8));
+    assert_eq!(
+        Domain::List(Box::new(Domain::Bool)).domain_size(),
+        Some(1 + 2 + 4 + 8)
+    );
     assert_eq!(Domain::Tuple(vec![]).domain_size(), Some(1));
 }
 
@@ -311,7 +380,10 @@ fn a_size_that_does_not_fit_is_none_never_zero() {
     // A width over the cap has no domain.
     assert_eq!(MAX_FIXED_WIDTH, 4096);
     assert_eq!(Domain::BytesN(MAX_FIXED_WIDTH + 1).domain_size(), None);
-    assert_eq!(Domain::BytesN(MAX_FIXED_WIDTH).domain_size(), Some(3 * MAX_FIXED_WIDTH + 4));
+    assert_eq!(
+        Domain::BytesN(MAX_FIXED_WIDTH).domain_size(),
+        Some(3 * MAX_FIXED_WIDTH + 4)
+    );
     // An overflow nested anywhere propagates.
     assert_eq!(Domain::Opt(Box::new(eight.clone())).domain_size(), None);
     assert_eq!(Domain::List(Box::new(eight)).domain_size(), None);
@@ -362,7 +434,11 @@ fn nth_on_every_index_of_a_mid_sized_composite_equals_sequential_enumeration() {
     let d = Domain::Tuple(vec![
         Domain::Opt(Box::new(Domain::BytesN(2))),
         Domain::List(Box::new(Domain::Bool)),
-        Domain::Res(Box::new(Domain::Bool), vec!["E".into()], ErrName("E".into())),
+        Domain::Res(
+            Box::new(Domain::Bool),
+            vec!["E".into()],
+            ErrName("E".into()),
+        ),
     ]);
     let seq: Vec<EvalValue> = d.iter().collect();
     for (i, v) in seq.iter().enumerate() {
@@ -403,38 +479,84 @@ fn literal_pins_of_the_orders_a_reader_would_check_first() {
     assert_eq!(Domain::NatCount.nth(65), Some(Nat(65)));
     assert_eq!(Domain::NatCount.nth(72), Some(Nat(65536)));
     // Signed edge sets run ascending from the most negative value.
-    assert_eq!(Domain::Fx(FixedTy::I32).nth(0), Some(EvalValue::Fixed(FixedTy::I32, i128::from(i32::MIN))));
-    assert_eq!(Domain::Fx(FixedTy::I32).nth(558), Some(EvalValue::Fixed(FixedTy::I32, i128::from(i32::MAX))));
+    assert_eq!(
+        Domain::Fx(FixedTy::I32).nth(0),
+        Some(EvalValue::Fixed(FixedTy::I32, i128::from(i32::MIN)))
+    );
+    assert_eq!(
+        Domain::Fx(FixedTy::I32).nth(558),
+        Some(EvalValue::Fixed(FixedTy::I32, i128::from(i32::MAX)))
+    );
     // fx_full is numerically ascending, signed from MIN.
-    assert_eq!(Domain::Fx(FixedTy::I8).nth(0), Some(EvalValue::Fixed(FixedTy::I8, -128)));
-    assert_eq!(Domain::Fx(FixedTy::I8).nth(255), Some(EvalValue::Fixed(FixedTy::I8, 127)));
+    assert_eq!(
+        Domain::Fx(FixedTy::I8).nth(0),
+        Some(EvalValue::Fixed(FixedTy::I8, -128))
+    );
+    assert_eq!(
+        Domain::Fx(FixedTy::I8).nth(255),
+        Some(EvalValue::Fixed(FixedTy::I8, 127))
+    );
 }
 
 #[test]
 fn composite_value_shapes_carry_the_constructor_and_record_flag() {
     let span = rec("Span", vec![Domain::Bool]);
     match span.nth(1) {
-        Some(EvalValue::Con { ty, index, ctor, record, fields }) => {
-            assert_eq!((ty.as_str(), index, ctor.as_str(), record), ("Span", 0, "Span", true));
+        Some(EvalValue::Con {
+            ty,
+            index,
+            ctor,
+            record,
+            fields,
+        }) => {
+            assert_eq!(
+                (ty.as_str(), index, ctor.as_str(), record),
+                ("Span", 0, "Span", true)
+            );
             assert_eq!(fields, [EvalValue::Bool(true)]);
         }
         other => panic!("{other:?}"),
     }
     let v = Domain::Data {
         name: "Shape".into(),
-        ctors: vec![("Circle".into(), vec![Domain::Bool]), ("Empty".into(), vec![])],
+        ctors: vec![
+            ("Circle".into(), vec![Domain::Bool]),
+            ("Empty".into(), vec![]),
+        ],
         record: false,
     };
     match v.nth(2) {
-        Some(EvalValue::Con { index, ctor, record, fields, .. }) => {
-            assert_eq!((index, ctor.as_str(), record, fields.len()), (1, "Empty", false, 0));
+        Some(EvalValue::Con {
+            index,
+            ctor,
+            record,
+            fields,
+            ..
+        }) => {
+            assert_eq!(
+                (index, ctor.as_str(), record, fields.len()),
+                (1, "Empty", false, 0)
+            );
         }
         other => panic!("{other:?}"),
     }
     // An error case carries the declared error type name and the case.
-    let r = Domain::Res(Box::new(Domain::Bool), vec!["OVERLONG".into()], ErrName("LebError".into()));
-    assert_eq!(r.nth(2), Some(EvalValue::Result(Err(("LebError".into(), "OVERLONG".into())))));
-    assert_eq!(r.nth(1), Some(EvalValue::Result(Ok(Box::new(EvalValue::Bool(true))))));
+    let r = Domain::Res(
+        Box::new(Domain::Bool),
+        vec!["OVERLONG".into()],
+        ErrName("LebError".into()),
+    );
+    assert_eq!(
+        r.nth(2),
+        Some(EvalValue::Result(Err((
+            "LebError".into(),
+            "OVERLONG".into()
+        ))))
+    );
+    assert_eq!(
+        r.nth(1),
+        Some(EvalValue::Result(Ok(Box::new(EvalValue::Bool(true)))))
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -459,7 +581,11 @@ fn product_unranking_is_row_major_last_binder_fastest_and_invertible() {
     // Strictly increasing lexicographically.
     assert!(seen.windows(2).all(|w| w[0] < w[1]));
     assert_eq!(unrank_product(&sizes, 60), None);
-    assert_eq!(unrank_product(&[3, 0, 5], 0), None, "an empty product has no ordinals");
+    assert_eq!(
+        unrank_product(&[3, 0, 5], 0),
+        None,
+        "an empty product has no ordinals"
+    );
     assert_eq!(rank_product(&sizes, &[0, 0]), None);
     assert_eq!(rank_product(&sizes, &[3, 0, 0]), None);
     assert_eq!(unrank_product(&[], 0), Some(vec![]));
@@ -468,7 +594,11 @@ fn product_unranking_is_row_major_last_binder_fastest_and_invertible() {
 
 #[test]
 fn product_iteration_from_any_ordinal_is_the_suffix_of_the_sequential_product() {
-    let ds = [Domain::Bool, Domain::BytesN(2), Domain::Opt(Box::new(Domain::Bool))];
+    let ds = [
+        Domain::Bool,
+        Domain::BytesN(2),
+        Domain::Opt(Box::new(Domain::Bool)),
+    ];
     let all: Vec<_> = ProductIter::new(&ds, 0).unwrap().collect();
     let total = ProductIter::new(&ds, 0).unwrap().total();
     assert_eq!(total, 2 * 16 * 3);
@@ -485,7 +615,11 @@ fn product_iteration_from_any_ordinal_is_the_suffix_of_the_sequential_product() 
         assert_eq!(tail, all[start as usize..], "start {start}");
     }
     assert!(ProductIter::new(&ds, 97).is_none(), "past the end");
-    assert_eq!(ProductIter::new(&ds, 96).unwrap().count(), 0, "start == P is empty, not an error");
+    assert_eq!(
+        ProductIter::new(&ds, 96).unwrap().count(),
+        0,
+        "start == P is empty, not an error"
+    );
 }
 
 #[test]
@@ -499,7 +633,13 @@ fn product_of_no_binders_is_one_empty_case() {
 // resolve_binders on real documents
 // ---------------------------------------------------------------------------
 
-fn claim<'a, 'f>(file: &'f WarrantFile<'a>, name: &str) -> (&'f [coding_adventures_warrant_grammar::parser::Parameter<'a>], &'f Expression<'a>) {
+fn claim<'a, 'f>(
+    file: &'f WarrantFile<'a>,
+    name: &str,
+) -> (
+    &'f [coding_adventures_warrant_grammar::parser::Parameter<'a>],
+    &'f Expression<'a>,
+) {
     for d in &file.declarations {
         if let Declaration::Claim(c) = d {
             if c.name == name {
@@ -517,8 +657,19 @@ fn a_claim_whose_product_fits_is_returned_undemoted() {
     with_file(WX_FIXED, |file| {
         let env = DomainEnv::new(file);
         let (binders, body) = claim(file, "add32_is_wrapping_add");
-        let r = resolve_binders(&env, binders, Some(body), EXHAUSTIVE_BUDGET, "add32_is_wrapping_add", (0, 0)).unwrap();
-        assert_eq!(r.domains, [Domain::Fx(FixedTy::U32), Domain::Fx(FixedTy::U32)]);
+        let r = resolve_binders(
+            &env,
+            binders,
+            Some(body),
+            EXHAUSTIVE_BUDGET,
+            "add32_is_wrapping_add",
+            (0, 0),
+        )
+        .unwrap();
+        assert_eq!(
+            r.domains,
+            [Domain::Fx(FixedTy::U32), Domain::Fx(FixedTy::U32)]
+        );
         assert!(r.demotions.is_empty());
         assert_eq!(r.product, 313 * 313);
         assert_eq!(r.sizes(), Some(vec![313, 313]));
@@ -535,16 +686,39 @@ fn the_budget_demotes_the_leftmost_full_16_bit_leaf_first_and_records_it() {
         let (binders, body) = claim(file, "mul16_is_wrapping_mul");
         // 65536^2 = 2^32 > 400_000: demote the first binder (281 x 65536 is
         // still over), then the second (281 x 281 = 78_961).
-        let r = resolve_binders(&env, binders, Some(body), EXHAUSTIVE_BUDGET, "mul16", (0, 0)).unwrap();
-        assert_eq!(r.domains, [Domain::FxEdge(FixedTy::U16), Domain::FxEdge(FixedTy::U16)]);
+        let r = resolve_binders(
+            &env,
+            binders,
+            Some(body),
+            EXHAUSTIVE_BUDGET,
+            "mul16",
+            (0, 0),
+        )
+        .unwrap();
+        assert_eq!(
+            r.domains,
+            [Domain::FxEdge(FixedTy::U16), Domain::FxEdge(FixedTy::U16)]
+        );
         assert_eq!(
             r.demotions,
-            [Demotion { binder: 0, path: vec![] }, Demotion { binder: 1, path: vec![] }]
+            [
+                Demotion {
+                    binder: 0,
+                    path: vec![]
+                },
+                Demotion {
+                    binder: 1,
+                    path: vec![]
+                }
+            ]
         );
         assert_eq!(r.product, 281 * 281);
         // A budget that fits 281 x 65536 stops after the first demotion.
         let r = resolve_binders(&env, binders, Some(body), 281 * 65_536, "mul16", (0, 0)).unwrap();
-        assert_eq!(r.domains, [Domain::FxEdge(FixedTy::U16), Domain::Fx(FixedTy::U16)]);
+        assert_eq!(
+            r.domains,
+            [Domain::FxEdge(FixedTy::U16), Domain::Fx(FixedTy::U16)]
+        );
         assert_eq!(r.demotions.len(), 1);
         // A budget that fits the whole thing demotes nothing.
         let r = resolve_binders(&env, binders, Some(body), 1 << 32, "mul16", (0, 0)).unwrap();
@@ -558,7 +732,15 @@ fn a_nat_that_flows_into_a_shift_count_gets_the_count_domain() {
     with_file(WX_FIXED, |file| {
         let env = DomainEnv::new(file);
         let (binders, body) = claim(file, "rotl32_is_rotate");
-        let r = resolve_binders(&env, binders, Some(body), EXHAUSTIVE_BUDGET, "rotl32", (0, 0)).unwrap();
+        let r = resolve_binders(
+            &env,
+            binders,
+            Some(body),
+            EXHAUSTIVE_BUDGET,
+            "rotl32",
+            (0, 0),
+        )
+        .unwrap();
         assert_eq!(r.domains, [Domain::Fx(FixedTy::U32), Domain::NatCount]);
         assert_eq!(r.product, 313 * 73);
         // Without the claim body the refinement cannot be seen: a plain Nat.
@@ -566,9 +748,23 @@ fn a_nat_that_flows_into_a_shift_count_gets_the_count_domain() {
         assert_eq!(r.domains, [Domain::Fx(FixedTy::U32), Domain::Nat]);
         // shl16: U16 x NatCount = 4_784_128 > 400_000, so the U16 is demoted.
         let (binders, body) = claim(file, "shl16_is_total_shift");
-        let r = resolve_binders(&env, binders, Some(body), EXHAUSTIVE_BUDGET, "shl16", (0, 0)).unwrap();
+        let r = resolve_binders(
+            &env,
+            binders,
+            Some(body),
+            EXHAUSTIVE_BUDGET,
+            "shl16",
+            (0, 0),
+        )
+        .unwrap();
         assert_eq!(r.domains, [Domain::FxEdge(FixedTy::U16), Domain::NatCount]);
-        assert_eq!(r.demotions, [Demotion { binder: 0, path: vec![] }]);
+        assert_eq!(
+            r.demotions,
+            [Demotion {
+                binder: 0,
+                path: vec![]
+            }]
+        );
         assert_eq!(r.product, 281 * 73);
     });
 }
@@ -590,7 +786,8 @@ fn a_parenthesised_shift_count_selects_the_count_domain_and_an_expression_does_n
         ];
         for (name, count) in want {
             let (binders, body) = claim(file, name);
-            let r = resolve_binders(&env, binders, Some(body), EXHAUSTIVE_BUDGET, name, (0, 0)).unwrap();
+            let r = resolve_binders(&env, binders, Some(body), EXHAUSTIVE_BUDGET, name, (0, 0))
+                .unwrap();
             assert_eq!(r.domains, [Domain::Fx(FixedTy::U8), count], "{name}");
         }
     });
@@ -601,9 +798,13 @@ fn composite_binders_resolve_through_aliases_records_and_variants() {
     with_file(WXA, |file| {
         let env = DomainEnv::new(file);
         let (binders, body) = claim(file, "pick_matches_the_model");
-        let r = resolve_binders(&env, binders, Some(body), EXHAUSTIVE_BUDGET, "pick", (0, 0)).unwrap();
+        let r =
+            resolve_binders(&env, binders, Some(body), EXHAUSTIVE_BUDGET, "pick", (0, 0)).unwrap();
         // forall o: Option<(U8, Bool)>, l: List<Bool>
-        let opt = Domain::Opt(Box::new(Domain::Tuple(vec![Domain::Fx(FixedTy::U8), Domain::Bool])));
+        let opt = Domain::Opt(Box::new(Domain::Tuple(vec![
+            Domain::Fx(FixedTy::U8),
+            Domain::Bool,
+        ])));
         assert_eq!(r.domains, [opt, Domain::List(Box::new(Domain::Bool))]);
         assert_eq!(r.sizes(), Some(vec![1 + 512, 15]));
         // The resolved descriptors enumerate; the product is their row-major product.
@@ -620,7 +821,9 @@ fn composite_binders_resolve_through_aliases_records_and_variants() {
         else {
             unreachable!()
         };
-        let shape = env.domain_of_type(&area.params[0].param_type, area.span).unwrap();
+        let shape = env
+            .domain_of_type(&area.params[0].param_type, area.span)
+            .unwrap();
         assert_eq!(shape.domain_size(), Some(256 + 65_536 + 1));
         let Declaration::Op(order) = file
             .declarations
@@ -631,7 +834,11 @@ fn composite_binders_resolve_through_aliases_records_and_variants() {
             unreachable!()
         };
         let pair = env.domain_of_type(&order.return_type, order.span).unwrap();
-        assert_eq!(pair, Domain::Tuple(vec![Domain::Fx(FixedTy::U8), Domain::Fx(FixedTy::U8)]), "alias Pair");
+        assert_eq!(
+            pair,
+            Domain::Tuple(vec![Domain::Fx(FixedTy::U8), Domain::Fx(FixedTy::U8)]),
+            "alias Pair"
+        );
     });
 }
 
@@ -644,7 +851,9 @@ fn an_unfittable_claim_is_w0706_and_never_silently_sampled() {
         let e = resolve_binders(&env, binders, Some(body), 1_000, "c", (7, 9)).unwrap_err();
         assert_eq!(e.code, DiagnosticCode::W0706);
         assert_eq!(e.span, (7, 9));
-        let CodegenErrorKind::UnsupportedTarget(msg) = &e.kind else { panic!("{e:?}") };
+        let CodegenErrorKind::UnsupportedTarget(msg) = &e.kind else {
+            panic!("{e:?}")
+        };
         assert!(msg.contains("claim c exhaustive domain 97969"), "{msg}");
         assert!(msg.contains("exceeds budget 1000 cases"), "{msg}");
     });
@@ -653,13 +862,18 @@ fn an_unfittable_claim_is_w0706_and_never_silently_sampled() {
 #[test]
 fn eight_u8_binders_overflow_to_w0706_not_to_an_empty_domain() {
     // 256^8 wraps to 0; the checked arithmetic must refuse it.
-    let src = "warrant t v1\n  op f(a: U8, b: U8, c: U8, d: U8, e: U8, f: U8, g: U8, h: U8) -> U8\n";
+    let src =
+        "warrant t v1\n  op f(a: U8, b: U8, c: U8, d: U8, e: U8, f: U8, g: U8, h: U8) -> U8\n";
     with_file(src, |file| {
         let env = DomainEnv::new(file);
-        let Declaration::Op(op) = &file.declarations[0] else { unreachable!() };
+        let Declaration::Op(op) = &file.declarations[0] else {
+            unreachable!()
+        };
         let e = resolve_binders(&env, &op.params, None, u64::MAX, "f", op.span).unwrap_err();
         assert_eq!(e.code, DiagnosticCode::W0706);
-        let CodegenErrorKind::UnsupportedTarget(msg) = &e.kind else { panic!("{e:?}") };
+        let CodegenErrorKind::UnsupportedTarget(msg) = &e.kind else {
+            panic!("{e:?}")
+        };
         assert!(msg.contains("overflowing u64"), "{msg}");
     });
 }
@@ -670,7 +884,9 @@ fn a_type_the_generator_cannot_enumerate_is_refused_with_its_code() {
     let src = "warrant t v1\n  op f<N: Nat>(a: Bytes<N>) -> U8\n";
     with_file(src, |file| {
         let env = DomainEnv::new(file);
-        let Declaration::Op(op) = &file.declarations[0] else { unreachable!() };
+        let Declaration::Op(op) = &file.declarations[0] else {
+            unreachable!()
+        };
         let e = resolve_binders(&env, &op.params, None, EXHAUSTIVE_BUDGET, "f", op.span);
         assert_eq!(e.unwrap_err().code, DiagnosticCode::W0701);
     });
@@ -681,11 +897,16 @@ fn v0_documents_resolve_without_demotion_or_fixed_widths() {
     let src = "warrant t\n  op f(a: U8, n: Nat, d: Bytes, x: U64) -> U8\n";
     with_file(src, |file| {
         let env = DomainEnv::new(file);
-        let Declaration::Op(op) = &file.declarations[0] else { unreachable!() };
+        let Declaration::Op(op) = &file.declarations[0] else {
+            unreachable!()
+        };
         let r = resolve_binders(&env, &op.params, None, u64::MAX, "f", op.span);
         // 256 * 65 * 347 * 377 fits a u64: resolved as declared.
         let r = r.unwrap();
-        assert_eq!(r.domains, [Domain::U8, Domain::Nat, Domain::Bytes, Domain::U64]);
+        assert_eq!(
+            r.domains,
+            [Domain::U8, Domain::Nat, Domain::Bytes, Domain::U64]
+        );
         assert!(r.demotions.is_empty());
         assert_eq!(r.product, 256 * 65 * 347 * 377);
         // v0 U8 / U64 are the evaluator's U8 / U64 values.
@@ -737,7 +958,12 @@ fn domain_post_slots_agree_with_the_checker_and_the_corpus_descriptor_names() {
             let Declaration::Op(op) = d else { continue };
             let ours = op_post_slot(&env, file, op.name).unwrap();
             let theirs = inout_descriptor(file, &checked, op.name);
-            assert_eq!(ours.as_ref().map(|s| s.slot.name()), theirs.as_ref().map(|t| t.post_slot), "{}", op.name);
+            assert_eq!(
+                ours.as_ref().map(|s| s.slot.name()),
+                theirs.as_ref().map(|t| t.post_slot),
+                "{}",
+                op.name
+            );
             if let (Some(o), Some(t)) = (&ours, &theirs) {
                 assert_eq!(o.inout, t.inout, "{}", op.name);
                 compared += 1;
@@ -755,15 +981,33 @@ fn resolve_post_slot_of_is_the_generic_rule_over_domains() {
     let res = |t: Domain| Domain::Res(Box::new(t), vec!["E".into()], ErrName("E".into()));
     let posts = [bytes.clone()];
     assert_eq!(resolve_post_slot_of(&posts, &bytes), Some(PostSlot::S1));
-    assert_eq!(resolve_post_slot_of(&posts, &res(bytes.clone())), Some(PostSlot::S2));
-    assert_eq!(resolve_post_slot_of(&posts, &tup(vec![nat.clone(), bytes.clone()])), Some(PostSlot::S3 { h: 1 }));
-    assert_eq!(resolve_post_slot_of(&posts, &res(tup(vec![nat.clone(), bytes.clone()]))), Some(PostSlot::S4 { h: 1 }));
+    assert_eq!(
+        resolve_post_slot_of(&posts, &res(bytes.clone())),
+        Some(PostSlot::S2)
+    );
+    assert_eq!(
+        resolve_post_slot_of(&posts, &tup(vec![nat.clone(), bytes.clone()])),
+        Some(PostSlot::S3 { h: 1 })
+    );
+    assert_eq!(
+        resolve_post_slot_of(&posts, &res(tup(vec![nat.clone(), bytes.clone()]))),
+        Some(PostSlot::S4 { h: 1 })
+    );
     // The last k components must be the posts, in order.
-    assert_eq!(resolve_post_slot_of(&posts, &tup(vec![bytes.clone(), nat.clone()])), None);
-    assert_eq!(resolve_post_slot_of(&[bytes.clone(), nat.clone()], &bytes), None);
+    assert_eq!(
+        resolve_post_slot_of(&posts, &tup(vec![bytes.clone(), nat.clone()])),
+        None
+    );
+    assert_eq!(
+        resolve_post_slot_of(&[bytes.clone(), nat.clone()], &bytes),
+        None
+    );
     // It is the same rule as the re-exported generic resolver.
     let shape = SlotShape::Tuple(vec![nat.clone(), bytes.clone()]);
-    assert_eq!(resolve_post_slot_of(&posts, &tup(vec![nat, bytes.clone()])), resolve_post_slot(&posts, &shape));
+    assert_eq!(
+        resolve_post_slot_of(&posts, &tup(vec![nat, bytes.clone()])),
+        resolve_post_slot(&posts, &shape)
+    );
     // slot_shape is re-exported alongside (checker types).
     let _ = slot_shape;
 }
@@ -798,14 +1042,25 @@ fn an_nth_error_value_round_trips_through_the_model_evaluator() {
             let mut vars = HashMap::new();
             vars.insert("x", v);
             over.push(ev.eval(m.body.as_ref().unwrap(), &vars).unwrap());
-            rank.push(ev.eval(model("rank").body.as_ref().unwrap(), &vars).unwrap());
+            rank.push(
+                ev.eval(model("rank").body.as_ref().unwrap(), &vars)
+                    .unwrap(),
+            );
         }
         let t = EvalValue::Bool(true);
         let f = EvalValue::Bool(false);
         // `x == E.OVERLONG` is true for exactly the OVERLONG value ...
         assert_eq!(over, [f.clone(), f.clone(), f.clone(), t]);
         // ... and a `match` arm on `E.CASE` selects the right arm.
-        assert_eq!(rank, [EvalValue::Int(0), EvalValue::Int(0), EvalValue::Int(1), EvalValue::Int(2)]);
+        assert_eq!(
+            rank,
+            [
+                EvalValue::Int(0),
+                EvalValue::Int(0),
+                EvalValue::Int(1),
+                EvalValue::Int(2)
+            ]
+        );
     });
 }
 
@@ -816,8 +1071,14 @@ fn the_record_flag_comes_from_the_declaration_not_from_a_name_heuristic() {
     let src = "warrant t v1\n  record R(a: Bool)\n  variant V = V(a: Bool) | W\n  op f(r: R, v: V) -> Bool\n";
     with_file(src, |file| {
         let env = DomainEnv::new(file);
-        let Declaration::Op(op) = &file.declarations[2] else { unreachable!() };
-        let flag = |i: usize| match env.domain_of_type(&op.params[i].param_type, op.span).unwrap().nth(0) {
+        let Declaration::Op(op) = &file.declarations[2] else {
+            unreachable!()
+        };
+        let flag = |i: usize| match env
+            .domain_of_type(&op.params[i].param_type, op.span)
+            .unwrap()
+            .nth(0)
+        {
             Some(EvalValue::Con { record, .. }) => record,
             other => panic!("{other:?}"),
         };
@@ -842,16 +1103,31 @@ fn a_list_of_byte_strings_takes_the_spec_prefix_not_the_harness_prelude_prefix()
     assert_eq!(one(4), List(vec![Bytes(vec![0x01, 0x00])]));
     // Length 3 is over the first FOUR only: all of them start with byte 00.
     let first3 = d.nth(1 + 16 + 256).unwrap();
-    assert_eq!(first3, List(vec![Bytes(vec![0, 0]), Bytes(vec![0, 0]), Bytes(vec![0, 0])]));
+    assert_eq!(
+        first3,
+        List(vec![
+            Bytes(vec![0, 0]),
+            Bytes(vec![0, 0]),
+            Bytes(vec![0, 0])
+        ])
+    );
     let last = d.nth(1 + 16 + 256 + 63).unwrap();
-    assert_eq!(last, List(vec![Bytes(vec![0, 0xff]), Bytes(vec![0, 0xff]), Bytes(vec![0, 0xff])]));
+    assert_eq!(
+        last,
+        List(vec![
+            Bytes(vec![0, 0xff]),
+            Bytes(vec![0, 0xff]),
+            Bytes(vec![0, 0xff])
+        ])
+    );
 }
 
 // ---------------------------------------------------------------------------
 // The tie to the real v1 corpus (S3's acceptance property)
 // ---------------------------------------------------------------------------
 
-const V1_CORPUS: &str = include_str!("../../../../specs/fixtures/ct-compare-warrant-v1/corpus.json");
+const V1_CORPUS: &str =
+    include_str!("../../../../specs/fixtures/ct-compare-warrant-v1/corpus.json");
 
 fn put_str(out: &mut Vec<u8>, s: &str) {
     out.extend_from_slice(&(s.len() as u32).to_le_bytes());
@@ -899,7 +1175,10 @@ fn digest_from_domains(
     admit: impl Fn(&[EvalValue]) -> bool,
 ) -> String {
     let mut stream = b"warrant-stream-v1\0".to_vec();
-    put_str(&mut stream, &format!("warrant/ct_compare/exhaustive/{claim}"));
+    put_str(
+        &mut stream,
+        &format!("warrant/ct_compare/exhaustive/{claim}"),
+    );
     stream.extend_from_slice(&(types.len() as u32).to_le_bytes());
     for t in types {
         put_str(&mut stream, t);
@@ -919,7 +1198,11 @@ fn digest_from_domains(
 fn domain_enumeration_reproduces_the_checked_in_v1_corpus_input_digests() {
     let id = |c: &str| format!("warrant/ct_compare/exhaustive/{c}");
     let yes = |_: &[EvalValue]| true;
-    let check = |claim: &str, types: &[&str], result: &str, ds: &[Domain], admit: &dyn Fn(&[EvalValue]) -> bool| {
+    let check = |claim: &str,
+                 types: &[&str],
+                 result: &str,
+                 ds: &[Domain],
+                 admit: &dyn Fn(&[EvalValue]) -> bool| {
         assert_eq!(
             digest_from_domains(claim, types, result, ds, admit),
             v1_inputs_digest(&id(claim)),
@@ -927,9 +1210,21 @@ fn domain_enumeration_reproduces_the_checked_in_v1_corpus_input_digests() {
         );
     };
     // bytes_d1 x bytes_d1 (120_409 cases).
-    check("eq_agrees", &["Bytes", "Bytes"], "Bool", &[Domain::Bytes, Domain::Bytes], &yes);
+    check(
+        "eq_agrees",
+        &["Bytes", "Bytes"],
+        "Bool",
+        &[Domain::Bytes, Domain::Bytes],
+        &yes,
+    );
     // u64_edge x u64_edge (142_129 cases).
-    check("eq_u64_agrees", &["U64", "U64"], "Bool", &[Domain::U64, Domain::U64], &yes);
+    check(
+        "eq_u64_agrees",
+        &["U64", "U64"],
+        "Bool",
+        &[Domain::U64, Domain::U64],
+        &yes,
+    );
     // bytes_n(N) for N = 0, 1, 2, 4, 16.
     for n in [0u64, 1, 2, 4, 16] {
         let ty = format!("Bytes<{n}>");
@@ -946,6 +1241,10 @@ fn domain_enumeration_reproduces_the_checked_in_v1_corpus_input_digests() {
     let result = "Result<Bytes,SelectError>";
     let bd1 = [Domain::Bytes, Domain::Bytes, Domain::Bool];
     let types = ["Bytes", "Bytes", "Bool"];
-    check("select_picks", &types, result, &bd1, &|v| len_of(&v[0]) == len_of(&v[1]));
-    check("select_rejects_mismatch", &types, result, &bd1, &|v| len_of(&v[0]) != len_of(&v[1]));
+    check("select_picks", &types, result, &bd1, &|v| {
+        len_of(&v[0]) == len_of(&v[1])
+    });
+    check("select_rejects_mismatch", &types, result, &bd1, &|v| {
+        len_of(&v[0]) != len_of(&v[1])
+    });
 }

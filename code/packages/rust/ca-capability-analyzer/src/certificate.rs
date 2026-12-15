@@ -555,6 +555,16 @@ pub struct CertVerificationResult {
 /// Verifies the certificate directly against the target package on disk by
 /// recomputing the expected certificate and requiring equality.
 pub fn verify_certificate(package_dir: &Path, cert_path: &Path) -> Result<CertVerificationResult, String> {
+    verify_effect_manifest_proof(package_dir, cert_path)
+}
+
+/// Internal implementation of [`verify_certificate`] with a neutral name for
+/// CLI call sites.
+#[doc(hidden)]
+pub fn verify_effect_manifest_proof(
+    package_dir: &Path,
+    cert_path: &Path,
+) -> Result<CertVerificationResult, String> {
     if !cert_path.exists() {
         return Err(format!("Certificate file does not exist: {}", cert_path.display()));
     }

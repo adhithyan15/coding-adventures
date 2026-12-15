@@ -760,3 +760,26 @@ func TestDiscoverOCamlPackagesAndProgramsButNotFixtures(t *testing.T) {
 		t.Fatalf("unexpected OCaml program identity: %#v", packages[1])
 	}
 }
+
+func TestDiscoverSkipsToolsReceiptProjections(t *testing.T) {
+	// CI stages BLE waiter receipts (full source projections of the repo)
+	// under .tools/receipts/... while the build is still running. Discovery
+	// must not descend there: the projected package copies normalize to
+	// the same identities as the real packages, which surfaces as
+	// DUPLICATE_PACKAGE_IDENTITY in any test that re-discovers mid-build.
+	root := makeFixture(t, map[string]string{
+		"code/packages/rust/pkg-a/BUILD":                                                       "echo a\n",
+		".tools/receipts/ctl/run-1/git-input-source/code/packages/rust/pkg-a/BUILD":            "echo a\n",
+		".tools/receipts/ctl/run-1/source-projections/baseline/code/packages/rust/pkg-a/BUILD": "echo a\n",
+		".tools/receipts/ctl/run-1/source-projections/mutant/code/packages/rust/pkg-a/BUILD":   "echo a\n",
+	})
+
+	packages := mustDiscoverPackages(t, root)
+	if len(packages) != 1 {
+		t.Fatalf("expected 1 package, got %d: %#v", len(packages), packages)
+	}
+	want := filepath.Join(root, "code", "packages", "rust", "pkg-a")
+	if packages[0].Path != want {
+		t.Errorf("expected package path %s, got %s", want, packages[0].Path)
+	}
+}

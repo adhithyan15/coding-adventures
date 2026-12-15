@@ -1,0 +1,6 @@
+-- expect: ok
+warrant m v1 profile hardware
+  model f(a: Bits<4>) -> Bits<2> = extract<2,1>(a)
+  model g(a: Bits<4>) -> Bits<4> = extract<3,0>(a)
+  model h(a: Bits<16>) -> Bits<1> = extract<15,15>(a)
+  model i(a: Bits<16>) -> Bits<16> = extract<15,0>(a)

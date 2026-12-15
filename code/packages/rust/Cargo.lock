@@ -178,6 +178,8 @@ dependencies = [
 name = "adjudication-ir"
 version = "0.5.0"
 dependencies = [
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
  "logic-core",
 ]
 
@@ -1485,6 +1487,20 @@ dependencies = [
  "math3d",
  "pixel-container",
  "trig",
+]
+
+[[package]]
+name = "bsp3d-quake-c-bridge"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "interpreter-ir",
+ "math3d",
+ "pixel-container",
+ "raster3d-soft",
+ "vm-core",
 ]
 
 [[package]]
@@ -7799,6 +7815,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "hnl-bricks-comb"
+version = "0.1.0"
+dependencies = [
+ "gate-netlist-format",
+ "hardware-vm",
+ "hnl-builder",
+ "serde_json",
+]
+
+[[package]]
+name = "hnl-bricks-mem"
+version = "0.1.0"
+dependencies = [
+ "gate-netlist-format",
+ "hardware-vm",
+ "hnl-bricks-comb",
+ "hnl-builder",
+ "serde_json",
+]
+
+[[package]]
 name = "hnl-builder"
 version = "0.1.0"
 dependencies = [
@@ -7814,6 +7851,7 @@ dependencies = [
  "coding_adventures_sha256",
  "gate-netlist-format",
  "hardware-vm",
+ "hnl-bricks-mem",
  "hnl-builder",
 ]
 
@@ -7881,6 +7919,7 @@ dependencies = [
  "paint-instructions",
  "paint-vm-cairo",
  "text-interfaces",
+ "text-native-cairo",
 ]
 
 [[package]]
@@ -8701,6 +8740,8 @@ version = "0.2.0"
 dependencies = [
  "gate-netlist-format",
  "hardware-vm",
+ "hnl-bricks-comb",
+ "hnl-bricks-mem",
  "hnl-builder",
  "intel4004-gatelevel",
  "intel4004-simulator",
@@ -11024,7 +11065,7 @@ dependencies = [
 
 [[package]]
 name = "nib-semantics"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "nib-type-checker"
@@ -11504,6 +11545,8 @@ dependencies = [
  "cairo-rs",
  "paint-instructions",
  "paint-vm-runtime",
+ "text-interfaces",
+ "text-native-cairo",
 ]
 
 [[package]]
@@ -15164,8 +15207,17 @@ name = "text-native"
 version = "0.2.0"
 dependencies = [
  "text-interfaces",
+ "text-native-cairo",
  "text-native-coretext",
  "windows 0.58.0",
+]
+
+[[package]]
+name = "text-native-cairo"
+version = "0.1.0"
+dependencies = [
+ "cairo-rs",
+ "text-interfaces",
 ]
 
 [[package]]
@@ -16553,7 +16605,9 @@ dependencies = [
  "html-to-layout",
  "html-to-paint",
  "layout-text-measure-native",
+ "paint-instructions",
  "paint-vm-cairo",
+ "png",
  "text-native",
  "venture-browser-core",
  "venture-browser-visual-fixtures",
@@ -16577,6 +16631,7 @@ dependencies = [
  "paint-vm-cairo",
  "text-flow",
  "text-interfaces",
+ "text-native-cairo",
  "url-parser",
 ]
 
@@ -16851,6 +16906,15 @@ version = "0.1.0"
 [[package]]
 name = "wall-clock"
 version = "0.1.0"
+
+[[package]]
+name = "warrant-bitblast"
+version = "0.1.0"
+dependencies = [
+ "bit-blaster",
+ "coding_adventures_test_bootstrap",
+ "coding_adventures_warrant_grammar",
+]
 
 [[package]]
 name = "wasi"

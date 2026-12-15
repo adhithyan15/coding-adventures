@@ -54,12 +54,13 @@ fn u4_wrapping_add_still_wraps_at_16() {
 }
 
 #[test]
-fn bcd_wrapping_add_wraps_at_its_byte_width() {
-    // bcd is stored as a byte (two decimal digits), so it wraps at 256, not 16.
-    assert_eq!(
-        run("fn f() -> bcd { let a: bcd = 9; return a +% 9; }", "f"),
-        18
-    );
+fn bcd_wrapping_add_is_refused() {
+    // `+%` is not defined on `bcd` (NIB00 N3, `nib.E03-operator-type`).  This
+    // test used to assert that a bcd `+%` wraps at 256, a behaviour the
+    // language does not have: the checker refuses the program.
+    let err = compile_source("fn f() -> bcd { let a: bcd = 9; return a +% 9; }")
+        .expect_err("bcd +% must be refused");
+    assert!(err.to_string().contains("nib.E03-operator-type"), "{err}");
 }
 
 #[test]

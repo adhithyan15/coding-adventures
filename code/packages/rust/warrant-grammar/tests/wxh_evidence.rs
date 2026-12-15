@@ -46,7 +46,9 @@ mod harness {
             Exec::Finished(Err(_), p) => Seen::Panicked(p),
             Exec::Tripped(p) => Seen::Tripped(p),
             Exec::Refused => Seen::Refused,
-            Exec::TimedOut(_) | Exec::Lost => panic!("the supervisor timed out (see tests/wxh_supervisor.rs)"),
+            Exec::TimedOut(_) | Exec::Lost => {
+                panic!("the supervisor timed out (see tests/wxh_supervisor.rs)")
+            }
         }
     }
 
@@ -60,7 +62,9 @@ mod harness {
         heap: Option<i128>,
         job: impl FnOnce() -> V + Send + 'static,
     ) -> Result<V, String> {
-        match catch_unwind(AssertUnwindSafe(|| obs_observe(op, heap, move || obs_scope(job)))) {
+        match catch_unwind(AssertUnwindSafe(|| {
+            obs_observe(op, heap, move || obs_scope(job))
+        })) {
             Ok(v) => Ok(v),
             Err(p) => match p.downcast::<ObsFailure>() {
                 Ok(f) => Err(f.0),
@@ -203,7 +207,9 @@ fn the_manifest_records_the_output_bound_and_the_observer() {
         let k = format!("\"{key}\":");
         let at = e.find(&k).unwrap_or_else(|| panic!("no {key} in {e}"));
         let rest = &e[at + k.len()..];
-        let end = rest.find(|c: char| !c.is_ascii_digit()).unwrap_or(rest.len());
+        let end = rest
+            .find(|c: char| !c.is_ascii_digit())
+            .unwrap_or(rest.len());
         rest[..end].parse().unwrap()
     };
     for id in [
@@ -312,7 +318,10 @@ fn equal_results_with_ten_times_the_allocation_are_distinguished() {
     let (Seen::Finished(a), Seen::Finished(b)) = (lean(0), lean(10 * 4096)) else {
         panic!("both calls fit the cap")
     };
-    assert!(b >= a + 10 * 4096 - 64, "peaks {a} and {b} are not told apart");
+    assert!(
+        b >= a + 10 * 4096 - 64,
+        "peaks {a} and {b} are not told apart"
+    );
 }
 
 #[test]
@@ -322,7 +331,10 @@ fn a_panic_inside_the_window_is_carried_back_with_its_peak() {
         std::hint::black_box(&v);
         panic!("the subject panicked");
     });
-    assert!(matches!(seen, Seen::Panicked(p) if p >= 100_000), "{seen:?}");
+    assert!(
+        matches!(seen, Seen::Panicked(p) if p >= 100_000),
+        "{seen:?}"
+    );
 }
 
 #[test]
@@ -355,7 +367,10 @@ fn the_cap_is_the_detection_even_without_a_heap_bound() {
     assert!(msg.contains(&format!("{}", harness::cap())), "{msg}");
     let (instances, _, _, note) = harness::end_test();
     assert_eq!(instances, 1);
-    assert_eq!(note, "", "the note is recorded by the claim wrapper, not here");
+    assert_eq!(
+        note, "",
+        "the note is recorded by the claim wrapper, not here"
+    );
 
     harness::begin_test();
     let r = harness::observe("t", None, move || {
@@ -384,8 +399,14 @@ fn a_test_that_tripped_fails_its_later_observed_calls_without_running_them() {
         V::Bool(true)
     })
     .expect_err("later calls fail");
-    assert!(second.contains("an earlier instance of this test"), "{second}");
-    assert!(!ran.load(std::sync::atomic::Ordering::SeqCst), "the job ran");
+    assert!(
+        second.contains("an earlier instance of this test"),
+        "{second}"
+    );
+    assert!(
+        !ran.load(std::sync::atomic::Ordering::SeqCst),
+        "the job ran"
+    );
     harness::end_test();
     // A new test starts clean.
     harness::begin_test();
@@ -419,7 +440,10 @@ fn a_negative_or_unevaluable_bound_fails_the_instance() {
     assert_eq!(harness::bound_of(|| V::Int(41)), Ok(41));
     assert_eq!(harness::bound_of(|| V::Fixed(F::U32, 7)), Ok(7));
     let neg = harness::bound_of(|| V::Int(-1)).expect_err("negative");
-    assert!(neg.starts_with("bound-negative") && neg.contains("-1"), "{neg}");
+    assert!(
+        neg.starts_with("bound-negative") && neg.contains("-1"),
+        "{neg}"
+    );
     let boom = harness::bound_of(|| panic!("arithmetic overflow")).expect_err("unevaluable");
     assert!(boom.contains("cannot be evaluated"), "{boom}");
     let not_a_number = harness::bound_of(|| V::Bool(true)).expect_err("not an Int");
@@ -464,7 +488,10 @@ fn relation_bias_draws_the_limit_from_the_boundaries_of_the_byte_string() {
     for want in [0, 1, 255, 256, 65535, i128::from(u32::MAX)] {
         assert!(seen.contains(&want), "limit {want} is never drawn");
     }
-    assert!(at_len && at_len_less_one && at_twice, "len-relative limits are not drawn");
+    assert!(
+        at_len && at_len_less_one && at_twice,
+        "len-relative limits are not drawn"
+    );
     // Uniform draws remain: the limit is not only ever a boundary value.
     assert!(seen.len() > 30, "only {} distinct limits", seen.len());
 }
@@ -472,7 +499,10 @@ fn relation_bias_draws_the_limit_from_the_boundaries_of_the_byte_string() {
 #[test]
 fn relation_bias_for_a_limit_needs_a_byte_string_and_an_unsigned_number() {
     // Neither shape is touched: the draw is the unbiased one (and in range).
-    for tys in [[Ty::Fx(F::U32), Ty::Fx(F::U32)], [Ty::Fx(F::I32), Ty::Fx(F::I32)]] {
+    for tys in [
+        [Ty::Fx(F::U32), Ty::Fx(F::U32)],
+        [Ty::Fx(F::I32), Ty::Fx(F::I32)],
+    ] {
         for env in harness::gen_values(&tys, 7, 0, 500) {
             assert_eq!(env.len(), 2);
         }
@@ -484,7 +514,9 @@ fn relation_bias_for_a_limit_needs_a_byte_string_and_an_unsigned_number() {
     }
     // A U16 limit never leaves its range.
     for env in harness::gen_values(&[Ty::Bytes, Ty::Fx(F::U16)], 13, 0, 2000) {
-        let V::Fixed(F::U16, n) = env[1] else { panic!("U16") };
+        let V::Fixed(F::U16, n) = env[1] else {
+            panic!("U16")
+        };
         assert!((0..=65535).contains(&n));
     }
 }
@@ -513,7 +545,9 @@ fn the_pilot_domains_carry_the_bomb_values() {
     // The exhaustive domain of a U32 binder holds MAX (the hostile limit) and
     // the generator draws it; a Bytes binder reaches headers of every length.
     let envs = harness::gen_values(&[Ty::Bytes, Ty::Fx(F::U32)], 5, 0, 200);
-    assert!(envs.iter().any(|e| matches!(&e[0], V::Bytes(b) if b.len() >= 4)));
+    assert!(envs
+        .iter()
+        .any(|e| matches!(&e[0], V::Bytes(b) if b.len() >= 4)));
     let mut rng = SplitMix64::new(1);
     assert_ne!(rng.next_u64(), 0);
 }
@@ -537,7 +571,9 @@ fn the_evaluator_and_the_generated_models_agree_on_imin_imax_and_concat() {
         for b in ints {
             for f in ["lo", "hi"] {
                 n += 1;
-                src.push_str(&format!("  example e{n}:\n    {f}({a}, {b}) == {f}({a}, {b})\n"));
+                src.push_str(&format!(
+                    "  example e{n}:\n    {f}({a}, {b}) == {f}({a}, {b})\n"
+                ));
                 rows.push((f, V::Int(a), V::Int(b)));
             }
         }
@@ -569,7 +605,12 @@ fn the_evaluator_and_the_generated_models_agree_on_imin_imax_and_concat() {
         .collect();
     assert_eq!(examples.len(), rows.len());
     for (body, (name, a, b)) in examples.into_iter().zip(rows) {
-        let Expression::Binary { op: BinaryOp::Eq, left, .. } = body else {
+        let Expression::Binary {
+            op: BinaryOp::Eq,
+            left,
+            ..
+        } = body
+        else {
             panic!("== expected")
         };
         ev.reset_work();

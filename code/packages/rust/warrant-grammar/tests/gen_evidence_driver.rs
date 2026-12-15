@@ -53,7 +53,9 @@ const PKG: &str = "wxa_pkg";
 
 /// A fresh miniature repository root for one test.
 fn scratch_root(name: &str) -> PathBuf {
-    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("gen_evidence_driver").join(name);
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join("gen_evidence_driver")
+        .join(name);
     if root.exists() {
         fs::remove_dir_all(&root).expect("clear the previous run's scratch root");
     }
@@ -84,8 +86,11 @@ fn package_bindings() -> String {
 
 fn lay_out(root: &Path) {
     fs::write(root.join(format!("code/specs/{PKG}.warrant")), SPEC).expect("write spec");
-    fs::write(root.join(format!("code/packages/rust/{PKG}/evidence.bindings")), package_bindings())
-        .expect("write bindings");
+    fs::write(
+        root.join(format!("code/packages/rust/{PKG}/evidence.bindings")),
+        package_bindings(),
+    )
+    .expect("write bindings");
 }
 
 /// What an in-test driver (which has always passed `hosts`) generates for the
@@ -125,8 +130,9 @@ fn the_fixture_really_has_every_host_line_form() {
 fn build_driver_generates_a_bindings_file_with_ret_errors_and_composite_args() {
     let root = scratch_root("generate");
     lay_out(&root);
-    driver::generate_one(&root, PKG, false)
-        .unwrap_or_else(|e| panic!("the BUILD driver must accept ret=/errors=/args= host lines: {e}"));
+    driver::generate_one(&root, PKG, false).unwrap_or_else(|e| {
+        panic!("the BUILD driver must accept ret=/errors=/args= host lines: {e}")
+    });
     let written = fs::read_to_string(root.join(format!(
         "code/packages/rust/{PKG}/tests/generated/warrant_evidence.rs"
     )))
@@ -135,7 +141,11 @@ fn build_driver_generates_a_bindings_file_with_ret_errors_and_composite_args() {
     // by its path), and the output is exactly what the host-aware in-test
     // driver produces.
     assert!(written.contains("wxa_subject::LebErr::Overlong { .. } => V::Err(\"OVERLONG\".into())"));
-    assert_eq!(written, reference_harness(), "BUILD driver and in-test driver disagree");
+    assert_eq!(
+        written,
+        reference_harness(),
+        "BUILD driver and in-test driver disagree"
+    );
     // `--check` on what was just written is clean.
     driver::generate_one(&root, PKG, true).expect("--check of a fresh harness passes");
 }
@@ -145,10 +155,16 @@ fn build_driver_check_detects_drift_in_a_host_bound_harness() {
     let root = scratch_root("drift");
     lay_out(&root);
     driver::generate_one(&root, PKG, false).expect("generate");
-    let out = root.join(format!("code/packages/rust/{PKG}/tests/generated/warrant_evidence.rs"));
+    let out = root.join(format!(
+        "code/packages/rust/{PKG}/tests/generated/warrant_evidence.rs"
+    ));
     let mut text = fs::read_to_string(&out).expect("read");
     text.push_str("// hand edit\n");
     fs::write(&out, text).expect("tamper");
-    let err = driver::generate_one(&root, PKG, true).expect_err("a hand-edited harness must fail --check");
-    assert!(err.to_string().contains("generated evidence drift"), "{err}");
+    let err = driver::generate_one(&root, PKG, true)
+        .expect_err("a hand-edited harness must fail --check");
+    assert!(
+        err.to_string().contains("generated evidence drift"),
+        "{err}"
+    );
 }

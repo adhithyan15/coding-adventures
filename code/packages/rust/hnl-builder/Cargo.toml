@@ -2,7 +2,7 @@
 name = "hnl-builder"
 version = "0.1.0"
 edition = "2021"
-description = "Chip-generic Rust kit for writing gate netlists (HNL): a netlist builder with sub-modules plus a width-parametric datapath library (adders, muxes, decoders, registers, register files, counters, stacks)."
+description = "Chip-generic Rust kit for writing gate netlists (HNL): a netlist builder with sub-modules."
 license = "MIT"
 readme = "README.md"
 
