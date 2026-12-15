@@ -208,12 +208,7 @@ fn a_manifest_must_carry_exactly_the_relied_rows_and_the_cites() {
     refused(&no_cites, &set, "lists 0 brick citations");
     let other_sha = manifest.replacen("\"claim_sha\": \"sha256:", "\"claim_sha\": \"sha256:0", 1);
     assert!(cross_check(&other_sha, &set).is_err());
-    // A brick row dropped from the manifest, or the chip's own row.
-    let a = manifest
-        .find("    {\"id\": \"gate/brick/ripple-adder/width4/exhaustive\"")
-        .unwrap();
-    let b = manifest[a..].find("}\n").map_or(0, |n| n) + a;
-    let _ = b;
+    // A manifest row whose id no longer names a receipt row.
     let rows_dropped = manifest.replacen(
         "\"id\": \"gate/brick/ripple-adder/width4/exhaustive\"",
         "\"id\": \"gate/brick/ripple-adder/width4/exhaustiv\"",
@@ -239,7 +234,8 @@ fn adder_with_claim(f: impl Fn(&mut Vec<String>)) -> String {
 #[test]
 fn a_brick_claim_that_lacks_an_obligation_or_has_a_wrong_digest_is_refused() {
     let file = "receipts/brick-ripple-adder.txt";
-    let cases: [(&str, Box<dyn Fn(&mut Vec<String>)>); 6] = [
+    type Edit = Box<dyn Fn(&mut Vec<String>)>;
+    let cases: [(&str, Edit); 6] = [
         (
             "claim-sha is",
             Box::new(|w| w[12] = format!("sha256:{}", "0".repeat(64))),

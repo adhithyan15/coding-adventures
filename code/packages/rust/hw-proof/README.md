@@ -320,6 +320,33 @@ alone. It checks that the builder really reads each conjunct and that the replay
 control that could have come out the other way is the netlist mutation (`control`,
 `control-index`); the `M-relax` necessity control is not done (see Pending).
 
+## Bricks: the claim a second chip can cite (ING05 K1b)
+
+A brick (an adder, a register file) is proved once, under the chip token `brick`, and a chip cites
+the claim. This crate carries the receipt side. `src/brick.rs` has the full account; in short:
+
+```text
+  claim gate/brick/<name>/<slug>/miter ... kind block bounded - cites - brick <name> v<N> params <p> contract -
+  brick-claim <name> v<N> params <p> module-sha <hnlf> kind <comb|seq> requires <ids> claim-sha sha256:<hex>
+  brick-cite  <name> v<N> params <p> module <M> module-sha <hnlf> claim-sha sha256:<hex> relies <ids>
+```
+
+```rust,ignore
+let tag = BrickTag::new("ripple-adder", 1, "width=4", None)?;
+let claim = Claim::comb("gate/brick/ripple-adder/width4", "", &spec)
+    .with_model_files(&[("adder_spec.rs", src_bytes)])?   // spec digest over a list of files
+    .with_brick(tag);
+let text = hw_proof::gen("brick", &limits, &[Job { claim, net: &net }])?.text;
+let rows = brick::parse_receipt(&text)?.rows;
+let line = brick::derive_claim(&rows, "ripple-adder", 1, "width=4", BrickKind::Comb)?;
+let receipt = brick::with_lines(&text, &[line.render()?])?;
+brick::verify_claims(&brick::parse_receipt(&receipt)?)?;       // what `check` recomputes
+```
+
+`check` refuses, as `BrickError`, a claim that lacks a required obligation, a `claim-sha` mismatch and
+any malformed line. `ca-assurance-report` reads the same lines with its own parser and labels each
+citation **pinned** or **re-run** (VER18 8.8.1).
+
 ## Outcomes
 
 | Outcome | Code | Where it comes from | Test |

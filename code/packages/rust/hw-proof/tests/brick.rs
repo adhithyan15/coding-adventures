@@ -839,3 +839,241 @@ fn the_spec_digest_over_model_files_is_ordered_framed_and_leaves_the_string_api_
         .with_model_files(&[])
         .is_err());
 }
+
+// ----------------------------------------------- the corners of the derivation rules --
+
+#[test]
+fn every_error_has_a_message_without_a_forbidden_word() {
+    let all = [
+        BrickError::Name("n"),
+        BrickError::Version("v"),
+        BrickError::Params("p"),
+        BrickError::Contract("c"),
+        BrickError::RowLine("r"),
+        BrickError::Trailer("t"),
+        BrickError::ClaimLine("l"),
+        BrickError::CiteLine("l"),
+        BrickError::Receipt("r"),
+        BrickError::IdFamily("gate/x".into()),
+        BrickError::UnknownRow("gate/x".into()),
+        BrickError::UnknownClaim("k".into()),
+        BrickError::MissingObligation("gate/x".into()),
+        BrickError::KindMismatch("k"),
+        BrickError::ClaimShaMismatch {
+            stated: "a".into(),
+            computed: "b".into(),
+        },
+        BrickError::ModuleShaMismatch("m"),
+        BrickError::RelianceNotInClaim("gate/x".into()),
+        BrickError::ModelFiles("f"),
+    ];
+    for e in all {
+        let m = e.to_string();
+        assert!(!m.is_empty());
+        assert!(
+            hw_proof::labels::forbidden_word_in(&m.to_lowercase()).is_none(),
+            "{m}"
+        );
+        let f: hw_proof::Failure = e.into();
+        assert_eq!(f.code(), Some(Code::Hw10));
+    }
+}
+
+#[test]
+fn a_line_that_cannot_be_read_is_not_rendered_either() {
+    let (_, claim) = counter_brick();
+    let bad_claims = [
+        ClaimLine {
+            version: 0,
+            ..claim.clone()
+        },
+        ClaimLine {
+            name: "Bad".into(),
+            ..claim.clone()
+        },
+        ClaimLine {
+            module_sha: "x".into(),
+            ..claim.clone()
+        },
+        ClaimLine {
+            claim_sha: "x".into(),
+            ..claim.clone()
+        },
+        ClaimLine {
+            requires: vec![],
+            ..claim.clone()
+        },
+        ClaimLine {
+            requires: vec!["gate/other/x/y".into()],
+            ..claim.clone()
+        },
+        ClaimLine {
+            requires: vec![format!("{COUNTER}/b"), format!("{COUNTER}/a")],
+            ..claim.clone()
+        },
+        ClaimLine {
+            requires: (0..65).map(|k| format!("{COUNTER}/r{k:03}")).collect(),
+            ..claim.clone()
+        },
+    ];
+    for c in bad_claims {
+        assert!(c.render().is_err(), "{c:?}");
+    }
+    let (_, adder) = adder_brick();
+    let (_, cite) = chip_with_cite(&adder);
+    let bad_cites = [
+        CiteLine {
+            module: "a b".into(),
+            ..cite.clone()
+        },
+        CiteLine {
+            module_sha: "x".into(),
+            ..cite.clone()
+        },
+        CiteLine {
+            claim_sha: "x".into(),
+            ..cite.clone()
+        },
+        CiteLine {
+            relies: vec![],
+            ..cite.clone()
+        },
+        CiteLine {
+            version: 0,
+            ..cite.clone()
+        },
+    ];
+    for c in bad_cites {
+        assert!(c.render().is_err(), "{c:?}");
+    }
+    assert_eq!(claim.key(), "mod3-counter v1 params states=3");
+}
+
+#[test]
+fn the_derivation_refuses_a_brick_whose_rows_do_not_fit_its_kind() {
+    let text = counter_receipt(None);
+    let rows = rows_of(&text);
+    let derive = |rows: &[hw_proof::brick::RowLine], kind| {
+        derive_claim(rows, "mod3-counter", 1, "states=3", kind)
+    };
+    assert!(derive(&rows, BrickKind::Seq).is_ok());
+    // A sequential brick without its reset row, without a step row, with an unpaired invariant
+    // row, and with a step row that cites no reset or no invariant.
+    let without = |keep: &dyn Fn(&hw_proof::brick::RowLine) -> bool| -> Vec<_> {
+        rows.iter().filter(|r| keep(r)).cloned().collect()
+    };
+    let no_reset = without(&|r| !r.id.ends_with("/reset"));
+    assert!(matches!(
+        derive(&no_reset, BrickKind::Seq),
+        Err(BrickError::MissingObligation(_))
+    ));
+    let no_step = without(&|r| !r.id.contains("/step/"));
+    assert!(matches!(
+        derive(&no_step, BrickKind::Seq),
+        Err(BrickError::MissingObligation(_))
+    ));
+    let no_inv_step = without(&|r| !r.id.ends_with("/inv/step"));
+    assert!(matches!(
+        derive(&no_inv_step, BrickKind::Seq),
+        Err(BrickError::KindMismatch(_))
+    ));
+    let mut no_cites = rows.clone();
+    for r in &mut no_cites {
+        if r.kind == Some(hw_proof::RowKind::StepEquiv) {
+            r.cites.clear();
+        }
+    }
+    assert!(matches!(
+        derive(&no_cites, BrickKind::Seq),
+        Err(BrickError::KindMismatch(_))
+    ));
+    let mut only_reset = rows.clone();
+    for r in &mut only_reset {
+        if r.kind == Some(hw_proof::RowKind::StepEquiv) {
+            r.cites.retain(|c| c.ends_with("/reset"));
+        }
+    }
+    assert!(matches!(
+        derive(&only_reset, BrickKind::Seq),
+        Err(BrickError::KindMismatch(_))
+    ));
+    // A comb claim over a sequential brick; an unknown key; a comb brick without its miter.
+    assert!(matches!(
+        derive(&rows, BrickKind::Comb),
+        Err(BrickError::KindMismatch(_))
+    ));
+    assert!(matches!(
+        derive_claim(&rows, "other", 1, "states=3", BrickKind::Seq),
+        Err(BrickError::UnknownClaim(_))
+    ));
+    let adder_rows = rows_of(&adder_receipt());
+    let no_miter: Vec<_> = adder_rows
+        .iter()
+        .filter(|r| !r.id.ends_with("/miter"))
+        .cloned()
+        .collect();
+    assert!(matches!(
+        derive_claim(&no_miter, "ripple-adder", 1, "width=4", BrickKind::Comb),
+        Err(BrickError::MissingObligation(_))
+    ));
+    // Only the miter: `exhaustive` is required only where the receipt has it.
+    let only_miter: Vec<_> = adder_rows
+        .iter()
+        .filter(|r| r.id.ends_with("/miter"))
+        .cloned()
+        .collect();
+    let c = derive_claim(&only_miter, "ripple-adder", 1, "width=4", BrickKind::Comb).unwrap();
+    assert_eq!(c.requires, [format!("{ADDER}/miter")]);
+}
+
+#[test]
+fn verification_corners() {
+    let (text, _) = counter_brick();
+    // Rows of one claim that disagree on the contract digest.
+    let mut p = parse_receipt(&text).unwrap();
+    p.rows[0].brick.as_mut().unwrap().contract = Some("ab".repeat(32));
+    assert!(matches!(verify_claims(&p), Err(BrickError::Contract(_))));
+    // A claim of a receipt that is not a brick receipt; a duplicated row id; a claim whose rows
+    // are all gone.
+    let mut p = parse_receipt(&text).unwrap();
+    p.chip = "chip1".into();
+    assert!(verify_claims(&p).is_err());
+    let mut p = parse_receipt(&text).unwrap();
+    p.rows.clear();
+    assert!(matches!(
+        verify_claims(&p),
+        Err(BrickError::UnknownClaim(_))
+    ));
+    // A claim line that no row of the receipt matches (another version of the key).
+    let mut p = parse_receipt(&text).unwrap();
+    p.claims[0].version = 2;
+    assert!(verify_claims(&p).is_err());
+    // `with_lines` needs the closing `end`.
+    assert!(with_lines("hw-proof 1\n", &[]).is_err());
+}
+
+#[test]
+fn the_reader_bounds_a_receipt() {
+    let (text, _) = adder_brick();
+    let head: String = text.lines().take(4).map(|l| format!("{l}\n")).collect();
+    // More lines than the bound; a chip name that is too long or not printable; a doubled row.
+    let many = format!("{head}{}end\n", "claim x\n".repeat(4097));
+    assert!(matches!(parse_receipt(&many), Err(BrickError::Receipt(_))));
+    let long_chip = text.replacen("chip brick", &format!("chip {}", "a".repeat(65)), 1);
+    assert!(parse_receipt(&long_chip).is_err());
+    let row = text.lines().find(|l| l.starts_with("claim ")).unwrap();
+    let doubled = text.replacen(row, &format!("{row}\n{row}"), 1);
+    assert!(parse_receipt(&doubled).is_err());
+    // A brick receipt whose rows lack a claim line is parseable but not verifiable.
+    let claim_line = text
+        .lines()
+        .find(|l| l.starts_with("brick-claim "))
+        .unwrap();
+    let bare = text.replacen(&format!("{claim_line}\n"), "", 1);
+    let parsed = parse_receipt(&bare).unwrap();
+    assert!(parsed.claims.is_empty() && verify_claims(&parsed).is_err());
+    // A row line with a field and no value (an odd word count) and every too-short line.
+    assert!(parse_row_line("claim").is_err() && parse_row_line("").is_err());
+    let odd = format!("{row} x");
+    assert!(parse_row_line(&odd).is_err());
+}

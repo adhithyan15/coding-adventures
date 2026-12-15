@@ -115,6 +115,22 @@ cargo run -p coding_adventures_ca_assurance_report -- --check-lane python/ct-com
 cargo run -p coding_adventures_ca_assurance_report -- --check-lane python/ct-compare --repo-root ../../../.. --require-active
 ```
 
+## Bricks in the hardware evidence (ING05 K1b)
+
+A chip manifest may cite brick claims. The chip's receipt holds `brick-cite` lines, the brick's receipt
+(chip token `brick`) holds the rows and a `brick-claim` line, and the manifest lists the cites in an
+optional `brick_cites` array, each labelled **pinned** (the chip's `check` verified the lock and the
+`claim-sha`) or **re-run** (its `check --deep` also regenerated the cited claims). The reader
+re-derives every claim from the receipt text and prints
+
+```text
+brick-cite mod3-counter v1 params states=3 | re-run | tested | relies 5
+brick-cite ripple-adder v1 params width=4 | pinned | exhaustive | relies 2
+brick citations: pinned 1, re-run 1
+```
+
+A brick receipt is admitted only through a citation. See `tests/fixtures/brick_cite/` and VER18 8.8.1.
+
 ## Usage
 
 ```bash

@@ -5,6 +5,35 @@ All notable changes to the `hw-proof` package will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Added
+- **Brick claims (ING05 section 2, slice K1b)**: the new `brick` module and the `BrickError` type.
+  * The brick id family `gate/brick/<name>/<slug>/<obligation>` with the receipt chip token `brick`.
+    The engine already accepted it (`check_job_list` requires `gate/<chip>/`, and `brick` is a valid
+    chip token); what is new is the rule that a claim of chip `brick` carries a `BrickTag` whose
+    prefix its id extends, and that no other chip's claim carries one (`HW10` otherwise).
+  * `Claim::with_brick(BrickTag)`; `Row::brick`. A row of a brick claim ends with the brick trailer
+    (`... kind <k|block> bounded <n|-> cites <ids|-> brick <name> v<N> params <canonical> contract
+    <sha256:hex|->`). A brick row of the slice-1 shape (no kind) prints the kind `block` so that the
+    trailer is never half there. Rows of every chip without a brick are byte for byte what they were.
+  * The `brick-claim` line (key, module digest, brick kind `comb`/`seq`, required row ids, `claim-sha`)
+    and the `brick-cite` line (key, citing module, `claim-sha`, relied ids; no method, verdict or CNF),
+    with `ClaimLine`/`CiteLine` `render` and `parse`, `derive_claim` (what a generator writes) and
+    `verify_claims`/`verify_cite`/`verify_chip_cites` (what `check` recomputes), `with_lines`.
+    `claim-sha` is the SHA-256 of the listed rows' receipt lines in id order.
+  * A strict, bounded reader for whole receipts (`brick::parse_receipt`, `parse_row_line`): every
+    malformed trailer, `brick-claim` and `brick-cite` position is a typed `BrickError`, none panics.
+  * `Claim::with_model_files(&[(name, bytes)])` and `brick::spec_source_of_files`: the `spec` digest
+    over a list of model files, sorted by name and framed with each name and length. The
+    single-string constructors are unchanged, so every existing receipt keeps its `spec` digest.
+- Tests `tests/brick.rs` (round trips, refusals, damage at every word and byte) and
+  `tests/brick_fixture.rs` (regenerates the committed fixture read by `ca-assurance-report`).
+
+### Changed
+- `Row` gains the public field `brick` (`None` for every existing producer).
+- `receipt::{hex64, sha_id, known_label}` are `pub(crate)`; a new `plain_u64`.
+
 ## [0.3.0] - engine slice 3: `refine` and the second form of `reset`
 
 ### Security
