@@ -3,7 +3,8 @@
 //! interleaved builders) must never panic, and when they do succeed the
 //! result must flatten.  Seeds are explicit so a failure reproduces.
 
-use hnl_builder::datapath::*;
+use hnl_bricks_comb::*;
+use hnl_bricks_mem::*;
 use hnl_builder::{Bus, Limits, NetlistBuilder, Sig};
 
 struct Rng(u64);

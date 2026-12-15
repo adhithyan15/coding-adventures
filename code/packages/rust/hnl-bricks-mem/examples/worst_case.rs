@@ -25,7 +25,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
 use gate_netlist_format::{MAX_HIER_DEPTH, MAX_NAME_LEN};
-use hnl_builder::datapath::{clog2, regfile, RegFileCfg, WritePort};
+use hnl_bricks_comb::clog2;
+use hnl_bricks_mem::{regfile, RegFileCfg, WritePort};
 use hnl_builder::{
     Bus, Limits, NetlistBuilder, HARD_MAX_FLAT_BYTES, HARD_MAX_NETS, HARD_MAX_STORED_BYTES,
 };

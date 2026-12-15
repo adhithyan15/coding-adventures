@@ -4,8 +4,8 @@
 //! the reverse, turning a number into a single raised ("one-hot") wire.  Read
 //! ports of register files are mux trees; write-enables are decoder outputs.
 
-use super::{clog2, MAX_DECODER_BITS};
-use crate::builder::{Bus, NetlistBuilder, Sig};
+use crate::{clog2, MAX_DECODER_BITS};
+use hnl_builder::{Bus, NetlistBuilder, Sig};
 
 fn one(s: Sig) -> Bus {
     vec![s]
@@ -128,7 +128,7 @@ pub fn decoder_n(b: &mut NetlistBuilder, sel: &Bus, en: Option<Sig>, n: usize) -
         return Vec::new();
     }
     if bits > MAX_DECODER_BITS {
-        b.fail(crate::BuildError::WidthTooLarge {
+        b.fail(hnl_builder::BuildError::WidthTooLarge {
             what: "decoder select".into(),
             width: bits,
             max: MAX_DECODER_BITS,
@@ -136,7 +136,7 @@ pub fn decoder_n(b: &mut NetlistBuilder, sel: &Bus, en: Option<Sig>, n: usize) -
         return Vec::new();
     }
     if n == 0 || n > 1usize << bits {
-        b.fail(crate::BuildError::BadParameter(format!(
+        b.fail(hnl_builder::BuildError::BadParameter(format!(
             "decoder outputs {n} for {bits} select bits"
         )));
         return Vec::new();

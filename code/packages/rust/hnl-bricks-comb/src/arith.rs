@@ -17,7 +17,7 @@
 //!  cout s3     s2         s1         s0
 //! ```
 
-use crate::builder::{Bus, InstOut, NetlistBuilder, Sig};
+use hnl_builder::{Bus, InstOut, NetlistBuilder, Sig};
 
 fn one(s: Sig) -> Bus {
     vec![s]
@@ -383,7 +383,7 @@ pub fn is_zero_inst(b: &mut NetlistBuilder, inst: &str, a: &Bus) -> Sig {
 /// must be zero).  Each bit contributes itself or its inverse to an AND tree.
 pub fn equals_const(b: &mut NetlistBuilder, a: &Bus, value: u64) -> Sig {
     if a.len() < 64 && value >> a.len() != 0 {
-        b.fail(crate::BuildError::BadParameter(format!(
+        b.fail(hnl_builder::BuildError::BadParameter(format!(
             "constant {value} does not fit in {} bits",
             a.len()
         )));

@@ -6,7 +6,8 @@ mod common;
 use common::*;
 use gate_netlist_format::Netlist;
 use hardware_vm::hnl::HnlSimulator;
-use hnl_builder::datapath::*;
+use hnl_bricks_comb::*;
+use hnl_bricks_mem::*;
 use hnl_builder::{Bus, NetlistBuilder};
 
 /// A small hierarchical "CPU-ish" design: a 3-deep call stack and a program

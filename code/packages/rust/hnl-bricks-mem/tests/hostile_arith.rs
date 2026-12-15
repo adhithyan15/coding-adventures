@@ -5,7 +5,8 @@
 //!
 //! Sizes are driven at 0, 1, the cap, cap+1, u32::MAX and usize::MAX.
 
-use hnl_builder::datapath::*;
+use hnl_bricks_comb::*;
+use hnl_bricks_mem::*;
 use hnl_builder::{BuildError, Limits, NetlistBuilder};
 
 /// The default width cap, which is `gate_netlist_format::MAX_WIDTH`.

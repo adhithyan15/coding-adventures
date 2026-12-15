@@ -1,7 +1,8 @@
 //! Prints the cell counts quoted in the README (flattened, so hierarchy is
 //! expanded): `cargo run -p hnl-builder --example cell_counts`.
 
-use hnl_builder::datapath::*;
+use hnl_bricks_comb::*;
+use hnl_bricks_mem::*;
 use hnl_builder::{Bus, NetlistBuilder};
 
 fn count(name: &str, build: impl FnOnce(&mut NetlistBuilder)) {

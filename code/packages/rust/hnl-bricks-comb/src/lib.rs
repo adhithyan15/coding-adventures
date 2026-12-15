@@ -1,4 +1,12 @@
-//! Width-parametric datapath blocks.
+//! # hnl-bricks-comb: combinational datapath bricks
+//!
+//! Width-parametric combinational blocks (adders, incrementer, decrementer,
+//! subtractor, equality, zero detect, mux trees, decoders) built on
+//! [`hnl_builder::NetlistBuilder`].  This crate was the combinational half of
+//! `hnl_builder::datapath` (ING05 section 3, slice K2): the files moved whole
+//! and no function changed, so every module name and netlist hash is unchanged.
+//! The sequential half is `hnl-bricks-mem`.
+//!
 //!
 //! Every block comes in up to three forms:
 //!
@@ -15,13 +23,17 @@
 //! Nothing here knows about any particular CPU: instruction encodings belong
 //! to the chip crates that use this kit.
 
+#![forbid(unsafe_code)]
+
+/// The sealed capability witness generated from `required_capabilities.json`
+/// (no capabilities: the library is pure).  Needed by the effect certificate.
+pub mod capabilities;
+
 mod arith;
 mod select;
-mod seq;
 
 pub use arith::*;
 pub use select::*;
-pub use seq::*;
 
 /// `ceil(log2 n)`: the number of select bits needed to choose among `n` things
 /// (`clog2(1) == 0`, `clog2(5) == 3`).

@@ -5,7 +5,8 @@ mod common;
 
 use common::*;
 use gate_netlist_format::Netlist;
-use hnl_builder::datapath::*;
+use hnl_bricks_comb::*;
+use hnl_bricks_mem::*;
 use hnl_builder::{Bus, NetlistBuilder};
 
 const CYCLES: usize = 10_000;
