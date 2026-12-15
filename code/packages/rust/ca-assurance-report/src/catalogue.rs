@@ -125,18 +125,7 @@ pub const STATUSES: [&str; 5] = ["assumed", "attested", "evidenced", "discharged
 pub const RUNGS: [&str; 5] = ["R0+", "R1", "R2", "R3", "R4"];
 pub const DIFFICULTIES: [&str; 5] = ["S", "M", "L", "XL", "N/A"];
 pub const TIERS: [&str; 12] = [
-    "O1",
-    "O2",
-    "O3",
-    "O3/O4",
-    "O4",
-    "O5",
-    "O6",
-    "P",
-    "floor",
-    "gov",
-    "via-ladder",
-    "",
+    "O1", "O2", "O3", "O3/O4", "O4", "O5", "O6", "P", "floor", "gov", "via-ladder", "",
 ];
 /// Label kinds an `applies_to` may name (`bounded(k)` stands for every `bounded(N)`).
 pub const PROOF_LABELS: [&str; 5] = [
@@ -183,14 +172,7 @@ const ENTRY_REQUIRED: [&str; 18] = [
 ];
 const ENTRY_OPTIONAL: [&str; 2] = ["discharged_by", "notes"];
 const APPLIES_REQUIRED: [&str; 3] = ["labels", "claims", "packages"];
-const DISCHARGE_REQUIRED: [&str; 6] = [
-    "evidence_kinds",
-    "rung",
-    "tools",
-    "difficulty",
-    "backlog",
-    "plan",
-];
+const DISCHARGE_REQUIRED: [&str; 6] = ["evidence_kinds", "rung", "tools", "difficulty", "backlog", "plan"];
 const DISCHARGED_BY_REQUIRED: [&str; 4] = ["evidence", "digest", "stack", "pinned"];
 
 // ---------------------------------------------------------------------------
@@ -277,10 +259,7 @@ impl Assumption {
 
     /// Does the entry name `package` (or every package)?
     pub fn names_package(&self, package: &str) -> bool {
-        self.applies_to
-            .packages
-            .iter()
-            .any(|p| p == "*" || p == package)
+        self.applies_to.packages.iter().any(|p| p == "*" || p == package)
     }
 }
 
@@ -406,20 +385,14 @@ impl CatalogueSet {
                 return Self::load_from_root(dir);
             }
         }
-        bad(format!(
-            "{CATALOGUE_PATH} not found above {}",
-            package_dir.display()
-        ))
+        bad(format!("{CATALOGUE_PATH} not found above {}", package_dir.display()))
     }
 
     /// Load the catalogue of repository root `root`, which must be a strict
     /// ancestor of `package_dir`.  [`crate::evidence::Evidence::load`] passes
     /// the root at which it found the package's Warrant document, so the spec
     /// and the catalogue always come from the same checkout.
-    pub fn load_for_package(
-        root: &Path,
-        package_dir: &Path,
-    ) -> Result<CatalogueSet, CatalogueError> {
+    pub fn load_for_package(root: &Path, package_dir: &Path) -> Result<CatalogueSet, CatalogueError> {
         let pkg = canonical_dir(package_dir)?;
         let root = canonical_dir(root)?;
         if root == pkg || !pkg.starts_with(&root) {
@@ -464,20 +437,14 @@ impl CatalogueSet {
         for e in &cat.entries {
             for k in e.discharge.iter().flat_map(|d| d.evidence_kinds.iter()) {
                 if ek.get(k).is_none() {
-                    return bad(format!(
-                        "{}: evidence kind `{k}` is not defined in {EVIDENCE_KINDS_PATH}",
-                        e.id
-                    ));
+                    return bad(format!("{}: evidence kind `{k}` is not defined in {EVIDENCE_KINDS_PATH}", e.id));
                 }
                 used.insert(k);
             }
         }
         for k in &ek.kinds {
             if !used.contains(k.kind.as_str()) {
-                return bad(format!(
-                    "{EVIDENCE_KINDS_PATH}: kind `{}` is named by no catalogue entry",
-                    k.kind
-                ));
+                return bad(format!("{EVIDENCE_KINDS_PATH}: kind `{}` is named by no catalogue entry", k.kind));
             }
         }
         Ok(CatalogueSet {
@@ -492,8 +459,7 @@ impl CatalogueSet {
 }
 
 fn canonical_dir(dir: &Path) -> Result<PathBuf, CatalogueError> {
-    dir.canonicalize()
-        .map_err(|e| CatalogueError(format!("directory {}: {e}", dir.display())))
+    dir.canonicalize().map_err(|e| CatalogueError(format!("directory {}: {e}", dir.display())))
 }
 
 // ---------------------------------------------------------------------------
@@ -504,13 +470,9 @@ fn canonical_dir(dir: &Path) -> Result<PathBuf, CatalogueError> {
 type Obj = BTreeMap<String, JsonValue>;
 
 fn parse_root(bytes: &[u8], what: &str, schema: &str) -> Result<JsonValue, CatalogueError> {
-    let text =
-        std::str::from_utf8(bytes).map_err(|_| CatalogueError(format!("{what} is not UTF-8")))?;
-    let v = JsonValue::parse(text)
-        .map_err(|e| CatalogueError(format!("{what} is not valid JSON: {e}")))?;
-    let obj = v
-        .as_object()
-        .ok_or_else(|| CatalogueError(format!("{what}: root must be an object")))?;
+    let text = std::str::from_utf8(bytes).map_err(|_| CatalogueError(format!("{what} is not UTF-8")))?;
+    let v = JsonValue::parse(text).map_err(|e| CatalogueError(format!("{what} is not valid JSON: {e}")))?;
+    let obj = v.as_object().ok_or_else(|| CatalogueError(format!("{what}: root must be an object")))?;
     match obj.get("schema").and_then(|s| s.as_str()) {
         Some(s) if s == schema => Ok(v),
         _ => bad(format!("{what}: `schema` must be {schema:?}")),
@@ -518,17 +480,11 @@ fn parse_root(bytes: &[u8], what: &str, schema: &str) -> Result<JsonValue, Catal
 }
 
 fn as_obj<'a>(v: &'a JsonValue, what: &str) -> Result<&'a Obj, CatalogueError> {
-    v.as_object()
-        .ok_or_else(|| CatalogueError(format!("{what} must be an object")))
+    v.as_object().ok_or_else(|| CatalogueError(format!("{what} must be an object")))
 }
 
 /// Every key of `o` is required or optional, and every required key is there.
-fn exact_fields(
-    o: &Obj,
-    required: &[&str],
-    optional: &[&str],
-    what: &str,
-) -> Result<(), CatalogueError> {
+fn exact_fields(o: &Obj, required: &[&str], optional: &[&str], what: &str) -> Result<(), CatalogueError> {
     for key in o.keys() {
         if !required.contains(&key.as_str()) && !optional.contains(&key.as_str()) {
             return bad(format!("{what}: unknown field `{key}`"));
@@ -545,9 +501,7 @@ fn exact_fields(
 fn text(o: &Obj, key: &str, what: &str) -> Result<String, CatalogueError> {
     match o.get(key) {
         Some(JsonValue::String(s)) if s.len() <= MAX_TEXT_BYTES => Ok(s.clone()),
-        Some(JsonValue::String(_)) => bad(format!(
-            "{what}: `{key}` is longer than {MAX_TEXT_BYTES} bytes"
-        )),
+        Some(JsonValue::String(_)) => bad(format!("{what}: `{key}` is longer than {MAX_TEXT_BYTES} bytes")),
         _ => bad(format!("{what}: `{key}` must be a string")),
     }
 }
@@ -566,16 +520,12 @@ fn text_list(o: &Obj, key: &str, what: &str) -> Result<Vec<String>, CatalogueErr
         .and_then(|v| v.as_array())
         .ok_or_else(|| CatalogueError(format!("{what}: `{key}` must be a list")))?;
     if arr.len() > MAX_LIST_ITEMS {
-        return bad(format!(
-            "{what}: `{key}` has more than {MAX_LIST_ITEMS} items"
-        ));
+        return bad(format!("{what}: `{key}` has more than {MAX_LIST_ITEMS} items"));
     }
     arr.iter()
         .map(|x| match x {
             JsonValue::String(s) if s.len() <= MAX_TEXT_BYTES => Ok(s.clone()),
-            _ => bad(format!(
-                "{what}: `{key}` items must be strings of at most {MAX_TEXT_BYTES} bytes"
-            )),
+            _ => bad(format!("{what}: `{key}` items must be strings of at most {MAX_TEXT_BYTES} bytes")),
         })
         .collect()
 }
@@ -588,12 +538,7 @@ fn in_vocab(value: &str, vocab: &[&str], field: &str, what: &str) -> Result<(), 
     }
 }
 
-fn vocab_list(
-    o: &Obj,
-    key: &str,
-    vocab: &[&str],
-    what: &str,
-) -> Result<Vec<String>, CatalogueError> {
+fn vocab_list(o: &Obj, key: &str, vocab: &[&str], what: &str) -> Result<Vec<String>, CatalogueError> {
     let list = text_list(o, key, what)?;
     for item in &list {
         in_vocab(item, vocab, key, what)?;
@@ -605,17 +550,14 @@ fn vocab_list(
 
 /// `[A-Za-z0-9._-]+` (VER13 section 5.2 `id`).
 pub fn is_id(s: &str) -> bool {
-    !s.is_empty()
-        && s.bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+    !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
 }
 
 /// `[a-z0-9._:-]+` (aliases may carry legacy `:` spellings).
 fn is_alias(s: &str) -> bool {
     !s.is_empty()
-        && s.bytes().all(|b| {
-            b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'.' | b'_' | b':' | b'-')
-        })
+        && s.bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'.' | b'_' | b':' | b'-'))
 }
 
 /// `[a-z0-9_-]+/[a-z0-9_-]+`, or `*` when `star` is allowed.
@@ -624,18 +566,14 @@ fn is_package(s: &str, star: bool) -> bool {
         return star;
     }
     let part = |p: &str| {
-        !p.is_empty()
-            && p.bytes()
-                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'_' | b'-'))
+        !p.is_empty() && p.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'_' | b'-'))
     };
     matches!(s.split_once('/'), Some((a, b)) if part(a) && part(b))
 }
 
 /// `[A-Z][A-Z0-9]*-[0-9A-Za-z]+` (a VER-BACKLOG id such as `AS-002`).
 fn is_backlog_id(s: &str) -> bool {
-    let Some((head, tail)) = s.split_once('-') else {
-        return false;
-    };
+    let Some((head, tail)) = s.split_once('-') else { return false };
     let mut h = head.bytes();
     matches!(h.next(), Some(b) if b.is_ascii_uppercase())
         && h.all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
@@ -669,9 +607,7 @@ pub fn parse_catalogue(bytes: &[u8]) -> Result<Catalogue, CatalogueError> {
         .and_then(|v| v.as_array())
         .ok_or_else(|| CatalogueError("catalogue: `assumptions` must be a list".into()))?;
     if raw.is_empty() || raw.len() > MAX_ENTRIES {
-        return bad(format!(
-            "catalogue: `assumptions` must hold 1..={MAX_ENTRIES} entries"
-        ));
+        return bad(format!("catalogue: `assumptions` must hold 1..={MAX_ENTRIES} entries"));
     }
     let mut entries = Vec::with_capacity(raw.len());
     for (i, v) in raw.iter().enumerate() {
@@ -699,36 +635,22 @@ pub fn parse_catalogue(bytes: &[u8]) -> Result<Catalogue, CatalogueError> {
 
     // Graph: every edge resolves, the two views of `refines` agree, no cycle.
     for e in &entries {
-        for r in e
-            .depends_on
-            .iter()
-            .chain(e.refined_by.iter())
-            .chain(e.refines.iter())
-        {
+        for r in e.depends_on.iter().chain(e.refined_by.iter()).chain(e.refines.iter()) {
             if !index.contains_key(r) {
                 return bad(format!("{}: names unknown id `{r}`", e.id));
             }
             if *r == e.id {
-                return bad(format!(
-                    "{}: an entry cannot depend on, refine or be refined by itself",
-                    e.id
-                ));
+                return bad(format!("{}: an entry cannot depend on, refine or be refined by itself", e.id));
             }
         }
         if let Some(parent) = &e.refines {
             if !entries[index[parent]].refined_by.contains(&e.id) {
-                return bad(format!(
-                    "{}: refines {parent} but is not in its refined_by",
-                    e.id
-                ));
+                return bad(format!("{}: refines {parent} but is not in its refined_by", e.id));
             }
         }
         for child in &e.refined_by {
             if entries[index[child]].refines.as_deref() != Some(e.id.as_str()) {
-                return bad(format!(
-                    "{}: refined_by {child} whose refines is not {}",
-                    e.id, e.id
-                ));
+                return bad(format!("{}: refined_by {child} whose refines is not {}", e.id, e.id));
             }
         }
     }
@@ -739,54 +661,26 @@ pub fn parse_catalogue(bytes: &[u8]) -> Result<Catalogue, CatalogueError> {
     // Shape rules: the catalogue-side halves of AC-3, AC-8, AC-11 and AC-15.
     for e in &entries {
         if e.kind == "declared" && e.status != "floor" {
-            return bad(format!(
-                "AC-8 {}: kind declared must have status floor",
-                e.id
-            ));
+            return bad(format!("AC-8 {}: kind declared must have status floor", e.id));
         }
         if (e.status == "floor") != e.discharge.is_none() {
-            return bad(format!(
-                "AC-8 {}: discharge must be null exactly when status is floor",
-                e.id
-            ));
+            return bad(format!("AC-8 {}: discharge must be null exactly when status is floor", e.id));
         }
         if e.status == "discharged" && e.is_floor() {
-            return bad(format!(
-                "AC-8 {}: kind {} can never be discharged",
-                e.id, e.kind
-            ));
+            return bad(format!("AC-8 {}: kind {} can never be discharged", e.id, e.kind));
         }
         if (e.status == "discharged") != !e.discharged_by.is_empty() {
-            return bad(format!(
-                "AC-3 {}: discharged_by is required exactly when status is discharged",
-                e.id
-            ));
+            return bad(format!("AC-3 {}: discharged_by is required exactly when status is discharged", e.id));
         }
         if (e.kind == "attestation") != (e.status == "attested") {
-            return bad(format!(
-                "AC-11 {}: kind attestation and status attested go together",
-                e.id
-            ));
+            return bad(format!("AC-11 {}: kind attestation and status attested go together", e.id));
         }
-        let unverified = e
-            .aliases
-            .iter()
-            .filter(|a| a.starts_with("unverified::"))
-            .count();
-        if (e.kind == "attestation" && unverified != 1)
-            || (e.kind != "attestation" && unverified != 0)
-        {
-            return bad(format!(
-                "AC-11 {}: exactly the attestations own one unverified:: alias each",
-                e.id
-            ));
+        let unverified = e.aliases.iter().filter(|a| a.starts_with("unverified::")).count();
+        if (e.kind == "attestation" && unverified != 1) || (e.kind != "attestation" && unverified != 0) {
+            return bad(format!("AC-11 {}: exactly the attestations own one unverified:: alias each", e.id));
         }
     }
-    Ok(Catalogue {
-        entries,
-        index,
-        aliases,
-    })
+    Ok(Catalogue { entries, index, aliases })
 }
 
 fn parse_entry(v: &JsonValue, i: usize) -> Result<Assumption, CatalogueError> {
@@ -814,11 +708,7 @@ fn parse_entry(v: &JsonValue, i: usize) -> Result<Assumption, CatalogueError> {
         return bad(format!("{what}: `legacy` must be a boolean"));
     }
     let layer = text(o, "layer", what)?;
-    let layers: Vec<&str> = STACK_LAYERS
-        .iter()
-        .chain(OFF_STACK_LAYERS.iter())
-        .copied()
-        .collect();
+    let layers: Vec<&str> = STACK_LAYERS.iter().chain(OFF_STACK_LAYERS.iter()).copied().collect();
     in_vocab(&layer, &layers, "layer", what)?;
     let family = text(o, "family", what)?;
     in_vocab(&family, &FAMILIES, "family", what)?;
@@ -842,15 +732,10 @@ fn parse_entry(v: &JsonValue, i: usize) -> Result<Assumption, CatalogueError> {
     let classes = vocab_list(o, "constrains_input_classes", &INPUT_CLASSES, what)?;
     // AC-15: an environment or spec assumption may not constrain a hostile input.
     if classes.iter().any(|c| c == "hostile") && (kind == "environment" || family == "spec") {
-        return bad(format!(
-            "AC-15 {what}: an environment/spec assumption may not constrain a hostile input"
-        ));
+        return bad(format!("AC-15 {what}: an environment/spec assumption may not constrain a hostile input"));
     }
 
-    let ap = as_obj(
-        o.get("applies_to").unwrap_or(&JsonValue::Null),
-        &format!("{what}: applies_to"),
-    )?;
+    let ap = as_obj(o.get("applies_to").unwrap_or(&JsonValue::Null), &format!("{what}: applies_to"))?;
     exact_fields(ap, &APPLIES_REQUIRED, &[], &format!("{what}: applies_to"))?;
     let applies_to = AppliesTo {
         labels: vocab_list(ap, "labels", &PROOF_LABELS, what)?,
@@ -858,9 +743,7 @@ fn parse_entry(v: &JsonValue, i: usize) -> Result<Assumption, CatalogueError> {
         packages: text_list(ap, "packages", what)?,
     };
     if let Some(p) = applies_to.packages.iter().find(|p| !is_package(p, true)) {
-        return bad(format!(
-            "{what}: applies_to.packages entry {p:?} is not `*` or `lang/name`"
-        ));
+        return bad(format!("{what}: applies_to.packages entry {p:?} is not `*` or `lang/name`"));
     }
 
     let discharge = match o.get("discharge") {
@@ -876,21 +759,13 @@ fn parse_entry(v: &JsonValue, i: usize) -> Result<Assumption, CatalogueError> {
             let rung = text(d, "rung", &dw)?;
             in_vocab(&rung, &RUNGS, "rung", &dw)?;
             text_list(d, "tools", &dw)?;
-            in_vocab(
-                &text(d, "difficulty", &dw)?,
-                &DIFFICULTIES,
-                "difficulty",
-                &dw,
-            )?;
+            in_vocab(&text(d, "difficulty", &dw)?, &DIFFICULTIES, "difficulty", &dw)?;
             let backlog = text(d, "backlog", &dw)?;
             if !is_backlog_id(&backlog) {
                 return bad(format!("{dw}: backlog {backlog:?} is not a backlog id"));
             }
             nonempty_text(d, "plan", &dw)?;
-            Some(Discharge {
-                evidence_kinds,
-                rung,
-            })
+            Some(Discharge { evidence_kinds, rung })
         }
         None => return bad(format!("{what}: missing `discharge`")),
     };
@@ -901,9 +776,7 @@ fn parse_entry(v: &JsonValue, i: usize) -> Result<Assumption, CatalogueError> {
             .as_array()
             .ok_or_else(|| CatalogueError(format!("{what}: `discharged_by` must be a list")))?;
         if list.len() > MAX_LIST_ITEMS {
-            return bad(format!(
-                "{what}: `discharged_by` has more than {MAX_LIST_ITEMS} items"
-            ));
+            return bad(format!("{what}: `discharged_by` has more than {MAX_LIST_ITEMS} items"));
         }
         for item in list {
             let dw = format!("{what}: discharged_by");
@@ -917,11 +790,7 @@ fn parse_entry(v: &JsonValue, i: usize) -> Result<Assumption, CatalogueError> {
                 evidence: nonempty_text(d, "evidence", &dw)?,
                 digest,
                 stack: nonempty_text(d, "stack", &dw)?,
-                pinned: parse_pinned_object(
-                    d.get("pinned").unwrap_or(&JsonValue::Null),
-                    &dw,
-                    true,
-                )?,
+                pinned: parse_pinned_object(d.get("pinned").unwrap_or(&JsonValue::Null), &dw, true)?,
             });
         }
     }
@@ -978,11 +847,7 @@ pub fn parse_pinned_object(
 fn find_cycle(entries: &[Assumption], index: &BTreeMap<String, usize>) -> Option<String> {
     let succ = |i: usize| -> Vec<usize> {
         let e = &entries[i];
-        e.depends_on
-            .iter()
-            .chain(e.refines.iter())
-            .map(|r| index[r])
-            .collect()
+        e.depends_on.iter().chain(e.refines.iter()).map(|r| index[r]).collect()
     };
     let mut colour = vec![0u8; entries.len()]; // 0 white, 1 grey, 2 black
     for start in 0..entries.len() {
@@ -1021,9 +886,7 @@ fn find_cycle(entries: &[Assumption], index: &BTreeMap<String, usize>) -> Option
 pub fn parse_pattern(p: &str) -> Result<Vec<Segment>, String> {
     let parts: Vec<&str> = p.split('/').collect();
     if parts.is_empty() || parts.len() > MAX_PATTERN_SEGMENTS {
-        return Err(format!(
-            "pattern {p:?} must have 1..={MAX_PATTERN_SEGMENTS} segments"
-        ));
+        return Err(format!("pattern {p:?} must have 1..={MAX_PATTERN_SEGMENTS} segments"));
     }
     let mut out = Vec::with_capacity(parts.len());
     for (i, s) in parts.iter().enumerate() {
@@ -1033,8 +896,7 @@ pub fn parse_pattern(p: &str) -> Result<Vec<Segment>, String> {
             }
             out.push(Segment::Any);
         } else if !s.is_empty()
-            && s.bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b':' | b'-'))
+            && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b':' | b'-'))
         {
             out.push(Segment::Literal(s.to_string()));
         } else {
@@ -1081,25 +943,9 @@ pub fn parse_evidence_kinds(bytes: &[u8]) -> Result<EvidenceKinds, CatalogueErro
     for (i, v) in raw.iter().enumerate() {
         let w = format!("{what} row {i}");
         let r = as_obj(v, &w)?;
-        exact_fields(
-            r,
-            &[
-                "kind",
-                "manifest",
-                "patterns",
-                "verdict",
-                "per_run",
-                "description",
-            ],
-            &[],
-            &w,
-        )?;
+        exact_fields(r, &["kind", "manifest", "patterns", "verdict", "per_run", "description"], &[], &w)?;
         let kind = text(r, "kind", &w)?;
-        if kind.is_empty()
-            || !kind
-                .bytes()
-                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-        {
+        if kind.is_empty() || !kind.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') {
             return bad(format!("{w}: kind {kind:?} violates [a-z0-9-]+"));
         }
         let manifest = text(r, "manifest", &w)?;
@@ -1130,31 +976,21 @@ pub fn parse_evidence_kinds(bytes: &[u8]) -> Result<EvidenceKinds, CatalogueErro
                 _ => first != "warrant" && first != "bench",
             };
             if !ok {
-                return bad(format!(
-                    "{w}: pattern {p:?} is outside the namespace of manifest `{manifest}`"
-                ));
+                return bad(format!("{w}: pattern {p:?} is outside the namespace of manifest `{manifest}`"));
             }
             patterns.push(seg);
         }
         if kinds.iter().any(|k| k.kind == kind) {
             return bad(format!("{what}: kind `{kind}` is defined twice"));
         }
-        kinds.push(EvidenceKind {
-            kind,
-            manifest,
-            patterns,
-            verdict,
-            per_run,
-        });
+        kinds.push(EvidenceKind { kind, manifest, patterns, verdict, per_run });
     }
     // No evidence id may be claimable by two kinds (or twice by one).  Two
     // patterns can only overlap with equal length and the same first segment
     // (always a literal), so the pairwise check runs within those buckets.
     let total: usize = kinds.iter().map(|k| k.patterns.len()).sum();
     if total > MAX_TOTAL_PATTERNS {
-        return bad(format!(
-            "{what}: more than {MAX_TOTAL_PATTERNS} patterns in total"
-        ));
+        return bad(format!("{what}: more than {MAX_TOTAL_PATTERNS} patterns in total"));
     }
     // (pattern length, first segment) -> (kind, pattern) pairs in that bucket.
     type Bucket<'a> = Vec<(&'a str, &'a Vec<Segment>)>;
@@ -1165,19 +1001,14 @@ pub fn parse_evidence_kinds(bytes: &[u8]) -> Result<EvidenceKinds, CatalogueErro
                 Segment::Literal(l) => l.clone(),
                 Segment::Any => unreachable!("parse_pattern refuses a leading *"),
             };
-            buckets
-                .entry((p.len(), head))
-                .or_default()
-                .push((k.kind.as_str(), p));
+            buckets.entry((p.len(), head)).or_default().push((k.kind.as_str(), p));
         }
     }
     for bucket in buckets.values() {
         for (i, (ka, pa)) in bucket.iter().enumerate() {
             for (kb, pb) in &bucket[i + 1..] {
                 if patterns_overlap(pa, pb) {
-                    return bad(format!(
-                        "{what}: a pattern of `{ka}` overlaps a pattern of `{kb}`"
-                    ));
+                    return bad(format!("{what}: a pattern of `{ka}` overlaps a pattern of `{kb}`"));
                 }
             }
         }
@@ -1206,12 +1037,7 @@ pub fn parse_non_claims(bytes: &[u8]) -> Result<Vec<NonClaim>, CatalogueError> {
     for (i, v) in raw.iter().enumerate() {
         let w = format!("{what} row {i}");
         let r = as_obj(v, &w)?;
-        exact_fields(
-            r,
-            &["package", "cwe", "claim", "source", "statement"],
-            &[],
-            &w,
-        )?;
+        exact_fields(r, &["package", "cwe", "claim", "source", "statement"], &[], &w)?;
         let package = text(r, "package", &w)?;
         if !is_package(&package, false) {
             return bad(format!("{w}: package {package:?} is not `lang/name`"));
@@ -1220,30 +1046,18 @@ pub fn parse_non_claims(bytes: &[u8]) -> Result<Vec<NonClaim>, CatalogueError> {
             .get("cwe")
             .and_then(|c| c.as_u32())
             .filter(|c| (1..=1_000_000).contains(c))
-            .ok_or_else(|| {
-                CatalogueError(format!("{w}: `cwe` must be an integer in 1..=1000000"))
-            })?;
+            .ok_or_else(|| CatalogueError(format!("{w}: `cwe` must be an integer in 1..=1000000")))?;
         let claim = text(r, "claim", &w)?;
         in_vocab(&claim, &CLAIM_KINDS, "claim", &w)?;
         let source = nonempty_text(r, "source", &w)?;
         if !source.starts_with("code/") || source.contains("..") || source.contains('\\') {
-            return bad(format!(
-                "{w}: source {source:?} must be a repository path under code/"
-            ));
+            return bad(format!("{w}: source {source:?} must be a repository path under code/"));
         }
         nonempty_text(r, "statement", &w)?;
-        if out
-            .iter()
-            .any(|n| n.package == package && n.cwe == cwe && n.claim == claim)
-        {
+        if out.iter().any(|n| n.package == package && n.cwe == cwe && n.claim == claim) {
             return bad(format!("{w}: duplicate non-claim"));
         }
-        out.push(NonClaim {
-            package,
-            cwe,
-            claim,
-            source,
-        });
+        out.push(NonClaim { package, cwe, claim, source });
     }
     Ok(out)
 }

@@ -95,11 +95,7 @@ fn row409(profile: AuditProfile, d: DecompressionBounds) -> Result<WeaknessRow, 
     };
     build_weakness_matrix(&WeaknessRegistry::embedded(), &ctx)
         .map_err(|e| e.to_string())
-        .map(|rows| {
-            rows.into_iter()
-                .find(|r| r.cwe == 409)
-                .expect("CWE-409 row")
-        })
+        .map(|rows| rows.into_iter().find(|r| r.cwe == 409).expect("CWE-409 row"))
 }
 
 // ---------------------------------------------------------------------------
@@ -109,14 +105,10 @@ fn row409(profile: AuditProfile, d: DecompressionBounds) -> Result<WeaknessRow, 
 #[test]
 fn a_package_that_does_not_decompress_keeps_the_exclusion() {
     for name in ["ct-compare", "gf256", "wasm-leb128", "logic-gates"] {
-        let row =
-            row409(profile_of(name), DecompressionBounds::default()).expect("excluded is a row");
+        let row = row409(profile_of(name), DecompressionBounds::default()).expect("excluded is a row");
         assert_eq!(row.status, WeaknessStatus::Excluded, "{name}");
         assert!(row.reason.contains("no decompression"), "{}", row.reason);
-        assert_eq!(
-            row.evidence,
-            vec!["unverified::ast-audit::no-compression-routines".to_string()]
-        );
+        assert_eq!(row.evidence, vec!["unverified::ast-audit::no-compression-routines".to_string()]);
     }
 }
 
@@ -125,29 +117,11 @@ fn a_decompressor_with_complete_bound_evidence_is_discharged_and_cites_the_suite
     let row = row409(profile_of("lzw"), clean_bounds()).expect("derived");
     assert_eq!(row.status, WeaknessStatus::Discharged);
     assert_eq!(row.approved, None);
-    assert_eq!(
-        row.evidence,
-        clean_bounds().ids,
-        "cites exactly the output-bound suites"
-    );
-    assert!(
-        row.reason.starts_with("discharged for bounded inputs"),
-        "{}",
-        row.reason
-    );
-    assert!(
-        row.reason.contains("not proved for every input"),
-        "the discharge is bounded, and says so"
-    );
-    assert!(
-        row.reason.contains("4000000") && row.reason.contains("67000000"),
-        "{}",
-        row.reason
-    );
-    assert!(
-        !row.reason.contains("no decompression"),
-        "never the exclusion sentence"
-    );
+    assert_eq!(row.evidence, clean_bounds().ids, "cites exactly the output-bound suites");
+    assert!(row.reason.starts_with("discharged for bounded inputs"), "{}", row.reason);
+    assert!(row.reason.contains("not proved for every input"), "the discharge is bounded, and says so");
+    assert!(row.reason.contains("4000000") && row.reason.contains("67000000"), "{}", row.reason);
+    assert!(!row.reason.contains("no decompression"), "never the exclusion sentence");
 }
 
 #[test]
@@ -158,8 +132,7 @@ fn an_output_row_applies_the_class_under_any_profile() {
     assert_eq!(row.status, WeaknessStatus::Discharged);
     // ... and with incomplete evidence it is open, not excluded.
     let mut d = clean_bounds();
-    d.unproven
-        .push("decompress: no fuzz suite for decompress/output-bound".into());
+    d.unproven.push("decompress: no fuzz suite for decompress/output-bound".into());
     assert!(row409(profile_of("ct-compare"), d).is_err());
 }
 
@@ -171,10 +144,7 @@ fn an_output_row_applies_the_class_under_any_profile() {
 fn the_decompression_profile_is_never_excluded_even_without_an_output_row() {
     let err = row409(profile_of("lzw"), DecompressionBounds::default())
         .expect_err("a decompressor whose document bounds no output is an open row");
-    assert!(
-        err.contains("CWE-409") && err.contains("no `output` bound row"),
-        "{err}"
-    );
+    assert!(err.contains("CWE-409") && err.contains("no `output` bound row"), "{err}");
 }
 
 #[test]
@@ -211,10 +181,7 @@ fn check_accepts_the_old_exclusion_for_a_package_with_no_output_row() {
     // documents declare no `output` row, so the exclusion is still true.
     for (name, version) in [("wasm-leb128", "0.2.0"), ("logic-gates", "0.1.0")] {
         let ev = Evidence::load(&pkg_dir(name)).unwrap();
-        assert!(
-            ev.decompression_bounds().ops.is_empty(),
-            "{name} has no `output` row"
-        );
+        assert!(ev.decompression_bounds().ops.is_empty(), "{name} has no `output` row");
         let report = generate_package_report(
             &format!("rust/{name}"),
             version,

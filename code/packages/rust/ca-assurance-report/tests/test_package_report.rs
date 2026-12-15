@@ -11,8 +11,8 @@ use std::path::{Path, PathBuf};
 
 use coding_adventures_ca_assurance_report::{
     generate_ct_compare_report, generate_package_report, verify_assurance_report, verify_evidence,
-    AssuranceReport, CheckVerdict, Evidence, EvidenceCheckError as E, WeaknessRegistry,
-    WeaknessStatus,
+    AssuranceReport, CheckVerdict, Evidence, EvidenceCheckError as E,
+    WeaknessRegistry, WeaknessStatus,
 };
 
 fn gf_dir() -> PathBuf {
@@ -57,21 +57,9 @@ impl Copy {
                 fs::copy(entry.path(), pkg.join("src").join(entry.file_name())).unwrap();
             }
         }
-        fs::copy(
-            real.join("effect_certificate.json"),
-            pkg.join("effect_certificate.json"),
-        )
-        .unwrap();
-        fs::copy(
-            real.join("evidence.bindings"),
-            pkg.join("evidence.bindings"),
-        )
-        .unwrap();
-        fs::copy(
-            real.join("assurance-profile.json"),
-            pkg.join("assurance-profile.json"),
-        )
-        .unwrap();
+        fs::copy(real.join("effect_certificate.json"), pkg.join("effect_certificate.json")).unwrap();
+        fs::copy(real.join("evidence.bindings"), pkg.join("evidence.bindings")).unwrap();
+        fs::copy(real.join("assurance-profile.json"), pkg.join("assurance-profile.json")).unwrap();
         fs::create_dir_all(root.join("code/specs")).unwrap();
         fs::copy(
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../specs/gf256.warrant"),
@@ -80,11 +68,7 @@ impl Copy {
         .unwrap();
         let assumptions = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../assumptions");
         fs::create_dir_all(root.join("code/assumptions")).unwrap();
-        for f in [
-            "catalogue-v1.json",
-            "evidence-kinds.json",
-            "non-claims.json",
-        ] {
+        for f in ["catalogue-v1.json", "evidence-kinds.json", "non-claims.json"] {
             fs::copy(assumptions.join(f), root.join("code/assumptions").join(f)).unwrap();
         }
         Copy { root, pkg }
@@ -129,11 +113,7 @@ fn gf256_report_derives_verifies_and_matches_the_checked_in_file() {
     // TODO(LGE-RUST-V1-REGEN): drop the legacy-sentence normalisation once every rust assurance_report.json is regenerated.
     let legacy = coding_adventures_ca_assurance_report::matrix::LEGACY_SAFE_RUST_MEMORY_REASON;
     let current = coding_adventures_ca_assurance_report::matrix::SAFE_RUST_MEMORY_REASON;
-    assert_eq!(
-        fresh.to_json_string(),
-        on_disk.to_json_string().replace(legacy, current),
-        "regenerate assurance_report.json"
-    );
+    assert_eq!(fresh.to_json_string(), on_disk.to_json_string().replace(legacy, current), "regenerate assurance_report.json");
 }
 
 #[test]
@@ -141,11 +121,7 @@ fn not_live_proofs_are_acknowledged_not_labelled() {
     let ev = Evidence::load(&gf_dir()).unwrap();
     let report = build(&ev);
     for c in &report.claims {
-        assert!(
-            c.proof.is_none(),
-            "{}: a not-live obligation must not become a proof label",
-            c.symbol
-        );
+        assert!(c.proof.is_none(), "{}: a not-live obligation must not become a proof label", c.symbol);
         assert!(
             c.evidence.iter().all(|id| !id.contains("/proof/")),
             "{}: not-live obligations are not citable evidence",
@@ -155,11 +131,7 @@ fn not_live_proofs_are_acknowledged_not_labelled() {
         assert!(c.fuzz.as_ref().unwrap().iterations > 0);
     }
     // Exact case counts come from the manifest, summed per operation.
-    let multiply = report
-        .claims
-        .iter()
-        .find(|c| c.symbol == "multiply")
-        .unwrap();
+    let multiply = report.claims.iter().find(|c| c.symbol == "multiply").unwrap();
     let want: u64 = ev
         .tests
         .iter()
@@ -167,10 +139,7 @@ fn not_live_proofs_are_acknowledged_not_labelled() {
         .map(|t| t.cases)
         .sum();
     assert_eq!(multiply.exhaustive.as_ref().unwrap().cases, want);
-    assert!(
-        want >= 2 * (1 << 24),
-        "associativity and distributivity are exhaustive over U8^3"
-    );
+    assert!(want >= 2 * (1 << 24), "associativity and distributivity are exhaustive over U8^3");
 
     assert_eq!(report.rungs.e5, "not-live");
     assert_eq!(report.rungs.e1, "pass");
@@ -182,24 +151,11 @@ fn not_live_proofs_are_acknowledged_not_labelled() {
         let row = report.weaknesses.iter().find(|w| w.cwe == cwe).unwrap();
         assert_eq!(row.status, WeaknessStatus::Exemption, "CWE-{cwe}");
         assert_eq!(row.approved, Some(false), "CWE-{cwe} is unapproved");
-        assert!(
-            row.reason.contains("parse refused"),
-            "CWE-{cwe} quotes the recorded blocker: {}",
-            row.reason
-        );
-        assert!(
-            row.evidence.is_empty(),
-            "CWE-{cwe}: nothing verified is cited"
-        );
+        assert!(row.reason.contains("parse refused"), "CWE-{cwe} quotes the recorded blocker: {}", row.reason);
+        assert!(row.evidence.is_empty(), "CWE-{cwe}: nothing verified is cited");
     }
-    assert!(report
-        .exemptions
-        .iter()
-        .any(|x| x.cwe == 208 && !x.approved));
-    assert!(report
-        .exemptions
-        .iter()
-        .any(|x| x.id == "EXEMPT-CWE-400-NO-STEP-PROOF"));
+    assert!(report.exemptions.iter().any(|x| x.cwe == 208 && !x.approved));
+    assert!(report.exemptions.iter().any(|x| x.id == "EXEMPT-CWE-400-NO-STEP-PROOF"));
     // The profile selects honest sentences for the static rows.
     let r327 = report.weaknesses.iter().find(|w| w.cwe == 327).unwrap();
     assert!(r327.reason.contains("GF(2^8)"), "{}", r327.reason);
@@ -210,12 +166,9 @@ fn the_comparison_profile_still_reproduces_ct_compare_exactly() {
     // Generalising must not move ct-compare's checked-in report.
     let pkg = Path::new(env!("CARGO_MANIFEST_DIR")).join("../ct-compare");
     let ev = Evidence::load(&pkg).unwrap();
-    let on_disk = AssuranceReport::from_json_str(
-        &fs::read_to_string(pkg.join("assurance_report.json")).unwrap(),
-    )
-    .unwrap();
-    let fresh =
-        generate_ct_compare_report(&on_disk.commit, &WeaknessRegistry::embedded(), &ev).unwrap();
+    let on_disk =
+        AssuranceReport::from_json_str(&fs::read_to_string(pkg.join("assurance_report.json")).unwrap()).unwrap();
+    let fresh = generate_ct_compare_report(&on_disk.commit, &WeaknessRegistry::embedded(), &ev).unwrap();
     assert_eq!(fresh.to_json_string(), on_disk.to_json_string());
 }
 
@@ -228,10 +181,7 @@ fn a_spec_with_secret_labels_and_no_proof_entry_is_uncovered() {
     let cp = Copy::new("noproof");
     let report = build(&Evidence::load(&gf_dir()).unwrap());
     fs::remove_file(cp.pkg.join("evidence/proof-manifest.json")).unwrap();
-    assert!(
-        Evidence::load(&cp.pkg).is_err(),
-        "a missing proof manifest must not load"
-    );
+    assert!(Evidence::load(&cp.pkg).is_err(), "a missing proof manifest must not load");
 
     let cp = Copy::new("noct");
     let manifest = fs::read_to_string(cp.pkg.join("evidence/proof-manifest.json")).unwrap();
@@ -242,9 +192,7 @@ fn a_spec_with_secret_labels_and_no_proof_entry_is_uncovered() {
     )
     .unwrap();
     let ev = Evidence::load(&cp.pkg).unwrap();
-    assert!(
-        matches!(verify_evidence(&report, &ev), Err(E::UncoveredClaim(m)) if m.contains("constant-time"))
-    );
+    assert!(matches!(verify_evidence(&report, &ev), Err(E::UncoveredClaim(m)) if m.contains("constant-time")));
 }
 
 #[test]
@@ -256,9 +204,7 @@ fn a_stale_proof_manifest_is_rejected_even_when_every_entry_is_not_live() {
     src.push_str("\n// edited after the proof run\n");
     fs::write(cp.pkg.join("src/lib.rs"), src).unwrap();
     let ev = Evidence::load(&cp.pkg).unwrap();
-    assert!(
-        matches!(verify_evidence(&report, &ev), Err(E::StaleEvidence(m)) if m.contains("src/**/*.rs"))
-    );
+    assert!(matches!(verify_evidence(&report, &ev), Err(E::StaleEvidence(m)) if m.contains("src/**/*.rs")));
 }
 
 #[test]
@@ -269,15 +215,10 @@ fn a_count_that_disagrees_with_the_test_manifest_is_rejected() {
     // longer agrees with it.
     let manifest = fs::read_to_string(cp.pkg.join("evidence/test-manifest.json")).unwrap();
     let from = "\"cases\": 16777216";
-    assert!(
-        manifest.contains(from),
-        "the 2^24 claims record 16777216 cases"
-    );
+    assert!(manifest.contains(from), "the 2^24 claims record 16777216 cases");
     cp.edit("evidence/test-manifest.json", from, "\"cases\": 16777215");
     let ev = Evidence::load(&cp.pkg).unwrap();
-    assert!(
-        matches!(verify_evidence(&report, &ev), Err(E::EvidenceMismatch(m)) if m.contains("exhaustive"))
-    );
+    assert!(matches!(verify_evidence(&report, &ev), Err(E::EvidenceMismatch(m)) if m.contains("exhaustive")));
 }
 
 #[test]
@@ -288,9 +229,7 @@ fn promoting_a_not_live_obligation_to_pass_needs_a_certificate() {
     let proof = fs::read_to_string(cp.pkg.join("evidence/proof-manifest.json")).unwrap();
     let marker = "\"label\": \"not-live\"";
     assert!(proof.contains(marker));
-    let promoted = proof
-        .replace(marker, "\"label\": \"proved\"")
-        .replace("\"verdict\": \"not-live\"", "\"verdict\": \"pass\"");
+    let promoted = proof.replace(marker, "\"label\": \"proved\"").replace("\"verdict\": \"not-live\"", "\"verdict\": \"pass\"");
     fs::write(cp.pkg.join("evidence/proof-manifest.json"), promoted).unwrap();
     let ev = Evidence::load(&cp.pkg).unwrap();
     let derived = generate_package_report(
@@ -300,8 +239,5 @@ fn promoting_a_not_live_obligation_to_pass_needs_a_certificate() {
         &WeaknessRegistry::embedded(),
         &ev,
     );
-    assert!(
-        derived.is_err(),
-        "no certificates behind the forged `proved` entries"
-    );
+    assert!(derived.is_err(), "no certificates behind the forged `proved` entries");
 }

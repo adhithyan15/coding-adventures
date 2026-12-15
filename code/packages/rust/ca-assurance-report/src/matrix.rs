@@ -113,11 +113,7 @@ impl WeaknessRow {
         let evidence = obj
             .get("evidence")
             .and_then(|v| v.as_array())
-            .map(|a| {
-                a.iter()
-                    .filter_map(|x| x.as_str().map(String::from))
-                    .collect()
-            })
+            .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
             .unwrap_or_default();
 
         Ok(Self {
@@ -306,13 +302,9 @@ impl fmt::Display for MatrixError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             MatrixError::MissingEvidence(msg) => write!(f, "Matrix error: missing evidence: {msg}"),
-            MatrixError::MissingClass(cwe) => {
-                write!(f, "Matrix error: CWE-{cwe} missing from matrix")
-            }
+            MatrixError::MissingClass(cwe) => write!(f, "Matrix error: CWE-{cwe} missing from matrix"),
             MatrixError::InvalidExclusion(msg) => write!(f, "Invalid exclusion: {msg}"),
-            MatrixError::OpenRow(msg) => {
-                write!(f, "Matrix error: open row left unaddressed: {msg}")
-            }
+            MatrixError::OpenRow(msg) => write!(f, "Matrix error: open row left unaddressed: {msg}"),
         }
     }
 }
@@ -341,8 +333,7 @@ pub fn build_weakness_matrix(
         // Rows resting on a static claim that no tool in the repository checks
         // say so, rather than borrowing the weight of a verified row.
         if row.evidence.iter().any(|e| e.starts_with("unverified::")) {
-            row.reason
-                .push_str(" [attestation not machine-checked by any tool]");
+            row.reason.push_str(" [attestation not machine-checked by any tool]");
         }
         rows.push(row);
     }
