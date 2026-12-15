@@ -6,11 +6,10 @@
 //! outputs (a register file's read data, a stack's top) show the state
 //! *before* the next edge.
 
-use super::arith::{decrementer, equals_const, incrementer};
-use super::clog2;
-use super::select::{decoder_n, mux_tree};
-use super::MAX_PORTS;
-use crate::builder::{BuildError, Bus, NetlistBuilder, Sig};
+use hnl_bricks_comb::{
+    clog2, decoder_n, decrementer, equals_const, incrementer, mux_tree, MAX_PORTS,
+};
+use hnl_builder::{BuildError, Bus, NetlistBuilder, Sig};
 
 fn one(s: Sig) -> Bus {
     vec![s]

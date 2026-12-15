@@ -5,7 +5,7 @@ mod common;
 
 use common::*;
 use gate_netlist_format::Netlist;
-use hnl_builder::datapath::*;
+use hnl_bricks_comb::*;
 use hnl_builder::NetlistBuilder;
 
 fn w32(w: usize) -> u32 {

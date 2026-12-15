@@ -7813,6 +7813,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "hnl-bricks-comb"
+version = "0.1.0"
+dependencies = [
+ "gate-netlist-format",
+ "hardware-vm",
+ "hnl-builder",
+ "serde_json",
+]
+
+[[package]]
+name = "hnl-bricks-mem"
+version = "0.1.0"
+dependencies = [
+ "gate-netlist-format",
+ "hardware-vm",
+ "hnl-bricks-comb",
+ "hnl-builder",
+ "serde_json",
+]
+
+[[package]]
 name = "hnl-builder"
 version = "0.1.0"
 dependencies = [
@@ -7828,6 +7849,7 @@ dependencies = [
  "coding_adventures_sha256",
  "gate-netlist-format",
  "hardware-vm",
+ "hnl-bricks-mem",
  "hnl-builder",
 ]
 
@@ -8715,6 +8737,8 @@ version = "0.2.0"
 dependencies = [
  "gate-netlist-format",
  "hardware-vm",
+ "hnl-bricks-comb",
+ "hnl-bricks-mem",
  "hnl-builder",
  "intel4004-gatelevel",
  "intel4004-simulator",

@@ -1352,6 +1352,8 @@ members = [
     "semantic-ir-to-ruby",
     "hdl-ir",
     "gate-netlist-format",
+    "hnl-bricks-comb",
+    "hnl-bricks-mem",
     "hnl-builder",
     "ingot4-netlist",
     "ingot4-oracles",
