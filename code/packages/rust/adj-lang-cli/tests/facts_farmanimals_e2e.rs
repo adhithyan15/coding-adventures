@@ -19,6 +19,10 @@
 //! it. Each answer is now pinned to its **whole serialised citation object**,
 //! closing on `"corroborations":[]`.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -27,17 +31,6 @@ fn facts_stdlib() -> PathBuf {
         .join("../../../specs/data/adj-facts-stdlib")
         .canonicalize()
         .expect("shipped adj-facts-stdlib must exist")
-}
-
-/// EVERY CALLER MUST PASS A DISTINCT `tag`: the directory is derived from the
-/// tag and the process id, and every test in this binary shares one process, so
-/// two callers passing the same tag would derive the same path and delete each
-/// other's files. An intermittent test is worse than a failing one.
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_farmanimals_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 fn run(program: &Path) -> (bool, String) {

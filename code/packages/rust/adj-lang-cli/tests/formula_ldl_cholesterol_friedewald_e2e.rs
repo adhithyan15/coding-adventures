@@ -10,6 +10,10 @@
 //! The four formulas INVERT around the worked case TC = 200, HDL = 50, TG = 150:
 //! 200 − 50 − 150/5 = 120; 120 + 50 + 150/5 = 200; 200 − 120 − 150/5 = 50; 5·(200 − 50 − 120) = 150.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -20,13 +24,6 @@ fn shipped_friedewald_lib() -> PathBuf {
         .join("../../../specs/data/adj-formula-stdlib/clinical/ldl-cholesterol-friedewald.adj")
         .canonicalize()
         .expect("shipped ldl-cholesterol-friedewald.adj must exist")
-}
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_friedewald_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 fn run(program: &Path) -> (bool, String) {

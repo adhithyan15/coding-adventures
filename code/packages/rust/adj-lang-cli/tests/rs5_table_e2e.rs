@@ -12,6 +12,10 @@
 //!   (d) PROVENANCE GUARD: a `table` with no `source` is rejected (a shipped
 //!       table must be cited), mirroring the formula/relate write gate.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -20,13 +24,6 @@ fn stdlib() -> PathBuf {
         .join("../../../specs/data/adj-formula-stdlib")
         .canonicalize()
         .expect("shipped adj-formula-stdlib must exist")
-}
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_rs5_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 /// Run the CLI, returning (exit-ok, stdout, stderr) so the error-path tests can
@@ -55,7 +52,7 @@ fn write(dir: &Path, name: &str, src: &str) {
 fn table_exact_lookup_binds_value_with_citation() {
     let dir = scratch("exact");
     write(
-        dir.as_path(),
+        &dir,
         "case.adj",
         "table length_to_metres {\n\
          \x20   columns unit, metres\n\
@@ -91,7 +88,7 @@ fn table_high_precision_pi_binds_all_39_digits() {
     // the built CLI, proving the digits survive end-to-end.
     let dir = scratch("pi39");
     write(
-        dir.as_path(),
+        &dir,
         "case.adj",
         "table math_constant {\n\
          \x20   columns name, value\n\
@@ -118,7 +115,7 @@ fn table_high_precision_pi_binds_all_39_digits() {
 fn table_absent_key_abstains() {
     let dir = scratch("absent");
     write(
-        dir.as_path(),
+        &dir,
         "case.adj",
         "table length_to_metres {\n\
          \x20   columns unit, metres\n\
@@ -146,7 +143,7 @@ fn shipped_length_conversions_table_resolves_with_locator() {
     std::fs::copy(&src, dir.join("length-conversions.adj"))
         .expect("copy shipped length-conversions.adj");
     write(
-        dir.as_path(),
+        &dir,
         "case.adj",
         "import \"length-conversions.adj\"\n\
          ? length_to_metres(mile, $Metres)\n",
@@ -175,7 +172,7 @@ fn shipped_mass_conversions_table_resolves_and_abstains() {
     std::fs::copy(&src, dir.join("mass-conversions.adj"))
         .expect("copy shipped mass-conversions.adj");
     write(
-        dir.as_path(),
+        &dir,
         "case.adj",
         "import \"mass-conversions.adj\"\n\
          ? mass_to_kilograms(pound, $Kg)\n\
@@ -217,7 +214,7 @@ fn shipped_area_conversions_table_resolves_and_abstains() {
     std::fs::copy(&src, dir.join("area-conversions.adj"))
         .expect("copy shipped area-conversions.adj");
     write(
-        dir.as_path(),
+        &dir,
         "case.adj",
         "import \"area-conversions.adj\"\n\
          ? area_to_square_metres(acre, $SqMetres)\n\
@@ -260,7 +257,7 @@ fn shipped_volume_conversions_table_resolves_and_abstains() {
     std::fs::copy(&src, dir.join("volume-conversions.adj"))
         .expect("copy shipped volume-conversions.adj");
     write(
-        dir.as_path(),
+        &dir,
         "case.adj",
         "import \"volume-conversions.adj\"\n\
          ? volume_to_cubic_metres(gallon, $M3)\n\
@@ -308,7 +305,7 @@ fn shipped_si_prefixes_table_resolves_signed_exponents_and_abstains() {
     let src = stdlib().join("reference/si-prefixes.adj");
     std::fs::copy(&src, dir.join("si-prefixes.adj")).expect("copy shipped si-prefixes.adj");
     write(
-        dir.as_path(),
+        &dir,
         "case.adj",
         "import \"si-prefixes.adj\"\n\
          ? si_prefix_to_exponent(kilo, $E)\n\
@@ -348,7 +345,7 @@ fn shipped_time_conversions_table_resolves_and_abstains() {
     std::fs::copy(&src, dir.join("time-conversions.adj"))
         .expect("copy shipped time-conversions.adj");
     write(
-        dir.as_path(),
+        &dir,
         "case.adj",
         "import \"time-conversions.adj\"\n\
          ? time_to_seconds(minute, $S)\n\
@@ -390,7 +387,7 @@ fn shipped_energy_conversions_table_resolves_and_abstains() {
     std::fs::copy(&src, dir.join("energy-conversions.adj"))
         .expect("copy shipped energy-conversions.adj");
     write(
-        dir.as_path(),
+        &dir,
         "case.adj",
         "import \"energy-conversions.adj\"\n\
          ? energy_to_joules(calorie_th, $J)\n\
@@ -431,7 +428,7 @@ fn shipped_pressure_conversions_table_resolves_and_abstains() {
     std::fs::copy(&src, dir.join("pressure-conversions.adj"))
         .expect("copy shipped pressure-conversions.adj");
     write(
-        dir.as_path(),
+        &dir,
         "case.adj",
         "import \"pressure-conversions.adj\"\n\
          ? pressure_to_pascals(atmosphere_standard, $Pa)\n\
@@ -472,7 +469,7 @@ fn shipped_speed_conversions_table_resolves_and_abstains() {
     std::fs::copy(&src, dir.join("speed-conversions.adj"))
         .expect("copy shipped speed-conversions.adj");
     write(
-        dir.as_path(),
+        &dir,
         "case.adj",
         "import \"speed-conversions.adj\"\n\
          ? speed_to_metres_per_second(mile_per_hour, $mps)\n\
@@ -513,7 +510,7 @@ fn shipped_force_conversions_table_resolves_and_abstains() {
     std::fs::copy(&src, dir.join("force-conversions.adj"))
         .expect("copy shipped force-conversions.adj");
     write(
-        dir.as_path(),
+        &dir,
         "case.adj",
         "import \"force-conversions.adj\"\n\
          ? force_to_newtons(kilogram_force, $n)\n\
@@ -554,7 +551,7 @@ fn shipped_acceleration_conversions_table_resolves_and_abstains() {
     std::fs::copy(&src, dir.join("acceleration-conversions.adj"))
         .expect("copy shipped acceleration-conversions.adj");
     write(
-        dir.as_path(),
+        &dir,
         "case.adj",
         "import \"acceleration-conversions.adj\"\n\
          ? acceleration_to_metres_per_second_squared(free_fall_standard, $a)\n\
@@ -603,7 +600,7 @@ fn shipped_dynamic_viscosity_conversions_table_resolves_and_abstains() {
     std::fs::copy(&src, dir.join("dynamic-viscosity-conversions.adj"))
         .expect("copy shipped dynamic-viscosity-conversions.adj");
     write(
-        dir.as_path(),
+        &dir,
         "case.adj",
         "import \"dynamic-viscosity-conversions.adj\"\n\
          ? dynamic_viscosity_to_pascal_seconds(poise, $v)\n\
@@ -644,7 +641,7 @@ fn shipped_kinematic_viscosity_conversions_table_resolves_and_abstains() {
     std::fs::copy(&src, dir.join("kinematic-viscosity-conversions.adj"))
         .expect("copy shipped kinematic-viscosity-conversions.adj");
     write(
-        dir.as_path(),
+        &dir,
         "case.adj",
         "import \"kinematic-viscosity-conversions.adj\"\n\
          ? kinematic_viscosity_to_square_metres_per_second(stokes, $v)\n\
@@ -687,7 +684,7 @@ fn shipped_magnetic_flux_density_conversions_table_resolves_and_abstains() {
     std::fs::copy(&src, dir.join("magnetic-flux-density-conversions.adj"))
         .expect("copy shipped magnetic-flux-density-conversions.adj");
     write(
-        dir.as_path(),
+        &dir,
         "case.adj",
         "import \"magnetic-flux-density-conversions.adj\"\n\
          ? magnetic_flux_density_to_teslas(gauss, $v)\n\
@@ -730,7 +727,7 @@ fn shipped_illuminance_conversions_table_resolves_and_abstains() {
     std::fs::copy(&src, dir.join("illuminance-conversions.adj"))
         .expect("copy shipped illuminance-conversions.adj");
     write(
-        dir.as_path(),
+        &dir,
         "case.adj",
         "import \"illuminance-conversions.adj\"\n\
          ? illuminance_to_lux(phot, $v)\n\
@@ -769,7 +766,7 @@ fn shipped_luminance_conversions_table_resolves_and_abstains() {
     std::fs::copy(&src, dir.join("luminance-conversions.adj"))
         .expect("copy shipped luminance-conversions.adj");
     write(
-        dir.as_path(),
+        &dir,
         "case.adj",
         "import \"luminance-conversions.adj\"\n\
          ? luminance_to_candela_per_square_metre(stilb, $v)\n\
@@ -808,7 +805,7 @@ fn shipped_radioactivity_conversions_table_resolves_and_abstains() {
     std::fs::copy(&src, dir.join("radioactivity-conversions.adj"))
         .expect("copy shipped radioactivity-conversions.adj");
     write(
-        dir.as_path(),
+        &dir,
         "case.adj",
         "import \"radioactivity-conversions.adj\"\n\
          ? activity_to_becquerel(curie, $v)\n\
@@ -849,7 +846,7 @@ fn shipped_absorbed_dose_conversions_table_resolves_and_abstains() {
     std::fs::copy(&src, dir.join("absorbed-dose-conversions.adj"))
         .expect("copy shipped absorbed-dose-conversions.adj");
     write(
-        dir.as_path(),
+        &dir,
         "case.adj",
         "import \"absorbed-dose-conversions.adj\"\n\
          ? absorbed_dose_to_gray(rad, $v)\n\
@@ -889,7 +886,7 @@ fn shipped_dose_equivalent_conversions_table_resolves_and_abstains() {
     std::fs::copy(&src, dir.join("dose-equivalent-conversions.adj"))
         .expect("copy shipped dose-equivalent-conversions.adj");
     write(
-        dir.as_path(),
+        &dir,
         "case.adj",
         "import \"dose-equivalent-conversions.adj\"\n\
          ? dose_equivalent_to_sievert(rem, $v)\n\
@@ -931,7 +928,7 @@ fn shipped_exposure_conversions_table_resolves_and_abstains() {
     std::fs::copy(&src, dir.join("exposure-conversions.adj"))
         .expect("copy shipped exposure-conversions.adj");
     write(
-        dir.as_path(),
+        &dir,
         "case.adj",
         "import \"exposure-conversions.adj\"\n\
          ? exposure_to_coulomb_per_kilogram(roentgen, $v)\n\
@@ -976,7 +973,7 @@ fn shipped_magnetic_flux_conversions_table_resolves_and_abstains() {
     std::fs::copy(&src, dir.join("magnetic-flux-conversions.adj"))
         .expect("copy shipped magnetic-flux-conversions.adj");
     write(
-        dir.as_path(),
+        &dir,
         "case.adj",
         "import \"magnetic-flux-conversions.adj\"\n\
          ? magnetic_flux_to_weber(maxwell, $v)\n\
@@ -1022,7 +1019,7 @@ fn shipped_power_conversions_table_resolves_and_abstains() {
     let src = stdlib().join("reference/power-conversions.adj");
     std::fs::copy(&src, dir.join("power-conversions.adj")).expect("copy shipped power-conversions.adj");
     write(
-        dir.as_path(),
+        &dir,
         "case.adj",
         "import \"power-conversions.adj\"\n\
          ? power_to_watt(erg_per_second, $v)\n\
@@ -1070,7 +1067,7 @@ fn shipped_electric_charge_conversions_table_resolves_and_abstains() {
     std::fs::copy(&src, dir.join("electric-charge-conversions.adj"))
         .expect("copy shipped electric-charge-conversions.adj");
     write(
-        dir.as_path(),
+        &dir,
         "case.adj",
         "import \"electric-charge-conversions.adj\"\n\
          ? electric_charge_to_coulomb(abcoulomb, $v)\n\
@@ -1111,7 +1108,7 @@ fn shipped_electric_potential_conversions_table_resolves_and_abstains() {
     std::fs::copy(&src, dir.join("electric-potential-conversions.adj"))
         .expect("copy shipped electric-potential-conversions.adj");
     write(
-        dir.as_path(),
+        &dir,
         "case.adj",
         "import \"electric-potential-conversions.adj\"\n\
          ? electric_potential_to_volt(abvolt, $v)\n\
@@ -1152,7 +1149,7 @@ fn shipped_electric_resistance_conversions_table_resolves_and_abstains() {
     std::fs::copy(&src, dir.join("electric-resistance-conversions.adj"))
         .expect("copy shipped electric-resistance-conversions.adj");
     write(
-        dir.as_path(),
+        &dir,
         "case.adj",
         "import \"electric-resistance-conversions.adj\"\n\
          ? electric_resistance_to_ohm(abohm, $v)\n\
@@ -1193,7 +1190,7 @@ fn shipped_electric_capacitance_conversions_table_resolves_and_abstains() {
     std::fs::copy(&src, dir.join("electric-capacitance-conversions.adj"))
         .expect("copy shipped electric-capacitance-conversions.adj");
     write(
-        dir.as_path(),
+        &dir,
         "case.adj",
         "import \"electric-capacitance-conversions.adj\"\n\
          ? electric_capacitance_to_farad(abfarad, $v)\n\
@@ -1234,7 +1231,7 @@ fn shipped_electric_inductance_conversions_table_resolves_and_abstains() {
     std::fs::copy(&src, dir.join("electric-inductance-conversions.adj"))
         .expect("copy shipped electric-inductance-conversions.adj");
     write(
-        dir.as_path(),
+        &dir,
         "case.adj",
         "import \"electric-inductance-conversions.adj\"\n\
          ? electric_inductance_to_henry(abhenry, $v)\n\
@@ -1276,7 +1273,7 @@ fn shipped_electric_conductance_conversions_table_resolves_and_abstains() {
     std::fs::copy(&src, dir.join("electric-conductance-conversions.adj"))
         .expect("copy shipped electric-conductance-conversions.adj");
     write(
-        dir.as_path(),
+        &dir,
         "case.adj",
         "import \"electric-conductance-conversions.adj\"\n\
          ? electric_conductance_to_siemens(abmho, $v)\n\
@@ -1318,7 +1315,7 @@ fn shipped_electric_current_conversions_table_resolves_and_abstains() {
     std::fs::copy(&src, dir.join("electric-current-conversions.adj"))
         .expect("copy shipped electric-current-conversions.adj");
     write(
-        dir.as_path(),
+        &dir,
         "case.adj",
         "import \"electric-current-conversions.adj\"\n\
          ? electric_current_to_ampere(abampere, $v)\n\
@@ -1360,7 +1357,7 @@ fn shipped_wave_number_conversions_table_resolves_and_abstains() {
     std::fs::copy(&src, dir.join("wave-number-conversions.adj"))
         .expect("copy shipped wave-number-conversions.adj");
     write(
-        dir.as_path(),
+        &dir,
         "case.adj",
         "import \"wave-number-conversions.adj\"\n\
          ? wave_number_to_reciprocal_metre(kayser, $v)\n\
@@ -1403,7 +1400,7 @@ fn shipped_linear_mass_density_conversions_table_resolves_and_abstains() {
     std::fs::copy(&src, dir.join("linear-mass-density-conversions.adj"))
         .expect("copy shipped linear-mass-density-conversions.adj");
     write(
-        dir.as_path(),
+        &dir,
         "case.adj",
         "import \"linear-mass-density-conversions.adj\"\n\
          ? linear_mass_density_to_kilogram_per_metre(tex, $v)\n\
@@ -1447,7 +1444,7 @@ fn shipped_temperature_interval_conversions_table_resolves_and_abstains() {
     std::fs::copy(&src, dir.join("temperature-interval-conversions.adj"))
         .expect("copy shipped temperature-interval-conversions.adj");
     write(
-        dir.as_path(),
+        &dir,
         "case.adj",
         "import \"temperature-interval-conversions.adj\"\n\
          ? temperature_interval_to_kelvin(degree_celsius, $v)\n\
@@ -1490,7 +1487,7 @@ fn shipped_mass_density_conversions_table_resolves_and_abstains() {
     std::fs::copy(&src, dir.join("mass-density-conversions.adj"))
         .expect("copy shipped mass-density-conversions.adj");
     write(
-        dir.as_path(),
+        &dir,
         "case.adj",
         "import \"mass-density-conversions.adj\"\n\
          ? mass_density_to_kilogram_per_cubic_metre(gram_per_cubic_centimetre, $v)\n\
@@ -1530,7 +1527,7 @@ fn shipped_moment_of_force_conversions_table_resolves_and_abstains() {
     std::fs::copy(&src, dir.join("moment-of-force-conversions.adj"))
         .expect("copy shipped moment-of-force-conversions.adj");
     write(
-        dir.as_path(),
+        &dir,
         "case.adj",
         "import \"moment-of-force-conversions.adj\"\n\
          ? moment_of_force_to_newton_metre(dyne_centimetre, $v)\n\
@@ -1580,7 +1577,7 @@ fn shipped_specific_heat_capacity_conversions_table_resolves_and_abstains() {
     std::fs::copy(&src, dir.join("specific-heat-capacity-conversions.adj"))
         .expect("copy shipped specific-heat-capacity-conversions.adj");
     write(
-        dir.as_path(),
+        &dir,
         "case.adj",
         "import \"specific-heat-capacity-conversions.adj\"\n\
          ? specific_heat_capacity_to_joule_per_kilogram_kelvin(calorie_it_per_gram_celsius, $v)\n\
@@ -1631,7 +1628,7 @@ fn shipped_density_of_heat_conversions_table_resolves_and_abstains() {
     std::fs::copy(&src, dir.join("density-of-heat-conversions.adj"))
         .expect("copy shipped density-of-heat-conversions.adj");
     write(
-        dir.as_path(),
+        &dir,
         "case.adj",
         "import \"density-of-heat-conversions.adj\"\n\
          ? density_of_heat_to_joule_per_square_metre(calorie_th_per_square_centimetre, $v)\n\
@@ -1677,7 +1674,7 @@ fn shipped_specific_energy_conversions_table_resolves_and_abstains() {
     std::fs::copy(&src, dir.join("specific-energy-conversions.adj"))
         .expect("copy shipped specific-energy-conversions.adj");
     write(
-        dir.as_path(),
+        &dir,
         "case.adj",
         "import \"specific-energy-conversions.adj\"\n\
          ? specific_energy_to_joule_per_kilogram(calorie_it_per_gram, $v)\n\
@@ -1727,7 +1724,7 @@ fn shipped_thermal_conductivity_conversions_table_resolves_and_abstains() {
     std::fs::copy(&src, dir.join("thermal-conductivity-conversions.adj"))
         .expect("copy shipped thermal-conductivity-conversions.adj");
     write(
-        dir.as_path(),
+        &dir,
         "case.adj",
         "import \"thermal-conductivity-conversions.adj\"\n\
          ? thermal_conductivity_to_watt_per_metre_kelvin(calorie_th_per_centimetre_second_celsius, $v)\n\
@@ -1774,7 +1771,7 @@ fn shipped_heat_flux_density_conversions_table_resolves_and_abstains() {
     std::fs::copy(&src, dir.join("heat-flux-density-conversions.adj"))
         .expect("copy shipped heat-flux-density-conversions.adj");
     write(
-        dir.as_path(),
+        &dir,
         "case.adj",
         "import \"heat-flux-density-conversions.adj\"\n\
          ? heat_flux_density_to_watt_per_square_metre(calorie_th_per_square_centimetre_second, $v)\n\
@@ -1811,7 +1808,7 @@ fn shipped_heat_flux_density_conversions_table_resolves_and_abstains() {
 fn table_row_arity_mismatch_is_a_compile_error() {
     let dir = scratch("arity");
     write(
-        dir.as_path(),
+        &dir,
         "case.adj",
         "table length_to_metres {\n\
          \x20   columns unit, metres\n\
@@ -1838,7 +1835,7 @@ fn table_row_arity_mismatch_is_a_compile_error() {
 fn table_without_source_is_rejected() {
     let dir = scratch("nosrc");
     write(
-        dir.as_path(),
+        &dir,
         "case.adj",
         "table length_to_metres {\n\
          \x20   columns unit, metres\n\

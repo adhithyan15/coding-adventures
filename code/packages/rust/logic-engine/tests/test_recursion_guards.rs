@@ -142,3 +142,96 @@ fn ordinary_programs_below_the_caps_are_completely_unaffected() {
         "the deterministic resolver still proves it too"
     );
 }
+
+// ---------------------------------------------------------------------------
+// Issue #13894 — the native stack, not `MAX_SLD_DEPTH`, was the binding limit
+// ---------------------------------------------------------------------------
+
+/// `p(A, B) :- t(A, B), p(A, B)` with `t(a, b)` a fact: the two-conjunct
+/// recursive body from the issue. The first conjunct succeeds, so the search
+/// really does descend through the recursive second conjunct.
+fn two_conjunct_recursive_kb() -> KnowledgeBase {
+    let mut kb = KnowledgeBase::new();
+    kb.add_fact(Fact::certain(compound("t", vec![atom("a"), atom("b")])));
+    kb.add_rule(Rule::certain(
+        compound("p", vec![v("A"), v("B")]),
+        vec![
+            BodyLiteral::Pos(compound("t", vec![v("A"), v("B")])),
+            BodyLiteral::Pos(compound("p", vec![v("A"), v("B")])),
+        ],
+    ));
+    kb
+}
+
+/// Run `f` on a thread with a deliberately small stack. A stack overflow
+/// aborts the *whole process*, so without a bounded thread this regression
+/// test would only ever "fail" by killing the test harness; with it, the
+/// pre-fix code needs ~1.1 MiB for this shape and dies in the 1 MiB thread,
+/// while the fixed resolver stays under ~750 KiB.
+fn on_small_stack<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+    std::thread::Builder::new()
+        .stack_size(1024 * 1024)
+        .spawn(f)
+        .expect("spawn bounded-stack thread")
+        .join()
+        .expect("resolver thread must not panic")
+}
+
+#[test]
+fn two_conjunct_recursive_body_abstains_instead_of_overflowing_the_stack() {
+    let truncated = on_small_stack(|| {
+        let kb = two_conjunct_recursive_kb();
+        let dag = enumerate_all(&compound("p", vec![atom("a"), v("B")]), &kb);
+        assert!(dag.proofs.is_empty(), "a capped search must abstain");
+        dag.truncated
+    });
+    assert!(truncated, "the abstention must be recorded as a limit hit");
+}
+
+#[test]
+fn deterministic_resolver_survives_a_two_conjunct_recursive_body() {
+    on_small_stack(|| {
+        let kb = two_conjunct_recursive_kb();
+        let _ = find_first(&compound("p", vec![atom("a"), v("B")]), &kb);
+    });
+}
+
+#[test]
+fn a_wide_recursive_body_is_bounded_by_frames_not_just_depth() {
+    // Eight conjuncts per level: ~10 frames per level, so the old depth cap
+    // of 128 would have allowed >1000 frames. The frame cap stops it first.
+    let mut kb = KnowledgeBase::new();
+    kb.add_fact(Fact::certain(compound("t", vec![atom("a")])));
+    let mut body: Vec<BodyLiteral> = (0..7)
+        .map(|_| BodyLiteral::Pos(compound("t", vec![v("A")])))
+        .collect();
+    body.push(BodyLiteral::Pos(compound("p", vec![v("A")])));
+    kb.add_rule(Rule::certain(compound("p", vec![v("A")]), body));
+    let truncated =
+        on_small_stack(move || enumerate_all(&compound("p", vec![atom("a")]), &kb).truncated);
+    assert!(truncated);
+}
+
+#[test]
+fn a_nonrecursive_two_conjunct_chain_nested_past_the_old_overflow_point_abstains_or_proves() {
+    // The issue's second observation: a non-recursive chain of two-conjunct
+    // rules overflowed between nesting 110 and 120, below the depth cap.
+    // Whatever the outcome, it must be an outcome, not a process abort.
+    let mut kb = KnowledgeBase::new();
+    kb.add_fact(Fact::certain(compound("t", vec![atom("a")])));
+    kb.add_fact(Fact::certain(compound("r0", vec![atom("a")])));
+    for i in 1..=120 {
+        kb.add_rule(Rule::certain(
+            compound(format!("r{i}"), vec![v("A")]),
+            vec![
+                BodyLiteral::Pos(compound("t", vec![v("A")])),
+                BodyLiteral::Pos(compound(format!("r{}", i - 1), vec![v("A")])),
+            ],
+        ));
+    }
+    on_small_stack(move || {
+        let dag = enumerate_all(&compound("r120", vec![atom("a")]), &kb);
+        // Too deep for the frame budget: must abstain, never a partial claim.
+        assert!(dag.truncated && dag.proofs.is_empty());
+    });
+}

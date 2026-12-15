@@ -6,18 +6,12 @@
 //! rejects path-traversal / absolute / cyclic imports cleanly (no panic, no
 //! infinite loop, no reading outside the program's directory).
 
-use std::path::{Path, PathBuf};
-use std::process::Command;
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
 
-/// A fresh, uniquely-named temp directory under the system temp dir. (Avoids a
-/// dev-dependency on `tempfile`; `line!()` keeps concurrent tests from
-/// colliding.)
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_import_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
+use std::path::Path;
+use std::process::Command;
 
 fn write(dir: &Path, name: &str, src: &str) {
     let p = dir.join(name);

@@ -10,6 +10,10 @@
 //! INVERT around the worked case P₁ = 2, T₁ = 4, P₂ = 3, T₂ = 6 (P₁/T₁ = 2/4 = 3/6 =
 //! P₂/T₂): 2*6/4 = 3, 3*4/2 = 6, 3*4/6 = 2, 2*6/3 = 4.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -20,13 +24,6 @@ fn shipped_gay_lussac_lib() -> PathBuf {
         .join("../../../specs/data/adj-formula-stdlib/chemistry/gay-lussac-law.adj")
         .canonicalize()
         .expect("shipped gay-lussac-law.adj must exist")
-}
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_gaylussac_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 fn run(program: &Path) -> (bool, String) {

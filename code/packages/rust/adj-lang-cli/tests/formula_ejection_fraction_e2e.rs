@@ -9,6 +9,10 @@
 //! three formulas INVERT around the worked case SV = 3 mL, EDV = 6 mL: 3 / 6 = 0.5, and both
 //! 0.5 × 6 = 3 and 3 / 0.5 = 6 recover the inputs.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -19,13 +23,6 @@ fn shipped_ef_lib() -> PathBuf {
         .join("../../../specs/data/adj-formula-stdlib/clinical/ejection-fraction.adj")
         .canonicalize()
         .expect("shipped ejection-fraction.adj must exist")
-}
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_ef_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 fn run(program: &Path) -> (bool, String) {

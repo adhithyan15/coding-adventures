@@ -8,6 +8,10 @@
 //! already-tabled part (larynx) whose own quote states only its function,
 //! never an everyday alternate name -- 0 model calls.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -16,13 +20,6 @@ fn facts_stdlib() -> PathBuf {
         .join("../../../specs/data/adj-facts-stdlib")
         .canonicalize()
         .expect("shipped adj-facts-stdlib must exist")
-}
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_respiratorypartaltname_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 fn run(program: &Path) -> (bool, String) {
@@ -99,11 +96,6 @@ const TRACHEA_SENTENCE: &str =
 const ENVELOPE: &str = "Respiration is the sequence of events that results in the exchange of oxygen and carbon dioxide between the atmosphere and the body cells.";
 
 /// Run the three-query companion shape against the shipped table.
-///
-/// EVERY CALLER MUST PASS A DISTINCT `tag`: `scratch` derives its directory from
-/// the tag and the process id, and every test in this binary shares one process,
-/// so two callers passing the same tag would derive the same path and delete
-/// each other's files.
 fn recall(tag: &str, query: &str) -> String {
     let dir = scratch(tag);
     place_lib(&dir);

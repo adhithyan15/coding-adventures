@@ -1421,7 +1421,8 @@ What remains open, for the slices and not for the owner:
 ## 16. Amendments to other specifications
 
 Required by this document, in the pattern of VER18 section 15. **None is made by
-this commit**; they ride in the one follow-up PR after #21591 merges (decision 18).
+the commit that introduced this document**; they rode in the one follow-up PR after
+#21591 merged (decision 18), which is #21626 (see the note below the table).
 
 | Document | Section | Amendment |
 |---|---|---|
@@ -1436,6 +1437,16 @@ this commit**; they ride in the one follow-up PR after #21591 merges (decision 1
 | VER18 | 8.6, 9.2 | the two Warrant labels of 7.5; the ids `tcb.warrant.lowering-agrees` and `gate.isa-model.warrant-matches-rust`; `gate.isa-model.rust-not-warrant` unchanged |
 | VER29 | 3.2 | a second lookup, `code/specs/hardware/<package>.warrant` keyed on `refines <claim>:`; error if both define the package; existence-only reader |
 | ING00 | 6.4 | a pointer to 12.1: the contract id stays open until #20812 |
+
+**Applied in #21626** (docs only; nothing here is implemented). Every row above is
+applied except as noted: VER04w 3.6 (`set`), 4.4 (W0814 to W0821 assigned), 8.2 and
+8.4 (aggregate ports `<param>.<path>`, `Val<V>`, blastable aggregates), 12
+(`max_input_bits` per profile), 13.3 (`Sabotaged` used as an added control), the
+slice 6 pointer in the header, 14, 15 rows 1 and 3, 15.1 and 16.2; VER04i registry
+row `W0814` to `W0821`; VER18 5.6, 14.5 and new 14.7, 8.6 and 9.2; VER29 3.2; ING00
+6.4. Deferred: none. Two small additions beyond the table's wording: VER18 14.7 is
+where the "new 14.x" landed, and the VER29 row also states the identifier-grammar
+check of 9.1.
 
 ## 17. Status words
 

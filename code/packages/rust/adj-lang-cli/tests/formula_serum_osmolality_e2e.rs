@@ -11,6 +11,10 @@
 //! (293.7 − 269.7 − 5 − 9)×2.8 = 28 (BUN). The four asserted values (293.7, 145, 90, 28) are distinct,
 //! none a colon-anchored prefix of another rendered value.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -21,13 +25,6 @@ fn shipped_osm_lib() -> PathBuf {
         .join("../../../specs/data/adj-formula-stdlib/clinical/serum-osmolality.adj")
         .canonicalize()
         .expect("shipped serum-osmolality.adj must exist")
-}
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_osm_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 fn run(program: &Path) -> (bool, String) {
