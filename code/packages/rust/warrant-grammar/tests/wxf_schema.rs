@@ -179,7 +179,10 @@ fn rejects_uncapped_drive_param_and_error_paths() {
     )))
     .contains("W0501"));
     // errors= path: 9 segments and a 129-byte segment.
-    let long_path = (0..9).map(|i| format!("e{i}")).collect::<Vec<_>>().join("::");
+    let long_path = (0..9)
+        .map(|i| format!("e{i}"))
+        .collect::<Vec<_>>()
+        .join("::");
     assert!(parse_err(&template(&format!(
         "state=s::T new=new() drive=x step=s(mut) result=finish errors={long_path}/V=C"
     )))

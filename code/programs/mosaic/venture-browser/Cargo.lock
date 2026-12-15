@@ -895,6 +895,7 @@ dependencies = [
  "cairo-rs",
  "paint-instructions",
  "paint-vm-runtime",
+ "text-native-cairo",
 ]
 
 [[package]]
@@ -1135,6 +1136,14 @@ dependencies = [
 [[package]]
 name = "text-interfaces"
 version = "0.2.0"
+
+[[package]]
+name = "text-native-cairo"
+version = "0.1.0"
+dependencies = [
+ "cairo-rs",
+ "text-interfaces",
+]
 
 [[package]]
 name = "tinystr"

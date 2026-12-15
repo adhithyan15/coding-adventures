@@ -1,0 +1,6 @@
+{
+  "description": "VER35dt bounded foreign numeric JSON data: unchanged strict structural policy, original grammar/types, precise finite decimals without ambient arithmetic-context changes and real allocation/token boundaries; no coverage/source/origin/capability authority.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_llvm_json.py"]
+  ]
+}

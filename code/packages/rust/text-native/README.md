@@ -7,7 +7,8 @@ the right implementation at compile time:
 |---------------------------|--------------------------------------------------|
 | `target_vendor = "apple"` | `text-native-coretext` (TXT03a, CoreText)       |
 | Windows                   | Not yet implemented (TXT03b, DirectWrite)        |
-| Linux / BSD               | Not yet implemented (TXT03c, Pango)              |
+| Linux                     | `text-native-cairo` (TXT03e, Cairo ASCII/LTR)    |
+| BSD                       | Not yet implemented (TXT03c, Pango)              |
 
 Exports: `NativeResolver`, `NativeMetrics`, `NativeShaper`, `NativeHandle`
 type aliases plus a re-export of the TXT00 trait vocabulary from
@@ -30,11 +31,11 @@ println!("{} glyphs, {} px wide", run.glyphs.len(), run.x_advance_total);
 
 Spec: [code/specs/TXT03-native-shapers.md](../../../specs/TXT03-native-shapers.md).
 
+
 ## Non-Apple fallback
 
-On non-Apple platforms the type aliases currently resolve to a
-`UnimplementedNativeBackend` stub whose `FontResolver::resolve` returns
-`FontResolutionError::LoadFailed`. This lets cross-platform binaries
-compile and degrade at runtime — or, preferably, select the
-device-independent path (`text-metrics-font-parser` +
-`text-shaper-naive` / `text-shaper-harfbuzz`) at build time.
+Linux uses `text-native-cairo` as a deliberate first stage: it supports only
+printable ASCII and LTR shaping, with no kerning, ligatures, or complex
+scripts. Other non-Apple targets still use an `UnimplementedNativeBackend`
+stub whose resolver reports `LoadFailed`. Cross-platform binaries can compile
+and detect the missing backend at runtime.

@@ -18,12 +18,12 @@ use coding_adventures_warrant_grammar::evidence::{
 };
 use coding_adventures_warrant_grammar::layout::{capture_layout, LayoutLimits};
 use coding_adventures_warrant_grammar::parser::{
-    parse_document, Declaration, Expression, ParserLimits, Version, VectorsDecl, WarrantFile,
+    parse_document, Declaration, Expression, ParserLimits, VectorsDecl, Version, WarrantFile,
 };
 use coding_adventures_warrant_grammar::source::{SourceDocument, SourceLimits};
 use coding_adventures_warrant_grammar::vectors::{
-    self, check_value, expected_column, fixtures_root, is_constant_output, load_table,
-    LoadedTable, Shape, FIXTURES_ROOT,
+    self, check_value, expected_column, fixtures_root, is_constant_output, load_table, LoadedTable,
+    Shape, FIXTURES_ROOT,
 };
 
 fn parse<R>(src: &str, f: impl FnOnce(&WarrantFile) -> R) -> R {
@@ -80,7 +80,12 @@ fn the_new_diagnostic_codes_print_their_ids() {
     let src = src.replace("b\"zz\"", "b\"01");
     let d = SourceDocument::admit(src.as_bytes(), SourceLimits::default()).unwrap();
     let layout = capture_layout(&d, LayoutLimits::default()).unwrap();
-    assert_eq!(parse_document(&layout, &d, ParserLimits::default()).unwrap_err().code(), "W0001");
+    assert_eq!(
+        parse_document(&layout, &d, ParserLimits::default())
+            .unwrap_err()
+            .code(),
+        "W0001"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -99,7 +104,8 @@ fn mentioned_names_walks_every_expression_form() {
             panic!("example")
         };
         let names: HashSet<&str> = [
-            "x", "y", "z", "w", "t", "u", "v", "k", "g", "h", "r1", "r2", "s", "neg", "not_", "p", "q", "nothing",
+            "x", "y", "z", "w", "t", "u", "v", "k", "g", "h", "r1", "r2", "s", "neg", "not_", "p",
+            "q", "nothing",
         ]
         .into_iter()
         .collect();
@@ -200,15 +206,28 @@ fn fixtures_root_is_below_the_repository_root() {
 #[test]
 fn every_shape_names_what_it_expected() {
     let v = |t: &str| {
-        parse_file(&format!("tfv 1\nr R1 Kv {t}\n")).unwrap().remove(0).fields.remove(0).1
+        parse_file(&format!("tfv 1\nr R1 Kv {t}\n"))
+            .unwrap()
+            .remove(0)
+            .fields
+            .remove(0)
+            .1
     };
     let cases: Vec<(Shape, &str, &str)> = vec![
         (Shape::BytesN(4), "I1", "4 bytes"),
         (Shape::List(Box::new(Shape::Bool)), "I1", "a list"),
-        (Shape::Variant(vec![("A".into(), vec![])]), "I1", "a variant"),
+        (
+            Shape::Variant(vec![("A".into(), vec![])]),
+            "I1",
+            "a variant",
+        ),
         (Shape::Opt(Box::new(Shape::Bool)), "I1", "an Option"),
         (Shape::Tuple(vec![Shape::Bool]), "I1", "a tuple or record"),
-        (Shape::Result(Box::new(Shape::Bool), vec![]), "I1", "a Result"),
+        (
+            Shape::Result(Box::new(Shape::Bool), vec![]),
+            "I1",
+            "a Result",
+        ),
         (Shape::Bool, "I1", "a Bool"),
         (Shape::nat(), "T", "an integer"),
         (Shape::Bytes, "T", "bytes"),
@@ -265,8 +284,15 @@ fn holds_of(src: &str, f: impl FnOnce(&Expression) -> bool) -> bool {
 
 #[test]
 fn the_expected_column_is_the_one_compared_with_an_expression() {
-    let cols: Vec<String> = ["msg", "md", "other"].iter().map(|s| s.to_string()).collect();
-    let name = |src: &str| holds_of(src, |h| expected_column(h, &cols).map(str::to_string).as_deref() == Some("md"));
+    let cols: Vec<String> = ["msg", "md", "other"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    let name = |src: &str| {
+        holds_of(src, |h| {
+            expected_column(h, &cols).map(str::to_string).as_deref() == Some("md")
+        })
+    };
     assert!(name("f(msg) == md"));
     assert!(name("md == f(msg)"));
     assert!(name("(f(msg) == md)"));
@@ -277,21 +303,28 @@ fn the_expected_column_is_the_one_compared_with_an_expression() {
     // Neither side a column, or not an equality at all.
     assert!(holds_of("f(msg) == g(msg)", |h| expected_column(h, &cols).is_none()));
     assert!(holds_of("f(msg) != md", |h| expected_column(h, &cols).is_none()));
-    assert!(holds_of("f(msg) == md and f(msg) == md", |h| expected_column(h, &cols).is_none()));
+    assert!(holds_of("f(msg) == md and f(msg) == md", |h| {
+        expected_column(h, &cols).is_none()
+    }));
     // A reference with arguments is a call, not a column.
     assert!(holds_of("f(msg) == f(md)", |h| expected_column(h, &cols).is_none()));
 }
 
 #[test]
 fn constant_output_needs_two_rows_a_column_and_equal_values() {
-    let t = table_over(&["msg", "md", "other"], &[&["X00", "X01", "X09"], &["X02", "X01", "X08"]]);
+    let t = table_over(
+        &["msg", "md", "other"],
+        &[&["X00", "X01", "X09"], &["X02", "X01", "X08"]],
+    );
     assert!(holds_of("f(msg) == md", |h| is_constant_output(&t, h)));
     assert!(!holds_of("f(msg) == other", |h| is_constant_output(&t, h)));
     assert!(!holds_of("f(msg) == g(msg)", |h| is_constant_output(&t, h)));
     // A column that is absent from a later row is not "the same value".
     let mut ragged = t.clone();
     ragged.rows[1].fields.retain(|(n, _)| n != "md");
-    assert!(!holds_of("f(msg) == md", |h| is_constant_output(&ragged, h)));
+    assert!(!holds_of("f(msg) == md", |h| is_constant_output(
+        &ragged, h
+    )));
     // One row can never be constant.
     let one = table_over(&["msg", "md", "other"], &[&["X00", "X01", "X09"]]);
     assert!(!holds_of("f(msg) == md", |h| is_constant_output(&one, h)));
@@ -328,7 +361,9 @@ fn bindings_text(lines: &[&str]) -> String {
 }
 
 fn manifest(lines: &[&str]) -> coding_adventures_warrant_grammar::binding::BindingManifest {
-    parse_evidence_bindings(&bindings_text(lines)).unwrap().manifest
+    parse_evidence_bindings(&bindings_text(lines))
+        .unwrap()
+        .manifest
 }
 
 #[test]
@@ -385,14 +420,29 @@ fn a_table_over_a_tuple_column_decodes_through_the_composite_prelude() {
         "warrant t v1\n  op f(m: Bytes) -> (U8, Bool)\n  labels f:\n    m public\n  vectors a:\n    source \"a.tfv\"\n    sha256 b\"{}\"\n    rows 2\n    column msg: Bytes\n    column pair: (U8, Bool)\n    holds f(msg) == pair\n  claim c:\n    forall m: Bytes. f(m) == f(m)\n",
         sha256_hex(text.as_bytes())
     );
-    let out = generate(&src, &[("a.tfv", text)], &["op f export=f faults=swap-components"]);
+    let out = generate(
+        &src,
+        &[("a.tfv", text)],
+        &["op f export=f faults=swap-components"],
+    );
     // swap-components needs a homogeneous pair: (U8, Bool) is not, so generation
     // refuses the fault; the table itself is fine with another fault set.
     assert!(out.is_err());
-    let src_ok = src.replace("(U8, Bool)", "(U8, U8)").replace("I1 T", "I1 I3").replace("I2 F", "I2 I4");
+    let src_ok = src
+        .replace("(U8, Bool)", "(U8, U8)")
+        .replace("I1 T", "I1 I3")
+        .replace("I2 F", "I2 I4");
     let text_ok = text.replace("I1 T", "I1 I3").replace("I2 F", "I2 I4");
-    let src_ok = src_ok.replace(&sha256_hex(text.as_bytes()), &sha256_hex(text_ok.as_bytes()));
-    let out = generate(&src_ok, &[("a.tfv", &text_ok)], &["op f export=f faults=swap-components"]).unwrap();
+    let src_ok = src_ok.replace(
+        &sha256_hex(text.as_bytes()),
+        &sha256_hex(text_ok.as_bytes()),
+    );
+    let out = generate(
+        &src_ok,
+        &[("a.tfv", &text_ok)],
+        &["op f export=f faults=swap-components"],
+    )
+    .unwrap();
     assert!(out.contains("Ty::Tuple("), "{out}");
     assert!(out.contains("(Ty::Tuple(cs), Value::List(items))"));
 }
@@ -404,9 +454,17 @@ fn a_table_over_an_observed_operation_turns_observer_failures_into_failed_rows()
         "warrant t v1\n  op f(m: Bytes) -> Bytes\n  labels f:\n    m public\n  bound f:\n    heap <= 4096\n  vectors a:\n    source \"a.tfv\"\n    sha256 b\"{}\"\n    rows 2\n    column msg: Bytes\n    column out: Bytes\n    holds f(msg) == out\n  claim c:\n    forall m: Bytes. f(m) == f(m)\n",
         sha256_hex(text.as_bytes())
     );
-    let out = generate(&src, &[("a.tfv", text)], &["op f export=f faults=flip-result-bit"]).unwrap();
+    let out = generate(
+        &src,
+        &[("a.tfv", text)],
+        &["op f export=f faults=flip-result-bit"],
+    )
+    .unwrap();
     assert!(out.contains("fn table_a_holds"));
-    assert!(out.contains("Err(p) if p.is::<ObsFailure>() => obs_failed(p),\n        Err(_) => false,"), "{out}");
+    assert!(
+        out.contains("Err(p) if p.is::<ObsFailure>() => obs_failed(p),\n        Err(_) => false,"),
+        "{out}"
+    );
     // A bounded operation without a scoped adapter is observed without
     // `fault_for` (the byte-pair shapes are not attacked one at a time).
     let eq = "warrant t v1\n  op eq(a: Bytes, b: Bytes) -> Bool\n  labels eq:\n    a public\n    b public\n  bound eq:\n    heap <= 64\n  claim c:\n    forall a: Bytes, b: Bytes. eq(a, b) == eq(b, a)\n";
@@ -420,7 +478,10 @@ fn an_observed_scalar_claim_catches_observer_failures_without_the_composite_prel
     let src = "warrant t v1\n  op add(a: U16, b: U16) -> U16\n  labels add:\n    a public\n    b public\n  bound add:\n    heap <= 64\n  claim c:\n    forall a: U16, b: U16. add(a, b) == add(b, a)\n";
     let out = generate(src, &[], &["op add export=add faults=saturate-add"]).unwrap();
     assert!(out.contains("Err(p) => obs_failed(p),"), "{out}");
-    assert!(!out.contains("count_unreach"), "this document is not composite");
+    assert!(
+        !out.contains("count_unreach"),
+        "this document is not composite"
+    );
 }
 
 #[test]
@@ -469,8 +530,14 @@ fn a_bytes_to_fixed_operation_gets_the_flip_result_bit_control() {
             &["op sum export=sum faults=flip-result-bit"],
         )
         .unwrap_or_else(|e| panic!("{ret}: {e}"));
-        assert!(out.contains("Fault::FlipResultBit => fault_flip_result_bit(v),"), "{ret}: {out}");
-        assert!(out.contains("V::Fixed(f, x) => V::Fixed(f, x ^ 1),"), "{ret}: {out}");
+        assert!(
+            out.contains("Fault::FlipResultBit => fault_flip_result_bit(v),"),
+            "{ret}: {out}"
+        );
+        assert!(
+            out.contains("V::Fixed(f, x) => V::Fixed(f, x ^ 1),"),
+            "{ret}: {out}"
+        );
         assert!(out.contains("negctl/"), "{ret}: {out}");
     }
 }
@@ -481,7 +548,10 @@ fn the_fixed_arm_is_emitted_only_for_a_fixed_width_result() {
     let bytes = "warrant t v1\n  op f(m: Bytes) -> Bytes\n  labels f:\n    m public\n  claim c:\n    forall m: Bytes. f(m) == f(m)\n";
     let out = generate(bytes, &[], &["op f export=f faults=flip-result-bit"]).unwrap();
     assert!(out.contains("fn fault_flip_result_bit"), "{out}");
-    assert!(!out.contains("V::Fixed(f, x) => V::Fixed(f, x ^ 1)"), "{out}");
+    assert!(
+        !out.contains("V::Fixed(f, x) => V::Fixed(f, x ^ 1)"),
+        "{out}"
+    );
 }
 
 #[test]

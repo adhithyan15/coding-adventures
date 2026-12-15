@@ -20,7 +20,8 @@ fn generate_from(spec: &str, bindings: &str) -> Result<String, String> {
     let b = parse_evidence_bindings(bindings).map_err(|e| format!("bindings: {e}"))?;
     let doc = SourceDocument::admit(spec.as_bytes(), SourceLimits::default()).expect("admit");
     let layout = capture_layout(&doc, LayoutLimits::default()).expect("layout");
-    let file = parse_document(&layout, &doc, ParserLimits::default()).map_err(|e| format!("{e}"))?;
+    let file =
+        parse_document(&layout, &doc, ParserLimits::default()).map_err(|e| format!("{e}"))?;
     let checked = check_warrant(&file).map_err(|e| format!("{e}"))?;
     let options = EvidenceOptions {
         package_crate: b.manifest.package.clone(),
@@ -57,8 +58,21 @@ fn refused(spec: &str, bindings: &str, code: &str, needle: &str) {
 #[test]
 fn the_fixture_generates_a_harness_with_one_adapter_per_operation() {
     let text = generated();
-    for op in ["wipe", "wipe4", "bump", "toggle", "set_on", "push_byte", "clear_nonempty", "clr", "encode"] {
-        assert!(text.contains(&format!("fn op_{op}(")), "no adapter for {op}");
+    for op in [
+        "wipe",
+        "wipe4",
+        "bump",
+        "toggle",
+        "set_on",
+        "push_byte",
+        "clear_nonempty",
+        "clr",
+        "encode",
+    ] {
+        assert!(
+            text.contains(&format!("fn op_{op}(")),
+            "no adapter for {op}"
+        );
     }
 }
 
@@ -72,7 +86,10 @@ fn each_host_form_passes_the_expected_mutable_reference() {
     assert!(text.contains("wxg_subject::bump(&mut h0)"), "int");
     assert!(text.contains("wxg_subject::toggle(&mut h0)"), "bool");
     assert!(text.contains("wxg_subject::set_on(&mut h0)"), "struct");
-    assert!(text.contains("wxg_subject::push_byte(p0, &mut h1)"), "vec, after the plain argument");
+    assert!(
+        text.contains("wxg_subject::push_byte(p0, &mut h1)"),
+        "vec, after the plain argument"
+    );
 }
 
 #[test]
@@ -95,14 +112,27 @@ fn every_fault_of_the_bindings_is_in_the_generated_fault_enum() {
         ("cursor-off-by-one", "CursorOffByOne"),
         ("missing-error", "MissingError"),
     ] {
-        assert!(text.contains(&format!("Fault::{variant} => \"{name}\"")), "{name}");
+        assert!(
+            text.contains(&format!("Fault::{variant} => \"{name}\"")),
+            "{name}"
+        );
     }
 }
 
 #[test]
 fn ensures_blocks_add_a_post_suite_per_operation_and_monitor_every_call() {
     let text = generated();
-    for op in ["wipe", "wipe4", "bump", "toggle", "set_on", "push_byte", "clear_nonempty", "clr", "encode"] {
+    for op in [
+        "wipe",
+        "wipe4",
+        "bump",
+        "toggle",
+        "set_on",
+        "push_byte",
+        "clear_nonempty",
+        "clr",
+        "encode",
+    ] {
         for kind in ["exhaustive", "property", "fuzz"] {
             assert!(
                 text.contains(&format!("warrant/wxg/{kind}/{op}/post")),
@@ -110,7 +140,10 @@ fn ensures_blocks_add_a_post_suite_per_operation_and_monitor_every_call() {
             );
         }
         // The wrapper that every call goes through.
-        assert!(text.contains(&format!("fn post_{op}(")), "no monitor for {op}");
+        assert!(
+            text.contains(&format!("fn post_{op}(")),
+            "no monitor for {op}"
+        );
     }
     assert!(text.contains("postcondition-violated"));
     assert!(text.contains("postcondition-unevaluable"));
@@ -136,14 +169,20 @@ fn a_document_without_inout_or_ensures_is_unchanged() {
 fn a_host_form_this_slice_does_not_implement_is_w0704() {
     refused(
         SPEC,
-        &with_binding("inout=buf:slice faults=stale-post,skip-last-write\nop wipe4", "inout=buf:returned faults=stale-post\nop wipe4"),
+        &with_binding(
+            "inout=buf:slice faults=stale-post,skip-last-write\nop wipe4",
+            "inout=buf:returned faults=stale-post\nop wipe4",
+        ),
         "W0704",
         "not yet implemented",
     );
     for form in ["slice-of:struct:Cell", "vec-of:struct:Cell", "codec:Cell"] {
         refused(
             SPEC,
-            &with_binding("inout=buf:slice faults=stale-post,skip-last-write\nop wipe4", &format!("inout=buf:{form} faults=stale-post\nop wipe4")),
+            &with_binding(
+                "inout=buf:slice faults=stale-post,skip-last-write\nop wipe4",
+                &format!("inout=buf:{form} faults=stale-post\nop wipe4"),
+            ),
             "W0704",
             "not yet implemented",
         );
@@ -153,22 +192,73 @@ fn a_host_form_this_slice_does_not_implement_is_w0704() {
 #[test]
 fn a_host_form_that_cannot_carry_the_type_is_w0704() {
     // `bool` for a `Bytes` parameter; `array` for an unsized `Bytes`; `slice` for a `U8`.
-    refused(SPEC, &with_binding("inout=buf:slice faults=stale-post,skip-last-write\nop wipe4", "inout=buf:bool faults=stale-post\nop wipe4"), "W0704", "wipe");
-    refused(SPEC, &with_binding("inout=buf:slice faults=stale-post,skip-last-write\nop wipe4", "inout=buf:array faults=stale-post\nop wipe4"), "W0704", "wipe");
-    refused(SPEC, &with_binding("inout=x:int:u8", "inout=x:slice"), "W0704", "bump");
+    refused(
+        SPEC,
+        &with_binding(
+            "inout=buf:slice faults=stale-post,skip-last-write\nop wipe4",
+            "inout=buf:bool faults=stale-post\nop wipe4",
+        ),
+        "W0704",
+        "wipe",
+    );
+    refused(
+        SPEC,
+        &with_binding(
+            "inout=buf:slice faults=stale-post,skip-last-write\nop wipe4",
+            "inout=buf:array faults=stale-post\nop wipe4",
+        ),
+        "W0704",
+        "wipe",
+    );
+    refused(
+        SPEC,
+        &with_binding("inout=x:int:u8", "inout=x:slice"),
+        "W0704",
+        "bump",
+    );
 }
 
 #[test]
 fn an_inout_parameter_with_no_host_form_or_a_stray_entry_is_refused() {
-    refused(SPEC, &with_binding("op toggle export=toggle inout=flag:bool", "op toggle export=toggle"), "W0501", "flag");
-    refused(SPEC, &with_binding("inout=flag:bool", "inout=nope:bool"), "W0501", "nope");
-    refused(SPEC, &with_binding("op bump export=bump inout=x:int:u8", "op bump export=bump inout=x:int:u8,x:int:u8"), "W0501", "x");
+    refused(
+        SPEC,
+        &with_binding(
+            "op toggle export=toggle inout=flag:bool",
+            "op toggle export=toggle",
+        ),
+        "W0501",
+        "flag",
+    );
+    refused(
+        SPEC,
+        &with_binding("inout=flag:bool", "inout=nope:bool"),
+        "W0501",
+        "nope",
+    );
+    refused(
+        SPEC,
+        &with_binding(
+            "op bump export=bump inout=x:int:u8",
+            "op bump export=bump inout=x:int:u8,x:int:u8",
+        ),
+        "W0501",
+        "x",
+    );
 }
 
 #[test]
 fn malformed_inout_options_are_binding_errors() {
-    for bad in ["inout=", "inout=buf", "inout=buf:", "inout=:slice", "inout=buf:no-such-form"] {
-        let text = with_binding("inout=buf:slice faults=stale-post,skip-last-write\nop wipe4", &format!("{bad} faults=stale-post\nop wipe4"));
+    for bad in [
+        "inout=",
+        "inout=buf",
+        "inout=buf:",
+        "inout=:slice",
+        "inout=buf:no-such-form",
+    ] {
+        let text = with_binding(
+            "inout=buf:slice faults=stale-post,skip-last-write\nop wipe4",
+            &format!("{bad} faults=stale-post\nop wipe4"),
+        );
         let e = generate_from(SPEC, &text).expect_err(bad);
         assert!(e.contains("W0501") || e.contains("bindings:"), "{bad}: {e}");
     }
@@ -178,10 +268,42 @@ fn malformed_inout_options_are_binding_errors() {
 fn a_fault_that_does_not_apply_to_the_operation_is_w0701() {
     // 4.8 "Applies when": drop-last-push is for `vec`, cursor-off-by-one for `int:`,
     // skip-last-write for Bytes and List, clobber-prefix for `vec`.
-    refused(SPEC, &with_binding("inout=buf:slice faults=stale-post,skip-last-write\nop wipe4", "inout=buf:slice faults=stale-post,drop-last-push\nop wipe4"), "W0701", "drop-last-push");
-    refused(SPEC, &with_binding("inout=x:int:u8 faults=stale-post,cursor-off-by-one", "inout=x:int:u8 faults=stale-post,skip-last-write"), "W0701", "skip-last-write");
-    refused(SPEC, &with_binding("inout=flag:bool faults=stale-post", "inout=flag:bool faults=stale-post,cursor-off-by-one"), "W0701", "cursor-off-by-one");
-    refused(SPEC, &with_binding("inout=buf:slice faults=stale-post,missing-error", "inout=buf:slice faults=stale-post,clobber-prefix"), "W0701", "clobber-prefix");
+    refused(
+        SPEC,
+        &with_binding(
+            "inout=buf:slice faults=stale-post,skip-last-write\nop wipe4",
+            "inout=buf:slice faults=stale-post,drop-last-push\nop wipe4",
+        ),
+        "W0701",
+        "drop-last-push",
+    );
+    refused(
+        SPEC,
+        &with_binding(
+            "inout=x:int:u8 faults=stale-post,cursor-off-by-one",
+            "inout=x:int:u8 faults=stale-post,skip-last-write",
+        ),
+        "W0701",
+        "skip-last-write",
+    );
+    refused(
+        SPEC,
+        &with_binding(
+            "inout=flag:bool faults=stale-post",
+            "inout=flag:bool faults=stale-post,cursor-off-by-one",
+        ),
+        "W0701",
+        "cursor-off-by-one",
+    );
+    refused(
+        SPEC,
+        &with_binding(
+            "inout=buf:slice faults=stale-post,missing-error",
+            "inout=buf:slice faults=stale-post,clobber-prefix",
+        ),
+        "W0701",
+        "clobber-prefix",
+    );
 }
 
 #[test]
@@ -213,14 +335,23 @@ fn an_ensures_row_that_uses_a_wxd1_form_is_refused_at_generation_not_skipped() {
 
 #[test]
 fn an_export_path_is_accepted_only_for_an_inout_operation() {
-    let ok = with_binding("op wipe export=wipe inout=", "op wipe export=wxg_subject::wipe inout=");
+    let ok = with_binding(
+        "op wipe export=wipe inout=",
+        "op wipe export=wxg_subject::wipe inout=",
+    );
     parse_evidence_bindings(&ok).expect("a path is fine with inout=");
-    let bad = with_binding("op wipe4 export=wipe4 inout=buf:array", "op wipe4 export=wxg_subject::wipe4");
+    let bad = with_binding(
+        "op wipe4 export=wipe4 inout=buf:array",
+        "op wipe4 export=wxg_subject::wipe4",
+    );
     // No inout= on the line: a path is not an identifier.
     let e = parse_evidence_bindings(&bad).expect_err("a path needs inout=");
     assert!(e.contains("export"), "{e}");
     // More than eight segments is refused.
-    let long = with_binding("op wipe export=wipe inout=", "op wipe export=a::b::c::d::e::f::g::h::i inout=");
+    let long = with_binding(
+        "op wipe export=wipe inout=",
+        "op wipe export=a::b::c::d::e::f::g::h::i inout=",
+    );
     assert!(parse_evidence_bindings(&long).is_err());
 }
 
@@ -239,7 +370,8 @@ fn a_result_slot_without_a_returned_component_types_the_host_return_as_unit() {
     // Ok(()) / Some(()), never Ok(_) / Some(_): a host that returns data, or an
     // Ok that carries a count, must fail to compile instead of being dropped.
     for opts in ["err_any=BAD", "error=BAD", "errors=wxg_subject::E/B=BAD"] {
-        let text = generate_from(&clr_spec(), &clr_bindings(opts)).unwrap_or_else(|e| panic!("{opts}: {e}"));
+        let text = generate_from(&clr_spec(), &clr_bindings(opts))
+            .unwrap_or_else(|e| panic!("{opts}: {e}"));
         assert!(
             text.contains("Ok(()) =>") || text.contains("Some(()) =>"),
             "{opts}: the host return is not typed as ()"
@@ -251,7 +383,10 @@ fn a_result_slot_without_a_returned_component_types_the_host_return_as_unit() {
 #[test]
 fn the_fixture_discards_no_host_value_anywhere() {
     let text = generated();
-    assert!(!discards(&text), "an arm `Ok(_)` / `Some(_)` discards the host's payload");
+    assert!(
+        !discards(&text),
+        "an arm `Ok(_)` / `Some(_)` discards the host's payload"
+    );
 }
 
 /// Does any generated match arm START with `Ok(_) =>` or `Some(_) =>` (the host's
@@ -276,12 +411,26 @@ fn two_bindings(rtwo: &str) -> String {
 fn host_returned_tuples_are_destructured_with_an_exact_pattern() {
     // `two` (plain), `rtwo` (errors=), `otwo` (error=) and an err_any variant.
     for variant in ["error=BAD", "err_any=BAD"] {
-        let text = generate_from(&two_spec(), &two_bindings(variant)).unwrap_or_else(|e| panic!("{variant}: {e}"));
-        assert!(text.contains("let (r0, r1) = wxg_subject::two("), "{variant}: plain slot");
-        assert!(text.contains("Ok((r0, r1)) =>"), "{variant}: errors=/err_any= slot");
-        let want = if variant == "error=BAD" { "Some((r0, r1)) =>" } else { "Ok((r0, r1)) =>" };
+        let text = generate_from(&two_spec(), &two_bindings(variant))
+            .unwrap_or_else(|e| panic!("{variant}: {e}"));
+        assert!(
+            text.contains("let (r0, r1) = wxg_subject::two("),
+            "{variant}: plain slot"
+        );
+        assert!(
+            text.contains("Ok((r0, r1)) =>"),
+            "{variant}: errors=/err_any= slot"
+        );
+        let want = if variant == "error=BAD" {
+            "Some((r0, r1)) =>"
+        } else {
+            "Ok((r0, r1)) =>"
+        };
         assert!(text.contains(want), "{variant}: {want}");
         // Field access (`r.0`) would accept a wider tuple.
-        assert!(!text.contains("r.0") && !text.contains("r.1"), "{variant}: field access on the host return");
+        assert!(
+            !text.contains("r.0") && !text.contains("r.1"),
+            "{variant}: field access on the host return"
+        );
     }
 }

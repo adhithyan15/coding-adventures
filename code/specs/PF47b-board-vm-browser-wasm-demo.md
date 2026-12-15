@@ -742,3 +742,23 @@ package coverage.
   hardware.
 - Implementing or deploying the portfolio page as part of this spec-only
   change.
+
+## 10. Reviewed bounded HAL-observer contract
+
+The fixed closed-blink adapter treats `DemoReport::omitted_event_count` as
+the presentation omission count, including events omitted from the retained
+HAL prefix. It does not invent details for events the bounded observer could
+not retain. RUN validation is limited to this closed profile: observer flags
+must agree with a nonsaturated drop count; a dropping snapshot must retain the
+128-event prefix; budgets 1–2 require an empty retained prefix and a RUN
+report with zero open handles; budgets at least 3 require a first D13 output
+open followed only by matching-token writes and 250 ms sleeps, a RUN report
+with one open handle, and a real confirmed STOP close; and retained plus
+dropped events must not exceed the requested instruction budget.
+
+The observer is reset between RUN and STOP without clearing token custody, so
+STOP observes a fresh real close. STOP observer loss, failed STOP, or an
+unverified cleanup report preserves the existing cleanup quarantine and retry
+contract. This section specifies the finite native closed-blink adapter only;
+it makes no qualified runtime, browser, WASM, hardware, or physical-timing
+claim.

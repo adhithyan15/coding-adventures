@@ -78,16 +78,12 @@ fn suite_registers_lemmas_only_and_keeps_false_result_visible() {
     assert!(outcomes.iter().all(|row| !row.id.contains("/property/")));
     assert!(outcomes.iter().all(|row| !row.id.contains("/fuzz/")));
     assert!(outcomes.iter().all(|row| !row.id.contains("/negctl/")));
-    assert!(
-        outcomes
-            .iter()
-            .any(|row| row.id.ends_with("/closed_false") && !row.passed())
-    );
-    assert!(
-        outcomes
-            .iter()
-            .any(|row| row.id.ends_with("/zero_admitted") && !row.passed())
-    );
+    assert!(outcomes
+        .iter()
+        .any(|row| row.id.ends_with("/closed_false") && !row.passed()));
+    assert!(outcomes
+        .iter()
+        .any(|row| row.id.ends_with("/zero_admitted") && !row.passed()));
     assert!(String::from_utf8(tap).unwrap().contains("W0601"));
 
     let path = std::env::temp_dir()

@@ -158,6 +158,12 @@ struct Compiler {
     /// name. Unlike consts, statics live in runtime module globals: unshadowed
     /// reads lower to `global_load` and assignments lower to `global_store`.
     statics: HashMap<String, String>,
+    /// Source name -> IIR slot, for names whose slot differs from the name
+    /// itself.  Only `for` loop variables appear here: each loop gets a fresh
+    /// slot (`_for<N>_<name>`) for the duration of its body so that a loop
+    /// variable can never clobber an outer variable of the same name (nor an
+    /// enclosing loop's counter).  Everything else maps to itself.
+    slots: HashMap<String, String>,
 }
 
 impl Default for Compiler {
@@ -169,6 +175,7 @@ impl Default for Compiler {
             current_loc: std::cell::Cell::new(SourceLoc::SYNTHETIC),
             consts: HashMap::new(),
             statics: HashMap::new(),
+            slots: HashMap::new(),
         }
     }
 }
@@ -417,7 +424,7 @@ impl Compiler {
                         // compiler, and the AOT backends.
                         self.emit_to(
                             out,
-                            IIRInstr::new("mov", Some(name.clone()), vec![Operand::Var(v)], "any"),
+                            IIRInstr::new("mov", Some(self.slot(&name)), vec![Operand::Var(v)], "any"),
                         );
                     }
                 }
@@ -559,19 +566,33 @@ impl Compiler {
             .copied()
             .ok_or_else(|| CompileError::Unsupported("for_stmt missing body block".into()))?;
 
-        // The loop variable is in scope for the body. Like every other Nib slot it
-        // materialises as an `i64` register (the narrow declared type stays on the
-        // source; the IIR is machine-word-uniform).
-        env.insert(name.clone(), "i64".to_string());
+        // Both bounds are evaluated in the *enclosing* scope: in
+        // `for i in i .. 5` the `i` of the lower bound is the outer one.
+        let lo_v = self.compile_expr(lo_node, types, env, out)?;
+        // hi evaluated once into its own slot.
+        let hi_v = self.compile_expr(hi_node, types, env, out)?;
+
+        // The loop variable is in scope for the body only.  It gets a fresh,
+        // unique IIR slot, so it can never overwrite an outer variable (or an
+        // enclosing loop's counter) of the same name:
+        //
+        //   let i = 99; for i in 0..3 { }  return i;   // 99, not 3
+        //
+        // The outer bindings (type entry and slot alias) are saved here and
+        // restored after the loop.  Like every other Nib slot the counter
+        // materialises as an `i64` register (the narrow declared type stays on
+        // the source; the IIR is machine-word-uniform).
+        let loop_slot = format!("_for{}_{}", self.label_counter, name);
+        let src_name = name.clone();
+        let saved_env = env.insert(name.clone(), "i64".to_string());
+        let saved_slot = self.slots.insert(name.clone(), loop_slot.clone());
+        let name = loop_slot;
 
         // i = lo
-        let lo_v = self.compile_expr(lo_node, types, env, out)?;
         self.emit_to(
             out,
             IIRInstr::new("mov", Some(name.clone()), vec![Operand::Var(lo_v)], "i64"),
         );
-        // hi evaluated once into its own slot.
-        let hi_v = self.compile_expr(hi_node, types, env, out)?;
 
         let top_lbl = self.fresh_label();
         let end_lbl = self.fresh_label();
@@ -632,6 +653,15 @@ impl Compiler {
             out,
             IIRInstr::new("label", None, vec![Operand::Var(end_lbl)], "void"),
         );
+        // Leave the loop's scope: put the outer bindings back.
+        match saved_env {
+            Some(ty) => env.insert(src_name.clone(), ty),
+            None => env.remove(&src_name),
+        };
+        match saved_slot {
+            Some(slot) => self.slots.insert(src_name, slot),
+            None => self.slots.remove(&src_name),
+        };
         Ok(())
     }
 
@@ -806,10 +836,9 @@ impl Compiler {
             return Ok(v);
         }
 
-        // NIB04: detect a call_expr child *before* falling back to
-        // `lookup_name` (which would otherwise recursively pick up the
-        // callee's NAME token and treat the call as a bare variable
-        // reference, silently dropping all arguments).
+        // NIB04: detect a call_expr child *before* treating a NAME as a variable
+        // reference, so a call is never mistaken for a bare variable (which
+        // would silently drop all arguments).
         if let Some(call) = child_nodes(node)
             .into_iter()
             .find(|c| c.rule_name == "call_expr")
@@ -817,7 +846,7 @@ impl Compiler {
             return self.compile_call_expr(call, types, env, out);
         }
 
-        if let Some(name) = lookup_name(node) {
+        if let Some(name) = direct_name(node) {
             // A reference to a module-scoped `const` folds to its literal value
             // (LANG-FULL N5) — emit a fresh `const` instruction rather than a
             // dangling variable reference, so it needs no runtime storage and
@@ -849,10 +878,13 @@ impl Compiler {
             }
             // Otherwise it's an ordinary variable reference — return its IIR
             // name directly.
-            return Ok(name);
+            return Ok(self.slot(&name));
         }
 
-        // Fallback: if it's a parenthesised expression, recurse on the inner.
+        // A parenthesised expression `( expr )`: compile the inner expression.
+        // (Only a NAME token that is a *direct* child of `primary` is a variable
+        // reference; searching recursively used to find the first variable inside
+        // the parentheses and silently drop the rest of the expression.)
         if let Some(c) = child_nodes(node)
             .into_iter()
             .find(|c| is_expr_rule(&c.rule_name))
@@ -1331,6 +1363,14 @@ impl Compiler {
 
     // ---- Helpers --------------------------------------------------------
 
+    /// The IIR slot currently bound to source name `name` (see [`Self::slots`]).
+    fn slot(&self, name: &str) -> String {
+        self.slots
+            .get(name)
+            .cloned()
+            .unwrap_or_else(|| name.to_string())
+    }
+
     fn fresh_var(&mut self) -> String {
         let i = self.var_counter;
         self.var_counter += 1;
@@ -1732,10 +1772,6 @@ fn direct_name(node: &GrammarASTNode) -> Option<String> {
         }
         _ => None,
     })
-}
-
-fn lookup_name(node: &GrammarASTNode) -> Option<String> {
-    first_name(node).or_else(|| child_nodes(node).into_iter().find_map(lookup_name))
 }
 
 fn extract_params(fn_decl: &GrammarASTNode) -> Vec<(String, String)> {
@@ -2671,6 +2707,133 @@ mod tests {
             !ops.contains(&"call_builtin"),
             "for loop must not leak a call_builtin; got {ops:?}"
         );
+    }
+
+    // ---- Regression: parenthesised sub-expressions and for-loop scoping ----
+
+    /// Every variable name an instruction reads (its `Operand::Var` sources).
+    fn var_reads(i: &IIRInstr) -> Vec<String> {
+        i.srcs
+            .iter()
+            .filter_map(|o| match o {
+                Operand::Var(v) => Some(v.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn parenthesised_sum_of_variables_uses_both_operands() {
+        // Before the fix `(a + b)` compiled to the bare name `a` and the IIR was
+        // just `ret a`: the `lookup_name` helper dug the first NAME token out of
+        // the `( expr )` node instead of compiling the inner expression.
+        let m = compile_source(
+            "fn main() -> u8 { let a: u8 = 1; let b: u8 = 2; return (a + b); }",
+            "test",
+        )
+        .unwrap();
+        let ins = &m.functions[0].instructions;
+        let add = ins
+            .iter()
+            .find(|i| i.op == "add")
+            .expect("`(a + b)` must emit an `add`");
+        let reads = var_reads(add);
+        assert!(reads.contains(&"a".to_string()), "add reads {reads:?}");
+        assert!(reads.contains(&"b".to_string()), "add reads {reads:?}");
+        let ret = ins.iter().find(|i| i.op == "ret").unwrap();
+        assert_eq!(var_reads(ret), vec![add.dest.clone().unwrap()]);
+    }
+
+    #[test]
+    fn parenthesised_operands_in_every_operator_position_use_both_variables() {
+        // (source, op that must appear, variables the whole program must read
+        // through that op).
+        let cases = [
+            ("(a + b) & c", "and"),
+            ("a + (b & c)", "and"),
+            ("a == (b + 4)", "cmp_eq"),
+            ("~(a & b)", "and"),
+            ("!(a == b)", "cmp_eq"),
+        ];
+        for (expr, op) in cases {
+            let src = format!(
+                "fn main() -> u8 {{ let a: u8 = 6; let b: u8 = 3; let c: u8 = 2; return {expr}; }}"
+            );
+            let m = compile_source(&src, "test").unwrap_or_else(|e| panic!("{expr}: {e:?}"));
+            let ins = &m.functions[0].instructions;
+            let node = ins
+                .iter()
+                .find(|i| i.op == op)
+                .unwrap_or_else(|| panic!("{expr}: no `{op}` in {ins:?}"));
+            // The inner op must read at least one source (not be elided), and the
+            // `ret` must not be a bare variable reference.
+            assert!(!var_reads(node).is_empty(), "{expr}: {node:?}");
+            let ret = ins.iter().find(|i| i.op == "ret").unwrap();
+            let rv = &var_reads(ret)[0];
+            assert!(
+                !["a", "b", "c"].contains(&rv.as_str()),
+                "{expr}: `ret {rv}` returns a bare variable (parens dropped)"
+            );
+        }
+    }
+
+    #[test]
+    fn const_folder_handles_parenthesised_const_references() {
+        // The const-expression folder never had the `lookup_name` bug: it asks
+        // for a *direct* NAME child and otherwise recurses into the inner
+        // expression.  Pin that so `(A + B)` keeps folding to the sum.
+        let m = compile_source(
+            "const A: u8 = 3; const B: u8 = (A + 4); fn main() -> u8 { return (B + A); }",
+            "test",
+        )
+        .unwrap();
+        let ins = &m.functions[0].instructions;
+        assert!(
+            ins.iter().any(|i| i.op == "const" && i.srcs == vec![Operand::Int(7)]),
+            "B must fold to 7; got {ins:?}"
+        );
+    }
+
+    #[test]
+    fn for_loop_variable_gets_its_own_slot() {
+        // The loop variable must not share an IIR slot with an outer `i`.
+        let m = compile_source(
+            "fn main() -> u8 { let i: u8 = 99; for i: u8 in 0 .. 3 { } return i; }",
+            "test",
+        )
+        .unwrap();
+        let ins = &m.functions[0].instructions;
+        let ret = ins.iter().find(|i| i.op == "ret").unwrap();
+        assert_eq!(var_reads(ret), vec!["i".to_string()], "outer i restored");
+        let cmp = ins.iter().find(|i| i.op == "cmp_lt").unwrap();
+        assert_ne!(
+            var_reads(cmp)[0], "i",
+            "loop guard must test the loop's own slot, not the outer `i`"
+        );
+        // No write to the outer `i` after its `let`.
+        let writes = ins
+            .iter()
+            .filter(|i| i.dest.as_deref() == Some("i"))
+            .count();
+        assert_eq!(writes, 1, "only the `let i` may write slot `i`");
+    }
+
+    #[test]
+    fn nested_for_loops_with_the_same_name_use_distinct_slots() {
+        let m = compile_source(
+            "fn main() -> u8 { let c: u8 = 0; \
+             for i: u8 in 0 .. 3 { for i: u8 in 0 .. 4 { c = c + 1; } } return c; }",
+            "test",
+        )
+        .unwrap();
+        let guards: Vec<String> = m.functions[0]
+            .instructions
+            .iter()
+            .filter(|i| i.op == "cmp_lt")
+            .map(|i| var_reads(i)[0].clone())
+            .collect();
+        assert_eq!(guards.len(), 2);
+        assert_ne!(guards[0], guards[1], "inner and outer loop share a slot");
     }
 
     #[test]

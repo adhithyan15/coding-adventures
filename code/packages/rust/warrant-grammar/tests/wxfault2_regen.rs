@@ -17,8 +17,7 @@ fn generate() -> String {
     let layout = capture_layout(&source, LayoutLimits::default()).expect("layout");
     let file = parse_document(&layout, &source, ParserLimits::default()).expect("parse");
     let checked = check_warrant(&file).expect("fixture checks");
-    let bindings: EvidenceBindingFile =
-        parse_evidence_bindings(BINDINGS).expect("bindings parse");
+    let bindings: EvidenceBindingFile = parse_evidence_bindings(BINDINGS).expect("bindings parse");
     let options = EvidenceOptions {
         package_crate: bindings.manifest.package.clone(),
         spec_path: bindings.spec.clone(),
@@ -44,5 +43,8 @@ fn checked_in_wxfault2_harness_matches_fixture_and_generator() {
         return;
     }
     let on_disk = std::fs::read_to_string(&path).expect("generated harness is checked in");
-    assert_eq!(on_disk, text, "wxfault2 generated harness is stale; rerun with WARRANT_REGEN=1");
+    assert_eq!(
+        on_disk, text,
+        "wxfault2 generated harness is stale; rerun with WARRANT_REGEN=1"
+    );
 }

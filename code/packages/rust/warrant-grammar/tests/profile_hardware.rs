@@ -8,17 +8,15 @@
 //! document through the ordinary ones.  The runner then asserts the gate on every
 //! hardware document: the ordinary entry refuses it with `W0809` first.
 //!
-//! Slice 2 stops at the parser.  `Bits<N>` parses; the checker answers it with
-//! `W0202` ("not yet implemented in this version", the WX-D2 precedent) until
-//! slice 3 gives it rules.  A test below pins that stub so slice 3 has to change
-//! it on purpose.
+//! Slice 2 stopped at the parser: `Bits<N>` parsed and the checker answered it with
+//! `W0202`.  Slice 3 (`tests/bits_checker.rs` and the `pos-*` / `neg-w0301-*`
+//! cases of the same corpus) replaced that stub with the real rules of VER04w 3.5
+//! and 4.2; the four former `neg-w0202-*` documents are now `pos-bits-type-*`.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use coding_adventures_warrant_grammar::checker::{
-    check_hardware, check_warrant, CheckerErrorKind, DiagnosticCode,
-};
+use coding_adventures_warrant_grammar::checker::{check_hardware, check_warrant};
 use coding_adventures_warrant_grammar::layout::{capture_layout, LayoutLimits};
 use coding_adventures_warrant_grammar::parser::{
     parse_document, parse_hardware_document, Declaration, Expression, ParserErrorKind,
@@ -54,15 +52,15 @@ fn corpus_files() -> Vec<String> {
 }
 
 /// A refusal: the code and the byte span the diagnostic points at.
-type Refusal = (String, Option<(usize, usize)>);
+type Refusal = (String, Option<(usize, usize)>, String);
 
 /// Parse with the **hardware** entry, then check with the hardware checker.
 fn load_hardware(src: &str) -> Result<(), Refusal> {
     let doc = SourceDocument::admit(src.as_bytes(), SourceLimits::default()).expect("admit");
     let layout = capture_layout(&doc, LayoutLimits::default()).expect("layout");
     let file = parse_hardware_document(&layout, &doc, ParserLimits::default())
-        .map_err(|e| (e.code().to_string(), e.span()))?;
-    check_hardware(&file).map_err(|e| (e.code.to_string(), Some(e.span)))?;
+        .map_err(|e| (e.code().to_string(), e.span(), e.to_string()))?;
+    check_hardware(&file).map_err(|e| (e.code.to_string(), Some(e.span), e.to_string()))?;
     Ok(())
 }
 
@@ -71,8 +69,8 @@ fn load_ordinary(src: &str) -> Result<(), Refusal> {
     let doc = SourceDocument::admit(src.as_bytes(), SourceLimits::default()).expect("admit");
     let layout = capture_layout(&doc, LayoutLimits::default()).expect("layout");
     let file = parse_document(&layout, &doc, ParserLimits::default())
-        .map_err(|e| (e.code().to_string(), e.span()))?;
-    check_warrant(&file).map_err(|e| (e.code.to_string(), Some(e.span)))?;
+        .map_err(|e| (e.code().to_string(), e.span(), e.to_string()))?;
+    check_warrant(&file).map_err(|e| (e.code.to_string(), Some(e.span), e.to_string()))?;
     Ok(())
 }
 
@@ -110,6 +108,7 @@ fn span_of(src: &str, needle: &str) -> (usize, usize) {
 fn every_document_case_has_its_authored_outcome() {
     let mut codes = BTreeSet::new();
     let mut seen = 0;
+    let mut failures: Vec<String> = Vec::new();
     for name in corpus_files() {
         let src = read(&name);
         let want = src
@@ -125,14 +124,27 @@ fn every_document_case_has_its_authored_outcome() {
         } else {
             load_ordinary(&src)
         };
-        // An optional second line `-- span: <text>` pins WHERE the diagnostic points:
-        // the source text covered by the reported byte span must be exactly `<text>`.
-        let want_span = src
-            .lines()
-            .nth(1)
-            .and_then(|l| l.strip_prefix("-- span:"))
-            .map(|t| t.strip_prefix(' ').unwrap_or(t).to_string());
-        if let (Some(text), Err((_, span))) = (&want_span, &got) {
+        // Optional lines after `-- expect:`, in the leading comment block:
+        //   `-- span: <text>`     pins WHERE the diagnostic points: the source text
+        //                         covered by the reported byte span must be `<text>`;
+        //   `-- message: <text>`  the diagnostic's text must be exactly `<CODE>: <text>`
+        //                         (VER04w 6: every refusal by name, with its message).
+        let header = |key: &str| -> Option<String> {
+            src.lines()
+                .take_while(|l| l.starts_with("--"))
+                .find_map(|l| l.strip_prefix(key))
+                .map(|t| t.strip_prefix(' ').unwrap_or(t).to_string())
+        };
+        let want_span = header("-- span:");
+        let want_message = header("-- message:");
+        if let (Some(text), Err((code, _, msg))) = (&want_message, &got) {
+            assert_eq!(msg, &format!("{code}: {text}"), "{name}: message");
+        }
+        assert!(
+            want_message.is_none() || got.is_err(),
+            "{name}: a message is pinned but the case is accepted"
+        );
+        if let (Some(text), Err((_, span, _))) = (&want_span, &got) {
             let (a, b) = span.unwrap_or_else(|| panic!("{name}: the diagnostic has no span"));
             assert_eq!(&src[a..b], text.as_str(), "{name}: span text");
         }
@@ -141,21 +153,21 @@ fn every_document_case_has_its_authored_outcome() {
             "{name}: a span is pinned but the case is accepted"
         );
         if std::env::var_os("PRINT_SPANS").is_some() {
-            if let Err((c, Some((a, b)))) = &got {
+            if let Err((c, Some((a, b)), _)) = &got {
                 println!("SPAN\t{name}\t{c}\t{}", &src[*a..*b]);
             }
         }
-        let got = got.map(|_| "ok".to_string()).map_err(|(c, _)| c);
+        let got = got.map(|_| "ok".to_string()).map_err(|(c, _, _)| c);
         match (&want[..], &got) {
             ("ok", Ok(_)) => {}
             (w, Err(g)) if w == g => {}
-            _ => panic!("{name}: expected {want}, got {got:?}"),
+            _ => failures.push(format!("{name}: expected {want}, got {got:?}")),
         }
         // The gate (VER04w 9.1 layer 2): the ordinary entry refuses every hardware
         // document with W0809 before it looks at the body.
         if hw {
             assert_eq!(
-                load_ordinary(&src).map_err(|(c, _)| c),
+                load_ordinary(&src).map_err(|(c, _, _)| c),
                 Err("W0809".to_string()),
                 "{name}: the ordinary entry must refuse it"
             );
@@ -163,9 +175,15 @@ fn every_document_case_has_its_authored_outcome() {
         codes.insert(want);
         seen += 1;
     }
-    assert!(seen >= 45, "the corpus shrank: {seen} document cases");
+    assert!(
+        failures.is_empty(),
+        "{} case(s):\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
+    assert!(seen >= 170, "the corpus shrank: {seen} document cases");
     // At least one positive and one negative per diagnostic this slice adds.
-    for code in ["ok", "W0001", "W0202", "W0808", "W0810", "W0811"] {
+    for code in ["ok", "W0001", "W0301", "W0808", "W0810", "W0811"] {
         assert!(codes.contains(code), "no corpus case expects {code}");
     }
 }
@@ -394,27 +412,20 @@ fn bits_nests_under_every_type_constructor() {
     });
 }
 
-// ── The checker stub (W0202) ────────────────────────────────────────────────
+// ── The slice-2 stub is gone (W0202 became real checking in slice 3) ───────
 
 #[test]
-fn the_checker_answers_a_bits_type_with_w0202_until_slice_3() {
+fn a_bits_type_is_checked_not_stubbed() {
     for src in [
         "warrant m v1 profile hardware\n  model Nibble = Bits<4>\n",
         "warrant m v1 profile hardware\n  model f(a: Bits<16>) -> Bool = true\n",
-        "warrant m v1 profile hardware\n  model f(a: Bool) -> Bits<1> = a\n",
+        "warrant m v1 profile hardware\n  model f(a: Bool) -> Bits<1> = bits<1>(1)\n",
         "warrant m v1 profile hardware\n  record R(x: Bits<3>)\n",
     ] {
         let doc = SourceDocument::admit(src.as_bytes(), SourceLimits::default()).unwrap();
         let layout = capture_layout(&doc, LayoutLimits::default()).unwrap();
         let file = parse_hardware_document(&layout, &doc, ParserLimits::default()).unwrap();
-        let e = check_hardware(&file).expect_err(src);
-        assert_eq!(e.code, DiagnosticCode::W0202, "{src}");
-        assert!(
-            matches!(&e.kind, CheckerErrorKind::NotYetImplemented(n) if n == "Bits"),
-            "{src}: {:?}",
-            e.kind
-        );
-        assert!(e.to_string().contains("not yet implemented"), "{e}");
+        check_hardware(&file).unwrap_or_else(|e| panic!("{src}: {e}"));
     }
 }
 

@@ -4,13 +4,12 @@
 //! string is what conformance tests compare (message wording is free).  Ids are
 //! stable: a number is never reused, and a deleted rule leaves a gap.
 //!
-//! `nib.E28-mixed-precedence` is deliberately absent.  It belongs to proposal
-//! 14b of section N17, which is still waiting on the owner (see the
-//! "N17 extension points" note in `lib.rs`).
+//! `nib.E28-mixed-precedence` is decision 14b of section N17 (accepted by the
+//! owner on 2026-12-14); it is the last entry.
 
 use std::fmt;
 
-/// One entry of the refusal catalogue (E01 to E27).
+/// One entry of the refusal catalogue (E01 to E28).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum RefusalId {
     /// A literal token does not fit its type.
@@ -67,6 +66,9 @@ pub enum RefusalId {
     E26Syntax,
     /// The program exceeds a documented implementation limit.
     E27Limit,
+    /// An operator of the additive, shift or bitwise level is an unparenthesised
+    /// operand of an operator of another of those levels (N6, N17 14b).
+    E28MixedPrecedence,
 }
 
 impl RefusalId {
@@ -100,12 +102,13 @@ impl RefusalId {
             RefusalId::E25NotInV1 => "nib.E25-not-in-v1",
             RefusalId::E26Syntax => "nib.E26-syntax",
             RefusalId::E27Limit => "nib.E27-limit",
+            RefusalId::E28MixedPrecedence => "nib.E28-mixed-precedence",
         }
     }
 
     /// Every id in the catalogue, in order.  Used by the test-suite to prove
     /// that every refusal has at least one test.
-    pub const ALL: [RefusalId; 27] = [
+    pub const ALL: [RefusalId; 28] = [
         RefusalId::E01LiteralRange,
         RefusalId::E02TypeMismatch,
         RefusalId::E03OperatorType,
@@ -133,6 +136,7 @@ impl RefusalId {
         RefusalId::E25NotInV1,
         RefusalId::E26Syntax,
         RefusalId::E27Limit,
+        RefusalId::E28MixedPrecedence,
     ];
 }
 
