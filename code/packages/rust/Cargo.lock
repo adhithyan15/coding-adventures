@@ -11859,6 +11859,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "physics2d-kinematic"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+]
+
+[[package]]
 name = "pic16f84a-simulator"
 version = "0.1.0"
 
