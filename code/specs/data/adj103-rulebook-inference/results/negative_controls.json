@@ -1,0 +1,210 @@
+{
+ "N0_untampered": {
+  "verdict": "VERIFIED",
+  "skip_replay": false,
+  "failing": [],
+  "warns": [
+   "h0.e.necessity"
+  ],
+  "detail": {}
+ },
+ "N0b_untampered_citation_only": {
+  "verdict": "VERIFIED",
+  "skip_replay": true,
+  "failing": [],
+  "warns": [],
+  "detail": {}
+ },
+ "N1_weights_file_byte_flipped": {
+  "verdict": "REJECTED",
+  "skip_replay": false,
+  "failing": [
+   "a.weights_file",
+   "a.weights_stage2"
+  ],
+  "warns": [],
+  "detail": {
+   "a.weights_stage2": "file=UNREADABLE(B record=9b216493ea44",
+   "a.weights_file": "weights file unreadable"
+  }
+ },
+ "N1b_weight_nudged_by_1e-3": {
+  "verdict": "REJECTED",
+  "skip_replay": false,
+  "failing": [
+   "a.weights_stage2",
+   "f.counterfactual",
+   "h0.r.stage2_replay",
+   "h1.r.stage2_replay"
+  ],
+  "warns": [
+   "h0.e.necessity"
+  ],
+  "detail": {
+   "a.weights_stage2": "file=047fdc7bf78a record=9b216493ea44",
+   "h0.r.stage2_replay": "text 'Roba.' vs 'Roba.'; ptrs equal; logits hash DIFFERENT",
+   "h1.r.stage2_replay": "text 'Savu.' vs 'Savu.'; ptrs equal; logits hash DIFFERENT",
+   "f.counterfactual": "edited uncited sentence [0,23) -> \"Uvas is Irod's brother.\": every hop's stage-2 input, output and logits hash unchanged=False; stage 1 would keep its selections"
+  }
+ },
+ "N2_evidence_range_shifted": {
+  "verdict": "REJECTED",
+  "skip_replay": false,
+  "failing": [
+   "f.counterfactual",
+   "h0.d.ev_offset",
+   "h0.d.evidence_span",
+   "h0.s.stage1_replay"
+  ],
+  "warns": [
+   "h0.e.necessity"
+  ],
+  "detail": {
+   "h0.d.evidence_span": "[104,128) is not a whole sentence of the input",
+   "h0.d.ev_offset": "bad ev_offset 25!=0",
+   "h0.s.stage1_replay": "replayed selection [[103, 127], [128, 159]] vs cited [[104, 128], [128, 159]]; logits hash equal",
+   "f.counterfactual": "edited uncited sentence [0,23) -> \"Uvas is Irod's brother.\": every hop's stage-2 input, output and logits hash unchanged=False; stage 1 would CHANGE its selections"
+  }
+ },
+ "N2b_evidence_other_real_sentence": {
+  "verdict": "REJECTED",
+  "skip_replay": false,
+  "failing": [
+   "f.counterfactual",
+   "h1.p.admissible_pointer",
+   "h1.r.stage2_replay",
+   "h1.s.stage1_replay",
+   "h1.y.support"
+  ],
+  "warns": [
+   "h0.e.necessity"
+  ],
+  "detail": {
+   "h1.s.stage1_replay": "replayed selection [[81, 102]] vs cited [[0, 23]]; logits hash equal",
+   "h1.r.stage2_replay": "text 'none.' vs 'Savu.'; ptrs DIFFERENT; logits hash DIFFERENT",
+   "h1.y.support": "symbolic derivation from the cited evidence gives None, record answers 'Savu': evidence does not support the answer",
+   "h1.p.admissible_pointer": "no derivation, nothing admissible",
+   "f.counterfactual": "edited uncited sentence [24,51) -> 'Ipap is the mother of Uvas.': every hop's stage-2 input, output and logits hash unchanged=False; stage 1 would CHANGE its selections"
+  }
+ },
+ "N3_output_edited_stale_hash": {
+  "verdict": "REJECTED",
+  "skip_replay": false,
+  "failing": [
+   "a.record_hash",
+   "f.counterfactual",
+   "h1.p.admissible_pointer",
+   "h1.r.stage2_replay",
+   "h1.y.support"
+  ],
+  "warns": [
+   "h0.e.necessity"
+  ],
+  "detail": {
+   "a.record_hash": "record self-hash",
+   "h1.r.stage2_replay": "text 'Savu.' vs 'Zzz.'; ptrs DIFFERENT; logits hash equal",
+   "h1.y.support": "symbolic derivation from the cited evidence gives 'Savu', record answers 'Zzz': evidence does not support the answer",
+   "h1.p.admissible_pointer": "pointers [-1, -1, -1] are not the parent-name slot [0, 1, 2] of the sentence that states the parent",
+   "f.counterfactual": "edited uncited sentence [0,23) -> \"Uvas is Irod's brother.\": every hop's stage-2 input, output and logits hash unchanged=False; stage 1 would keep its selections"
+  }
+ },
+ "N3b_output_edited_hash_refreshed": {
+  "verdict": "REJECTED",
+  "skip_replay": false,
+  "failing": [
+   "f.counterfactual",
+   "h1.p.admissible_pointer",
+   "h1.r.stage2_replay",
+   "h1.y.support"
+  ],
+  "warns": [
+   "h0.e.necessity"
+  ],
+  "detail": {
+   "h1.r.stage2_replay": "text 'Savu.' vs 'Zzz.'; ptrs DIFFERENT; logits hash equal",
+   "h1.y.support": "symbolic derivation from the cited evidence gives 'Savu', record answers 'Zzz': evidence does not support the answer",
+   "h1.p.admissible_pointer": "pointers [-1, -1, -1] are not the parent-name slot [0, 1, 2] of the sentence that states the parent",
+   "f.counterfactual": "edited uncited sentence [0,23) -> \"Uvas is Irod's brother.\": every hop's stage-2 input, output and logits hash unchanged=False; stage 1 would keep its selections"
+  }
+ },
+ "N4_pointers_on_identical_substring": {
+  "verdict": "REJECTED",
+  "skip_replay": true,
+  "failing": [
+   "h1.p.admissible_pointer"
+  ],
+  "warns": [],
+  "detail": {
+   "h1.p.admissible_pointer": "pointers [22, 23, 24, 25] are not the parent-name slot [0, 1, 2, 3] of the sentence that states the parent"
+  }
+ },
+ "N4b_same_with_full_replay": {
+  "verdict": "REJECTED",
+  "skip_replay": false,
+  "failing": [
+   "f.counterfactual",
+   "h1.p.admissible_pointer",
+   "h1.r.stage2_replay",
+   "h1.s.stage1_replay"
+  ],
+  "warns": [
+   "h0.e.necessity",
+   "h1.e.necessity"
+  ],
+  "detail": {
+   "h1.s.stage1_replay": "replayed selection [[81, 102]] vs cited [[81, 102], [0, 23]]; logits hash equal",
+   "h1.r.stage2_replay": "text 'Savu.' vs 'Savu.'; ptrs DIFFERENT; logits hash DIFFERENT",
+   "h1.p.admissible_pointer": "pointers [22, 23, 24, 25] are not the parent-name slot [0, 1, 2, 3] of the sentence that states the parent",
+   "f.counterfactual": "edited uncited sentence [24,51) -> 'Ipap is the mother of Uvas.': every hop's stage-2 input, output and logits hash unchanged=False; stage 1 would CHANGE its selections"
+  }
+ },
+ "N5_input_bytes_edited": {
+  "verdict": "REJECTED",
+  "skip_replay": false,
+  "failing": [
+   "b.input_hash",
+   "f.counterfactual",
+   "h0.d.evidence_bytes",
+   "h0.s.stage1_replay",
+   "h1.s.stage1_replay"
+  ],
+  "warns": [
+   "h0.e.necessity"
+  ],
+  "detail": {
+   "b.input_hash": "sha256+length",
+   "h0.d.evidence_bytes": "[103,127) input has \"Mapodi's mother as Roba.\", record cites \"Mapodi's mother is Roba.\"",
+   "h0.s.stage1_replay": "replayed selection [[103, 127], [128, 159]] vs cited [[103, 127], [128, 159]]; logits hash DIFFERENT",
+   "h1.s.stage1_replay": "replayed selection [[81, 102]] vs cited [[81, 102]]; logits hash DIFFERENT",
+   "f.counterfactual": "edited uncited sentence [0,23) -> \"Uvas is Irod's brother.\": every hop's stage-2 input, output and logits hash unchanged=False; stage 1 would keep its selections"
+  }
+ },
+ "N6_evidence_does_not_support_answer": {
+  "verdict": "REJECTED",
+  "skip_replay": true,
+  "failing": [
+   "h1.p.admissible_pointer",
+   "h1.y.support"
+  ],
+  "warns": [],
+  "detail": {
+   "h1.y.support": "symbolic derivation from the cited evidence gives None, record answers 'Savu': evidence does not support the answer",
+   "h1.p.admissible_pointer": "no derivation, nothing admissible"
+  }
+ },
+ "N7_chain_link_broken": {
+  "verdict": "REJECTED",
+  "skip_replay": true,
+  "failing": [
+   "h1.p.admissible_pointer",
+   "h1.y.support",
+   "k.chain"
+  ],
+  "warns": [],
+  "detail": {
+   "k.chain": "hop 1 asks about 'Nobody', expected 'Roba'",
+   "h1.y.support": "symbolic derivation from the cited evidence gives None, record answers 'Savu': evidence does not support the answer",
+   "h1.p.admissible_pointer": "no derivation, nothing admissible"
+  }
+ }
+}
