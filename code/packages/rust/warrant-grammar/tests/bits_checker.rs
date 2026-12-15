@@ -23,8 +23,8 @@ use coding_adventures_warrant_grammar::checker::{
 };
 use coding_adventures_warrant_grammar::layout::{capture_layout, LayoutLimits};
 use coding_adventures_warrant_grammar::parser::{
-    parse_document, parse_hardware_document, Declaration, ParserLimits, Profile, TypeExpr, Version,
-    WarrantFile,
+    parse_document, parse_hardware_document, Declaration, ParserErrorKind, ParserLimits, Profile,
+    TypeExpr, Version, WarrantFile,
 };
 use coding_adventures_warrant_grammar::source::{SourceDocument, SourceLimits};
 
@@ -492,11 +492,13 @@ fn a_bits_alias_cycle_and_unknown_name_are_still_reported() {
 
 #[test]
 fn the_depth_budget_still_applies() {
-    // A left-associated chain of `+` is `n` levels deep; past the checker's depth
-    // limit (64) it is W0602, as for any other type.  Only 20 and 100 terms are
-    // tested: a much longer chain (about 678 terms on a 2 MB debug thread) overflows
-    // the *parser's* stack before the checker runs, which predates `Bits<N>` and is
-    // tracked separately; this test makes no claim about it.
+    // A left-associated chain of `+` is `n` levels deep.  Since #21525 the
+    // *parser* bounds the tree it builds by `max_depth` (64 by default,
+    // VER04c "Budgets"), so a `Bits` chain behaves exactly like any other:
+    // 64 terms parse and check, and the 65th term is refused by the parser
+    // with `RecursionDepth` (W0001) before the checker is reached.  Longer
+    // chains, up to 30 000 terms on a 2 MB debug thread, are covered for both
+    // lanes in `tests/expression_depth.rs`.
     let chain = |terms: usize| {
         let mut body = String::from("a");
         for _ in 1..terms {
@@ -505,8 +507,15 @@ fn the_depth_budget_still_applies() {
         hw(&[&format!("model f(a: Bits<4>) -> Bits<4> = {body}")])
     };
     check(&chain(20)).expect("20 terms");
-    let e = check(&chain(100)).expect_err("100 terms");
-    assert_eq!(e.code, D::W0602, "{e}");
+    check(&chain(64)).expect("64 terms: exactly the depth limit");
+
+    let src = chain(65);
+    let doc = SourceDocument::admit(src.as_bytes(), SourceLimits::default()).expect("admit");
+    let layout = capture_layout(&doc, LayoutLimits::default()).expect("layout");
+    let e = parse_hardware_document(&layout, &doc, ParserLimits::default())
+        .expect_err("65 terms is one level past the parser's depth limit");
+    assert_eq!(e.kind(), ParserErrorKind::RecursionDepth, "{e}");
+    assert_eq!(e.code(), "W0001", "{e}");
 }
 
 #[test]

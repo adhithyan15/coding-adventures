@@ -7,7 +7,7 @@
 //! is checked is the module the CPU top level instantiates, with its own ports, and the receipt
 //! names it (`module ingot4_alu`).
 
-use hnl_builder::datapath::{regfile_module as regfile_module_cfg, RegFileCfg};
+use hnl_bricks_mem::{regfile_module as regfile_module_cfg, RegFileCfg};
 use hnl_builder::NetlistBuilder;
 use hnl_flat::{from_netlist, FlatNetlist};
 use ingot4_netlist::{

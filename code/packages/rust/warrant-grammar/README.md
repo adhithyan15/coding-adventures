@@ -662,3 +662,10 @@ assert!(results.iter().all(|(_, passed)| *passed));
 warrant adder v1 profile hardware
   model sum_of(a: Bits<4>, b: Bits<4>, cin: Bool) -> Bits<4> = extract<3,0>(zext<5>(a) + zext<5>(b) + (if cin then bits<5>(1) else bits<5>(0)))
 ```
+
+### Bit-blasting (VER04w slice 5)
+
+The circuit builder is the separate crate `warrant-bitblast`. It owns `W0812` (a model
+that cannot be bit-blasted: `*`, `to_nat`, `match`, tuples, lists, quantifiers, an
+unknown model) and `W0813` (a bit-blast budget: AND gates, input bits, lowering nodes,
+lowering depth), as `BlastCode`, because the diagnostic enums here are per phase.

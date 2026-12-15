@@ -1016,6 +1016,123 @@ impl<'a> Parser<'a> {
         self.depth = self.depth.saturating_sub(1);
     }
 
+    /// The depth of the tree `Binary { left, right }` would have, refused with
+    /// `RecursionDepth` when it passes `max_depth` (issue #21525).
+    ///
+    /// # Why the call-depth guard is not enough
+    ///
+    /// `enter_depth` counts *calls*.  A left-associative chain is built in a
+    /// `while` loop, which makes no calls: `a + a + a + ...` folds each new
+    /// term over the tree built so far, so N terms are an N-level tree while
+    /// the call depth never moves.  Every pass that later walks the tree
+    /// recursively (the checker's, the hardware profile's, the AST's own
+    /// `Drop`) follows it all the way down and can abort the process on a
+    /// small stack.  Bounding the *tree* depth where the tree is built bounds
+    /// every one of those walks at once.
+    ///
+    /// ```text
+    ///   left_depth      depth of the tree built so far (a leaf is 1)
+    ///   right           the operand about to be attached beside it
+    ///   result          1 + max(left_depth, depth(right))
+    /// ```
+    ///
+    /// The limit is the same `max_depth` as for nested forms (default 64).
+    /// Together with [`Parser::wrapped_depth`], which measures the constructs
+    /// that wrap a sub-expression in one node, it makes the *whole* parsed
+    /// tree at most `max_depth` deep, so every later walk (the checker's, the
+    /// hardware profile's, `Drop`) starts from a tree that is no deeper than
+    /// the parser's own limit, whatever combination of forms built it.  The
+    /// depth of `right` is measured by [`expression_depth`], which stops
+    /// descending as soon as it passes the limit, so the measurement is itself
+    /// bounded in both time and stack.
+    fn joined_depth(
+        &self,
+        left_depth: usize,
+        right: &Expression<'a>,
+    ) -> Result<usize, ParserError> {
+        let limit = self.limits.max_depth;
+        let deeper = left_depth.max(expression_depth(right, limit)) + 1;
+        if deeper > limit {
+            return Err(ParserError::new(
+                ParserErrorKind::RecursionDepth,
+                self.current_raw_span(),
+            ));
+        }
+        Ok(deeper)
+    }
+
+    /// The depth of a finished operand, or `RecursionDepth` if it is already
+    /// past the limit (an operand is a tree built by nested forms).
+    fn operand_depth(&self, e: &Expression<'a>) -> Result<usize, ParserError> {
+        let limit = self.limits.max_depth;
+        let d = expression_depth(e, limit);
+        if d > limit {
+            return Err(ParserError::new(
+                ParserErrorKind::RecursionDepth,
+                self.current_raw_span(),
+            ));
+        }
+        Ok(d)
+    }
+
+    /// The depth of a node that wraps `children`, refused with `RecursionDepth`
+    /// when it passes `max_depth` (issue #21525).
+    ///
+    /// # Which mechanism bounds which construct
+    ///
+    /// The tree the parser returns is at most `max_depth` deep.  Two
+    /// mechanisms, working together, make that true:
+    ///
+    /// ```text
+    ///   loop-built    `or` `and` `+` `-` `*` comparison, `.0.0` projection
+    ///                 joined_depth / operand_depth / parse_projections carry
+    ///                 the depth along: they make no calls, so only counting
+    ///                 levels can bound them.
+    ///   wrapper       `=>` `if` `forall`/`exists` `match` `not` unary `-`
+    ///                 `( )` `( , )` `[ ]` `f( , )`
+    ///                 each makes ONE node around already-parsed operands and
+    ///                 calls this function on them before building it.
+    /// ```
+    ///
+    /// Why the wrappers are measured and not left to the call-depth guard: the
+    /// guard counts calls, and an operand can already be `max_depth` deep
+    /// from a loop (which cost no call depth), so `a => <64-term chain>` would
+    /// otherwise come out `max_depth + 1` deep, and a stack of such wrappers
+    /// `max_depth * 2` or more.  The call-depth guard still bounds the
+    /// *recursion* of the parser itself; this bounds the *tree*.  Types
+    /// (`parse_type`) and declarations hold expressions only as the root of a
+    /// fresh tree (a body, a `holds`, a parameter's refinement, a row), so
+    /// they add no level to one.  The one refinement that *is* inside another
+    /// expression is a quantifier binder's (`forall x: T | <expr>. body`):
+    /// it is a child of the quantifier node, measured with the body.
+    ///
+    /// Cost: one bounded `expression_depth` walk per wrapper per operand.  An
+    /// operand is therefore walked once for each enclosing wrapper, and
+    /// enclosing wrappers are at most `max_depth` (the tree cannot nest
+    /// deeper), so the total is at most `max_depth * nodes`, itself bounded by
+    /// `max_nodes`.  It is not charged to `max_parse_work` for that reason.
+    fn wrapped_depth<'e>(
+        &self,
+        children: impl IntoIterator<Item = &'e Expression<'a>>,
+    ) -> Result<usize, ParserError>
+    where
+        'a: 'e,
+    {
+        let limit = self.limits.max_depth;
+        let deepest = children
+            .into_iter()
+            .map(|c| expression_depth(c, limit))
+            .max()
+            .unwrap_or(0);
+        if deepest + 1 > limit {
+            return Err(ParserError::new(
+                ParserErrorKind::RecursionDepth,
+                self.current_raw_span(),
+            ));
+        }
+        Ok(deepest + 1)
+    }
+
     fn count_node(&mut self) -> Result<(), ParserError> {
         self.nodes_allocated += 1;
         if self.nodes_allocated > self.limits.max_nodes {
@@ -2525,6 +2642,11 @@ impl<'a> Parser<'a> {
         }
 
         let body = Box::new(self.parse_expression()?);
+        // A wrapper node: measured (see `wrapped_depth`).  Its children are
+        // the body *and* every binder's refinement.
+        self.wrapped_depth(
+            std::iter::once(&*body).chain(binders.iter().filter_map(|b| b.refinement.as_ref())),
+        )?;
         let end_span = self.expr_span(&body);
 
         Ok(Expression::Quantified {
@@ -2544,6 +2666,8 @@ impl<'a> Parser<'a> {
         let then_branch = Box::new(self.parse_expression()?);
         self.expect_word("else")?;
         let else_branch = Box::new(self.parse_expression()?);
+        // A wrapper node: measured (see `wrapped_depth`).
+        self.wrapped_depth([&*condition, &*then_branch, &*else_branch])?;
         let end_span = self.expr_span(&else_branch);
 
         Ok(Expression::Conditional {
@@ -2568,6 +2692,9 @@ impl<'a> Parser<'a> {
             self.advance()?;
             arms.push(self.parse_match_arm()?);
         }
+
+        // A wrapper node: measured (see `wrapped_depth`).
+        self.wrapped_depth(std::iter::once(&*target).chain(arms.iter().map(|a| &a.body)))?;
 
         let end_span = arms
             .last()
@@ -2740,7 +2867,10 @@ impl<'a> Parser<'a> {
 
         if matches!(self.peek_kind(), Some(LayoutTokenKind::Symbol("=>"))) {
             self.advance()?;
-            let right = self.parse_expression()?; // Right associative
+            // Right associative.
+            let right = self.parse_expression()?;
+            // A wrapper node: measured (see `wrapped_depth`).
+            self.wrapped_depth([&left, &right])?;
             let sp_start = self.expr_span(&left).0;
             let sp_end = self.expr_span(&right).1;
             self.count_node()?;
@@ -2758,10 +2888,12 @@ impl<'a> Parser<'a> {
     // Disjunction: left associative 'or'
     fn parse_disjunction(&mut self) -> Result<Expression<'a>, ParserError> {
         let mut left = self.parse_conjunction()?;
+        let mut left_depth = self.operand_depth(&left)?;
 
         while matches!(self.peek_kind(), Some(LayoutTokenKind::Word("or"))) {
             self.advance()?;
             let right = self.parse_conjunction()?;
+            left_depth = self.joined_depth(left_depth, &right)?;
             let sp_start = self.expr_span(&left).0;
             let sp_end = self.expr_span(&right).1;
             self.count_node()?;
@@ -2779,10 +2911,12 @@ impl<'a> Parser<'a> {
     // Conjunction: left associative 'and'
     fn parse_conjunction(&mut self) -> Result<Expression<'a>, ParserError> {
         let mut left = self.parse_comparison()?;
+        let mut left_depth = self.operand_depth(&left)?;
 
         while matches!(self.peek_kind(), Some(LayoutTokenKind::Word("and"))) {
             self.advance()?;
             let right = self.parse_comparison()?;
+            left_depth = self.joined_depth(left_depth, &right)?;
             let sp_start = self.expr_span(&left).0;
             let sp_end = self.expr_span(&right).1;
             self.count_node()?;
@@ -2834,6 +2968,9 @@ impl<'a> Parser<'a> {
             }
 
             self.count_node()?;
+            // A comparison adds one level over its deeper operand.
+            let left_depth = self.operand_depth(&left)?;
+            self.joined_depth(left_depth, &right)?;
             Ok(Expression::Binary {
                 op: bin_op,
                 left: Box::new(left),
@@ -2848,6 +2985,7 @@ impl<'a> Parser<'a> {
     // Sum: left associative + -
     fn parse_sum(&mut self) -> Result<Expression<'a>, ParserError> {
         let mut left = self.parse_product()?;
+        let mut left_depth = self.operand_depth(&left)?;
 
         while let Some(op) = match self.peek_kind() {
             Some(LayoutTokenKind::Symbol("+")) => Some(BinaryOp::Add),
@@ -2856,6 +2994,7 @@ impl<'a> Parser<'a> {
         } {
             self.advance()?;
             let right = self.parse_product()?;
+            left_depth = self.joined_depth(left_depth, &right)?;
             let sp_start = self.expr_span(&left).0;
             let sp_end = self.expr_span(&right).1;
             self.count_node()?;
@@ -2873,10 +3012,12 @@ impl<'a> Parser<'a> {
     // Product: left associative *
     fn parse_product(&mut self) -> Result<Expression<'a>, ParserError> {
         let mut left = self.parse_unary()?;
+        let mut left_depth = self.operand_depth(&left)?;
 
         while matches!(self.peek_kind(), Some(LayoutTokenKind::Symbol("*"))) {
             self.advance()?;
             let right = self.parse_unary()?;
+            left_depth = self.joined_depth(left_depth, &right)?;
             let sp_start = self.expr_span(&left).0;
             let sp_end = self.expr_span(&right).1;
             self.count_node()?;
@@ -2900,6 +3041,8 @@ impl<'a> Parser<'a> {
                 let tok = self.advance()?.unwrap();
                 let start_span = self.token_span_range(tok);
                 let operand = Box::new(self.parse_unary()?);
+                // A wrapper node: measured (see `wrapped_depth`).
+                self.wrapped_depth([&*operand])?;
                 let end_span = self.expr_span(&operand);
                 Ok(Expression::Unary {
                     op: UnaryOp::Not,
@@ -2929,6 +3072,8 @@ impl<'a> Parser<'a> {
                     }
                 }
                 let operand = Box::new(self.parse_unary()?);
+                // A wrapper node: measured (see `wrapped_depth`).
+                self.wrapped_depth([&*operand])?;
                 let end_span = self.expr_span(&operand);
                 Ok(Expression::Unary {
                     op: UnaryOp::Neg,
@@ -2969,6 +3114,8 @@ impl<'a> Parser<'a> {
                     }
                     let close = self.expect_symbol(")")?;
                     let end_span = self.token_span_range(close);
+                    // A wrapper node: measured (see `wrapped_depth`).
+                    self.wrapped_depth(elements.iter())?;
                     if elements.len() > MAX_TUPLE {
                         return Err(ParserError::new(
                             ParserErrorKind::UnexpectedToken,
@@ -2981,6 +3128,8 @@ impl<'a> Parser<'a> {
                     })
                 } else {
                     let inner = Box::new(first);
+                    // A wrapper node: measured (see `wrapped_depth`).
+                    self.wrapped_depth([&*inner])?;
                     let close = self.expect_symbol(")")?;
                     let end_span = self.token_span_range(close);
                     Ok(Expression::Grouped {
@@ -3003,6 +3152,8 @@ impl<'a> Parser<'a> {
                 }
                 let close = self.expect_symbol("]")?;
                 let end_span = self.token_span_range(close);
+                // A wrapper node: measured (see `wrapped_depth`).
+                self.wrapped_depth(elements.iter())?;
                 Ok(Expression::List {
                     elements,
                     span: (start_span.0, end_span.1),
@@ -3103,6 +3254,8 @@ impl<'a> Parser<'a> {
                     }
                     let close = self.expect_symbol(")")?;
                     end_span = self.token_span_range(close);
+                    // A wrapper node: measured (see `wrapped_depth`).
+                    self.wrapped_depth(arg_list.iter())?;
                     args = Some(arg_list);
                 }
 
@@ -3135,6 +3288,10 @@ impl<'a> Parser<'a> {
     /// t.00 t.0u8  syntax errors
     /// ```
     fn parse_projections(&mut self, mut e: Expression<'a>) -> Result<Expression<'a>, ParserError> {
+        // Each projection wraps the tree built so far in one more node, so a
+        // `.0.0.0...` chain is a loop-built tree like a `+` chain (see
+        // `joined_depth`): it is bounded the same way, by counting levels.
+        let mut depth = self.operand_depth(&e)?;
         loop {
             let Some(dot_tok) = self.peek() else {
                 return Ok(e);
@@ -3173,6 +3330,13 @@ impl<'a> Parser<'a> {
                 _ => return Ok(e),
             };
             self.count_node()?;
+            depth += 1;
+            if depth > self.limits.max_depth {
+                return Err(ParserError::new(
+                    ParserErrorKind::RecursionDepth,
+                    Some(next),
+                ));
+            }
             self.advance()?;
             self.advance()?;
             let start = self.expr_span(&e).0;
@@ -3315,6 +3479,59 @@ impl<'a> Parser<'a> {
             TypeExpr::Bits { span, .. } => *span,
         }
     }
+}
+
+/// The depth of `e` as a tree (a leaf is 1), counted only up to `cap + 1`.
+///
+/// The walk never descends past level `cap + 1`, so its stack use is bounded
+/// by the cap whatever the tree, and it returns `cap + 1` for "too deep"
+/// without measuring how much deeper.  It is what lets the parser's operator
+/// loops enforce the depth limit (see `Parser::joined_depth`) without a
+/// quadratic re-measurement of the whole tree on every step: the left side's
+/// depth is carried along, and only each new operand is measured.
+fn expression_depth(e: &Expression<'_>, cap: usize) -> usize {
+    fn go(e: &Expression<'_>, level: usize, cap: usize) -> usize {
+        // `level` is this node's own depth.  Past the cap nothing deeper
+        // matters, and not descending is what bounds the recursion.
+        if level > cap {
+            return level;
+        }
+        let below = |children: &mut dyn Iterator<Item = &Expression<'_>>| {
+            children
+                .map(|c| go(c, level + 1, cap))
+                .max()
+                .unwrap_or(level)
+        };
+        match e {
+            Expression::Literal { .. } => level,
+            // A binder's refinement (`forall x: T | <expr>. body`) is an
+            // expression *inside* this one, a child of the quantifier exactly
+            // like its body; leaving it out let nested quantifiers hide a
+            // chain under every binder from the depth bound.
+            Expression::Quantified { binders, body, .. } => below(
+                &mut std::iter::once(&**body)
+                    .chain(binders.iter().filter_map(|b| b.refinement.as_ref())),
+            ),
+            Expression::Conditional {
+                condition,
+                then_branch,
+                else_branch,
+                ..
+            } => below(&mut [&**condition, &**then_branch, &**else_branch].into_iter()),
+            Expression::Match { target, arms, .. } => {
+                below(&mut std::iter::once(&**target).chain(arms.iter().map(|a| &a.body)))
+            }
+            Expression::Binary { left, right, .. } => below(&mut [&**left, &**right].into_iter()),
+            Expression::Unary { operand, .. } => go(operand, level + 1, cap),
+            Expression::Grouped { inner, .. } => go(inner, level + 1, cap),
+            Expression::Project { base, .. } => go(base, level + 1, cap),
+            Expression::List { elements, .. } | Expression::Tuple { elements, .. } => {
+                below(&mut elements.iter())
+            }
+            Expression::Reference { args, .. } => below(&mut args.iter().flat_map(|a| a.iter())),
+        }
+    }
+    go(e, 1, cap)
 }
 
 /// Parses an admitted source document and layout token stream into a Warrant AST.

@@ -40,7 +40,7 @@ fn logical_and_of_comparisons() {
     for a in 0..2u8 {
         for b in 0..2u8 {
             let regs = run(&format!(
-                "fn main() {{ let a: u4 = {a}; let b: u4 = {b}; let r: u4 = (a == 1) && (b == 1); }}"
+                "fn main() {{ let a: u4 = {a}; let b: u4 = {b}; let r: bool = (a == 1) && (b == 1); }}"
             ));
             assert_eq!(regs[4], a & b, "{a} && {b}");
         }

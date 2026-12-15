@@ -1,13 +1,15 @@
 # VER04w — Warrant `Bits<N>` and the hardware profile (WX-HW)
 
-**Status:** Slices 1 to 4 are implemented: the specification (slice 1), the
+**Status:** Slices 1 to 5 are implemented: the specification (slice 1), the
 `profile hardware` header, the `Bits<N>` type and the lane gate in the parser
-(slice 2), the checker, `src/bits.rs` and the fixture corpus (slice 3), and the
-evaluator, `EvalValue::Bits` and the first hardware document (slice 4).
-Slices 5 and 6 (bit-blasting, aggregates) are not. It is the
+(slice 2), the checker, `src/bits.rs` and the fixture corpus (slice 3), the
+evaluator, `EvalValue::Bits` and the first hardware document (slice 4), and the
+bit-blaster `warrant-bitblast` with its differential (slice 5).
+Slice 6 (aggregates) moved to #20811 as its first slice (decided at the slice 5
+review; see 14 and 16.2). It is the
 normative text for the first slice of GitHub issue #20810
 (`Bits<N>`, the first of the three Warrant features that ING00 section 5 says
-the Ingot chip family needs). The implementation slices are 2 to 6 (section 14).
+the Ingot chip family needs). The implementation slices of #20810 are 2 to 5; slice 6 belongs to #20811 (section 14).
 Every code line number in this document was read from `origin/main` at
 `45d01dd04b8` (2026-12-13) and is a pointer, not a promise: a slice that finds a
 line moved updates the pointer in its own PR. Claims about what a crate does are
@@ -956,7 +958,7 @@ that is named, and is checked *before* the work it bounds.
 | `max_lower_nodes` (one unit per expression node visited, inlined bodies included, checked before each node) | 1,000,000 | 1,000,000 | equal to the evaluator's work budget (`CodegenLimits`, `codegen.rs:128`), so the circuit never accepts what the evaluator refuses; tightened to need: the largest legitimate model (Ingot-4's step) is orders of magnitude below it. Breach is W0813 |
 | lowering depth (one counter for the whole lowering, call boundaries and inlined bodies included, 8.4) | 64 | 64 | equal to the evaluator's depth limit (`CodegenLimits`, `codegen.rs:128`), which is also counted across calls: the circuit never accepts what the evaluator refuses. Breach is W0813 |
 | evaluator work | 1,000,000 | existing | `CodegenLimits`, unchanged |
-| checker hardware-profile walk depth (`check_hardware_profile`, one level per expression or pattern node) | 4,096 | 4,096 | the parser builds left-associative chains in a loop, so its `max_depth` does not bound tree depth (only `max_nodes` does); a hand-built AST has no parser limit at all. 4,096 is a page of `+` terms, far above any hardware model a person writes and far below a stack overflow. Breach is W0602 (`DepthBudgetExceeded`) |
+| checker hardware-profile walk depth (`check_hardware_profile`, one level per expression or pattern node) | 256 | 256 | defence in depth. The parser builds left-associative chains in a loop, which its call-depth guard cannot see, so it bounds the *tree* depth of every expression it returns at `max_depth` (64, ceiling 128), whether the depth comes from an operator or postfix chain, from nesting, or from a wrapper such as `=>`, `if` or `match` over a deep chain: an over-deep tree is refused at parse time with `RecursionDepth`, the same `W0001` that nested parentheses get (VER04c, issue #21525). A parsed expression is therefore never deeper than 128 (plus at most 8 levels of `match` pattern in the walk); a hand-built AST has no parser behind it, so the walk caps itself at twice that ceiling. At about 3 KB a debug frame, 256 levels fit a 2 MB stack with room to spare; the earlier 4,096 did not (a debug build overflowed at roughly 680 levels on 2 MB). Breach is W0602 (`DepthBudgetExceeded`) |
 | bit-blast fan-in of a model call | inlined, counted in `max_ands` and `max_lower_nodes` | | models are non-recursive; `max_ands` alone does not bound wiring-only work (8.4) |
 
 W0811 is the width cap's own code, the way `MAX_FIXED_WIDTH = 4096`
@@ -1294,12 +1296,69 @@ all 512 inputs. The issue's done condition is met here: a Warrant model over
 `Bits` is executed and bit-blasted, and the two agree, **`exhaustive`** at small
 widths and **`sampled`** above.
 
+*Implemented (2026-12-15).* Divergences from the sketch above, each deliberate:
+
+1. `lower` takes `file: &WarrantFile` and a `LowerLimits` besides `checked`, because
+   `CheckedWarrantModule` does not carry the model bodies.
+2. `Backend` has one more provided method, `check_budget(&self) -> Result<(), BlastError>`
+   (default `Ok`); `AigBackend` overrides it to enforce `max_ands` on `Aig::and_calls`
+   after each operator, so an overshoot is bounded by one operator.
+3. Provided methods return `Result`; a limit above its ceiling is W0813 with detail
+   "limit above its ceiling" (refused, never clamped); a breached precondition of a
+   provided method is W0812 `Precondition`.
+4. W0812 and W0813 are `BlastCode` in `warrant-bitblast/src/error.rs`, not variants of a
+   `warrant-grammar` enum (those are per phase). The model has one scalar output port,
+   named `result`; `Blasted::evaluate` and `AigBackend::with_aig` were added for tests.
+5. `*`, `to_nat`, `match`, tuples, lists, quantifiers and projections are W0812; an
+   ill-typed tree handed to the lowering is W0812 `IllTyped`, never a panic.
+6. The lowering depth counter IS reachable at the default limit: a 65-model call chain
+   (`m0` to `m64`) passes the default parser and checker and is refused by the lowering
+   with W0813 "lowering depth". Direct and mutual recursion handed to `lower` (through a
+   well-typed twin, since the checker refuses recursion) are stopped by that counter alone.
+   A 70-model chain needs a raised checker limit (the default is W0602 at depth 64), and
+   a nesting of 64 in one expression cannot be written (the parser spends about two of its
+   levels per nesting), so those two tests use `with_checked_limits` or a smaller explicit
+   `max_depth`.
+7. Mutants of derived operators are applied twice: `Sabotaged` forwards every method;
+   `SabotagedPrimitives` forwards only the primitives, so the trait's default bodies
+   run over the mutated primitive. A mutant counts as killed if either kills it.
+8. Hardware composites added to `code/specs/hardware/`: `pc-increment`,
+   `rotate-through-carry`, `branch-offset` (with `nibble-alu`, the four of 13.2).
+9. The differential is a TF01 `harness = false` test; it takes about 54 s in debug and
+   7 s in release, so BUILD also runs it in `--release`; the coverage run passes
+   `--timeout 900` because the debug differential is silent for longer than tarpaulin's
+   60 s default.
+10. `to_bits<N>(x)` accepts an UNSUFFIXED integer literal, optionally negated and
+    parenthesised, and nothing else ("literal x only", 5.1). A suffixed literal (`200u8`,
+    `-128i8`, `-(-128i8)`, an `i16` or `i64` minimum) is W0812: the evaluator wraps a
+    fixed-width negation (`-(-128i8)` is `-128i8`, so `to_bits<16>` gives 65408), while the
+    lowering negated in `i128` (128). The review found that mismatch; the typed forms are
+    refused rather than reimplemented, and `tests/lowering.rs` pins each.
+11. The mutant sweep (13.3) is a subset: widths 1 to 5 of the one- and two-operand
+    families and literals, concats whose id is shorter than 14 characters, the Bool
+    operators, the composites and 24 random models. Every one of the 13 mutants is killed
+    inside it; the full catalogue is not re-run per mutant.
+12. The fan-out chain of 13.4 (ten levels, four calls per level) must be refused by the
+    node budget in under 2 s (it takes well under 0.5 s in debug); the test asserts 2 s.
+13. Two guards in `diff.rs` (the "lowering refused" and the circuit-constant-bits checks
+    on the second backend) are implied by the mismatch check against the evaluator and
+    cannot fire alone; they stay as readable diagnostics, not as independent oracles.
+    The negative control `default-body-mutant-is-seen-by-the-primitives-wrapper-only`
+    shows the two backend shapes differ: a `slice` mutant is seen through the trait
+    defaults and not through the overriding backend.
+14. `lower` builds a name table of the models once, and caches each signature, so an
+    inlined call is a hash lookup (it was a linear scan of the document, twice per call).
+15. `warrant-bitblast` never depends on `hw-proof`; the BUILD file pins it with
+    `cargo tree` (BUILD only: the Windows file has no portable negation).
+
 ### Slice 6: aggregates (about 300 + 400)
 
 Tuples and records of `Bool` and `Bits` as model parameters and results:
 projection, construction, flattening into named ports (`state.pc`,
-`state.regs_3`). This is the bridge to #20811 and can be deferred into it if the
-owner prefers a smaller #20810.
+`state.regs_3`). This is the bridge to #20811 and is **the first slice of #20811**
+(decided at the slice 5 review: #20810's done condition is met by slice 5, a record is
+needed only by `machine` and `refines` state types, and the change is additive because
+`lower` takes arguments as values and ports are named).
 
 *Acceptance:* a record-in, record-out step model agrees exhaustively; port names
 and order are pinned by a golden file; a record with a non-blastable field is
@@ -1373,8 +1432,8 @@ this document; it is decided in 1.1 item 3 and 9.3.
 1. **`to_bits` from `F32`/`F64`.** Excluded here because W0810 refuses the float
    types in a hardware document; revisit only if a chip model needs a float
    constant, which none planned does.
-2. **Whether slice 6 belongs to #20810 or #20811** (14, slice 6). The owner
-   chooses at slice 5 review.
+2. ~~Whether slice 6 belongs to #20810 or #20811.~~ Closed at the slice 5 review: it is
+   the first slice of #20811 (14, slice 6).
 
 ### 16.3 Risks
 
