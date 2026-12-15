@@ -7220,7 +7220,7 @@
         },
         "native": {
           "class": "wrong-result",
-          "detail": "r: want 0, got 16",
+          "detail": "r: want 0 (void main), got a nonzero value",
           "issues": [
             "#21480"
           ]
@@ -16309,14 +16309,14 @@
         },
         "llvm": {
           "class": "wrong-result",
-          "detail": "r: want 0, got 48",
+          "detail": "r: want 0 (void main), got a nonzero value",
           "issues": [
             "#21480"
           ]
         },
         "native": {
           "class": "wrong-result",
-          "detail": "r: want 0, got 2",
+          "detail": "r: want 0 (void main), got a nonzero value",
           "issues": [
             "#21480"
           ]
@@ -16360,14 +16360,14 @@
         },
         "llvm": {
           "class": "wrong-result",
-          "detail": "r: want 0, got 48",
+          "detail": "r: want 0 (void main), got a nonzero value",
           "issues": [
             "#21480"
           ]
         },
         "native": {
           "class": "wrong-result",
-          "detail": "r: want 0, got 16",
+          "detail": "r: want 0 (void main), got a nonzero value",
           "issues": [
             "#21480"
           ]
@@ -18862,14 +18862,14 @@
         },
         "llvm": {
           "class": "wrong-result",
-          "detail": "r: want 0, got 48",
+          "detail": "r: want 0 (void main), got a nonzero value",
           "issues": [
             "#21480"
           ]
         },
         "native": {
           "class": "wrong-result",
-          "detail": "r: want 0, got 16",
+          "detail": "r: want 0 (void main), got a nonzero value",
           "issues": [
             "#21480"
           ]
@@ -19020,14 +19020,14 @@
         },
         "llvm": {
           "class": "wrong-result",
-          "detail": "r: want 0, got 80",
+          "detail": "r: want 0 (void main), got a nonzero value",
           "issues": [
             "#21480"
           ]
         },
         "native": {
           "class": "wrong-result",
-          "detail": "r: want 0, got 16",
+          "detail": "r: want 0 (void main), got a nonzero value",
           "issues": [
             "#21480"
           ]

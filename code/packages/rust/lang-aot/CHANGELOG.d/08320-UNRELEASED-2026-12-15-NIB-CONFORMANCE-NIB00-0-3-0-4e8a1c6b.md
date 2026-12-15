@@ -21,3 +21,10 @@
   Windows host the column cannot run (no native linker there), so naming it
   failed the Windows build every time ("column native: 404 cell(s) not run").
   The other columns are unchanged.
+* A `void main` cell where the backend still reports a value (#21480) now records
+  `r: want 0 (void main), got a nonzero value` instead of the number. That number is
+  whatever was left in the return register. It differed between the Linux and
+  Windows runners (48 vs -912213120 on the same LLVM cell), so the committed
+  ledger could not be reproduced on Windows. Cells of a value-returning `main` keep
+  their exact `got` value. The ledger was regenerated, and only the #21480 cells'
+  detail text changed.

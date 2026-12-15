@@ -280,6 +280,13 @@ pub fn eval_run(e: &Entry, p: &Prepared, backend: Backend) -> Cell {
         // A void entry reads as 0 (N11), but only if the program IS void: a
         // value-returning `main` that reports nothing is wrong.
         RunOutcome::Void if want == 0 && p.main_void => {}
+        // A void `main` has no return value, so a backend that reports one hands
+        // back whatever was left in the return register (#21480): it differs by
+        // platform and run, so the ledger records only that a value came back,
+        // never the number, or the committed ledger would not reproduce.
+        RunOutcome::Value(_) if p.main_void => {
+            problems.push(format!("r: want {want} (void main), got a nonzero value"));
+        }
         RunOutcome::Value(v) => problems.push(format!("r: want {want}, got {v}")),
         RunOutcome::Void => problems.push(format!("r: want {want}, got no value")),
         _ => unreachable!("failures handled above"),
