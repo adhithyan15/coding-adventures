@@ -1,6 +1,6 @@
 [package]
 name = "nib-semantics"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "Independent reference interpreter for the Nib language, implementing NIB00 directly (check + run)."
 
