@@ -16,6 +16,14 @@ board.reset()?;
 ```
 
 The adapter always runs the fixed onboard LED example through BVM01 upload,
-RUN, and STOP frames. Its native tests use a separate instruction-phase
-oracle across every accepted 1–1,000 instruction budget. It simulates no
-physical MCU and makes no browser, WASM, AOT, or hosted-page claim.
+RUN, and STOP frames. Its native observer uses the fixed Blink instruction
+budget range 1..=1,000; it does not imply browser, WASM, AOT, hosted-page, or
+physical-hardware coverage. A run is successful only after the real STOP path
+and cleanup complete, including zero open handles; cleanup failure is retained
+as failure and is never hidden by event truncation.
+
+The HAL observer retains the first 128 events. Presentation retains at most 24
+events and reports `omitted_event_count`, which includes measured HAL drops and
+presentation omissions. It never synthesizes dropped detail. Observer reset
+preserves the real session token for the actual STOP/close operation; uncertain
+or nonconforming state is rejected while cleanup is still attempted.
