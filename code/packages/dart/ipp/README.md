@@ -26,6 +26,6 @@ print(attributes.printerName);
   count, and up time.
 - [PrinterState] is idle/processing/stopped plus `Unknown(code)` for
   future codes (6 and up); codes below 3 are rejected.
-- [IppProtocolError] has 13 variants covering validation,
+- [IppProtocolError] has 12 variants covering validation,
   truncation, size, version, status, correlation, groups,
   attributes, values, and trailing data.

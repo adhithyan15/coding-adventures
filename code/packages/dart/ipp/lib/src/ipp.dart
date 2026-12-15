@@ -2,7 +2,7 @@
 ///
 /// Transcribed from the Rust `ipp-protocol` crate: the same request
 /// encoding, the same response gates in the same order, and the same
-/// 13-variant error vocabulary with byte-exact messages.
+/// 12-variant error vocabulary with byte-exact messages.
 library;
 
 import 'dart:collection';
@@ -52,7 +52,7 @@ const int _uriTag = 0x45;
 const int _charsetTag = 0x47;
 const int _naturalLanguageTag = 0x48;
 
-/// Base of the 13-variant IPP failure vocabulary. [toString] mirrors
+/// Base of the 12-variant IPP failure vocabulary. [toString] mirrors
 /// the Rust `Display` text byte-for-byte; [debugName] is the class name.
 sealed class IppProtocolError implements Exception {
   const IppProtocolError();
@@ -310,25 +310,28 @@ sealed class PrinterState {
   const PrinterState();
 
   factory PrinterState.fromCode(int code) => switch (code) {
-    3 => const PrinterStateIdle(),
-    4 => const PrinterStateProcessing(),
-    5 => const PrinterStateStopped(),
-    _ => PrinterStateUnknown(code),
-  };
+        3 => const PrinterStateIdle(),
+        4 => const PrinterStateProcessing(),
+        5 => const PrinterStateStopped(),
+        _ => PrinterStateUnknown(code),
+      };
 
   String get asString => switch (this) {
-    PrinterStateIdle() => 'idle',
-    PrinterStateProcessing() => 'processing',
-    PrinterStateStopped() => 'stopped',
-    PrinterStateUnknown() => 'unknown',
-  };
+        PrinterStateIdle() => 'idle',
+        PrinterStateProcessing() => 'processing',
+        PrinterStateStopped() => 'stopped',
+        PrinterStateUnknown() => 'unknown',
+      };
 
   int get code => switch (this) {
-    PrinterStateIdle() => 3,
-    PrinterStateProcessing() => 4,
-    PrinterStateStopped() => 5,
-    PrinterStateUnknown(code: final c) => c,
-  };
+        PrinterStateIdle() => 3,
+        PrinterStateProcessing() => 4,
+        PrinterStateStopped() => 5,
+        // Proof of dead arm: [PrinterStateUnknown] overrides [code]
+        // with its field, so this switch never sees an unknown
+        // instance; the arm keeps the switch exhaustive.
+        PrinterStateUnknown(code: final c) => c,
+      };
 }
 
 /// The printer is idle (code 3).
@@ -430,16 +433,16 @@ final class PrinterAttributes {
 
   @override
   int get hashCode => Object.hash(
-    printerName,
-    printerInfo,
-    printerLocation,
-    printerMakeAndModel,
-    printerState,
-    Object.hashAll(printerStateReasons),
-    printerIsAcceptingJobs,
-    queuedJobCount,
-    printerUpTimeSeconds,
-  );
+        printerName,
+        printerInfo,
+        printerLocation,
+        printerMakeAndModel,
+        printerState,
+        Object.hashAll(printerStateReasons),
+        printerIsAcceptingJobs,
+        queuedJobCount,
+        printerUpTimeSeconds,
+      );
 
   @override
   String toString() =>
@@ -765,11 +768,10 @@ void _validateOperationAttributes(
   if (languageBytes.length > 35 ||
       languageBytes.any((byte) => byte > 0x7f) ||
       languageBytes.any(
-        (byte) =>
-            !((byte >= 0x30 && byte <= 0x39) ||
-                (byte >= 0x41 && byte <= 0x5a) ||
-                (byte >= 0x61 && byte <= 0x7a) ||
-                byte == 0x2d),
+        (byte) => !((byte >= 0x30 && byte <= 0x39) ||
+            (byte >= 0x41 && byte <= 0x5a) ||
+            (byte >= 0x61 && byte <= 0x7a) ||
+            byte == 0x2d),
       )) {
     throw const InvalidValue(
       attribute: 'attributes-natural-language',
@@ -793,6 +795,9 @@ bool _equalsIgnoreAsciiCase(String a, String b) {
     if (x >= 0x41 && x <= 0x5a) {
       x += 0x20;
     }
+    // Proof of dead arm: the only call site passes the lowercase
+    // literal 'utf-8' as [b], so the [y] fold never fires; the helper
+    // stays general to mirror `eq_ignore_ascii_case`.
     if (y >= 0x41 && y <= 0x5a) {
       y += 0x20;
     }
