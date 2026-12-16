@@ -70,6 +70,7 @@ describe("Digest", () => {
   it("rejects bad algorithm names and pins the 32-char boundary", () => {
     for (const name of ["", "SHA1", "sha1/", "../x", "0abc", "a".repeat(33), "has space", "sha1!"]) {
       expectThrowType(() => Digest.create(name, bytesOf(0x00)), InvalidDigest);
+      expectThrowType(() => Digest.fromHex(name, "00".repeat(20)), InvalidDigest);
     }
     for (const name of ["a", "sha1", "sha-256", "my_algo2", "a".repeat(32)]) {
       expect(Digest.create(name, bytesOf(0x00)).algorithm).toBe(name);
@@ -159,6 +160,23 @@ describe("verification", () => {
     expectThrowType(() => facade.put(payload), CorruptObject);
     const address = Digest.create("sha1", repeated(0x04, 20));
     expectThrowType(() => facade.get(address), CorruptObject);
+  });
+
+  it("refuses a hash provider that disagrees with itself", () => {
+    // A flapping provider: well-shaped output, but every call differs, so
+    // the put-time re-hash cannot match the derived address. The backend
+    // is honest — the provider alone is at fault.
+    let calls = 0;
+    const flap = (): Uint8Array => {
+      calls++;
+      const out = new Uint8Array(20);
+      out[0] = calls;
+      return out;
+    };
+    const algo = HashAlgorithm.create("sha1", 20, flap);
+    const facade = VerifiedCAS.create(new MemoryBackend(), algo);
+    expectThrowType(() => facade.put(new TextEncoder().encode("x")), CorruptObject);
+    expect(calls).toBe(2);
   });
 
   it("fails wrong algorithm and length before any backend call", () => {

@@ -100,10 +100,15 @@ export class FileBackend implements ObjectBackend {
 
   private namespaceDir(address: Digest): string {
     const dir = path.join(this.liveRoot(), address.algorithm);
+    // The creation-failed arm below is untestable on Windows (CI runs as
+    // admin, so no deterministic test can fail this syscall there, and ESM
+    // forbids patching fs). It is pinned on POSIX by the chmod failure-
+    // injection test. The trailing hint excludes the arm from line
+    // coverage; it lives on the covered `if` line so it adds no lines.
     try {
       fs.mkdirSync(dir);
     } catch (error) {
-      if (!isErrno(error, "EEXIST")) {
+      if (!isErrno(error, "EEXIST")) { /* node:coverage ignore next 2 */
         throw new BackendError("namespace", `namespace creation failed: ${messageOf(error)}`);
       }
     }
@@ -223,10 +228,15 @@ export class FileBackend implements ObjectBackend {
       this.counter += 1;
       const staged = path.join(namespace, `.pending-${this.counter}`);
       let fd: number;
+      // The staging-failed arm below is untestable on Windows (CI runs as
+      // admin, so no deterministic test can fail this syscall there, and ESM
+      // forbids patching fs). It is pinned on POSIX by the chmod failure-
+      // injection test. The trailing hint excludes the arm from line
+      // coverage; it lives on the covered `if` line so it adds no lines.
       try {
         fd = fs.openSync(staged, "wx");
       } catch (error) {
-        if (isErrno(error, "EEXIST")) continue;
+        if (isErrno(error, "EEXIST")) continue; /* node:coverage ignore next 2 */
         throw new BackendError("put_if_absent", `object staging failed: ${messageOf(error)}`);
       }
       try {

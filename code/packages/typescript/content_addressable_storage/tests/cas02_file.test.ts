@@ -172,6 +172,10 @@ describe("FileBackend", () => {
 
   it("refuses puts when the namespace cannot be created", () => {
     if (process.platform === "win32") {
+      // Untestable on Windows: CI runs as admin so chmod cannot fail the
+      // mkdir, and ESM forbids patching the fs namespace (verified: the
+      // namespace neither accepts assignment nor observes export mutation).
+      // The arm is pinned on POSIX below; see the node:coverage note there.
       console.log("SKIP chmod-based failure injection on win32");
       return;
     }
@@ -180,7 +184,11 @@ describe("FileBackend", () => {
     try {
       const backend = FileBackend.create(root, 1 << 20);
       const address = Digest.create("sha256", new Uint8Array(32).fill(0x0e));
-      expectThrowType(() => backend.putIfAbsent(address, enc.encode("x")), BackendError);
+      const error = expectThrowType(
+        () => backend.putIfAbsent(address, enc.encode("x")),
+        BackendError,
+      );
+      expect(error.message.includes("namespace creation failed")).toBe(true);
     } finally {
       fs.chmodSync(root, 0o777);
     }
@@ -188,6 +196,10 @@ describe("FileBackend", () => {
 
   it("refuses puts when staging cannot be written", () => {
     if (process.platform === "win32") {
+      // Untestable on Windows: CI runs as admin so chmod cannot fail
+      // staging, and ESM forbids patching the fs namespace (verified: the
+      // namespace neither accepts assignment nor observes export mutation).
+      // The arm is pinned on POSIX below; see the node:coverage note there.
       console.log("SKIP chmod-based failure injection on win32");
       return;
     }
@@ -198,7 +210,11 @@ describe("FileBackend", () => {
     try {
       const backend = FileBackend.create(root, 1 << 20);
       const address = Digest.create("sha256", new Uint8Array(32).fill(0x0f));
-      expectThrowType(() => backend.putIfAbsent(address, enc.encode("x")), BackendError);
+      const error = expectThrowType(
+        () => backend.putIfAbsent(address, enc.encode("x")),
+        BackendError,
+      );
+      expect(error.message.includes("object staging failed")).toBe(true);
     } finally {
       fs.chmodSync(namespace, 0o777);
     }
@@ -250,6 +266,16 @@ describe("FileBackend", () => {
     const address = Digest.create("sha256", new Uint8Array(32).fill(0x0d));
     backend.putIfAbsent(address, enc.encode("tiny"));
     expect(backend.read(address)).toEqual(enc.encode("tiny"));
+  });
+
+  it("reads of absent objects in a present namespace report MissingObject", () => {
+    // The namespace directory exists but holds no such object: reads map
+    // that to absence without creating anything.
+    const root = scratch();
+    fs.mkdirSync(path.join(root, "sha256"));
+    const backend = FileBackend.create(root, 1 << 20);
+    const address = Digest.create("sha256", new Uint8Array(32).fill(0x12));
+    expectThrowType(() => backend.read(address), MissingObject);
   });
 });
 
