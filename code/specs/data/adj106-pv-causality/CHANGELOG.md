@@ -1,5 +1,44 @@
 # Changelog -- ADJ106 pharmacovigilance causality
 
+## Verifier security review, round 1: closed schema, recomputed meta, gated tiers (2026-12-16)
+
+Fixes for the round-1 security review of the byte-attribution verifier. The review's six PoCs
+(free text and a rewritten gold in fields the scan did not read, PHEE-shaped forgeries, llm_synth prose,
+inconsistent age / sex, unchecked real records, free-text `pair_id`) are now negative controls in
+`test_attribution.py` (`test_round1_*`) and all fail.
+
+* **Gold and meta are recomputed, never trusted.** `meta.gold` must equal `rulebook/naranjo.assess_naranjo` /
+  `assess_who_umc` over the record's facts; under `--allow-label-noise`, `meta.gold_clean` is recomputed with
+  the listed flips reversed. `split` and `id` are recomputed from seed and index. `meta.sampled_items` and
+  `meta.contradiction` are recomputed from the item units; `likely` / `sparse` must be booleans.
+* **Closed schema.** Exact key sets for the record, `meta`, `meta.noise`, each noise op, `provenance`, units,
+  fills and facts; `provenance` values are the generator's constants. Unit `flags` and `meta.noise.ops` are
+  recomputed from the replay (they were untraced log strings). `meta.pair_id` must always be a bank pair id.
+* **One age, one sex.** The generator now writes `meta.case = {age, sex}`. Every AGE fill must carry that age,
+  every SEX fill must be the generator's word for that sex and age (boy / girl exactly when age < 16), and a
+  bank sentence the miner marked gendered (`entry.gender`) must match the sex.
+* **Gated tiers.** `llm_synth` records fail unless `--allow-llm-synth`, which requires `--llm-specs` (exit 2
+  otherwise); the summary prints a WARN and the count. A PHEE record not re-derived from its raw row (no
+  `--phee-dir`) now FAILS unless `--allow-unchecked-phee`. Each record must be in its own tier's file
+  (`record_not_in_its_tiers_file`, `phee_record_not_in_its_splits_file`). Real markers on a non-real tier fail.
+* **Real records bound to the manifest without XML.** The id must be `real-<pmcid>`, the pmcid must be in
+  `data/real_naranjo_stats.json`, and `sha256(text)` must equal both its canonical sha256 there and
+  `provenance.canonical_text_sha256`. The real-id set check runs whenever a real record is seen, whatever the
+  file name.
+* **Bank integrity.** Each phrase-bank file's sha256 is checked against `data/manifest.json` before use.
+* **Miner fix.** `phrasebank/mine.py` drops abbreviation full forms that start with a stopword
+  (`ABBR_STOPWORDS`; e.g. "and albumin" -> ALB): 28 of 524 rows dropped, 496 remain; every other bank file is
+  byte-identical. `abbreviations.jsonl.gz` sha256 `9972f12b7f404c1e9a44a2517c6e6f88d0550578c8d38537d6e95902d06df5ea` ->
+  `469c4e34e2001bdb4d610f8ebecde259a66612a2e60ed2e27fd111f3e5ff7164`; `phrasebank/stats.json` updated
+  (adds the drop count). `data/template.jsonl.gz` regenerated (seed 106): sha256
+  `4a87219ff47f2260038a33e33f3ac1ce209745dff46994837e44c24dc4a6da8d` ->
+  `85ac989c2c2a9b2244075f1da077a81e9414aa6706b50a60caa98631bf02968e`. The abbreviation list feeds the
+  generator's shuffle, so 527 of 3000 texts changed; no gold and no label changed. `manifest.json` and
+  `DATASET.md` regenerated.
+* Documented commands now pass the right flags (`llm_synth/README.md`: `--allow-llm-synth --llm-specs`;
+  `DATASET.md`: `--phee-dir` is no longer optional). Supersedes the previous entry's "Not closed by default"
+  note.
+
 ## Verifier traces every template byte to the phrase bank, fail-closed (2026-12-16)
 
 THE RULE (owner) needs evidence the verifier itself produces, not only the tests. `verify_dataset.py` now

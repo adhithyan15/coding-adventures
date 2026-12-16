@@ -1,7 +1,8 @@
 """verify_dataset.py -- re-check dataset files with no model and no network.
 
     python3 verify_dataset.py data/*.jsonl.gz [--xml-dir raw/epmc] [--phee-dir raw/phee] [--bank-dir DIR]
-                              [--llm-specs specs.jsonl] [--allow-unchecked-real] [--allow-label-noise]
+                              [--llm-specs specs.jsonl] [--allow-unchecked-real] [--allow-unchecked-phee]
+                              [--allow-llm-synth] [--allow-label-noise]
 
 Per record: sha256 of the text; every fact's byte range equals its quote under the STRICT
 check (``common.verify_span``: int offsets, not bool, 0 <= start < end <= len, non-empty
@@ -22,10 +23,14 @@ has its own check, whatever the record's id or provenance claims:
   ``kind: real_report``, a canonical hash) is re-derived too, whatever its tier;
 * ``phee`` -- a shape check (MIT provenance, id ``phee-<split>-<row>``, no template or real marker) and,
   with ``--phee-dir``, a re-run of ``ingest_phee.convert_record`` on the raw row (the raw file's sha256
-  must be the pinned one); the record must equal it exactly.  Without ``--phee-dir`` PHEE records are
-  listed in a WARN (shape-checked only).
+  must be the pinned one); the record must equal it exactly.  Without ``--phee-dir`` PHEE records FAIL
+  (``phee_not_checked_against_source``) unless ``--allow-unchecked-phee`` turns that into a WARN.
 
-Template markers (a ``tpl-`` id, unit provenance, glue, generator ``synth.py``) on any non-template tier fail.
+Template markers (a ``tpl-`` id, unit provenance, glue, generator ``synth.py``) on any non-template tier fail,
+and so do real markers on any non-real tier.  ``llm_synth`` records fail (``llm_synth_not_allowed``) unless
+``--allow-llm-synth``, which is refused without ``--llm-specs`` (exit 2).  Each record must sit in its own
+tier's file (``file_problems``: ``template.jsonl``, ``real_naranjo.jsonl``, ``llm_synth.jsonl``,
+``phee_<split>.jsonl``, each optionally ``.gz``).
 
 **Template records: every byte traced to a mined unit, a declared slot value or listed glue.**  The
 generator's provenance (``render.assemble``) is replayed against the committed phrase bank, never trusted:
@@ -48,7 +53,20 @@ generator's provenance (``render.assemble``) is replayed against the committed p
 6. the unit's facts are derived from the bank entry (item label; one fact per slot / link token, typed by
    ``templates.SLOT_FACT``; link args = the unit's first drug and event) and must be in the record with the
    same predicate, polarity, value, attrs, args and byte span; every record fact belongs to exactly one unit.
-   Label noise fails unless ``--allow-label-noise`` (then only listed flips from the bank value pass).
+   Label noise fails unless ``--allow-label-noise`` (then only listed flips from the bank value pass);
+7. the schema is closed (``RECORD_KEYS``, ``META_KEYS``, ``PROVENANCE_KEYS``, ``UNIT_KEYS``, ``NOISE_KEYS``,
+   ``OP_KEYS``, ``FACT_KEYS``; fills ``{slot, value_id, text}``) and nothing outside the bytes is trusted: the id
+   and split are recomputed from seed and index, ``meta.pair_id`` must be a bank pair, ``meta.case`` gives the
+   one age and sex every AGE / SEX fill and every gendered bank sentence must agree with, unit ``flags`` and
+   ``meta.noise.ops`` are recomputed from the replay, and ``meta.gold`` (and ``gold_clean``, flips reversed) is
+   recomputed by ``rulebook/naranjo.py`` from the facts, ``sampled_items`` / ``contradiction`` from the item
+   units;
+8. each phrase-bank file's sha256 equals ``data/manifest.json`` before the bank is used (``bank_integrity``).
+
+``real_naranjo`` manifest binding (always, with or without ``--xml-dir``): the id is ``real-<pmcid>``, the pmcid
+is in ``data/real_naranjo_stats.json``, and ``sha256(text)`` equals both that manifest's canonical sha256 and
+``provenance.canonical_text_sha256``; whenever a real record is seen (whatever the file is called) the set of real
+ids must equal the manifest's.
 
 ``real_naranjo`` source re-derivation (``--xml-dir``, a directory of ``PMC<id>.xml``):
   * the PMCID matches ``PMC[0-9]{1,10}`` *before* it is used in a path;
@@ -73,7 +91,9 @@ import zlib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "llm_synth"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "rulebook"))
 import ls_checks  # noqa: E402
+import naranjo  # noqa: E402
 from common import (  # noqa: E402
     ITEM_PREDICATES,
     PMCID_RE,
@@ -85,7 +105,7 @@ from common import (  # noqa: E402
     verify_span,
     xml_reject_reason,
 )
-from noise import RECORD_EDIT_LIMITS, edit_kind, edit_problem  # noqa: E402
+from noise import PROFILES, RECORD_EDIT_LIMITS, edit_kind, edit_problem  # noqa: E402
 from phrasebank.bank import Bank  # noqa: E402
 from render import ADJ_SEX, AGE_MAX, AGE_MIN, NOUN_SEX, TOKEN, YEAR_SHAPE, header_text, layout  # noqa: E402
 from templates import GLUE_SEPARATORS, SLOT_FACT  # noqa: E402
@@ -163,13 +183,58 @@ ENTITY_SLOTS = ("DRUG", "AE", "CDRUG")  # filled from the case's mined pair; the
 SHAPED_SLOTS = ("AGE", "DOSE", "FREQ", "ROUTE", "DUR", "ONSET")  # value row must have the replaced span's shape
 FILL_KEYS = {"slot", "value_id", "text"}
 SEX_WORDS = {True: {"man", "woman", "boy", "girl"}, False: {"male", "female"}}  # noun slot / adjective slot (Case.fill)
+CHILD_AGE = 16  # Case.fill: "boy"/"girl" below this age, "man"/"woman" from it
+
+
+def sex_word(noun: bool, sex: str, age: int) -> str:
+    """The one word ``Case.fill`` writes for a SEX slot (noun or adjective) of a case of this sex and age."""
+    if not noun:
+        return "male" if sex == "m" else "female"
+    if age < CHILD_AGE:
+        return "boy" if sex == "m" else "girl"
+    return "man" if sex == "m" else "woman"
+
+
+# The closed schema of a template record (``synth.build_one``).  Any other key, anywhere, fails: free text
+# cannot ride along in a field the byte scan does not read.
+RECORD_KEYS = {"id", "tier", "split", "text", "text_sha256", "facts", "meta", "provenance"}
+FACT_KEYS = {"id", "predicate", "polarity", "value", "quote", "byte_start", "byte_end"}
+FACT_OPTIONAL = {"attrs", "args"}
+PROVENANCE_KEYS = {"generator", "seed", "index", "bank", "units", "glue", "label_noise", "hard_rate"}
+META_KEYS = {"sampled_items", "contradiction", "likely", "sparse", "gold", "pair_id", "case", "noise"}
+UNIT_KEYS = {"kind", "bank_id", "fills", "flags", "byte_start", "byte_end", "edits", "facts"}
+NOISE_KEYS = {"profile", "ops", "edited_items"}
+OP_KEYS = {"typo": {"op", "kind", "bank_id", "word_before", "word_after"}, "abbrev": {"op", "abbreviation_id", "bank_id"},
+           "punct": {"op", "what", "bank_id"}, "distract": {"op", "bank_id", "kind", "at_section", "at_index"},
+           "duplicate": {"op", "bank_id", "at_section", "at_index"}, "reorder": {"op", "what"}}
+TYPO_KINDS = {"swap", "drop", "double", "neighbour"}
+OP_MAX = {"distract": 2, "duplicate": 1, "reorder": 1}  # apply_noise: rng.choice([1, 1, 2]) distractors, one of the others
+
+
+def _manifest_path() -> Path:
+    return Path(__file__).resolve().parent / "data" / "manifest.json"
+
+
+def bank_integrity(d: Path) -> list[str]:
+    """The phrase-bank files must be exactly the ones ``data/manifest.json`` lists (sha256): the scan is only as
+    good as the bank it trusts."""
+    try:
+        want = json.loads(_manifest_path().read_text(encoding="utf-8")).get("phrasebank_sha256")
+    except (OSError, ValueError, AttributeError):
+        return ["bank_manifest_missing"]
+    if not isinstance(want, dict) or not want:
+        return ["bank_manifest_missing"]
+    have = {p.name: sha256_hex(p.read_bytes()) for p in sorted(Path(d).glob("*.jsonl.gz"))}
+    return [f"bank_file_sha256_differs:{n}" for n in sorted(set(want) | set(have)) if want.get(n) != have.get(n)]
 
 
 class BankIndex:
     """The phrase bank, indexed the way the scan needs it: one table per unit kind (so an item sentence
-    claimed as a trap is *not found*), pairs, value rows and the abbreviation map."""
+    claimed as a trap is *not found*), pairs, value rows and the abbreviation map.  ``integrity`` holds the
+    problems found comparing the bank files with ``data/manifest.json`` (every template record fails on them)."""
 
-    def __init__(self, bank: Bank):
+    def __init__(self, bank: Bank, check_files: bool = True):
+        self.integrity = bank_integrity(bank.dir) if check_files else []
         self.by_kind: dict[str, dict[str, dict]] = {
             "header": {r["id"]: r for r in bank.headers},
             "structural": {r["id"]: r for r in bank.structural},
@@ -180,8 +245,10 @@ class BankIndex:
         self.pairs = {r["id"]: r for r in bank.pairs}
         self.values = {r["id"]: r for r in bank.value_rows}
         self.abbreviations: dict[str, set[str]] = collections.defaultdict(set)
+        self.abbreviation_ids: dict[tuple[str, str], str] = {}
         for a in bank.abbreviations:
             self.abbreviations[a["full"].lower()].add(a["abbr"])
+            self.abbreviation_ids[(a["full"].lower(), a["abbr"])] = a["id"]
 
 
 _DEFAULT_BANK: list[BankIndex] = []
@@ -193,9 +260,11 @@ def default_bank() -> BankIndex:
     return _DEFAULT_BANK[0]
 
 
-def fill_problem(f: dict, kind: str, orig: dict | None, bank: BankIndex, case_pair: dict | None) -> str | None:
+def fill_problem(f: dict, kind: str, orig: dict | None, bank: BankIndex, case_pair: dict | None,
+                 case: dict | None = None) -> str | None:
     """Why fill ``f`` is not a declared bank value of its slot's type, or None.  ``orig`` is the bank's
-    record of the span the slot replaced (structural sentences only); ``case_pair`` the record's mined pair."""
+    record of the span the slot replaced (structural sentences only); ``case_pair`` the record's mined pair;
+    ``case`` the record's sampled ``{age, sex}`` (``meta.case``): one age and one sex per record."""
     slot, vid, text = f["slot"], f["value_id"], f["text"]
     if kind != "structural" and slot not in ENTITY_SLOTS:
         return f"slot_not_allowed_in_{kind}:{slot}"
@@ -222,7 +291,11 @@ def fill_problem(f: dict, kind: str, orig: dict | None, bank: BankIndex, case_pa
         o = str(orig.get("orig", "")).lower()
         if o not in NOUN_SEX and o not in ADJ_SEX:
             return "fill_sex_slot_not_a_sex_word"
-        return None if text == value and text in SEX_WORDS[o in NOUN_SEX] else "fill_sex_word"
+        if text != value or text not in SEX_WORDS[o in NOUN_SEX]:
+            return "fill_sex_word"
+        if case is not None and text != sex_word(o in NOUN_SEX, case["sex"], case["age"]):
+            return "fill_sex_word_differs_from_case"  # wrong sex, or boy/girl at 16+ / man/woman under 16
+        return None
     if slot == "AGE":
         if not YEAR_SHAPE.match(row["shape"]):
             return "fill_age_shape"
@@ -233,7 +306,9 @@ def fill_problem(f: dict, kind: str, orig: dict | None, bank: BankIndex, case_pa
         mid = text[len(head):len(text) - len(tail)] if len(text) >= len(head) + len(tail) else ""
         ok = (text.startswith(head) and text.endswith(tail) and re.fullmatch(r"[1-9][0-9]?", mid) is not None
               and AGE_MIN <= int(mid) <= AGE_MAX)
-        return None if ok else "fill_age_not_the_value_with_a_sampled_age"
+        if not ok:
+            return "fill_age_not_the_value_with_a_sampled_age"
+        return None if case is None or int(mid) == case["age"] else "fill_age_differs_from_case"
     return None if text == value else f"fill_text_differs_from_value:{slot}"
 
 
@@ -270,54 +345,78 @@ def replay_edits(pieces: list, edits: list, abbreviations: dict[str, set[str]], 
     return None
 
 
+def _number(x: object) -> bool:
+    return type(x) in (int, float) and x == x  # not bool, not NaN
+
+
 def _label_noise(prov: dict, allow: bool) -> tuple[dict[str, tuple], list[str]]:
     """{fact id: (from, to)} of accepted label flips, and problems.  Off unless ``allow``."""
     ln = prov.get("label_noise")
-    if ln is None:
-        return {}, []
-    if not isinstance(ln, dict) or not isinstance(ln.get("flipped", []), list):
+    if not (isinstance(ln, dict) and set(ln) == {"rate", "flipped"} and isinstance(ln["flipped"], list)
+            and _number(ln["rate"]) and 0 <= ln["rate"] <= 1):
         return {}, ["label_noise_malformed"]
-    rate, flipped = ln.get("rate", 0), ln.get("flipped", [])
+    rate, flipped = ln["rate"], ln["flipped"]
     if not allow:
         bad = []
-        if type(rate) not in (int, float) or rate != 0:
+        if rate != 0:
             bad.append("label_noise_rate_not_zero")
         if flipped:
             bad.append("label_noise_present")
         return {}, bad
     out = {}
     for x in flipped:
-        if not (isinstance(x, dict) and isinstance(x.get("fact"), str)):
+        if not (isinstance(x, dict) and set(x) == {"fact", "from", "to"} and isinstance(x["fact"], str)) or x["fact"] in out:
             return {}, ["label_noise_malformed"]
-        out[x["fact"]] = (x.get("from"), x.get("to"))
+        out[x["fact"]] = (x["from"], x["to"])
     return out, []
 
 
-def unit_problems(u: dict, raw: bytes, bank: BankIndex, by_id: dict[str, dict], claimed: dict[str, int], ui: int,
-                  counts: collections.Counter, case_pair: dict | None, flips: dict[str, tuple],
-                  clean_quotes: dict[str, str]) -> list[str]:
-    """Replay one unit from the bank and compare bytes and labels (module doc, steps 2-6).  For an edited item
-    sentence, the item quote as it was before the edits goes into ``clean_quotes`` (``meta.noise.edited_items``
-    must be exactly these, so that field cannot carry text of its own either)."""
+class Replay:
+    """What the unit-by-unit replay of one record found, for the record-level checks (ops, meta)."""
+
+    def __init__(self) -> None:
+        self.claimed: dict[str, int] = {}
+        self.counts: collections.Counter = collections.Counter()  # edits per kind (RECORD_EDIT_LIMITS)
+        self.clean_quotes: dict[str, str] = {}
+        self.edit_ops: collections.Counter = collections.Counter()  # what meta.noise.ops must say about the edits
+        self.distractors: collections.Counter = collections.Counter()  # (bank id, distractor kind)
+        self.duplicates: list[str] = []  # bank ids of units that are noise duplicates
+        self.items: list[tuple[str, str]] = []  # (predicate, bank value) of every item unit
+        self.n_edits = 0
+
+
+def unit_problems(u: dict, raw: bytes, bank: BankIndex, by_id: dict[str, dict], ui: int, case_pair: dict | None,
+                  case: dict | None, flips: dict[str, tuple], rp: Replay) -> list[str]:
+    """Replay one unit from the bank and compare bytes, labels and flags (module doc, steps 2-6).  For an edited
+    item sentence, the item quote as it was before the edits goes into ``rp.clean_quotes``
+    (``meta.noise.edited_items`` must be exactly these, so that field cannot carry text of its own either)."""
+    if set(u) != UNIT_KEYS:
+        return ["unit_keys"]
     kind, bid = u.get("kind"), u.get("bank_id")
     a, b = u["byte_start"], u["byte_end"]
     table = bank.by_kind.get(kind) if isinstance(kind, str) else None
     if table is None:
-        return [f"unit_kind_unknown:{kind!r}"]
+        return [f"unit_kind_unknown:{kind!r}"[:80]]
     entry = table.get(bid) if isinstance(bid, str) else None
     if entry is None:
-        return [f"unit_not_in_bank:{kind}:{bid!r}"]
+        return [f"unit_not_in_bank:{kind}:{bid!r}"[:80]]
     if kind != "header" and entry.get("kind") != kind:
         return [f"unit_kind_differs_from_bank:{bid}"]
-    fills, edits, fids = u.get("fills"), u.get("edits"), u.get("facts")
+    fills, edits, fids, flags = u["fills"], u["edits"], u["facts"], u["flags"]
     if not (isinstance(fills, list) and all(isinstance(f, dict) and set(f) == FILL_KEYS and isinstance(f["text"], str)
                                             and isinstance(f["slot"], str) and isinstance(f["value_id"], str) for f in fills)):
         return [f"unit_fills_malformed:{bid}"]
     if not (isinstance(fids, list) and all(isinstance(x, str) for x in fids)):
         return [f"unit_facts_malformed:{bid}"]
+    if not isinstance(edits, list) or not isinstance(flags, dict):
+        return [f"unit_edits_or_flags_malformed:{bid}"]
+    if case is not None and entry.get("gender") not in (None, case["sex"]):
+        return [f"unit_gender_differs_from_case:{bid}"]  # Case.usable never picks a sentence about the other sex
     if kind == "header":
         if fills or edits or fids:
             return [f"header_with_fills_edits_or_facts:{bid}"]
+        if flags != {"initial_cap": entry["text"][:1].islower()}:
+            return [f"unit_flags_differ_from_replay:{bid}"]
         return [] if raw[a:b] == header_text(entry).encode("utf-8") else [f"unit_text_differs_from_bank:{bid}"]
     pattern = entry["pattern"]
     slot_tokens = [m.group(1) for m in TOKEN.finditer(pattern) if m.group(2) is None]
@@ -328,20 +427,44 @@ def unit_problems(u: dict, raw: bytes, bank: BankIndex, by_id: dict[str, dict], 
         return [f"bank_slots_misaligned:{bid}"]
     bad = []
     for j, f in enumerate(fills):
-        why = fill_problem(f, kind, origs[j] if kind == "structural" else None, bank, case_pair)
+        why = fill_problem(f, kind, origs[j] if kind == "structural" else None, bank, case_pair, case)
         if why:
             bad.append(f"{why}:{bid}")
     if bad:
         return bad
     try:
-        pieces, tokens, _ = layout(pattern, [f["text"] for f in fills])
+        pieces, tokens, layout_flags = layout(pattern, [f["text"] for f in fills])
     except DataError as ex:
         return [f"layout:{ex}:{bid}"]
     body = [i for i, p in enumerate(pieces) if p.kind != "punct"]
     clean_item = "".join(pieces[i].text for i in range(body[0], body[-1] + 1)) if kind == "item" and body else None
-    why = replay_edits(pieces, edits if edits is not None else [], bank.abbreviations, counts)
+    why = replay_edits(pieces, edits, bank.abbreviations, rp.counts)
     if why:
         return [f"edit_rejected:{why}:{bid}"]
+    # flags are recomputed, never read: layout's mechanical edits, the edit ops in order, the duplicate marker
+    want_flags = dict(layout_flags)
+    if edits:
+        want_flags["edited"] = [e["op"] for e in edits]
+    if "duplicate_of" in flags:
+        if flags["duplicate_of"] != bid or kind not in ("structural", "item", "trap"):
+            return [f"unit_flags_differ_from_replay:{bid}"]
+        want_flags["duplicate_of"] = bid
+        rp.duplicates.append(bid)
+    if flags != want_flags:
+        return [f"unit_flags_differ_from_replay:{bid}"]
+    for e in edits:
+        k = edit_kind(e)
+        if k == "typo":
+            rp.edit_ops[("typo", bid, e["before"], e["after"])] += 1
+        elif k == "abbrev":
+            rp.edit_ops[("abbrev", bid, bank.abbreviation_ids.get((e["before"].lower(), e["after"])))] += 1
+        else:
+            rp.edit_ops[("punct", bid, "full_stop" if k == "punct:full_stop" else "comma")] += 1
+    rp.n_edits += len(edits)
+    if kind == "distractor":
+        rp.distractors[(bid, entry.get("distractor_kind"))] += 1
+    if kind == "item":
+        rp.items.append((entry["predicate"], entry["value"]))
     unit_text = "".join(p.text for p in pieces)
     if raw[a:b] != unit_text.encode("utf-8"):
         return [f"unit_text_differs_from_bank:{bid}"]
@@ -366,16 +489,16 @@ def unit_problems(u: dict, raw: bytes, bank: BankIndex, by_id: dict[str, dict], 
     if kind == "item":
         bs, be = want[0][4]
         if raw[bs:be].decode("utf-8", "replace") != clean_item:
-            clean_quotes[fids[0]] = clean_item
+            rp.clean_quotes[fids[0]] = clean_item
     first = {s: next((fid for fid, w in zip(fids, want, strict=True) if w[3] == s), None) for s in ("DRUG", "AE")}
     for fid, (pred, value, attrs, tag, (bs, be)) in zip(fids, want, strict=True):
         f = by_id.get(fid)
         if f is None:
             bad.append(f"unit_label_missing:{bid}")
             continue
-        if fid in claimed:
+        if fid in rp.claimed:
             bad.append("fact_claimed_by_two_units")
-        claimed[fid] = ui
+        rp.claimed[fid] = ui
         got_value = f.get("value")
         if pred in ITEM_PREDICATES and fid in flips:
             frm, to = flips[fid]
@@ -394,24 +517,141 @@ def unit_problems(u: dict, raw: bytes, bank: BankIndex, by_id: dict[str, dict], 
     return bad
 
 
+def template_split(seed: int, index: int) -> str:
+    """``synth.build_one``'s split rule: sha256 of ``adj106-split:<seed>:<index>`` mod 100 (5% test, 5% validation)."""
+    h = int(sha256_hex(f"adj106-split:{seed}:{index}".encode())[:8], 16) % 100
+    return "test" if h < 5 else "validation" if h < 10 else "train"
+
+
+def _jsonable(x: object) -> object:
+    return json.loads(json.dumps(x))
+
+
+def gold_of(facts: list[dict]) -> dict:
+    return _jsonable({"naranjo": naranjo.assess_naranjo(facts), "who_umc": naranjo.assess_who_umc(facts)})
+
+
+def ops_problems(ops: object, rp: Replay, profile: str) -> list[str]:
+    """``meta.noise.ops`` must be a closed log that agrees with the replay: one typo / abbrev / punct op per
+    replayed edit, one distract op per distractor unit, one duplicate op per duplicated unit, at most one
+    reorder; every field an enumerated value or a bank id.  No free text."""
+    if not isinstance(ops, list) or not all(isinstance(o, dict) and o.get("op") in OP_KEYS for o in ops):
+        return ["noise_ops_malformed"]
+    if profile == "none" and (ops or rp.n_edits or rp.distractors or rp.duplicates):
+        return ["noise_profile_none_but_noise"]
+    logged: collections.Counter = collections.Counter()
+    distract: collections.Counter = collections.Counter()
+    dup: list[str] = []
+    n = collections.Counter(o["op"] for o in ops)
+    for o in ops:
+        op = o["op"]
+        keys = OP_KEYS[op] | ({"index"} if op == "reorder" and o.get("what") == "adjacent_sentences" else set())
+        if set(o) != keys:
+            return [f"noise_op_keys:{op}"]
+        if any(k in o and not (type(o[k]) is int and o[k] >= 0) for k in ("at_section", "at_index", "index")):
+            return [f"noise_op_position:{op}"]
+        if op == "typo":
+            if o["kind"] not in TYPO_KINDS:
+                return ["noise_op_typo_kind"]
+            logged[("typo", o["bank_id"], o["word_before"], o["word_after"])] += 1
+        elif op == "abbrev":
+            logged[("abbrev", o["bank_id"], o["abbreviation_id"])] += 1
+        elif op == "punct":
+            logged[("punct", o["bank_id"], o["what"])] += 1
+        elif op == "distract":
+            distract[(o["bank_id"], o["kind"])] += 1
+        elif op == "duplicate":
+            dup.append(o["bank_id"])
+        elif o["what"] not in ("sections", "adjacent_sentences"):
+            return ["noise_op_reorder_what"]
+    bad = [f"noise_too_many:{k}" for k, m in OP_MAX.items() if n[k] > m]
+    if logged != rp.edit_ops:
+        bad.append("noise_ops_differ_from_replayed_edits")
+    if distract != rp.distractors:
+        bad.append("noise_ops_differ_from_distractor_units")
+    if sorted(dup) != sorted(rp.duplicates):
+        bad.append("noise_ops_differ_from_duplicate_units")
+    return bad
+
+
+def meta_problems(r: dict, meta: dict, prov: dict, rp: Replay, flips: dict[str, tuple], facts: list[dict]) -> list[str]:
+    """Every ``meta`` field is recomputed from the facts and the replay, or is a closed value (module doc)."""
+    bad = []
+    rate = prov["label_noise"]["rate"]
+    want_keys = META_KEYS | ({"gold_clean"} if rate > 0 else set())
+    if set(meta) != want_keys:
+        return ["meta_keys"]
+    if type(meta["likely"]) is not bool or type(meta["sparse"]) is not bool:
+        bad.append("meta_likely_sparse_not_bool")
+    # gold: recomputed from the stored facts by the rulebook
+    try:
+        if meta["gold"] != gold_of(facts):
+            bad.append("meta_gold_differs_from_rulebook")
+        if rate > 0:
+            clean = [dict(f, value=flips[f["id"]][0]) if f.get("id") in flips else f for f in facts]
+            if meta["gold_clean"] != gold_of(clean):
+                bad.append("meta_gold_clean_differs_from_rulebook")
+    except (KeyError, TypeError, ValueError, AttributeError):
+        bad.append("meta_gold_not_recomputable")
+    # sampled items: one value per item predicate present, each the bank value of one of its item units
+    values: dict[str, set[str]] = collections.defaultdict(set)
+    for p, v in rp.items:
+        values[p].add(v)
+    si = meta["sampled_items"]
+    if not (isinstance(si, dict) and set(si) == set(values) and all(si[p] in values[p] for p in si)):
+        bad.append("meta_sampled_items_differ_from_item_units")
+    # contradiction: the one item predicate whose units answer differently (yes / no / don't know), else None
+    answer = {pred: vmap for _, pred, vmap in naranjo.ITEMS}
+    split = sorted(p for p, vs in values.items() if len({answer[p].get(v) for v in vs}) > 1)
+    if meta["contradiction"] != (split[0] if len(split) == 1 else None) or len(split) > 1:
+        bad.append("meta_contradiction_differs_from_item_units")
+    return bad
+
+
 def scan_template_record(r: dict, bank: BankIndex | None = None, allow_label_noise: bool = False) -> list[str]:
-    """Trace every byte of a template record to a mined unit, a declared slot value or listed glue, and every
-    label to the bank (module doc).  Returns the problems; empty means attributed."""
+    """Trace every byte of a template record to a mined unit, a declared slot value or listed glue, every label
+    to the bank, and every other field to a closed schema or a recomputation (module doc).  Returns the problems;
+    empty means attributed."""
     bank = bank or default_bank()
+    bad = list(bank.integrity)
+    if set(r) != RECORD_KEYS:
+        bad.append("record_keys")
     text = r.get("text")
     if type(text) is not str:
-        return ["text"]
+        return [*bad, "text"]
     raw = text.encode("utf-8")
     prov = r.get("provenance")
     if not (isinstance(prov, dict) and isinstance(prov.get("units"), list) and prov["units"]
             and isinstance(prov.get("glue"), list)):
-        return ["template_without_unit_provenance"]
+        return [*bad, "template_without_unit_provenance"]
+    # -- 0. closed schema: provenance, id and split are functions of (seed, index) ----------------------------
+    if set(prov) != PROVENANCE_KEYS:
+        return [*bad, "provenance_keys"]
+    seed, index = prov["seed"], prov["index"]
+    if not (prov["generator"] == "synth.py" and prov["bank"] == "data/phrasebank" and type(seed) is int
+            and type(index) is int and seed >= 0 and 0 <= index <= 99999 and _number(prov["hard_rate"])
+            and 0 <= prov["hard_rate"] <= 1):
+        return [*bad, "provenance_values"]
+    if r.get("id") != f"tpl-{seed}-{index:05d}":
+        bad.append("id_not_its_seed_and_index")
+    if r.get("split") != template_split(seed, index):
+        bad.append("split_not_its_seed_and_index")
     facts = r.get("facts") if isinstance(r.get("facts"), list) else []
+    if not all(isinstance(f, dict) and FACT_KEYS <= set(f) <= FACT_KEYS | FACT_OPTIONAL for f in facts):
+        bad.append("fact_keys")
     by_id = {f["id"]: f for f in facts if isinstance(f, dict) and isinstance(f.get("id"), str)}
     meta = r.get("meta") if isinstance(r.get("meta"), dict) else {}
     pid = meta.get("pair_id")
     case_pair = bank.pairs.get(pid) if isinstance(pid, str) else None
-    flips, bad = _label_noise(prov, allow_label_noise)
+    if case_pair is None:
+        bad.append("meta_pair_id_not_a_bank_pair")
+    case = meta.get("case")
+    if not (isinstance(case, dict) and set(case) == {"age", "sex"} and type(case["age"]) is int
+            and AGE_MIN <= case["age"] <= AGE_MAX and case["sex"] in ("m", "f")):
+        bad.append("meta_case_malformed")
+        case = None
+    flips, lbad = _label_noise(prov, allow_label_noise)
+    bad += lbad
     units, glue = prov["units"], prov["glue"]
     # -- 1. layout: units tile the text with exactly one listed separator between neighbours ------------------
     if len(glue) != len(units) - 1:
@@ -446,18 +686,23 @@ def scan_template_record(r: dict, bank: BankIndex | None = None, allow_label_noi
     if not ranges_ok:
         return bad
     # -- 2-6. every unit replayed from the bank -----------------------------------------------------------
-    claimed: dict[str, int] = {}
-    counts: collections.Counter = collections.Counter()
-    clean_quotes: dict[str, str] = {}
+    rp = Replay()
     for ui, u in enumerate(units):
-        bad += unit_problems(u, raw, bank, by_id, claimed, ui, counts, case_pair, flips, clean_quotes)
-    noise_meta = meta.get("noise") if isinstance(meta.get("noise"), dict) else {}
-    if noise_meta.get("edited_items", {}) != clean_quotes:
-        bad.append("meta_edited_items_differ_from_replay")
-    if set(by_id) - set(claimed) or len(by_id) != len(facts):
+        bad += unit_problems(u, raw, bank, by_id, ui, case_pair, case, flips, rp)
+    if set(by_id) - set(rp.claimed) or len(by_id) != len(facts):
         bad.append("fact_without_a_bank_unit")
-    if set(flips) - set(claimed):
+    if set(flips) - set(rp.claimed):
         bad.append("label_flip_of_unknown_fact")
+    # -- 7. meta: recomputed or closed ----------------------------------------------------------------------
+    noise_meta = meta.get("noise")
+    if not (isinstance(noise_meta, dict) and set(noise_meta) == NOISE_KEYS and noise_meta["profile"] in PROFILES):
+        bad.append("meta_noise_malformed")
+    else:
+        if noise_meta["edited_items"] != rp.clean_quotes:
+            bad.append("meta_edited_items_differ_from_replay")
+        bad += ops_problems(noise_meta["ops"], rp, noise_meta["profile"])
+    if not lbad:
+        bad += meta_problems(r, meta, prov, rp, flips, facts)
     return bad
 
 
@@ -483,19 +728,50 @@ def is_llm(r: dict) -> bool:
     return r.get("tier") == "llm_synth" or (type(rid) is str and rid.startswith("ls-")) or gen == "llm_synth/ingest.py"
 
 
+_REAL_STATS: dict[str, dict | None] = {}
+
+
+def real_stats() -> dict | None:
+    """``data/real_naranjo_stats.json`` (ids and per-PMCID canonical-text sha256), or None if unreadable."""
+    path = Path(__file__).resolve().parent / "data" / "real_naranjo_stats.json"
+    key = str(path)
+    if key not in _REAL_STATS:
+        try:
+            st = json.loads(path.read_text(encoding="utf-8"))
+            ok = isinstance(st, dict) and isinstance(st.get("ids"), list) and isinstance(st.get("canonical_text_sha256"), dict)
+            _REAL_STATS[key] = st if ok else None
+        except (OSError, ValueError):
+            _REAL_STATS[key] = None
+    return _REAL_STATS[key]
+
+
 def real_record_problems(r: dict) -> list[str]:
-    """A ``real_naranjo`` record skips the bank scan, so it must look like one thing only: a canonicalised
-    open-access article (valid PMCID, canonical-text sha256) with no template marker."""
+    """A ``real_naranjo`` record skips the bank scan, so it must be one thing only: a committed canonicalised
+    open-access article.  Checked with or without ``--xml-dir``: valid PMCID; id ``real-<PMCID>``; the PMCID is
+    in ``data/real_naranjo_stats.json``; sha256 of the text equals both the stats' canonical-text hash and the
+    record's own; no template marker."""
     bad = []
     prov = r.get("provenance") if isinstance(r.get("provenance"), dict) else {}
     pm = prov.get("pmcid")
     if not (isinstance(pm, str) and PMCID_RE.fullmatch(pm)):
         bad.append("real_without_valid_pmcid")
+        pm = None
     cs = prov.get("canonical_text_sha256")
     if not (isinstance(cs, str) and SHA256_RE.fullmatch(cs)):
         bad.append("real_without_canonical_text_sha256")
     if template_markers(r):
         bad.append("real_with_template_markers")
+    if pm is not None and r.get("id") != f"real-{pm}":
+        bad.append("real_id_not_its_pmcid")
+    st = real_stats()
+    if st is None:
+        bad.append("real_stats_missing_or_unreadable")
+    elif pm is not None:
+        if f"real-{pm}" not in st["ids"] or pm not in st["canonical_text_sha256"]:
+            bad.append("real_pmcid_not_in_manifest")
+        elif not (isinstance(r.get("text"), str)
+                  and sha256_hex(r["text"].encode("utf-8")) == st["canonical_text_sha256"][pm] == cs):
+            bad.append("real_text_differs_from_manifest_canonical_sha256")
     return bad
 
 
@@ -569,7 +845,8 @@ def verify_against_spec(r: dict, spec: dict | None) -> list[str]:
 
 
 def check_record(r: dict, xml_dir: Path | None, specs: dict[str, dict] | None = None, bank: BankIndex | None = None,
-                 *, phee_dir: Path | None = None, allow_label_noise: bool = False) -> tuple[list[str], bool]:
+                 *, phee_dir: Path | None = None, allow_label_noise: bool = False,
+                 allow_llm_synth: bool = False) -> tuple[list[str], bool]:
     """Returns (problems, was_real_but_unchecked).  Dispatch is by tier and fail-closed (module doc)."""
     try:
         p = verify_record(r)
@@ -581,6 +858,8 @@ def check_record(r: dict, xml_dir: Path | None, specs: dict[str, dict] | None = 
             p += scan_template_record(r, bank, allow_label_noise)
         elif template_markers(r):
             p.append("template_markers_on_a_non_template_tier")
+        if is_real(r) and tier != "real_naranjo":
+            p.append("real_markers_on_a_non_real_tier")
         if tier == "phee":
             p += phee_record_problems(r)
             if phee_dir is not None and not p:
@@ -588,10 +867,16 @@ def check_record(r: dict, xml_dir: Path | None, specs: dict[str, dict] | None = 
         if tier == "real_naranjo":
             p += real_record_problems(r)
         # Run the llm_synth checks on anything that looks like one, whatever its stated tier,
-        # so relabelling an ls- record as "template" does not skip them.
+        # so relabelling an ls- record as "template" does not skip them.  Its prose rests on a
+        # self-declared renderer, so it fails unless explicitly allowed, and then only against specs.
         if is_llm(r):
+            if not allow_llm_synth:
+                p.append("llm_synth_not_allowed")
             p += ls_checks.record_problems(r)
-            if specs is not None:
+            if specs is None:
+                if allow_llm_synth:
+                    p.append("llm_synth_without_specs")
+            else:
                 p += verify_against_spec(r, specs.get(r.get("id")))
         if is_real(r):
             if xml_dir is None:
@@ -601,6 +886,30 @@ def check_record(r: dict, xml_dir: Path | None, specs: dict[str, dict] | None = 
         return p, unchecked
     except (KeyError, TypeError, AttributeError, ValueError, OSError, IndexError) as e:
         return [f"malformed:{e.__class__.__name__}"], False
+
+
+#: the file each tier lives in (``.jsonl`` or ``.jsonl.gz``); a record in any other file fails
+TIER_FILES = {"template": {"template"}, "real_naranjo": {"real_naranjo"}, "llm_synth": {"llm_synth"},
+              "phee": {"phee_train", "phee_validation", "phee_test"}}
+
+
+def file_stem(path: str) -> str:
+    name = Path(path).name
+    for ext in (".jsonl.gz", ".jsonl"):
+        if name.endswith(ext):
+            return name[:-len(ext)]
+    return name
+
+
+def file_problems(r: dict, path: str) -> list[str]:
+    """A record must sit in its own tier's file (a PHEE record in the file of its own split)."""
+    stem, tier = file_stem(path), r.get("tier")
+    allowed = TIER_FILES.get(tier, set()) if isinstance(tier, str) else set()
+    if stem not in allowed:
+        return ["record_not_in_its_tiers_file"]
+    if tier == "phee" and stem != f"phee_{r.get('split')}":
+        return ["phee_record_not_in_its_splits_file"]
+    return []
 
 
 def open_text(path: str):
@@ -634,11 +943,15 @@ def main(argv: list[str]) -> int:
         phee_dir = Path(args[i + 1])
         del args[i:i + 2]
     # a real record that was not checked against its source XML FAILS unless this is passed
-    allow_unchecked_real = "--allow-unchecked-real" in args
-    allow_label_noise = "--allow-label-noise" in args
-    args = [x for x in args if x not in ("--allow-unchecked-real", "--allow-label-noise")]
+    flags = ("--allow-unchecked-real", "--allow-unchecked-phee", "--allow-label-noise", "--allow-llm-synth")
+    allow_unchecked_real, allow_unchecked_phee, allow_label_noise, allow_llm_synth = (f in args for f in flags)
+    args = [x for x in args if x not in flags]
+    if allow_llm_synth and specs is None:
+        print("--allow-llm-synth needs --llm-specs specs.jsonl: an llm_synth record is checked against its spec",
+              file=sys.stderr)
+        return 2
     bank = BankIndex(Bank.load(bank_dir)) if bank_dir is not None else None
-    bad = n = nreal = unchecked = total = ntemplate = nphee = 0
+    bad = n = nreal = unchecked = total = ntemplate = nphee = nllm = 0
     real_ids: set[str] = set()
     for path in args:
         try:
@@ -679,12 +992,17 @@ def main(argv: list[str]) -> int:
                     bad += 1
                     print(f"{path}:{n}", ["not_an_object"])
                     continue
-                p, unc = check_record(r, xml_dir, specs, bank, phee_dir=phee_dir, allow_label_noise=allow_label_noise)
+                p, unc = check_record(r, xml_dir, specs, bank, phee_dir=phee_dir, allow_label_noise=allow_label_noise,
+                                      allow_llm_synth=allow_llm_synth)
+                p += file_problems(r, path)
                 if unc and not allow_unchecked_real:
                     p = [*p, "real_not_checked_against_source"]
+                if r.get("tier") == "phee" and phee_dir is None and not allow_unchecked_phee:
+                    p = [*p, "phee_not_checked_against_source"]
                 nreal += is_real(r)
                 ntemplate += r.get("tier") == "template"
                 nphee += r.get("tier") == "phee"
+                nllm += is_llm(r)
                 if str(r.get("id", "")).startswith("real-"):
                     real_ids.add(r["id"])
                 unchecked += unc
@@ -692,7 +1010,7 @@ def main(argv: list[str]) -> int:
                     bad += 1
                     print(repr(r.get("id")), p)  # repr: a tampered id cannot emit terminal escapes
     manifest = Path(__file__).resolve().parent / "data" / "real_naranjo_stats.json"
-    if any(Path(p).name == "real_naranjo.jsonl.gz" for p in args):
+    if any(file_stem(p) == "real_naranjo" for p in args) or real_ids:
         # Checked even when no real record was seen (all deleted) and when the stats file
         # is missing: either way the real tier is not what was committed.
         try:
@@ -709,11 +1027,16 @@ def main(argv: list[str]) -> int:
         print(f"{'WARN' if allow_unchecked_real else 'FAIL'}: {unchecked} real_naranjo record(s) were NOT checked against "
               "the source XML (pass --xml-dir; --allow-unchecked-real makes this a warning)", file=sys.stderr)
     if nphee and phee_dir is None:
-        print(f"WARN: {nphee} phee record(s) were shape-checked only, NOT re-derived from the raw PHEE rows "
-              "(pass --phee-dir raw/phee)", file=sys.stderr)
+        print(f"{'WARN' if allow_unchecked_phee else 'FAIL'}: {nphee} phee record(s) were NOT re-derived from the raw "
+              "PHEE rows (pass --phee-dir raw/phee; --allow-unchecked-phee makes this a warning)", file=sys.stderr)
+    if nllm:
+        print(f"{'WARN' if allow_llm_synth else 'FAIL'}: {nllm} llm_synth record(s): their prose rests on a "
+              "self-declared local renderer, checked only against specs and ls_checks "
+              "(--allow-llm-synth --llm-specs specs.jsonl admits them)", file=sys.stderr)
     print(f"{n} examples ({nreal} real; {nreal - unchecked} checked against source; {ntemplate} template, each byte "
           f"traced to a mined unit, a declared slot value or listed glue; {nphee} phee, "
-          f"{nphee if phee_dir is not None else 0} re-derived from raw PHEE), {bad} failing")
+          f"{nphee if phee_dir is not None else 0} re-derived from raw PHEE; {nllm} llm_synth"
+          f"{' (allowed)' if allow_llm_synth else ''}), {bad} failing")
     return 1 if bad else 0
 
 

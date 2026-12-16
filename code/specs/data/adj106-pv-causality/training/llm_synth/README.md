@@ -10,7 +10,7 @@ training text (repo owner's rule, 2026-12-16); see `../DATASET.md`.
     ADJ106_MODELS=/models nice -n 19 python3 render_local.py --teacher A --batch batches/batch_00.jsonl --out out_00.jsonl
     python3 ingest.py --specs specs.jsonl --outputs out_*.jsonl --renderer-model "<Teacher.renderer_id>" \
         --out ../data/llm_synth.jsonl.gz --log ingest_log.jsonl
-    python3 ../verify_dataset.py ../data/llm_synth.jsonl.gz --llm-specs specs.jsonl
+    python3 ../verify_dataset.py ../data/llm_synth.jsonl.gz --allow-llm-synth --llm-specs specs.jsonl
     python3 -m pytest -q
 
 `fixtures.py` builds renderer-shaped outputs by program from mined sentences; they are test doubles for

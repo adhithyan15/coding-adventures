@@ -116,7 +116,7 @@ def test_cli_rejects_garbage_lines(tmp_path):
 
 
 def test_cli_passes_a_good_file(tmp_path):
-    p = tmp_path / "ok.jsonl"
+    p = tmp_path / "template.jsonl"  # a record must sit in its own tier's file
     p.write_text(json.dumps(GOOD[0]) + "\n")
     assert V.main([str(p)]) == 0
 
@@ -130,7 +130,7 @@ def test_real_records_without_xml_are_flagged_unchecked(tmp_path):
 # ---------------------------------------------------------------------------
 # real_naranjo records: re-derived from the source XML (--xml-dir)
 # ---------------------------------------------------------------------------
-def _real(tmp_path):
+def _real(tmp_path, monkeypatch):
     import collections
 
     import extract_real as ex
@@ -140,16 +140,19 @@ def _real(tmp_path):
     xml = TE.doc([TE.table(rows)])
     rec = ex.extract_doc("PMC123", xml, TE.META, collections.Counter())
     (tmp_path / "PMC123.xml").write_bytes(xml)
+    # the hand-built article is not in data/real_naranjo_stats.json: give the verifier a manifest that lists it
+    monkeypatch.setattr(V, "real_stats", lambda: {"ids": [rec["id"]], "canonical_text_sha256": {
+        "PMC123": rec["provenance"]["canonical_text_sha256"]}})
     return rec, xml
 
 
-def test_real_record_passes_against_its_source(tmp_path):
-    rec, _ = _real(tmp_path)
+def test_real_record_passes_against_its_source(tmp_path, monkeypatch):
+    rec, _ = _real(tmp_path, monkeypatch)
     assert V.check_record(rec, tmp_path) == ([], False)
 
 
-def test_real_record_negative_controls(tmp_path):
-    rec, xml = _real(tmp_path)
+def test_real_record_negative_controls(tmp_path, monkeypatch):
+    rec, xml = _real(tmp_path, monkeypatch)
 
     def bad(r, d=tmp_path):
         p, _ = V.check_record(r, d)
@@ -171,8 +174,8 @@ def test_real_record_negative_controls(tmp_path):
     assert bad(rec) == []  # restored: the controls above failed for their own reasons
 
 
-def test_real_record_wrong_value_for_its_row_is_caught(tmp_path):
-    rec, _ = _real(tmp_path)
+def test_real_record_wrong_value_for_its_row_is_caught(tmp_path, monkeypatch):
+    rec, _ = _real(tmp_path, monkeypatch)
     f = next(f for f in rec["facts"] if f["predicate"] == "alternative_causes")
     assert f["value"] == "absent"
     flipped = mut(rec, lambda r: next(g for g in r["facts"] if g["predicate"] == "alternative_causes").update(value="present"))
@@ -241,10 +244,10 @@ def test_a_real_record_cannot_silently_disappear(tmp_path):
     assert V.main([str(renamed), "--allow-unchecked-real"]) == 1
 
 
-def test_real_record_id_split_and_meta_are_bound_to_the_source(tmp_path):
+def test_real_record_id_split_and_meta_are_bound_to_the_source(tmp_path, monkeypatch):
     # Facts untouched, but a field that derives from the source is edited.  Moving a
     # document between splits is the one that matters most: it would leak into test.
-    rec, _ = _real(tmp_path)
+    rec, _ = _real(tmp_path, monkeypatch)
     other = {"train": "test", "validation": "test", "test": "train"}[rec["split"]]
     for name, edit in [
         ("split flip", lambda r: r.update(split=other)),

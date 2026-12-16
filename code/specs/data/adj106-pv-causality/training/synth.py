@@ -179,7 +179,8 @@ def build_one(bank: Bank, seed: int, i: int, noise: str, hard_rate: float, label
     split = ("test" if (h := int(sha256_hex(f"adj106-split:{seed}:{i}".encode())[:8], 16) % 100) < 5
              else "validation" if h < 10 else "train")
     meta = {"sampled_items": rendered, "contradiction": contradiction, "likely": likely, "sparse": sparse, "gold": gold,
-            "pair_id": case.pair_id, "noise": {"profile": noise, "ops": ops, "edited_items": edited}}
+            "pair_id": case.pair_id, "case": {"age": case.age, "sex": case.sex},
+            "noise": {"profile": noise, "ops": ops, "edited_items": edited}}
     if gold_clean is not None:
         meta["gold_clean"] = gold_clean
     r = {"id": f"tpl-{seed}-{i:05d}", "tier": "template", "split": split, "text": text,

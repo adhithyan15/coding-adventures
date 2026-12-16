@@ -351,7 +351,8 @@ def test_bypass3_a_stripped_template_record_claiming_phee_fails_the_phee_shape()
 
 def test_bypass3_phee_shape_passes_but_the_raw_row_does_not(tmp_path, monkeypatch):
     """With every marker stripped and PHEE's provenance copied, only the raw source can tell: --phee-dir
-    re-runs ingest_phee on the row and the record must equal it.  (Without --phee-dir this is a WARN.)"""
+    re-runs ingest_phee on the row and the record must equal it.  (Without --phee-dir the command line
+    fails it unless --allow-unchecked-phee: ``test_round1_poc2_*``.)"""
     import test_phee as TP
 
     raw_row = TP.rec(TP.AE)
@@ -364,7 +365,7 @@ def test_bypass3_phee_shape_passes_but_the_raw_row_does_not(tmp_path, monkeypatc
     forged = copy.deepcopy(good)
     forged["text"] = "FORGED" + forged["text"][6:]
     forged["text_sha256"] = hashlib.sha256(forged["text"].encode()).hexdigest()
-    assert V.check_record(forged, None)[0] == []  # shape only: this is the documented WARN gap
+    assert V.check_record(forged, None)[0] == []  # shape only at the record level; main() adds the source check
     assert V.check_record(forged, None, phee_dir=tmp_path)[0] == ["phee_record_differs_from_source"]
     monkeypatch.setattr(V, "_PHEE_ROWS", {})
     monkeypatch.setattr(V, "PHEE_SHA256", dict(V.PHEE_SHA256, train="0" * 64))
@@ -386,7 +387,7 @@ def test_bypass3_a_template_record_without_unit_provenance_fails():
 def test_bypass3_the_command_line_counts_a_bad_tier_as_failing(tmp_path):
     r = copy.deepcopy(TEMPLATES[0])
     r["tier"] = "paraphrase"
-    p = tmp_path / "x.jsonl"
+    p = tmp_path / "template.jsonl"
     p.write_text(json.dumps(r) + "\n")
     assert V.main([str(p)]) == 1
 
@@ -486,7 +487,7 @@ def test_bypass5_a_template_record_with_a_real_marker_is_held_to_the_real_check(
     r = copy.deepcopy(TEMPLATES[0])
     r["provenance"]["pmcid"] = "PMC1"
     p, unchecked = V.check_record(r, None, None, IDX)
-    assert unchecked is True and p == []  # main() turns this into real_not_checked_against_source
+    assert unchecked is True and "real_markers_on_a_non_real_tier" in p
 
 
 def test_bypass5_a_real_tier_record_needs_a_real_shape():
@@ -679,3 +680,212 @@ def test_meta_edited_items_must_be_the_replayed_clean_quotes():
     r2 = copy.deepcopy(TEMPLATES[0])
     r2["meta"]["noise"]["edited_items"] = {"f0": "FORGED"}
     assert "meta_edited_items_differ_from_replay" in scan(r2)
+
+
+
+# ---- security review round 1 (PoCs poc1-poc6): every field closed or recomputed ---------------------------------
+PROSE = "FORGED free text in a field the byte scan does not read"  # a test input; in no tier
+
+
+def test_round1_poc1a_gold_is_recomputed_from_the_facts():
+    r = copy.deepcopy(TEMPLATES[0])
+    r["meta"]["gold"]["naranjo"].update(category="definite", category_if_forced="definite", score=13, interval=[13, 13])
+    assert "meta_gold_differs_from_rulebook" in scan(r)
+    r2 = copy.deepcopy(TEMPLATES[0])
+    r2["meta"]["gold"]["who_umc"]["category"] = "certain"
+    assert "meta_gold_differs_from_rulebook" in scan(r2)
+
+
+def test_round1_poc1a_sampled_items_and_contradiction_are_recomputed():
+    r = copy.deepcopy(next(x for x in TEMPLATES if "rechallenge" in x["meta"]["sampled_items"]))
+    v = r["meta"]["sampled_items"]["rechallenge"]
+    r["meta"]["sampled_items"]["rechallenge"] = "negative" if v != "negative" else "positive"
+    assert "meta_sampled_items_differ_from_item_units" in scan(r)
+    r2 = copy.deepcopy(next(x for x in TEMPLATES if x["meta"]["contradiction"] is None and x["meta"]["sampled_items"]))
+    r2["meta"]["contradiction"] = sorted(r2["meta"]["sampled_items"])[0]
+    assert "meta_contradiction_differs_from_item_units" in scan(r2)
+    r3 = copy.deepcopy(next(x for x in TEMPLATES if x["meta"]["contradiction"]))
+    assert scan(r3) == []  # a real contradiction recomputes
+    r3["meta"]["contradiction"] = None
+    assert "meta_contradiction_differs_from_item_units" in scan(r3)
+    r4 = copy.deepcopy(TEMPLATES[0])
+    r4["meta"]["likely"] = PROSE
+    assert "meta_likely_sparse_not_bool" in scan(r4)
+
+
+@pytest.mark.parametrize("where", ["record", "gold.problems", "contradiction", "ops.word_after", "unit.flags",
+                                   "unit.extra", "provenance.extra", "meta.extra", "fact.extra", "fill.extra",
+                                   "noise.extra", "ops.extra"])
+def test_round1_poc1b_free_text_in_an_unread_field_fails(where):
+    r = copy.deepcopy(next(x for x in TEMPLATES if any(o["op"] == "typo" for o in x["meta"]["noise"]["ops"])
+                           and any(u["fills"] for u in x["provenance"]["units"])))
+    u0, u1 = r["provenance"]["units"][0], next(u for u in r["provenance"]["units"] if u["fills"])
+    typo = next(o for o in r["meta"]["noise"]["ops"] if o["op"] == "typo")
+    {"record": lambda: r.update(summary=PROSE),
+     "gold.problems": lambda: r["meta"]["gold"]["naranjo"].update(problems=[PROSE]),
+     "contradiction": lambda: r["meta"].update(contradiction=PROSE),
+     "ops.word_after": lambda: typo.update(word_after=PROSE),
+     "unit.flags": lambda: u0["flags"].update(note=PROSE),
+     "unit.extra": lambda: u0.update(comment=PROSE),
+     "provenance.extra": lambda: r["provenance"].update(comment=PROSE),
+     "meta.extra": lambda: r["meta"].update(comment=PROSE),
+     "fact.extra": lambda: r["facts"][0].update(comment=PROSE),
+     "fill.extra": lambda: u1["fills"][0].update(comment=PROSE),
+     "noise.extra": lambda: r["meta"]["noise"].update(comment=PROSE),
+     "ops.extra": lambda: typo.update(comment=PROSE)}[where]()
+    assert scan(r), where
+
+
+def test_round1_poc1c_split_and_id_are_bound_to_seed_and_index():
+    r = copy.deepcopy(next(x for x in TEMPLATES if x["split"] == "train"))
+    r["split"] = "test"
+    assert "split_not_its_seed_and_index" in scan(r)
+    r2 = copy.deepcopy(TEMPLATES[0])
+    r2["id"] = "tpl-106-99991"
+    assert "id_not_its_seed_and_index" in scan(r2)
+    r3 = copy.deepcopy(TEMPLATES[0])
+    r3["provenance"]["generator"] = PROSE
+    assert "provenance_values" in scan(r3)
+
+
+def test_round1_noise_ops_must_agree_with_the_replay():
+    r = copy.deepcopy(next(x for x in TEMPLATES if any(o["op"] == "distract" for o in x["meta"]["noise"]["ops"])))
+    r["meta"]["noise"]["ops"] = [o for o in r["meta"]["noise"]["ops"] if o["op"] != "distract"]
+    assert "noise_ops_differ_from_distractor_units" in scan(r)
+    r2 = copy.deepcopy(next(x for x in TEMPLATES if any(o["op"] == "typo" for o in x["meta"]["noise"]["ops"])))
+    r2["meta"]["noise"]["ops"] = [o for o in r2["meta"]["noise"]["ops"] if o["op"] != "typo"]
+    assert "noise_ops_differ_from_replayed_edits" in scan(r2)
+    r3 = copy.deepcopy(next(x for x in TEMPLATES if any(u["flags"].get("duplicate_of") for u in x["provenance"]["units"])))
+    u = next(u for u in r3["provenance"]["units"] if u["flags"].get("duplicate_of"))
+    del u["flags"]["duplicate_of"]
+    assert "noise_ops_differ_from_duplicate_units" in scan(r3)
+    r4 = copy.deepcopy(next(x for x in TEMPLATES if any(u["flags"].get("initial_cap") for u in x["provenance"]["units"]
+                                                         if u["kind"] != "header")))
+    u = next(u for u in r4["provenance"]["units"] if u["kind"] != "header" and u["flags"].get("initial_cap"))
+    u["flags"]["a_an_fixed"] = True
+    assert has(scan(r4), "unit_flags_differ_from_replay")
+
+
+def test_round1_poc2_a_phee_shaped_forgery_fails_without_phee_dir(tmp_path):
+    """The PHEE shape check passes a forgery that copies PHEE's provenance; only the raw row can tell.  Without
+    --phee-dir the command line now FAILS every PHEE record unless --allow-unchecked-phee."""
+    text = "FORGED drugname caused eventname."
+    raw = text.encode()
+
+    def f(word, pred, value=None, fid="f0", **kw):
+        a = raw.index(word.encode())
+        return {"id": fid, "predicate": pred, "polarity": "present", "value": value, "quote": word,
+                "byte_start": a, "byte_end": a + len(word), **kw}
+    forged = {"id": "phee-train-02000", "tier": "phee", "split": "train", "text": text,
+              "text_sha256": hashlib.sha256(raw).hexdigest(), "meta": {"n_events": 1},
+              "facts": [f("drugname", "drug_mention", "suspect", "f0"), f("eventname", "ae_mention", None, "f1"),
+                        f("caused", "drug_ae_link", None, "f2", args={"drugs": ["f0"], "events": ["f1"]})],
+              "provenance": {"licence": "MIT", "row": 2000, "source": "mneb/phee", "upstream": "ZhaoyueSun/PHEE"}}
+    p = tmp_path / "phee_train.jsonl"
+    p.write_text(json.dumps(forged) + "\n")
+    assert V.main([str(p)]) == 1
+    assert V.main([str(p), "--allow-unchecked-phee"]) == 0  # the explicit, documented opt-out
+    # hidden in another tier's file: fails whatever the flags
+    q = tmp_path / "template.jsonl"
+    q.write_text(json.dumps(TEMPLATES[0]) + "\n" + json.dumps(forged) + "\n")
+    assert V.main([str(q), "--allow-unchecked-phee"]) == 1
+    assert V.file_problems(forged, str(q)) == ["record_not_in_its_tiers_file"]
+    assert V.file_problems(forged, "phee_test.jsonl.gz") == ["phee_record_not_in_its_splits_file"]
+    assert V.file_problems(TEMPLATES[0], "data/template.jsonl.gz") == []
+
+
+def test_round1_poc3_llm_synth_records_fail_unless_allowed_with_specs(tmp_path):
+    """poc3: an llm_synth record with a hand-written sentence appended passed on its self-declared renderer.
+    The tier now fails unless --allow-llm-synth, and that flag requires --llm-specs."""
+    r = {"id": "ls-106-00000", "tier": "llm_synth", "split": "train", "text": PROSE,
+         "text_sha256": hashlib.sha256(PROSE.encode()).hexdigest(), "facts": [], "meta": {},
+         "provenance": {"generator": "llm_synth/ingest.py", "renderer_model": "Qwen/Qwen3-8B-GGUF"}}
+    assert "llm_synth_not_allowed" in V.check_record(r, None)[0]
+    assert "llm_synth_without_specs" in V.check_record(r, None, allow_llm_synth=True)[0]
+    p = tmp_path / "llm_synth.jsonl"
+    p.write_text(json.dumps(r) + "\n")
+    assert V.main([str(p)]) == 1
+    assert V.main([str(p), "--allow-llm-synth"]) == 2
+
+
+def test_round1_poc4_one_age_one_sex_and_the_generators_word_rule():
+    def sex_unit(r, u):
+        return u["kind"] == "structural" and not u["edits"] and any(f["slot"] == "SEX" for f in u["fills"])
+    opp = {"girl": "boy", "boy": "girl", "man": "woman", "woman": "man", "male": "female", "female": "male"}
+    sex_rows = {v["value"]: v["id"] for v in BANK.values["SEX"]}
+    r, ui = pick(sex_unit)
+    f = next(f for f in r["provenance"]["units"][ui]["fills"] if f["slot"] == "SEX")
+    _refill(r, ui, "SEX", value_id=sex_rows[opp[f["text"]]], text=opp[f["text"]])
+    assert has(scan(r), "fill_sex_word_differs_from_case"), scan(r)  # the other sex
+    # a child noun at an adult age (and vice versa): the generator's own rule is boy/girl iff age < 16
+    r2, ui2 = pick(lambda r, u: sex_unit(r, u) and any(f["text"] in ("man", "woman", "boy", "girl") for f in u["fills"]))
+    r2["meta"]["case"]["age"] = 89 if r2["meta"]["case"]["age"] < V.CHILD_AGE else 5
+    assert has(scan(r2), "fill_sex_word_differs_from_case") or has(scan(r2), "fill_age_differs_from_case")
+    # two ages in one record
+    r3, ui3 = pick(lambda r, u: u["kind"] == "structural" and not u["edits"] and any(
+        f["slot"] == "AGE" and re.search(r"\d", f["text"]) for f in u["fills"]))
+    g = next(f for f in r3["provenance"]["units"][ui3]["fills"] if f["slot"] == "AGE")
+    age = r3["meta"]["case"]["age"]
+    _refill(r3, ui3, "AGE", text=re.sub(r"\d+", str(age + 1 if age < 89 else age - 1), g["text"], count=1))
+    assert has(scan(r3), "fill_age_differs_from_case"), scan(r3)
+    # a sentence the miner found gendered for the other sex
+    r4, _ = pick(lambda r, u: u["kind"] != "header" and IDX.by_kind[u["kind"]][u["bank_id"]].get("gender"))
+    r4["meta"]["case"]["sex"] = "m" if r4["meta"]["case"]["sex"] == "f" else "f"
+    assert has(scan(r4), "unit_gender_differs_from_case"), scan(r4)
+    r5 = copy.deepcopy(TEMPLATES[0])
+    r5["meta"]["case"] = {"age": PROSE, "sex": "m"}
+    assert "meta_case_malformed" in scan(r5)
+
+
+def test_round1_poc5_real_records_are_bound_to_the_manifest_without_xml():
+    real = _read("real_naranjo.jsonl.gz")[0]
+    assert V.real_record_problems(real) == []
+    a = copy.deepcopy(real)  # a sentence spliced into the text (text hash refreshed, canonical hash left)
+    a["text"] = PROSE + a["text"]
+    a["text_sha256"] = hashlib.sha256(a["text"].encode()).hexdigest()
+    assert "real_text_differs_from_manifest_canonical_sha256" in V.real_record_problems(a)
+    b = copy.deepcopy(real)  # a brand-new "real" record under another id
+    b["id"], b["provenance"]["pmcid"] = "case-PMC99999999", "PMC99999999"
+    b["text"], b["text_sha256"] = PROSE, hashlib.sha256(PROSE.encode()).hexdigest()
+    b["provenance"]["canonical_text_sha256"] = b["text_sha256"]
+    assert {"real_id_not_its_pmcid", "real_pmcid_not_in_manifest"} <= set(V.real_record_problems(b))
+
+
+def test_round1_poc5_the_id_manifest_is_consulted_whatever_the_file_name(tmp_path):
+    real = _read("real_naranjo.jsonl.gz")[0]
+    p = tmp_path / "renamed.jsonl"
+    p.write_text(json.dumps(real) + "\n")
+    assert V.main([str(p), "--allow-unchecked-real"]) == 1  # wrong file, and the id set is not the manifest's
+
+
+def test_round1_poc6_pair_id_and_noise_must_be_bank_values():
+    r = copy.deepcopy(TEMPLATES[0])
+    r["meta"]["pair_id"] = PROSE
+    assert "meta_pair_id_not_a_bank_pair" in scan(r)
+    r2 = copy.deepcopy(TEMPLATES[0])
+    r2["meta"]["noise"] = PROSE
+    assert "meta_noise_malformed" in scan(r2)
+
+
+# ---- INFO items -------------------------------------------------------------------------------------------
+def test_bank_files_must_match_the_manifest(tmp_path, monkeypatch):
+    import shutil
+
+    d = tmp_path / "bank"
+    shutil.copytree(DATA / "phrasebank", d)
+    assert V.bank_integrity(d) == []
+    rows = [json.loads(ln) for ln in gzip.open(d / "headers.jsonl.gz", "rt", encoding="utf-8")]
+    rows[0]["text"] = PROSE
+    with gzip.open(d / "headers.jsonl.gz", "wt", encoding="utf-8") as fh:
+        fh.write("".join(json.dumps(x) + "\n" for x in rows))
+    assert V.bank_integrity(d) == ["bank_file_sha256_differs:headers.jsonl.gz"]
+    forged_bank = V.BankIndex(Bank.load(d))
+    assert "bank_file_sha256_differs:headers.jsonl.gz" in V.scan_template_record(TEMPLATES[0], forged_bank)
+
+
+def test_abbreviation_full_forms_never_start_with_a_stopword():
+    from phrasebank.mine import ABBR_STOPWORDS, bank_abbreviations
+
+    assert BANK.abbreviations and all(a["full"].split()[0] not in ABBR_STOPWORDS for a in BANK.abbreviations)
+    rows = [{"full": "and albumin", "abbr": "ALB"}, {"full": "albumin", "abbr": "ALB"}]
+    assert bank_abbreviations(rows) == rows[1:]

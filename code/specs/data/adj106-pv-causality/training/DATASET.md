@@ -26,7 +26,7 @@ data" wording is withdrawn).
 Record shape: `{id, tier, split, text, text_sha256, facts[], meta, provenance}`; a fact is
 `{id, predicate, polarity, value, quote, byte_start, byte_end[, attrs][, args]}` with UTF-8
 **byte** offsets, half-open, into `text`. Vocabulary: README section 4 (also `common.py`).
-`python3 verify_dataset.py data/*.jsonl.gz --xml-dir raw/epmc [--phee-dir raw/phee]` re-checks everything
+`python3 verify_dataset.py data/*.jsonl.gz --xml-dir raw/epmc --phee-dir raw/phee` re-checks everything
 with no model and no network, and **traces every byte of every template record to a mined unit, a declared
 slot value or listed glue** (section "Byte attribution" below); `test_verifier.py` holds the negative controls
 (each corrupts one thing in a good record and asserts the verifier objects).
@@ -151,8 +151,16 @@ text]` for every separator. A record fails unless all of the following hold:
    canonical-text sha256, no template marker) plus the source re-derivation; `phee` a shape check (MIT,
    `phee-<split>-<row>`, no template or real marker) plus, with `--phee-dir`, a re-run of
    `ingest_phee.convert_record` on the pinned (sha256-checked) raw row. Template markers (`tpl-` id, unit
-   provenance, glue, generator `synth.py`) on any other tier fail. A real record not checked against its
-   source XML (no `--xml-dir`) **fails** unless `--allow-unchecked-real` is passed.
+   provenance, glue, generator `synth.py`) on any other tier fail, and so do real markers on a non-real tier.
+   A real record not checked against its source XML (no `--xml-dir`) **fails** unless `--allow-unchecked-real`;
+   a `phee` record not re-derived from its raw row (no `--phee-dir`) **fails** unless `--allow-unchecked-phee`;
+   an `llm_synth` record **fails** unless `--allow-llm-synth` is passed, and that flag is refused (exit 2)
+   without `--llm-specs` (its prose rests on a self-declared local renderer; the summary prints a WARN and the
+   count). Every record must sit in its own tier's file (`template.jsonl.gz`, `real_naranjo.jsonl.gz`,
+   `llm_synth.jsonl.gz`, `phee_<split>.jsonl.gz`, with or without `.gz`). Even without `--xml-dir` a real
+   record's id must be `real-<pmcid>`, the pmcid must be in `data/real_naranjo_stats.json`, and `sha256(text)`
+   must equal both the manifest's canonical sha256 for that pmcid and `provenance.canonical_text_sha256`; the
+   set of real ids must equal the manifest's whenever any real record is seen, whatever the file is called.
 2. **Layout.** Units are in text order and tile `text`: the first starts at byte 0, the last ends at the end,
    and between two neighbours there is exactly one glue entry, a space or a newline, whose bytes are that
    string. No byte is unattributed or attributed twice.
@@ -188,9 +196,22 @@ text]` for every separator. A record fails unless all of the following hold:
    Label noise (`--label-noise`) fails unless `--allow-label-noise` is passed, and then only the flips
    listed in `provenance.label_noise.flipped` (from the bank value) are accepted.
 
-Not closed by default: a `phee` record is traced to the raw PHEE row only with `--phee-dir`; without it the
-verifier prints a WARN and checks only the record's shape. Not traced at all: log strings that no consumer
-trains on (`meta.noise.ops`, unit `flags`).
+8. **Closed schema; nothing else is trusted.** The record, `meta`, `meta.noise`, each noise op, `provenance`,
+   each unit, each fill and each fact have exact key sets (`verify_dataset.RECORD_KEYS` and siblings); an
+   extra key, wherever it sits, fails. `provenance` values are the generator's constants, the id is
+   `tpl-<seed>-<index:05d>` and `split` is recomputed from that seed and index. `meta.pair_id` must be a bank
+   pair. `meta.case` holds the record's one age and one sex: every `AGE` fill's number equals that age, every
+   `SEX` fill is the generator's word for that sex and age (boy / girl exactly when age < 16, man / woman
+   otherwise, male / female as adjectives), and a sentence the miner found gendered (`entry.gender`) must match
+   that sex. Unit `flags` are recomputed (layout flags, the edit ops, `duplicate_of`); `meta.noise.ops` must
+   equal the replay (typos, abbreviations, punctuation and their words from the logged edits; distractor,
+   duplicate and reorder ops from the units, at most 2 / 1 / 1). `meta.gold` is recomputed by
+   `rulebook/naranjo.assess_naranjo` and `assess_who_umc` from the record's facts and must be equal (under
+   `--allow-label-noise`, `meta.gold_clean` is recomputed with the listed flips reversed);
+   `meta.sampled_items` and `meta.contradiction` are recomputed from the item units; `likely` and `sparse`
+   must be booleans.
+9. **The bank is the committed one.** Before the bank is used, each phrase-bank file's sha256 must equal
+   `data/manifest.json` (`phrasebank_sha256`); a changed bank file fails every template record.
 
 **Generator change that came with this check.** The old generator could pick an already-typo'd word again
 (`drugs` -> `drjgs` -> `drrjgs`): 45 of the 3000 seed-106 records had such chained typos, which the verifier
@@ -199,6 +220,13 @@ an earlier edit, so those 45 records were regenerated with different noise; the 
 byte-identical, and no label, fact count or gold changed. Other provenance changes: a concomitant-drug fill
 records the mined pair it came from (was the placeholder `cdrug`), and a sex-word fill must be a mined `SEX`
 value (the placeholder `sex-word` is gone; it never occurred).
+
+**Bank change that came with the security review.** The abbreviation miner paired a short form with the words
+before it, so some full forms started with a stopword (`and albumin` -> `ALB`), and noise could turn "and
+albumin" into "ALB". `phrasebank/mine.py` now drops a full form whose first word is a stopword
+(`ABBR_STOPWORDS`): 28 of 524 abbreviation rows went (496 remain; everything else in the bank is
+byte-identical). Because the abbreviation list feeds the generator's shuffle, 527 of 3000 template texts
+changed; no gold and no label changed. Template records now also carry `meta.case` (age, sex).
 
 ## PHEE tier
 
@@ -373,7 +401,7 @@ Changed hashes: `real_naranjo.jsonl.gz` `c50b77af623aa824bdb9e715fa04e9b74b312ea
 
 Naranjo: abstain:contradiction 65, abstain:key_fact_not_reported 964, abstain:no_subject 9, definite 42, possible 773, probable 1147.  
 WHO-UMC: certain 512, conditional 471, possible 1046, probable 404, unassessable 567.  
-Noise operations applied (counts): abbrev 472, distract 1594, duplicate 598, punct 2068, reorder 732, typo 2027.  
+Noise operations applied (counts): abbrev 472, distract 1594, duplicate 598, punct 2118, reorder 732, typo 2027.  
 `doubtful` and `unlikely` are absent: they need a negative item value, and those banks are below MIN_BANK.
 
 ### Phrase bank: item sentences per predicate=value (after dedup)
@@ -408,7 +436,7 @@ Noise operations applied (counts): abbrev 472, distract 1594, duplicate 598, pun
 ```json
 {
  "bank_sizes": {
-  "abbreviations": 524,
+  "abbreviations": 496,
   "distractors": 909,
   "headers": 39,
   "item_sentences": 145,
@@ -418,6 +446,7 @@ Noise operations applied (counts): abbrev 472, distract 1594, duplicate 598, pun
   "values": 2110
  },
  "log": {
+  "abbreviations:dropped_full_form_starts_with_stopword": 28,
   "dedup:distractors": 36,
   "dedup:items": 6,
   "dedup:structural": 93,
@@ -534,7 +563,7 @@ Noise operations applied (counts): abbrev 472, distract 1594, duplicate 598, pun
 
 | file | sha256 |
 |---|---|
-| abbreviations.jsonl.gz | 9972f12b7f404c1e9a44a2517c6e6f88d0550578c8d38537d6e95902d06df5ea |
+| abbreviations.jsonl.gz | 469c4e34e2001bdb4d610f8ebecde259a66612a2e60ed2e27fd111f3e5ff7164 |
 | distractors.jsonl.gz | c6a43cf0b5e3cd8092e21b39d4cc1951d4c5229cffa9b709b0ead6dc610e4f61 |
 | headers.jsonl.gz | 99a6bf28e314617322e6d49c9a6f02f30dad57dbac5b238767ffa26730402651 |
 | item_sentences.jsonl.gz | b9d898b01df9ed325d47e9a12d8945a60f6dcf40e7b5822c1fb3098ffefa5a68 |
