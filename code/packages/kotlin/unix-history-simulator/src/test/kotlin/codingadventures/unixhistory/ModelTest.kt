@@ -1,13 +1,22 @@
 package codingadventures.unixhistory
 
-import org.junit.jupiter.api.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
+import com.codingadventures.testbootstrapkt.l0.L0Runner
+import com.codingadventures.testbootstrapkt.l0.Suite
+import kotlin.system.exitProcess
+
+fun main(args: Array<String>) {
+    val suite = Suite()
+    val t = ModelTest()
+    val replay = FixtureReplayTest()
+    suite.test("replays-all-canonical-file-read-cases-through-the-package-API", replay::`replays all canonical file read cases through the package API`)
+    suite.test("file-contents-are-protected-from-constructor-and-getter-mutation", t::`file contents are protected from constructor and getter mutation`)
+    suite.test("resolves-paths-and-rejects-traversal-through-a-regular-file", t::`resolves paths and rejects traversal through a regular file`)
+    suite.test("allocates-the-lowest-descriptor-with-independent-offsets", t::`allocates the lowest descriptor with independent offsets`)
+    suite.test("kernel-methods-preserve-failure-state-and-expose-syscall-shaped-events", t::`kernel methods preserve failure state and expose syscall-shaped events`)
+    exitProcess(L0Runner.runMain(suite, args))
+}
 
 class ModelTest {
-    @Test
     fun `file contents are protected from constructor and getter mutation`() {
         val source = byteArrayOf('A'.code.toByte(), 'B'.code.toByte())
         val file = FileNode(source)
@@ -23,7 +32,6 @@ class ModelTest {
         assertEquals("AB", file.bytes.toString(Charsets.UTF_8))
     }
 
-    @Test
     fun `resolves paths and rejects traversal through a regular file`() {
         val files = FileSystem.demo()
         assertEquals(1, files.resolve("//etc/../").first)
@@ -33,7 +41,6 @@ class ModelTest {
         assertEquals("ENOTDIR", (error as FsError).code)
     }
 
-    @Test
     fun `allocates the lowest descriptor with independent offsets`() {
         val table = DescriptorTable(2)
         val first = table.open(2)
@@ -50,7 +57,6 @@ class ModelTest {
         assertFalse(table.close(first))
     }
 
-    @Test
     fun `kernel methods preserve failure state and expose syscall-shaped events`() {
         val kernel = Kernel(FileSystem.demo(), DescriptorTable(1))
         val opened = kernel.open("/hello")
