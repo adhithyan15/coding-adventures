@@ -285,13 +285,32 @@ declare `mavenCentral()` at all. Removing the declaration is what makes a
 future accidental dependency fail loudly offline, instead of quietly
 downloading.
 
-The policy script (`code/scripts/third_party_dependency_policy.py`) has no
-JVM support today (verified by grep, above), so this is new parser work:
-Gradle Kotlin DSL has to be parsed without executing it, which means accepting
-only literal coordinate strings and rejecting dynamic ones, in the same
-spirit as the Ruby Gemfile rule in B06. Once the JVM set reaches the Tier 3
+The policy script (`code/scripts/third_party_dependency_policy.py`) parses
+Gradle Kotlin DSL (and the equivalent Groovy spellings) without executing it,
+accepting only literal coordinate strings and rejecting dynamic ones, in the
+same spirit as the Ruby Gemfile rule in B06. Once the JVM set reaches the Tier 3
 residue, Dependabot's Gradle entry should be narrowed to those apps rather than
 left configured against nothing.
+
+**Status.** Slice 1 has landed: `check --ecosystem maven` enforces
+`maven-allowlist.json` (45 names today: 36 `group:name` coordinates and 9
+`plugin:<id>` entries), is wired into the same CI step as the other
+ecosystems, and is covered by parser and policy tests. The parser reads
+tracked `build.gradle(.kts)`, `settings.gradle(.kts)` and `libs.versions.toml`
+files; it resolves `libs.*` aliases through the catalog, maps `kotlin("x")` to
+`org.jetbrains.kotlin:kotlin-x` (dependency) or
+`plugin:org.jetbrains.kotlin.x` (plugin), treats Gradle's bundled plugins
+(`java`, `java-library`, `application`, `maven-publish`, ...) as local, tracks
+`jacoco` because it resolves an agent jar, and treats a coordinate as local
+when its group is `com.codingadventures` or when a tracked build declares
+`group = "..."` for a project of that name (this covers
+`org.mosaic.flux:mosaic-flux-compose`). A `$` in the *version* is accepted,
+since the policy is keyed by `group:name`; a `$`, concatenation or undeclared
+variable in the group, name or plugin id is an error naming file and line.
+Still to do, each as its own slice: `maven-release-allowlist.json` (publishing
+confined to release workflows) and the `repositories` / `pluginManagement`
+rule (no `mavenCentral()` in a build with no allowlisted external
+dependencies). Neither is enforced yet.
 
 ## Decisions required
 

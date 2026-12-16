@@ -40,6 +40,7 @@ DEFAULT_ALLOWLISTS = {
     "elixir-tools": Path(
         "code/specs/data/third-party-dependencies/elixir-tool-allowlist.json"
     ),
+    "maven": Path("code/specs/data/third-party-dependencies/maven-allowlist.json"),
 }
 PYTHON_NAME = re.compile(
     r"([A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)"
@@ -1988,6 +1989,683 @@ def build_elixir_tool_inventory(
     return {name: sorted(paths) for name, paths in sorted(inventory.items())}
 
 
+# ---------------------------------------------------------------------------
+# JVM / Maven (Gradle) manifests
+#
+# Gradle build scripts are programs, and the policy must never run them. So
+# this section reads them as *data*: it understands a small, deliberately
+# narrow subset of the Kotlin DSL (and the equivalent Groovy spellings) and
+# fails closed on everything else, in the same spirit as the Ruby Gemfile
+# rule: only literal coordinates are accepted, and a dynamic one is an error
+# that names the file and line.
+#
+# The accepted grammar (see also code/specs/B06a-jvm-maven-free.md):
+#
+#   dependencies { ... }          (at any nesting depth, incl. buildscript)
+#       <configuration>("group:name[:version][:classifier][@ext]")
+#       <configuration>(platform(...)) / enforcedPlatform(...) / testFixtures(...)
+#       <configuration>(kotlin("x"))        -> org.jetbrains.kotlin:kotlin-x
+#       <configuration>(group = "g", name = "n", version = "v")
+#       <configuration>(libs.some.alias)    -> resolved through libs.versions.toml
+#       <configuration>(bareVariable)       -> only if the file declares it
+#       <configuration>(project(...)) / files(...) / fileTree(...) -> local
+#       Groovy: <configuration> 'g:n:v'     (no parentheses, .gradle files)
+#   plugins { ... }
+#       id("plugin.id") [version "..."] [apply false]
+#       kotlin("jvm")                       -> plugin org.jetbrains.kotlin.jvm
+#       alias(libs.plugins.some.alias)      -> resolved through the catalog
+#       `java-library`, java, application   -> Gradle built-ins, not resolved
+#       jacoco                              -> tracked (resolves an agent jar)
+#   libs.versions.toml
+#       [libraries] and [plugins] tables, parsed with tomllib.
+#
+# Only the group and the name must be literal: the *version* may contain a
+# `$variable` because this policy is keyed by `group:name`, so the version can
+# never change which artifact is named. A `$` in the group or name, string
+# concatenation, or a variable that is not declared in the same file is an
+# error. Coordinate-shaped strings inside a `dependencies` block that no
+# recognised configuration consumed (for example `val x = "g:n:v"`) are also
+# errors, so an unusual spelling cannot smuggle a coordinate past the parser.
+#
+# Plugin ids are recorded as `plugin:<id>`. In-repository coordinates are
+# local and never listed: anything in `com.codingadventures`, plus
+# `<group>:<project>` for every tracked build that declares `group = "..."`
+# at top level and whose settings (or directory) name the project.
+# `includeBuild(...)`, `project(...)`, `files(...)` and `fileTree(...)` are
+# local edges and are ignored. `repositories`/`pluginManagement` declarations
+# and publishing are deliberately out of scope for this slice.
+# ---------------------------------------------------------------------------
+
+MAVEN_LOCAL_GROUPS = frozenset({"com.codingadventures"})
+MAVEN_MANIFEST_PATHSPECS = (
+    ":(glob)**/build.gradle",
+    ":(glob)**/build.gradle.kts",
+    ":(glob)**/settings.gradle",
+    ":(glob)**/settings.gradle.kts",
+    ":(glob)**/libs.versions.toml",
+)
+# Plugins that ship inside the Gradle distribution and resolve nothing from a
+# repository. Anything not listed here (and not id()/kotlin()/alias()) is an
+# error, so adding to this table is an explicit, reviewable act.
+GRADLE_BUILTIN_PLUGINS = frozenset(
+    {
+        "application",
+        "base",
+        "distribution",
+        "eclipse",
+        "idea",
+        "java",
+        "java-library",
+        "java-platform",
+        "maven-publish",
+        "signing",
+        "war",
+    }
+)
+# Built-in plugins that nonetheless pull artifacts from a repository when
+# applied (the JaCoCo agent), so they are tracked like any other plugin.
+GRADLE_TRACKED_BUILTIN_PLUGINS = frozenset({"jacoco"})
+# Accessors injected by a plugin (not by the catalog) that stand for one
+# external artifact. The plugin that provides each one is tracked separately.
+MAVEN_KNOWN_ACCESSORS = {
+    "compose.desktop.currentOs": ("org.jetbrains.compose.desktop:desktop-jvm",),
+}
+MAVEN_CONFIGURATION = re.compile(
+    r"(?<![\w.$])(?P<cfg>implementation|api|compileOnly|runtimeOnly|compileOnlyApi"
+    r"|annotationProcessor|kapt\w*|ksp\w*|classpath|coreLibraryDesugaring"
+    r"|lintChecks|lintPublish|detektPlugins|add"
+    r"|[a-z]\w*(?:Implementation|Api|CompileOnly|RuntimeOnly|AnnotationProcessor))"
+    r"(?![\w$])"
+)
+MAVEN_PLATFORM_CALL = re.compile(r"(?<![\w.$])(?:platform|enforcedPlatform)\s*\(")
+MAVEN_BLOCK_START = re.compile(r"(?<![\w.$])(?P<kind>plugins|dependencies)\s*\{")
+MAVEN_COORDINATE_SHAPE = re.compile(r"^[A-Za-z][\w.-]*:[\w.${}-]+(?::|@|$)")
+MAVEN_SEGMENT = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*$")
+MAVEN_IDENTIFIER_CHAIN = re.compile(r"^[A-Za-z_]\w*(?:\.\w+)*$")
+
+
+def gradle_mask(text: str, label: str) -> tuple[str, str]:
+    """Return ``(code, shape)`` for a Gradle script.
+
+    ``code`` is the text with comments blanked out. ``shape`` is ``code`` with
+    the *inside* of every string literal replaced by ``x``. Both keep the
+    original length and every newline, so an offset means the same thing in
+    both and line numbers stay correct. Structure (braces, parentheses,
+    keywords) is searched in ``shape`` so that a brace or the word
+    ``implementation`` inside a string or comment is never mistaken for
+    syntax; literal values are read back out of ``code``.
+    """
+
+    code: list[str] = []
+    shape: list[str] = []
+    length = len(text)
+    index = 0
+
+    def emit(source: str, blank: bool, hide: bool) -> None:
+        for character in source:
+            keep = character == "\n"
+            code.append(" " if blank and not keep else character)
+            shape.append(character if keep else ("x" if hide else code[-1]))
+
+    def line_of(offset: int) -> int:
+        return text.count("\n", 0, offset) + 1
+
+    while index < length:
+        pair = text[index : index + 2]
+        if pair == "//":
+            end = text.find("\n", index)
+            end = length if end == -1 else end
+            emit(text[index:end], True, False)
+            index = end
+        elif pair == "/*":
+            depth = 1
+            end = index + 2
+            while end < length and depth:
+                if text.startswith("/*", end):
+                    depth += 1
+                    end += 2
+                elif text.startswith("*/", end):
+                    depth -= 1
+                    end += 2
+                else:
+                    end += 1
+            if depth:
+                raise PolicyError(
+                    f"{label}:{line_of(index)}: unterminated block comment"
+                )
+            emit(text[index:end], True, False)
+            index = end
+        elif text.startswith('"""', index):
+            end = text.find('"""', index + 3)
+            if end == -1:
+                raise PolicyError(f"{label}:{line_of(index)}: unterminated raw string")
+            emit('"""', False, False)
+            emit(text[index + 3 : end], False, True)
+            emit('"""', False, False)
+            index = end + 3
+        elif text[index] in "\"'":
+            quote = text[index]
+            end = index + 1
+            template_depth = 0
+            while end < length:
+                character = text[end]
+                if character == "\\":
+                    end += 2
+                    continue
+                if quote == '"' and text.startswith("${", end):
+                    template_depth += 1
+                    end += 2
+                    continue
+                if template_depth:
+                    if character == "{":
+                        template_depth += 1
+                    elif character == "}":
+                        template_depth -= 1
+                    end += 1
+                    continue
+                if character == quote or character == "\n":
+                    break
+                end += 1
+            if end >= length or text[end] != quote:
+                raise PolicyError(
+                    f"{label}:{line_of(index)}: unterminated string literal"
+                )
+            emit(quote, False, False)
+            emit(text[index + 1 : end], False, True)
+            emit(quote, False, False)
+            index = end + 1
+        else:
+            emit(text[index], False, False)
+            index += 1
+    return "".join(code), "".join(shape)
+
+
+def gradle_match_close(shape: str, open_index: int, label: str, line: int) -> int:
+    """Return the offset just past the bracket that closes ``open_index``."""
+
+    pairs = {"(": ")", "{": "}", "[": "]"}
+    stack: list[str] = []
+    for index in range(open_index, len(shape)):
+        character = shape[index]
+        if character in pairs:
+            stack.append(pairs[character])
+        elif character in ")}]":
+            if not stack or stack.pop() != character:
+                break
+            if not stack:
+                return index + 1
+    raise PolicyError(f"{label}:{line}: unbalanced brackets")
+
+
+def gradle_split_arguments(shape: str, start: int, end: int) -> list[tuple[int, int]]:
+    """Split ``shape[start:end]`` at top-level commas into offset pairs."""
+
+    spans: list[tuple[int, int]] = []
+    depth = 0
+    begin = start
+    for index in range(start, end):
+        character = shape[index]
+        if character in "({[":
+            depth += 1
+        elif character in ")}]":
+            depth -= 1
+        elif character == "," and depth == 0:
+            spans.append((begin, index))
+            begin = index + 1
+    spans.append((begin, end))
+    return [span for span in spans if shape[span[0] : span[1]].strip()]
+
+
+def maven_coordinate(value: str, where: str) -> str | None:
+    """Validate one ``group:name[:version...]`` literal; ``None`` if local."""
+
+    parts = value.split("@", 1)[0].split(":")
+    if len(parts) < 2 or not parts[0] or not parts[1]:
+        raise PolicyError(f"{where}: {value!r} is not a group:name coordinate")
+    group, name = parts[0], parts[1]
+    if "$" in group or "$" in name:
+        raise PolicyError(
+            f"{where}: dynamic coordinate {value!r}; the group and name must be literal"
+        )
+    if not MAVEN_SEGMENT.match(group) or not MAVEN_SEGMENT.match(name):
+        raise PolicyError(f"{where}: {value!r} is not a valid group:name coordinate")
+    return f"{group}:{name}"
+
+
+class MavenCatalog:
+    """The libraries and plugins declared by one ``libs.versions.toml``."""
+
+    def __init__(self, text: str, label: str) -> None:
+        try:
+            document = tomllib.loads(text)
+        except tomllib.TOMLDecodeError as error:
+            raise PolicyError(f"cannot parse {label}: {error}") from error
+        self.label = label
+        self.libraries: dict[str, str] = {}
+        self.plugins: dict[str, str] = {}
+        self.bundles: dict[str, list[str]] = {}
+        libraries = document.get("libraries", {})
+        plugins = document.get("plugins", {})
+        bundles = document.get("bundles", {})
+        if not all(isinstance(table, dict) for table in (libraries, plugins, bundles)):
+            raise PolicyError(f"cannot parse {label}: malformed catalog table")
+        for alias, spec in libraries.items():
+            self.libraries[self._accessor(alias)] = self._library(alias, spec)
+        for alias, spec in plugins.items():
+            self.plugins[self._accessor(alias)] = self._plugin(alias, spec)
+        for alias, members in bundles.items():
+            if not isinstance(members, list):
+                raise PolicyError(f"{label}: bundle {alias!r} must be a list")
+            self.bundles[self._accessor(alias)] = [self._accessor(m) for m in members]
+
+    @staticmethod
+    def _accessor(alias: str) -> str:
+        return alias.replace("-", ".").replace("_", ".")
+
+    def _library(self, alias: str, spec: Any) -> str:
+        where = f"{self.label}: library {alias!r}"
+        if isinstance(spec, str):
+            value = spec
+        elif isinstance(spec, dict) and isinstance(spec.get("module"), str):
+            value = spec["module"]
+        elif isinstance(spec, dict) and isinstance(spec.get("group"), str):
+            if not isinstance(spec.get("name"), str):
+                raise PolicyError(f"{where} needs a literal name")
+            value = f"{spec['group']}:{spec['name']}"
+        else:
+            raise PolicyError(f"{where} must be a literal coordinate")
+        name = maven_coordinate(value, where)
+        assert name is not None
+        return name
+
+    def _plugin(self, alias: str, spec: Any) -> str:
+        where = f"{self.label}: plugin {alias!r}"
+        if isinstance(spec, str):
+            plugin_id = spec.split(":", 1)[0]
+        elif isinstance(spec, dict) and isinstance(spec.get("id"), str):
+            plugin_id = spec["id"]
+        else:
+            raise PolicyError(f"{where} must declare a literal id")
+        if "$" in plugin_id or not MAVEN_SEGMENT.match(plugin_id):
+            raise PolicyError(f"{where} has a dynamic or invalid id {plugin_id!r}")
+        return f"plugin:{plugin_id}"
+
+    def names(self) -> set[str]:
+        return set(self.libraries.values()) | set(self.plugins.values())
+
+
+class MavenScript:
+    """One parsed Gradle script: the external names it declares."""
+
+    def __init__(
+        self,
+        text: str,
+        label: str,
+        catalog: MavenCatalog | None,
+        groovy: bool,
+    ) -> None:
+        self.label = label
+        self.catalog = catalog
+        self.groovy = groovy
+        self.code, self.shape = gradle_mask(text, label)
+        self.names: set[str] = set()
+        self.declared = set(
+            re.findall(r"(?<![\w.])(?:val|var|def)\s+([A-Za-z_]\w*)", self.shape)
+        )
+        if "versionCatalogs" in self.shape:
+            raise PolicyError(
+                f"{label}: custom version catalogs are not supported; "
+                "use gradle/libs.versions.toml"
+            )
+        for match in MAVEN_BLOCK_START.finditer(self.shape):
+            open_index = match.end() - 1
+            line = self.line(open_index)
+            close = gradle_match_close(self.shape, open_index, label, line)
+            if match.group("kind") == "plugins":
+                self._plugins_block(open_index + 1, close - 1)
+            else:
+                self._dependencies_block(open_index + 1, close - 1)
+        for match in re.finditer(
+            r"(?<![\w.])apply\s*\(?\s*plugin\s*[:=]\s*(?=[\"'])", self.shape
+        ):
+            plugin_id, _ = self._literal(match.end())
+            self._add_plugin(plugin_id, match.end())
+
+    # -- helpers -----------------------------------------------------------
+
+    def line(self, offset: int) -> int:
+        return self.code.count("\n", 0, offset) + 1
+
+    def fail(self, offset: int, message: str) -> PolicyError:
+        return PolicyError(f"{self.label}:{self.line(offset)}: {message}")
+
+    def _literal(self, offset: int) -> tuple[str, int]:
+        """Read the string literal starting at ``offset``; return value, end."""
+
+        shape = self.shape
+        if shape.startswith('"""', offset):
+            end = shape.index('"""', offset + 3) + 3
+            return self.code[offset + 3 : end - 3], end
+        quote = shape[offset]
+        end = shape.index(quote, offset + 1) + 1
+        return self.code[offset + 1 : end - 1], end
+
+    def _add_coordinate(self, value: str, offset: int) -> None:
+        name = maven_coordinate(value, f"{self.label}:{self.line(offset)}")
+        if name is not None:
+            self.names.add(name)
+
+    def _add_plugin(self, plugin_id: str, offset: int) -> None:
+        if "$" in plugin_id or not MAVEN_SEGMENT.match(plugin_id):
+            raise self.fail(offset, f"dynamic or invalid plugin id {plugin_id!r}")
+        self.names.add(f"plugin:{plugin_id}")
+
+    def _catalog(self, offset: int) -> MavenCatalog:
+        if self.catalog is None:
+            raise self.fail(
+                offset, "uses `libs.` but no gradle/libs.versions.toml is tracked"
+            )
+        return self.catalog
+
+    # -- plugins { ... } ---------------------------------------------------
+
+    def _statements(self, start: int, end: int) -> list[tuple[int, int]]:
+        spans: list[tuple[int, int]] = []
+        depth = 0
+        begin = start
+        for index in range(start, end):
+            character = self.shape[index]
+            if character in "({[":
+                depth += 1
+            elif character in ")}]":
+                depth -= 1
+            elif character in "\n;" and depth == 0:
+                spans.append((begin, index))
+                begin = index + 1
+        spans.append((begin, end))
+        return [span for span in spans if self.shape[span[0] : span[1]].strip()]
+
+    def _plugins_block(self, start: int, end: int) -> None:
+        for begin, stop in self._statements(start, end):
+            raw = self.shape[begin:stop]
+            offset = begin + (len(raw) - len(raw.lstrip()))
+            text = self.shape[offset:stop]
+            if match := re.match(r"id\s*\(?\s*(?=[\"'])", text):
+                value, _ = self._literal(offset + match.end())
+                self._add_plugin(value, offset)
+            elif match := re.match(r"kotlin\s*\(\s*(?=\")", text):
+                value, after = self._literal(offset + match.end())
+                if not re.match(r"[A-Za-z][\w-]*\Z", value) or not re.match(
+                    r"\s*\)", self.shape[after:]
+                ):
+                    raise self.fail(offset, f"unsupported kotlin() plugin {value!r}")
+                self.names.add(f"plugin:org.jetbrains.kotlin.{value}")
+            elif match := re.match(r"alias\s*\(\s*libs\.plugins\.([\w.]+)\s*\)", text):
+                accessor = match.group(1)
+                catalog = self._catalog(offset)
+                if accessor not in catalog.plugins:
+                    raise self.fail(
+                        offset, f"libs.plugins.{accessor} is not in the catalog"
+                    )
+                self.names.add(catalog.plugins[accessor])
+            elif match := re.match(r"`?([A-Za-z][\w-]*)`?(?:\s|\Z)", text):
+                name = match.group(1)
+                if name in GRADLE_TRACKED_BUILTIN_PLUGINS:
+                    self.names.add(f"plugin:{name}")
+                elif name not in GRADLE_BUILTIN_PLUGINS:
+                    raise self.fail(offset, f"unknown plugin declaration {name!r}")
+            else:
+                raise self.fail(
+                    offset, f"unsupported plugin declaration {text.strip()!r}"
+                )
+
+    # -- dependencies { ... } ----------------------------------------------
+
+    def _dependencies_block(self, start: int, end: int) -> None:
+        consumed: list[tuple[int, int]] = []
+        # Configuration names appear bare (`implementation(...)`) or as a
+        # string that is invoked (`"testImplementation"(...)`).
+        candidates = [
+            (found.start(), found.end(), found.group("cfg"))
+            for found in MAVEN_CONFIGURATION.finditer(self.shape, start, end)
+        ]
+        for quoted in re.finditer(r"\"x+\"(?=\s*\()", self.shape[start:end]):
+            offset = start + quoted.start()
+            value, _ = self._literal(offset)
+            if MAVEN_CONFIGURATION.fullmatch(value):
+                candidates.append((offset, start + quoted.end(), value))
+        for call_start, name_end, configuration in sorted(candidates):
+            if any(low <= call_start < high for low, high in consumed):
+                continue
+            cursor = name_end
+            while cursor < end and self.shape[cursor] in " \t":
+                cursor += 1
+            if cursor < end and self.shape[cursor] == "(":
+                close = gradle_match_close(
+                    self.shape, cursor, self.label, self.line(cursor)
+                )
+                arguments = gradle_split_arguments(self.shape, cursor + 1, close - 1)
+                call_end = close
+            elif self.groovy and cursor > name_end and cursor < end:
+                line_end = self.shape.find("\n", cursor, end)
+                line_end = end if line_end == -1 else line_end
+                brace = self.shape.find("{", cursor, line_end)
+                stop = line_end if brace == -1 else brace
+                arguments = gradle_split_arguments(self.shape, cursor, stop)
+                call_end = stop
+            else:
+                continue
+            consumed.append((call_start, call_end))
+            if configuration == "add":
+                arguments = arguments[1:]
+            self._dependency_arguments(arguments, call_start)
+        for match in MAVEN_PLATFORM_CALL.finditer(self.shape, start, end):
+            if any(low <= match.start() < high for low, high in consumed):
+                continue
+            open_index = match.end() - 1
+            close = gradle_match_close(
+                self.shape, open_index, self.label, self.line(open_index)
+            )
+            consumed.append((match.start(), close))
+            self._dependency_arguments(
+                gradle_split_arguments(self.shape, open_index + 1, close - 1),
+                match.start(),
+            )
+        # Fail closed: a coordinate-shaped string nobody consumed.
+        for match in re.finditer(r"\"x*\"|'x*'", self.shape[start:end]):
+            offset = start + match.start()
+            if any(low <= offset < high for low, high in consumed):
+                continue
+            value, _ = self._literal(offset)
+            if MAVEN_COORDINATE_SHAPE.match(value):
+                raise self.fail(
+                    offset,
+                    f"coordinate {value!r} is not an argument of a recognised "
+                    "dependency configuration",
+                )
+
+    def _dependency_arguments(
+        self, arguments: list[tuple[int, int]], origin: int
+    ) -> None:
+        named: dict[str, tuple[str, int]] = {}
+        for begin, stop in arguments:
+            expression = self.shape[begin:stop].strip()
+            offset = begin + (stop - begin - len(self.shape[begin:stop].lstrip()))
+            if match := re.match(
+                r"(group|name|module)\s*(?:=|:)\s*(?=[\"'])", expression
+            ):
+                value, _ = self._literal(offset + match.end())
+                named[match.group(1)] = (value, offset)
+            elif re.match(
+                r"(?:version|classifier|ext|configuration)\s*(?:=|:)", expression
+            ):
+                continue
+            elif re.match(r"(?:group|name|module)\s*(?:=|:)", expression):
+                raise self.fail(offset, "the group and name must be literal strings")
+            else:
+                self._expression(offset, begin + len(self.shape[begin:stop].rstrip()))
+        if "module" in named:
+            self._add_coordinate(*named["module"])
+        elif "group" in named or "name" in named:
+            if "group" not in named or "name" not in named:
+                raise self.fail(origin, "a map dependency needs both group and name")
+            value = f"{named['group'][0]}:{named['name'][0]}"
+            self._add_coordinate(value, named["group"][1])
+
+    def _expression(self, begin: int, end: int) -> None:
+        shape = self.shape[begin:end]
+        if shape[:1] in ("'", '"'):
+            value, after = self._literal(begin)
+            if after != end:
+                raise self.fail(
+                    begin, "string concatenation is not a literal coordinate"
+                )
+            self._add_coordinate(value, begin)
+            return
+        if match := re.match(r"([A-Za-z_]\w*)\s*\(", shape):
+            function = match.group(1)
+            open_index = begin + match.end() - 1
+            close = gradle_match_close(
+                self.shape, open_index, self.label, self.line(begin)
+            )
+            if close != end:
+                raise self.fail(begin, f"unsupported expression after {function}(...)")
+            inner = gradle_split_arguments(self.shape, open_index + 1, close - 1)
+            if function in ("platform", "enforcedPlatform", "testFixtures"):
+                self._dependency_arguments(inner[:1], begin)
+            elif function == "kotlin":
+                quote = re.search(r"[\"']", self.shape[open_index + 1 : close])
+                if quote is None:
+                    raise self.fail(begin, "kotlin() needs a literal module name")
+                value, _ = self._literal(open_index + 1 + quote.start())
+                self._add_coordinate(f"org.jetbrains.kotlin:kotlin-{value}", begin)
+            elif function in (
+                "project",
+                "files",
+                "fileTree",
+                "gradleApi",
+                "localGroovy",
+                "gradleKotlinDsl",
+            ):
+                return
+            else:
+                raise self.fail(
+                    begin, f"unsupported dependency function {function}(...)"
+                )
+            return
+        expression = re.sub(r"\.get\(\)\Z", "", shape.strip())
+        if expression.startswith("libs."):
+            catalog = self._catalog(begin)
+            path = expression[len("libs.") :]
+            if path.startswith("bundles."):
+                members = catalog.bundles.get(path[len("bundles.") :])
+                if members is None:
+                    raise self.fail(begin, f"{expression} is not in the catalog")
+                self.names.update(catalog.libraries[m] for m in members)
+            elif path in catalog.libraries:
+                self.names.add(catalog.libraries[path])
+            else:
+                raise self.fail(begin, f"{expression} is not a library in the catalog")
+            return
+        if MAVEN_IDENTIFIER_CHAIN.match(expression):
+            if expression in MAVEN_KNOWN_ACCESSORS:
+                self.names.update(MAVEN_KNOWN_ACCESSORS[expression])
+                return
+            if expression in self.declared:
+                return  # its initialiser is scanned like any other statement
+        raise self.fail(begin, f"unsupported dependency expression {expression!r}")
+
+
+def git_maven_manifests(root: Path) -> list[Path]:
+    """Return every tracked Gradle script and version catalog."""
+
+    result = subprocess.run(
+        ["git", "ls-files", "-z", "--", *MAVEN_MANIFEST_PATHSPECS],
+        cwd=root,
+        check=True,
+        capture_output=True,
+    )
+    return sorted(
+        root / raw_path.decode("utf-8", errors="surrogateescape")
+        for raw_path in result.stdout.split(b"\0")
+        if raw_path
+    )
+
+
+def maven_local_coordinates(
+    root: Path, manifests: list[Path], documents: Mapping[Path, str]
+) -> set[str]:
+    """Return ``group:project`` for every tracked in-repository Gradle build."""
+
+    local: set[str] = set()
+    for manifest in manifests:
+        if manifest.name not in ("build.gradle", "build.gradle.kts"):
+            continue
+        label = manifest.relative_to(root).as_posix()
+        code, shape = gradle_mask(documents[manifest], label)
+        match = re.search(r"(?m)^group\s*=\s*(?=\")", shape)
+        if match is None:
+            continue
+        end = shape.index('"', match.end() + 1)
+        group = code[match.end() + 1 : end]
+        project = manifest.parent.name
+        for settings_name in ("settings.gradle.kts", "settings.gradle"):
+            settings = manifest.parent / settings_name
+            if settings in documents:
+                s_code, s_shape = gradle_mask(documents[settings], label)
+                named = re.search(r"rootProject\.name\s*=\s*(?=\")", s_shape)
+                if named:
+                    close = s_shape.index('"', named.end() + 1)
+                    project = s_code[named.end() + 1 : close]
+        if "$" not in group:
+            local.add(f"{group}:{project}")
+    return local
+
+
+def build_maven_inventory(
+    root: Path, manifests: Iterable[Path]
+) -> dict[str, list[str]]:
+    """Map every external Maven coordinate and plugin id to its sources."""
+
+    manifest_list = list(manifests)
+    documents = tracked_text_documents(manifest_list, root)
+    tracked = {path.relative_to(root).as_posix() for path in manifest_list}
+    catalogs: dict[str, MavenCatalog] = {}
+    inventory: dict[str, set[str]] = {}
+
+    def record(names: Iterable[str], display_path: str) -> None:
+        for name in names:
+            group = name.split(":", 1)[0]
+            if group not in MAVEN_LOCAL_GROUPS:
+                inventory.setdefault(name, set()).add(display_path)
+
+    for manifest in manifest_list:
+        if manifest.name == "libs.versions.toml":
+            display_path = manifest.relative_to(root).as_posix()
+            catalogs[display_path] = MavenCatalog(documents[manifest], display_path)
+            record(catalogs[display_path].names(), display_path)
+    local = maven_local_coordinates(root, manifest_list, documents)
+    for manifest in manifest_list:
+        if manifest.name == "libs.versions.toml":
+            continue
+        display_path = manifest.relative_to(root).as_posix()
+        catalog = None
+        directory = manifest.parent.relative_to(root)
+        for parent in (directory, *directory.parents):
+            candidate = (parent / "gradle" / "libs.versions.toml").as_posix()
+            if candidate in tracked:
+                catalog = catalogs[candidate]
+                break
+        script = MavenScript(
+            documents[manifest],
+            display_path,
+            catalog,
+            groovy=manifest.suffix == ".gradle",
+        )
+        record(script.names - local, display_path)
+    return {name: sorted(paths) for name, paths in sorted(inventory.items())}
+
+
 def validate_allowlist(
     document: Any, label: str, ecosystem: str = "cargo"
 ) -> list[str]:
@@ -2107,6 +2785,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
             "go-tools",
             "elixir",
             "elixir-tools",
+            "maven",
         ),
         default="cargo",
     )
@@ -2172,6 +2851,11 @@ def main(argv: list[str] | None = None) -> int:
         elif args.ecosystem == "elixir":
             manifests = git_elixir_manifests(root)
             inventory = build_elixir_inventory(root, manifests)
+            input_count = len(manifests)
+            input_label = "manifests"
+        elif args.ecosystem == "maven":
+            manifests = git_maven_manifests(root)
+            inventory = build_maven_inventory(root, manifests)
             input_count = len(manifests)
             input_label = "manifests"
         else:
