@@ -66,8 +66,8 @@ MUTANTS = (
         "assertion": "a nonempty RESET_VM ACK must be refused",
         "left": "left: Ok(())",
         "right": "right: Err(Protocol(PayloadLengthMismatch))",
-        "anchor": b"if !payload.is_empty() {\n            return Err(ClientError::Protocol(ProtocolError::PayloadLengthMismatch));",
-        "replacement": b"if payload.is_empty() {\n            return Err(ClientError::Protocol(ProtocolError::PayloadLengthMismatch));",
+        "anchor": b"        let payload =\n            self.exchange_checked(written.request_id, written.len, MessageType::RESET_VM)?;\n        if !payload.is_empty() {\n            return Err(ClientError::Protocol(ProtocolError::PayloadLengthMismatch));",
+        "replacement": b"        let payload =\n            self.exchange_checked(written.request_id, written.len, MessageType::RESET_VM)?;\n        if payload.is_empty() {\n            return Err(ClientError::Protocol(ProtocolError::PayloadLengthMismatch));",
     },
     {
         "name": "correlated_error_success",
