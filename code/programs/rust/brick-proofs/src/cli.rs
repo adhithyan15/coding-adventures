@@ -3,7 +3,7 @@
 //! ```text
 //! brick-proofs gen                                         write receipts/<brick>.txt and brick-versions.lock
 //! brick-proofs check                                       regenerate everything, compare byte for byte
-//! brick-proofs conform [--brick <name>] [--versions-base <file>]
+//! brick-proofs conform [--brick <name>] [--versions-base <file> | --versions-base-git <ref>]
 //! brick-proofs conform --chip <bricks.lock>                the chip's side (module digests: the registered modules)
 //! brick-proofs index [--check]                             rewrite or check the generated indexes
 //! ```
@@ -17,7 +17,8 @@
 
 use crate::bricks;
 use crate::chip::{conform_chip, registered_modules};
-use crate::conform::{check_indexes, conform, Ctx, Reason};
+use crate::conform::{check_indexes, conform_among, Ctx, Reason};
+use crate::git;
 use crate::index::{self, Kind};
 use crate::io;
 use crate::kit::{self, BrickProof};
@@ -38,6 +39,8 @@ pub enum Cmd {
         brick: Option<String>,
         /// `--versions-base`: the table at the merge base.
         versions_base: Option<PathBuf>,
+        /// `--versions-base-git`: a git reference whose merge base with `HEAD` holds the table.
+        versions_git: Option<String>,
     },
     /// The chip side, for the lock at this path.
     ConformChip(PathBuf),
@@ -58,19 +61,25 @@ pub fn parse(args: &[String]) -> Option<Cmd> {
         ("index", ["--check"]) => Some(Cmd::IndexCheck),
         ("conform", ["--chip", lock]) => Some(Cmd::ConformChip(PathBuf::from(lock))),
         ("conform", flags) => {
-            let (mut brick, mut base) = (None, None);
+            let (mut brick, mut base, mut git_ref) = (None, None, None);
             let mut it = flags.iter();
             while let Some(f) = it.next() {
                 let v = it.next()?;
                 match *f {
                     "--brick" if brick.is_none() => brick = Some(v.to_string()),
-                    "--versions-base" if base.is_none() => base = Some(PathBuf::from(v)),
+                    "--versions-base" if base.is_none() && git_ref.is_none() => {
+                        base = Some(PathBuf::from(v))
+                    }
+                    "--versions-base-git" if base.is_none() && git_ref.is_none() => {
+                        git_ref = Some(v.to_string())
+                    }
                     _ => return None,
                 }
             }
             Some(Cmd::Conform {
                 brick,
                 versions_base: base,
+                versions_git: git_ref,
             })
         }
         _ => None,
@@ -107,7 +116,14 @@ pub fn run_with(cmd: &Cmd, bricks: &[Box<dyn BrickProof>], ctx: &Ctx) -> Outcome
         Cmd::Conform {
             brick,
             versions_base,
-        } => conform_cmd(bricks, ctx, brick.as_deref(), versions_base.as_deref()),
+            versions_git,
+        } => conform_cmd(
+            bricks,
+            ctx,
+            brick.as_deref(),
+            versions_base.as_deref(),
+            versions_git.as_deref(),
+        ),
         Cmd::ConformChip(lock) => chip_cmd(bricks, ctx, lock),
         Cmd::Index => index_cmd(ctx, true),
         Cmd::IndexCheck => index_cmd(ctx, false),
@@ -186,19 +202,36 @@ fn conform_cmd(
     ctx: &Ctx,
     only: Option<&str>,
     base: Option<&std::path::Path>,
+    git_ref: Option<&str>,
 ) -> Outcome {
     let mut ctx = ctx.clone();
+    // Why the bump rule is not decided in this run, if it is not.
+    let mut bump_pending = Some("pass --versions-base or --versions-base-git".to_string());
     if let Some(p) = base {
         if let Err(e) = io::validate_user_path(p) {
             return refused(e);
         }
         match io::read_text(p) {
-            Ok(t) => ctx.versions_base = Some(t),
+            Ok(t) => {
+                ctx.versions_base = Some(t);
+                bump_pending = None;
+            }
             Err(e) => return refused(e),
         }
     }
-    let selected: Vec<&Box<dyn BrickProof>> = bricks
+    if let Some(r) = git_ref {
+        match git::base_lock(&ctx.program_dir, r) {
+            Ok(git::Base::Text(t)) => {
+                ctx.versions_base = Some(t);
+                bump_pending = None;
+            }
+            Ok(git::Base::Pending(why)) => bump_pending = Some(why),
+            Err(e) => return refused(e),
+        }
+    }
+    let selected: Vec<&dyn BrickProof> = bricks
         .iter()
+        .map(|b| b.as_ref())
         .filter(|b| only.is_none_or(|n| b.name() == n))
         .collect();
     if let Some(n) = only {
@@ -206,18 +239,25 @@ fn conform_cmd(
             return refused(format!("no brick named {n}"));
         }
     }
+    // The registry is built from every registered brick, not from the selected ones.
+    let all: Vec<&dyn BrickProof> = bricks.iter().map(|b| b.as_ref()).collect();
     let index_failures = check_indexes(&ctx);
-    let reports: Vec<_> = selected.iter().map(|b| conform(b.as_ref(), &ctx)).collect();
+    let reports: Vec<_> = selected
+        .iter()
+        .map(|b| conform_among(*b, &all, &ctx))
+        .collect();
     let mut out = Vec::new();
     let mut failed = !index_failures.is_empty();
     for f in &index_failures {
         out.push(format!("conform: FAIL {f}"));
     }
-    if base.is_none() {
-        out.push(
-            "conform: pending: the bump rule against the merge-base table (pass --versions-base)"
-                .to_string(),
-        );
+    match bump_pending {
+        Some(why) => out.push(format!(
+            "conform: pending: the bump rule against the merge-base table ({why})"
+        )),
+        None => {
+            out.push("conform: checked: the bump rule against the merge-base table".to_string())
+        }
     }
     for r in &reports {
         out.extend(r.lines());
@@ -307,7 +347,7 @@ pub fn main_with(args: &[Option<String>], out: &mut dyn Write, err: &mut dyn Wri
     let Some(cmd) = text.as_deref().and_then(parse) else {
         let _ = writeln!(
             err,
-            "usage: brick-proofs gen | check | index [--check] | conform [--brick <name>] [--versions-base <file>] | conform --chip <bricks.lock>"
+            "usage: brick-proofs gen | check | index [--check] | conform [--brick <name>] [--versions-base <file> | --versions-base-git <ref>] | conform --chip <bricks.lock>"
         );
         return 2;
     };

@@ -23,7 +23,8 @@ fn parsing() {
         parse(&args(&["conform"])),
         Some(Cmd::Conform {
             brick: None,
-            versions_base: None
+            versions_base: None,
+            versions_git: None
         })
     );
     assert_eq!(
@@ -36,7 +37,16 @@ fn parsing() {
         ])),
         Some(Cmd::Conform {
             brick: Some("ripple-adder".into()),
-            versions_base: Some(PathBuf::from("b.lock"))
+            versions_base: Some(PathBuf::from("b.lock")),
+            versions_git: None
+        })
+    );
+    assert_eq!(
+        parse(&args(&["conform", "--versions-base-git", "origin/main"])),
+        Some(Cmd::Conform {
+            brick: None,
+            versions_base: None,
+            versions_git: Some("origin/main".into())
         })
     );
     assert_eq!(
@@ -55,6 +65,28 @@ fn parsing() {
         vec!["conform", "--wrong", "a"],
         vec!["conform", "--chip"],
         vec!["conform", "--chip", "a", "b"],
+        vec!["conform", "--versions-base-git"],
+        vec![
+            "conform",
+            "--versions-base-git",
+            "a",
+            "--versions-base",
+            "b",
+        ],
+        vec![
+            "conform",
+            "--versions-base",
+            "b",
+            "--versions-base-git",
+            "a",
+        ],
+        vec![
+            "conform",
+            "--versions-base-git",
+            "a",
+            "--versions-base-git",
+            "b",
+        ],
     ] {
         assert_eq!(parse(&args(&bad)), None, "{bad:?}");
     }
@@ -73,13 +105,18 @@ fn scratch() -> (Scratch, Ctx) {
         ctx.packages_root.join("brick-models/Cargo.toml"),
     )
     .unwrap();
-    std::fs::write(models.join("ripple_adder.rs"), "// model\n").unwrap();
+    // the model is the real file: conform binds the brick's model text to it byte for byte
+    std::fs::copy(
+        packages_root().join("brick-models/src/models/ripple_adder.rs"),
+        models.join("ripple_adder.rs"),
+    )
+    .unwrap();
     let names = ["ripple_adder".to_string()].into_iter().collect();
     std::fs::write(models.join("mod.rs"), render(Kind::Models, &names)).unwrap();
     std::fs::create_dir_all(ctx.program_dir.join("src/bricks")).unwrap();
     std::fs::write(
         ctx.program_dir.join("src/bricks/ripple_adder.rs"),
-        "// brick\n",
+        "// brick: defines no model\n",
     )
     .unwrap();
     std::fs::write(
@@ -157,6 +194,7 @@ fn conform_through_the_command_line() {
     let all = Cmd::Conform {
         brick: None,
         versions_base: None,
+        versions_git: None,
     };
     let (code, out, _) = run_with(&all, &b, &ctx);
     assert_eq!(code, 0, "{out:?}");
@@ -170,24 +208,29 @@ fn conform_through_the_command_line() {
     let one = Cmd::Conform {
         brick: Some("ripple-adder".into()),
         versions_base: Some(base.clone()),
+        versions_git: None,
     };
     let (code, out, _) = run_with(&one, &b, &ctx);
     assert_eq!(code, 0, "{out:?}");
-    assert!(!out.iter().any(|l| l.contains("bump rule")));
+    assert!(!out.iter().any(|l| l.contains("pending: the bump rule")));
+    assert!(out.iter().any(|l| l.contains("checked: the bump rule")));
     // an unknown brick, an unreadable or `..` base: refusals
     let nobody = Cmd::Conform {
         brick: Some("nobody".into()),
         versions_base: None,
+        versions_git: None,
     };
     assert_eq!(run_with(&nobody, &b, &ctx).0, 2);
     let missing = Cmd::Conform {
         brick: None,
         versions_base: Some(ctx.program_dir.join("nope")),
+        versions_git: None,
     };
     assert_eq!(run_with(&missing, &b, &ctx).0, 2);
     let dots = Cmd::Conform {
         brick: None,
         versions_base: Some(PathBuf::from("../x")),
+        versions_git: None,
     };
     assert_eq!(run_with(&dots, &b, &ctx).0, 2);
     // a failure is exit 1 and is printed with its name
@@ -336,4 +379,80 @@ fn main_with_reports_and_never_panics() {
     let a = vec![Some("index".to_string()), Some("--check".to_string())];
     assert_eq!(main_with(&a, &mut Broken, &mut err), 2);
     assert!(String::from_utf8(err).unwrap().contains("cannot write"));
+}
+
+// ------------------------------------------------- the bump rule from git (should-fix 6) --
+
+fn git_in(dir: &std::path::Path, args: &[&str]) {
+    let ok = std::process::Command::new("git")
+        .current_dir(dir)
+        .args(["-c", "user.name=test", "-c", "user.email=test@example.com"])
+        .args(["-c", "commit.gpgsign=false", "-c", "core.autocrlf=false"])
+        .args(args)
+        .output()
+        .unwrap()
+        .status
+        .success();
+    assert!(ok, "git {args:?}");
+}
+
+#[test]
+fn the_bump_rule_runs_from_git_and_is_pending_when_git_cannot_say() {
+    let (dir, ctx) = scratch();
+    let b = bricks::all();
+    assert_eq!(run_with(&Cmd::Gen, &b, &ctx).0, 0);
+    let run = |r: &str| {
+        run_with(
+            &Cmd::Conform {
+                brick: None,
+                versions_base: None,
+                versions_git: Some(r.to_string()),
+            },
+            &b,
+            &ctx,
+        )
+    };
+    // not a git checkout: pending, and the rest still passes
+    let (code, out, _) = run("origin/main");
+    assert_eq!(code, 0, "{out:?}");
+    assert!(
+        out.iter()
+            .any(|l| l.contains("pending: the bump rule") && l.contains("not available")),
+        "{out:?}"
+    );
+    // a checkout whose main has no table yet (the change that adds it): pending with that reason
+    git_in(dir.path(), &["init", "-q", "-b", "main"]);
+    std::fs::write(dir.path().join("README"), "x").unwrap();
+    git_in(dir.path(), &["add", "README"]);
+    git_in(dir.path(), &["commit", "-q", "-m", "base"]);
+    git_in(dir.path(), &["checkout", "-q", "-b", "feature"]);
+    let (code, out, _) = run("main");
+    assert_eq!(code, 0, "{out:?}");
+    assert!(
+        out.iter().any(|l| l.contains("pending: the bump rule")
+            && l.contains("does not exist at the merge base")),
+        "{out:?}"
+    );
+    // main holds a table at a HIGHER version than this branch's: the rule is enforced
+    git_in(dir.path(), &["checkout", "-q", "main"]);
+    let lock = std::fs::read_to_string(ctx.versions_path()).unwrap();
+    let rel = ctx.versions_path();
+    let rel = rel.strip_prefix(dir.path()).unwrap().to_path_buf();
+    std::fs::write(ctx.versions_path(), lock.replace(" v1 ", " v2 ")).unwrap();
+    git_in(dir.path(), &["add", rel.to_str().unwrap()]);
+    git_in(dir.path(), &["commit", "-q", "-m", "main has v2"]);
+    git_in(dir.path(), &["checkout", "-q", "-b", "older", "main"]);
+    std::fs::write(ctx.versions_path(), &lock).unwrap(); // this branch still pins v1
+    let (code, out, _) = run("main");
+    assert_eq!(code, 1, "{out:?}");
+    assert!(
+        out.iter().any(|l| l.contains("checked: the bump rule")),
+        "{out:?}"
+    );
+    assert!(
+        out.iter().any(|l| l.contains("FAIL lock-transition")),
+        "{out:?}"
+    );
+    // a bad reference is a refusal
+    assert_eq!(run("-x").0, 2);
 }

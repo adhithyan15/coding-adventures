@@ -7,13 +7,13 @@
       "category": "fs",
       "action": "read",
       "target": "*",
-      "justification": "gen/check/conform read the contract, receipt, lock, brick-models and brick sources and the Cargo.toml manifests under the packages root; each is a regular file, never a symlink, at most 4 MiB. A user-supplied path containing .. is refused."
+      "justification": "gen/check/conform read the contract, receipt, lock, the brick-models model files (compared byte for byte with what the brick lists), the brick's own source file, and the Cargo.toml manifests of brick-models, the builder crates and the path dependencies reachable from brick-models; each is a regular file, never a symlink as its last component, at most 4 MiB. A user-supplied path containing .. is refused."
     },
     {
       "category": "fs",
       "action": "list",
       "target": "*",
-      "justification": "conform and index list the two source directories (bricks/ and brick-models/src/models/), at most 4096 regular files; the reader also checks that each file is a regular file and not a symlink before the single open."
+      "justification": "conform and index list the two source directories (bricks/ and brick-models/src/models/), at most 4096 entries, refusing any entry that is not a regular file; conform lists the packages root (directories only) to find every hnl-bricks-* crate for the manifest scan. The reader also checks that each file is a regular file and not a symlink before the single open."
     },
     {
       "category": "fs",
@@ -37,7 +37,7 @@
       "category": "env",
       "action": "read",
       "target": "*",
-      "justification": "Reads the command-line arguments (gen, check, conform, conform --chip, index); no environment variable is read."
+      "justification": "Reads the command-line arguments (gen, check, conform [--brick, --versions-base, --versions-base-git], conform --chip, index); no environment variable is read."
     },
     {
       "category": "stdout",
@@ -49,7 +49,7 @@
       "category": "proc",
       "action": "exec",
       "target": "*",
-      "justification": "Reported by the analyzer for std::process::ExitCode (sets the exit status) and std::process::id (the number in the temporary file name); the program spawns no process."
+      "justification": "conform --versions-base-git spawns `git` (rev-parse, merge-base, ls-tree, show) with a fixed argument list and no shell, no standard input, to read brick-versions.lock at the merge base; the reference is limited to [A-Za-z0-9_./-], never starts with - and has no .. . The analyzer also reports std::process::ExitCode (sets the exit status) and std::process::id (the number in the temporary file name). No other process is spawned."
     }
   ],
   "justification": "A host gen/check/conform program: runs the hardware-proof engine in process on in-memory netlists and reads or writes the files of one brick; no network, no subprocess."

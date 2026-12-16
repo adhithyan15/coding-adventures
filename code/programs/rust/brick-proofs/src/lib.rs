@@ -23,7 +23,7 @@
 //! ```text
 //! brick-proofs gen                                  run every brick, write receipts/ and brick-versions.lock
 //! brick-proofs check                                regenerate in memory, compare byte for byte
-//! brick-proofs conform [--brick <name>] [--versions-base <file>]
+//! brick-proofs conform [--brick <name>] [--versions-base <file> | --versions-base-git <ref>]
 //! brick-proofs conform --chip <bricks.lock>         the chip side
 //! brick-proofs index [--check]                      rewrite (or check) the generated indexes
 //! ```
@@ -42,6 +42,7 @@ pub mod bricks;
 pub mod chip;
 pub mod cli;
 pub mod conform;
+pub mod git;
 pub mod independence;
 pub mod index;
 pub mod io;
