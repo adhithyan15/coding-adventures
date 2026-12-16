@@ -1,7 +1,15 @@
 package com.codingadventures.sqlcsvsource;
 
+import static com.codingadventures.testbootstrap.l0.Expect.expect;
+
+import com.codingadventures.testbootstrap.l0.BootstrapAssertionError;
+import com.codingadventures.testbootstrap.l0.Expect;
+import com.codingadventures.testbootstrap.l0.FailureIds;
+import com.codingadventures.testbootstrap.l0.L0Runner;
+import com.codingadventures.testbootstrap.l0.Suite;
+import com.codingadventures.testbootstrap.l0.Verdict;
+
 import com.codingadventures.sqlexecutionengine.SqlExecutionEngine;
-import org.junit.jupiter.api.Test;
 
 import java.net.URISyntaxException;
 import java.nio.file.Path;
@@ -9,14 +17,59 @@ import java.util.List;
 import java.util.Map;
 
 import static com.codingadventures.sqlcsvsource.SqlCsvSource.executeCsv;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
-class SqlCsvSourceTest {
+/**
+ * Cases run on test-bootstrap's L0 runner (no JUnit).
+ */
+public final class SqlCsvSourceTest {
+
+    public static void main(String[] args) {
+        Suite suite = new Suite();
+        register(suite);
+        System.exit(L0Runner.runMain(suite, args));
+    }
+
+    static void register(Suite suite) {
+        add(suite, "exposesSchemaInHeaderOrder", SqlCsvSourceTest::exposesSchemaInHeaderOrder);
+        add(suite, "scansRowsWithCoercedValues", SqlCsvSourceTest::scansRowsWithCoercedValues);
+        add(suite, "executesSelectsAgainstCsvFiles", SqlCsvSourceTest::executesSelectsAgainstCsvFiles);
+        add(suite, "supportsNullPredicates", SqlCsvSourceTest::supportsNullPredicates);
+        add(suite, "supportsJoinsAcrossCsvFiles", SqlCsvSourceTest::supportsJoinsAcrossCsvFiles);
+        add(suite, "supportsGroupingAggregatesLimitAndOffset", SqlCsvSourceTest::supportsGroupingAggregatesLimitAndOffset);
+        add(suite, "reportsMissingTablesThroughEngineErrors", SqlCsvSourceTest::reportsMissingTablesThroughEngineErrors);
+        add(suite, "coercesScalarValues", SqlCsvSourceTest::coercesScalarValues);
+    }
+
+    private static void add(Suite suite, String id, Expect.ThrowingRunnable body) {
+        suite.add(id, ctx -> {
+            try {
+                body.run();
+                return Verdict.PASS;
+            } catch (BootstrapAssertionError e) {
+                return Verdict.fail(FailureIds.NOT_DEEP_EQUAL, e.getMessage());
+            } catch (Throwable t) {
+                return Verdict.fail(FailureIds.NOT_DEEP_EQUAL, "unexpected " + t);
+            }
+        });
+    }
+
+    /** Asserts the runtime type and returns the value narrowed to it. */
+    private static <T> T instanceOf(Class<T> type, Object value) {
+        expect(value).toBeInstanceOf(type);
+        return type.cast(value);
+    }
+
+    /** Asserts the action throws {@code type} (or a subtype) and returns the exception. */
+    private static <T extends Throwable> T thrown(Class<T> type, Expect.ThrowingRunnable action) {
+        try {
+            action.run();
+        } catch (Throwable t) {
+            expect(t).toBeInstanceOf(type);
+            return type.cast(t);
+        }
+        throw new BootstrapAssertionError("expected " + type.getName() + " but nothing was thrown");
+    }
+
     private static Path fixtures() {
         try {
             return Path.of(SqlCsvSourceTest.class.getResource("/fixtures/employees.csv").toURI()).getParent();
@@ -25,51 +78,46 @@ class SqlCsvSourceTest {
         }
     }
 
-    @Test
-    void exposesSchemaInHeaderOrder() {
+    static void exposesSchemaInHeaderOrder() {
         var source = new SqlCsvSource.CsvDataSource(fixtures());
 
-        assertEquals(List.of("id", "name", "dept_id", "salary", "active"), source.schema("employees"));
-        assertEquals(List.of("id", "name", "budget"), source.schema("departments"));
+        expect(source.schema("employees")).toBe(List.of("id", "name", "dept_id", "salary", "active"));
+        expect(source.schema("departments")).toBe(List.of("id", "name", "budget"));
     }
 
-    @Test
-    void scansRowsWithCoercedValues() {
+    static void scansRowsWithCoercedValues() {
         var rows = new SqlCsvSource.CsvDataSource(fixtures()).scan("employees");
 
-        assertEquals(4, rows.size());
+        expect(rows.size()).toBe(4);
         Map<String, Object> alice = rows.get(0);
-        assertEquals(1L, alice.get("id"));
-        assertEquals("Alice", alice.get("name"));
-        assertEquals(90_000L, alice.get("salary"));
-        assertEquals(true, alice.get("active"));
+        expect(alice.get("id")).toBe(1L);
+        expect(alice.get("name")).toBe("Alice");
+        expect(alice.get("salary")).toBe(90_000L);
+        expect(alice.get("active")).toBe(true);
 
         Map<String, Object> dave = rows.get(3);
-        assertEquals("Dave", dave.get("name"));
-        assertNull(dave.get("dept_id"));
+        expect(dave.get("name")).toBe("Dave");
+        expect(dave.get("dept_id")).toBeNull();
     }
 
-    @Test
-    void executesSelectsAgainstCsvFiles() {
+    static void executesSelectsAgainstCsvFiles() {
         var result = executeCsv(
             "SELECT name, salary FROM employees WHERE active = true AND salary > 70000 ORDER BY salary DESC",
             fixtures()
         );
 
-        assertEquals(List.of("name", "salary"), result.columns());
-        assertEquals(List.of("Alice", 90_000L), result.rows().get(0));
-        assertEquals(List.of("Bob", 75_000L), result.rows().get(1));
+        expect(result.columns()).toBe(List.of("name", "salary"));
+        expect(result.rows().get(0)).toBe(List.of("Alice", 90_000L));
+        expect(result.rows().get(1)).toBe(List.of("Bob", 75_000L));
     }
 
-    @Test
-    void supportsNullPredicates() {
+    static void supportsNullPredicates() {
         var result = executeCsv("SELECT name FROM employees WHERE dept_id IS NULL", fixtures());
 
-        assertEquals(List.of(List.of("Dave")), result.rows());
+        expect(result.rows()).toBe(List.of(List.of("Dave")));
     }
 
-    @Test
-    void supportsJoinsAcrossCsvFiles() {
+    static void supportsJoinsAcrossCsvFiles() {
         var result = executeCsv("""
             SELECT e.name AS emp_name, d.name AS dept_name
             FROM employees AS e
@@ -77,46 +125,40 @@ class SqlCsvSourceTest {
             ORDER BY e.id
             """, fixtures());
 
-        assertEquals(List.of("emp_name", "dept_name"), result.columns());
-        assertEquals(List.of("Alice", "Engineering"), result.rows().get(0));
-        assertEquals(List.of("Bob", "Marketing"), result.rows().get(1));
-        assertEquals(List.of("Carol", "Engineering"), result.rows().get(2));
+        expect(result.columns()).toBe(List.of("emp_name", "dept_name"));
+        expect(result.rows().get(0)).toBe(List.of("Alice", "Engineering"));
+        expect(result.rows().get(1)).toBe(List.of("Bob", "Marketing"));
+        expect(result.rows().get(2)).toBe(List.of("Carol", "Engineering"));
     }
 
-    @Test
-    void supportsGroupingAggregatesLimitAndOffset() {
+    static void supportsGroupingAggregatesLimitAndOffset() {
         var result = executeCsv(
             "SELECT dept_id, COUNT(*) AS cnt FROM employees WHERE dept_id IS NOT NULL GROUP BY dept_id ORDER BY dept_id LIMIT 2",
             fixtures()
         );
 
-        assertEquals(List.of("dept_id", "cnt"), result.columns());
-        assertEquals(List.of(1L, 2), result.rows().get(0));
-        assertEquals(List.of(2L, 1), result.rows().get(1));
+        expect(result.columns()).toBe(List.of("dept_id", "cnt"));
+        expect(result.rows().get(0)).toBe(List.of(1L, 2));
+        expect(result.rows().get(1)).toBe(List.of(2L, 1));
     }
 
-    @Test
-    void reportsMissingTablesThroughEngineErrors() {
-        var ex = assertThrows(
-            SqlExecutionEngine.SqlExecutionException.class,
-            () -> executeCsv("SELECT * FROM no_such_table", fixtures())
-        );
+    static void reportsMissingTablesThroughEngineErrors() {
+        var ex = thrown(SqlExecutionEngine.SqlExecutionException.class, () -> executeCsv("SELECT * FROM no_such_table", fixtures()));
 
-        assertTrue(ex.getMessage().contains("table not found: no_such_table"));
+        expect(ex.getMessage().contains("table not found: no_such_table")).toBeTrue();
         var result = SqlCsvSource.tryExecuteCsv("SELECT * FROM no_such_table", fixtures());
-        assertEquals(false, result.ok());
-        assertNotNull(result.error());
+        expect(result.ok()).toBe(false);
+        expect(result.error()).toBeNotNull();
     }
 
-    @Test
-    void coercesScalarValues() {
-        assertNull(SqlCsvSource.coerce(""));
-        assertEquals(true, SqlCsvSource.coerce("TRUE"));
-        assertEquals(false, SqlCsvSource.coerce("false"));
-        assertEquals(42L, SqlCsvSource.coerce("42"));
-        assertEquals(-5L, SqlCsvSource.coerce("-5"));
-        assertEquals(3.14, SqlCsvSource.coerce("3.14"));
-        assertEquals("123abc", SqlCsvSource.coerce("123abc"));
-        assertInstanceOf(String.class, SqlCsvSource.coerce("hello"));
+    static void coercesScalarValues() {
+        expect(SqlCsvSource.coerce("")).toBeNull();
+        expect(SqlCsvSource.coerce("TRUE")).toBe(true);
+        expect(SqlCsvSource.coerce("false")).toBe(false);
+        expect(SqlCsvSource.coerce("42")).toBe(42L);
+        expect(SqlCsvSource.coerce("-5")).toBe(-5L);
+        expect(SqlCsvSource.coerce("3.14")).toBe(3.14);
+        expect(SqlCsvSource.coerce("123abc")).toBe("123abc");
+        instanceOf(String.class, SqlCsvSource.coerce("hello"));
     }
 }

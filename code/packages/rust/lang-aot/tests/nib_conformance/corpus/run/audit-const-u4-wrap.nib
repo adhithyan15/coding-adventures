@@ -1,0 +1,1 @@
+const A: u4 = 15; const B: u4 = 3; fn main() -> u4 { return A +% B; }

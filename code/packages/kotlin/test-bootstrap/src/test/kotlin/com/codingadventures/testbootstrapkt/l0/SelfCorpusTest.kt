@@ -2,7 +2,6 @@ package com.codingadventures.testbootstrapkt.l0
 
 import com.codingadventures.testbootstrapkt.tfv.Tfv
 import com.codingadventures.testbootstrapkt.tfv.TfvRecord
-import org.junit.jupiter.api.io.TempDir
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.PrintStream
@@ -10,11 +9,10 @@ import java.io.StringWriter
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
+import com.codingadventures.testbootstrapkt.testkit.assertEquals
+import com.codingadventures.testbootstrapkt.testkit.assertFailsWith
+import com.codingadventures.testbootstrapkt.testkit.assertFalse
+import com.codingadventures.testbootstrapkt.testkit.assertTrue
 
 class SelfCorpusTest {
     private fun loadCorpus(): List<TfvRecord> {
@@ -23,7 +21,6 @@ class SelfCorpusTest {
         return Tfv.parseFile(text)
     }
 
-    @Test
     fun replaysAll85CasesAndPasses() {
         val records = loadCorpus()
         assertEquals(85, records.size)
@@ -38,7 +35,6 @@ class SelfCorpusTest {
         assertTrue(out.toString().contains("1..85\n"))
     }
 
-    @Test
     fun sabotageAlwaysPassFailsExactlyExpectedFailCoreCases() {
         val records = loadCorpus()
         val expectedFailedIds = HashSet<String>()
@@ -69,7 +65,6 @@ class SelfCorpusTest {
         assertEquals(expectedFailedIds, actualFailedIds)
     }
 
-    @Test
     fun malformedAndMismatchedCorpusRecordsReportExpectedFailureIds() {
         val malformedTfv = """
             tfv 1
@@ -107,8 +102,7 @@ class SelfCorpusTest {
         }
     }
 
-    @Test
-    fun selfCorpusRunnerCliWorksNormalSabotageAndErrors(@TempDir tempDir: Path) {
+    fun selfCorpusRunnerCliWorksNormalSabotageAndErrors(tempDir: Path) {
         val out = ByteArrayOutputStream()
         val err = ByteArrayOutputStream()
         assertEquals(0, SelfCorpusRunner.runCli(emptyArray(), out, PrintStream(err)))

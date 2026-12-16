@@ -1,8 +1,8 @@
 package org.mosaic.flux
 
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertTrue
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+
 
 private data class StS(val count: Int = 0, val label: String = "")
 
@@ -19,33 +19,28 @@ private class StNoOp : MosaicAction<StS> {
 }
 
 class StoreTest {
-    @Test
     fun startsAtInitialState() {
         val store = MosaicStore(StS())
         assertEquals(StS(), store.state)
     }
 
-    @Test
     fun dispatchAppliesAction() {
         val store = MosaicStore(StS())
         store.dispatch(StIncrement())
         assertEquals(1, store.state.count)
     }
 
-    @Test
     fun payloadedActionWorks() {
         val store = MosaicStore(StS())
         store.dispatch(StSetLabel("hi"))
         assertEquals("hi", store.state.label)
     }
 
-    @Test
     fun selectReturnsProjection() {
         val store = MosaicStore(StS(count = 5))
         assertEquals(5, store.select { it.count })
     }
 
-    @Test
     fun subscribeFiresOnChangedSlice() {
         val store = MosaicStore(StS())
         val received = mutableListOf<Int>()
@@ -54,7 +49,6 @@ class StoreTest {
         assertEquals(listOf(1), received)
     }
 
-    @Test
     fun subscribeDoesNotFireOnUnrelatedChange() {
         val store = MosaicStore(StS())
         val received = mutableListOf<Int>()
@@ -63,7 +57,6 @@ class StoreTest {
         assertTrue(received.isEmpty())
     }
 
-    @Test
     fun unsubscribeStopsNotifications() {
         val store = MosaicStore(StS())
         val received = mutableListOf<Int>()
@@ -74,7 +67,6 @@ class StoreTest {
         assertEquals(listOf(1), received)
     }
 
-    @Test
     fun middlewareSeesTriple() {
         val seen = mutableListOf<Triple<String, Int, Int>>()
         val m: Middleware<StS> = { action, prev, next ->
@@ -87,7 +79,6 @@ class StoreTest {
         assertEquals(1, seen[0].third)
     }
 
-    @Test
     fun noOpDispatchSkipsSubscriberButRunsMiddleware() {
         var subscriberCalls = 0
         var middlewareCalls = 0
@@ -101,7 +92,6 @@ class StoreTest {
         assertEquals(1, middlewareCalls)
     }
 
-    @Test
     fun stateFlowExposesCurrentState() {
         val store = MosaicStore(StS(count = 42))
         assertEquals(42, store.stateFlow.value.count)
@@ -109,12 +99,59 @@ class StoreTest {
         assertEquals(43, store.stateFlow.value.count)
     }
 
-    @Test
     fun customEqualityRespected() {
         val store = MosaicStore(StS())
         val received = mutableListOf<Int>()
         store.subscribe({ it.count }, { _, _ -> true }) { received.add(it) }
         store.dispatch(StIncrement())
         assertTrue(received.isEmpty())
+    }
+}
+
+/** Registers every case of [StoreTest] on test-bootstrap's L0 suite (one fresh instance per case). */
+fun registerStoreTest(suite: Suite) {
+    suite.add("mosaic-flux-compose/startsAtInitialState") {
+        StoreTest().startsAtInitialState()
+        Verdict.Pass
+    }
+    suite.add("mosaic-flux-compose/dispatchAppliesAction") {
+        StoreTest().dispatchAppliesAction()
+        Verdict.Pass
+    }
+    suite.add("mosaic-flux-compose/payloadedActionWorks") {
+        StoreTest().payloadedActionWorks()
+        Verdict.Pass
+    }
+    suite.add("mosaic-flux-compose/selectReturnsProjection") {
+        StoreTest().selectReturnsProjection()
+        Verdict.Pass
+    }
+    suite.add("mosaic-flux-compose/subscribeFiresOnChangedSlice") {
+        StoreTest().subscribeFiresOnChangedSlice()
+        Verdict.Pass
+    }
+    suite.add("mosaic-flux-compose/subscribeDoesNotFireOnUnrelatedChange") {
+        StoreTest().subscribeDoesNotFireOnUnrelatedChange()
+        Verdict.Pass
+    }
+    suite.add("mosaic-flux-compose/unsubscribeStopsNotifications") {
+        StoreTest().unsubscribeStopsNotifications()
+        Verdict.Pass
+    }
+    suite.add("mosaic-flux-compose/middlewareSeesTriple") {
+        StoreTest().middlewareSeesTriple()
+        Verdict.Pass
+    }
+    suite.add("mosaic-flux-compose/noOpDispatchSkipsSubscriberButRunsMiddleware") {
+        StoreTest().noOpDispatchSkipsSubscriberButRunsMiddleware()
+        Verdict.Pass
+    }
+    suite.add("mosaic-flux-compose/stateFlowExposesCurrentState") {
+        StoreTest().stateFlowExposesCurrentState()
+        Verdict.Pass
+    }
+    suite.add("mosaic-flux-compose/customEqualityRespected") {
+        StoreTest().customEqualityRespected()
+        Verdict.Pass
     }
 }

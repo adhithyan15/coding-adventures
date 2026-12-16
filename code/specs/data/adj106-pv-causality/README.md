@@ -1,0 +1,485 @@
+# ADJ106 — pharmacovigilance causality: was drug X the cause of event Y?
+
+Status: **phase 2 (extractor) added in section 9, extractor v2 (two label layers) in section 10; phases 0a-1 below are unchanged.**
+Phase 0a was: **training data + rulebook.** Nothing here has been evaluated against
+the benchmark; `benchmark/` is owned by a separate worker and is not read by this
+directory's code. The arms below are the design; only the rulebook and the training data
+exist so far. Built so far: `rulebook/naranjo.py` (Python, 11 tests), `training/` (PHEE 4,826
+records, template 3,000, real 107, phrase bank mined by `training/phrasebank/mine.py`; verifier with negative controls). No extractor has been
+trained and no LLM arm has been run.
+
+## 1. The question
+
+Given a case narrative (a published adverse-drug-reaction case report), was drug X the
+cause of adverse event Y? The reference answer is the **Naranjo category** the report's
+authors assigned (definite >= 9, probable 5-8, possible 1-4, doubtful <= 0). WHO-UMC
+categories are a second derived output, scored only where a benchmark item carries a
+WHO-UMC label.
+
+## 2. The arms
+
+This follows [ADJ-CPU-FIRST](../../ADJ-CPU-FIRST.md): *nondeterminism at the edges,
+recorded; determinism in the core, recomputed.* Extract, do not resolve.
+
+| Arm | What it is | Nondeterministic part |
+|---|---|---|
+| **A (ours)** | a small provenance-aware CPU extractor (pointer/copy decoder with byte provenance, closed vocabulary, typed abstention, local overrides) -> closed-vocabulary **facts with byte spans** -> deterministic Naranjo/WHO-UMC rulebook -> verifier gate -> category or **abstain** | none at inference; training is the recorded edge |
+| **B..** | local open-weights LLMs asked directly for the Naranjo category (and, separately, for the ten item answers) | the model |
+
+The extractor never computes a category. It only emits facts. The rulebook
+(`rulebook/naranjo.py`) is the only thing that turns facts into a score, so every
+category is recomputable from the cited bytes by anyone, bit-for-bit.
+
+The **verifier gate** (same pattern as ADJ103's pointer extractor + rulebook + verifier):
+a fact is admitted to the rulebook only if (1) its span passes the strict byte check
+against the case text, (2) its predicate and value are in the closed vocabulary, (3) it
+does not contradict another admitted fact (same predicate, different value). A failed
+span is dropped (the item becomes `not_reported`, never guessed). A contradiction makes
+the whole case `abstain`.
+
+## 3. Metrics
+
+Per benchmark item and arm, the answer is one of **right / wrong / abstain** on the
+Naranjo category (exact category match against the author-reported category).
+
+* **Right / wrong / abstain counts** and the derived selective accuracy.
+* **Risk-coverage:** coverage = fraction answered; risk = error rate on answered items;
+  reported as a curve for arms that expose a confidence, otherwise as a single point.
+* **Per-item agreement:** for each of the ten Naranjo items, agreement of the arm's item
+  answer with the author's (needs the benchmark's per-item gold; reported only where it
+  exists).
+* **Score error:** |predicted - author| on the integer Naranjo total, secondary to the
+  category.
+* **Citation validity:** fraction of emitted facts whose byte span re-verifies against the
+  case text under the strict check (section 5); LLM arms are scored on spans they are
+  asked to cite.
+* **CPU time, peak RAM, parameter count** per item, measured not estimated.
+* **Bit-exact replay:** re-running the pipeline from the recorded facts reproduces the
+  identical output bytes (sha256 equality). For arm A the recorded edge is the extractor
+  output; for LLM arms it is the raw completion.
+
+## 4. Fact vocabulary (closed)
+
+A **fact** is `{id, predicate, polarity, value, quote, byte_start, byte_end[, attrs][, args]}`.
+`attrs` is a closed dict on two predicates (`subject_disorder.role` in `subject|indication`,
+`dose.aspect` in `amount|frequency`); `args` exists only on `drug_ae_link`
+(`{"drugs": [fact ids], "events": [fact ids]}`, which must point at `drug_mention` /
+`ae_mention` facts).
+
+* `byte_start`/`byte_end` are half-open **UTF-8 byte** offsets into the example `text`;
+  `quote` is the exact bytes. `polarity` is `present` (the span asserts it), `negated`
+  (the span denies it) or `not_reported` (nothing in the text; **no span**, the state of
+  every item the extractor finds no evidence for. It is never stored in training
+  data, it is the absence of a fact, and the rulebook materialises it).
+* Item predicates carry the Naranjo answer in `value` and have `polarity = present`
+  (the span asserts that answer). `negated` is used by the mention-type predicates.
+
+| Predicate | Values | Naranjo item |
+|---|---|---|
+| `drug_mention` | `suspect` \| `concomitant` \| `therapeutic` (PHEE: drug in a potential-therapeutic event, not a suspected cause) | |
+| `ae_mention` | | |
+| `drug_ae_link` | (`args`: drug fact ids, event fact ids; span = the connective, e.g. "induced"); polarity `negated` for "not related to" | |
+| `temporal_sequence` | `compatible` (event after drug) \| `incompatible` (event before / without exposure) | Q2 |
+| `time_to_onset` | free-form quote (e.g. "after 3 days") | supports Q2 |
+| `dechallenge` | `positive` \| `negative` \| `not_done` | Q3 |
+| `rechallenge` | `positive` \| `negative` \| `not_done` | Q4 |
+| `alternative_causes` | `present` \| `absent` | Q5 |
+| `placebo_given` | `reaction_recurred` \| `no_reaction` | Q6 |
+| `drug_level_toxic` | `toxic` \| `not_toxic` | Q7 |
+| `dose_response` | `yes` \| `no` | Q8 |
+| `previous_similar_reaction` | `yes` \| `no` | Q9 |
+| `objective_evidence` | `yes` \| `no` | Q10 |
+| `prior_literature_reports` | `yes` \| `no` | Q1 |
+| `subject_age`, `subject_sex`, `subject_disorder` | (`subject_disorder` has `role` `subject` or `indication`) | |
+| `dose` | `aspect` `amount` \| `frequency` | |
+| `route`, `duration` | | |
+
+PHEE has some roles outside this vocabulary (race, population, the structural
+`Treatment`/`Subject` wrappers, therapeutic effects); they are **logged, not mapped**
+(section 7).
+
+## 5. Strict span check
+
+`verify_span(raw_bytes, start, end, quote)` is true iff `start` and `end` are `int` and not
+`bool`, `0 <= start < end <= len(raw_bytes)`, `quote` is a non-empty `str`, and
+`raw_bytes[start:end] == quote.encode()`. Plain Python slicing would accept negative,
+reversed, clamped or boolean ranges. (Same function as ADJ105's `common.verify_span`.)
+
+## 6. Rulebook design (`rulebook/`)
+
+### 6.1 Naranjo (Naranjo CA et al., Clin Pharmacol Ther 1981;30:239-45)
+
+| # | Question | Yes | No | Don't know |
+|---|---|---|---|---|
+| 1 | Previous conclusive reports on this reaction? | +1 | 0 | 0 |
+| 2 | Did the event appear after the suspected drug was given? | +2 | -1 | 0 |
+| 3 | Did it improve when the drug was stopped or a specific antagonist given? | +1 | 0 | 0 |
+| 4 | Did it reappear when the drug was re-administered? | +2 | -1 | 0 |
+| 5 | Are there alternative causes that could on their own have caused it? | -1 | +2 | 0 |
+| 6 | Did it reappear when a placebo was given? | -1 | +1 | 0 |
+| 7 | Drug detected in blood/fluids in toxic concentrations? | +1 | 0 | 0 |
+| 8 | More severe when dose increased / less severe when decreased? | +1 | 0 | 0 |
+| 9 | Similar reaction to same or similar drugs in any previous exposure? | +1 | 0 | 0 |
+| 10 | Confirmed by objective evidence? | +1 | 0 | 0 |
+
+Total -4..+13. Categories: **definite** >= 9, **probable** 5-8, **possible** 1-4,
+**doubtful** <= 0.
+
+Fact -> answer map: `prior_literature_reports yes/no`; `temporal_sequence compatible`=yes,
+`incompatible`=no; `dechallenge positive`=yes, `negative`=no, `not_done`=dk;
+`rechallenge` likewise; `alternative_causes present`=yes (-1), `absent`=no (+2);
+`placebo_given reaction_recurred`=yes (-1), `no_reaction`=no (+1); `drug_level_toxic
+toxic`=yes, `not_toxic`=no; `dose_response`, `previous_similar_reaction`,
+`objective_evidence` yes/no. An item with no fact is `not_reported` = don't know = 0, the
+convention case-report authors use when the text is silent.
+
+### 6.2 Abstention ("unassessable")
+
+The score is always computable. The *category answer* abstains when
+1. there is no admitted `drug_mention`, `ae_mention` or non-negated `drug_ae_link`
+   (nothing to assess);
+2. **key facts** are not reported: `temporal_sequence` (Q2, range -1..+2) or
+   `alternative_causes` (Q5, range -1..+2). These are the two items that no author omits
+   and whose absence moves the score most, so a category built without them is a guess;
+3. two admitted facts give different values for one item (contradiction; never resolved).
+
+The result also carries the sound **interval** [lo, hi] over every unreported item taking
+each allowed value, as evidence for risk-coverage analysis (not used to answer).
+
+### 6.3 WHO-UMC (derived output)
+
+WHO-UMC is a verbal scale, not an algorithm; this is *our* operationalisation from the
+same facts, applied in order (first match wins):
+
+1. contradiction, or `temporal_sequence` not reported -> **unassessable**
+2. `temporal_sequence = incompatible` -> **unlikely**
+3. `alternative_causes` not reported -> **conditional** (more data needed)
+4. `rechallenge = negative` -> **unlikely**
+5. `dechallenge = negative` and `alternative_causes = present` -> **unlikely**
+6. `alternative_causes = absent`, `dechallenge = positive`, `objective_evidence = yes`
+   (rechallenge positive or not done) -> **certain**
+7. `alternative_causes = absent`, `dechallenge = positive` -> **probable**
+8. otherwise -> **possible**
+
+### 6.4 ADJ vs a Python evaluator
+
+**Choice: a deterministic Python reference evaluator** (`rulebook/naranjo.py`), not an
+`.adj` rulebook. ADJ48 evaluates `contributes <logit> from <predicate> to <hypothesis>`
+as additive log-odds and reports a ranked posterior. `let total = sum(slot)` exists, and
+`contributes ... from total >= 9 to definite` could in principle band an integer, but:
+(a) the engine answers with posteriors and a leader/kickback decision, not an integer
+score and a category; (b) the yes/no/don't-know -> {+2,-1,0} mapping needs a per-item
+table that ADJ would encode as 2-3 clauses per item with the logit scale standing in for
+integer points, so "score = 3" would be read back out of a posterior; (c) `adj-lang-cli`
+exists (`code/packages/rust/adj-lang-cli`) but was not built or run in this phase (disk and CPU budget). We did not
+verify that ADJ can do this and do not claim it cannot; the gap is "integer additive
+scoring with banded categories is not a native ADJ output", recorded for the ADJ language
+owners. The Python evaluator is ~150 lines, has exact boundary tests, and is the
+reference an ADJ port must reproduce.
+
+## 7. Training data (`training/`)
+
+Three tiers, all in one record shape `{id, tier, split, text, text_sha256, facts[],
+meta, provenance}`, all re-verifiable by `training/verify_dataset.py` with no model and
+no network.
+
+| Tier | Source | Labels | Item (Naranjo) facts? |
+|---|---|---|---|
+| `phee` | PHEE, human-annotated PubMed case-report sentences | humans | **no**: PHEE has no dechallenge/rechallenge/etc. labels |
+| `template` | fact-first generator over a **phrase bank mined from licensed real text** (`training/phrasebank/`) | the label the miner derived for each real sentence (two classifiers / authors' table) | yes, only for values with >= 3 mined sentences |
+| `real_naranjo` | Europe PMC open-access case reports (pre-2026-07-01) that print an item-by-item Naranjo table or explicit per-item answers | deterministic regex/table extraction of *explicit* statements | yes, real but few |
+
+PHEE licences: Hugging Face mirror `mneb/phee` declares MIT; upstream repository
+`ZhaoyueSun/PHEE` carries `LICENSE` = MIT, "Copyright (c) 2025 Sun Zhaoyue" (fetched from
+the `master` branch; there is no `main`). Both recorded with sha256 in
+`training/DATASET.md`. Caveat: the sentences are PubMed abstracts whose own copyright
+belongs to publishers; the MIT grant covers the annotations and release, not an
+independent grant from the abstracts' rightsholders.
+
+Splits: PHEE's own train/validation/test are kept. Template and real records are assigned
+by a hash of their id.
+
+The full counts, the unmapped-role log, cue frequencies and the real-data yield are in
+`training/DATASET.md` (numbers generated from `training/data/manifest.json`). Headline,
+honestly: PHEE has **no** Naranjo-item labels (dechallenge words appear in ~4% of its
+sentences, rechallenge in <1%); the template tier is built only from mined real sentences
+(owner's rule, 2026-12-16: no Claude-written training prose), so rare item values are missing; the real tier yields 107 documents of 602 downloaded (613 candidates) and is
+skewed to favourable values.
+
+## 8. Layout
+
+```
+README.md                  this spec
+rulebook/naranjo.py        Naranjo + WHO-UMC evaluator, abstention, interval
+rulebook/test_naranjo.py   boundary and abstention tests
+training/                  data, generators, verifier, DATASET.md
+extractor/                 phase 2: pointer extractor (v2, two label layers: section 10; v1: section 9),
+                           pipeline, verifier, evaluation; FINDINGS.md; results/v1/ holds v1's results
+benchmark/                 owned by another worker; not read here
+```
+
+## 9. Phase 2: extractor (`extractor/`)
+
+Written before the code (CLAUDE.md "specs first"); the numbers it produced are in
+`extractor/results/v1/FINDINGS_v1.md` (archived when v2, section 10, replaced it), and any
+divergence is listed in section 9.9.
+
+### 9.1 What it is
+
+A small pointer-only tagger trained from scratch on CPU. **Input:** the UTF-8 bytes of a
+narrative. **Output:** closed-vocabulary facts (section 4), each carrying `byte_start` /
+`byte_end` into the input. It cannot generate text: its only output is one label per input
+byte, so every quote is `input[start:end]` by construction (the "pointer" is the byte
+position itself). Section 5's strict check still runs on every fact, because the producer
+is not trusted (an LLM arm *can* emit a wrong quote).
+
+### 9.2 Architecture
+
+* The text is cut into **windows** of at most 320 bytes at newline and sentence ends,
+  packed greedily (a segment longer than 320 bytes is split at spaces; a fact that straddles a
+  cut is lost, and this is measured). Each window is run alone (batch 1, fixed shape), so a
+  window's output does not depend on other windows' bytes or on batching.
+* Per window: byte embedding + learned absolute position + a depthwise width-5 convolution,
+  3 pre-LN bidirectional transformer layers (D=128, 4 heads, FFN 512), and a linear head to
+  **75 byte labels**: `O`, and `B-c` / `I-c` for each of the 37 **classes** c = (predicate,
+  variant): `drug_mention` x {suspect, concomitant, therapeutic}, `ae_mention`,
+  `drug_ae_link` x {present, negated}, `subject_disorder` x {subject, indication}, `dose` x
+  {amount, frequency}, `route`, `duration`, `time_to_onset`, `subject_age`, `subject_sex`
+  and the ten item predicates x their values (22 classes). About 0.65 M parameters.
+* **Decoding** is constrained Viterbi over the label lattice (`I-c` only after `B-c` /
+  `I-c` of the same class), deterministic numpy float64. A span's **score** is the mean over
+  its bytes of the class probability mass (`B-c` + `I-c`). Spans are trimmed of
+  surrounding whitespace.
+* **Abstention.** `O` is the per-byte "not reported" output. For each of the ten item
+  predicates the extractor reports either the admitted fact(s) or an explicit
+  `not_reported` entry carrying the best rejected candidate's score; a per-class score
+  threshold (selected on validation) turns low-confidence spans into `not_reported`.
+  Risk-coverage is the sweep of one extra case-level confidence threshold (the minimum
+  admitted item-fact score), below which the case abstains as `low_confidence`.
+* `drug_ae_link` is emitted without `args` (which drug / event it connects): the rulebook
+  only needs the link's existence and polarity, so `args` resolution is out of scope for
+  this phase and is not scored.
+
+### 9.3 Training data and weighting
+
+Only the `train` splits of `phee`, `template` and `real_naranjo`; checkpoints are selected on
+the `validation` splits; `test` splits are reported once. The benchmark directory is not
+read. Each batch of 32 windows draws 40 % template, 35 % PHEE, 25 % real windows (half of
+the real windows contain a labelled fact, the rest are random). Reasons: the template tier
+is the only source of narrative-form item labels and gets the largest share; PHEE is the only
+human-annotated mention / demographics source; the real tier is the only real-text item
+evidence but has 72 training documents of ~16 KB each (mostly unlabelled bytes), so it is
+over-sampled toward windows that contain a labelled row.
+
+**Partial annotation.** The tiers label different predicates, so an unlabelled byte is not
+always a negative. The loss for a byte is `-log P(label in allowed set)`: a labelled byte
+allows exactly its label; an unlabelled byte allows `O` plus, for PHEE, every item class, and
+for real documents, every non-item class (PHEE has no item labels; the real tier has no
+mention / demographics labels). Template windows are fully annotated.
+Fact spans that overlap another fact (PHEE labels a drug as both suspect and concomitant;
+the mined template tier nests drug and event names inside item sentences) keep the earlier
+class in a fixed priority order (items first), so a nested mention inside an item span is
+not learnable by this single-layer tagger; dropped counts are reported. A two-layer tagger
+(items / everything else) would remove the loss and is left for a later phase.
+
+The template tier used is the **mined** one (phrases mined from licensed real text, no
+hand-written sentences); an earlier run on the hand-written template tier was discarded and
+none of its numbers are reported.
+
+### 9.4 Pipeline and verifier gate
+
+`narrative -> Extractor -> gate -> Naranjo rulebook -> category | typed abstention`.
+The **gate** admits a fact only if (1) predicate, value, polarity and attrs are in the closed
+vocabulary, (2) the strict span check passes on the input bytes; it then (3) reports any item
+predicate with two differing answers as a contradiction (the rulebook abstains) and (4) the
+rulebook reports key-fact-missing (`temporal_sequence` or `alternative_causes`) as a typed
+abstention. A rejected fact is dropped and logged, never repaired.
+
+**Extractor interface (injected).** `Extractor.extract(text) -> list[candidate fact]` and
+`DirectAnswerer.answer(text) -> category | abstain` (a direct-answer arm that skips the
+rulebook). `PointerExtractor` is this phase's implementation; `QuoteJsonExtractor` adapts an
+LLM that emits facts JSON with quotes (it locates the quote bytes, rejecting ambiguous or
+absent quotes, and the gate verifies them). Pipeline code takes the extractor as an
+argument and never constructs a backend itself (CLAUDE.md rule 16).
+
+**Record.** One JSON per case: input sha256 and length, weights / code / pipeline /
+rulebook sha256, raw candidates, gate outcome, admitted facts with spans, item states, the
+rulebook trace (answers, score, interval, abstention), the decision, any signed overrides,
+numerics, and a self hash. `verify_record.py` re-checks a record with no trust in the
+producer; `negative_controls.py` tampers with records, weights, code and input and asserts
+rejection.
+
+### 9.5 Metrics (held-out `test` splits, per tier)
+
+1. Per-predicate span precision / recall / F1, **exact** (same bytes, predicate and
+   variant) and **overlap** (one-to-one matching on any byte overlap, same predicate and
+   variant). `drug_mention` is additionally scored value-agnostic.
+2. **Naranjo item accuracy** (template, real): predicted item answer vs gold answer.
+3. **Category right / wrong / abstain** against the gold category computed by the rulebook
+   from the gold facts (for real documents, with subject facts added, since that tier does
+   not label mentions; the authors' own stated total is reported alongside); selective
+   accuracy and the risk-coverage curve.
+4. **Citation validity** (fraction of emitted facts that pass the strict check; 1.0 by
+   construction, shown rather than assumed).
+5. **Error split:** a wrong or abstained category is attributed to the extractor if the
+   rulebook on gold facts gives the gold category (by definition), and the rulebook
+   ceiling is stated separately (rulebook on gold facts vs the gold category = 100 % by
+   definition; the split instead reports how many wrong answers come from missed vs false
+   vs mis-valued facts).
+6. **CPU cost:** parameters, training wall time, inference ms per document, peak RAM.
+7. **Replay:** two inferences, identical record hashes; two trainings from the same
+   seed, identical weights sha256.
+
+### 9.6 Correction locality
+
+A signed local override (an added, dropped or re-valued fact keyed by input sha256 and byte
+span, or a phrase rule keyed by exact bytes) is applied through the gate. Its **blast
+radius is predicted from the pool's bytes before recomputation** and checked against the
+recomputed records. Compared with a short fine-tune of the same model on the corrected
+window: how many other outputs change, how many correct become wrong.
+
+### 9.7 Success criteria (stated before running; failure is reported, not hidden)
+
+* citation validity = 1.0 and replay bit-identical (hard requirements);
+* verifier rejects every negative control (hard);
+* template test: item span F1 >= 0.9 and category right >= 0.85 of answered (an
+  in-distribution generator; a miss means the tagger is broken);
+* PHEE test: `ae_mention` / `drug_mention` span F1 (overlap) >= 0.6;
+* real test: reported honestly; no numeric bar, because 18 documents give wide intervals.
+  The expected failure is narrative-only items on real text (the real tier's gold is the
+  Naranjo table the authors printed); this is measured by deleting the table from the test
+  documents.
+
+### 9.8 Non-goals
+
+No LLM arm, no benchmark, no WHO-UMC scoring in this phase, no `drug_ae_link` args.
+
+### 9.9 Divergences from this spec
+
+* Trained 4500 steps (not a longer schedule) because the box was shared and a mid-run data change
+  (the mined template tier) forced one restart; checkpoints every 500, step 4000 selected on validation.
+* Per-class score thresholds were tuned in two groups (item / other), not per predicate.
+* Span metrics are scored per tier on the classes the tier labels (template: all; PHEE: all but items;
+  real: items only); real-document categories use gold facts plus three synthetic subject facts.
+* `drug_ae_link` carries no `args`. Nested gold spans are dropped (7351 of the template train facts);
+  see FINDINGS for the consequence (mention recall, `no_subject` abstentions).
+* Success bars: hard requirements met (citation validity 1.0, bit-identical replay, all negative controls
+  rejected). The template item-F1 bar (>= 0.9) is NOT met on test (item micro-F1 reported in FINDINGS), and the PHEE
+  `ae_mention` / `drug_mention` overlap-F1 bar (>= 0.6) is NOT met.
+
+## 10. Phase 2b: extractor v2 (two label layers)
+
+Written before the v2 code, like section 9; the numbers are in `extractor/FINDINGS.md` and any
+divergence is listed in 10.9. Everything section 9 says still holds unless this section changes it.
+
+### 10.1 Why
+
+v1 puts one label on each byte. The mined template tier nests drug and event names inside
+Naranjo item sentences ("... after **amoxicillin** was stopped the **rash** resolved ..."), so
+v1's priority rule (items first) dropped 7,351 gold template-train facts, mostly
+`drug_mention=suspect`. The tagger could not learn the subject facts that live inside item
+sentences, and 60 of 157 template test documents abstained `no_subject`, the largest single
+loss of coverage. On the final template tier (`template.jsonl.gz` sha256 `85ac989c...`),
+**every** dropped fact is a cross-layer overlap (an item span containing a non-item span):
+7,351 in train, 416 in test, 0 overlaps among item facts and 0 among non-item facts.
+
+### 10.2 Architecture: one encoder, two label layers
+
+* The encoder is v1's (section 9.2): 320-byte windows run alone (batch 1, fixed shape), byte
+  embedding + learned position + depthwise width-5 convolution, 3 pre-LN bidirectional
+  transformer layers (D=128, 4 heads, FFN 512). About 0.68 M parameters, CPU only.
+* Two linear heads read the same final hidden state:
+  * **layer A, items:** 45 labels, `O` and `B-c` / `I-c` for the 22 item classes
+    (the ten Naranjo item predicates x their values);
+  * **layer B, everything else:** 31 labels, `O` and `B-c` / `I-c` for the 15 other classes
+    (`drug_mention` x 3, `ae_mention`, `drug_ae_link` x 2, `subject_disorder` x 2, `dose` x 2,
+    `route`, `duration`, `time_to_onset`, `subject_age`, `subject_sex`).
+* So a byte carries one label **per layer**: an item sentence and the drug name inside it
+  are both representable. Class ids, the class order and the fact skeletons are v1's
+  (`CLASSES`); the layer of a class is fixed by the class (items -> A, the rest -> B).
+
+### 10.3 Gold and loss
+
+* Gold facts are made non-overlapping **within each layer** (same priority order as v1,
+  inside the layer); facts in different layers may overlap freely. On the template tier
+  nothing is dropped any more; PHEE's within-layer overlaps (a drug labelled both suspect and
+  concomitant: 880 train facts) are still dropped and counted.
+* Partial annotation becomes per layer: a tier either annotates a layer or it does not.
+  Template annotates both; PHEE annotates layer B only; the real tier annotates layer A only.
+  The loss is, per layer, the same weighted cross entropy as v1 (entity bytes x3, padding
+  and straddling facts ignored), averaged over the windows of tiers that annotate that
+  layer; the two layer losses are summed. (In v1's terms: the allowed set of every byte of a
+  layer the tier does not annotate is the whole label set, so its loss is exactly 0.)
+
+### 10.4 Decoding, thresholds and the gate
+
+* Each layer is decoded alone by the constrained Viterbi of section 9.2 (deterministic
+  numpy float64, `I-c` only after `B-c` / `I-c` of the same class in the same layer). A
+  span's score is the mean over its bytes of its class's probability mass **in its own
+  layer**. Within a layer spans are disjoint; across layers they may overlap.
+* Candidates are the union of both layers' spans, in a fixed order: by window, then
+  (`byte_start`, `byte_end`, class). The two score thresholds of v1 map one to one onto the
+  layers: `item` applies to layer A, `other` to layer B. Below-threshold spans are withheld
+  and listed as in v1.
+* The gate is unchanged and treats every candidate on its own (closed vocabulary + strict
+  span). Overlap between an admitted item fact and an admitted mention is **not** a
+  contradiction; a contradiction is still two different answers to one item predicate (which
+  needs two disjoint layer-A spans). The rulebook reads item facts (layer A) and subject facts
+  (layer B) exactly as before, so `no_subject` should fall wherever a mention inside an item
+  sentence was the only one.
+* The replay witness (`extraction.info.logits_sha256`) hashes both layers' float32 logits,
+  layer A then layer B, window by window. The record format is otherwise unchanged.
+
+### 10.5 Training
+
+* Data: the `train` splits of `phee`, `template` (the final mined tier, sha256
+  `85ac989c...`) and `real_naranjo`; nothing else. The sha256 of every data file the run
+  reads is computed from the bytes read, must equal `data/manifest.json`, and is written to
+  the training meta together with the manifest's own sha256.
+* Hyper-parameters, batch mix (13 template / 11 PHEE / 8 real windows), seed 0, 4,500 steps,
+  a checkpoint every 500 steps: all v1's, so the comparison isolates the label layers and the
+  template tier.
+* One pinned core (`taskset -c 0`, `nice 10`), deterministic XLA flags. The code is frozen
+  before launch: `code_sha256` (hashed before step 1) must equal `code_sha256_at_end`.
+* Replay: two identical full runs when the box is idle enough. Otherwise one full run (which
+  also checkpoints step 150) and a replay run in a separate process with the same seed and
+  schedule that stops after step 150: its weights sha256 and its batch-stream sha256 must equal
+  the full run's step-150 checkpoint.
+
+### 10.6 Evaluation (same held-out protocol)
+
+Checkpoint and the two thresholds are selected on the `validation` splits only (section 9's
+rule: mean of template item F1, real item F1 and PHEE other F1, all overlap); the `test` splits
+are scored once, with the same metrics as 9.5. The comparison table puts v1 and v2 on the same
+test documents and the same layered gold: v1's selected weights are re-run on the final tier's
+test split (v1's own code, from git) and both arms' records are scored by v2's metrics. v1's
+originally reported numbers (earlier tier) are shown beside them. No number is tuned on test.
+
+### 10.7 Success criteria (unchanged from 9.7)
+
+* hard: citation validity 1.0, bit-identical replay, every negative control rejected;
+* template test: item span F1 (overlap) >= 0.9 and category right >= 0.85 of answered;
+* PHEE test: `ae_mention` / `drug_mention` overlap F1 >= 0.6.
+
+Expected before running: `no_subject` abstentions and template mention recall improve;
+item F1 changes little (the item gold is identical); PHEE is untouched by the change and its
+bar is likely still missed.
+
+### 10.8 Non-goals
+
+No change to the rulebook, the record schema (beyond the logits hash covering two layers),
+the threshold groups, the window cutter or the training mix. No `drug_ae_link` args.
+
+### 10.9 Divergences from this spec
+
+* Replay: the box was not idle (a local LLM inference job used cores 1-3), so one full run plus the 150-step replay run
+  was made, not two full runs. The replay matched (weights and batch stream at step 150).
+* Selection used the nine checkpoints at multiples of 500, as v1; the extra step-150 replay checkpoint was set aside
+  before `evaluate.py select` (it is not a candidate). Step 4000 was selected (thresholds item 0.9, other 0.5).
+* `data/manifest.json` gained `aux_sha256["phee_stats.json"]` after the run (dataset-verifier follow-up); its
+  `files_sha256` pins, which the run checked and recorded, are unchanged.
+* The v1 row of the comparison is the committed v1 weights (trained on the earlier tier `d910a224`) run on the final
+  tier's test documents, not a v1 retrained on the final tier.
+* Success bars: hard requirements met (citation validity 1.0, replay, 95 negative controls). Template category right /
+  answered 0.940 (met) and PHEE `drug_mention` overlap F1 0.622 (met). **Not met:** template item span F1 0.8989
+  (< 0.9) and PHEE `ae_mention` overlap F1 0.550 (< 0.6). See `extractor/FINDINGS.md`.

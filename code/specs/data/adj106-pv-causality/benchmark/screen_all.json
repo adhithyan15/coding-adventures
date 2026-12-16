@@ -1,0 +1,2503 @@
+[
+ {
+  "pmcid": "PMC13279856",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13290497",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13318852",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13319690",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13322415",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13327370",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13328842",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13332138",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13332421",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13334199",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13335369",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13336992",
+  "stage": "passed_screen",
+  "multi_hint": true
+ },
+ {
+  "pmcid": "PMC13339870",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13342197",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13342701",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13347285",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13348900",
+  "stage": "passed_screen",
+  "multi_hint": true
+ },
+ {
+  "pmcid": "PMC13351739",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13353941",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13354478",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13355446",
+  "stage": "passed_screen",
+  "multi_hint": true
+ },
+ {
+  "pmcid": "PMC13356041",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13356076",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13356966",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13359116",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13361190",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13367093",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13368693",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13369273",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13369513",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13372093",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13372726",
+  "stage": "passed_screen",
+  "multi_hint": true
+ },
+ {
+  "pmcid": "PMC13373384",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13373584",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13375055",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13375738",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13377003",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13377135",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13377404",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13381682",
+  "stage": "passed_screen",
+  "multi_hint": true
+ },
+ {
+  "pmcid": "PMC13381695",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13381720",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13382088",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13384245",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13384932",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13385288",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13387017",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13387430",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13388085",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13388149",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13388561",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13388758",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13389932",
+  "stage": "passed_screen",
+  "multi_hint": true
+ },
+ {
+  "pmcid": "PMC13391787",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13391845",
+  "stage": "passed_screen",
+  "multi_hint": true
+ },
+ {
+  "pmcid": "PMC13392509",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13392529",
+  "stage": "who_umc_only_no_naranjo"
+ },
+ {
+  "pmcid": "PMC13393010",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13394923",
+  "stage": "passed_screen",
+  "multi_hint": true
+ },
+ {
+  "pmcid": "PMC13395206",
+  "stage": "passed_screen",
+  "multi_hint": true
+ },
+ {
+  "pmcid": "PMC13395227",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13395658",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13395880",
+  "stage": "who_umc_only_no_naranjo"
+ },
+ {
+  "pmcid": "PMC13396025",
+  "stage": "who_umc_only_no_naranjo"
+ },
+ {
+  "pmcid": "PMC13396931",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13396935",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13398211",
+  "stage": "passed_screen",
+  "multi_hint": true
+ },
+ {
+  "pmcid": "PMC13399946",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13401160",
+  "stage": "passed_screen",
+  "multi_hint": true
+ },
+ {
+  "pmcid": "PMC13401211",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13402418",
+  "stage": "who_umc_only_no_naranjo"
+ },
+ {
+  "pmcid": "PMC13402506",
+  "stage": "passed_screen",
+  "multi_hint": true
+ },
+ {
+  "pmcid": "PMC13407947",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13409147",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13412142",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13412441",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13412442",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13412500",
+  "stage": "who_umc_only_no_naranjo"
+ },
+ {
+  "pmcid": "PMC13412841",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13412874",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13412950",
+  "stage": "passed_screen",
+  "multi_hint": true
+ },
+ {
+  "pmcid": "PMC13413090",
+  "stage": "who_umc_only_no_naranjo"
+ },
+ {
+  "pmcid": "PMC13414134",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13414492",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13414495",
+  "stage": "who_umc_only_no_naranjo"
+ },
+ {
+  "pmcid": "PMC13414755",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13414834",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13415038",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13415057",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13415827",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13416115",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13416901",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13417350",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13420599",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13421152",
+  "stage": "passed_screen",
+  "multi_hint": true
+ },
+ {
+  "pmcid": "PMC13422153",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13422524",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13423651",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13424755",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13424776",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13426397",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13426509",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13428246",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13429119",
+  "stage": "who_umc_only_no_naranjo"
+ },
+ {
+  "pmcid": "PMC13429589",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13430088",
+  "stage": "passed_screen",
+  "multi_hint": true
+ },
+ {
+  "pmcid": "PMC13430192",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13431156",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13433226",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13435975",
+  "stage": "who_umc_only_no_naranjo"
+ },
+ {
+  "pmcid": "PMC13437790",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13438157",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13440382",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13441082",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13441624",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13441789",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13442016",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13442024",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13442030",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13442040",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13442064",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13443971",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13447269",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13448376",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13448544",
+  "stage": "passed_screen",
+  "multi_hint": true
+ },
+ {
+  "pmcid": "PMC13449432",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13450514",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13450797",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13451623",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13451737",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13451970",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13452275",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13453062",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13453692",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13456652",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13458489",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13462273",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13463238",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13465311",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13466011",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13466461",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13466542",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13466803",
+  "stage": "who_umc_only_no_naranjo"
+ },
+ {
+  "pmcid": "PMC13466822",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13467901",
+  "stage": "passed_screen",
+  "multi_hint": true
+ },
+ {
+  "pmcid": "PMC13468014",
+  "stage": "who_umc_only_no_naranjo"
+ },
+ {
+  "pmcid": "PMC13471110",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13472391",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13472545",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13472930",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13473179",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13473360",
+  "stage": "passed_screen",
+  "multi_hint": true
+ },
+ {
+  "pmcid": "PMC13474692",
+  "stage": "who_umc_only_no_naranjo"
+ },
+ {
+  "pmcid": "PMC13475774",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13476055",
+  "stage": "who_umc_only_no_naranjo"
+ },
+ {
+  "pmcid": "PMC13476368",
+  "stage": "passed_screen",
+  "multi_hint": true
+ },
+ {
+  "pmcid": "PMC13476566",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13476748",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13477171",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13477631",
+  "stage": "who_umc_only_no_naranjo"
+ },
+ {
+  "pmcid": "PMC13477635",
+  "stage": "who_umc_only_no_naranjo"
+ },
+ {
+  "pmcid": "PMC13478267",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13478337",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13479847",
+  "stage": "passed_screen",
+  "multi_hint": true
+ },
+ {
+  "pmcid": "PMC13480027",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13480907",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13480910",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13481234",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13481294",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13482023",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13485528",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13486228",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13487439",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13488012",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13489215",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13489787",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13490817",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13490927",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13492724",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13494305",
+  "stage": "passed_screen",
+  "multi_hint": true
+ },
+ {
+  "pmcid": "PMC13495616",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13496446",
+  "stage": "who_umc_only_no_naranjo"
+ },
+ {
+  "pmcid": "PMC13496509",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13496515",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13499472",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13500310",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13500491",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13502879",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13502895",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13502903",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13503022",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13504189",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13504902",
+  "stage": "passed_screen",
+  "multi_hint": true
+ },
+ {
+  "pmcid": "PMC13506230",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13506688",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13507763",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13508629",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13509016",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13509894",
+  "stage": "passed_screen",
+  "multi_hint": true
+ },
+ {
+  "pmcid": "PMC13510230",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13512497",
+  "stage": "who_umc_only_no_naranjo"
+ },
+ {
+  "pmcid": "PMC13512867",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13513190",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13513231",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13514325",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13514335",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13515619",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13516099",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13517360",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13518136",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13518450",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13519598",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13519949",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13520740",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13520869",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13524159",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13525032",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13525685",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13525918",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13526150",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13527936",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13529113",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13529135",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13529581",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13529705",
+  "stage": "passed_screen",
+  "multi_hint": true
+ },
+ {
+  "pmcid": "PMC13531028",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13532853",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13533202",
+  "stage": "passed_screen",
+  "multi_hint": true
+ },
+ {
+  "pmcid": "PMC13533385",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13533659",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13535294",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13536016",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13537175",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13537972",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13537995",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13538102",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13538941",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13539822",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13540603",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13541372",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13541743",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13542582",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13543002",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13543505",
+  "stage": "who_umc_only_no_naranjo"
+ },
+ {
+  "pmcid": "PMC13544603",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13546065",
+  "stage": "passed_screen",
+  "multi_hint": true
+ },
+ {
+  "pmcid": "PMC13546690",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13547945",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13548867",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13553974",
+  "stage": "passed_screen",
+  "multi_hint": true
+ },
+ {
+  "pmcid": "PMC13555517",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13555605",
+  "stage": "who_umc_only_no_naranjo"
+ },
+ {
+  "pmcid": "PMC13556368",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13557115",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13557284",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13557294",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13557985",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13558151",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13559984",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13560043",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13560785",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13561128",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13561136",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13561227",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13561462",
+  "stage": "passed_screen",
+  "multi_hint": true
+ },
+ {
+  "pmcid": "PMC13562284",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13563538",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13565826",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13565879",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13566067",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13569404",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13569512",
+  "stage": "passed_screen",
+  "multi_hint": true
+ },
+ {
+  "pmcid": "PMC13570811",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13571224",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13571332",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13571621",
+  "stage": "passed_screen",
+  "multi_hint": true
+ },
+ {
+  "pmcid": "PMC13572472",
+  "stage": "who_umc_only_no_naranjo"
+ },
+ {
+  "pmcid": "PMC13573176",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13573640",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13574580",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13575422",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13575667",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13577610",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13579060",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13580166",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13581413",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13581743",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13582245",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13582577",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13582894",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13583037",
+  "stage": "who_umc_only_no_naranjo"
+ },
+ {
+  "pmcid": "PMC13583620",
+  "stage": "passed_screen",
+  "multi_hint": true
+ },
+ {
+  "pmcid": "PMC13583647",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13584142",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13585400",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13585705",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13585861",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13586431",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13586690",
+  "stage": "who_umc_only_no_naranjo"
+ },
+ {
+  "pmcid": "PMC13588343",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13588453",
+  "stage": "passed_screen",
+  "multi_hint": true
+ },
+ {
+  "pmcid": "PMC13588798",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13590153",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13590710",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13592445",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13592860",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13593776",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13593802",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13594402",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13594594",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13594767",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13594794",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13595205",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13595498",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13595671",
+  "stage": "who_umc_only_no_naranjo"
+ },
+ {
+  "pmcid": "PMC13597037",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13597255",
+  "stage": "passed_screen",
+  "multi_hint": true
+ },
+ {
+  "pmcid": "PMC13597790",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13597911",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13598471",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13598664",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13598901",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13599926",
+  "stage": "passed_screen",
+  "multi_hint": true
+ },
+ {
+  "pmcid": "PMC13600097",
+  "stage": "who_umc_only_no_naranjo"
+ },
+ {
+  "pmcid": "PMC13600460",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13601159",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13601313",
+  "stage": "who_umc_only_no_naranjo"
+ },
+ {
+  "pmcid": "PMC13601699",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13602970",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13603124",
+  "stage": "passed_screen",
+  "multi_hint": true
+ },
+ {
+  "pmcid": "PMC13603761",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13604257",
+  "stage": "who_umc_only_no_naranjo"
+ },
+ {
+  "pmcid": "PMC13605042",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13607118",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13607169",
+  "stage": "passed_screen",
+  "multi_hint": true
+ },
+ {
+  "pmcid": "PMC13607762",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13610133",
+  "stage": "passed_screen",
+  "multi_hint": true
+ },
+ {
+  "pmcid": "PMC13610417",
+  "stage": "passed_screen",
+  "multi_hint": true
+ },
+ {
+  "pmcid": "PMC13610750",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13610753",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13610982",
+  "stage": "passed_screen",
+  "multi_hint": true
+ },
+ {
+  "pmcid": "PMC13611406",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13611897",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13612280",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13612492",
+  "stage": "who_umc_only_no_naranjo"
+ },
+ {
+  "pmcid": "PMC13613578",
+  "stage": "who_umc_only_no_naranjo"
+ },
+ {
+  "pmcid": "PMC13613735",
+  "stage": "who_umc_only_no_naranjo"
+ },
+ {
+  "pmcid": "PMC13614232",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13614511",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13616139",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13616433",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13617104",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13617160",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13617212",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13618697",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13619188",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13619945",
+  "stage": "passed_screen",
+  "multi_hint": true
+ },
+ {
+  "pmcid": "PMC13620270",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13621944",
+  "stage": "passed_screen",
+  "multi_hint": true
+ },
+ {
+  "pmcid": "PMC13623254",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13623319",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13623433",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13623448",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13623548",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13623939",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13624146",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13624729",
+  "stage": "who_umc_only_no_naranjo"
+ },
+ {
+  "pmcid": "PMC13625409",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13626536",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13626550",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13627297",
+  "stage": "passed_screen",
+  "multi_hint": true
+ },
+ {
+  "pmcid": "PMC13628165",
+  "stage": "passed_screen",
+  "multi_hint": true
+ },
+ {
+  "pmcid": "PMC13628594",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13628921",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13629389",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13629732",
+  "stage": "who_umc_only_no_naranjo"
+ },
+ {
+  "pmcid": "PMC13630647",
+  "stage": "passed_screen",
+  "multi_hint": true
+ },
+ {
+  "pmcid": "PMC13630679",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13631284",
+  "stage": "who_umc_only_no_naranjo"
+ },
+ {
+  "pmcid": "PMC13632459",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13632678",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13632779",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13633207",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13634021",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13634308",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13634510",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13635453",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13635833",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13636426",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13637290",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13637779",
+  "stage": "passed_screen",
+  "multi_hint": true
+ },
+ {
+  "pmcid": "PMC13638653",
+  "stage": "who_umc_only_no_naranjo"
+ },
+ {
+  "pmcid": "PMC13639945",
+  "stage": "who_umc_only_no_naranjo"
+ },
+ {
+  "pmcid": "PMC13641087",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13641129",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13642818",
+  "stage": "who_umc_only_no_naranjo"
+ },
+ {
+  "pmcid": "PMC13643487",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13643605",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13643725",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13646078",
+  "stage": "passed_screen",
+  "multi_hint": true
+ },
+ {
+  "pmcid": "PMC13646675",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13646959",
+  "stage": "who_umc_only_no_naranjo"
+ },
+ {
+  "pmcid": "PMC13649420",
+  "stage": "who_umc_only_no_naranjo"
+ },
+ {
+  "pmcid": "PMC13650047",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13651457",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13652036",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13652358",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13652855",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13653287",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13653935",
+  "stage": "passed_screen",
+  "multi_hint": true
+ },
+ {
+  "pmcid": "PMC13654150",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13654951",
+  "stage": "passed_screen",
+  "multi_hint": true
+ },
+ {
+  "pmcid": "PMC13655125",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13655817",
+  "stage": "passed_screen",
+  "multi_hint": true
+ },
+ {
+  "pmcid": "PMC13655905",
+  "stage": "passed_screen",
+  "multi_hint": true
+ },
+ {
+  "pmcid": "PMC13656190",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13656753",
+  "stage": "who_umc_only_no_naranjo"
+ },
+ {
+  "pmcid": "PMC13657267",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13657555",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13657560",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13658064",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13658569",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13658659",
+  "stage": "passed_screen",
+  "multi_hint": true
+ },
+ {
+  "pmcid": "PMC13659183",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13659440",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13659997",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13660036",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13661723",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13662283",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13664136",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13664990",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13665442",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13665570",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13665874",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13668552",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13668853",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13668932",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13669291",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13670413",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13671738",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13673293",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13676023",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13676300",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13681141",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13681487",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13682493",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13682494",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13683810",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13689676",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13689969",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13690439",
+  "stage": "passed_screen",
+  "multi_hint": true
+ },
+ {
+  "pmcid": "PMC13690538",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13695553",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13695863",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13695936",
+  "stage": "who_umc_only_no_naranjo"
+ },
+ {
+  "pmcid": "PMC13696006",
+  "stage": "passed_screen",
+  "multi_hint": true
+ },
+ {
+  "pmcid": "PMC13700499",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13702241",
+  "stage": "passed_screen",
+  "multi_hint": true
+ },
+ {
+  "pmcid": "PMC13702369",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13703662",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13710146",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13710393",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13712895",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13713200",
+  "stage": "passed_screen",
+  "multi_hint": true
+ },
+ {
+  "pmcid": "PMC13713851",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13715648",
+  "stage": "who_umc_only_no_naranjo"
+ },
+ {
+  "pmcid": "PMC13716415",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13718553",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13718940",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13721160",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13722804",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13723050",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13723079",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13723386",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13724086",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13724620",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13727764",
+  "stage": "passed_screen",
+  "multi_hint": true
+ },
+ {
+  "pmcid": "PMC13730990",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13731225",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13731319",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13734623",
+  "stage": "who_umc_only_no_naranjo"
+ },
+ {
+  "pmcid": "PMC13735593",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13735729",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13736744",
+  "stage": "passed_screen",
+  "multi_hint": true
+ },
+ {
+  "pmcid": "PMC13737726",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13737782",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13738061",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13739195",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13741747",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13742473",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13749976",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13750708",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13751349",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13751421",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13752434",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13752534",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13754492",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13755997",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13756062",
+  "stage": "who_umc_only_no_naranjo"
+ },
+ {
+  "pmcid": "PMC13760305",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13761316",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13769830",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13771245",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13772334",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13773384",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13774885",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13777219",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13778494",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13788245",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13788424",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13789220",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13791325",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13791764",
+  "stage": "who_umc_only_no_naranjo"
+ },
+ {
+  "pmcid": "PMC13791843",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13792741",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13793435",
+  "stage": "passed_screen",
+  "multi_hint": true
+ },
+ {
+  "pmcid": "PMC13793680",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13795407",
+  "stage": "naranjo_mentioned_without_result_in_same_paragraph"
+ },
+ {
+  "pmcid": "PMC13797600",
+  "stage": "passed_screen",
+  "multi_hint": true
+ },
+ {
+  "pmcid": "PMC13798543",
+  "stage": "who_umc_only_no_naranjo"
+ },
+ {
+  "pmcid": "PMC13800197",
+  "stage": "passed_screen",
+  "multi_hint": true
+ },
+ {
+  "pmcid": "PMC13808681",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13811871",
+  "stage": "passed_screen",
+  "multi_hint": true
+ },
+ {
+  "pmcid": "PMC13812288",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13814357",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13816501",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13816604",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13816704",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13817180",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13820147",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13820932",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13821907",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13827310",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13830256",
+  "stage": "passed_screen",
+  "multi_hint": true
+ },
+ {
+  "pmcid": "PMC13832122",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13834279",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13840479",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13841343",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13841899",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13847462",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13848576",
+  "stage": "passed_screen",
+  "multi_hint": true
+ },
+ {
+  "pmcid": "PMC13850238",
+  "stage": "passed_screen",
+  "multi_hint": true
+ },
+ {
+  "pmcid": "PMC13851873",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13852852",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13853199",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13853731",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13853968",
+  "stage": "passed_screen",
+  "multi_hint": true
+ },
+ {
+  "pmcid": "PMC13854059",
+  "stage": "passed_screen",
+  "multi_hint": true
+ },
+ {
+  "pmcid": "PMC13854154",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13856302",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13861428",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13861476",
+  "stage": "passed_screen",
+  "multi_hint": true
+ },
+ {
+  "pmcid": "PMC13862398",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ },
+ {
+  "pmcid": "PMC13862402",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13864065",
+  "stage": "passed_screen",
+  "multi_hint": false
+ },
+ {
+  "pmcid": "PMC13869320",
+  "stage": "no_body_mention_of_naranjo_or_who_umc"
+ }
+]

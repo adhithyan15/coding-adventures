@@ -231,6 +231,9 @@ pub struct Row {
     /// The rows this row rests on (VER18 8.8); filled by `gen` once the citation closure
     /// holds, empty for a row that cites nothing.
     pub cites: Vec<String>,
+    /// The brick key and contract digest of a row of a brick claim (ING05 2.4): printed as the
+    /// last seven words of the trailer. `None` for every row of a chip.
+    pub brick: Option<crate::brick::BrickTag>,
 }
 
 /// The strongest VER31 rung a row can reach (VER18 2.4). No variant is stronger than
@@ -344,6 +347,37 @@ pub fn rungs(rows: &[Row]) -> Vec<Rung> {
 /// The most rows one row may cite (a bound on the line length).
 pub(crate) const MAX_CITES: usize = 256;
 
+/// The 25 fixed fields of a `claim` row, in file order (VER18 8.2): the single table
+/// [`Row::render`] writes by and `brick::parse_row_line` reads by. (The report's reader keeps its
+/// own copy on purpose: two independent readers are the point.)
+pub(crate) const ROW_FIELDS: [&str; 25] = [
+    "netlist",
+    "module",
+    "module-sha",
+    "method",
+    "k",
+    "domain",
+    "cases",
+    "and",
+    "vars",
+    "clauses",
+    "cnf",
+    "spec",
+    "abs",
+    "iface",
+    "inv",
+    "reset",
+    "env",
+    "verdict",
+    "collapsed",
+    "control",
+    "control-index",
+    "conj-controls",
+    "witness",
+    "diff-start",
+    "label",
+];
+
 /// A domain field: `-`, `full`, or `restricted:<id>[+<id>]`, so 1 to 256 characters of
 /// `[A-Za-z0-9_./:+-]` (no space, no `=` and no `,`, so it can never forge another field).
 pub(crate) fn token(what: &str, s: &str) -> Result<(), Failure> {
@@ -439,8 +473,17 @@ pub(crate) fn refuse_citations(
     ))
 }
 
+/// A number as a receipt writes it: ASCII digits, no sign, no leading zero except `0` itself.
+pub(crate) fn plain_u64(t: &str) -> Option<u64> {
+    let digits = !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit());
+    if !digits || (t.len() > 1 && t.starts_with('0')) {
+        return None;
+    }
+    t.parse().ok()
+}
+
 /// 64 lower-case hex digits (a SHA-256).
-fn hex64(what: &str, s: &str) -> Result<(), Failure> {
+pub(crate) fn hex64(what: &str, s: &str) -> Result<(), Failure> {
     if s.len() == 64 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
         Ok(())
     } else {
@@ -455,7 +498,7 @@ fn hex64(what: &str, s: &str) -> Result<(), Failure> {
 }
 
 /// `hnlf-sha256:` and 64 lower-case hex digits (an HNLF identity).
-fn sha_id(what: &str, s: &str) -> Result<(), Failure> {
+pub(crate) fn sha_id(what: &str, s: &str) -> Result<(), Failure> {
     match s.strip_prefix("hnlf-sha256:") {
         Some(h) => hex64(what, h),
         None => Err(Failure::finding(
@@ -624,7 +667,7 @@ pub(crate) fn iface_part<'a>(iface: &'a str, name: &str) -> Option<&'a str> {
 
 /// Whether `label` is one of the exact strings a row may carry (VER18 8.6), including the
 /// `collapsed (<reason>)` forms of the SAT label.
-fn known_label(label: &str) -> bool {
+pub(crate) fn known_label(label: &str) -> bool {
     use crate::labels::*;
     [
         LABEL_ENUM_FULL,
@@ -1010,8 +1053,36 @@ impl Row {
             ));
         }
         self.consistent()?;
-        // The slice 2 fields exist only on a row of a new kind or a citing row.
-        let tail = if self.kind.is_some() {
+        // The slice 2 fields exist only on a row of a new kind or a citing row, and on every row
+        // of a brick claim (ING05 2.4), whose trailer is the trio plus the brick words. A brick
+        // row of the slice-1 kind (no `kind`) prints the kind `block`, so the trailer is never
+        // half there.
+        let tail = if let Some(tag) = &self.brick {
+            let trailer = tag.trailer()?;
+            let (kind, cites) = match self.kind {
+                Some(k) => (
+                    k.as_str(),
+                    if self.cites.is_empty() {
+                        "-".to_string()
+                    } else {
+                        self.cites.join(",")
+                    },
+                ),
+                None => {
+                    if self.bounded.is_some() || !self.cites.is_empty() {
+                        return Err(Failure::finding(
+                            Code::Hw10,
+                            "a block row of a brick has no bound and no cites",
+                        ));
+                    }
+                    ("block", "-".to_string())
+                }
+            };
+            format!(
+                " kind {kind} bounded {} cites {cites} {trailer}",
+                dash(&self.bounded)
+            )
+        } else if self.kind.is_some() {
             let kind = self
                 .kind
                 .ok_or_else(|| Failure::finding(Code::Hw10, "a row that cites needs a kind"))?;
@@ -1034,35 +1105,44 @@ impl Row {
             }
             String::new()
         };
-        Ok(format!(
-            "claim {} netlist {} module {} module-sha {} method {} k {} domain {} cases {} and {} vars {} clauses {} cnf {} spec {} abs {} iface {} inv {} reset {} env {} verdict {} collapsed {} control {} control-index {} conj-controls {} witness {} diff-start {} label {}{tail}",
-            self.id,
-            self.netlist,
-            self.module,
-            self.module_sha,
-            self.method.as_str(),
+        // The values in the order of [`ROW_FIELDS`]: the one table the writer and the brick
+        // reader (`brick::parse_row_line`) both go by, so they cannot drift apart.
+        let values: [String; 25] = [
+            self.netlist.clone(),
+            self.module.clone(),
+            self.module_sha.clone(),
+            self.method.as_str().to_string(),
             dash(&self.k),
-            self.domain,
+            self.domain.clone(),
             dash(&self.cases),
             dash(&self.ands),
             dash(&self.vars),
             dash(&self.clauses),
             dash(&self.cnf),
-            self.spec,
+            self.spec.clone(),
             dash(&self.abs),
             dash(&self.iface),
             dash(&self.inv),
             dash(&self.reset),
             dash(&self.env),
-            verdict,
-            collapsed,
-            control,
+            verdict.to_string(),
+            collapsed.to_string(),
+            control.to_string(),
             dash(&self.control_index),
             conj,
-            if self.witness { "witnessed" } else { "none" },
-            self.diff_start.unwrap_or("-"),
+            if self.witness { "witnessed" } else { "none" }.to_string(),
+            self.diff_start.unwrap_or("-").to_string(),
             label_token(&self.label),
-        ))
+        ];
+        let mut line = format!("claim {}", self.id);
+        for (name, value) in ROW_FIELDS.iter().zip(&values) {
+            line.push(' ');
+            line.push_str(name);
+            line.push(' ');
+            line.push_str(value);
+        }
+        line.push_str(&tail);
+        Ok(line)
     }
 }
 
@@ -1319,7 +1399,35 @@ fn check_job_list(chip: &str, limits: &Limits, jobs: &[Job<'_>]) -> Result<(), F
     // order of iteration never reaches the output, and no hash is involved (3.7).
     let mut claims: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
     let mut rows: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
+    // The chip token `brick` is the brick id family (ING05 2.2, ING00 6.1): every claim of such
+    // a job list carries a brick tag whose prefix its id extends, and no other chip's claim
+    // carries one. So a chip row can never be mistaken for a brick row, nor the reverse.
+    let brick_chip = chip == crate::brick::BRICK_CHIP;
     for (k, job) in jobs.iter().enumerate() {
+        match (&job.claim.brick, brick_chip) {
+            (Some(tag), true) => {
+                let p = tag.claim_prefix()?;
+                let id = job.claim.id.as_str();
+                crate::brick::brick_id_grammar(id)?;
+                if id != p && !(id.starts_with(&p) && id[p.len()..].starts_with('/')) {
+                    return Err(hw10(format!(
+                        "claim id {:?} must be {p} or start with {p}/ (the id family of its brick tag)",
+                        echo(id)
+                    )));
+                }
+            }
+            (None, true) => {
+                return Err(hw10(
+                    "a claim of the chip token `brick` needs a brick tag (Claim::with_brick)",
+                ))
+            }
+            (Some(_), false) => {
+                return Err(hw10(
+                    "a brick tag belongs to a receipt of the chip token `brick`",
+                ))
+            }
+            (None, false) => {}
+        }
         if !job.claim.id.starts_with(&prefix) || job.claim.id.len() == prefix.len() {
             return Err(hw10(format!(
                 "claim id {:?} must start with {prefix} and name a claim",
@@ -1382,7 +1490,14 @@ fn run_jobs(
         }
         let r = match pre_check(jobs, k) {
             Err(e) => Err(e),
-            Ok(_) => prove(&jobs[k].claim, jobs[k].net, limits),
+            Ok(_) => prove(&jobs[k].claim, jobs[k].net, limits).map(|mut report| {
+                // The brick tag belongs to the claim, not to any one obligation: every row the
+                // claim emits carries it (ING05 2.4).
+                for row in &mut report.rows {
+                    row.brick = jobs[k].claim.brick.clone();
+                }
+                report
+            }),
         };
         stopped = strict && r.is_err();
         results.push(r);
@@ -1463,6 +1578,17 @@ fn finish(e: &Entry<'_>, rows: &[Row], cites: &[String]) -> Result<Emitted, Fail
                 "the claim {} produced a row id it did not plan, or the same row id twice",
                 echo(e.id)
             )));
+        }
+        if let Some(tag) = &r.brick {
+            // A brick row lives in `gate/brick/<name>/<slug>/...`, strictly inside its claim.
+            let prefix = format!("{}/", tag.claim_prefix()?);
+            crate::brick::brick_id_grammar(&r.id)?;
+            if !r.id.starts_with(&prefix) || r.id.len() == prefix.len() {
+                return Err(hw10(format!(
+                    "the row {} is outside the id family of its brick claim (gate/brick/<name>/<slug>/<obligation>)",
+                    echo(&r.id)
+                )));
+            }
         }
         let mut row = r.clone();
         row.cites = cites.to_vec();
@@ -1962,6 +2088,7 @@ mod tests {
             kind: None,
             bounded: None,
             cites: vec![],
+            brick: None,
         }
     }
 

@@ -30,6 +30,8 @@ real, post-cutoff and frozen.
 | `train_pool.py` | builds the training pool and runs the disjointness checks |
 | `candidates.json`, `bench_xml_hashes.json` | all 3,051 search candidates (ids/metadata) and sha256 of every fetched XML |
 | `ruff.toml` | lint config (`ruff check --config ruff.toml .` passes) |
+| `training/` | phase 1 training set built from the training pool only (card: `training/DATASET.md`; the template tier is whole sentences mined from CC BY / CC BY-SA pool reports, no hand-written prose) |
+| `CHANGELOG.md` | changes to the benchmark directory and its training set |
 
 ## Protocol
 

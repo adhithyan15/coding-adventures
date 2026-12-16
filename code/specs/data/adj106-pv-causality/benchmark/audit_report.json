@@ -1,0 +1,3834 @@
+[
+ {
+  "pmcid": "PMC13332138",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [
+   {
+    "id": "PMC13332138:conclusion:induced:3696",
+    "category": "conclusion",
+    "term": "induced",
+    "byte_offset": 3696,
+    "context": "rkable, with no fever or respiratory symptoms suggestive of bleomycin‐induced pneumonitis. The adverse event was graded as Grade 2 dermatitis accor",
+    "resolution": {
+     "id": "PMC13332138:conclusion:induced:3696",
+     "action": "waive",
+     "reason": "wording attaches to a comorbidity, alternative aetiology, history item or investigation result, not to the suspected drug-event link"
+    }
+   },
+   {
+    "id": "PMC13332138:label:adverse event:3721",
+    "category": "label",
+    "term": "adverse event",
+    "byte_offset": 3721,
+    "context": "respiratory symptoms suggestive of bleomycin‐induced pneumonitis. The adverse event was graded as Grade 2 dermatitis according to CTCAE v6.0 [], given th",
+    "resolution": {
+     "id": "PMC13332138:label:adverse event:3721",
+     "action": "waive",
+     "reason": "generic clinical term (history, alternative-cause list, monitoring or event-grading statement); does not assert that the suspected drug caused the event"
+    }
+   }
+  ],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13335369",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [
+   {
+    "id": "PMC13335369:label:toxicity:5535",
+    "category": "label",
+    "term": "toxicity",
+    "byte_offset": 5535,
+    "context": "hs) in a pre-conception setting. There is no data on the reproductive toxicity of cotrimoxazole in men, but it is recommended to be suspended or rep",
+    "resolution": {
+     "id": "PMC13335369:label:toxicity:5535",
+     "action": "waive",
+     "reason": "generic clinical term (history, alternative-cause list, monitoring or event-grading statement); does not assert that the suspected drug caused the event"
+    }
+   },
+   {
+    "id": "PMC13335369:conclusion:prostatitis-induced:7891",
+    "category": "conclusion",
+    "term": "prostatitis-induced",
+    "byte_offset": 7891,
+    "context": "The potential causes of azoospermia included VGCV toxicity, prostatitis-induced orchiepididymitis, testicular distress during multi-organ failure epi",
+    "resolution": {
+     "id": "PMC13335369:conclusion:prostatitis-induced:7891",
+     "action": "waive",
+     "reason": "wording attaches to a comorbidity, alternative aetiology, history item or investigation result, not to the suspected drug-event link"
+    }
+   },
+   {
+    "id": "PMC13335369:conclusion:induced:7903",
+    "category": "conclusion",
+    "term": "induced",
+    "byte_offset": 7903,
+    "context": "e potential causes of azoospermia included VGCV toxicity, prostatitis-induced orchiepididymitis, testicular distress during multi-organ failure epi",
+    "resolution": {
+     "id": "PMC13335369:conclusion:induced:7903",
+     "action": "waive",
+     "reason": "wording attaches to a comorbidity, alternative aetiology, history item or investigation result, not to the suspected drug-event link"
+    }
+   },
+   {
+    "id": "PMC13335369:label:toxicity:7881",
+    "category": "label",
+    "term": "toxicity",
+    "byte_offset": 7881,
+    "context": "The potential causes of azoospermia included VGCV toxicity, prostatitis-induced orchiepididymitis, testicular distress during mu",
+    "resolution": {
+     "id": "PMC13335369:label:toxicity:7881",
+     "action": "waive",
+     "reason": "generic clinical term (history, alternative-cause list, monitoring or event-grading statement); does not assert that the suspected drug caused the event"
+    }
+   }
+  ],
+  "abstract_info": {
+   "shared_8word_shingles": 13,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13339870",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [
+   {
+    "id": "PMC13339870:conclusion:secondary to:4297",
+    "category": "conclusion",
+    "term": "secondary to",
+    "byte_offset": 4297,
+    "context": "nsplantation performed 2 decades earlier for end-stage kidney disease secondary to membranous glomerulonephritis was admitted for evaluation and managem",
+    "resolution": {
+     "id": "PMC13339870:conclusion:secondary to:4297",
+     "action": "waive",
+     "reason": "wording attaches to a comorbidity, alternative aetiology, history item or investigation result, not to the suspected drug-event link"
+    }
+   }
+  ],
+  "abstract_info": {
+   "shared_8word_shingles": 6,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13348900",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [
+   {
+    "id": "PMC13348900:conclusion:related to:9566",
+    "category": "conclusion",
+    "term": "related to",
+    "byte_offset": 9566,
+    "context": "L, TNF‐α 0 pg/mL, TNF‐β 2.77 pg/mL, and IFN‐γ 1.83 pg/mL. The indices related to rheumatology, immunology, and thyroid function tests were all within ",
+    "resolution": {
+     "id": "PMC13348900:conclusion:related to:9566",
+     "action": "waive",
+     "reason": "wording attaches to a comorbidity, alternative aetiology, history item or investigation result, not to the suspected drug-event link"
+    }
+   }
+  ],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13354478",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [
+   {
+    "id": "PMC13354478:conclusion:related to:10466",
+    "category": "conclusion",
+    "term": "related to",
+    "byte_offset": 10466,
+    "context": "anagement, and methicillin-resistant Staphylococcus aureus bacteremia related to a peripherally inserted central catheter. The catheter was removed an",
+    "resolution": {
+     "id": "PMC13354478:conclusion:related to:10466",
+     "action": "waive",
+     "reason": "wording attaches to a comorbidity, alternative aetiology, history item or investigation result, not to the suspected drug-event link"
+    }
+   }
+  ],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13356966",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13359116",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [
+   {
+    "id": "PMC13359116:label:hypersensitivity:4334",
+    "category": "label",
+    "term": "hypersensitivity",
+    "byte_offset": 4334,
+    "context": "r two prior cesarean sections (2021 and 2024). She did not report any hypersensitivity reactions, and she had not been prescribed any medications systematic",
+    "resolution": {
+     "id": "PMC13359116:label:hypersensitivity:4334",
+     "action": "waive",
+     "reason": "names the event or an unrelated allergy/diagnosis in history, differential or management text; does not state a drug-event causal judgement"
+    }
+   }
+  ],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13367093",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13369513",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 50,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13377404",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 2,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13381720",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13382088",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13385288",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13388085",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 2,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13388561",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13392509",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13396931",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13398211",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [
+   {
+    "id": "PMC13398211:conclusion:penicillin-induced:13168",
+    "category": "conclusion",
+    "term": "penicillin-induced",
+    "byte_offset": 13168,
+    "context": ". The patient had a significant allergic history, including childhood penicillin-induced anaphylaxis and hypersensitivity to inhalant allergens (dust mites, p",
+    "resolution": {
+     "id": "PMC13398211:conclusion:penicillin-induced:13168",
+     "action": "waive",
+     "reason": "wording attaches to a comorbidity, alternative aetiology, history item or investigation result, not to the suspected drug-event link"
+    }
+   },
+   {
+    "id": "PMC13398211:conclusion:induced:13179",
+    "category": "conclusion",
+    "term": "induced",
+    "byte_offset": 13179,
+    "context": "nt had a significant allergic history, including childhood penicillin-induced anaphylaxis and hypersensitivity to inhalant allergens (dust mites, p",
+    "resolution": {
+     "id": "PMC13398211:conclusion:induced:13179",
+     "action": "waive",
+     "reason": "wording attaches to a comorbidity, alternative aetiology, history item or investigation result, not to the suspected drug-event link"
+    }
+   },
+   {
+    "id": "PMC13398211:label:adverse reaction:13312",
+    "category": "label",
+    "term": "adverse reaction",
+    "byte_offset": 13312,
+    "context": "(dust mites, pollen, and tobacco smoke). She also reported a previous adverse reaction following hydroxychloroquine therapy in 2017, when a generalized eryt",
+    "resolution": {
+     "id": "PMC13398211:label:adverse reaction:13312",
+     "action": "waive",
+     "reason": "generic clinical term (history, alternative-cause list, monitoring or event-grading statement); does not assert that the suspected drug caused the event"
+    }
+   },
+   {
+    "id": "PMC13398211:label:hypersensitivity:13203",
+    "category": "label",
+    "term": "hypersensitivity",
+    "byte_offset": 13203,
+    "context": "ergic history, including childhood penicillin-induced anaphylaxis and hypersensitivity to inhalant allergens (dust mites, pollen, and tobacco smoke). She al",
+    "resolution": {
+     "id": "PMC13398211:label:hypersensitivity:13203",
+     "action": "waive",
+     "reason": "names the event or an unrelated allergy/diagnosis in history, differential or management text; does not state a drug-event causal judgement"
+    }
+   },
+   {
+    "id": "PMC13398211:label:anaphylaxis:13187",
+    "category": "label",
+    "term": "anaphylaxis",
+    "byte_offset": 13187,
+    "context": " significant allergic history, including childhood penicillin-induced anaphylaxis and hypersensitivity to inhalant allergens (dust mites, pollen, and t",
+    "resolution": {
+     "id": "PMC13398211:label:anaphylaxis:13187",
+     "action": "waive",
+     "reason": "names the event or an unrelated allergy/diagnosis in history, differential or management text; does not state a drug-event causal judgement"
+    }
+   },
+   {
+    "id": "PMC13398211:label:adverse reaction:14240",
+    "category": "label",
+    "term": "adverse reaction",
+    "byte_offset": 14240,
+    "context": " with close clinical awareness given the patient’s previous suspected adverse reaction. The patient received hydroxychloroquine for 10 days, which was disco",
+    "resolution": {
+     "id": "PMC13398211:label:adverse reaction:14240",
+     "action": "waive",
+     "reason": "generic clinical term (history, alternative-cause list, monitoring or event-grading statement); does not assert that the suspected drug caused the event"
+    }
+   },
+   {
+    "id": "PMC13398211:conclusion:possible:14680",
+    "category": "conclusion",
+    "term": "possible",
+    "byte_offset": 14680,
+    "context": " lesions, initially presenting as small erythematous plaques. Despite possible additional contributing factors, such as contact with nettle extracts",
+    "resolution": {
+     "id": "PMC13398211:conclusion:possible:14680",
+     "action": "waive",
+     "reason": "wording attaches to a comorbidity, alternative aetiology, history item or investigation result, not to the suspected drug-event link"
+    }
+   },
+   {
+    "id": "PMC13398211:label:adverse effects:14452",
+    "category": "label",
+    "term": "adverse effects",
+    "byte_offset": 14452,
+    "context": "No immediate adverse effects were observed during the treatment period; however, on 31 January, sh",
+    "resolution": {
+     "id": "PMC13398211:label:adverse effects:14452",
+     "action": "waive",
+     "reason": "generic clinical term (history, alternative-cause list, monitoring or event-grading statement); does not assert that the suspected drug caused the event"
+    }
+   }
+  ],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13412442",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13414134",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 3,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13423651",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 3,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13426397",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13441082",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 1,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13448376",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13448544",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 1,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13451623",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13451737",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13452275",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13453062",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 11,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13466822",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13475774",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13480907",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13481294",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 6,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13485528",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13488012",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [
+   {
+    "id": "PMC13488012:conclusion:secondary to:4800",
+    "category": "conclusion",
+    "term": "secondary to",
+    "byte_offset": 4800,
+    "context": "The patient was diagnosed with bacterial superinfection secondary to viral pneumonia. Treatment was initiated with supplemental oxygen, em",
+    "resolution": {
+     "id": "PMC13488012:conclusion:secondary to:4800",
+     "action": "waive",
+     "reason": "wording attaches to a comorbidity, alternative aetiology, history item or investigation result, not to the suspected drug-event link"
+    }
+   }
+  ],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13489215",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 1,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13496509",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [
+   {
+    "id": "PMC13496509:conclusion:secondary to:3396",
+    "category": "conclusion",
+    "term": "secondary to",
+    "byte_offset": 3396,
+    "context": "A 27-year-old woman with short bowel syndrome secondary to motor vehicle trauma, requiring total parenteral nutrition (TPN) for ",
+    "resolution": {
+     "id": "PMC13496509:conclusion:secondary to:3396",
+     "action": "waive",
+     "reason": "wording attaches to a comorbidity, alternative aetiology, history item or investigation result, not to the suspected drug-event link"
+    }
+   },
+   {
+    "id": "PMC13496509:conclusion:related to:6773",
+    "category": "conclusion",
+    "term": "related to",
+    "byte_offset": 6773,
+    "context": "d) in the context of severe cholestasis (direct bilirubin 13.5 mg/dL) related to TPN reinitiation at the end of the second admission, but subsequently",
+    "resolution": {
+     "id": "PMC13496509:conclusion:related to:6773",
+     "action": "waive",
+     "reason": "wording attaches to a comorbidity, alternative aetiology, history item or investigation result, not to the suspected drug-event link"
+    }
+   }
+  ],
+  "abstract_info": {
+   "shared_8word_shingles": 2,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13496515",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13500310",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13500491",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [
+   {
+    "id": "PMC13500491:label:hypersensitivity:3736",
+    "category": "label",
+    "term": "hypersensitivity",
+    "byte_offset": 3736,
+    "context": "e to immune checkpoint inhibitors but carried a documented history of hypersensitivity to paclitaxel (characterized by skin flushing, diaphoresis, and oral ",
+    "resolution": {
+     "id": "PMC13500491:label:hypersensitivity:3736",
+     "action": "waive",
+     "reason": "names the event or an unrelated allergy/diagnosis in history, differential or management text; does not state a drug-event causal judgement"
+    }
+   },
+   {
+    "id": "PMC13500491:label:anaphylactic:6508",
+    "category": "label",
+    "term": "anaphylactic",
+    "byte_offset": 6508,
+    "context": "ified as CTCAE v5.0 Grade 4 infusion-related reaction consistent with anaphylactic shock. Cadonilimab was permanently discontinued. Norepinephrine was g",
+    "resolution": {
+     "id": "PMC13500491:label:anaphylactic:6508",
+     "action": "waive",
+     "reason": "names the event or an unrelated allergy/diagnosis in history, differential or management text; does not state a drug-event causal judgement"
+    }
+   }
+  ],
+  "abstract_info": {
+   "shared_8word_shingles": 11,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13506230",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [
+   {
+    "id": "PMC13506230:challenge:rechallenge:4274",
+    "category": "challenge",
+    "term": "rechallenge",
+    "byte_offset": 4274,
+    "context": "y. A recurrent increase in ALP levels was noted following clopidogrel rechallenge (Figure ).",
+    "resolution": {
+     "id": "PMC13506230:challenge:rechallenge:4274",
+     "action": "waive",
+     "reason": "narrated dechallenge/rechallenge fact (what was done and what happened); legitimate presentation content, not a causality conclusion"
+    }
+   }
+  ],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13519949",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [
+   {
+    "id": "PMC13519949:label:toxicity:3738",
+    "category": "label",
+    "term": "toxicity",
+    "byte_offset": 3738,
+    "context": "In 2021, LF developed symptoms often associated with lithium toxicity (including glossitis, xerostomia, hypercalcaemia, hyperparathyroidism",
+    "resolution": {
+     "id": "PMC13519949:label:toxicity:3738",
+     "action": "waive",
+     "reason": "generic clinical term (history, alternative-cause list, monitoring or event-grading statement); does not assert that the suspected drug caused the event"
+    }
+   }
+  ],
+  "abstract_info": {
+   "shared_8word_shingles": 1,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13520869",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13525918",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13529113",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [
+   {
+    "id": "PMC13529113:score:score of 7:5006",
+    "category": "score",
+    "term": "score of 7",
+    "byte_offset": 5006,
+    "context": "Test was graded 4, with an National Institutes of Health Stroke Scale score of 7 and an modified rankin scale score of 4. The clinical diagnoses were ",
+    "resolution": {
+     "id": "PMC13529113:score:score of 7:5006",
+     "action": "waive",
+     "reason": "a clinical measurement or day count (stroke scale, frailty scale, 'total of N days', serum total), not the authors' Naranjo score"
+    }
+   }
+  ],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13533659",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 1,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13537175",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13537972",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13537995",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [
+   {
+    "id": "PMC13537995:label:anaphylaxis:5624",
+    "category": "label",
+    "term": "anaphylaxis",
+    "byte_offset": 5624,
+    "context": "24 GA2LEN consensus diagnostic criteria for life-threatening systemic anaphylaxis ().",
+    "resolution": {
+     "id": "PMC13537995:label:anaphylaxis:5624",
+     "action": "waive",
+     "reason": "names the event or an unrelated allergy/diagnosis in history, differential or management text; does not state a drug-event causal judgement"
+    }
+   },
+   {
+    "id": "PMC13537995:label:anaphylactic:7229",
+    "category": "label",
+    "term": "anaphylactic",
+    "byte_offset": 7229,
+    "context": " further intravenous interventions were implemented subsequent to the anaphylactic shock episode. Laboratory recheck revealed a white blood cell count o",
+    "resolution": {
+     "id": "PMC13537995:label:anaphylactic:7229",
+     "action": "waive",
+     "reason": "names the event or an unrelated allergy/diagnosis in history, differential or management text; does not state a drug-event causal judgement"
+    }
+   },
+   {
+    "id": "PMC13537995:label:anaphylaxis:7967",
+    "category": "label",
+    "term": "anaphylaxis",
+    "byte_offset": 7967,
+    "context": "testing and/or challenge under specialist supervision. Emergency anti-anaphylaxis rescue drugs and equipment must be fully prepared during any subseque",
+    "resolution": {
+     "id": "PMC13537995:label:anaphylaxis:7967",
+     "action": "waive",
+     "reason": "names the event or an unrelated allergy/diagnosis in history, differential or management text; does not state a drug-event causal judgement"
+    }
+   },
+   {
+    "id": "PMC13537995:label:anaphylactic:8233",
+    "category": "label",
+    "term": "anaphylactic",
+    "byte_offset": 8233,
+    "context": "c and psychological distress during the emergency management of acute anaphylactic shock.",
+    "resolution": {
+     "id": "PMC13537995:label:anaphylactic:8233",
+     "action": "waive",
+     "reason": "names the event or an unrelated allergy/diagnosis in history, differential or management text; does not state a drug-event causal judgement"
+    }
+   }
+  ],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13538941",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 12,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13539822",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 5,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13540603",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [
+   {
+    "id": "PMC13540603:label:hypersensitivity:6436",
+    "category": "label",
+    "term": "hypersensitivity",
+    "byte_offset": 6436,
+    "context": "g showed elevated IgE levels (130.8 IU/mL), supporting an allergic or hypersensitivity-mediated process.",
+    "resolution": {
+     "id": "PMC13540603:label:hypersensitivity:6436",
+     "action": "waive",
+     "reason": "names the event or an unrelated allergy/diagnosis in history, differential or management text; does not state a drug-event causal judgement"
+    }
+   }
+  ],
+  "abstract_info": {
+   "shared_8word_shingles": 4,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13541372",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 4,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13542582",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13544603",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13548867",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13557284",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13559984",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13561128",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13562284",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 2,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13566067",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 3,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13569404",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 8,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13570811",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [
+   {
+    "id": "PMC13570811:label:adverse events:4739",
+    "category": "label",
+    "term": "adverse events",
+    "byte_offset": 4739,
+    "context": "The patient had tolerated the first two treatment cycles without adverse events. However, on day 10 of the third cycle (10 days after starting the th",
+    "resolution": {
+     "id": "PMC13570811:label:adverse events:4739",
+     "action": "waive",
+     "reason": "generic clinical term (history, alternative-cause list, monitoring or event-grading statement); does not assert that the suspected drug caused the event"
+    }
+   },
+   {
+    "id": "PMC13570811:label:toxicity:6282",
+    "category": "label",
+    "term": "toxicity",
+    "byte_offset": 6282,
+    "context": "n areas, the absence of mucosal involvement, and the lack of systemic toxicity. Allergic contact dermatitis was similarly excluded based on the clin",
+    "resolution": {
+     "id": "PMC13570811:label:toxicity:6282",
+     "action": "waive",
+     "reason": "generic clinical term (history, alternative-cause list, monitoring or event-grading statement); does not assert that the suspected drug caused the event"
+    }
+   },
+   {
+    "id": "PMC13570811:label:toxicity:9559",
+    "category": "label",
+    "term": "toxicity",
+    "byte_offset": 9559,
+    "context": "37.5 mg) after resolution of Grade 2 HFSR to prevent recurrent severe toxicity while maintaining therapeutic oncological exposure [].",
+    "resolution": {
+     "id": "PMC13570811:label:toxicity:9559",
+     "action": "waive",
+     "reason": "generic clinical term (history, alternative-cause list, monitoring or event-grading statement); does not assert that the suspected drug caused the event"
+    }
+   },
+   {
+    "id": "PMC13570811:label:toxicity:9719",
+    "category": "label",
+    "term": "toxicity",
+    "byte_offset": 9719,
+    "context": "rechallenge (with reduced dose) well, with no recurrence of cutaneous toxicity. Regular monitoring at the initiation and midpoint of subsequent cycl",
+    "resolution": {
+     "id": "PMC13570811:label:toxicity:9719",
+     "action": "waive",
+     "reason": "generic clinical term (history, alternative-cause list, monitoring or event-grading statement); does not assert that the suspected drug caused the event"
+    }
+   },
+   {
+    "id": "PMC13570811:challenge:rechallenge:9649",
+    "category": "challenge",
+    "term": "rechallenge",
+    "byte_offset": 9649,
+    "context": "The patient tolerated the rechallenge (with reduced dose) well, with no recurrence of cutaneous toxicity. R",
+    "resolution": {
+     "id": "PMC13570811:challenge:rechallenge:9649",
+     "action": "waive",
+     "reason": "narrated dechallenge/rechallenge fact (what was done and what happened); legitimate presentation content, not a causality conclusion"
+    }
+   }
+  ],
+  "abstract_info": {
+   "shared_8word_shingles": 2,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13571332",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [
+   {
+    "id": "PMC13571332:label:toxicity:3788",
+    "category": "label",
+    "term": "toxicity",
+    "byte_offset": 3788,
+    "context": "ry, other recognized causes include electrolyte disturbances and drug toxicity. In this case, alternative etiologies were excluded: Serial troponins",
+    "resolution": {
+     "id": "PMC13571332:label:toxicity:3788",
+     "action": "waive",
+     "reason": "generic clinical term (history, alternative-cause list, monitoring or event-grading statement); does not assert that the suspected drug caused the event"
+    }
+   }
+  ],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13573176",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 10,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13573640",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [
+   {
+    "id": "PMC13573640:conclusion:related to:6034",
+    "category": "conclusion",
+    "term": "related to",
+    "byte_offset": 6034,
+    "context": "included enclomiphene-associated arrhythmia, structural heart disease related to previous mitral valve repair, ischemic heart disease, thyrotoxicosis,",
+    "resolution": {
+     "id": "PMC13573640:conclusion:related to:6034",
+     "action": "waive",
+     "reason": "wording attaches to a comorbidity, alternative aetiology, history item or investigation result, not to the suspected drug-event link"
+    }
+   }
+  ],
+  "abstract_info": {
+   "shared_8word_shingles": 12,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13575667",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 1,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13579060",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [
+   {
+    "id": "PMC13579060:challenge:rechallenge:9785",
+    "category": "challenge",
+    "term": "rechallenge",
+    "byte_offset": 9785,
+    "context": "necological or endocrine abnormalities occurred. The patient declined rechallenge, citing concern about recurrence, and continued gradual weight reduct",
+    "resolution": {
+     "id": "PMC13579060:challenge:rechallenge:9785",
+     "action": "waive",
+     "reason": "narrated dechallenge/rechallenge fact (what was done and what happened); legitimate presentation content, not a causality conclusion"
+    }
+   }
+  ],
+  "abstract_info": {
+   "shared_8word_shingles": 5,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13580166",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 27,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13581413",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [
+   {
+    "id": "PMC13581413:label:drug eruption:7306",
+    "category": "label",
+    "term": "drug eruption",
+    "byte_offset": 7306,
+    "context": "mL. These concentrations did not independently establish or exclude a drug eruption. Selected laboratory and microbiologic findings are summarized in Tab",
+    "resolution": {
+     "id": "PMC13581413:label:drug eruption:7306",
+     "action": "waive",
+     "reason": "names the event or an unrelated allergy/diagnosis in history, differential or management text; does not state a drug-event causal judgement"
+    }
+   },
+   {
+    "id": "PMC13581413:label:drug eruption:7682",
+    "category": "label",
+    "term": "drug eruption",
+    "byte_offset": 7682,
+    "context": "llulitis, stasis dermatitis, neutrophilic dermatosis, and a cutaneous drug eruption. A 3-mm punch biopsy of the posterior right thigh was obtained for hi",
+    "resolution": {
+     "id": "PMC13581413:label:drug eruption:7682",
+     "action": "waive",
+     "reason": "names the event or an unrelated allergy/diagnosis in history, differential or management text; does not state a drug-event causal judgement"
+    }
+   },
+   {
+    "id": "PMC13581413:label:drug eruption:8349",
+    "category": "label",
+    "term": "drug eruption",
+    "byte_offset": 8349,
+    "context": "ored a noninfectious inflammatory process but were not specific for a drug eruption.",
+    "resolution": {
+     "id": "PMC13581413:label:drug eruption:8349",
+     "action": "waive",
+     "reason": "names the event or an unrelated allergy/diagnosis in history, differential or management text; does not state a drug-event causal judgement"
+    }
+   }
+  ],
+  "abstract_info": {
+   "shared_8word_shingles": 3,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13581743",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 1,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13585705",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13590710",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [
+   {
+    "id": "PMC13590710:conclusion:secondary to:8022",
+    "category": "conclusion",
+    "term": "secondary to",
+    "byte_offset": 8022,
+    "context": "he general surgery team and diagnosed with acute biliary pancreatitis secondary to cholelithiasis. She was managed conservatively with intravenous Ringe",
+    "resolution": {
+     "id": "PMC13590710:conclusion:secondary to:8022",
+     "action": "waive",
+     "reason": "wording attaches to a comorbidity, alternative aetiology, history item or investigation result, not to the suspected drug-event link"
+    }
+   }
+  ],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13593776",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [
+   {
+    "id": "PMC13593776:label:anaphylactic:7928",
+    "category": "label",
+    "term": "anaphylactic",
+    "byte_offset": 7928,
+    "context": "Kounis syndrome, and primary myocardial pathology, further supporting anaphylactic shock as the primary etiology with secondary cardiac arrest.",
+    "resolution": {
+     "id": "PMC13593776:label:anaphylactic:7928",
+     "action": "waive",
+     "reason": "names the event or an unrelated allergy/diagnosis in history, differential or management text; does not state a drug-event causal judgement"
+    }
+   },
+   {
+    "id": "PMC13593776:label:hypersensitivity:11341",
+    "category": "label",
+    "term": "hypersensitivity",
+    "byte_offset": 11341,
+    "context": "essure, and oxygen saturation, and closely observe for early signs of hypersensitivity, thereby facilitating early identification and timely intervention.",
+    "resolution": {
+     "id": "PMC13593776:label:hypersensitivity:11341",
+     "action": "waive",
+     "reason": "names the event or an unrelated allergy/diagnosis in history, differential or management text; does not state a drug-event causal judgement"
+    }
+   },
+   {
+    "id": "PMC13593776:label:anaphylaxis:13006",
+    "category": "label",
+    "term": "anaphylaxis",
+    "byte_offset": 13006,
+    "context": " was chosen for initial epinephrine administration in accordance with anaphylaxis treatment guidelines, which recommend it as the first-line therapy du",
+    "resolution": {
+     "id": "PMC13593776:label:anaphylaxis:13006",
+     "action": "waive",
+     "reason": "names the event or an unrelated allergy/diagnosis in history, differential or management text; does not state a drug-event causal judgement"
+    }
+   },
+   {
+    "id": "PMC13593776:label:anaphylactoid:13756",
+    "category": "label",
+    "term": "anaphylactoid",
+    "byte_offset": 13756,
+    "context": "41/28 mmHg), indicative of shock. Previous studies have reported that anaphylactoid reactions may resemble true allergic reactions clinically but are typ",
+    "resolution": {
+     "id": "PMC13593776:label:anaphylactoid:13756",
+     "action": "waive",
+     "reason": "names the event or an unrelated allergy/diagnosis in history, differential or management text; does not state a drug-event causal judgement"
+    }
+   },
+   {
+    "id": "PMC13593776:label:anaphylactic:23816",
+    "category": "label",
+    "term": "anaphylactic",
+    "byte_offset": 23816,
+    "context": "d tubing), which indicates inadequate preload. In the setting of post-anaphylactic distributive shock, intravascular volume depletion is common and can ",
+    "resolution": {
+     "id": "PMC13593776:label:anaphylactic:23816",
+     "action": "waive",
+     "reason": "names the event or an unrelated allergy/diagnosis in history, differential or management text; does not state a drug-event causal judgement"
+    }
+   },
+   {
+    "id": "PMC13593776:label:hypersensitivity:27256",
+    "category": "label",
+    "term": "hypersensitivity",
+    "byte_offset": 27256,
+    "context": "allergic reactions, thereby preventing recurrence of life-threatening hypersensitivity events.",
+    "resolution": {
+     "id": "PMC13593776:label:hypersensitivity:27256",
+     "action": "waive",
+     "reason": "names the event or an unrelated allergy/diagnosis in history, differential or management text; does not state a drug-event causal judgement"
+    }
+   }
+  ],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13594402",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [
+   {
+    "id": "PMC13594402:score:total of 5:6190",
+    "category": "score",
+    "term": "total of 5",
+    "byte_offset": 6190,
+    "context": "diagnosis of acute cholangitis, antibiotics were discontinued after a total of 5 days.",
+    "resolution": {
+     "id": "PMC13594402:score:total of 5:6190",
+     "action": "waive",
+     "reason": "a clinical measurement or day count (stroke scale, frailty scale, 'total of N days', serum total), not the authors' Naranjo score"
+    }
+   }
+  ],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13595205",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [
+   {
+    "id": "PMC13595205:conclusion:related to:3532",
+    "category": "conclusion",
+    "term": "related to",
+    "byte_offset": 3532,
+    "context": "eizures with fever sensitivity) were suggestive of a genetic epilepsy related to sodium channelopathy, and valproic acid (VPA) was introduced at 10 mg",
+    "resolution": {
+     "id": "PMC13595205:conclusion:related to:3532",
+     "action": "waive",
+     "reason": "wording attaches to a comorbidity, alternative aetiology, history item or investigation result, not to the suspected drug-event link"
+    }
+   }
+  ],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13601699",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [
+   {
+    "id": "PMC13601699:label:toxicity:4974",
+    "category": "label",
+    "term": "toxicity",
+    "byte_offset": 4974,
+    "context": "ake, infection, rhabdomyolysis, postrenal obstruction, and medication toxicity. Urine cultures were collected and were negative for bacterial growth",
+    "resolution": {
+     "id": "PMC13601699:label:toxicity:4974",
+     "action": "waive",
+     "reason": "generic clinical term (history, alternative-cause list, monitoring or event-grading statement); does not assert that the suspected drug caused the event"
+    }
+   }
+  ],
+  "abstract_info": {
+   "shared_8word_shingles": 2,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13605042",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [
+   {
+    "id": "PMC13605042:conclusion:related to:9160",
+    "category": "conclusion",
+    "term": "related to",
+    "byte_offset": 9160,
+    "context": "DNMT3A S770L variant was also detected and was considered potentially related to clonal hematopoiesis (). Biomarker analysis demonstrated a microsatel",
+    "resolution": {
+     "id": "PMC13605042:conclusion:related to:9160",
+     "action": "waive",
+     "reason": "wording attaches to a comorbidity, alternative aetiology, history item or investigation result, not to the suspected drug-event link"
+    }
+   },
+   {
+    "id": "PMC13605042:label:toxicity:12646",
+    "category": "label",
+    "term": "toxicity",
+    "byte_offset": 12646,
+    "context": "Although there were no features of severe cutaneous toxicity or functional impairment, the progressive and persistent nature of th",
+    "resolution": {
+     "id": "PMC13605042:label:toxicity:12646",
+     "action": "waive",
+     "reason": "generic clinical term (history, alternative-cause list, monitoring or event-grading statement); does not assert that the suspected drug caused the event"
+    }
+   }
+  ],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13610753",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [
+   {
+    "id": "PMC13610753:conclusion:likely:3069",
+    "category": "conclusion",
+    "term": "likely",
+    "byte_offset": 3069,
+    "context": "ilar drug eruption; after taking medication for acute illnesses, most likely upper respiratory infections, where the medications were acquired ove",
+    "resolution": {
+     "id": "PMC13610753:conclusion:likely:3069",
+     "action": "waive",
+     "reason": "wording attaches to a comorbidity, alternative aetiology, history item or investigation result, not to the suspected drug-event link"
+    }
+   },
+   {
+    "id": "PMC13610753:label:drug eruption:3004",
+    "category": "label",
+    "term": "drug eruption",
+    "byte_offset": 3004,
+    "context": "The patient had reported three instances of a similar drug eruption; after taking medication for acute illnesses, most likely upper respi",
+    "resolution": {
+     "id": "PMC13610753:label:drug eruption:3004",
+     "action": "waive",
+     "reason": "names the event or an unrelated allergy/diagnosis in history, differential or management text; does not state a drug-event causal judgement"
+    }
+   }
+  ],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13611406",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13612280",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13616139",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [
+   {
+    "id": "PMC13616139:conclusion:secondary to:7630",
+    "category": "conclusion",
+    "term": "secondary to",
+    "byte_offset": 7630,
+    "context": "swelling, hereditary C1 esterase inhibitor deficiency or sudden death secondary to airway compromise. She denied cigarette smoking, alcohol consumption,",
+    "resolution": {
+     "id": "PMC13616139:conclusion:secondary to:7630",
+     "action": "waive",
+     "reason": "wording attaches to a comorbidity, alternative aetiology, history item or investigation result, not to the suspected drug-event link"
+    }
+   }
+  ],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13616433",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13617212",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [
+   {
+    "id": "PMC13617212:label:toxicity:6583",
+    "category": "label",
+    "term": "toxicity",
+    "byte_offset": 6583,
+    "context": "y) for 13 consecutive years without any dose adjustments, episodes of toxicity, or concerns regarding adherence. His wife served as his sole caregiv",
+    "resolution": {
+     "id": "PMC13617212:label:toxicity:6583",
+     "action": "waive",
+     "reason": "generic clinical term (history, alternative-cause list, monitoring or event-grading statement); does not assert that the suspected drug caused the event"
+    }
+   },
+   {
+    "id": "PMC13617212:label:toxicity:7619",
+    "category": "label",
+    "term": "toxicity",
+    "byte_offset": 7619,
+    "context": "gic stress and comparable renal impairment, he did not develop opioid toxicity and was discharged on his full, unchanged home morphine regimen. Tirz",
+    "resolution": {
+     "id": "PMC13617212:label:toxicity:7619",
+     "action": "waive",
+     "reason": "generic clinical term (history, alternative-cause list, monitoring or event-grading statement); does not assert that the suspected drug caused the event"
+    }
+   }
+  ],
+  "abstract_info": {
+   "shared_8word_shingles": 5,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13618697",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13619945",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 20,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13623319",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13624146",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13626536",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 5,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13628921",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 2,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13629389",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [
+   {
+    "id": "PMC13629389:label:toxicity:7792",
+    "category": "label",
+    "term": "toxicity",
+    "byte_offset": 7792,
+    "context": "tive regimen was required. Considering the relatively low hematologic toxicity of tetracycline-class agents, omadacycline was initiated. After the c",
+    "resolution": {
+     "id": "PMC13629389:label:toxicity:7792",
+     "action": "waive",
+     "reason": "generic clinical term (history, alternative-cause list, monitoring or event-grading statement); does not assert that the suspected drug caused the event"
+    }
+   }
+  ],
+  "abstract_info": {
+   "shared_8word_shingles": 3,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13630679",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [
+   {
+    "id": "PMC13630679:label:toxicity:8480",
+    "category": "label",
+    "term": "toxicity",
+    "byte_offset": 8480,
+    "context": "er and prior immunotherapy, disease progression and treatment-related toxicity were initially considered. Chest CT and bronchoscopic evaluation show",
+    "resolution": {
+     "id": "PMC13630679:label:toxicity:8480",
+     "action": "waive",
+     "reason": "generic clinical term (history, alternative-cause list, monitoring or event-grading statement); does not assert that the suspected drug caused the event"
+    }
+   }
+  ],
+  "abstract_info": {
+   "shared_8word_shingles": 11,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13632459",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13635833",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [
+   {
+    "id": "PMC13635833:label:side effects:11322",
+    "category": "label",
+    "term": "side effects",
+    "byte_offset": 11322,
+    "context": "Thus, the total period of topical therapy was ~6 weeks. There were no side effects such as skin atrophy or telangiectasia.",
+    "resolution": {
+     "id": "PMC13635833:label:side effects:11322",
+     "action": "waive",
+     "reason": "generic clinical term (history, alternative-cause list, monitoring or event-grading statement); does not assert that the suspected drug caused the event"
+    }
+   }
+  ],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13641129",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13650047",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [
+   {
+    "id": "PMC13650047:score:total: 7:5653",
+    "category": "score",
+    "term": "total: 7",
+    "byte_offset": 5653,
+    "context": "g: 0.5 mg/dL), potassium (K⁺: 3 mEq/L), and total serum calcium (Ca²⁺ total: 7.6 mg/dL) (Table ), along with phosphorus (P⁺: 4.6 mg/dL), parathyroid",
+    "resolution": {
+     "id": "PMC13650047:score:total: 7:5653",
+     "action": "waive",
+     "reason": "a clinical measurement or day count (stroke scale, frailty scale, 'total of N days', serum total), not the authors' Naranjo score"
+    }
+   }
+  ],
+  "abstract_info": {
+   "shared_8word_shingles": 1,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13652036",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [
+   {
+    "id": "PMC13652036:conclusion:related to:5722",
+    "category": "conclusion",
+    "term": "related to",
+    "byte_offset": 5722,
+    "context": ". Concurrently, she reported diffuse, non-specific abdominal pain not related to food intake and not associated with nausea, vomiting, diarrhea, melen",
+    "resolution": {
+     "id": "PMC13652036:conclusion:related to:5722",
+     "action": "waive",
+     "reason": "wording attaches to a comorbidity, alternative aetiology, history item or investigation result, not to the suspected drug-event link"
+    }
+   }
+  ],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13653287",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13653935",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13654951",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13657267",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 9,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13657555",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13658064",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [
+   {
+    "id": "PMC13658064:label:anaphylactic:5881",
+    "category": "label",
+    "term": "anaphylactic",
+    "byte_offset": 5881,
+    "context": "n in her father at age 72; there was no family history of allergic or anaphylactic disorders. The patient lived independently and had no prior hospitali",
+    "resolution": {
+     "id": "PMC13658064:label:anaphylactic:5881",
+     "action": "waive",
+     "reason": "names the event or an unrelated allergy/diagnosis in history, differential or management text; does not state a drug-event causal judgement"
+    }
+   },
+   {
+    "id": "PMC13658064:label:anaphylactic:10392",
+    "category": "label",
+    "term": "anaphylactic",
+    "byte_offset": 10392,
+    "context": "immediately once the clinical picture became consistent with an acute anaphylactic reaction accompanied by myocardial ischaemia. Initial management focu",
+    "resolution": {
+     "id": "PMC13658064:label:anaphylactic:10392",
+     "action": "waive",
+     "reason": "names the event or an unrelated allergy/diagnosis in history, differential or management text; does not state a drug-event causal judgement"
+    }
+   },
+   {
+    "id": "PMC13658064:label:anaphylaxis:11218",
+    "category": "label",
+    "term": "anaphylaxis",
+    "byte_offset": 11218,
+    "context": "amuscular epinephrine remains the cornerstone of treatment for severe anaphylaxis, it was intentionally withheld in this patient because the combinatio",
+    "resolution": {
+     "id": "PMC13658064:label:anaphylaxis:11218",
+     "action": "waive",
+     "reason": "names the event or an unrelated allergy/diagnosis in history, differential or management text; does not state a drug-event causal judgement"
+    }
+   }
+  ],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13659440",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 7,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13659997",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13660036",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [
+   {
+    "id": "PMC13660036:label:hypersensitivity:4677",
+    "category": "label",
+    "term": "Hypersensitivity",
+    "byte_offset": 4677,
+    "context": ", diverticulitis, or colitis, and refrained from alcohol consumption. Hypersensitivity and anaphylaxis to PTX occurred during the first cycle of postoperati",
+    "resolution": {
+     "id": "PMC13660036:label:hypersensitivity:4677",
+     "action": "waive",
+     "reason": "names the event or an unrelated allergy/diagnosis in history, differential or management text; does not state a drug-event causal judgement"
+    }
+   },
+   {
+    "id": "PMC13660036:label:hypersensitivity:4794",
+    "category": "label",
+    "term": "hypersensitivity",
+    "byte_offset": 4794,
+    "context": "d during the first cycle of postoperative chemotherapy. Subsequently, hypersensitivity to docetaxel and liposomal doxorubicin hydrochloride developed; there",
+    "resolution": {
+     "id": "PMC13660036:label:hypersensitivity:4794",
+     "action": "waive",
+     "reason": "names the event or an unrelated allergy/diagnosis in history, differential or management text; does not state a drug-event causal judgement"
+    }
+   },
+   {
+    "id": "PMC13660036:label:anaphylaxis:4698",
+    "category": "label",
+    "term": "anaphylaxis",
+    "byte_offset": 4698,
+    "context": "colitis, and refrained from alcohol consumption. Hypersensitivity and anaphylaxis to PTX occurred during the first cycle of postoperative chemotherapy.",
+    "resolution": {
+     "id": "PMC13660036:label:anaphylaxis:4698",
+     "action": "waive",
+     "reason": "names the event or an unrelated allergy/diagnosis in history, differential or management text; does not state a drug-event causal judgement"
+    }
+   }
+  ],
+  "abstract_info": {
+   "shared_8word_shingles": 4,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13668853",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [
+   {
+    "id": "PMC13668853:conclusion:related to:4408",
+    "category": "conclusion",
+    "term": "related to",
+    "byte_offset": 4408,
+    "context": "The patient’s symptoms began 9 months prior, triggered by anxiety related to hypertension. She developed persistent worry, catastrophic thinking, ",
+    "resolution": {
+     "id": "PMC13668853:conclusion:related to:4408",
+     "action": "waive",
+     "reason": "wording attaches to a comorbidity, alternative aetiology, history item or investigation result, not to the suspected drug-event link"
+    }
+   }
+  ],
+  "abstract_info": {
+   "shared_8word_shingles": 3,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13671738",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13673293",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13676023",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [
+   {
+    "id": "PMC13676023:conclusion:secondary to:11886",
+    "category": "conclusion",
+    "term": "secondary to",
+    "byte_offset": 11886,
+    "context": "tive response nested within a broader toxic-metabolic state. Delirium secondary to infection, endocrine dysfunction, or structural lesions was excluded ",
+    "resolution": {
+     "id": "PMC13676023:conclusion:secondary to:11886",
+     "action": "waive",
+     "reason": "wording attaches to a comorbidity, alternative aetiology, history item or investigation result, not to the suspected drug-event link"
+    }
+   }
+  ],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13681141",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 6,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13689676",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 1,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13690538",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [
+   {
+    "id": "PMC13690538:label:side effects:15037",
+    "category": "label",
+    "term": "side effects",
+    "byte_offset": 15037,
+    "context": "being held for two months, with the chart noting that rare ophthalmic side effects associated with ribociclib had been discussed and that, after weighin",
+    "resolution": {
+     "id": "PMC13690538:label:side effects:15037",
+     "action": "waive",
+     "reason": "generic clinical term (history, alternative-cause list, monitoring or event-grading statement); does not assert that the suspected drug caused the event"
+    }
+   },
+   {
+    "id": "PMC13690538:conclusion:secondary to:16282",
+    "category": "conclusion",
+    "term": "secondary to",
+    "byte_offset": 16282,
+    "context": "19 mmHg in each eye; the assessment was mild, stable dry eye syndrome secondary to tear deficiency, with the ocular surface greatly improved compared wi",
+    "resolution": {
+     "id": "PMC13690538:conclusion:secondary to:16282",
+     "action": "waive",
+     "reason": "wording attaches to a comorbidity, alternative aetiology, history item or investigation result, not to the suspected drug-event link"
+    }
+   }
+  ],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13695553",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 3,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13695863",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 5,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13702369",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13712895",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 3,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13716415",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13718940",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [
+   {
+    "id": "PMC13718940:label:hypersensitivity:7735",
+    "category": "label",
+    "term": "hypersensitivity",
+    "byte_offset": 7735,
+    "context": "y for five days) was initiated to address a potential inflammatory or hypersensitivity mechanism. Hearing began to improve within 3–4 days of drug withdrawa",
+    "resolution": {
+     "id": "PMC13718940:label:hypersensitivity:7735",
+     "action": "waive",
+     "reason": "names the event or an unrelated allergy/diagnosis in history, differential or management text; does not state a drug-event causal judgement"
+    }
+   }
+  ],
+  "abstract_info": {
+   "shared_8word_shingles": 28,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13721160",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13723050",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 8,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13724086",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 10,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13724620",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 11,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13731319",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13735593",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 2,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13735729",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 2,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13736744",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [
+   {
+    "id": "PMC13736744:label:anaphylactoid:12657",
+    "category": "label",
+    "term": "anaphylactoid",
+    "byte_offset": 12657,
+    "context": "initiated but prematurely terminated due to an acute infusion-related anaphylactoid-like reaction manifested by fever, chills and hypotension; urticaria,",
+    "resolution": {
+     "id": "PMC13736744:label:anaphylactoid:12657",
+     "action": "waive",
+     "reason": "names the event or an unrelated allergy/diagnosis in history, differential or management text; does not state a drug-event causal judgement"
+    }
+   }
+  ],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13737782",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 3,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13738061",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 4,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13739195",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [
+   {
+    "id": "PMC13739195:conclusion:secondary to:3745",
+    "category": "conclusion",
+    "term": "secondary to",
+    "byte_offset": 3745,
+    "context": "had been admitted to a rehabilitation unit because of recurrent falls secondary to postural hypotension.",
+    "resolution": {
+     "id": "PMC13739195:conclusion:secondary to:3745",
+     "action": "waive",
+     "reason": "wording attaches to a comorbidity, alternative aetiology, history item or investigation result, not to the suspected drug-event link"
+    }
+   },
+   {
+    "id": "PMC13739195:score:score of 4:3657",
+    "category": "score",
+    "term": "score of 4",
+    "byte_offset": 3657,
+    "context": "pairment, lived independently, and had a Clinical Frailty Scale (CFS) score of 4 []. He had been admitted to a rehabilitation unit because of recurren",
+    "resolution": {
+     "id": "PMC13739195:score:score of 4:3657",
+     "action": "waive",
+     "reason": "a clinical measurement or day count (stroke scale, frailty scale, 'total of N days', serum total), not the authors' Naranjo score"
+    }
+   }
+  ],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13741747",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 9,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13742473",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 5,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13749976",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [
+   {
+    "id": "PMC13749976:conclusion:secondary to:7880",
+    "category": "conclusion",
+    "term": "secondary to",
+    "byte_offset": 7880,
+    "context": "ls per high-power field, strongly supporting dipstick pseudohematuria secondary to myoglobinuria. Diagnostic evaluation for alternative causes of rhabdo",
+    "resolution": {
+     "id": "PMC13749976:conclusion:secondary to:7880",
+     "action": "waive",
+     "reason": "wording attaches to a comorbidity, alternative aetiology, history item or investigation result, not to the suspected drug-event link"
+    }
+   }
+  ],
+  "abstract_info": {
+   "shared_8word_shingles": 13,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13751349",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [
+   {
+    "id": "PMC13751349:label:toxicity:8325",
+    "category": "label",
+    "term": "toxicity",
+    "byte_offset": 8325,
+    "context": "ristic uniformly sized vacuolization, excluding calcineurin inhibitor toxicity. PCR testing for cytomegalovirus (CMV) and Epstein-Barr virus (EBV) f",
+    "resolution": {
+     "id": "PMC13751349:label:toxicity:8325",
+     "action": "waive",
+     "reason": "generic clinical term (history, alternative-cause list, monitoring or event-grading statement); does not assert that the suspected drug caused the event"
+    }
+   }
+  ],
+  "abstract_info": {
+   "shared_8word_shingles": 4,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13752434",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13752534",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [
+   {
+    "id": "PMC13752534:label:toxicity:10294",
+    "category": "label",
+    "term": "toxicity",
+    "byte_offset": 10294,
+    "context": "tus: 90 points). Inavolisib was permanently withdrawn because of this toxicity (grade 4 necrotizing fasciitis, according to the CTCAE v5.0 codificat",
+    "resolution": {
+     "id": "PMC13752534:label:toxicity:10294",
+     "action": "waive",
+     "reason": "generic clinical term (history, alternative-cause list, monitoring or event-grading statement); does not assert that the suspected drug caused the event"
+    }
+   }
+  ],
+  "abstract_info": {
+   "shared_8word_shingles": 5,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13754492",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 18,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13760305",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [
+   {
+    "id": "PMC13760305:conclusion:secondary to:3108",
+    "category": "conclusion",
+    "term": "secondary to",
+    "byte_offset": 3108,
+    "context": "nib was admitted to the medical intensive care unit with septic shock secondary to a left arm skin and soft tissue infection. On admission, he was febri",
+    "resolution": {
+     "id": "PMC13760305:conclusion:secondary to:3108",
+     "action": "waive",
+     "reason": "wording attaches to a comorbidity, alternative aetiology, history item or investigation result, not to the suspected drug-event link"
+    }
+   },
+   {
+    "id": "PMC13760305:abstract:shingle:3",
+    "category": "abstract",
+    "term": "3 shared 8-word shingles",
+    "byte_offset": -1,
+    "context": "care unit with septic shock secondary to a",
+    "resolution": {
+     "id": "PMC13760305:abstract:shingle:3",
+     "action": "waive",
+     "reason": "shared 8-word shingle is neutral clinical context (admission circumstance), contains no causality wording"
+    }
+   }
+  ],
+  "abstract_info": {
+   "shared_8word_shingles": 6,
+   "shared_with_conclusion_vocabulary": 3
+  }
+ },
+ {
+  "pmcid": "PMC13761316",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13772334",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [
+   {
+    "id": "PMC13772334:label:side effects:11571",
+    "category": "label",
+    "term": "side effects",
+    "byte_offset": 11571,
+    "context": "pecific concerns (e.g., lack of efficacy at a given dose, unexplained side effects) that would have prompted a level-based dose adjustment.",
+    "resolution": {
+     "id": "PMC13772334:label:side effects:11571",
+     "action": "waive",
+     "reason": "generic clinical term (history, alternative-cause list, monitoring or event-grading statement); does not assert that the suspected drug caused the event"
+    }
+   }
+  ],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13774885",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 9,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13777219",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13788424",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 1,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13789220",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 3,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13791325",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 3,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13793435",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13797600",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [
+   {
+    "id": "PMC13797600:conclusion:resulting from:6874",
+    "category": "conclusion",
+    "term": "resulting from",
+    "byte_offset": 6874,
+    "context": "n examination, the patient exhibited tense bullae and oozing erosions resulting from ruptured bullae on an erythematous base. These manifestations were sy",
+    "resolution": {
+     "id": "PMC13797600:conclusion:resulting from:6874",
+     "action": "waive",
+     "reason": "wording attaches to a comorbidity, alternative aetiology, history item or investigation result, not to the suspected drug-event link"
+    }
+   },
+   {
+    "id": "PMC13797600:conclusion:related to:7277",
+    "category": "conclusion",
+    "term": "related to",
+    "byte_offset": 7277,
+    "context": "nt clinical findings beyond the dermatological presentation and those related to pre-existing medical conditions.",
+    "resolution": {
+     "id": "PMC13797600:conclusion:related to:7277",
+     "action": "waive",
+     "reason": "wording attaches to a comorbidity, alternative aetiology, history item or investigation result, not to the suspected drug-event link"
+    }
+   }
+  ],
+  "abstract_info": {
+   "shared_8word_shingles": 5,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13812288",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 14,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13814357",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [
+   {
+    "id": "PMC13814357:conclusion:related to:5879",
+    "category": "conclusion",
+    "term": "related to",
+    "byte_offset": 5879,
+    "context": "cellent clinical condition. The prolonged hospital stay was primarily related to the need for intravenous therapy, as outpatient parenteral antibiotic",
+    "resolution": {
+     "id": "PMC13814357:conclusion:related to:5879",
+     "action": "waive",
+     "reason": "wording attaches to a comorbidity, alternative aetiology, history item or investigation result, not to the suspected drug-event link"
+    }
+   }
+  ],
+  "abstract_info": {
+   "shared_8word_shingles": 1,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13816604",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13816704",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [
+   {
+    "id": "PMC13816704:label:hypersensitivity:9477",
+    "category": "label",
+    "term": "hypersensitivity",
+    "byte_offset": 9477,
+    "context": "n. Although oxaliplatin was also administered continuously, its known hypersensitivity profile is characterized by acute, infusion-related reactions rather ",
+    "resolution": {
+     "id": "PMC13816704:label:hypersensitivity:9477",
+     "action": "waive",
+     "reason": "names the event or an unrelated allergy/diagnosis in history, differential or management text; does not state a drug-event causal judgement"
+    }
+   }
+  ],
+  "abstract_info": {
+   "shared_8word_shingles": 3,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13817180",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13820147",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 1,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13820932",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13821907",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13832122",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [
+   {
+    "id": "PMC13832122:conclusion:doubtful:8706",
+    "category": "conclusion",
+    "term": "doubtful",
+    "byte_offset": 8706,
+    "context": "ues < 1.20); cardiolipin antibodies IgA: 2.9 APL U/ml (negative < 14, doubtful: 14–20, positive > 20), cardiolipin antibodies IgG: 2.1 GPL-U/ml (neg",
+    "resolution": {
+     "id": "PMC13832122:conclusion:doubtful:8706",
+     "action": "waive",
+     "reason": "laboratory reference range ('doubtful' 14-20 etc.), unrelated to causality categories"
+    }
+   },
+   {
+    "id": "PMC13832122:conclusion:doubtful:8798",
+    "category": "conclusion",
+    "term": "doubtful",
+    "byte_offset": 8798,
+    "context": "itive > 20), cardiolipin antibodies IgG: 2.1 GPL-U/ml (negative < 10, doubtful: 10–40, positive > 40), cardiolipin antibodies IgM: 0.6 MPL-U/ml (neg",
+    "resolution": {
+     "id": "PMC13832122:conclusion:doubtful:8798",
+     "action": "waive",
+     "reason": "laboratory reference range ('doubtful' 14-20 etc.), unrelated to causality categories"
+    }
+   },
+   {
+    "id": "PMC13832122:conclusion:doubtful:8890",
+    "category": "conclusion",
+    "term": "doubtful",
+    "byte_offset": 8890,
+    "context": "itive > 40), cardiolipin antibodies IgM: 0.6 MPL-U/ml (negative < 10, doubtful: 10–40, positive > 40), Beta 2 Glycoprotein antibodies IgG: 1.5 UA/ml",
+    "resolution": {
+     "id": "PMC13832122:conclusion:doubtful:8890",
+     "action": "waive",
+     "reason": "laboratory reference range ('doubtful' 14-20 etc.), unrelated to causality categories"
+    }
+   },
+   {
+    "id": "PMC13832122:conclusion:doubtful:8987",
+    "category": "conclusion",
+    "term": "doubtful",
+    "byte_offset": 8987,
+    "context": " > 40), Beta 2 Glycoprotein antibodies IgG: 1.5 UA/ml (negative < 12, doubtful: 12–18, positive > 18), Beta 2 Glycoprotein antibodies IgM: 11.0 (neg",
+    "resolution": {
+     "id": "PMC13832122:conclusion:doubtful:8987",
+     "action": "waive",
+     "reason": "laboratory reference range ('doubtful' 14-20 etc.), unrelated to causality categories"
+    }
+   },
+   {
+    "id": "PMC13832122:conclusion:doubtful:9079",
+    "category": "conclusion",
+    "term": "doubtful",
+    "byte_offset": 9079,
+    "context": "itive > 18), Beta 2 Glycoprotein antibodies IgM: 11.0 (negative < 12, doubtful: 12–18, positive > 18). However, after three cycles, routine lipid te",
+    "resolution": {
+     "id": "PMC13832122:conclusion:doubtful:9079",
+     "action": "waive",
+     "reason": "laboratory reference range ('doubtful' 14-20 etc.), unrelated to causality categories"
+    }
+   }
+  ],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13834279",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 6,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13847462",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13851873",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 4,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13852852",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13853199",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 6,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13853731",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [
+   {
+    "id": "PMC13853731:conclusion:related to:9912",
+    "category": "conclusion",
+    "term": "related to",
+    "byte_offset": 9912,
+    "context": "ication changes, dose escalation, evidence of toxicity, or withdrawal related to these chronic treatments, all of which had remained stable since init",
+    "resolution": {
+     "id": "PMC13853731:conclusion:related to:9912",
+     "action": "waive",
+     "reason": "wording attaches to a comorbidity, alternative aetiology, history item or investigation result, not to the suspected drug-event link"
+    }
+   },
+   {
+    "id": "PMC13853731:label:toxicity:9888",
+    "category": "label",
+    "term": "toxicity",
+    "byte_offset": 9888,
+    "context": "n revealed no recent medication changes, dose escalation, evidence of toxicity, or withdrawal related to these chronic treatments, all of which had ",
+    "resolution": {
+     "id": "PMC13853731:label:toxicity:9888",
+     "action": "waive",
+     "reason": "generic clinical term (history, alternative-cause list, monitoring or event-grading statement); does not assert that the suspected drug caused the event"
+    }
+   }
+  ],
+  "abstract_info": {
+   "shared_8word_shingles": 14,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13861428",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13862402",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ },
+ {
+  "pmcid": "PMC13864065",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true,
+   "no_overlap_with_citations": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "shared_8word_shingles": 0,
+   "shared_with_conclusion_vocabulary": 0
+  }
+ }
+]

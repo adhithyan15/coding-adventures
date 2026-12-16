@@ -1,0 +1,1 @@
+fn main() -> u8 { let l: u8 = 0; for i: u8 in 0..255 { l = i; } return l; }

@@ -69,6 +69,8 @@ dependencies = [
  "asciimath",
  "bignum-core",
  "cas-solve",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
  "grammar-tools",
  "latex",
  "lexer",
@@ -1436,6 +1438,17 @@ version = "0.1.0"
 dependencies = [
  "directed-graph",
  "state-machine",
+]
+
+[[package]]
+name = "brick-kit"
+version = "0.1.1"
+dependencies = [
+ "coding_adventures_sha256",
+ "gate-netlist-format",
+ "hnl-builder",
+ "hnl-flat",
+ "hw-proof",
 ]
 
 [[package]]
@@ -9428,6 +9441,7 @@ dependencies = [
  "mos6502-backend",
  "mos6502-encoder",
  "nib-iir-compiler",
+ "nib-semantics",
  "oct-iir-compiler",
  "perl-iir-compiler",
  "python-iir-compiler",
@@ -11868,6 +11882,15 @@ dependencies = [
  "mosaic-app-capi",
  "mosaic-app-runtime",
  "serde_json",
+]
+
+[[package]]
+name = "physics2d-kinematic"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
 ]
 
 [[package]]

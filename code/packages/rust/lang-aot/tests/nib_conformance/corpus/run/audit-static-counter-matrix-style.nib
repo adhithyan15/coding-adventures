@@ -1,0 +1,1 @@
+static counter: u8 = 40; fn bump() -> u8 { counter = counter + 1; return counter; } fn main() -> u8 { bump(); return bump(); }

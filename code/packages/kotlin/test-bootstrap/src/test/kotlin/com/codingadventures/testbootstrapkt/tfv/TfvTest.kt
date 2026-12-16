@@ -2,17 +2,15 @@ package com.codingadventures.testbootstrapkt.tfv
 
 import com.codingadventures.testbootstrap.tfv.TfvValue as JTfvValue
 import java.math.BigInteger
-import kotlin.test.Test
-import kotlin.test.assertContentEquals
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
-import kotlin.test.assertNotEquals
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
+import com.codingadventures.testbootstrapkt.testkit.assertContentEquals
+import com.codingadventures.testbootstrapkt.testkit.assertEquals
+import com.codingadventures.testbootstrapkt.testkit.assertFailsWith
+import com.codingadventures.testbootstrapkt.testkit.assertFalse
+import com.codingadventures.testbootstrapkt.testkit.assertNotEquals
+import com.codingadventures.testbootstrapkt.testkit.assertNull
+import com.codingadventures.testbootstrapkt.testkit.assertTrue
 
 class TfvTest {
-    @Test
     fun typedAstAccessorsRoundTripAndBounds() {
         val rawBytes = byteArrayOf(1, 2, 3)
         val bVal = TfvValue.bytes(rawBytes)
@@ -92,7 +90,6 @@ class TfvTest {
         assertEquals(allVariants, TfvValue.fromJava(allVariants.toJava()))
     }
 
-    @Test
     fun parseValidateEncodeAndRejections() {
         val doc = """
             tfv 1
@@ -145,7 +142,6 @@ class TfvTest {
         assertEquals(3, err.line)
     }
 
-    @Test
     fun canonicalF64BitsAndDeepEquality() {
         val qNan = Tfv.CANONICAL_NAN_BITS
         val payloadNan = 0x7ff0_0000_0000_0001L
@@ -180,7 +176,6 @@ class TfvTest {
         assertNotEquals(m1, m2) // raw structural equals differs on order & NaN payload, deep equality succeeds
     }
 
-    @Test
     fun fromKotlinConvertsKotlinTypesAndEnforcesDepth() {
         assertEquals(TfvValue.NULL, Tfv.fromKotlin(null))
         assertEquals(TfvValue.TRUE, Tfv.fromKotlin(TfvValue.TRUE))
