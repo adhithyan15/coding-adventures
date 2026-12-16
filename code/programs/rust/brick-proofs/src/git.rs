@@ -18,6 +18,7 @@
 //! nothing else, with a fixed argument list, no shell, no standard input.
 
 use crate::io::MAX_FILE;
+use std::io::Read;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
@@ -43,16 +44,60 @@ pub fn valid_ref(r: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '/' | '-'))
 }
 
-/// Run `git args` in `dir`: `(success, standard output)`, or `None` if git cannot be started.
-fn git(dir: &Path, args: &[&str]) -> Option<(bool, Vec<u8>)> {
-    let out = Command::new("git")
+/// The most a small git answer (a commit id, a path) may hold.
+const SMALL: u64 = 4096;
+
+/// What a git run printed: success, standard output (at most `cap` bytes) and whether it had more.
+struct Ran {
+    ok: bool,
+    out: Vec<u8>,
+    truncated: bool,
+}
+
+/// Run `git args` in `dir`, or `None` if git cannot be started.
+///
+/// The environment is narrowed so a caller's own variables cannot point git at another
+/// repository or another set of objects: `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`,
+/// `GIT_OBJECT_DIRECTORY` and `GIT_ALTERNATE_OBJECT_DIRECTORIES` are removed, the system
+/// configuration is not read (`GIT_CONFIG_NOSYSTEM`) and the file-system monitor (a program
+/// the repository's configuration could name) is off.  `GIT_CONFIG_GLOBAL` is left alone on
+/// purpose: its only portable "empty" value would be the null device, which is `/dev/null` on
+/// Unix and `NUL` on Windows, and the user's own configuration is theirs to have.
+///
+/// Standard output is read through a limit, never buffered whole: at most `cap` bytes are kept,
+/// and a run that prints more is killed and reported as truncated.
+fn git(dir: &Path, args: &[&str], cap: u64) -> Option<Ran> {
+    let mut child = Command::new("git")
+        .args(["-c", "core.fsmonitor=false"])
         .args(args)
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_INDEX_FILE")
+        .env_remove("GIT_OBJECT_DIRECTORY")
+        .env_remove("GIT_ALTERNATE_OBJECT_DIRECTORIES")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_TERMINAL_PROMPT", "0")
         .current_dir(dir)
         .stdin(Stdio::null())
         .stderr(Stdio::null())
-        .output()
+        .stdout(Stdio::piped())
+        .spawn()
         .ok()?;
-    Some((out.status.success(), out.stdout))
+    let mut out = Vec::new();
+    if let Some(stdout) = child.stdout.take() {
+        let _ = stdout.take(cap + 1).read_to_end(&mut out);
+    }
+    let truncated = out.len() as u64 > cap;
+    if truncated {
+        let _ = child.kill();
+        out.truncate(cap as usize);
+    }
+    let status = child.wait().ok()?;
+    Some(Ran {
+        ok: status.success() && !truncated,
+        out,
+        truncated,
+    })
 }
 
 /// The table at the merge base of `reference` and `HEAD`, as seen from `dir` (the program
@@ -67,40 +112,56 @@ pub fn base_lock(dir: &Path, reference: &str) -> Result<Base, String> {
     }
     let pending = |why: String| Ok(Base::Pending(why));
     let commit = format!("{reference}^{{commit}}");
-    match git(dir, &["rev-parse", "--verify", "--quiet", &commit]) {
+    match git(dir, &["rev-parse", "--verify", "--quiet", &commit], SMALL) {
         None => return pending("git cannot be started".to_string()),
-        Some((false, _)) => {
+        Some(r) if !r.ok => {
             return pending(format!(
                 "{reference} is not available here (no fetch of it, or not a git checkout)"
             ))
         }
-        Some((true, _)) => {}
+        Some(_) => {}
     }
-    let base = match git(dir, &["merge-base", reference, "HEAD"]) {
-        Some((true, out)) => String::from_utf8_lossy(&out).trim().to_string(),
-        _ => {
-            return pending(format!(
-                "no merge base with {reference} (a shallow history does not reach it)"
-            ))
-        }
+    let hex_id = |r: Ran| {
+        let t = String::from_utf8_lossy(&r.out).trim().to_string();
+        ((t.len() == 40 || t.len() == 64) && t.chars().all(|c| c.is_ascii_hexdigit())).then_some(t)
     };
-    if !(base.len() == 40 || base.len() == 64) || !base.chars().all(|c| c.is_ascii_hexdigit()) {
-        return pending("git printed no merge base".to_string());
+    let base = match git(dir, &["merge-base", reference, "HEAD"], SMALL) {
+        Some(r) if r.ok => hex_id(r),
+        _ => None,
+    };
+    let Some(base) = base else {
+        return pending(format!(
+            "no merge base with {reference} (a shallow history does not reach it)"
+        ));
+    };
+    // After a merge, `HEAD` is the base: there is nothing to compare, and saying so beats a check
+    // of a table against itself.
+    if let Some(head) = git(dir, &["rev-parse", "HEAD"], SMALL)
+        .filter(|r| r.ok)
+        .and_then(hex_id)
+    {
+        if head == base {
+            return pending(format!("base equals head: HEAD is already in {reference}"));
+        }
     }
-    match git(dir, &["ls-tree", "--name-only", &base, "--", LOCK_FILE]) {
-        Some((true, out)) if out.is_empty() => {
+    match git(
+        dir,
+        &["ls-tree", "--name-only", &base, "--", LOCK_FILE],
+        SMALL,
+    ) {
+        Some(r) if r.ok && r.out.is_empty() => {
             return pending(format!(
                 "{LOCK_FILE} does not exist at the merge base (the change that adds it)"
             ))
         }
-        Some((true, _)) => {}
+        Some(r) if r.ok => {}
         _ => return pending("git could not list the merge base".to_string()),
     }
-    match git(dir, &["show", &format!("{base}:./{LOCK_FILE}")]) {
-        Some((true, out)) if out.len() as u64 <= MAX_FILE => String::from_utf8(out)
+    match git(dir, &["show", &format!("{base}:./{LOCK_FILE}")], MAX_FILE) {
+        Some(r) if r.truncated => Err(format!("{LOCK_FILE} at the merge base is too large")),
+        Some(r) if r.ok => String::from_utf8(r.out)
             .map(Base::Text)
             .map_err(|_| format!("{LOCK_FILE} at the merge base is not UTF-8")),
-        Some((true, _)) => Err(format!("{LOCK_FILE} at the merge base is too large")),
         _ => pending("git could not read the table at the merge base".to_string()),
     }
 }

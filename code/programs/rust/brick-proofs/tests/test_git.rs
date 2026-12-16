@@ -36,6 +36,10 @@ fn repo(lock: Option<&str>) -> Scratch {
     must(s.path(), &["add", "-A"]);
     must(s.path(), &["commit", "-q", "-m", "base"]);
     must(s.path(), &["checkout", "-q", "-b", "feature"]);
+    // HEAD is one commit past the base, as in a branch under review
+    std::fs::write(s.path().join("prog/feature.txt"), "y").unwrap();
+    must(s.path(), &["add", "-A"]);
+    must(s.path(), &["commit", "-q", "-m", "feature"]);
     s
 }
 
@@ -119,4 +123,65 @@ fn unrelated_histories_have_no_merge_base() {
         Base::Pending(why) => assert!(why.contains("no merge base"), "{why}"),
         other => panic!("{other:?}"),
     }
+}
+
+#[test]
+fn when_head_is_the_base_there_is_nothing_to_compare() {
+    let s = repo(Some("t\n"));
+    must(s.path(), &["checkout", "-q", "main"]);
+    match base_lock(&s.path().join("prog"), "main").unwrap() {
+        Base::Pending(why) => assert!(why.contains("base equals head"), "{why}"),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_huge_table_is_refused_not_buffered() {
+    // 5 MiB is past the 4 MiB cap: git is killed after the cap and the table is refused
+    let s = repo(None);
+    must(s.path(), &["checkout", "-q", "main"]);
+    std::fs::write(
+        s.path().join("prog/brick-versions.lock"),
+        vec![b'x'; 5 << 20],
+    )
+    .unwrap();
+    must(s.path(), &["add", "-A"]);
+    must(s.path(), &["commit", "-q", "-m", "huge"]);
+    must(s.path(), &["checkout", "-q", "-b", "later"]);
+    std::fs::write(s.path().join("prog/more"), "z").unwrap();
+    must(s.path(), &["add", "-A"]);
+    must(s.path(), &["commit", "-q", "-m", "more"]);
+    let e = base_lock(&s.path().join("prog"), "main").unwrap_err();
+    assert!(e.contains("too large"), "{e}");
+}
+
+#[test]
+fn the_callers_git_environment_does_not_redirect_git() {
+    // A GIT_DIR in the environment of the process must not change which repository is read.
+    // The variable is set on a *child* run of this very test, never on this process, so it
+    // cannot race the sibling tests that spawn git.
+    if let Ok(prog) = std::env::var("K3_PROG_DIR") {
+        let r = base_lock(Path::new(&prog), "main");
+        assert_eq!(r.unwrap(), Base::Text("brick-versions 1\n".to_string()));
+        return;
+    }
+    let s = repo(Some("brick-versions 1\n"));
+    let other = Scratch::new("elsewhere");
+    must(other.path(), &["init", "-q", "-b", "main"]);
+    let out = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "the_callers_git_environment_does_not_redirect_git",
+            "--nocapture",
+        ])
+        .env("K3_PROG_DIR", s.path().join("prog"))
+        .env("GIT_DIR", other.path().join(".git"))
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
 }

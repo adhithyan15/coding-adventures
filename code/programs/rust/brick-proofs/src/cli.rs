@@ -3,7 +3,7 @@
 //! ```text
 //! brick-proofs gen                                         write receipts/<brick>.txt and brick-versions.lock
 //! brick-proofs check                                       regenerate everything, compare byte for byte
-//! brick-proofs conform [--brick <name>] [--versions-base <file> | --versions-base-git <ref>]
+//! brick-proofs conform [--brick <name>] [--versions-base <file> | --versions-base-git <ref>] [--require-versions-base]
 //! brick-proofs conform --chip <bricks.lock>                the chip's side (module digests: the registered modules)
 //! brick-proofs index [--check]                             rewrite or check the generated indexes
 //! ```
@@ -41,6 +41,8 @@ pub enum Cmd {
         versions_base: Option<PathBuf>,
         /// `--versions-base-git`: a git reference whose merge base with `HEAD` holds the table.
         versions_git: Option<String>,
+        /// `--require-versions-base`: the bump rule must be decided; `pending` is exit 1.
+        require_base: bool,
     },
     /// The chip side, for the lock at this path.
     ConformChip(PathBuf),
@@ -61,9 +63,13 @@ pub fn parse(args: &[String]) -> Option<Cmd> {
         ("index", ["--check"]) => Some(Cmd::IndexCheck),
         ("conform", ["--chip", lock]) => Some(Cmd::ConformChip(PathBuf::from(lock))),
         ("conform", flags) => {
-            let (mut brick, mut base, mut git_ref) = (None, None, None);
+            let (mut brick, mut base, mut git_ref, mut require) = (None, None, None, false);
             let mut it = flags.iter();
             while let Some(f) = it.next() {
+                if *f == "--require-versions-base" && !require {
+                    require = true;
+                    continue;
+                }
                 let v = it.next()?;
                 match *f {
                     "--brick" if brick.is_none() => brick = Some(v.to_string()),
@@ -80,6 +86,7 @@ pub fn parse(args: &[String]) -> Option<Cmd> {
                 brick,
                 versions_base: base,
                 versions_git: git_ref,
+                require_base: require,
             })
         }
         _ => None,
@@ -117,12 +124,14 @@ pub fn run_with(cmd: &Cmd, bricks: &[Box<dyn BrickProof>], ctx: &Ctx) -> Outcome
             brick,
             versions_base,
             versions_git,
+            require_base,
         } => conform_cmd(
             bricks,
             ctx,
             brick.as_deref(),
             versions_base.as_deref(),
             versions_git.as_deref(),
+            *require_base,
         ),
         Cmd::ConformChip(lock) => chip_cmd(bricks, ctx, lock),
         Cmd::Index => index_cmd(ctx, true),
@@ -203,6 +212,7 @@ fn conform_cmd(
     only: Option<&str>,
     base: Option<&std::path::Path>,
     git_ref: Option<&str>,
+    require_base: bool,
 ) -> Outcome {
     let mut ctx = ctx.clone();
     // Why the bump rule is not decided in this run, if it is not.
@@ -252,6 +262,12 @@ fn conform_cmd(
         out.push(format!("conform: FAIL {f}"));
     }
     match bump_pending {
+        Some(why) if require_base => {
+            out.push(format!(
+                "conform: FAIL bump-rule-undecided: the bump rule against the merge-base table cannot be decided ({why}), and --require-versions-base is set"
+            ));
+            failed = true;
+        }
         Some(why) => out.push(format!(
             "conform: pending: the bump rule against the merge-base table ({why})"
         )),
@@ -347,7 +363,7 @@ pub fn main_with(args: &[Option<String>], out: &mut dyn Write, err: &mut dyn Wri
     let Some(cmd) = text.as_deref().and_then(parse) else {
         let _ = writeln!(
             err,
-            "usage: brick-proofs gen | check | index [--check] | conform [--brick <name>] [--versions-base <file> | --versions-base-git <ref>] | conform --chip <bricks.lock>"
+            "usage: brick-proofs gen | check | index [--check] | conform [--brick <name>] [--versions-base <file> | --versions-base-git <ref>] [--require-versions-base] | conform --chip <bricks.lock>"
         );
         return 2;
     };

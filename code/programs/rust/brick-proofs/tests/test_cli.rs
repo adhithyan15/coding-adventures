@@ -24,7 +24,8 @@ fn parsing() {
         Some(Cmd::Conform {
             brick: None,
             versions_base: None,
-            versions_git: None
+            versions_git: None,
+            require_base: false
         })
     );
     assert_eq!(
@@ -38,7 +39,22 @@ fn parsing() {
         Some(Cmd::Conform {
             brick: Some("ripple-adder".into()),
             versions_base: Some(PathBuf::from("b.lock")),
-            versions_git: None
+            versions_git: None,
+            require_base: false
+        })
+    );
+    assert_eq!(
+        parse(&args(&[
+            "conform",
+            "--require-versions-base",
+            "--versions-base-git",
+            "origin/main"
+        ])),
+        Some(Cmd::Conform {
+            brick: None,
+            versions_base: None,
+            versions_git: Some("origin/main".into()),
+            require_base: true
         })
     );
     assert_eq!(
@@ -46,7 +62,8 @@ fn parsing() {
         Some(Cmd::Conform {
             brick: None,
             versions_base: None,
-            versions_git: Some("origin/main".into())
+            versions_git: Some("origin/main".into()),
+            require_base: false
         })
     );
     assert_eq!(
@@ -66,6 +83,12 @@ fn parsing() {
         vec!["conform", "--chip"],
         vec!["conform", "--chip", "a", "b"],
         vec!["conform", "--versions-base-git"],
+        vec![
+            "conform",
+            "--require-versions-base",
+            "--require-versions-base",
+        ],
+        vec!["conform", "--require-versions-base", "x"],
         vec![
             "conform",
             "--versions-base-git",
@@ -105,6 +128,14 @@ fn scratch() -> (Scratch, Ctx) {
         ctx.packages_root.join("brick-models/Cargo.toml"),
     )
     .unwrap();
+    // the one path dependency of brick-models, as a manifest with no dependencies of its own
+    // (a path dependency with no manifest is refused by the manifest scan)
+    std::fs::create_dir_all(ctx.packages_root.join("hw-proof")).unwrap();
+    std::fs::write(
+        ctx.packages_root.join("hw-proof/Cargo.toml"),
+        "[package]\nname = \"hw-proof\"\n",
+    )
+    .unwrap();
     // the model is the real file: conform binds the brick's model text to it byte for byte
     std::fs::copy(
         packages_root().join("brick-models/src/models/ripple_adder.rs"),
@@ -114,11 +145,18 @@ fn scratch() -> (Scratch, Ctx) {
     let names = ["ripple_adder".to_string()].into_iter().collect();
     std::fs::write(models.join("mod.rs"), render(Kind::Models, &names)).unwrap();
     std::fs::create_dir_all(ctx.program_dir.join("src/bricks")).unwrap();
-    std::fs::write(
+    std::fs::copy(
+        program_dir().join("src/bricks/ripple_adder.rs"),
         ctx.program_dir.join("src/bricks/ripple_adder.rs"),
-        "// brick: defines no model\n",
     )
     .unwrap();
+    for f in ["lib.rs", "capabilities.rs"] {
+        std::fs::copy(
+            packages_root().join("brick-models/src").join(f),
+            ctx.packages_root.join("brick-models/src").join(f),
+        )
+        .unwrap();
+    }
     std::fs::write(
         ctx.program_dir.join("src/bricks/mod.rs"),
         render(Kind::Bricks, &names),
@@ -195,6 +233,7 @@ fn conform_through_the_command_line() {
         brick: None,
         versions_base: None,
         versions_git: None,
+        require_base: false,
     };
     let (code, out, _) = run_with(&all, &b, &ctx);
     assert_eq!(code, 0, "{out:?}");
@@ -209,6 +248,7 @@ fn conform_through_the_command_line() {
         brick: Some("ripple-adder".into()),
         versions_base: Some(base.clone()),
         versions_git: None,
+        require_base: false,
     };
     let (code, out, _) = run_with(&one, &b, &ctx);
     assert_eq!(code, 0, "{out:?}");
@@ -219,18 +259,21 @@ fn conform_through_the_command_line() {
         brick: Some("nobody".into()),
         versions_base: None,
         versions_git: None,
+        require_base: false,
     };
     assert_eq!(run_with(&nobody, &b, &ctx).0, 2);
     let missing = Cmd::Conform {
         brick: None,
         versions_base: Some(ctx.program_dir.join("nope")),
         versions_git: None,
+        require_base: false,
     };
     assert_eq!(run_with(&missing, &b, &ctx).0, 2);
     let dots = Cmd::Conform {
         brick: None,
         versions_base: Some(PathBuf::from("../x")),
         versions_git: None,
+        require_base: false,
     };
     assert_eq!(run_with(&dots, &b, &ctx).0, 2);
     // a failure is exit 1 and is printed with its name
@@ -407,6 +450,7 @@ fn the_bump_rule_runs_from_git_and_is_pending_when_git_cannot_say() {
                 brick: None,
                 versions_base: None,
                 versions_git: Some(r.to_string()),
+                require_base: false,
             },
             &b,
             &ctx,
@@ -426,6 +470,17 @@ fn the_bump_rule_runs_from_git_and_is_pending_when_git_cannot_say() {
     git_in(dir.path(), &["add", "README"]);
     git_in(dir.path(), &["commit", "-q", "-m", "base"]);
     git_in(dir.path(), &["checkout", "-q", "-b", "feature"]);
+    // on main itself (HEAD is the base) there is nothing to compare
+    let (code, out, _) = run("main");
+    assert_eq!(code, 0, "{out:?}");
+    assert!(
+        out.iter()
+            .any(|l| l.contains("pending: the bump rule") && l.contains("base equals head")),
+        "{out:?}"
+    );
+    std::fs::write(dir.path().join("work"), "x").unwrap();
+    git_in(dir.path(), &["add", "work"]);
+    git_in(dir.path(), &["commit", "-q", "-m", "work"]);
     let (code, out, _) = run("main");
     assert_eq!(code, 0, "{out:?}");
     assert!(
@@ -443,6 +498,8 @@ fn the_bump_rule_runs_from_git_and_is_pending_when_git_cannot_say() {
     git_in(dir.path(), &["commit", "-q", "-m", "main has v2"]);
     git_in(dir.path(), &["checkout", "-q", "-b", "older", "main"]);
     std::fs::write(ctx.versions_path(), &lock).unwrap(); // this branch still pins v1
+    git_in(dir.path(), &["add", rel.to_str().unwrap()]);
+    git_in(dir.path(), &["commit", "-q", "-m", "older pins v1"]);
     let (code, out, _) = run("main");
     assert_eq!(code, 1, "{out:?}");
     assert!(
@@ -455,4 +512,41 @@ fn the_bump_rule_runs_from_git_and_is_pending_when_git_cannot_say() {
     );
     // a bad reference is a refusal
     assert_eq!(run("-x").0, 2);
+}
+
+#[test]
+fn require_versions_base_turns_pending_into_a_finding() {
+    let (dir, ctx) = scratch();
+    let b = bricks::all();
+    assert_eq!(run_with(&Cmd::Gen, &b, &ctx).0, 0);
+    let with = |git_ref: Option<&str>, file: Option<&PathBuf>, require: bool| {
+        run_with(
+            &Cmd::Conform {
+                brick: None,
+                versions_base: file.cloned(),
+                versions_git: git_ref.map(str::to_string),
+                require_base: require,
+            },
+            &b,
+            &ctx,
+        )
+    };
+    // pending without the flag: exit 0, and said so
+    let (code, out, _) = with(Some("origin/main"), None, false);
+    assert_eq!(code, 0, "{out:?}");
+    // with it: exit 1, with a name
+    let (code, out, _) = with(Some("origin/main"), None, true);
+    assert_eq!(code, 1, "{out:?}");
+    assert!(
+        out.iter().any(|l| l.contains("FAIL bump-rule-undecided")),
+        "{out:?}"
+    );
+    // no base flag at all, with the requirement: also exit 1
+    assert_eq!(with(None, None, true).0, 1);
+    // a base that decides the rule satisfies it
+    let base = dir.path().join("base.lock");
+    std::fs::copy(ctx.versions_path(), &base).unwrap();
+    let (code, out, _) = with(None, Some(&base), true);
+    assert_eq!(code, 0, "{out:?}");
+    assert!(out.iter().any(|l| l.contains("checked: the bump rule")));
 }
