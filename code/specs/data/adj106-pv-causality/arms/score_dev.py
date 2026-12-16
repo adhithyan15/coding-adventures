@@ -7,13 +7,15 @@
 Nothing here calls a model.  The LLM arms are recomputed from their RECORDED raw outputs
 (``run_arms.py``): that is the replay contract of ADJ-CPU-FIRST -- the model is the recorded edge,
 everything from the raw completion to the category is recomputed and must give identical bytes.
-The extractor arm (ours, v1) is run here, because it is deterministic CPU code.
+The extractor arm (ours, v2) is run here, because it is deterministic CPU code; v1 comes in through
+``--v1`` (v1_dev.py, its own process, because v2's code cannot load v1's weights).
 
 Arms and how each becomes right / wrong / abstain::
 
     majority      always "probable" (the dev majority class)              never abstains
-    v1            PointerExtractor -> gate -> rulebook                    typed abstentions
-                  (weights extractor/weights/extractor_step4000.npz, thresholds item 0.9 / other 0.2)
+    v2 (primary)  PointerExtractor -> gate -> rulebook                    typed abstentions
+                  (extractor/weights/extractor_v2_step4000.npz, thresholds item 0.9 / other 0.5)
+    v1 (reference) the same pipeline with v1's code and weights, run by v1_dev.py (item 0.9 / other 0.2)
     <model>-A     parse.decide_a(option log-probs) via pipeline.run_direct
                   abstains when "abstain" is the arg-max option (or the record is malformed)
     <model>-B     parse.parse_b(raw) -> QuoteJsonExtractor -> gate -> rulebook
@@ -21,8 +23,9 @@ Arms and how each becomes right / wrong / abstain::
                   otherwise with the rulebook's typed reason
 
 The output is ``phase3_dev.json`` (every number) and ``phase3_dev.md`` (tables), plus per-case
-decisions.  Raw completions are committed only for cases whose licence allows redistributing the
-text; for cc by-nc-nd cases only hashes are committed (quotes are fragments of the text).
+decisions.  Raw completions are never committed (they quote benchmark text; see
+code/specs/data/BENCHMARK-CONTENT-POLICY.md): the committed raw file holds their sha256, token counts
+and timings, and the full raw lines are written to ``--scratch``.
 """
 
 from __future__ import annotations
@@ -45,9 +48,12 @@ import adj106_core as C  # noqa: E402
 import numpy as np  # noqa: E402
 import pipeline as P  # noqa: E402
 
-V1_WEIGHTS = os.path.join(EXTRACTOR_DIR, "weights", "extractor_step4000.npz")
-V1_META = os.path.join(EXTRACTOR_DIR, "results", "train_meta.json")
-V1_THRESHOLDS = {"item": 0.9, "other": 0.2}
+# Our primary arm: extractor v2 (two label layers, README section 10), thresholds from its validation
+# selection (extractor/results/thresholds.json).  v1 is a reference row computed by v1_dev.py.
+V2_WEIGHTS = os.path.join(EXTRACTOR_DIR, "weights", "extractor_v2_step4000.npz")
+V2_META = os.path.join(EXTRACTOR_DIR, "results", "train_meta.json")
+V2_THRESHOLDS_FILE = os.path.join(EXTRACTOR_DIR, "results", "thresholds.json")
+V2_THRESHOLDS = {"item": 0.9, "other": 0.5}
 CATS = ("definite", "probable", "possible", "doubtful")
 MAJORITY = "probable"
 BOOT = 10_000
@@ -133,6 +139,13 @@ def summarize(rows: list[dict], baseline: list[dict] | None) -> dict:
             out["majority_on_answered_selective_accuracy"] = round(sum(b[i] for i in ans) / len(ans), 4)
     if any(r.get("confidence") is not None for r in rows):
         out["risk_coverage"] = risk_coverage(rows)
+    if any("forced" in r for r in rows):
+        # post-hoc diagnostic (README 11.13): the rulebook's category with abstention switched off
+        fr = [r for r in rows if r.get("forced") is not None]
+        out["forced_category"] = dict(n=len(fr), right=sum(r["forced"] == r["gold"] for r in fr),
+                                      accuracy=round(sum(r["forced"] == r["gold"] for r in fr) / len(fr), 4) if fr else None,
+                                      accuracy_ci=wilson(sum(r["forced"] == r["gold"] for r in fr), len(fr)),
+                                      predicted={c: sum(r["forced"] == c for r in fr) for c in CATS})
     errs = [abs(r["score"] - r["gold_total"]) for r in rows if r.get("score") is not None and r.get("gold_total") is not None]
     if errs:
         out["score_abs_error"] = dict(n=len(errs), mean=round(sum(errs) / len(errs), 3),
@@ -190,7 +203,7 @@ def score_b(case: D.DevCase, rec: dict, first_occurrence: bool = False) -> tuple
     if first_occurrence:
         facts = locate_first(facts, case.text.encode("utf-8"))
     payload = json.dumps({"facts": facts}, ensure_ascii=False)
-    ex = P.QuoteJsonExtractor(lambda _t: payload, model_id=f"{rec['model']}:{rec['provenance']['model_sha256'][:12]}")
+    ex = P.QuoteJsonExtractor(lambda _t: payload, model_id=f"{rec['model']}:{rec['provenance']['model_sha256']}")
     r = P.run_case(ex, case.text)
     cite["emitted"] = len(facts)
     cite["admitted"] = len(r["facts"])
@@ -199,15 +212,18 @@ def score_b(case: D.DevCase, rec: dict, first_occurrence: bool = False) -> tuple
     for g in r["gate"]["rejected"]:
         cite["reasons"][g["reason"]] = cite["reasons"].get(g["reason"], 0) + 1
     dec = r["decision"]
-    return (dict(category=dec["category"], abstain=dec["abstain"], confidence=None,
+    return (dict(category=dec["category"], abstain=dec["abstain"], confidence=None, forced=dec["category_if_forced"],
                  score=r["rulebook"]["naranjo"]["score"], answers=r["rulebook"]["naranjo"]["answers"]), cite, r)
 
 
-def run_v1(cases: list[D.DevCase]) -> tuple[dict, dict, dict]:
-    with open(V1_META, encoding="utf-8") as fh:
+def run_v2(cases: list[D.DevCase]) -> tuple[dict, dict, dict]:
+    with open(V2_THRESHOLDS_FILE, encoding="utf-8") as fh:
+        if json.load(fh) != V2_THRESHOLDS:
+            raise ValueError("extractor/results/thresholds.json differs from the frozen v2 thresholds")
+    with open(V2_META, encoding="utf-8") as fh:
         meta = json.load(fh)
-    p = C.load_weights(V1_WEIGHTS)
-    ex = P.PointerExtractor(p, C.weights_sha256(p), V1_THRESHOLDS, meta)
+    p = C.load_weights(V2_WEIGHTS)
+    ex = P.PointerExtractor(p, C.weights_sha256(p), V2_THRESHOLDS, meta)
     ex.extract("warm-up text.")                      # JIT compile outside the timed loop
     ex._cache.clear()
     out, recs, times = {}, {}, []
@@ -218,9 +234,11 @@ def run_v1(cases: list[D.DevCase]) -> tuple[dict, dict, dict]:
         times.append((time.process_time() - t0, time.time() - w0))
         d = r["decision"]
         out[c.pmcid] = dict(category=d["category"], abstain=d["abstain"], confidence=d["confidence"],
-                            score=r["rulebook"]["naranjo"]["score"], answers=r["rulebook"]["naranjo"]["answers"])
+                            forced=d["category_if_forced"], score=r["rulebook"]["naranjo"]["score"],
+                            answers=r["rulebook"]["naranjo"]["answers"])
         recs[c.pmcid] = r
     cost = dict(param_count=C.param_count(p), weights_sha256=C.weights_sha256(p),
+                weights_file_sha256=C.file_sha256(V2_WEIGHTS), thresholds=V2_THRESHOLDS, code_sha256=C.code_sha256(),
                 cpu_s_per_doc_mean=round(sum(t for t, _ in times) / len(times), 3),
                 wall_s_per_doc_mean=round(sum(w for _, w in times) / len(times), 3),
                 peak_rss_mb=round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024, 1))
@@ -269,6 +287,7 @@ def main(argv=None) -> None:
     ap.add_argument("--expect-prompts", default=None)
     ap.add_argument("--outdir", required=True)
     ap.add_argument("--scratch", required=True, help="where full per-case pipeline records are written")
+    ap.add_argument("--v1", default=None, help="v1_dev.py output: the v1 extractor as a reference row")
     a = ap.parse_args(argv)
     os.makedirs(a.outdir, exist_ok=True)
     os.makedirs(a.scratch, exist_ok=True)
@@ -280,9 +299,18 @@ def main(argv=None) -> None:
 
     arms: dict[str, dict[str, dict]] = {"majority": {c.pmcid: dict(category=MAJORITY, abstain=None, confidence=None,
                                                                     score=None) for c in cases}}
-    v1, v1_recs, v1_cost = run_v1(cases)
-    arms["v1"] = v1
-    citations, costs, full = {}, {"v1": v1_cost}, {"v1": v1_recs}
+    v2, v2_recs, v2_cost = run_v2(cases)
+    arms["v2"] = v2
+    citations, costs, full = {}, {"v2": v2_cost}, {"v2": v2_recs}
+    if a.v1:
+        with open(a.v1, encoding="utf-8") as fh:
+            v1 = json.load(fh)
+        if sorted(v1["decisions"]) != sorted(byid) or any(
+                v1["decisions"][pm]["input_sha256"] != byid[pm].text_sha256 for pm in byid):
+            raise ValueError("v1 decisions are not on the same dev inputs")
+        arms["v1"] = {pm: {k: d[k] for k in ("category", "abstain", "confidence", "forced", "score", "answers")}
+                      for pm, d in v1["decisions"].items()}
+        costs["v1"] = v1["cost"]
     for model in sorted({k[1] for k in runs}):
         for mode in ("A", "B"):
             keys = [k for k in runs if k[1] == model and k[2] == mode]
@@ -302,7 +330,8 @@ def main(argv=None) -> None:
                 else:
                     d, cite, r = score_b(byid[pm], rec)
                     arms[name][pm] = d
-                    full[name][pm] = r
+                    if r:                              # malformed output: no pipeline record exists
+                        full[name][pm] = r
                     tot["emitted"] += cite["emitted"]
                     tot["admitted"] += cite["admitted"]
                     tot["cases_parse_error"] += d["abstain"] == "malformed_output"
@@ -324,7 +353,7 @@ def main(argv=None) -> None:
                gold_distribution={g: sum(1 for pm in all_ids if gold[pm].category == g) for g in CATS},
                arms={}, arms_common={}, citations=citations, cost=costs,
                provenance=dict(prompts=(next(iter(runs.values()))["provenance"]["prompts"] if runs else None),
-                               v1_thresholds=V1_THRESHOLDS, pipeline_sha256=P.pipeline_sha256(),
+                               v2_thresholds=V2_THRESHOLDS, pipeline_sha256=P.pipeline_sha256(),
                                rulebook_sha256=P.rulebook_sha256(), extractor_code_sha256=C.code_sha256(),
                                run_files=[os.path.basename(x) for x in a.runs]))
     for arm in arms:
@@ -355,7 +384,7 @@ def main(argv=None) -> None:
                 rec_hashes.setdefault(arm, {})[pm] = recs[pm]["record_sha256"]
     res["pipeline_record_sha256"] = rec_hashes
     # raw outputs: full for redistributable licences, hashes only otherwise
-    raw_lines = []
+    raw_lines, full_raw = [], []
     for (pm, model, mode), r in sorted(runs.items()):
         o = dict(r["output"])
         rawtxt = o.pop("raw", None)
@@ -363,11 +392,16 @@ def main(argv=None) -> None:
                     prompt_tokens_sha256=r["prompt_sha256"], output=o, finished_utc=r["finished_utc"])
         if rawtxt is not None:
             line["raw_sha256"] = C.sha_bytes(rawtxt.encode("utf-8"))
-            line["raw"] = rawtxt if redistributable.get(pm) else None
-            line["raw_withheld"] = None if redistributable.get(pm) else "cc by-nc-nd text: quotes withheld"
+            line["raw_licence"] = "redistributable" if redistributable.get(pm) else "cc by-nc-nd"
         raw_lines.append(C.canon(line))
+        if rawtxt is not None:
+            full_raw.append(C.canon(dict(line, raw=rawtxt)))
+    # committed: hashes, token counts and timings only (a raw completion quotes benchmark text, which
+    # the repository's benchmark content policy keeps out of git); the raw text stays in --scratch
     with open(os.path.join(a.outdir, "phase3_dev_raw.jsonl"), "w", encoding="utf-8") as fh:
         fh.write("\n".join(raw_lines) + ("\n" if raw_lines else ""))
+    with open(os.path.join(a.scratch, "phase3_dev_raw_full.jsonl"), "w", encoding="utf-8") as fh:
+        fh.write("\n".join(full_raw) + ("\n" if full_raw else ""))
     if runs:
         res["run_provenance"] = {m: next(r["provenance"] for k, r in runs.items() if k[1] == m)
                                  for m in sorted({k[1] for k in runs})}

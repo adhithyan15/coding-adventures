@@ -396,8 +396,8 @@ re-checked; a mismatch refuses the case.
 | `qwen-B`, `phi-B` | the model fills ten Naranjo answers with verbatim quotes -> `QuoteJsonExtractor` -> gate -> rulebook | `malformed_output` (strict parse failed), else the rulebook's typed reasons |
 
 Models (same pinned files as ADJ105, `adj105-.../training/MODELS.md`): Qwen3-8B Q4_K_M
-(Apache-2.0, sha256 `d98cdcbd...5745785`) and Phi-4-mini-instruct Q4_K_M (MIT, sha256
-`88c00229...b1730a`), run with llama-cpp-python 0.3.16 on the CPU. Both models were released
+(Apache-2.0, sha256 `d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785`) and Phi-4-mini-instruct
+Q4_K_M (MIT, sha256 `88c00229914083cd112853aab84ed51b87bdf6b9ce42f532d8c85c7c63b1730a`), run with llama-cpp-python 0.3.16 on the CPU. Both models were released
 before the benchmark's 2026-07-01 publication cutoff, so they cannot have seen these papers. No cloud
 or Claude model is an arm or is called by any arm.
 
@@ -519,10 +519,12 @@ present with the same prompt bundle and model sha256, so a killed run resumes. E
 raw completion (mode B) or the option log-probabilities (mode A), token counts, timings, the report
 sha256, `truncated`, the sha256 of the exact prompt token list, and a provenance block (model repo,
 revision, file, sha256, licence; prompt shas; decoding parameters; llama-cpp-python version, its sdist
-sha256 and `llama_print_system_info()`; CPU affinity and nice value). Raw outputs are committed in
-`arms/results/phase3_dev_raw.jsonl` for cases whose licence allows redistribution of the text; for the
-cc by-nc-nd cases only the sha256 of the raw output is committed (quotes are fragments of the text) and the
-raw lines stay in scratch.
+sha256 and `llama_print_system_info()`; CPU affinity and nice value). `arms/results/phase3_dev_raw.jsonl`
+commits, per record, the sha256 of the raw output, the token counts and timings, never the raw text: a
+mode-B completion quotes the case report, and the repository's benchmark content policy
+(`code/specs/data/BENCHMARK-CONTENT-POLICY.md`) keeps benchmark item text out of git. The full raw lines
+stay in scratch. Hashes in committed files are full 64-hex digests (the content guard rejects shorter hex
+prefixes that look like item IDs).
 
 ### 11.11 Freeze for phase 4
 
@@ -543,4 +545,21 @@ split predicate that selects cases (a separate, reviewed test loader). Phase 3 d
 
 ### 11.13 Divergences from this section
 
-(Filled in after the run.)
+* **Pilot-driven prompt packing (scope cut (a)).** The first pilot (prompt bundle `a4282a27...`) ran with each
+  mode's long instructions in its task file, so every case re-evaluated ~600 instruction tokens for mode B.
+  With the v2 training job and other sessions sharing the box, Phi-4-mini mode B took ~450 s per case
+  (1.1 generated tokens/s), projecting far beyond 10 hours. Its 1.5 cases of output were discarded unscored.
+  Both modes' full instructions moved into `system.txt` (identical for every case, so evaluated once per
+  run); the task files became one-line mode selectors; `n_batch` 512 -> 2048. The second pilot (bundle
+  `b020f592...`, frozen in `arms/prompts/FROZEN.json` and committed before the full run) projected about
+  6 hours for all four arms, so cuts (b) and (c) were not needed. The instructions' wording is unchanged
+  except that "{drug}" / "{event}" inside the moved text became "the suspect drug" / "the adverse event"
+  and the mode-A sentence order was kept.
+* **Post-hoc diagnostic added:** `category_if_forced` (the rulebook's band with abstention switched off) is
+  reported for `v1` and mode B as a labelled diagnostic, because both abstain on most cases. It is not an
+  arm and not frozen.
+* **Raw outputs are not committed** (11.10 first said: committed for redistributable licences). The
+  repository's benchmark content guard forbids benchmark item text in committed files, and quotes are item
+  text; only hashes, token counts and timings are committed.
+* `score_dev.py` was exercised once on the 5 pilot cases as a code check before the full run; those
+  numbers were not used for any decision (the prompts were already frozen).
