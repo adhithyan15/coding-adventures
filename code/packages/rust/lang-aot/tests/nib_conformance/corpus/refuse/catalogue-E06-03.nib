@@ -1,0 +1,1 @@
+fn f(a: u8) -> u8 { if a > 1 { return 1; } else { } } fn main() -> u8 { return 0; }

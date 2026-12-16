@@ -1,0 +1,1 @@
+fn main() -> u8 { let a: u8 = 0xFF; if a == 255 { return 1; } return 0; }

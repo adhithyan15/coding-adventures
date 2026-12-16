@@ -1,0 +1,11 @@
+
+static total: u8 = 0;
+fn sum_digits() {
+    for i: u8 in 0..9 {
+        total = total + i;
+    }
+}
+fn main() -> u8 {
+    sum_digits();
+    return total;
+}

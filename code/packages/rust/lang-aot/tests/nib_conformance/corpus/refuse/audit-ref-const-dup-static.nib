@@ -1,0 +1,1 @@
+const c: u8 = 1; static c: u8 = 2; fn main() -> u8 { return c; }

@@ -1,0 +1,1 @@
+static c: u8 = 5; fn f(c: u8) -> u8 { return c + 1; } fn main() -> u8 { return f(20) * 10 + c; }

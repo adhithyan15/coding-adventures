@@ -1,0 +1,1 @@
+fn main() -> u4 { let r: u4 = 0 - 1; return r; }
