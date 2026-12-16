@@ -399,9 +399,20 @@ internal class SpecLoader {
         return value.toInt()
     }
 
+    /** Decimal digits in Int.MAX_VALUE (2147483647). */
+    private val MAX_INT_DIGITS = 10
+
     private fun parseAsInt(raw: String, fieldName: String, defaultValue: Int): Int {
         val text = raw.trim().removePrefix("+")
-        val digitsOnly = text.removePrefix("-").all { it in '0'..'9' }
+        val digits = text.removePrefix("-")
+        val digitsOnly = digits.all { it in '0'..'9' }
+        // A JSON string is not bound by json-value's number-length cap, and
+        // BigInteger(String) is quadratic in the digit count; an Int has at most
+        // 10 significant digits, so anything longer is out of range without
+        // parsing it (and without echoing a megabyte of digits).
+        if (digitsOnly && digits.trimStart('0').length > MAX_INT_DIGITS) {
+            throw SpecError("Field '$fieldName' is out of range for a 32-bit integer")
+        }
         return try {
             if (digitsOnly) exactInt(BigInteger(text), fieldName) else exactInt(java.lang.Double.parseDouble(text), fieldName)
         } catch (_: NumberFormatException) {

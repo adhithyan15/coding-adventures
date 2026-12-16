@@ -312,6 +312,15 @@ class CliBuilderTest {
             val error = expectThrows<SpecError> { loader.loadString(specWithArgument(fields, "")) }
             expect(error.message!!.contains("out of range for a 32-bit integer")).toBe(true)
         }
+        // A numeric string has no length cap of its own: a million digits is refused
+        // by length, fast, with a short message (BigInteger parsing is quadratic).
+        val million = ",\"variadic_max\":\"" + "9".repeat(1_000_000) + "\""
+        val started = System.nanoTime()
+        val huge = expectThrows<SpecError> { loader.loadString(specWithArgument(million, "")) }
+        expect((System.nanoTime() - started) / 1_000_000 < 2_000).toBe(true)
+        expect(huge.message!!.length < 200).toBe(true)
+        // Leading zeros are not significant: still in range.
+        expect(loader.loadString(specWithArgument(",\"variadic_max\":\"000000000000007\"", "")).arguments[0].variadicMax).toBe(7)
         // An unparseable string still falls back to the default, as before.
         expect(loader.loadString(specWithArgument(",\"variadic_max\":\"abc\"", "")).arguments[0].variadicMax).toBe(0)
         for (bigDefault in listOf(",\"default\":9223372036854775808", ",\"default\":-9223372036854775809")) {

@@ -511,6 +511,18 @@ final class SpecLoader {
         return (int) value;
     }
 
+    /** Decimal digits in Integer.MAX_VALUE (2147483647). */
+    private static final int MAX_INT_DIGITS = 10;
+
+    /** Digits from {@code from} onward, not counting leading zeros. */
+    private static int significantDigits(String text, int from) {
+        int i = from;
+        while (i < text.length() && text.charAt(i) == '0') {
+            i++;
+        }
+        return text.length() - i;
+    }
+
     private static int parseAsInt(String raw, String fieldName, int defaultValue) {
         String text = raw.trim();
         if (text.startsWith("+")) {
@@ -524,6 +536,13 @@ final class SpecLoader {
                 digitsOnly = false;
                 break;
             }
+        }
+        if (digitsOnly && significantDigits(text, firstDigit) > MAX_INT_DIGITS) {
+            // A JSON string is not bound by json-value's number-length cap, and
+            // new BigInteger(String) is quadratic in the digit count; an int has
+            // at most 10 significant digits, so anything longer is out of range
+            // without parsing it (and without echoing a megabyte of digits).
+            throw new SpecError("Field '" + fieldName + "' is out of range for a 32-bit integer");
         }
         try {
             return digitsOnly ? exactInt(new BigInteger(text), fieldName) : exactInt(Double.parseDouble(text), fieldName);
