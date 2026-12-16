@@ -28,7 +28,7 @@ from __future__ import annotations
 
 import math
 
-import pytest
+from _harness import parametrize
 
 from sql_vm.scalar_functions import call
 
@@ -43,7 +43,7 @@ def _cast(value: object, target: str) -> object:
 
 
 class TestCastReal:
-    @pytest.mark.parametrize(
+    @parametrize(
         ("text", "expected"),
         [
             # Special-keyword strings — Python would accept these, SQLite
@@ -100,7 +100,7 @@ class TestCastReal:
 
 
 class TestCastInteger:
-    @pytest.mark.parametrize(
+    @parametrize(
         ("text", "expected"),
         [
             # Plain integers.
@@ -154,10 +154,10 @@ class TestCastInteger:
 
 
 class TestCastTypeAliases:
-    @pytest.mark.parametrize("alias", ["INT", "int8", "bigint", "smallint", "mediumint"])
+    @parametrize("alias", ["INT", "int8", "bigint", "smallint", "mediumint"])
     def test_int_aliases(self, alias: str) -> None:
         assert _cast("42abc", alias) == 42
 
-    @pytest.mark.parametrize("alias", ["FLOAT", "double", "double precision", "numeric"])
+    @parametrize("alias", ["FLOAT", "double", "double precision", "numeric"])
     def test_real_aliases(self, alias: str) -> None:
         assert _cast("3.14abc", alias) == 3.14

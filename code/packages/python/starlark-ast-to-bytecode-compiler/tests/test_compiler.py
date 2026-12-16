@@ -7,7 +7,7 @@ compiler handler or compilation pattern.
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises, skip
 
 from starlark_ast_to_bytecode_compiler import compile_starlark, Op
 from starlark_ast_to_bytecode_compiler.compiler import (
@@ -750,12 +750,12 @@ class TestSliceCompilation:
     slice syntax yet.
     """
 
-    @pytest.mark.skip(reason="Parser does not yet support slice syntax")
+    @skip(reason="Parser does not yet support slice syntax")
     def test_simple_slice(self):
         ops = opcodes("x = a[1:3]\n")
         assert Op.LOAD_SLICE in ops
 
-    @pytest.mark.skip(reason="Parser does not yet support slice syntax")
+    @skip(reason="Parser does not yet support slice syntax")
     def test_slice_with_step(self):
         ops = opcodes("x = a[::2]\n")
         assert Op.LOAD_SLICE in ops
@@ -790,12 +790,12 @@ class TestCompilationErrors:
 
     def test_break_outside_loop(self):
         """break outside a for loop should raise SyntaxError."""
-        with pytest.raises(SyntaxError, match="break"):
+        with raises(SyntaxError, match="break"):
             compile_starlark("break\n")
 
     def test_continue_outside_loop(self):
         """continue outside a for loop should raise SyntaxError."""
-        with pytest.raises(SyntaxError, match="continue"):
+        with raises(SyntaxError, match="continue"):
             compile_starlark("continue\n")
 
 
@@ -1114,49 +1114,49 @@ class TestSubscriptAndSlicing:
         ops = [i.opcode for i in code.instructions]
         assert Op.LOAD_SUBSCRIPT in ops
 
-    @pytest.mark.skip(reason="Complex assignment targets not yet implemented")
+    @skip(reason="Complex assignment targets not yet implemented")
     def test_store_subscript(self):
         """lst[0] = 1 compiles to STORE_SUBSCRIPT."""
         code = compile("lst[0] = 1\n")
         ops = [i.opcode for i in code.instructions]
         assert Op.STORE_SUBSCRIPT in ops
 
-    @pytest.mark.skip(reason="Slice syntax not yet supported by parser")
+    @skip(reason="Slice syntax not yet supported by parser")
     def test_slice_start_end(self):
         """lst[1:3] compiles to LOAD_SLICE."""
         code = compile("result = lst[1:3]\n")
         ops = [i.opcode for i in code.instructions]
         assert Op.LOAD_SLICE in ops
 
-    @pytest.mark.skip(reason="Slice syntax not yet supported by parser")
+    @skip(reason="Slice syntax not yet supported by parser")
     def test_slice_start_only(self):
         """lst[1:] compiles with slice support."""
         code = compile("result = lst[1:]\n")
         ops = [i.opcode for i in code.instructions]
         assert Op.LOAD_SLICE in ops
 
-    @pytest.mark.skip(reason="Slice syntax not yet supported by parser")
+    @skip(reason="Slice syntax not yet supported by parser")
     def test_slice_end_only(self):
         """lst[:3] compiles with slice support."""
         code = compile("result = lst[:3]\n")
         ops = [i.opcode for i in code.instructions]
         assert Op.LOAD_SLICE in ops
 
-    @pytest.mark.skip(reason="Slice syntax not yet supported by parser")
+    @skip(reason="Slice syntax not yet supported by parser")
     def test_slice_full(self):
         """lst[:] compiles with slice support."""
         code = compile("result = lst[:]\n")
         ops = [i.opcode for i in code.instructions]
         assert Op.LOAD_SLICE in ops
 
-    @pytest.mark.skip(reason="Slice syntax not yet supported by parser")
+    @skip(reason="Slice syntax not yet supported by parser")
     def test_slice_with_step(self):
         """lst[::2] compiles with slice support."""
         code = compile("result = lst[::2]\n")
         ops = [i.opcode for i in code.instructions]
         assert Op.LOAD_SLICE in ops
 
-    @pytest.mark.skip(reason="Slice syntax not yet supported by parser")
+    @skip(reason="Slice syntax not yet supported by parser")
     def test_slice_all_parts(self):
         """lst[1:3:2] compiles with slice support."""
         code = compile("result = lst[1:3:2]\n")
@@ -1178,7 +1178,7 @@ class TestAttributeAccess:
         ops = [i.opcode for i in code.instructions]
         assert Op.LOAD_ATTR in ops
 
-    @pytest.mark.skip(reason="Complex assignment targets not yet implemented")
+    @skip(reason="Complex assignment targets not yet implemented")
     def test_store_attribute(self):
         """obj.attr = 1 compiles to STORE_ATTR."""
         code = compile("obj.attr = 1\n")

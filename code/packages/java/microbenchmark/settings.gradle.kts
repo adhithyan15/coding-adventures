@@ -1,3 +1,4 @@
+includeBuild("../test-bootstrap")
 includeBuild("../rank-statistics")
 // Reports are read with the in-repo JSON stack (json-value and its parser chain)
 // instead of Jackson; all of it is consumed as composite builds.
