@@ -741,6 +741,60 @@ claim-sha is current, and the chip cites the module in instance form. (Listing
 the consumers of a brick from the brick side would need every chip crate as a
 dependency, which the kit must not have.)
 
+**K3 amendment (implemented in `code/programs/rust/brick-proofs` and
+`code/packages/rust/brick-models`).** What `conform` does with each checklist
+row, and the **named reason** each failure carries (a failure is a `Reason`
+variant, printed as `conform: <brick>: <reason-name>: <detail>`; a test asserts
+the name, never only "fails"):
+
+| Row | Check | Reason names |
+|---|---|---|
+| 1 | the registration is accepted by `brick_kit::Registry` (grammars, slug collision, module-name injectivity); every registered parameter set builds its module-as-top, and that module has the registered name; every hostile parameter tuple the brick lists gives a typed `Err` | `registration`, `module-name`, `params-accepted` |
+| 2 | no model file names a builder (a source scan outside comments for `hnl_builder`, `hnl_bricks_*`, `NetlistBuilder`) and `brick-models`' manifest has no edge to a builder crate, no builder crate has an edge to `brick-models` (a manifest scan); the model-file list equals the set of files the model module imports; the receipt's `spec` digest equals the digest over exactly that file list | `model-imports-builder`, `manifest-edge`, `model-files`, `spec-digest` |
+| 3 | `contracts/<name>.md` exists and has the sections *Assumes*, *Guarantees*, *Defined but unused*, *Timing*, *Reset state*, *Provenance*, *Named sabotage*; with no `.warrant` file it must say `contract: pending` | `contract-missing`, `contract-incomplete`, `contract-not-pending` |
+| 4 | `prove` runs for every registered parameter set and the receipt holds the brick-claim lines; every obligation the brick **declares** for a parameter set (`miter`, `exhaustive`, ...) is a row the claim lists, and the claim matches its registration (`Registry::compare_receipt`) | `prove-failed`, `obligation-missing`, `registry-mismatch` |
+| 5 | the brick lists at least one **model sabotage** (a deliberately wrong model) and each is rejected by the engine against the unmutated netlist; every row of every claim carries its engine control (`sat`, `killed`) with a control index | `control-missing`, `sabotage-accepted` |
+| 6 | at least one parameter set has the role `real` and at least one the role `twin`; the twin has an `exhaustive` row | `no-real-instance`, `no-twin`, `twin-not-enumerated` |
+| 7 | the committed receipt `receipts/<name>.txt` equals the regenerated one byte for byte; the committed `brick-versions.lock` holds a row for every registered parameter set with the current `module-sha` (`brick_kit::check_versions`), and, if a merge-base table is given, `check_transition` passes | `receipt-missing`, `receipt-stale`, `lock-not-pinned`, `lock-transition` |
+| 8, 9 | the Verilog votes (K5) and the README quality-gates section, the changelog shard and the G1 coverage figure (repository gates) | reported as `pending`, never as a pass; they cannot fail K3 |
+
+Differences from the text above, decided in K3: **the sweep and the named design
+sabotage of row 5 are slice K4's** (`conform` says `pending (K4)` for them), so row
+5 in K3 is the engine control plus the model sabotage. **The twin is a parameter
+set with a declared role**, not a separate claim id: a registration says which of
+its parameter sets is `real` and which `twin`; the claim ids stay
+`gate/brick/<name>/<slug>/...`. The registered **`prove` is one function per
+brick** that proves every registered parameter set and hands the jobs to the
+engine (`gen_brick`), because the receipt is one file per brick and holds all of
+its parameter sets. The **declared obligations** are a list per parameter set in
+the brick file (the residual that 2.2 leaves to `conform`).
+
+**Registration is directory-driven** through one generated, sorted index per
+crate (the first of the two options in 3.2): `brick-models/src/models/mod.rs` has
+one `pub mod <file>;` line per model file and `brick-proofs/src/bricks/mod.rs` has
+one `pub mod <file>;` line and one registry line per brick file; `brick-proofs
+index` rewrites both from the directory listing and `index --check` (also a
+`conform` precondition) fails when the directory and the index differ as **sets**
+(order is not compared). `.gitattributes` marks both index files `merge=union`,
+so two branches that add a brick, even at the same place in the index, merge
+without a conflict; the merge test runs real `git merge` on a copy of the layout
+with two dummy bricks. (Whether the hosted merge button honours `merge=union` is
+not verified here; a conflict there is resolved by running `brick-proofs index`.)
+
+**`conform --chip <lock>`.** It reads the chip's `bricks.lock` with `brick-kit`
+and, for each line, checks (in this order) the line against the registry (step
+0), the module digest, the brick's receipt and claim (steps 1 and 2), and that
+the brick passes `conform` itself. The module digest in step 1 is a **closure the
+chip's proofs program supplies** (it rebuilds the chip); the command line has no
+chip netlist, so it resolves each module against the brick's own registered
+module and says so. A chip that inlines the brick has no module of that name and
+fails step 1 with `module-missing`.
+
+**Merge-base table.** `conform --versions-base <file>` feeds `check_transition`
+the table at the merge base (the "K3's CI" of 2.2); the BUILD line that supplies
+it is `git show origin/main:<path>`, which CI has and a sparse local run may not,
+so the flag is optional and the check is skipped, and said to be skipped, without it.
+
 ---
 
 ## 3. Crate layout
@@ -1371,7 +1425,7 @@ dummy bricks in two branches and merges them without conflict.
 | **K2** | **Crate split** (3.3): `hnl-bricks-comb`, `hnl-bricks-mem`, `datapath` deleted, imports fixed | Haiku | M: 500 moved, 200 edited | none (parallel with K1b) | `ingot4-proofs check`, `check-cpu`, `check-evidence` and the `hnl-verilog` goldens pass with **no receipt or golden file changed**; `cargo build --workspace` green; moved tests pass in the new crates |
 | **K1a** | **`brick-kit` library** (issue #21569; **implemented** as the pure crate `brick-kit`, see the K1a amendments in 2.2, 2.3 and 2.5). **Re-scoped after K1b**, which already implements `brick-claim` parsing, the `claim-sha`, the required-obligations check and `derive_claim` in `hw_proof::brick` (reuse it; do not rewrite it). K1a is now: `BrickKey`, canonical params (2.3) built on `hw_proof::brick::canonical_params`, slug **collision check at registration**, blob encodings, module-name injectivity test harness, the `bricks.lock` reader (a citation-shaped line, read with `CiteLine::parse_with_verb`), the `brick-versions.lock` test (module-sha change without `vN` bump fails), and taking each brick's **kind and declared invariants from the registration** to compare with the claim | Sonnet | M: 700 | K1b (receipt types), K2 | Every failure of 2.5 steps 1-2 has a test; hostile lock corpora at every position; two bricks with equal slugs rejected; two blob variants build as two distinct modules; a claim whose kind or invariants differ from the registration is refused |
 | **SUB** | **Abstract-block substitution in `hw-proof`** (VER18 10.1 step 3), including the 5.2 item 12 checks (dependency edges, acyclicity, digest-equal spec). **Validated on Ingot-4 against the monolithic verdict**; no brick or chip claim may depend on it until the verdicts agree | Sonnet | XL: 2,200 | K1b | Substituted `refine` of Ingot-4 agrees with `cpu.txt`'s monolithic verdict; a planted wrong spec is caught; conflicts of both runs printed side by side; the report still refuses to say "composed" for chips that have not yet run it |
-| **K3** | **Template, `brick-proofs`, `conform`.** Skeletons of `brick-models` and `brick-proofs`, `prove(params)` registration (one file per brick, directory-driven), independence tests, `conform` and `conform --chip`, the worked brick (`ripple-adder` at `w=4` in instance form, twin `w=2`), the dummy-bricks merge test | Sonnet | L: 1,600 | K1a, K1b, K2 | `conform` passes the worked brick and **fails** five planted defects (model imports builder, missing control, missing contract, lock not pinned, required obligation missing) |
+| **K3** | **Template, `brick-proofs`, `conform`** (issue #21571; **implemented**, see the K3 amendment in 2.14). Skeletons of `brick-models` and `brick-proofs`, `prove(params)` registration (one file per brick, directory-driven), independence tests, `conform` and `conform --chip`, the worked brick (`ripple-adder` at `w=4` in instance form, twin `w=2`), the dummy-bricks merge test | Sonnet | L: 1,600 | K1a, K1b, K2 | `conform` passes the worked brick and **fails** five planted defects (model imports builder, missing control, missing contract, lock not pinned, required obligation missing) |
 | **K4** | **Sweep harness.** Generalise `ingot4-netlist/tests/test_sabotage.rs` `survivors`: every single-cell mutation, the equivalent-mutant proof *under the claim's `Env`/`Inv`*, the full SAT sweep on the real instance, mutation score from `mutate.rs` catalogue names | Sonnet | M: 800 | K3 | Reproduces "ALU: 0 survivors"; a planted equivalent mutant is `equivalent` with a DRAT-checked proof under `Env`/`Inv`; a planted live mutant fails the gate |
 | **K5** | **Votes for bricks.** A corpus hook; results recorded | Haiku | S: 250 | **K3** (so never in the same wave as K3) | The worked brick appears in the corpus; `check` regenerates; the existing 22 results unchanged |
 | **K6** | **Warrant contract link** (2.11) | Sonnet | M: 600 | K3 and VER04w slice 4 (PR #21537) merged | `add_c` evaluates equal to both models on all inputs; a mutated contract rejected. Not started until the dependency merges |
