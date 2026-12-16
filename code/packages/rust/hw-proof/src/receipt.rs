@@ -874,6 +874,15 @@ impl Row {
         } else if citing != !self.cites.is_empty() {
             return bad("a row cites rows exactly when it states an inv or a reset");
         }
+        // The rows of a system with no reset pin name a `warrant:` document, never a netlist
+        // (a netlist always has a reset pin).  This lives here, not only in `render`, because
+        // `rungs` audits a hand-built row through `consistent` and never renders it: a netlist
+        // refine row relabelled as a system row and paired with a forged init row for the same
+        // `hnlf-sha256:` digest would otherwise rank Checked without the netlist's Rst and Inv.
+        if self.kind == Some(RowKind::Init) || self.is_system_refine() {
+            system_id("a netlist digest", &self.netlist)?;
+            system_id("a module digest", &self.module_sha)?;
+        }
         // The row-level mirror of what the driver refuses a system with no reset pin: its premises
         // are Boundary and Inv only (no Env), and (d) is mandatory for every output (none ignored).
         if self.is_system_refine() {

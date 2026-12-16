@@ -1173,6 +1173,20 @@ fn a_row_that_misstates_its_citation_does_not_pass_the_audit() {
         bad.module_sha = bad.netlist.clone();
         assert!(bad.render().is_err());
     }
+    // ... and the audit behind `rungs` refuses the same forgery, not only `render`: a pair of
+    // hand-built system rows that both name one `hnlf-sha256:` netlist (consistent with each
+    // other in every bound field) ranks Tested, never Checked.
+    let netlist = format!("hnlf-sha256:{}", sha256_hex(b"n"));
+    let forged: Vec<Row> = rows[..2]
+        .iter()
+        .map(|row| {
+            let mut bad = row.clone();
+            bad.netlist = netlist.clone();
+            bad.module_sha = netlist.clone();
+            bad
+        })
+        .collect();
+    assert_eq!(rungs(&forged), [Rung::Tested, Rung::Tested]);
 
     // The labels belong to their kinds.
     let mut bad = rows[0].clone();

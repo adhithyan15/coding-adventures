@@ -33,3 +33,6 @@
 - LOW-2: `system_id` accepts `warrant:` only; an init or system refine row with an `hnlf-sha256:` id is refused,
   and `prove_over` refuses a reset-free system with such an identity (HW10). No committed receipt byte changes.
 - `Transition::init_at` checks the state length (Internal) instead of reaching the simulator's assertion.
+- LOW-2, closed for `rungs`: the warrant-only id rule also lives in `Row::consistent`, which the audit behind
+  `rungs` runs, so a hand-built pair of system rows naming an `hnlf-sha256:` netlist ranks Tested (it ranked
+  Checked when only `render` checked the id). A regression test pins both rows at Tested.
