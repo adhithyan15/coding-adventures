@@ -1,0 +1,16 @@
+{
+ "kind": "cls",
+ "seed": 0,
+ "steps": 300,
+ "deterministic_flags": [
+  "46fb01059061218a73b09e117cd5100ad44100dd4dce58c2189097479279bf9b",
+  "46fb01059061218a73b09e117cd5100ad44100dd4dce58c2189097479279bf9b"
+ ],
+ "bit_identical_det": true,
+ "default_flags": [
+  "b64e15b39a11a8f40c9a08c3856417befbe7e2904f78ef6133f4bb980329b4fa",
+  "b64e15b39a11a8f40c9a08c3856417befbe7e2904f78ef6133f4bb980329b4fa"
+ ],
+ "bit_identical_default": true,
+ "det_equals_default": false
+}
