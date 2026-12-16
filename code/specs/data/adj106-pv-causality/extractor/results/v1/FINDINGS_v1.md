@@ -1,3 +1,8 @@
+> **Archived v1 findings.** This was `extractor/FINDINGS.md` for the v1 extractor (one label layer, code sha256
+> `bc0c151a...`, git `c18254ff7df`), kept as written. When v2 was trained its files moved: `results/*` below is now
+> `results/v1/*`, and `weights/extractor_step4000.npz` is now `weights/v1/extractor_step4000.npz`. The current
+> code (v2) cannot load these weights; `extractor/v1_baseline.py` runs them with v1's own code from git.
+
 # ADJ106 phase 2: provenance-aware PV extractor: findings
 
 Everything below is generated from `results/*.json` (full tables: `results/tables.md`). Held-out
@@ -8,7 +13,7 @@ validation). Trained on `phee` + the **mined** `template` tier (sha256 `d910a224
 
 Training data sha256 (`results/train_meta.json`): phee_train `dd9f24c7...`, phee_validation `faa7b962...`,
 phee_test `31f6dae4...`, real_naranjo `f115b160...`, template `d910a224a863b96f7309bda592cfbfd6ce53554419dc2641abbdd796280a6cbf`.
-Weights `6531b7ba28a801c6...` (2.7 MB, `weights/extractor_step4000.npz`). Code sha256 `bc0c151a...`, identical at
+Weights `6531b7ba28a801c651034359de3cbeeac9d163aa538bc6ac2133895b7513544b` (2.7 MB, `weights/extractor_step4000.npz`). Code sha256 `bc0c151a...`, identical at
 the start and end of training (recorded as `code_sha256` and `code_sha256_at_end`).
 
 ## Model and cost

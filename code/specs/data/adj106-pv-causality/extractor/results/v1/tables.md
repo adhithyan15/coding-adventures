@@ -1,6 +1,6 @@
 ### Model and cost
 
-* parameters: 677,707; arch {'D': 128, 'FF': 512, 'KCONV': 5, 'NC': 37, 'NH': 4, 'NL': 3, 'NLAB': 75, 'W': 320}; steps 4500; weights `6531b7ba28a801c6..`
+* parameters: 677,707; arch {'D': 128, 'FF': 512, 'KCONV': 5, 'NC': 37, 'NH': 4, 'NL': 3, 'NLAB': 75, 'W': 320}; steps 4500; weights `6531b7ba28a801c651034359de3cbeeac9d163aa538bc6ac2133895b7513544b`
 * training wall time: 99 min (shared box, one pinned core)
 * peak RSS of the evaluation process: 352 MB
 * inference (cold cache, model + decode + gate + rulebook, one core): phee: 10 ms/doc (133 B, 78 ms/KB); real_naranjo: 632 ms/doc (14622 B, 44 ms/KB); template: 40 ms/doc (865 B, 48 ms/KB)
@@ -148,13 +148,13 @@
 
 ### Replay (training, two full runs)
 
-bit identical: True; checkpoints equal: 9/9; final f5debf6127f006d4.. vs f5debf6127f006d4..
+bit identical: True; checkpoints equal: 9/9; final f5debf6127f006d44e4dc1e20c1d695d7f4d024c6d47b2c8b85bf20d85a7c40d vs f5debf6127f006d44e4dc1e20c1d695d7f4d024c6d47b2c8b85bf20d85a7c40d
 
 Short runs (150 steps): deterministic flags identical True; default flags identical True; det == default True
 
 ### Negative controls
 
-all as expected: True; 56 controls; baseline VERIFIED
+all as expected: True; 76 controls; baseline VERIFIED
 
 | control | verdict | failing checks |
 |---|---|---|
@@ -163,22 +163,36 @@ all as expected: True; 56 controls; baseline VERIFIED
 | candidate_score_changed_replay | REJECTED | g.decision, h.replay |
 | category_flipped | REJECTED | g.decision, h.replay |
 | contradiction_admitted_and_answered | REJECTED | e.gate, f.contradiction, g.rulebook_trace, g.decision, h.replay |
+| deep_json_rejected_at_read | REJECTED | x.unreadable |
 | dev_zero_read_is_capped | REJECTED | x.unreadable |
-| evil_rulebook_not_executed | REJECTED | c.rulebook |
+| dupkey_json_rejected_at_read | REJECTED | x.unreadable |
+| duplicate_override_index_ignored | REJECTED | - |
+| evil_rulebook_not_executed | REJECTED | c.rulebook, h.replay |
+| extra_key_extractor | REJECTED | x.structure |
+| extra_key_in_decision | REJECTED | x.structure |
+| extra_key_in_fact | REJECTED | x.structure |
+| extra_key_model | REJECTED | x.structure |
+| extra_key_top_level | REJECTED | x.structure |
 | facts_not_a_list_of_objects | REJECTED | x.structure |
 | forged_kind_expect_kind | REJECTED | c.kind |
 | forged_kind_no_pins_is_not_a_pass | UNREPLAYED | - |
 | forged_kind_with_pins | REJECTED | c.kind |
+| forged_training_arch_with_train_meta_anchor | REJECTED | h.replay |
+| forged_training_arch_without_anchor_is_reported_unverified | VERIFIED | - |
 | forged_unscored_candidate_inject | REJECTED | h.replay |
 | hostile_decision_types | REJECTED | x.structure |
 | hostile_nested_types | REJECTED | x.structure |
 | hostile_unhashable_predicate | REJECTED | d.facts, e.gate, x.exception |
+| infinity_json_rejected_at_read | REJECTED | x.unreadable |
 | input_edited_one_byte | REJECTED | b.input |
 | item_answer_edited | REJECTED | g.rulebook_trace, h.replay |
 | item_polarity_negated | REJECTED | d.facts, e.gate, g.rulebook_trace, g.decision, h.replay |
 | item_states_edited | REJECTED | e.gate, h.replay |
 | key_fact_removed_still_answered | REJECTED | e.gate, g.rulebook_trace, g.decision, h.replay |
 | mention_polarity_flipped | REJECTED | e.gate, h.replay |
+| minconf_genuine_record_with_matching_anchor | VERIFIED | - |
+| minconf_genuine_record_wrong_anchor | REJECTED | g.min_conf |
+| nan_json_rejected_at_read | REJECTED | x.unreadable |
 | negative_offset | REJECTED | d.facts, e.gate, h.replay |
 | no_operator_thresholds | REJECTED | h.replay |
 | offsets_are_booleans | REJECTED | d.facts, e.gate, h.replay |
@@ -195,15 +209,19 @@ all as expected: True; 56 controls; baseline VERIFIED
 | pinned_weights_hash_mismatch | REJECTED | c.weights |
 | predicate_outside_vocabulary | REJECTED | d.facts, e.gate, g.rulebook_trace, g.decision, h.replay |
 | quote_changed | REJECTED | d.facts, e.gate, h.replay |
+| rec_minconf_down | REJECTED | g.min_conf |
+| rec_minconf_inf | REJECTED | x.structure |
+| rec_minconf_nan_anchor | REJECTED | x.min_conf |
+| rec_minconf_up | REJECTED | g.min_conf |
 | record_code_hash_forged | REJECTED | c.code, h.replay |
 | record_for_another_document | REJECTED | b.input |
 | record_missing_fields | REJECTED | x.structure |
-| record_pipeline_hash_forged | REJECTED | c.pipeline |
-| record_rulebook_hash_forged | REJECTED | c.rulebook |
+| record_pipeline_hash_forged | REJECTED | c.pipeline, h.replay |
+| record_rulebook_hash_forged | REJECTED | c.rulebook, h.replay |
 | record_thresholds_lowered | REJECTED | h.replay |
 | record_weights_hash_forged | REJECTED | c.weights, h.replay |
 | replay_skipped_but_weights_wrong | REJECTED | c.weights |
-| rulebook_file_modified | REJECTED | c.rulebook |
+| rulebook_file_modified | REJECTED | c.rulebook, h.replay |
 | rulebook_score_edited | REJECTED | g.rulebook_trace, h.replay |
 | schema_wrong | REJECTED | x.structure |
 | self_hash_not_refreshed | REJECTED | a.self_hash, g.decision, h.replay |
@@ -211,7 +229,9 @@ all as expected: True; 56 controls; baseline VERIFIED
 | span_shifted_by_one | REJECTED | d.facts, e.gate, h.replay |
 | untampered_record | VERIFIED | - |
 | untampered_record_skip_replay_is_not_a_pass | UNREPLAYED | - |
+| untampered_with_train_meta_anchor | VERIFIED | - |
 | value_outside_vocabulary | REJECTED | d.facts, e.gate, g.rulebook_trace, g.decision, h.replay |
+| weights_from_another_checkpoint | REJECTED | c.weights, h.replay |
 | weights_perturbed_1e-3 | REJECTED | c.weights, h.replay |
 | withheld_edited | REJECTED | h.replay |
 
