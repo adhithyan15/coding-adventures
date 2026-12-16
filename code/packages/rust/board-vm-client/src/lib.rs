@@ -451,7 +451,10 @@ where
 
     pub fn ping(&mut self) -> Result<(), ClientError> {
         let written = self.session.ping_frame(&mut self.request)?;
-        self.exchange_checked(written.request_id, written.len, MessageType::PONG)?;
+        let payload = self.exchange_checked(written.request_id, written.len, MessageType::PONG)?;
+        if !payload.is_empty() {
+            return Err(ClientError::Protocol(ProtocolError::PayloadLengthMismatch));
+        }
         Ok(())
     }
 
@@ -1063,6 +1066,51 @@ mod tests {
         let stop = client.stop().unwrap();
         assert_eq!(stop.status, RunStatus::Stopped);
         assert_eq!(stop.open_handles, 0);
+    }
+
+    #[test]
+    fn legacy_ping_accepts_only_literal_empty_pong_payload() {
+        const REQUEST: &[u8] = &[0x01, 0x01, 0x14, 0x01, 0x00, 0x00, 0x87, 0x07];
+        const RESPONSES: &[(&[u8], bool)] = &[
+            (&[0x01, 0x02, 0x15, 0x01, 0x00, 0x00, 0xe1, 0x9f], true),
+            (
+                &[0x01, 0x02, 0x15, 0x01, 0x00, 0x01, 0x01, 0x46, 0xb0],
+                false,
+            ),
+            (
+                &[
+                    0x01, 0x02, 0x15, 0x01, 0x00, 0x03, 0x01, 0x02, 0x03, 0x66, 0x8d,
+                ],
+                false,
+            ),
+            (
+                &[
+                    0x01, 0x02, 0x15, 0x01, 0x00, 0x04, 0x01, 0x02, 0x03, 0x04, 0x75, 0x01,
+                ],
+                false,
+            ),
+            (
+                &[
+                    0x01, 0x02, 0x15, 0x01, 0x00, 0x05, 0x01, 0x02, 0x03, 0x04, 0x05, 0x24, 0x70,
+                ],
+                false,
+            ),
+        ];
+        for (response, accepted) in RESPONSES {
+            let transport = ScriptedResetTransport::new(vec![response.to_vec()]);
+            let mut client: BoardVmClient<_, 512, 768, 768> = BoardVmClient::new(transport);
+            let actual = client.ping();
+            if *accepted {
+                assert_eq!(actual, Ok(()));
+            } else {
+                assert_eq!(
+                    actual,
+                    Err(ClientError::Protocol(ProtocolError::PayloadLengthMismatch))
+                );
+            }
+            let transport = client.into_transport();
+            assert_eq!(transport.requests, vec![REQUEST.to_vec()]);
+        }
     }
 
     #[test]
