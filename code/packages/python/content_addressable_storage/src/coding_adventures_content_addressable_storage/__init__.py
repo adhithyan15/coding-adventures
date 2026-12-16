@@ -43,6 +43,7 @@ __all__ = [
     "ObjectBackend",
     "VerifiedCAS",
     "MemoryBackend",
+    "LinuxFileBackend",
     "FileBackend",
     "InvalidDigest",
     "MissingObject",
@@ -55,6 +56,10 @@ __all__ = [
 
 def __getattr__(name: str) -> Any:  # noqa: ANN401
     """Literal lazy imports preserve compatibility without choosing a root."""
+    if name == "LinuxFileBackend":
+        from .filesystem import LinuxFileBackend
+
+        return LinuxFileBackend
     if name == "FileBackend":
         from .filesystem import FileBackend
 
