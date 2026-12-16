@@ -40,7 +40,6 @@
 
 use std::collections::HashMap;
 
-use coding_adventures_nib_parser::parse_nib;
 use interpreter_ir::function::IIRFunction;
 use interpreter_ir::instr::{IIRInstr, Operand};
 use interpreter_ir::module::IIRModule;
@@ -97,8 +96,20 @@ impl std::error::Error for CompileError {}
 /// The module's `entry_point` is set to `"main"` if the source contains a
 /// `fn main()` declaration; otherwise the first compiled function.
 pub fn compile_source(source: &str, module_name: &str) -> Result<IIRModule, CompileError> {
-    let ast = parse_nib(source).map_err(|e| CompileError::Parse(format!("{e}")))?;
-    compile_ast(ast, module_name)
+    // `check_source` lexes, parses and checks in one go and never panics, so
+    // the refusal of a program with a lexical error is a value here (NIB00
+    // N15, `nib.E26-syntax`), and the id of every refusal reaches the caller.
+    let result = nib_type_checker::check_source(source);
+    if !result.ok {
+        let messages: Vec<String> = result.errors.iter().map(|e| e.message.clone()).collect();
+        return Err(match messages.first() {
+            Some(first) if first.starts_with("nib.E26-syntax") => {
+                CompileError::Parse(first.clone())
+            }
+            _ => CompileError::Type(messages),
+        });
+    }
+    compile_typed(result.typed_ast, module_name)
 }
 
 /// Compile an already-parsed Nib AST, including one parsed from a
@@ -2011,6 +2022,53 @@ fn cir_op_for(text: &str, type_name: &str) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use coding_adventures_nib_parser::parse_nib;
+
+    /// Lower `src` WITHOUT refusing it first: type-check for the recorded
+    /// types only and hand the tree to [`compile_typed`], ignoring the
+    /// verdict.  NIB00 v1 refuses `while`, `*`, `/`, `%` (`nib.E25-not-in-v1`)
+    /// and `print` (`nib.E10-unknown-function`), so [`compile_source`] never
+    /// reaches the lowering of these forms; the tests below that pin that
+    /// lowering call this instead, as the backstop for an AST that reaches
+    /// `compile_typed` unchecked.  Each is paired with a test that the public
+    /// entry point refuses the same program.
+    fn compile_unchecked(src: &str) -> Result<IIRModule, CompileError> {
+        compile_typed(nib_type_checker::check_source(src).typed_ast, "test")
+    }
+
+    /// The public entry point refuses `src` with the NIB00 id `id`.
+    fn assert_refused(src: &str, id: &str) {
+        match compile_source(src, "test") {
+            Err(CompileError::Type(messages)) => assert!(
+                messages.iter().any(|m| m.starts_with(&format!("nib.{id}"))),
+                "expected nib.{id} for {src}; got {messages:?}"
+            ),
+            other => panic!("expected nib.{id} for {src}; got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn v1_excluded_forms_are_refused_by_compile_source() {
+        for src in [
+            "fn main() -> u8 { return 6 * 7; }",
+            "fn main() -> u8 { return 84 / 2; }",
+            "fn main() -> u8 { return 86 % 7; }",
+            "fn main() -> u8 { return 2 + 3 * 4; }",
+            "const N: u8 = 6 * 7; fn main() -> u8 { return N; }",
+            "fn main() -> u4 { let n: u4 = 0; while n < 10 { n = n + 1; } return n; }",
+            "fn one() -> u4 { return 1; } fn main() -> u4 { let n: u4 = 0; while n < 3 { n = n + one(); } return n; }",
+        ] {
+            assert_refused(src, "E25-not-in-v1");
+        }
+        assert_refused(
+            "fn main() -> u8 { print(42); return 0; }",
+            "E10-unknown-function",
+        );
+        assert_refused(
+            "fn main() -> u8 { print(); return 0; }",
+            "E10-unknown-function",
+        );
+    }
 
     #[test]
     fn compiles_minimal_main() {
@@ -2058,7 +2116,7 @@ mod tests {
         // LANG-FULL N1: `*` lowers to the shared IIR `mul` op (not `call_builtin "*"`),
         // so it runs on every IIR-to-* backend.
         let src = "fn main() -> u8 { return 6 * 7; }";
-        let m = compile_source(src, "test").expect("ok");
+        let m = compile_unchecked(src).expect("ok");
         let body = &m.functions[0].instructions;
         assert!(
             body.iter().any(|i| i.op == "mul"),
@@ -2074,7 +2132,7 @@ mod tests {
     fn compiles_division() {
         // LANG-FULL N1: `/` lowers to the shared IIR `div` op.
         let src = "fn main() -> u8 { return 84 / 2; }";
-        let m = compile_source(src, "test").expect("ok");
+        let m = compile_unchecked(src).expect("ok");
         let body = &m.functions[0].instructions;
         assert!(
             body.iter().any(|i| i.op == "div"),
@@ -2089,7 +2147,7 @@ mod tests {
     #[test]
     fn compiles_remainder() {
         let src = "fn main() -> u8 { return 86 % 7; }";
-        let m = compile_source(src, "test").expect("ok");
+        let m = compile_unchecked(src).expect("ok");
         let body = &m.functions[0].instructions;
         assert!(
             body.iter().any(|i| i.op == "mod"),
@@ -2529,8 +2587,8 @@ mod tests {
         // LANG-FULL N10: const initializers may be deterministic expressions.
         // The expression folds at compile time, so using N later emits a literal
         // 42 and no runtime `mul`.
-        let m = compile_source("const N: u8 = 6 * 7; fn main() -> u8 { return N; }", "test")
-            .expect("ok");
+        let m =
+            compile_unchecked("const N: u8 = 6 * 7; fn main() -> u8 { return N; }").expect("ok");
         let body = &m.functions[0].instructions;
         assert!(
             body.iter()
@@ -2560,8 +2618,11 @@ mod tests {
 
     #[test]
     fn const_expression_rejects_calls() {
-        let err =
-            compile_source("const N: u8 = f(); fn f() -> u8 { return 1; }", "test").unwrap_err();
+        let err = compile_source(
+            "const N: u8 = f(); fn f() -> u8 { return 1; } fn main() -> u8 { return N; }",
+            "test",
+        )
+        .unwrap_err();
         let msg = format!("{err:?}");
         // NIB00 N9: the type checker refuses any call in an initialiser as
         // `nib.E24-nonconst-init` before lowering is reached; the folder's own
@@ -2718,7 +2779,7 @@ mod tests {
         // `mul`, so the mul is emitted before the add reads it. The VM-checked value
         // (14, not 20) lives in lang-aot's lang_matrix battery; here we assert structure.
         let src = "fn main() -> u8 { return 2 + 3 * 4; }";
-        let m = compile_source(src, "test").expect("ok");
+        let m = compile_unchecked(src).expect("ok");
         let body = &m.functions[0].instructions;
         let mul_idx = body.iter().position(|i| i.op == "mul").expect("a mul op");
         let add_idx = body.iter().position(|i| i.op == "add").expect("an add op");
@@ -2759,7 +2820,7 @@ mod tests {
     #[test]
     fn compiles_print_call() {
         let src = "fn main() -> u8 { print(42); return 0; }";
-        let m = compile_source(src, "test").expect("ok");
+        let m = compile_unchecked(src).expect("ok");
         let body = &m.functions[0].instructions;
         let print_call = body.iter().find(|i| {
             i.op == "call_builtin"
@@ -2833,7 +2894,7 @@ mod tests {
     #[test]
     fn rejects_print_with_wrong_arity() {
         // V1 print() takes exactly one arg.
-        let err = compile_source("fn main() -> u8 { print(); return 0; }", "t").unwrap_err();
+        let err = compile_unchecked("fn main() -> u8 { print(); return 0; }").unwrap_err();
         match err {
             CompileError::Unsupported(_) => {}
             other => panic!("expected Unsupported for print() with 0 args, got {other:?}"),
@@ -2855,7 +2916,7 @@ mod tests {
                      while n < 10 { n = n + 1; } \
                      return n; \
                    }";
-        let m = compile_source(src, "test").expect("ok");
+        let m = compile_unchecked(src).expect("ok");
         let body = &m.functions[0].instructions;
         let ops: Vec<&str> = body.iter().map(|i| i.op.as_str()).collect();
         // Must have a label, a cmp via call_builtin "<", a jmp_if_false, an
@@ -2885,7 +2946,7 @@ mod tests {
                      while n < 3 { n = n + one(); } \
                      return n; \
                    }";
-        let m = compile_source(src, "test").expect("ok");
+        let m = compile_unchecked(src).expect("ok");
         let main_fn = m
             .functions
             .iter()
