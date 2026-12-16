@@ -1,14 +1,10 @@
 package com.codingadventures.imagecodecpng;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.fail;
+import static com.codingadventures.imagecodecpng.Check.*;
+
 
 import com.codingadventures.pixelcontainer.PixelContainer;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.codingadventures.testbootstrap.l0.BootstrapAssertionError;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -20,18 +16,15 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.zip.InflaterInputStream;
 import javax.imageio.ImageIO;
-import org.junit.jupiter.api.Test;
 
-final class PortableConformanceTest {
-    private static final ObjectMapper JSON = new ObjectMapper();
+public final class PortableConformanceTest {
     private static final HexFormat HEX = HexFormat.of();
 
     private record Chunk(String type, byte[] data) {}
 
-    @Test
-    void consumesEveryPortableCaseThroughPublicApis() throws Exception {
-        JsonNode document = JSON.readTree(Files.readString(fixturePath()));
-        JsonNode cases = document.required("cases");
+    static void consumesEveryPortableCaseThroughPublicApis() throws Exception {
+        Node document = Node.parse(Files.readString(fixturePath()));
+        Node cases = document.required("cases");
 
         assertEquals(1, document.required("schema_version").intValue());
         assertEquals("image-codec-png-v1", document.required("profile").textValue());
@@ -43,7 +36,7 @@ final class PortableConformanceTest {
         document.required("error_ids").forEach(node -> expectedErrors.add(node.textValue()));
         assertEquals(expectedErrors, Png.ERROR_CODES);
 
-        for (JsonNode fixture : cases) {
+        for (Node fixture : cases) {
             String id = fixture.required("id").textValue();
             try {
                 switch (fixture.required("operation").textValue()) {
@@ -55,39 +48,41 @@ final class PortableConformanceTest {
                     default -> fail("unknown fixture operation for " + id);
                 }
             } catch (AssertionError | RuntimeException error) {
-                throw new AssertionError("portable case failed: " + id, error);
+                AssertionError failure = new BootstrapAssertionError("portable case failed: " + id + ": " + error);
+                failure.initCause(error);
+                throw failure;
             }
         }
     }
 
-    private static void assertDecode(JsonNode fixture) {
+    private static void assertDecode(Node fixture) {
         PixelContainer actual = decode(fixture);
-        JsonNode expected = fixture.required("expected");
+        Node expected = fixture.required("expected");
         assertEquals(expected.required("width").intValue(), actual.width);
         assertEquals(expected.required("height").intValue(), actual.height);
         assertArrayEquals(hex(expected.required("rgba_hex").textValue()), actual.data);
     }
 
-    private static void assertDecodeError(JsonNode fixture) {
+    private static void assertDecodeError(Node fixture) {
         PngError error = assertThrows(PngError.class, () -> decode(fixture));
         String expected = fixture.at("/expected/error_id").textValue();
         assertEquals(expected, error.code());
         assertEquals(expected, error.getMessage());
     }
 
-    private static PixelContainer decode(JsonNode fixture) {
+    private static PixelContainer decode(Node fixture) {
         byte[] png = hex(fixture.required("png_hex").textValue());
-        JsonNode options = fixture.get("options");
+        Node options = fixture.get("options");
         if (options == null) {
             return Png.decodePng(png);
         }
         return Png.decodePng(png, options.required("max_pixels").doubleValue());
     }
 
-    private static void assertEncode(JsonNode fixture) throws IOException {
-        JsonNode input = fixture.required("input");
+    private static void assertEncode(Node fixture) throws IOException {
+        Node input = fixture.required("input");
         byte[] encoded = encodeFixture(input);
-        JsonNode expected = fixture.required("expected");
+        Node expected = fixture.required("expected");
         List<Chunk> chunks = parseChunks(encoded);
 
         List<String> actualTypes = chunks.stream().map(Chunk::type).toList();
@@ -117,14 +112,14 @@ final class PortableConformanceTest {
         assertArrayEquals(hex(input.required("rgba_hex").textValue()), rgbaBytes(foreign));
     }
 
-    private static void assertEncodeError(JsonNode fixture) {
+    private static void assertEncodeError(Node fixture) {
         PngError error = assertThrows(PngError.class, () -> encodeFixture(fixture.required("input")));
         String expected = fixture.at("/expected/error_id").textValue();
         assertEquals(expected, error.code());
         assertEquals(expected, error.getMessage());
     }
 
-    private static byte[] encodeFixture(JsonNode input) {
+    private static byte[] encodeFixture(Node input) {
         int width = exactFixtureDimension(input.required("width"));
         int height = exactFixtureDimension(input.required("height"));
         PixelContainer pixels = new PixelContainer(
@@ -135,7 +130,7 @@ final class PortableConformanceTest {
         return Png.encodePng(pixels);
     }
 
-    private static int exactFixtureDimension(JsonNode node) {
+    private static int exactFixtureDimension(Node node) {
         if (!node.isNumber()) {
             throw new PngError("invalid-image-dimensions");
         }
@@ -147,7 +142,7 @@ final class PortableConformanceTest {
         return (int) value;
     }
 
-    private static void assertAdler(JsonNode fixture) {
+    private static void assertAdler(Node fixture) {
         long actual = Png.adler32(hex(fixture.required("input_hex").textValue()));
         assertEquals(fixture.at("/expected/adler32_hex").textValue(), "%08x".formatted(actual));
     }

@@ -1,0 +1,1 @@
+fn main() -> u8 { let a: u4 = 5; let c: u4 = ~a; if c == 10 { return 1; } return 0; }

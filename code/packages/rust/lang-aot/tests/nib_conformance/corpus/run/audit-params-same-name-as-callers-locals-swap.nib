@@ -1,0 +1,1 @@
+fn f(b: u8, a: u8) -> u8 { return b - a; } fn main() -> u8 { let a: u8 = 10; let b: u8 = 3; return f(a, b); }

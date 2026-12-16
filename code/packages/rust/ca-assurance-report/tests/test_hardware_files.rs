@@ -829,7 +829,12 @@ fn a_receipt_needs_its_header_and_its_budget_lines() {
     ] {
         assert!(parse_receipt(text).is_err(), "{what} was accepted");
     }
-    assert!(parse_receipt("hw-proof 1\nchip c\nbudget b\nenum-bits 1\nend\n").is_ok());
+    assert!(parse_receipt(
+        "hw-proof 1\nchip c\nbudget route conflicts 1 check-work 1\nenum-bits 1\nend\n"
+    )
+    .is_ok());
+    // The header lines have a grammar of their own, like the rows.
+    assert!(parse_receipt("hw-proof 1\nchip c\nbudget b\nenum-bits 1\nend\n").is_err());
 }
 
 // ---------------------------------------------------------------------------
@@ -1292,8 +1297,21 @@ fn a_receipt_line_with_a_signed_or_zero_padded_number_is_refused() {
     }
     // bounded, in the trailer.
     assert!(induction.contains(" bounded - "));
-    let with = |n: &str| induction.replacen(" bounded - ", &format!(" bounded {n} "), 1);
+    // `bounded` goes with the kind `bmc` and its label, so the row is made a whole bmc row.
+    let with = |n: &str| {
+        let (head, tail) = induction.split_once(" label ").unwrap();
+        let (_, tail) = tail.split_once(" kind invariant-base bounded - ").unwrap();
+        format!(
+            "{head} label bounded_model_check_to_{n}_clocks_after_reset,_DRAT_certificate_checked_by_drat-check kind bmc bounded {n} {tail}"
+        )
+    };
     assert_eq!(parse_row(&with("3")).unwrap().bounded, Some(3));
+    // A bound on a row that is not a bmc row is refused.
+    let plain = induction.replacen(" bounded - ", " bounded 3 ", 1);
+    assert!(parse_row(&plain)
+        .unwrap_err()
+        .0
+        .contains("bounded and the bmc label go with the kind bmc"));
     for bad in ["+3", "03", "3 "] {
         assert!(
             parse_row(&with(bad)).is_err(),
@@ -1306,7 +1324,7 @@ fn a_receipt_line_with_a_signed_or_zero_padded_number_is_refused() {
         parse_row(&with("4294967295")).unwrap().bounded,
         Some(u32::MAX)
     );
-    let e = parse_row(&with("4294967296")).unwrap_err();
+    let e = parse_row(&with("3").replacen(" bounded 3 ", " bounded 4294967296 ", 1)).unwrap_err();
     assert!(e.0.contains("bounded is too large"), "{e}");
     let e = parse_row(&induction.replacen(" k 1 ", " k 4294967296 ", 1)).unwrap_err();
     assert!(e.0.contains("k is too large"), "{e}");

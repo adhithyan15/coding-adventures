@@ -19,3 +19,15 @@ parser = { path = "../parser" }
 symbolic-ir = { path = "../symbolic-ir" }
 symbolic-vm = { path = "../symbolic-vm" }
 unicode-math = { path = "../unicode-math" }
+
+[dev-dependencies]
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
+# The generated evidence harness hashes the spec and the source tree.
+coding_adventures_sha256 = { path = "../sha256" }
+
+# Generated from code/specs/adj-lang.warrant (S2 slice 1): examples, bounded
+# exhaustive suites, property suites, fuzz suites and sabotage controls.
+[[test]]
+name = "warrant_evidence"
+path = "tests/warrant_evidence.rs"
+harness = false

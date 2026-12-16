@@ -48,6 +48,7 @@ pub mod adapter;
 pub mod ast;
 pub mod lower;
 pub mod resolve;
+pub mod resolve_evidence;
 pub mod statemachine;
 pub mod symbolic_backend;
 
@@ -72,6 +73,10 @@ pub use lower::{
     LoweredStateMachine, LoweredTransition, RUNTIME_BUILTIN_FORMULAS,
 };
 pub use resolve::{resolve_imports, ImportError, ImportLimits, ImportProvider};
+pub use resolve_evidence::{
+    chain_bytes, chain_markers, cycle_markers, diamond_bytes, diamond_markers, missing_markers,
+    parse_markers, star_bytes, star_markers, ResolveEvidenceError,
+};
 pub use statemachine::{
     run_state_machine, ComputationFailure, FailurePhase, RunStep, StateMachineOutcome,
     StateMachineRun, YieldValue,

@@ -1,0 +1,1 @@
+fn low_nibble(x: u8) -> u4 { return x & 0x0F; } fn main() -> u8 { return low_nibble(0xAB); }
