@@ -16920,7 +16920,7 @@ version = "0.1.0"
 
 [[package]]
 name = "warrant-bitblast"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bit-blaster",
  "coding_adventures_test_bootstrap",
