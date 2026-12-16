@@ -239,3 +239,36 @@ def test_a_real_record_cannot_silently_disappear(tmp_path):
     first["id"] = "real-PMC9"
     _write_gz(renamed, ("\n".join([json.dumps(first), *lines[1:]]) + "\n").encode())
     assert V.main([str(renamed)]) == 1
+
+
+def test_real_record_id_split_and_meta_are_bound_to_the_source(tmp_path):
+    # Facts untouched, but a field that derives from the source is edited.  Moving a
+    # document between splits is the one that matters most: it would leak into test.
+    rec, _ = _real(tmp_path)
+    other = {"train": "test", "validation": "test", "test": "train"}[rec["split"]]
+    for name, edit in [
+        ("split flip", lambda r: r.update(split=other)),
+        ("id rename", lambda r: r.update(id="real-PMC124")),
+        ("stated total", lambda r: r["meta"].update(stated_total=13)),
+    ]:
+        # Not bound: doi/title/journal/pubType come from Europe PMC search metadata, not the
+        # XML, so the recompute takes them from the record itself (see verify_source).
+        p, _ = V.check_record(mut(rec, edit), tmp_path)
+        assert any(x.startswith("record_differs") for x in p), (name, p)
+
+
+def test_deleting_every_real_record_or_the_stats_file_fails(tmp_path, monkeypatch):
+    empty = tmp_path / "real_naranjo.jsonl.gz"
+    _write_gz(empty, b"")
+    assert V.main([str(empty)]) == 1  # all real records gone: the id check still runs
+    gone = tmp_path / "nostats"
+    gone.mkdir()
+    monkeypatch.setattr(V, "__file__", str(gone / "verify_dataset.py"))
+    src = DATA / "real_naranjo.jsonl.gz"
+    assert V.main([str(src)]) == 1  # stats file missing: a failure, not a silent skip
+
+
+def test_deeply_nested_json_line_fails_the_line_cleanly(tmp_path):
+    p = tmp_path / "deep.jsonl"
+    p.write_text("[" * 200_000 + "]" * 200_000 + "\n")
+    assert V.main([str(p)]) == 1

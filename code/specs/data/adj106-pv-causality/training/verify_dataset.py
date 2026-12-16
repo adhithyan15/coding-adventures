@@ -84,6 +84,14 @@ def verify_source(r: dict, xml_dir: Path) -> list[str]:
         bad.append("not_reproducible")
     elif again["facts"] != r["facts"]:
         bad.append("facts_differ_from_recomputation")
+    elif again != r:
+        # Facts match, so something else was edited: the id, the split (moving a document
+        # into or out of test) or meta (stated totals).  These are functions of the PMCID
+        # and the source XML, so the whole record must recompute.  Limit: doi, title,
+        # journal and pubType come from Europe PMC search metadata, not the XML, and are
+        # fed back in from the record itself above, so they are not bound here.
+        bad.append("record_differs_from_recomputation:" + ",".join(sorted(
+            k for k in set(again) | set(r) if again.get(k) != r.get(k))))
     return bad
 
 
@@ -146,7 +154,7 @@ def main(argv: list[str]) -> int:
                 n += 1
                 try:
                     r = json.loads(ln)
-                except json.JSONDecodeError:
+                except (json.JSONDecodeError, RecursionError):  # deep nesting fails the line
                     bad += 1
                     print(f"{path}:{n}", ["json"])
                     continue
@@ -161,11 +169,19 @@ def main(argv: list[str]) -> int:
                 unchecked += unc
                 if p:
                     bad += 1
-                    print(r.get("id"), p)
+                    print(repr(r.get("id")), p)  # repr: a tampered id cannot emit terminal escapes
     manifest = Path(__file__).resolve().parent / "data" / "real_naranjo_stats.json"
-    if real_ids and manifest.exists() and any(Path(p).name == "real_naranjo.jsonl.gz" for p in args):
-        expected = set(json.loads(manifest.read_text()).get("ids", []))
-        if real_ids != expected:  # a real record cannot silently disappear, appear or be renamed
+    if any(Path(p).name == "real_naranjo.jsonl.gz" for p in args):
+        # Checked even when no real record was seen (all deleted) and when the stats file
+        # is missing: either way the real tier is not what was committed.
+        try:
+            expected = set(json.loads(manifest.read_text()).get("ids", []))
+        except (OSError, ValueError, AttributeError):
+            expected = None
+        if expected is None:
+            bad += 1
+            print("real ids: data/real_naranjo_stats.json missing or unreadable")
+        elif real_ids != expected:  # a real record cannot silently disappear, appear or be renamed
             bad += 1
             print("real ids differ from data/real_naranjo_stats.json:", sorted(real_ids ^ expected)[:5])
     if unchecked:
