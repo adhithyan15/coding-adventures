@@ -64,7 +64,11 @@ def slim(rec) -> dict:
     """The training-facing record: ADJ103-style byte_start/byte_end plus provenance."""
     return {"id": rec["id"], "tier": rec["tier"], "text": rec["text"], "text_sha256": rec["text_sha256"],
             "canonicalizer": rec["canonicalizer"],
-            "facts": [{k: f[k] for k in ("predicate", "polarity", "quote", "byte_start", "byte_end")
+            **({"canonical_text_sha256": rec["canonical_text_sha256"],
+                "excerpt_start_in_canonical": rec["excerpt_start_in_canonical"]}
+               if "canonical_text_sha256" in rec else {}),
+            "facts": [{k: f[k] for k in ("predicate", "polarity", "quote", "byte_start", "byte_end",
+                                     "canon_byte_start", "canon_byte_end")
                        if k in f} | ({"source_section": f["source_section"]} if f.get("source_section") else {})
                       | ({"contradiction_group": f["contradiction_group"]} if f.get("contradiction_group") else {})
                       for f in rec["facts"]],
@@ -76,15 +80,19 @@ def slim(rec) -> dict:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--scratch", required=True)
+    ap.add_argument("--scratch", required=True, help="where train/dev/audit are written (not committed)")
+    ap.add_argument("--templates", required=True, help="output of `synth.py template`")
+    ap.add_argument("--data-dir", default=str(HERE / "data"), help="committed paraphrase/real tiers")
     ap.add_argument("--para-log", default=None)
     ap.add_argument("--real-audit", default=None)
     ap.add_argument("--extra-manifest", default=None, help="json with throughput + pilot numbers")
     a = ap.parse_args()
     S = Path(a.scratch)
     recs = []
-    for name in ("templates.jsonl", "para.jsonl", "real.jsonl"):
-        recs += read(S / "out" / name)
+    D = Path(a.data_dir)
+    recs += read(a.templates)
+    recs += read(D / "para.jsonl")
+    recs += read(D / "real.jsonl")
     seen, out, bad = set(), [], collections.Counter()
     for r in recs:
         if r["text_sha256"] in seen:
@@ -104,7 +112,7 @@ def main() -> None:
     train = [slim(r) | {"split": "train"} for r in out if r["split"] == "train"]
     dev = [slim(r) | {"split": "dev"} for r in out if r["split"] == "dev"]
     for name, rows in (("train.jsonl", train), ("dev.jsonl", dev)):
-        with open(S / "out" / name, "w") as fh:
+        with open(S / name, "w") as fh:
             for r in rows:
                 fh.write(json.dumps(r, ensure_ascii=False, sort_keys=True) + "\n")
 
@@ -132,7 +140,7 @@ def main() -> None:
     if short > 0:
         rest = [r for r in out if r not in pick]
         pick += rng.sample(rest, min(short, len(rest)))
-    with open(S / "out" / "audit_sample.jsonl", "w") as fh:
+    with open(S / "audit_sample.jsonl", "w") as fh:
         for r in pick:
             row = slim(r)
             if r["tier"] == "real":
@@ -163,9 +171,9 @@ def main() -> None:
         "label_distribution_by_tier": {t: dict(sorted(c.items())) for t, c in per_tier.items()},
         "stratum_counts_synthetic": dict(collections.Counter(
             r["meta"].get("stratum") for r in out if r["tier"] != "real")),
-        "files": {n: {"sha256": sha256_file(S / "out" / n),
-                      "bytes": (S / "out" / n).stat().st_size,
-                      "lines": sum(1 for _ in open(S / "out" / n))}
+        "files": {n: {"sha256": sha256_file(S / n),
+                      "bytes": (S / n).stat().st_size,
+                      "lines": sum(1 for _ in open(S / n))}
                   for n in ("train.jsonl", "dev.jsonl", "audit_sample.jsonl")},
         "models": {t: {"family": s.family, "repo": s.repo, "revision": s.revision, "file": s.filename,
                        "sha256": s.sha256, "license": s.license} for t, s in TEACHERS.items()},

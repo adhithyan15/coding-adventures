@@ -24,8 +24,8 @@ Fact-set coverage (by design)
 * realistic co-occurrence: each archetype carries its own per-predicate
   probabilities, from STEMI through to benign chest-wall pain, so the
   rulebook's naive posterior spans the whole range (see ``stratum``);
-* mimics: pleuritic, positional, reproducible chest-wall tenderness (the last is
-  labelled ``unmapped`` -- the rulebook has no predicate for it; see DATASET.md);
+* mimics: pleuritic, positional, reproducible chest-wall tenderness (the last follows
+  ADJ48's gold mapping to ``precipitator(positional)``; owner decision pending, see DATASET.md);
 * negations ("denies diaphoresis"), including one sentence that negates both
   arm-radiation predicates;
 * contradictions: a triage note against a physician note; BOTH claims are
@@ -64,7 +64,7 @@ from common import (
 )
 from llm import JUDGE_PROMPT_SHA256
 
-GEN_VERSION = "adj105-synth-v1"
+GEN_VERSION = "adj105-synth-v2"  # v2: chest-wall tenderness -> precipitator(positional)
 GLOSS_OF = {p["id"]: p["gloss"] for p in SCHEMA["predicates"]}
 VOCAB_SHA = SCHEMA["vocabulary_source_sha256"]
 
@@ -303,6 +303,14 @@ def sample_fact_set(rng: random.Random) -> dict:
 
     # unmapped statements: archetype-specific, then generic
     for grp in A["unm"]:
+        if grp == "chest_wall":
+            # ADJ48 gold mapping: chest-wall tenderness / reproducible by palpation is
+            # precipitator(positional).  Precipitators compete, so only add it when no
+            # exertional/rest claim was drawn.
+            if rng.random() < A["unm_p"] and not any(p in chosen for p in PRECIP[:2]) \
+                    and not any(f["p"] == PRECIP[2] and f["n"] == "negated" for f in facts):
+                facts.append(_fact("precipitator(positional)", chest_wall=True))
+            continue
         if rng.random() < A["unm_p"]:
             facts.append({"p": "unmapped", "n": "present", "group": "other", "kind": grp})
     if rng.random() < 0.18:

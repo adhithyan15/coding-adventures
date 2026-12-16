@@ -163,6 +163,13 @@ PRESENT = {
         "Pain [[worsens on leaning forward]]",
         "It is [[reproduced by twisting the trunk]]",
         "Pain is [[aggravated by movement of the torso]]",
+        # ADJ48 gold mapping (vignette 03): reproducible-by-palpation / chest-wall
+        # tenderness is the rulebook's `precipitator(positional)` ("often MSK").
+        # OWNER DECISION PENDING REVIEW -- see DATASET.md.
+        "Pain is [[reproducible on palpation of the left chest wall]]",
+        "[[Tenderness over the costochondral junctions]]",
+        "[[Pain reproduced by pressing on the sternum]]",
+        "[[Focal chest wall tenderness]] on examination",
     ],
     "vital_signs(within_normal_limits)": [
         "[[Vital signs within normal limits]]",
@@ -376,14 +383,9 @@ NEGATED_BOTH_ARMS = [
 ]
 
 # Statements a clinician would call relevant that the rulebook has no predicate
-# for.  Labelled "unmapped".  (polarity "present")
+# for.  Labelled "unmapped".  (polarity "present")  Chest-wall tenderness is NOT
+# here any more: it is `precipitator(positional)` (see PRESENT).
 UNMAPPED_PRESENT = {
-    "chest_wall": [
-        "Pain is [[reproducible on palpation of the left chest wall]]",
-        "[[Tenderness over the costochondral junctions]]",
-        "[[Pain reproduced by pressing on the sternum]]",
-        "[[Focal chest wall tenderness]] on examination",
-    ],
     "gi": [
         "[[Heartburn after meals]]",
         "[[History of GERD]]",

@@ -8,8 +8,8 @@ exact for the files whose hashes are in `dataset_manifest.json`.
 
 | Tier | Examples | Facts | Labels come from | Model involved |
 |---|---|---|---|---|
-| `template` | 3,000 (2,853 train / 147 dev) | 27,602 | the fact set itself; bytes recovered from `[[...]]` markers | none |
-| `paraphrase` | 17 (train) of 69 attempted | 87 | the same fact set, re-expressed by Qwen3-8B, span-marked, verified | Qwen3-8B (Apache-2.0) writes; Phi-4-mini (MIT) checks |
+| `template` | 3,000 (2,853 train / 147 dev) | 27,708 | the fact set itself; bytes recovered from `[[...]]` markers | none |
+| `paraphrase` | 15 (train) of 69 attempted (2 more dropped by the palpation change below) | 77 | the same fact set, re-expressed by Qwen3-8B, span-marked, verified | Qwen3-8B (Apache-2.0) writes; Phi-4-mini (MIT) checks |
 | `real` | 14 (13 train / 1 dev) of 16 labelled | 28 | two-teacher agreement on verified quotes | Qwen3-8B and Phi-4-mini |
 
 Targets were 2,000-5,000 template examples (met) and "as many paraphrases as CPU time
@@ -32,11 +32,14 @@ changes" is `present` on it, not `negated`.
 
 Design decisions the rulebook owner should review:
 
-* **Chest-wall tenderness is `unmapped`.**  Vignette 03 encodes "reproducible by
-  palpation" as `precipitator(positional)`.  The generator labels it `unmapped` and
-  labels `positional` only for literal position/movement dependence.  The teachers
-  disagree on it in real text (Phi-4-mini mapped "pain reproduced by pressing on the
-  sternum" to `positional`).  Pick one convention before training.
+* **Chest-wall tenderness / "reproducible by palpation" is `precipitator(positional)`**
+  (generator v2).  This follows ADJ48's own gold mapping (vignette 03) and the rulebook's
+  note that positional pain "is often MSK".  Generator v1 labelled it `unmapped`; v1
+  templates (sha256 `521d8971bb2f73f06d789af8a2d5d7fc43a7f2bc0f3a7e0ac804ea8a43c6e92c`, no longer produced) are superseded.  **OWNER DECISION PENDING
+  REVIEW:** if the owner prefers `unmapped`, change `templates.py` back and regenerate.
+  Consequences: the 2 paraphrases that carried a v1 `unmapped` palpation fact were dropped
+  (`data/para_convention_drops.json`); the real tier is unaffected (teachers were not
+  told either way, and no agreed real fact is a palpation statement).
 * **Ages 40-55 are `unmapped`** (the rulebook has no predicate there).
 * **`pending` items are `unmapped`**, so they contribute nothing to the rulebook (abstention).
 
@@ -53,7 +56,7 @@ unmapped, pending and filler) in four layouts and a contradiction layout.  The m
 span is stripped and its byte range recomputed.
 
 Coverage (rulebook-naive posterior stratum, an approximation, not the engine's answer):
-`<0.05`: 1,249; `0.05-0.15`: 598; `0.15-0.40`: 346; `0.40-0.80`: 234; `>=0.80`: 590 examples.
+`<0.05`: 1,244; `0.05-0.15`: 556; `0.15-0.40`: 332; `0.40-0.80`: 256; `>=0.80`: 627 examples (all synthetic tiers).
 Label distribution per predicate and polarity: `dataset_manifest.json`.  The thinnest
 cells are `ecg(new_q_waves)|present` and `symptom_quality(radiates_both_arms)|present`
 (about 120-130 each); several negated cells are common because explicit denial is the
@@ -110,17 +113,24 @@ not go into a training set without a decision from the owner).  Sixteen document
   (542/543 usable; 450 titled sections, 14 abstract, 5 first paragraphs among the first run's 469 files),
   capped at 1,800 characters at a sentence boundary.  Cap was chosen for CPU time; many presentations are
   cut (4.7k characters in the first one).
-* Canonicalizer: `common.canonicalize` (NFC, whitespace collapse).  This is **not** phase 0's canonicalizer
-  (`canonicalizer_sha256 2388adca...` in the pool; I did not read its code).  Labels point into *this*
-  excerpt text, whose sha256 is recorded; the pool's `canonical_text_sha256` is for the full document and is
-  stored alongside.  If the model must read phase 0's canonical bytes, byte offsets need remapping.
+* Canonicalizer and remap: labels were made against an *excerpt* canonicalized by `common.canonicalize`
+  (`byte_start/byte_end`).  `remap_real.py` then rebuilds phase 0's canonical text with `canon.canonicalize(xml)`
+  from the cached XML (XML sha256 and `canonical_text_sha256` both checked against `TRAIN_POOL.json`), finds the
+  excerpt start, and re-anchors each quote by exact substring (j-th repeated occurrence for repeated quotes).
+  New ranges are `canon_byte_start/canon_byte_end`, next to `canonical_text_sha256` and
+  `excerpt_start_in_canonical`.  Result: **28 of 28 facts re-anchored, 0 dropped, 0 ambiguous**; 16 documents in,
+  14 out (the 2 with no agreed fact were already excluded).  `verify_dataset.py --xml-dir DIR` checks the canonical
+  ranges (negative control: shifting one range by a byte fails).
+* Licence: all 14 real documents are `cc by` (or `cc by-sa`); records carry `pmcid`, `doi`, `licence`,
+  and an `attribution` line built from the article's own title/journal/year.  The cached XML has no author
+  list, so the line says "Authors: see the DOI".  NC/ND documents are not in the committed data.
 * Both teachers extract with constrained JSON.  Every quote is looked up in the canonical bytes;
   quote-verification failure rate: **A 15.9% (33/208), B 37.2% (68/183)** (the model changed a character,
   paraphrased, or truncated).
 * Truncation: 12/16 of A's and 13/16 of B's outputs hit the 450-token cap or the repetition guard;
   complete fact objects were salvaged, so late facts in long reports are systematically missed.
 * Agreement: same predicate, same polarity, quote spans with intersection-over-union >= 0.5.
-  Kept facts: 28 of 175 verified (A) and 115 verified (B); agreement rate (2*matched / total verified) **21.4%**.
+  Kept facts: 28 (of 175 verified for A and 115 verified for B); agreement rate (2*matched / total verified) **21.4%**.
   228 disagreement facts logged (`real_disagreements.jsonl`, scratch).
 * A deterministic rule then rejected 3 agreed facts: both teachers labelled "46-year-old" as `age_under_40`.
   Agreement is not correctness.  Remaining agreed errors I can see (and did not hand-edit): "shortness of
@@ -139,7 +149,7 @@ full provenance blocks (model file sha256, prompt-template sha256, decoding, sch
 
 ## Audit sample
 
-`audit_sample.jsonl` (100 examples, scratch only): 14 real, 17 paraphrase, 69 template, with both
+`audit_sample.jsonl` (100 examples, regenerated, not committed): 14 real, 15 paraphrase, 71 template, with both
 teachers' raw outputs where they exist (templates have none: exact by construction).  Claude may be
 used **only** to audit it; nothing from it re-enters training.
 
@@ -154,3 +164,30 @@ used **only** to audit it; nothing from it re-enters training.
   verified *labels* are reproducible by `verify_dataset.py`, model *replay* is not byte-exact.
 * Run interruptions: a disk-full event (not caused by this work) and a container restart occurred mid-run;
   every JSONL was re-parsed and the real extraction resumed from its own log.
+
+## Committed data and regeneration (rule: nothing non-reproducible lives only in /tmp)
+
+`data/` holds what a model produced and cannot be regenerated byte-exactly:
+`para.jsonl`, `real.jsonl` (after remap), `real_A.jsonl` / `real_B.jsonl` (raw teacher outputs),
+`real_disagreements.jsonl`, `real_audit.jsonl`, `para_log.jsonl` (raw paraphrase, judge and control outputs),
+`real_remap_log.json`, `real_stats.json`, `measurements.json`, `para_convention_drops.json`.
+Not committed (both regenerate exactly): `templates.jsonl`, `train.jsonl`, `dev.jsonl`, `audit_sample.jsonl`.
+
+```
+cd code/specs/data/adj105-chest-pain-head-to-head/training
+python3 synth.py template --n 3000 --seed 105 --out OUT/templates.jsonl
+python3 assemble.py --scratch OUT --templates OUT/templates.jsonl \
+    --para-log data/para_log.jsonl --real-audit data/real_audit.jsonl --extra-manifest data/measurements.json
+python3 verify_dataset.py OUT/train.jsonl OUT/dev.jsonl --xml-dir XML_CACHE
+```
+
+Verified to reproduce (run twice into separate directories, identical):
+
+| file | sha256 |
+|---|---|
+| templates.jsonl | `33471ca18d81d1aec0bea77c2ed20ad2c430908e958bf29838824dcf9b767d49` |
+| train.jsonl (2,881) | `5820b5118cd1a4a94e7ceb8cde0d45fc2c8f28ab5bdc8768e5be9c10b8d9f360` |
+| dev.jsonl (148) | `baf0b4dd5f422af653a30f11136fe4a60a8c88c58f345ef449bc41a251ac2c7c` |
+| audit_sample.jsonl (100) | `57d2d7cd7e8a8eecb805176ec3d7c02e53cfd22d9a68d98d79872e7bde1a99c4` |
+
+(Template bytes depend on CPython's `random` for the seeded sequence; checked on Python 3.13.)
