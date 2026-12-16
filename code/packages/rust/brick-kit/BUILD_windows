@@ -1,0 +1,6 @@
+cargo test --locked -p brick-kit -- --nocapture
+cargo clippy --locked -p brick-kit --all-targets -- -D warnings
+set "RUSTDOCFLAGS=-D warnings" && cargo doc --locked -p brick-kit --no-deps
+cargo run --locked -q -p coding_adventures_ca_capability_analyzer -- --dir .
+cargo run --locked -q -p coding_adventures_ca_capability_analyzer -- --dir . --check-module
+cargo run --locked -q -p coding_adventures_ca_capability_analyzer -- --dir . --verify-cert effect_certificate.json

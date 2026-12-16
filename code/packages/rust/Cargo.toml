@@ -1357,6 +1357,7 @@ members = [
     "semantic-ir-to-ruby",
     "hdl-ir",
     "gate-netlist-format",
+    "brick-kit",
     "hnl-bricks-comb",
     "hnl-bricks-mem",
     "hnl-builder",
