@@ -11,8 +11,10 @@ instance forms; exhaustive checks against a model; sabotage controls that must b
 ## Status: blocks so far
 
 | slice | block | cells | checked how |
-|---|---:|---:|---|
+|---|---|---:|---|
 | **G1-02** | `ig1_mask` (the mask unit) | **13** (4 shared + 9 per lane) | exhaustive over all 2^10 = 1024 inputs |
+| **G1-05** | `ig1_decoder` (the shader decoder) | **39** (spec estimate: about 70) | P2 exhaustive over all 2^9 = 512 inputs |
+| **G1-05** | `ig1_front` (`ir` + `done` + decoder) | **52** = 39 + 4 + 9 flip-flops | clocked, 64 x 400 random cycles against the ISA model |
 
 ## G1-02: `ig1_mask`, the chip-local mask unit
 
@@ -83,15 +85,76 @@ Regenerate with `cargo run -p ingotg1-netlist --example cell_counts`.
 Evidence words are the spec's: **exhaustive** and **checked**; hardware tops out below
 "proved", and this crate does not claim it.
 
+## G1-05: `ig1_decoder`, generated from the ISA table
+
+One instruction byte in, control lines out. **Nothing is a hand-copied table.** Every line is
+a *predicate over `ingotg1_isa::opcodes::Instr`* (the ISA crate's plain decoder, `opcodes.rs`),
+evaluated on all 256 bytes to a truth table; the gates are derived from that table by
+Quine-McCluskey (merge minterms that differ in one bit into cubes), a greedy cover and a
+redundancy pass, then AND-per-cube / OR-per-line. The generator even *derives* where the
+destination-register field sits (bits 5:4 for `LDI`, bits 3:2 otherwise) by probing the ISA
+decoder. If the ISA encoding changed, the netlist would follow.
+
+Inputs: `byte[8]` and `go`. **`go` is `NOT done_eff`, not the raw `done` flop** (spec P2 calls
+this bit "`done`"; it must be `done_eff` because `END` is forgotten at slot 0, so gating on
+the raw flop would freeze slot 0).
+
+| outputs | |
+|---|---|
+| `h_mov h_add h_sub h_and h_or h_xor h_ldi h_unary h_rds` | ungated class lines that steer the result mux |
+| `we out cmp mset mnot end` | state-changing lines, **gated by `go`** (spec P2) |
+| `rd[1:0]` | destination register (`byte[5:4]` for `LDI`, else `byte[3:2]`) |
+
+`rs`, `imm4` and the unary/`RDS` selector are plain wires of the byte (`byte[1:0]`,
+`byte[3:0]`): they cost no cell. The reserved bytes `0xE6..=0xFE` raise no line (`NOP`); the
+generated `we` line came out as a single `NAND(b5, b6)`.
+
+```text
+ig1_decoder   39 cells   AND2=12 AND3=1 AND4=15 MUX2=2 NOT=8 OR2=1
+ig1_front     52 cells   AND2=13 AND3=1 AND4=15 DFF_R=9 MUX2=2 NOT=10 OR2=2
+                         (decoder 39 + shared done gate 4 + 9 flip-flops: 8 for `ir`, 1 for `done`)
+```
+
+The spec (section 3.4) estimated about 70 cells from the 78-cell Ingot-4 decoder; the
+minimised, table-generated decoder is 39. (The Ingot-4 decoder also handles a phase flop and
+two-byte instructions, which G1 does not have.)
+
+### `ig1_front`: the `ir` capture and the `done` flop
+
+`ir` is 8 `DFF_R` that sample `rom_data` every edge (reset `0x00`, a no-op): the lanes
+execute `ir` on the next clock, so the external ROM has a whole period to answer (spec 3.3).
+`done` is one `DFF_R` with `done' = done_eff OR end`, where `end` is the decoder's `END` line
+for the byte in `ir`. State: 9 flip-flops, all with asynchronous reset.
+
+### How it is checked
+
+* **P2, exhaustive** (`tests/test_decoder.rs`): all nine inputs are enumerated and the
+  test asserts that the count is `2^9 = 512`. The expected values are a plain `match` on
+  `ingotg1_isa::opcodes::decode`, sharing no code with the generator. A second test rebuilds
+  the ISA's own `Instr` from the netlist outputs for every byte and requires
+  `== decode(byte)`; 25 bytes are reserved NOPs. With `go = 0` every state-changing line is
+  low for every byte.
+* **Sabotage controls**, each rejected by the exhaustive check: a flipped decode bit (`we`
+  inverted), each of the 15 lines inverted in turn, `go` ignored (tied high), and reserved
+  byte `0xE6` promoted to `MSET`.
+* **Single-cell mutation sweep**: 39 mutants, 0 survive.
+* **Clocked** (`tests/test_front.rs`): 64 random sequences x 400 clocks with random
+  asynchronous resets; `ir`, `done`, `done_eff`, `go` and every decoded line equal the
+  reference each clock, and the next `done` is taken from the ISA's own `array_step`.
+  Sabotages: `ir` flops without reset, and an OR turned into an AND.
+* **Hostile use** (`tests/test_hostile.rs`): wrong widths and exhausted budgets are build
+  errors, not panics.
+
 ## Where this fits
 
 ```text
    ingotg1-isa  (the model: lane_step, done_step)  <--- checked against ---  ingotg1-netlist
+   ingotg1-isa  (opcodes.rs: the ISA table)        <--- generates ----------  ig1_decoder
    hnl-builder  (the netlist kit)                  <--- built on ----------  ingotg1-netlist
 ```
 
-Later slices add the lane datapath (G1-04), the shader decoder (G1-05) and the top level
-(G1-06); this crate is where they land.
+Later slices add the lane datapath (G1-04) and the top level (G1-06); this crate is where
+they land.
 
 ## Running
 

@@ -3,7 +3,8 @@
 
 use hnl_builder::{NetlistBuilder, Sig};
 use ingotg1_netlist::{
-    done_gate, done_next, lane_mask, mask, mask_inputs_from, MaskInputs, MASK_INPUTS,
+    decode, done_gate, done_next, front, lane_mask, mask, mask_inputs_from, product_terms,
+    MaskInputs, MASK_INPUTS,
 };
 
 fn count(name: &str, nl: &gate_netlist_format::Netlist) {
@@ -66,4 +67,34 @@ fn main() {
     b.output_sig("w", l.wr_en);
     b.output_sig("u", l.out_en);
     count("lane_mask (+gate)", &b.finish().expect("lane"));
+
+    // the decoder
+    let mut b = NetlistBuilder::new("t");
+    let byte = b.input("byte", 8);
+    let go = b.input_bit("go");
+    let d = decode(&mut b, &byte, go);
+    b.output_bus("rd", &d.rd);
+    for (k, s) in d.singles().iter().enumerate() {
+        b.output_sig(&format!("l{k}"), *s);
+    }
+    count("ig1_decoder", &b.finish().expect("decoder"));
+
+    // the front end
+    let mut b = NetlistBuilder::new("t");
+    let rom = b.input("rom_data", 8);
+    let (start, clk, rst) = (b.input_bit("start"), b.input_bit("clk"), b.input_bit("rst"));
+    let f = front(&mut b, &rom, start, clk, rst);
+    b.output_bus("ir", &f.ir);
+    b.output_sig("done", f.done);
+    b.output_bus("rd", &f.dec.rd);
+    for (k, s) in f.dec.singles().iter().enumerate() {
+        b.output_sig(&format!("l{k}"), *s);
+    }
+    count("ig1_front", &b.finish().expect("front"));
+
+    let table: [bool; 256] = std::array::from_fn(|x| x < 0x60);
+    println!(
+        "(sanity) cubes for 'byte < 0x60': {:?}",
+        product_terms(&table)
+    );
 }

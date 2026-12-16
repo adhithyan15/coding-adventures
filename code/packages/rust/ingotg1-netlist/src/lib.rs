@@ -7,11 +7,15 @@
 //! | slice | block | what it is |
 //! |---|---|---|
 //! | G1-02 | [`mask`], [`done_gate`], [`done_next`], [`lane_mask`] | the chip-local mask unit `ig1_mask`: `moff`, forcing at slot 0, `CMP`/`MSET`/`MNOT`, `done_eff` and write-enable gating |
+//! | G1-05 | [`decode`], [`front`] | the shader decoder `ig1_decoder`, generated from the ISA opcode table, plus the `ir` capture and the `done` flop (`ig1_front`) |
 //!
 //! ```text
-//!   shared (one per chip)                      per lane (one per lane)
-//!   done, start --> done_gate --> done_eff, go  moff, we, out, cmp, cond, mset, mnot
-//!   end ----------> done_next --> done'         --> lane_mask --> moff', wr_en, out_en
+//!   rom_data[7:0] --> [ir: 8 x DFF_R] --ir--> ig1_decoder --> class lines (shared, one decoder)
+//!                                                 ^   |
+//!                              go = NOT done_eff  |   +--> we out cmp mset mnot end   (gated by go)
+//!                                                 |
+//!   start --> ig1_mask / done_gate --> done_eff --+       ig1_mask (one per lane) turns the
+//!             [done: DFF_R] <-- done_next                  gated lines + cond into moff', wr_en, out_en
 //! ```
 //!
 //! Every function takes the builder by `&mut` and **never panics**: a bad width or an
@@ -26,13 +30,14 @@
 //!
 //! ```
 //! use hnl_builder::NetlistBuilder;
-//! use ingotg1_netlist::{mask, mask_inputs_from, MASK_INPUTS};
+//! use ingotg1_netlist::decode;
 //!
-//! // The whole unit, 13 cells: ten one-bit inputs in, the next mask and the write enables out.
+//! // MSET is byte 0xE4: with go = 1 only the `mset` line rises.
 //! let mut b = NetlistBuilder::new("demo");
-//! let s: [_; 10] = std::array::from_fn(|k| b.input_bit(MASK_INPUTS[k]));
-//! let o = mask(&mut b, &mask_inputs_from(&s), None);
-//! b.output_sig("moff_next", o.lane.moff_next);
+//! let byte = b.input("byte", 8);
+//! let go = b.input_bit("go");
+//! let d = decode(&mut b, &byte, go);
+//! b.output_sig("mset", d.mset);
 //! let netlist = b.finish().expect("valid build");
 //! assert!(netlist.validate().ok());
 //! ```
@@ -42,8 +47,15 @@
 /// The sealed capability witness generated from `required_capabilities.json`
 /// (no capabilities: the library is pure). Needed by the effect certificate.
 pub mod capabilities;
+mod decoder;
+mod front;
 mod mask;
 
+pub use decoder::{
+    decode, decoder_module, line_names, product_terms, Decoded, DECODER_INPUTS,
+    DECODER_SINGLE_PORTS,
+};
+pub use front::{front, front_module, Front};
 pub use mask::{
     done_gate, done_next, lane_mask, mask, mask_inputs_from, mask_module, mask_outputs_to_vec,
     DoneGate, LaneMask, MaskFault, MaskInputs, MaskOut, MaskUnitInputs, MASK_INPUTS, MASK_OUTPUTS,

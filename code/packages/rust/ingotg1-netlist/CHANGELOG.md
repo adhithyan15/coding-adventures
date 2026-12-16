@@ -17,3 +17,16 @@
   sweep leaves no survivor.
 - BUILD, BUILD_windows, `required_capabilities.json` (no capabilities) and a committed effect
   certificate.
+- Slice **G1-05**, the shader decoder `ig1_decoder`, **generated from the ISA table**: each
+  control line is a predicate over `ingotg1_isa::opcodes::Instr`, evaluated on all 256 bytes
+  and minimised (Quine-McCluskey, greedy cover) into gates; the destination-register field
+  positions are derived from the ISA decoder too. 39 cells (the spec estimated about 70).
+  `go = NOT done_eff` gates every state-changing line.
+- `ig1_front`: the 8-bit `ir` capture register, the `done` flop and the decoder (52 cells,
+  9 flip-flops).
+- Tests: P2 exhaustive over all 2^9 = 512 inputs (count asserted) and a rebuild of
+  `Instr` from the netlist for every byte; sabotage controls (flipped decode bit, every line
+  flipped, `go` ignored, reserved byte promoted to `MSET`) and a 39-mutant single-cell sweep
+  with no survivor; a clocked comparison with the ISA model (64 x 400 cycles with resets);
+  hostile-input tests. Library line coverage 99% under `cargo tarpaulin`.
+- `ingotg1-isa` is now a runtime dependency (the decoder is generated from its table).

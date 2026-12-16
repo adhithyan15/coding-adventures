@@ -8,11 +8,11 @@ readme = "README.md"
 
 # Runtime dependencies, all in this repository:
 #   hnl-builder          the netlist builder kit
+#   ingotg1-isa          the ISA opcode table the decoder is generated from (opcodes.rs)
 [dependencies]
 hnl-builder = { path = "../hnl-builder" }
+ingotg1-isa = { path = "../ingotg1-isa" }
 
 [dev-dependencies]
-# ingotg1-isa is the oracle the exhaustive mask check compares against
-ingotg1-isa = { path = "../ingotg1-isa" }
 gate-netlist-format = { path = "../gate-netlist-format" }
 hardware-vm = { path = "../hardware-vm" }
