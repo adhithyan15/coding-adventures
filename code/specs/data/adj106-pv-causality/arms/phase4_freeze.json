@@ -21,11 +21,12 @@
   }
  },
  "code_sha256": {
-  "arms/llm_arms.py": "fb724e7255cb14f17721be64c94983cd4cc65907aa6092496031a8f13af93d66",
-  "arms/parse.py": "74f47202a02b2f157c450896eac24996f21c27ee903f16edf2e70aa279ca5364",
-  "arms/run_arms.py": "bb85b3d76bf37419bbf625821c4eb8421c02e8903acd9d2477f64e4ae65d078c",
-  "arms/score_dev.py": "342b2e38243e728ab7b86e8181d745394d9f0f298f8b3b577986b2103db6836a",
-  "arms/v1_dev.py": "0c5c66756cd1af7bed150bcb3a89d225fc186d45efe69ed0139b0120c199f1c9",
+  "arms/freeze.py": "25dea075ea72cb2a79b45a770d7262ef5f252be9a078138eeb3d3e555f1e6150",
+  "arms/llm_arms.py": "04445524abc0f21c795040bbba4c7ebaef03f7b2927674532e7090ab858a673b",
+  "arms/parse.py": "a04e227ddf0e09dfa524cfb4c473f35a70ff4fd872a43bde293d683615eee4db",
+  "arms/run_arms.py": "1c5ce7a163e90eeb2bf533c5ee02d03a3bc91a80e741990b90fcaadec74e5ce2",
+  "arms/score_dev.py": "9d200229679865c16f8c0b516f8cad0e9c6eebbbd55b2b164291daac41c0194f",
+  "arms/v1_dev.py": "5204d19e294780df2824c31f316d2b8f89f3ac05e189a3cef3c5a78f0e4a7646",
   "benchmark/canon.py": "235a3db8b718d70a420a81a0bdf281e43521552a56d595c2af7fea496ae8fad6",
   "extractor/adj106_core.py": "5d39b9ba4b5d97f103b6d70d64b03b9f33d63dda49c9802abb5955406e5358ad",
   "extractor/pipeline.py": "d450602876755e0ed7af9ddd246c62aace183c7993ce7c2bd25d64e272cb666d",
@@ -75,7 +76,7 @@
   "n_threads": 3,
   "nice": 10
  },
- "freeze_sha256": "8e689d4265ee8d3d0d0460da7c92cb6630ef34412048d46c1b2c53954070c6ea",
+ "freeze_sha256": "3e6bb0dddae199c869acd022133902f330c2f11ea4d3127ff4fb876e72e7e282",
  "gate": {
   "abstention": "rulebook/naranjo.assess_naranjo (README 6.2) + malformed_output",
   "quote_locator": "pipeline.QuoteJsonExtractor (absent or ambiguous quote rejected)",
@@ -573,9 +574,9 @@
   "type": "object"
  },
  "selector_sha256": {
-  "arms/devset.py": "924188d5659d543e360a77641addf3af284e9f49aa16a48e333393e4aaff06c9"
+  "arms/devset.py": "a6c07fab0ce861cd880a2bc63575dee027019c98afa8df68a37b94555d05e0cb"
  },
- "statement": "Frozen after the phase-3 dev run. Phase 4 runs each arm ONCE on the test split with exactly these prompts, decoding, gate thresholds, models and code. The only permitted change is the case-selection predicate (the 'selector' file). No test case was run, read or scored in phase 3.",
+ "statement": "Frozen after the phase-3 dev run. Phase 4 runs each arm ONCE on the test split with exactly these prompts, decoding, gate thresholds, models and code. The only permitted change is the case-selection predicate (the 'selector' file). No test case was run, read or scored in phase 3. Phase 4 must run 'freeze.py verify' first.",
  "v1": {
   "code_sha256": "bc0c151a6b61b030951f385032d04097570a7048a52af4660bb8b1c0cf160f9a",
   "min_conf": 0.0,

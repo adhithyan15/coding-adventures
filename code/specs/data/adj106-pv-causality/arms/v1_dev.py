@@ -24,16 +24,32 @@ import time
 V1_THRESHOLDS = {"item": 0.9, "other": 0.2}
 
 
+HERE = os.path.dirname(os.path.realpath(__file__))
+
+
+def _inside(path: str, directory: str) -> bool:
+    """True when ``path`` resolves to a file inside ``directory`` (a component-wise test, so
+    ``/x/v1extra`` is not inside ``/x/v1``)."""
+    p, d = os.path.realpath(path), os.path.realpath(directory)
+    return os.path.commonpath([p, d]) == d
+
+
 def main(argv: list[str]) -> None:
     v1dir, wpath, metap, xml_dir, outp = argv[1:6]
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))     # arms/ (devset only)
-    sys.path.insert(0, os.path.abspath(v1dir))                         # v1's extractor modules first
-    import adj106_core as C1
+    # The split guard is imported FIRST, from arms/ only, before v1's directory is on sys.path: a
+    # ``devset.py`` placed in the CLI-supplied v1 directory must not be able to shadow it.
+    sys.path.insert(0, HERE)
     import devset as D
+    if os.path.realpath(D.__file__) != os.path.join(HERE, "devset.py"):
+        raise SystemExit(f"devset imported from {D.__file__}, not from arms/")
+    sys.path.insert(0, os.path.abspath(v1dir))                         # v1's extractor modules next
+    import adj106_core as C1
     import pipeline as P1
 
-    if not C1.__file__.startswith(os.path.abspath(v1dir)) or hasattr(C1, "LAYERS"):
+    if not _inside(C1.__file__, v1dir) or hasattr(C1, "LAYERS"):
         raise SystemExit("not v1's adj106_core")
+    if not _inside(P1.__file__, v1dir):
+        raise SystemExit(f"pipeline imported from {P1.__file__}, not from the v1 directory")
     with open(metap, encoding="utf-8") as fh:
         meta = json.load(fh)
     cases = D.load_dev_cases(D.xml_dir_reader(xml_dir))

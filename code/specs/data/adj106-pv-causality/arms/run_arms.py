@@ -4,6 +4,10 @@
         --xml-dir BENCH_XML --model-dir MODELS --out RUNS.jsonl [--cases all|pilot|subset:N] \\
         [--expect-prompts SHA]
 
+``--expect-prompts`` defaults to the bundle recorded in ``prompts/FROZEN.json``; the runner always
+compares the live prompt bundle with it and refuses to run on a mismatch (there is no way to skip
+the check: an explicit SHA only replaces the expected value).
+
 One JSON line per (case, model, mode) is appended and fsync-ed as soon as it exists, so a killed
 run resumes where it stopped: a line whose (pmcid, model, mode, prompts bundle sha, model sha) is
 already in ``--out`` is skipped.  Each line carries everything needed to recompute the decision
@@ -81,14 +85,16 @@ def main(argv=None) -> None:
     ap.add_argument("--model-dir", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--cases", default="all")
-    ap.add_argument("--expect-prompts", default=None, help="refuse to run unless the prompt bundle sha matches")
+    ap.add_argument("--expect-prompts", default=None,
+                    help="expected prompt bundle sha256 (default: prompts/FROZEN.json); a mismatch is refused")
     a = ap.parse_args(argv)
     modes = [m for m in a.modes.split(",") if m]
     if not set(modes) <= {"A", "B"}:
         raise SystemExit("modes are A and/or B")
+    expected = a.expect_prompts if a.expect_prompts is not None else L.frozen_bundle()
     shas = L.prompt_shas()
-    if a.expect_prompts and shas["bundle"] != a.expect_prompts:
-        raise SystemExit(f"prompt bundle {shas['bundle']} != expected {a.expect_prompts}: prompts changed after freeze")
+    if shas["bundle"] != expected:
+        raise SystemExit(f"prompt bundle {shas['bundle']} != expected {expected}: prompts changed after freeze")
     prompts = L.load_prompts()
     spec = L.MODELS[a.model]
     cases = select(D.load_dev_cases(D.xml_dir_reader(a.xml_dir)), a.cases)

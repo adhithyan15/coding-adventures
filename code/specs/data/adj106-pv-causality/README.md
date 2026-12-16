@@ -539,8 +539,10 @@ Files in `arms/prompts/`: `system.txt` (role, the Naranjo table with points and 
 the narrative has been cut, and the full instructions of both modes), `user_head.txt` (drug, event,
 report between `<<<` and `>>>`), and the one-line `task_a.txt` / `task_b.txt` that select the mode. The chat wrappers (`llm_arms.CHAT_FORMATS`, transcribed from each GGUF's
 template; Qwen3 in its non-thinking rendering with an empty think block) and the mode-B JSON schema
-are hashed with them into one `bundle` sha256. The runner refuses to run when `--expect-prompts`
-does not match. The prompts may change only before the full dev run (the 5-case pilot is a cost
+are hashed with them into one `bundle` sha256. The runner refuses to run when the live bundle does not
+match `--expect-prompts`. That option defaults to the bundle recorded in `arms/prompts/FROZEN.json`, never
+to a value recomputed from the live files. The scorer keeps only run records that carry that bundle.
+Neither check can be switched off. The prompts may change only before the full dev run (the 5-case pilot is a cost
 measurement); after that they are frozen for both the dev run and phase 4.
 
 Layout: system (identical for every case, so evaluated once per model run), then the shared user head
@@ -651,8 +653,31 @@ prefixes that look like item IDs).
 `arms/phase4_freeze.json` records, before any test case is touched: the prompt bundle and per-file
 sha256, the chat formats, the mode-B schema, the decoding parameters, the model files and sha256, the
 llama-cpp-python version, the `v2` (and reference `v1`) weights sha256 and thresholds, and the sha256 of every code file on
-the path (arms, pipeline, rulebook, extractor core, canon). Phase 4 may change exactly one thing: the
-split predicate that selects cases (a separate, reviewed test loader). Phase 3 does not run test.
+the path (arms, pipeline, rulebook, extractor core, canon, and `freeze.py` itself). Phase 4 may change
+exactly one thing: the split predicate that selects cases (a separate, reviewed test loader). Phase 3 does
+not run test.
+
+Writing and checking the freeze are separate, deliberate steps (`reproduce.sh` does neither):
+
+* `freeze.py write OUT --dev-results results/phase3_dev.json` refuses to replace an existing file unless
+  `--force-new-freeze` is given, and verifies what it wrote.
+* `freeze.py verify phase4_freeze.json --model-dir MODELS --v1-dir V1_EXTRACTOR_DIR` (the function
+  `freeze.verify_freeze`) recomputes every recorded value and raises on any difference. It covers:
+  * the prompts (also against `prompts/FROZEN.json`), the chat formats, the A prefix and schema_b;
+  * the parse limits and decoding parameters;
+  * the model pins and, with `--model-dir`, the GGUF bytes (hashed in 1 MiB chunks);
+  * every code and selector sha256;
+  * the v2 and v1 weights (file bytes, and the parameter digest recomputed from the `.npz` arrays),
+    train_meta and thresholds. `thresholds.json` must agree with `score_dev.V2_THRESHOLDS`;
+  * with `--v1-dir`, v1's code;
+  * the dev results and decision files the freeze refers to, and the freeze file's own digest.
+
+  A check that cannot run (no `--model-dir`, no `--v1-dir`, no `llama_cpp`) is listed as not checked,
+  never as passed, and the CLI then exits 3 unless `--allow-partial` is given. A changed selector is an
+  error unless `--allow-selector-change` is given. **Phase 4 calls `verify_freeze` first**, before it
+  loads a model or opens a case.
+* `test_arms.py` holds the negative controls. One changed byte in a prompt, a code file, the thresholds,
+  train_meta, the decision file or the freeze itself is refused, and the untouched freeze verifies.
 
 ### 11.12 Expectations (stated before running; reported whatever happens)
 
@@ -690,3 +715,39 @@ split predicate that selects cases (a separate, reviewed test loader). Phase 3 d
   as a reference row. v1's code cannot load in v2's `extractor/`, so `arms/v1_dev.py` imports v1's code from a
   `git archive` of c18254ff7df (as `extractor/v1_baseline.py` does). Neither extractor was tuned on dev, and
   the LLM arms, prompts and decoding were not changed.
+* **Freeze enforcement hardened after a security review (no decision changed).**
+  * `--expect-prompts` now defaults to `prompts/FROZEN.json` in `run_arms.py` and `score_dev.py` and
+    cannot be skipped. Before, it was optional, and `reproduce.sh` recomputed the expected value from the
+    live prompts, which compared the prompts with themselves.
+  * `reproduce.sh` no longer writes the freeze. `freeze.py` gained `verify` and an overwrite guard (11.11).
+  * `parse.parse_b` now refuses a quote that has no UTF-8 form, returning `bad_quote:<key>`. Such a quote
+    is a lone UTF-16 surrogate, e.g. from a `\ud800` escape; before, it crashed the scorer instead of
+    becoming `malformed_output`. `parse_b` also refuses a number that overflows to infinity.
+  * `devset.py` hashes `benchmark/canon.py` and checks it against the manifest pin before it executes
+    those same bytes.
+  * `v1_dev.py` imports `devset` before v1's directory is on `sys.path`, and checks where `devset` and
+    `pipeline` were loaded from.
+  * `reproduce.sh` makes WORKDIR an absolute path and refuses one inside the repository.
+
+  Re-scoring the recorded outputs gives a byte-identical `phase3_dev_decisions.jsonl` (sha256
+  `8fa2c13a894210d8ac7259c08c760591caf8cb7e4fded0a077565fb276ae6fcf`). The code shas changed, so
+  `phase4_freeze.json` was regenerated once, deliberately, with `--force-new-freeze`.
+
+### 11.14 Decision: phase 4 on hold
+
+Phase 4 (the one-shot test run) is **not** being run now. The dev results say why:
+
+* On dev, our extractors abstain on 51 of 52 cases, v2 and v1 alike, nearly all with "key fact not
+  reported" (`key_fact_not_reported`: all 51 for v2, 49 of 51 for v1). Each answers one case, and gets it
+  wrong.
+* The v2 extractor admits a `temporal_sequence` fact (Naranjo question 2) in only 4 of the 52 real case
+  narratives. The rulebook cannot answer without it.
+* No LLM arm beats the majority baseline. The best, `qwen-A`, is right on 35 of 52 against majority's 38
+  (difference -5.8 points, paired bootstrap 95 % CI -15.4 to +3.9).
+
+The test split can be used once. Running it now would spend it on an arm that dev already shows is broken.
+So phase 4 waits until the extractor's recall on real case narratives is fixed (using training and
+validation data, never the test split). The freeze will then be regenerated with
+`freeze.py write ... --force-new-freeze`, because the new code and weights are a deliberate change. It will
+be checked with `freeze.py verify` before any test case is opened. Until then `phase4_freeze.json` records
+the phase-3 state, and verifying it is how a later change is detected.

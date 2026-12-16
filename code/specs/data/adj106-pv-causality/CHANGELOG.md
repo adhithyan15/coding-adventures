@@ -1,5 +1,42 @@
 # Changelog -- ADJ106 pharmacovigilance causality
 
+## phase 3 security-review fixes; phase 4 on hold (2026-12-16)
+
+* **Decision (README 11.14): phase 4 is on hold.** On dev, v2 and v1 abstain on 51/52 cases, nearly all
+  `key_fact_not_reported`. v2 finds `temporal_sequence` in only 4/52 real narratives, and no LLM arm beats
+  the majority baseline. The one-shot test split waits until the extractor's recall on real narratives is
+  fixed. The freeze will then be regenerated (`--force-new-freeze`) and verified.
+* **MEDIUM: the freeze is enforced.**
+  * `--expect-prompts` defaults to the bundle in `arms/prompts/FROZEN.json` (`llm_arms.frozen_bundle`) in
+    `run_arms.py` and `score_dev.py`, and can no longer be skipped. `score_dev.load_runs` requires a bundle
+    and reports the lines it leaves out.
+  * `reproduce.sh` reads the bundle from `FROZEN.json` instead of recomputing it from the live prompts. It
+    no longer writes the freeze.
+  * `freeze.py` has `write` and `verify` subcommands. `write` refuses to overwrite an existing freeze
+    without `--force-new-freeze`. `verify_freeze(path)` recomputes everything the freeze records and
+    raises `FreezeMismatch` on any difference: prompts, chat formats, A prefix, schema_b, parse limits,
+    decoding, model pins and (with `--model-dir`) GGUF bytes, every code and selector sha256, v2/v1
+    weights (file and `.npz` parameter digest), train_meta, thresholds, v1 code (with `--v1-dir`), the dev
+    results, and the freeze's own digest. Checks that cannot run are listed as not checked; the CLI exits 3
+    unless `--allow-partial`. `freeze.py` is now itself among the frozen code files.
+  * `llm_arms.sha256_file` hashes in 1 MiB chunks; a GGUF is no longer read whole into memory.
+* **LOW: lone UTF-16 surrogates.** `parse.parse_b` refuses a quote with no UTF-8 encoding and returns
+  `bad_quote:<key>`. `"\ud800"` / `"\udfff"` cases were added to the malformed and fuzz tests.
+* **LOW: WORKDIR.** `reproduce.sh` makes WORKDIR absolute (`realpath -m`) before `cd`. It refuses a
+  WORKDIR inside the repository (worktree top level or main checkout). `arms/.gitignore` covers `work/`,
+  `runs_*.jsonl` and `records/`.
+* **LOW: v1_dev.py shadowing.** `devset` is imported before v1's directory is put on `sys.path`. The script
+  checks that `devset` came from `arms/` and that `pipeline` and `adj106_core` came from the v1 directory.
+  The check is component-wise, not a string prefix.
+* **INFO.**
+  * `devset.py` reads `benchmark/canon.py` once, checks its sha256 against the manifest pin, then executes
+    those same bytes.
+  * `parse.strict_json` refuses numbers that overflow to infinity (`1e400`); the docstring now says so.
+* Re-scoring the recorded dev outputs reproduces `phase3_dev_decisions.jsonl` byte for byte (sha256
+  `8fa2c13a894210d8ac7259c08c760591caf8cb7e4fded0a077565fb276ae6fcf`). The code shas changed, so
+  `phase4_freeze.json` was regenerated once with `--force-new-freeze`. No model was run and no test-split
+  case was touched.
+
 ## phase 3: local open-weights LLM arms on the benchmark dev split (2026-12-16)
 
 * README section 11 (written and committed before any benchmark case was run): arms, prompts frozen by

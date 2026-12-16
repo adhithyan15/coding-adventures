@@ -4,13 +4,17 @@ Model output is untrusted data.  It is never ``eval``-ed, never executed, never 
 and never repaired.  The rules, in the order they are applied:
 
 1. **Length cap.**  More than ``MAX_RAW_CHARS`` characters -> ``malformed`` before any parsing.
-2. **Strict JSON.**  ``json.loads`` with duplicate keys rejected, NaN/Infinity rejected, and a
-   nesting guard (``RecursionError`` is caught: a hostile ``[[[[...`` is malformed, not a crash).
+2. **Strict JSON.**  ``json.loads`` with duplicate keys rejected, the literals ``NaN``,
+   ``Infinity`` and ``-Infinity`` rejected, a number that overflows to infinity (``1e400``)
+   rejected, and a nesting guard (``RecursionError`` is caught: a hostile ``[[[[...`` is
+   malformed, not a crash).
 3. **Exact shape.**  The top level is an object with EXACTLY the keys of the mode-B schema (no
    more, no fewer).  Each question holds an object with exactly ``answer`` and ``quote``; the
    answer is in that question's closed list; every quote is a ``str`` of at most
-   ``MAX_QUOTE_CHARS`` characters; ``not_reported`` must carry ``""`` and every other answer a
-   non-empty quote; the two mention quotes are non-empty.  (The grammar in ``schema_b`` encodes
+   ``MAX_QUOTE_CHARS`` characters that encodes as UTF-8 (a JSON ``"\\ud800"`` escape decodes to a
+   lone UTF-16 surrogate, which has no UTF-8 form, and the quote locator needs the bytes);
+   ``not_reported`` must carry ``""`` and every other answer a non-empty quote; the two mention
+   quotes are non-empty.  (The grammar in ``schema_b`` encodes
    the same contract, so a run that respects the grammar always parses.)
 4. Anything else -> ``ParseResult(ok=False, error=...)``.  The caller turns that into the
    typed abstention ``malformed_output``: malformed output is an abstention, never a crash and
@@ -94,13 +98,31 @@ def _no_constants(name):
     raise ValueError(f"non-finite number {name}")
 
 
+def _finite_float(s: str) -> float:
+    """``parse_float`` hook: ``float("1e400")`` is ``inf``, which ``parse_constant`` never sees."""
+    v = float(s)
+    if not math.isfinite(v):
+        raise ValueError("number overflows to a non-finite float")
+    return v
+
+
+def _utf8_ok(s: str) -> bool:
+    """True when ``s`` has a UTF-8 encoding (no lone surrogate code points)."""
+    try:
+        s.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 def strict_json(raw: object) -> ParseResult:
     if not isinstance(raw, str):
         return ParseResult(False, "not_text")
     if len(raw) > MAX_RAW_CHARS:
         return ParseResult(False, "too_long")
     try:
-        obj = json.loads(raw, object_pairs_hook=_no_dupes, parse_constant=_no_constants)
+        obj = json.loads(raw, object_pairs_hook=_no_dupes, parse_constant=_no_constants,
+                         parse_float=_finite_float)
     except RecursionError:
         return ParseResult(False, "too_deep")
     except ValueError as e:                    # JSONDecodeError is a ValueError
@@ -119,7 +141,7 @@ def parse_b(raw: object) -> ParseResult:
     if set(obj) != set(B_KEYS):
         return ParseResult(False, "wrong_keys")
     for k in MENTION_KEYS:
-        if type(obj[k]) is not str or not obj[k] or len(obj[k]) > MAX_QUOTE_CHARS:
+        if type(obj[k]) is not str or not obj[k] or len(obj[k]) > MAX_QUOTE_CHARS or not _utf8_ok(obj[k]):
             return ParseResult(False, f"bad_quote:{k}")
     for k, vals in ITEM_ANSWERS.items():
         it = obj[k]
@@ -128,7 +150,7 @@ def parse_b(raw: object) -> ParseResult:
         a, q = it["answer"], it["quote"]
         if type(a) is not str or a not in vals:
             return ParseResult(False, f"bad_answer:{k}")
-        if type(q) is not str or len(q) > MAX_QUOTE_CHARS:
+        if type(q) is not str or len(q) > MAX_QUOTE_CHARS or not _utf8_ok(q):
             return ParseResult(False, f"bad_quote:{k}")
         if a == "not_reported" and q != "":
             return ParseResult(False, f"quote_on_not_reported:{k}")

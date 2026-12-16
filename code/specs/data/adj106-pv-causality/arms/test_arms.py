@@ -1,5 +1,7 @@
 """Tests for the phase-3 arms: the dev-only split guard, strict parsing of model output, quote
-verification through the existing gate, prompt rendering and context truncation.
+verification through the existing gate, prompt rendering and context truncation, and enforcement of
+the freeze (prompt bundle defaults, ``freeze.verify_freeze`` with one-byte negative controls, module
+shadowing and canonicalizer pinning).
 
     python -m unittest test_arms          (from this directory)
 
@@ -22,12 +24,14 @@ import tempfile
 import unittest
 
 import devset as D
+import freeze as F
 import llm_arms as L
 import parse as PA
 import run_arms as R
 
 HAVE_JAX = importlib.util.find_spec("jax") is not None
 HAVE_LLAMA = importlib.util.find_spec("llama_cpp") is not None
+HAVE_NUMPY = importlib.util.find_spec("numpy") is not None
 
 
 def synthetic_pmcids(split: str, n: int) -> list[str]:
@@ -215,7 +219,7 @@ class StrictParse(unittest.TestCase):
         g = good_obj()
         bad = [None, b"{}", 3, "", "not json", json.dumps(g)[:-5], "[" * 200_000, "{" * 50_000,
                json.dumps([g]), "x" * (PA.MAX_RAW_CHARS + 1), json.dumps(g) + " trailing",
-               '{"a": NaN}', '{"a": Infinity}']
+               '{"a": NaN}', '{"a": Infinity}', '{"a": -Infinity}', '{"a": 1e400}']
         g2 = copy.deepcopy(g); g2["extra"] = 1; bad.append(json.dumps(g2))                          # noqa: E702
         g2 = copy.deepcopy(g); del g2["rechallenge"]; bad.append(json.dumps(g2))                    # noqa: E702
         g2 = copy.deepcopy(g); g2["dechallenge"]["answer"] = "maybe"; bad.append(json.dumps(g2))    # noqa: E702
@@ -229,29 +233,52 @@ class StrictParse(unittest.TestCase):
         g2 = copy.deepcopy(g); g2["suspect_drug_quote"] = {"x": 1}; bad.append(json.dumps(g2))     # noqa: E702
         g2 = copy.deepcopy(g); g2["temporal_sequence"] = "compatible"; bad.append(json.dumps(g2))  # noqa: E702
         bad.append(json.dumps(g)[:-1] + ', "temporal_sequence": {"answer": "incompatible", "quote": "x"}}')  # duplicate key
+        # lone UTF-16 surrogates: valid JSON escapes, but no UTF-8 form -> the quote locator could not encode them
+        for lone in ("\ud800", "\udfff"):
+            g2 = copy.deepcopy(g); g2["suspect_drug_quote"] = "drugX " + lone; bad.append(json.dumps(g2))  # noqa: E702
+            g2 = copy.deepcopy(g); g2["dechallenge"]["quote"] = lone; bad.append(json.dumps(g2))           # noqa: E702
+            raw = json.dumps(g, ensure_ascii=False).replace("Viral serologies", "Viral " + lone)        # literal, unescaped
+            bad.append(raw)
         for b in bad:
             pr = PA.parse_b(b)
             self.assertFalse(pr.ok, repr(b)[:80])
             self.assertIsInstance(pr.error, str)
 
+    def test_lone_surrogate_is_bad_quote(self):
+        for lone in ("\ud800", "\udfff"):
+            g = good_obj()
+            g["alternative_causes"]["quote"] = "Viral serologies " + lone
+            self.assertEqual(PA.parse_b(json.dumps(g)).error, "bad_quote:alternative_causes")
+            g = good_obj()
+            g["adverse_event_quote"] = lone
+            self.assertEqual(PA.parse_b(json.dumps(g)).error, "bad_quote:adverse_event_quote")
+
+    def test_strict_json_refuses_overflow_to_infinity(self):
+        for raw in ('{"a": 1e400}', '[-1e999]', '{"a": NaN}'):
+            self.assertFalse(PA.strict_json(raw).ok, raw)
+        self.assertTrue(PA.strict_json('{"a": 1e300}').ok)
+
     def test_fuzz_never_raises(self):
         rng = random.Random(106)
         base = json.dumps(good_obj())
-        alphabet = '{}[]":,\\ abc01-.eE–\x00'
+        alphabet = '{}[]":,\\ abc01-.eE–\x00\ud800\udfff'
+        tokens = list(alphabet) + ["\\ud800", "\\udfff", "\\ud83d\\ude00"]     # also the JSON escapes
         for _ in range(3000):
             s = list(base)
             for _ in range(rng.randint(1, 6)):
                 i = rng.randrange(len(s))
                 op = rng.random()
                 if op < 0.4:
-                    s[i] = rng.choice(alphabet)
+                    s[i] = rng.choice(tokens)
                 elif op < 0.7:
                     del s[i]
                 else:
-                    s.insert(i, rng.choice(alphabet))
+                    s.insert(i, rng.choice(tokens))
             pr = PA.parse_b("".join(s))            # must not raise
             if pr.ok:
                 self.assertEqual(set(pr.data), set(PA.B_KEYS))
+                for f in PA.to_candidate_facts(pr.data):
+                    f["quote"].encode("utf-8")      # every admitted quote has bytes (no lone surrogate)
 
     def test_decide_a(self):
         lp = {"definite": -3.0, "probable": -0.2, "possible": -2.0, "doubtful": -5.0, "abstain": -9.0}
@@ -344,7 +371,9 @@ class QuoteVerification(unittest.TestCase):
                 fh.write(json.dumps({"pmcid": synthetic_pmcids("test", 1)[0], "model": "phi", "mode": "A",
                                      "provenance": {"prompts": {"bundle": "x"}}}) + "\n")
             with self.assertRaises(D.SplitViolation):
-                self.S.load_runs([p], None)
+                self.S.load_runs([p], "x")
+            with self.assertRaises(ValueError):
+                self.S.load_runs([p], None)          # the prompt bundle check cannot be switched off
         finally:
             shutil.rmtree(d)
 
@@ -407,6 +436,233 @@ class Prompts(unittest.TestCase):
             with open(os.path.join(d, "task_b.txt"), "a") as fh:
                 fh.write(" ")
             self.assertNotEqual(L.prompt_shas(d)["bundle"], L.prompt_shas()["bundle"])
+        finally:
+            shutil.rmtree(d)
+
+
+# ---------------------------------------------------------------------------
+# 5. The freeze is enforced: prompt bundle defaults, verify_freeze and its negative controls.
+# ---------------------------------------------------------------------------
+def copy_tree_for_freeze(dst_root: str) -> dict:
+    """Copy every file the freeze pins (and the freeze inputs) into ``dst_root``; return its layout."""
+    src, dst = F.layout(F.ROOT), F.layout(dst_root)
+    for group in ("code", "selector", "v2", "v1"):
+        for k, p in src[group].items():
+            os.makedirs(os.path.dirname(dst[group][k]), exist_ok=True)
+            shutil.copy2(p, dst[group][k])
+    shutil.copytree(src["prompt_dir"], dst["prompt_dir"])
+    for k in ("dev_results", "decisions"):
+        os.makedirs(os.path.dirname(dst[k]), exist_ok=True)
+        shutil.copy2(src[k], dst[k])
+    return dst
+
+
+def flip_one_byte(path: str, at: int = -2) -> None:
+    with open(path, "rb") as fh:
+        b = bytearray(fh.read())
+    b[at] ^= 0x01
+    with open(path, "wb") as fh:
+        fh.write(bytes(b))
+
+
+class ExpectPrompts(unittest.TestCase):
+    def test_default_is_the_committed_freeze_record(self):
+        with open(L.FROZEN_PROMPTS, encoding="utf-8") as fh:
+            self.assertEqual(L.frozen_bundle(), json.load(fh)["shas"]["bundle"])
+        self.assertEqual(L.frozen_bundle(), L.prompt_shas()["bundle"])       # live prompts are the frozen ones
+
+    def test_runner_refuses_a_different_bundle_before_loading_anything(self):
+        d = tempfile.mkdtemp()
+        try:
+            with self.assertRaises(SystemExit) as cm:
+                R.main(["--model", "phi", "--xml-dir", d, "--model-dir", d, "--out", os.path.join(d, "o.jsonl"),
+                        "--expect-prompts", "0" * 64])
+            self.assertIn("prompts changed after freeze", str(cm.exception))
+            self.assertFalse(os.path.exists(os.path.join(d, "o.jsonl")))
+        finally:
+            shutil.rmtree(d)
+
+    def test_frozen_bundle_must_be_a_digest(self):
+        d = tempfile.mkdtemp()
+        try:
+            p = os.path.join(d, "FROZEN.json")
+            with open(p, "w") as fh:
+                json.dump({"shas": {"bundle": ""}}, fh)
+            with self.assertRaises(ValueError):
+                L.frozen_bundle(p)
+        finally:
+            shutil.rmtree(d)
+
+    def test_chunked_file_hash(self):
+        d = tempfile.mkdtemp()
+        try:
+            p = os.path.join(d, "blob.gguf")
+            data = bytes(range(256)) * 9000                   # 2.3 MB: three 1 MiB chunks, or 2304 small ones
+            with open(p, "wb") as fh:
+                fh.write(data)
+            self.assertEqual(L.sha256_file(p, chunk=1000), hashlib.sha256(data).hexdigest())
+            self.assertEqual(L.sha256_file(p), hashlib.sha256(data).hexdigest())
+        finally:
+            shutil.rmtree(d)
+
+
+@unittest.skipUnless(HAVE_NUMPY, "the parameter digest needs numpy")
+class FreezeVerification(unittest.TestCase):
+    """verify_freeze recomputes every recorded value; each negative control changes one thing."""
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        self.lay = copy_tree_for_freeze(self.root)
+        self.path = os.path.join(self.root, "arms", "phase4_freeze.json")
+        F.write_freeze(self.path, self.lay["dev_results"], root=self.root)
+
+    def tearDown(self):
+        shutil.rmtree(self.root)
+
+    def verify(self, **kw):
+        return F.verify_freeze(self.path, root=self.root, **kw)
+
+    def refused(self, needle: str, **kw) -> list[str]:
+        with self.assertRaises(F.FreezeMismatch) as cm:
+            self.verify(**kw)
+        self.assertTrue(any(needle in p for p in cm.exception.problems), cm.exception.problems)
+        return cm.exception.problems
+
+    def test_committed_freeze_verifies(self):
+        r = F.verify_freeze(os.path.join(F.HERE, "phase4_freeze.json"))
+        with open(os.path.join(F.HERE, "phase4_freeze.json"), encoding="utf-8") as fh:
+            self.assertEqual(r["freeze_sha256"], json.load(fh)["freeze_sha256"])
+        self.assertIn("model file bytes (pass --model-dir)", r["not_checked"])   # never reported as passed
+
+    def test_untouched_copy_verifies(self):
+        r = self.verify()
+        self.assertIn("code_sha256", r["checked"])
+        self.assertIn("v2.weights_sha256_params (from the .npz arrays)", r["checked"])
+        self.assertEqual(r["selector_changed"], [])
+
+    def test_one_prompt_byte_is_refused(self):
+        flip_one_byte(os.path.join(self.lay["prompt_dir"], "system.txt"), at=10)
+        self.refused("freeze.prompts.system.txt")
+        self.refused("freeze.prompts.bundle")
+
+    def test_one_code_byte_is_refused(self):
+        flip_one_byte(self.lay["code"]["arms/parse.py"], at=5)
+        self.refused("freeze.code_sha256.arms/parse.py")
+
+    def test_one_extractor_code_byte_is_refused(self):
+        flip_one_byte(self.lay["code"]["extractor/pipeline.py"], at=5)
+        self.refused("freeze.code_sha256.extractor/pipeline.py")
+
+    def test_one_threshold_byte_is_refused(self):
+        with open(self.lay["v2"]["thresholds"], "rb") as fh:
+            b = fh.read()
+        with open(self.lay["v2"]["thresholds"], "wb") as fh:
+            fh.write(b.replace(b"0.5", b"0.4"))                       # a different threshold
+        self.refused("cannot recompute the freeze")
+        with open(self.lay["v2"]["thresholds"], "wb") as fh:
+            fh.write(b + b" ")                                         # same values, different bytes
+        self.refused("freeze.v2.thresholds_file_sha256")
+
+    def test_weights_and_meta_are_refused(self):
+        flip_one_byte(self.lay["v1"]["train_meta"], at=3)
+        self.refused("freeze.v1.train_meta_sha256")
+
+    def test_edited_freeze_is_refused(self):
+        with open(self.path, encoding="utf-8") as fh:
+            rec = json.load(fh)
+        rec["v2"]["thresholds"]["item"] = 0.8
+        with open(self.path, "w", encoding="utf-8") as fh:
+            json.dump(rec, fh)
+        problems = self.refused("freeze_sha256: the freeze file was edited")
+        self.assertTrue(any("freeze.v2.thresholds.item" in p for p in problems))
+
+    def test_changed_dev_results_are_refused(self):
+        flip_one_byte(self.lay["decisions"], at=3)
+        self.refused("dev_reference.decisions_sha256")
+
+    def test_selector_change_is_refused_unless_allowed(self):
+        with open(self.lay["selector"]["arms/devset.py"], "a") as fh:
+            fh.write("\n")
+        self.refused("freeze.selector_sha256.arms/devset.py")
+        r = self.verify(allow_selector_change=True)
+        self.assertEqual(len(r["selector_changed"]), 1)
+
+    def test_model_files_are_hashed(self):
+        md = os.path.join(self.root, "models")
+        os.makedirs(md)
+        for s in L.MODELS.values():
+            with open(os.path.join(md, s.filename), "wb") as fh:
+                fh.write(b"not the model")
+        problems = self.refused("does not hash to the frozen sha256", model_dir=md)
+        self.assertEqual(sum("does not hash" in p for p in problems), len(L.MODELS))
+        os.remove(os.path.join(md, L.MODELS["phi"].filename))
+        self.refused("not found in --model-dir", model_dir=md)
+
+    def test_v1_code_is_checked_when_given(self):
+        v1 = os.path.join(self.root, "v1x")
+        os.makedirs(v1)
+        with open(os.path.join(v1, "adj106_core.py"), "w") as fh:
+            fh.write("# not v1\n")
+        self.refused("v1.code_sha256", v1_dir=v1)
+
+    def test_write_refuses_to_overwrite(self):
+        with open(self.path, "rb") as fh:
+            before = fh.read()
+        with self.assertRaises(SystemExit) as cm:
+            F.write_freeze(self.path, self.lay["dev_results"], root=self.root)
+        self.assertIn("--force-new-freeze", str(cm.exception))
+        with open(self.path, "rb") as fh:
+            self.assertEqual(fh.read(), before)
+        F.write_freeze(self.path, self.lay["dev_results"], root=self.root, force_new_freeze=True)
+
+    def test_cli_exit_codes(self):
+        import contextlib
+        import io
+
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(F.main(["verify", os.path.join(F.HERE, "phase4_freeze.json")]), 3)   # partial
+            self.assertEqual(F.main(["verify", os.path.join(F.HERE, "phase4_freeze.json"), "--allow-partial"]), 0)
+        self.assertIn("NOT CHECKED  model file bytes", out.getvalue())
+        self.assertNotIn("\nVERIFIED ", "\n" + out.getvalue())                # partial is never plain VERIFIED
+        with open(self.path, "a") as fh:
+            fh.write(" ")                                                       # whitespace only: still verifies
+        flip_one_byte(self.lay["code"]["arms/run_arms.py"], at=5)
+        err = io.StringIO()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            self.assertEqual(F.main(["verify", self.path, "--root", self.root, "--allow-partial"]), 1)
+        self.assertIn("arms/run_arms.py", err.getvalue())
+
+
+# ---------------------------------------------------------------------------
+# 6. Module-shadowing and canonicalizer pinning.
+# ---------------------------------------------------------------------------
+class ImportGuards(unittest.TestCase):
+    def test_v1_dir_cannot_shadow_devset(self):
+        import subprocess
+
+        d = tempfile.mkdtemp()
+        try:
+            with open(os.path.join(d, "devset.py"), "w") as fh:
+                fh.write("raise SystemExit('SHADOWED')\n")
+            r = subprocess.run([sys.executable, os.path.join(F.HERE, "v1_dev.py"), d, "w", "m", "x", "o"],
+                               capture_output=True, text=True, cwd=d, timeout=120)
+            self.assertNotEqual(r.returncode, 0)
+            self.assertNotIn("SHADOWED", r.stdout + r.stderr)
+            self.assertIn("adj106_core", r.stderr)                  # it got past devset, to v1's own modules
+        finally:
+            shutil.rmtree(d)
+
+    def test_canon_is_hashed_before_it_runs(self):
+        d = tempfile.mkdtemp()
+        try:
+            p = os.path.join(d, "canon.py")
+            with open(p, "w") as fh:
+                fh.write("raise SystemExit('EXECUTED')\n")
+            with self.assertRaises(D.SplitViolation):
+                D._load_canon(p)                                     # refused by hash, never executed
+            mod, sha = D._load_canon(D.CANON_PATH)
+            self.assertEqual(sha, D.CANON_SHA256)
         finally:
             shutil.rmtree(d)
 

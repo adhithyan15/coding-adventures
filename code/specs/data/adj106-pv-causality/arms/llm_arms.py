@@ -63,6 +63,8 @@ import parse as PA
 HERE = os.path.dirname(os.path.abspath(__file__))
 PROMPT_DIR = os.path.join(HERE, "prompts")
 PROMPT_FILES = ("system.txt", "user_head.txt", "task_a.txt", "task_b.txt")
+#: The prompt freeze (README 11.4): the bundle sha256 every runner and scorer enforces by default.
+FROZEN_PROMPTS = os.path.join(PROMPT_DIR, "FROZEN.json")
 
 SEED = 106
 N_CTX = 8192
@@ -77,9 +79,15 @@ def sha256_hex(b: bytes) -> str:
     return hashlib.sha256(b).hexdigest()
 
 
-def sha256_file(path: str) -> str:
+def sha256_file(path: str, chunk: int = 1 << 20) -> str:
+    """sha256 of a file, read in 1 MiB chunks: a GGUF is several GB and must not be held in memory."""
+    h = hashlib.sha256()
     with open(path, "rb") as fh:
-        return sha256_hex(fh.read())
+        while True:
+            b = fh.read(chunk)
+            if not b:
+                return h.hexdigest()
+            h.update(b)
 
 
 # ---------------------------------------------------------------------------
@@ -134,6 +142,19 @@ def prompt_shas(prompt_dir: str = PROMPT_DIR) -> dict[str, str]:
     shas["a_prefix"] = sha256_hex(A_PREFIX.encode())
     shas["bundle"] = sha256_hex(canon_json(shas).encode())
     return shas
+
+
+def frozen_bundle(path: str = FROZEN_PROMPTS) -> str:
+    """The prompt bundle sha256 recorded in ``prompts/FROZEN.json``.
+
+    This is the default for ``--expect-prompts`` in ``run_arms.py`` and ``score_dev.py``: the expected
+    value comes from the committed freeze record, never from the live prompt files (recomputing it from
+    the live files would compare the prompts with themselves)."""
+    with open(path, encoding="utf-8") as fh:
+        b = json.load(fh)["shas"]["bundle"]
+    if not (isinstance(b, str) and len(b) == 64 and all(c in "0123456789abcdef" for c in b)):
+        raise ValueError(f"{path}: shas.bundle is not a sha256 hex digest")
+    return b
 
 
 def canon_json(o) -> str:

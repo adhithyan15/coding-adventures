@@ -23,8 +23,9 @@ The guard, in the order things happen::
     read_xml(pmcid)   <- injected reader; called for dev PMCIDs only (tested by a spy reader)
           |
           v  sha256(xml) == manifest.xml_sha256          (else the case is refused)
-    canon.canonicalize(xml)                               (benchmark/canon.py, its sha256 checked
-          |                                                against the manifest's canonicalizer)
+    canon.canonicalize(xml)                               (benchmark/canon.py: read once, hashed,
+          |                                                checked against the manifest's
+          |                                                canonicalizer pin, THEN executed)
           v  sha256(text) == manifest.canonical_text_sha256
     join_ranges(text, presentation.ranges)                 (ranges strictly checked first)
           |
@@ -81,14 +82,33 @@ def is_dev(pmcid: str) -> bool:
     return int(sha256_hex(pmcid.encode("ascii", "strict"))[:8], 16) % DEV_MODULUS < DEV_BELOW
 
 
-def _load_canon():
-    spec = importlib.util.spec_from_file_location("adj106_bench_canon", CANON_PATH)
+def _manifest_canon_sha(path: str = MANIFEST_PATH) -> str:
+    """The canonicalizer sha256 pinned by the manifest (only that field is kept)."""
+    with open(path, encoding="utf-8") as fh:
+        pin = json.load(fh).get("canonicalizer", {}).get("sha256")
+    if not isinstance(pin, str):
+        raise SplitViolation("manifest pins no canonicalizer sha256")
+    return pin
+
+
+def _load_canon(path: str = CANON_PATH, pin: str | None = None):
+    """Import ``benchmark/canon.py`` from bytes that were hashed first.
+
+    The file is read ONCE; those bytes are hashed, compared with the manifest's pin, and only then
+    compiled and executed.  (Executing the file and hashing it in a second read would let the two
+    differ.)  Returns (module, sha256 of the executed bytes)."""
+    with open(path, "rb") as fh:
+        src = fh.read()
+    sha = sha256_hex(src)
+    if sha != (pin if pin is not None else _manifest_canon_sha()):
+        raise SplitViolation("benchmark/canon.py does not match the manifest's canonicalizer sha256")
+    spec = importlib.util.spec_from_file_location("adj106_bench_canon", path)
     mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    exec(compile(src, path, "exec"), mod.__dict__)   # the pinned, hashed bytes only
+    return mod, sha
 
 
-CANON = _load_canon()
+CANON, CANON_SHA256 = _load_canon()
 
 
 @dataclass(frozen=True)
@@ -142,9 +162,7 @@ def load_manifest_dev(path: str = MANIFEST_PATH) -> tuple[list[dict], list[str]]
     """Parse the manifest and return dev entries only; the full list goes out of scope here."""
     with open(path, encoding="utf-8") as fh:
         m = json.load(fh)
-    with open(CANON_PATH, "rb") as fh:
-        canon_sha = sha256_hex(fh.read())
-    if m.get("canonicalizer", {}).get("sha256") != canon_sha:
+    if m.get("canonicalizer", {}).get("sha256") != CANON_SHA256:     # the bytes actually executed
         raise SplitViolation("benchmark/canon.py does not match the manifest's canonicalizer sha256")
     dev, problems = dev_entries(m)
     del m

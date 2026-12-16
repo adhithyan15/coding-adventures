@@ -2,7 +2,10 @@
 
     PY=<python with jax 0.12 / optax 0.2 / numpy>   (the extractor's environment)
     taskset -c 1-3 nice -n 10 $PY score_dev.py --xml-dir BENCH_XML --runs RUNS.jsonl [RUNS2.jsonl ...] \\
-        --expect-prompts SHA --outdir results/ --scratch SCRATCH_DIR
+        [--expect-prompts SHA] --outdir results/ --scratch SCRATCH_DIR
+
+``--expect-prompts`` defaults to the bundle recorded in ``prompts/FROZEN.json``.  Run records made with
+any other prompt bundle are left out (and counted on stdout); the check cannot be switched off.
 
 Nothing here calls a model.  The LLM arms are recomputed from their RECORDED raw outputs
 (``run_arms.py``): that is the replay contract of ADJ-CPU-FIRST -- the model is the recorded edge,
@@ -39,6 +42,7 @@ import sys
 import time
 
 import devset as D
+import llm_arms as L
 import parse as PA
 
 EXTRACTOR_DIR = os.path.join(D.ROOT, "extractor")
@@ -246,9 +250,12 @@ def run_v2(cases: list[D.DevCase]) -> tuple[dict, dict, dict]:
     return out, recs, cost
 
 
-def load_runs(paths: list[str], bundle: str | None) -> dict[tuple, dict]:
-    """(pmcid, model, mode) -> record; only dev PMCIDs; only the frozen prompt bundle if given.
-    A later line for the same key replaces an earlier one (a re-run after a crash)."""
+def load_runs(paths: list[str], bundle: str, skipped: dict | None = None) -> dict[tuple, dict]:
+    """(pmcid, model, mode) -> record; only dev PMCIDs; only records made with prompt ``bundle``.
+    A later line for the same key replaces an earlier one (a re-run after a crash).  Records of any
+    other bundle are counted in ``skipped`` (bundle -> lines) so the caller can report them."""
+    if not isinstance(bundle, str) or not bundle:
+        raise ValueError("an expected prompt bundle is required")
     out = {}
     for p in paths:
         with open(p, encoding="utf-8") as fh:
@@ -261,7 +268,9 @@ def load_runs(paths: list[str], bundle: str | None) -> dict[tuple, dict]:
                     continue
                 if not D.is_dev(D.CANON.checked_pmcid(r["pmcid"])):
                     raise D.SplitViolation("a run record names a non-dev PMCID")
-                if bundle and b != bundle:
+                if b != bundle:
+                    if skipped is not None:
+                        skipped[b] = skipped.get(b, 0) + 1
                     continue
                 out[key] = r
     return out
@@ -285,7 +294,8 @@ def main(argv=None) -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--xml-dir", required=True)
     ap.add_argument("--runs", nargs="*", default=[])
-    ap.add_argument("--expect-prompts", default=None)
+    ap.add_argument("--expect-prompts", default=None,
+                    help="prompt bundle sha256 the run records must carry (default: prompts/FROZEN.json)")
     ap.add_argument("--outdir", required=True)
     ap.add_argument("--scratch", required=True, help="where full per-case pipeline records are written")
     ap.add_argument("--v1", default=None, help="v1_dev.py output: the v1 extractor as a reference row")
@@ -296,7 +306,11 @@ def main(argv=None) -> None:
     gold = D.load_dev_gold()
     redistributable = D.redistributable_dev()
     byid = {c.pmcid: c for c in cases}
-    runs = load_runs(a.runs, a.expect_prompts)
+    expected = a.expect_prompts if a.expect_prompts is not None else L.frozen_bundle()
+    skipped: dict[str, int] = {}
+    runs = load_runs(a.runs, expected, skipped)
+    print(f"prompt bundle enforced: {expected}; run lines with another bundle left out: {skipped or 'none'}",
+          flush=True)
 
     arms: dict[str, dict[str, dict]] = {"majority": {c.pmcid: dict(category=MAJORITY, abstain=None, confidence=None,
                                                                     score=None) for c in cases}}
