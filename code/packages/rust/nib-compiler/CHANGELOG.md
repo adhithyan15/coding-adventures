@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Tests (#21481): `while` and `*` are now refused by the type checker (`nib.E25-not-in-v1`) before the IR compiler, so `failclosed` and `control_flow` expect that id for them. The test that gave a `for` loop variable bounds (`lo..hi`) and assigned `hi` in the body used a program NIB00 N8 refuses (`nib.E18-for-bound-nonconst`); it now uses literal bounds, and `variable_for_bounds_are_refused` pins the refusal.
+
 - Test programs that bound a comparison with `let r: u4 = x == y` now use
   `let r: bool` (NIB00 N5: a comparison is a `bool`; the type checker refuses
   the old form with `nib.E02-type-mismatch`).
