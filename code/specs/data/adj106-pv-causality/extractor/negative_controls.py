@@ -17,9 +17,11 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 
 import adj106_core as C
 import evaluate as EV
+import forge as F
 import numpy as np
 import pipeline as P
 import verify_record as V
@@ -44,11 +46,16 @@ def main():
     rec = ans[1]
     p = ex.p
 
-    def run(rec_, raw_=raw, params=p, wsha=ex.weights_sha256, skip=False, rulebook=None, pins=None):
-        return V.verify(rec_, raw_, params, wsha, P.DEMO_KEYS, skip, pins, rulebook)
+    def run(rec_, raw_=raw, params=p, wsha=ex.weights_sha256, skip=False, rulebook=None, pins=None, thresholds=thr,
+            keys=None, overrides=None, expect_kind=None, allow_demo_keys=False):
+        return V.verify(rec_, raw_, params, wsha, keys or {}, skip, pins, rulebook, overrides=overrides,
+                        thresholds=thresholds, expect_kind=expect_kind, allow_demo_keys=allow_demo_keys)
+
+    def vd(R):
+        return ("REJECTED" if R.failed else "DEMO_KEYS" if R.demo_keys_used else "UNREPLAYED" if R.unreplayed else "VERIFIED")
 
     base = run(rec)
-    out = dict(baseline=dict(verdict="REJECTED" if base.failed else "VERIFIED", rows=base.rows),
+    out = dict(baseline=dict(verdict=vd(base), rows=base.rows),
                sample=dict(doc_id=ans[0]["id"], decision=rec["decision"], n_facts=len(rec["facts"])), controls={})
     if sample_dir:
         os.makedirs(sample_dir, exist_ok=True)
@@ -61,11 +68,11 @@ def main():
     for tag, pair in (("abstained", abst), ("real", real)):
         if pair is not None:
             R = run(pair[1], pair[0]["text"].encode())
-            extra[tag] = "REJECTED" if R.failed else "VERIFIED"
+            extra[tag] = vd(R)
     out["other_untampered_records"] = extra
 
     def case(name, R, expect="REJECTED", note=""):
-        verdict = "REJECTED" if R.failed else "VERIFIED"
+        verdict = vd(R)
         out["controls"][name] = dict(verdict=verdict, expected=expect, ok=verdict == expect,
                                      failing=[r["check"] for r in R.failed], note=note)
         print(f"{name:34} {verdict:9} {[r['check'] for r in R.failed][:5]}", flush=True)
@@ -126,7 +133,7 @@ def main():
     case("rulebook_score_edited", tampered(lambda r: r["rulebook"]["naranjo"].update(score=r["rulebook"]["naranjo"]["score"] + 1)))
     case("item_answer_edited", tampered(lambda r: r["rulebook"]["naranjo"]["answers"].update({"2": "no"})))
     case("self_hash_not_refreshed", run(_edit(copy.deepcopy(rec), lambda r: r["decision"].update(confidence=0.0))))
-    case("candidate_class_changed_replay", tampered(lambda r: _flip_candidate(r)))
+    case("candidate_score_changed_replay", tampered(lambda r: _flip_candidate(r)))
 
     # ------------------------------------------------------------- input / artifacts
     case("input_edited_one_byte", run(rec, raw[:20] + b"X" + raw[21:]))
@@ -161,7 +168,7 @@ def main():
 
     # ------------------------------------------------------------- overrides
     def forged_override(r):
-        o = P.sign(P.DEMO_KEYS, dict(kind="phrase_rule", by="reviewer:alice", pattern=r["facts"][item_idx]["quote"],
+        o = P.sign(P.DEMO_KEYS, dict(index=0, kind="phrase_rule", by="reviewer:alice", pattern=r["facts"][item_idx]["quote"],
                                      predicate=r["facts"][item_idx]["predicate"], value=r["facts"][item_idx]["value"]))
         o["value"] = "x"
         r["overrides"]["applied"] = [dict(index=0, kind="phrase_rule", by="reviewer:alice", effect="rule", override=o)]
@@ -178,16 +185,87 @@ def main():
                       ("schema_wrong", lambda r: r.update(schema="adj106.record/999"))):
         r = copy.deepcopy(rec)
         mut(r)
-        case(name, V.verify(r, raw, p, ex.weights_sha256, P.DEMO_KEYS, True))
+        case(name, V.verify(r, raw, p, ex.weights_sha256, {}, True))
+    # ------------------------------------------------------------- round-1 security review (PoCs)
+    case("forged_unscored_candidate_inject", run(F.forge_inject(rec, raw)),
+         note="PoC `inject`: candidate id x0 without a score; gate/trace/decision/hash all recomputed by the forger")
+    forged_k = F.forge_kind(rec, raw)
+    pins0 = dict(weights="0" * 64, code="0" * 64, rulebook="0" * 64)
+    case("forged_kind_with_pins", run(forged_k, pins=pins0),
+         note="PoC `kind`: extractor.kind relabelled; operator pins given -> FAIL, not a silent downgrade")
+    case("forged_kind_expect_kind", run(forged_k, expect_kind="pointer-tagger"))
+    case("forged_kind_no_pins_is_not_a_pass", run(forged_k, params=None, wsha=None, skip=True, thresholds=None), expect="UNREPLAYED",
+         note="without any pin the record cannot be replayed: exit 2 unless --allow-unreplayable")
+
+    def lower_thr(r):
+        r["extraction"]["info"]["thresholds"] = {"item": 0.0, "other": 0.0}
+        r["model"]["extractor"]["thresholds"] = {"item": 0.0, "other": 0.0}
+    case("record_thresholds_lowered", tampered(lower_thr), note="replay uses the operator's thresholds, not the record's")
+    case("no_operator_thresholds", run(rec, thresholds=None))
+    case("withheld_edited", tampered(lambda r: r["extraction"]["withheld"].append(dict(predicate="route", reason="below_threshold", score=0.1))))
+    case("item_states_edited", tampered(lambda r: r["item_states"].update(
+        dechallenge=dict(state="reported", facts=["e0"]))))
+
+    def flip_mention(r):
+        c = next(c for c in r["extraction"]["candidates"] if c["predicate"] == "drug_mention")
+        c["polarity"] = "negated" if c["polarity"] == "present" else "present"
+    case("mention_polarity_flipped", tampered(flip_mention))
+    tmp2 = tempfile.mkdtemp()
+    try:
+        marker_file = os.path.join(tmp2, "executed")
+        with open(os.path.join(tmp2, "naranjo.py"), "w") as fh:
+            fh.write(f"open({marker_file!r}, 'w').write('rulebook code ran inside the verifier')\n")
+        case("evil_rulebook_not_executed", run(rec, rulebook=os.path.join(tmp2, "naranjo.py")),
+             note="PoC evilrb: the file's hash matches neither the pin nor the checkout, so it is never exec'd")
+        out["controls"]["evil_rulebook_not_executed"]["marker_file_created"] = os.path.exists(marker_file)
+        out["controls"]["evil_rulebook_not_executed"]["ok"] &= not os.path.exists(marker_file)
+    finally:
+        shutil.rmtree(tmp2)
+    # overrides: the operator's signed file is authoritative
+    tgt = rec["facts"][item_idx]
+    ov = P.sign(P.DEMO_KEYS, dict(index=7, kind="fact_drop", by="reviewer:alice", input_sha256=rec["input"]["sha256"],
+                                  predicate=tgt["predicate"], byte_start=tgt["byte_start"], byte_end=tgt["byte_end"]))
+    rec_ov = P.run_case(ex, ans[0]["text"], overrides=[ov], keys=P.DEMO_KEYS)
+    case("override_record_with_operator_file_and_keys", run(rec_ov, keys=P.DEMO_KEYS, overrides=[ov]), expect="VERIFIED",
+         note="the operator supplies the signed set and the reviewer keys")
+    case("override_deleted_from_record", run(rec, keys=P.DEMO_KEYS, overrides=[ov]),
+         note="the record without the reviewer's signed fact_drop, against the operator's override file")
+    case("override_record_without_operator_file", run(rec_ov, keys=P.DEMO_KEYS))
+    case("override_without_keys", run(rec_ov, overrides=[ov]), note="no --keys: an override-bearing record FAILs")
+    case("override_with_demo_keys_never_exits_zero", run(rec_ov, overrides=[ov], allow_demo_keys=True), expect="DEMO_KEYS")
+    case("override_index_resigned_differently", run(rec_ov, keys=P.DEMO_KEYS, overrides=[dict(ov, index=8)]),
+         note="the signed index is part of the signature")
+    t0 = time.time()
+    dos = P.sign(P.DEMO_KEYS, dict(index=0, kind="phrase_rule", by="reviewer:alice", pattern="a", predicate="route", value=None))
+    P.apply_overrides(b"a" * 400000, "0" * 64, [], [dos], P.DEMO_KEYS)
+    dt = time.time() - t0
+    out["controls"]["phrase_rule_one_byte_pattern_is_linear"] = dict(verdict="BOUNDED", expected="BOUNDED", ok=dt < 2.0,
+                                                                       failing=[], note=f"400 KB of 'a': {dt:.3f}s (was quadratic)")
+    # bounded reads and hostile shapes
+    try:
+        V.read_capped("/dev/zero", 1 << 16)
+        capped = False
+    except ValueError:
+        capped = True
+    out["controls"]["dev_zero_read_is_capped"] = dict(verdict="REJECTED" if capped else "VERIFIED", expected="REJECTED", ok=capped,
+                                                     failing=["x.unreadable"], note="read(cap+1) instead of getsize")
+    for name, mut in (("hostile_unhashable_predicate", lambda r: r["facts"].__setitem__(0, {"predicate": ["x"], "polarity": {}})),
+                      ("hostile_nested_types", lambda r: r["gate"].update(admitted=5)),
+                      ("hostile_decision_types", lambda r: r["decision"].update(min_conf="x"))):
+        r = copy.deepcopy(rec)
+        mut(r)
+        case(name, run(refresh(r)))
     # ------------------------------------------------------------- positive controls
     case("untampered_record", run(rec), expect="VERIFIED")
-    case("untampered_record_skip_replay", run(rec, skip=True), expect="VERIFIED")
+    case("untampered_record_skip_replay_is_not_a_pass", run(rec, skip=True), expect="UNREPLAYED",
+         note="--skip-replay exits 2 unless --allow-unreplayable")
     # a lying PRODUCER, not a lying record: the gate must drop its misquote and the record verifies
     liar = LyingExtractor()
     lr = P.run_case(liar, ans[0]["text"])
+    Rl = V.verify(lr, raw, None, None, {}, True)
     out["lying_producer"] = dict(candidates=len(lr["extraction"]["candidates"]), admitted=len(lr["facts"]),
-                                 rejected=[x["reason"] for x in lr["gate"]["rejected"]],
-                                 verdict="VERIFIED" if not V.verify(lr, raw, None, None, P.DEMO_KEYS, True).failed else "REJECTED")
+                                 rejected=[x["reason"] for x in lr["gate"]["rejected"]], verdict=vd(Rl),
+                                 verdict_with_allow_unreplayable="VERIFIED" if not Rl.failed else "REJECTED")
     out["all_ok"] = all(c["ok"] for c in out["controls"].values()) and out["baseline"]["verdict"] == "VERIFIED"
     json.dump(out, open(outp, "w"), indent=1, sort_keys=True)
     print("ALL CONTROLS AS EXPECTED" if out["all_ok"] else "SOME CONTROL FAILED", flush=True)

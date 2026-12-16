@@ -11,6 +11,7 @@ import json
 import unittest
 
 import adj106_core as C
+import forge as F
 import jax
 import numpy as np
 import pipeline as P
@@ -39,6 +40,9 @@ GOOD = [fact("drug_mention", "amoxicillin", "suspect"), fact("ae_mention", "a ra
         fact("temporal_sequence", "The timing was compatible.", "compatible"),
         fact("alternative_causes", "No other cause was found.", "absent"),
         fact("dechallenge", "The rash resolved after the drug was stopped.", "positive")]
+
+
+THR = {"item": 0.0, "other": 0.0}
 
 
 class Fake:
@@ -213,27 +217,29 @@ class OverrideTests(unittest.TestCase):
     def test_signed_fact_add_and_bad_signature(self):
         facts = [f for f in GOOD if f["predicate"] != "dechallenge"]
         s, e = span("The rash resolved after the drug was stopped.")
-        o = P.sign(P.DEMO_KEYS, dict(kind="fact_add", by="reviewer:alice", input_sha256=P.C.sha_bytes(TEXT.encode()),
+        o = P.sign(P.DEMO_KEYS, dict(index=0, kind="fact_add", by="reviewer:alice", input_sha256=P.C.sha_bytes(TEXT.encode()),
                                      predicate="dechallenge", value="positive", byte_start=s, byte_end=e))
-        r = P.run_case(Fake(facts), TEXT, overrides=[o])
+        r = P.run_case(Fake(facts), TEXT, overrides=[o], keys=P.DEMO_KEYS)
         self.assertEqual(r["rulebook"]["naranjo"]["answers"]["3"], "yes")
         forged = dict(o, value="negative")
-        r2 = P.run_case(Fake(facts), TEXT, overrides=[forged])
+        r2 = P.run_case(Fake(facts), TEXT, overrides=[forged], keys=P.DEMO_KEYS)
         self.assertEqual(r2["rulebook"]["naranjo"]["answers"]["3"], "not_reported")
         self.assertEqual(r2["overrides"]["ignored"][0]["reason"], "bad_signature")
 
     def test_override_cannot_smuggle_a_misquote(self):
-        o = P.sign(P.DEMO_KEYS, dict(kind="fact_add", by="reviewer:bob", input_sha256=P.C.sha_bytes(TEXT.encode()),
+        o = P.sign(P.DEMO_KEYS, dict(index=0, kind="fact_add", by="reviewer:bob", input_sha256=P.C.sha_bytes(TEXT.encode()),
                                      predicate="dechallenge", value="positive", byte_start=0, byte_end=500000))
-        self.assertTrue(P.run_case(Fake(GOOD[:3]), TEXT, overrides=[o])["gate"]["rejected"])
+        r = P.run_case(Fake(GOOD[:3]), TEXT, overrides=[o], keys=P.DEMO_KEYS)
+        self.assertEqual(r["overrides"]["ignored"][0]["reason"], "malformed:ValueError")   # refused before the gate
+        self.assertEqual(len(r["facts"]), 3)
 
     def test_phrase_rule_matches_by_bytes_only(self):
-        o = P.sign(P.DEMO_KEYS, dict(kind="phrase_rule", by="reviewer:alice", pattern="No other cause was found.",
+        o = P.sign(P.DEMO_KEYS, dict(index=0, kind="phrase_rule", by="reviewer:alice", pattern="No other cause was found.",
                                      predicate="alternative_causes", value="present"))
         sha = P.C.sha_bytes(TEXT.encode())
         self.assertTrue(P.override_matches(o, sha, TEXT.encode()))
         self.assertFalse(P.override_matches(o, sha, b"nothing relevant"))
-        r = P.run_case(Fake(GOOD), TEXT, overrides=[o])
+        r = P.run_case(Fake(GOOD), TEXT, overrides=[o], keys=P.DEMO_KEYS)
         self.assertEqual(r["rulebook"]["naranjo"]["answers"]["5"], "yes")
 
 
@@ -250,7 +256,7 @@ class VerifierTests(unittest.TestCase):
         cls.raw = TEXT.encode()
 
     def verify(self, rec, raw=None, skip=False):
-        return V.verify(rec, raw or self.raw, self.p, self.wsha, P.DEMO_KEYS, skip)
+        return V.verify(rec, raw or self.raw, self.p, self.wsha, {}, skip, thresholds=THR)
 
     def test_untampered_record_verifies_including_replay_and_locality(self):
         R = self.verify(self.rec)
@@ -275,7 +281,108 @@ class VerifierTests(unittest.TestCase):
 
     def test_malformed_record_is_rejected_not_a_traceback(self):
         for bad in ({}, {"schema": P.SCHEMA}, [], None):
-            self.assertTrue(V.verify(bad, self.raw, self.p, self.wsha, P.DEMO_KEYS, True).failed)
+            self.assertTrue(V.verify(bad, self.raw, self.p, self.wsha, {}, True).failed)
+
+
+    # ---- round-1 security review ------------------------------------------------------------
+    def test_forged_unscored_candidate_is_caught_by_whole_record_replay(self):
+        R = self.verify(F.forge_inject(self.rec, self.raw))
+        self.assertTrue(any(r["check"] == "h.replay" for r in R.failed), R.rows)
+
+    def test_relabelled_kind_cannot_drop_the_checks(self):
+        forged = F.forge_kind(self.rec, self.raw)
+        pins = dict(weights="0" * 64, code="0" * 64)
+        R = V.verify(forged, self.raw, self.p, self.wsha, {}, False, pins, thresholds=THR)
+        self.assertTrue(R.failed)                                    # pins + replay inputs given: FAIL
+        R = V.verify(forged, self.raw, self.p, self.wsha, {}, False, thresholds=THR, expect_kind="pointer-tagger")
+        self.assertTrue(R.failed)
+        R = V.verify(forged, self.raw, None, None, {}, True)         # no pins at all: not replayable
+        self.assertFalse(R.failed)
+        self.assertTrue(R.unreplayed)
+        self.assertEqual(R.verdict()[1], 2)                          # exits non-zero unless --allow-unreplayable
+        self.assertEqual(R.verdict(allow_unreplayable=True)[1], 0)
+
+    def test_thresholds_come_from_the_operator(self):
+        r = copy.deepcopy(self.rec)
+        r["model"]["extractor"]["thresholds"] = {"item": 0.0, "other": 0.0}
+        self.assertEqual(V.verify(F.refresh(r), self.raw, self.p, self.wsha, {}, False, thresholds=THR).failed, [])
+        self.assertTrue(V.verify(self.rec, self.raw, self.p, self.wsha, {}, False, thresholds={"item": 0.9, "other": 0.9}).failed)
+        self.assertTrue(V.verify(self.rec, self.raw, self.p, self.wsha, {}, False).failed)     # none supplied
+
+    def test_edits_to_withheld_and_item_states_and_mention_polarity(self):
+        for mut in (lambda r: r["extraction"]["withheld"].append(dict(predicate="route", reason="below_threshold", score=0.1)),
+                    lambda r: r["item_states"].update(dechallenge=dict(state="reported", facts=["e0"])),
+                    lambda r: r["extraction"]["candidates"][0].update(
+                        polarity="negated" if r["extraction"]["candidates"][0]["polarity"] == "present" else "present")):
+            r = copy.deepcopy(self.rec)
+            mut(r)
+            self.assertTrue(self.verify(F.refresh(r)).failed)
+
+    def test_evil_rulebook_is_never_executed(self):
+        import os
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            marker = os.path.join(d, "ran")
+            evil = os.path.join(d, "naranjo.py")
+            with open(evil, "w") as fh:
+                fh.write(f"open({marker!r}, 'w').write('x')\n")
+            R = V.verify(self.rec, self.raw, self.p, self.wsha, {}, True, rulebook_path=evil)
+            self.assertTrue(R.failed)
+            self.assertFalse(os.path.exists(marker))
+            pinned = V.verify(self.rec, self.raw, self.p, self.wsha, {}, True, dict(rulebook=P.rulebook_sha256()))
+            self.assertEqual(pinned.failed, [])
+
+    def test_override_set_is_authoritative_and_keys_are_explicit(self):
+        sha = C.sha_bytes(self.raw)
+        o = P.sign(P.DEMO_KEYS, dict(index=3, kind="fact_set", by="reviewer:alice", input_sha256=sha, predicate="route",
+                                     value=None, byte_start=0, byte_end=6))
+        rec = P.run_case(self.ex, TEXT, overrides=[o], keys=P.DEMO_KEYS)
+        self.assertEqual(rec["overrides"]["applied"][0]["index"], 3)
+        kw = dict(thresholds=THR)
+        self.assertEqual(V.verify(rec, self.raw, self.p, self.wsha, P.DEMO_KEYS, False, overrides=[o], **kw).failed, [])
+        # the override deleted from the record AND from the operator's file would verify, but the
+        # operator's file is authoritative: deleting it from the record only is caught
+        stripped = copy.deepcopy(self.rec)
+        self.assertTrue(V.verify(stripped, self.raw, self.p, self.wsha, P.DEMO_KEYS, False, overrides=[o], **kw).failed)
+        self.assertTrue(V.verify(rec, self.raw, self.p, self.wsha, P.DEMO_KEYS, False, overrides=[], **kw).failed)
+        # no keys: any override-bearing record FAILs
+        self.assertTrue(V.verify(rec, self.raw, self.p, self.wsha, {}, False, overrides=[o], **kw).failed)
+        R = V.verify(rec, self.raw, self.p, self.wsha, {}, False, overrides=[o], allow_demo_keys=True, **kw)
+        self.assertEqual(R.failed, [])
+        self.assertEqual(R.verdict()[1], 3)                          # demo keys: never exit 0
+        # an unsigned index is ignored, and the signed index is part of the signature
+        bad = dict(o, index=4)
+        self.assertEqual(P.apply_overrides(self.raw, sha, [], [bad], P.DEMO_KEYS)[2][0]["reason"], "bad_signature")
+
+    def test_phrase_rule_is_linear_and_bounded(self):
+        import time
+        o = P.sign(P.DEMO_KEYS, dict(index=0, kind="phrase_rule", by="reviewer:alice", pattern="a", predicate="route", value=None))
+        raw = b"a" * 200000
+        t = time.time()
+        _, applied, ignored = P.apply_overrides(raw, C.sha_bytes(raw), [], [o], P.DEMO_KEYS)
+        self.assertLess(time.time() - t, 2.0)
+        self.assertEqual((applied, ignored[0]["reason"]), ([], "rejected_by_limits_or_unknown_kind"))
+        long = P.sign(P.DEMO_KEYS, dict(index=0, kind="phrase_rule", by="reviewer:alice", pattern="abcdefgh", predicate="route", value=None))
+        raw = b"abcdefgh" * 5000
+        _, applied, ignored = P.apply_overrides(raw, C.sha_bytes(raw), [], [long], P.DEMO_KEYS)
+        self.assertEqual(applied, [])                                # more than MAX_OCCURRENCES
+
+    def test_hostile_record_shapes_never_raise(self):
+        def hostile(r):
+            yield dict(r, facts=[{"predicate": ["x"], "polarity": {}, "value": [], "attrs": 5, "byte_start": "a"}])
+            yield dict(r, decision=dict(r["decision"], min_conf="x", confidence=None))
+            yield dict(r, gate=dict(r["gate"], admitted=5))
+            yield dict(r, extraction=dict(r["extraction"], candidates=[1, 2]))
+            yield dict(r, overrides=dict(applied=[{"override": 3}], ignored=[]))
+            yield dict(r, input=dict(r["input"], length="9"))
+            yield dict(r, rulebook=None)
+        for bad in hostile(self.rec):
+            R = V.verify(F.refresh(bad), self.raw, self.p, self.wsha, {}, True)
+            self.assertTrue(R.failed)
+
+    def test_read_capped_refuses_endless_files(self):
+        with self.assertRaises(ValueError):
+            V.read_capped("/dev/zero", 1000)
 
 
 if __name__ == "__main__":

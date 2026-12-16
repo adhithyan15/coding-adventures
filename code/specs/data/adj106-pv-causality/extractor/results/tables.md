@@ -2,8 +2,8 @@
 
 * parameters: 677,707; arch {'D': 128, 'FF': 512, 'KCONV': 5, 'NC': 37, 'NH': 4, 'NL': 3, 'NLAB': 75, 'W': 320}; steps 4500; weights `6531b7ba28a801c6..`
 * training wall time: 99 min (shared box, one pinned core)
-* peak RSS of the evaluation process: 350 MB
-* inference (cold cache, model + decode + gate + rulebook, one core): phee: 10 ms/doc (133 B, 73 ms/KB); real_naranjo: 621 ms/doc (14622 B, 43 ms/KB); template: 39 ms/doc (865 B, 47 ms/KB)
+* peak RSS of the evaluation process: 352 MB
+* inference (cold cache, model + decode + gate + rulebook, one core): phee: 10 ms/doc (133 B, 78 ms/KB); real_naranjo: 632 ms/doc (14622 B, 44 ms/KB); template: 40 ms/doc (865 B, 48 ms/KB)
 * selected checkpoint: step 4000, thresholds {'item': 0.9, 'other': 0.2}
 
 ### Checkpoint selection (validation)
@@ -154,48 +154,68 @@ Short runs (150 steps): deterministic flags identical True; default flags identi
 
 ### Negative controls
 
-all as expected: True; 36 controls; baseline VERIFIED
+all as expected: True; 56 controls; baseline VERIFIED
 
 | control | verdict | failing checks |
 |---|---|---|
-| abstention_removed | REJECTED | f.contradiction, g.decision |
-| answer_turned_into_abstention | REJECTED | g.decision |
-| candidate_class_changed_replay | REJECTED | g.decision, h.replay |
-| category_flipped | REJECTED | g.decision |
-| contradiction_admitted_and_answered | REJECTED | f.contradiction, g.rulebook_trace, g.decision |
+| abstention_removed | REJECTED | f.contradiction, g.decision, h.replay |
+| answer_turned_into_abstention | REJECTED | g.decision, h.replay |
+| candidate_score_changed_replay | REJECTED | g.decision, h.replay |
+| category_flipped | REJECTED | g.decision, h.replay |
+| contradiction_admitted_and_answered | REJECTED | e.gate, f.contradiction, g.rulebook_trace, g.decision, h.replay |
+| dev_zero_read_is_capped | REJECTED | x.unreadable |
+| evil_rulebook_not_executed | REJECTED | c.rulebook |
 | facts_not_a_list_of_objects | REJECTED | x.structure |
+| forged_kind_expect_kind | REJECTED | c.kind |
+| forged_kind_no_pins_is_not_a_pass | UNREPLAYED | - |
+| forged_kind_with_pins | REJECTED | c.kind |
+| forged_unscored_candidate_inject | REJECTED | h.replay |
+| hostile_decision_types | REJECTED | x.structure |
+| hostile_nested_types | REJECTED | x.structure |
+| hostile_unhashable_predicate | REJECTED | d.facts, e.gate, x.exception |
 | input_edited_one_byte | REJECTED | b.input |
-| item_answer_edited | REJECTED | g.rulebook_trace |
-| item_polarity_negated | REJECTED | d.facts, e.gate, g.rulebook_trace, g.decision |
-| key_fact_removed_still_answered | REJECTED | g.rulebook_trace, g.decision, h.replay |
+| item_answer_edited | REJECTED | g.rulebook_trace, h.replay |
+| item_polarity_negated | REJECTED | d.facts, e.gate, g.rulebook_trace, g.decision, h.replay |
+| item_states_edited | REJECTED | e.gate, h.replay |
+| key_fact_removed_still_answered | REJECTED | e.gate, g.rulebook_trace, g.decision, h.replay |
+| mention_polarity_flipped | REJECTED | e.gate, h.replay |
 | negative_offset | REJECTED | d.facts, e.gate, h.replay |
+| no_operator_thresholds | REJECTED | h.replay |
 | offsets_are_booleans | REJECTED | d.facts, e.gate, h.replay |
-| override_signature_forged | REJECTED | e.overrides |
-| override_unknown_signer | REJECTED | e.overrides |
+| override_deleted_from_record | REJECTED | e.overrides, e.gate, h.replay |
+| override_index_resigned_differently | REJECTED | e.overrides, e.gate, h.replay |
+| override_record_with_operator_file_and_keys | VERIFIED | - |
+| override_record_without_operator_file | REJECTED | e.overrides, e.gate, h.replay |
+| override_signature_forged | REJECTED | e.overrides, h.replay |
+| override_unknown_signer | REJECTED | e.overrides, h.replay |
+| override_with_demo_keys_never_exits_zero | DEMO_KEYS | - |
+| override_without_keys | REJECTED | e.keys, e.overrides, e.gate, h.replay |
+| phrase_rule_one_byte_pattern_is_linear | BOUNDED | - |
 | pinned_code_hash_mismatch | REJECTED | c.code |
 | pinned_weights_hash_mismatch | REJECTED | c.weights |
 | predicate_outside_vocabulary | REJECTED | d.facts, e.gate, g.rulebook_trace, g.decision, h.replay |
-| quote_changed | REJECTED | d.facts, e.gate |
-| record_code_hash_forged | REJECTED | c.code |
+| quote_changed | REJECTED | d.facts, e.gate, h.replay |
+| record_code_hash_forged | REJECTED | c.code, h.replay |
 | record_for_another_document | REJECTED | b.input |
 | record_missing_fields | REJECTED | x.structure |
 | record_pipeline_hash_forged | REJECTED | c.pipeline |
 | record_rulebook_hash_forged | REJECTED | c.rulebook |
-| record_weights_hash_forged | REJECTED | c.weights |
+| record_thresholds_lowered | REJECTED | h.replay |
+| record_weights_hash_forged | REJECTED | c.weights, h.replay |
 | replay_skipped_but_weights_wrong | REJECTED | c.weights |
-| rulebook_file_modified | REJECTED | c.rulebook, g.rulebook_trace |
-| rulebook_score_edited | REJECTED | g.rulebook_trace |
+| rulebook_file_modified | REJECTED | c.rulebook |
+| rulebook_score_edited | REJECTED | g.rulebook_trace, h.replay |
 | schema_wrong | REJECTED | x.structure |
-| self_hash_not_refreshed | REJECTED | a.self_hash, g.decision |
+| self_hash_not_refreshed | REJECTED | a.self_hash, g.decision, h.replay |
 | span_past_end_of_input | REJECTED | d.facts, e.gate, h.replay |
 | span_shifted_by_one | REJECTED | d.facts, e.gate, h.replay |
 | untampered_record | VERIFIED | - |
-| untampered_record_skip_replay | VERIFIED | - |
+| untampered_record_skip_replay_is_not_a_pass | UNREPLAYED | - |
 | value_outside_vocabulary | REJECTED | d.facts, e.gate, g.rulebook_trace, g.decision, h.replay |
-| weights_from_another_checkpoint | REJECTED | c.weights, h.replay |
 | weights_perturbed_1e-3 | REJECTED | c.weights, h.replay |
+| withheld_edited | REJECTED | h.replay |
 
-lying producer: {"admitted": 1, "candidates": 3, "rejected": ["span_not_input_bytes", "predicate_outside_vocabulary"], "verdict": "VERIFIED"}
+lying producer: {"admitted": 1, "candidates": 3, "rejected": ["span_not_input_bytes", "predicate_outside_vocabulary"], "verdict": "UNREPLAYED", "verdict_with_allow_unreplayable": "VERIFIED"}
 
 ### Correction locality (pool 413: {'phee': 100, 'real_naranjo': 18, 'template': 295})
 

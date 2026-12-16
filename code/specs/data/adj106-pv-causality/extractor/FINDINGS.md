@@ -78,14 +78,37 @@ template 1819/1819); it holds by construction (spans are byte positions) and was
 
 ## Verifier
 
-`verify_record.py` re-checks a record from the input bytes, the weights and the rulebook alone (self hash, input hash, artifact hashes,
-vocabulary + strict span check on every fact, gate re-run incl. signed overrides, contradiction, rulebook recomputation, model replay,
-edit-locality). `negative_controls.py`: **36 controls, all as expected** (34 tampering controls rejected, 2 untampered verified): shifted/changed/out-of-range/boolean/negative spans,
-out-of-vocabulary predicate/value/polarity, admitted contradiction, deleted key fact, flipped/removed/added abstention, edited score or
-item answer, edited input, record for another document, perturbed weights, other-checkpoint weights, modified rulebook file, forged
-code/pipeline/rulebook/weights hashes, forged and unknown-signer overrides, malformed records. A lying *producer* (misquote, unknown
-predicate) is dropped by the gate and the resulting record verifies. Not covered by a negative control: the locality check (`i`) has
-only a positive control (unit test); the sample record in `results/samples` has no free window so it prints WARN.
+`verify_record.py` re-checks a record from the input bytes, the weights, the thresholds, the override file and the rulebook alone.
+It takes nothing that controls what it checks from the record. Checks: structure (every nested field typed), self hash, input hash,
+artifact hashes (weights, code, pipeline, rulebook, vocabulary), vocabulary + strict span check on every fact, the operator's signed
+override set applied to the recorded candidates, gate re-run, contradiction, rulebook recomputation, and **whole-record replay**
+(the record is rebuilt with the pinned weights and operator thresholds; extraction candidates, withheld, info, item states, facts, gate,
+trace and decision must be equal field for field), plus edit-locality. Exit codes: 0 verified, 1 rejected, 2 not replayed
+(unreplayable kind or `--skip-replay`, unless `--allow-unreplayable`), 3 verified only with the public demo keys.
+`negative_controls.py`: **56 controls, all as expected**: span, vocabulary, contradiction, key-fact, decision, trace, input, weights,
+rulebook, hash-forgery, override and malformed-record controls, plus one per security-review PoC (below). A lying *producer* (misquote,
+unknown predicate) is dropped by the gate and the record verifies as UNREPLAYED (exit 2; VERIFIED with `--allow-unreplayable`).
+The edit-locality check has a positive control only (unit test); samples with no free window print WARN.
+
+### Security review, round 1 (fixed in the follow-up commit)
+
+1. Replay compared only scored candidates with ids starting `e`: now the whole record is rebuilt and compared in every section
+   (PoC `inject` is now REJECTED at `h.replay`). Thresholds come from `--thresholds`, never from the record.
+2. `kind` was read from the record: now `--expect-kind`; any replay input or pin with an unreplayable kind FAILs (`c.kind`); an
+   unreplayable record exits 2 unless `--allow-unreplayable` (PoC `kind`: REJECTED).
+3. `--rulebook` is read once, hashed, and executed only if its hash equals the pin or the checkout's own rulebook (evilrb never runs;
+   the control checks that its marker file is not created).
+4. `--overrides FILE` is the authoritative signed set; the record's `overrides` must equal it applied to the candidates. Each override carries a
+   signed integer `index`, and fact ids `o<index>` come from it. **Record-format change:** overrides without `index` are ignored, and the
+   record no longer embeds the producer's numbering. Records hold the same fields as before, but `pipeline_sha256` changed, so the sample records
+   and `negative_controls.json` were regenerated (metrics in `test.json` are identical; `record_hashes` changed with the pipeline hash).
+5. No default keys: without `--keys` any override is ignored/FAILs; `--allow-demo-keys` exits 3. Phrase rules need >= 8 bytes, at most 64 occurrences,
+   and run in one pass (400 KB of "a" with a 1-byte pattern: was quadratic, now ~0 s and ignored).
+6. `assert`s replaced by explicit checks; any exception inside the verifier becomes a FAIL row, never a traceback.
+7. Reads are `read(cap+1)` (FIFOs, `/dev/zero`), including `--keys`, `--overrides` and `--thresholds`.
+8. `reproduce.sh` passes paths through `sys.argv`.
+Not closed: HMAC overrides remain symmetric (demo keys are public; real use needs asymmetric signatures); the rulebook is executed in-process
+(not a subprocess) when it matches the pin; `ids` of fabricated override-added candidates are checked only via the signed set.
 
 ## Correction locality (pool 413 held-out docs; 9 disputed facts: 6 template, 3 real)
 

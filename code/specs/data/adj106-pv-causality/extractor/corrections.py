@@ -84,7 +84,7 @@ def finetune(p, ex_rec: dict, gf: dict, steps=30, lr=3e-4, rep=8):
 
 
 def run_pool(ex, pool, overrides=None):
-    return [P.run_case(ex, r["text"], overrides=overrides) for r in pool]
+    return [P.run_case(ex, r["text"], overrides=overrides, keys=P.DEMO_KEYS) for r in pool]
 
 
 def tally(base, new, golds, skip=()):
@@ -135,10 +135,10 @@ def main():
         # ------------------------------------------------ arm O (A): case-scoped fact_set
         for scope in ("case", "phrase"):
             if scope == "case":
-                o = P.sign(P.DEMO_KEYS, dict(kind="fact_set", by="reviewer:alice", input_sha256=sha[i], predicate=gf["predicate"],
+                o = P.sign(P.DEMO_KEYS, dict(index=0, kind="fact_set", by="reviewer:alice", input_sha256=sha[i], predicate=gf["predicate"],
                                              value=gf["value"], byte_start=gf["byte_start"], byte_end=gf["byte_end"]))
             else:
-                o = P.sign(P.DEMO_KEYS, dict(kind="phrase_rule", by="reviewer:bob", pattern=quote, predicate=gf["predicate"],
+                o = P.sign(P.DEMO_KEYS, dict(index=0, kind="phrase_rule", by="reviewer:bob", pattern=quote, predicate=gf["predicate"],
                                              value=gf["value"]))
             predicted = {j for j in range(len(pool)) if P.override_matches(o, sha[j], pool[j]["text"].encode())}
             new = run_pool(ex, pool, [o])

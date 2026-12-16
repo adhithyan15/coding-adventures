@@ -276,16 +276,25 @@ def sign(keys: dict, o: dict) -> dict:
 
 
 def signature_ok(keys: dict, o: dict) -> bool:
-    k = keys.get(o.get("by"))
-    if k is None or not isinstance(o.get("signature"), str):
+    try:
+        k = (keys or {}).get(o.get("by"))
+        if k is None or not isinstance(o.get("signature"), str):
+            return False
+        want = hmac.new(bytes.fromhex(k), canon_payload(o).encode(), hashlib.sha256).hexdigest()
+        return hmac.compare_digest(want, o["signature"])
+    except (TypeError, ValueError, AttributeError):
         return False
-    want = hmac.new(bytes.fromhex(k), canon_payload(o).encode(), hashlib.sha256).hexdigest()
-    return hmac.compare_digest(want, o["signature"])
 
 
-def _occurrences(raw: bytes, pat: bytes) -> list[int]:
+MIN_PATTERN_BYTES = 8       # a phrase rule keyed by fewer bytes would match almost everywhere
+MAX_OCCURRENCES = 64        # and a rule that fires more often than this is a mistake, not a correction
+MAX_OVERRIDES = 1000
+
+
+def _occurrences(raw: bytes, pat: bytes, cap: int) -> list[int]:
+    """Start offsets of ``pat`` in ``raw`` (overlaps allowed), at most ``cap + 1`` of them, one pass."""
     out, pos = [], raw.find(pat)
-    while pos != -1:
+    while pos != -1 and len(out) <= cap:
         out.append(pos)
         pos = raw.find(pat, pos + 1)
     return out
@@ -294,63 +303,89 @@ def _occurrences(raw: bytes, pat: bytes) -> list[int]:
 def override_matches(o: dict, sha: str, raw: bytes) -> bool:
     """Does override ``o`` apply to this input?  Computable from bytes alone, which is what
     makes the blast radius predictable before anything is recomputed."""
+    if not isinstance(o, dict):
+        return False
     if o.get("kind") == "phrase_rule":
-        return bool(o.get("pattern")) and o["pattern"].encode("utf-8") in raw
+        pat = o.get("pattern")
+        return isinstance(pat, str) and bool(pat) and pat.encode("utf-8", "replace") in raw
     return o.get("input_sha256") == sha
 
 
-def apply_overrides(raw: bytes, sha: str, cands: list[dict], overrides: list[dict], keys: dict):
-    """Returns (new candidates, applied log, ignored log).  Unsigned / badly signed overrides
-    are ignored and logged.  Added facts still go through the gate afterwards."""
+def _overlaps(f: dict, spans: list[tuple[int, int]], predicate: str) -> bool:
+    return (f.get("predicate") == predicate and type(f.get("byte_start")) is int and type(f.get("byte_end")) is int
+            and any(f["byte_start"] < e and s < f["byte_end"] for s, e in spans))
+
+
+def apply_overrides(raw: bytes, sha: str, cands: list[dict], overrides: list[dict], keys: dict | None):
+    """Returns (new candidates, applied log, ignored log).
+
+    Every override must carry its own SIGNED integer ``index`` (its position in the reviewer's
+    file; fact ids ``o<index>`` derive from it, so numbering is the same for the producer and
+    the verifier whatever list each was handed).  Unsigned / badly signed / malformed overrides
+    are ignored and logged.  ``keys`` is None or {} -> every override is ignored: there are no
+    default keys.  Added facts still go through the gate afterwards.
+    """
+    keys = keys or {}
     cands = [dict(f) for f in cands]
     applied, ignored = [], []
-    for n, o in enumerate(overrides or []):
+    for o in list(overrides or [])[:MAX_OVERRIDES]:
         if not override_matches(o, sha, raw):
             continue
+        idx = o.get("index") if type(o.get("index")) is int else None
+        kind = o.get("kind")
+        if idx is None:
+            ignored.append(dict(index=None, kind=kind, reason="missing_index"))
+            continue
         if not signature_ok(keys, o):
-            ignored.append(dict(index=n, kind=o.get("kind"), reason="bad_signature"))
+            ignored.append(dict(index=idx, kind=kind, reason="bad_signature"))
             continue
-        kind = o["kind"]
-        if kind == "fact_add":
-            cands.append(dict(id=f"o{n}", predicate=o["predicate"], polarity=o.get("polarity", "present"),
-                              value=o.get("value"), byte_start=o["byte_start"], byte_end=o["byte_end"],
-                              quote=raw[o["byte_start"]: o["byte_end"]].decode("utf-8", "replace"),
-                              **({"attrs": o["attrs"]} if "attrs" in o else {}), source=f"override:{o['by']}"))
-            effect = "added"
-        elif kind == "fact_set":
-            # replace whatever the extractor said about this predicate at this span
-            before = len(cands)
-            cands = [f for f in cands if not (f.get("predicate") == o["predicate"] and isinstance(f.get("byte_start"), int)
-                                              and f["byte_start"] < o["byte_end"] and o["byte_start"] < f["byte_end"])]
-            cands.append(dict(id=f"o{n}", predicate=o["predicate"], polarity=o.get("polarity", "present"),
-                              value=o.get("value"), byte_start=o["byte_start"], byte_end=o["byte_end"],
-                              quote=raw[o["byte_start"]: o["byte_end"]].decode("utf-8", "replace"),
-                              source=f"override:{o['by']}"))
-            effect = f"set:+1/-{before - len(cands) + 1}"
-        elif kind == "fact_drop":
-            before = len(cands)
-            cands = [f for f in cands if not (f.get("byte_start") == o["byte_start"] and f.get("byte_end") == o["byte_end"]
-                                              and f.get("predicate") == o.get("predicate", f.get("predicate")))]
-            effect = f"dropped:{before - len(cands)}"
-        elif kind == "phrase_rule":
-            pat = o["pattern"].encode("utf-8")
-            n_add = n_drop = 0
-            for at in _occurrences(raw, pat):
-                s, e = at, at + len(pat)
-                keep = [f for f in cands if not (f.get("predicate") == o["predicate"]
-                                                 and isinstance(f.get("byte_start"), int)
-                                                 and f["byte_start"] < e and s < f["byte_end"])]
-                n_drop += len(cands) - len(keep)
-                cands = keep
-                cands.append(dict(id=f"o{n}_{at}", predicate=o["predicate"], polarity="present", value=o["value"],
-                                  byte_start=s, byte_end=e, quote=o["pattern"], source=f"override:{o['by']}"))
-                n_add += 1
-            effect = f"rule:+{n_add}/-{n_drop}"
-        else:
-            ignored.append(dict(index=n, kind=kind, reason="unknown_kind"))
+        try:
+            cands, effect = _apply_one(raw, cands, o, idx)
+        except (KeyError, TypeError, ValueError) as ex:
+            ignored.append(dict(index=idx, kind=kind, reason=f"malformed:{type(ex).__name__}"))
             continue
-        applied.append(dict(index=n, kind=kind, by=o["by"], effect=effect, override=o))
+        if effect is None:
+            ignored.append(dict(index=idx, kind=kind, reason="rejected_by_limits_or_unknown_kind"))
+            continue
+        applied.append(dict(index=idx, kind=kind, by=o["by"], effect=effect, override=o))
     return cands, applied, ignored
+
+
+def _apply_one(raw: bytes, cands: list[dict], o: dict, idx: int):
+    kind = o["kind"]
+    if kind in ("fact_add", "fact_set"):
+        s, e = o["byte_start"], o["byte_end"]
+        if type(s) is not int or type(e) is not int or not 0 <= s < e <= len(raw):
+            raise ValueError("span")
+        before = len(cands)
+        if kind == "fact_set":
+            cands = [f for f in cands if not _overlaps(f, [(s, e)], o["predicate"])]
+        fact = dict(id=f"o{idx}", predicate=o["predicate"], polarity=o.get("polarity", "present"), value=o.get("value"),
+                    byte_start=s, byte_end=e, quote=raw[s:e].decode("utf-8", "replace"), source=f"override:{o['by']}")
+        if "attrs" in o:
+            fact["attrs"] = o["attrs"]
+        cands.append(fact)
+        return cands, "added" if kind == "fact_add" else f"set:+1/-{before - len(cands) + 1}"
+    if kind == "fact_drop":
+        before = len(cands)
+        cands = [f for f in cands if not (f.get("byte_start") == o["byte_start"] and f.get("byte_end") == o["byte_end"]
+                                          and f.get("predicate") == o.get("predicate", f.get("predicate")))]
+        return cands, f"dropped:{before - len(cands)}"
+    if kind == "phrase_rule":
+        pat = o["pattern"].encode("utf-8")
+        if len(pat) < MIN_PATTERN_BYTES:
+            return cands, None
+        occ = _occurrences(raw, pat, MAX_OCCURRENCES)
+        if len(occ) > MAX_OCCURRENCES:
+            return cands, None
+        spans = [(a, a + len(pat)) for a in occ]
+        keep = [f for f in cands if not _overlaps(f, spans, o["predicate"])]
+        dropped = len(cands) - len(keep)
+        for a, b in spans:                       # single pass; one new fact per occurrence
+            keep.append(dict(id=f"o{idx}_{a}", predicate=o["predicate"], polarity="present", value=o["value"],
+                             byte_start=a, byte_end=b, quote=o["pattern"], source=f"override:{o['by']}"))
+        return keep, f"rule:+{len(spans)}/-{dropped}"
+    return cands, None
 
 
 # ---------------------------------------------------------------------------
@@ -387,7 +422,7 @@ def run_case(extractor, text: str, min_conf: float = 0.0, overrides: list[dict] 
     raw = text.encode("utf-8")
     sha = C.sha_bytes(raw)
     res = extractor.extract(text)
-    cands, applied, ignored = apply_overrides(raw, sha, res.facts, overrides or [], keys or DEMO_KEYS)
+    cands, applied, ignored = apply_overrides(raw, sha, res.facts, overrides or [], keys)
     admitted, rejected = gate(raw, cands)
     ass = RB.assess_naranjo(admitted)
     who = RB.assess_who_umc(admitted)

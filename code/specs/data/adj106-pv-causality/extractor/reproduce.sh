@@ -19,14 +19,20 @@ wait
 $PY repro_check.py compare "$W/a/m.meta.json" "$W/b/m.meta.json" "$W/res/repro_full.json"
 # 3. checkpoint + threshold selection on the VALIDATION splits only
 $PY evaluate.py select "$W/a/m" "$W/res/select.json"
-SEL=$($PY -c "import json,sys;print(json.load(open('$W/res/select.json'))['selected']['weights'])")
+SEL=$($PY -c "import json,sys;print(json.load(open(sys.argv[1]))['selected']['weights'])" "$W/res/select.json")
+$PY -c "import json,sys;json.dump(json.load(open(sys.argv[1]))['selected']['thresholds'],open(sys.argv[2],'w'))" "$W/res/select.json" "$W/res/thresholds.json"
 # 4. held-out test splits, per tier; narrative-only real text; replay of inference; timing
 $PY evaluate.py test "$SEL" "$W/a/m.meta.json" "$W/res/select.json" "$W/res/test.json"
 # 5. verifier negative controls (+ sample records), correction locality
 $PY negative_controls.py "$SEL" "$W/res/select.json" "$W/a/m.meta.json" "$W/res/negative_controls.json" "$W/res/samples"
 $PY corrections.py "$SEL" "$W/res/select.json" "$W/a/m.meta.json" "$W/res/corrections.json"
 # 6. one record, verified standalone
-$PY verify_record.py "$W/res/samples/record_answered.json" --text "$W/res/samples/record_answered.txt" --weights "$SEL"
+for t in answered abstained real; do
+  $PY verify_record.py "$W/res/samples/record_$t.json" --text "$W/res/samples/record_$t.txt" --weights "$SEL" \
+      --thresholds "$W/res/thresholds.json" --expect-kind pointer-tagger \
+      --expect-code-sha256 "$($PY -c 'import adj106_core as C;print(C.code_sha256())')" \
+      --expect-rulebook-sha256 "$($PY -c 'import pipeline as P;print(P.rulebook_sha256())')"
+done
 # 7. what the deterministic flags buy (short runs, default XLA flags vs ours)
 $PY repro_check.py short 0 150 "$W/res/repro_short.json"
 # 8. the unit tests
