@@ -542,9 +542,8 @@ def main():
         keys = keys if isinstance(keys, dict) else {}
         sub = verify(rec, raw, params, wsha, keys, a.skip_replay, pins, a.rulebook, overrides=ops, thresholds=thr,
                      expect_kind=a.expect_kind, allow_demo_keys=a.allow_demo_keys, min_conf=a.min_conf, train_meta=tmeta)
-        R.rows += sub.rows
-        R.unreplayed, R.demo_keys_used, R.unverified = sub.unreplayed, sub.demo_keys_used, sub.unverified
-        R.training_unpinned = sub.training_unpinned
+        sub.rows = R.rows + sub.rows      # keep the whole result object: copying its flags one by one once dropped a new one
+        R = sub
     msg, code = R.verdict(a.allow_unreplayable, a.allow_demo_keys, a.allow_unpinned_training)
     if a.json:                       # exactly one JSON document on stdout, nothing else
         print(json.dumps(dict(rows=R.rows, verdict=msg, exit_code=code, not_covered=R.unverified), indent=1))
