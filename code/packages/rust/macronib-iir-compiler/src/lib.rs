@@ -65,8 +65,8 @@ pub fn preprocess_source(
     let mut tokens = try_tokenize_macronib(source).map_err(MacroNibError::Lex)?;
     let sentinel = tokens.last().cloned();
     dialect::strip_eof(&mut tokens);
-    let result = preprocess(tokens, file, &dialect, fs, bounds)
-        .map_err(MacroNibError::Preprocess)?;
+    let result =
+        preprocess(tokens, file, &dialect, fs, bounds).map_err(MacroNibError::Preprocess)?;
     let mut tokens = result.tokens;
     if let Some(sentinel) = sentinel {
         tokens.push(sentinel);
@@ -218,11 +218,14 @@ mod tests {
 
     #[test]
     fn proven_eight_backend_nib_row_is_identical_after_expansion() {
-        // This exact hand-expanded Nib program runs in the lang-aot matrix
-        // on native AOT, LLVM, WASM, JVM, CLR, VM, JIT, and BEAM. Full IIR
-        // identity lets MacroNib use that executed row without a new backend.
-        let macro_source = ".set FACTOR 6\nfn main() -> u8 { return FACTOR * 7; }\n";
-        let nib_source = "\nfn main() -> u8 { return 6 * 7; }\n";
+        // A hand-expanded Nib program is compiled to the same IIR as its
+        // macro form, so MacroNib reuses the rows the lang-aot matrix already
+        // executed on native AOT, LLVM, WASM, JVM, CLR, VM, JIT, and BEAM
+        // without a new backend.  (The row used `FACTOR * 7`; NIB00 v1
+        // refuses `*` as `nib.E25-not-in-v1`, so the row is the sum
+        // `FACTOR + 7`, which is the same shape of expansion.)
+        let macro_source = ".set FACTOR 6\nfn main() -> u8 { return FACTOR + 7; }\n";
+        let nib_source = "\nfn main() -> u8 { return 6 + 7; }\n";
         let actual = compile_source(macro_source, "m").unwrap();
         let expected = nib_iir_compiler::compile_source(nib_source, "m").unwrap();
         assert_eq!(format!("{actual:#?}"), format!("{expected:#?}"));
@@ -347,8 +350,8 @@ mod tests {
     fn unused_oversized_include_is_rejected_before_memory_fs_insertion() {
         let source = "fn main() -> u4 { return 7; }\n";
         let oversized = "x".repeat(Bounds::default().bytes_per_file as usize + 1);
-        let error = compile_source_with_includes(source, "m", &[("unused.mnib", &oversized)])
-            .unwrap_err();
+        let error =
+            compile_source_with_includes(source, "m", &[("unused.mnib", &oversized)]).unwrap_err();
         assert!(matches!(error, MacroNibError::Preprocess(_)));
         assert!(error.to_string().contains("byte budget"), "{error}");
     }

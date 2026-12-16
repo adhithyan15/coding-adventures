@@ -393,69 +393,66 @@ fn end_to_end_nib_cross_fn_call_returns_42() {
     );
 }
 
-/// NIB04 — `print(42)` writes "42\n" to stdout via `__twig_print_i64`.
+/// NIB04 once wrote "42\n" to stdout via `print(42)`.  NIB00 N10/N13 removed
+/// it: `print` is not a Nib construct, so the frontend refuses the call as
+/// `nib.E10-unknown-function` before any backend runs (#21481).  The host
+/// print ABI is exercised by the BASIC tests of this file.
 const NIB_PRINT_42: &str = "fn main() -> u8 { print(42); return 0; }";
+
+fn assert_nib_refuses_print(err: lang_aot::LangAotError) {
+    match err {
+        lang_aot::LangAotError::FrontendError { message, .. } => {
+            assert!(message.contains("nib.E10-unknown-function"), "{message}")
+        }
+        other => panic!("expected a frontend refusal of `print`, got {other}"),
+    }
+}
 
 #[cfg(target_os = "windows")]
 #[test]
-fn end_to_end_nib_print_writes_42() {
-    if !linker_available_windows() {
-        eprintln!("skipping: no Windows linker");
-        return;
-    }
+fn end_to_end_nib_print_is_refused() {
     let dir = tempfile::tempdir().expect("tempdir");
     let src = dir.path().join("print.nib");
     let exe = dir.path().join("print.exe");
     std::fs::write(&src, NIB_PRINT_42).unwrap();
-    lang_aot::compile_file_to_windows_executable(&src, &exe, lang_aot::Language::Nib)
-        .unwrap_or_else(|e| panic!("Nib compile failed: {e}"));
-    let out = Command::new(&exe).output().expect("launch");
-    assert_eq!(
-        out.stdout, b"42\n",
-        "expected stdout '42\\n', got {:?}; stderr={:?}",
-        String::from_utf8_lossy(&out.stdout),
-        String::from_utf8_lossy(&out.stderr),
-    );
+    let err = lang_aot::compile_file_to_windows_executable(&src, &exe, lang_aot::Language::Nib)
+        .expect_err("print is not in Nib v1");
+    assert_nib_refuses_print(err);
 }
 
 #[cfg(target_os = "linux")]
 #[test]
-fn end_to_end_nib_print_writes_42() {
+fn end_to_end_nib_print_is_refused() {
     let dir = tempfile::tempdir().expect("tempdir");
     let src = dir.path().join("print.nib");
     let exe = dir.path().join("print");
     std::fs::write(&src, NIB_PRINT_42).unwrap();
-    lang_aot::compile_file_to_linux_executable(&src, &exe, lang_aot::Language::Nib)
-        .unwrap_or_else(|e| panic!("Nib compile failed: {e}"));
-    let out = Command::new(&exe).output().expect("launch");
-    assert_eq!(
-        out.stdout, b"42\n",
-        "expected stdout '42\\n', got {:?}; stderr={:?}",
-        String::from_utf8_lossy(&out.stdout),
-        String::from_utf8_lossy(&out.stderr),
-    );
+    let err = lang_aot::compile_file_to_linux_executable(&src, &exe, lang_aot::Language::Nib)
+        .expect_err("print is not in Nib v1");
+    assert_nib_refuses_print(err);
 }
 
-/// NIB04 step 3 — `while` loop counts from 0 to 10, returns 10.
-/// Exercises `let`, comparison, assignment, increment, and the full
-/// label / jmp_if_false / jmp loop scaffold in concert.
+/// A counted loop from 0 to 10, returns 10.  (This was NIB04 step 3's `while`
+/// loop; NIB00 N13 removed `while`, `nib.E25-not-in-v1`, so the same shape,
+/// `let`, comparison, assignment, increment and the label / jmp_if_false / jmp
+/// loop scaffold, is exercised through the constant-bound `for` of N8.)
 const NIB_WHILE_COUNT_TO_10: &str =
     "fn main() -> u4 { \
        let n: u4 = 0; \
-       while n < 10 { n = n + 1; } \
+       for i: u4 in 0..10 { n = n + 1; } \
        return n; \
      }";
 
 #[cfg(target_os = "windows")]
 #[test]
-fn end_to_end_nib_while_loop_counts_to_10() {
+fn end_to_end_nib_for_loop_counts_to_10() {
     if !linker_available_windows() {
         eprintln!("skipping: no Windows linker");
         return;
     }
     let dir = tempfile::tempdir().expect("tempdir");
-    let src = dir.path().join("while.nib");
-    let exe = dir.path().join("while.exe");
+    let src = dir.path().join("count.nib");
+    let exe = dir.path().join("count.exe");
     std::fs::write(&src, NIB_WHILE_COUNT_TO_10).unwrap();
     lang_aot::compile_file_to_windows_executable(&src, &exe, lang_aot::Language::Nib)
         .unwrap_or_else(|e| panic!("Nib compile failed: {e}"));
@@ -470,10 +467,10 @@ fn end_to_end_nib_while_loop_counts_to_10() {
 
 #[cfg(target_os = "linux")]
 #[test]
-fn end_to_end_nib_while_loop_counts_to_10() {
+fn end_to_end_nib_for_loop_counts_to_10() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let src = dir.path().join("while.nib");
-    let exe = dir.path().join("while");
+    let src = dir.path().join("count.nib");
+    let exe = dir.path().join("count");
     std::fs::write(&src, NIB_WHILE_COUNT_TO_10).unwrap();
     lang_aot::compile_file_to_linux_executable(&src, &exe, lang_aot::Language::Nib)
         .unwrap_or_else(|e| panic!("Nib compile failed: {e}"));
@@ -1186,21 +1183,15 @@ fn end_to_end_nib_let_value_flows_into_a_riscv_call() {
 }
 
 #[test]
-fn end_to_end_nib_print_captures_integer_output_in_the_riscv_simulator() {
+fn end_to_end_nib_print_is_refused_before_the_riscv_backend() {
     let dir = tempfile::tempdir().expect("tempdir");
     let src = dir.path().join("print.nib");
     let bin = dir.path().join("print.bin");
     std::fs::write(&src, NIB_PRINT_42).unwrap();
 
-    lang_aot::compile_file_to_riscv32_bin(&src, &bin, lang_aot::Language::Nib)
-        .expect("Nib print must compile through the RV32I host ABI");
-
-    let bytes = std::fs::read(&bin).expect("read .bin");
-    let run = riscv_backend::run_binary(&bytes, &[])
-        .expect("the Nib print binary must execute in the simulator");
-    assert!(run.halted, "the simulator return trampoline must halt");
-    assert_eq!(run.output, vec![42]);
-    assert_eq!(run.return_value, 0);
+    let err = lang_aot::compile_file_to_riscv32_bin(&src, &bin, lang_aot::Language::Nib)
+        .expect_err("print is not in Nib v1");
+    assert_nib_refuses_print(err);
 }
 
 #[test]
@@ -1212,7 +1203,7 @@ fn end_to_end_nib_static_is_shared_across_riscv_calls() {
         &src,
         b"static counter: u8 = 40; \
           fn bump() -> u8 { counter = counter + 1; return counter; } \
-          fn main() -> u8 { bump(); print(bump()); return 0; }\n",
+          fn main() -> u8 { bump(); return bump(); }\n",
     )
     .unwrap();
 
@@ -1223,21 +1214,54 @@ fn end_to_end_nib_static_is_shared_across_riscv_calls() {
     let run = riscv_backend::run_binary(&bytes, &[])
         .expect("the Nib static binary must execute in the simulator");
     assert!(run.halted, "the simulator return trampoline must halt");
-    assert_eq!(run.output, vec![42]);
-    assert_eq!(run.return_value, 0);
+    // `counter` starts at 40 and is bumped twice through two calls: 42.
+    assert_eq!(run.return_value, 42);
+}
+
+/// NIB00 N13 removed `*`, `/` and `%` from Nib (`nib.E25-not-in-v1`, #21481),
+/// so no frontend can hand the RV32M multiply, divide and remainder cores a
+/// Nib program any more.  They are still backend features, and Nib's lowering
+/// of them is still the only integer source of those IIR ops for RV32, so
+/// these three tests lower the program the checker REFUSES through
+/// `nib_iir_compiler::compile_typed` (the backstop entry for a tree that
+/// skips the checker) and pin the refusal beside it.
+fn unchecked_nib_to_riscv32_bin(source: &str) -> Vec<u8> {
+    let checked = nib_type_checker::check_source(source);
+    assert!(
+        !checked.ok && checked.errors[0].message.starts_with("nib.E25-not-in-v1"),
+        "NIB00 v1 must refuse {source:?}: {:?}",
+        checked.errors
+    );
+    let module = nib_iir_compiler::compile_typed(checked.typed_ast, "unchecked")
+        .expect("the lowering must still produce IIR for an unchecked tree");
+    let cir: Vec<_> = module
+        .functions
+        .iter()
+        .map(|f| {
+            let inferred = aot_core::infer::infer_types(f);
+            aot_core::specialise::aot_specialise(f, Some(&inferred))
+        })
+        .collect();
+    let functions: Vec<_> = module
+        .functions
+        .iter()
+        .zip(&cir)
+        .map(|(function, cir)| riscv_backend::ModuleFunction {
+            context: jit_core::backend::FunctionContext {
+                name: function.name.as_str(),
+                params: &function.params,
+                return_type: function.return_type.as_str(),
+            },
+            cir,
+        })
+        .collect();
+    riscv_backend::compile_module(&functions, module.entry_point.as_deref())
+        .expect("the RV32M core must compile the lowered program")
 }
 
 #[test]
 fn end_to_end_nib_multiplication_executes_in_the_riscv_simulator() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let src = dir.path().join("multiplication.nib");
-    let bin = dir.path().join("multiplication.bin");
-    std::fs::write(&src, b"fn main() -> u8 { return 6 * 7; }\n").unwrap();
-
-    lang_aot::compile_file_to_riscv32_bin(&src, &bin, lang_aot::Language::Nib)
-        .expect("Nib multiplication must compile through the RV32M pair core");
-
-    let bytes = std::fs::read(&bin).expect("read .bin");
+    let bytes = unchecked_nib_to_riscv32_bin("fn main() -> u8 { return 6 * 7; }");
     let run = riscv_backend::run_binary(&bytes, &[])
         .expect("the Nib RV32M multiplication binary must execute in the simulator");
     assert!(run.halted, "the simulator return trampoline must halt");
@@ -1247,15 +1271,7 @@ fn end_to_end_nib_multiplication_executes_in_the_riscv_simulator() {
 
 #[test]
 fn end_to_end_nib_division_executes_in_the_riscv_simulator() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let src = dir.path().join("division.nib");
-    let bin = dir.path().join("division.bin");
-    std::fs::write(&src, b"fn main() -> u8 { return 84 / 2; }\n").unwrap();
-
-    lang_aot::compile_file_to_riscv32_bin(&src, &bin, lang_aot::Language::Nib)
-        .expect("Nib division must compile through the RV32M division core");
-
-    let bytes = std::fs::read(&bin).expect("read .bin");
+    let bytes = unchecked_nib_to_riscv32_bin("fn main() -> u8 { return 84 / 2; }");
     let run = riscv_backend::run_binary(&bytes, &[])
         .expect("the Nib RV32M division binary must execute in the simulator");
     assert!(run.halted, "the simulator return trampoline must halt");
@@ -1265,15 +1281,7 @@ fn end_to_end_nib_division_executes_in_the_riscv_simulator() {
 
 #[test]
 fn end_to_end_nib_remainder_executes_in_the_riscv_simulator() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let src = dir.path().join("remainder.nib");
-    let bin = dir.path().join("remainder.bin");
-    std::fs::write(&src, b"fn main() -> u8 { return 86 % 7; }\n").unwrap();
-
-    lang_aot::compile_file_to_riscv32_bin(&src, &bin, lang_aot::Language::Nib)
-        .expect("Nib remainder must compile through the RV32M remainder core");
-
-    let bytes = std::fs::read(&bin).expect("read .bin");
+    let bytes = unchecked_nib_to_riscv32_bin("fn main() -> u8 { return 86 % 7; }");
     let run = riscv_backend::run_binary(&bytes, &[])
         .expect("the Nib RV32M remainder binary must execute in the simulator");
     assert!(run.halted, "the simulator return trampoline must halt");

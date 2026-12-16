@@ -15,12 +15,15 @@ They verify that the interpreter correctly handles:
 from __future__ import annotations
 
 import os
+import re
 import tempfile
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import Any
 
-import pytest
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 from starlark_interpreter import StarlarkInterpreter, interpret, interpret_file
-
 
 # =========================================================================
 # Basic Interpretation
@@ -313,7 +316,7 @@ class TestLoad:
 
     def test_load_missing_file_raises(self):
         """load() with unknown file raises FileNotFoundError."""
-        with pytest.raises(FileNotFoundError, match="not found"):
+        with _raises(FileNotFoundError, match="not found"):
             interpret(
                 'load("//nonexistent.star", "foo")\n',
                 file_resolver={},
@@ -322,7 +325,7 @@ class TestLoad:
     def test_load_missing_symbol_raises(self):
         """load() with unknown symbol raises an error."""
         files = {"//lib.star": "x = 1\n"}
-        with pytest.raises(Exception, match="Cannot import 'nonexistent'"):
+        with _raises(Exception, match="Cannot import 'nonexistent'"):
             interpret(
                 'load("//lib.star", "nonexistent")\n',
                 file_resolver=files,
@@ -330,7 +333,7 @@ class TestLoad:
 
     def test_load_no_resolver_raises(self):
         """load() without a file_resolver raises a clear error."""
-        with pytest.raises(FileNotFoundError, match="no file_resolver"):
+        with _raises(FileNotFoundError, match="no file_resolver"):
             interpret('load("//foo.star", "bar")\n')
 
 
@@ -583,3 +586,51 @@ class TestGlobalsInjection:
         )
         assert result.variables["main_os"] == "darwin"
         assert result.variables["loaded_os"] == "darwin"
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    match: str | None = None,
+) -> Iterator[None]:
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all starlark-interpreter tests into a deterministic Suite."""
+    suite = Suite()
+    for attr_name, obj in list(globals().items()):
+        if attr_name.startswith("Test") and isinstance(obj, type):
+            for name, member in obj.__dict__.items():
+                if name.startswith("test_") and callable(member):
+
+                    def _call(cls: type[Any] = obj, method_name: str = name) -> None:
+                        getattr(cls(), method_name)()
+
+                    suite.add(f"{obj.__name__}.{name}", _wrap(_call))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

@@ -45,15 +45,17 @@ pub(crate) fn groups(cut: &CutAig, kind: Kind) -> Vec<(String, usize)> {
 /// for the clock bit. Also checks that the walk covers `i` exactly once, in order, and that
 /// each non-clock bit really is that `i` edge: the miter's shared inputs and this mapping
 /// must agree, or the replay would read the wrong bits.
-pub(crate) fn port_map(cut: &CutAig) -> Result<Vec<Vec<Option<usize>>>, Failure> {
+pub(crate) fn port_map(
+    cut: &(impl crate::system::CutShape + ?Sized),
+) -> Result<Vec<Vec<Option<usize>>>, Failure> {
     let mut next = 0usize;
-    let mut map = Vec::with_capacity(cut.input_ports.len());
-    for p in &cut.input_ports {
+    let mut map = Vec::with_capacity(cut.input_ports().len());
+    for p in cut.input_ports() {
         let mut row = Vec::with_capacity(p.bits.width());
         for (b, &edge) in p.bits.bits.iter().enumerate() {
             if p.clock_bit == Some(b) {
                 row.push(None);
-            } else if cut.i.get(next) == Some(&edge) {
+            } else if cut.i().get(next) == Some(&edge) {
                 row.push(Some(next));
                 next += 1;
             } else {
@@ -65,17 +67,21 @@ pub(crate) fn port_map(cut: &CutAig) -> Result<Vec<Vec<Option<usize>>>, Failure>
         }
         map.push(row);
     }
-    if next != cut.i.len() {
+    if next != cut.i().len() {
         return Err(Failure::Internal(format!(
             "the input ports cover {next} of {} primary inputs",
-            cut.i.len()
+            cut.i().len()
         )));
     }
     Ok(map)
 }
 
 /// The concrete [`SpecIo`] for the input and state words.
-pub(crate) fn io_lanes(cut: &CutAig, i: &[u64], s: &[u64]) -> Result<SpecIo<Lanes>, Failure> {
+pub(crate) fn io_lanes(
+    cut: &impl crate::system::CutShape,
+    i: &[u64],
+    s: &[u64],
+) -> Result<SpecIo<Lanes>, Failure> {
     let map = port_map(cut)?;
     let inputs = map
         .iter()
