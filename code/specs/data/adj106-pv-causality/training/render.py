@@ -13,6 +13,13 @@ of pieces, and the spans are recomputed rather than patched; a span cannot drift
 Claude-written code selects, slot-fills, orders and perturbs.  Every word in a ``bank`` piece is
 copied from a mined bank entry (its id is in ``Unit.bank_id``); every slot fill is a mined value
 (its id is in ``Unit.fills``); the only other bytes are the glue characters listed in ``templates.GLUE``.
+
+The provenance written per unit (``assemble``) is enough to *replay* the unit from the bank alone:
+``fills`` (slot, value id, text, in pattern order), ``edits`` (every text edit noise made, as
+``{op, at, before, after}`` with ``at`` a character offset into the unit text at that moment) and
+``facts`` (the ids of the facts the unit carries, in ``make_unit`` order).  ``layout`` is the single
+deterministic step from (pattern, fill texts) to pieces; ``make_unit`` and ``verify_dataset.py`` both
+call it, so the verifier re-renders exactly what the generator can render.
 """
 
 from __future__ import annotations
@@ -28,6 +35,9 @@ from phrasebank.bank import Bank
 from templates import GLUE, SLOT_FACT
 
 TOKEN = re.compile(r"\{([A-Z]+)\}|\[\[link\|(.*?)\]\]")
+#: the sampled age of a case is an integer in [AGE_MIN, AGE_MAX]; an AGE fill is a mined age value with its first
+#: number replaced by it (``Case.fill``), which ``verify_dataset.py`` checks
+AGE_MIN, AGE_MAX = 2, 89
 NOUN_SEX = {"man": "m", "woman": "f", "boy": "m", "girl": "f", "gentleman": "m", "lady": "f"}
 ADJ_SEX = {"male": "m", "female": "f"}
 YEAR_SHAPE = re.compile(r"^#[- ]?(?:years?|yrs?|y)(?:[- ]old)?$|^#$|^#[- ]year[- ]old$")
@@ -60,6 +70,11 @@ class Unit:
     facts: list[FactSpec] = field(default_factory=list)
     fills: list[dict] = field(default_factory=list)
     flags: dict = field(default_factory=dict)
+    edits: list[dict] = field(default_factory=list)  # {op, at, before, after}, in the order noise made them
+
+    @property
+    def text(self) -> str:
+        return "".join(p.text for p in self.pieces)
 
 
 class KeyGen:
@@ -81,6 +96,7 @@ class Case:
     age: int
     sex: str  # "m" | "f"
     pair_id: str
+    cdrug_id: str = ""  # the mined pair the concomitant drug name was taken from
     cache: dict = field(default_factory=dict)
 
     # -- slot filling ----------------------------------------------------------------------
@@ -113,7 +129,7 @@ class Case:
         if slot == "AE":
             return self.ae, self.pair_id
         if slot == "CDRUG":
-            return self.cdrug, "cdrug"
+            return self.cdrug, self.cdrug_id
         assert orig is not None  # noqa: S101  (structural slots always carry their original)
         shape = orig["shape"]
         if slot == "SEX":
@@ -125,8 +141,10 @@ class Case:
                 else:
                     word = "male" if self.sex == "m" else "female"
                 self.cache[key] = word
-            row = next((r for r in self.bank.values.get("SEX", []) if r["value"].lower() == self.cache[key]), None)
-            return self.cache[key], row["id"] if row else "sex-word"
+            row = next((r for r in self.bank.values.get("SEX", []) if r["value"] == self.cache[key]), None)
+            if row is None:  # the word must be a mined SEX value; never emit an unbanked word
+                raise DataError(f"no mined SEX value {self.cache[key]!r}")
+            return row["value"], row["id"]
         if slot == "AGE":
             rows = self.bank.values_by_shape[("AGE", shape)]
             key = ("AGE", shape)
@@ -143,59 +161,47 @@ class Case:
 
 
 # ---------------------------------------------------------------------------
-def make_unit(entry: dict, kind: str, case: Case, keys: KeyGen, *, item: tuple[str, str] | None = None) -> Unit:
-    """Fill one bank entry for one case.  ``item`` = (predicate, value) for an item sentence."""
-    pat = entry["pattern"]
+def layout(pattern: str, fill_texts: list[str]) -> tuple[list[Piece], list[tuple[str, int]], dict]:
+    """The deterministic part of rendering: (pattern, fill texts) -> (pieces, tokens, flags).
+
+    ``tokens`` lists, in pattern order, ``(slot name or "LINK", piece index)``; ``fill_texts`` gives one
+    text per slot token (not per link).  The pieces carry no fact marks.  Steps, in order: split the
+    pattern at its tokens; split the final full stop of the mined text into its own ``punct`` piece (so
+    dropping it never touches a span); a / an agreement with a following filled word (the article is the
+    mined one, only its form changes); a sentence-initial capital (refused if it changes the length).
+    Raises ``DataError`` on a fill count that does not match the pattern.
+    """
     pieces: list[Piece] = []
-    facts: list[FactSpec] = []
-    fills: list[dict] = []
-    slot_i = 0
+    tokens: list[tuple[str, int]] = []
+    fills = iter(fill_texts)
     pos = 0
-    drug_keys: list[int] = []
-    ae_keys: list[int] = []
-    link_keys: list[int] = []
-    slots = entry.get("slots") or []
-    for m in TOKEN.finditer(pat):
+    for m in TOKEN.finditer(pattern):
         if m.start() > pos:
-            pieces.append(Piece(pat[pos:m.start()], kind="bank", editable=True))
+            pieces.append(Piece(pattern[pos:m.start()], kind="bank", editable=True))
         pos = m.end()
         if m.group(2) is not None:  # retained link trigger
-            k = keys()
-            facts.append(FactSpec(k, "drug_ae_link"))
-            pieces.append(Piece(m.group(2), (k,), "link"))
-            link_keys.append(k)
+            tokens.append(("LINK", len(pieces)))
+            pieces.append(Piece(m.group(2), (), "link"))
             continue
-        slot = m.group(1)
-        orig = None
-        if slot not in ("DRUG", "AE", "CDRUG") or kind == "structural":
-            if slot_i < len(slots) and slots[slot_i]["slot"] == slot:
-                orig = slots[slot_i]
-        if kind == "structural" and slot_i < len(slots):
-            slot_i += 1
-        text, vid = case.fill(slot, orig)
-        k = keys()
-        predicate, value, attrs = SLOT_FACT[slot]
-        facts.append(FactSpec(k, predicate, "present", value, dict(attrs) if attrs else None))
-        pieces.append(Piece(text, (k,), "slot"))
-        fills.append({"slot": slot, "value_id": vid, "text": text})
-        if slot == "DRUG":
-            drug_keys.append(k)
-        elif slot == "AE":
-            ae_keys.append(k)
-    if pos < len(pat):
-        pieces.append(Piece(pat[pos:], kind="bank", editable=True))
-    for k in link_keys:
-        if not drug_keys or not ae_keys:
-            raise DataError(f"{entry['id']}: link without a drug and an event slot")
-        next(f for f in facts if f.key == k).args = {"drugs": [drug_keys[0]], "events": [ae_keys[0]]}
+        text = next(fills, None)
+        if text is None:
+            raise DataError("fewer fills than slots")
+        tokens.append((m.group(1), len(pieces)))
+        pieces.append(Piece(text, (), "slot"))
+    if next(fills, None) is not None:
+        raise DataError("more fills than slots")
+    if pos < len(pattern):
+        pieces.append(Piece(pattern[pos:], kind="bank", editable=True))
+    if not pieces:
+        raise DataError("empty pattern")
+    flags: dict = {}
     # terminal full stop becomes its own glue-like piece so that dropping it never touches a span
     last = pieces[-1]
     if last.kind == "bank" and last.text.endswith("."):
         last.text = last.text[:-1]
         pieces.append(Piece(GLUE["terminal_full_stop"], (), "punct"))
-        if not last.text:
+        if not last.text:  # every token points before this piece, so token indices are unchanged
             pieces.remove(last)
-    flags: dict = {}
     # a / an agreement with the filled word (mechanical; the article is the mined one, only its form changes)
     for i, p in enumerate(pieces[:-1]):
         if p.kind == "bank" and pieces[i + 1].kind == "slot":
@@ -214,17 +220,83 @@ def make_unit(entry: dict, kind: str, case: Case, keys: KeyGen, *, item: tuple[s
             raise DataError("capitalisation changed the length")
         first.text = up + first.text[1:]
         flags["initial_cap"] = True
+    return pieces, tokens, flags
+
+
+def make_unit(entry: dict, kind: str, case: Case, keys: KeyGen, *, item: tuple[str, str] | None = None) -> Unit:
+    """Fill one bank entry for one case.  ``item`` = (predicate, value) for an item sentence."""
+    pat = entry["pattern"]
+    fills: list[dict] = []
+    slot_i = 0
+    slots = entry.get("slots") or []
+    for m in TOKEN.finditer(pat):
+        if m.group(2) is not None:
+            continue
+        slot = m.group(1)
+        orig = None
+        if slot not in ("DRUG", "AE", "CDRUG") or kind == "structural":
+            if slot_i < len(slots) and slots[slot_i]["slot"] == slot:
+                orig = slots[slot_i]
+        if kind == "structural" and slot_i < len(slots):
+            slot_i += 1
+        text, vid = case.fill(slot, orig)
+        fills.append({"slot": slot, "value_id": vid, "text": text})
+    pieces, tokens, flags = layout(pat, [f["text"] for f in fills])
+    facts: list[FactSpec] = []
+    drug_keys: list[int] = []
+    ae_keys: list[int] = []
+    link_keys: list[int] = []
+    for slot, pi in tokens:
+        k = keys()
+        pieces[pi].marks = (k,)
+        if slot == "LINK":
+            facts.append(FactSpec(k, "drug_ae_link"))
+            link_keys.append(k)
+            continue
+        predicate, value, attrs = SLOT_FACT[slot]
+        facts.append(FactSpec(k, predicate, "present", value, dict(attrs) if attrs else None))
+        if slot == "DRUG":
+            drug_keys.append(k)
+        elif slot == "AE":
+            ae_keys.append(k)
+    for k in link_keys:
+        if not drug_keys or not ae_keys:
+            raise DataError(f"{entry['id']}: link without a drug and an event slot")
+        next(f for f in facts if f.key == k).args = {"drugs": [drug_keys[0]], "events": [ae_keys[0]]}
     if kind == "item":
-        assert item is not None  # noqa: S101
+        if item is None:
+            raise DataError("item unit without its (predicate, value)")
         ik = keys()
         facts.insert(0, FactSpec(ik, item[0], "present", item[1]))
         pieces = [Piece(p.text, (ik, *p.marks), p.kind, p.editable) if p.kind != "punct" else p for p in pieces]
     return Unit(kind, entry["id"], pieces, facts, fills, flags)
 
 
+def header_text(entry: dict) -> str:
+    """A heading as rendered: the mined text with an initial capital."""
+    text = entry["text"]
+    return text[0].upper() + text[1:]
+
+
 def header_unit(entry: dict) -> Unit:
     text = entry["text"]
-    return Unit("header", entry["id"], [Piece(text[0].upper() + text[1:], (), "bank", True)], [], [], {"initial_cap": text[0].islower()})
+    return Unit("header", entry["id"], [Piece(header_text(entry), (), "bank", True)], [], [], {"initial_cap": text[0].islower()})
+
+
+def edit_piece(u: Unit, p: Piece, start: int, end: int, new: str, op: str) -> None:
+    """Replace ``p.text[start:end]`` by ``new`` and log the edit on the unit (``Unit.edits``): ``at`` is the
+    character offset into the unit text, so ``verify_dataset.py`` can replay the edit on the re-rendered
+    bank sentence and check it with ``noise.edit_problem``."""
+    off = 0
+    for q in u.pieces:
+        if q is p:
+            break
+        off += len(q.text)
+    else:
+        raise DataError("piece is not in its unit")
+    u.edits.append({"op": op, "at": off + start, "before": p.text[start:end], "after": new})
+    p.text = p.text[:start] + new + p.text[end:]
+    u.flags.setdefault("edited", []).append(op)
 
 
 def snapshot_item_quotes(sections: list[Section]) -> None:
@@ -317,7 +389,8 @@ def assemble(sections: list[Section]) -> tuple[str, list[dict], list[dict], list
     bs_all = char_to_byte_offsets(text, [tuple(ranges[i]) for i in sorted(ranges)])
     for (i, _), (bs, be) in zip(sorted(ranges.items()), bs_all, strict=True):
         u = unit_order[i]
-        uprov.append({"kind": u.kind, "bank_id": u.bank_id, "fills": u.fills, "flags": u.flags, "byte_start": bs, "byte_end": be})
+        uprov.append({"kind": u.kind, "bank_id": u.bank_id, "fills": u.fills, "flags": u.flags, "byte_start": bs, "byte_end": be,
+                      "edits": u.edits, "facts": [ids[f.key] for f in u.facts]})
         cur = max(cur, be)
     glue = []
     gl = [(a, b, p.text) for (p, ui), (a, b) in zip(parts, spans, strict=True) if ui < 0]

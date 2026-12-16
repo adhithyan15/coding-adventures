@@ -5,6 +5,80 @@ All notable changes to the `hw-proof` package will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Added
+- **Brick claims (ING05 section 2, slice K1b)**: the new `brick` module and the `BrickError` type.
+  * The brick id family `gate/brick/<name>/<slug>/<obligation>` with the receipt chip token `brick`.
+    The engine already accepted it (`check_job_list` requires `gate/<chip>/`, and `brick` is a valid
+    chip token); what is new is the rule that a claim of chip `brick` carries a `BrickTag` whose
+    prefix its id extends, and that no other chip's claim carries one (`HW10` otherwise).
+  * `Claim::with_brick(BrickTag)`; `Row::brick`. A row of a brick claim ends with the brick trailer
+    (`... kind <k|block> bounded <n|-> cites <ids|-> brick <name> v<N> params <canonical> contract
+    <sha256:hex|->`). A brick row of the slice-1 shape (no kind) prints the kind `block` so that the
+    trailer is never half there. Rows of every chip without a brick are byte for byte what they were.
+  * The `brick-claim` line (key, module digest, brick kind `comb`/`seq`, required row ids, `claim-sha`)
+    and the `brick-cite` line (key, citing module, `claim-sha`, relied ids; no method, verdict or CNF),
+    with `ClaimLine`/`CiteLine` `render` and `parse`, `derive_claim` (what a generator writes) and
+    `verify_claims`/`verify_cite`/`verify_chip_cites` (what `check` recomputes), `with_lines`.
+    `claim-sha` is the SHA-256 of the listed rows' receipt lines in id order.
+  * A strict, bounded reader for whole receipts (`brick::parse_receipt`, `parse_row_line`): every
+    malformed trailer, `brick-claim` and `brick-cite` position is a typed `BrickError`, none panics.
+  * `Claim::with_model_files(&[(name, bytes)])` and `brick::spec_source_of_files`: the `spec` digest
+    over a list of model files, sorted by name and framed with each name and length. The
+    single-string constructors are unchanged, so every existing receipt keeps its `spec` digest.
+- Tests `tests/brick.rs` (round trips, refusals, damage at every word and byte) and
+  `tests/brick_fixture.rs` (regenerates the committed fixture read by `ca-assurance-report`).
+
+### Review round 2 (ING05 K1b)
+- **Minimum reliance (M2).** `verify_cite` also requires `relies` to include what the kind needs
+  (`minimum_reliance`, `BrickError::RelianceBelowMinimum`): `comb`, `<P>/miter`; `seq`, a reset row, a
+  functional step row and every invariant base and step. `VerifiedClaim` carries `rows`.
+- **Params have no forbidden word (M1)**: `params_grammar` splits the whole string on `=`, `;` and `_`
+  as well as `. / -`.
+- **Exact-id pairing (L1, L5).** `<S>/base` pairs with `<S>/step` by exact id; a `step-equiv` row must
+  cite each base **and** its step and a reset row; a block `.../miter` is the functional row of a `seq`
+  brick only as a `sat-drat` row; `bounded` goes with the kind `bmc` and its label and agrees with it.
+- **Caps (L4).** At most 256 brick receipts in `verify_chip_cites`, 4 MiB per receipt in
+  `parse_receipt`; duplicate keys and the step check use `BTreeSet`s (near-linear). The dead
+  `ids.is_empty()` branch of `id_list` is gone.
+- **Tests.** One isolating test per refusal that had survived (each asserts the error and was proved
+  by deleting its check once: 65 deletions, every one killed; one needed an extra case); the vacuous
+  blank-line assert of the chip-receipt test is fixed; the shared damage corpus (`tests/brick_fixture.rs`)
+  now also damages params, id lists, versions, rows of every Ingot-4 shape (refine,
+  reset-second-form, invariant, collapsed forms, a hand-built bmc row), the characters `"` `\` tab CR,
+  the line and cites caps, and whole receipts (header, chip, budget, section order, chip rules);
+  `survivors.txt` is regenerated. `effect_certificate.json` regenerated.
+
+### Review round (ING05 K1b)
+- **The row reader takes the committed Ingot-4 receipts again (H1).** `brick::parse_row_line` had
+  refused the refine rows of `cpu.txt` (`method sat-drat k 2`). `k` is now checked after the method:
+  an induction row needs `k >= 1`, other rows may carry a `k` up to `u32`. A test reads both committed
+  receipts (36 and 12 rows) through this reader and the report's.
+- A `comb` claim now requires every row of its key to be a block row (M1), and a `seq` step row must
+  cite **every** invariant base (M4). `claim-sha` is now over `brick-claim-sha 1`, the kind, and the
+  listed rows (M4), so a pinned digest commits to the kind. The doc of `required_ids` (now public)
+  states that completeness comes from the receipt's own rows and that K1a must take the kind and the
+  invariants from the registration.
+- **One value grammar per head field (M3)**, applied by this reader and by the report's: ids, digests,
+  numbers, `domain`, the `iface` shape (up to 4096 bytes), `collapsed`, `control`, `label`, the cites
+  list (at most 256 ids), and the `budget`/`enum-bits`/`chip` lines. The 25-field list is now the
+  writer's own table (`receipt::ROW_FIELDS`, used by `Row::render`), not a third copy.
+- Refused on read as well as at generation (L4): brick ids with empty segments or more than 16
+  segments, and a `gate/brick/` row without the brick trailer. `brick-cite` lines are strictly
+  ascending, no key twice (L6); one key may not be claimed in two pinned brick receipts (L3).
+- `spec_source_of_files` is domain-separated from the string API (it starts with the byte `0xFF`) and
+  takes canonical relative names (L5).
+- New: `gen_brick`, `check_brick`, `BrickSpec`; `with_lines` validates what it inserts;
+  `CiteLine::{render_with_verb, parse_with_verb}` for the lock line of K1a; `required_ids`,
+  `brick_id_grammar`.
+
+- `verify_cite` also requires `relies` to be closed under row cites (`BrickError::RelianceNotClosed`; `VerifiedClaim::row_cites`).
+
+### Changed
+- `Row` gains the public field `brick` (`None` for every existing producer).
+- `receipt::{hex64, sha_id, known_label}` are `pub(crate)`; a new `plain_u64`.
+
 ## [0.3.0] - engine slice 3: `refine` and the second form of `reset`
 
 ### Security

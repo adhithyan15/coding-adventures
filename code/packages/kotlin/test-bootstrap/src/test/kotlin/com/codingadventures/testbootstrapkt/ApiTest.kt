@@ -3,16 +3,15 @@ package com.codingadventures.testbootstrapkt
 import com.codingadventures.testbootstrap.pbt.NotFalsifyingException
 import com.codingadventures.testbootstrap.prng.SplitMix64
 import java.math.BigInteger
-import kotlin.test.Test
-import kotlin.test.assertContains
-import kotlin.test.assertContentEquals
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
-import kotlin.test.assertIs
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
+import com.codingadventures.testbootstrapkt.testkit.assertContains
+import com.codingadventures.testbootstrapkt.testkit.assertContentEquals
+import com.codingadventures.testbootstrapkt.testkit.assertEquals
+import com.codingadventures.testbootstrapkt.testkit.assertFailsWith
+import com.codingadventures.testbootstrapkt.testkit.assertFalse
+import com.codingadventures.testbootstrapkt.testkit.assertIs
+import com.codingadventures.testbootstrapkt.testkit.assertNotNull
+import com.codingadventures.testbootstrapkt.testkit.assertNull
+import com.codingadventures.testbootstrapkt.testkit.assertTrue
 
 /** Unit tests for the Kotlin API surface (VER05f section 2). */
 class ApiTest {
@@ -22,13 +21,11 @@ class ApiTest {
 
     // ---- unsigned primitives -----------------------------------------------------
 
-    @Test
     fun u64GeneratorIsTheEngineWordAsULong() {
         assertEquals(16294208416658607535uL, u64().sample(SplitMix64(0)))
         assertEquals(listOf(16294208416658607535uL), genU64(0uL, 1))
     }
 
-    @Test
     fun u8GeneratorIsUByteAndShrinksToItsFailureBoundary() {
         assertEquals(175.toUByte(), u8().sample(SplitMix64(0)))
         // falsifies(v) is false for every candidate, so no move is accepted.
@@ -37,7 +34,6 @@ class ApiTest {
         assertEquals(100.toUByte(), failed.minimal)
     }
 
-    @Test
     fun u64ShrinkRoundTripsThroughTheBijection() {
         val failed = assertIs<Verdict.Failed<ULong>>(checkProperty(3uL, u64(), local) { it < 1000uL })
         assertEquals(1000uL, failed.minimal)
@@ -47,7 +43,6 @@ class ApiTest {
         assertEquals(BigInteger.valueOf(-1).toULongWrapping(), ULong.MAX_VALUE)
     }
 
-    @Test
     fun otherSamplersMatchTheirGenerators() {
         assertEquals(listOf(true, false, true), genBool(0uL, 3))
         assertEquals(4, genI128(42uL, 4).size)
@@ -59,7 +54,6 @@ class ApiTest {
 
     // ---- generator builders --------------------------------------------------------
 
-    @Test
     fun mapFilterBindAndListBuilders() {
         val g = integer(b(0), b(50)).map { it.toInt() }.filter { it % 2 == 0 }.list(0, 4)
         forAll(g, 9uL) { xs -> xs.all { it % 2 == 0 } && xs.size <= 4 }.assertPassed()
@@ -69,7 +63,6 @@ class ApiTest {
         forAll(bool().flatMap { constant(it) }) { true }.assertPassed()
     }
 
-    @Test
     fun oneOfAndFrequencyChooseAmongArms() {
         forAll(oneOf(constant(1), constant(2), constant(3))) { it in 1..3 }.assertPassed()
         val freq = frequency(0L to constant("never"), 1L to constant("a"), 3L to constant("b"))
@@ -79,7 +72,6 @@ class ApiTest {
         assertFailsWith<IllegalArgumentException> { oneOf<Int>() }
     }
 
-    @Test
     fun tuplesShrinkOneCoordinateAtATime() {
         val g = tuple(integer(b(0), b(100)), integer(b(0), b(100)))
         val failed = assertIs<Verdict.Failed<Pair<BigInteger, BigInteger>>>(checkProperty(5uL, g, local) { (x, y) -> x + y <= b(50) })
@@ -90,7 +82,6 @@ class ApiTest {
         assertEquals(Triple(false, 3L, 5.toUByte()), f3.minimal)
     }
 
-    @Test
     fun bytesInt64AndI128Generators() {
         val failed = assertIs<Verdict.Failed<ByteArray>>(checkProperty(2uL, bytes(0, 10), local) { it.size < 5 })
         assertContentEquals(ByteArray(5), failed.minimal)
@@ -99,7 +90,6 @@ class ApiTest {
         assertEquals(b(7), integer(b(7), b(7)).sample(SplitMix64(1)))
     }
 
-    @Test
     fun customGeneratorWithAndWithoutShrinker() {
         val plain = Gen.of({ rng -> rng.bounded(10) })
         assertEquals(Shrunk(5L, 0), plain.shrink(5L) { true })
@@ -110,7 +100,6 @@ class ApiTest {
         assertEquals(1, failed.shrinkSteps)
     }
 
-    @Test
     fun explicitShrinkerOverridesTheGenerator() {
         val v = checkProperty(1uL, integer(b(0), b(100)), local, { value, _, _ -> Shrunk(value, 0) }) { it < b(0) }
         val failed = assertIs<Verdict.Failed<BigInteger>>(v)
@@ -120,7 +109,6 @@ class ApiTest {
 
     // ---- verdicts --------------------------------------------------------------------
 
-    @Test
     fun passedVerdict() {
         val v = forAll(integer(b(0), b(10)), 1uL, Options(25, 100, CiMode.OFF)) { it <= b(10) }
         assertEquals(Verdict.Passed(25), v)
@@ -129,7 +117,6 @@ class ApiTest {
         v.assertPassed()
     }
 
-    @Test
     fun failedVerdictCarriesSeedAndWitnessesWhenNotRedacted() {
         val v = forAll(integer(b(0), b(1000)), 42uL, local) { it <= b(100) }
         val failed = assertIs<Verdict.Failed<BigInteger>>(v)
@@ -145,7 +132,6 @@ class ApiTest {
         assertContains(e.message!!, "[property-counterexample]")
     }
 
-    @Test
     fun defaultOptionsRedactTheSeedAndWitness() {
         val failed = assertIs<Verdict.Failed<BigInteger>>(forAll(integer(b(0), b(1000)), 42uL) { it <= b(100) })
         assertNull(failed.seed)
@@ -155,7 +141,6 @@ class ApiTest {
         assertFalse("seed" in failed.message)
     }
 
-    @Test
     fun honestFailures() {
         val none = forAll(bool(), 1uL, Options(0, 10, CiMode.OFF)) { true }
         assertEquals(FailureId.EXHAUSTED, assertIs<Verdict.Failed<Boolean>>(none).failureId)
@@ -169,7 +154,6 @@ class ApiTest {
 
     // ---- shrinking -----------------------------------------------------------------
 
-    @Test
     fun shrinkFunctions() {
         val r = shrinkInt(b(54321), b(0), b(0), b(100000)) { it <= b(100) }
         assertEquals(Shrunk(b(101), r.steps), r)
@@ -183,7 +167,6 @@ class ApiTest {
 
     // ---- misc ------------------------------------------------------------------------
 
-    @Test
     fun failureIdVocabularyAndSubSeed() {
         assertEquals(4, FailureId.ALL.size)
         assertTrue(FailureId.isValid("property-timeout"))
@@ -193,7 +176,6 @@ class ApiTest {
         assertTrue(subSeed(7uL, "a") != subSeed(7uL, "b"))
     }
 
-    @Test
     fun ciModeFromAnEnvironmentLookup() {
         assertEquals(CiMode.ON, ciModeFrom { if (it == "CI") "true" else null })
         assertEquals(CiMode.OFF, ciModeFrom { null })
@@ -201,7 +183,6 @@ class ApiTest {
         assertEquals(CiMode.UNSET, Options().ci)
     }
 
-    @Test
     fun seamsStartAtProductionValues() {
         assertEquals(0L, Seams.seedOffset)
         assertEquals(0, Seams.shrinkStepDelta)

@@ -1,0 +1,1 @@
+fn g() { } fn main() -> u8 { if g() { } return 0; }

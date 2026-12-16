@@ -1,11 +1,8 @@
 package com.codingadventures.zip;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
+import static com.codingadventures.zip.Check.*;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -15,25 +12,23 @@ import java.util.HexFormat;
 import java.util.zip.DataFormatException;
 import java.util.zip.Deflater;
 import java.util.zip.Inflater;
-import org.junit.jupiter.api.Test;
 
 /** Runs the shared CMP09 raw RFC 1951 corpus against the Java lane. */
-final class RawRfc1951ConformanceTest {
-    private static final ObjectMapper JSON = new ObjectMapper();
+public final class RawRfc1951ConformanceTest {
     private static final HexFormat HEX = HexFormat.of();
 
-    @Test
-    void closedPortableCorpusPasses() throws Exception {
-        JsonNode root = JSON.readTree(Files.readString(findFixture()));
+    static void closedPortableCorpusPasses() throws Exception {
+        Node root = Node.parse(Files.readString(findFixture()));
         assertEquals(1, root.path("schema_version").asInt());
         assertEquals("zip-owned-raw-rfc1951-v1", root.path("profile").asText());
         assertEquals(RawRfc1951.MAX_OUTPUT, root.path("limits").path("default_max_output").asInt());
         assertEquals(RawRfc1951.MAX_OUTPUT, root.path("limits").path("hard_max_output").asInt());
-        assertEquals(RawRfc1951.ERROR_CODES, JSON.convertValue(root.path("error_ids"),
-            JSON.getTypeFactory().constructCollectionType(java.util.List.class, String.class)));
+        java.util.List<String> errorIds = new java.util.ArrayList<>();
+        for (Node errorId : root.path("error_ids")) errorIds.add(errorId.asText());
+        assertEquals(RawRfc1951.ERROR_CODES, errorIds);
         assertEquals(34, root.path("cases").size());
 
-        for (JsonNode testCase : root.path("cases")) {
+        for (Node testCase : root.path("cases")) {
             String id = testCase.path("id").asText();
             int limit = testCase.has("max_output")
                 ? testCase.path("max_output").asInt()
@@ -66,7 +61,7 @@ final class RawRfc1951ConformanceTest {
                     long checksum = testCase.has("initial_crc32_hex")
                         ? Long.parseUnsignedLong(testCase.path("initial_crc32_hex").asText(), 16)
                         : 0L;
-                    for (JsonNode chunk : testCase.path("chunks_hex")) {
+                    for (Node chunk : testCase.path("chunks_hex")) {
                         checksum = RawRfc1951.crc32(fromHex(chunk.asText()), checksum);
                     }
                     assertEquals(testCase.path("expected").path("crc32_hex").asText(),
@@ -77,8 +72,7 @@ final class RawRfc1951ConformanceTest {
         }
     }
 
-    @Test
-    void foreignFullWindowAndHistoricalWrapperPass() throws Exception {
+    static void foreignFullWindowAndHistoricalWrapperPass() throws Exception {
         byte[] expected = new byte[65_536];
         for (int index = 0; index < 32_768; index++) {
             expected[index] = (byte) ((index * 73 + index / 251) & 0xff);
@@ -91,8 +85,7 @@ final class RawRfc1951ConformanceTest {
         assertArrayEquals(historical, RawRfc1951.rawInflate(RawRfc1951.rawDeflate(historical)));
     }
 
-    @Test
-    void zipReaderRequiresExactContainerBoundaries() throws Exception {
+    static void zipReaderRequiresExactContainerBoundaries() throws Exception {
         byte[] compressed = fromHex("0dc28911c0200c03b0d8f97028ec3f6ed129cab7dd96a0c2445bdb93809663a5d303f6b265e20c2b79ea03379d227e");
         byte[] plain = fromHex("0406030b000e070909010906010a04070007000000000501010908030108050302030401000401000207090009020a0a020605020d060c01020b020302090201");
         assertArrayEquals(plain, new Zip.ZipReader(rawZip("dynamic.bin", compressed, plain, plain.length, 8))
@@ -128,7 +121,7 @@ final class RawRfc1951ConformanceTest {
         assertEquals(expected, error.getMessage());
     }
 
-    private static byte[] materialize(JsonNode output) {
+    private static byte[] materialize(Node output) {
         if (output.has("hex")) return fromHex(output.path("hex").asText());
         byte value = fromHex(output.path("repeat_hex").asText())[0];
         byte[] result = new byte[output.path("count").asInt()];

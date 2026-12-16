@@ -1,3 +1,12 @@
 rootProject.name = "x509-extension"
 includeBuild("../der-tlv")
 includeBuild("../der-asn1")
+includeBuild("../test-bootstrap")
+includeBuild("../grammar-tools")
+includeBuild("../graph")
+includeBuild("../directed-graph")
+includeBuild("../lexer")
+includeBuild("../parser")
+includeBuild("../json-lexer")
+includeBuild("../json-parser")
+includeBuild("../json-value")

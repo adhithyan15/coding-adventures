@@ -43,6 +43,9 @@ import naranjo  # noqa: E402
 from common import PMCID_RE, PREDICATES, DataError, dumps, sha256_hex, verify_record, verify_span, xml_reject_reason  # noqa: E402
 
 CUTOFF = "2026-07-01"
+#: the Europe PMC search metadata (``raw/epmc/index.json``) a record's provenance copies; pinned per PMCID in
+#: ``real_naranjo_stats.json`` (``provenance_metadata``) so ``verify_dataset.py`` can bind them with or without XML
+INDEX_META_FIELDS = ("doi", "firstPublicationDate", "journal", "pubType", "title")
 LICENCE_RE = re.compile(r"creativecommons\.org/licenses/(by|by-sa)/[0-9.]+", re.I)
 MIN_ITEMS = 6
 
@@ -375,7 +378,9 @@ def main() -> None:
           "queries": index.get("queries"), "failed_queries": index.get("failed_queries", {}),
           "index_rejected": collections.Counter(
               v.split(":")[0] for k, v in index.get("rejected", {}).items() if k not in index["docs"]),
-          "ids": [r["id"] for r in recs]}
+          "ids": [r["id"] for r in recs],
+          "provenance_metadata": {r["provenance"]["pmcid"]: {k: r["provenance"][k] for k in INDEX_META_FIELDS}
+                                  for r in recs}}
     (out / "real_naranjo_stats.json").write_text(json.dumps(st, indent=1, sort_keys=True) + "\n")
     print(json.dumps({k: st[k] for k in ("docs_seen", "admitted", "rejections", "facts", "total_checked")}))
 

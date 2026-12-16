@@ -1,0 +1,1 @@
+fn bcd_add(a: bcd, b: bcd) -> u8 { let sum: u4 = a + b; if sum >= 10 { let adjusted: bcd = sum - 10; return adjusted | 0x10; } else { return sum; } } fn main() -> u8 { return bcd_add(7, 8); }

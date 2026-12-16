@@ -1,0 +1,1 @@
+static c: u8 = 3; fn main() { c = 9; }

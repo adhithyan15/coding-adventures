@@ -1,20 +1,54 @@
 package com.codingadventures.imagecodecpng;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
+import static com.codingadventures.imagecodecpng.Check.*;
 
+
+import com.codingadventures.testbootstrap.l0.BootstrapAssertionError;
+import com.codingadventures.testbootstrap.l0.Expect;
+import com.codingadventures.testbootstrap.l0.FailureIds;
+import com.codingadventures.testbootstrap.l0.L0Runner;
+import com.codingadventures.testbootstrap.l0.Suite;
+import com.codingadventures.testbootstrap.l0.Verdict;
 import com.codingadventures.pixelcontainer.ImageCodec;
 import com.codingadventures.pixelcontainer.PixelContainer;
 import com.codingadventures.zip.RawRfc1951;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
-import org.junit.jupiter.api.Test;
 
-final class PngTest {
-    @Test
-    void codecImplementsPixelContainerContract() {
+public final class PngTest {
+
+    private PngTest() {}
+
+    public static void main(String[] args) {
+        Suite suite = new Suite();
+        test(suite, "codecImplementsPixelContainerContract", PngTest::codecImplementsPixelContainerContract);
+        test(suite, "callerPixelLimitIsValidatedWithoutCoercion", PngTest::callerPixelLimitIsValidatedWithoutCoercion);
+        test(suite, "encoderValidatesExplicitPixelContainerStateBeforeAllocating", PngTest::encoderValidatesExplicitPixelContainerStateBeforeAllocating);
+        test(suite, "errorTaxonomyIsImmutableAndPayloadBlind", PngTest::errorTaxonomyIsImmutableAndPayloadBlind);
+        test(suite, "apngRefusalPreservesCrcAndFirstChunkPrecedence", PngTest::apngRefusalPreservesCrcAndFirstChunkPrecedence);
+        test(suite, "adlerMatchesPublishedBoundaryVector", PngTest::adlerMatchesPublishedBoundaryVector);
+        test(suite, "consumesEveryPortableCaseThroughPublicApis", PortableConformanceTest::consumesEveryPortableCaseThroughPublicApis);
+        System.exit(L0Runner.runMain(suite, args));
+    }
+
+    private static void test(Suite suite, String id, Expect.ThrowingRunnable body) {
+        suite.add(
+                id,
+                ctx -> {
+                    try {
+                        body.run();
+                        return Verdict.PASS;
+                    } catch (BootstrapAssertionError e) {
+                        return Verdict.fail(FailureIds.NOT_DEEP_EQUAL, e.getMessage());
+                    } catch (RuntimeException | Error e) {
+                        throw e;
+                    } catch (Throwable t) {
+                        throw new AssertionError(t);
+                    }
+                });
+    }
+    static void codecImplementsPixelContainerContract() {
         ImageCodec codec = new PngCodec();
         assertEquals("image/png", codec.mimeType());
 
@@ -25,8 +59,7 @@ final class PngTest {
         assertArrayEquals(pixels.data, limited.decode(limited.encode(pixels)).data);
     }
 
-    @Test
-    void callerPixelLimitIsValidatedWithoutCoercion() {
+    static void callerPixelLimitIsValidatedWithoutCoercion() {
         List<Double> invalid = List.of(
             0.0,
             -1.0,
@@ -42,8 +75,7 @@ final class PngTest {
         }
     }
 
-    @Test
-    void encoderValidatesExplicitPixelContainerStateBeforeAllocating() {
+    static void encoderValidatesExplicitPixelContainerStateBeforeAllocating() {
         requireCode("invalid-image-dimensions", () -> Png.encodePng(null));
         requireCode("invalid-image-dimensions", () ->
             Png.encodePng(new PixelContainer(0, 1, new byte[0])));
@@ -55,8 +87,7 @@ final class PngTest {
             Png.encodePng(new PixelContainer(1, 1, new byte[] {1, 2, 3})));
     }
 
-    @Test
-    void errorTaxonomyIsImmutableAndPayloadBlind() {
+    static void errorTaxonomyIsImmutableAndPayloadBlind() {
         assertEquals(29, Png.ERROR_CODES.size());
         assertThrows(UnsupportedOperationException.class, () -> Png.ERROR_CODES.set(0, "changed"));
         PngError error = new PngError("invalid-filter");
@@ -64,8 +95,7 @@ final class PngTest {
         assertEquals("invalid-filter", error.getMessage());
     }
 
-    @Test
-    void apngRefusalPreservesCrcAndFirstChunkPrecedence() {
+    static void apngRefusalPreservesCrcAndFirstChunkPrecedence() {
         byte[] encoded = Png.encodePng(new PixelContainer(1, 1));
         byte[] valid = chunk("acTL", new byte[0]);
         requireCode("unsupported-feature", () -> Png.decodePng(insert(encoded, 33, valid)));
@@ -76,8 +106,7 @@ final class PngTest {
         requireCode("chunk-before-ihdr", () -> Png.decodePng(insert(encoded, 8, valid)));
     }
 
-    @Test
-    void adlerMatchesPublishedBoundaryVector() {
+    static void adlerMatchesPublishedBoundaryVector() {
         assertEquals(0x11e60398L, Png.adler32("Wikipedia".getBytes(StandardCharsets.US_ASCII)));
         byte[] boundary = new byte[5553];
         for (int index = 0; index < boundary.length; index++) {

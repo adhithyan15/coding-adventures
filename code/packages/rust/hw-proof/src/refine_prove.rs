@@ -2637,6 +2637,7 @@ pub(crate) fn prove_refine(
         }),
         bounded: None,
         cites: Vec::new(),
+        brick: None,
     };
     let ev = RowEvidence {
         id,

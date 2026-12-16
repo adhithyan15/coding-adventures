@@ -1,0 +1,1 @@
+fn e(x: bool, y: bool) -> bool { return x != y; } fn main() -> u8 { if e(true, false) { return 1; } return 0; }

@@ -1,108 +1,111 @@
 package com.codingadventures.conduit;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static com.codingadventures.testbootstrap.l0.Expect.expect;
+import static com.codingadventures.testbootstrap.l0.Expect.expectThrown;
+import static com.codingadventures.conduit.TestKit.require;
+
+import com.codingadventures.testbootstrap.l0.Suite;
 
 import java.util.Map;
-import org.junit.jupiter.api.Test;
 
 /** Pure-JVM tests for the {@link Responses} factory helpers (no native lib). */
-class ResponsesTest {
+final class ResponsesTest {
 
-    @Test
-    void htmlDefaultsTo200AndSetsContentType() {
+    static void register(Suite suite) {
+        TestKit.add(suite, "ResponsesTest.htmlDefaultsTo200AndSetsContentType", ResponsesTest::htmlDefaultsTo200AndSetsContentType);
+        TestKit.add(suite, "ResponsesTest.htmlWithExplicitStatus", ResponsesTest::htmlWithExplicitStatus);
+        TestKit.add(suite, "ResponsesTest.jsonSetsApplicationJson", ResponsesTest::jsonSetsApplicationJson);
+        TestKit.add(suite, "ResponsesTest.jsonWithStatus", ResponsesTest::jsonWithStatus);
+        TestKit.add(suite, "ResponsesTest.textSetsTextPlain", ResponsesTest::textSetsTextPlain);
+        TestKit.add(suite, "ResponsesTest.respondPassesEverythingThrough", ResponsesTest::respondPassesEverythingThrough);
+        TestKit.add(suite, "ResponsesTest.respondWithoutHeaders", ResponsesTest::respondWithoutHeaders);
+        TestKit.add(suite, "ResponsesTest.haltSetsStatusAndBody", ResponsesTest::haltSetsStatusAndBody);
+        TestKit.add(suite, "ResponsesTest.redirectDefaults302WithLocation", ResponsesTest::redirectDefaults302WithLocation);
+        TestKit.add(suite, "ResponsesTest.redirectWithExplicitStatus", ResponsesTest::redirectWithExplicitStatus);
+        TestKit.add(suite, "ResponsesTest.redirectRejectsCrlf", ResponsesTest::redirectRejectsCrlf);
+        TestKit.add(suite, "ResponsesTest.headersEncodedIsPercentEncodedPairs", ResponsesTest::headersEncodedIsPercentEncodedPairs);
+        TestKit.add(suite, "ResponsesTest.headersEncodedDropsCrlfBearingHeaders", ResponsesTest::headersEncodedDropsCrlfBearingHeaders);
+        TestKit.add(suite, "ResponsesTest.headersEncodedLowercasesNames", ResponsesTest::headersEncodedLowercasesNames);
+    }
+
+    static void htmlDefaultsTo200AndSetsContentType() {
         Response r = Responses.html("<h1>OK</h1>");
-        assertEquals(200, r.status());
-        assertEquals("<h1>OK</h1>", r.body());
-        assertEquals("text/html; charset=utf-8", r.headers().get("content-type"));
+        expect(r.status()).toBe(200);
+        expect(r.body()).toBe("<h1>OK</h1>");
+        expect(r.headers().get("content-type")).toBe("text/html; charset=utf-8");
     }
 
-    @Test
-    void htmlWithExplicitStatus() {
+    static void htmlWithExplicitStatus() {
         Response r = Responses.html("<h1>Created</h1>", 201);
-        assertEquals(201, r.status());
+        expect(r.status()).toBe(201);
     }
 
-    @Test
-    void jsonSetsApplicationJson() {
+    static void jsonSetsApplicationJson() {
         Response r = Responses.json("{\"ok\":true}");
-        assertEquals(200, r.status());
-        assertEquals("application/json", r.headers().get("content-type"));
-        assertEquals("{\"ok\":true}", r.body());
+        expect(r.status()).toBe(200);
+        expect(r.headers().get("content-type")).toBe("application/json");
+        expect(r.body()).toBe("{\"ok\":true}");
     }
 
-    @Test
-    void jsonWithStatus() {
-        assertEquals(500, Responses.json("{\"error\":\"x\"}", 500).status());
+    static void jsonWithStatus() {
+        expect(Responses.json("{\"error\":\"x\"}", 500).status()).toBe(500);
     }
 
-    @Test
-    void textSetsTextPlain() {
+    static void textSetsTextPlain() {
         Response r = Responses.text("pong");
-        assertEquals("text/plain; charset=utf-8", r.headers().get("content-type"));
-        assertEquals("pong", r.body());
+        expect(r.headers().get("content-type")).toBe("text/plain; charset=utf-8");
+        expect(r.body()).toBe("pong");
     }
 
-    @Test
-    void respondPassesEverythingThrough() {
+    static void respondPassesEverythingThrough() {
         Response r = Responses.respond(204, "", Map.of("x-custom", "v"));
-        assertEquals(204, r.status());
-        assertEquals("v", r.headers().get("x-custom"));
-        assertEquals("", r.body());
+        expect(r.status()).toBe(204);
+        expect(r.headers().get("x-custom")).toBe("v");
+        expect(r.body()).toBe("");
     }
 
-    @Test
-    void respondWithoutHeaders() {
+    static void respondWithoutHeaders() {
         Response r = Responses.respond(200, "hi");
-        assertEquals(200, r.status());
-        assertTrue(r.headers().isEmpty());
+        expect(r.status()).toBe(200);
+        expect(r.headers().isEmpty()).toBeTrue();
     }
 
-    @Test
-    void haltSetsStatusAndBody() {
+    static void haltSetsStatusAndBody() {
         Response r = Responses.halt(403, "Forbidden");
-        assertEquals(403, r.status());
-        assertEquals("Forbidden", r.body());
+        expect(r.status()).toBe(403);
+        expect(r.body()).toBe("Forbidden");
     }
 
-    @Test
-    void redirectDefaults302WithLocation() {
+    static void redirectDefaults302WithLocation() {
         Response r = Responses.redirect("/login");
-        assertEquals(302, r.status());
-        assertEquals("/login", r.headers().get("location"));
-        assertEquals("", r.body());
+        expect(r.status()).toBe(302);
+        expect(r.headers().get("location")).toBe("/login");
+        expect(r.body()).toBe("");
     }
 
-    @Test
-    void redirectWithExplicitStatus() {
-        assertEquals(301, Responses.redirect("/new", 301).status());
+    static void redirectWithExplicitStatus() {
+        expect(Responses.redirect("/new", 301).status()).toBe(301);
     }
 
-    @Test
-    void redirectRejectsCrlf() {
-        assertThrows(IllegalArgumentException.class,
-                () -> Responses.redirect("/x\r\nSet-Cookie: evil=1"));
+    static void redirectRejectsCrlf() {
+        expectThrown(() -> Responses.redirect("/x\r\nSet-Cookie: evil=1")).toThrow(IllegalArgumentException.class);
     }
 
-    @Test
-    void headersEncodedIsPercentEncodedPairs() {
+    static void headersEncodedIsPercentEncodedPairs() {
         Response r = Responses.respond(200, "b", Map.of("content-type", "text/html"));
         // single pair → "content-type=text%2Fhtml"
         String enc = r.headersEncoded();
-        assertTrue(enc.startsWith("content-type="), enc);
-        assertTrue(enc.contains("%2F"), enc); // '/' is percent-encoded
+        require(enc.startsWith("content-type="), enc);
+        require(enc.contains("%2F"), enc); // '/' is percent-encoded
     }
 
-    @Test
-    void headersEncodedDropsCrlfBearingHeaders() {
+    static void headersEncodedDropsCrlfBearingHeaders() {
         Response r = Responses.respond(200, "b", Map.of("x-bad", "line1\r\nline2"));
-        assertEquals("", r.headersEncoded());
+        expect(r.headersEncoded()).toBe("");
     }
 
-    @Test
-    void headersEncodedLowercasesNames() {
+    static void headersEncodedLowercasesNames() {
         Response r = Responses.respond(200, "b", Map.of("X-Upper", "v"));
-        assertTrue(r.headersEncoded().startsWith("x-upper="));
+        expect(r.headersEncoded().startsWith("x-upper=")).toBeTrue();
     }
 }

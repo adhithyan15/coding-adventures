@@ -316,6 +316,20 @@ action**.
   three-segment examples in VER13 section 5 (`gate/rv32i/step-equivalence`) are
   illustrative and do not match the committed patterns; this spec follows the
   patterns.
+- **Brick receipt ids** (amendment, ING05 section 2.2, slice K1b). A row of a
+  *brick claim* has the id `gate/brick/<name>/<slug>/<obligation>` and its
+  receipt has the chip token `brick`. The first segment is `gate`, the second
+  is the fixed word `brick` (in the place of a chip name), `<name>` is the
+  brick's lowercase kebab-case name, `<slug>` is the id-safe form of its
+  canonical parameter string (ING05 section 2.3), and `<obligation>` is one or
+  more segments (`miter`, `exhaustive`, `inv/base`, ...). That is **five or
+  more segments** (at most 16, none empty, none `.` or `..`; a chip receipt may not hold a
+  `gate/brick/` row), so it is *not* a four-segment per-chip id; the two families
+  never overlap because `brick` is reserved as a chip token. These are receipt
+  and hardware-manifest row ids, which `ca-assurance-report --check-hw-claims`
+  reads as plain tokens: they are not matched against an evidence-kind pattern
+  of `evidence-kinds.json`, so no row was added there (add one when a
+  manifest that matches by pattern first carries brick ids).
 
 ### 6.2 The existing `gate.*` ids are RV32I-shaped
 

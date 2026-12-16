@@ -1,0 +1,1 @@
+static c: u8 = 0; fn bump() -> bool { c = c + 1; return true; } fn main() -> u8 { if false && bump() { return 99; } return c; }

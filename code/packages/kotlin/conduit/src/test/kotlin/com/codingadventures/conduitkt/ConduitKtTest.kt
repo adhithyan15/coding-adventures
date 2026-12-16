@@ -1,18 +1,15 @@
 package com.codingadventures.conduitkt
 
+import com.codingadventures.testbootstrapkt.l0.L0Runner
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+import com.codingadventures.testbootstrapkt.l0.expect
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.time.Duration
-import java.util.concurrent.TimeUnit
-import kotlin.test.AfterTest
-import kotlin.test.Test
-import kotlin.test.assertContains
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
-import org.junit.jupiter.api.Timeout
+import kotlin.system.exitProcess
 
 /**
  * Tests for the Kotlin Conduit DSL. The response-helper and builder paths are
@@ -20,15 +17,18 @@ import org.junit.jupiter.api.Timeout
  * HTTP (the Java `Request` constructor is package-private, so the lazy-map
  * parsing is covered through the running server rather than in isolation).
  *
- * A 30s class-level timeout surfaces any hung server/dispatch as a clear
- * failure instead of stalling CI (same hardening as the Java port).
+ * Runs on test-bootstrap's L0 runner (no JUnit). Each case is bounded by the
+ * 30s watchdog in [bounded] (same hardening as the Java port) and closes any
+ * server it started afterwards (the old @AfterTest). The native library is
+ * required: a missing cdylib makes cases fail, not skip.
  */
-@Timeout(value = 30, unit = TimeUnit.SECONDS)
-class ConduitKtTest {
+private class KtFixture {
+    var appHandle: ConduitApp? = null
+    val client: HttpClient = HttpClient.newBuilder()
+        .followRedirects(HttpClient.Redirect.NEVER)
+        .connectTimeout(Duration.ofSeconds(5))
+        .build()
 
-    private var appHandle: ConduitApp? = null
-
-    @AfterTest
     fun tearDown() {
         appHandle?.let {
             it.stop()
@@ -37,12 +37,7 @@ class ConduitKtTest {
         appHandle = null
     }
 
-    private val client: HttpClient = HttpClient.newBuilder()
-        .followRedirects(HttpClient.Redirect.NEVER)
-        .connectTimeout(Duration.ofSeconds(5))
-        .build()
-
-    private fun start(block: ConduitBuilder.() -> Unit): Int {
+    fun start(block: ConduitBuilder.() -> Unit): Int {
         val app = conduit(block)
         appHandle = app
         app.serveBackground("127.0.0.1", 0)
@@ -50,14 +45,14 @@ class ConduitKtTest {
         return app.localPort()
     }
 
-    private fun get(port: Int, path: String): HttpResponse<String> =
+    fun get(port: Int, path: String): HttpResponse<String> =
         client.send(
             HttpRequest.newBuilder(URI.create("http://127.0.0.1:$port$path"))
                 .timeout(Duration.ofSeconds(5)).GET().build(),
             HttpResponse.BodyHandlers.ofString(),
         )
 
-    private fun post(port: Int, path: String, body: String): HttpResponse<String> =
+    fun post(port: Int, path: String, body: String): HttpResponse<String> =
         client.send(
             HttpRequest.newBuilder(URI.create("http://127.0.0.1:$port$path"))
                 .timeout(Duration.ofSeconds(5))
@@ -65,37 +60,50 @@ class ConduitKtTest {
                 .POST(HttpRequest.BodyPublishers.ofString(body)).build(),
             HttpResponse.BodyHandlers.ofString(),
         )
+}
+
+/** Registers one case that gets a fresh fixture, runs under the watchdog, then tears down. */
+private fun Suite.ktCase(name: String, body: KtFixture.() -> Unit) {
+    add("conduit-kt/$name") {
+        val f = KtFixture()
+        try {
+            bounded { f.body() }
+        } finally {
+            f.tearDown()
+        }
+        Verdict.Pass
+    }
+}
+
+fun buildSuite(): Suite {
+    val suite = Suite()
 
     // ── Response-helper unit tests (no server) ──────────────────────────────
 
-    @Test
-    fun htmlHelper() {
+    suite.ktCase("htmlHelper") {
         val r = html("<h1>Hi</h1>")
-        assertEquals(200, r.status())
-        assertEquals("<h1>Hi</h1>", r.body())
-        assertEquals("text/html; charset=utf-8", r.headers()["content-type"])
+        expect(r.status()).toBe(200)
+        expect(r.body()).toBe("<h1>Hi</h1>")
+        expect(r.headers()["content-type"]).toBe("text/html; charset=utf-8")
     }
 
-    @Test
-    fun jsonAndTextAndRespondHelpers() {
-        assertEquals("application/json", json("{}").headers()["content-type"])
-        assertEquals(201, text("x", 201).status())
+    suite.ktCase("jsonAndTextAndRespondHelpers") {
+        expect(json("{}").headers()["content-type"]).toBe("application/json")
+        expect(text("x", 201).status()).toBe(201)
         val r = respond(204, "", mapOf("x-y" to "z"))
-        assertEquals("z", r.headers()["x-y"])
+        expect(r.headers()["x-y"]).toBe("z")
     }
 
-    @Test
-    fun haltAndRedirectHelpers() {
-        assertEquals(403, halt(403, "no").status())
+    suite.ktCase("haltAndRedirectHelpers") {
+        expect(halt(403, "no").status()).toBe(403)
         val r = redirect("/new", 301)
-        assertEquals(301, r.status())
-        assertEquals("/new", r.headers()["location"])
+        expect(r.status()).toBe(301)
+        expect(r.headers()["location"]).toBe("/new")
     }
 
     // ── E2E tests ────────────────────────────────────────────────────────────
 
-    @Test
-    fun routesRespond() {
+    suite.ktCase("routesRespond") {
         val port = start {
             before { if (it.path == "/down") halt(503, "Maintenance") else null }
             get("/") { html("<h1>OK</h1>") }
@@ -110,47 +118,52 @@ class ConduitKtTest {
             onError { json("""{"error":"${it.error}"}""", 500) }
         }
 
-        assertEquals("<h1>OK</h1>", get(port, "/").body())
-        assertEquals("pong", get(port, "/ping").body())
-        assertContains(get(port, "/hello/Ada").body(), "Ada")
-        assertContains(get(port, "/search?q=hello").body(), "hello")
-        assertEquals("hello world", post(port, "/echo", "hello world").body())
+        expect(get(port, "/").body()).toBe("<h1>OK</h1>")
+        expect(get(port, "/ping").body()).toBe("pong")
+        expect(get(port, "/hello/Ada").body().contains("Ada")).toBeTrue()
+        expect(get(port, "/search?q=hello").body().contains("hello")).toBeTrue()
+        expect(post(port, "/echo", "hello world").body()).toBe("hello world")
 
         val down = get(port, "/down")
-        assertEquals(503, down.statusCode())
-        assertEquals("Maintenance", down.body())
+        expect(down.statusCode()).toBe(503)
+        expect(down.body()).toBe("Maintenance")
 
         val old = get(port, "/old")
-        assertEquals(302, old.statusCode())
-        assertEquals("/new", old.headers().firstValue("location").orElse(""))
+        expect(old.statusCode()).toBe(302)
+        expect(old.headers().firstValue("location").orElse("")).toBe("/new")
 
-        assertEquals(403, get(port, "/forbidden").statusCode())
+        expect(get(port, "/forbidden").statusCode()).toBe(403)
 
         val boom = get(port, "/boom")
-        assertEquals(500, boom.statusCode())
-        assertContains(boom.body(), "kaboom")
+        expect(boom.statusCode()).toBe(500)
+        expect(boom.body().contains("kaboom")).toBeTrue()
 
         val missing = get(port, "/missing")
-        assertEquals(404, missing.statusCode())
-        assertContains(missing.body(), "Not Found: /missing")
+        expect(missing.statusCode()).toBe(404)
+        expect(missing.body().contains("Not Found: /missing")).toBeTrue()
     }
 
-    @Test
-    fun serverMetadataAndRunning() {
+    suite.ktCase("serverMetadataAndRunning") {
         val app = conduit { get("/") { text("ok") } }
         appHandle = app
         app.serveBackground("127.0.0.1", 0)
         Thread.sleep(150)
-        assertTrue(app.localPort() > 0)
-        assertTrue(app.running())
+        expect(app.localPort() > 0).toBeTrue()
+        expect(app.running()).toBeTrue()
         app.stop()
-        assertFalse(app.running())
+        expect(app.running()).toBeFalse()
     }
 
-    @Test
-    fun settingsReadableBeforeBind() {
+    suite.ktCase("settingsReadableBeforeBind") {
         conduit { set("app_name", "Conduit KT") }.use {
-            assertEquals("Conduit KT", it.getSetting("app_name"))
+            expect(it.getSetting("app_name")).toBe("Conduit KT")
         }
     }
+
+    addHelloCases(suite)
+    return suite
+}
+
+fun main(args: Array<String>) {
+    exitProcess(L0Runner.runMain(buildSuite(), args))
 }
