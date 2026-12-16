@@ -1,0 +1,6 @@
+# Scratch outputs of reproduce.sh / run_arms.py / score_dev.py.  Raw completions and full pipeline
+# records quote benchmark text and must never be committed (BENCHMARK-CONTENT-POLICY.md);
+# reproduce.sh also refuses a WORKDIR inside the repository.
+work/
+runs_*.jsonl
+records/

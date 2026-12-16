@@ -39,6 +39,13 @@ pub const LABEL_REFINE_OBS: &str = "step refinement of the netlist to the ISA mo
 /// A `refine` row without memory-port observation (a later slice).
 pub const LABEL_REFINE_NO_OBS: &str = "correct given supplied bytes: next state only, memory ports not observed; not a basis for gate.isa-equivalence";
 
+/// A `refine` row of a transition system that is not a netlist (VER04y 7.2, slice 6a): a
+/// system with no reset pin, whose rows rest on its own `init`.
+pub const LABEL_REFINE_SYSTEM: &str = "step refinement of a transition system to a machine, DRAT certificate checked by drat-check; not a statement about any netlist; not a basis for gate.isa-equivalence; assumes the encoder, the construction of the system and the checker";
+
+/// The `init` row of such a system: its initial states map into the machine's.
+pub const LABEL_INIT_SYSTEM: &str = "initial states of a transition system map to initial states of a machine, DRAT certificate checked by drat-check; not a statement about any netlist; assumes the encoder, the construction of the system and the checker";
+
 /// Words no label or message may contain (VER18 section 8.6). Matched case-insensitively.
 pub const FORBIDDEN_WORDS: [&str; 7] = [
     "proved",

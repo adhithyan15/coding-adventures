@@ -451,6 +451,18 @@ first-violation boundary; a citation scenario; each verdict cross-checked agains
 `hnl_flat::Machine`, with tallies asserted as lower bounds so that every verdict is exercised) takes
 about 3 s in release and about 26 s in debug.
 
+## Systems other than a netlist (VER04y slice 6a)
+
+The refine driver runs over a `TransitionSystem` (module `system`): a `Transition` (the AIG
+edges `i`, `s`, `d`, `o`, the ports and an optional `I.init`), an identity, a control provider
+(the sabotages the driver demands) and an optional replay engine. `NetlistSystem` is the
+netlist path and gives byte-identical receipts; `prove_system(&claim, &system, &limits)` is the
+public entry point for another system. A system with no reset pin has no `Rst`; it gets an
+`init` row (`<id>/init`, row kind `init`) and a `refine` row that cites it, and a machine may
+state its own invariant (`Machine::has_inv`, `Machine::inv`), which is obligation (e).
+`tests/system_toy.rs` is a hand-built system that comes out `checked`, with sabotages found
+as W0818-shaped counterexamples.
+
 ## Pending
 
 - k-induction with k > 1, and the case split (11.2) for `refine`.

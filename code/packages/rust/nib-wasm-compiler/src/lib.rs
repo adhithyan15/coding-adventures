@@ -238,7 +238,7 @@ mod tests {
 
     #[test]
     fn compile_source_returns_pipeline_artifacts() {
-        let result = compile_source("fn answer() -> u4 { return 7; }").unwrap();
+        let result = compile_source("fn answer() -> u4 { return 7; } fn main() { }").unwrap();
 
         assert!(!result.raw_ir.instructions.is_empty());
         assert!(!result.optimized_ir.instructions.is_empty());
@@ -252,8 +252,8 @@ mod tests {
 
     #[test]
     fn pack_source_aliases_compile_source() {
-        let compiled = compile_source("fn answer() -> u4 { return 7; }").unwrap();
-        let packed = pack_source("fn answer() -> u4 { return 7; }").unwrap();
+        let compiled = compile_source("fn answer() -> u4 { return 7; } fn main() { }").unwrap();
+        let packed = pack_source("fn answer() -> u4 { return 7; } fn main() { }").unwrap();
 
         assert_eq!(packed.binary, compiled.binary);
     }
@@ -261,7 +261,8 @@ mod tests {
     #[test]
     fn write_wasm_file_persists_bytes() {
         let target = std::env::temp_dir().join("nib-wasm-compiler-test.wasm");
-        let result = write_wasm_file("fn answer() -> u4 { return 7; }", &target).unwrap();
+        let result =
+            write_wasm_file("fn answer() -> u4 { return 7; } fn main() { }", &target).unwrap();
 
         assert_eq!(result.wasm_path.as_deref(), Some(target.as_path()));
         assert_eq!(std::fs::read(&target).unwrap(), result.binary);
@@ -271,7 +272,7 @@ mod tests {
 
     #[test]
     fn compiled_function_runs_in_runtime() {
-        let result = compile_source("fn answer() -> u4 { return 7; }").unwrap();
+        let result = compile_source("fn answer() -> u4 { return 7; } fn main() { }").unwrap();
 
         assert_eq!(run(&result.binary, "answer", &[]), vec![7]);
     }

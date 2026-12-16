@@ -1,0 +1,19 @@
+{
+  "schema": "warrant-assurance-profile-v1",
+  "name": "camera2d-viewport",
+  "kind": "transform",
+  "rows": {
+    "326": {
+      "applicability": "excluded",
+      "reason": "no keys: the package takes and generates no key material; operands are bounded viewport dimensions, Q24.8 subpixel coordinates, smoothing fractions, trauma levels, and parallax ratios"
+    },
+    "327": {
+      "applicability": "excluded",
+      "reason": "pure camera and viewport transform: package implements deterministic Q24.8 2D camera tracking, tile culling, SplitMix64 screen shake, and rational parallax scrolling with no cipher, hash, or MAC"
+    },
+    "407": {
+      "applicability": "excluded",
+      "reason": "O(1) constant work per call: every camera step, coordinate transform, AABB visibility check, tile range cull, and parallax scroll executes in fixed-count integer operations with zero loops over input size"
+    }
+  }
+}
