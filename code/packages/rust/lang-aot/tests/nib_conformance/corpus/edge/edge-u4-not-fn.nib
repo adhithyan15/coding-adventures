@@ -1,0 +1,16 @@
+static r0: u4 = 0;
+static r1: u4 = 0;
+static r2: u4 = 0;
+static r3: u4 = 0;
+static r4: u4 = 0;
+static r5: u4 = 0;
+fn f(a: u4) -> u4 { return ~a; }
+fn main() -> u8 {
+    r0 = f(0);
+    r1 = f(1);
+    r2 = f(7);
+    r3 = f(8);
+    r4 = f(14);
+    r5 = f(15);
+    return 0;
+}

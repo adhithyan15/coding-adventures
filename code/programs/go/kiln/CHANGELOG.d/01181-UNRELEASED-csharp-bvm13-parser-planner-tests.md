@@ -1,0 +1,1 @@
+Add focused regression tests for the exported C# Board VM consumer row. The tests pass a synthetic graph through the legacy parser and planner, check the declared external paths and TestBootstrap source globs move the target key, and confirm unrelated and lookalike paths do not. This validates the row shape, not production graph emission or native target execution.

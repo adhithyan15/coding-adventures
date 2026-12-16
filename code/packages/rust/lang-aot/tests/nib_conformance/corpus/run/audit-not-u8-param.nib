@@ -1,0 +1,1 @@
+fn n(x: u8) -> u8 { return ~x; } fn main() -> u8 { return n(1); }

@@ -15,7 +15,10 @@ What is checked:
 4. the two classifiers still agree with every item label (cue grammar re-run on the stored pattern);
 5. **the provenance scan**: every training-tier file in ``data/`` is walked, and every byte of every template
    record must belong either to a bank unit that exists in the bank (and re-renders to exactly those bytes unless
-   a logged noise operation edited it), or to an enumerated glue string (a space or a newline or a full stop);
+   a logged noise operation edited it), or to an enumerated glue string (a space or a newline or a full stop).
+   This file's scan is a second, simpler route; the fail-closed one that replays edits, fills and labels is
+   ``verify_dataset.scan_template_record`` (negative controls in ``test_attribution.py``), and it is run here on
+   every record of every file too;
 6. no tier named ``claude_synth``, no ``cs-`` ids, no renderer other than the two local open-weights teachers.
 """
 
@@ -35,6 +38,7 @@ sys.path.insert(0, str(HERE.parent / "rulebook"))
 import ls_checks  # noqa: E402
 import pytest  # noqa: E402
 import templates as T  # noqa: E402
+import verify_dataset as V  # noqa: E402
 from common import sha256_hex  # noqa: E402
 from llm import ALLOWED_RENDERERS  # noqa: E402
 from phrasebank import cues  # noqa: E402
@@ -208,8 +212,8 @@ def scan_template_record(r: dict) -> list[str]:
         if not u["flags"].get("edited"):
             if _norm(_rerender(entry, u)) != _norm(raw[a:b].decode()):
                 bad.append(f"unit_text_differs_from_bank:{u['bank_id']}")
-        for f in u["fills"]:
-            if f["value_id"] not in BANK.by_id and f["value_id"] not in ("cdrug", "sex-word"):
+        for f in u["fills"]:  # every fill names a bank row (no "cdrug" / "sex-word" placeholders any more)
+            if f["value_id"] not in BANK.by_id:
                 bad.append(f"fill_not_in_bank:{f['value_id']}")
     for a, b, t in prov["glue"]:
         if t not in T.GLUE_STRINGS or raw[a:b].decode() != t:
@@ -232,6 +236,7 @@ def test_provenance_scan_every_training_tier_file():
                 problems.append((r["id"], "tier"))
             if r["id"].startswith("cs-"):
                 problems.append((r["id"], "claude_synth_id"))
+            problems += [(r["id"], p) for p in V.check_record(r, None)[0]]
             if r["tier"] == "template":
                 n_template += 1
                 problems += [(r["id"], p) for p in scan_template_record(r)]

@@ -1,0 +1,1 @@
+fn f(a: bcd, b: bcd) -> bcd { return a & b; } fn main() -> u8 { return f(5, 3); }

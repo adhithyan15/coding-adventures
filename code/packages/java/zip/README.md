@@ -146,4 +146,5 @@ accidental-corruption checksum, not authentication or cryptographic integrity.
 | Dependency                        | Purpose                         |
 |-----------------------------------|---------------------------------|
 | `com.codingadventures:lzss`       | LZSS match-finding for DEFLATE  |
-| `org.junit.jupiter:junit-jupiter` | Unit tests (JUnit 5)            |
+| `com.codingadventures:test-bootstrap` | Unit tests (TAP, L0 harness) |
+| `com.codingadventures:json-value` | Test fixture decoding (tests only) |

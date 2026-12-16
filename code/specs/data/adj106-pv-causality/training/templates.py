@@ -8,12 +8,14 @@ text** -- all language now lives in ``data/phrasebank/`` (mined by ``phrasebank/
 PHEE, the CC BY real tier, Europe PMC case reports and MultiCaRe).  What remains here is code:
 
 * ``SLOT_FACT`` maps a slot type found in a mined pattern to the fact it labels;
-* ``GLUE`` lists, exhaustively, every character the generators may add that is not mined.
+* ``GLUE`` lists, exhaustively, every character the generators may add that is not mined
+  (``GLUE_SEPARATORS``: the subset that may stand between units).
 
 ``GLUE`` is the grey area the owner asked to have listed.  It contains no words: a single space
 between sentences, a newline between a heading and its body or between sections, and the
-sentence-final full stop when a mined sentence lacks one.  ``test_phrasebank.py`` fails if a
-record contains any other unattributed byte.
+sentence-final full stop (the mined sentence's own, split into its own piece so that noise can drop
+it; the generator never adds one).  ``verify_dataset.py`` fails a record that contains any other
+unattributed byte.
 """
 
 from __future__ import annotations
@@ -44,3 +46,6 @@ GLUE: dict[str, str] = {
     "terminal_full_stop": ".",
 }
 GLUE_STRINGS = frozenset(GLUE.values())
+#: the glue that may stand *between* units (``provenance.glue``).  The full stop above is never free-standing:
+#: it is the unit's own mined final full stop, split into its own piece so that noise can drop it.
+GLUE_SEPARATORS = frozenset({GLUE["sentence_separator"], GLUE["section_separator"], GLUE["heading_separator"]})

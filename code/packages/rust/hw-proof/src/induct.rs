@@ -1613,6 +1613,7 @@ pub(crate) fn prove_transition(
             kind: Some(kind),
             bounded: (kind == RowKind::Bmc).then_some(claim.bound),
             cites: Vec::new(),
+            brick: None,
         };
         let ev = RowEvidence {
             id,

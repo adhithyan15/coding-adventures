@@ -1,0 +1,19 @@
+{
+  "schema": "warrant-assurance-profile-v1",
+  "name": "physics2d-kinematic",
+  "kind": "transform",
+  "rows": {
+    "326": {
+      "applicability": "excluded",
+      "reason": "no keys: the package takes and generates no key material; operands are bounded integer subpixel coordinates, velocities, tile collider grids, and kinematic configuration parameters"
+    },
+    "327": {
+      "applicability": "excluded",
+      "reason": "pure deterministic physics transform: package implements fixed-point swept-AABB kinematic platformer and top-down tilemap collision resolution with no cipher, hash, or MAC"
+    },
+    "407": {
+      "applicability": "excluded",
+      "reason": "bounded work per call: grid dimensions are capped at MAX_GRID_DIM (256 x 256 = 65536 cells), tile size at MAX_TILE_SUBPX (65536), and movement substeps at MAX_SUBSTEPS (16)"
+    }
+  }
+}
