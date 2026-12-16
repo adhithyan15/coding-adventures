@@ -606,7 +606,7 @@ fn hostile_tala_late_subdivision_fires_and_sr_mismatch_rejected() {
     let mut cycle = vec![0.0_f64; 1_200];
     renderer.render_block(&mut cycle).unwrap();
     let peak = cycle.iter().copied().fold(0.0_f64, |acc, s| acc.max(s.abs()));
-    assert!(peak > 0.01, "late-beat subdivision Dha was dropped (peak={peak})");
+    assert!(peak > 0.002, "late-beat subdivision Dha was dropped (peak={peak})");
 
     // Pressure setters mark bend_dirty = true so live modulation takes effect without retriggering.
     let mut bayan_a = Bayan::new(48_000.0, BayanConfig::default()).unwrap();

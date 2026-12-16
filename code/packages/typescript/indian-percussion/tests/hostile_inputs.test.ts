@@ -256,6 +256,19 @@ describe("Hostile Inputs & Zero-CVE Security Hardening (IND04)", () => {
       assert.throws(() => new HelmholtzCavity(48_000, badFreq, 0.2, 0.5, 0.5), PercussionError);
     }
     assert.throws(() => new ModalResonator(8_000, 4_000, 0.2, 1.0), OutOfRangeError);
+
+    const exc = new StrikeExcitation(48_000, 1n);
+    const lowSrExc = new StrikeExcitation(8_000, 1n);
+    for (const badCutoff of [0.0, -0.0, -500.0, -5e-324, 1e-35, 19.9, 22_000, Number.NaN, Number.POSITIVE_INFINITY]) {
+      assert.throws(
+        () => exc.setNoiseCutoffHz(badCutoff),
+        (err) => err instanceof PercussionError,
+      );
+    }
+    assert.throws(
+      () => lowSrExc.setNoiseCutoffHz(4_000),
+      (err) => err instanceof OutOfRangeError && err.field === "noise_cutoff_hz",
+    );
   });
 
   it("CWE-400 / CWE-674 / CWE-1333: resource caps and Bol syntax errors fail closed", () => {
