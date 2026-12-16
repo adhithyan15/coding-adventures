@@ -1,6 +1,12 @@
 package com.codingadventures.historicalweb;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static com.codingadventures.testbootstrap.l0.Expect.expect;
+
+import com.codingadventures.testbootstrap.l0.BootstrapAssertionError;
+import com.codingadventures.testbootstrap.l0.Expect;
+import com.codingadventures.testbootstrap.l0.FailureIds;
+import com.codingadventures.testbootstrap.l0.L0Runner;
+import com.codingadventures.testbootstrap.l0.Suite;
 
 import com.codingadventures.testbootstrap.fuzz.Fuzz;
 import com.codingadventures.testbootstrap.fuzz.Handle;
@@ -20,10 +26,61 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalInt;
-import org.junit.jupiter.api.Test;
 
 /** Public-API assurance against HWEB00, with independent byte and arena invariants. */
-final class HistoricalWebAssuranceTest {
+/**
+ * Cases run on test-bootstrap's L0 runner (no JUnit).
+ */
+public final class HistoricalWebAssuranceTest {
+
+    public static void main(String[] args) {
+        Suite suite = new Suite();
+        register(suite);
+        System.exit(L0Runner.runMain(suite, args));
+    }
+
+    static void register(Suite suite) {
+        add(suite, "sharedHttpAndExchangeFixturesReplayExactly", HistoricalWebAssuranceTest::sharedHttpAndExchangeFixturesReplayExactly);
+        add(suite, "allUtf16CodeUnitsAndTwoUnitScalarsHaveExactAdmission", HistoricalWebAssuranceTest::allUtf16CodeUnitsAndTwoUnitScalarsHaveExactAdmission);
+        add(suite, "allIsolatedResponseOctetsUseUnsignedAsciiAdmission", HistoricalWebAssuranceTest::allIsolatedResponseOctetsUseUnsignedAsciiAdmission);
+        add(suite, "exhaustiveShortRequestPayloadsMatchIndependentFullWireOracle", HistoricalWebAssuranceTest::exhaustiveShortRequestPayloadsMatchIndependentFullWireOracle);
+        add(suite, "seededPbtChecksArbitraryAndGuaranteedValidAddresses", HistoricalWebAssuranceTest::seededPbtChecksArbitraryAndGuaranteedValidAddresses);
+        add(suite, "deterministicFuzzUsesSemanticEdgesOracleAndArenaChecks", HistoricalWebAssuranceTest::deterministicFuzzUsesSemanticEdgesOracleAndArenaChecks);
+        add(suite, "arenaOwnershipAnchorAttributesRawTextAndDeepMalformedEnds", HistoricalWebAssuranceTest::arenaOwnershipAnchorAttributesRawTextAndDeepMalformedEnds);
+        add(suite, "rawModesUseAbsoluteSourceOffsetsAndPreserveSupplementaryText", HistoricalWebAssuranceTest::rawModesUseAbsoluteSourceOffsetsAndPreserveSupplementaryText);
+        add(suite, "exactErrorOffsetsAndInputOutputSnapshots", HistoricalWebAssuranceTest::exactErrorOffsetsAndInputOutputSnapshots);
+    }
+
+    private static void add(Suite suite, String id, Expect.ThrowingRunnable body) {
+        suite.add(id, ctx -> {
+            try {
+                body.run();
+                return com.codingadventures.testbootstrap.l0.Verdict.PASS;
+            } catch (BootstrapAssertionError e) {
+                return com.codingadventures.testbootstrap.l0.Verdict.fail(FailureIds.NOT_DEEP_EQUAL, e.getMessage());
+            } catch (Throwable t) {
+                return com.codingadventures.testbootstrap.l0.Verdict.fail(FailureIds.NOT_DEEP_EQUAL, "unexpected " + t);
+            }
+        });
+    }
+
+    /** Asserts the runtime type and returns the value narrowed to it. */
+    private static <T> T instanceOf(Class<T> type, Object value) {
+        expect(value).toBeInstanceOf(type);
+        return type.cast(value);
+    }
+
+    /** Asserts the action throws {@code type} (or a subtype) and returns the exception. */
+    private static <T extends Throwable> T thrown(Class<T> type, Expect.ThrowingRunnable action) {
+        try {
+            action.run();
+        } catch (Throwable t) {
+            expect(t).toBeInstanceOf(type);
+            return type.cast(t);
+        }
+        throw new BootstrapAssertionError("expected " + type.getName() + " but nothing was thrown");
+    }
+
   private static final int HTTP_CASES = (1 + 256 + 256 * 256) * 2;
 
   private static byte[] ascii(String text) {
@@ -47,22 +104,22 @@ final class HistoricalWebAssuranceTest {
   }
 
   private static Map<?, ?> object(Object value, String where) {
-    assertInstanceOf(Map.class, value, "expected fixture object at " + where);
+    instanceOf(Map.class, value);
     return (Map<?, ?>) value;
   }
 
   private static List<?> array(Object value, String where) {
-    assertInstanceOf(List.class, value, "expected fixture array at " + where);
+    instanceOf(List.class, value);
     return (List<?>) value;
   }
 
   private static Object required(Map<?, ?> object, String key) {
-    assertTrue(object.containsKey(key), "missing fixture property: " + key);
+    expect(object.containsKey(key)).toBeTrue();
     return object.get(key);
   }
 
   private static String string(Object value, String where) {
-    assertInstanceOf(String.class, value, "expected fixture string at " + where);
+    instanceOf(String.class, value);
     return (String) value;
   }
 
@@ -80,45 +137,45 @@ final class HistoricalWebAssuranceTest {
   }
 
   private static void assertTree(HtmlDocument document, List<?> expectedRoots) {
-    assertEquals(expectedRoots.size(), document.rootCount());
-    assertEquals(expectedRoots.isEmpty() ? -1 : 0, document.firstRoot());
+    expect(document.rootCount()).toBe(expectedRoots.size());
+    expect(document.firstRoot()).toBe(expectedRoots.isEmpty() ? -1 : 0);
     int root = document.rootCount() == 0 ? -1 : document.firstRoot();
     for (Object expected : expectedRoots) {
-      assertTrue(root >= 0);
+      expect(root >= 0).toBeTrue();
       assertNode(document, expected, root);
       root = document.nodeAt(root).nextSiblingIndex();
     }
-    assertEquals(-1, root);
+    expect(root).toBe(-1);
   }
 
   private static void assertNode(HtmlDocument document, Object expected, int index) {
     HtmlNode actual = document.nodeAt(index);
     if (expected instanceof String text) {
-      assertEquals(HtmlNodeKind.TEXT, actual.kind());
-      assertEquals(text, actual.text());
-      assertEquals(-1, actual.firstChildIndex());
-      assertEquals(0, actual.attributeCount());
+      expect(actual.kind()).toBe(HtmlNodeKind.TEXT);
+      expect(actual.text()).toBe(text);
+      expect(actual.firstChildIndex()).toBe(-1);
+      expect(actual.attributeCount()).toBe(0);
       return;
     }
     Map<?, ?> element = object(expected, "tree element");
-    assertEquals(HtmlNodeKind.ELEMENT, actual.kind());
-    assertEquals(string(required(element, "tag"), "tag"), actual.tag());
+    expect(actual.kind()).toBe(HtmlNodeKind.ELEMENT);
+    expect(actual.tag()).toBe(string(required(element, "tag"), "tag"));
     Map<?, ?> expectedAttributes = object(required(element, "attributes"), "attributes");
-    assertEquals(expectedAttributes.size(), actual.attributeCount());
+    expect(actual.attributeCount()).toBe(expectedAttributes.size());
     int attrIndex = actual.firstAttributeIndex();
     for (Map.Entry<?, ?> entry : expectedAttributes.entrySet()) {
       HtmlAttribute attr = document.attributeAt(attrIndex++);
-      assertEquals(entry.getKey(), attr.name());
-      assertEquals(entry.getValue(), attr.value());
+      expect(attr.name()).toBe(entry.getKey());
+      expect(attr.value()).toBe(entry.getValue());
     }
     List<?> children = array(required(element, "children"), "children");
     int child = actual.firstChildIndex();
     for (Object expectedChild : children) {
-      assertTrue(child >= 0);
+      expect(child >= 0).toBeTrue();
       assertNode(document, expectedChild, child);
       child = document.nodeAt(child).nextSiblingIndex();
     }
-    assertEquals(-1, child);
+    expect(child).toBe(-1);
   }
 
   private static boolean validArena(HtmlDocument document) {
@@ -162,12 +219,11 @@ final class HistoricalWebAssuranceTest {
     return address;
   }
 
-  @Test
-  void sharedHttpAndExchangeFixturesReplayExactly() throws IOException {
+  static void sharedHttpAndExchangeFixturesReplayExactly() throws IOException {
     Map<?, ?> root = fixture();
     Map<?, ?> http = object(required(root, "http-0.9"), "http-0.9");
     List<?> requests = array(required(http, "requests"), "requests");
-    assertFalse(requests.isEmpty());
+    expect(requests.isEmpty()).toBeFalse();
     for (Object raw : requests) {
       Map<?, ?> request = object(raw, "request");
       byte[] address = string(required(request, "address"), "address").getBytes(StandardCharsets.US_ASCII);
@@ -177,92 +233,85 @@ final class HistoricalWebAssuranceTest {
       System.arraycopy(address, 0, canonical, 4, address.length);
       canonical[canonical.length - 2] = '\r';
       canonical[canonical.length - 1] = '\n';
-      assertArrayEquals(canonical, Http09.encodeRequest(address));
-      assertArrayEquals(address, Http09.parseRequest(fixtureWire));
+      expect(Http09.encodeRequest(address)).toEqual(canonical);
+      expect(Http09.parseRequest(fixtureWire)).toEqual(address);
     }
     List<?> invalidAddresses = array(required(http, "invalid_addresses"), "invalid_addresses");
     List<?> invalidRequests = array(required(http, "invalid_request_hex"), "invalid_request_hex");
     List<?> responses = array(required(http, "responses"), "responses");
     List<?> invalidResponses = array(required(http, "invalid_response_hex"), "invalid_response_hex");
-    assertFalse(invalidAddresses.isEmpty());
-    assertFalse(invalidRequests.isEmpty());
-    assertFalse(responses.isEmpty());
-    assertFalse(invalidResponses.isEmpty());
+    expect(invalidAddresses.isEmpty()).toBeFalse();
+    expect(invalidRequests.isEmpty()).toBeFalse();
+    expect(responses.isEmpty()).toBeFalse();
+    expect(invalidResponses.isEmpty()).toBeFalse();
     for (Object value : invalidAddresses) {
-      HistoricalWebException error = assertThrows(HistoricalWebException.class,
-          () -> Http09.encodeRequest(string(value, "invalid address").getBytes(StandardCharsets.UTF_8)));
-      assertEquals(HistoricalWebErrorKind.INVALID_ADDRESS, error.kind());
+      HistoricalWebException error = thrown(HistoricalWebException.class, () -> Http09.encodeRequest(string(value, "invalid address").getBytes(StandardCharsets.UTF_8)));
+      expect(error.kind()).toBe(HistoricalWebErrorKind.INVALID_ADDRESS);
     }
     for (Object value : invalidRequests) {
-      HistoricalWebException error = assertThrows(HistoricalWebException.class,
-          () -> Http09.parseRequest(bytes(string(value, "invalid request"))));
-      assertEquals(HistoricalWebErrorKind.INVALID_REQUEST, error.kind());
+      HistoricalWebException error = thrown(HistoricalWebException.class, () -> Http09.parseRequest(bytes(string(value, "invalid request"))));
+      expect(error.kind()).toBe(HistoricalWebErrorKind.INVALID_REQUEST);
     }
     for (Object value : responses) {
       Map<?, ?> response = object(value, "response");
-      assertEquals(string(required(response, "body"), "body"),
-          Http09.decodeResponse(bytes(string(required(response, "wire_hex"), "wire_hex"))));
+      expect(Http09.decodeResponse(bytes(string(required(response, "wire_hex"), "wire_hex")))).toBe(string(required(response, "body"), "body"));
     }
     for (Object value : invalidResponses) {
-      HistoricalWebException error = assertThrows(HistoricalWebException.class,
-          () -> Http09.decodeResponse(bytes(string(value, "invalid response"))));
-      assertEquals(HistoricalWebErrorKind.INVALID_RESPONSE, error.kind());
+      HistoricalWebException error = thrown(HistoricalWebException.class, () -> Http09.decodeResponse(bytes(string(value, "invalid response"))));
+      expect(error.kind()).toBe(HistoricalWebErrorKind.INVALID_RESPONSE);
     }
 
     List<?> htmlCases = array(required(root, "html-tags-1992"), "html-tags-1992");
-    assertFalse(htmlCases.isEmpty());
+    expect(htmlCases.isEmpty()).toBeFalse();
     for (Object value : htmlCases) {
       Map<?, ?> html = object(value, "html case");
       HtmlDocument document = HtmlTags1992.parse(string(required(html, "source"), "source"));
-      assertTrue(validArena(document), "invalid arena for " + required(html, "id"));
+      expect(validArena(document)).toBeTrue();
       assertTree(document, array(required(html, "tree"), "tree"));
     }
     List<?> exchanges = array(required(root, "exchanges"), "exchanges");
-    assertFalse(exchanges.isEmpty());
+    expect(exchanges.isEmpty()).toBeFalse();
     for (Object value : exchanges) {
       Map<?, ?> exchange = object(value, "exchange");
       byte[] address = string(required(exchange, "address"), "address").getBytes(StandardCharsets.US_ASCII);
-      assertArrayEquals(address, Http09.parseRequest(bytes(string(required(exchange, "request_hex"), "request_hex"))));
+      expect(Http09.parseRequest(bytes(string(required(exchange, "request_hex"), "request_hex")))).toEqual(address);
       String body = Http09.decodeResponse(bytes(string(required(exchange, "response_hex"), "response_hex")));
       assertTree(HtmlTags1992.parse(body), array(required(exchange, "tree"), "tree"));
     }
   }
 
-  @Test
-  void allUtf16CodeUnitsAndTwoUnitScalarsHaveExactAdmission() {
+  static void allUtf16CodeUnitsAndTwoUnitScalarsHaveExactAdmission() {
     for (int value = 0; value <= 0xffff; value++) {
       char codeUnit = (char) value;
       String input = String.valueOf(codeUnit);
       if (Character.isSurrogate(codeUnit)) {
-        HistoricalWebException error = assertThrows(HistoricalWebException.class, () -> HtmlTags1992.parse(input));
-        assertEquals(HistoricalWebErrorKind.INVALID_UNICODE, error.kind());
-        assertEquals(OptionalInt.of(0), error.offset());
+        HistoricalWebException error = thrown(HistoricalWebException.class, () -> HtmlTags1992.parse(input));
+        expect(error.kind()).toBe(HistoricalWebErrorKind.INVALID_UNICODE);
+        expect(error.offset()).toBe(OptionalInt.of(0));
       } else {
         HtmlDocument parsed = HtmlTags1992.parse(input);
-        assertEquals(1, parsed.rootCount());
-        assertEquals(input, parsed.nodeAt(parsed.firstRoot()).text());
+        expect(parsed.rootCount()).toBe(1);
+        expect(parsed.nodeAt(parsed.firstRoot()).text()).toBe(input);
       }
     }
-    assertEquals("\u0000😀", HtmlTags1992.parse("\u0000😀").nodeAt(0).text());
-    assertThrows(NullPointerException.class, () -> HtmlTags1992.parse(null));
+    expect(HtmlTags1992.parse("\u0000😀").nodeAt(0).text()).toBe("\u0000😀");
+    thrown(NullPointerException.class, () -> HtmlTags1992.parse(null));
   }
 
-  @Test
-  void allIsolatedResponseOctetsUseUnsignedAsciiAdmission() {
+  static void allIsolatedResponseOctetsUseUnsignedAsciiAdmission() {
     for (int value = 0; value < 256; value++) {
       byte[] octet = { (byte) value };
       if (value <= 0x7f) {
-        assertEquals(String.valueOf((char) value), Http09.decodeResponse(octet));
+        expect(Http09.decodeResponse(octet)).toBe(String.valueOf((char) value));
       } else {
-        HistoricalWebException error = assertThrows(HistoricalWebException.class, () -> Http09.decodeResponse(octet));
-        assertEquals(HistoricalWebErrorKind.INVALID_RESPONSE, error.kind());
-        assertEquals(OptionalInt.of(0), error.offset());
+        HistoricalWebException error = thrown(HistoricalWebException.class, () -> Http09.decodeResponse(octet));
+        expect(error.kind()).toBe(HistoricalWebErrorKind.INVALID_RESPONSE);
+        expect(error.offset()).toBe(OptionalInt.of(0));
       }
     }
   }
 
-  @Test
-  void exhaustiveShortRequestPayloadsMatchIndependentFullWireOracle() {
+  static void exhaustiveShortRequestPayloadsMatchIndependentFullWireOracle() {
     int checked = 0;
     for (int length = 0; length <= 2; length++) {
       int words = 1 << (8 * length);
@@ -277,17 +326,17 @@ final class HistoricalWebAssuranceTest {
           byte[] expected = httpOracle(wire);
           try {
             byte[] actual = Http09.parseRequest(wire);
-            assertNotNull(expected, "unexpected accept " + hex(wire));
-            assertArrayEquals(expected, actual);
+            expect(expected).toBeNotNull();
+            expect(actual).toEqual(expected);
           } catch (HistoricalWebException error) {
-            assertNull(expected, "unexpected rejection " + hex(wire));
-            assertEquals(HistoricalWebErrorKind.INVALID_REQUEST, error.kind());
+            expect(expected).toBeNull();
+            expect(error.kind()).toBe(HistoricalWebErrorKind.INVALID_REQUEST);
           }
           checked++;
         }
       }
     }
-    assertEquals(HTTP_CASES, checked);
+    expect(checked).toBe(HTTP_CASES);
   }
 
   private static String hex(byte[] bytes) {
@@ -298,8 +347,7 @@ final class HistoricalWebAssuranceTest {
     handle.edge(Handle.edgeId(label));
   }
 
-  @Test
-  void seededPbtChecksArbitraryAndGuaranteedValidAddresses() {
+  static void seededPbtChecksArbitraryAndGuaranteedValidAddresses() {
     Verdict arbitrary = Runner.check(0x48454211L, Gens.bytes(0, 48), bytes -> {
       byte[] expected = httpOracle(bytes);
       try {
@@ -324,8 +372,7 @@ final class HistoricalWebAssuranceTest {
             com.codingadventures.testbootstrap.pbt.CiMode.UNSET)).assertPassed();
   }
 
-  @Test
-  void deterministicFuzzUsesSemanticEdgesOracleAndArenaChecks() {
+  static void deterministicFuzzUsesSemanticEdgesOracleAndArenaChecks() {
     List<byte[]> seeds = List.of(
         ascii("GET /x\r\n"),
         ascii("<UL><LI>a<LI>b</UL>"),
@@ -348,54 +395,52 @@ final class HistoricalWebAssuranceTest {
       if (document.nodeCount() > document.rootCount()) edge(handle, "html:children");
       if (!validArena(document)) throw new AssertionError("invalid arena");
     });
-    assertTrue(report.isClean(), report.toString());
-    assertEquals(2500, report.iterations());
-    assertEquals(Report.TIER_REPORTED, report.coverageTier());
+    expect(report.isClean()).toBeTrue();
+    expect(report.iterations()).toBe(2500);
+    expect(report.coverageTier()).toBe(Report.TIER_REPORTED);
   }
 
-  @Test
-  void arenaOwnershipAnchorAttributesRawTextAndDeepMalformedEnds() {
+  static void arenaOwnershipAnchorAttributesRawTextAndDeepMalformedEnds() {
     String source = "\u0000😀prefix<TITLE>head</TITLE>suffix<A NAME HREF=/index NAME='' TYPE=x HREF=/ignored>left<!-- c --><unknown>right</A>";
     HtmlDocument document = HtmlTags1992.parse(source);
-    assertTrue(validArena(document));
-    assertEquals("\u0000😀prefix", document.nodeAt(document.firstRoot()).text());
+    expect(validArena(document)).toBeTrue();
+    expect(document.nodeAt(document.firstRoot()).text()).toBe("\u0000😀prefix");
     HtmlNode anchor = document.nodes().stream().filter(n -> n.kind() == HtmlNodeKind.ELEMENT && n.tag().equals("a")).findFirst().orElseThrow();
-    assertEquals(3, anchor.attributeCount());
-    assertNull(document.attributeAt(anchor.firstAttributeIndex()).value());
-    assertEquals("/index", document.attributeAt(anchor.firstAttributeIndex() + 1).value());
-    assertEquals("x", document.attributeAt(anchor.firstAttributeIndex() + 2).value());
-    assertEquals("leftright", document.nodeAt(anchor.firstChildIndex()).text());
+    expect(anchor.attributeCount()).toBe(3);
+    expect(document.attributeAt(anchor.firstAttributeIndex()).value()).toBeNull();
+    expect(document.attributeAt(anchor.firstAttributeIndex() + 1).value()).toBe("/index");
+    expect(document.attributeAt(anchor.firstAttributeIndex() + 2).value()).toBe("x");
+    expect(document.nodeAt(anchor.firstChildIndex()).text()).toBe("leftright");
 
-    assertThrows(UnsupportedOperationException.class, () -> document.nodes().add(anchor));
-    assertThrows(UnsupportedOperationException.class, () -> document.attributes().clear());
-    assertThrows(IndexOutOfBoundsException.class, () -> document.nodeAt(-1));
-    assertThrows(IndexOutOfBoundsException.class, () -> document.attributeAt(document.attributeCount()));
+    thrown(UnsupportedOperationException.class, () -> document.nodes().add(anchor));
+    thrown(UnsupportedOperationException.class, () -> document.attributes().clear());
+    thrown(IndexOutOfBoundsException.class, () -> document.nodeAt(-1));
+    thrown(IndexOutOfBoundsException.class, () -> document.attributeAt(document.attributeCount()));
 
     HtmlDocument raw = HtmlTags1992.parse("<XMP><A>&amp;</xMp><LISTING>a\r\nb</LISTING><PLAINTEXT><P>&lt;");
-    assertTrue(validArena(raw));
+    expect(validArena(raw)).toBeTrue();
     List<String> literals = raw.nodes().stream().filter(n -> n.kind() == HtmlNodeKind.TEXT).map(HtmlNode::text).toList();
-    assertTrue(literals.contains("<A>&amp;"));
-    assertTrue(literals.contains("a\nb"));
-    assertTrue(literals.contains("<P>&lt;"));
+    expect(literals.contains("<A>&amp;")).toBeTrue();
+    expect(literals.contains("a\nb")).toBeTrue();
+    expect(literals.contains("<P>&lt;")).toBeTrue();
 
     int depth = 12000;
     String deep = "<ADDRESS>".repeat(depth) + "x</A></A>" + "</ADDRESS>".repeat(depth);
     HtmlDocument nested = HtmlTags1992.parse(deep);
-    assertEquals(depth + 1, nested.nodeCount());
-    assertTrue(validArena(nested));
-    assertEquals("x", nested.nodeAt(nested.nodeCount() - 1).text());
+    expect(nested.nodeCount()).toBe(depth + 1);
+    expect(validArena(nested)).toBeTrue();
+    expect(nested.nodeAt(nested.nodeCount() - 1).text()).toBe("x");
 
     HtmlDocument scopes = HtmlTags1992.parse("<UL><LI>outer<MENU><LI>inner</MENU><LI>next</UL><DL><DT>a<DL><DD>b<DT>c</DL><DD>d</DL>");
-    assertTrue(validArena(scopes));
-    assertEquals(7, scopes.nodes().stream().filter(n -> n.kind() == HtmlNodeKind.ELEMENT
-        && List.of("li", "dt", "dd").contains(n.tag())).count());
+    expect(validArena(scopes)).toBeTrue();
+    expect(scopes.nodes().stream().filter(n -> n.kind() == HtmlNodeKind.ELEMENT
+        && List.of("li", "dt", "dd").contains(n.tag())).count()).toBe(7L);
   }
 
-  @Test
-  void rawModesUseAbsoluteSourceOffsetsAndPreserveSupplementaryText() {
+  static void rawModesUseAbsoluteSourceOffsetsAndPreserveSupplementaryText() {
     String source = "<TITLE>pre</TITLE>prefix<XMP>é😀</XMP>tail<LISTING>水</LISTING>end<PLAINTEXT>🛰";
     HtmlDocument document = HtmlTags1992.parse(source);
-    assertTrue(validArena(document));
+    expect(validArena(document)).toBeTrue();
     for (String[] expected : List.of(
         new String[] { "xmp", "é😀" },
         new String[] { "listing", "水" },
@@ -403,31 +448,30 @@ final class HistoricalWebAssuranceTest {
       HtmlNode element = document.nodes().stream()
           .filter(node -> node.kind() == HtmlNodeKind.ELEMENT && node.tag().equals(expected[0]))
           .findFirst().orElseThrow();
-      assertTrue(element.firstChildIndex() >= 0);
-      assertEquals(expected[1], document.nodeAt(element.firstChildIndex()).text());
-      assertEquals(-1, document.nodeAt(element.firstChildIndex()).nextSiblingIndex());
+      expect(element.firstChildIndex() >= 0).toBeTrue();
+      expect(document.nodeAt(element.firstChildIndex()).text()).toBe(expected[1]);
+      expect(document.nodeAt(element.firstChildIndex()).nextSiblingIndex()).toBe(-1);
     }
   }
 
-  @Test
-  void exactErrorOffsetsAndInputOutputSnapshots() {
-    HistoricalWebException badAddress = assertThrows(HistoricalWebException.class, () -> Http09.encodeRequest(new byte[0]));
-    assertEquals(HistoricalWebErrorKind.INVALID_ADDRESS, badAddress.kind());
-    assertEquals(OptionalInt.empty(), badAddress.offset());
-    HistoricalWebException mismatch = assertThrows(HistoricalWebException.class, () -> Http09.parseRequest(ascii("GEt /x\n")));
-    assertEquals(OptionalInt.of(2), mismatch.offset());
-    HistoricalWebException shortPrefix = assertThrows(HistoricalWebException.class, () -> Http09.parseRequest(ascii("GE")));
-    assertEquals(OptionalInt.of(2), shortPrefix.offset());
-    assertEquals("A\u0000", Http09.decodeResponse(new byte[] { 65, 0 }));
-    assertThrows(NullPointerException.class, () -> Http09.encodeRequest(null));
+  static void exactErrorOffsetsAndInputOutputSnapshots() {
+    HistoricalWebException badAddress = thrown(HistoricalWebException.class, () -> Http09.encodeRequest(new byte[0]));
+    expect(badAddress.kind()).toBe(HistoricalWebErrorKind.INVALID_ADDRESS);
+    expect(badAddress.offset()).toBe(OptionalInt.empty());
+    HistoricalWebException mismatch = thrown(HistoricalWebException.class, () -> Http09.parseRequest(ascii("GEt /x\n")));
+    expect(mismatch.offset()).toBe(OptionalInt.of(2));
+    HistoricalWebException shortPrefix = thrown(HistoricalWebException.class, () -> Http09.parseRequest(ascii("GE")));
+    expect(shortPrefix.offset()).toBe(OptionalInt.of(2));
+    expect(Http09.decodeResponse(new byte[] { 65, 0 })).toBe("A\u0000");
+    thrown(NullPointerException.class, () -> Http09.encodeRequest(null));
 
     byte[] address = ascii("/snapshot");
     byte[] encoded = Http09.encodeRequest(address);
     address[0] = '!';
-    assertArrayEquals(ascii("GET /snapshot\r\n"), encoded);
+    expect(encoded).toEqual(ascii("GET /snapshot\r\n"));
     byte[] wire = ascii("GET /copy\n");
     byte[] parsed = Http09.parseRequest(wire);
     wire[4] = '!';
-    assertArrayEquals(ascii("/copy"), parsed);
+    expect(parsed).toEqual(ascii("/copy"));
   }
 }
