@@ -6,8 +6,10 @@ import (
 	"bytes"
 	"debug/elf"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -15,6 +17,7 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/adhithyan15/coding-adventures/code/programs/go/kiln/internal/nativecapture"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/kiln/internal/sandbox"
 )
 
@@ -1015,3 +1018,358 @@ func TestPrepareNativeRunRejectsPlanBeforeOpeningToolPin(t *testing.T) {
 }
 
 func sandboxConfigFromBytes(data []byte) (*sandbox.Config, error) { return sandbox.ParseConfig(data) }
+
+func makeNativeRequestBuiltinFixture(t *testing.T, many int) string {
+	t.Helper()
+	root := t.TempDir()
+	pkg := filepath.Join(root, "demo")
+	if err := os.Mkdir(pkg, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var build strings.Builder
+	build.WriteString("kiln 1\napp:\n")
+	if many > 0 {
+		build.WriteString("  inputs: (")
+		for i := 0; i < many; i++ {
+			fmt.Fprintf(&build, "f%04d ", i)
+		}
+		build.WriteString(")\n")
+		for i := 0; i < many; i++ {
+			if err := os.WriteFile(filepath.Join(pkg, fmt.Sprintf("f%04d", i)), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	build.WriteString("  build:\n    mkdir build-marker\n  test:\n    mkdir test-marker\n")
+	if err := os.WriteFile(filepath.Join(pkg, "BUILD"), []byte(build.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return root
+}
+
+func nativeRequestTestHome(t *testing.T) string {
+	t.Helper()
+	home, err := nativeUserHome()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path, err := os.MkdirTemp(home, ".kiln-request-test-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(path) })
+	return path
+}
+
+func requireNativeRequestStaticTestHost(t *testing.T) {
+	t.Helper()
+	self, err := os.ReadFile("/proc/self/exe")
+	if err != nil {
+		t.Fatalf("read test executable: %v", err)
+	}
+	if err := checkNativeStaticELF(self); err != nil {
+		if err.Error() == "PT_INTERP is not allowed" {
+			t.Skip("KILN15 acceptance requires a CGO_ENABLED=0 test binary; rerun the bounded KILN15 controls with CGO_ENABLED=0")
+		}
+		t.Fatalf("test executable failed the required static ELF profile: %v", err)
+	}
+}
+
+func TestPrepareNativeRunWithOptionsDefaultFalseAndSelectedOwner(t *testing.T) {
+	requireNativeRequestStaticTestHost(t)
+	root := makeNativeRequestBuiltinFixture(t, 0)
+	home := nativeRequestTestHome(t)
+	legacy, err := prepareNativeRunVersion(root, "demo", home, nil, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer legacy.Close()
+	if legacy.RequestAudit || legacy.requestAssertion != nil {
+		t.Fatal("legacy wrapper selected request audit")
+	}
+	selected, err := prepareNativeRunWithOptions(root, "demo", home, nil, nativeRunOptions{receiptVersion: 2, requestAudit: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer selected.Close()
+	if selected.requestAssertion == nil || selected.requestAssertion.state != nativeRequestInputsSealed {
+		t.Fatal("selected preparation did not seal caller intent")
+	}
+	t.Run("ordinary input rejected by capture snapshot budget", func(t *testing.T) {
+		root := t.TempDir()
+		pkg := filepath.Join(root, "demo")
+		if err := os.Mkdir(pkg, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		const count = 768
+		names := make([]string, count)
+		var build strings.Builder
+		build.WriteString("kiln 1\napp:\n  inputs: (")
+		for i := 0; i < count; i++ {
+			name := strings.Repeat("x", 140) + fmt.Sprintf("f%04d", i)
+			names[i] = name
+			if i > 0 {
+				build.WriteByte(' ')
+			}
+			build.WriteString(name)
+			if err := os.WriteFile(filepath.Join(pkg, name), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		build.WriteString(")\n  build:\n    mkdir build-marker\n  test:\n    mkdir test-marker\n")
+		if err := os.WriteFile(filepath.Join(pkg, "BUILD"), []byte(build.String()), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		home := nativeRequestTestHome(t)
+		run, err := prepareNativeRunWithOptions(root, "demo", home, nil, nativeRunOptions{receiptVersion: 2, requestAudit: true})
+		var failure *nativeBuildFailure
+		var captureFailure *nativecapture.Error
+		if run != nil || !errors.As(err, &failure) || failure.Code != "ADMISSION" || failure.Phase != "" || failure.Step != 0 || failure.RunID != "" || failure.Cause.Error() != "native capture rejected: encoding: byte_limit" || !errors.As(failure.Cause, &captureFailure) || captureFailure.Field != "encoding" || captureFailure.Kind != "byte_limit" {
+			t.Fatalf("run=%p failure=%+v capture=%+v err=%v", run, failure, captureFailure, err)
+		}
+		runs := filepath.Join(home, ".local", "share", "kiln", "native-n2", "runs")
+		entries, readErr := os.ReadDir(runs)
+		if readErr != nil && !os.IsNotExist(readErr) {
+			t.Fatal(readErr)
+		}
+		if len(entries) != 0 {
+			t.Fatalf("capture refusal left run entries: %v", entries)
+		}
+	})
+	t.Run("declared tool refused before capture", func(t *testing.T) {
+		toolRoot := t.TempDir()
+		pkg := filepath.Join(toolRoot, "demo")
+		if err := os.Mkdir(pkg, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		build := "kiln 1\napp:\n  tools: fixture\n  build:\n    fixture build\n  test:\n    fixture test\n"
+		if err := os.WriteFile(filepath.Join(pkg, "BUILD"), []byte(build), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		tool := filepath.Join(t.TempDir(), "fixture")
+		image := minimalStaticELF()
+		if err := os.WriteFile(tool, image, 0o500); err != nil {
+			t.Fatal(err)
+		}
+		pin := fmt.Sprintf("fixture=%s@%s", nativeDigest(image), tool)
+		toolHome := nativeRequestTestHome(t)
+		run, err := prepareNativeRunWithOptions(toolRoot, "demo", toolHome, []string{pin}, nativeRunOptions{receiptVersion: 2, requestAudit: true})
+		var failure *nativeBuildFailure
+		if run != nil || !errors.As(err, &failure) || failure.Code != "ADMISSION" || failure.Phase != "" || failure.Step != 0 || failure.RunID != "" || failure.Cause.Error() != "native request assertion input refused" {
+			t.Fatalf("run=%p failure=%+v err=%v", run, failure, err)
+		}
+		runs := filepath.Join(toolHome, ".local", "share", "kiln", "native-n2", "runs")
+		entries, readErr := os.ReadDir(runs)
+		if readErr != nil && !os.IsNotExist(readErr) {
+			t.Fatal(readErr)
+		}
+		if len(entries) != 0 {
+			t.Fatalf("deferred cleanup left run entries: %v", entries)
+		}
+	})
+}
+
+func TestPrepareNativeRequestAuditRejectsV1BeforeFreeze(t *testing.T) {
+	_, err := prepareNativeRunWithOptions(t.TempDir(), "missing", "", nil, nativeRunOptions{receiptVersion: 1, requestAudit: true})
+	var failure *nativeBuildFailure
+	if !errors.As(err, &failure) || failure.Code != "ADMISSION" || failure.Phase != "" || failure.Step != 0 || failure.RunID != "" || failure.Cause.Error() != "native request audit requires receipt version 2" {
+		t.Fatalf("failure=%+v err=%v", failure, err)
+	}
+}
+
+func TestPrepareNativeRequestAuditUnsupportedVersionPrecedesSelection(t *testing.T) {
+	_, err := prepareNativeRunWithOptions(t.TempDir(), "missing", "", nil, nativeRunOptions{receiptVersion: 99, requestAudit: true})
+	var failure *nativeBuildFailure
+	if !errors.As(err, &failure) || failure.Code != "ADMISSION" || failure.Phase != "" || failure.Step != 0 || failure.RunID != "" || failure.Cause.Error() != "unsupported native receipt version" {
+		t.Fatalf("err=%v", err)
+	}
+}
+
+func TestNativeRequestAssertionInputSealAndRetirement(t *testing.T) {
+	requireNativeRequestStaticTestHost(t)
+	root := makeNativeRequestBuiltinFixture(t, 0)
+	home := nativeRequestTestHome(t)
+	run, err := prepareNativeRunWithOptions(root, "demo", home, nil, nativeRunOptions{receiptVersion: 2, requestAudit: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner := run.requestAssertion
+	if owner == nil || owner.state != nativeRequestInputsSealed || owner.expected.Package != "demo" {
+		t.Fatal("caller input assertion was not independently sealed")
+	}
+	sealed := owner.expected
+	sealedBuild := sealed.FrozenBuild
+	run.Plan.Package = "mutated-after-seal"
+	run.Frozen.Source.bytes["demo/BUILD"][0] ^= 1
+	if owner.expected.Package != "demo" || owner.expected.FrozenBuild != sealedBuild || !reflect.DeepEqual(owner.expected, sealed) {
+		t.Fatal("owner facts changed with caller Plan/Frozen mutation")
+	}
+	if err := run.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if run.requestAssertion != nil || owner.state != nativeRequestRetired {
+		t.Fatal("Close did not retire and clear run slot")
+	}
+}
+
+func TestNativeRequestAssertionProductsSealZeroAndOriginalFacts(t *testing.T) {
+	requireNativeRequestStaticTestHost(t)
+	root := makeNativeRequestBuiltinFixture(t, 0)
+	home := nativeRequestTestHome(t)
+	run, err := prepareNativeRunWithOptions(root, "demo", home, nil, nativeRunOptions{receiptVersion: 2, requestAudit: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	collected, err := transferNativeOutputs(run.Build, run.Test, run.Plan.Outputs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := run.Capture.takeProducts(collected, run.Test); err != nil {
+		t.Fatal(err)
+	}
+	if err := run.requestAssertion.sealProducts(collected, run.Test); err != nil {
+		t.Fatal(err)
+	}
+	if run.requestAssertion.state != nativeRequestProductsSealed || len(run.requestAssertion.expected.TestProducts) != 0 {
+		t.Fatal("successful zero-output seal not recorded")
+	}
+	_ = run.Close()
+
+	t.Run("nonzero transfer seal and poison", func(t *testing.T) {
+		root := makeNativeBuiltinFixture(t)
+		pkg := filepath.Join(root, "pkg")
+		build := "kiln 1\napp:\n  inputs: input.txt\n  outputs: artifact.bin\n  build:\n    write artifact.bin \"original\"\n  test:\n    remove artifact.bin\n    write artifact.bin \"mutated-test-copy\"\n"
+		if err := os.WriteFile(filepath.Join(pkg, "BUILD"), []byte(build), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		home := nativeRequestTestHome(t)
+		stage, err := prepareNativeRunWithOptions(root, "pkg", home, nil, nativeRunOptions{receiptVersion: 2, requestAudit: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		owner := stage.requestAssertion
+		if err := stage.Capture.enterPhase(0, "build"); err != nil {
+			t.Fatal(err)
+		}
+		for i, step := range stage.Plan.Phases[0].Steps {
+			argv := append([]string{step.Name}, step.Argv...)
+			if err := stage.Capture.checkInvocation("build", i, step, argv, stage.Build.Path, nil); err != nil {
+				t.Fatal(err)
+			}
+			if err := stage.Build.ApplyBuiltin(step); err != nil {
+				t.Fatal(err)
+			}
+		}
+		products, err := transferNativeOutputs(stage.Build, stage.Test, stage.Plan.Outputs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := stage.Capture.takeProducts(products, stage.Test); err != nil {
+			t.Fatal(err)
+		}
+		if err := owner.sealProducts(products, stage.Test); err != nil {
+			t.Fatal(err)
+		}
+		if owner.state != nativeRequestProductsSealed || len(owner.expected.TestProducts) != 1 {
+			t.Fatalf("state=%v products=%+v", owner.state, owner.expected.TestProducts)
+		}
+		want := owner.expected.TestProducts[0]
+		if want.Path != "artifact.bin" || want.Identity.Size != 8 || want.Identity.SHA256 != nativeDigest([]byte("original")) || want.Mode != stage.Test.creationModes["artifact.bin"] {
+			t.Fatalf("sealed product=%+v", want)
+		}
+		copied, err := stage.Test.readRegular("artifact.bin", 64)
+		if err != nil || !bytes.Equal(copied, []byte("original")) {
+			t.Fatalf("transferred test copy=%q err=%v", copied, err)
+		}
+		products[0].Bytes[0] = 'X'
+		if err := stage.Test.ApplyBuiltin(NativePlanStep{Kind: "builtin", Name: "remove", Argv: []string{"artifact.bin"}}); err != nil {
+			t.Fatal(err)
+		}
+		if err := stage.Test.ApplyBuiltin(NativePlanStep{Kind: "builtin", Name: "write", Argv: []string{"artifact.bin", "changed"}}); err != nil {
+			t.Fatal(err)
+		}
+		changed, err := stage.Test.readRegular("artifact.bin", 64)
+		if err != nil || !bytes.Equal(changed, []byte("changed")) {
+			t.Fatalf("mutated test copy=%q err=%v", changed, err)
+		}
+		if owner.expected.TestProducts[0] != want {
+			t.Fatal("collected/test-copy mutation changed sealed expected product")
+		}
+		if err := owner.sealProducts(products, stage.Test); err == nil || owner.state != nativeRequestRetired || len(owner.expected.TestProducts) != 0 {
+			t.Fatal("repeat seal did not poison owner")
+		}
+		if stage.requestAssertion != owner {
+			t.Fatal("stage-unit test unexpectedly changed run slot")
+		}
+		_ = stage.Close()
+	})
+
+	t.Run("seal retains only original transferred identity", func(t *testing.T) {
+		root := makeNativeBuiltinFixture(t)
+		pkg := filepath.Join(root, "pkg")
+		build := "kiln 1\napp:\n  inputs: input.txt\n  outputs: artifact.bin\n  build:\n    write artifact.bin \"original\"\n  test:\n    remove artifact.bin\n    write artifact.bin \"mutated-test-copy\"\n"
+		if err := os.WriteFile(filepath.Join(pkg, "BUILD"), []byte(build), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		home := nativeRequestTestHome(t)
+		selected, err := prepareNativeRunWithOptions(root, "pkg", home, nil, nativeRunOptions{receiptVersion: 2, requestAudit: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		owner := selected.requestAssertion
+		probe := filepath.Join(selected.Test.Path, "mode-probe")
+		if err := selected.Test.writeNew("mode-probe", []byte("probe"), 0o600, false); err != nil {
+			t.Fatal(err)
+		}
+		probeMode, modePresent := selected.Test.creationModes["mode-probe"]
+		if !modePresent || probeMode > 4095 {
+			t.Fatalf("probe mode=%d present=%v", probeMode, modePresent)
+		}
+		if err := os.Remove(probe); err != nil {
+			t.Fatal(err)
+		}
+		delete(selected.Test.creationModes, "mode-probe")
+		original := []byte("original")
+		control := nativeExportControl(t)
+		var stdout bytes.Buffer
+		sink := &nativeRecordingOutputSink{fn: func(rows []nativeOutputProduct) error {
+			if selected.Layout != nil || len(rows) != 1 || rows[0].Name != "artifact.bin" || rows[0].Size != int64(len(original)) || rows[0].SHA256 != nativeDigest(original) {
+				t.Fatal("sink metadata differs from original transferred output")
+			}
+			got, err := io.ReadAll(rows[0].Reader)
+			if err != nil || !bytes.Equal(got, original) {
+				t.Fatalf("sink bytes=%q err=%v", got, err)
+			}
+			return nil
+		}}
+		if err := executePreparedNativeBuild(control, selected, &stdout, sink); err != nil {
+			t.Fatal(err)
+		}
+		if owner.state != nativeRequestConsumed || selected.requestAssertion != nil || sink.calls != 1 {
+			t.Fatalf("owner=%v slot=%p sink=%d", owner.state, selected.requestAssertion, sink.calls)
+		}
+		type product struct {
+			Path   string `json:"path"`
+			Size   int64  `json:"size"`
+			SHA256 string `json:"sha256"`
+			Mode   uint32 `json:"mode"`
+		}
+		var receipt struct {
+			Schema  string `json:"schema"`
+			Request struct {
+				TestProducts []product `json:"test_products"`
+			} `json:"request"`
+			Phases []struct {
+				Phase    string    `json:"phase"`
+				Products []product `json:"products"`
+			} `json:"phases"`
+		}
+		if err := json.Unmarshal(stdout.Bytes(), &receipt); err != nil {
+			t.Fatal(err)
+		}
+		want := product{Path: "artifact.bin", Size: int64(len(original)), SHA256: nativeDigest(original), Mode: probeMode}
+		if receipt.Schema != "kiln.native-request-audit.v1" || len(receipt.Request.TestProducts) != 1 || receipt.Request.TestProducts[0] != want || len(receipt.Phases) != 2 || receipt.Phases[1].Phase != "test" || len(receipt.Phases[1].Products) != 1 || receipt.Phases[1].Products[0] != want {
+			t.Fatalf("receipt original identity/mode mismatch: %+v want=%+v", receipt, want)
+		}
+	})
+}

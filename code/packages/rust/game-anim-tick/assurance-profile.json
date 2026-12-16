@@ -1,0 +1,19 @@
+{
+  "schema": "warrant-assurance-profile-v1",
+  "name": "game-anim-tick",
+  "kind": "transform",
+  "rows": {
+    "326": {
+      "applicability": "excluded",
+      "reason": "no keys: the package takes and generates no key material; operands are bounded clip IDs, frame durations, tick deltas, integer rational speed ratios, hitboxes, and state machine transitions"
+    },
+    "327": {
+      "applicability": "excluded",
+      "reason": "pure integer animation transform: package implements deterministic 2D sprite clip playback, frame-event emission, and state machine evaluation with no cipher, hash, or MAC"
+    },
+    "407": {
+      "applicability": "excluded",
+      "reason": "bounded work per call: clip bank is capped at MAX_CLIPS (256) and MAX_TOTAL_FRAMES (16384), clips at MAX_FRAMES_PER_CLIP (256), simulation steps at MAX_STEP_TICKS (10000), speed ratios at 1..=16, and state machines at MAX_STATES (64) and MAX_TRANSITIONS (256)"
+    }
+  }
+}
