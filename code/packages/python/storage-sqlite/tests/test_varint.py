@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-import pytest
-
+from _harness import parametrize, raises
 from storage_sqlite.varint import decode, decode_signed, encode, encode_signed, size
 
 # ------------------------------------------------------------------
@@ -11,7 +10,7 @@ from storage_sqlite.varint import decode, decode_signed, encode, encode_signed, 
 # ------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
+@parametrize(
     ("value", "raw"),
     [
         (0, b"\x00"),
@@ -30,7 +29,7 @@ def test_encode_matches_golden(value: int, raw: bytes) -> None:
     assert encode(value) == raw
 
 
-@pytest.mark.parametrize(
+@parametrize(
     ("value", "raw"),
     [
         (0, b"\x00"),
@@ -54,7 +53,7 @@ def test_decode_matches_golden(value: int, raw: bytes) -> None:
 # ------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
+@parametrize(
     "value",
     [
         0, 1, 7, 63, 127, 128, 255, 16383, 16384, 65535,
@@ -81,7 +80,7 @@ def test_round_trip(value: int) -> None:
 # ------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
+@parametrize(
     "value",
     [
         -1,
@@ -108,24 +107,24 @@ def test_signed_round_trip(value: int) -> None:
 
 
 def test_encode_rejects_negative() -> None:
-    with pytest.raises(ValueError, match="out of range"):
+    with raises(ValueError, match="out of range"):
         encode(-1)
 
 
 def test_encode_rejects_too_large() -> None:
-    with pytest.raises(ValueError, match="out of range"):
+    with raises(ValueError, match="out of range"):
         encode(1 << 64)
 
 
 def test_encode_signed_rejects_out_of_range() -> None:
-    with pytest.raises(ValueError, match="signed varint out of range"):
+    with raises(ValueError, match="signed varint out of range"):
         encode_signed(1 << 63)
-    with pytest.raises(ValueError, match="signed varint out of range"):
+    with raises(ValueError, match="signed varint out of range"):
         encode_signed(-(1 << 63) - 1)
 
 
 def test_size_rejects_negative() -> None:
-    with pytest.raises(ValueError):
+    with raises(ValueError):
         size(-1)
 
 
@@ -135,20 +134,20 @@ def test_size_rejects_negative() -> None:
 
 
 def test_decode_empty_buffer() -> None:
-    with pytest.raises(ValueError, match="empty"):
+    with raises(ValueError, match="empty"):
         decode(b"")
 
 
 def test_decode_truncated_continuation() -> None:
     # Continuation bit set, no more bytes — must raise.
-    with pytest.raises(ValueError, match="truncated"):
+    with raises(ValueError, match="truncated"):
         decode(b"\x80")
 
 
 def test_decode_truncated_nine_byte_form() -> None:
     # 8 bytes with continuation but no 9th byte.
     raw = b"\x80" * 8
-    with pytest.raises(ValueError, match="before 9th byte"):
+    with raises(ValueError, match="before 9th byte"):
         decode(raw)
 
 
@@ -165,7 +164,7 @@ def test_decode_with_offset() -> None:
 # ------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
+@parametrize(
     "value",
     [0, 127, 128, 16383, 16384, (1 << 56) - 1, (1 << 56), (1 << 64) - 1],
 )

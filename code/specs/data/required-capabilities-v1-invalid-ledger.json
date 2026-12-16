@@ -498,7 +498,6 @@
     "code/packages/typescript/brainfuck-jvm-compiler/required_capabilities.json": "71b17ea2294c8e9de345a5a1733c443d40e4deb3a9138a9e12eb0e3d1da05992",
     "code/packages/typescript/brainfuck-wasm-compiler/required_capabilities.json": "ed76e8088b97efba3b5997fa507d1fbc9df0d1a1523c3d05a7a0718ec1269a6c",
     "code/packages/typescript/chief-of-staff-channel-store/required_capabilities.json": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
-    "code/packages/typescript/content_addressable_storage/required_capabilities.json": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
     "code/packages/typescript/forme-aot-css-slicer/required_capabilities.json": "cab7e9447d38456b08f3c5b3a3227303c7b2cc50a72795c044df40a4fa51e4b6",
     "code/packages/typescript/forme-aot-fs-cache/required_capabilities.json": "e17d30b8b4f39be5221503a7662a282a01e267b20b42931eb4e8c9d2c27c8dbb",
     "code/packages/typescript/forme-aot-incremental-cache/required_capabilities.json": "47d8aff6166384dc783d6cc38bca292f5f98f02b558537cc423a05b3cd083fc0",

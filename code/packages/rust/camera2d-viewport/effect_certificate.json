@@ -1,0 +1,222 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/camera2d-viewport",
+  "source_digest": "4a43764fb1eb03f503a8645566891821832176eb92eb47139697a24c33107401",
+  "manifest_digest": "0cbf51d6bff44063e90c76186d24e2893b161a15d743556716a36d0c768b6bf8",
+  "declared_effects": [],
+  "entry_points": [
+    {
+      "name": "validate_viewport_dim",
+      "signature": "pub const fn validate_viewport_dim(dim: u16) -> Result<bool, CameraError>",
+      "effects": []
+    },
+    {
+      "name": "validate_world_bounds_axis",
+      "signature": "pub const fn validate_world_bounds_axis(min_val: i32, max_val: i32) -> Result<bool, CameraError>",
+      "effects": []
+    },
+    {
+      "name": "validate_smooth_fraction",
+      "signature": "pub const fn validate_smooth_fraction(num: u16, den: u16) -> Result<bool, CameraError>",
+      "effects": []
+    },
+    {
+      "name": "validate_nonneg_subpx",
+      "signature": "pub const fn validate_nonneg_subpx(val: i32) -> Result<bool, CameraError>",
+      "effects": []
+    },
+    {
+      "name": "validate_tile_size",
+      "signature": "pub const fn validate_tile_size(size: u16) -> Result<bool, CameraError>",
+      "effects": []
+    },
+    {
+      "name": "validate_parallax_den",
+      "signature": "pub const fn validate_parallax_den(den: u16) -> Result<bool, CameraError>",
+      "effects": []
+    },
+    {
+      "name": "px_to_subpx",
+      "signature": "pub const fn px_to_subpx(px: i32) -> Result<i32, CameraError>",
+      "effects": []
+    },
+    {
+      "name": "subpx_to_px_floor",
+      "signature": "pub const fn subpx_to_px_floor(subpx: i32) -> i32",
+      "effects": []
+    },
+    {
+      "name": "new",
+      "signature": "pub const fn new(width_px: u16, height_px: u16) -> Result<Self, CameraError>",
+      "effects": []
+    },
+    {
+      "name": "validate",
+      "signature": "pub const fn validate(&self) -> Result<(), CameraError>",
+      "effects": []
+    },
+    {
+      "name": "width_subpx",
+      "signature": "pub const fn width_subpx(&self) -> Result<i32, CameraError>",
+      "effects": []
+    },
+    {
+      "name": "height_subpx",
+      "signature": "pub const fn height_subpx(&self) -> Result<i32, CameraError>",
+      "effects": []
+    },
+    {
+      "name": "new",
+      "signature": "pub const fn new(min_x: i32, min_y: i32, max_x: i32, max_y: i32) -> Result<Self, CameraError>",
+      "effects": []
+    },
+    {
+      "name": "from_pixels",
+      "signature": "pub const fn from_pixels( min_x_px: i32, min_y_px: i32, max_x_px: i32, max_y_px: i32, ) -> Result<Self, CameraError>",
+      "effects": []
+    },
+    {
+      "name": "validate",
+      "signature": "pub const fn validate(&self) -> Result<(), CameraError>",
+      "effects": []
+    },
+    {
+      "name": "width_subpx",
+      "signature": "pub const fn width_subpx(&self) -> i64",
+      "effects": []
+    },
+    {
+      "name": "height_subpx",
+      "signature": "pub const fn height_subpx(&self) -> i64",
+      "effects": []
+    },
+    {
+      "name": "new",
+      "signature": "pub const fn new( viewport: ViewportRect, bounds: WorldBounds, deadzone_w_subpx: i32, deadzone_h_subpx: i32, lookahead_x_subpx: i32, lookahead_y_subpx: i32, smooth_num: u16, smooth_den: u16, shake_max_px: u16, trauma_decay_per_tick: u16, ) -> Result<Self, CameraError>",
+      "effects": []
+    },
+    {
+      "name": "validate",
+      "signature": "pub const fn validate(&self) -> Result<(), CameraError>",
+      "effects": []
+    },
+    {
+      "name": "is_empty",
+      "signature": "pub const fn is_empty(&self) -> bool",
+      "effects": []
+    },
+    {
+      "name": "cols",
+      "signature": "pub const fn cols(&self) -> u32",
+      "effects": []
+    },
+    {
+      "name": "rows",
+      "signature": "pub const fn rows(&self) -> u32",
+      "effects": []
+    },
+    {
+      "name": "tile_count",
+      "signature": "pub const fn tile_count(&self) -> u64",
+      "effects": []
+    },
+    {
+      "name": "new",
+      "signature": "pub const fn new( scroll_num_x: i32, scroll_den_x: u16, scroll_num_y: i32, scroll_den_y: u16, wrap_w_px: u32, wrap_h_px: u32, ) -> Result<Self, CameraError>",
+      "effects": []
+    },
+    {
+      "name": "validate",
+      "signature": "pub const fn validate(&self) -> Result<(), CameraError>",
+      "effects": []
+    },
+    {
+      "name": "scroll_from_origin_px",
+      "signature": "pub const fn scroll_from_origin_px( &self, cam_origin_x_px: i32, cam_origin_y_px: i32, ) -> Result<(i64, i64), CameraError>",
+      "effects": []
+    },
+    {
+      "name": "new",
+      "signature": "pub const fn new(config: CameraConfig, seed: u64) -> Result<Self, CameraError>",
+      "effects": []
+    },
+    {
+      "name": "config",
+      "signature": "pub const fn config(&self) -> &CameraConfig",
+      "effects": []
+    },
+    {
+      "name": "set_config",
+      "signature": "pub fn set_config(&mut self, config: CameraConfig) -> Result<(), CameraError>",
+      "effects": []
+    },
+    {
+      "name": "center_subpx",
+      "signature": "pub const fn center_subpx(&self) -> (i32, i32)",
+      "effects": []
+    },
+    {
+      "name": "trauma",
+      "signature": "pub const fn trauma(&self) -> u16",
+      "effects": []
+    },
+    {
+      "name": "shake_offset_subpx",
+      "signature": "pub const fn shake_offset_subpx(&self) -> (i32, i32)",
+      "effects": []
+    },
+    {
+      "name": "snap_to_target",
+      "signature": "pub fn snap_to_target(&mut self, target_x_subpx: i32, target_y_subpx: i32)",
+      "effects": []
+    },
+    {
+      "name": "add_trauma",
+      "signature": "pub fn add_trauma(&mut self, delta: u16)",
+      "effects": []
+    },
+    {
+      "name": "step",
+      "signature": "pub fn step( &mut self, target_x_subpx: i32, target_y_subpx: i32, lookahead_dir_x: i8, lookahead_dir_y: i8, )",
+      "effects": []
+    },
+    {
+      "name": "unshaken_pixel_origin",
+      "signature": "pub const fn unshaken_pixel_origin(&self) -> (i32, i32)",
+      "effects": []
+    },
+    {
+      "name": "pixel_origin",
+      "signature": "pub const fn pixel_origin(&self) -> (i32, i32)",
+      "effects": []
+    },
+    {
+      "name": "world_to_screen_px",
+      "signature": "pub const fn world_to_screen_px(&self, world_x_subpx: i32, world_y_subpx: i32) -> (i32, i32)",
+      "effects": []
+    },
+    {
+      "name": "screen_to_world_subpx",
+      "signature": "pub const fn screen_to_world_subpx( &self, screen_x_px: i32, screen_y_px: i32, ) -> Result<(i32, i32), CameraError>",
+      "effects": []
+    },
+    {
+      "name": "visible_tile_range",
+      "signature": "pub const fn visible_tile_range( &self, tile_w_px: u16, tile_h_px: u16, grid_w: u32, grid_h: u32, pad_tiles: u16, ) -> Result<TileRange, CameraError>",
+      "effects": []
+    },
+    {
+      "name": "parallax_scroll_px",
+      "signature": "pub const fn parallax_scroll_px( &self, layer: &ParallaxLayer, ) -> Result<(i64, i64), CameraError>",
+      "effects": []
+    },
+    {
+      "name": "is_aabb_visible",
+      "signature": "pub const fn is_aabb_visible( &self, min_x_subpx: i32, min_y_subpx: i32, max_x_subpx: i32, max_y_subpx: i32, ) -> Result<bool, CameraError>",
+      "effects": []
+    }
+  ],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}

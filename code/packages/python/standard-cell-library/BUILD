@@ -1,3 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../sky130-pdk -e ".[dev]" --quiet
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/test-bootstrap,python/sky130-pdk
+PYTHONPATH="src:../test-bootstrap/src:../sky130-pdk/src" python3 tests/test_library.py
