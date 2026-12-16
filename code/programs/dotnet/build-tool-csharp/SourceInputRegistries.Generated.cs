@@ -1970,7 +1970,6 @@ internal static class SourceInputRegistryProjection
       "applies_to": {
         "exact_roots": [
           "code/packages/rust/adj-constraint-solver",
-          "code/packages/rust/adj-lang",
           "code/packages/rust/adjudication-adversarial",
           "code/packages/rust/adjudication-audit-trail",
           "code/packages/rust/adjudication-clarification",
