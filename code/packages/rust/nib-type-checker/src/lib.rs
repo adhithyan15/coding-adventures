@@ -80,12 +80,10 @@ pub fn check_source(source: &str) -> TypeCheckResult<TypedAst> {
                 // NIB00 E27: the parser's own nesting guard is the
                 // "implementation limit" refusal, not a syntax error.
                 // `return ((((...0...))));` a million deep must be the
-                // correct answer or `nib.E27-limit`.
-                let id = if err.to_string().contains("nests deeper") {
-                    E27
-                } else {
-                    E26
-                };
+                // correct answer or `nib.E27-limit`.  The parser marks that
+                // refusal with a structured flag, so the id never depends on
+                // the wording of its message.
+                let id = if err.is_depth_exceeded() { E27 } else { E26 };
                 refusal(format!("{id}: {err}"), err.token.line, err.token.column)
             }
         },
