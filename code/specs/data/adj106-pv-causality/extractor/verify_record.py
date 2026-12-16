@@ -3,10 +3,11 @@
     python verify_record.py RECORD.json --text INPUT.txt --weights W.npz
         --thresholds THR.json [--overrides OVERRIDES.json --keys KEYS.json]
         [--expect-kind pointer-tagger] [--expect-weights-sha256 H] [--expect-code-sha256 H]
-        [--expect-rulebook-sha256 H] [--rulebook PATH]
-        [--skip-replay | --allow-unreplayable] [--allow-demo-keys]
+        [--expect-rulebook-sha256 H] [--rulebook PATH] [--train-meta META.json | --allow-unpinned-training]
+        [--skip-replay | --allow-unreplayable] [--allow-demo-keys] [--json]
 
-Exit status 0 iff no check FAILs and the record was fully replayed with real keys.
+Exit status 0 iff no check FAILs, the record was fully replayed with real keys and its training
+metadata was pinned (or --allow-unpinned-training).
 VERIFIED means: internally consistent and reproduced against the SUPPLIED input, weights,
 thresholds, overrides, keys and rulebook.  It is not proof that those are the intended artifacts:
 pin them with the --expect-* flags.  The verifier takes NOTHING that controls what it checks from
@@ -25,12 +26,22 @@ Operator-supplied trust anchors
   --min-conf X           the abstention threshold the record must have been made with (default 0.0); a record
                          with another value FAILs, so min_conf is never taken from the record
   --train-meta FILE      the training meta json; pins model.extractor (training, arch) exactly.  Without it
-                         those fields, and `numerics`, are printed as UNVERIFIED and VERIFIED does not cover them
+                         those fields are printed as not covered and the run exits 4, unless
+                         --allow-unpinned-training (then exit 0 with the disclosure on the verdict line)
   --rulebook PATH        an alternative rulebook; read once, hashed, and EXECUTED ONLY if its hash
                          equals the pin (--expect-rulebook-sha256) or the checkout's own rulebook
 
 Exit codes: 0 verified; 1 rejected; 2 verified but not replayed (unreplayable kind / --skip-replay);
-3 verified only with the public demo keys.
+3 verified only with the public demo keys; 4 verified and replayed, but the training metadata was not
+pinned (no --train-meta and no --allow-unpinned-training).
+
+`numerics` (dtype, backend, XLA flags, library versions, devices) is machine-dependent and is never
+replayed: it is KNOWN-EXCLUDED, by design, from what VERIFIED covers.  It must still be a closed set of
+short printable ASCII strings (at most NUMERICS_MAX_CHARS each), so it cannot carry a payload; with
+every anchor supplied the verdict is a plain VERIFIED.
+
+Every JSON file is read strictly: duplicate keys, NaN / Infinity and numbers that overflow to infinity
+(``1e400``) are errors.  ``--json`` prints exactly one JSON object on stdout (rows, verdict, exit code).
 
 Checks
   x  well-formed (every nested type checked) and bounded size; malformed -> REJECTED, never a traceback
@@ -70,6 +81,7 @@ class Res:
         self.rows = []
         self.unreplayed = False
         self.demo_keys_used = False
+        self.training_unpinned = False       # replayed, but no --train-meta pinned model.extractor.training / arch
         self.unverified: list[str] = []      # fields VERIFIED does not cover
 
     def add(self, name, status, detail=""):
@@ -79,13 +91,16 @@ class Res:
     def failed(self):
         return [r for r in self.rows if r["status"] == "FAIL"]
 
-    def verdict(self, allow_unreplayable=False, allow_demo_keys=False) -> tuple[str, int]:
+    def verdict(self, allow_unreplayable=False, allow_demo_keys=False, allow_unpinned_training=False) -> tuple[str, int]:
         if self.failed:
             return f"REJECTED ({len(self.failed)} failing check(s))", 1
         if self.demo_keys_used:
             return "VERIFIED ONLY WITH THE PUBLIC DEMO KEYS (signatures prove nothing)", 3
         if self.unreplayed and not allow_unreplayable:
             return "NOT REPLAYED (exit 2; pass --allow-unreplayable to accept)", 2
+        if self.training_unpinned and not allow_unpinned_training:
+            return ("TRAINING NOT PINNED (exit 4): replayed, but model.extractor.training / arch were not checked; pass "
+                    "--train-meta FILE, or --allow-unpinned-training to accept"), 4
         if self.unverified:
             return "VERIFIED, except these fields which VERIFIED does not cover: " + ", ".join(self.unverified), 0
         return "VERIFIED", 0
@@ -114,10 +129,33 @@ def _no_const(name):
     raise ValueError(f"non-finite JSON constant {name}")
 
 
+def _finite_float(text: str) -> float:
+    """``parse_float``: a JSON number that overflows (``1e400`` -> inf) is an error, not infinity."""
+    x = float(text)
+    if not math.isfinite(x):
+        raise ValueError(f"non-finite JSON number {text[:40]}")
+    return x
+
+
 def parse_json(data: bytes):
-    """json.loads that rejects duplicate keys and NaN / Infinity (used for every file the verifier reads).
-    Deeply nested input raises RecursionError, which callers report as unreadable."""
-    return json.loads(data.decode("utf-8"), object_pairs_hook=_no_dups, parse_constant=_no_const)
+    """json.loads that rejects duplicate keys, NaN / Infinity and overflowing numbers such as 1e400 (used for
+    every file the verifier reads).  Deeply nested input raises RecursionError, which callers report as unreadable."""
+    return json.loads(data.decode("utf-8"), object_pairs_hook=_no_dups, parse_constant=_no_const,
+                      parse_float=_finite_float)
+
+
+def finite_number(x) -> bool:
+    """An int or float that is not a bool and is finite."""
+    return type(x) in (int, float) and math.isfinite(x)
+
+
+def thresholds_problem(thr) -> str | None:
+    """The operator's --thresholds must be exactly {"item": x, "other": y}, x and y finite numbers (bools refused:
+    ``True`` is an int in Python and would silently mean 1)."""
+    if not isinstance(thr, dict) or set(thr) != {"item", "other"}:
+        return 'must be exactly {"item": x, "other": y}'
+    bad = [k for k in ("item", "other") if not finite_number(thr[k])]
+    return f"{bad} must be finite numbers (not bool, not string)" if bad else None
 
 
 TOP_KEYS = {"schema", "input", "model", "extraction", "overrides", "gate", "facts", "item_states", "rulebook", "decision",
@@ -126,6 +164,22 @@ FACT_KEYS = {"id", "predicate", "polarity", "value", "attrs", "args", "quote", "
 POINTER_EXT_KEYS = {"kind", "weights_sha256", "param_count", "code_sha256", "thresholds", "arch", "training"}
 POINTER_INFO_KEYS = {"logits_sha256", "n_windows", "thresholds"}
 NUMERICS_KEYS = {"dtype", "backend", "xla_flags", "jax", "optax", "numpy", "devices"}
+NUMERICS_MAX_CHARS = 200     # the longest genuine value is the XLA flag string (~65 characters)
+
+
+def numerics_problem(num) -> str | None:
+    """``numerics`` is known-excluded from VERIFIED, so it must not be a channel: a dict of the known keys whose
+    values are short printable ASCII strings."""
+    if not isinstance(num, dict):
+        return "not an object"
+    for k, v in num.items():
+        if not isinstance(v, str):
+            return f"{k}: not a string"
+        if len(v) > NUMERICS_MAX_CHARS:
+            return f"{k}: longer than {NUMERICS_MAX_CHARS} characters"
+        if not all(" " <= ch <= "~" for ch in v):
+            return f"{k}: not printable ASCII"
+    return None
 CLOSED = [  # (path, allowed keys); every dict at these paths must have no other keys
     ("input", {"sha256", "length"}), ("model", {"extractor", "pipeline_sha256", "rulebook_sha256", "vocabulary_sha256"}),
     ("extraction", {"kind", "info", "candidates", "withheld"}), ("overrides", {"applied", "ignored"}),
@@ -211,12 +265,10 @@ def check_structure(rec) -> str | None:
         return "decision"
     if not is_hex64(rec.get("record_sha256")):
         return "record_sha256"
-    if "numerics" in rec and not isinstance(rec["numerics"], dict):
-        return "numerics"
-    mc = dec.get("min_conf")
-    if not (isinstance(mc, (int, float)) and math.isfinite(mc)) or not isinstance(dec.get("confidence"), (int, float)) \
-            or not math.isfinite(dec["confidence"]):
-        return "decision (non-finite number)"
+    if "numerics" in rec and numerics_problem(rec["numerics"]):
+        return "numerics (" + numerics_problem(rec["numerics"]) + ")"
+    if not (finite_number(dec.get("min_conf")) and finite_number(dec.get("confidence"))):
+        return "decision (min_conf / confidence must be finite numbers, not bool)"
     extra = unknown_keys(rec)
     if extra:
         return f"unknown key(s) in {extra}"
@@ -272,7 +324,7 @@ def _verify(R, rec, raw, params, weights_sha, keys, skip_replay, pins, rulebook_
         return
     R.add("x.structure", "PASS", "schema and every nested field present with the right type")
     mb = rec["model"]["extractor"]
-    if not (isinstance(min_conf, (int, float)) and math.isfinite(min_conf)):
+    if not finite_number(min_conf):
         R.add("x.min_conf", "FAIL", "the --min-conf anchor must be a finite number")
         return
     if rec["decision"]["min_conf"] != min_conf:
@@ -386,8 +438,9 @@ def _verify(R, rec, raw, params, weights_sha, keys, skip_replay, pins, rulebook_
     if thresholds is None:
         R.add("h.replay", "FAIL", "no --thresholds supplied: the record's own thresholds are not trusted for replay")
         return
-    if not (isinstance(thresholds, dict) and all(isinstance(thresholds.get(k), (int, float)) for k in ("item", "other"))):
-        R.add("h.replay", "FAIL", "--thresholds must be {\"item\": x, \"other\": y}")
+    why = thresholds_problem(thresholds)
+    if why:
+        R.add("h.thresholds", "FAIL", f"--thresholds {why}")
         return
     ex = P.PointerExtractor(params, weights_sha, {"item": thresholds["item"], "other": thresholds["other"]}, train_meta or {})
     try:
@@ -410,8 +463,9 @@ def _verify(R, rec, raw, params, weights_sha, keys, skip_replay, pins, rulebook_
         for k in ("kind", "weights_sha256", "param_count", "code_sha256", "thresholds"):
             if C.canon(new["model"]["extractor"].get(k)) != C.canon(mb.get(k)):
                 diff.append(f"model.extractor.{k}")
+        R.training_unpinned = True
         R.unverified += ["model.extractor.training", "model.extractor.arch (pass --train-meta to pin)"]
-    R.unverified.append("numerics (machine-dependent, not replayed)")
+    R.add("x.numerics", "PASS", "numerics: short printable strings; machine-dependent, known-excluded from replay by design")
     R.add("h.replay", "FAIL" if diff else "PASS",
           f"the whole record was rebuilt from the weights: sections {diff} differ" if diff else
           f"rebuilt record equals the recorded one in {len(SECTIONS)} sections (candidates, withheld, item states, facts, "
@@ -448,6 +502,7 @@ def main():
     ap.add_argument("--rulebook")
     ap.add_argument("--min-conf", type=float, default=0.0)
     ap.add_argument("--train-meta")
+    ap.add_argument("--allow-unpinned-training", action="store_true")
     ap.add_argument("--expect-kind")
     ap.add_argument("--skip-replay", action="store_true")
     ap.add_argument("--allow-unreplayable", action="store_true")
@@ -489,13 +544,14 @@ def main():
                      expect_kind=a.expect_kind, allow_demo_keys=a.allow_demo_keys, min_conf=a.min_conf, train_meta=tmeta)
         R.rows += sub.rows
         R.unreplayed, R.demo_keys_used, R.unverified = sub.unreplayed, sub.demo_keys_used, sub.unverified
-    if a.json:
-        print(json.dumps(R.rows, indent=1))
+        R.training_unpinned = sub.training_unpinned
+    msg, code = R.verdict(a.allow_unreplayable, a.allow_demo_keys, a.allow_unpinned_training)
+    if a.json:                       # exactly one JSON document on stdout, nothing else
+        print(json.dumps(dict(rows=R.rows, verdict=msg, exit_code=code, not_covered=R.unverified), indent=1))
     else:
         for r in R.rows:
             print(f"{r['status']:4} {r['check']:18} {r['detail']}")
-    msg, code = R.verdict(a.allow_unreplayable, a.allow_demo_keys)
-    print(msg)
+        print(msg)
     sys.exit(code)
 
 

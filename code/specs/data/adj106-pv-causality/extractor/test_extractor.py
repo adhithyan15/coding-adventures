@@ -462,11 +462,44 @@ class VerifierTests(unittest.TestCase):
         R = V.verify(r, self.raw, self.p, self.wsha, {}, False, thresholds=THR, train_meta={})
         self.assertTrue(R.failed)
 
+    def test_missing_train_meta_is_exit_4_unless_allowed(self):
+        R = V.verify(self.rec, self.raw, self.p, self.wsha, {}, False, thresholds=THR)
+        self.assertEqual((R.failed, R.training_unpinned), ([], True))
+        self.assertEqual(R.verdict()[1], 4)
+        msg, code = R.verdict(allow_unpinned_training=True)
+        self.assertEqual(code, 0)
+        self.assertIn("model.extractor.training", msg)              # the disclosure stays on the verdict line
+
+    def test_full_anchors_give_a_plain_verified(self):
+        meta = self.rec["model"]["extractor"]["training"]
+        R = V.verify(self.rec, self.raw, self.p, self.wsha, {}, False, thresholds=THR, train_meta=meta)
+        self.assertEqual(R.verdict(), ("VERIFIED", 0))               # numerics is known-excluded, not "unverified"
+        self.assertTrue(any(r["check"] == "x.numerics" for r in R.rows))
+
+    def test_numerics_values_are_short_printable_strings(self):
+        self.assertIsNone(V.numerics_problem(C.numerics()))
+        for bad in ({"jax": "x" * (V.NUMERICS_MAX_CHARS + 1)}, {"jax": "0.1\x1b[2J"}, {"jax": "\u00e9"}, {"jax": 1},
+                    {"jax": None}, {"jax": ["a"]}, ["jax"]):
+            self.assertIsNotNone(V.numerics_problem(bad), bad)
+            r = copy.deepcopy(self.rec)
+            r["numerics"] = bad if isinstance(bad, list) else dict(r["numerics"], **bad)
+            r["record_sha256"] = P.record_hash(r)
+            self.assertEqual([x["check"] for x in V.verify(r, self.raw, self.p, self.wsha, {}, True).failed], ["x.structure"], bad)
+
+    def test_thresholds_refuse_bools_non_finite_and_extra_keys(self):
+        self.assertIsNone(V.thresholds_problem({"item": 0.9, "other": 0}))
+        for bad in ({"item": True, "other": 0.2}, {"item": 0.9, "other": False}, {"item": float("inf"), "other": 0.2},
+                    {"item": float("nan"), "other": 0.2}, {"item": "0.9", "other": 0.2}, {"item": 0.9}, {"item": 0.9, "other": 0.2, "x": 1}, [0.9, 0.2]):
+            self.assertIsNotNone(V.thresholds_problem(bad), bad)
+            R = V.verify(self.rec, self.raw, self.p, self.wsha, {}, False, thresholds=bad)
+            self.assertIn("h.thresholds", [x["check"] for x in R.failed], bad)
+
     def test_strict_json_and_depth(self):
-        for bad in (b'{"a": 1, "a": 2}', b'{"a": NaN}', b'[Infinity]', b"[" * 100000):
+        for bad in (b'{"a": 1, "a": 2}', b'{"a": NaN}', b'[Infinity]', b"[" * 100000, b'{"a": 1e400}', b'[-1E+999]',
+                    b'{"t": {"item": 1e309}}'):
             with self.assertRaises((ValueError, RecursionError)):
                 V.parse_json(bad)
-        self.assertEqual(V.parse_json(b'{"a": [1, 2.5]}'), {"a": [1, 2.5]})
+        self.assertEqual(V.parse_json(b'{"a": [1, 2.5, 1e300]}'), {"a": [1, 2.5, 1e300]})
 
     def test_duplicate_override_index_is_ignored(self):
         raw = b"abcdefgh " * 4
