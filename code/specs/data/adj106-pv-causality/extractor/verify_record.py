@@ -233,6 +233,13 @@ def is_hex64(x) -> bool:
     return isinstance(x, str) and len(x) == 64 and all(c in "0123456789abcdef" for c in x)
 
 
+def printable(text: str) -> str:
+    """Escape every non-printable character (newline, ESC, ...) so that record-controlled text in a
+    detail string can never start a new report line or drive the terminal.  ``--json`` output is
+    already safe: ``json.dumps`` escapes control characters itself."""
+    return "".join(ch if ch.isprintable() else ch.encode("unicode_escape").decode("ascii") for ch in str(text))
+
+
 def check_structure(rec) -> str | None:
     """Explicit validation of every field the checks below dereference; None if well formed."""
     def d(x):
@@ -249,6 +256,11 @@ def check_structure(rec) -> str | None:
     if not (d(model) and d(model.get("extractor")) and all(is_hex64(model.get(k)) for k in
                                                            ("pipeline_sha256", "rulebook_sha256", "vocabulary_sha256"))):
         return "model"
+    # The extractor's own hashes are printed in the verifier's report, so they must be 64-hex like every
+    # other hash in the record: an unchecked string there could carry newlines or terminal escapes and
+    # forge report lines.  (Absent is allowed: non-pointer extractors do not carry them.)
+    if any(k in model["extractor"] and not is_hex64(model["extractor"][k]) for k in ("code_sha256", "weights_sha256")):
+        return "model.extractor"
     if not (d(ext) and isinstance(ext.get("kind"), str) and d(ext.get("info")) and ld(ext.get("candidates"))
             and ld(ext.get("withheld"))):
         return "extraction"
@@ -292,7 +304,7 @@ def load_rulebook(path: str | None, pin: str | None, claimed: str, R: Res):
     trusted = have == pin if pin else have == P.rulebook_sha256()
     good = have == claimed and (pin is None or have == pin) and trusted
     R.add("c.rulebook", "PASS" if good else "FAIL",
-          f"rulebook {have[:16]}.. record {claimed[:16]}.." + (f" pinned {pin[:16]}.." if pin else "")
+          f"rulebook {have} record {claimed}" + (f" pinned {pin}" if pin else "")
           + ("" if trusted else " (not executed: neither the pin nor the checkout's rulebook)"))
     if not good:
         return None, have
@@ -364,8 +376,8 @@ def _verify(R, rec, raw, params, weights_sha, keys, skip_replay, pins, rulebook_
         arts.append(("c.weights", weights_sha, mb.get("weights_sha256"), pins.get("weights")))
     for name, have, want, pin in arts:
         good = have is not None and have == want and (pin is None or have == pin)
-        R.add(name, "PASS" if good else "FAIL", f"supplied {str(have)[:16]}.. record {str(want)[:16]}.."
-              + ("" if pin is None else f" pinned {pin[:16]}.."))
+        R.add(name, "PASS" if good else "FAIL", f"supplied {str(have)} record {str(want)}"
+              + ("" if pin is None else f" pinned {pin}"))
     rb, rb_sha = load_rulebook(rulebook_path, pins.get("rulebook"), rec["model"]["rulebook_sha256"], R)
     # ---------------------------------------------------------------- d facts
     bad = []
@@ -549,7 +561,7 @@ def main():
         print(json.dumps(dict(rows=R.rows, verdict=msg, exit_code=code, not_covered=R.unverified), indent=1))
     else:
         for r in R.rows:
-            print(f"{r['status']:4} {r['check']:18} {r['detail']}")
+            print(f"{r['status']:4} {r['check']:18} {printable(r['detail'])}")
         print(msg)
     sys.exit(code)
 
