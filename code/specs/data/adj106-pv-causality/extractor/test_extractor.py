@@ -91,10 +91,55 @@ class WindowTests(unittest.TestCase):
         f = dict(predicate="route", polarity="present", value=None, byte_start=5, byte_end=15)
         kept, _ = C.resolve_facts([f])
         y = C.label_window(kept, 0, 10)
-        self.assertTrue((y[5:10] == -1).all() and (y[10:] == -2).all() and (y[:5] == 0).all())
+        self.assertEqual(y.shape, (C.NLAYER, C.W))
+        yb = y[1]                                               # route lives in layer B
+        self.assertTrue((yb[5:10] == -1).all() and (yb[10:] == -2).all() and (yb[:5] == 0).all())
+        self.assertTrue((y[0, :10] == 0).all() and (y[0, 10:] == -2).all())   # layer A: all O, then padding
         y = C.label_window(kept, 0, 20)
-        self.assertEqual(int(y[5]), C.b_label(kept[0]["_class"]))
-        self.assertTrue((y[6:15] == C.i_label(kept[0]["_class"])).all())
+        self.assertEqual(int(y[1, 5]), C.b_label(kept[0]["_class"]))
+        self.assertTrue((y[1, 6:15] == C.i_label(kept[0]["_class"])).all())
+
+    def test_nesting_across_layers_is_kept_within_a_layer_resolved(self):
+        """v2: an item sentence holding a drug mention keeps both (different layers); two
+        overlapping facts of the same layer still resolve by priority."""
+        item = fact("dechallenge", "The rash resolved after the drug was stopped.", "positive")
+        s, e = span("rash", 1)                                   # the "rash" inside the item sentence
+        ae_inside = dict(predicate="ae_mention", polarity="present", value=None, quote="rash", byte_start=s, byte_end=e)
+        other_item = dict(item, predicate="dechallenge", value="negative", byte_start=item["byte_start"] + 4)
+        kept, dropped = C.resolve_facts([item, ae_inside, other_item])
+        self.assertEqual(sorted((f["predicate"], f["value"]) for f in kept),
+                         [("ae_mention", None), ("dechallenge", "positive")])
+        self.assertEqual([f["value"] for f in dropped], ["negative"])
+        y = C.label_window(kept, 0, len(TEXT.encode()))
+        self.assertEqual(int(y[0, item["byte_start"]]), C.b_label(C.CLASS_ID[("dechallenge", "positive")]))
+        self.assertEqual(int(y[1, s]), C.b_label(C.CLASS_ID[("ae_mention", "")]))
+        self.assertTrue((y[0, s:e] == C.i_label(C.CLASS_ID[("dechallenge", "positive")])).all())
+
+    def test_layers_partition_the_classes(self):
+        self.assertEqual(C.LAYER_NLAB, (45, 31))
+        for c in range(C.NC):
+            L = C.layer_of(c)
+            self.assertEqual(L == 0, C.CLASSES[c][0] in C.ITEM_PREDS)
+            self.assertTrue(1 <= C.b_label(c) < C.LAYER_NLAB[L] and C.i_label(c) == C.b_label(c) + 1)
+
+    def test_tier_annotation_masks(self):
+        """A layer a tier does not annotate adds exactly zero loss: PHEE trains layer B only, real layer A only."""
+        p = C.init(jax.random.PRNGKey(3))
+        x = np.full((1, C.W), C.PAD, np.int32)
+        x[0, :40] = np.frombuffer(TEXT.encode()[:40], np.uint8)
+        y = np.full((1, C.NLAYER, C.W), -2, np.int32)
+        y[0, :, :40] = 0
+
+        def loss(tier, y):
+            return float(C.loss_fn(p, dict(x=x, y=y, tier=np.array([C.TIER_ID[tier]], np.int32))))
+        y_a = y.copy()
+        y_a[0, 0, :40] = C.b_label(0)                          # change only the item-layer labels
+        self.assertEqual(loss("phee", y), loss("phee", y_a))     # PHEE ignores layer A
+        self.assertNotEqual(loss("template", y), loss("template", y_a))
+        y_b = y.copy()
+        y_b[0, 1, :40] = C.b_label(C.N_ITEM_CLASSES)
+        self.assertEqual(loss("real_naranjo", y), loss("real_naranjo", y_b))   # real ignores layer B
+        self.assertNotEqual(loss("phee", y), loss("phee", y_b))
 
     def test_class_roundtrip(self):
         for c in range(C.NC):
@@ -103,7 +148,7 @@ class WindowTests(unittest.TestCase):
     def test_viterbi_never_starts_inside_a_span(self):
         rng = np.random.default_rng(0)
         for _ in range(20):
-            path = C.viterbi(np.log(rng.dirichlet(np.ones(C.NLAB), 40)))
+            path = C.viterbi(np.log(rng.dirichlet(np.ones(C.LAYER_NLAB[_ % 2]), 40)))
             for t, lab in enumerate(path.tolist()):
                 if lab and lab % 2 == 0:                         # I-c needs B-c / I-c of the same class before
                     self.assertTrue(t > 0 and path[t - 1] in (lab - 1, lab))
