@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Proposed — unsigned scalar range errors
+
+- Add a draft contract for the native unsigned scalar argument parser. It defines `TypeError` for unsupported integer conversion, `ValueError` for interpreted values outside `u8`/`u16`/`u32`, and preservation of exceptions raised by `__index__`. This is a contract proposal only; it includes no implementation or runtime validation.
+
 ### Fixed — bounded TCP and RFCOMM response frames
 
 - Added a configurable host-side payload ceiling (4,096 bytes by default) for

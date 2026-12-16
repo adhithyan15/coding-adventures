@@ -1,1 +1,2 @@
+# build-tool: deps=java/barcode-layout-1d,java/directed-graph,java/grammar-tools,java/graph,java/json-lexer,java/json-parser,java/json-value,java/lexer,java/paint-instructions,java/parser,java/test-bootstrap
 gradle --no-daemon --no-build-cache --max-workers=1 check

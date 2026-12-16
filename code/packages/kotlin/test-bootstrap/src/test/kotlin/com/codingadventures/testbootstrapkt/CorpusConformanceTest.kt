@@ -4,13 +4,11 @@ import com.codingadventures.testbootstrap.corpusjson.StrictJson
 import java.math.BigInteger
 import java.nio.file.Files
 import java.nio.file.Path
-import kotlin.test.AfterTest
-import kotlin.test.Test
-import kotlin.test.assertContains
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
+import com.codingadventures.testbootstrapkt.testkit.assertContains
+import com.codingadventures.testbootstrapkt.testkit.assertEquals
+import com.codingadventures.testbootstrapkt.testkit.assertFailsWith
+import com.codingadventures.testbootstrapkt.testkit.assertFalse
+import com.codingadventures.testbootstrapkt.testkit.assertTrue
 
 /**
  * Replays the whole committed pbt-v1 corpus through the KOTLIN API, with its
@@ -30,7 +28,6 @@ class CorpusConformanceTest {
 
     private fun loadCases(): List<Any?> = KotlinCorpusRunner.parse(Files.readAllBytes(fixturePath()))
 
-    @AfterTest
     fun resetSeams() = Seams.reset()
 
     // ---- deep copies and corruption ------------------------------------------
@@ -89,7 +86,6 @@ class CorpusConformanceTest {
 
     // ---- the positive run ------------------------------------------------------
 
-    @Test
     fun corpusConformsToAllTwentyFiveCasesThroughKotlin() {
         val report = KotlinCorpusRunner.evaluate(loadCases())
         assertEquals(emptyList(), report.problems)
@@ -97,7 +93,6 @@ class CorpusConformanceTest {
         assertEquals(25, KotlinCorpusRunner.CASE_COUNT)
     }
 
-    @Test
     fun everyOpIsPresentInTheFixture() {
         val ops = loadCases().map { (it as Map<*, *>)["op"] as String }.toSortedSet()
         assertEquals(11, ops.size, "ops: $ops")
@@ -110,7 +105,6 @@ class CorpusConformanceTest {
      * the run to fail and to name exactly that case.
      */
     @Suppress("UNCHECKED_CAST")
-    @Test
     fun corruptingAnyCaseMakesTheRunFailAndNamesThatCase() {
         val pristine = loadCases()
         var corrupted = 0
@@ -132,7 +126,6 @@ class CorpusConformanceTest {
         assertTrue(corrupted >= 25, "every case must have been corrupted at least once, got $corrupted")
     }
 
-    @Test
     fun droppingAnyCaseIsAProblem() {
         val pristine = loadCases()
         for (i in pristine.indices) {
@@ -145,13 +138,11 @@ class CorpusConformanceTest {
         assertTrue(KotlinCorpusRunner.evaluate(pristine.subList(0, 8)).problems.isNotEmpty())
     }
 
-    @Test
     fun aTruncatedDocumentFailsToParse() {
         val data = Files.readAllBytes(fixturePath())
         assertFailsWith<StrictJson.JsonException> { KotlinCorpusRunner.parse(data.copyOf(data.size / 2)) }
     }
 
-    @Test
     fun duplicatedIdsUnknownOpsAndBadFieldSetsAreProblems() {
         val dup = copyAll(loadCases())
         dup[1] = deepCopy(dup[0])
@@ -173,7 +164,6 @@ class CorpusConformanceTest {
         assertTrue(problemFor("fields"))
     }
 
-    @Test
     fun nonObjectCasesAndNonStringIdsAreProblemsNotCrashes() {
         val cases = copyAll(loadCases())
         cases[0] = "not an object"
@@ -182,7 +172,6 @@ class CorpusConformanceTest {
         assertTrue(KotlinCorpusRunner.evaluate(cases).problems.any { "missing a string id" in it })
     }
 
-    @Test
     fun malformedCaseValuesAreProblemsNotCrashes() {
         fun run(mutate: (MutableMap<String, Any?>) -> Unit, idPart: String): List<String> {
             val cases = copyAll(loadCases())
@@ -210,7 +199,6 @@ class CorpusConformanceTest {
         assertTrue(run({ it["initial"] = intNode("5") }, "54321_le_100").any { "could not be evaluated" in it })
     }
 
-    @Test
     fun coverageGatesNeedEveryOpAndEveryFailureId() {
         val only =
             loadCases().filter {
@@ -226,7 +214,6 @@ class CorpusConformanceTest {
     // ---- Kotlin-layer sabotage -------------------------------------------------
 
     /** The seeds shift: gen_* and replay cases must disagree, and each says which case. */
-    @Test
     fun aWrapperThatShiftsTheSeedIsCaught() {
         Seams.seedOffset = 1
         val problems = KotlinCorpusRunner.evaluate(loadCases()).problems
@@ -235,7 +222,6 @@ class CorpusConformanceTest {
     }
 
     /** One dropped shrink step in the wrapper: every shrink_* case must notice. */
-    @Test
     fun aWrapperThatDropsAShrinkStepIsCaught() {
         Seams.shrinkStepDelta = -1
         val problems = KotlinCorpusRunner.evaluate(loadCases()).problems
@@ -245,7 +231,6 @@ class CorpusConformanceTest {
     }
 
     /** Swapped bounds in the wrapper: the gen_bounded cases fail. */
-    @Test
     fun aWrapperThatSwapsBoundsIsCaught() {
         Seams.swapBounds = true
         val problems = KotlinCorpusRunner.evaluate(loadCases()).problems
@@ -253,7 +238,6 @@ class CorpusConformanceTest {
         assertTrue(problems.any { it.startsWith("pbt/gen_bounded/large_seed99:") }, problems.toString())
     }
 
-    @Test
     fun seamsResetToProduction() {
         Seams.seedOffset = 5
         Seams.shrinkStepDelta = 3

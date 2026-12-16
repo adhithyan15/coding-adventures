@@ -1,0 +1,1 @@
+static c: u8 = 0; fn inc() { c = c + 1; } fn main() -> u8 { for i: u8 in 0..10 { inc(); } return c; }

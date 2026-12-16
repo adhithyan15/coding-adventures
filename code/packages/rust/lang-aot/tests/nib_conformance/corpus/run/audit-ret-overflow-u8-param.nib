@@ -1,0 +1,1 @@
+fn f(a: u8, b: u8) -> u8 { return a + b; } fn main() -> u8 { return f(200, 100); }

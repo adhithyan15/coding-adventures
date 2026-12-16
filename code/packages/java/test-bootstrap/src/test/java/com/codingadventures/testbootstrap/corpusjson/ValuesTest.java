@@ -1,19 +1,19 @@
 package com.codingadventures.testbootstrap.corpusjson;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import com.codingadventures.testbootstrap.support.Cases;
+import static com.codingadventures.testbootstrap.support.Assertions.assertArrayEquals;
+import static com.codingadventures.testbootstrap.support.Assertions.assertEquals;
+import static com.codingadventures.testbootstrap.support.Assertions.assertFalse;
+import static com.codingadventures.testbootstrap.support.Assertions.assertThrows;
+import static com.codingadventures.testbootstrap.support.Assertions.assertTrue;
 
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import org.junit.jupiter.api.Test;
 
-class ValuesTest {
+public class ValuesTest {
   private static Map<String, Object> intNode(String v) {
     Map<String, Object> m = new LinkedHashMap<>();
     m.put("kind", "int");
@@ -28,7 +28,6 @@ class ValuesTest {
     return m;
   }
 
-  @Test
   void canonicalIntAndHex() {
     for (String ok : new String[] {"0", "7", "-7", "10", "-10", "123456789012345678901234567890"}) {
       assertTrue(Values.isCanonicalInt(ok), ok);
@@ -43,7 +42,6 @@ class ValuesTest {
     }
   }
 
-  @Test
   void decodesEveryKind() {
     assertEquals(BigInteger.valueOf(-12), Values.decode(intNode("-12")));
     assertArrayEquals(new byte[] {0, (byte) 0xff}, (byte[]) Values.decode(bytesNode("00ff")));
@@ -52,7 +50,6 @@ class ValuesTest {
     assertEquals(List.of(BigInteger.ONE, true), Values.decode(List.of(intNode("1"), true)));
   }
 
-  @Test
   void refusesMalformedNodes() {
     List<Object> bad = new ArrayList<>();
     bad.add(intNode("01"));
@@ -78,7 +75,6 @@ class ValuesTest {
     Values.decode(intNode("-" + "1".repeat(Values.MAX_INT_DIGITS)));
   }
 
-  @Test
   void deepHandBuiltTreesAreProblemsNotStackOverflows() {
     Object deep = new ArrayList<>();
     Object cur = deep;
@@ -92,7 +88,6 @@ class ValuesTest {
     assertThrows(Values.CaseException.class, () -> Values.decode(deep));
   }
 
-  @Test
   void sameDoesNotConflateKinds() {
     assertTrue(Values.same(true, true));
     assertFalse(Values.same(true, false));
@@ -129,10 +124,23 @@ class ValuesTest {
     assertFalse(Values.same(deepA, deepB), "depth is capped, deeper is never the same");
   }
 
-  @Test
   void problemTextIsBounded() {
     String huge = "x".repeat(100_000);
     assertTrue(Values.show(huge).length() <= Values.MAX_FRAGMENT_LEN + 3);
     assertTrue(new Values.CaseException(huge).getMessage().length() <= Values.MAX_PROBLEM_LEN + 3);
+  }
+
+  /**
+   * Registers every case of this class on the L0 suite, one per former JUnit
+   * {@code @Test}; the id is {@code ValuesTest.<method>}. Each case gets a fresh
+   * instance, matching JUnit's per-method lifecycle.
+   */
+  public static void register(Cases cases) {
+    cases.add("ValuesTest.canonicalIntAndHex", () -> new ValuesTest().canonicalIntAndHex());
+    cases.add("ValuesTest.decodesEveryKind", () -> new ValuesTest().decodesEveryKind());
+    cases.add("ValuesTest.refusesMalformedNodes", () -> new ValuesTest().refusesMalformedNodes());
+    cases.add("ValuesTest.deepHandBuiltTreesAreProblemsNotStackOverflows", () -> new ValuesTest().deepHandBuiltTreesAreProblemsNotStackOverflows());
+    cases.add("ValuesTest.sameDoesNotConflateKinds", () -> new ValuesTest().sameDoesNotConflateKinds());
+    cases.add("ValuesTest.problemTextIsBounded", () -> new ValuesTest().problemTextIsBounded());
   }
 }

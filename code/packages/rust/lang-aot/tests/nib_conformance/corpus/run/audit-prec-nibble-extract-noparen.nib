@@ -1,0 +1,1 @@
+fn hi_nib(x: u8) -> u8 { return (x & 0xF0) >> 4; } fn main() -> u8 { return hi_nib(0xAB); }

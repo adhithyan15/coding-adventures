@@ -1,23 +1,22 @@
 package com.codingadventures.testbootstrap.tfv;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import com.codingadventures.testbootstrap.support.Cases;
+import static com.codingadventures.testbootstrap.support.Assertions.assertArrayEquals;
+import static com.codingadventures.testbootstrap.support.Assertions.assertEquals;
+import static com.codingadventures.testbootstrap.support.Assertions.assertFalse;
+import static com.codingadventures.testbootstrap.support.Assertions.assertThrows;
+import static com.codingadventures.testbootstrap.support.Assertions.assertTrue;
 
 import java.math.BigInteger;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import org.junit.jupiter.api.Test;
 
-class TfvTest {
+public class TfvTest {
   private static String doc(String record) {
     return "tfv 1\n" + record + "\n";
   }
 
-  @Test
   void acceptsWellFormedDocuments() {
     String[] good = {
       "tfv 1\n",
@@ -48,7 +47,6 @@ class TfvTest {
     }
   }
 
-  @Test
   void rejectsMalformedDocuments() {
     String d200 = "L1 ".repeat(100);
     String deepOk = "r R1 Kx " + "L1 ".repeat(63) + "N";
@@ -92,7 +90,6 @@ class TfvTest {
     assertTrue(Tfv.isValid(doc("r R1 Km M1 L1 N N")));
   }
 
-  @Test
   void errorsNameTheLineAndClipTokens() {
     String huge = "I" + "9".repeat(5000);
     Tfv.InvalidTfvException e = assertThrows(Tfv.InvalidTfvException.class, () -> Tfv.validate("tfv 1\nr R1 Ki " + huge + "\n"));
@@ -105,14 +102,12 @@ class TfvTest {
     assertTrue(assertThrows(Tfv.InvalidTfvException.class, () -> Tfv.validate("bad header\n")).getMessage().contains("first line"));
   }
 
-  @Test
   void countsDoNotReserveMemory() {
     // A count of 999,999,999 with no tokens present fails fast ("ends early").
     assertFalse(Tfv.isValid(doc("r R1 Kl L999999999")));
     assertFalse(Tfv.isValid(doc("r R1 Km M999999999")));
   }
 
-  @Test
   void parseEncodeAndEqualityRoundTripEveryKind() {
     String[] tokens = {
       "N",
@@ -144,7 +139,6 @@ class TfvTest {
     assertEquals(Optional.empty(), Tfv.parseFile("tfv 1\nr R0\n").get(0).field("missing"));
   }
 
-  @Test
   void ieee754BitEqualityAndNanCanonicalisation() {
     TfvValue negZero = TfvValue.f64(-0.0d);
     TfvValue posZero = TfvValue.f64(0.0d);
@@ -171,7 +165,6 @@ class TfvTest {
                     new TfvValue.MapVal.Entry(sNan, TfvValue.of(2)))));
   }
 
-  @Test
   void valueAstAccessorsAndValidation() {
     assertTrue(TfvValue.ofNull().isNull());
     assertEquals(Optional.of(true), TfvValue.of(true).asBool());
@@ -228,5 +221,20 @@ class TfvTest {
         () ->
             Tfv.encodeFile(
                 List.of(new TfvRecord("dup", List.of()), new TfvRecord("dup", List.of()))));
+  }
+
+  /**
+   * Registers every case of this class on the L0 suite, one per former JUnit
+   * {@code @Test}; the id is {@code TfvTest.<method>}. Each case gets a fresh
+   * instance, matching JUnit's per-method lifecycle.
+   */
+  public static void register(Cases cases) {
+    cases.add("TfvTest.acceptsWellFormedDocuments", () -> new TfvTest().acceptsWellFormedDocuments());
+    cases.add("TfvTest.rejectsMalformedDocuments", () -> new TfvTest().rejectsMalformedDocuments());
+    cases.add("TfvTest.errorsNameTheLineAndClipTokens", () -> new TfvTest().errorsNameTheLineAndClipTokens());
+    cases.add("TfvTest.countsDoNotReserveMemory", () -> new TfvTest().countsDoNotReserveMemory());
+    cases.add("TfvTest.parseEncodeAndEqualityRoundTripEveryKind", () -> new TfvTest().parseEncodeAndEqualityRoundTripEveryKind());
+    cases.add("TfvTest.ieee754BitEqualityAndNanCanonicalisation", () -> new TfvTest().ieee754BitEqualityAndNanCanonicalisation());
+    cases.add("TfvTest.valueAstAccessorsAndValidation", () -> new TfvTest().valueAstAccessorsAndValidation());
   }
 }

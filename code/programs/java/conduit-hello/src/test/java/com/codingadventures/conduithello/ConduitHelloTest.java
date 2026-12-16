@@ -1,32 +1,46 @@
 package com.codingadventures.conduithello;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static com.codingadventures.testbootstrap.l0.Expect.expect;
 
 import com.codingadventures.conduit.Application;
 import com.codingadventures.conduit.Server;
+import com.codingadventures.testbootstrap.l0.BootstrapAssertionError;
+import com.codingadventures.testbootstrap.l0.Expect;
+import com.codingadventures.testbootstrap.l0.FailureIds;
+import com.codingadventures.testbootstrap.l0.L0Runner;
+import com.codingadventures.testbootstrap.l0.Suite;
+import com.codingadventures.testbootstrap.l0.Verdict;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.TestInstance;
-import org.junit.jupiter.api.Timeout;
+import java.util.concurrent.TimeoutException;
 
 /**
  * Integration tests for the conduit-hello demo, driven over real HTTP.
  *
- * <p>A 30s class-level {@link Timeout} surfaces any hung server/dispatch as a
- * test failure instead of stalling CI toward the multi-hour job limit.
+ * <p>The suite runs on test-bootstrap's L0 runner (no JUnit). Every case, and
+ * the shared server's start-up, is bounded to 30s by a watchdog so a hung
+ * server/dispatch surfaces as a failure instead of stalling CI toward the
+ * multi-hour job limit. The native library is required: a missing cdylib makes
+ * cases fail, not skip.
  */
-@TestInstance(TestInstance.Lifecycle.PER_CLASS)
-@Timeout(value = 30, unit = TimeUnit.SECONDS)
-class ConduitHelloTest {
+public final class ConduitHelloTest {
 
+    private static final long TIMEOUT_SECONDS = 30;
+
+    private final ExecutorService watchdog = Executors.newCachedThreadPool(r -> {
+        Thread t = new Thread(r, "conduit-hello-watchdog");
+        t.setDaemon(true);
+        return t;
+    });
+    private boolean started;
     private Application app;
     private Server server;
     private int port;
@@ -35,8 +49,74 @@ class ConduitHelloTest {
             .connectTimeout(Duration.ofSeconds(5))
             .build();
 
-    @BeforeAll
-    void start() throws Exception {
+    public static void main(String[] args) {
+        ConduitHelloTest t = new ConduitHelloTest();
+        Suite suite = new Suite();
+        t.register(suite);
+        int code;
+        try {
+            code = L0Runner.runMain(suite, args);
+        } finally {
+            t.stop();
+        }
+        System.exit(code);
+    }
+
+    private void register(Suite suite) {
+        add(suite, "rootIsHtml", this::rootIsHtml);
+        add(suite, "helloCapturesParam", this::helloCapturesParam);
+        add(suite, "helloWorks", this::helloWorks);
+        add(suite, "echoReturnsBody", this::echoReturnsBody);
+        add(suite, "echoPreservesJsonBody", this::echoPreservesJsonBody);
+        add(suite, "redirectIs301ToRoot", this::redirectIs301ToRoot);
+        add(suite, "haltIs403", this::haltIs403);
+        add(suite, "downTriggersBeforeFilter", this::downTriggersBeforeFilter);
+        add(suite, "errorRoutesToErrorHandler", this::errorRoutesToErrorHandler);
+        add(suite, "missingReturnsCustomNotFound", this::missingReturnsCustomNotFound);
+        add(suite, "anyUnknownPathIs404", this::anyUnknownPathIs404);
+        add(suite, "appFactoryIsPureAndInspectable", this::appFactoryIsPureAndInspectable);
+        add(suite, "localPortIsAssigned", this::localPortIsAssigned);
+        add(suite, "emptyEchoBody", this::emptyEchoBody);
+    }
+
+    private void add(Suite suite, String id, Expect.ThrowingRunnable body) {
+        suite.add(id, ctx -> {
+            try {
+                bounded(body);
+                return Verdict.PASS;
+            } catch (BootstrapAssertionError e) {
+                return Verdict.fail(FailureIds.NOT_DEEP_EQUAL, e.getMessage());
+            } catch (Throwable t) {
+                return Verdict.fail(FailureIds.PANIC, t.toString());
+            }
+        });
+    }
+
+    /** Runs {@code body} (after lazy server start-up) under the 30s watchdog. */
+    private void bounded(Expect.ThrowingRunnable body) throws Throwable {
+        Future<?> f = watchdog.submit(() -> {
+            try {
+                ensureStarted();
+                body.run();
+            } catch (Throwable t) {
+                throw new RuntimeException(t);
+            }
+        });
+        try {
+            f.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        } catch (TimeoutException e) {
+            f.cancel(true);
+            throw new AssertionError("timed out after " + TIMEOUT_SECONDS + "s");
+        } catch (ExecutionException e) {
+            throw e.getCause().getCause() != null ? e.getCause().getCause() : e.getCause();
+        }
+    }
+
+    private synchronized void ensureStarted() throws Exception {
+        if (started) {
+            return;
+        }
+        started = true;
         app = ConduitHello.app();
         server = Server.bind(app, "127.0.0.1", 0);
         server.serveBackground();
@@ -44,8 +124,16 @@ class ConduitHelloTest {
         port = server.localPort();
     }
 
-    @AfterAll
+    /** Asserts {@code cond}, reporting {@code message} when it does not hold. */
+    private static void require(boolean cond, String message) {
+        if (!cond) {
+            throw new BootstrapAssertionError(message);
+        }
+    }
+
+    /** Stops the shared server and application (the old @AfterAll). */
     void stop() {
+        watchdog.shutdownNow();
         if (server != null) {
             server.stop();
             server.close();
@@ -71,92 +159,78 @@ class ConduitHelloTest {
                 HttpResponse.BodyHandlers.ofString());
     }
 
-    @Test
     void rootIsHtml() throws Exception {
         HttpResponse<String> r = get("/");
-        assertEquals(200, r.statusCode());
-        assertTrue(r.body().contains("Hello from Conduit"));
-        assertTrue(r.body().contains("/hello/Adhithya"));
+        expect(r.statusCode()).toBe(200);
+        expect(r.body().contains("Hello from Conduit")).toBeTrue();
+        expect(r.body().contains("/hello/Adhithya")).toBeTrue();
     }
 
-    @Test
     void helloCapturesParam() throws Exception {
-        assertTrue(get("/hello/Adhithya").body().contains("Hello Adhithya"));
+        expect(get("/hello/Adhithya").body().contains("Hello Adhithya")).toBeTrue();
     }
 
-    @Test
     void helloWorks() throws Exception {
-        assertTrue(get("/hello/World").body().contains("Hello World"));
+        expect(get("/hello/World").body().contains("Hello World")).toBeTrue();
     }
 
-    @Test
     void echoReturnsBody() throws Exception {
         HttpResponse<String> r = post("/echo", "hello world");
-        assertEquals(200, r.statusCode());
-        assertEquals("hello world", r.body());
+        expect(r.statusCode()).toBe(200);
+        expect(r.body()).toBe("hello world");
     }
 
-    @Test
     void echoPreservesJsonBody() throws Exception {
         String payload = "{\"ping\":\"pong\"}";
-        assertEquals(payload, post("/echo", payload).body());
+        expect(post("/echo", payload).body()).toBe(payload);
     }
 
-    @Test
     void redirectIs301ToRoot() throws Exception {
         HttpResponse<String> r = get("/redirect");
-        assertEquals(301, r.statusCode());
-        assertEquals("/", r.headers().firstValue("location").orElse(""));
+        expect(r.statusCode()).toBe(301);
+        expect(r.headers().firstValue("location").orElse("")).toBe("/");
     }
 
-    @Test
     void haltIs403() throws Exception {
         HttpResponse<String> r = get("/halt");
-        assertEquals(403, r.statusCode());
-        assertEquals("Forbidden", r.body());
+        expect(r.statusCode()).toBe(403);
+        expect(r.body()).toBe("Forbidden");
     }
 
-    @Test
     void downTriggersBeforeFilter() throws Exception {
         HttpResponse<String> r = get("/down");
-        assertEquals(503, r.statusCode());
-        assertEquals("Under maintenance", r.body());
+        expect(r.statusCode()).toBe(503);
+        expect(r.body()).toBe("Under maintenance");
     }
 
-    @Test
     void errorRoutesToErrorHandler() throws Exception {
         HttpResponse<String> r = get("/error");
-        assertEquals(500, r.statusCode());
-        assertTrue(r.body().contains("Internal Server Error"));
-        assertTrue(r.body().contains("Something went wrong"), r.body());
+        expect(r.statusCode()).toBe(500);
+        expect(r.body().contains("Internal Server Error")).toBeTrue();
+        require(r.body().contains("Something went wrong"), r.body());
     }
 
-    @Test
     void missingReturnsCustomNotFound() throws Exception {
         HttpResponse<String> r = get("/missing");
-        assertEquals(404, r.statusCode());
-        assertTrue(r.body().contains("Not Found: /missing"));
+        expect(r.statusCode()).toBe(404);
+        expect(r.body().contains("Not Found: /missing")).toBeTrue();
     }
 
-    @Test
     void anyUnknownPathIs404() throws Exception {
-        assertEquals(404, get("/anything/else").statusCode());
+        expect(get("/anything/else").statusCode()).toBe(404);
     }
 
-    @Test
     void appFactoryIsPureAndInspectable() {
         try (Application a = ConduitHello.app()) {
-            assertEquals("Conduit Hello (Java)", a.getSetting("app_name"));
+            expect(a.getSetting("app_name")).toBe("Conduit Hello (Java)");
         }
     }
 
-    @Test
     void localPortIsAssigned() {
-        assertTrue(port > 0);
+        expect(port > 0).toBeTrue();
     }
 
-    @Test
     void emptyEchoBody() throws Exception {
-        assertEquals("", post("/echo", "").body());
+        expect(post("/echo", "").body()).toBe("");
     }
 }

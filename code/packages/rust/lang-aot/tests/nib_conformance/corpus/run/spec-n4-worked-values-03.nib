@@ -1,0 +1,1 @@
+fn main() -> u8 { let r: u8 = 0xAB >> 4; return r; }
