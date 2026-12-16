@@ -1,99 +1,152 @@
 package com.codingadventures.wave;
 
-import org.junit.jupiter.api.Test;
-import static org.junit.jupiter.api.Assertions.*;
+import static com.codingadventures.testbootstrap.l0.Expect.expect;
+import static com.codingadventures.testbootstrap.l0.Expect.expectThrown;
 
-class WaveTest {
+import com.codingadventures.testbootstrap.l0.BootstrapAssertionError;
+import com.codingadventures.testbootstrap.l0.FailureIds;
+import com.codingadventures.testbootstrap.l0.L0Runner;
+import com.codingadventures.testbootstrap.l0.Suite;
+import com.codingadventures.testbootstrap.l0.Verdict;
+
+public final class WaveTest {
+
+    private WaveTest() {}
+
+    @FunctionalInterface
+    private interface Body {
+        void run() throws Exception;
+    }
+
+    public static void main(String[] args) {
+        Suite suite = new Suite();
+        add(suite, "construction", WaveTest::construction);
+        add(suite, "constructionWithPhase", WaveTest::constructionWithPhase);
+        add(suite, "period", WaveTest::period);
+        add(suite, "angularFrequency", WaveTest::angularFrequency);
+        add(suite, "zeroCrossing", WaveTest::zeroCrossing);
+        add(suite, "peak", WaveTest::peak);
+        add(suite, "periodicity", WaveTest::periodicity);
+        add(suite, "phaseShift", WaveTest::phaseShift);
+        add(suite, "trough", WaveTest::trough);
+        add(suite, "zeroAmplitude", WaveTest::zeroAmplitude);
+        add(suite, "oppositePhase", WaveTest::oppositePhase);
+        add(suite, "negativeAmplitudeThrows", WaveTest::negativeAmplitudeThrows);
+        add(suite, "zeroFrequencyThrows", WaveTest::zeroFrequencyThrows);
+        add(suite, "nonFiniteAndOverflowingParametersThrow", WaveTest::nonFiniteAndOverflowingParametersThrow);
+        add(suite, "nonFiniteTimeThrows", WaveTest::nonFiniteTimeThrows);
+        add(suite, "extremeFiniteEvaluationStaysAmplitudeBounded", WaveTest::extremeFiniteEvaluationStaysAmplitudeBounded);
+        add(suite, "highFrequency", WaveTest::highFrequency);
+        System.exit(L0Runner.runMain(suite, args));
+    }
+
+    private static void add(Suite suite, String id, Body body) {
+        suite.add(id, ctx -> {
+            try {
+                body.run();
+                return Verdict.PASS;
+            } catch (BootstrapAssertionError e) {
+                return Verdict.fail(FailureIds.NOT_DEEP_EQUAL, e.getMessage());
+            } catch (Exception e) {
+                return Verdict.fail(FailureIds.PANIC, e.toString());
+            }
+        });
+    }
 
     private static final double EPS = 1e-10;
 
-    @Test void construction() {
+    /** JUnit's assertEquals(expected, actual, delta): |actual - expected| <= delta. */
+    private static void expectNear(double actual, double expected, double delta) {
+        expect(Math.abs(actual - expected) <= delta).toBeTrue();
+    }
+
+    static void construction() throws Exception {
         Wave w = new Wave(1.0, 440.0);
-        assertEquals(1.0, w.getAmplitude());
-        assertEquals(440.0, w.getFrequency());
-        assertEquals(0.0, w.getPhase());
+        expect(w.getAmplitude()).toBe(1.0);
+        expect(w.getFrequency()).toBe(440.0);
+        expect(w.getPhase()).toBe(0.0);
     }
 
-    @Test void constructionWithPhase() {
+    static void constructionWithPhase() throws Exception {
         Wave w = new Wave(2.0, 100.0, Math.PI / 2);
-        assertEquals(Math.PI / 2, w.getPhase(), EPS);
+        expectNear(w.getPhase(), Math.PI / 2, EPS);
     }
 
-    @Test void period() {
-        assertEquals(0.25, new Wave(1.0, 4.0).period(), EPS);
+    static void period() throws Exception {
+        expectNear(new Wave(1.0, 4.0).period(), 0.25, EPS);
     }
 
-    @Test void angularFrequency() {
-        assertEquals(2 * Math.PI, new Wave(1.0, 1.0).angularFrequency(), EPS);
+    static void angularFrequency() throws Exception {
+        expectNear(new Wave(1.0, 1.0).angularFrequency(), 2 * Math.PI, EPS);
     }
 
-    @Test void zeroCrossing() {
-        assertEquals(0.0, new Wave(1.0, 1.0).evaluate(0.0), EPS);
+    static void zeroCrossing() throws Exception {
+        expectNear(new Wave(1.0, 1.0).evaluate(0.0), 0.0, EPS);
     }
 
-    @Test void peak() {
-        assertEquals(3.0, new Wave(3.0, 1.0).evaluate(0.25), 1e-9);
+    static void peak() throws Exception {
+        expectNear(new Wave(3.0, 1.0).evaluate(0.25), 3.0, 1e-9);
     }
 
-    @Test void periodicity() {
+    static void periodicity() throws Exception {
         Wave w = new Wave(2.0, 5.0);
         double t = 0.123;
-        assertEquals(w.evaluate(t), w.evaluate(t + w.period()), 1e-9);
+        expectNear(w.evaluate(t + w.period()), w.evaluate(t), 1e-9);
     }
 
-    @Test void phaseShift() {
-        assertEquals(1.0, new Wave(1.0, 1.0, Math.PI / 2).evaluate(0.0), 1e-9);
+    static void phaseShift() throws Exception {
+        expectNear(new Wave(1.0, 1.0, Math.PI / 2).evaluate(0.0), 1.0, 1e-9);
     }
 
-    @Test void trough() {
-        assertEquals(-2.0, new Wave(2.0, 1.0).evaluate(0.75), 1e-9);
+    static void trough() throws Exception {
+        expectNear(new Wave(2.0, 1.0).evaluate(0.75), -2.0, 1e-9);
     }
 
-    @Test void zeroAmplitude() {
-        assertEquals(0.0, new Wave(0.0, 1.0).evaluate(0.5), EPS);
-        assertEquals(0.0, new Wave(0.0, 1e300, Math.PI / 2).evaluate(Double.MAX_VALUE));
+    static void zeroAmplitude() throws Exception {
+        expectNear(new Wave(0.0, 1.0).evaluate(0.5), 0.0, EPS);
+        expect(new Wave(0.0, 1e300, Math.PI / 2).evaluate(Double.MAX_VALUE)).toBe(0.0);
     }
 
-    @Test void oppositePhase() {
+    static void oppositePhase() throws Exception {
         Wave w1 = new Wave(1.0, 1.0, 0.0);
         Wave w2 = new Wave(1.0, 1.0, Math.PI);
-        assertEquals(0.0, w1.evaluate(0.3) + w2.evaluate(0.3), 1e-9);
+        expectNear(w1.evaluate(0.3) + w2.evaluate(0.3), 0.0, 1e-9);
     }
 
-    @Test void negativeAmplitudeThrows() {
-        assertThrows(IllegalArgumentException.class, () -> new Wave(-1.0, 1.0));
+    static void negativeAmplitudeThrows() throws Exception {
+        expectThrown(() -> new Wave(-1.0, 1.0)).toThrow(IllegalArgumentException.class);
     }
 
-    @Test void zeroFrequencyThrows() {
-        assertThrows(IllegalArgumentException.class, () -> new Wave(1.0, 0.0));
+    static void zeroFrequencyThrows() throws Exception {
+        expectThrown(() -> new Wave(1.0, 0.0)).toThrow(IllegalArgumentException.class);
     }
 
-    @Test void nonFiniteAndOverflowingParametersThrow() {
-        assertThrows(IllegalArgumentException.class, () -> new Wave(Double.NaN, 1.0));
-        assertThrows(IllegalArgumentException.class, () -> new Wave(Double.POSITIVE_INFINITY, 1.0));
-        assertThrows(IllegalArgumentException.class, () -> new Wave(1.0, Double.NaN));
-        assertThrows(IllegalArgumentException.class, () -> new Wave(1.0, Double.POSITIVE_INFINITY));
-        assertThrows(IllegalArgumentException.class, () -> new Wave(1.0, Double.MAX_VALUE));
-        assertThrows(IllegalArgumentException.class, () -> new Wave(1.0, 1.0, Double.NaN));
-        assertThrows(IllegalArgumentException.class, () -> new Wave(1.0, 1.0, Double.POSITIVE_INFINITY));
+    static void nonFiniteAndOverflowingParametersThrow() throws Exception {
+        expectThrown(() -> new Wave(Double.NaN, 1.0)).toThrow(IllegalArgumentException.class);
+        expectThrown(() -> new Wave(Double.POSITIVE_INFINITY, 1.0)).toThrow(IllegalArgumentException.class);
+        expectThrown(() -> new Wave(1.0, Double.NaN)).toThrow(IllegalArgumentException.class);
+        expectThrown(() -> new Wave(1.0, Double.POSITIVE_INFINITY)).toThrow(IllegalArgumentException.class);
+        expectThrown(() -> new Wave(1.0, Double.MAX_VALUE)).toThrow(IllegalArgumentException.class);
+        expectThrown(() -> new Wave(1.0, 1.0, Double.NaN)).toThrow(IllegalArgumentException.class);
+        expectThrown(() -> new Wave(1.0, 1.0, Double.POSITIVE_INFINITY)).toThrow(IllegalArgumentException.class);
     }
 
-    @Test void nonFiniteTimeThrows() {
+    static void nonFiniteTimeThrows() throws Exception {
         Wave wave = new Wave(1.0, 1.0);
-        assertThrows(IllegalArgumentException.class, () -> wave.evaluate(Double.NaN));
-        assertThrows(IllegalArgumentException.class, () -> wave.evaluate(Double.POSITIVE_INFINITY));
+        expectThrown(() -> wave.evaluate(Double.NaN)).toThrow(IllegalArgumentException.class);
+        expectThrown(() -> wave.evaluate(Double.POSITIVE_INFINITY)).toThrow(IllegalArgumentException.class);
     }
 
-    @Test void extremeFiniteEvaluationStaysAmplitudeBounded() {
+    static void extremeFiniteEvaluationStaysAmplitudeBounded() throws Exception {
         Wave wave = new Wave(Double.MAX_VALUE, 1e300, Math.PI / 2);
         double value = wave.evaluate(Double.MAX_VALUE);
-        assertTrue(Double.isFinite(value));
-        assertTrue(Math.abs(value) <= wave.getAmplitude());
+        expect(Double.isFinite(value)).toBeTrue();
+        expect(Math.abs(value) <= wave.getAmplitude()).toBeTrue();
     }
 
-    @Test void highFrequency() {
+    static void highFrequency() throws Exception {
         Wave w = new Wave(1.0, 1000.0);
-        assertEquals(0.001, w.period(), EPS);
-        assertEquals(1.0, w.evaluate(0.00025), 1e-8);
+        expectNear(w.period(), 0.001, EPS);
+        expectNear(w.evaluate(0.00025), 1.0, 1e-8);
     }
 }
