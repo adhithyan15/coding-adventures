@@ -32,6 +32,7 @@ fn connect_peer(address: SocketAddr) -> TcpStream {
     let peer = TcpStream::connect_timeout(&address, Duration::from_secs(1)).unwrap();
     peer.set_write_timeout(Some(Duration::from_secs(1)))
         .unwrap();
+    peer.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
     peer
 }
 
@@ -196,6 +197,7 @@ fn drain_responses(peer: &mut TcpStream, count: usize) {
         }
         assert!(frame.len() <= 1024);
     }
+    peer.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
 }
 
 fn drive_background_failure<F>(
@@ -861,9 +863,6 @@ mod p1_23_owned_server {
                 }
             } if peer == refused_peer
         ));
-        refused
-            .set_read_timeout(Some(Duration::from_secs(1)))
-            .unwrap();
         let mut byte = [0u8; 1];
         assert_eq!(refused.read(&mut byte).unwrap(), 0);
 
@@ -931,9 +930,6 @@ mod p1_23_owned_server {
                 }
             } if peer == refused_peer
         ));
-        refused
-            .set_read_timeout(Some(Duration::from_secs(1)))
-            .unwrap();
         let mut byte = [0u8; 1];
         assert_eq!(refused.read(&mut byte).unwrap(), 0);
 
@@ -1023,7 +1019,6 @@ mod p1_24_cases_3_4 {
     }
 
     fn assert_eof(peer: &mut TcpStream) {
-        peer.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
         let mut byte = [0u8; 1];
         assert_eq!(peer.read(&mut byte).unwrap(), 0);
     }
@@ -1697,7 +1692,6 @@ mod p1_26_instruction_budget {
             ));
             assert_eq!(closed.background, None);
             let mut eof = [0u8; 1];
-            peer.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
             assert_eq!(peer.read(&mut eof).unwrap(), 0);
 
             let mut refused = connect_peer(server.local_addr().unwrap());
@@ -1733,9 +1727,6 @@ mod p1_26_instruction_budget {
                 } if peer == refused_peer
             ));
             assert_eq!(refused_poll.background, None);
-            refused
-                .set_read_timeout(Some(Duration::from_secs(1)))
-                .unwrap();
             assert_eq!(refused.read(&mut eof).unwrap(), 0);
             server.shutdown().unwrap();
         }

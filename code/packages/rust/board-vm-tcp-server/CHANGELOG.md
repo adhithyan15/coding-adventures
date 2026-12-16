@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep lifecycle EOF tests portable by setting bounded read timeouts before socket shutdown; exact EOF reads remain asserted.
+
 - Add an owned loopback-only TCP server that creates a fresh device per peer
   after socket setup and keeps fallible cleanup custody in place.
 - Add explicit cleanup retry and shutdown quarantine semantics; pending cleanup
