@@ -374,3 +374,11 @@ def test_charset_gate_rejects_zero_width_and_homoglyphs():
     assert ls_checks.charset_problems(cyrillic_o, []) == ["non_ascii_or_control_in_text"]
     assert ls_checks.charset_problems("Plain ASCII.\nSecond line.", [{"id": "f1", "quote": "Plain"}]) == []
     assert ls_checks.charset_problems("ok", [{"id": "f1", "quote": "bi‮di"}]) == ["non_ascii_or_control_in_quote:f1"]
+
+
+def test_charset_gate_survives_lone_surrogates():
+    import ls_checks
+
+    assert ls_checks.charset_problems("A man \ud800 had a rash.", []) == ["non_ascii_or_control_in_text"]
+    assert ls_checks.charset_problems("ok", [{"id": ascii("\ud800x"), "quote": "\udfff"}]) == [
+        "non_ascii_or_control_in_quote:'\\ud800x'"]

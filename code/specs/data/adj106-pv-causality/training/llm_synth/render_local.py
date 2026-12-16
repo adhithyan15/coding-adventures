@@ -47,7 +47,9 @@ def main() -> None:
                     raise ValueError("spec_id changed")
             except (ValueError, RecursionError) as e:
                 obj = {"spec_id": view["spec_id"], "error": f"unparseable renderer output: {e}"}
-            fout.write(json.dumps(obj, sort_keys=True, ensure_ascii=False) + "\n")
+            # ensure_ascii=True: a lone surrogate in model output must not abort a multi-hour batch;
+            # ingest's charset gate rejects anything non-ASCII after decoding anyway.
+            fout.write(json.dumps(obj, sort_keys=True, ensure_ascii=True) + "\n")
             n += 1
             if a.limit and n >= a.limit:
                 break

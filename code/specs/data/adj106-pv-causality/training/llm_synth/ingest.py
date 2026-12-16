@@ -83,11 +83,14 @@ def ingest_one(spec: dict, obj: dict, raw_line: bytes, renderer_model: str, prom
         reasons.append("control_characters_in_text")
     # Stricter, shared with the verifier: printable ASCII only in text and quotes (zero-width
     # and look-alike characters would hide words from every check below).
-    reasons += ls_checks.charset_problems(text, [{"id": k, "quote": v} for k, v in quotes.items()])
+    charset = ls_checks.charset_problems(text, [{"id": ascii(k), "quote": v} for k, v in quotes.items()])
+    if charset or "control_characters_in_text" in reasons:
+        # Stop here: a lone surrogate would make the utf-8 encodes below raise.
+        return None, reasons + charset
     fids = [f["id"] for f in spec["facts"]]
     for k in quotes:
         if k not in fids:
-            reasons.append(f"extra_quote:{k}")
+            reasons.append(f"extra_quote:{k if k.isascii() and k.isprintable() else ascii(k)}")  # renderer-chosen key
     for fid in fids:
         if fid not in quotes:
             reasons.append(f"missing_quote:{fid}")
@@ -211,7 +214,7 @@ def main() -> int:
     else:
         Path(a.out).write_bytes(body)
     if a.log:
-        Path(a.log).write_text("".join(dumps(x) + "\n" for x in log), encoding="utf-8")
+        Path(a.log).write_text("".join(dumps(x) + "\n" for x in log), encoding="utf-8", errors="backslashreplace")
     why = collections.Counter(r.split(":")[0] for x in log for r in x["reasons"])
     print(f"prompt_sha256={prompt_sha}")
     print(f"{len(log)} outputs read, {len(records)} accepted, {len(log) - len(records)} rejected -> {a.out}")
