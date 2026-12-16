@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add `try_tokenize_nib`, which returns the lexical error instead of
+  panicking (NIB00 N15: a lexical error is `nib.E26-syntax`, never a panic).
+  `tokenize_nib` is unchanged and now delegates to it (#21481).
+
 - Reconcile the committed compiled token table with the canonical
   `grammar-tools generate-rust-compiled-grammars nib` output so CI can protect
   the artifact with a byte-for-byte regeneration check.
