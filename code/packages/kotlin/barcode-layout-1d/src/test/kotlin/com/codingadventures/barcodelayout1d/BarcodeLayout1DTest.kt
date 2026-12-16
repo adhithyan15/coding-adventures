@@ -1,20 +1,32 @@
 package com.codingadventures.barcodelayout1d
 
 import com.codingadventures.paintinstructions.PaintInstruction
-import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertThrows
-import org.junit.jupiter.api.Test
+import com.codingadventures.testbootstrapkt.l0.L0Runner
+import com.codingadventures.testbootstrapkt.l0.Suite
+import kotlin.system.exitProcess
+
+fun main(args: Array<String>) {
+    val suite = Suite()
+    val t = BarcodeLayout1DTest()
+    val conformance = BarcodeLayout1DConformanceTest()
+    conformance.registerNeutralCases(suite)
+    suite.test("hostileFixturesFailBeforeDispatch", conformance::hostileFixturesFailBeforeDispatch)
+    suite.test("binaryExpansionCoalescesAdjacentModules", t::binaryExpansionCoalescesAdjacentModules)
+    suite.test("layoutAssignsGapToPrecedingSymbol", t::layoutAssignsGapToPrecedingSymbol)
+    suite.test("sceneContainsBarsOnlyAndOwnsInputCollections", t::sceneContainsBarsOnlyAndOwnsInputCollections)
+    suite.test("textValueFailsBeforeNativeResolution", t::textValueFailsBeforeNativeResolution)
+    suite.test("textEnabledFailsBeforeNativeResolution", t::textEnabledFailsBeforeNativeResolution)
+    exitProcess(L0Runner.runMain(suite, args))
+}
 
 /** Native examples supplementing the full v1 data-driven conformance suite. */
 class BarcodeLayout1DTest {
-    @Test
     fun binaryExpansionCoalescesAdjacentModules() {
         val runs = BarcodeLayout1DV1.expandBinary("110100", "*", -1, "start")
         assertEquals(listOf(2, 1, 1, 2), runs.map { it.modules })
         assertEquals(listOf("bar", "space", "bar", "space"), runs.map { it.color })
     }
 
-    @Test
     fun layoutAssignsGapToPrecedingSymbol() {
         val runs = listOf(
             BarcodeLayout1DV1.Run("bar", 1, "*", -1, "start"),
@@ -27,7 +39,6 @@ class BarcodeLayout1DTest {
         assertEquals(2, layout.symbolLayouts[1].startModule)
     }
 
-    @Test
     fun sceneContainsBarsOnlyAndOwnsInputCollections() {
         val runs = mutableListOf(
             BarcodeLayout1DV1.Run("bar", 1, "A", 0, "data"),
@@ -50,7 +61,6 @@ class BarcodeLayout1DTest {
         assertEquals("A", (second.instructions[0] as PaintInstruction.PaintRect).metadata["sourceLabel"])
     }
 
-    @Test
     fun textValueFailsBeforeNativeResolution() {
         val invalidRuns = listOf(BarcodeLayout1DV1.Run("bar", 0, "A", 0, "data"))
         val error = assertThrows(BarcodeLayout1DV1.V1Error::class.java) {
@@ -62,7 +72,6 @@ class BarcodeLayout1DTest {
         assertEquals("human-readable-text-unsupported", error.errorId)
     }
 
-    @Test
     fun textEnabledFailsBeforeNativeResolution() {
         val invalidRuns = listOf(BarcodeLayout1DV1.Run("bar", 0, "A", 0, "data"))
         val error = assertThrows(BarcodeLayout1DV1.V1Error::class.java) {

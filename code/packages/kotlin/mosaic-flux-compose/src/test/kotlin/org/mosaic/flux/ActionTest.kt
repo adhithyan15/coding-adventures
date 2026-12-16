@@ -1,7 +1,8 @@
 package org.mosaic.flux
 
-import kotlin.test.Test
-import kotlin.test.assertEquals
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+
 
 private data class ActionTestS(val count: Int = 0)
 
@@ -14,7 +15,6 @@ private data class ActionTestAdd(val amount: Int) : MosaicAction<ActionTestS> {
 }
 
 class ActionTest {
-    @Test
     fun applyReturnsNextStateWithoutMutatingInput() {
         val initial = ActionTestS(count = 5)
         val next = ActionTestInc().apply(initial)
@@ -22,17 +22,31 @@ class ActionTest {
         assertEquals(5, initial.count)  // Kotlin data class copy semantics
     }
 
-    @Test
     fun payloadAccessible() {
         val action = ActionTestAdd(amount = 7)
         assertEquals(7, action.amount)
         assertEquals(10, action.apply(ActionTestS(count = 3)).count)
     }
 
-    @Test
     fun deterministic() {
         val state = ActionTestS(count = 0)
         val action = ActionTestAdd(amount = 5)
         assertEquals(action.apply(state), action.apply(state))
+    }
+}
+
+/** Registers every case of [ActionTest] on test-bootstrap's L0 suite (one fresh instance per case). */
+fun registerActionTest(suite: Suite) {
+    suite.add("mosaic-flux-compose/applyReturnsNextStateWithoutMutatingInput") {
+        ActionTest().applyReturnsNextStateWithoutMutatingInput()
+        Verdict.Pass
+    }
+    suite.add("mosaic-flux-compose/payloadAccessible") {
+        ActionTest().payloadAccessible()
+        Verdict.Pass
+    }
+    suite.add("mosaic-flux-compose/deterministic") {
+        ActionTest().deterministic()
+        Verdict.Pass
     }
 }

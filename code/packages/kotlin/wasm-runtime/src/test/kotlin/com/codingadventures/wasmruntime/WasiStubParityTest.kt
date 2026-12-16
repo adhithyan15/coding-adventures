@@ -1,15 +1,14 @@
 package com.codingadventures.wasmruntime
 
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+
 import com.codingadventures.wasmexecution.LinearMemory
 import com.codingadventures.wasmexecution.WasmValue
 import com.codingadventures.wasmexecution.i32
 import com.codingadventures.wasmexecution.i64
-import kotlin.test.Test
-import kotlin.test.assertContentEquals
-import kotlin.test.assertEquals
 
 class WasiStubParityTest {
-    @Test
     fun supportsArgsEnvClockRandomYieldAndFallbacks() {
         val wasi =
             WasiStub(
@@ -71,7 +70,6 @@ class WasiStubParityTest {
         assertEquals(listOf(i32(52)), wasi.resolveFunction("wasi_snapshot_preview1", "path_open")!!.call(emptyList()))
     }
 
-    @Test
     fun returnsExpectedErrorsWithoutMemoryOrForBadFd() {
         val wasi = WasiStub()
         assertEquals(listOf(i32(52)), wasi.resolveFunction("wasi_snapshot_preview1", "args_sizes_get")!!.call(listOf(i32(0), i32(4))))
@@ -93,4 +91,16 @@ class WasiStubParityTest {
 
     private fun readBytes(memory: LinearMemory, address: Int, length: Int): ByteArray =
         ByteArray(length) { index -> memory.loadI32_8u(address + index).toByte() }
+}
+
+/** Registers every case of [WasiStubParityTest] on test-bootstrap's L0 suite (one fresh instance per case). */
+fun registerWasiStubParityTest(suite: Suite) {
+    suite.add("wasm-runtime/supportsArgsEnvClockRandomYieldAndFallbacks") {
+        WasiStubParityTest().supportsArgsEnvClockRandomYieldAndFallbacks()
+        Verdict.Pass
+    }
+    suite.add("wasm-runtime/returnsExpectedErrorsWithoutMemoryOrForBadFd") {
+        WasiStubParityTest().returnsExpectedErrorsWithoutMemoryOrForBadFd()
+        Verdict.Pass
+    }
 }

@@ -1,0 +1,12 @@
+{
+ "pmcid": "PMC13470253",
+ "license": "cc by",
+ "source_doi": "10.3389/fmed.2026.1811057",
+ "attribution": "Text reproduced from the open-access article above under its licence.",
+ "presentation_text": "A 58-year-old male farmer presented with a clinical history significant for recently diagnosed systemic arterial hypertension under pharmacological management. The patient reported past tobacco and alcohol use, both discontinued prior to evaluation, and denied any history of surgery, allergies, or blood transfusions. The current illness began with an onset of anxiety, upper extremity paresis, and atypical chest pain. Initial cardiovascular evaluation found the patient in stable general condition, adequately hydrated, with a blood pressure of 130/90 mmHg and oxygen saturation of 93%. Physical examination of the chest and abdomen revealed no pathological findings. Laboratory results were within normal limits, though the electrocardiogram demonstrated sinus rhythm with an incomplete right bundle branch block.",
+ "ground_truth_excerpts": {
+  "acs": "Coronary CT angiography was performed, which ruled out ischemic heart disease but identified a massive posterior mediastinal mass measuring approximately 12×11 cm (1,250 cc) (); this finding was subsequently confirmed by MRI ().",
+  "final_dx": "Intraoperative analysis was requested, cytological smears stained with H&E revealed cohesive clusters of benign ciliated columnar epithelial cells; these cells displayed distinct apical terminal bars with fine cilia and eccentric, normochromatic nuclei with elongated cytoplasmic tails, characteristic of respiratory-type epithelium (), no evidence of cytological atypia or malignant features was identified, supporting the intraoperative findings and reported as “negative for malignancy.” The surgical specimen was then submitted to the pathology department for formal analysis. Macroscopic examination revealed an ovoid cystic structure labeled “posterior mediastinal tumor” measuring 12.3 × 12 × 11.7 cm.",
+  "disposition": "Based on these findings, the patient was referred to cardiothoracic surgery for a scheduled right posterolateral thoracotomy for lesion excision; an open technique was prioritized to ensure the integrity of the giant mass and prevent intraoperative rupture given its volume (1,250 cc), which was completed without complications."
+ }
+}

@@ -1,0 +1,10 @@
+{
+ "kind": "ptr",
+ "seed": 0,
+ "steps": 3500,
+ "deterministic_flags": [
+  "9b216493ea4458fe4461efff4a80f04198fc6df118f0ef98129e4baab71b21b7"
+ ],
+ "bit_identical_det": true,
+ "matches_recorded_weights": true
+}

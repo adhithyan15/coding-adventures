@@ -1116,7 +1116,8 @@ closure is what catches that.
   `4^10 > 1,000,000`. Every level is pure wiring, so `max_ands` stays at 0. It
   must return **W0813 with the detail "lowering nodes"**, and the test asserts
   that detail, so the node budget and not the depth limit is what refused it.
-  The time bound is the repository's per-test limit of about 2 s, and the run
+  The time bound is a wall-clock backstop of 10 s (amended from about 2 s, see
+  slice-5 note 12), and the run
   must still hold with memoization disabled in the test build. Slice 5 confirms
   the per-level node and depth counts against the real lowering and adjusts
   the level count if needed, keeping both properties (under depth 64, over the
@@ -1354,7 +1355,11 @@ widths and **`sampled`** above.
     operators, the composites and 24 random models. Every one of the 13 mutants is killed
     inside it; the full catalogue is not re-run per mutant.
 12. The fan-out chain of 13.4 (ten levels, four calls per level) must be refused by the
-    node budget in under 2 s (it takes well under 0.5 s in debug); the test asserts 2 s.
+    node budget in under 10 s (it takes well under 0.5 s on an idle debug build); the test
+    asserts 10 s. *Amended:* the first form asserted 2 s, and a loaded `windows-2025` CI
+    runner measured 2.04 s. The `lowering nodes` detail, not the clock, is what shows the
+    node budget refused the chain; the clock only catches a runaway walk, so it now uses
+    the same 10 s ceiling as the call-depth test.
 13. Two guards in `diff.rs` (the "lowering refused" and the circuit-constant-bits checks
     on the second backend) are implied by the mismatch check against the evaluator and
     cannot fire alone; they stay as readable diagnostics, not as independent oracles.

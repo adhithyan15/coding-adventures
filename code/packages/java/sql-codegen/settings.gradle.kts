@@ -6,3 +6,4 @@
 includeBuild("../sql-planner")
 includeBuild("../sql-optimizer")
 rootProject.name = "coding-adventures-sql-codegen"
+includeBuild("../test-bootstrap")

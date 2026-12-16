@@ -283,6 +283,13 @@ inline double d_sin(double x) noexcept {
     return s;
 }
 
+inline double d_cos(double x) noexcept {
+    double s = 0.0;
+    double c = 1.0;
+    d_sincos(x, s, c);
+    return c;
+}
+
 inline double d_pow2i(int k) noexcept {
     double result = 1.0;
     double base = k < 0 ? 0.5 : 2.0;
@@ -919,6 +926,8 @@ public:
     StrikeExcitation() noexcept
         : sample_rate_hz_(MIN_SAMPLE_RATE_HZ), pulse_total_(0u), pulse_pos_(0u),
           pulse_amp_(0.0), noise_env_(0.0), noise_decay_mul_(0.99), noise_amp_(0.0),
+          noise_lp_state_(0.0),
+          noise_lp_alpha_(compute_noise_lp_alpha(sample_rate_hz_, 2200.0)),
           bend_env_(0.0), bend_decay_mul_(0.999), bend_start_cents_(0.0),
           bend_end_cents_(0.0), rng_(0u) {}
 
@@ -926,6 +935,8 @@ public:
         : sample_rate_hz_(validate_sample_rate(sample_rate_hz)),
           pulse_total_(0u), pulse_pos_(0u), pulse_amp_(0.0),
           noise_env_(0.0), noise_decay_mul_(0.99), noise_amp_(0.0),
+          noise_lp_state_(0.0),
+          noise_lp_alpha_(compute_noise_lp_alpha(sample_rate_hz_, 2200.0)),
           bend_env_(0.0), bend_decay_mul_(0.999), bend_start_cents_(0.0),
           bend_end_cents_(0.0), rng_(seed) {}
 
@@ -941,10 +952,17 @@ public:
         detail::secure_zero_scalar(noise_env_);
         detail::secure_zero_scalar(noise_decay_mul_);
         detail::secure_zero_scalar(noise_amp_);
+        detail::secure_zero_scalar(noise_lp_state_);
+        detail::secure_zero_scalar(noise_lp_alpha_);
         detail::secure_zero_scalar(bend_env_);
         detail::secure_zero_scalar(bend_decay_mul_);
         detail::secure_zero_scalar(bend_start_cents_);
         detail::secure_zero_scalar(bend_end_cents_);
+    }
+
+    void set_noise_cutoff_hz(double cutoff_hz) {
+        double valid_hz = validate_frequency_hz("noise_cutoff_hz", cutoff_hz, sample_rate_hz_);
+        noise_lp_alpha_ = compute_noise_lp_alpha(sample_rate_hz_, valid_hz);
     }
 
     void trigger(double velocity, double pulse_ms, double noise_amp,
@@ -986,6 +1004,7 @@ public:
         pulse_pos_ = 0u;
         pulse_amp_ = 0.0;
         noise_env_ = 0.0;
+        noise_lp_state_ = 0.0;
         bend_env_ = 0.0;
     }
 
@@ -996,9 +1015,15 @@ public:
             drive += pulse_amp_ * detail::d_sin(detail::IND_PI * phase);
             pulse_pos_ += 1u;
         }
-        if (noise_env_ > 0.0) {
-            drive += noise_env_ * noise_amp_ * rng_.next_bipolar();
-            noise_env_ = detail::flush_denormal_unchecked(noise_env_ * noise_decay_mul_);
+        if (noise_env_ > 0.0 || noise_lp_state_ != 0.0) {
+            double raw_noise = 0.0;
+            if (noise_env_ > 0.0) {
+                raw_noise = noise_env_ * noise_amp_ * rng_.next_bipolar();
+                noise_env_ = detail::flush_denormal_unchecked(noise_env_ * noise_decay_mul_);
+            }
+            double filtered = noise_lp_state_ + noise_lp_alpha_ * (raw_noise - noise_lp_state_);
+            noise_lp_state_ = detail::flush_denormal_unchecked(filtered);
+            drive += noise_lp_state_;
         }
         double bend_cents = bend_end_cents_;
         if (bend_env_ > 0.0) {
@@ -1020,6 +1045,8 @@ public:
             && detail::d_bits_equal(noise_env_, o.noise_env_)
             && detail::d_bits_equal(noise_decay_mul_, o.noise_decay_mul_)
             && detail::d_bits_equal(noise_amp_, o.noise_amp_)
+            && detail::d_bits_equal(noise_lp_state_, o.noise_lp_state_)
+            && detail::d_bits_equal(noise_lp_alpha_, o.noise_lp_alpha_)
             && detail::d_bits_equal(bend_env_, o.bend_env_)
             && detail::d_bits_equal(bend_decay_mul_, o.bend_decay_mul_)
             && detail::d_bits_equal(bend_start_cents_, o.bend_start_cents_)
@@ -1029,6 +1056,11 @@ public:
     bool operator!=(const StrikeExcitation& o) const noexcept { return !(*this == o); }
 
 private:
+    static double compute_noise_lp_alpha(double sr, double cutoff_hz) noexcept {
+        return detail::d_clamp(
+            1.0 - detail::d_exp(-(2.0 * detail::IND_PI) * cutoff_hz / sr), 1.0e-6, 1.0);
+    }
+
     double sample_rate_hz_;
     std::size_t pulse_total_;
     std::size_t pulse_pos_;
@@ -1036,6 +1068,8 @@ private:
     double noise_env_;
     double noise_decay_mul_;
     double noise_amp_;
+    double noise_lp_state_;
+    double noise_lp_alpha_;
     double bend_env_;
     double bend_decay_mul_;
     double bend_start_cents_;
@@ -1050,21 +1084,21 @@ private:
 namespace detail {
 
 inline constexpr std::array<ModeSpec, 7> DAYAN_MODE_SPECS{{
-    {1.00, 1.00, 0.42},
-    {2.00, 0.85, 0.34},
-    {3.00, 0.62, 0.25},
-    {4.00, 0.40, 0.17},
-    {5.00, 0.26, 0.12},
-    {1.59, 0.35, 0.06},
-    {2.92, 0.24, 0.045},
+    {1.00, 1.00, 0.38},
+    {2.00, 0.72, 0.28},
+    {3.00, 0.32, 0.13},
+    {4.00, 0.11, 0.055},
+    {5.00, 0.04, 0.028},
+    {1.59, 0.13, 0.032},
+    {2.92, 0.06, 0.020},
 }};
 
 inline constexpr std::array<ModeSpec, 5> BAYAN_MODE_SPECS{{
-    {1.00, 1.15, 0.55},
-    {1.58, 0.55, 0.32},
-    {2.00, 0.48, 0.28},
-    {2.68, 0.28, 0.14},
-    {3.45, 0.16, 0.08},
+    {1.00, 1.60, 0.52},
+    {1.58, 0.28, 0.18},
+    {2.00, 0.18, 0.12},
+    {2.68, 0.06, 0.045},
+    {3.45, 0.03, 0.022},
 }};
 
 inline constexpr std::array<ModeSpec, 7> BARREL_TREBLE_SPECS{{
@@ -1209,11 +1243,11 @@ struct DayanConfig {
 };
 
 struct BayanConfig {
-    double fundamental_hz = 98.0;
-    double cavity_hz = 132.0;
-    double cavity_coupling = 0.48;
-    double heel_pressure = 0.35;
-    double damping = 0.20;
+    double fundamental_hz = 82.41;
+    double cavity_hz = 96.0;
+    double cavity_coupling = 0.55;
+    double heel_pressure = 0.25;
+    double damping = 0.18;
     std::uint64_t seed = UINT64_C(0x1D040002);
 
     BayanConfig validate(double sample_rate_hz) const {
@@ -1242,8 +1276,8 @@ struct BayanConfig {
 struct TablaConfig {
     DayanConfig dayan{};
     BayanConfig bayan{};
-    double dayan_level = 0.90;
-    double bayan_level = 0.95;
+    double dayan_level = 0.72;
+    double bayan_level = 1.25;
 
     TablaConfig validate(double sample_rate_hz) const {
         double sr = validate_sample_rate(sample_rate_hz);
@@ -1271,13 +1305,23 @@ public:
           bank_(ModalBank::from_specs(sample_rate_hz, config_.fundamental_hz,
                                       detail::DAYAN_MODE_SPECS.data(),
                                       detail::DAYAN_MODE_SPECS.size())),
-          excitation_(sample_rate_hz, config_.seed) {}
+          excitation_(sample_rate_hz, config_.seed),
+          stroke_decay_scale_(1.0),
+          last_bend_cents_(0.0),
+          bend_dirty_(false) {
+        excitation_.set_noise_cutoff_hz(2200.0);
+    }
 
     Dayan(const Dayan&) = default;
     Dayan& operator=(const Dayan&) = default;
     Dayan(Dayan&&) noexcept = default;
     Dayan& operator=(Dayan&&) noexcept = default;
-    ~Dayan() noexcept { detail::secure_zero_bytes(&config_, sizeof(config_)); }
+    ~Dayan() noexcept {
+        detail::secure_zero_bytes(&config_, sizeof(config_));
+        detail::secure_zero_scalar(stroke_decay_scale_);
+        detail::secure_zero_scalar(last_bend_cents_);
+        detail::secure_zero_scalar(bend_dirty_);
+    }
 
     void trigger(DayanStroke stroke, double velocity) {
         double vel = validate_unit("velocity", velocity);
@@ -1288,29 +1332,37 @@ public:
         double pulse_ms = 0.0;
         double noise_amp = 0.0;
         double noise_ms = 0.0;
+        double b_start = 0.0;
+        double b_end = 0.0;
+        double b_ms = 20.0;
 
         switch (stroke) {
             case DayanStroke::Na:
             case DayanStroke::Ta:
-                w = {0.18, 1.25 * h + 0.15, 1.05 * h + 0.1, 0.60 * h, 0.32 * h, 0.52, 0.35};
-                stroke_decay = 0.85; pulse_ms = 1.4; noise_amp = 0.38; noise_ms = 5.0;
+                w = {0.48, 1.05 * h + 0.15, 0.50 * h, 0.18 * h, 0.07 * h, 0.20, 0.10};
+                stroke_decay = 0.85; pulse_ms = 2.4; noise_amp = 0.16; noise_ms = 5.0;
+                b_start = 35.0; b_end = 0.0; b_ms = 18.0;
                 break;
             case DayanStroke::Tin:
                 w = {0.95, 1.05 * h + 0.1, 0.68 * h, 0.35 * h, 0.18 * h, 0.25, 0.14};
-                stroke_decay = 1.25; pulse_ms = 2.0; noise_amp = 0.24; noise_ms = 7.0;
+                stroke_decay = 1.25; pulse_ms = 3.0; noise_amp = 0.11; noise_ms = 7.0;
+                b_start = 35.0; b_end = 0.0; b_ms = 18.0;
                 break;
             case DayanStroke::Tun:
                 w = {1.30, 0.45 * h, 0.22 * h, 0.10 * h, 0.05 * h, 0.12, 0.06};
-                stroke_decay = 1.45; pulse_ms = 2.5; noise_amp = 0.15; noise_ms = 6.0;
+                stroke_decay = 1.45; pulse_ms = 3.2; noise_amp = 0.08; noise_ms = 6.0;
+                b_start = 0.0; b_end = 0.0; b_ms = 20.0;
                 break;
             case DayanStroke::Te:
             case DayanStroke::Ti:
                 w = {0.32, 0.22, 0.14, 0.08, 0.04, 0.62, 0.48};
                 stroke_decay = 0.14; pulse_ms = 1.1; noise_amp = 0.55; noise_ms = 3.5;
+                b_start = 0.0; b_end = 0.0; b_ms = 20.0;
                 break;
             case DayanStroke::Re:
                 w = {0.26, 0.28, 0.16, 0.09, 0.05, 0.50, 0.38};
                 stroke_decay = 0.18; pulse_ms = 1.2; noise_amp = 0.48; noise_ms = 3.8;
+                b_start = 0.0; b_end = 0.0; b_ms = 20.0;
                 break;
             default:
                 detail::fail(Error::OutOfRange, "stroke", "invalid DayanStroke");
@@ -1318,14 +1370,19 @@ public:
 
         double decay_scale = detail::d_clamp(stroke_decay * damp_factor, 0.02, 8.0);
         StrikeExcitation next_exc = excitation_;
-        next_exc.trigger(vel, pulse_ms, noise_amp, noise_ms, 0.0, 0.0, 20.0);
+        next_exc.trigger(vel, pulse_ms, noise_amp, noise_ms, b_start, b_end, b_ms);
         bank_.configure_stroke(w.data(), w.size(), decay_scale);
         excitation_ = next_exc;
+        stroke_decay_scale_ = decay_scale;
+        bend_dirty_ = true;
     }
 
     void reset() noexcept {
         bank_.reset();
         excitation_.reset();
+        stroke_decay_scale_ = 1.0;
+        last_bend_cents_ = 0.0;
+        bend_dirty_ = false;
     }
 
     double sample_rate_hz() const noexcept { return bank_.sample_rate_hz(); }
@@ -1333,8 +1390,16 @@ public:
 
     double process_sample() {
         auto step = excitation_.next_step();
+        double target_cents = detail::flush_denormal_unchecked(
+            detail::d_clamp(step.second, -1200.0, 1200.0));
+        if (bend_dirty_ || detail::d_abs(target_cents - last_bend_cents_) > 0.25) {
+            double ratio = cents_to_ratio(target_cents);
+            bank_.modulate_in_place(ratio, stroke_decay_scale_);
+            last_bend_cents_ = target_cents;
+            bend_dirty_ = false;
+        }
         double out = bank_.process_sample(step.first);
-        return safe_soft_clip(out * 0.9);
+        return safe_soft_clip(out * 0.72);
     }
 
     void render_block(double* output, std::size_t num_samples) {
@@ -1345,7 +1410,10 @@ public:
     }
 
     bool operator==(const Dayan& o) const noexcept {
-        return config_ == o.config_ && bank_ == o.bank_ && excitation_ == o.excitation_;
+        return config_ == o.config_ && bank_ == o.bank_ && excitation_ == o.excitation_
+            && detail::d_bits_equal(stroke_decay_scale_, o.stroke_decay_scale_)
+            && detail::d_bits_equal(last_bend_cents_, o.last_bend_cents_)
+            && bend_dirty_ == o.bend_dirty_;
     }
     bool operator!=(const Dayan& o) const noexcept { return !(*this == o); }
 
@@ -1353,6 +1421,9 @@ private:
     DayanConfig config_;
     ModalBank bank_;
     StrikeExcitation excitation_;
+    double stroke_decay_scale_{1.0};
+    double last_bend_cents_{0.0};
+    bool bend_dirty_{false};
 };
 
 class Bayan {
@@ -1364,8 +1435,11 @@ public:
                                       detail::BAYAN_MODE_SPECS.size())),
           cavity_(sample_rate_hz, config_.cavity_hz, 0.42, config_.cavity_coupling, 0.65),
           excitation_(sample_rate_hz, config_.seed),
+          stroke_decay_scale_(1.0),
           last_bend_cents_(0.0),
-          bend_dirty_(false) {}
+          bend_dirty_(false) {
+        excitation_.set_noise_cutoff_hz(700.0);
+    }
 
     Bayan(const Bayan&) = default;
     Bayan& operator=(const Bayan&) = default;
@@ -1373,6 +1447,7 @@ public:
     Bayan& operator=(Bayan&&) noexcept = default;
     ~Bayan() noexcept {
         detail::secure_zero_bytes(&config_, sizeof(config_));
+        detail::secure_zero_scalar(stroke_decay_scale_);
         detail::secure_zero_scalar(last_bend_cents_);
         detail::secure_zero_scalar(bend_dirty_);
     }
@@ -1387,7 +1462,6 @@ public:
     void trigger(BayanStroke stroke, double velocity) {
         double vel = validate_unit("velocity", velocity);
         double damp_factor = 1.15 - 0.65 * config_.damping;
-        double heel_cents = config_.heel_pressure * 550.0;
         std::array<double, 5> w{};
         double stroke_decay = 0.0;
         double pulse_ms = 0.0;
@@ -1400,15 +1474,13 @@ public:
         switch (stroke) {
             case BayanStroke::Ge:
                 w = {1.20, 0.52, 0.45, 0.20, 0.10};
-                stroke_decay = 1.15; pulse_ms = 4.2; noise_amp = 0.18; noise_ms = 8.0;
-                b_start = heel_cents - 110.0; b_end = heel_cents + 240.0 * config_.heel_pressure;
-                b_ms = 110.0;
+                stroke_decay = 1.15; pulse_ms = 8.0; noise_amp = 0.08; noise_ms = 7.0;
+                b_start = -110.0; b_end = 170.0; b_ms = 140.0;
                 break;
             case BayanStroke::Ghe:
                 w = {1.35, 0.62, 0.52, 0.25, 0.14};
-                stroke_decay = 1.28; pulse_ms = 4.8; noise_amp = 0.22; noise_ms = 9.5;
-                b_start = heel_cents - 140.0; b_end = heel_cents + 300.0 * config_.heel_pressure;
-                b_ms = 125.0;
+                stroke_decay = 1.28; pulse_ms = 8.8; noise_amp = 0.10; noise_ms = 8.0;
+                b_start = -110.0; b_end = 170.0; b_ms = 140.0;
                 break;
             case BayanStroke::Ke:
             case BayanStroke::Ka:
@@ -1430,6 +1502,7 @@ public:
         next_exc.trigger(vel, pulse_ms, noise_amp, noise_ms, b_start, b_end, b_ms);
         bank_.configure_stroke(w.data(), w.size(), decay_scale);
         excitation_ = next_exc;
+        stroke_decay_scale_ = decay_scale;
         bend_dirty_ = true;
     }
 
@@ -1437,6 +1510,7 @@ public:
         bank_.reset();
         cavity_.reset();
         excitation_.reset();
+        stroke_decay_scale_ = 1.0;
         last_bend_cents_ = 0.0;
         bend_dirty_ = false;
     }
@@ -1447,18 +1521,19 @@ public:
 
     double process_sample() {
         auto step = excitation_.next_step();
+        double heel_cents = config_.heel_pressure * 260.0;
         double target_cents = detail::flush_denormal_unchecked(
-            detail::d_clamp(step.second + config_.heel_pressure * 180.0, -1200.0, 1200.0));
+            detail::d_clamp(step.second + heel_cents, -1200.0, 1200.0));
         if (bend_dirty_ || detail::d_abs(target_cents - last_bend_cents_) > 0.25) {
             double ratio = cents_to_ratio(target_cents);
-            bank_.modulate_in_place(ratio, 1.0);
+            bank_.modulate_in_place(ratio, stroke_decay_scale_);
             cavity_.modulate(detail::d_sqrt(ratio), 1.0);
             last_bend_cents_ = target_cents;
             bend_dirty_ = false;
         }
         double mem = bank_.process_sample_coupled(step.first, cavity_.membrane_feedback());
         double cav = cavity_.process_sample(mem);
-        return safe_soft_clip((mem + cav) * 0.72);
+        return safe_soft_clip((mem + cav) * 0.92);
     }
 
     void render_block(double* output, std::size_t num_samples) {
@@ -1471,6 +1546,7 @@ public:
     bool operator==(const Bayan& o) const noexcept {
         return config_ == o.config_ && bank_ == o.bank_ && cavity_ == o.cavity_
             && excitation_ == o.excitation_
+            && detail::d_bits_equal(stroke_decay_scale_, o.stroke_decay_scale_)
             && detail::d_bits_equal(last_bend_cents_, o.last_bend_cents_)
             && bend_dirty_ == o.bend_dirty_;
     }
@@ -1481,6 +1557,7 @@ private:
     ModalBank bank_;
     HelmholtzCavity cavity_;
     StrikeExcitation excitation_;
+    double stroke_decay_scale_{1.0};
     double last_bend_cents_;
     bool bend_dirty_;
 };

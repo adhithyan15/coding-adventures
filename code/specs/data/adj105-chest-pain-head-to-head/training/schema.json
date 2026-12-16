@@ -1,0 +1,234 @@
+{
+ "schema_version": "adj105-extraction-v1",
+ "vocabulary_source": "code/specs/data/adj48/rulebook.adj",
+ "vocabulary_source_sha256": "d5fa760fccef9aef12cf7a1fc8469da43821328054b513e32fe02fc531af97c6",
+ "predicates": [
+  {
+   "id": "pmh(hypertension)",
+   "family": "pmh",
+   "gloss": "history of hypertension / high blood pressure"
+  },
+  {
+   "id": "pmh(smoker)",
+   "family": "pmh",
+   "gloss": "current or regular tobacco smoker"
+  },
+  {
+   "id": "pmh(diabetes)",
+   "family": "pmh",
+   "gloss": "history of diabetes mellitus"
+  },
+  {
+   "id": "pmh(prior_mi)",
+   "family": "pmh",
+   "gloss": "previous myocardial infarction / heart attack"
+  },
+  {
+   "id": "pmh(family_history_cad)",
+   "family": "pmh",
+   "gloss": "family history of coronary artery disease or premature MI"
+  },
+  {
+   "id": "demographic(age_over_55)",
+   "family": "demographic",
+   "gloss": "patient age is stated and is over 55"
+  },
+  {
+   "id": "demographic(age_under_40)",
+   "family": "demographic",
+   "gloss": "patient age is stated and is under 40"
+  },
+  {
+   "id": "symptom_quality(pressure_like)",
+   "family": "symptom_quality",
+   "gloss": "chest pain described as pressure, tightness, squeezing or heaviness"
+  },
+  {
+   "id": "symptom_quality(radiates_left_arm)",
+   "family": "symptom_quality",
+   "gloss": "pain radiating to the left arm"
+  },
+  {
+   "id": "symptom_quality(radiates_both_arms)",
+   "family": "symptom_quality",
+   "gloss": "pain radiating to both arms"
+  },
+  {
+   "id": "symptom_quality(sharp)",
+   "family": "symptom_quality",
+   "gloss": "chest pain described as sharp or stabbing"
+  },
+  {
+   "id": "symptom_quality(pleuritic)",
+   "family": "symptom_quality",
+   "gloss": "chest pain that is worse with deep breathing / inspiration"
+  },
+  {
+   "id": "associated_symptom(diaphoresis)",
+   "family": "associated_symptom",
+   "gloss": "sweating / diaphoresis with the pain"
+  },
+  {
+   "id": "associated_symptom(nausea_vomiting)",
+   "family": "associated_symptom",
+   "gloss": "nausea and/or vomiting with the pain"
+  },
+  {
+   "id": "associated_symptom(dyspnea)",
+   "family": "associated_symptom",
+   "gloss": "shortness of breath / dyspnea"
+  },
+  {
+   "id": "precipitator(exertional)",
+   "family": "precipitator",
+   "gloss": "pain brought on by exertion"
+  },
+  {
+   "id": "precipitator(rest)",
+   "family": "precipitator",
+   "gloss": "pain that began at rest"
+  },
+  {
+   "id": "precipitator(positional)",
+   "family": "precipitator",
+   "gloss": "pain that changes with body position or movement"
+  },
+  {
+   "id": "vital_signs(within_normal_limits)",
+   "family": "vital_signs",
+   "gloss": "vital signs stated as normal"
+  },
+  {
+   "id": "vital_signs(tachycardia)",
+   "family": "vital_signs",
+   "gloss": "tachycardia / heart rate above 100"
+  },
+  {
+   "id": "vital_signs(hypotension_with_chest_pain)",
+   "family": "vital_signs",
+   "gloss": "low blood pressure / hypotension"
+  },
+  {
+   "id": "denied(ecg_acute_st_changes)",
+   "family": "denied",
+   "gloss": "ECG reported with NO acute ST changes"
+  },
+  {
+   "id": "ecg(new_st_elevation)",
+   "family": "ecg",
+   "gloss": "ECG shows new ST elevation"
+  },
+  {
+   "id": "ecg(new_st_depression)",
+   "family": "ecg",
+   "gloss": "ECG shows new ST depression"
+  },
+  {
+   "id": "ecg(new_t_wave_inversion)",
+   "family": "ecg",
+   "gloss": "ECG shows new T wave inversion"
+  },
+  {
+   "id": "ecg(new_q_waves)",
+   "family": "ecg",
+   "gloss": "ECG shows new Q waves"
+  },
+  {
+   "id": "biomarker(troponin_dynamic_rise)",
+   "family": "biomarker",
+   "gloss": "troponin rising between serial measurements"
+  },
+  {
+   "id": "biomarker(troponin_elevated_static)",
+   "family": "biomarker",
+   "gloss": "a single elevated troponin value"
+  },
+  {
+   "id": "biomarker(troponin_undetectable_serial)",
+   "family": "biomarker",
+   "gloss": "serial troponins undetectable / negative"
+  }
+ ],
+ "polarities": [
+  "present",
+  "negated",
+  "pending"
+ ],
+ "rules": [
+  "A fact is {predicate, polarity, quote}; quote is copied verbatim from the text.",
+  "negated = the text explicitly denies the predicate (quote includes the negation cue).",
+  "pending = the text says an item is not yet known; only with predicate 'unmapped'.",
+  "unmapped = clinically relevant statement with no predicate in the vocabulary.",
+  "Contradictory statements are BOTH extracted; never reconcile them."
+ ],
+ "output_json_schema": {
+  "type": "object",
+  "properties": {
+   "facts": {
+    "type": "array",
+    "items": {
+     "type": "object",
+     "properties": {
+      "p": {
+       "enum": [
+        "pmh(hypertension)",
+        "pmh(smoker)",
+        "pmh(diabetes)",
+        "pmh(prior_mi)",
+        "pmh(family_history_cad)",
+        "demographic(age_over_55)",
+        "demographic(age_under_40)",
+        "symptom_quality(pressure_like)",
+        "symptom_quality(radiates_left_arm)",
+        "symptom_quality(radiates_both_arms)",
+        "symptom_quality(sharp)",
+        "symptom_quality(pleuritic)",
+        "associated_symptom(diaphoresis)",
+        "associated_symptom(nausea_vomiting)",
+        "associated_symptom(dyspnea)",
+        "precipitator(exertional)",
+        "precipitator(rest)",
+        "precipitator(positional)",
+        "vital_signs(within_normal_limits)",
+        "vital_signs(tachycardia)",
+        "vital_signs(hypotension_with_chest_pain)",
+        "denied(ecg_acute_st_changes)",
+        "ecg(new_st_elevation)",
+        "ecg(new_st_depression)",
+        "ecg(new_t_wave_inversion)",
+        "ecg(new_q_waves)",
+        "biomarker(troponin_dynamic_rise)",
+        "biomarker(troponin_elevated_static)",
+        "biomarker(troponin_undetectable_serial)",
+        "unmapped"
+       ]
+      },
+      "n": {
+       "enum": [
+        "present",
+        "negated",
+        "pending"
+       ]
+      },
+      "q": {
+       "type": "string",
+       "minLength": 2,
+       "maxLength": 160
+      }
+     },
+     "required": [
+      "p",
+      "n",
+      "q"
+     ],
+     "additionalProperties": false
+    },
+    "maxItems": 16
+   }
+  },
+  "required": [
+   "facts"
+  ],
+  "additionalProperties": false
+ }
+}

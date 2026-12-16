@@ -1,14 +1,20 @@
 package com.codingadventures.qrcode;
 
+import com.codingadventures.testbootstrap.l0.BootstrapAssertionError;
+import com.codingadventures.testbootstrap.l0.Expect.ThrowingRunnable;
+import com.codingadventures.testbootstrap.l0.FailureIds;
+import com.codingadventures.testbootstrap.l0.L0Runner;
+import com.codingadventures.testbootstrap.l0.Suite;
+import com.codingadventures.testbootstrap.l0.Verdict;
+import static com.codingadventures.qrcode.Assertions.*;
+
 import com.codingadventures.barcode2d.Barcode2DLayoutConfig;
 import com.codingadventures.barcode2d.ModuleGrid;
 import com.codingadventures.barcode2d.ModuleShape;
 import com.codingadventures.paintinstructions.PaintScene;
-import org.junit.jupiter.api.*;
 
 import java.util.List;
 
-import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Tests for the Java QR Code encoder.
@@ -29,7 +35,8 @@ import static org.junit.jupiter.api.Assertions.*;
  *   <li>encodeAndLayout integration</li>
  * </ul>
  */
-class QRCodeTest {
+// Runs on test-bootstrap's L0 runner (no JUnit); main() below builds the Suite.
+public class QRCodeTest {
 
     // =========================================================================
     // Shared test helpers
@@ -98,8 +105,6 @@ class QRCodeTest {
     // Version constant
     // =========================================================================
 
-    @Test
-    @DisplayName("VERSION constant is set correctly")
     void versionConstant() {
         assertEquals("0.1.0", QRCode.VERSION);
     }
@@ -108,12 +113,8 @@ class QRCodeTest {
     // Basic encoding sanity
     // =========================================================================
 
-    @Nested
-    @DisplayName("Basic encoding")
     class BasicEncodingTests {
 
-        @Test
-        @DisplayName("HELLO WORLD encodes to version 1 (21×21) at ECC-M")
         void helloWorldV1() throws QRCode.QRCodeException {
             ModuleGrid grid = QRCode.encode("HELLO WORLD", QRCode.EccLevel.M);
             assertEquals(21, grid.rows, "rows");
@@ -121,29 +122,21 @@ class QRCodeTest {
             assertEquals(ModuleShape.SQUARE, grid.moduleShape);
         }
 
-        @Test
-        @DisplayName("URL encodes to version 2 (25×25) at ECC-M")
         void urlV2() throws QRCode.QRCodeException {
             ModuleGrid grid = QRCode.encode("https://example.com", QRCode.EccLevel.M);
             assertEquals(25, grid.rows);
         }
 
-        @Test
-        @DisplayName("Single character encodes to version 1")
         void singleChar() throws QRCode.QRCodeException {
             ModuleGrid grid = QRCode.encode("A", QRCode.EccLevel.M);
             assertEquals(21, grid.rows);
         }
 
-        @Test
-        @DisplayName("Empty string encodes to version 1")
         void emptyString() throws QRCode.QRCodeException {
             ModuleGrid grid = QRCode.encode("", QRCode.EccLevel.M);
             assertEquals(21, grid.rows);
         }
 
-        @Test
-        @DisplayName("Grid dimensions are always square")
         void squareDimensions() throws QRCode.QRCodeException {
             for (String input : List.of("", "A", "HELLO WORLD", "https://example.com")) {
                 ModuleGrid grid = QRCode.encode(input, QRCode.EccLevel.M);
@@ -151,8 +144,6 @@ class QRCodeTest {
             }
         }
 
-        @Test
-        @DisplayName("ModuleShape is always SQUARE")
         void moduleShapeIsSquare() throws QRCode.QRCodeException {
             ModuleGrid grid = QRCode.encode("TEST", QRCode.EccLevel.H);
             assertEquals(ModuleShape.SQUARE, grid.moduleShape);
@@ -163,12 +154,8 @@ class QRCodeTest {
     // ECC level tests
     // =========================================================================
 
-    @Nested
-    @DisplayName("ECC levels")
     class EccLevelTests {
 
-        @Test
-        @DisplayName("All four ECC levels produce valid grids for HELLO")
         void allEccLevelsWork() throws QRCode.QRCodeException {
             for (QRCode.EccLevel ecc : QRCode.EccLevel.values()) {
                 ModuleGrid grid = QRCode.encode("HELLO", ecc);
@@ -176,8 +163,6 @@ class QRCodeTest {
             }
         }
 
-        @Test
-        @DisplayName("ECC-H requires a larger (or equal) version than ECC-L for the same input")
         void higherEccNeedsLargerVersion() throws QRCode.QRCodeException {
             ModuleGrid gl = QRCode.encode("The quick brown fox", QRCode.EccLevel.L);
             ModuleGrid gh = QRCode.encode("The quick brown fox", QRCode.EccLevel.H);
@@ -185,8 +170,6 @@ class QRCodeTest {
                 "ECC-H grid (%d) should be ≥ ECC-L grid (%d)".formatted(gh.rows, gl.rows));
         }
 
-        @Test
-        @DisplayName("Format info ECC bits match L=01, M=00, Q=11, H=10")
         void formatInfoEccBits() throws QRCode.QRCodeException {
             record LevelExpected(QRCode.EccLevel level, int expected) {}
             var cases = List.of(
@@ -209,12 +192,8 @@ class QRCodeTest {
     // Encoding mode tests
     // =========================================================================
 
-    @Nested
-    @DisplayName("Encoding modes")
     class EncodingModeTests {
 
-        @Test
-        @DisplayName("Numeric mode: 15 digits fit in version 1 at ECC-M")
         void numericModeV1() throws QRCode.QRCodeException {
             // Version 1-M holds 41 data bits; 15 digits in numeric mode use 4+10+50=64 bits
             // which exceeds version 1 — so we just check it encodes successfully.
@@ -222,29 +201,21 @@ class QRCodeTest {
             assertTrue(grid.rows >= 21);
         }
 
-        @Test
-        @DisplayName("Numeric mode encodes correctly (all digits)")
         void numericMode() throws QRCode.QRCodeException {
             ModuleGrid grid = QRCode.encode("0123456789", QRCode.EccLevel.L);
             assertNotNull(grid);
         }
 
-        @Test
-        @DisplayName("Alphanumeric mode encodes correctly (uppercase + space)")
         void alphanumericMode() throws QRCode.QRCodeException {
             ModuleGrid grid = QRCode.encode("HELLO WORLD", QRCode.EccLevel.Q);
             assertNotNull(grid);
         }
 
-        @Test
-        @DisplayName("Byte mode handles URL with lowercase letters")
         void byteModeLowercase() throws QRCode.QRCodeException {
             ModuleGrid grid = QRCode.encode("https://example.com", QRCode.EccLevel.M);
             assertTrue(grid.rows >= 21);
         }
 
-        @Test
-        @DisplayName("Byte mode handles multi-byte UTF-8 (non-ASCII)")
         void byteModeUtf8() throws QRCode.QRCodeException {
             // "→" = U+2192, 3 UTF-8 bytes: E2 86 92
             ModuleGrid grid = QRCode.encode("→→→", QRCode.EccLevel.M);
@@ -256,12 +227,8 @@ class QRCodeTest {
     // Grid structure tests
     // =========================================================================
 
-    @Nested
-    @DisplayName("Grid structure")
     class GridStructureTests {
 
-        @Test
-        @DisplayName("Three finder patterns are present in version 1 grid")
         void finderPatternsPresent() throws QRCode.QRCodeException {
             ModuleGrid grid = QRCode.encode("HELLO WORLD", QRCode.EccLevel.M);
             int sz = grid.rows;
@@ -270,8 +237,6 @@ class QRCodeTest {
             assertTrue(hasFinder(grid.modules, sz - 7, 0),      "bottom-left finder");
         }
 
-        @Test
-        @DisplayName("Timing strips alternate dark/light in version 1")
         void timingStripsCorrect() throws QRCode.QRCodeException {
             ModuleGrid grid = QRCode.encode("HELLO WORLD", QRCode.EccLevel.M);
             int sz = grid.rows;
@@ -287,16 +252,12 @@ class QRCodeTest {
             }
         }
 
-        @Test
-        @DisplayName("Dark module is set at (4V+9, 8) for version 1")
         void darkModuleV1() throws QRCode.QRCodeException {
             ModuleGrid grid = QRCode.encode("A", QRCode.EccLevel.M);
             // Version 1: 4*1+9 = 13
             assertTrue(grid.modules.get(13).get(8), "dark module at (13,8)");
         }
 
-        @Test
-        @DisplayName("Dark module is set at (4V+9, 8) for version 2")
         void darkModuleV2() throws QRCode.QRCodeException {
             ModuleGrid grid = QRCode.encode("https://example.com", QRCode.EccLevel.M);
             // Version 2: 4*2+9 = 17
@@ -308,12 +269,8 @@ class QRCodeTest {
     // Format information tests
     // =========================================================================
 
-    @Nested
-    @DisplayName("Format information")
     class FormatInfoTests {
 
-        @Test
-        @DisplayName("Format info is valid (BCH) for ECC-M, HELLO WORLD")
         void formatInfoValidM() throws QRCode.QRCodeException {
             ModuleGrid grid = QRCode.encode("HELLO WORLD", QRCode.EccLevel.M);
             int[] decoded = decodeFormatInfo(grid.modules);
@@ -321,8 +278,6 @@ class QRCodeTest {
             assertEquals(0b00, decoded[0], "ECC bits should be 00 for M");
         }
 
-        @Test
-        @DisplayName("Both format info copies carry identical bit patterns")
         void formatInfoCopiesMatch() throws QRCode.QRCodeException {
             ModuleGrid grid = QRCode.encode("HELLO WORLD", QRCode.EccLevel.M);
             int sz = grid.rows;
@@ -351,12 +306,8 @@ class QRCodeTest {
     // Version 7+ (version info area)
     // =========================================================================
 
-    @Nested
-    @DisplayName("Version 7+ (version info)")
     class VersionInfoTests {
 
-        @Test
-        @DisplayName("Version 7 grid is 45×45 and dark module is set")
         void v7GridSize() throws QRCode.QRCodeException {
             // 85 uppercase letters exceed v6-H capacity (~84 alphanumeric chars)
             String input = "A".repeat(85);
@@ -374,20 +325,14 @@ class QRCodeTest {
     // Determinism and uniqueness
     // =========================================================================
 
-    @Nested
-    @DisplayName("Determinism and uniqueness")
     class DeterminismTests {
 
-        @Test
-        @DisplayName("Encoding the same input twice produces identical grids")
         void deterministic() throws QRCode.QRCodeException {
             ModuleGrid g1 = QRCode.encode("https://example.com", QRCode.EccLevel.M);
             ModuleGrid g2 = QRCode.encode("https://example.com", QRCode.EccLevel.M);
             assertEquals(g1.modules, g2.modules);
         }
 
-        @Test
-        @DisplayName("Different inputs produce different grids")
         void differentInputsDiffer() throws QRCode.QRCodeException {
             ModuleGrid g1 = QRCode.encode("HELLO", QRCode.EccLevel.M);
             ModuleGrid g2 = QRCode.encode("WORLD", QRCode.EccLevel.M);
@@ -410,20 +355,14 @@ class QRCodeTest {
     // Error paths
     // =========================================================================
 
-    @Nested
-    @DisplayName("Error handling")
     class ErrorHandlingTests {
 
-        @Test
-        @DisplayName("Input exceeding v40 capacity throws QRCodeException")
         void inputTooLong() {
             String giant = "A".repeat(8000);
             assertThrows(QRCode.QRCodeException.class,
                 () -> QRCode.encode(giant, QRCode.EccLevel.H));
         }
 
-        @Test
-        @DisplayName("Exception message mentions input length")
         void exceptionMessageInformative() {
             String giant = "A".repeat(8000);
             QRCode.QRCodeException ex = assertThrows(QRCode.QRCodeException.class,
@@ -437,12 +376,8 @@ class QRCodeTest {
     // encodeAndLayout integration
     // =========================================================================
 
-    @Nested
-    @DisplayName("encodeAndLayout integration")
     class EncodeAndLayoutTests {
 
-        @Test
-        @DisplayName("encodeAndLayout returns a non-empty PaintScene")
         void encodeAndLayoutWorks() throws QRCode.QRCodeException {
             Barcode2DLayoutConfig config = Barcode2DLayoutConfig.defaults();
             PaintScene scene = QRCode.encodeAndLayout("HELLO", QRCode.EccLevel.M, config);
@@ -452,8 +387,6 @@ class QRCodeTest {
             assertFalse(scene.instructions.isEmpty(), "scene instructions must not be empty");
         }
 
-        @Test
-        @DisplayName("encodeAndLayout dimensions scale with module count")
         void encodeAndLayoutScalesWithVersion() throws QRCode.QRCodeException {
             Barcode2DLayoutConfig config = Barcode2DLayoutConfig.defaults();
             PaintScene s1 = QRCode.encodeAndLayout("A", QRCode.EccLevel.M, config);
@@ -466,8 +399,6 @@ class QRCodeTest {
     // Corpus test
     // =========================================================================
 
-    @Test
-    @DisplayName("Corpus: well-known inputs all produce valid format info")
     void testCorpus() throws QRCode.QRCodeException {
         record Case(String input, QRCode.EccLevel ecc) {}
         var corpus = List.of(
@@ -493,8 +424,6 @@ class QRCodeTest {
     // RS ECC internals (via reflection or package-private access)
     // =========================================================================
 
-    @Test
-    @DisplayName("Version 40-L can encode ~2953 bytes (near-capacity)")
     void nearV40Capacity() throws QRCode.QRCodeException {
         // Version 40-L holds 2956 data codewords for byte mode.
         // Encoding 2900 bytes of all-0x00 (byte mode) forces version 40.
@@ -506,8 +435,6 @@ class QRCodeTest {
         assertEquals(177, grid.rows, "near-capacity input should use version 40");
     }
 
-    @Test
-    @DisplayName("Consecutive numeric sequences select numeric mode (smaller grid)")
     void numericUsesLessCapacityThanByte() throws QRCode.QRCodeException {
         String numericInput = "0".repeat(100);
         String mixedInput = "0".repeat(99) + "a";  // forces byte mode
@@ -515,5 +442,58 @@ class QRCodeTest {
         ModuleGrid gByte = QRCode.encode(mixedInput, QRCode.EccLevel.L);
         assertTrue(gNum.rows <= gByte.rows,
             "numeric mode should need same or fewer modules than byte mode");
+    }
+
+    // =========================================================================
+    // test-bootstrap L0 entry point
+    // =========================================================================
+
+    public static void main(String[] args) {
+        Suite suite = new Suite();
+        add(suite, "versionConstant", () -> new QRCodeTest().versionConstant());
+        add(suite, "BasicEncodingTests.helloWorldV1", () -> new QRCodeTest().new BasicEncodingTests().helloWorldV1());
+        add(suite, "BasicEncodingTests.urlV2", () -> new QRCodeTest().new BasicEncodingTests().urlV2());
+        add(suite, "BasicEncodingTests.singleChar", () -> new QRCodeTest().new BasicEncodingTests().singleChar());
+        add(suite, "BasicEncodingTests.emptyString", () -> new QRCodeTest().new BasicEncodingTests().emptyString());
+        add(suite, "BasicEncodingTests.squareDimensions", () -> new QRCodeTest().new BasicEncodingTests().squareDimensions());
+        add(suite, "BasicEncodingTests.moduleShapeIsSquare", () -> new QRCodeTest().new BasicEncodingTests().moduleShapeIsSquare());
+        add(suite, "EccLevelTests.allEccLevelsWork", () -> new QRCodeTest().new EccLevelTests().allEccLevelsWork());
+        add(suite, "EccLevelTests.higherEccNeedsLargerVersion", () -> new QRCodeTest().new EccLevelTests().higherEccNeedsLargerVersion());
+        add(suite, "EccLevelTests.formatInfoEccBits", () -> new QRCodeTest().new EccLevelTests().formatInfoEccBits());
+        add(suite, "EncodingModeTests.numericModeV1", () -> new QRCodeTest().new EncodingModeTests().numericModeV1());
+        add(suite, "EncodingModeTests.numericMode", () -> new QRCodeTest().new EncodingModeTests().numericMode());
+        add(suite, "EncodingModeTests.alphanumericMode", () -> new QRCodeTest().new EncodingModeTests().alphanumericMode());
+        add(suite, "EncodingModeTests.byteModeLowercase", () -> new QRCodeTest().new EncodingModeTests().byteModeLowercase());
+        add(suite, "EncodingModeTests.byteModeUtf8", () -> new QRCodeTest().new EncodingModeTests().byteModeUtf8());
+        add(suite, "GridStructureTests.finderPatternsPresent", () -> new QRCodeTest().new GridStructureTests().finderPatternsPresent());
+        add(suite, "GridStructureTests.timingStripsCorrect", () -> new QRCodeTest().new GridStructureTests().timingStripsCorrect());
+        add(suite, "GridStructureTests.darkModuleV1", () -> new QRCodeTest().new GridStructureTests().darkModuleV1());
+        add(suite, "GridStructureTests.darkModuleV2", () -> new QRCodeTest().new GridStructureTests().darkModuleV2());
+        add(suite, "FormatInfoTests.formatInfoValidM", () -> new QRCodeTest().new FormatInfoTests().formatInfoValidM());
+        add(suite, "FormatInfoTests.formatInfoCopiesMatch", () -> new QRCodeTest().new FormatInfoTests().formatInfoCopiesMatch());
+        add(suite, "VersionInfoTests.v7GridSize", () -> new QRCodeTest().new VersionInfoTests().v7GridSize());
+        add(suite, "DeterminismTests.deterministic", () -> new QRCodeTest().new DeterminismTests().deterministic());
+        add(suite, "DeterminismTests.differentInputsDiffer", () -> new QRCodeTest().new DeterminismTests().differentInputsDiffer());
+        add(suite, "ErrorHandlingTests.inputTooLong", () -> new QRCodeTest().new ErrorHandlingTests().inputTooLong());
+        add(suite, "ErrorHandlingTests.exceptionMessageInformative", () -> new QRCodeTest().new ErrorHandlingTests().exceptionMessageInformative());
+        add(suite, "EncodeAndLayoutTests.encodeAndLayoutWorks", () -> new QRCodeTest().new EncodeAndLayoutTests().encodeAndLayoutWorks());
+        add(suite, "EncodeAndLayoutTests.encodeAndLayoutScalesWithVersion", () -> new QRCodeTest().new EncodeAndLayoutTests().encodeAndLayoutScalesWithVersion());
+        add(suite, "testCorpus", () -> new QRCodeTest().testCorpus());
+        add(suite, "nearV40Capacity", () -> new QRCodeTest().nearV40Capacity());
+        add(suite, "numericUsesLessCapacityThanByte", () -> new QRCodeTest().numericUsesLessCapacityThanByte());
+        System.exit(L0Runner.runMain(suite, args));
+    }
+
+    private static void add(Suite suite, String id, ThrowingRunnable body) {
+        suite.add(id, ctx -> {
+            try {
+                body.run();
+                return Verdict.PASS;
+            } catch (BootstrapAssertionError e) {
+                return Verdict.fail(FailureIds.NOT_DEEP_EQUAL, String.valueOf(e.getMessage()));
+            } catch (Throwable t) {
+                return Verdict.fail(FailureIds.PANIC, t.toString());
+            }
+        });
     }
 }

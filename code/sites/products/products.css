@@ -45,6 +45,11 @@ html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
  * support ignore the rule. */
 @media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; } }
 body { margin: 0; background: var(--bg); color: var(--fg);
+  /* The landing page's faint paper grid, as two CSS gradients (no asset).  --grid is only
+   * a hair away from --bg, and cards/pre/panels have solid fills, so text never sits on a
+   * line that could cost contrast.  Switched off in forced-colors mode below. */
+  background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size: 32px 32px;
   font: 1rem/1.6 ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   /* PF02: long unbreakable tokens (test names, crate paths, URLs) in captions,
    * evidence lists and card text otherwise set the min-content width of their
@@ -86,10 +91,35 @@ nav a { margin-right: 1rem; }
   .nav-inline { display: flex; gap: 0.25rem 1.5rem; }
 }
 h1 { font: 800 clamp(2rem, 7vw, 3.25rem)/1.1 Georgia, "Iowan Old Style", serif; margin: 0.25rem 0 0.75rem; overflow-wrap: anywhere; }
-h2 { font-size: 1.5rem; line-height: 1.25; margin: 0 0 0.75rem; }
+/* Section titles use the landing page's Georgia stack so the two sites read as one.
+ * The clamp keeps 1.6rem on a phone, so the longest titles still wrap inside 320px. */
+h2 { font: 500 clamp(1.6rem, 4vw, 2.25rem)/1.15 Georgia, "Iowan Old Style", serif; letter-spacing: -0.02em; margin: 0 0 0.75rem; }
+/* The landing page's mono-caps kicker with the accent dash. */
+.kicker { font: 700 0.75rem/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
+.kicker::before { content: ""; display: inline-block; width: 1.5rem; height: 2px; background: var(--accent); margin-right: 0.6rem; vertical-align: middle; }
 h3 { font-size: 1.125rem; margin: 0 0 0.35rem; }
 section { padding: 1.5rem 0; border-top: 1px solid var(--line); }
+/* Longer pages get more air between sections, but only where the width allows it:
+ * on a phone the extra padding would only lengthen already very long pages. */
+@media (min-width: 40rem) { section { padding: 2.5rem 0; } }
 .hero, .page-head { padding: 2rem 0 1.5rem; }
+.crumb { margin: 0 0 0.5rem; }
+/* Product hero: copy on the left, status panel on the right from 48rem; stacked below.
+ * minmax(0, ...) lets long names wrap instead of widening the page. */
+.hero-grid { display: grid; gap: 1.5rem; grid-template-columns: minmax(0, 1fr); align-items: start; }
+.hero-copy { min-width: 0; }
+.hero h1 { font-size: clamp(2.25rem, 7vw, 3.75rem); font-weight: 500; letter-spacing: -0.03em; }
+/* The status panel takes its colour from the status-* class (border, glyph, word); the
+ * sentences are reset to the normal text colours so they keep their full contrast. */
+.hero-status { border: 2px solid currentColor; border-radius: 12px; padding: 1rem 1.25rem; background: color-mix(in srgb, currentColor 8%, var(--card)); }
+.hero-status p { margin: 0; max-width: none; }
+.hero-status-word { font: 500 2.25rem/1.1 Georgia, "Iowan Old Style", serif; letter-spacing: -0.02em; }
+.hero-status-word .status-glyph { margin-right: 0.35em; font-size: 0.7em; }
+.hero-status-meaning, .hero-status-stamp { color: var(--fg); }
+.hero-status-meaning { margin-top: 0.5rem; }
+.hero-status-stamp { margin-top: 0.75rem; font-size: 0.875rem; }
+.showcase .hero-status { margin-top: 1.5rem; }
+@media (min-width: 48rem) { .hero-grid { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 2.5rem; } }
 .crumb, .asof, .recorded, .empty { color: var(--muted); }
 .lede { font-size: 1.2rem; max-width: 46rem; color: var(--muted); }
 .badges { list-style: none; display: flex; flex-wrap: wrap; gap: 0.5rem; padding: 0; margin: 1rem 0 0; }
@@ -102,13 +132,15 @@ section { padding: 1.5rem 0; border-top: 1px solid var(--line); }
 .status-live { color: var(--live); } .status-ready { color: var(--ready); }
 .status-prototype { color: var(--proto); } .status-research { color: var(--research); } .status-spec { color: var(--spec); }
 /* The catalog's status key. */
-.status-key-list { list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: 0.75rem 1.5rem; padding: 0; margin: 0.75rem 0 0; }
-.status-key-list li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.75rem; max-width: none; }
+.status-key { padding: 1rem 0; }
+.status-key h2 { font-size: 1.25rem; margin-bottom: 0.25rem; }
+.status-key-list { list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: 0.75rem 1rem; padding: 0; margin: 0.5rem 0 0; font-size: 0.875rem; }
+.status-key-list li { display: flex; flex-direction: column; align-items: flex-start; gap: 0.25rem; max-width: none; }
 /* "At a glance" strip under a product's hero: big value, small mono label, like the
  * landing page's evidence strip.  Two columns at 320px, more as the width allows. */
-.glance-title { font: 700 0.75rem/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); margin: 0 0 0.75rem; }
+.glance-title { margin: 0 0 0.75rem; }
 .glance-grid { list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr)); gap: 0.75rem; padding: 0; margin: 0; }
-.glance-cell { max-width: none; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
+.glance-cell { max-width: none; background: var(--card); border: 1px solid var(--edge); border-radius: 8px; }
 .glance-link { display: block; height: 100%; padding: 0.75rem; color: var(--fg); text-decoration: none; border-radius: 8px; }
 a.glance-link:hover .glance-label { text-decoration: underline; }
 .glance-value { display: block; font: 500 2rem/1.1 Georgia, "Iowan Old Style", serif; letter-spacing: -0.04em; }
@@ -116,16 +148,64 @@ a.glance-link:hover .glance-label { text-decoration: underline; }
 .glance-value .status-glyph { margin-right: 0.3em; font-size: 0.8em; }
 .glance-label { display: block; margin-top: 0.5rem; color: var(--muted); font: 0.75rem/1.4 ui-monospace, "SF Mono", Menlo, Consolas, monospace; text-transform: uppercase; }
 .glance-label code { font: inherit; text-transform: none; }
-.cards { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr)); gap: 1rem; padding: 0; margin: 0; }
-.card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 1rem; }
+.cards { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr)); gap: 1rem; padding: 0; margin: 0; }
+/* A card is a column so its evidence pills can sit on the bottom edge whatever the
+ * text above them does.  --edge (not the hairline --line) keeps the border at 3:1 or
+ * better against the page and the card in both schemes. */
+.card { background: var(--card); border: 1px solid var(--edge); border-radius: 8px; padding: 1rem; display: flex; flex-direction: column; min-width: 0; }
 .card p { margin: 0.25rem 0; }
+.card h3 { margin-top: 0.25rem; }
+.card .badges { margin-top: auto; padding-top: 0.75rem; }
+/* The status leads the card: a coloured 4px top border (reinforcement) plus the glyph and
+ * word, which stay in the text so status is never carried by colour alone. */
+.card-live { border-top: 4px solid var(--live); } .card-ready { border-top: 4px solid var(--ready); }
+.card-prototype { border-top: 4px solid var(--proto); } .card-research { border-top: 4px solid var(--research); }
+.card-spec { border-top: 4px solid var(--spec); }
+.card-status { font: 700 0.75rem/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace; letter-spacing: 0.08em; text-transform: uppercase; }
+.card-status .status-glyph { margin-right: 0.4em; }
+/* Uniform card text: three lines, then an ellipsis (the product page has the full pitch). */
+.card-pitch { font-size: 0.95rem; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+/* Catalog: the "Live now" strip, the status counts, the per-line counts. */
+.live-chips { list-style: none; display: flex; flex-wrap: wrap; gap: 0.5rem; padding: 0; margin: 0 0 1rem; }
+.live-chips li { max-width: none; }
+.live-chips a { display: inline-block; padding: 0.35rem 0.8rem; border: 2px solid var(--live); border-radius: 999px; font-weight: 700; text-decoration: none; color: var(--fg); background: var(--card); }
+.live-chips a:hover { text-decoration: underline; }
+.status-counts { list-style: none; display: flex; flex-wrap: wrap; gap: 0.5rem; padding: 0; margin: 0; }
+.status-counts .badge { background: color-mix(in srgb, currentColor 12%, transparent); }
+.status-counts .status-glyph { margin-right: 0.4em; }
+.line-count { font: 700 0.8rem/1 ui-monospace, "SF Mono", Menlo, Consolas, monospace; letter-spacing: 0; color: var(--muted); border: 1px solid var(--edge); border-radius: 999px; padding: 0.15rem 0.5rem; vertical-align: middle; }
+.line-meta { margin: 0 0 1rem; font-size: 0.875rem; }
+/* Callouts: cross-links, not alerts.  A tinted card with a quiet accent rule and a kicker
+ * label, side by side from 48rem so they stop stacking into 150px of preamble. */
+.callout-row { display: grid; gap: 1rem; margin: 1rem 0; }
+@media (min-width: 48rem) { .callout-row { grid-template-columns: 1fr 1fr; } }
+.callout-row .callout { margin: 0; }
+.callout .kicker { display: block; margin-bottom: 0.25rem; }
 .two-col { display: grid; gap: 1.5rem; }
 @media (min-width: 40rem) { .two-col { grid-template-columns: 1fr 1fr; } }
-.button { display: inline-block; background: var(--link); color: var(--bg); padding: 0.6rem 1.1rem; border-radius: 6px; font-weight: 700; text-decoration: none; }
-pre { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 0.75rem; overflow-x: auto; margin: 0; }
+/* Landing-style button: a solid border and a hard offset shadow (no blur, no motion). */
+.button { display: inline-block; background: var(--link); color: var(--bg); padding: 0.6rem 1.1rem; border: 2px solid var(--fg); border-radius: 6px; box-shadow: 3px 3px 0 var(--fg); font-weight: 700; text-decoration: none; }
+pre { background: var(--card); border: 1px solid var(--edge); border-radius: 6px; padding: 0.75rem; overflow-x: auto; margin: 0; }
 code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 0.9em; overflow-wrap: anywhere; }
 pre code { overflow-wrap: normal; }
 .command { margin: 1rem 0; }
+/* Terminal-style command block: a "$" prompt bar beside a scrolling pre.
+ *  - min-width: 0 on the pre is the PF02 fix: a flex item otherwise refuses to shrink
+ *    below its longest line and widens the whole page at 320px.
+ *  - Scroll shadows are pure CSS: two cover gradients with background-attachment: local
+ *    hide the shadows at the ends of the content, two scroll-attached radial shadows show
+ *    at whichever edge still has more to reveal.
+ *  - The .term box clips its corners, so the focus outline is drawn inset. */
+.recorded { margin: 0.5rem 0; }
+.term { display: flex; border: 1px solid var(--edge); border-radius: 8px; overflow: hidden; background: var(--card); }
+.term-bar { padding: 0.75rem 0.75rem; border-right: 1px solid var(--edge); color: var(--accent); font: 700 0.9rem/1.6 ui-monospace, "SF Mono", Menlo, Consolas, monospace; user-select: none; }
+.term pre { flex: 1 1 auto; min-width: 0; border: 0; border-radius: 0;
+  background: linear-gradient(to right, var(--card) 30%, transparent) 0 0 / 2rem 100% no-repeat local,
+    linear-gradient(to left, var(--card) 30%, transparent) 100% 0 / 2rem 100% no-repeat local,
+    radial-gradient(farthest-side at 0 50%, var(--edge), transparent) 0 0 / 0.6rem 100% no-repeat scroll,
+    radial-gradient(farthest-side at 100% 50%, var(--edge), transparent) 100% 0 / 0.6rem 100% no-repeat scroll,
+    var(--card); }
+.term pre:focus-visible { outline-offset: -3px; }
 /* Captions may hold long unbroken identifiers (test names, commands): wrap them. */
 figcaption { margin-top: 0.5rem; overflow-wrap: anywhere; }
 /* Screenshots (PF01 section 7): never wider than the column, aspect ratio kept
@@ -145,7 +225,7 @@ td code { overflow-wrap: anywhere; word-break: break-all; }
 /* Prose pages (/factory/, /factory/lessons/, /factory/playbook/, /about/) */
 .toc { margin-top: 1rem; }
 .toc ol { display: flex; flex-wrap: wrap; gap: 0.25rem 1.25rem; padding-left: 1.25rem; margin: 0; }
-.callout { border-left: 4px solid var(--accent); background: var(--card); padding: 0.75rem 1rem; border-radius: 0 6px 6px 0; }
+.callout { border: 1px solid var(--edge); border-left: 4px solid var(--accent); background: var(--wash); padding: 0.75rem 1rem; border-radius: 0 6px 6px 0; }
 section p, section li { max-width: 50rem; }
 .table-wrap { overflow-x: auto; margin: 1rem 0; }
 .table-wrap:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
@@ -295,3 +375,18 @@ figure.diagram figcaption { font-size: 1rem; line-height: 1.5; }
 .syntax-operator { color: var(--syntax-operator); }
 .syntax-punctuation { color: var(--syntax-punctuation); }
 .syntax-identifier { color: var(--syntax-identifier); }
+
+/* Forced-colors (Windows High Contrast): the UA replaces every colour with the system
+ * palette, which drops gradients, tinted fills and colour-mix().  What must survive is
+ * structure, so shapes get a CanvasText border, the decorative grid and scroll shadows
+ * go, and the offset-shadow buttons become plain bordered buttons.  Status is still told
+ * apart by glyph + word, which are real text. */
+@media (forced-colors: active) {
+  body { background-image: none; }
+  .badge, .live-chips a, .hero-status, .term, .card, .callout, .glance-cell, .line-count { border: 2px solid CanvasText; }
+  .card-live, .card-ready, .card-prototype, .card-research, .card-spec { border-top-width: 4px; }
+  .term pre { background: Canvas; }
+  .term-bar { border-right: 2px solid CanvasText; color: CanvasText; }
+  .button { border: 2px solid ButtonText; box-shadow: none; }
+  .kicker::before { background: CanvasText; }
+}

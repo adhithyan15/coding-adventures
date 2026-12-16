@@ -8,3 +8,4 @@ rootProject.name = "cowsay"
 includeBuild("../../../packages/kotlin/cli-builder")
 includeBuild("../../../packages/kotlin/paint-instructions")
 includeBuild("../../../packages/kotlin/paint-vm-ascii")
+includeBuild("../../../packages/kotlin/test-bootstrap") { name = "test-bootstrap-kt" }

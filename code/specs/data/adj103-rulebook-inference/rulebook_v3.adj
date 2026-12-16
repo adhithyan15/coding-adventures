@@ -1,0 +1,26 @@
+% ============================================================================
+% ADJ103 rulebook (v3): the hand-written, reviewable rules that arm R runs on
+% facts extracted from text.  Facts are `parent_of(parent, child)` rows, one
+% per cited sentence; each row carries its own `source` (the exact sentence)
+% and `locator` (doc:<sha256 of the document>#bytes=<start>-<end>), so every
+% derived answer's proof steps resolve to input bytes.  Names are emitted as
+% atoms with a `p_` prefix (ADJ atoms are lowercase identifiers).
+% A fact table is generated per document by arm_r.py (see example_program.adj);
+% this file is the RULE half only.  `sibling` carries the corrected guard
+% (`not same`); the buggy v2 rule (no guard) is arm_r.py's RULES["sibling_buggy"].
+% ============================================================================
+rule { head: grandparent($X, $Z)
+       when: parent_of($Y, $X), parent_of($Z, $Y)
+       source "grandparent = parent of a parent" locator "rulebook.adj" trust consensus }
+rule { head: great_grandparent($X, $Z)
+       when: parent_of($Y, $X), parent_of($W, $Y), parent_of($Z, $W)
+       source "great-grandparent = parent of a grandparent" locator "rulebook.adj" trust consensus }
+rule { head: same($A, $A)
+       when: person($A)
+       source "identity" locator "rulebook.adj" trust consensus }
+rule { head: sibling($X, $Y)
+       when: parent_of($P, $X), parent_of($P, $Y), not same($X, $Y)
+       source "siblings share a parent (and are different people)" locator "rulebook.adj" trust consensus }
+rule { head: aunt_or_uncle($A, $Y)
+       when: sibling($A, $P), parent_of($P, $Y)
+       source "an aunt/uncle is a sibling of a parent" locator "rulebook.adj" trust consensus }

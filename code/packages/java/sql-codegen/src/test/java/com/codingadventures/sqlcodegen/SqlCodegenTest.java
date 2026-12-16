@@ -1,15 +1,16 @@
 package com.codingadventures.sqlcodegen;
 
+import com.codingadventures.testbootstrap.l0.L0Runner;
+import com.codingadventures.testbootstrap.l0.Suite;
+
 import com.codingadventures.sqlplanner.SqlPlanner;
 import com.codingadventures.sqloptimizer.SqlOptimizer;
 
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.DisplayName;
 
 import java.util.List;
 import java.util.Map;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static com.codingadventures.sqlcodegen.Assertions.*;
 
 // SqlCodegenTest.java — unit tests for the SQL bytecode code generator.
 //
@@ -29,6 +30,7 @@ import static org.junit.jupiter.api.Assertions.*;
 //   9. EmptyResult handling
 //  10. compile(LogicalPlan) convenience method
 
+// Runs on test-bootstrap's L0 runner (no JUnit); main() below builds the Suite.
 class SqlCodegenTest {
 
     // ── Helpers ───────────────────────────────────────────────────────────────
@@ -61,8 +63,7 @@ class SqlCodegenTest {
 
     // ── 1. Expression compilation tests ──────────────────────────────────────
 
-    @Test
-    @DisplayName("compileExpr: Literal produces LoadConst")
+    // compileExpr: Literal produces LoadConst
     void compileExpr_literal() {
         var instrs = SqlCodegen.compileExpr(new SqlPlanner.SqlExpr.Literal(42L));
         assertEquals(1, instrs.size());
@@ -70,8 +71,7 @@ class SqlCodegenTest {
         assertEquals(42L, ((SqlCodegen.Instruction.LoadConst) instrs.get(0)).value());
     }
 
-    @Test
-    @DisplayName("compileExpr: null Literal produces LoadConst(null)")
+    // compileExpr: null Literal produces LoadConst(null)
     void compileExpr_nullLiteral() {
         var instrs = SqlCodegen.compileExpr(new SqlPlanner.SqlExpr.Literal(null));
         assertEquals(1, instrs.size());
@@ -79,8 +79,7 @@ class SqlCodegenTest {
         assertNull(((SqlCodegen.Instruction.LoadConst) instrs.get(0)).value());
     }
 
-    @Test
-    @DisplayName("compileExpr: Column produces LoadColumn")
+    // compileExpr: Column produces LoadColumn
     void compileExpr_column() {
         var instrs = SqlCodegen.compileExpr(
             new SqlPlanner.SqlExpr.Column("u", "name"));
@@ -89,8 +88,7 @@ class SqlCodegenTest {
         assertEquals("name", ((SqlCodegen.Instruction.LoadColumn) instrs.get(0)).column());
     }
 
-    @Test
-    @DisplayName("compileExpr: BinaryOp(ADD) produces [left, right, BinaryOp(ADD)]")
+    // compileExpr: BinaryOp(ADD) produces [left, right, BinaryOp(ADD)]
     void compileExpr_binaryAdd() {
         var expr = new SqlPlanner.SqlExpr.BinaryOp(
             SqlPlanner.BinaryOperator.ADD,
@@ -105,8 +103,7 @@ class SqlCodegenTest {
             ((SqlCodegen.Instruction.BinaryOp) instrs.get(2)).op());
     }
 
-    @Test
-    @DisplayName("compileExpr: UnaryOp(NEG) produces [expr, UnaryOp(NEG)]")
+    // compileExpr: UnaryOp(NEG) produces [expr, UnaryOp(NEG)]
     void compileExpr_unaryNeg() {
         var expr = new SqlPlanner.SqlExpr.UnaryOp(
             SqlPlanner.UnaryOperator.NEG,
@@ -119,8 +116,7 @@ class SqlCodegenTest {
             ((SqlCodegen.Instruction.UnaryOp) instrs.get(1)).op());
     }
 
-    @Test
-    @DisplayName("compileExpr: UnaryOp(NOT) produces [expr, UnaryOp(NOT)]")
+    // compileExpr: UnaryOp(NOT) produces [expr, UnaryOp(NOT)]
     void compileExpr_unaryNot() {
         var expr = new SqlPlanner.SqlExpr.UnaryOp(
             SqlPlanner.UnaryOperator.NOT,
@@ -132,8 +128,7 @@ class SqlCodegenTest {
             ((SqlCodegen.Instruction.UnaryOp) instrs.get(1)).op());
     }
 
-    @Test
-    @DisplayName("compileExpr: IsNull produces [expr, IsNull]")
+    // compileExpr: IsNull produces [expr, IsNull]
     void compileExpr_isNull() {
         var expr = new SqlPlanner.SqlExpr.IsNull(
             new SqlPlanner.SqlExpr.Column(null, "age"));
@@ -143,8 +138,7 @@ class SqlCodegenTest {
         assertInstanceOf(SqlCodegen.Instruction.IsNull.class, instrs.get(1));
     }
 
-    @Test
-    @DisplayName("compileExpr: IsNotNull produces [expr, IsNotNull]")
+    // compileExpr: IsNotNull produces [expr, IsNotNull]
     void compileExpr_isNotNull() {
         var expr = new SqlPlanner.SqlExpr.IsNotNull(
             new SqlPlanner.SqlExpr.Column(null, "age"));
@@ -153,8 +147,7 @@ class SqlCodegenTest {
         assertInstanceOf(SqlCodegen.Instruction.IsNotNull.class, instrs.get(1));
     }
 
-    @Test
-    @DisplayName("compileExpr: Between produces [value, low, high, Between]")
+    // compileExpr: Between produces [value, low, high, Between]
     void compileExpr_between() {
         var expr = new SqlPlanner.SqlExpr.Between(
             new SqlPlanner.SqlExpr.Column(null, "age"),
@@ -168,8 +161,7 @@ class SqlCodegenTest {
         assertInstanceOf(SqlCodegen.Instruction.Between.class, instrs.get(3));
     }
 
-    @Test
-    @DisplayName("compileExpr: In(value, [a,b]) produces [value, a, b, InList(2)]")
+    // compileExpr: In(value, [a,b]) produces [value, a, b, InList(2)]
     void compileExpr_inList() {
         var expr = new SqlPlanner.SqlExpr.In(
             new SqlPlanner.SqlExpr.Column(null, "id"),
@@ -181,8 +173,7 @@ class SqlCodegenTest {
         assertEquals(2, ((SqlCodegen.Instruction.InList) instrs.get(3)).n());
     }
 
-    @Test
-    @DisplayName("compileExpr: Like produces [value, LoadConst(pattern), Like(false)]")
+    // compileExpr: Like produces [value, LoadConst(pattern), Like(false)]
     void compileExpr_like() {
         var expr = new SqlPlanner.SqlExpr.Like(
             new SqlPlanner.SqlExpr.Column(null, "name"),
@@ -196,8 +187,7 @@ class SqlCodegenTest {
         assertFalse(((SqlCodegen.Instruction.Like) instrs.get(2)).negated());
     }
 
-    @Test
-    @DisplayName("compileExpr: NotLike produces Like(negated=true)")
+    // compileExpr: NotLike produces Like(negated=true)
     void compileExpr_notLike() {
         var expr = new SqlPlanner.SqlExpr.NotLike(
             new SqlPlanner.SqlExpr.Column(null, "name"),
@@ -208,8 +198,7 @@ class SqlCodegenTest {
         assertTrue(((SqlCodegen.Instruction.Like) instrs.get(2)).negated());
     }
 
-    @Test
-    @DisplayName("compileExpr: FuncCall produces [args..., CallScalar]")
+    // compileExpr: FuncCall produces [args..., CallScalar]
     void compileExpr_funcCall() {
         var expr = new SqlPlanner.SqlExpr.FuncCall(
             "UPPER",
@@ -223,8 +212,7 @@ class SqlCodegenTest {
         assertEquals(1, cs.nArgs());
     }
 
-    @Test
-    @DisplayName("compileExpr: all BinaryOperators map correctly")
+    // compileExpr: all BinaryOperators map correctly
     void compileExpr_allBinaryOps() {
         var opMap = Map.of(
             SqlPlanner.BinaryOperator.SUB,    SqlCodegen.BinaryOpCode.SUB,
@@ -252,8 +240,7 @@ class SqlCodegenTest {
 
     // ── 2. Scan / Project / Filter tests ─────────────────────────────────────
 
-    @Test
-    @DisplayName("Bare scan: program contains OpenScan, AdvanceCursor, CloseScan")
+    // Bare scan: program contains OpenScan, AdvanceCursor, CloseScan
     void compileScan_basic() {
         var plan = projectScan("users", "u", "id", "id");
         var prog = SqlCodegen.compileOptimized(plan);
@@ -263,8 +250,7 @@ class SqlCodegenTest {
         assertEquals("users", first(prog, SqlCodegen.Instruction.OpenScan.class).table());
     }
 
-    @Test
-    @DisplayName("Project(Scan) emits SetResultSchema + BeginRow + EmitColumn + EmitRow")
+    // Project(Scan) emits SetResultSchema + BeginRow + EmitColumn + EmitRow
     void compileProject_scan() {
         var plan = projectScan("products", "p", "price", "price");
         var prog = SqlCodegen.compileOptimized(plan);
@@ -274,16 +260,14 @@ class SqlCodegenTest {
         assertTrue(count(prog, SqlCodegen.Instruction.EmitRow.class) >= 1);
     }
 
-    @Test
-    @DisplayName("Project(Scan) resultSchema contains output column name")
+    // Project(Scan) resultSchema contains output column name
     void compileProject_schema() {
         var plan = projectScan("orders", "o", "amount", "total");
         var prog = SqlCodegen.compileOptimized(plan);
         assertEquals(List.of("total"), prog.resultSchema());
     }
 
-    @Test
-    @DisplayName("Filter(Scan) emits JumpIfFalse instruction")
+    // Filter(Scan) emits JumpIfFalse instruction
     void compileFilter_scan() {
         var scan   = new SqlOptimizer.OptimizedPlan.Scan("users", "u");
         var filter = new SqlOptimizer.OptimizedPlan.Filter(
@@ -300,8 +284,7 @@ class SqlCodegenTest {
         assertTrue(count(prog, SqlCodegen.Instruction.JumpIfFalse.class) >= 1);
     }
 
-    @Test
-    @DisplayName("EmptyResult at top level: only Halt in program")
+    // EmptyResult at top level: only Halt in program
     void compileEmptyResult_topLevel() {
         var plan = new SqlOptimizer.OptimizedPlan.EmptyResult();
         var prog = SqlCodegen.compileOptimized(plan);
@@ -309,8 +292,7 @@ class SqlCodegenTest {
         assertEquals(0, count(prog, SqlCodegen.Instruction.OpenScan.class));
     }
 
-    @Test
-    @DisplayName("EmptyResult inside Filter: no scan loop emitted")
+    // EmptyResult inside Filter: no scan loop emitted
     void compileEmptyResult_insideFilter() {
         var plan = new SqlOptimizer.OptimizedPlan.Project(
             new SqlOptimizer.OptimizedPlan.EmptyResult(),
@@ -323,8 +305,7 @@ class SqlCodegenTest {
 
     // ── 3. JOIN tests ─────────────────────────────────────────────────────────
 
-    @Test
-    @DisplayName("INNER JOIN: two nested AdvanceCursor instructions")
+    // INNER JOIN: two nested AdvanceCursor instructions
     void compileInnerJoin() {
         var left  = new SqlOptimizer.OptimizedPlan.Scan("users", "u");
         var right = new SqlOptimizer.OptimizedPlan.Scan("orders", "o");
@@ -345,8 +326,7 @@ class SqlCodegenTest {
         assertEquals(2, count(prog, SqlCodegen.Instruction.CloseScan.class));
     }
 
-    @Test
-    @DisplayName("CROSS JOIN: no condition, two nested scans")
+    // CROSS JOIN: no condition, two nested scans
     void compileCrossJoin() {
         var left  = new SqlOptimizer.OptimizedPlan.Scan("a", "a");
         var right = new SqlOptimizer.OptimizedPlan.Scan("b", "b");
@@ -361,8 +341,7 @@ class SqlCodegenTest {
         assertEquals(0, count(prog, SqlCodegen.Instruction.JoinBeginRow.class));
     }
 
-    @Test
-    @DisplayName("LEFT JOIN: JoinBeginRow / JoinSetMatched / JoinIfMatched present")
+    // LEFT JOIN: JoinBeginRow / JoinSetMatched / JoinIfMatched present
     void compileLeftJoin() {
         var left  = new SqlOptimizer.OptimizedPlan.Scan("users", "u");
         var right = new SqlOptimizer.OptimizedPlan.Scan("orders", "o");
@@ -385,8 +364,7 @@ class SqlCodegenTest {
 
     // ── 4. Aggregate tests ────────────────────────────────────────────────────
 
-    @Test
-    @DisplayName("COUNT(*) aggregate: InitAgg(COUNT_STAR) + UpdateAgg + AdvanceGroupKey + FinalizeAgg")
+    // COUNT(*) aggregate: InitAgg(COUNT_STAR) + UpdateAgg + AdvanceGroupKey + FinalizeAgg
     void compileAggregate_countStar() {
         var scan = new SqlOptimizer.OptimizedPlan.Scan("users", "u");
         var agg  = new SqlOptimizer.OptimizedPlan.Aggregate(
@@ -413,8 +391,7 @@ class SqlCodegenTest {
         assertEquals(SqlCodegen.AggFunc.COUNT_STAR, init.func());
     }
 
-    @Test
-    @DisplayName("SUM aggregate maps to AggFunc.SUM")
+    // SUM aggregate maps to AggFunc.SUM
     void compileAggregate_sum() {
         var scan = new SqlOptimizer.OptimizedPlan.Scan("orders", "o");
         var agg  = new SqlOptimizer.OptimizedPlan.Aggregate(
@@ -437,8 +414,7 @@ class SqlCodegenTest {
         assertEquals(SqlCodegen.AggFunc.SUM, init.func());
     }
 
-    @Test
-    @DisplayName("GROUP BY aggregate: SaveGroupKey emitted in scan loop")
+    // GROUP BY aggregate: SaveGroupKey emitted in scan loop
     void compileAggregate_groupBy() {
         var scan = new SqlOptimizer.OptimizedPlan.Scan("orders", "o");
         var agg  = new SqlOptimizer.OptimizedPlan.Aggregate(
@@ -464,8 +440,7 @@ class SqlCodegenTest {
 
     // ── 5. Post-processing tests ──────────────────────────────────────────────
 
-    @Test
-    @DisplayName("Sort: SortResult emitted after scan loop")
+    // Sort: SortResult emitted after scan loop
     void compileSort() {
         var inner = projectScan("users", "u", "name", "name");
         var sort  = new SqlOptimizer.OptimizedPlan.Sort(
@@ -486,8 +461,7 @@ class SqlCodegenTest {
         assertTrue(sortIdx > closeIdx, "SortResult must come after CloseScan");
     }
 
-    @Test
-    @DisplayName("Sort key direction and nulls order are preserved")
+    // Sort key direction and nulls order are preserved
     void compileSort_keyDetails() {
         var inner = projectScan("users", "u", "age", "age");
         var sort  = new SqlOptimizer.OptimizedPlan.Sort(
@@ -504,8 +478,7 @@ class SqlCodegenTest {
         assertEquals("age", sr.keys().get(0).column());
     }
 
-    @Test
-    @DisplayName("Limit: LimitResult emitted with correct count and offset")
+    // Limit: LimitResult emitted with correct count and offset
     void compileLimit() {
         var inner = projectScan("users", "u", "id", "id");
         var lim   = new SqlOptimizer.OptimizedPlan.Limit(inner, 10L, 5L);
@@ -516,8 +489,7 @@ class SqlCodegenTest {
         assertEquals(5L, lr.offset());
     }
 
-    @Test
-    @DisplayName("Distinct: DistinctResult emitted after scan")
+    // Distinct: DistinctResult emitted after scan
     void compileDistinct() {
         var inner = projectScan("users", "u", "name", "name");
         var dist  = new SqlOptimizer.OptimizedPlan.Distinct(inner);
@@ -525,8 +497,7 @@ class SqlCodegenTest {
         assertEquals(1, count(prog, SqlCodegen.Instruction.DistinctResult.class));
     }
 
-    @Test
-    @DisplayName("Sort(Limit(Project(Scan))): SortResult appears before LimitResult")
+    // Sort(Limit(Project(Scan))): SortResult appears before LimitResult
     void compileSortLimit_ordering() {
         var inner = projectScan("users", "u", "name", "name");
         var lim   = new SqlOptimizer.OptimizedPlan.Limit(inner, 10L, null);
@@ -550,8 +521,7 @@ class SqlCodegenTest {
 
     // ── 6. DML tests ──────────────────────────────────────────────────────────
 
-    @Test
-    @DisplayName("INSERT: InsertRow emitted for each value row")
+    // INSERT: InsertRow emitted for each value row
     void compileInsert() {
         var plan = new SqlOptimizer.OptimizedPlan.Insert(
             "users",
@@ -568,8 +538,7 @@ class SqlCodegenTest {
         assertEquals(List.of("name", "age"), ir.columns());
     }
 
-    @Test
-    @DisplayName("UPDATE: scan loop + UpdateRows emitted")
+    // UPDATE: scan loop + UpdateRows emitted
     void compileUpdate() {
         var plan = new SqlOptimizer.OptimizedPlan.Update(
             "users",
@@ -585,8 +554,7 @@ class SqlCodegenTest {
         assertTrue(count(prog, SqlCodegen.Instruction.JumpIfFalse.class) >= 1);
     }
 
-    @Test
-    @DisplayName("UPDATE without predicate: no JumpIfFalse emitted")
+    // UPDATE without predicate: no JumpIfFalse emitted
     void compileUpdate_noPredicate() {
         var plan = new SqlOptimizer.OptimizedPlan.Update(
             "users",
@@ -598,8 +566,7 @@ class SqlCodegenTest {
         assertEquals(1, count(prog, SqlCodegen.Instruction.UpdateRows.class));
     }
 
-    @Test
-    @DisplayName("DELETE: scan loop + DeleteRows emitted")
+    // DELETE: scan loop + DeleteRows emitted
     void compileDelete() {
         var plan = new SqlOptimizer.OptimizedPlan.Delete(
             "users",
@@ -612,8 +579,7 @@ class SqlCodegenTest {
         assertEquals(1, count(prog, SqlCodegen.Instruction.DeleteRows.class));
     }
 
-    @Test
-    @DisplayName("DELETE without predicate: no JumpIfFalse")
+    // DELETE without predicate: no JumpIfFalse
     void compileDelete_noPredicate() {
         var plan = new SqlOptimizer.OptimizedPlan.Delete("users", null);
         var prog = SqlCodegen.compileOptimized(plan);
@@ -623,8 +589,7 @@ class SqlCodegenTest {
 
     // ── 7. DDL tests ──────────────────────────────────────────────────────────
 
-    @Test
-    @DisplayName("CREATE TABLE: CreateTable instruction emitted + Halt")
+    // CREATE TABLE: CreateTable instruction emitted + Halt
     void compileCreateTable() {
         var cols = List.of(
             new SqlPlanner.ColumnDef("id",   "INTEGER", true, true,  false, null),
@@ -639,16 +604,14 @@ class SqlCodegenTest {
         assertEquals(2, ct.columns().size());
     }
 
-    @Test
-    @DisplayName("CREATE TABLE IF NOT EXISTS: ifNotExists=true")
+    // CREATE TABLE IF NOT EXISTS: ifNotExists=true
     void compileCreateTable_ifNotExists() {
         var plan = new SqlOptimizer.OptimizedPlan.CreateTable("t", true, List.of());
         var prog = SqlCodegen.compileOptimized(plan);
         assertTrue(first(prog, SqlCodegen.Instruction.CreateTable.class).ifNotExists());
     }
 
-    @Test
-    @DisplayName("DROP TABLE: DropTable instruction emitted + Halt")
+    // DROP TABLE: DropTable instruction emitted + Halt
     void compileDropTable() {
         var plan = new SqlOptimizer.OptimizedPlan.DropTable("old_table", false);
         var prog = SqlCodegen.compileOptimized(plan);
@@ -659,8 +622,7 @@ class SqlCodegenTest {
         assertFalse(dt.ifExists());
     }
 
-    @Test
-    @DisplayName("DROP TABLE IF EXISTS: ifExists=true")
+    // DROP TABLE IF EXISTS: ifExists=true
     void compileDropTable_ifExists() {
         var plan = new SqlOptimizer.OptimizedPlan.DropTable("maybe", true);
         var prog = SqlCodegen.compileOptimized(plan);
@@ -669,8 +631,7 @@ class SqlCodegenTest {
 
     // ── 8. Program-level property tests ──────────────────────────────────────
 
-    @Test
-    @DisplayName("Labels map contains entries for all Label instructions")
+    // Labels map contains entries for all Label instructions
     void labelsMap_complete() {
         var plan = projectScan("users", "u", "id", "id");
         var prog = SqlCodegen.compileOptimized(plan);
@@ -686,8 +647,7 @@ class SqlCodegenTest {
         }
     }
 
-    @Test
-    @DisplayName("Halt is always present in the program")
+    // Halt is always present in the program
     void halt_alwaysPresent() {
         var plan = projectScan("x", "x", "y", "y");
         var prog = SqlCodegen.compileOptimized(plan);
@@ -697,8 +657,7 @@ class SqlCodegenTest {
         assertInstanceOf(SqlCodegen.Instruction.Halt.class, instrs.get(instrs.size() - 1));
     }
 
-    @Test
-    @DisplayName("Program.resultSchema matches SetResultSchema columns")
+    // Program.resultSchema matches SetResultSchema columns
     void resultSchema_matchesSetResultSchema() {
         var plan = new SqlOptimizer.OptimizedPlan.Project(
             new SqlOptimizer.OptimizedPlan.Scan("users", "u"),
@@ -713,8 +672,7 @@ class SqlCodegenTest {
         assertEquals(prog.resultSchema(), srs.columns());
     }
 
-    @Test
-    @DisplayName("compile(LogicalPlan) convenience method works end-to-end")
+    // compile(LogicalPlan) convenience method works end-to-end
     void compile_logicalPlan() {
         // Build a LogicalPlan directly and verify compile() produces a valid Program.
         var logical = new SqlPlanner.LogicalPlan.Project(
@@ -727,8 +685,7 @@ class SqlCodegenTest {
         assertEquals(1, count(prog, SqlCodegen.Instruction.Halt.class));
     }
 
-    @Test
-    @DisplayName("Scan with alias registers alias in cursor map (LoadColumn uses alias's cursor)")
+    // Scan with alias registers alias in cursor map (LoadColumn uses alias's cursor)
     void compileScan_aliasedCursor() {
         // The column reference uses alias "u" — the codegen must resolve it to cursor 0.
         var plan = new SqlOptimizer.OptimizedPlan.Project(
@@ -742,8 +699,7 @@ class SqlCodegenTest {
         assertEquals("id", lc.column());
     }
 
-    @Test
-    @DisplayName("NotIn compiles to InList + UnaryOp(NOT)")
+    // NotIn compiles to InList + UnaryOp(NOT)
     void compileExpr_notIn() {
         var expr = new SqlPlanner.SqlExpr.NotIn(
             new SqlPlanner.SqlExpr.Column(null, "status"),
@@ -758,8 +714,7 @@ class SqlCodegenTest {
             ((SqlCodegen.Instruction.UnaryOp) instrs.get(4)).op());
     }
 
-    @Test
-    @DisplayName("FuncCall with multiple args: all args emitted before CallScalar")
+    // FuncCall with multiple args: all args emitted before CallScalar
     void compileExpr_funcCall_multipleArgs() {
         var expr = new SqlPlanner.SqlExpr.FuncCall(
             "SUBSTR",
@@ -774,8 +729,7 @@ class SqlCodegenTest {
         assertEquals(3, cs.nArgs());
     }
 
-    @Test
-    @DisplayName("compileExpr: AND and OR operators map correctly")
+    // compileExpr: AND and OR operators map correctly
     void compileExpr_andOrOps() {
         var and = new SqlPlanner.SqlExpr.BinaryOp(
             SqlPlanner.BinaryOperator.AND,
@@ -794,8 +748,7 @@ class SqlCodegenTest {
             ((SqlCodegen.Instruction.BinaryOp) orInstrs.get(2)).op());
     }
 
-    @Test
-    @DisplayName("RIGHT JOIN: JoinBeginRow / JoinSetMatched / JoinIfMatched present")
+    // RIGHT JOIN: JoinBeginRow / JoinSetMatched / JoinIfMatched present
     void compileRightJoin() {
         var left  = new SqlOptimizer.OptimizedPlan.Scan("users", "u");
         var right = new SqlOptimizer.OptimizedPlan.Scan("orders", "o");
@@ -816,8 +769,7 @@ class SqlCodegenTest {
         assertTrue(count(prog, SqlCodegen.Instruction.JoinIfMatched.class) >= 1);
     }
 
-    @Test
-    @DisplayName("LEFT JOIN without condition: JoinSetMatched emitted unconditionally")
+    // LEFT JOIN without condition: JoinSetMatched emitted unconditionally
     void compileLeftJoin_noCondition() {
         var left  = new SqlOptimizer.OptimizedPlan.Scan("a", "a");
         var right = new SqlOptimizer.OptimizedPlan.Scan("b", "b");
@@ -831,8 +783,7 @@ class SqlCodegenTest {
         assertTrue(count(prog, SqlCodegen.Instruction.JoinSetMatched.class) >= 1);
     }
 
-    @Test
-    @DisplayName("Bare Aggregate (no outer Project): bare aggregate path runs")
+    // Bare Aggregate (no outer Project): bare aggregate path runs
     void compileBareAggregate() {
         // An Aggregate not wrapped by Project falls to the bare aggregate branch.
         var scan = new SqlOptimizer.OptimizedPlan.Scan("users", "u");
@@ -850,8 +801,7 @@ class SqlCodegenTest {
         assertEquals(SqlCodegen.AggFunc.MAX, init.func());
     }
 
-    @Test
-    @DisplayName("AVG and MIN aggregate functions map correctly")
+    // AVG and MIN aggregate functions map correctly
     void compileAggregate_avgMin() {
         // AVG
         var scanAvg = new SqlOptimizer.OptimizedPlan.Scan("t", "t");
@@ -876,8 +826,7 @@ class SqlCodegenTest {
         assertEquals(SqlCodegen.AggFunc.MIN, first(progMin, SqlCodegen.Instruction.InitAgg.class).func());
     }
 
-    @Test
-    @DisplayName("COUNT(distinct col) maps to COUNT (not COUNT_STAR)")
+    // COUNT(distinct col) maps to COUNT (not COUNT_STAR)
     void compileAggregate_countDistinct() {
         var scan = new SqlOptimizer.OptimizedPlan.Scan("t", "t");
         var agg  = new SqlOptimizer.OptimizedPlan.Aggregate(
@@ -892,8 +841,7 @@ class SqlCodegenTest {
         assertTrue(init.distinct());
     }
 
-    @Test
-    @DisplayName("Having node in scan body: strips Having and recurses to inner")
+    // Having node in scan body: strips Having and recurses to inner
     void compileScanBody_havingStripped() {
         // Having appears in the scan-body path when an Aggregate is not wrapped by Project.
         // We build: Aggregate(Having(Scan)) — the Having wraps the raw scan.
@@ -914,8 +862,7 @@ class SqlCodegenTest {
         assertTrue(count(prog, SqlCodegen.Instruction.InitAgg.class) >= 1);
     }
 
-    @Test
-    @DisplayName("compileExpr: AggExpr with Expr arg compiles arg expression")
+    // compileExpr: AggExpr with Expr arg compiles arg expression
     void compileExpr_aggExprWithArg() {
         // AggExpr is typically not compiled standalone, but when encountered
         // in a non-aggregate context the code should handle it gracefully.
@@ -929,8 +876,7 @@ class SqlCodegenTest {
         assertInstanceOf(SqlCodegen.Instruction.LoadColumn.class, instrs.get(0));
     }
 
-    @Test
-    @DisplayName("compileExpr: AggExpr with Star arg returns LoadConst(null)")
+    // compileExpr: AggExpr with Star arg returns LoadConst(null)
     void compileExpr_aggExprStar() {
         var expr = new SqlPlanner.SqlExpr.AggExpr(
             SqlPlanner.AggFunction.COUNT,
@@ -942,15 +888,13 @@ class SqlCodegenTest {
         assertNull(((SqlCodegen.Instruction.LoadConst) instrs.get(0)).value());
     }
 
-    @Test
-    @DisplayName("compileExpr: Wildcard returns empty instruction list")
+    // compileExpr: Wildcard returns empty instruction list
     void compileExpr_wildcard() {
         var instrs = SqlCodegen.compileExpr(new SqlPlanner.SqlExpr.Wildcard());
         assertEquals(0, instrs.size());
     }
 
-    @Test
-    @DisplayName("OutputColumn.Star in Project: schema contains *")
+    // OutputColumn.Star in Project: schema contains *
     void compileProject_starColumn() {
         var plan = new SqlOptimizer.OptimizedPlan.Project(
             new SqlOptimizer.OptimizedPlan.Scan("t", "t"),
@@ -960,8 +904,7 @@ class SqlCodegenTest {
         assertEquals(List.of("*"), srs.columns());
     }
 
-    @Test
-    @DisplayName("Project output column with no alias uses column name as schema name")
+    // Project output column with no alias uses column name as schema name
     void compileProject_columnNameInferredFromColumn() {
         // When alias is null and expression is a Column, use the column name.
         var plan = new SqlOptimizer.OptimizedPlan.Project(
@@ -970,5 +913,78 @@ class SqlCodegenTest {
                 new SqlPlanner.SqlExpr.Column("t", "price"), null)));
         var prog = SqlCodegen.compileOptimized(plan);
         assertEquals(List.of("price"), prog.resultSchema());
+    }
+
+    // =========================================================================
+    // test-bootstrap L0 registration (one case per former @Test method)
+    // =========================================================================
+
+    static void register(Suite suite) {
+        addCase(suite, "compileExpr_literal", () -> new SqlCodegenTest().compileExpr_literal());
+        addCase(suite, "compileExpr_nullLiteral", () -> new SqlCodegenTest().compileExpr_nullLiteral());
+        addCase(suite, "compileExpr_column", () -> new SqlCodegenTest().compileExpr_column());
+        addCase(suite, "compileExpr_binaryAdd", () -> new SqlCodegenTest().compileExpr_binaryAdd());
+        addCase(suite, "compileExpr_unaryNeg", () -> new SqlCodegenTest().compileExpr_unaryNeg());
+        addCase(suite, "compileExpr_unaryNot", () -> new SqlCodegenTest().compileExpr_unaryNot());
+        addCase(suite, "compileExpr_isNull", () -> new SqlCodegenTest().compileExpr_isNull());
+        addCase(suite, "compileExpr_isNotNull", () -> new SqlCodegenTest().compileExpr_isNotNull());
+        addCase(suite, "compileExpr_between", () -> new SqlCodegenTest().compileExpr_between());
+        addCase(suite, "compileExpr_inList", () -> new SqlCodegenTest().compileExpr_inList());
+        addCase(suite, "compileExpr_like", () -> new SqlCodegenTest().compileExpr_like());
+        addCase(suite, "compileExpr_notLike", () -> new SqlCodegenTest().compileExpr_notLike());
+        addCase(suite, "compileExpr_funcCall", () -> new SqlCodegenTest().compileExpr_funcCall());
+        addCase(suite, "compileExpr_allBinaryOps", () -> new SqlCodegenTest().compileExpr_allBinaryOps());
+        addCase(suite, "compileScan_basic", () -> new SqlCodegenTest().compileScan_basic());
+        addCase(suite, "compileProject_scan", () -> new SqlCodegenTest().compileProject_scan());
+        addCase(suite, "compileProject_schema", () -> new SqlCodegenTest().compileProject_schema());
+        addCase(suite, "compileFilter_scan", () -> new SqlCodegenTest().compileFilter_scan());
+        addCase(suite, "compileEmptyResult_topLevel", () -> new SqlCodegenTest().compileEmptyResult_topLevel());
+        addCase(suite, "compileEmptyResult_insideFilter", () -> new SqlCodegenTest().compileEmptyResult_insideFilter());
+        addCase(suite, "compileInnerJoin", () -> new SqlCodegenTest().compileInnerJoin());
+        addCase(suite, "compileCrossJoin", () -> new SqlCodegenTest().compileCrossJoin());
+        addCase(suite, "compileLeftJoin", () -> new SqlCodegenTest().compileLeftJoin());
+        addCase(suite, "compileAggregate_countStar", () -> new SqlCodegenTest().compileAggregate_countStar());
+        addCase(suite, "compileAggregate_sum", () -> new SqlCodegenTest().compileAggregate_sum());
+        addCase(suite, "compileAggregate_groupBy", () -> new SqlCodegenTest().compileAggregate_groupBy());
+        addCase(suite, "compileSort", () -> new SqlCodegenTest().compileSort());
+        addCase(suite, "compileSort_keyDetails", () -> new SqlCodegenTest().compileSort_keyDetails());
+        addCase(suite, "compileLimit", () -> new SqlCodegenTest().compileLimit());
+        addCase(suite, "compileDistinct", () -> new SqlCodegenTest().compileDistinct());
+        addCase(suite, "compileSortLimit_ordering", () -> new SqlCodegenTest().compileSortLimit_ordering());
+        addCase(suite, "compileInsert", () -> new SqlCodegenTest().compileInsert());
+        addCase(suite, "compileUpdate", () -> new SqlCodegenTest().compileUpdate());
+        addCase(suite, "compileUpdate_noPredicate", () -> new SqlCodegenTest().compileUpdate_noPredicate());
+        addCase(suite, "compileDelete", () -> new SqlCodegenTest().compileDelete());
+        addCase(suite, "compileDelete_noPredicate", () -> new SqlCodegenTest().compileDelete_noPredicate());
+        addCase(suite, "compileCreateTable", () -> new SqlCodegenTest().compileCreateTable());
+        addCase(suite, "compileCreateTable_ifNotExists", () -> new SqlCodegenTest().compileCreateTable_ifNotExists());
+        addCase(suite, "compileDropTable", () -> new SqlCodegenTest().compileDropTable());
+        addCase(suite, "compileDropTable_ifExists", () -> new SqlCodegenTest().compileDropTable_ifExists());
+        addCase(suite, "labelsMap_complete", () -> new SqlCodegenTest().labelsMap_complete());
+        addCase(suite, "halt_alwaysPresent", () -> new SqlCodegenTest().halt_alwaysPresent());
+        addCase(suite, "resultSchema_matchesSetResultSchema", () -> new SqlCodegenTest().resultSchema_matchesSetResultSchema());
+        addCase(suite, "compile_logicalPlan", () -> new SqlCodegenTest().compile_logicalPlan());
+        addCase(suite, "compileScan_aliasedCursor", () -> new SqlCodegenTest().compileScan_aliasedCursor());
+        addCase(suite, "compileExpr_notIn", () -> new SqlCodegenTest().compileExpr_notIn());
+        addCase(suite, "compileExpr_funcCall_multipleArgs", () -> new SqlCodegenTest().compileExpr_funcCall_multipleArgs());
+        addCase(suite, "compileExpr_andOrOps", () -> new SqlCodegenTest().compileExpr_andOrOps());
+        addCase(suite, "compileRightJoin", () -> new SqlCodegenTest().compileRightJoin());
+        addCase(suite, "compileLeftJoin_noCondition", () -> new SqlCodegenTest().compileLeftJoin_noCondition());
+        addCase(suite, "compileBareAggregate", () -> new SqlCodegenTest().compileBareAggregate());
+        addCase(suite, "compileAggregate_avgMin", () -> new SqlCodegenTest().compileAggregate_avgMin());
+        addCase(suite, "compileAggregate_countDistinct", () -> new SqlCodegenTest().compileAggregate_countDistinct());
+        addCase(suite, "compileScanBody_havingStripped", () -> new SqlCodegenTest().compileScanBody_havingStripped());
+        addCase(suite, "compileExpr_aggExprWithArg", () -> new SqlCodegenTest().compileExpr_aggExprWithArg());
+        addCase(suite, "compileExpr_aggExprStar", () -> new SqlCodegenTest().compileExpr_aggExprStar());
+        addCase(suite, "compileExpr_wildcard", () -> new SqlCodegenTest().compileExpr_wildcard());
+        addCase(suite, "compileProject_starColumn", () -> new SqlCodegenTest().compileProject_starColumn());
+        addCase(suite, "compileProject_columnNameInferredFromColumn", () -> new SqlCodegenTest().compileProject_columnNameInferredFromColumn());
+    }
+
+    /** Entry point: runs this class's cases on test-bootstrap's L0 runner. */
+    public static void main(String[] args) {
+        Suite suite = new Suite();
+        register(suite);
+        System.exit(L0Runner.runMain(suite, args));
     }
 }

@@ -494,6 +494,8 @@ pub struct StrikeExcitation {
     noise_env: f64,
     noise_decay_mul: f64,
     noise_amp: f64,
+    noise_lp_state: f64,
+    noise_lp_alpha: f64,
     bend_env: f64,
     bend_decay_mul: f64,
     bend_start_cents: f64,
@@ -502,6 +504,13 @@ pub struct StrikeExcitation {
 }
 
 impl StrikeExcitation {
+    const DEFAULT_NOISE_CUTOFF_HZ: f64 = 2_200.0;
+
+    #[inline]
+    fn compute_noise_lp_alpha(sr: f64, cutoff_hz: f64) -> f64 {
+        (1.0 - (-TAU * cutoff_hz / sr).exp()).clamp(1.0e-6, 1.0)
+    }
+
     /// Construct an idle excitation generator with deterministic seed.
     pub fn new(sample_rate_hz: f64, seed: u64) -> Result<Self, PercussionError> {
         let sr = validate_sample_rate(sample_rate_hz)?;
@@ -513,12 +522,21 @@ impl StrikeExcitation {
             noise_env: 0.0,
             noise_decay_mul: 0.99,
             noise_amp: 0.0,
+            noise_lp_state: 0.0,
+            noise_lp_alpha: Self::compute_noise_lp_alpha(sr, Self::DEFAULT_NOISE_CUTOFF_HZ),
             bend_env: 0.0,
             bend_decay_mul: 0.999,
             bend_start_cents: 0.0,
             bend_end_cents: 0.0,
             rng: SplitMix64::new(seed),
         })
+    }
+
+    /// Configure the passive 1-pole low-pass cutoff frequency (Hz) applied to the noise transient.
+    pub fn set_noise_cutoff_hz(&mut self, cutoff_hz: f64) -> Result<(), PercussionError> {
+        let valid_hz = validate_frequency_hz("noise_cutoff_hz", cutoff_hz, self.sample_rate_hz)?;
+        self.noise_lp_alpha = Self::compute_noise_lp_alpha(self.sample_rate_hz, valid_hz);
+        Ok(())
     }
 
     /// Trigger a new impact pulse, noise burst, and optional pitch contour.
@@ -583,6 +601,7 @@ impl StrikeExcitation {
         self.pulse_pos = 0;
         self.pulse_amp = 0.0;
         self.noise_env = 0.0;
+        self.noise_lp_state = 0.0;
         self.bend_env = 0.0;
     }
 
@@ -595,9 +614,18 @@ impl StrikeExcitation {
             drive += self.pulse_amp * (std::f64::consts::PI * phase).sin();
             self.pulse_pos += 1;
         }
-        if self.noise_env > 0.0 {
-            drive += self.noise_env * self.noise_amp * self.rng.next_bipolar();
-            self.noise_env = flush_denormal_unchecked(self.noise_env * self.noise_decay_mul);
+        if self.noise_env > 0.0 || self.noise_lp_state != 0.0 {
+            let raw_noise = if self.noise_env > 0.0 {
+                let r = self.noise_env * self.noise_amp * self.rng.next_bipolar();
+                self.noise_env = flush_denormal_unchecked(self.noise_env * self.noise_decay_mul);
+                r
+            } else {
+                0.0
+            };
+            let filtered =
+                self.noise_lp_state + self.noise_lp_alpha * (raw_noise - self.noise_lp_state);
+            self.noise_lp_state = flush_denormal_unchecked(filtered);
+            drive += self.noise_lp_state;
         }
         let bend_cents = if self.bend_env > 0.0 {
             let c = self.bend_end_cents + (self.bend_start_cents - self.bend_end_cents) * self.bend_env;

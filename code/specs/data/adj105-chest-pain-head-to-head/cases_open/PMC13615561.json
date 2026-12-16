@@ -1,0 +1,12 @@
+{
+ "pmcid": "PMC13615561",
+ "license": "cc by",
+ "source_doi": "10.7759/cureus.115282",
+ "attribution": "Text reproduced from the open-access article above under its licence.",
+ "presentation_text": "A 58-year-old female with hypertension and gastroesophageal reflux disease (GERD), no previous MI, percutaneous coronary intervention (PCI), cardiac surgery, or arrhythmia, called emergency medical services for severe chest pain. After days of brief self-limited chest pain attributed to GERD, she developed severe persistent pain radiating to both arms. She was pale, cold, and diaphoretic. Her blood pressure was 110/60 mmHg, heart rate was 156 beats/min with irregular rhythm (Table , Panel A), and oxygen saturation was 98% on room air. A 12-lead ECG (Mortara ELI 10, Mortara Instrument, Milwaukee, WI) was recorded at 08:23 and transmitted telemetrically to the Milan Emergency Dispatch Center (MEDC) for remote physician review (Figure ), which showed AF with a ventricular rate of 105 beats/min, QRS duration of 117 ms, left axis deviation, and a SAFS phenotype (Table , Panels A and B). ST deviations were measured manually by the authors using digital calipers on the telemetrically transmitted tracing at standard calibration (25 mm/s, 10 mm/mV), at the J point with the TP segment as the isoelectric reference; in each lead, representative complexes with comparable preceding RR intervals were selected to limit beat-to-beat variability.",
+ "ground_truth_excerpts": {
+  "acs": "The proximal LAD showed acute thrombotic total occlusion with Thrombolysis in Myocardial Infarction (TIMI) 0 flow [], while the circumflex and right coronary arteries and their branch vessels were unobstructed, consistent with single-vessel coronary artery disease; diffuse mid-to-distal LAD disease was noted. The final diagnosis was type 1 STEMI attributable to acute thrombotic proximal LAD occlusion presenting as SAFS [].",
+  "final_dx": "The final diagnosis was type 1 STEMI attributable to acute thrombotic proximal LAD occlusion presenting as SAFS [].",
+  "disposition": "Cardiology teleconsultation was obtained at 08:32, and the STEMI pathway was activated before hospital arrival. She arrived at the hub hospital at 08:43, entered the catheterization laboratory at 08:50, with first wire crossing at 09:15."
+ }
+}
