@@ -1,0 +1,11 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/ingotg1-netlist",
+  "source_digest": "e77a128c2132386c56c8ca1c6dc18eaec58cbbe647eddf0c1374b1558b649d49",
+  "manifest_digest": "992636bc6763938499d81f41b712297a5ba45f5490cd54025e8566d77da0c431",
+  "declared_effects": [],
+  "entry_points": [],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}
