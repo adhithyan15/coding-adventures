@@ -15,5 +15,5 @@ The Maven coordinate is `com.codingadventures:microbenchmark:0.1.0`; publish
 local composite build substitutes those siblings during development. Reports are
 read with the in-repo [`json-value`](../json-value) package and written by a small
 local writer that keeps the established report layout; the package has no
-third-party runtime dependency (Jackson is used only by the tests). This change does not
+third-party dependency (the tests run on `java/test-bootstrap` and the in-repo json-value). This change does not
 publish either artifact to a remote registry.

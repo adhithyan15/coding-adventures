@@ -7241,6 +7241,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "game-anim-tick"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+]
+
+[[package]]
 name = "game-breakout"
 version = "0.1.0"
 dependencies = [
@@ -8810,6 +8819,13 @@ dependencies = [
  "hnl-builder",
  "ingot4-netlist",
  "intel4004-simulator",
+]
+
+[[package]]
+name = "ingotg1-isa"
+version = "0.1.0"
+dependencies = [
+ "hw-proof",
 ]
 
 [[package]]

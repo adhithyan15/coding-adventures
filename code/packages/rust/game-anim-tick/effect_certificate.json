@@ -1,0 +1,302 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/game-anim-tick",
+  "source_digest": "75d8878f0028c29a70a6c7283abff8108a4c2d3a0d32202a9a49117e71c840c7",
+  "manifest_digest": "564eef341f81f8038b31634a05bf82c02a6582ffff0c6df0749a845127153144",
+  "declared_effects": [],
+  "entry_points": [
+    {
+      "name": "validate_frame_duration",
+      "signature": "pub const fn validate_frame_duration(duration_ticks: u16) -> Result<bool, AnimError>",
+      "effects": []
+    },
+    {
+      "name": "validate_clip_frame_count",
+      "signature": "pub const fn validate_clip_frame_count(frame_count: usize) -> Result<bool, AnimError>",
+      "effects": []
+    },
+    {
+      "name": "validate_bank_clip_count",
+      "signature": "pub const fn validate_bank_clip_count(clip_count: usize) -> Result<bool, AnimError>",
+      "effects": []
+    },
+    {
+      "name": "validate_bank_total_frames",
+      "signature": "pub const fn validate_bank_total_frames(total_frames: usize) -> Result<bool, AnimError>",
+      "effects": []
+    },
+    {
+      "name": "validate_step_ticks",
+      "signature": "pub const fn validate_step_ticks(delta_ticks: u32) -> Result<bool, AnimError>",
+      "effects": []
+    },
+    {
+      "name": "validate_speed_ratio",
+      "signature": "pub const fn validate_speed_ratio(speed_num: u16, speed_den: u16) -> Result<bool, AnimError>",
+      "effects": []
+    },
+    {
+      "name": "validate_state_count",
+      "signature": "pub const fn validate_state_count(state_count: usize) -> Result<bool, AnimError>",
+      "effects": []
+    },
+    {
+      "name": "validate_transition_count",
+      "signature": "pub const fn validate_transition_count(transition_count: usize) -> Result<bool, AnimError>",
+      "effects": []
+    },
+    {
+      "name": "new",
+      "signature": "pub const fn new(x: i16, y: i16, w: u16, h: u16) -> Self",
+      "effects": []
+    },
+    {
+      "name": "is_empty",
+      "signature": "pub const fn is_empty(&self) -> bool",
+      "effects": []
+    },
+    {
+      "name": "new",
+      "signature": "pub const fn new( sprite_tile: u16, duration_ticks: u16, offset_x_px: i16, offset_y_px: i16, flip_x: bool, flip_y: bool, event_tag: u16, hitbox: AnimBox, ) -> Result<Self, AnimError>",
+      "effects": []
+    },
+    {
+      "name": "validate",
+      "signature": "pub const fn validate(&self) -> Result<(), AnimError>",
+      "effects": []
+    },
+    {
+      "name": "new",
+      "signature": "pub fn new(loop_mode: LoopMode, frames: &[AnimFrame]) -> Result<Self, AnimError>",
+      "effects": []
+    },
+    {
+      "name": "loop_mode",
+      "signature": "pub const fn loop_mode(&self) -> LoopMode",
+      "effects": []
+    },
+    {
+      "name": "frames",
+      "signature": "pub fn frames(&self) -> &[AnimFrame]",
+      "effects": []
+    },
+    {
+      "name": "len",
+      "signature": "pub fn len(&self) -> usize",
+      "effects": []
+    },
+    {
+      "name": "is_empty",
+      "signature": "pub fn is_empty(&self) -> bool",
+      "effects": []
+    },
+    {
+      "name": "total_duration_ticks",
+      "signature": "pub fn total_duration_ticks(&self) -> u32",
+      "effects": []
+    },
+    {
+      "name": "new",
+      "signature": "pub fn new() -> Self",
+      "effects": []
+    },
+    {
+      "name": "with_capacity",
+      "signature": "pub fn with_capacity(clip_capacity: usize, frame_capacity: usize) -> Result<Self, AnimError>",
+      "effects": []
+    },
+    {
+      "name": "from_clips",
+      "signature": "pub fn from_clips(clips: &[AnimClip]) -> Result<Self, AnimError>",
+      "effects": []
+    },
+    {
+      "name": "add_clip",
+      "signature": "pub fn add_clip( &mut self, loop_mode: LoopMode, frames: &[AnimFrame], ) -> Result<ClipId, AnimError>",
+      "effects": []
+    },
+    {
+      "name": "push_clip",
+      "signature": "pub fn push_clip(&mut self, clip: &AnimClip) -> Result<ClipId, AnimError>",
+      "effects": []
+    },
+    {
+      "name": "clip_count",
+      "signature": "pub fn clip_count(&self) -> usize",
+      "effects": []
+    },
+    {
+      "name": "total_frames",
+      "signature": "pub fn total_frames(&self) -> usize",
+      "effects": []
+    },
+    {
+      "name": "clip_loop_mode",
+      "signature": "pub fn clip_loop_mode(&self, clip_id: ClipId) -> Result<LoopMode, AnimError>",
+      "effects": []
+    },
+    {
+      "name": "clip_frames",
+      "signature": "pub fn clip_frames(&self, clip_id: ClipId) -> Result<&[AnimFrame], AnimError>",
+      "effects": []
+    },
+    {
+      "name": "clip_duration_ticks",
+      "signature": "pub fn clip_duration_ticks(&self, clip_id: ClipId) -> Result<u32, AnimError>",
+      "effects": []
+    },
+    {
+      "name": "frame",
+      "signature": "pub fn frame(&self, clip_id: ClipId, frame_index: u16) -> Result<AnimFrame, AnimError>",
+      "effects": []
+    },
+    {
+      "name": "new",
+      "signature": "pub fn new(bank: &AnimBank, clip_id: ClipId) -> Result<Self, AnimError>",
+      "effects": []
+    },
+    {
+      "name": "new_with_speed",
+      "signature": "pub fn new_with_speed( bank: &AnimBank, clip_id: ClipId, speed_num: u16, speed_den: u16, ) -> Result<Self, AnimError>",
+      "effects": []
+    },
+    {
+      "name": "restore",
+      "signature": "pub fn restore( bank: &AnimBank, clip_id: ClipId, frame_index: u16, ticks_in_frame: u16, direction: i8, finished: bool, cycle_count: u32, paused: bool, speed_num: u16, speed_den: u16, speed_accum: u32, ) -> Result<Self, AnimError>",
+      "effects": []
+    },
+    {
+      "name": "play",
+      "signature": "pub fn play( &mut self, bank: &AnimBank, clip_id: ClipId, restart_if_same: bool, ) -> Result<Option<AnimEvent>, AnimError>",
+      "effects": []
+    },
+    {
+      "name": "set_paused",
+      "signature": "pub fn set_paused(&mut self, paused: bool)",
+      "effects": []
+    },
+    {
+      "name": "is_paused",
+      "signature": "pub const fn is_paused(&self) -> bool",
+      "effects": []
+    },
+    {
+      "name": "set_speed",
+      "signature": "pub fn set_speed(&mut self, speed_num: u16, speed_den: u16) -> Result<(), AnimError>",
+      "effects": []
+    },
+    {
+      "name": "current_frame",
+      "signature": "pub fn current_frame(&self, bank: &AnimBank) -> Result<AnimFrame, AnimError>",
+      "effects": []
+    },
+    {
+      "name": "step",
+      "signature": "pub fn step( &mut self, bank: &AnimBank, delta_ticks: u32, out_events: &mut [AnimEvent], ) -> Result<StepSummary, AnimError>",
+      "effects": []
+    },
+    {
+      "name": "clip_id",
+      "signature": "pub const fn clip_id(&self) -> ClipId",
+      "effects": []
+    },
+    {
+      "name": "frame_index",
+      "signature": "pub const fn frame_index(&self) -> u16",
+      "effects": []
+    },
+    {
+      "name": "ticks_in_frame",
+      "signature": "pub const fn ticks_in_frame(&self) -> u16",
+      "effects": []
+    },
+    {
+      "name": "direction",
+      "signature": "pub const fn direction(&self) -> i8",
+      "effects": []
+    },
+    {
+      "name": "is_finished",
+      "signature": "pub const fn is_finished(&self) -> bool",
+      "effects": []
+    },
+    {
+      "name": "cycle_count",
+      "signature": "pub const fn cycle_count(&self) -> u32",
+      "effects": []
+    },
+    {
+      "name": "speed_num",
+      "signature": "pub const fn speed_num(&self) -> u16",
+      "effects": []
+    },
+    {
+      "name": "speed_den",
+      "signature": "pub const fn speed_den(&self) -> u16",
+      "effects": []
+    },
+    {
+      "name": "speed_accum",
+      "signature": "pub const fn speed_accum(&self) -> u32",
+      "effects": []
+    },
+    {
+      "name": "new",
+      "signature": "pub const fn new(clip_id: ClipId, on_finish_state: Option<StateId>) -> Self",
+      "effects": []
+    },
+    {
+      "name": "new",
+      "signature": "pub fn new( bank: &AnimBank, states: &[AnimStateSpec], initial_state: StateId, ) -> Result<Self, AnimError>",
+      "effects": []
+    },
+    {
+      "name": "add_transition",
+      "signature": "pub fn add_transition( &mut self, bank: &AnimBank, from_state: StateId, trigger_id: TriggerId, to_state: StateId, clip_id: ClipId, restart_if_same: bool, ) -> Result<(), AnimError>",
+      "effects": []
+    },
+    {
+      "name": "sync_player",
+      "signature": "pub fn sync_player(&self, bank: &AnimBank) -> Result<AnimPlayer, AnimError>",
+      "effects": []
+    },
+    {
+      "name": "trigger",
+      "signature": "pub fn trigger( &mut self, player: &mut AnimPlayer, bank: &AnimBank, trigger_id: TriggerId, ) -> Result<TriggerOutcome, AnimError>",
+      "effects": []
+    },
+    {
+      "name": "step_with_auto_transition",
+      "signature": "pub fn step_with_auto_transition( &mut self, player: &mut AnimPlayer, bank: &AnimBank, delta_ticks: u32, out_events: &mut [AnimEvent], ) -> Result<StepSummary, AnimError>",
+      "effects": []
+    },
+    {
+      "name": "current_state",
+      "signature": "pub const fn current_state(&self) -> StateId",
+      "effects": []
+    },
+    {
+      "name": "state_count",
+      "signature": "pub fn state_count(&self) -> usize",
+      "effects": []
+    },
+    {
+      "name": "transition_count",
+      "signature": "pub fn transition_count(&self) -> usize",
+      "effects": []
+    },
+    {
+      "name": "state_spec",
+      "signature": "pub fn state_spec(&self, state: StateId) -> Result<AnimStateSpec, AnimError>",
+      "effects": []
+    },
+    {
+      "name": "transitions",
+      "signature": "pub fn transitions(&self) -> &[AnimTransition]",
+      "effects": []
+    }
+  ],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}

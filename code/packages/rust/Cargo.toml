@@ -1365,6 +1365,7 @@ members = [
     "ingot4-netlist",
     "ingot4-oracles",
     "ingot4-isa",
+    "ingotg1-isa",
     "hnl-flat",
     "hnl-verilog",
     "hnl-aig",
@@ -1627,4 +1628,5 @@ members = [
   "sim-gba-ppu-dma",
   "sim-gba-audio-timer",
   "physics2d-kinematic",
+  "game-anim-tick",
 ]
