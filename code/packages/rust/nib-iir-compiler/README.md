@@ -32,6 +32,22 @@ let obj = compile_module_macos_arm64_object(&m)?;
 // Feed `obj` to ld → executable Mach-O → exits 7.
 ```
 
+## N17 conversion built-ins
+
+NIB00 0.3.0 N17 adds `lo`, `hi`, `widen` and `digit`.  They are lowered in
+place, never as a `call`, to ops every backend already has:
+
+| Built-in | IIR |
+|----------|-----|
+| `lo(x)` (`u8 -> u4`) | `and x, 0xF` with the `u4` hint |
+| `hi(x)` (`u8 -> u4`) | `shr x, 4` with the `u8` hint (logical shift) |
+| `widen(x)` (`u4 -> u8`) | `mov x` (zero-extension) |
+| `digit(x)` (`bcd -> u4`) | `mov x` (the digit 0..9 as a `u4`) |
+
+The type checker (`nib-type-checker`) has already refused a misuse (arity,
+argument type, name clash) and a mixed-precedence expression (`nib.E28`) before
+lowering starts, so `compile_source` reports those ids to its caller.
+
 ## Status
 
 Covers literals, let/return, identifiers, binary arithmetic (`+` `-` `*` `/`),

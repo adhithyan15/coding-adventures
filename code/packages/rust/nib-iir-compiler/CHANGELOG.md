@@ -2,6 +2,33 @@
 
 ## Unreleased
 
+- **NIB00 0.3.0 N17 (14a, #21520): the conversion built-ins `lo`, `hi`,
+  `widen` and `digit` lower on every backend with no backend change.**  Each
+  is lowered in place to ops that every IIR consumer already has, never to a
+  `call` (they are not call-graph edges, N10, and a target may not need a
+  helper routine for them, N12):
+
+  | built-in | IIR |
+  |----------|-----|
+  | `lo(x)` | `const 0xF`, `and x, c` with the `u4` hint (`x & 0xF`) |
+  | `hi(x)` | `const 4`, `shr x, c` with the `u8` hint (`x >> 4`, logical) |
+  | `widen(x)` | `mov x` (zero-extension: a `u4` slot is already a masked, non-negative value) |
+  | `digit(x)` | `mov x` (the bcd digit 0..9 read as a `u4`) |
+
+  `hi` carries the operand's width (`u8`) rather than the result's, so a
+  backend that narrows operands to the hint width cannot truncate `x` to its
+  low nibble before shifting.  `fold_const_binary` and the const folder are
+  untouched: a call in an initialiser is refused by the type checker (E24) and
+  by the folder's own backstop.
+- `compile_source` now reports `nib.E28-mixed-precedence` and the built-in
+  argument errors (E07, E08, E01, E02, E09, E11, E12, E18, E24) through the
+  type checker, with their ids at the front of the message.
+- New `tests/n17_builtins.rs`: every input of every built-in on the VM (256, 256,
+  16 and 10 values) against the arithmetic definition, the lowering shape (no
+  `call`, the documented ops and hints), the wasm, JVM, CLR and BEAM validators,
+  an unchecked wrong-arity tree (a clean `Unsupported`, not a panic), and the
+  refusal ids.  The conformance matrix rows are in `lang-aot`.
+
 - `compile_source` goes through `nib_type_checker::check_source`, so a lexical error is a `CompileError::Parse` value carrying `nib.E26-syntax` instead of a panic in the lexer, and every refusal reaches the caller with its NIB00 id (#21481).
 
 - Tests (#21481): NIB00 v1 refuses `while`, `*`, `/`, `%` (`nib.E25-not-in-v1`) and `print` (`nib.E10-unknown-function`) in the type checker, so the tests that pinned their lowering now lower an unchecked tree through `compile_typed` (the backstop for an AST that skips the checker), and `v1_excluded_forms_are_refused_by_compile_source` pins that the public entry point refuses the same programs. `const_expression_rejects_calls` gained the `main` NIB00 N11 requires. The lowering code itself is unchanged and is now reachable only through `compile_typed`.
