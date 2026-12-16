@@ -15,37 +15,37 @@ const DAYAN_MODE_SPECS: [ModeSpec; DAYAN_NUM_MODES] = [
     ModeSpec {
         ratio: 1.00,
         gain: 1.00,
-        decay_seconds: 0.42,
+        decay_seconds: 0.38,
     },
     ModeSpec {
         ratio: 2.00,
-        gain: 0.85,
-        decay_seconds: 0.34,
+        gain: 0.72,
+        decay_seconds: 0.28,
     },
     ModeSpec {
         ratio: 3.00,
-        gain: 0.62,
-        decay_seconds: 0.25,
+        gain: 0.32,
+        decay_seconds: 0.13,
     },
     ModeSpec {
         ratio: 4.00,
-        gain: 0.40,
-        decay_seconds: 0.17,
+        gain: 0.11,
+        decay_seconds: 0.055,
     },
     ModeSpec {
         ratio: 5.00,
-        gain: 0.26,
-        decay_seconds: 0.12,
+        gain: 0.04,
+        decay_seconds: 0.028,
     },
     ModeSpec {
         ratio: 1.59,
-        gain: 0.35,
-        decay_seconds: 0.06,
+        gain: 0.13,
+        decay_seconds: 0.032,
     },
     ModeSpec {
         ratio: 2.92,
-        gain: 0.24,
-        decay_seconds: 0.045,
+        gain: 0.06,
+        decay_seconds: 0.020,
     },
 ];
 
@@ -53,28 +53,28 @@ const DAYAN_MODE_SPECS: [ModeSpec; DAYAN_NUM_MODES] = [
 const BAYAN_MODE_SPECS: [ModeSpec; BAYAN_NUM_MODES] = [
     ModeSpec {
         ratio: 1.00,
-        gain: 1.15,
-        decay_seconds: 0.55,
+        gain: 1.60,
+        decay_seconds: 0.52,
     },
     ModeSpec {
         ratio: 1.58,
-        gain: 0.55,
-        decay_seconds: 0.32,
+        gain: 0.28,
+        decay_seconds: 0.18,
     },
     ModeSpec {
         ratio: 2.00,
-        gain: 0.48,
-        decay_seconds: 0.28,
+        gain: 0.18,
+        decay_seconds: 0.12,
     },
     ModeSpec {
         ratio: 2.68,
-        gain: 0.28,
-        decay_seconds: 0.14,
+        gain: 0.06,
+        decay_seconds: 0.045,
     },
     ModeSpec {
         ratio: 3.45,
-        gain: 0.16,
-        decay_seconds: 0.08,
+        gain: 0.03,
+        decay_seconds: 0.022,
     },
 ];
 
@@ -181,11 +181,11 @@ pub struct BayanConfig {
 impl Default for BayanConfig {
     fn default() -> Self {
         Self {
-            fundamental_hz: 98.0, // G2
-            cavity_hz: 132.0,
-            cavity_coupling: 0.48,
-            heel_pressure: 0.35,
-            damping: 0.20,
+            fundamental_hz: 82.41, // E2 deep warm kettle bass
+            cavity_hz: 96.0,
+            cavity_coupling: 0.55,
+            heel_pressure: 0.25,
+            damping: 0.18,
             seed: 0x1D04_0002,
         }
     }
@@ -226,8 +226,8 @@ impl Default for TablaConfig {
         Self {
             dayan: DayanConfig::default(),
             bayan: BayanConfig::default(),
-            dayan_level: 0.90,
-            bayan_level: 0.95,
+            dayan_level: 0.72,
+            bayan_level: 1.25,
         }
     }
 }
@@ -255,6 +255,9 @@ pub struct Dayan {
     config: DayanConfig,
     bank: ModalBank,
     excitation: StrikeExcitation,
+    stroke_decay_scale: f64,
+    last_bend_cents: f64,
+    bend_dirty: bool,
 }
 
 impl Dayan {
@@ -263,11 +266,15 @@ impl Dayan {
         let sr = validate_sample_rate(sample_rate_hz)?;
         let cfg = config.validate(sr)?;
         let bank = ModalBank::from_specs(sr, cfg.fundamental_hz, &DAYAN_MODE_SPECS)?;
-        let excitation = StrikeExcitation::new(sr, cfg.seed)?;
+        let mut excitation = StrikeExcitation::new(sr, cfg.seed)?;
+        excitation.set_noise_cutoff_hz(2_200.0)?;
         Ok(Self {
             config: cfg,
             bank,
             excitation,
+            stroke_decay_scale: 1.0,
+            last_bend_cents: 0.0,
+            bend_dirty: false,
         })
     }
 
@@ -277,53 +284,71 @@ impl Dayan {
         let h = self.config.syahi_harmonics;
         let damp_factor = 1.15 - 0.70 * self.config.damping;
 
-        let (raw_weights, stroke_decay, pulse_ms, noise_amp, noise_ms) = match stroke {
-            DayanStroke::Na | DayanStroke::Ta => (
-                [0.18, 1.25 * h + 0.15, 1.05 * h + 0.1, 0.60 * h, 0.32 * h, 0.52, 0.35],
-                0.85,
-                1.4,
-                0.38,
-                5.0,
-            ),
-            DayanStroke::Tin => (
-                [0.95, 1.05 * h + 0.1, 0.68 * h, 0.35 * h, 0.18 * h, 0.25, 0.14],
-                1.25,
-                2.0,
-                0.24,
-                7.0,
-            ),
-            DayanStroke::Tun => (
-                [1.30, 0.45 * h, 0.22 * h, 0.10 * h, 0.05 * h, 0.12, 0.06],
-                1.45,
-                2.5,
-                0.15,
-                6.0,
-            ),
-            DayanStroke::Te | DayanStroke::Ti => (
-                [0.32, 0.22, 0.14, 0.08, 0.04, 0.62, 0.48],
-                0.14,
-                1.1,
-                0.55,
-                3.5,
-            ),
-            DayanStroke::Re => (
-                [0.26, 0.28, 0.16, 0.09, 0.05, 0.50, 0.38],
-                0.18,
-                1.2,
-                0.48,
-                3.8,
-            ),
-        };
+        let (raw_weights, stroke_decay, pulse_ms, noise_amp, noise_ms, b_start, b_end, b_ms) =
+            match stroke {
+                DayanStroke::Na | DayanStroke::Ta => (
+                    [0.48, 1.05 * h + 0.15, 0.50 * h, 0.18 * h, 0.07 * h, 0.20, 0.10],
+                    0.85,
+                    2.4,
+                    0.16,
+                    5.0,
+                    35.0,
+                    0.0,
+                    18.0,
+                ),
+                DayanStroke::Tin => (
+                    [0.95, 1.05 * h + 0.1, 0.68 * h, 0.35 * h, 0.18 * h, 0.25, 0.14],
+                    1.25,
+                    3.0,
+                    0.11,
+                    7.0,
+                    35.0,
+                    0.0,
+                    18.0,
+                ),
+                DayanStroke::Tun => (
+                    [1.30, 0.45 * h, 0.22 * h, 0.10 * h, 0.05 * h, 0.12, 0.06],
+                    1.45,
+                    3.2,
+                    0.08,
+                    6.0,
+                    0.0,
+                    0.0,
+                    20.0,
+                ),
+                DayanStroke::Te | DayanStroke::Ti => (
+                    [0.32, 0.22, 0.14, 0.08, 0.04, 0.62, 0.48],
+                    0.14,
+                    1.1,
+                    0.55,
+                    3.5,
+                    0.0,
+                    0.0,
+                    20.0,
+                ),
+                DayanStroke::Re => (
+                    [0.26, 0.28, 0.16, 0.09, 0.05, 0.50, 0.38],
+                    0.18,
+                    1.2,
+                    0.48,
+                    3.8,
+                    0.0,
+                    0.0,
+                    20.0,
+                ),
+            };
 
         let decay_scale = (stroke_decay * damp_factor).clamp(0.02, 8.0);
         // Validate into a cloned bank before mutating self so failures stay atomic.
         let mut next_bank = self.bank;
         next_bank.set_stroke_weights_in_place(&raw_weights, decay_scale)?;
         let mut next_exc = self.excitation.clone();
-        next_exc.trigger(vel, pulse_ms, noise_amp, noise_ms, 0.0, 0.0, 20.0)?;
+        next_exc.trigger(vel, pulse_ms, noise_amp, noise_ms, b_start, b_end, b_ms)?;
 
         self.bank = next_bank;
         self.excitation = next_exc;
+        self.stroke_decay_scale = decay_scale;
+        self.bend_dirty = true;
         Ok(())
     }
 
@@ -331,6 +356,9 @@ impl Dayan {
     pub fn reset(&mut self) {
         self.bank.reset();
         self.excitation.reset();
+        self.stroke_decay_scale = 1.0;
+        self.last_bend_cents = 0.0;
+        self.bend_dirty = false;
     }
 
     /// Configured sample rate in Hertz.
@@ -351,9 +379,16 @@ impl Dayan {
     /// Advance by one sample (zero heap allocations).
     #[inline]
     pub fn process_sample(&mut self) -> Result<f64, PercussionError> {
-        let (drive, _) = self.excitation.next_step()?;
+        let (drive, contour_cents) = self.excitation.next_step()?;
+        let target_cents = flush_denormal_unchecked(contour_cents.clamp(-1200.0, 1200.0));
+        if self.bend_dirty || (target_cents - self.last_bend_cents).abs() > 0.25 {
+            let ratio = cents_to_ratio(target_cents)?;
+            self.bank.modulate_in_place(ratio, self.stroke_decay_scale)?;
+            self.last_bend_cents = target_cents;
+            self.bend_dirty = false;
+        }
         let out = self.bank.process_sample(drive)?;
-        safe_soft_clip(out * 0.9)
+        safe_soft_clip(out * 0.72)
     }
 
     /// Fill `output` with synthesized samples (`output.len() <= MAX_BLOCK_SAMPLES`).
@@ -373,6 +408,7 @@ pub struct Bayan {
     bank: ModalBank,
     cavity: HelmholtzCavity,
     excitation: StrikeExcitation,
+    stroke_decay_scale: f64,
     last_bend_cents: f64,
     bend_dirty: bool,
 }
@@ -384,12 +420,14 @@ impl Bayan {
         let cfg = config.validate(sr)?;
         let bank = ModalBank::from_specs(sr, cfg.fundamental_hz, &BAYAN_MODE_SPECS)?;
         let cavity = HelmholtzCavity::new(sr, cfg.cavity_hz, 0.42, cfg.cavity_coupling, 0.65)?;
-        let excitation = StrikeExcitation::new(sr, cfg.seed)?;
+        let mut excitation = StrikeExcitation::new(sr, cfg.seed)?;
+        excitation.set_noise_cutoff_hz(700.0)?;
         Ok(Self {
             config: cfg,
             bank,
             cavity,
             excitation,
+            stroke_decay_scale: 1.0,
             last_bend_cents: 0.0,
             bend_dirty: false,
         })
@@ -413,29 +451,28 @@ impl Bayan {
     pub fn trigger(&mut self, stroke: BayanStroke, velocity: f64) -> Result<(), PercussionError> {
         let vel = validate_unit("velocity", velocity)?;
         let damp_factor = 1.15 - 0.65 * self.config.damping;
-        let heel_cents = self.config.heel_pressure * 550.0;
 
         let (weights, stroke_decay, pulse_ms, noise_amp, noise_ms, b_start, b_end, b_ms) =
             match stroke {
                 BayanStroke::Ge => (
                     [1.20, 0.52, 0.45, 0.20, 0.10],
                     1.15,
-                    4.2,
-                    0.18,
                     8.0,
-                    heel_cents - 110.0,
-                    heel_cents + 240.0 * self.config.heel_pressure,
-                    110.0,
+                    0.08,
+                    7.0,
+                    -110.0,
+                    170.0,
+                    140.0,
                 ),
                 BayanStroke::Ghe => (
                     [1.35, 0.62, 0.52, 0.25, 0.14],
                     1.28,
-                    4.8,
-                    0.22,
-                    9.5,
-                    heel_cents - 140.0,
-                    heel_cents + 300.0 * self.config.heel_pressure,
-                    125.0,
+                    8.8,
+                    0.10,
+                    8.0,
+                    -110.0,
+                    170.0,
+                    140.0,
                 ),
                 BayanStroke::Ke | BayanStroke::Ka => (
                     [0.24, 0.18, 0.16, 0.42, 0.35],
@@ -467,6 +504,7 @@ impl Bayan {
 
         self.bank = next_bank;
         self.excitation = next_exc;
+        self.stroke_decay_scale = decay_scale;
         self.bend_dirty = true;
         Ok(())
     }
@@ -476,6 +514,7 @@ impl Bayan {
         self.bank.reset();
         self.cavity.reset();
         self.excitation.reset();
+        self.stroke_decay_scale = 1.0;
         self.last_bend_cents = 0.0;
         self.bend_dirty = false;
     }
@@ -493,11 +532,12 @@ impl Bayan {
     #[inline]
     pub fn process_sample(&mut self) -> Result<f64, PercussionError> {
         let (drive, contour_cents) = self.excitation.next_step()?;
+        let heel_cents = self.config.heel_pressure * 260.0;
         let target_cents =
-            flush_denormal_unchecked((contour_cents + self.config.heel_pressure * 180.0).clamp(-1200.0, 1200.0));
+            flush_denormal_unchecked((contour_cents + heel_cents).clamp(-1200.0, 1200.0));
         if self.bend_dirty || (target_cents - self.last_bend_cents).abs() > 0.25 {
             let ratio = cents_to_ratio(target_cents)?;
-            self.bank.modulate_in_place(ratio, 1.0)?;
+            self.bank.modulate_in_place(ratio, self.stroke_decay_scale)?;
             self.cavity.modulate(ratio.sqrt(), 1.0)?;
             self.last_bend_cents = target_cents;
             self.bend_dirty = false;
@@ -506,7 +546,7 @@ impl Bayan {
             .bank
             .process_sample_coupled(drive, self.cavity.membrane_feedback())?;
         let cav = self.cavity.process_sample(mem)?;
-        safe_soft_clip((mem + cav) * 0.72)
+        safe_soft_clip((mem + cav) * 0.92)
     }
 
     /// Fill `output` with synthesized samples (`output.len() <= MAX_BLOCK_SAMPLES`).

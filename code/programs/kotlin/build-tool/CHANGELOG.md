@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Move the tests off jackson-databind and JUnit 5 onto the in-repo
+  `test-bootstrap` L0 harness and `java/json-value`, consumed as Gradle
+  composite builds, so rebuilds no longer download test dependencies from
+  Maven Central (which rate-limited unrelated PRs with HTTP 429). The same
+  three cases and assertions run as a `runTests` JavaExec task; the JaCoCo
+  agent is attached to it and the 95% line-coverage gate is unchanged. BUILD
+  and BUILD_windows now declare the in-repo dependencies and share the
+  `jvm-test-bootstrap` lock.
+
 - Pin Kotlin compiler execution to in-process, non-incremental mode in the
   package-local Gradle properties so package builds and CI use the same
   settings. The Kotlin Gradle Plugin reads these as project properties, not
