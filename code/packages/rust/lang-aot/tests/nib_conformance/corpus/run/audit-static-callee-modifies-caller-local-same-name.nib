@@ -1,0 +1,1 @@
+static x: u8 = 1; fn bump() { x = x + 10; } fn main() -> u8 { let y: u8 = 2; bump(); return x + y; }

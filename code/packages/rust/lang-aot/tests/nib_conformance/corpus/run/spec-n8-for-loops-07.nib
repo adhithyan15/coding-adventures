@@ -1,0 +1,1 @@
+fn main() -> u8 { let t: u8 = 0; for i: u8 in 0..3 { let k: u8 = i + 1; t = t + k; } for i: u8 in 0..2 { let k: u8 = 10; t = t + k; } return t; }

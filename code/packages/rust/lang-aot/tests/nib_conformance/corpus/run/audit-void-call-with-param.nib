@@ -1,0 +1,1 @@
+fn f(a: u8) { } fn main() -> u8 { f(3); return 5; }

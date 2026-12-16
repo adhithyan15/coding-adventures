@@ -1,0 +1,1 @@
+fn main() -> u8 { for i: u8 in 0..3 { break; } return 0; }
