@@ -38,7 +38,7 @@ import noise as N
 import pytest
 import synth
 import verify_dataset as V
-from common import PREDICATES
+from common import PREDICATES, dumps
 from phrasebank.bank import Bank
 from render import TOKEN, layout
 
@@ -131,7 +131,8 @@ def test_every_committed_template_record_is_attributed():
 def test_freshly_generated_records_with_another_seed_are_attributed():
     """The generator holds itself to the verifier's rules on a seed the committed file does not use."""
     recs = synth.build(400, 7, BANK)
-    bad = [(r["id"], p) for r in recs for p in [check(r)] if p]
+    run = {"seed": 7, "n": 400, "noise": "standard", "hard_rate": 0.25, "label_noise": 0.0}
+    bad = [(r["id"], p) for r in recs for p in [check(r, template_run=run)] if p]
     assert not bad, bad[:5]
     assert sum(len(u["edits"]) for r in recs for u in r["provenance"]["units"]) > 100  # noise really ran
 
@@ -388,8 +389,8 @@ def test_bypass3_the_command_line_counts_a_bad_tier_as_failing(tmp_path):
     r = copy.deepcopy(TEMPLATES[0])
     r["tier"] = "paraphrase"
     p = tmp_path / "template.jsonl"
-    p.write_text(json.dumps(r) + "\n")
-    assert V.main([str(p)]) == 1
+    p.write_text(dumps(r) + "\n")
+    assert V.main([str(p), "--allow-unpinned-files"]) == 1
 
 
 # ---- bypass 4: every bank label present, nothing else -----------------------------------------------------
@@ -469,11 +470,12 @@ def test_bypass4_a_unit_cannot_change_its_kind_to_shed_its_label():
 def test_bypass4_label_noise_fails_unless_allowed_and_then_only_from_the_bank_value():
     r = synth.build(60, 5, BANK, label_noise=1.0)
     rec = next(x for x in r if x["provenance"]["label_noise"]["flipped"])
-    assert has(check(rec), "label_noise_present")
-    assert check(rec, allow_label_noise=True) == []
+    run = {"seed": 5, "n": 60, "noise": "standard", "hard_rate": 0.25, "label_noise": 1.0}
+    assert has(check(rec, template_run=run), "label_noise_present")
+    assert check(rec, allow_label_noise=True, template_run=run) == []
     bad = copy.deepcopy(rec)
     bad["provenance"]["label_noise"]["flipped"][0]["from"] = "FORGED"
-    assert has(check(bad, allow_label_noise=True), "label_flip_not_from_bank_value")
+    assert has(check(bad, allow_label_noise=True, template_run=run), "label_flip_not_from_bank_value")
 
 
 # ---- bypass 5: a real record not checked against its source fails ------------------------------------------
@@ -620,7 +622,8 @@ def test_glue_a_listed_separator_replaced_by_words_fails():
             f["byte_end"] += d
     g[1], g[2] = g[0] + len(forged), forged.decode()
     r["text"], r["text_sha256"] = out.decode(), hashlib.sha256(out).hexdigest()
-    assert check(r) == [f"glue_not_listed:{forged.decode()!r}"], check(r)
+    # both independent template checks object: the attribution scan and the regeneration
+    assert check(r) == [f"glue_not_listed:{forged.decode()!r}", "template_differs_from_regeneration"], check(r)
 
 
 def test_glue_a_free_standing_full_stop_is_not_a_separator():
@@ -782,13 +785,13 @@ def test_round1_poc2_a_phee_shaped_forgery_fails_without_phee_dir(tmp_path):
                         f("caused", "drug_ae_link", None, "f2", args={"drugs": ["f0"], "events": ["f1"]})],
               "provenance": {"licence": "MIT", "row": 2000, "source": "mneb/phee", "upstream": "ZhaoyueSun/PHEE"}}
     p = tmp_path / "phee_train.jsonl"
-    p.write_text(json.dumps(forged) + "\n")
-    assert V.main([str(p)]) == 1
-    assert V.main([str(p), "--allow-unchecked-phee"]) == 0  # the explicit, documented opt-out
+    p.write_text(dumps(forged) + "\n")
+    assert V.main([str(p), "--allow-unpinned-files"]) == 1
+    assert V.main([str(p), "--allow-unchecked-phee", "--allow-unpinned-files"]) == 0  # the explicit, documented opt-out
     # hidden in another tier's file: fails whatever the flags
     q = tmp_path / "template.jsonl"
-    q.write_text(json.dumps(TEMPLATES[0]) + "\n" + json.dumps(forged) + "\n")
-    assert V.main([str(q), "--allow-unchecked-phee"]) == 1
+    q.write_text(dumps(TEMPLATES[0]) + "\n" + dumps(forged) + "\n")
+    assert V.main([str(q), "--allow-unchecked-phee", "--allow-unpinned-files"]) == 1
     assert V.file_problems(forged, str(q)) == ["record_not_in_its_tiers_file"]
     assert V.file_problems(forged, "phee_test.jsonl.gz") == ["phee_record_not_in_its_splits_file"]
     assert V.file_problems(TEMPLATES[0], "data/template.jsonl.gz") == []
@@ -803,8 +806,8 @@ def test_round1_poc3_llm_synth_records_fail_unless_allowed_with_specs(tmp_path):
     assert "llm_synth_not_allowed" in V.check_record(r, None)[0]
     assert "llm_synth_without_specs" in V.check_record(r, None, allow_llm_synth=True)[0]
     p = tmp_path / "llm_synth.jsonl"
-    p.write_text(json.dumps(r) + "\n")
-    assert V.main([str(p)]) == 1
+    p.write_text(dumps(r) + "\n")
+    assert V.main([str(p), "--allow-unpinned-files"]) == 1
     assert V.main([str(p), "--allow-llm-synth"]) == 2
 
 
@@ -854,8 +857,8 @@ def test_round1_poc5_real_records_are_bound_to_the_manifest_without_xml():
 def test_round1_poc5_the_id_manifest_is_consulted_whatever_the_file_name(tmp_path):
     real = _read("real_naranjo.jsonl.gz")[0]
     p = tmp_path / "renamed.jsonl"
-    p.write_text(json.dumps(real) + "\n")
-    assert V.main([str(p), "--allow-unchecked-real"]) == 1  # wrong file, and the id set is not the manifest's
+    p.write_text(dumps(real) + "\n")
+    assert V.main([str(p), "--allow-unchecked-real", "--allow-unpinned-files"]) == 1  # wrong file, and the id set is not the manifest's
 
 
 def test_round1_poc6_pair_id_and_noise_must_be_bank_values():
@@ -889,3 +892,200 @@ def test_abbreviation_full_forms_never_start_with_a_stopword():
     assert BANK.abbreviations and all(a["full"].split()[0] not in ABBR_STOPWORDS for a in BANK.abbreviations)
     rows = [{"full": "and albumin", "abbr": "ALB"}, {"full": "albumin", "abbr": "ALB"}]
     assert bank_abbreviations(rows) == rows[1:]
+
+
+# ---- security review round 2 (PoCs pocA-pocF): regeneration, pinned run, strict container ------------------
+RUN = V.pinned_template_run()
+
+
+def _rename_fact(r: dict, old: str, new: str) -> None:
+    for f in r["facts"]:
+        if f["id"] == old:
+            f["id"] = new
+        for k in f.get("args", {}):
+            f["args"][k] = [new if x == old else x for x in f["args"][k]]
+    for u in r["provenance"]["units"]:
+        u["facts"] = [new if x == old else x for x in u["facts"]]
+    ei = r["meta"]["noise"]["edited_items"]
+    if old in ei:
+        ei[new] = ei.pop(old)
+
+
+def test_round2_the_manifest_pins_one_generator_run_and_reproduce_sh_runs_it():
+    assert RUN == {"seed": 106, "n": 3000, "noise": "standard", "hard_rate": 0.25, "label_noise": 0.0}
+    sh = (Path(__file__).resolve().parent / "reproduce.sh").read_text()
+    assert f"synth.py --n {RUN['n']} --seed {RUN['seed']} --out data/template.jsonl.gz\n" in sh  # other args: defaults
+    assert [r["provenance"]["index"] for r in TEMPLATES] == list(range(RUN["n"]))
+
+
+def test_round2_every_committed_template_record_regenerates_byte_for_byte():
+    bad = [r["id"] for r in TEMPLATES[:500] if V.regeneration_problems(r, IDX, RUN)]
+    assert not bad, bad[:5]
+
+
+def test_round2_pocB_prose_in_a_fact_id_fails_regeneration():
+    r = copy.deepcopy(next(x for x in TEMPLATES if x["meta"]["noise"]["edited_items"]
+                           and any(f["predicate"] == "drug_ae_link" for f in x["facts"])))
+    _rename_fact(r, next(iter(r["meta"]["noise"]["edited_items"])), PROSE)
+    link = next(f for f in r["facts"] if f["predicate"] == "drug_ae_link")
+    _rename_fact(r, link["args"]["drugs"][0], PROSE + " (drug)")
+    assert "template_differs_from_regeneration" in check(r)
+
+
+@pytest.mark.parametrize("what", ["float score", "bool flag", "likely", "sparse", "hard_rate", "at_index"])
+def test_round2_pocC_pocE_values_only_regeneration_binds(what):
+    r = copy.deepcopy(next(x for x in TEMPLATES if any(o["op"] in ("distract", "duplicate")
+                                                       and "at_index" in o for o in x["meta"]["noise"]["ops"])))
+    {"float score": lambda: r["meta"]["gold"]["naranjo"].update(score=float(r["meta"]["gold"]["naranjo"]["score"])),
+     "bool flag": lambda: r["provenance"]["units"][0]["flags"].update(initial_cap=1),
+     "likely": lambda: r["meta"].update(likely=not r["meta"]["likely"]),
+     "sparse": lambda: r["meta"].update(sparse=not r["meta"]["sparse"]),
+     "hard_rate": lambda: r["provenance"].update(hard_rate=0.1234567890123456),
+     "at_index": lambda: next(o for o in r["meta"]["noise"]["ops"] if "at_index" in o).update(
+         at_index=int.from_bytes(b"more hidden prose in a position field", "big"))}[what]()
+    assert "template_differs_from_regeneration" in check(r), what
+
+
+def test_round2_pocC4_meta_case_without_an_age_or_sex_word_is_bound_by_regeneration():
+    r = copy.deepcopy(next(x for x in TEMPLATES if not any(
+        f["slot"] in ("AGE", "SEX") for u in x["provenance"]["units"] for f in u["fills"])))
+    r["meta"]["case"] = {"age": 50 if r["meta"]["case"]["age"] != 50 else 30,
+                         "sex": "m" if r["meta"]["case"]["sex"] == "f" else "f"}
+    assert not has(scan(r), "fill_") and not has(scan(r), "unit_gender")  # nothing in the text to contradict it
+    assert "template_differs_from_regeneration" in check(r)
+
+
+def test_round2_pocE_the_seed_and_index_are_the_pinned_runs():
+    r = copy.deepcopy(TEMPLATES[0])
+    seed = int.from_bytes(PROSE.encode(), "big")
+    r["provenance"]["seed"], r["id"] = seed, f"tpl-{seed}-00000"
+    assert "template_seed_not_the_pinned_run" in check(r)
+    for idx in (RUN["n"], -1, True, 3.0):
+        r2 = copy.deepcopy(TEMPLATES[0])
+        r2["provenance"]["index"] = idx
+        assert "template_index_outside_pinned_run" in check(r2), idx
+    assert V.regeneration_problems(TEMPLATES[0], IDX, None) == ["template_run_missing_from_manifest"]
+
+
+def test_round2_pocC_strict_json_lines():
+    line = dumps(TEMPLATES[1]) + "\n"
+    assert V.parse_line(line) == (TEMPLATES[1], [])
+    dup = '{"text":"' + PROSE + '",' + line[1:]
+    assert V.parse_line(dup) == (None, ["json_duplicate_key"])
+    for const in ("NaN", "Infinity", "-Infinity"):
+        assert V.parse_line('{"a":' + const + "}\n") == (None, ["json_non_finite_number"])
+    assert V.parse_line('{"id":' + "9" * 5000 + "}\n") == (None, ["json_value_error"])  # not an uncaught ValueError
+    assert V.parse_line(json.dumps(TEMPLATES[1]) + "\n")[1] == ["line_not_canonical_json"]  # spaces after separators
+    assert V.parse_line(dumps(TEMPLATES[1]))[1] == ["line_not_canonical_json"]  # no newline
+    assert V.parse_line(dumps(TEMPLATES[1]) + " \n")[1] == ["line_not_canonical_json"]
+    assert V.parse_line("[1]\n") == (None, ["not_an_object"])
+
+
+def test_round2_pocC5_a_huge_integer_fails_its_line_not_the_run(tmp_path, capsys):
+    p = tmp_path / "template.jsonl"
+    p.write_text(dumps(TEMPLATES[3]) + "\n" + '{"id":' + "9" * 5000 + "}\n")
+    assert V.main([str(p), "--allow-unpinned-files"]) == 1
+    out = capsys.readouterr().out
+    assert "json_value_error" in out and "2 examples" in out and "1 failing" in out
+
+
+def test_round2_pocC6_duplicate_ids_fail_within_and_across_files(tmp_path, capsys):
+    p = tmp_path / "template.jsonl"
+    p.write_text(dumps(TEMPLATES[4]) + "\n")
+    assert V.main([str(p), "--allow-unpinned-files"]) == 0
+    p.write_text((dumps(TEMPLATES[4]) + "\n") * 3)
+    assert V.main([str(p), "--allow-unpinned-files"]) == 1
+    assert capsys.readouterr().out.count("duplicate_id") == 2
+    q = tmp_path / "again" / "template.jsonl"
+    q.parent.mkdir()
+    p.write_text(dumps(TEMPLATES[4]) + "\n")
+    q.write_text(dumps(TEMPLATES[4]) + "\n")
+    assert V.main([str(p), str(q), "--allow-unpinned-files"]) == 1
+
+
+def _gz_member(payload: bytes, *, fname: bytes | None = None, comment: bytes | None = None,
+               extra: bytes | None = None) -> bytes:
+    import struct
+    import zlib
+
+    flg = (0x08 if fname is not None else 0) | (0x10 if comment is not None else 0) | (0x04 if extra is not None else 0)
+    hdr = b"\x1f\x8b\x08" + bytes([flg]) + struct.pack("<I", 0) + b"\x00\xff"
+    if extra is not None:
+        sub = b"CW" + struct.pack("<H", len(extra)) + extra
+        hdr += struct.pack("<H", len(sub)) + sub
+    if fname is not None:
+        hdr += fname + b"\x00"
+    if comment is not None:
+        hdr += comment + b"\x00"
+    c = zlib.compressobj(9, zlib.DEFLATED, -15)
+    return hdr + c.compress(payload) + c.flush() + struct.pack("<II", zlib.crc32(payload), len(payload))
+
+
+def test_round2_pocD_gzip_framing_is_the_writers_own():
+    payload = (dumps(TEMPLATES[0]) + "\n").encode()
+    name, lim = "template.jsonl.gz", 10**8
+    assert V.gunzip_strict(_gz_member(payload, fname=b"template.jsonl"), name, lim) == (payload, [])
+    assert V.gunzip_strict(_gz_member(payload), name, lim) == (payload, [])
+    committed = (DATA / name).read_bytes()
+    assert V.gunzip_strict(committed, name, lim)[1] == []
+    prose = PROSE.encode()
+    for bad in (_gz_member(payload, comment=prose), _gz_member(payload, extra=prose),
+                _gz_member(payload, fname=prose)):
+        assert V.gunzip_strict(bad, name, lim) == (None, ["gzip_header_fields"])
+    assert V.gunzip_strict(committed + _gz_member(b"", comment=prose), name, lim) == (
+        None, ["gzip_extra_member_or_trailing_bytes"])
+    assert V.gunzip_strict(committed + prose, name, lim) == (None, ["gzip_extra_member_or_trailing_bytes"])
+    assert V.gunzip_strict(committed[:-4], name, lim) == (None, ["gzip_truncated"])
+    flipped = bytearray(_gz_member(payload))
+    flipped[-8] ^= 1
+    assert V.gunzip_strict(bytes(flipped), name, lim) == (None, ["gzip_checksum"])
+
+
+def test_round2_pocD_the_cli_fails_a_smuggling_gzip_and_any_unpinned_file(tmp_path):
+    d = tmp_path / "data"
+    d.mkdir()
+    p = d / "template.jsonl.gz"
+    p.write_bytes((DATA / "template.jsonl.gz").read_bytes() + _gz_member(b"", comment=PROSE.encode()))
+    assert V.main([str(p), "--allow-unpinned-files"]) == 1
+    assert V.file_pin_problems("template.jsonl.gz", p.read_bytes()) == ["file_sha256_differs_from_manifest"]
+    assert V.file_pin_problems("template.jsonl.gz", (DATA / "template.jsonl.gz").read_bytes()) == []
+    assert V.file_pin_problems("extra.jsonl.gz", b"") == ["file_not_in_manifest"]
+
+
+def test_round2_bank_hashes_are_of_the_bytes_bank_load_parsed_stats_json_included(tmp_path):
+    import shutil
+
+    assert set(BANK.file_sha256) == set(json.loads((DATA / "manifest.json").read_text())["phrasebank_sha256"])
+    assert IDX.integrity == []
+    d = tmp_path / "bank"
+    shutil.copytree(DATA / "phrasebank", d)
+    (d / "stats.json").write_text((d / "stats.json").read_text() + " ")
+    assert V.bank_integrity(Bank.load(d)) == ["bank_file_sha256_differs:stats.json"]
+    assert V.bank_integrity(d) == ["bank_file_sha256_differs:stats.json"]
+
+
+def test_round2_pocA_real_search_metadata_is_pinned_offline():
+    import extract_real
+
+    assert V.REAL_CUTOFF == extract_real.CUTOFF and V.REAL_META_FIELDS == extract_real.INDEX_META_FIELDS
+    real = _read("real_naranjo.jsonl.gz")[0]
+    assert V.real_record_problems(real) == []
+    for k, v in [("title", PROSE), ("doi", PROSE), ("journal", PROSE), ("pubType", "case-report; " + PROSE),
+                 ("firstPublicationDate", "2023 " + PROSE), ("title", None)]:
+        r = copy.deepcopy(real)
+        r["provenance"][k] = v
+        assert "real_provenance_metadata_differs_from_manifest" in V.real_record_problems(r), k
+    r = copy.deepcopy(real)
+    r["provenance"]["firstPublicationDate"] = "2023 " + PROSE
+    assert "real_publication_date_not_a_date_before_cutoff" in V.real_record_problems(r)
+
+
+def test_round2_real_stats_must_be_the_manifests_bytes(monkeypatch):
+    monkeypatch.setattr(V, "_REAL_STATS", {})
+    assert V.real_stats() is not None
+    m = copy.deepcopy(V.manifest())
+    m["aux_sha256"]["real_naranjo_stats.json"] = "0" * 64
+    monkeypatch.setattr(V, "manifest", lambda: m)
+    monkeypatch.setattr(V, "_REAL_STATS", {})
+    assert V.real_stats() is None
+    assert "real_stats_missing_or_unreadable" in V.real_record_problems(_read("real_naranjo.jsonl.gz")[0])

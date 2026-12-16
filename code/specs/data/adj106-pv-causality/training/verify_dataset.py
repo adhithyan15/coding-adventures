@@ -2,7 +2,15 @@
 
     python3 verify_dataset.py data/*.jsonl.gz [--xml-dir raw/epmc] [--phee-dir raw/phee] [--bank-dir DIR]
                               [--llm-specs specs.jsonl] [--allow-unchecked-real] [--allow-unchecked-phee]
-                              [--allow-llm-synth] [--allow-label-noise]
+                              [--allow-llm-synth] [--allow-label-noise] [--allow-unpinned-files]
+
+**Container first.**  Each file's bytes must be the ones ``data/manifest.json`` (``files_sha256``) pins under
+its name (``file_pin_problems``; ``--allow-unpinned-files`` turns that into a WARN, for test and scratch files).
+A ``.gz`` file must be one gzip member as ``gzip.GzipFile`` writes it (``gunzip_strict``: no FEXTRA, FCOMMENT,
+FHCRC or reserved flags, an FNAME only if it is the file's own name, no second member, no trailing byte, CRC and
+length right).  Every line must be strict JSON (duplicate keys and NaN / Infinity refused) and byte-for-byte
+``common.dumps(record) + "\\n"`` (``parse_line``); a malformed line, including one whose integer overflows
+``int`` parsing, fails that line and the run goes on.  Record ids are unique across all the files of a run.
 
 Per record: sha256 of the text; every fact's byte range equals its quote under the STRICT
 check (``common.verify_span``: int offsets, not bool, 0 <= start < end <= len, non-empty
@@ -61,20 +69,30 @@ generator's provenance (``render.assemble``) is replayed against the committed p
    ``meta.noise.ops`` are recomputed from the replay, and ``meta.gold`` (and ``gold_clean``, flips reversed) is
    recomputed by ``rulebook/naranjo.py`` from the facts, ``sampled_items`` / ``contradiction`` from the item
    units;
-8. each phrase-bank file's sha256 equals ``data/manifest.json`` before the bank is used (``bank_integrity``).
+8. each phrase-bank file's sha256 (``stats.json`` included) equals ``data/manifest.json``, hashed from the very
+   bytes ``Bank.load`` parsed (``bank_integrity``);
+9. **regeneration**, an independent second check (``regeneration_problems``): the record must be byte-identical
+   (``common.dumps``) to ``synth.build_one`` run again on that bank with the run pinned in ``data/manifest.json``
+   (``template_run``: seed, n, noise profile, hard rate, label-noise rate) and the record's index (an ``int`` in
+   ``[0, n)``).  This binds what the scan cannot see: fact ids, the seed and other integers, the likely / sparse
+   flips, ``meta.case`` of a record with no age or sex word, and ``8.0`` / ``True`` look-alikes.
 
-``real_naranjo`` manifest binding (always, with or without ``--xml-dir``): the id is ``real-<pmcid>``, the pmcid
-is in ``data/real_naranjo_stats.json``, and ``sha256(text)`` equals both that manifest's canonical sha256 and
-``provenance.canonical_text_sha256``; whenever a real record is seen (whatever the file is called) the set of real
-ids must equal the manifest's.
+``real_naranjo`` manifest binding (always, with or without ``--xml-dir``): ``data/real_naranjo_stats.json`` must be
+the bytes ``data/manifest.json`` pins (``aux_sha256``); the id is ``real-<pmcid>``, the pmcid is in it, and
+``sha256(text)`` equals both its canonical sha256 and ``provenance.canonical_text_sha256``; the search metadata
+(doi, title, journal, pubType, firstPublicationDate: the CC BY attribution and the cut-off date) equals its
+per-PMCID pin (``provenance_metadata``), and the date is a ``YYYY-MM-DD`` before the cut-off; whenever a real
+record is seen (whatever the file is called) the set of real ids must equal the stats'.
 
 ``real_naranjo`` source re-derivation (``--xml-dir``, a directory of ``PMC<id>.xml``):
   * the PMCID matches ``PMC[0-9]{1,10}`` *before* it is used in a path;
+  * ``xml_dir/index.json`` (the fetch's own index, validated as ``extract_real.main`` does) has an entry for it:
+    that entry, never the record, supplies the search metadata ``extract_doc`` copies and tests;
   * the XML has no ``<!ENTITY``, its sha256 equals the record, its ``<license>`` is cc by /
-    cc by-sa and its date is before 2026-07-01;
+    cc by-sa and the index's date is before 2026-07-01;
   * ``canon_tables.canonicalize(xml)`` hashes to ``canonical_text_sha256`` and is the record's text;
   * every fact range is re-checked (strict) and the facts are recomputed from the XML by
-    ``extract_real.extract_doc`` and must equal the stored facts exactly.
+    ``extract_real.extract_doc`` and must equal the stored facts exactly, then the whole record.
 Without ``--xml-dir`` such records FAIL (they were not checked against the source) unless
 ``--allow-unchecked-real`` turns that into a WARN.  I/O errors fail the record, they do not abort the
 run.  Exit 1 on any failure.
@@ -83,7 +101,7 @@ run.  Exit 1 on any failure.
 from __future__ import annotations
 
 import collections
-import gzip
+import hashlib
 import json
 import re
 import sys
@@ -100,6 +118,7 @@ from common import (  # noqa: E402
     TIERS,
     DataError,
     char_to_byte_offsets,
+    dumps,
     sha256_hex,
     verify_record,
     verify_span,
@@ -128,6 +147,14 @@ def verify_source(r: dict, xml_dir: Path) -> list[str]:
     pm = prov.get("pmcid")
     if not isinstance(pm, str) or not PMCID_RE.fullmatch(pm):
         return ["bad_pmcid"]
+    # The search metadata (date, pubType, title, doi, journal) comes from the fetch's own index, never from the
+    # record: extract_doc copies it into provenance and tests the cut-off date and "is a case report" on it.
+    docs = epmc_index(xml_dir)
+    if docs is None:
+        return ["epmc_index_missing_or_invalid"]
+    meta = docs.get(pm)
+    if not (isinstance(meta, dict) and meta.get("pmcid") == pm):
+        return ["epmc_index_has_no_valid_entry_for_pmcid"]
     try:
         xml = (xml_dir / f"{pm}.xml").read_bytes()
     except OSError as e:
@@ -145,7 +172,8 @@ def verify_source(r: dict, xml_dir: Path) -> list[str]:
         return ["xml_parse_error"]
     if not ex.licence_ok(lic):
         return ["licence"]
-    if not (prov.get("firstPublicationDate") or "9999") < ex.CUTOFF:
+    if not (isinstance(meta.get("firstPublicationDate"), str) and DATE_RE.fullmatch(meta["firstPublicationDate"])
+            and meta["firstPublicationDate"] < ex.CUTOFF):
         return ["date_not_before_cutoff"]
     if text != r.get("text") or sha256_hex(text.encode()) != r.get("canonical_text_sha256", prov.get("canonical_text_sha256")):
         return ["canonical_text"]
@@ -158,21 +186,151 @@ def verify_source(r: dict, xml_dir: Path) -> list[str]:
     # require the stored facts to be exactly what it produces (same rows, items, values, bytes).
     import collections
 
-    again = ex.extract_doc(pm, xml, {k: prov.get(k) for k in ("firstPublicationDate", "pubType", "title", "doi", "journal")},
-                           collections.Counter())
+    again = ex.extract_doc(pm, xml, meta, collections.Counter())
     if again is None:
         bad.append("not_reproducible")
     elif again["facts"] != r["facts"]:
         bad.append("facts_differ_from_recomputation")
     elif again != r:
         # Facts match, so something else was edited: the id, the split (moving a document
-        # into or out of test) or meta (stated totals).  These are functions of the PMCID
-        # and the source XML, so the whole record must recompute.  Limit: doi, title,
-        # journal and pubType come from Europe PMC search metadata, not the XML, and are
-        # fed back in from the record itself above, so they are not bound here.
+        # into or out of test), meta (stated totals) or the search metadata (doi, title,
+        # journal, pubType, date: the CC BY attribution).  These are functions of the PMCID,
+        # the source XML and the fetch's index, so the whole record must recompute.
         bad.append("record_differs_from_recomputation:" + ",".join(sorted(
             k for k in set(again) | set(r) if again.get(k) != r.get(k))))
     return bad
+
+
+DATE_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+_EPMC_INDEX: dict[str, dict | None] = {}
+
+
+def epmc_index(xml_dir: Path) -> dict | None:
+    """``xml_dir/index.json``'s ``docs`` (PMCID -> search metadata), validated as ``extract_real.main`` does: every
+    key a PMCID and every entry an object naming that PMCID.  None if missing or malformed (each real record then
+    fails: its metadata cannot be re-derived)."""
+    key = str(Path(xml_dir).resolve())
+    if key not in _EPMC_INDEX:
+        try:
+            docs = strict_json((Path(xml_dir) / "index.json").read_bytes().decode("utf-8")).get("docs")
+            ok = isinstance(docs, dict) and all(
+                isinstance(k, str) and PMCID_RE.fullmatch(k) and isinstance(v, dict) and v.get("pmcid") == k
+                for k, v in docs.items())
+            _EPMC_INDEX[key] = docs if ok else None
+        except (OSError, ValueError, AttributeError, RecursionError):
+            _EPMC_INDEX[key] = None
+    return _EPMC_INDEX[key]
+
+
+# ---------------------------------------------------------------------------
+# Strict JSON: duplicate keys and non-finite numbers are refused (the last of two
+# "text" keys would otherwise silently win, hiding the first in the file)
+# ---------------------------------------------------------------------------
+class DuplicateKeyError(ValueError):
+    pass
+
+
+class NonFiniteNumberError(ValueError):
+    pass
+
+
+def _object_no_duplicates(pairs: list[tuple[str, object]]) -> dict:
+    d: dict = {}
+    for k, v in pairs:
+        if k in d:
+            raise DuplicateKeyError(k)
+        d[k] = v
+    return d
+
+
+def _no_constant(name: str) -> object:
+    raise NonFiniteNumberError(name)
+
+
+def strict_json(text: str) -> object:
+    return json.loads(text, object_pairs_hook=_object_no_duplicates, parse_constant=_no_constant)
+
+
+def parse_line(ln: str) -> tuple[dict | None, list[str]]:
+    """One data line: strict JSON, an object, and byte-for-byte ``common.dumps(record) + "\\n"`` (every writer
+    uses it), so nothing rides in whitespace, key order, escapes or number spelling.  A plain ``ValueError``
+    (e.g. an integer over ``sys.int_max_str_digits``) fails the line, not the run."""
+    try:
+        r = strict_json(ln)
+    except DuplicateKeyError:
+        return None, ["json_duplicate_key"]
+    except NonFiniteNumberError:
+        return None, ["json_non_finite_number"]
+    except (json.JSONDecodeError, RecursionError):  # deep nesting fails the line
+        return None, ["json"]
+    except ValueError:
+        return None, ["json_value_error"]
+    if not isinstance(r, dict):
+        return None, ["not_an_object"]
+    try:
+        canonical = dumps(r) + "\n" == ln
+    except (ValueError, RecursionError):
+        return None, ["json_value_error"]
+    return r, [] if canonical else ["line_not_canonical_json"]
+
+
+# ---------------------------------------------------------------------------
+# Container: the file's bytes are pinned and its gzip framing is the writers' own
+# ---------------------------------------------------------------------------
+GZ_FNAME = 0x08  # the only header flag the writers set (gzip.GzipFile records the file name)
+
+
+def gunzip_strict(data: bytes, name: str, limit: int) -> tuple[bytes | None, list[str]]:
+    """Decompress one gzip member written by ``gzip.GzipFile``.  Refused: FEXTRA / FCOMMENT / FHCRC / FTEXT or
+    reserved flags (free bytes the reader would skip), an FNAME other than the file's own name, a second member or
+    any trailing byte, a bad CRC or length, and more than ``limit`` decompressed bytes."""
+    if len(data) < 18 or data[:3] != b"\x1f\x8b\x08":
+        return None, ["gzip_header"]
+    flg, pos = data[3], 10
+    if flg & ~GZ_FNAME & 0xFF:
+        return None, ["gzip_header_fields"]
+    if flg & GZ_FNAME:
+        end = data.find(b"\x00", pos)
+        if end < 0 or data[pos:end] != name.removesuffix(".gz").encode("utf-8"):
+            return None, ["gzip_header_fields"]
+        pos = end + 1
+    d = zlib.decompressobj(-zlib.MAX_WBITS)
+    try:
+        out = d.decompress(data[pos:], limit + 1)
+    except zlib.error:
+        return None, ["gzip_corrupt"]
+    if len(out) > limit:
+        return None, ["total_size_limit"]
+    if not d.eof or len(d.unused_data) < 8:
+        return None, ["gzip_truncated"]
+    if len(d.unused_data) != 8:
+        return None, ["gzip_extra_member_or_trailing_bytes"]
+    crc, size = int.from_bytes(d.unused_data[:4], "little"), int.from_bytes(d.unused_data[4:], "little")
+    if crc != zlib.crc32(out) or size != len(out) & 0xFFFFFFFF:
+        return None, ["gzip_checksum"]
+    return out, []
+
+
+_MANIFEST: list[dict | None] = []
+
+
+def manifest() -> dict | None:
+    """``data/manifest.json`` (file pins, bank pins, the template run), or None if missing or malformed."""
+    if not _MANIFEST:
+        try:
+            m = strict_json(_manifest_path().read_text(encoding="utf-8"))
+            _MANIFEST.append(m if isinstance(m, dict) else None)
+        except (OSError, ValueError, RecursionError):
+            _MANIFEST.append(None)
+    return _MANIFEST[0]
+
+
+def file_pin_problems(name: str, data: bytes) -> list[str]:
+    """A data file must be byte-for-byte the one ``data/manifest.json`` lists under its name."""
+    pins = (manifest() or {}).get("files_sha256")
+    if not isinstance(pins, dict) or name not in pins:
+        return ["file_not_in_manifest"]
+    return [] if hashlib.sha256(data).hexdigest() == pins[name] else ["file_sha256_differs_from_manifest"]
 
 
 # ---------------------------------------------------------------------------
@@ -215,16 +373,18 @@ def _manifest_path() -> Path:
     return Path(__file__).resolve().parent / "data" / "manifest.json"
 
 
-def bank_integrity(d: Path) -> list[str]:
-    """The phrase-bank files must be exactly the ones ``data/manifest.json`` lists (sha256): the scan is only as
-    good as the bank it trusts."""
-    try:
-        want = json.loads(_manifest_path().read_text(encoding="utf-8")).get("phrasebank_sha256")
-    except (OSError, ValueError, AttributeError):
-        return ["bank_manifest_missing"]
+def bank_integrity(src: Bank | Path) -> list[str]:
+    """The phrase-bank files must be exactly the ones ``data/manifest.json`` lists (sha256, ``stats.json``
+    included): the scan is only as good as the bank it trusts.  Given a loaded ``Bank``, the hashes are of the very
+    bytes it parsed (``Bank.file_sha256``), so the files cannot change between the check and the use."""
+    want = (manifest() or {}).get("phrasebank_sha256")
     if not isinstance(want, dict) or not want:
         return ["bank_manifest_missing"]
-    have = {p.name: sha256_hex(p.read_bytes()) for p in sorted(Path(d).glob("*.jsonl.gz"))}
+    if isinstance(src, Bank):
+        have = dict(src.file_sha256)
+    else:
+        files = [*sorted(Path(src).glob("*.jsonl.gz")), *[Path(src) / n for n in ("stats.json",) if (Path(src) / n).exists()]]
+        have = {p.name: sha256_hex(p.read_bytes()) for p in files}
     return [f"bank_file_sha256_differs:{n}" for n in sorted(set(want) | set(have)) if want.get(n) != have.get(n)]
 
 
@@ -234,7 +394,8 @@ class BankIndex:
     problems found comparing the bank files with ``data/manifest.json`` (every template record fails on them)."""
 
     def __init__(self, bank: Bank, check_files: bool = True):
-        self.integrity = bank_integrity(bank.dir) if check_files else []
+        self.bank = bank  # regeneration (``regeneration_problems``) runs the generator on this same bank
+        self.integrity = bank_integrity(bank) if check_files else []
         self.by_kind: dict[str, dict[str, dict]] = {
             "header": {r["id"]: r for r in bank.headers},
             "structural": {r["id"]: r for r in bank.structural},
@@ -710,6 +871,38 @@ def scan_template_record(r: dict, bank: BankIndex | None = None, allow_label_noi
 # Shape checks for the tiers that are not scanned against the bank
 # ---------------------------------------------------------------------------
 SHA256_RE = re.compile(r"[0-9a-f]{64}")
+RUN_KEYS = {"seed", "n", "noise", "hard_rate", "label_noise"}
+
+
+def pinned_template_run() -> dict | None:
+    """``data/manifest.json`` ``template_run``: the one generator run the template tier is."""
+    run = (manifest() or {}).get("template_run")
+    return run if isinstance(run, dict) and set(run) == RUN_KEYS else None
+
+
+def regeneration_problems(r: dict, bank: BankIndex, run: dict | None) -> list[str]:
+    """The second, independent template check: run the generator again (``synth.build_one``) with the pinned run
+    parameters and the record's index, and require the record to be byte-identical (``common.dumps``) to what
+    comes out.  This binds everything the attribution scan cannot: fact ids, the seed and other integers, the
+    likely / sparse coin flips, ``meta.case`` for a record with no age or sex word, and ``8.0`` / ``True``
+    look-alikes of ``8`` / ``1``."""
+    import synth
+
+    if run is None:
+        return ["template_run_missing_from_manifest"]
+    prov = r.get("provenance")
+    idx = prov.get("index") if isinstance(prov, dict) else None
+    if type(idx) is not int or not 0 <= idx < run["n"]:
+        return ["template_index_outside_pinned_run"]
+    if not isinstance(prov, dict) or dumps(prov.get("seed")) != dumps(run["seed"]):
+        return ["template_seed_not_the_pinned_run"]
+    try:
+        again = synth.build_one(bank.bank, run["seed"], idx, run["noise"], run["hard_rate"], run["label_noise"])
+    except (DataError, KeyError, ValueError, IndexError, TypeError):
+        return ["template_not_regenerable"]
+    return [] if dumps(again) == dumps(r) else ["template_differs_from_regeneration"]
+
+
 PHEE_PROVENANCE = {"source": "mneb/phee", "upstream": "ZhaoyueSun/PHEE", "licence": "MIT"}
 #: sha256 of the raw PHEE files (mneb/phee @ 2691a66f, as pinned in reproduce.sh)
 PHEE_SHA256 = {"train": "10966bc3204b160904742d0d5cfece1f47ecb8aa5424a1b6cd34e9ad4619203d",
@@ -732,24 +925,34 @@ _REAL_STATS: dict[str, dict | None] = {}
 
 
 def real_stats() -> dict | None:
-    """``data/real_naranjo_stats.json`` (ids and per-PMCID canonical-text sha256), or None if unreadable."""
+    """``data/real_naranjo_stats.json`` (ids, per-PMCID canonical-text sha256 and search metadata), or None if
+    unreadable, malformed or not the bytes ``data/manifest.json`` pins (``aux_sha256``)."""
     path = Path(__file__).resolve().parent / "data" / "real_naranjo_stats.json"
     key = str(path)
     if key not in _REAL_STATS:
         try:
-            st = json.loads(path.read_text(encoding="utf-8"))
-            ok = isinstance(st, dict) and isinstance(st.get("ids"), list) and isinstance(st.get("canonical_text_sha256"), dict)
+            data = path.read_bytes()
+            pin = ((manifest() or {}).get("aux_sha256") or {}).get(path.name)
+            st = strict_json(data.decode("utf-8")) if hashlib.sha256(data).hexdigest() == pin else None
+            ok = (isinstance(st, dict) and isinstance(st.get("ids"), list)
+                  and isinstance(st.get("canonical_text_sha256"), dict) and isinstance(st.get("provenance_metadata"), dict))
             _REAL_STATS[key] = st if ok else None
-        except (OSError, ValueError):
+        except (OSError, ValueError, AttributeError, RecursionError):
             _REAL_STATS[key] = None
     return _REAL_STATS[key]
+
+
+#: copied from Europe PMC search metadata (``extract_real.INDEX_META_FIELDS``); pinned per PMCID
+REAL_META_FIELDS = ("doi", "firstPublicationDate", "journal", "pubType", "title")
+REAL_CUTOFF = "2026-07-01"  # extract_real.CUTOFF (test_verifier asserts they agree)
 
 
 def real_record_problems(r: dict) -> list[str]:
     """A ``real_naranjo`` record skips the bank scan, so it must be one thing only: a committed canonicalised
     open-access article.  Checked with or without ``--xml-dir``: valid PMCID; id ``real-<PMCID>``; the PMCID is
     in ``data/real_naranjo_stats.json``; sha256 of the text equals both the stats' canonical-text hash and the
-    record's own; no template marker."""
+    record's own; doi, title, journal, pubType and firstPublicationDate equal the stats' pin for that PMCID;
+    the date is a ``YYYY-MM-DD`` before the cut-off; no template marker."""
     bad = []
     prov = r.get("provenance") if isinstance(r.get("provenance"), dict) else {}
     pm = prov.get("pmcid")
@@ -772,6 +975,13 @@ def real_record_problems(r: dict) -> list[str]:
         elif not (isinstance(r.get("text"), str)
                   and sha256_hex(r["text"].encode("utf-8")) == st["canonical_text_sha256"][pm] == cs):
             bad.append("real_text_differs_from_manifest_canonical_sha256")
+        # the attribution (doi, title, journal) and the cut-off date are pinned too, so they hold offline
+        pin = st["provenance_metadata"].get(pm)
+        if not (isinstance(pin, dict) and all(dumps(prov.get(k)) == dumps(pin.get(k)) for k in REAL_META_FIELDS)):
+            bad.append("real_provenance_metadata_differs_from_manifest")
+    date = prov.get("firstPublicationDate")
+    if not (isinstance(date, str) and DATE_RE.fullmatch(date) and date < REAL_CUTOFF):
+        bad.append("real_publication_date_not_a_date_before_cutoff")
     return bad
 
 
@@ -846,8 +1056,9 @@ def verify_against_spec(r: dict, spec: dict | None) -> list[str]:
 
 def check_record(r: dict, xml_dir: Path | None, specs: dict[str, dict] | None = None, bank: BankIndex | None = None,
                  *, phee_dir: Path | None = None, allow_label_noise: bool = False,
-                 allow_llm_synth: bool = False) -> tuple[list[str], bool]:
-    """Returns (problems, was_real_but_unchecked).  Dispatch is by tier and fail-closed (module doc)."""
+                 allow_llm_synth: bool = False, template_run: dict | None = None) -> tuple[list[str], bool]:
+    """Returns (problems, was_real_but_unchecked).  Dispatch is by tier and fail-closed (module doc).
+    ``template_run`` overrides the manifest's pinned run (tests regenerating records of another seed)."""
     try:
         p = verify_record(r)
         unchecked = False
@@ -856,6 +1067,7 @@ def check_record(r: dict, xml_dir: Path | None, specs: dict[str, dict] | None = 
             p.append(f"tier_not_allowed:{tier!r}"[:80])
         if tier == "template":
             p += scan_template_record(r, bank, allow_label_noise)
+            p += regeneration_problems(r, bank or default_bank(), template_run or pinned_template_run())
         elif template_markers(r):
             p.append("template_markers_on_a_non_template_tier")
         if is_real(r) and tier != "real_naranjo":
@@ -912,10 +1124,6 @@ def file_problems(r: dict, path: str) -> list[str]:
     return []
 
 
-def open_text(path: str):
-    return gzip.open(path, "rt", encoding="utf-8") if path.endswith(".gz") else open(path, encoding="utf-8")
-
-
 def main(argv: list[str]) -> int:
     args = list(argv)
     xml_dir = None
@@ -943,86 +1151,101 @@ def main(argv: list[str]) -> int:
         phee_dir = Path(args[i + 1])
         del args[i:i + 2]
     # a real record that was not checked against its source XML FAILS unless this is passed
-    flags = ("--allow-unchecked-real", "--allow-unchecked-phee", "--allow-label-noise", "--allow-llm-synth")
-    allow_unchecked_real, allow_unchecked_phee, allow_label_noise, allow_llm_synth = (f in args for f in flags)
+    flags = ("--allow-unchecked-real", "--allow-unchecked-phee", "--allow-label-noise", "--allow-llm-synth",
+             "--allow-unpinned-files")
+    (allow_unchecked_real, allow_unchecked_phee, allow_label_noise, allow_llm_synth,
+     allow_unpinned_files) = (f in args for f in flags)
     args = [x for x in args if x not in flags]
     if allow_llm_synth and specs is None:
         print("--allow-llm-synth needs --llm-specs specs.jsonl: an llm_synth record is checked against its spec",
               file=sys.stderr)
         return 2
     bank = BankIndex(Bank.load(bank_dir)) if bank_dir is not None else None
-    bad = n = nreal = unchecked = total = ntemplate = nphee = nllm = 0
+    bad = n = nreal = unchecked = total = ntemplate = nphee = nllm = unpinned = 0
     real_ids: set[str] = set()
+    seen_ids: set[str] = set()
     for path in args:
+        name = Path(path).name
         try:
-            fh = open_text(path)
+            with open(path, "rb") as fh:
+                data = fh.read(MAX_TOTAL + 1)
         except OSError as e:
             bad += 1
-            print(path, [f"io:{e.__class__.__name__}"])
+            print(repr(path), [f"io:{e.__class__.__name__}"])
             continue
-        with fh:
-            while True:
-                try:
-                    ln = fh.readline(MAX_LINE + 1)
-                except (OSError, EOFError, UnicodeDecodeError, zlib.error) as e:
-                    bad += 1
-                    print(path, [f"read_error:{e.__class__.__name__}"])
-                    break
-                if not ln:
-                    break
-                total += len(ln)
-                if total > MAX_TOTAL:
-                    bad += 1
-                    print(path, ["total_size_limit"])
-                    return 1
-                if len(ln) > MAX_LINE:
-                    bad += 1
-                    print(path, ["line_too_long"])
-                    break  # the rest of the file cannot be framed reliably
-                if not ln.strip():
-                    continue
-                n += 1
-                try:
-                    r = json.loads(ln)
-                except (json.JSONDecodeError, RecursionError):  # deep nesting fails the line
-                    bad += 1
-                    print(f"{path}:{n}", ["json"])
-                    continue
-                if not isinstance(r, dict):
-                    bad += 1
-                    print(f"{path}:{n}", ["not_an_object"])
-                    continue
-                p, unc = check_record(r, xml_dir, specs, bank, phee_dir=phee_dir, allow_label_noise=allow_label_noise,
-                                      allow_llm_synth=allow_llm_synth)
-                p += file_problems(r, path)
-                if unc and not allow_unchecked_real:
-                    p = [*p, "real_not_checked_against_source"]
-                if r.get("tier") == "phee" and phee_dir is None and not allow_unchecked_phee:
-                    p = [*p, "phee_not_checked_against_source"]
-                nreal += is_real(r)
-                ntemplate += r.get("tier") == "template"
-                nphee += r.get("tier") == "phee"
-                nllm += is_llm(r)
-                if str(r.get("id", "")).startswith("real-"):
-                    real_ids.add(r["id"])
-                unchecked += unc
-                if p:
-                    bad += 1
-                    print(repr(r.get("id")), p)  # repr: a tampered id cannot emit terminal escapes
-    manifest = Path(__file__).resolve().parent / "data" / "real_naranjo_stats.json"
+        # the container: the file's bytes are the ones data/manifest.json pins under its name
+        pin = file_pin_problems(name, data)
+        if pin:
+            unpinned += 1
+            if not allow_unpinned_files:
+                bad += 1
+                print(repr(path), pin)
+        if name.endswith(".gz"):
+            body, why = gunzip_strict(data, name, MAX_TOTAL - total)
+        else:
+            body, why = (data, []) if len(data) <= MAX_TOTAL - total else (None, ["total_size_limit"])
+        if body is None:
+            bad += 1
+            print(repr(path), why)
+            if why == ["total_size_limit"]:
+                return 1
+            continue
+        total += len(body)
+        try:
+            text = body.decode("utf-8")
+        except UnicodeDecodeError as e:
+            bad += 1
+            print(repr(path), [f"read_error:{e.__class__.__name__}"])
+            continue
+        lines = text.split("\n")
+        last = lines.pop()  # "" when the file ends with a newline, as every writer's does
+        lines = [ln + "\n" for ln in lines] + ([last] if last else [])
+        for lineno, ln in enumerate(lines, 1):
+            n += 1
+            if len(ln) > MAX_LINE:
+                bad += 1
+                print(f"{path}:{lineno}", ["line_too_long"])
+                continue
+            r, p = parse_line(ln)
+            if r is None:
+                bad += 1
+                print(f"{path}:{lineno}", p)
+                continue
+            p += check_record(r, xml_dir, specs, bank, phee_dir=phee_dir, allow_label_noise=allow_label_noise,
+                              allow_llm_synth=allow_llm_synth)[0]
+            unc = is_real(r) and xml_dir is None
+            p += file_problems(r, path)
+            key = dumps(r.get("id"))
+            if key in seen_ids:  # across every file of the run
+                p.append("duplicate_id")
+            seen_ids.add(key)
+            if unc and not allow_unchecked_real:
+                p = [*p, "real_not_checked_against_source"]
+            if r.get("tier") == "phee" and phee_dir is None and not allow_unchecked_phee:
+                p = [*p, "phee_not_checked_against_source"]
+            nreal += is_real(r)
+            ntemplate += r.get("tier") == "template"
+            nphee += r.get("tier") == "phee"
+            nllm += is_llm(r)
+            if isinstance(r.get("id"), str) and r["id"].startswith("real-"):
+                real_ids.add(r["id"])
+            unchecked += unc
+            if p:
+                bad += 1
+                print(repr(r.get("id")), p)  # repr: a tampered id cannot emit terminal escapes
     if any(file_stem(p) == "real_naranjo" for p in args) or real_ids:
         # Checked even when no real record was seen (all deleted) and when the stats file
         # is missing: either way the real tier is not what was committed.
-        try:
-            expected = set(json.loads(manifest.read_text()).get("ids", []))
-        except (OSError, ValueError, AttributeError):
-            expected = None
-        if expected is None:
+        st = real_stats()
+        if st is None:
             bad += 1
-            print("real ids: data/real_naranjo_stats.json missing or unreadable")
-        elif real_ids != expected:  # a real record cannot silently disappear, appear or be renamed
+            print("real ids: data/real_naranjo_stats.json missing, unreadable or not the manifest's")
+        elif real_ids != set(st["ids"]):  # a real record cannot silently disappear, appear or be renamed
             bad += 1
-            print("real ids differ from data/real_naranjo_stats.json:", sorted(real_ids ^ expected)[:5])
+            print("real ids differ from data/real_naranjo_stats.json:", sorted(real_ids ^ set(st["ids"]))[:5])
+    if unpinned:
+        print(f"{'WARN' if allow_unpinned_files else 'FAIL'}: {unpinned} file(s) are not the bytes data/manifest.json "
+              "pins under their name (--allow-unpinned-files makes this a warning)", file=sys.stderr)
     if unchecked:
         print(f"{'WARN' if allow_unchecked_real else 'FAIL'}: {unchecked} real_naranjo record(s) were NOT checked against "
               "the source XML (pass --xml-dir; --allow-unchecked-real makes this a warning)", file=sys.stderr)

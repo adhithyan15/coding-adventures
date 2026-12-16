@@ -264,6 +264,757 @@
   "train": 72,
   "validation": 17
  },
+ "provenance_metadata": {
+  "PMC10081908": {
+   "doi": "10.1155/2023/6353919",
+   "firstPublicationDate": "2023-03-31",
+   "journal": "Case Rep Dermatol Med",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Metformin-Induced Generalized Bullous Fixed-Drug Eruption with a Positive Dechallenge-Rechallenge Test: A Case Report and Literature Review."
+  },
+  "PMC10103808": {
+   "doi": "10.7759/cureus.36158",
+   "firstPublicationDate": "2023-03-14",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Bupropion-Induced Delayed Hypersensitivity Serum Sickness-Like Reaction."
+  },
+  "PMC10264956": {
+   "doi": "10.1002/ccr3.7420",
+   "firstPublicationDate": "2023-06-13",
+   "journal": "Clin Case Rep",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Recurring nodular scleritis following inactivated vaccination for COVID-19."
+  },
+  "PMC10289492": {
+   "doi": "10.1097/ms9.0000000000000834",
+   "firstPublicationDate": "2023-05-10",
+   "journal": "Ann Med Surg (Lond)",
+   "pubType": "research-article; journal article",
+   "title": "Linezolid-induced black hairy tongue in a patient treated for idiopathic granulomatous mastitis: a case report."
+  },
+  "PMC10505488": {
+   "doi": "10.7759/cureus.43713",
+   "firstPublicationDate": "2023-08-18",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "A Rare Case of Late-Onset Ertapenem-Induced Encephalopathy."
+  },
+  "PMC10576332": {
+   "doi": "10.1186/s12879-023-08652-8",
+   "firstPublicationDate": "2023-10-13",
+   "journal": "BMC Infect Dis",
+   "pubType": "review; journal article; case reports; case-report",
+   "title": "Fosfomycin-induced agranulocytosis: a case report and review of the literature."
+  },
+  "PMC10604504": {
+   "doi": "10.7759/cureus.46075",
+   "firstPublicationDate": "2023-09-27",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Phenytoin-Associated Stevens-Johnson Syndrome and Toxic Epidermal Necrolysis Overlap in Focus: A Case Report."
+  },
+  "PMC10661311": {
+   "doi": "10.1002/ccr3.8247",
+   "firstPublicationDate": "2023-11-20",
+   "journal": "Clin Case Rep",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Etoricoxib-induced pleural effusion: A case report."
+  },
+  "PMC10758437": {
+   "doi": "10.3389/fphar.2023.1255785",
+   "firstPublicationDate": "2023-12-15",
+   "journal": "Front Pharmacol",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Posterior reversible encephalopathy syndrome associated with use of anlotinib to treat squamous cell carcinoma of the cervix: case report and literature review."
+  },
+  "PMC10804214": {
+   "doi": "10.7759/cureus.52682",
+   "firstPublicationDate": "2024-01-21",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "A Case Report on Clotrimazole-Induced Localized Erythema."
+  },
+  "PMC10859240": {
+   "doi": "10.7759/cureus.52185",
+   "firstPublicationDate": "2024-01-12",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Desvenlafaxine-Triggered Acneiform Eruptions on the Hand: A Compelling Case Report."
+  },
+  "PMC10859674": {
+   "doi": "10.7759/cureus.52167",
+   "firstPublicationDate": "2024-01-12",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "A Clinical Suspicion of Quetiapine-Induced Psychosis: A Case Report and Literature Review."
+  },
+  "PMC10909073": {
+   "doi": "10.7759/cureus.53428",
+   "firstPublicationDate": "2024-02-01",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Rhabdomyolysis Associated With Mirtazapine and Quetiapine Therapy: A Case Report and Review of the Literature."
+  },
+  "PMC10917399": {
+   "doi": null,
+   "firstPublicationDate": "2024-03-08",
+   "journal": "Cureus",
+   "pubType": "case reports; case-report",
+   "title": "Late-Onset Hydroxyurea-Induced Melanonychia and Tongue Hyperpigmentation in a Patient With Polycythemia Vera: A Case Report"
+  },
+  "PMC10993546": {
+   "doi": "10.1186/s12906-024-04441-1",
+   "firstPublicationDate": "2024-04-04",
+   "journal": "BMC Complement Med Ther",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Catharanthus roseus intoxication mimicking acute cholangitis."
+  },
+  "PMC11162294": {
+   "doi": "10.7759/cureus.59995",
+   "firstPublicationDate": "2024-05-09",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Intra-articular Steroid Injection as the Etiology of Acute Pancreatitis."
+  },
+  "PMC11229191": {
+   "doi": "10.1186/s12888-024-05668-5",
+   "firstPublicationDate": "2024-07-08",
+   "journal": "BMC Psychiatry",
+   "pubType": "research support, non-u.s. gov't; review; journal article; case reports; case-report",
+   "title": "Rash caused by lurasidone in old chinese patient with bipolar disorder: case-based review."
+  },
+  "PMC11239418": {
+   "doi": "10.3389/fimmu.2024.1412470",
+   "firstPublicationDate": "2024-06-28",
+   "journal": "Front Immunol",
+   "pubType": "review; journal article; case reports; case-report",
+   "title": "Case report and brief literature review: possible association of secukinumab with Guillain-Barr\u00e9 syndrome in psoriasis."
+  },
+  "PMC11365456": {
+   "doi": "10.7759/cureus.65945",
+   "firstPublicationDate": "2024-08-01",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "A Case of Severe Thrombocytopenia, Aseptic Meningitis, and Hepatitis Caused by Trimethoprim-Sulfamethoxazole: A Triple Threat."
+  },
+  "PMC11415221": {
+   "doi": "10.7759/cureus.67424",
+   "firstPublicationDate": "2024-08-21",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "A Case of Liver Injury Immediately After Initiation of Triple Therapy in a Patient With BRAF V600E Mutation-Positive Colorectal Cancer."
+  },
+  "PMC11518706": {
+   "doi": "10.3389/fped.2024.1440322",
+   "firstPublicationDate": "2024-10-15",
+   "journal": "Front Pediatr",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Case Report: A case study and literature review on teeth discoloration caused by linezolid with the shortest incubation period in a pediatric patient."
+  },
+  "PMC11569407": {
+   "doi": "10.7759/cureus.71759",
+   "firstPublicationDate": "2024-10-18",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Pembrolizumab-Induced Addison's Disease Leading to Severe Hyponatremia in a Breast Cancer Survivor: A Case Report With Implications for Emergency Department Practice."
+  },
+  "PMC11638584": {
+   "doi": "10.3389/fonc.2024.1498253",
+   "firstPublicationDate": "2024-11-29",
+   "journal": "Front Oncol",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Exfoliative esophagitis secondary to tislelizumab: a case report."
+  },
+  "PMC11770970": {
+   "doi": "10.1186/s40780-024-00406-1",
+   "firstPublicationDate": "2025-01-27",
+   "journal": "J Pharm Health Care Sci",
+   "pubType": "journal article; case-report",
+   "title": "Remdesivir-induced severe hypoglycemia in an elderly man without diabetes: a case report."
+  },
+  "PMC11781821": {
+   "doi": "10.7759/cureus.76686",
+   "firstPublicationDate": "2024-12-31",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Potential Cisatracurium-Induced Malignant Hyperthermia: A Case Report."
+  },
+  "PMC11798969": {
+   "doi": "10.3389/fimmu.2025.1534179",
+   "firstPublicationDate": "2025-01-23",
+   "journal": "Front Immunol",
+   "pubType": "research support, non-u.s. gov't; journal article; case reports; case-report",
+   "title": "Sintilimab for the treatment of lung adenocarcinoma-induced immune-related hypophysitis: a case report."
+  },
+  "PMC11807995": {
+   "doi": "10.3389/fphar.2025.1518298",
+   "firstPublicationDate": "2025-01-27",
+   "journal": "Front Pharmacol",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Case report: Dysphonia associated with high-dose cytarabine therapy."
+  },
+  "PMC11885625": {
+   "doi": "10.7759/cureus.78522",
+   "firstPublicationDate": "2025-02-04",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Oculogyric Crisis in Early Pregnancy: Lessons Learned From a Rare Adverse Effect of Metoclopramide."
+  },
+  "PMC11932169": {
+   "doi": "10.7759/cureus.79261",
+   "firstPublicationDate": "2025-02-18",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Black Pigmentation on the Tongue Induced by Long-Term Use of Tetracycline Antibiotics in a Colorectal Cancer Patient With Epidermal Growth Factor Receptor (EGFR) Inhibitor-Associated Skin Lesions: A Case Report and Literature Review."
+  },
+  "PMC11972617": {
+   "doi": "10.7759/cureus.80218",
+   "firstPublicationDate": "2025-03-07",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Nebulized Long-Acting Bronchodilators to Treat Acute Respiratory Failure in an Older Adult: A Case Report."
+  },
+  "PMC11975561": {
+   "doi": "10.3389/fendo.2025.1550702",
+   "firstPublicationDate": "2025-03-25",
+   "journal": "Front Endocrinol (Lausanne)",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Cemiplimab and diabetic ketoacidosis: a case report of a rare endocrinopathy associated with immune checkpoint inhibitors."
+  },
+  "PMC12010589": {
+   "doi": "10.1186/s13256-025-05217-y",
+   "firstPublicationDate": "2025-04-21",
+   "journal": "J Med Case Rep",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Vaginal candidiasis attributed to hair, skin, and nails supplement: a case report."
+  },
+  "PMC12020278": {
+   "doi": "10.1186/s40780-025-00441-6",
+   "firstPublicationDate": "2025-04-23",
+   "journal": "J Pharm Health Care Sci",
+   "pubType": "journal article; case-report",
+   "title": "Diagnostic assistance provided by a pharmacist for the syndrome of inappropriate antidiuretic hormone secretion caused by carboplatin plus nab-paclitaxel chemotherapy in an elderly patient with lung cancer: a case report."
+  },
+  "PMC12073850": {
+   "doi": "10.1097/md.0000000000041990",
+   "firstPublicationDate": "2025-05-01",
+   "journal": "Medicine (Baltimore)",
+   "pubType": "research-article; journal article; case reports",
+   "title": "Drug-induced hypesthesia due to dexamethasone: A case report."
+  },
+  "PMC12166096": {
+   "doi": "10.7759/cureus.84115",
+   "firstPublicationDate": "2025-05-14",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Acute Pancreatitis Secondary to Doxycycline, a Widely Prescribed Antibiotic: A Case Report."
+  },
+  "PMC12187338": {
+   "doi": "10.1097/md.0000000000042915",
+   "firstPublicationDate": "2025-06-01",
+   "journal": "Medicine (Baltimore)",
+   "pubType": "research-article; journal article; case reports",
+   "title": "Cefotaxime-associated encephalopathy in peritoneal dialysis patients: A case report."
+  },
+  "PMC12208516": {
+   "doi": "10.7759/cureus.85052",
+   "firstPublicationDate": "2025-05-29",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Atypical Femoral Fracture During Long-Term Treatment With Denosumab in Patients With Metastatic Bone Tumors."
+  },
+  "PMC12225455": {
+   "doi": "10.3390/reports7010011",
+   "firstPublicationDate": "2024-02-08",
+   "journal": "Reports (MDPI)",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Suspected Hematuria: Adverse Effects of Rivaroxaban in Older Adult Treated for Atrial Fibrillation."
+  },
+  "PMC12312542": {
+   "doi": "10.1186/s40780-025-00476-9",
+   "firstPublicationDate": "2025-07-31",
+   "journal": "J Pharm Health Care Sci",
+   "pubType": "journal article; case-report",
+   "title": "Syndrome of inappropriate antidiuretic hormone secretion in a patient with colon cancer using CAPOX plus bevacizumab therapy: a case report."
+  },
+  "PMC12339356": {
+   "doi": "10.3389/fmed.2025.1641092",
+   "firstPublicationDate": "2025-07-29",
+   "journal": "Front Med (Lausanne)",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Rivaroxaban-induced spontaneous hemothorax: a rare case report and literature review."
+  },
+  "PMC12375464": {
+   "doi": "10.3389/fped.2025.1572366",
+   "firstPublicationDate": "2025-08-11",
+   "journal": "Front Pediatr",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Next generation sequencing misguided the clinical interpretation of the PRSS1 variant in pediatric pancreatitis: a case report."
+  },
+  "PMC12416439": {
+   "doi": "10.7759/cureus.89690",
+   "firstPublicationDate": "2025-08-09",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Suspected Sildenafil-Induced Immune Hemolytic Anemia Precipitating Acute Kidney Injury Requiring Hemodialysis."
+  },
+  "PMC12417216": {
+   "doi": "10.7759/cureus.89670",
+   "firstPublicationDate": "2025-08-09",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Mood Disturbances in a Patient on Statin Therapy: A Case Report."
+  },
+  "PMC12419319": {
+   "doi": "10.1097/md.0000000000044357",
+   "firstPublicationDate": "2025-09-01",
+   "journal": "Medicine (Baltimore)",
+   "pubType": "research-article; journal article; case reports",
+   "title": "Drug eruption induced by the intake of comprehensive cold medicine: A case report."
+  },
+  "PMC12518881": {
+   "doi": "10.1177/08971900251326735",
+   "firstPublicationDate": "2025-03-12",
+   "journal": "J Pharm Pract",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Seizures Associated With High-Dose Cefazolin in a Patient With Renal Dysfunction: A Case Report."
+  },
+  "PMC12522493": {
+   "doi": "10.7759/cureus.92359",
+   "firstPublicationDate": "2025-09-15",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Hydralazine-Induced Diarrhea in a Geriatric Patient: A Case Report and a Review of the Literature on Deprescribing as a Diagnostic Strategy."
+  },
+  "PMC12533270": {
+   "doi": "10.3389/fped.2025.1662542",
+   "firstPublicationDate": "2025-10-03",
+   "journal": "Front Pediatr",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Hemorrhagic cystitis induced by intravenous esketamine in the treatment of new-onset refractory status epilepticus in children: a case report."
+  },
+  "PMC12554739": {
+   "doi": "10.3389/fped.2025.1652376",
+   "firstPublicationDate": "2025-10-13",
+   "journal": "Front Pediatr",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Case Report: Hydroxychloroquine-induced generalized pustular psoriasis in a pediatric patient with systemic lupus erythematosus."
+  },
+  "PMC12579577": {
+   "doi": "10.7759/cureus.95786",
+   "firstPublicationDate": "2025-10-30",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Minocycline-Induced Angioedema With Chronic Recurrent Urticaria Even After Drug Withdrawal: A Case Report."
+  },
+  "PMC12599754": {
+   "doi": "10.1097/md.0000000000045322",
+   "firstPublicationDate": "2025-11-01",
+   "journal": "Medicine (Baltimore)",
+   "pubType": "research-article; journal article; case reports",
+   "title": "Severe lymphocytopenia induced by methimazole tablets: A rare case report."
+  },
+  "PMC12631235": {
+   "doi": "10.3389/fmed.2025.1697371",
+   "firstPublicationDate": "2025-11-06",
+   "journal": "Front Med (Lausanne)",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Clinical characteristics of skin pigmentation caused by pemetrexed: a case report and literature review."
+  },
+  "PMC12678658": {
+   "doi": "10.7759/cureus.96107",
+   "firstPublicationDate": "2025-11-04",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "A Case Report: Ertapenem-Induced Encephalopathy."
+  },
+  "PMC12689009": {
+   "doi": "10.1097/md.0000000000046362",
+   "firstPublicationDate": "2025-12-01",
+   "journal": "Medicine (Baltimore)",
+   "pubType": "research-article; review; journal article; case reports",
+   "title": "Ocular administration of brinzolamide leading to Stevens-Johnson syndrome/toxic epidermal necrolysis overlap: A case report and review."
+  },
+  "PMC12690505": {
+   "doi": "10.7759/cureus.98610",
+   "firstPublicationDate": "2025-12-06",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Hemolytic Uremic Syndrome Complicated by Severe Neuropsychiatric Symptoms: A Case Report and Review of the Literature."
+  },
+  "PMC12715649": {
+   "doi": "10.7759/cureus.97210",
+   "firstPublicationDate": "2025-11-19",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Itraconazole-Induced Psychosis: A Case Report."
+  },
+  "PMC12784316": {
+   "doi": "10.7759/cureus.98837",
+   "firstPublicationDate": "2025-12-09",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Severe Symptomatic Bradycardia Following First-Dose Oxcarbazepine in a Very Elderly Patient on Long-Term Carbamazepine: A Case Report."
+  },
+  "PMC12906850": {
+   "doi": "10.7759/cureus.101694",
+   "firstPublicationDate": "2026-01-16",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Valproic Acid-Induced Pancreatitis in a Pediatric Patient With 17q12 Duplication Syndrome."
+  },
+  "PMC13039603": {
+   "doi": "10.1177/2050313x261430649",
+   "firstPublicationDate": "2026-03-31",
+   "journal": "SAGE Open Med Case Rep",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Botulinum toxin injection induced autoimmune thyroiditis and myxedema coma: A case report."
+  },
+  "PMC13101240": {
+   "doi": "10.1186/s13223-026-01022-4",
+   "firstPublicationDate": "2026-03-14",
+   "journal": "Allergy Asthma Clin Immunol",
+   "pubType": "journal article; case-report",
+   "title": "Organizing pneumonia potentially caused by infliximab in a pediatric patient with ulcerative colitis."
+  },
+  "PMC13179746": {
+   "doi": "10.1155/crcc/3478800",
+   "firstPublicationDate": "2026-05-16",
+   "journal": "Case Rep Crit Care",
+   "pubType": "case-study; journal article",
+   "title": "Two Doses to ICU or When Lactate Equals Glucose: Life-Threatening Lactic Acidosis due to Metformin After Initiation of Semaglutide."
+  },
+  "PMC13241697": {
+   "doi": "10.1002/ccr3.72891",
+   "firstPublicationDate": "2026-06-06",
+   "journal": "Clin Case Rep",
+   "pubType": "case-study; journal article",
+   "title": "Beta Blocker Toxicity at Therapeutic Doses: A Look Into Carvedilol Use in the Elderly."
+  },
+  "PMC13271193": {
+   "doi": "10.31486/toj.25.0100",
+   "firstPublicationDate": "2026-01-01",
+   "journal": "Ochsner J",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Revumenib-Induced QTc Prolongation Leading to Multiple Episodes of Torsades de Pointes and Ventricular Arrhythmias."
+  },
+  "PMC13275266": {
+   "doi": "10.3389/fendo.2026.1839471",
+   "firstPublicationDate": "2026-06-04",
+   "journal": "Front Endocrinol (Lausanne)",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Case Report: Voglibose-induced persistent leukopenia in a patient with type 2 diabetes."
+  },
+  "PMC13282457": {
+   "doi": "10.1155/crgm/1187155",
+   "firstPublicationDate": "2026-06-19",
+   "journal": "Case Rep Gastrointest Med",
+   "pubType": "case-study; journal article",
+   "title": "Delayed-Onset Hepatocellular Liver Injury Associated With Nitrofurantoin and Herbal Supplement Use: A Case Report With Multiple Potential Exposures."
+  },
+  "PMC13290983": {
+   "doi": "10.3389/fphar.2026.1854520",
+   "firstPublicationDate": "2026-06-10",
+   "journal": "Front Pharmacol",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Extreme and rapidly reversible prolongation of prothrombin time during cefoperazone/sulbactam therapy in a patient with gastrointestinal dysfunction and parenteral nutrition: a case report."
+  },
+  "PMC13333185": {
+   "doi": "10.7759/cureus.110286",
+   "firstPublicationDate": "2026-06-05",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Asymptomatic Pembrolizumab-Associated Hypertriglyceridemia."
+  },
+  "PMC13337287": {
+   "doi": "10.7759/cureus.110369",
+   "firstPublicationDate": "2026-06-06",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Drug-Induced Pemphigus Vulgaris Following Ceftriaxone Use."
+  },
+  "PMC13355395": {
+   "doi": "10.7759/cureus.110654",
+   "firstPublicationDate": "2026-06-11",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "A Rare Case of Hypothermia Due to Quetiapine Use."
+  },
+  "PMC13531924": {
+   "doi": "10.1186/s12890-026-04438-1",
+   "firstPublicationDate": "2026-06-20",
+   "journal": "BMC Pulm Med",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Pomalidomide-induced acute eosinophilic pneumonia: a case report."
+  },
+  "PMC4210481": {
+   "doi": "10.1186/s12888-014-0299-3",
+   "firstPublicationDate": "2014-10-23",
+   "journal": "BMC Psychiatry",
+   "pubType": "research-article; journal article; case reports",
+   "title": "Burning pain secondary to clozapine use: a case report."
+  },
+  "PMC4766326": {
+   "doi": "10.1155/2016/2829142",
+   "firstPublicationDate": "2016-02-11",
+   "journal": "Case Rep Oncol Med",
+   "pubType": "research-article; journal article",
+   "title": "Acute Coronary Syndrome Manifesting as an Adverse Effect of All-trans-Retinoic Acid in Acute Promyelocytic Leukemia: A Case Report with Review of the Literature and a Spotlight on Management."
+  },
+  "PMC5143689": {
+   "doi": "10.1155/2016/9785467",
+   "firstPublicationDate": "2016-11-24",
+   "journal": "Case Rep Cardiol",
+   "pubType": "research-article; journal article",
+   "title": "Bradycardia Associated with Steroid Use for Laryngeal Edema in an Adult: A Case Report and Literature Review."
+  },
+  "PMC5208583": {
+   "doi": "10.7759/cureus.900",
+   "firstPublicationDate": "2016-11-28",
+   "journal": "Cureus",
+   "pubType": "review-article; review; journal article",
+   "title": "Leukocytoclastic Vasculitis with Systemic Involvement Associated with Ciprofloxacin Therapy: Case Report and Review of the Literature."
+  },
+  "PMC5298517": {
+   "doi": "10.1177/2324709616689376",
+   "firstPublicationDate": "2017-01-01",
+   "journal": "J Investig Med High Impact Case Rep",
+   "pubType": "journal article; case-report",
+   "title": "Ertapenem-Induced Encephalopathy in a Patient With Normal Renal Function."
+  },
+  "PMC6076919": {
+   "doi": "10.1155/2018/7410508",
+   "firstPublicationDate": "2018-07-18",
+   "journal": "Case Rep Transplant",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Drug-Induced Liver Injury Associated with the Use of Everolimus in a Liver Transplant Patient."
+  },
+  "PMC6389027": {
+   "doi": "10.7759/cureus.3765",
+   "firstPublicationDate": "2018-12-21",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Probable Hypocalcemia Induced Ventricular Fibrillation and Torsades de Pointes following Blood Product Administration."
+  },
+  "PMC6701016": {
+   "doi": "10.1186/s40360-019-0321-y",
+   "firstPublicationDate": "2019-08-19",
+   "journal": "BMC Pharmacol Toxicol",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Tigecycline-induced sustained severe hypoglycemia: a case report."
+  },
+  "PMC6720934": {
+   "doi": "10.1186/s12917-019-2056-9",
+   "firstPublicationDate": "2019-09-02",
+   "journal": "BMC Vet Res",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Malarone\u00ae induced pancreatitis and alopecia in a dog: a case report."
+  },
+  "PMC6764608": {
+   "doi": "10.7759/cureus.5273",
+   "firstPublicationDate": "2019-07-29",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Diet-induced Pigmented Purpuric Dermatosis Confirmed with a Rechallenge Response."
+  },
+  "PMC6798352": {
+   "doi": "10.1186/s13256-019-2244-z",
+   "firstPublicationDate": "2019-10-18",
+   "journal": "J Med Case Rep",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Levothyroxine-induced liver injury followed by complete recovery upon cessation of the drug: a case report."
+  },
+  "PMC6881594": {
+   "doi": "10.1155/2019/5984847",
+   "firstPublicationDate": "2019-11-07",
+   "journal": "Case Rep Cardiol",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Ticagrelor-Induced Prolongation of the QTc Interval."
+  },
+  "PMC6963767": {
+   "doi": "10.3390/medicines6040111",
+   "firstPublicationDate": "2019-11-15",
+   "journal": "Medicines (Basel)",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Sweet's Syndrome Following Therapy with Hydroxychloroquine in a Patient Affected with Elderly-Onset Primary Sjogren's Syndrome."
+  },
+  "PMC7042512": {
+   "doi": "10.1155/2020/6154213",
+   "firstPublicationDate": "2020-02-14",
+   "journal": "Case Rep Oncol Med",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Ibrutinib-Induced Vasculitis in a Patient with Metastatic Colon Cancer Treated in Combination with Cetuximab."
+  },
+  "PMC7141729": {
+   "doi": "10.1002/ccr3.2757",
+   "firstPublicationDate": "2020-02-26",
+   "journal": "Clin Case Rep",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Bullous pemphigoid-like skin rash associated with Rivaroxaban use in a very elderly patient with multimorbidity and chronic kidney disease: A case report."
+  },
+  "PMC7196143": {
+   "doi": "10.1155/2020/9649483",
+   "firstPublicationDate": "2020-04-23",
+   "journal": "Case Rep Psychiatry",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Drug-Drug-Induced Akathisia: Two Case Reports."
+  },
+  "PMC7478690": {
+   "doi": "10.7759/cureus.9617",
+   "firstPublicationDate": "2020-08-08",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "A Rare Case of Flavocoxid-Induced Pulmonary Fibrosis."
+  },
+  "PMC7552504": {
+   "doi": "10.1186/s40959-020-00077-5",
+   "firstPublicationDate": "2020-10-13",
+   "journal": "Cardiooncology",
+   "pubType": "review-article; review; journal article",
+   "title": "A case of irreversible bradycardia after rituximab therapy for diffuse large B-cell lymphoma."
+  },
+  "PMC7876378": {
+   "doi": "10.3389/fendo.2020.608966",
+   "firstPublicationDate": "2021-01-28",
+   "journal": "Front Endocrinol (Lausanne)",
+   "pubType": "research support, non-u.s. gov't; journal article; case reports; case-report",
+   "title": "A Diabetic Patient Complicated With Pancreatic Cancer After Using Liraglutide: A Case Report."
+  },
+  "PMC8205859": {
+   "doi": "10.7759/cureus.15065",
+   "firstPublicationDate": "2021-05-16",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Steroid-Induced Sinus Bradycardia."
+  },
+  "PMC8329375": {
+   "doi": "10.3389/fphar.2021.706329",
+   "firstPublicationDate": "2021-07-20",
+   "journal": "Front Pharmacol",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Case Report: Predicting the Range of Lamotrigine Concentration Using Pharmacokinetic Models Based on Monte Carlo Simulation: A Case Study of Antiepileptic Drug-Related Leukopenia."
+  },
+  "PMC8365549": {
+   "doi": "10.1002/ccr3.4610",
+   "firstPublicationDate": "2021-08-16",
+   "journal": "Clin Case Rep",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Persistent cutaneous lesion in a child with tyrosinemia: Esomeprazole-induced lichenoid drug eruptions."
+  },
+  "PMC8547370": {
+   "doi": "10.7759/cureus.18297",
+   "firstPublicationDate": "2021-09-26",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Bupropion-Associated Delayed Onset Urticaria."
+  },
+  "PMC8638419": {
+   "doi": "10.1186/s40780-021-00230-x",
+   "firstPublicationDate": "2021-12-01",
+   "journal": "J Pharm Health Care Sci",
+   "pubType": "journal article; case-report",
+   "title": "A case of complete atrioventricular block with extremely high blood concentration of azelnidipine."
+  },
+  "PMC8663800": {
+   "doi": "10.7759/cureus.19436",
+   "firstPublicationDate": "2021-11-10",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Statin-Induced Thrombocytopenia in a Young Female: A Case Report and Literature Review."
+  },
+  "PMC8777166": {
+   "doi": "10.1002/ccr3.5283",
+   "firstPublicationDate": "2022-01-20",
+   "journal": "Clin Case Rep",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Acute worsening of glycemic control in a patient with type 2 diabetes and non-small cell lung cancer after administration of lorlatinib."
+  },
+  "PMC8933951": {
+   "doi": "10.1186/s13256-022-03309-7",
+   "firstPublicationDate": "2022-03-19",
+   "journal": "J Med Case Rep",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Oxaliplatin-induced thrombotic microangiopathy: a case report."
+  },
+  "PMC9043708": {
+   "doi": "10.1002/ccr3.5788",
+   "firstPublicationDate": "2022-04-26",
+   "journal": "Clin Case Rep",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Therapeutic drug level of tacrolimus causing intracranial hemorrhage in a patient with renal transplant."
+  },
+  "PMC9076349": {
+   "doi": "10.1155/2022/9844820",
+   "firstPublicationDate": "2022-04-29",
+   "journal": "Case Rep Pediatr",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Infection-Induced Elevated Plasma Perampanel in a Patient with Hemimegalencephaly."
+  },
+  "PMC9122467": {
+   "doi": "10.1002/vms3.768",
+   "firstPublicationDate": "2022-02-25",
+   "journal": "Vet Med Sci",
+   "pubType": "research support, non-u.s. gov't; journal article; case reports; case-report",
+   "title": "Successful management of feline pemphigus foliaceus with pentoxifylline and topical hydrocortisone aceponate."
+  },
+  "PMC9218361": {
+   "doi": "10.3389/fmed.2022.829267",
+   "firstPublicationDate": "2022-06-09",
+   "journal": "Front Med (Lausanne)",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Severe Thrombocytopenia Caused by Vancomycin in the Intensive Care Unit: A Case Report."
+  },
+  "PMC9300027": {
+   "doi": "10.1002/jmv.27525",
+   "firstPublicationDate": "2021-12-20",
+   "journal": "J Med Virol",
+   "pubType": "brief-report; research support, non-u.s. gov't; journal article; case reports",
+   "title": "A rare case of drug-induced bradycardia associated with the just low dose use of methylprednisolone in a child with COVID-19."
+  },
+  "PMC9465242": {
+   "doi": "10.3389/fphar.2022.963140",
+   "firstPublicationDate": "2022-08-29",
+   "journal": "Front Pharmacol",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Case Report: Respiratory paralysis associated with polymyxin B therapy."
+  },
+  "PMC9547122": {
+   "doi": "10.7759/cureus.28917",
+   "firstPublicationDate": "2022-09-07",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "The Co-Existence of Agranulocytosis and Stevens-Johnson Syndrome (SJS) in Carbamazepine Therapy: A Case Report."
+  },
+  "PMC9550838": {
+   "doi": "10.7759/cureus.29014",
+   "firstPublicationDate": "2022-09-10",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Rosuvastatin-Induced Dizziness and Pruritus: A Case Report and Summary of Statin-Associated Dizziness and Pruritus."
+  },
+  "PMC9621099": {
+   "doi": "10.7759/cureus.29809",
+   "firstPublicationDate": "2022-10-01",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Beta-Blocker-Induced Erythrodermic Psoriasis: A Case Report."
+  },
+  "PMC9627898": {
+   "doi": "10.7759/cureus.29857",
+   "firstPublicationDate": "2022-10-03",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Bupropion-Induced Dystonia: A Case Report."
+  },
+  "PMC9674931": {
+   "doi": "10.7759/cureus.30498",
+   "firstPublicationDate": "2022-10-20",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Chloroquine-Induced Psychosis: A Case Report."
+  }
+ },
  "queries": [
   "\"Naranjo\" AND \"suspected drug\"",
   "\"suspected drug was administered\"",

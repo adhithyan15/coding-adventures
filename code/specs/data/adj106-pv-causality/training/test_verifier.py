@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 import verify_dataset as V
-from common import char_to_byte_offsets, verify_span
+from common import char_to_byte_offsets, dumps, verify_span
 
 DATA = Path(__file__).resolve().parent / "data"
 
@@ -117,8 +117,13 @@ def test_cli_rejects_garbage_lines(tmp_path):
 
 def test_cli_passes_a_good_file(tmp_path):
     p = tmp_path / "template.jsonl"  # a record must sit in its own tier's file
-    p.write_text(json.dumps(GOOD[0]) + "\n")
-    assert V.main([str(p)]) == 0
+    p.write_text(dumps(GOOD[0]) + "\n")  # one canonical line
+    assert V.main([str(p), "--allow-unpinned-files"]) == 0
+    assert V.main([str(p)]) == 1  # not the bytes data/manifest.json pins: fails unless explicitly allowed
+
+
+def test_cli_passes_the_committed_files_without_any_allow_flag():
+    assert V.main([str(DATA / "template.jsonl.gz")]) == 0
 
 
 def test_real_records_without_xml_are_flagged_unchecked(tmp_path):
@@ -140,9 +145,12 @@ def _real(tmp_path, monkeypatch):
     xml = TE.doc([TE.table(rows)])
     rec = ex.extract_doc("PMC123", xml, TE.META, collections.Counter())
     (tmp_path / "PMC123.xml").write_bytes(xml)
+    # the fetch's index: the search metadata verify_source feeds to extract_doc (never the record's own)
+    (tmp_path / "index.json").write_text(json.dumps({"docs": {"PMC123": {**TE.META, "pmcid": "PMC123"}}}))
     # the hand-built article is not in data/real_naranjo_stats.json: give the verifier a manifest that lists it
     monkeypatch.setattr(V, "real_stats", lambda: {"ids": [rec["id"]], "canonical_text_sha256": {
-        "PMC123": rec["provenance"]["canonical_text_sha256"]}})
+        "PMC123": rec["provenance"]["canonical_text_sha256"]}, "provenance_metadata": {
+        "PMC123": {k: rec["provenance"][k] for k in V.REAL_META_FIELDS}}})
     return rec, xml
 
 
@@ -172,6 +180,33 @@ def test_real_record_negative_controls(tmp_path, monkeypatch):
     assert "entity_declaration" in bad(rec)
     (tmp_path / "PMC123.xml").write_bytes(xml)
     assert bad(rec) == []  # restored: the controls above failed for their own reasons
+
+
+def test_real_search_metadata_comes_from_the_fetch_index_not_the_record(tmp_path, monkeypatch):
+    """Security review round 2, pocA: extract_doc took date / pubType / title / doi / journal from the record
+    itself, so a forged attribution or date always recomputed.  They now come from ``xml_dir/index.json``."""
+    import test_extract as TE
+
+    rec, _ = _real(tmp_path, monkeypatch)
+    assert V.check_record(rec, tmp_path) == ([], False)
+
+    def with_index(obj) -> list[str]:
+        monkeypatch.setattr(V, "_EPMC_INDEX", {})  # the index is cached per directory
+        (tmp_path / "index.json").write_text(obj if isinstance(obj, str) else json.dumps(obj))
+        return V.check_record(rec, tmp_path)[0]
+
+    meta = {**TE.META, "pmcid": "PMC123"}
+    assert any(x.startswith("record_differs") for x in with_index({"docs": {"PMC123": {**meta, "title": "Other case"}}}))
+    assert any(x.startswith("record_differs") for x in with_index({"docs": {"PMC123": {**meta, "doi": "10.1/other"}}}))
+    assert with_index({"docs": {"PMC123": {**meta, "firstPublicationDate": "2026-07-01"}}}) == ["date_not_before_cutoff"]
+    assert with_index({"docs": {"PMC123": {**meta, "pmcid": "PMC124"}}}) == ["epmc_index_missing_or_invalid"]
+    assert with_index({"docs": {"PMC124": {**meta, "pmcid": "PMC124"}}}) == ["epmc_index_has_no_valid_entry_for_pmcid"]
+    assert with_index({"docs": {"../x": meta}}) == ["epmc_index_missing_or_invalid"]
+    assert with_index('{"docs": {"PMC123": {}}, "docs": {}}') == ["epmc_index_missing_or_invalid"]  # duplicate key
+    monkeypatch.setattr(V, "_EPMC_INDEX", {})
+    (tmp_path / "index.json").unlink()
+    assert V.check_record(rec, tmp_path)[0] == ["epmc_index_missing_or_invalid"]
+    assert with_index({"docs": {"PMC123": meta}}) == []  # restored
 
 
 def test_real_record_wrong_value_for_its_row_is_caught(tmp_path, monkeypatch):
@@ -230,17 +265,21 @@ def test_a_real_record_cannot_silently_disappear(tmp_path):
     src = DATA / "real_naranjo.jsonl.gz"
     lines = gzip.open(src, "rt", encoding="utf-8").read().splitlines()
     full = tmp_path / "real_naranjo.jsonl.gz"
-    _write_gz(full, ("\n".join(lines) + "\n").encode())
+    full.write_bytes(src.read_bytes())  # the committed, pinned bytes
     assert V.main([str(full), "--allow-unchecked-real"]) == 0
+    # the copies below are not the pinned bytes; --allow-unpinned-files isolates the id-set check
     short = tmp_path / "short" / "real_naranjo.jsonl.gz"
     short.parent.mkdir()
     _write_gz(short, ("\n".join(lines[1:]) + "\n").encode())
-    assert V.main([str(short), "--allow-unchecked-real"]) == 1
+    assert V.main([str(short), "--allow-unchecked-real", "--allow-unpinned-files"]) == 1
     renamed = tmp_path / "renamed" / "real_naranjo.jsonl.gz"
     renamed.parent.mkdir()
     first = json.loads(lines[0])
     first["id"] = "real-PMC9"
-    _write_gz(renamed, ("\n".join([json.dumps(first), *lines[1:]]) + "\n").encode())
+    _write_gz(renamed, ("\n".join([dumps(first), *lines[1:]]) + "\n").encode())
+    assert V.main([str(renamed), "--allow-unchecked-real", "--allow-unpinned-files"]) == 1
+    _write_gz(renamed, ("\n".join(lines) + "\n").encode())  # same records, re-gzipped: only the pin differs
+    assert V.main([str(renamed), "--allow-unchecked-real", "--allow-unpinned-files"]) == 0
     assert V.main([str(renamed), "--allow-unchecked-real"]) == 1
 
 
@@ -253,9 +292,14 @@ def test_real_record_id_split_and_meta_are_bound_to_the_source(tmp_path, monkeyp
         ("split flip", lambda r: r.update(split=other)),
         ("id rename", lambda r: r.update(id="real-PMC124")),
         ("stated total", lambda r: r["meta"].update(stated_total=13)),
+        # the search metadata (the CC BY attribution and the cut-off date) comes from the fetch's
+        # index.json, never from the record (security review round 2, pocA)
+        ("title", lambda r: r["provenance"].update(title="FORGED")),
+        ("doi", lambda r: r["provenance"].update(doi="FORGED")),
+        ("journal", lambda r: r["provenance"].update(journal="FORGED")),
+        ("pubType", lambda r: r["provenance"].update(pubType="case-report; FORGED")),
+        ("date", lambda r: r["provenance"].update(firstPublicationDate="2023-01-01")),
     ]:
-        # Not bound: doi/title/journal/pubType come from Europe PMC search metadata, not the
-        # XML, so the recompute takes them from the record itself (see verify_source).
         p, _ = V.check_record(mut(rec, edit), tmp_path)
         assert any(x.startswith("record_differs") for x in p), (name, p)
 

@@ -1,4 +1,7 @@
 {
+ "aux_sha256": {
+  "real_naranjo_stats.json": "cde1410c38d383ebdcd5931a519c1f35b59a385adb49a3a594c3c5f450a5ab38"
+ },
  "canon_py_sha256": "2388adca8fca60e7d13116984c55532ecff277e21ddf7835b1952edb1fc3055f",
  "exclusions_json_sha256": "bf115069ff00219f303ae22064204de2d673fb794d9197642fb7565bfa2a0ad2",
  "files_sha256": {
@@ -14,9 +17,17 @@
   "headers.jsonl.gz": "99a6bf28e314617322e6d49c9a6f02f30dad57dbac5b238767ffa26730402651",
   "item_sentences.jsonl.gz": "b9d898b01df9ed325d47e9a12d8945a60f6dcf40e7b5822c1fb3098ffefa5a68",
   "pairs.jsonl.gz": "2d492a8701e16f11685b9c2ed0d61d91ebb1b098dd0552df6a0e6fb763fcc522",
+  "stats.json": "29d1293b54a93f6a3db20b43d978abba816b44b0bd34a929bb65322c15a30913",
   "structural.jsonl.gz": "ecbc628b11f7e449f755bc5404c7209ba498f0d6dd433aaf6a294011c4f8c042",
   "traps.jsonl.gz": "01cd271dddf420cbdf6ab6c23803f84100e2b63b2c7781bfbb799b093c507a19",
   "values.jsonl.gz": "09ddaec05966f6bf03f69b3f0d68b1013cc64b70173daae4903dfd53c6ca5999"
+ },
+ "template_run": {
+  "hard_rate": 0.25,
+  "label_noise": 0.0,
+  "n": 3000,
+  "noise": "standard",
+  "seed": 106
  },
  "tiers": {
   "phee": {

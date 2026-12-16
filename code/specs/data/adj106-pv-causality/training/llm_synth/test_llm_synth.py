@@ -34,7 +34,7 @@ import make_specs as M  # noqa: E402
 import naranjo  # noqa: E402
 import pytest  # noqa: E402
 import verify_dataset as V  # noqa: E402
-from common import char_to_byte_offsets, sha256_hex  # noqa: E402
+from common import char_to_byte_offsets, dumps, sha256_hex  # noqa: E402
 from llm import ALLOWED_RENDERERS  # noqa: E402
 from phrasebank.bank import Bank  # noqa: E402
 
@@ -356,15 +356,17 @@ def test_spec_binding_controls():
 
 def test_dataset_cli_accepts_the_fixture_tier(tmp_path, monkeypatch):
     p = tmp_path / "llm_synth.jsonl"  # the tier's own file name (verify_dataset.TIER_FILES)
-    p.write_text("".join(json.dumps(r) + "\n" for r in good_records()))
+    # canonical lines (verify_dataset.parse_line); the fixture file is not in data/manifest.json, so it is unpinned
+    p.write_text("".join(dumps(r) + "\n" for r in good_records()))
     specs = str(HERE / "specs.jsonl")
-    assert V.main([str(p), "--allow-llm-synth", "--llm-specs", specs]) == 0
-    assert V.main([str(p), "--llm-specs", specs]) == 1  # not allowed by default
+    assert V.main([str(p), "--allow-llm-synth", "--llm-specs", specs, "--allow-unpinned-files"]) == 0
+    assert V.main([str(p), "--allow-llm-synth", "--llm-specs", specs]) == 1  # not the manifest's bytes
+    assert V.main([str(p), "--llm-specs", specs, "--allow-unpinned-files"]) == 1  # not allowed by default
     assert V.main([str(p), "--allow-llm-synth"]) == 2  # allowed only against specs
     bad = good_records()
     bad[0] = reseal(bad[0], extra="\nA probable case.")
-    p.write_text("".join(json.dumps(r) + "\n" for r in bad))
-    assert V.main([str(p), "--allow-llm-synth", "--llm-specs", specs]) == 1
+    p.write_text("".join(dumps(r) + "\n" for r in bad))
+    assert V.main([str(p), "--allow-llm-synth", "--llm-specs", specs, "--allow-unpinned-files"]) == 1
 
 
 # --- negative controls added after the security review: invisible / look-alike characters ---

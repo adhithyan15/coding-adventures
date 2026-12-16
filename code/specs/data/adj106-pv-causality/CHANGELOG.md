@@ -1,5 +1,41 @@
 # Changelog -- ADJ106 pharmacovigilance causality
 
+## Verifier security review, round 2: regeneration, pinned containers, real metadata (2026-12-16)
+
+Fixes for the round-2 review of the verifier. Each PoC (pocA-pocF) is a negative control: `test_round2_*` in
+`test_attribution.py`, plus `test_real_search_metadata_comes_from_the_fetch_index_not_the_record` in
+`test_verifier.py`.
+
+* **Real search metadata is no longer read from the record (MEDIUM).** `verify_source` used to feed the
+  record's own firstPublicationDate, pubType, title, doi and journal back into `extract_doc`, so a forged CC BY
+  attribution or date always recomputed. It now loads `xml_dir/index.json` (validated as `extract_real.main`
+  does, duplicate keys refused) and passes that entry. Offline, the five fields must equal a new per-PMCID pin,
+  `provenance_metadata` in `data/real_naranjo_stats.json` (written by `extract_real.py`), and the date must be a
+  `YYYY-MM-DD` before the cut-off. The stats file is itself pinned in `data/manifest.json` (`aux_sha256`).
+  The old documented limit ("doi/title/journal/pubType not bound by the recompute") is removed.
+* **Template records are regenerated (LOW).** Beside the byte-attribution scan, which stays as an independent
+  check, every template record must be byte-identical (`common.dumps`) to `synth.build_one` re-run with the run
+  pinned in the new `data/manifest.json` `template_run` (seed 106, n 3000, noise standard, hard rate 0.25,
+  label noise 0; `make_manifest.py` reads it off the records and requires one run with indexes 0..n-1). This
+  binds fact ids, the seed and op positions, likely / sparse, `meta.case` of records with no age or sex word, and
+  float / bool look-alikes. Record ids must be unique across all files of a run.
+* **Container smuggling (LOW).** Each data file must be the bytes `data/manifest.json` `files_sha256` pins under
+  its name (new `--allow-unpinned-files` makes this a WARN, for test files). Gzip files must be one member as
+  `gzip.GzipFile` writes it (no FEXTRA / FCOMMENT / FHCRC / reserved flags, FNAME only the file's own name, no
+  second member or trailing bytes, CRC and length checked). Lines must be strict JSON (duplicate keys and
+  NaN / Infinity refused) and exactly `common.dumps(record) + "\n"`.
+* **A huge integer no longer aborts the run (LOW).** The plain `ValueError` from an integer over
+  `sys.int_max_str_digits` fails its line (`json_value_error`).
+* **Bank hashes are of the parsed bytes (INFO).** `Bank` now records `file_sha256` from the same bytes it parses
+  (no check-then-use window), and `phrasebank/stats.json` is hashed and pinned too.
+* Data: no data file changed (`template.jsonl.gz`, `real_naranjo.jsonl.gz` and the PHEE files are
+  byte-identical; `extract_real.py` re-run reproduces `real_naranjo.jsonl.gz` exactly).
+  `data/real_naranjo_stats.json` gains `provenance_metadata`: sha256
+  `0bba24db49d4848acd3c331376b69a6d3c9f717d8a37430b629c9ec78ad29858` ->
+  `cde1410c38d383ebdcd5931a519c1f35b59a385adb49a3a594c3c5f450a5ab38`. `data/manifest.json` gains
+  `template_run`, `aux_sha256` and `phrasebank_sha256["stats.json"]`. `DATASET.md` "Byte attribution" gains
+  rules 10 (regeneration) and 11 (container); `llm_synth/README.md` runs `make_manifest.py` before verifying.
+
 ## Verifier security review, round 1: closed schema, recomputed meta, gated tiers (2026-12-16)
 
 Fixes for the round-1 security review of the byte-attribution verifier. The review's six PoCs

@@ -87,7 +87,10 @@ mod 100 (5% test, 5% validation, 90% train). The phrase bank is mined from **tra
   redistribution with attribution (**attribution = the `provenance` block; the article text in
   `text` is a derivative**: table rows and body text, NFC-normalised and whitespace-collapsed).
   The source XML is *not* committed (`raw/` is git-ignored); `provenance.xml_sha256` plus the
-  PMCID let anyone re-fetch it, and `verify_dataset.py --xml-dir` recomputes the facts from it.
+  PMCID let anyone re-fetch it, and `verify_dataset.py --xml-dir` recomputes the facts and the whole record
+  from it, taking the search metadata (date, pubType, title, doi, journal) from the fetch's own
+  `raw/epmc/index.json`, never from the record. The attribution fields and the date are also pinned per PMCID
+  in `data/real_naranjo_stats.json` (`provenance_metadata`), so they are checked without the XML too.
 
 ## What the real tier is, and is not
 
@@ -186,8 +189,12 @@ text]` for every separator. A record fails unless all of the following hold:
    count). Every record must sit in its own tier's file (`template.jsonl.gz`, `real_naranjo.jsonl.gz`,
    `llm_synth.jsonl.gz`, `phee_<split>.jsonl.gz`, with or without `.gz`). Even without `--xml-dir` a real
    record's id must be `real-<pmcid>`, the pmcid must be in `data/real_naranjo_stats.json`, and `sha256(text)`
-   must equal both the manifest's canonical sha256 for that pmcid and `provenance.canonical_text_sha256`; the
-   set of real ids must equal the manifest's whenever any real record is seen, whatever the file is called.
+   must equal both the manifest's canonical sha256 for that pmcid and `provenance.canonical_text_sha256`; its
+   doi, title, journal, pubType and firstPublicationDate must equal the stats' per-PMCID pin
+   (`provenance_metadata`) and the date must be a `YYYY-MM-DD` before the cut-off; the set of real ids must equal
+   the manifest's whenever any real record is seen, whatever the file is called. The stats file itself must be
+   the bytes `data/manifest.json` pins (`aux_sha256`). With `--xml-dir`, the search metadata `extract_doc` copies
+   and tests comes from the fetch's `index.json`, never from the record.
 2. **Layout.** Units are in text order and tile `text`: the first starts at byte 0, the last ends at the end,
    and between two neighbours there is exactly one glue entry, a space or a newline, whose bytes are that
    string. No byte is unattributed or attributed twice.
@@ -237,8 +244,25 @@ text]` for every separator. A record fails unless all of the following hold:
    `--allow-label-noise`, `meta.gold_clean` is recomputed with the listed flips reversed);
    `meta.sampled_items` and `meta.contradiction` are recomputed from the item units; `likely` and `sparse`
    must be booleans.
-9. **The bank is the committed one.** Before the bank is used, each phrase-bank file's sha256 must equal
-   `data/manifest.json` (`phrasebank_sha256`); a changed bank file fails every template record.
+9. **The bank is the committed one.** Each phrase-bank file's sha256 (`stats.json` included) must equal
+   `data/manifest.json` (`phrasebank_sha256`), hashed from the very bytes `Bank.load` parsed
+   (`Bank.file_sha256`, so there is no window between check and use); a changed bank file fails every template
+   record.
+10. **Regeneration, an independent second check.** Every template record must be byte-identical
+    (`common.dumps`) to `synth.build_one` run again on that bank with the run pinned in `data/manifest.json`
+    (`template_run`: seed 106, n 3000, noise `standard`, hard rate 0.25, label noise 0, as `reproduce.sh` runs
+    it) and the record's index (an `int` in `[0, n)`). The attribution scan above shows where every byte came
+    from; regeneration binds what it cannot see: fact ids, the seed and other integers (op positions), the
+    likely / sparse coin flips, `meta.case` of a record with no age or sex word, and `8.0` / `True` standing in
+    for `8` / `1`. Both run on every record; neither replaces the other.
+11. **The container carries nothing else.** Each data file must be the bytes `data/manifest.json`
+    (`files_sha256`) pins under its name (`--allow-unpinned-files` makes a mismatch a WARN, for test files).
+    A `.gz` file must be a single gzip member as `gzip.GzipFile` writes it: no FEXTRA, FCOMMENT, FHCRC or
+    reserved flags, an FNAME only if it is the file's own name, no second member and no trailing byte. Each
+    line must be strict JSON (a duplicate key or NaN / Infinity fails) and exactly `common.dumps(record)`
+    plus a newline, so nothing rides in whitespace, key order, escapes or number spelling. A line that cannot
+    be parsed (an integer too long for `int`, say) fails that line and the run goes on. Record ids are
+    unique across every file of the run.
 
 **Generator change that came with this check.** The old generator could pick an already-typo'd word again
 (`drugs` -> `drjgs` -> `drrjgs`): 45 of the 3000 seed-106 records had such chained typos, which the verifier
