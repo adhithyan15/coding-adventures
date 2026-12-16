@@ -111,7 +111,7 @@ never influence another's colour), **mask semantics** against a Warrant *vector*
 machine (a masked lane retains its old value; an unmasked lane takes the
 scalar result), and a **timing contract** (the sync pulses and blanking
 intervals are exactly the VGA numbers, so a real monitor locks on). Its
-detailed design belongs to its own future spec (#21023). After it, an **SIMT
+detailed design is [GPU00](GPU00-ingot-g1.md) (#21023). After it, an **SIMT
 compute core with external RAM** is the natural next step on the GPU branch.
 
 ---

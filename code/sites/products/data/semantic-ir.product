@@ -122,5 +122,9 @@
     "lang-vm",
     "twig"
   ],
-  "posts": []
+  "posts": [],
+  "measuredAt": {
+    "sha": "5689a65ad45",
+    "date": "2026-12-09"
+  }
 }
