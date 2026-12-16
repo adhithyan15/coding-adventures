@@ -292,45 +292,82 @@ same spirit as the Ruby Gemfile rule in B06. Once the JVM set reaches the Tier 3
 residue, Dependabot's Gradle entry should be narrowed to those apps rather than
 left configured against nothing.
 
-**Status.** Slice 1 has landed: `check --ecosystem maven` enforces
-`maven-allowlist.json` (45 names today: 36 `group:name` coordinates and 9
-`plugin:<id>` entries) and is wired into the same CI step as the other
-ecosystems. The parser **fails closed**: it reads every tracked
-`*.gradle.kts` and `libs.versions.toml` from the Git index (never the working
-tree), accepts one strict subset of the Kotlin DSL, and turns every other
-spelling into an error naming file and line, instead of ignoring it. It
-refuses Groovy `*.gradle`, `buildSrc/`, `build-logic/` and precompiled script
-plugins outright, plus symlinks, non-UTF-8 text, files over 1 MiB and
-nesting deeper than 48. Forbidden anywhere: resolution and substitution hooks
-(`resolutionStrategy`, `eachDependency`, `useModule`, `useTarget`,
-`substitute`, `force`), `apply`, `pluginManager`, `versionCatalogs`,
-`initscript`, member access to `dependencies`, quoted or backticked method
-names, `${...}` templates that are not plain identifier paths, raw strings,
-and `object`/`class`/`fun` declarations. Inside `dependencies { }` every
-statement is parsed whatever the configuration is called; versions must be
-literal (or a `$name` bound to a string `val`), so `+`, `latest.*` and ranges
-are errors. Local coordinates are `com.codingadventures:<name>` only when a
-tracked build declaring that group is named `<name>` (by directory or
-`rootProject.name`), so a made-up in-group coordinate is external and must be
-allowlisted, plus the reviewed `org.mosaic.flux:mosaic-flux-compose`, which
-`visicalc-compose/settings.gradle.kts` includes with `includeBuild`.
-`repositories { }` (including in `pluginManagement` and
-`dependencyResolutionManagement`) may hold only `mavenCentral()`, `google()`
-and `gradlePluginPortal()`.
+**Status and threat model.** Slice 1 has landed: `check --ecosystem maven`
+enforces `maven-allowlist.json` (45 names today: 36 `group:name` coordinates
+and 9 `plugin:<id>` entries) and is wired into the same CI step as the other
+ecosystems.
 
-Reviewed exceptions, each pinned to an exact file or form in the script:
-the JetBrains compose dev `maven(...)` repository in
+What this gate is: a fail-closed inventory of **declared** dependencies. It
+never executes Gradle. It accepts one small, strict subset of the Kotlin DSL
+and turns every other spelling into an error naming file and line, so
+accidental drift is stopped and every addition is reviewable. On top of that
+it carries a best-effort ban list of well-known ways to add dependencies or
+change resolution from code.
+
+What it is not: a boundary against a deliberately hostile build script. A
+`build.gradle.kts` is a Kotlin program and Gradle Kotlin DSL is Turing
+complete, so no static reader of the text can promise to see everything it
+does (this follows CLAUDE.md principle 19: capability checks are defence in
+depth, never an absolute claim). Known residual gaps:
+
+- arbitrary code in task bodies (a task can download or run anything);
+- reflection and other spellings the ban list does not name;
+- the allowlist is name-only: it does not pin versions;
+- the Gradle wrapper checksum (`distributionSha256Sum`) is not required, only
+  validated when present (every tracked wrapper carries one today);
+- no offline or verification-metadata backstop.
+
+What the parser does. It reads every tracked `*.gradle.kts`,
+`libs.versions.toml`, `gradle-wrapper.properties` and `gradle.properties`
+from the Git index (never the working tree). It refuses Groovy `*.gradle`,
+`buildSrc/`, `build-logic/`, precompiled script plugins, symlinks, non-UTF-8
+text, files over 1 MiB, nesting deeper than 48, control and format characters
+(lone CR, U+0085, U+2028/9, ...), raw strings, `#`, and backtick identifiers
+with exotic content. It never resolves identifiers: inside `dependencies { }`
+only literals, `libs.*` aliases, `platform(...)`, `enforcedPlatform(...)`,
+`testFixtures(...)`, `kotlin("x")`, `project(...)` and `files/fileTree` are
+accepted, versions must be literals (no `$ident`, `+`, `latest.*` or ranges),
+and every statement is parsed whatever the configuration is called. The ban
+list covers resolution and substitution hooks, `apply`, `pluginManager`,
+`versionCatalogs`, the Java-bean forms (`getDependencies`, ...),
+`sourceControl`, `buildCache`, toolchain repositories, feature previews,
+reflection (`javaClass`, `::class`, `Class.forName`, `invoke`), network and
+process APIs (`URL`, `URI`, `ProcessBuilder`, `Runtime`, `exec`), lambdas
+(`->`), `for` loops, and `object`/`class`/`fun`. `plugins`, `dependencies` and
+`repositories` blocks must sit at file top level or directly inside
+`buildscript`, `pluginManagement`, `dependencyResolutionManagement`,
+`allprojects` or `subprojects`. `repositories` may hold only `mavenCentral()`,
+`google()` and `gradlePluginPortal()`. `includeBuild` must be a literal
+relative path that stays inside the repository and names a tracked Gradle
+build. A `com.codingadventures:<name>` coordinate is local only when a tracked
+settings script `includeBuild`s a directory whose `build.gradle.kts` declares
+a top-level `group = "com.codingadventures"` and is named `<name>` (by
+directory or its own `rootProject.name`); `org.mosaic.flux:mosaic-flux-compose`
+is a reviewed constant (`visicalc-compose` includes it). The wrapper must
+download from `services.gradle.org/distributions/gradle-N-(bin|all).zip`, and
+`gradle.properties` may not add JVM agents, boot classpath entries, or
+proxy/repo/url system properties.
+
+Reviewed exceptions, each pinned to an exact file or form in the script: the
+JetBrains compose dev `maven(...)` repository in
 `code/programs/kotlin/visicalc-compose/build.gradle.kts`; `allprojects` and
 `subprojects` in `code/programs/dart/visicalc-flutter/android/build.gradle.kts`;
-the JaCoCo `extensions.configure<JacocoTaskExtension>` / `getByType` lookups
-used across the builds; and `from(configurations.runtimeClasspath)` in
-`kotlin/test-bootstrap`.
+the Flutter SDK `includeBuild("$flutterSdkPath/...")` in
+`code/programs/dart/visicalc-flutter/android/settings.gradle.kts`; the JaCoCo
+`extensions.configure<JacocoTaskExtension>` / `getByType` lookups and the
+`JavaExec`/`Sync` class literals used across the builds; and
+`from(configurations.runtimeClasspath)` in `kotlin/test-bootstrap`. Five
+Android programs and one Compose demo were edited to match the rule that
+identifiers are not resolved (their `val composeBom` / `val roomVersion`
+became literals; no behaviour change).
 
-Still to do, each as its own slice: `maven-release-allowlist.json`
-(publishing confined to release workflows) and the "no `repositories` block
-when a build has no allowlisted external dependency" rule. Known gaps: task
-code can still do arbitrary work at build time, and the repositories rule
-checks which repositories are named, not whether they are needed.
+**Next slice (the structural backstop).** CI resolves dependencies with
+`--offline` against a pre-seeded, checksum-verified dependency cache (or with
+`gradle/verification-metadata.xml` under strict verification), so a download
+nobody declared fails structurally instead of depending on this parser. After
+that: `maven-release-allowlist.json` (publishing confined to release
+workflows) and the "no `repositories` block when a build has no allowlisted
+external dependency" rule.
 
 ## Decisions required
 

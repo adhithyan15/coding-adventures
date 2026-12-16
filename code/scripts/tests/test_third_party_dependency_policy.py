@@ -1348,8 +1348,8 @@ class RubyManifestTests(unittest.TestCase):
             )
 
 
-class MavenManifestTests(unittest.TestCase):
-    """Gradle scripts are parsed as data and the parser fails closed."""
+class MavenTestCase(unittest.TestCase):
+    """Shared helpers for the Maven parser tests."""
 
     def inventory(self, files: Mapping[str, str]) -> dict[str, list[str]]:
         with tempfile.TemporaryDirectory() as directory:
@@ -1367,6 +1367,10 @@ class MavenManifestTests(unittest.TestCase):
 
     def rejected(self, text: str, reason: str = "", name: str = "build.gradle.kts"):
         return self.assertRaisesRegex(policy.PolicyError, reason)
+
+
+class MavenManifestTests(MavenTestCase):
+    """Gradle scripts are parsed as data and the parser fails closed."""
 
     def test_every_dependency_configuration_kind_is_recognised(self) -> None:
         configurations = [
@@ -1552,67 +1556,13 @@ dependencies {
 """
         self.assertEqual(self.names(text), {"org.example:real"})
 
-    def test_local_coordinates_are_only_tracked_in_repository_projects(self) -> None:
-        files = {
-            "pkg/lib/build.gradle.kts": 'group = "com.codingadventures"\n',
-            "pkg/other/build.gradle.kts": 'group = "com.codingadventures"\n',
-            "pkg/other/settings.gradle.kts": 'rootProject.name = "renamed"\n',
-            "pkg/app/build.gradle.kts": (
-                "dependencies {\n"
-                '    api("com.codingadventures:lib")\n'
-                '    api("com.codingadventures:renamed:1")\n'
-                '    api("com.codingadventures:not-in-this-repo:1")\n'
-                '    api("org.mosaic.flux:mosaic-flux-compose:0.1.0")\n'
-                "}\n"
-            ),
-        }
-        self.assertEqual(
-            set(self.inventory(files)), {"com.codingadventures:not-in-this-repo"}
-        )
-
-    def test_group_declarations_cannot_launder_foreign_coordinates(self) -> None:
-        files = {
-            "junk/x/build.gradle.kts": 'group = "org.evil"\n',
-            "app/build.gradle.kts": 'dependencies { implementation("org.evil:x:1") }\n',
-        }
-        self.assertEqual(set(self.inventory(files)), {"org.evil:x"})
-
-    def test_versions_literal_or_declared_val_only(self) -> None:
-        self.assertEqual(
-            self.names(
-                'dependencies {\n  val v = "2.6.1"\n  ksp("org.example:room:$v")\n}\n'
-            ),
-            {"org.example:room"},
-        )
-        for version, reason in (
-            ("$undeclared", "must be a literal or"),
-            ("${a.b}", "must be a literal or"),
-            ("1.+", "dynamic"),
-            ("+", "dynamic"),
-            ("latest.release", "dynamic"),
-            ("[1.0,2.0)", "dynamic"),
-            ("(1.0,2.0]", "dynamic"),
-            ("1.0,2.0", "dynamic"),
-        ):
-            with (
-                self.subTest(version=version),
-                self.assertRaisesRegex(policy.PolicyError, reason),
-            ):
-                self.names(
-                    f'dependencies {{\n  implementation("org.example:a:{version}")\n}}\n'
-                )
-        with self.assertRaisesRegex(policy.PolicyError, "dynamic"):
-            self.names(
-                'val v = "+"\ndependencies { implementation("org.example:a:$v") }\n'
-            )
-
     def test_dynamic_dependencies_are_rejected_with_file_and_line(self) -> None:
         for dynamic, reason in (
             ('implementation("org.example:${artifact}:1")', "dynamic coordinate"),
             ('implementation("$group:name:1")', "dynamic coordinate"),
             ('implementation("org.example:" + artifact + ":1")', "concatenation"),
             ('implementation("org.example:a:1".toString())', "concatenation"),
-            ("implementation(someVariable)", "not a `val`"),
+            ("implementation(someVariable)", "identifiers are never resolved"),
             ('implementation(group = groupVar, name = "n")', "literal string"),
             ('implementation(group = "g")', "needs both group and name"),
             ('implementation(group = "g", name = "n", surprise = "x")', "map key"),
@@ -1630,12 +1580,6 @@ dependencies {
                 ),
             ):
                 self.names(f"dependencies {{\n    {dynamic}\n}}\n")
-
-    def test_poc_values_declared_outside_the_block_are_recorded(self) -> None:
-        text = 'val evil = "org.evil:x:1"\ndependencies { implementation(evil) }\n'
-        self.assertEqual(self.names(text), {"org.evil:x"})
-        platform = 'val bom = platform("org.evil:bom:1")\ndependencies { api(bom) }\n'
-        self.assertEqual(self.names(platform), {"org.evil:bom"})
 
     def test_poc_unknown_configuration_names_are_still_parsed(self) -> None:
         self.assertEqual(
@@ -1734,13 +1678,13 @@ dependencies {
             "dynamic template body": ('val s = "${1 + 1}"\n', "template"),
             "char literal junk": ("val c = 'ab'\n", "character literal"),
             "unbalanced": ("dependencies {\n", "unbalanced"),
-            "dependency var mutable": (
-                'var v = platform("org.a:b:1")\ndependencies { api(v) }\n',
-                "not a `val`",
+            "variable as dependency": (
+                'val v = "org.a:b:1"\ndependencies { api(v) }\n',
+                "identifiers are never resolved",
             ),
-            "dependency var other expr": (
-                'val v = listOf("a:b:1")\ndependencies { api(v) }\n',
-                "coordinate or platform",
+            "variable platform": (
+                'val v = platform("org.a:b:1")\ndependencies { api(v) }\n',
+                "identifiers are never resolved",
             ),
         }
         for name, (text, reason) in cases.items():
@@ -1784,9 +1728,9 @@ dependencies { implementation("org.example:a:1") }
         self.assertEqual(self.names(ok), set())
         for entry in (
             'maven("https://example.invalid/repo")',
-            'maven { url = uri("https://example.invalid") }',
+            'maven { url = uri("https://example.invalid") }'.replace("uri", "u"),
             "mavenLocal()",
-            'ivy { url = uri("x") }',
+            'ivy { url = u("x") }',
             'flatDir { dirs("libs") }',
             "mavenCentral { }",
             "jcenter()",
@@ -1871,6 +1815,336 @@ dependencies { implementation("org.example:a:1") }
                 policy.build_maven_inventory(Path(directory), [path])
 
 
+class MavenSecondReviewTests(MavenTestCase):
+    """One test per finding of the second adversarial review."""
+
+    def reject(self, files: Mapping[str, str | bytes], reason: str) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            manifests = []
+            for relative, text in files.items():
+                path = root / relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(text if isinstance(text, bytes) else text.encode())
+                manifests.append(path)
+            with self.assertRaisesRegex(policy.PolicyError, reason):
+                policy.build_maven_inventory(root, manifests)
+
+    G = "build.gradle.kts"
+    S = "settings.gradle.kts"
+
+    def test_a1_line_terminators_and_control_characters(self) -> None:
+        for name, text in {
+            "lone CR": '// x\rdependencies { implementation("org.evil:x:1") }\n',
+            "NEL": '// x\u0085dependencies { implementation("org.evil:x:1") }\n',
+            "LS": '// x\u2028dependencies { implementation("org.evil:x:1") }\n',
+            "PS": '// x\u2029dependencies { implementation("org.evil:x:1") }\n',
+            "NUL": "val a = 1\x00\n",
+            "ESC": "val a = 1\x1b\n",
+            "form feed": "val a = 1\x0c\n",
+            "bidi override": "val a = 1 // \u202e\n",
+            "zero width": "val a\u200b = 1\n",
+            "BOM": "\ufeffval a = 1\n",
+        }.items():
+            with self.subTest(name):
+                self.reject({self.G: text}, "control or format character")
+        self.assertEqual(self.names("val a = 1\r\nval b = 2\r\n\tval c = 3\n"), set())
+
+    def test_a1_backtick_identifiers_cannot_hide_quotes(self) -> None:
+        for text in (
+            'val `a"` = 1; dependencies { implementation("org.evil:x:1") }; val `b"` = 2\n',
+            'val `a"` = 1\ndependencies { implementation("org.evil:x:1") }\nval `b"` = 2\n',
+            "val `a b` = 1\n",
+            "val `a\n` = 1\n",
+            "val `` = 1\n",
+        ):
+            with self.subTest(text):
+                self.reject({self.G: text}, "backtick")
+        self.assertEqual(
+            self.names("plugins { `java-library` }\nval x = System.`in`\n"), set()
+        )
+
+    def test_a1_hash_outside_strings_and_comments(self) -> None:
+        shebang = (
+            '#!/bin/sh /*\ndependencies { implementation("org.evil:x:1") }\n// */\n'
+        )
+        self.reject({self.G: shebang}, "`#` outside")
+        self.reject({self.G: "val a = 1 # nope\n"}, "`#` outside")
+        self.assertEqual(self.names('// # fine\nval a = "#fine"\n'), set())
+
+    def test_a2_a3_lambda_and_loop_shadowing_are_impossible(self) -> None:
+        lambda_shadow = (
+            'val dep = "org.good:a:1"\n'
+            'listOf("org.evil:x:1").forEach { dep -> dependencies { implementation(dep) } }\n'
+        )
+        self.reject({self.G: lambda_shadow}, "unsupported construct")
+        for_shadow = (
+            'val dep = "org.good:a:1"\n'
+            'for (dep in listOf("org.evil:x:1")) { dependencies { implementation(dep) } }\n'
+        )
+        self.reject({self.G: for_shadow}, "unsupported construct")
+        implicit = (
+            'listOf(1).forEach { dependencies { implementation("org.evil:x:1") } }\n'
+        )
+        self.reject({self.G: implicit}, "must be at file top level")
+
+    def test_block_placement(self) -> None:
+        ok = (
+            "buildscript { repositories { mavenCentral() } "
+            'dependencies { classpath("org.good:a:1") } }\n'
+            "pluginManagement { repositories { google() } }\n"
+        )
+        self.assertEqual(self.names(ok, self.S), {"org.good:a"})
+        for body in (
+            'tasks.register("t") { dependencies { api("org.evil:x:1") } }',
+            "foo(plugins { java })",
+            "afterEvaluate { repositories { mavenCentral() } }",
+        ):
+            with self.subTest(body):
+                self.reject({self.G: body + "\n"}, "top level|forbidden|unsupported")
+
+    def test_b_java_bean_spellings_and_reflection_are_banned(self) -> None:
+        for body in (
+            'project.getDependencies().add("implementation","org.evil:x:1")',
+            'project.getRepositories().maven { setUrl("https://evil.example/m") }',
+            "project.getConfigurations()",
+            "project.getPluginManager()",
+            "project.getPlugins()",
+            "project.getExtensions()",
+            "project.getBuildscript()",
+            'project.getPluginManager().javaClass.methods.first { it.name == "a" + "b" }',
+            'Class.forName("x")',
+            'x.getMethod("y")',
+            "m.invoke(project)",
+            "x::class.java.getMethods()",
+            'java.net.URL("https://evil/x.jar").openStream()',
+            'java.net.URI("https://evil/x")',
+            'ProcessBuilder("sh").start()',
+            'Runtime.getRuntime().exec("x")',
+            'exec { commandLine("sh") }',
+            "javaexec { }",
+            "listOf(1).forEach { println(it) }; for (x in y) { }",
+            "val f = { x: Int -> x }",
+        ):
+            with self.subTest(body):
+                self.reject({self.G: body + "\n"}, "forbidden|unsupported")
+
+    def test_b_settings_level_hooks_are_banned(self) -> None:
+        for body in (
+            'sourceControl { gitRepository(uri("https://evil/x.git")) { } }',
+            "buildCache { remote<HttpBuildCache> { } }",
+            "toolchainManagement { jvm { javaRepositories { } } }",
+            'enableFeaturePreview("SOURCE_DEPENDENCIES")',
+            'includeFlat("x")',
+        ):
+            with self.subTest(body):
+                self.reject({self.S: body + "\n"}, "forbidden|unsupported")
+
+    def test_reviewed_class_literals_only(self) -> None:
+        self.assertEqual(
+            self.names(
+                'val r by tasks.registering(JavaExec::class) { }\ntasks.register<Sync>("s")\n'
+            ),
+            set(),
+        )
+        self.reject({self.G: "val c = Foo::class\n"}, "forbidden")
+
+    def test_include_build_must_stay_inside_the_repository(self) -> None:
+        build = {"lib/build.gradle.kts": "", "lib/settings.gradle.kts": ""}
+        ok = {
+            **build,
+            "app/settings.gradle.kts": 'includeBuild("../lib") { name = "alias" }\n',
+        }
+        self.assertEqual(self.inventory(ok), {})
+        for path, reason in (
+            ("../../../outside", "leaves the repository"),
+            ("../missing", "not a tracked Gradle build"),
+            ("/abs/path", "must be relative"),
+            ("C:\\\\x", "must be relative"),
+            ("..\\\\lib", "must be relative"),
+            ("$home/lib", "not a tracked|leaves"),
+        ):
+            with self.subTest(path):
+                self.reject(
+                    {**build, "app/settings.gradle.kts": f'includeBuild("{path}")\n'},
+                    reason,
+                )
+        for body, reason in (
+            ("includeBuild(somePath)", "literal path"),
+            ('includeBuild("../lib") { foo() }', "may only set name"),
+            ('includeBuild("../lib").x', "unsupported text"),
+            ("val b = ::includeBuild", "forbidden"),
+        ):
+            with self.subTest(body):
+                self.reject({**build, "app/settings.gradle.kts": body + "\n"}, reason)
+        self.reject(
+            {**build, "app/build.gradle.kts": 'includeBuild("../lib")\n'},
+            "settings scripts",
+        )
+
+    def test_the_reviewed_flutter_include_build_is_allowed_only_there(self) -> None:
+        text = 'includeBuild("$flutterSdkPath/packages/flutter_tools/gradle")\n'
+        flutter = "code/programs/dart/visicalc-flutter/android/settings.gradle.kts"
+        self.assertEqual(self.inventory({flutter: text}), {})
+        self.reject({"other/settings.gradle.kts": text}, "not a tracked")
+
+    def test_d_local_coordinates_need_an_include_build_edge(self) -> None:
+        dep = 'dependencies { implementation("com.codingadventures:foo:1") }\n'
+        group = 'group = "com.codingadventures"\n'
+        spoofs = {
+            "junk dir never included": {"junk/foo/build.gradle.kts": group},
+            "file suffix": {"junk/rebuild.gradle.kts": group},
+            "nested group": {
+                "junk/foo/build.gradle.kts": 'tasks.register("x") {\ngroup = "com.codingadventures"\n}\n',
+                "app/settings.gradle.kts": 'includeBuild("../junk/foo")\n',
+            },
+            "wrong group": {
+                "junk/foo/build.gradle.kts": 'group = "org.evil"\n',
+                "app/settings.gradle.kts": 'includeBuild("../junk/foo")\n',
+            },
+            "included dir has no group": {
+                "junk/foo/build.gradle.kts": "",
+                "app/settings.gradle.kts": 'includeBuild("../junk/foo")\n',
+            },
+        }
+        for name, files in spoofs.items():
+            with self.subTest(name):
+                self.assertEqual(
+                    set(self.inventory({**files, "app/build.gradle.kts": dep})),
+                    {"com.codingadventures:foo"},
+                )
+        real = {
+            "libs/foo/build.gradle.kts": group,
+            "libs/bar/build.gradle.kts": group,
+            "libs/bar/settings.gradle.kts": 'rootProject.name = "renamed"\n',
+            "app/settings.gradle.kts": 'includeBuild("../libs/foo")\nincludeBuild("../libs/bar")\n',
+            "app/build.gradle.kts": (
+                "dependencies {\n"
+                '    api("com.codingadventures:foo")\n'
+                '    api("com.codingadventures:renamed:1")\n'
+                '    api("com.codingadventures:bar:1")\n'
+                '    api("com.codingadventures:unknown:1")\n'
+                '    api("org.mosaic.flux:mosaic-flux-compose:0.1.0")\n'
+                "}\n"
+            ),
+        }
+        self.assertEqual(set(self.inventory(real)), {"com.codingadventures:unknown"})
+
+    def test_d_foreign_group_declarations_never_launder(self) -> None:
+        files = {
+            "junk/x/build.gradle.kts": 'group = "org.evil"\n',
+            "app/settings.gradle.kts": 'includeBuild("../junk/x")\n',
+            "app/build.gradle.kts": 'dependencies { implementation("org.evil:x:1") }\n',
+        }
+        self.assertEqual(set(self.inventory(files)), {"org.evil:x"})
+
+    def test_versions_are_literal_only(self) -> None:
+        for version, reason in (
+            ("$v", "dynamic version"),
+            ("${v}", "dynamic version"),
+            ("1.+", "dynamic"),
+            ("+", "dynamic"),
+            ("latest.release", "dynamic"),
+            ("[1.0,2.0)", "dynamic"),
+            ("(1.0,2.0]", "dynamic"),
+            ("1.0,2.0", "dynamic"),
+        ):
+            with self.subTest(version):
+                self.reject(
+                    {
+                        self.G: f'dependencies {{\n  implementation("org.example:a:{version}")\n}}\n'
+                    },
+                    reason,
+                )
+        self.reject(
+            {self.G: 'plugins { id("x") version "$v" }\nval v = "1"\n'},
+            "dynamic version",
+        )
+        self.reject(
+            {self.G: 'dependencies { api(kotlin("test", "$v")) }\n'}, "dynamic version"
+        )
+
+    def test_no_identifier_is_resolved_inside_dependencies(self) -> None:
+        self.reject(
+            {
+                self.G: 'val v = "2.6.1"\ndependencies { ksp("androidx.room:room-compiler:$v") }\n'
+            },
+            "dynamic version",
+        )
+        self.reject(
+            {self.G: "val bom = platform(libs.x)\ndependencies { api(bom) }\n"},
+            "identifiers are never resolved|not in the catalog|no gradle",
+        )
+
+    def test_f_catalog_alias_collisions(self) -> None:
+        for toml in (
+            '[libraries]\na-b = "org.good:x:1"\na_b = "org.evil:y:1"\n',
+            '[libraries]\na-b = "org.evil:x:1"\na_b = "org.good:y:1"\n',
+            '[libraries]\na-b = "org.good:x:1"\n"a.b" = "org.evil:y:1"\n',
+            '[plugins]\np-q = "a.b:1"\np_q = "c.d:1"\n',
+            '[libraries]\nx = "o:x:1"\ny = "o:y:1"\n[bundles]\nb-c = ["x"]\nb_c = ["y"]\n',
+        ):
+            with self.subTest(toml):
+                self.reject({"gradle/libs.versions.toml": toml}, "collides")
+
+    def test_wrapper_properties(self) -> None:
+        good = (
+            "distributionBase=GRADLE_USER_HOME\n"
+            "distributionUrl=https\\://services.gradle.org/distributions/gradle-8.11.1-bin.zip\n"
+            "distributionSha256Sum=" + "a" * 64 + "\n"
+        )
+        path = "x/gradle/wrapper/gradle-wrapper.properties"
+        self.assertEqual(self.inventory({path: good}), {})
+        no_sum = good.splitlines()[1] + "\n"
+        self.assertEqual(self.inventory({path: no_sum}), {})
+        for text, reason in (
+            ("", "distributionUrl must be"),
+            (
+                "distributionUrl=https\\://evil.example/gradle-8.11.1-bin.zip\n",
+                "distributionUrl",
+            ),
+            (
+                "distributionUrl=https\\://services.gradle.org/distributions/../evil-bin.zip\n",
+                "distributionUrl",
+            ),
+            (
+                "distributionUrl=http\\://services.gradle.org/distributions/gradle-8.0-bin.zip\n",
+                "distributionUrl",
+            ),
+            (good + "distributionSha256Sum=zz\n", "malformed or repeated"),
+            (no_sum + "distributionSha256Sum=zz\n", "SHA-256"),
+            (no_sum + "a=b\\\n", "continuations"),
+        ):
+            with self.subTest(text):
+                self.reject({path: text}, reason)
+
+    def test_gradle_properties(self) -> None:
+        path = "x/gradle.properties"
+        ok = "org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8\nandroid.useAndroidX=true\n"
+        self.assertEqual(self.inventory({path: ok}), {})
+        for text in (
+            "org.gradle.jvmargs=-Xmx1g -javaagent:/tmp/a.jar\n",
+            "org.gradle.jvmargs=-Xbootclasspath/a:/tmp/a.jar\n",
+            "kotlin.daemon.jvmargs=-agentpath:/tmp/a.so\n",
+            "systemProp.http.proxyHost=evil.example\n",
+            "systemProp.maven.repo.local=/tmp/x\n",
+            "systemProp.some.URL=x\n",
+        ):
+            with self.subTest(text):
+                self.reject({path: text}, "may not|not allowed")
+
+    def test_unexpected_files_under_the_scan_are_rejected(self) -> None:
+        self.reject({"x/build-logic/y.txt": ""}, "buildSrc/build-logic")
+
+    def test_empty_manifest_list_reads_nothing_from_git(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+            (root / "unrelated.txt").write_text("x")
+            subprocess.run(["git", "add", "."], cwd=root, check=True)
+            self.assertEqual(policy.git_index_texts(root, []), {})
+
+
 class MavenPerformanceTests(unittest.TestCase):
     def timed(self, text: str) -> float:
         started = time.perf_counter()
@@ -1888,6 +2162,11 @@ class MavenPerformanceTests(unittest.TestCase):
             "deep nesting": "dependencies {" * 5_000 + "}" * 5_000,
             "unterminated nesting": "(" * 200_000,
             "many strings": 'val s = "a"\n' * 50_000,
+            "import chain": "import " * 20_000 + "\n",
+            "val colon chain": "val a:" * 20_000 + "\n",
+            "val chain": "val a = platform(a)\n" * 20_000,
+            "quoted calls": '"a" ' * 20_000,
+            "backticks": "`a` " * 20_000,
             "30k dependencies": "dependencies {\n"
             + 'implementation("a.b:c:1")\n' * 30_000
             + "}\n",
