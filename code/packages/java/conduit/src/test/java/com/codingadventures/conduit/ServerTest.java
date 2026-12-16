@@ -90,7 +90,6 @@ final class ServerTest {
         if (started) {
             return;
         }
-        started = true;
         app = new Application();
         app.before(req -> req.path().equals("/down") ? Responses.halt(503, "Maintenance") : null)
                 .get("/", req -> Responses.html("<h1>OK</h1>"))
@@ -116,6 +115,9 @@ final class ServerTest {
         // Give the background server a moment to bind/accept.
         Thread.sleep(150);
         port = server.localPort();
+        // Mark started only once the server is up, so a failed start is
+        // retried by the next case and reports its real error.
+        started = true;
     }
 
     /** Stops the shared server and application (the old @AfterAll). */
