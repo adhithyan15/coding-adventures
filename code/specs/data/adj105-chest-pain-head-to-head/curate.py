@@ -178,7 +178,10 @@ def cmd_view(args: argparse.Namespace) -> None:
     sents = segment(canon.canonicalize(raw))
     cs = case_sentences(sents)
     lim = args.width
-    for s in [x for x in cs if x["i"] >= args.start][: args.max]:
+    pool = [x for x in cs if x["i"] >= args.start]
+    if args.grep:
+        pool = [x for x in pool if re.search(args.grep, x["text"], re.I)]
+    for s in pool[: args.max]:
         t = s["text"] if len(s["text"]) <= lim else s["text"][:lim] + "..."
         print(f"{s['i']}|{hint_flags(s['text'])}|{t}")
 
@@ -256,6 +259,7 @@ def cmd_build(args: argparse.Namespace) -> None:
             "ground_truth": {
                 "acs": d["acs"], "acs_basis": d["acs_basis"], "final_dx": d["final_dx"],
                 "disposition": d["disposition"],
+                "disposition_scored": False,
                 "citations": {k: {"ranges": v, "text_sha256": sha256(
                     canon.join_ranges(tb, v).encode("utf-8"))} for k, v in gt.items()},
             },
@@ -276,6 +280,13 @@ def cmd_build(args: argparse.Namespace) -> None:
     manifest = {
         "schema": "adj105-benchmark-manifest/1",
         "frozen": True,
+        "scoring": {
+            "scored_targets": ["ground_truth.acs (ACS yes/no at first assessment)",
+                               "ground_truth.final_dx (text, for error analysis only)"],
+            "disposition": "not scored (degenerate in case reports): recorded metadata only",
+        },
+        "supersedes": {"manifest_sha256": "05100f40f6298c29e163336ee0486097e07df3996be90ad6fffb4f5d66411fd9",
+                       "status": "superseded (pre-widening, 38 cases), no arm had run"},
         "cutoff_first_publication_date": "2026-07-01",
         "split_rule": "dev if int(sha256(PMCID)[:8],16) % 100 < 30 else test",
         "canonicalizer": {"file": "canon.py", "sha256": sha256((HERE / "canon.py").read_bytes())},
@@ -305,6 +316,7 @@ if __name__ == "__main__":
     v.add_argument("--xml", required=True)
     v.add_argument("--width", type=int, default=240)
     v.add_argument("--max", type=int, default=60)
+    v.add_argument("--grep", help="only show sentences matching this regex")
     v.add_argument("--start", type=int, default=0, help="first sentence index to show")
     v.set_defaults(fn=cmd_view)
     b = sub.add_parser("build")

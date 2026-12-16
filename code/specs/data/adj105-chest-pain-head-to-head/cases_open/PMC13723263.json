@@ -1,0 +1,12 @@
+{
+ "pmcid": "PMC13723263",
+ "license": "cc by-nc",
+ "source_doi": "10.1093/jscr/rjag1014",
+ "attribution": "Text reproduced from the open-access article above under its licence.",
+ "presentation_text": "A 42-year-old previously healthy woman was transferred to our emergency department about 11 h after cosmetic liposuction of the bilateral upper limbs and upper back, performed at an outside facility. She reported severe left-sided pleuritic chest pain and shortness of breath from the immediate postoperative period, with upper-body swelling. She had undergone uncomplicated liposuction 5 years earlier. Outside operative records were unavailable. She was alert but in respiratory distress, tachycardic, with oxygen saturation of 100% on a non-rebreather mask. The upper limbs showed ecchymosis without a defined hematoma, capillary refill under 2 s, and digital saturations of 99%–100%.",
+ "ground_truth_excerpts": {
+  "acs": "An initial chest radiograph showed bilateral pneumothorax with soft-tissue emphysema (). CT confirmed bilateral mild hydropneumothorax (greater on the left), bilateral pleural effusion with atelectasis, posterior upper chest-wall hematomas, and diffuse subcutaneous and intramuscular emphysema, with no pulmonary embolism.",
+  "final_dx": "An initial chest radiograph showed bilateral pneumothorax with soft-tissue emphysema (). CT confirmed bilateral mild hydropneumothorax (greater on the left), bilateral pleural effusion with atelectasis, posterior upper chest-wall hematomas, and diffuse subcutaneous and intramuscular emphysema, with no pulmonary embolism.",
+  "disposition": "The general surgery team inserted bilateral chest tubes, each draining approximately 200 ml of blood at insertion with no further output; a radiograph confirmed position and re-expansion ()."
+ }
+}

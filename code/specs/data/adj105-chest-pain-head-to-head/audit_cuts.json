@@ -36,6 +36,24 @@
    "term": "serial D-dimer results",
    "action": "cut",
    "what": "sentence 23 trimmed before ', whereas serial'"
+  },
+  {
+   "pmcid": "PMC13744165",
+   "term": "suspected Boerhaave syndrome",
+   "action": "cut",
+   "what": "sentence 28 trimmed with end_before ' was transferred to our facility'"
+  },
+  {
+   "pmcid": "PMC13749827",
+   "term": "proximal LAD infarction phenotype",
+   "action": "cut",
+   "what": "ECG sentence 27 trimmed before ', creating a highly convincing ...'"
+  },
+  {
+   "pmcid": "PMC13562387",
+   "term": "luminal stenosis (pre-ablation CTA)",
+   "action": "cut",
+   "what": "sentence 31 (pre-procedural CTA, no luminal stenosis) dropped from presentation"
   }
  ]
 }

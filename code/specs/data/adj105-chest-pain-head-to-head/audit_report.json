@@ -318,6 +318,21 @@
   }
  },
  {
+  "pmcid": "PMC13357981",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "title_abstract_names_dx": true,
+   "shared_8word_shingles": 0
+  }
+ },
+ {
   "pmcid": "PMC13367093",
   "integrity": {
    "xml_sha256": true,
@@ -702,6 +717,50 @@
   }
  },
  {
+  "pmcid": "PMC13440814",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true
+  },
+  "flags": [
+   {
+    "id": "PMC13440814:outcome:improved:4379",
+    "category": "outcome",
+    "term": "improved",
+    "byte_offset": 4379,
+    "context": "neurological deficits. The headache had partially improved to NRS 4/10, and nausea was absent.",
+    "resolution": {
+     "id": "PMC13440814:outcome:improved:4379",
+     "action": "waive",
+     "reason": "describes the pre-presentation symptom course or a family-history phrase; not this episode's outcome",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "neurological deficits. The headache had partially improved to NRS 4/10, and nausea was absent."
+    }
+   },
+   {
+    "id": "PMC13440814:abstract:shingle:3",
+    "category": "abstract",
+    "term": "3 shared 8-word shingles",
+    "byte_offset": -1,
+    "context": "a 53 year old woman presented with sudden",
+    "resolution": {
+     "id": "PMC13440814:abstract:shingle:3",
+     "action": "waive",
+     "reason": "8-word overlap with title/abstract is demographic or presenting-complaint boilerplate; no diagnosis in the shared words",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "a 53 year old woman presented with sudden"
+    }
+   }
+  ],
+  "abstract_info": {
+   "title_abstract_names_dx": true,
+   "shared_8word_shingles": 3
+  }
+ },
+ {
   "pmcid": "PMC13449602",
   "integrity": {
    "xml_sha256": true,
@@ -890,6 +949,152 @@
   }
  },
  {
+  "pmcid": "PMC13470253",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true
+  },
+  "flags": [
+   {
+    "id": "PMC13470253:later:surgery:3567",
+    "category": "later",
+    "term": "surgery",
+    "byte_offset": 3567,
+    "context": "ed prior to evaluation, and denied any history of surgery, allergies, or blood transfusions. The current il",
+    "resolution": {
+     "id": "PMC13470253:later:surgery:3567",
+     "action": "waive",
+     "reason": "history/time wording or a first-assessment test whose result is not the diagnosis; not a treatment or test of the diagnostic pathway",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "ed prior to evaluation, and denied any history of surgery, allergies, or blood transfusions. The current il"
+    }
+   }
+  ],
+  "abstract_info": {
+   "title_abstract_names_dx": true,
+   "shared_8word_shingles": 0
+  }
+ },
+ {
+  "pmcid": "PMC13470255",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true
+  },
+  "flags": [
+   {
+    "id": "PMC13470255:outcome:resolved:3355",
+    "category": "outcome",
+    "term": "resolved",
+    "byte_offset": 3355,
+    "context": "t was occasionally accompanied by chest pain that resolved with rest. She denied paroxysmal nocturnal dyspne",
+    "resolution": {
+     "id": "PMC13470255:outcome:resolved:3355",
+     "action": "waive",
+     "reason": "describes the pre-presentation symptom course or a family-history phrase; not this episode's outcome",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "t was occasionally accompanied by chest pain that resolved with rest. She denied paroxysmal nocturnal dyspne"
+    }
+   },
+   {
+    "id": "PMC13470255:dx:pericardial:3777",
+    "category": "dx",
+    "term": "pericardial",
+    "byte_offset": 3777,
+    "context": "tion revealed a regular rhythm without murmurs or pericardial friction rub, and there were no signs of heart fa",
+    "resolution": {
+     "id": "PMC13470255:dx:pericardial:3777",
+     "action": "waive",
+     "reason": "term is history, examination or presenting-symptom wording; it is not the final diagnosis or its label",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "tion revealed a regular rhythm without murmurs or pericardial friction rub, and there were no signs of heart fa"
+    }
+   },
+   {
+    "id": "PMC13470255:abstract:shingle:6",
+    "category": "abstract",
+    "term": "6 shared 8-word shingles",
+    "byte_offset": -1,
+    "context": "32 year old woman presented with a one",
+    "resolution": {
+     "id": "PMC13470255:abstract:shingle:6",
+     "action": "waive",
+     "reason": "8-word overlap with title/abstract is demographic or presenting-complaint boilerplate; no diagnosis in the shared words",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "32 year old woman presented with a one"
+    }
+   }
+  ],
+  "abstract_info": {
+   "title_abstract_names_dx": true,
+   "shared_8word_shingles": 6
+  }
+ },
+ {
+  "pmcid": "PMC13471718",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true
+  },
+  "flags": [
+   {
+    "id": "PMC13471718:dx:molars:3373",
+    "category": "dx",
+    "term": "molars",
+    "byte_offset": 3373,
+    "context": "ck during the extraction of two right-sided third molars (one maxillary and one mandibular), performed at ",
+    "resolution": {
+     "id": "PMC13471718:dx:molars:3373",
+     "action": "waive",
+     "reason": "index dental procedure is documented history; diagnosis (pneumomediastinum) is not named",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "ck during the extraction of two right-sided third molars (one maxillary and one mandibular), performed at "
+    }
+   },
+   {
+    "id": "PMC13471718:dx:third:3367",
+    "category": "dx",
+    "term": "third",
+    "byte_offset": 3367,
+    "context": "and neck during the extraction of two right-sided third molars (one maxillary and one mandibular), perfor",
+    "resolution": {
+     "id": "PMC13471718:dx:third:3367",
+     "action": "waive",
+     "reason": "index dental procedure is documented history; diagnosis is not named",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "and neck during the extraction of two right-sided third molars (one maxillary and one mandibular), perfor"
+    }
+   },
+   {
+    "id": "PMC13471718:abstract:shingle:1",
+    "category": "abstract",
+    "term": "1 shared 8-word shingles",
+    "byte_offset": -1,
+    "context": "the extraction of two right sided third molars",
+    "resolution": {
+     "id": "PMC13471718:abstract:shingle:1",
+     "action": "waive",
+     "reason": "8-word overlap with title/abstract is demographic or presenting-complaint boilerplate; no diagnosis in the shared words",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "the extraction of two right sided third molars"
+    }
+   }
+  ],
+  "abstract_info": {
+   "title_abstract_names_dx": true,
+   "shared_8word_shingles": 1
+  }
+ },
+ {
   "pmcid": "PMC13476975",
   "integrity": {
    "xml_sha256": true,
@@ -991,6 +1196,21 @@
   "abstract_info": {
    "title_abstract_names_dx": true,
    "shared_8word_shingles": 2
+  }
+ },
+ {
+  "pmcid": "PMC13488025",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "title_abstract_names_dx": true,
+   "shared_8word_shingles": 0
   }
  },
  {
@@ -1153,6 +1373,36 @@
   }
  },
  {
+  "pmcid": "PMC13517984",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true
+  },
+  "flags": [
+   {
+    "id": "PMC13517984:outcome:resolved:3109",
+    "category": "outcome",
+    "term": "resolved",
+    "byte_offset": 3109,
+    "context": "lpitations. The pain lasted for a few minutes and resolved spontaneously, with no associated dyspnea or sync",
+    "resolution": {
+     "id": "PMC13517984:outcome:resolved:3109",
+     "action": "waive",
+     "reason": "describes the pre-presentation symptom course or a family-history phrase; not this episode's outcome",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "lpitations. The pain lasted for a few minutes and resolved spontaneously, with no associated dyspnea or sync"
+    }
+   }
+  ],
+  "abstract_info": {
+   "title_abstract_names_dx": true,
+   "shared_8word_shingles": 0
+  }
+ },
+ {
   "pmcid": "PMC13518030",
   "integrity": {
    "xml_sha256": true,
@@ -1174,6 +1424,123 @@
      "reason": "chronic/prehospital medication or past-history/temporal wording ('months later', 'surgical history'); not a treatment or test of this episode",
      "decided_by": "LLM curator (Claude)",
      "context": "-dependent diabetes and a liver abscess requiring surgical drainage. He had returned to the United States fr"
+    }
+   }
+  ],
+  "abstract_info": {
+   "title_abstract_names_dx": true,
+   "shared_8word_shingles": 0
+  }
+ },
+ {
+  "pmcid": "PMC13522773",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true
+  },
+  "flags": [
+   {
+    "id": "PMC13522773:dx:pulmonary:3660",
+    "category": "dx",
+    "term": "pulmonary",
+    "byte_offset": 3660,
+    "context": "documented history of congenital heart disease or pulmonary hypertension.",
+    "resolution": {
+     "id": "PMC13522773:dx:pulmonary:3660",
+     "action": "waive",
+     "reason": "term is history, examination or presenting-symptom wording; it is not the final diagnosis or its label",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "documented history of congenital heart disease or pulmonary hypertension."
+    }
+   },
+   {
+    "id": "PMC13522773:dx:pulmonary:4039",
+    "category": "dx",
+    "term": "pulmonary",
+    "byte_offset": 4039,
+    "context": "rmal limits. Cardiac auscultation revealed a loud pulmonary component of the second heart sound (P2) without ",
+    "resolution": {
+     "id": "PMC13522773:dx:pulmonary:4039",
+     "action": "waive",
+     "reason": "term is history, examination or presenting-symptom wording; it is not the final diagnosis or its label",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "rmal limits. Cardiac auscultation revealed a loud pulmonary component of the second heart sound (P2) without "
+    }
+   },
+   {
+    "id": "PMC13522773:dx:pulmonary:4148",
+    "category": "dx",
+    "term": "Pulmonary",
+    "byte_offset": 4148,
+    "context": "significant murmurs, gallops, or pericardial rub. Pulmonary examination was unremarkable, without crackles or",
+    "resolution": {
+     "id": "PMC13522773:dx:pulmonary:4148",
+     "action": "waive",
+     "reason": "term is history, examination or presenting-symptom wording; it is not the final diagnosis or its label",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "significant murmurs, gallops, or pericardial rub. Pulmonary examination was unremarkable, without crackles or"
+    }
+   },
+   {
+    "id": "PMC13522773:outcome:death:3756",
+    "category": "outcome",
+    "term": "death",
+    "byte_offset": 3756,
+    "context": "story of congenital heart disease, sudden cardiac death, or connective tissue disorders. On examination, ",
+    "resolution": {
+     "id": "PMC13522773:outcome:death:3756",
+     "action": "waive",
+     "reason": "describes the pre-presentation symptom course or a family-history phrase; not this episode's outcome",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "story of congenital heart disease, sudden cardiac death, or connective tissue disorders. On examination, "
+    }
+   }
+  ],
+  "abstract_info": {
+   "title_abstract_names_dx": true,
+   "shared_8word_shingles": 0
+  }
+ },
+ {
+  "pmcid": "PMC13524521",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "title_abstract_names_dx": true,
+   "shared_8word_shingles": 0
+  }
+ },
+ {
+  "pmcid": "PMC13524682",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true
+  },
+  "flags": [
+   {
+    "id": "PMC13524682:outcome:resolved:3974",
+    "category": "outcome",
+    "term": "resolved",
+    "byte_offset": 3974,
+    "context": "15 minutes, occurred several times per month, and resolved spontaneously without any medication. The pain di",
+    "resolution": {
+     "id": "PMC13524682:outcome:resolved:3974",
+     "action": "waive",
+     "reason": "describes the pre-presentation symptom course or a family-history phrase; not this episode's outcome",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "15 minutes, occurred several times per month, and resolved spontaneously without any medication. The pain di"
     }
    }
   ],
@@ -1288,6 +1655,36 @@
   }
  },
  {
+  "pmcid": "PMC13537527",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true
+  },
+  "flags": [
+   {
+    "id": "PMC13537527:later:echocardiography:4126",
+    "category": "later",
+    "term": "echocardiography",
+    "byte_offset": 4126,
+    "context": "7 U/L and creatinine of 2.44 mg/dL. Transthoracic echocardiography demonstrated global hypokinesia with a left ventr",
+    "resolution": {
+     "id": "PMC13537527:later:echocardiography:4126",
+     "action": "waive",
+     "reason": "history/time wording or a first-assessment test whose result is not the diagnosis; not a treatment or test of the diagnostic pathway",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "7 U/L and creatinine of 2.44 mg/dL. Transthoracic echocardiography demonstrated global hypokinesia with a left ventr"
+    }
+   }
+  ],
+  "abstract_info": {
+   "title_abstract_names_dx": true,
+   "shared_8word_shingles": 0
+  }
+ },
+ {
   "pmcid": "PMC13541089",
   "integrity": {
    "xml_sha256": true,
@@ -1315,6 +1712,50 @@
   "abstract_info": {
    "title_abstract_names_dx": true,
    "shared_8word_shingles": 0
+  }
+ },
+ {
+  "pmcid": "PMC13544756",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true
+  },
+  "flags": [
+   {
+    "id": "PMC13544756:later:surgical:3486",
+    "category": "later",
+    "term": "surgical",
+    "byte_offset": 3486,
+    "context": "ns, or syncope. She had no significant medical or surgical history. Physical examination showed NYHA class I",
+    "resolution": {
+     "id": "PMC13544756:later:surgical:3486",
+     "action": "waive",
+     "reason": "history/time wording or a first-assessment test whose result is not the diagnosis; not a treatment or test of the diagnostic pathway",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "ns, or syncope. She had no significant medical or surgical history. Physical examination showed NYHA class I"
+    }
+   },
+   {
+    "id": "PMC13544756:abstract:shingle:1",
+    "category": "abstract",
+    "term": "1 shared 8-word shingles",
+    "byte_offset": -1,
+    "context": "a 52 year old woman presented with intermittent",
+    "resolution": {
+     "id": "PMC13544756:abstract:shingle:1",
+     "action": "waive",
+     "reason": "8-word overlap with title/abstract is demographic or presenting-complaint boilerplate; no diagnosis in the shared words",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "a 52 year old woman presented with intermittent"
+    }
+   }
+  ],
+  "abstract_info": {
+   "title_abstract_names_dx": true,
+   "shared_8word_shingles": 1
   }
  },
  {
@@ -1392,6 +1833,78 @@
   }
  },
  {
+  "pmcid": "PMC13562387",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true
+  },
+  "flags": [
+   {
+    "id": "PMC13562387:dx:infarction:4279",
+    "category": "dx",
+    "term": "infarction",
+    "byte_offset": 4279,
+    "context": "His past medical history was notable for cerebral infarction 7 months prior, for which he was taking aspirin a",
+    "resolution": {
+     "id": "PMC13562387:dx:infarction:4279",
+     "action": "waive",
+     "reason": "term is history, examination or presenting-symptom wording; it is not the final diagnosis or its label",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "His past medical history was notable for cerebral infarction 7 months prior, for which he was taking aspirin a"
+    }
+   },
+   {
+    "id": "PMC13562387:dx:ablation:4418",
+    "category": "dx",
+    "term": "ablation",
+    "byte_offset": 4418,
+    "context": "before admission, he had undergone radiofrequency ablation for paroxysmal atrial fibrillation.",
+    "resolution": {
+     "id": "PMC13562387:dx:ablation:4418",
+     "action": "waive",
+     "reason": "prior ablation documented in history; the diagnosis (pulmonary vein stenosis) is not named",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "before admission, he had undergone radiofrequency ablation for paroxysmal atrial fibrillation."
+    }
+   },
+   {
+    "id": "PMC13562387:dx:radiofrequency:4403",
+    "category": "dx",
+    "term": "radiofrequency",
+    "byte_offset": 4403,
+    "context": "n. Five months before admission, he had undergone radiofrequency ablation for paroxysmal atrial fibrillation.",
+    "resolution": {
+     "id": "PMC13562387:dx:radiofrequency:4403",
+     "action": "waive",
+     "reason": "prior ablation documented in history; the diagnosis is not named",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "n. Five months before admission, he had undergone radiofrequency ablation for paroxysmal atrial fibrillation."
+    }
+   },
+   {
+    "id": "PMC13562387:later:aspirin:4330",
+    "category": "later",
+    "term": "aspirin",
+    "byte_offset": 4330,
+    "context": "nfarction 7 months prior, for which he was taking aspirin and rosuvastatin. Five months before admission, h",
+    "resolution": {
+     "id": "PMC13562387:later:aspirin:4330",
+     "action": "waive",
+     "reason": "history/time wording or a first-assessment test whose result is not the diagnosis; not a treatment or test of the diagnostic pathway",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "nfarction 7 months prior, for which he was taking aspirin and rosuvastatin. Five months before admission, h"
+    }
+   }
+  ],
+  "abstract_info": {
+   "title_abstract_names_dx": true,
+   "shared_8word_shingles": 0
+  }
+ },
+ {
   "pmcid": "PMC13569873",
   "integrity": {
    "xml_sha256": true,
@@ -1437,6 +1950,21 @@
   }
  },
  {
+  "pmcid": "PMC13591671",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "title_abstract_names_dx": true,
+   "shared_8word_shingles": 0
+  }
+ },
+ {
   "pmcid": "PMC13597696",
   "integrity": {
    "xml_sha256": true,
@@ -1446,6 +1974,152 @@
    "outside_title_abstract": true
   },
   "flags": [],
+  "abstract_info": {
+   "title_abstract_names_dx": true,
+   "shared_8word_shingles": 0
+  }
+ },
+ {
+  "pmcid": "PMC13598519",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true
+  },
+  "flags": [
+   {
+    "id": "PMC13598519:dx:atypical:3549",
+    "category": "dx",
+    "term": "atypical",
+    "byte_offset": 3549,
+    "context": "ted to the emergency department with intermittent atypical chest pain that had persisted for several weeks. ",
+    "resolution": {
+     "id": "PMC13598519:dx:atypical:3549",
+     "action": "waive",
+     "reason": "term is history, examination or presenting-symptom wording; it is not the final diagnosis or its label",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "ted to the emergency department with intermittent atypical chest pain that had persisted for several weeks. "
+    }
+   },
+   {
+    "id": "PMC13598519:later:echocardiography:4546",
+    "category": "later",
+    "term": "echocardiography",
+    "byte_offset": 4546,
+    "context": "ardiac evaluation, including electrocardiography, echocardiography, and repeated measurements of cardiac troponin, w",
+    "resolution": {
+     "id": "PMC13598519:later:echocardiography:4546",
+     "action": "waive",
+     "reason": "history/time wording or a first-assessment test whose result is not the diagnosis; not a treatment or test of the diagnostic pathway",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "ardiac evaluation, including electrocardiography, echocardiography, and repeated measurements of cardiac troponin, w"
+    }
+   },
+   {
+    "id": "PMC13598519:later:repeated:4568",
+    "category": "later",
+    "term": "repeated",
+    "byte_offset": 4568,
+    "context": "luding electrocardiography, echocardiography, and repeated measurements of cardiac troponin, was normal.",
+    "resolution": {
+     "id": "PMC13598519:later:repeated:4568",
+     "action": "waive",
+     "reason": "history/time wording or a first-assessment test whose result is not the diagnosis; not a treatment or test of the diagnostic pathway",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "luding electrocardiography, echocardiography, and repeated measurements of cardiac troponin, was normal."
+    }
+   }
+  ],
+  "abstract_info": {
+   "title_abstract_names_dx": true,
+   "shared_8word_shingles": 0
+  }
+ },
+ {
+  "pmcid": "PMC13599294",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true
+  },
+  "flags": [
+   {
+    "id": "PMC13599294:later:peak:4526",
+    "category": "later",
+    "term": "peak",
+    "byte_offset": 4526,
+    "context": "ately 60‑70% of the T‑wave duration (i.e., at the peak of the T‑wave).",
+    "resolution": {
+     "id": "PMC13599294:later:peak:4526",
+     "action": "waive",
+     "reason": "history/time wording or a first-assessment test whose result is not the diagnosis; not a treatment or test of the diagnostic pathway",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "ately 60‑70% of the T‑wave duration (i.e., at the peak of the T‑wave)."
+    }
+   }
+  ],
+  "abstract_info": {
+   "title_abstract_names_dx": true,
+   "shared_8word_shingles": 0
+  }
+ },
+ {
+  "pmcid": "PMC13600038",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true
+  },
+  "flags": [
+   {
+    "id": "PMC13600038:dx:occlusion:3636",
+    "category": "dx",
+    "term": "occlusion",
+    "byte_offset": 3636,
+    "context": "ransient ischaemic attack, central retinal artery occlusion and branch retinal vein occlusion. He was otherwi",
+    "resolution": {
+     "id": "PMC13600038:dx:occlusion:3636",
+     "action": "waive",
+     "reason": "term is history, examination or presenting-symptom wording; it is not the final diagnosis or its label",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "ransient ischaemic attack, central retinal artery occlusion and branch retinal vein occlusion. He was otherwi"
+    }
+   },
+   {
+    "id": "PMC13600038:dx:occlusion:3670",
+    "category": "dx",
+    "term": "occlusion",
+    "byte_offset": 3670,
+    "context": " retinal artery occlusion and branch retinal vein occlusion. He was otherwise functionally independent, and p",
+    "resolution": {
+     "id": "PMC13600038:dx:occlusion:3670",
+     "action": "waive",
+     "reason": "term is history, examination or presenting-symptom wording; it is not the final diagnosis or its label",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": " retinal artery occlusion and branch retinal vein occlusion. He was otherwise functionally independent, and p"
+    }
+   },
+   {
+    "id": "PMC13600038:later:later:4081",
+    "category": "later",
+    "term": "later",
+    "byte_offset": 4081,
+    "context": "laise and three episodes of vomiting was reported later in the day. Initial physical examination was unre",
+    "resolution": {
+     "id": "PMC13600038:later:later:4081",
+     "action": "waive",
+     "reason": "history/time wording or a first-assessment test whose result is not the diagnosis; not a treatment or test of the diagnostic pathway",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "laise and three episodes of vomiting was reported later in the day. Initial physical examination was unre"
+    }
+   }
+  ],
   "abstract_info": {
    "title_abstract_names_dx": true,
    "shared_8word_shingles": 0
@@ -1524,6 +2198,96 @@
   }
  },
  {
+  "pmcid": "PMC13617368",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true
+  },
+  "flags": [
+   {
+    "id": "PMC13617368:dx:sinus:5247",
+    "category": "dx",
+    "term": "sinus",
+    "byte_offset": 5247,
+    "context": "ing a 12-lead electrocardiogram, showing a normal sinus rhythm with slight right axis deviation, which po",
+    "resolution": {
+     "id": "PMC13617368:dx:sinus:5247",
+     "action": "waive",
+     "reason": "term is history, examination or presenting-symptom wording; it is not the final diagnosis or its label",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "ing a 12-lead electrocardiogram, showing a normal sinus rhythm with slight right axis deviation, which po"
+    }
+   }
+  ],
+  "abstract_info": {
+   "title_abstract_names_dx": true,
+   "shared_8word_shingles": 0
+  }
+ },
+ {
+  "pmcid": "PMC13617683",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true
+  },
+  "flags": [
+   {
+    "id": "PMC13617683:abstract:shingle:5",
+    "category": "abstract",
+    "term": "5 shared 8-word shingles",
+    "byte_offset": -1,
+    "context": "a 10 cm steamed meat bun without chewing",
+    "resolution": {
+     "id": "PMC13617683:abstract:shingle:5",
+     "action": "waive",
+     "reason": "8-word overlap with title/abstract is demographic or presenting-complaint boilerplate; no diagnosis in the shared words",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "a 10 cm steamed meat bun without chewing"
+    }
+   }
+  ],
+  "abstract_info": {
+   "title_abstract_names_dx": true,
+   "shared_8word_shingles": 5
+  }
+ },
+ {
+  "pmcid": "PMC13623231",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true
+  },
+  "flags": [
+   {
+    "id": "PMC13623231:later:echocardiography:3572",
+    "category": "later",
+    "term": "echocardiography",
+    "byte_offset": 3572,
+    "context": "ECG showed normal sinus rhythm, and transthoracic echocardiography was indicative of normal biventricular function w",
+    "resolution": {
+     "id": "PMC13623231:later:echocardiography:3572",
+     "action": "waive",
+     "reason": "history/time wording or a first-assessment test whose result is not the diagnosis; not a treatment or test of the diagnostic pathway",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "ECG showed normal sinus rhythm, and transthoracic echocardiography was indicative of normal biventricular function w"
+    }
+   }
+  ],
+  "abstract_info": {
+   "title_abstract_names_dx": true,
+   "shared_8word_shingles": 0
+  }
+ },
+ {
   "pmcid": "PMC13640798",
   "integrity": {
    "xml_sha256": true,
@@ -1545,6 +2309,2192 @@
      "reason": "anatomical ECG lead territory, not a diagnosis",
      "decided_by": "LLM curator (Claude)",
      "context": "iography (ECG) showed ST-segment elevation in the anterior, anterolateral, and lateral leads (V2–V6, I, and "
+    }
+   }
+  ],
+  "abstract_info": {
+   "title_abstract_names_dx": true,
+   "shared_8word_shingles": 0
+  }
+ },
+ {
+  "pmcid": "PMC13643584",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true
+  },
+  "flags": [
+   {
+    "id": "PMC13643584:later:later:6518",
+    "category": "later",
+    "term": "later",
+    "byte_offset": 6518,
+    "context": "th minimal improvement. Approximately three hours later, she developed sudden-onset left-sided pleuritic ",
+    "resolution": {
+     "id": "PMC13643584:later:later:6518",
+     "action": "waive",
+     "reason": "history/time wording or a first-assessment test whose result is not the diagnosis; not a treatment or test of the diagnostic pathway",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "th minimal improvement. Approximately three hours later, she developed sudden-onset left-sided pleuritic "
+    }
+   },
+   {
+    "id": "PMC13643584:outcome:improvement:6479",
+    "category": "outcome",
+    "term": "improvement",
+    "byte_offset": 6479,
+    "context": "cedure. She took paracetamol at home with minimal improvement. Approximately three hours later, she developed s",
+    "resolution": {
+     "id": "PMC13643584:outcome:improvement:6479",
+     "action": "waive",
+     "reason": "describes the pre-presentation symptom course or a family-history phrase; not this episode's outcome",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "cedure. She took paracetamol at home with minimal improvement. Approximately three hours later, she developed s"
+    }
+   }
+  ],
+  "abstract_info": {
+   "title_abstract_names_dx": true,
+   "shared_8word_shingles": 0
+  }
+ },
+ {
+  "pmcid": "PMC13658853",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true
+  },
+  "flags": [
+   {
+    "id": "PMC13658853:later:surgical:3018",
+    "category": "later",
+    "term": "Surgical",
+    "byte_offset": 3018,
+    "context": "No history of chronic lung disease in her family. Surgical history was significant for a myomectomy performe",
+    "resolution": {
+     "id": "PMC13658853:later:surgical:3018",
+     "action": "waive",
+     "reason": "history/time wording or a first-assessment test whose result is not the diagnosis; not a treatment or test of the diagnostic pathway",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "No history of chronic lung disease in her family. Surgical history was significant for a myomectomy performe"
+    }
+   }
+  ],
+  "abstract_info": {
+   "title_abstract_names_dx": true,
+   "shared_8word_shingles": 0
+  }
+ },
+ {
+  "pmcid": "PMC13669951",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true
+  },
+  "flags": [
+   {
+    "id": "PMC13669951:later:surgery:1925",
+    "category": "later",
+    "term": "surgery",
+    "byte_offset": 1925,
+    "context": "arterial hypertension. No previous cardiovascular surgery or connective tissue disorders were reported.",
+    "resolution": {
+     "id": "PMC13669951:later:surgery:1925",
+     "action": "waive",
+     "reason": "history/time wording or a first-assessment test whose result is not the diagnosis; not a treatment or test of the diagnostic pathway",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "arterial hypertension. No previous cardiovascular surgery or connective tissue disorders were reported."
+    }
+   }
+  ],
+  "abstract_info": {
+   "title_abstract_names_dx": true,
+   "shared_8word_shingles": 0
+  }
+ },
+ {
+  "pmcid": "PMC13673638",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true
+  },
+  "flags": [
+   {
+    "id": "PMC13673638:abstract:shingle:11",
+    "category": "abstract",
+    "term": "11 shared 8-word shingles",
+    "byte_offset": -1,
+    "context": "46 year old man was admitted to our",
+    "resolution": {
+     "id": "PMC13673638:abstract:shingle:11",
+     "action": "waive",
+     "reason": "8-word overlap with title/abstract is demographic or presenting-complaint boilerplate; no diagnosis in the shared words",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "46 year old man was admitted to our"
+    }
+   }
+  ],
+  "abstract_info": {
+   "title_abstract_names_dx": true,
+   "shared_8word_shingles": 11
+  }
+ },
+ {
+  "pmcid": "PMC13679810",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true
+  },
+  "flags": [
+   {
+    "id": "PMC13679810:outcome:discharged:3366",
+    "category": "outcome",
+    "term": "discharged",
+    "byte_offset": 3366,
+    "context": ", and hypertension. Four days prior, she had been discharged following a 7-day admission for severe pneumonia ",
+    "resolution": {
+     "id": "PMC13679810:outcome:discharged:3366",
+     "action": "waive",
+     "reason": "describes the pre-presentation symptom course or a family-history phrase; not this episode's outcome",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": ", and hypertension. Four days prior, she had been discharged following a 7-day admission for severe pneumonia "
+    }
+   }
+  ],
+  "abstract_info": {
+   "title_abstract_names_dx": true,
+   "shared_8word_shingles": 0
+  }
+ },
+ {
+  "pmcid": "PMC13680883",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true
+  },
+  "flags": [
+   {
+    "id": "PMC13680883:dx:pericarditis:4759",
+    "category": "dx",
+    "term": "pericarditis",
+    "byte_offset": 4759,
+    "context": " a concave morphology, but was not diagnostic for pericarditis in isolation (Figure ). Blood tests revealed a si",
+    "resolution": {
+     "id": "PMC13680883:dx:pericarditis:4759",
+     "action": "waive",
+     "reason": "term is history, examination or presenting-symptom wording; it is not the final diagnosis or its label",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": " a concave morphology, but was not diagnostic for pericarditis in isolation (Figure ). Blood tests revealed a si"
+    }
+   }
+  ],
+  "abstract_info": {
+   "title_abstract_names_dx": true,
+   "shared_8word_shingles": 0
+  }
+ },
+ {
+  "pmcid": "PMC13681805",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true
+  },
+  "flags": [
+   {
+    "id": "PMC13681805:later:angiography:3552",
+    "category": "later",
+    "term": "angiography",
+    "byte_offset": 3552,
+    "context": "ctrocardiography and coronary computed tomography angiography (CTA) revealed no significant abnormalities.",
+    "resolution": {
+     "id": "PMC13681805:later:angiography:3552",
+     "action": "waive",
+     "reason": "history/time wording or a first-assessment test whose result is not the diagnosis; not a treatment or test of the diagnostic pathway",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "ctrocardiography and coronary computed tomography angiography (CTA) revealed no significant abnormalities."
+    }
+   },
+   {
+    "id": "PMC13681805:later:computed tomography:3532",
+    "category": "later",
+    "term": "computed tomography",
+    "byte_offset": 3532,
+    "context": "re unremarkable. Electrocardiography and coronary computed tomography angiography (CTA) revealed no significant abnorma",
+    "resolution": {
+     "id": "PMC13681805:later:computed tomography:3532",
+     "action": "waive",
+     "reason": "history/time wording or a first-assessment test whose result is not the diagnosis; not a treatment or test of the diagnostic pathway",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "re unremarkable. Electrocardiography and coronary computed tomography angiography (CTA) revealed no significant abnorma"
+    }
+   },
+   {
+    "id": "PMC13681805:abstract:shingle:5",
+    "category": "abstract",
+    "term": "5 shared 8-word shingles",
+    "byte_offset": -1,
+    "context": "a two week history of recurrent chest tightness",
+    "resolution": {
+     "id": "PMC13681805:abstract:shingle:5",
+     "action": "waive",
+     "reason": "8-word overlap with title/abstract is demographic or presenting-complaint boilerplate; no diagnosis in the shared words",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "a two week history of recurrent chest tightness"
+    }
+   }
+  ],
+  "abstract_info": {
+   "title_abstract_names_dx": true,
+   "shared_8word_shingles": 5
+  }
+ },
+ {
+  "pmcid": "PMC13689763",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "title_abstract_names_dx": true,
+   "shared_8word_shingles": 0
+  }
+ },
+ {
+  "pmcid": "PMC13698950",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true
+  },
+  "flags": [
+   {
+    "id": "PMC13698950:dx:psychosocial:1456",
+    "category": "dx",
+    "term": "psychosocial",
+    "byte_offset": 1456,
+    "context": "ted with 24 hours of dyspnea following escalating psychosocial stressors, including financial strain, occupation",
+    "resolution": {
+     "id": "PMC13698950:dx:psychosocial:1456",
+     "action": "waive",
+     "reason": "term is history, examination or presenting-symptom wording; it is not the final diagnosis or its label",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "ted with 24 hours of dyspnea following escalating psychosocial stressors, including financial strain, occupation"
+    }
+   },
+   {
+    "id": "PMC13698950:dx:stressors:1469",
+    "category": "dx",
+    "term": "stressors",
+    "byte_offset": 1469,
+    "context": "ours of dyspnea following escalating psychosocial stressors, including financial strain, occupational demands",
+    "resolution": {
+     "id": "PMC13698950:dx:stressors:1469",
+     "action": "waive",
+     "reason": "term is history, examination or presenting-symptom wording; it is not the final diagnosis or its label",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "ours of dyspnea following escalating psychosocial stressors, including financial strain, occupational demands"
+    }
+   }
+  ],
+  "abstract_info": {
+   "title_abstract_names_dx": true,
+   "shared_8word_shingles": 0
+  }
+ },
+ {
+  "pmcid": "PMC13722521",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "title_abstract_names_dx": true,
+   "shared_8word_shingles": 0
+  }
+ },
+ {
+  "pmcid": "PMC13722977",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true
+  },
+  "flags": [
+   {
+    "id": "PMC13722977:outcome:resolved:6339",
+    "category": "outcome",
+    "term": "resolved",
+    "byte_offset": 6339,
+    "context": "al chest discomfort associated with dyspnoea that resolved with rest. Over the following week, he continued ",
+    "resolution": {
+     "id": "PMC13722977:outcome:resolved:6339",
+     "action": "waive",
+     "reason": "describes the pre-presentation symptom course or a family-history phrase; not this episode's outcome",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "al chest discomfort associated with dyspnoea that resolved with rest. Over the following week, he continued "
+    }
+   },
+   {
+    "id": "PMC13722977:dx:myocardial infarction:7278",
+    "category": "dx",
+    "term": "myocardial infarction",
+    "byte_offset": 7278,
+    "context": "nary artery disease, with his mother sustaining a myocardial infarction at 55 years of age.",
+    "resolution": {
+     "id": "PMC13722977:dx:myocardial infarction:7278",
+     "action": "waive",
+     "reason": "term is history, examination or presenting-symptom wording; it is not the final diagnosis or its label",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "nary artery disease, with his mother sustaining a myocardial infarction at 55 years of age."
+    }
+   },
+   {
+    "id": "PMC13722977:dx:infarction:7289",
+    "category": "dx",
+    "term": "infarction",
+    "byte_offset": 7289,
+    "context": " disease, with his mother sustaining a myocardial infarction at 55 years of age.",
+    "resolution": {
+     "id": "PMC13722977:dx:infarction:7289",
+     "action": "waive",
+     "reason": "term is history, examination or presenting-symptom wording; it is not the final diagnosis or its label",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": " disease, with his mother sustaining a myocardial infarction at 55 years of age."
+    }
+   },
+   {
+    "id": "PMC13722977:dx:tirzepatide:6770",
+    "category": "dx",
+    "term": "tirzepatide",
+    "byte_offset": 6770,
+    "context": " significant weight loss following treatment with tirzepatide (Mounjaro), which he had been receiving privately",
+    "resolution": {
+     "id": "PMC13722977:dx:tirzepatide:6770",
+     "action": "waive",
+     "reason": "drug/weight-loss history is documented history; NSTEMI label is not named in the presentation",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": " significant weight loss following treatment with tirzepatide (Mounjaro), which he had been receiving privately"
+    }
+   },
+   {
+    "id": "PMC13722977:dx:weight:6733",
+    "category": "dx",
+    "term": "weight",
+    "byte_offset": 6733,
+    "context": "medical history included obesity with significant weight loss following treatment with tirzepatide (Mounja",
+    "resolution": {
+     "id": "PMC13722977:dx:weight:6733",
+     "action": "waive",
+     "reason": "anthropometric/weight history wording; not a diagnosis label",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "medical history included obesity with significant weight loss following treatment with tirzepatide (Mounja"
+    }
+   },
+   {
+    "id": "PMC13722977:dx:weight:7002",
+    "category": "dx",
+    "term": "weight",
+    "byte_offset": 7002,
+    "context": "mg once weekly at presentation. His pre-treatment weight was 134 kg, and his BMI was 37.9 kg/m². He had di",
+    "resolution": {
+     "id": "PMC13722977:dx:weight:7002",
+     "action": "waive",
+     "reason": "anthropometric/weight history wording; not a diagnosis label",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "mg once weekly at presentation. His pre-treatment weight was 134 kg, and his BMI was 37.9 kg/m². He had di"
+    }
+   },
+   {
+    "id": "PMC13722977:dx:weight:7553",
+    "category": "dx",
+    "term": "weight",
+    "byte_offset": 7553,
+    "context": "minute and oxygen saturation 97% on room air. His weight was 104.3 kg and his height 188 cm, corresponding",
+    "resolution": {
+     "id": "PMC13722977:dx:weight:7553",
+     "action": "waive",
+     "reason": "anthropometric/weight history wording; not a diagnosis label",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "minute and oxygen saturation 97% on room air. His weight was 104.3 kg and his height 188 cm, corresponding"
+    }
+   },
+   {
+    "id": "PMC13722977:later:repeat:7981",
+    "category": "later",
+    "term": "repeat",
+    "byte_offset": 7981,
+    "context": "n Figure . These findings remained unchanged on a repeat ECG.",
+    "resolution": {
+     "id": "PMC13722977:later:repeat:7981",
+     "action": "waive",
+     "reason": "history/time wording or a first-assessment test whose result is not the diagnosis; not a treatment or test of the diagnostic pathway",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "n Figure . These findings remained unchanged on a repeat ECG."
+    }
+   }
+  ],
+  "abstract_info": {
+   "title_abstract_names_dx": true,
+   "shared_8word_shingles": 0
+  }
+ },
+ {
+  "pmcid": "PMC13723263",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true
+  },
+  "flags": [
+   {
+    "id": "PMC13723263:dx:bilateral:2065",
+    "category": "dx",
+    "term": "bilateral",
+    "byte_offset": 2065,
+    "context": "ment about 11 h after cosmetic liposuction of the bilateral upper limbs and upper back, performed at an outsi",
+    "resolution": {
+     "id": "PMC13723263:dx:bilateral:2065",
+     "action": "waive",
+     "reason": "term is history, examination or presenting-symptom wording; it is not the final diagnosis or its label",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "ment about 11 h after cosmetic liposuction of the bilateral upper limbs and upper back, performed at an outsi"
+    }
+   },
+   {
+    "id": "PMC13723263:dx:liposuction:2046",
+    "category": "dx",
+    "term": "liposuction",
+    "byte_offset": 2046,
+    "context": "ur emergency department about 11 h after cosmetic liposuction of the bilateral upper limbs and upper back, perf",
+    "resolution": {
+     "id": "PMC13723263:dx:liposuction:2046",
+     "action": "waive",
+     "reason": "index procedure preceding the pain is documented history; diagnosis (pneumothorax) is not named",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "ur emergency department about 11 h after cosmetic liposuction of the bilateral upper limbs and upper back, perf"
+    }
+   },
+   {
+    "id": "PMC13723263:dx:liposuction:2312",
+    "category": "dx",
+    "term": "liposuction",
+    "byte_offset": 2312,
+    "context": "er-body swelling. She had undergone uncomplicated liposuction 5 years earlier. Outside operative records were u",
+    "resolution": {
+     "id": "PMC13723263:dx:liposuction:2312",
+     "action": "waive",
+     "reason": "index procedure preceding the pain is documented history; diagnosis (pneumothorax) is not named",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "er-body swelling. She had undergone uncomplicated liposuction 5 years earlier. Outside operative records were u"
+    }
+   },
+   {
+    "id": "PMC13723263:later:operative:2349",
+    "category": "later",
+    "term": "operative",
+    "byte_offset": 2349,
+    "context": "ncomplicated liposuction 5 years earlier. Outside operative records were unavailable.",
+    "resolution": {
+     "id": "PMC13723263:later:operative:2349",
+     "action": "waive",
+     "reason": "history/time wording or a first-assessment test whose result is not the diagnosis; not a treatment or test of the diagnostic pathway",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "ncomplicated liposuction 5 years earlier. Outside operative records were unavailable."
+    }
+   },
+   {
+    "id": "PMC13723263:abstract:shingle:2",
+    "category": "abstract",
+    "term": "2 shared 8-word shingles",
+    "byte_offset": -1,
+    "context": "liposuction of the bilateral upper limbs and upper",
+    "resolution": {
+     "id": "PMC13723263:abstract:shingle:2",
+     "action": "waive",
+     "reason": "8-word overlap with title/abstract is demographic or presenting-complaint boilerplate; no diagnosis in the shared words",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "liposuction of the bilateral upper limbs and upper"
+    }
+   }
+  ],
+  "abstract_info": {
+   "title_abstract_names_dx": true,
+   "shared_8word_shingles": 2
+  }
+ },
+ {
+  "pmcid": "PMC13725116",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "title_abstract_names_dx": true,
+   "shared_8word_shingles": 0
+  }
+ },
+ {
+  "pmcid": "PMC13726339",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true
+  },
+  "flags": [
+   {
+    "id": "PMC13726339:dx:bilaterally:5010",
+    "category": "dx",
+    "term": "bilaterally",
+    "byte_offset": 5010,
+    "context": "lower cervical, trapezius, and upper-back regions bilaterally. A total of 12 needles were used, all of which we",
+    "resolution": {
+     "id": "PMC13726339:dx:bilaterally:5010",
+     "action": "waive",
+     "reason": "term is history, examination or presenting-symptom wording; it is not the final diagnosis or its label",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "lower cervical, trapezius, and upper-back regions bilaterally. A total of 12 needles were used, all of which we"
+    }
+   },
+   {
+    "id": "PMC13726339:dx:bilateral:5172",
+    "category": "dx",
+    "term": "bilateral",
+    "byte_offset": 5172,
+    "context": "ograph obtained during the procedure, documenting bilateral placement in these regions (). The specific acupu",
+    "resolution": {
+     "id": "PMC13726339:dx:bilateral:5172",
+     "action": "waive",
+     "reason": "term is history, examination or presenting-symptom wording; it is not the final diagnosis or its label",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "ograph obtained during the procedure, documenting bilateral placement in these regions (). The specific acupu"
+    }
+   },
+   {
+    "id": "PMC13726339:abstract:shingle:7",
+    "category": "abstract",
+    "term": "7 shared 8-word shingles",
+    "byte_offset": -1,
+    "context": "26 year old woman presented to the emergency",
+    "resolution": {
+     "id": "PMC13726339:abstract:shingle:7",
+     "action": "waive",
+     "reason": "8-word overlap with title/abstract is demographic or presenting-complaint boilerplate; no diagnosis in the shared words",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "26 year old woman presented to the emergency"
+    }
+   }
+  ],
+  "abstract_info": {
+   "title_abstract_names_dx": true,
+   "shared_8word_shingles": 7
+  }
+ },
+ {
+  "pmcid": "PMC13729238",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true
+  },
+  "flags": [
+   {
+    "id": "PMC13729238:dx:doxycycline:2786",
+    "category": "dx",
+    "term": "doxycycline",
+    "byte_offset": 2786,
+    "context": "agia limiting oral intake. She had commenced oral doxycycline, 100 mg slow-release capsule daily, for rosacea s",
+    "resolution": {
+     "id": "PMC13729238:dx:doxycycline:2786",
+     "action": "waive",
+     "reason": "medication started a week earlier is documented history; the diagnosis (oesophagitis, histology) is not named",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "agia limiting oral intake. She had commenced oral doxycycline, 100 mg slow-release capsule daily, for rosacea s"
+    }
+   },
+   {
+    "id": "PMC13729238:later:underwent:2986",
+    "category": "later",
+    "term": "underwent",
+    "byte_offset": 2986,
+    "context": " and a previous laparoscopic cholecystectomy. She underwent an unremarkable gastroscopy and colonoscopy six y",
+    "resolution": {
+     "id": "PMC13729238:later:underwent:2986",
+     "action": "waive",
+     "reason": "history/time wording or a first-assessment test whose result is not the diagnosis; not a treatment or test of the diagnostic pathway",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": " and a previous laparoscopic cholecystectomy. She underwent an unremarkable gastroscopy and colonoscopy six y"
+    }
+   },
+   {
+    "id": "PMC13729238:later:serial:3371",
+    "category": "later",
+    "term": "serial",
+    "byte_offset": 3371,
+    "context": "× 109/L); serum lipase, liver function tests, and serial troponins were unremarkable (Table ). Chest radio",
+    "resolution": {
+     "id": "PMC13729238:later:serial:3371",
+     "action": "waive",
+     "reason": "history/time wording or a first-assessment test whose result is not the diagnosis; not a treatment or test of the diagnostic pathway",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "× 109/L); serum lipase, liver function tests, and serial troponins were unremarkable (Table ). Chest radio"
+    }
+   },
+   {
+    "id": "PMC13729238:later:serial:3437",
+    "category": "later",
+    "term": "serial",
+    "byte_offset": 3437,
+    "context": " were unremarkable (Table ). Chest radiograph and serial electrocardiography traces were normal.",
+    "resolution": {
+     "id": "PMC13729238:later:serial:3437",
+     "action": "waive",
+     "reason": "history/time wording or a first-assessment test whose result is not the diagnosis; not a treatment or test of the diagnostic pathway",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": " were unremarkable (Table ). Chest radiograph and serial electrocardiography traces were normal."
+    }
+   }
+  ],
+  "abstract_info": {
+   "title_abstract_names_dx": true,
+   "shared_8word_shingles": 0
+  }
+ },
+ {
+  "pmcid": "PMC13738079",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true
+  },
+  "flags": [
+   {
+    "id": "PMC13738079:dx:intermittent:4089",
+    "category": "dx",
+    "term": "intermittent",
+    "byte_offset": 4089,
+    "context": "ferred to our cardiology outpatient clinic due to intermittent chest pain, experienced both on exertion and occa",
+    "resolution": {
+     "id": "PMC13738079:dx:intermittent:4089",
+     "action": "waive",
+     "reason": "term is history, examination or presenting-symptom wording; it is not the final diagnosis or its label",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "ferred to our cardiology outpatient clinic due to intermittent chest pain, experienced both on exertion and occa"
+    }
+   },
+   {
+    "id": "PMC13738079:outcome:death:4774",
+    "category": "outcome",
+    "term": "death",
+    "byte_offset": 4774,
+    "context": "ugh there was no family history of sudden cardiac death, she reported a paternal family history of premat",
+    "resolution": {
+     "id": "PMC13738079:outcome:death:4774",
+     "action": "waive",
+     "reason": "describes the pre-presentation symptom course or a family-history phrase; not this episode's outcome",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "ugh there was no family history of sudden cardiac death, she reported a paternal family history of premat"
+    }
+   },
+   {
+    "id": "PMC13738079:dx:sinus:5465",
+    "category": "dx",
+    "term": "sinus",
+    "byte_offset": 5465,
+    "context": "ion was normal. A 12-lead ECG demonstrated normal sinus rhythm with subtle horizontal ST-T segment saggin",
+    "resolution": {
+     "id": "PMC13738079:dx:sinus:5465",
+     "action": "waive",
+     "reason": "term is history, examination or presenting-symptom wording; it is not the final diagnosis or its label",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "ion was normal. A 12-lead ECG demonstrated normal sinus rhythm with subtle horizontal ST-T segment saggin"
+    }
+   }
+  ],
+  "abstract_info": {
+   "title_abstract_names_dx": true,
+   "shared_8word_shingles": 0
+  }
+ },
+ {
+  "pmcid": "PMC13738082",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true
+  },
+  "flags": [
+   {
+    "id": "PMC13738082:later:later:3394",
+    "category": "later",
+    "term": "later",
+    "byte_offset": 3394,
+    "context": "hile initially confined to exertion, the symptoms later progressed to occur at rest. On the night prior t",
+    "resolution": {
+     "id": "PMC13738082:later:later:3394",
+     "action": "waive",
+     "reason": "history/time wording or a first-assessment test whose result is not the diagnosis; not a treatment or test of the diagnostic pathway",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "hile initially confined to exertion, the symptoms later progressed to occur at rest. On the night prior t"
+    }
+   },
+   {
+    "id": "PMC13738082:dx:effusion:4313",
+    "category": "dx",
+    "term": "effusion",
+    "byte_offset": 4313,
+    "context": "rasound identified a fibrinous left-sided pleural effusion of 5 cm () and a mild circumferential pericardial",
+    "resolution": {
+     "id": "PMC13738082:dx:effusion:4313",
+     "action": "waive",
+     "reason": "bedside ultrasound/X-ray finding at presentation; final diagnosis is not named",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "rasound identified a fibrinous left-sided pleural effusion of 5 cm () and a mild circumferential pericardial"
+    }
+   },
+   {
+    "id": "PMC13738082:dx:effusion:4372",
+    "category": "dx",
+    "term": "effusion",
+    "byte_offset": 4372,
+    "context": "of 5 cm () and a mild circumferential pericardial effusion (8 mm end-diastolic posterior to the right ventri",
+    "resolution": {
+     "id": "PMC13738082:dx:effusion:4372",
+     "action": "waive",
+     "reason": "bedside ultrasound/X-ray finding at presentation; final diagnosis is not named",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "of 5 cm () and a mild circumferential pericardial effusion (8 mm end-diastolic posterior to the right ventri"
+    }
+   },
+   {
+    "id": "PMC13738082:dx:effusion:4504",
+    "category": "dx",
+    "term": "effusion",
+    "byte_offset": 4504,
+    "context": "wed dystelectatic changes adjacent to the pleural effusion.",
+    "resolution": {
+     "id": "PMC13738082:dx:effusion:4504",
+     "action": "waive",
+     "reason": "bedside ultrasound/X-ray finding at presentation; final diagnosis is not named",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "wed dystelectatic changes adjacent to the pleural effusion."
+    }
+   },
+   {
+    "id": "PMC13738082:dx:pleural:4305",
+    "category": "dx",
+    "term": "pleural",
+    "byte_offset": 4305,
+    "context": "acic ultrasound identified a fibrinous left-sided pleural effusion of 5 cm () and a mild circumferential pe",
+    "resolution": {
+     "id": "PMC13738082:dx:pleural:4305",
+     "action": "waive",
+     "reason": "bedside ultrasound/X-ray finding at presentation; final diagnosis (pericarditis by CMR, MCTD) is not named",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "acic ultrasound identified a fibrinous left-sided pleural effusion of 5 cm () and a mild circumferential pe"
+    }
+   },
+   {
+    "id": "PMC13738082:dx:pleural:4496",
+    "category": "dx",
+    "term": "pleural",
+    "byte_offset": 4496,
+    "context": "-ray showed dystelectatic changes adjacent to the pleural effusion.",
+    "resolution": {
+     "id": "PMC13738082:dx:pleural:4496",
+     "action": "waive",
+     "reason": "bedside ultrasound/X-ray finding at presentation; final diagnosis (pericarditis by CMR, MCTD) is not named",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "-ray showed dystelectatic changes adjacent to the pleural effusion."
+    }
+   },
+   {
+    "id": "PMC13738082:abstract:shingle:23",
+    "category": "abstract",
+    "term": "23 shared 8-word shingles",
+    "byte_offset": -1,
+    "context": "21 pg ml transthoracic ultrasound identified a fibrinous",
+    "resolution": {
+     "id": "PMC13738082:abstract:shingle:23",
+     "action": "waive",
+     "reason": "8-word overlap with title/abstract is demographic or presenting-complaint boilerplate; no diagnosis in the shared words",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "21 pg ml transthoracic ultrasound identified a fibrinous"
+    }
+   }
+  ],
+  "abstract_info": {
+   "title_abstract_names_dx": true,
+   "shared_8word_shingles": 23
+  }
+ },
+ {
+  "pmcid": "PMC13742295",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true
+  },
+  "flags": [
+   {
+    "id": "PMC13742295:later:biopsy:4372",
+    "category": "later",
+    "term": "biopsy",
+    "byte_offset": 4372,
+    "context": "calcified right lower lobe (RLL) nodule, which on biopsy showed fibrotic scar and was negative for maligna",
+    "resolution": {
+     "id": "PMC13742295:later:biopsy:4372",
+     "action": "waive",
+     "reason": "history/time wording or a first-assessment test whose result is not the diagnosis; not a treatment or test of the diagnostic pathway",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "calcified right lower lobe (RLL) nodule, which on biopsy showed fibrotic scar and was negative for maligna"
+    }
+   },
+   {
+    "id": "PMC13742295:later:subsequently:4958",
+    "category": "later",
+    "term": "subsequently",
+    "byte_offset": 4958,
+    "context": "ly albuterol without significant benefit. She was subsequently diagnosed with acute bronchitis at an outside cli",
+    "resolution": {
+     "id": "PMC13742295:later:subsequently:4958",
+     "action": "waive",
+     "reason": "history/time wording or a first-assessment test whose result is not the diagnosis; not a treatment or test of the diagnostic pathway",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "ly albuterol without significant benefit. She was subsequently diagnosed with acute bronchitis at an outside cli"
+    }
+   },
+   {
+    "id": "PMC13742295:later:later:5123",
+    "category": "later",
+    "term": "later",
+    "byte_offset": 5123,
+    "context": "dnisone taper, also without improvement. One week later, she was unable to get out of bed due to severe, ",
+    "resolution": {
+     "id": "PMC13742295:later:later:5123",
+     "action": "waive",
+     "reason": "history/time wording or a first-assessment test whose result is not the diagnosis; not a treatment or test of the diagnostic pathway",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "dnisone taper, also without improvement. One week later, she was unable to get out of bed due to severe, "
+    }
+   },
+   {
+    "id": "PMC13742295:outcome:improvement:5101",
+    "category": "outcome",
+    "term": "improvement",
+    "byte_offset": 5101,
+    "context": "azithromycin and a prednisone taper, also without improvement. One week later, she was unable to get out of bed",
+    "resolution": {
+     "id": "PMC13742295:outcome:improvement:5101",
+     "action": "waive",
+     "reason": "describes the pre-presentation symptom course or a family-history phrase; not this episode's outcome",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "azithromycin and a prednisone taper, also without improvement. One week later, she was unable to get out of bed"
+    }
+   },
+   {
+    "id": "PMC13742295:later:echocardiogram:6072",
+    "category": "later",
+    "term": "echocardiogram",
+    "byte_offset": 6072,
+    "context": "Transthoracic echocardiogram (TTE) was normal. Inpatient pulmonary function te",
+    "resolution": {
+     "id": "PMC13742295:later:echocardiogram:6072",
+     "action": "waive",
+     "reason": "history/time wording or a first-assessment test whose result is not the diagnosis; not a treatment or test of the diagnostic pathway",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "Transthoracic echocardiogram (TTE) was normal. Inpatient pulmonary function te"
+    }
+   },
+   {
+    "id": "PMC13742295:outcome:improved:6172",
+    "category": "outcome",
+    "term": "improved",
+    "byte_offset": 6172,
+    "context": "ry function testing showed no obstructive defect (improved from prior), a mild restrictive defect, severely ",
+    "resolution": {
+     "id": "PMC13742295:outcome:improved:6172",
+     "action": "waive",
+     "reason": "describes the pre-presentation symptom course or a family-history phrase; not this episode's outcome",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "ry function testing showed no obstructive defect (improved from prior), a mild restrictive defect, severely "
+    }
+   },
+   {
+    "id": "PMC13742295:abstract:shingle:4",
+    "category": "abstract",
+    "term": "4 shared 8-word shingles",
+    "byte_offset": -1,
+    "context": "phenomenon undifferentiated inflammatory arthritis ana and scl 70",
+    "resolution": {
+     "id": "PMC13742295:abstract:shingle:4",
+     "action": "waive",
+     "reason": "8-word overlap with title/abstract is demographic or presenting-complaint boilerplate; no diagnosis in the shared words",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "phenomenon undifferentiated inflammatory arthritis ana and scl 70"
+    }
+   }
+  ],
+  "abstract_info": {
+   "title_abstract_names_dx": true,
+   "shared_8word_shingles": 4
+  }
+ },
+ {
+  "pmcid": "PMC13744165",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true
+  },
+  "flags": [
+   {
+    "id": "PMC13744165:dx:semaglutide:4655",
+    "category": "dx",
+    "term": "semaglutide",
+    "byte_offset": 4655,
+    "context": "hese symptoms began two days after increasing her semaglutide therapy.",
+    "resolution": {
+     "id": "PMC13744165:dx:semaglutide:4655",
+     "action": "waive",
+     "reason": "term is history, examination or presenting-symptom wording; it is not the final diagnosis or its label",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "hese symptoms began two days after increasing her semaglutide therapy."
+    }
+   },
+   {
+    "id": "PMC13744165:dx:vomiting:4265",
+    "category": "dx",
+    "term": "vomiting",
+    "byte_offset": 4265,
+    "context": "tation, when she developed intractable nausea and vomiting. She stated she began having nausea and then thre",
+    "resolution": {
+     "id": "PMC13744165:dx:vomiting:4265",
+     "action": "waive",
+     "reason": "term is history, examination or presenting-symptom wording; it is not the final diagnosis or its label",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "tation, when she developed intractable nausea and vomiting. She stated she began having nausea and then thre"
+    }
+   }
+  ],
+  "abstract_info": {
+   "title_abstract_names_dx": true,
+   "shared_8word_shingles": 0
+  }
+ },
+ {
+  "pmcid": "PMC13744412",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true
+  },
+  "flags": [
+   {
+    "id": "PMC13744412:dx:spontaneously:3049",
+    "category": "dx",
+    "term": "spontaneously",
+    "byte_offset": 3049,
+    "context": "sode of total loss of consciousness and recovered spontaneously. The initial severe chest pain eased several minu",
+    "resolution": {
+     "id": "PMC13744412:dx:spontaneously:3049",
+     "action": "waive",
+     "reason": "term is history, examination or presenting-symptom wording; it is not the final diagnosis or its label",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "sode of total loss of consciousness and recovered spontaneously. The initial severe chest pain eased several minu"
+    }
+   },
+   {
+    "id": "PMC13744412:later:was given:3511",
+    "category": "later",
+    "term": "was given",
+    "byte_offset": 3511,
+    "context": "mplaining of ongoing chest and abdominal pain. He was given 10 mg of intravenous morphine for symptom control",
+    "resolution": {
+     "id": "PMC13744412:later:was given:3511",
+     "action": "waive",
+     "reason": "history/time wording or a first-assessment test whose result is not the diagnosis; not a treatment or test of the diagnostic pathway",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "mplaining of ongoing chest and abdominal pain. He was given 10 mg of intravenous morphine for symptom control"
+    }
+   },
+   {
+    "id": "PMC13744412:later:later:3116",
+    "category": "later",
+    "term": "later",
+    "byte_offset": 3116,
+    "context": "e initial severe chest pain eased several minutes later, but the patient then started noticing abdominal ",
+    "resolution": {
+     "id": "PMC13744412:later:later:3116",
+     "action": "waive",
+     "reason": "history/time wording or a first-assessment test whose result is not the diagnosis; not a treatment or test of the diagnostic pathway",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "e initial severe chest pain eased several minutes later, but the patient then started noticing abdominal "
+    }
+   },
+   {
+    "id": "PMC13744412:outcome:recovered:3039",
+    "category": "outcome",
+    "term": "recovered",
+    "byte_offset": 3039,
+    "context": " brief episode of total loss of consciousness and recovered spontaneously. The initial severe chest pain ease",
+    "resolution": {
+     "id": "PMC13744412:outcome:recovered:3039",
+     "action": "waive",
+     "reason": "describes the pre-presentation symptom course or a family-history phrase; not this episode's outcome",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": " brief episode of total loss of consciousness and recovered spontaneously. The initial severe chest pain ease"
+    }
+   }
+  ],
+  "abstract_info": {
+   "title_abstract_names_dx": true,
+   "shared_8word_shingles": 0
+  }
+ },
+ {
+  "pmcid": "PMC13749827",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "title_abstract_names_dx": true,
+   "shared_8word_shingles": 0
+  }
+ },
+ {
+  "pmcid": "PMC13749847",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true
+  },
+  "flags": [
+   {
+    "id": "PMC13749847:dx:electrocution:1481",
+    "category": "dx",
+    "term": "electrocution",
+    "byte_offset": 1481,
+    "context": "resented with chest pain following a high-voltage electrocution after contacting a spark generator of a boiler at",
+    "resolution": {
+     "id": "PMC13749847:dx:electrocution:1481",
+     "action": "waive",
+     "reason": "precipitating exposure documented in the history of this presentation; the diagnosis label (ACS from thrombotic occlusion) is not named",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "resented with chest pain following a high-voltage electrocution after contacting a spark generator of a boiler at"
+    }
+   },
+   {
+    "id": "PMC13749847:dx:electrocution:1781",
+    "category": "dx",
+    "term": "electrocution",
+    "byte_offset": 1781,
+    "context": ". The patient reported that immediately after the electrocution, he had chest pain which resolved quickly. Severa",
+    "resolution": {
+     "id": "PMC13749847:dx:electrocution:1781",
+     "action": "waive",
+     "reason": "precipitating exposure documented in the history of this presentation; the diagnosis label (ACS from thrombotic occlusion) is not named",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": ". The patient reported that immediately after the electrocution, he had chest pain which resolved quickly. Severa"
+    }
+   },
+   {
+    "id": "PMC13749847:dx:voltage:1473",
+    "category": "dx",
+    "term": "voltage",
+    "byte_offset": 1473,
+    "context": "ld man presented with chest pain following a high-voltage electrocution after contacting a spark generator ",
+    "resolution": {
+     "id": "PMC13749847:dx:voltage:1473",
+     "action": "waive",
+     "reason": "precipitating exposure documented in the history of this presentation; the diagnosis label is not named",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "ld man presented with chest pain following a high-voltage electrocution after contacting a spark generator "
+    }
+   },
+   {
+    "id": "PMC13749847:later:later:1852",
+    "category": "later",
+    "term": "later",
+    "byte_offset": 1852,
+    "context": " chest pain which resolved quickly. Several hours later, he developed recurrent and progressive chest pai",
+    "resolution": {
+     "id": "PMC13749847:later:later:1852",
+     "action": "waive",
+     "reason": "history/time wording or a first-assessment test whose result is not the diagnosis; not a treatment or test of the diagnostic pathway",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": " chest pain which resolved quickly. Several hours later, he developed recurrent and progressive chest pai"
+    }
+   },
+   {
+    "id": "PMC13749847:outcome:resolved:1820",
+    "category": "outcome",
+    "term": "resolved",
+    "byte_offset": 1820,
+    "context": " after the electrocution, he had chest pain which resolved quickly. Several hours later, he developed recurr",
+    "resolution": {
+     "id": "PMC13749847:outcome:resolved:1820",
+     "action": "waive",
+     "reason": "describes the pre-presentation symptom course or a family-history phrase; not this episode's outcome",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": " after the electrocution, he had chest pain which resolved quickly. Several hours later, he developed recurr"
+    }
+   },
+   {
+    "id": "PMC13749847:dx:myocardial infarction:2553",
+    "category": "dx",
+    "term": "myocardial infarction",
+    "byte_offset": 2553,
+    "context": "have any known family history of heart disease or myocardial infarction (MI).",
+    "resolution": {
+     "id": "PMC13749847:dx:myocardial infarction:2553",
+     "action": "waive",
+     "reason": "term is history, examination or presenting-symptom wording; it is not the final diagnosis or its label",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "have any known family history of heart disease or myocardial infarction (MI)."
+    }
+   },
+   {
+    "id": "PMC13749847:dx:mi:2576",
+    "category": "dx",
+    "term": "MI",
+    "byte_offset": 2576,
+    "context": "istory of heart disease or myocardial infarction (MI).",
+    "resolution": {
+     "id": "PMC13749847:dx:mi:2576",
+     "action": "waive",
+     "reason": "term is history, examination or presenting-symptom wording; it is not the final diagnosis or its label",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "istory of heart disease or myocardial infarction (MI)."
+    }
+   },
+   {
+    "id": "PMC13749847:dx:infarction:2564",
+    "category": "dx",
+    "term": "infarction",
+    "byte_offset": 2564,
+    "context": "own family history of heart disease or myocardial infarction (MI).",
+    "resolution": {
+     "id": "PMC13749847:dx:infarction:2564",
+     "action": "waive",
+     "reason": "term is history, examination or presenting-symptom wording; it is not the final diagnosis or its label",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "own family history of heart disease or myocardial infarction (MI)."
+    }
+   }
+  ],
+  "abstract_info": {
+   "title_abstract_names_dx": true,
+   "shared_8word_shingles": 0
+  }
+ },
+ {
+  "pmcid": "PMC13750976",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true
+  },
+  "flags": [
+   {
+    "id": "PMC13750976:later:later:1800",
+    "category": "later",
+    "term": "later",
+    "byte_offset": 1800,
+    "context": "Approximately 48 hours later, he developed severe substernal chest pain that w",
+    "resolution": {
+     "id": "PMC13750976:later:later:1800",
+     "action": "waive",
+     "reason": "history/time wording or a first-assessment test whose result is not the diagnosis; not a treatment or test of the diagnostic pathway",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "Approximately 48 hours later, he developed severe substernal chest pain that w"
+    }
+   },
+   {
+    "id": "PMC13750976:later:peaked:2834",
+    "category": "later",
+    "term": "peaked",
+    "byte_offset": 2834,
+    "context": "nsitivity troponin I was elevated at 518 ng/L and peaked at 1,021 ng/L (normal range, 0-22 ng/L).",
+    "resolution": {
+     "id": "PMC13750976:later:peaked:2834",
+     "action": "waive",
+     "reason": "history/time wording or a first-assessment test whose result is not the diagnosis; not a treatment or test of the diagnostic pathway",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "nsitivity troponin I was elevated at 518 ng/L and peaked at 1,021 ng/L (normal range, 0-22 ng/L)."
+    }
+   }
+  ],
+  "abstract_info": {
+   "title_abstract_names_dx": true,
+   "shared_8word_shingles": 0
+  }
+ },
+ {
+  "pmcid": "PMC13751075",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true
+  },
+  "flags": [
+   {
+    "id": "PMC13751075:later:nitroglycerin:2275",
+    "category": "later",
+    "term": "nitroglycerin",
+    "byte_offset": 2275,
+    "context": "ient had relief in her chest pain with sublingual nitroglycerin.",
+    "resolution": {
+     "id": "PMC13751075:later:nitroglycerin:2275",
+     "action": "waive",
+     "reason": "history/time wording or a first-assessment test whose result is not the diagnosis; not a treatment or test of the diagnostic pathway",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "ient had relief in her chest pain with sublingual nitroglycerin."
+    }
+   },
+   {
+    "id": "PMC13751075:later:initially suspected:1560",
+    "category": "later",
+    "term": "initially suspected",
+    "byte_offset": 1560,
+    "context": "n while she was in a therapy session. The patient initially suspected this chest pain may be due to anxiety, but when i",
+    "resolution": {
+     "id": "PMC13751075:later:initially suspected:1560",
+     "action": "waive",
+     "reason": "history/time wording or a first-assessment test whose result is not the diagnosis; not a treatment or test of the diagnostic pathway",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "n while she was in a therapy session. The patient initially suspected this chest pain may be due to anxiety, but when i"
+    }
+   },
+   {
+    "id": "PMC13751075:later:suspected:1570",
+    "category": "later",
+    "term": "suspected",
+    "byte_offset": 1570,
+    "context": "e was in a therapy session. The patient initially suspected this chest pain may be due to anxiety, but when i",
+    "resolution": {
+     "id": "PMC13751075:later:suspected:1570",
+     "action": "waive",
+     "reason": "history/time wording or a first-assessment test whose result is not the diagnosis; not a treatment or test of the diagnostic pathway",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "e was in a therapy session. The patient initially suspected this chest pain may be due to anxiety, but when i"
+    }
+   },
+   {
+    "id": "PMC13751075:dx:cardiomyopathy:2531",
+    "category": "dx",
+    "term": "cardiomyopathy",
+    "byte_offset": 2531,
+    "context": "o illicit drug use and no known family history of cardiomyopathy or sudden cardiac death. The patient's mother had",
+    "resolution": {
+     "id": "PMC13751075:dx:cardiomyopathy:2531",
+     "action": "waive",
+     "reason": "term is history, examination or presenting-symptom wording; it is not the final diagnosis or its label",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "o illicit drug use and no known family history of cardiomyopathy or sudden cardiac death. The patient's mother had"
+    }
+   },
+   {
+    "id": "PMC13751075:outcome:death:2564",
+    "category": "outcome",
+    "term": "death",
+    "byte_offset": 2564,
+    "context": "amily history of cardiomyopathy or sudden cardiac death. The patient's mother had depression, breast canc",
+    "resolution": {
+     "id": "PMC13751075:outcome:death:2564",
+     "action": "waive",
+     "reason": "describes the pre-presentation symptom course or a family-history phrase; not this episode's outcome",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "amily history of cardiomyopathy or sudden cardiac death. The patient's mother had depression, breast canc"
+    }
+   }
+  ],
+  "abstract_info": {
+   "title_abstract_names_dx": true,
+   "shared_8word_shingles": 0
+  }
+ },
+ {
+  "pmcid": "PMC13754505",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "title_abstract_names_dx": true,
+   "shared_8word_shingles": 0
+  }
+ },
+ {
+  "pmcid": "PMC13754518",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true
+  },
+  "flags": [
+   {
+    "id": "PMC13754518:dx:massage:2709",
+    "category": "dx",
+    "term": "massage",
+    "byte_offset": 2709,
+    "context": " Symptoms began after receiving traditional chest massage therapy. He denied trauma, respiratory symptoms, ",
+    "resolution": {
+     "id": "PMC13754518:dx:massage:2709",
+     "action": "waive",
+     "reason": "mechanism of onset is documented history; diagnosis (pneumomediastinum) is not named",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": " Symptoms began after receiving traditional chest massage therapy. He denied trauma, respiratory symptoms, "
+    }
+   },
+   {
+    "id": "PMC13754518:dx:traditional:2691",
+    "category": "dx",
+    "term": "traditional",
+    "byte_offset": 2691,
+    "context": "ing for four days. Symptoms began after receiving traditional chest massage therapy. He denied trauma, respirat",
+    "resolution": {
+     "id": "PMC13754518:dx:traditional:2691",
+     "action": "waive",
+     "reason": "mechanism of onset is documented history; diagnosis is not named",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "ing for four days. Symptoms began after receiving traditional chest massage therapy. He denied trauma, respirat"
+    }
+   },
+   {
+    "id": "PMC13754518:later:serial:3677",
+    "category": "later",
+    "term": "serial",
+    "byte_offset": 3677,
+    "context": "d right axis deviation without dynamic changes on serial ECG.",
+    "resolution": {
+     "id": "PMC13754518:later:serial:3677",
+     "action": "waive",
+     "reason": "history/time wording or a first-assessment test whose result is not the diagnosis; not a treatment or test of the diagnostic pathway",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "d right axis deviation without dynamic changes on serial ECG."
+    }
+   }
+  ],
+  "abstract_info": {
+   "title_abstract_names_dx": true,
+   "shared_8word_shingles": 0
+  }
+ },
+ {
+  "pmcid": "PMC13759019",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true
+  },
+  "flags": [
+   {
+    "id": "PMC13759019:abstract:shingle:10",
+    "category": "abstract",
+    "term": "10 shared 8-word shingles",
+    "byte_offset": -1,
+    "context": "32 year old man of indian origin living",
+    "resolution": {
+     "id": "PMC13759019:abstract:shingle:10",
+     "action": "waive",
+     "reason": "8-word overlap with title/abstract is demographic or presenting-complaint boilerplate; no diagnosis in the shared words",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "32 year old man of indian origin living"
+    }
+   }
+  ],
+  "abstract_info": {
+   "title_abstract_names_dx": true,
+   "shared_8word_shingles": 10
+  }
+ },
+ {
+  "pmcid": "PMC13773672",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true
+  },
+  "flags": [
+   {
+    "id": "PMC13773672:dx:conduit:5343",
+    "category": "dx",
+    "term": "conduit",
+    "byte_offset": 5343,
+    "context": "c subtotal esophagectomy and retrosternal gastric conduit reconstruction for thoracic esophageal cancer.",
+    "resolution": {
+     "id": "PMC13773672:dx:conduit:5343",
+     "action": "waive",
+     "reason": "prior surgery documented in history; final diagnosis (hernia with bowel ischaemia) is not named",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "c subtotal esophagectomy and retrosternal gastric conduit reconstruction for thoracic esophageal cancer."
+    }
+   },
+   {
+    "id": "PMC13773672:dx:esophagectomy:5304",
+    "category": "dx",
+    "term": "esophagectomy",
+    "byte_offset": 5304,
+    "context": "rlier, he had undergone mediastinoscopic subtotal esophagectomy and retrosternal gastric conduit reconstruction f",
+    "resolution": {
+     "id": "PMC13773672:dx:esophagectomy:5304",
+     "action": "waive",
+     "reason": "prior surgery documented in history; final diagnosis is not named",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "rlier, he had undergone mediastinoscopic subtotal esophagectomy and retrosternal gastric conduit reconstruction f"
+    }
+   },
+   {
+    "id": "PMC13773672:dx:gastric:5335",
+    "category": "dx",
+    "term": "gastric",
+    "byte_offset": 5335,
+    "context": "inoscopic subtotal esophagectomy and retrosternal gastric conduit reconstruction for thoracic esophageal ca",
+    "resolution": {
+     "id": "PMC13773672:dx:gastric:5335",
+     "action": "waive",
+     "reason": "prior surgery documented in history; final diagnosis is not named",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "inoscopic subtotal esophagectomy and retrosternal gastric conduit reconstruction for thoracic esophageal ca"
+    }
+   },
+   {
+    "id": "PMC13773672:dx:retrosternal:5322",
+    "category": "dx",
+    "term": "retrosternal",
+    "byte_offset": 5322,
+    "context": "rgone mediastinoscopic subtotal esophagectomy and retrosternal gastric conduit reconstruction for thoracic esoph",
+    "resolution": {
+     "id": "PMC13773672:dx:retrosternal:5322",
+     "action": "waive",
+     "reason": "prior surgery documented in history; final diagnosis is not named",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "rgone mediastinoscopic subtotal esophagectomy and retrosternal gastric conduit reconstruction for thoracic esoph"
+    }
+   },
+   {
+    "id": "PMC13773672:abstract:shingle:1",
+    "category": "abstract",
+    "term": "1 shared 8-word shingles",
+    "byte_offset": -1,
+    "context": "approximately 2 years and 4 months 850 days",
+    "resolution": {
+     "id": "PMC13773672:abstract:shingle:1",
+     "action": "waive",
+     "reason": "8-word overlap with title/abstract is demographic or presenting-complaint boilerplate; no diagnosis in the shared words",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "approximately 2 years and 4 months 850 days"
+    }
+   }
+  ],
+  "abstract_info": {
+   "title_abstract_names_dx": true,
+   "shared_8word_shingles": 1
+  }
+ },
+ {
+  "pmcid": "PMC13774497",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true
+  },
+  "flags": [
+   {
+    "id": "PMC13774497:abstract:shingle:3",
+    "category": "abstract",
+    "term": "3 shared 8-word shingles",
+    "byte_offset": -1,
+    "context": "st segment elevation in the inferior leads and",
+    "resolution": {
+     "id": "PMC13774497:abstract:shingle:3",
+     "action": "waive",
+     "reason": "8-word overlap with title/abstract is demographic or presenting-complaint boilerplate; no diagnosis in the shared words",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "st segment elevation in the inferior leads and"
+    }
+   }
+  ],
+  "abstract_info": {
+   "title_abstract_names_dx": true,
+   "shared_8word_shingles": 3
+  }
+ },
+ {
+  "pmcid": "PMC13779821",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true
+  },
+  "flags": [
+   {
+    "id": "PMC13779821:later:was administered:4499",
+    "category": "later",
+    "term": "was administered",
+    "byte_offset": 4499,
+    "context": "s were within normal limits. Intravenous urapidil was administered, with normalization of blood pressure, and the pa",
+    "resolution": {
+     "id": "PMC13779821:later:was administered:4499",
+     "action": "waive",
+     "reason": "history/time wording or a first-assessment test whose result is not the diagnosis; not a treatment or test of the diagnostic pathway",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "s were within normal limits. Intravenous urapidil was administered, with normalization of blood pressure, and the pa"
+    }
+   },
+   {
+    "id": "PMC13779821:later:repeat:4694",
+    "category": "later",
+    "term": "repeat",
+    "byte_offset": 4694,
+    "context": "wing night (Day 1), she developed chest pain, and repeat ECG demonstrated new ischaemic T-wave inversions ",
+    "resolution": {
+     "id": "PMC13779821:later:repeat:4694",
+     "action": "waive",
+     "reason": "history/time wording or a first-assessment test whose result is not the diagnosis; not a treatment or test of the diagnostic pathway",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "wing night (Day 1), she developed chest pain, and repeat ECG demonstrated new ischaemic T-wave inversions "
+    }
+   }
+  ],
+  "abstract_info": {
+   "title_abstract_names_dx": true,
+   "shared_8word_shingles": 0
+  }
+ },
+ {
+  "pmcid": "PMC13787213",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true
+  },
+  "flags": [
+   {
+    "id": "PMC13787213:later:pci:3245",
+    "category": "later",
+    "term": "PCI",
+    "byte_offset": 3245,
+    "context": "nted to a non-percutaneous coronary intervention (PCI)-capable center with two hours of typical cardiac",
+    "resolution": {
+     "id": "PMC13787213:later:pci:3245",
+     "action": "waive",
+     "reason": "history/time wording or a first-assessment test whose result is not the diagnosis; not a treatment or test of the diagnostic pathway",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "nted to a non-percutaneous coronary intervention (PCI)-capable center with two hours of typical cardiac"
+    }
+   },
+   {
+    "id": "PMC13787213:later:percutaneous coronary:3209",
+    "category": "later",
+    "term": "percutaneous coronary",
+    "byte_offset": 3209,
+    "context": "f a male smoker in his 60s who presented to a non-percutaneous coronary intervention (PCI)-capable center with two hours ",
+    "resolution": {
+     "id": "PMC13787213:later:percutaneous coronary:3209",
+     "action": "waive",
+     "reason": "history/time wording or a first-assessment test whose result is not the diagnosis; not a treatment or test of the diagnostic pathway",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "f a male smoker in his 60s who presented to a non-percutaneous coronary intervention (PCI)-capable center with two hours "
+    }
+   }
+  ],
+  "abstract_info": {
+   "title_abstract_names_dx": true,
+   "shared_8word_shingles": 0
+  }
+ },
+ {
+  "pmcid": "PMC13789382",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true
+  },
+  "flags": [
+   {
+    "id": "PMC13789382:abstract:shingle:2",
+    "category": "abstract",
+    "term": "2 shared 8-word shingles",
+    "byte_offset": -1,
+    "context": "a previously healthy man in his early 20s",
+    "resolution": {
+     "id": "PMC13789382:abstract:shingle:2",
+     "action": "waive",
+     "reason": "8-word overlap with title/abstract is demographic or presenting-complaint boilerplate; no diagnosis in the shared words",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "a previously healthy man in his early 20s"
+    }
+   }
+  ],
+  "abstract_info": {
+   "title_abstract_names_dx": true,
+   "shared_8word_shingles": 2
+  }
+ },
+ {
+  "pmcid": "PMC13795179",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true
+  },
+  "flags": [
+   {
+    "id": "PMC13795179:dx:myocardial infarction:4844",
+    "category": "dx",
+    "term": "myocardial infarction",
+    "byte_offset": 4844,
+    "context": "se, diabetes, chronic kidney disease, or previous myocardial infarction.",
+    "resolution": {
+     "id": "PMC13795179:dx:myocardial infarction:4844",
+     "action": "waive",
+     "reason": "term is history, examination or presenting-symptom wording; it is not the final diagnosis or its label",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "se, diabetes, chronic kidney disease, or previous myocardial infarction."
+    }
+   },
+   {
+    "id": "PMC13795179:dx:infarction:4855",
+    "category": "dx",
+    "term": "infarction",
+    "byte_offset": 4855,
+    "context": "s, chronic kidney disease, or previous myocardial infarction.",
+    "resolution": {
+     "id": "PMC13795179:dx:infarction:4855",
+     "action": "waive",
+     "reason": "term is history, examination or presenting-symptom wording; it is not the final diagnosis or its label",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "s, chronic kidney disease, or previous myocardial infarction."
+    }
+   },
+   {
+    "id": "PMC13795179:dx:trauma:5069",
+    "category": "dx",
+    "term": "trauma",
+    "byte_offset": 5069,
+    "context": ". The pain was initially attributed to chest wall trauma, and the patient received analgesic and supportiv",
+    "resolution": {
+     "id": "PMC13795179:dx:trauma:5069",
+     "action": "waive",
+     "reason": "term is history, examination or presenting-symptom wording; it is not the final diagnosis or its label",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": ". The pain was initially attributed to chest wall trauma, and the patient received analgesic and supportiv"
+    }
+   },
+   {
+    "id": "PMC13795179:later:ct:4955",
+    "category": "later",
+    "term": "CT",
+    "byte_offset": 4955,
+    "context": "d to a local hospital. Chest computed tomography (CT) showed fractures of the left seventh, eighth, an",
+    "resolution": {
+     "id": "PMC13795179:later:ct:4955",
+     "action": "waive",
+     "reason": "history/time wording or a first-assessment test whose result is not the diagnosis; not a treatment or test of the diagnostic pathway",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "d to a local hospital. Chest computed tomography (CT) showed fractures of the left seventh, eighth, an"
+    }
+   },
+   {
+    "id": "PMC13795179:later:computed tomography:4934",
+    "category": "later",
+    "term": "computed tomography",
+    "byte_offset": 4934,
+    "context": "9: 00 AM, he presented to a local hospital. Chest computed tomography (CT) showed fractures of the left seventh, eighth",
+    "resolution": {
+     "id": "PMC13795179:later:computed tomography:4934",
+     "action": "waive",
+     "reason": "history/time wording or a first-assessment test whose result is not the diagnosis; not a treatment or test of the diagnostic pathway",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "9: 00 AM, he presented to a local hospital. Chest computed tomography (CT) showed fractures of the left seventh, eighth"
+    }
+   }
+  ],
+  "abstract_info": {
+   "title_abstract_names_dx": true,
+   "shared_8word_shingles": 0
+  }
+ },
+ {
+  "pmcid": "PMC13797259",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true
+  },
+  "flags": [
+   {
+    "id": "PMC13797259:later:echocardiography:4324",
+    "category": "later",
+    "term": "echocardiography",
+    "byte_offset": 4324,
+    "context": "mily history of sudden cardiac death. No previous echocardiography was available for comparison.",
+    "resolution": {
+     "id": "PMC13797259:later:echocardiography:4324",
+     "action": "waive",
+     "reason": "history/time wording or a first-assessment test whose result is not the diagnosis; not a treatment or test of the diagnostic pathway",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "mily history of sudden cardiac death. No previous echocardiography was available for comparison."
+    }
+   },
+   {
+    "id": "PMC13797259:later:aspirin:4104",
+    "category": "later",
+    "term": "aspirin",
+    "byte_offset": 4104,
+    "context": "gular medications included amlodipine 5 mg daily, aspirin 100 mg daily, hydrochlorothiazide 25 mg daily, an",
+    "resolution": {
+     "id": "PMC13797259:later:aspirin:4104",
+     "action": "waive",
+     "reason": "history/time wording or a first-assessment test whose result is not the diagnosis; not a treatment or test of the diagnostic pathway",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "gular medications included amlodipine 5 mg daily, aspirin 100 mg daily, hydrochlorothiazide 25 mg daily, an"
+    }
+   },
+   {
+    "id": "PMC13797259:outcome:death:4305",
+    "category": "outcome",
+    "term": "death",
+    "byte_offset": 4305,
+    "context": " murmurs, or any family history of sudden cardiac death. No previous echocardiography was available for c",
+    "resolution": {
+     "id": "PMC13797259:outcome:death:4305",
+     "action": "waive",
+     "reason": "describes the pre-presentation symptom course or a family-history phrase; not this episode's outcome",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": " murmurs, or any family history of sudden cardiac death. No previous echocardiography was available for c"
+    }
+   }
+  ],
+  "abstract_info": {
+   "title_abstract_names_dx": true,
+   "shared_8word_shingles": 0
+  }
+ },
+ {
+  "pmcid": "PMC13797271",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true
+  },
+  "flags": [
+   {
+    "id": "PMC13797271:dx:cutaneous:4198",
+    "category": "dx",
+    "term": "cutaneous",
+    "byte_offset": 4198,
+    "context": "st-line therapy, with subsequent stabilization of cutaneous symptoms. On examination, she was haemodynamicall",
+    "resolution": {
+     "id": "PMC13797271:dx:cutaneous:4198",
+     "action": "waive",
+     "reason": "term is history, examination or presenting-symptom wording; it is not the final diagnosis or its label",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "st-line therapy, with subsequent stabilization of cutaneous symptoms. On examination, she was haemodynamicall"
+    }
+   },
+   {
+    "id": "PMC13797271:dx:woman:3629",
+    "category": "dx",
+    "term": "woman",
+    "byte_offset": 3629,
+    "context": "A 41-year-old woman with recently diagnosed CLE presented with severe",
+    "resolution": {
+     "id": "PMC13797271:dx:woman:3629",
+     "action": "waive",
+     "reason": "term is history, examination or presenting-symptom wording; it is not the final diagnosis or its label",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "A 41-year-old woman with recently diagnosed CLE presented with severe"
+    }
+   },
+   {
+    "id": "PMC13797271:later:repeat:4577",
+    "category": "later",
+    "term": "repeat",
+    "byte_offset": 4577,
+    "context": "cal ST depression in leads II, III, and aVF (). A repeat ECG shortly afterwards demonstrated normalization",
+    "resolution": {
+     "id": "PMC13797271:later:repeat:4577",
+     "action": "waive",
+     "reason": "history/time wording or a first-assessment test whose result is not the diagnosis; not a treatment or test of the diagnostic pathway",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "cal ST depression in leads II, III, and aVF (). A repeat ECG shortly afterwards demonstrated normalization"
+    }
+   },
+   {
+    "id": "PMC13797271:later:subsequent:4170",
+    "category": "later",
+    "term": "subsequent",
+    "byte_offset": 4170,
+    "context": "ne had been initiated as first-line therapy, with subsequent stabilization of cutaneous symptoms. On examinati",
+    "resolution": {
+     "id": "PMC13797271:later:subsequent:4170",
+     "action": "waive",
+     "reason": "history/time wording or a first-assessment test whose result is not the diagnosis; not a treatment or test of the diagnostic pathway",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "ne had been initiated as first-line therapy, with subsequent stabilization of cutaneous symptoms. On examinati"
+    }
+   },
+   {
+    "id": "PMC13797271:abstract:shingle:1",
+    "category": "abstract",
+    "term": "1 shared 8-word shingles",
+    "byte_offset": -1,
+    "context": "a 41 year old woman with recently diagnosed",
+    "resolution": {
+     "id": "PMC13797271:abstract:shingle:1",
+     "action": "waive",
+     "reason": "8-word overlap with title/abstract is demographic or presenting-complaint boilerplate; no diagnosis in the shared words",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "a 41 year old woman with recently diagnosed"
+    }
+   }
+  ],
+  "abstract_info": {
+   "title_abstract_names_dx": true,
+   "shared_8word_shingles": 1
+  }
+ },
+ {
+  "pmcid": "PMC13810188",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true
+  },
+  "flags": [],
+  "abstract_info": {
+   "title_abstract_names_dx": true,
+   "shared_8word_shingles": 0
+  }
+ },
+ {
+  "pmcid": "PMC13812971",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true
+  },
+  "flags": [
+   {
+    "id": "PMC13812971:abstract:shingle:2",
+    "category": "abstract",
+    "term": "2 shared 8-word shingles",
+    "byte_offset": -1,
+    "context": "present the case of a 26 year old",
+    "resolution": {
+     "id": "PMC13812971:abstract:shingle:2",
+     "action": "waive",
+     "reason": "8-word overlap with title/abstract is demographic or presenting-complaint boilerplate; no diagnosis in the shared words",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "present the case of a 26 year old"
+    }
+   }
+  ],
+  "abstract_info": {
+   "title_abstract_names_dx": true,
+   "shared_8word_shingles": 2
+  }
+ },
+ {
+  "pmcid": "PMC13848970",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true
+  },
+  "flags": [
+   {
+    "id": "PMC13848970:dx:aortic:3751",
+    "category": "dx",
+    "term": "aortic",
+    "byte_offset": 3751,
+    "context": "days after undergoing TAVI for severe symptomatic aortic stenosis. Her medical history was notable for dys",
+    "resolution": {
+     "id": "PMC13848970:dx:aortic:3751",
+     "action": "waive",
+     "reason": "prior TAVI/aortic history; final diagnosis (type A dissection) is not named",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "days after undergoing TAVI for severe symptomatic aortic stenosis. Her medical history was notable for dys"
+    }
+   },
+   {
+    "id": "PMC13848970:dx:aortic:3877",
+    "category": "dx",
+    "term": "aortic",
+    "byte_offset": 3877,
+    "context": "ion, coronary artery disease, and known ascending aortic dilatation measuring 45 mm. Owing to advanced age",
+    "resolution": {
+     "id": "PMC13848970:dx:aortic:3877",
+     "action": "waive",
+     "reason": "prior TAVI/aortic history; final diagnosis (type A dissection) is not named",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "ion, coronary artery disease, and known ascending aortic dilatation measuring 45 mm. Owing to advanced age"
+    }
+   },
+   {
+    "id": "PMC13848970:dx:implantation:4011",
+    "category": "dx",
+    "term": "implantation",
+    "byte_offset": 4011,
+    "context": ", she underwent successful transfemoral TAVI with implantation of a 26-mm Hydra self-expanding transcatheter hea",
+    "resolution": {
+     "id": "PMC13848970:dx:implantation:4011",
+     "action": "waive",
+     "reason": "prior TAVI documented in history; final diagnosis is not named",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": ", she underwent successful transfemoral TAVI with implantation of a 26-mm Hydra self-expanding transcatheter hea"
+    }
+   },
+   {
+    "id": "PMC13848970:dx:transcatheter:4056",
+    "category": "dx",
+    "term": "transcatheter",
+    "byte_offset": 4056,
+    "context": "with implantation of a 26-mm Hydra self-expanding transcatheter heart valve without immediate procedural complica",
+    "resolution": {
+     "id": "PMC13848970:dx:transcatheter:4056",
+     "action": "waive",
+     "reason": "prior TAVI documented in history; final diagnosis is not named",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "with implantation of a 26-mm Hydra self-expanding transcatheter heart valve without immediate procedural complica"
+    }
+   },
+   {
+    "id": "PMC13848970:dx:valve:4076",
+    "category": "dx",
+    "term": "valve",
+    "byte_offset": 4076,
+    "context": " a 26-mm Hydra self-expanding transcatheter heart valve without immediate procedural complications (Figur",
+    "resolution": {
+     "id": "PMC13848970:dx:valve:4076",
+     "action": "waive",
+     "reason": "prior TAVI documented in history; final diagnosis is not named",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": " a 26-mm Hydra self-expanding transcatheter heart valve without immediate procedural complications (Figur"
+    }
+   },
+   {
+    "id": "PMC13848970:later:underwent:3967",
+    "category": "later",
+    "term": "underwent",
+    "byte_offset": 3967,
+    "context": " to advanced age and increased surgical risk, she underwent successful transfemoral TAVI with implantation of",
+    "resolution": {
+     "id": "PMC13848970:later:underwent:3967",
+     "action": "waive",
+     "reason": "history/time wording or a first-assessment test whose result is not the diagnosis; not a treatment or test of the diagnostic pathway",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": " to advanced age and increased surgical risk, she underwent successful transfemoral TAVI with implantation of"
+    }
+   },
+   {
+    "id": "PMC13848970:later:surgical:3948",
+    "category": "later",
+    "term": "surgical",
+    "byte_offset": 3948,
+    "context": "suring 45 mm. Owing to advanced age and increased surgical risk, she underwent successful transfemoral TAVI ",
+    "resolution": {
+     "id": "PMC13848970:later:surgical:3948",
+     "action": "waive",
+     "reason": "history/time wording or a first-assessment test whose result is not the diagnosis; not a treatment or test of the diagnostic pathway",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "suring 45 mm. Owing to advanced age and increased surgical risk, she underwent successful transfemoral TAVI "
+    }
+   },
+   {
+    "id": "PMC13848970:abstract:shingle:4",
+    "category": "abstract",
+    "term": "4 shared 8-word shingles",
+    "byte_offset": -1,
+    "context": "26 mm hydra self expanding transcatheter heart valve",
+    "resolution": {
+     "id": "PMC13848970:abstract:shingle:4",
+     "action": "waive",
+     "reason": "8-word overlap with title/abstract is demographic or presenting-complaint boilerplate; no diagnosis in the shared words",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "26 mm hydra self expanding transcatheter heart valve"
+    }
+   }
+  ],
+  "abstract_info": {
+   "title_abstract_names_dx": true,
+   "shared_8word_shingles": 4
+  }
+ },
+ {
+  "pmcid": "PMC13849403",
+  "integrity": {
+   "xml_sha256": true,
+   "canonical_sha256": true,
+   "presentation_sha256": true,
+   "ranges_in_bounds": true,
+   "outside_title_abstract": true
+  },
+  "flags": [
+   {
+    "id": "PMC13849403:dx:young:4396",
+    "category": "dx",
+    "term": "young",
+    "byte_offset": 4396,
+    "context": "A young male patient in his 30s presented to the accident",
+    "resolution": {
+     "id": "PMC13849403:dx:young:4396",
+     "action": "waive",
+     "reason": "term is history, examination or presenting-symptom wording; it is not the final diagnosis or its label",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "A young male patient in his 30s presented to the accident"
+    }
+   },
+   {
+    "id": "PMC13849403:outcome:improved:4812",
+    "category": "outcome",
+    "term": "improved",
+    "byte_offset": 4812,
+    "context": "is chest and involved the left shoulder. The pain improved on leaning forward and sitting up but was not aff",
+    "resolution": {
+     "id": "PMC13849403:outcome:improved:4812",
+     "action": "waive",
+     "reason": "describes the pre-presentation symptom course or a family-history phrase; not this episode's outcome",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "is chest and involved the left shoulder. The pain improved on leaning forward and sitting up but was not aff"
+    }
+   },
+   {
+    "id": "PMC13849403:dx:pneumothorax:5222",
+    "category": "dx",
+    "term": "pneumothorax",
+    "byte_offset": 5222,
+    "context": "ast medical history except eczema and spontaneous pneumothorax 11 years ago. He was not on any regular medicatio",
+    "resolution": {
+     "id": "PMC13849403:dx:pneumothorax:5222",
+     "action": "waive",
+     "reason": "term is history, examination or presenting-symptom wording; it is not the final diagnosis or its label",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "ast medical history except eczema and spontaneous pneumothorax 11 years ago. He was not on any regular medicatio"
+    }
+   },
+   {
+    "id": "PMC13849403:dx:smoker:5305",
+    "category": "dx",
+    "term": "smoker",
+    "byte_offset": 5305,
+    "context": " not on any regular medications. He was a current smoker, having smoked for 20 years, 4-5 cigarettes daily",
+    "resolution": {
+     "id": "PMC13849403:dx:smoker:5305",
+     "action": "waive",
+     "reason": "term is history, examination or presenting-symptom wording; it is not the final diagnosis or its label",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": " not on any regular medications. He was a current smoker, having smoked for 20 years, 4-5 cigarettes daily"
+    }
+   },
+   {
+    "id": "PMC13849403:later:peak:6016",
+    "category": "later",
+    "term": "peak",
+    "byte_offset": 6016,
+    "context": "oponin I showed a dynamic rise from 860 ng/L to a peak of 1681 ng/L.",
+    "resolution": {
+     "id": "PMC13849403:later:peak:6016",
+     "action": "waive",
+     "reason": "history/time wording or a first-assessment test whose result is not the diagnosis; not a treatment or test of the diagnostic pathway",
+     "decided_by": "LLM curator (Claude), widening pass",
+     "context": "oponin I showed a dynamic rise from 860 ng/L to a peak of 1681 ng/L."
     }
    }
   ],

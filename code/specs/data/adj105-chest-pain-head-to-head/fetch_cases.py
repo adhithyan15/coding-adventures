@@ -179,8 +179,11 @@ def cmd_fetch(args: argparse.Namespace) -> None:
     def one(pm: str) -> tuple[str, bytes | None]:
         try:
             return pm, fetch_xml(pm)
-        except urllib.error.HTTPError:
-            return pm, None  # no full text available
+        except (urllib.error.HTTPError, RuntimeError):
+            # 404, or the server kept answering 5xx/timeouts after every retry: either way
+            # no full text could be retrieved. Recorded as null, so the candidate is simply
+            # not screened; a later run with a healthy server can delete the null and retry.
+            return pm, None
 
     # The server is slow (10-20 s per full text), so a few requests are in flight at once;
     # pacing in http_get() keeps the *rate* far below 2 requests/second regardless.

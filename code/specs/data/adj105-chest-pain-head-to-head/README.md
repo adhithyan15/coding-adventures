@@ -1,6 +1,6 @@
 # ADJ105 phase 0 — frozen chest-pain case benchmark (and a disjoint training pool)
 
-**Status: phase 0 complete; no model arm has been run.** This directory pins the
+**Status: phase 0 complete and widened to 97 cases; no model arm has been run.** This directory pins the
 data the later phases will use. It does not edit the ADJ48 rulebook.
 
 ## The question this data serves
@@ -81,39 +81,44 @@ the identifier only. **Only dev may be inspected by the later correction loop.**
 |---|---|
 | Europe PMC unique candidates (open access case reports, first published >= 2026-07-01) | 3,051 |
 | title/abstract strict pre-filter (fetch list) | 1,321 |
-| XML fetched and hashed before the fetch was stopped (EBI was slow, 10-20 s per document) | 810 |
-| pass the mechanical screen | 353 |
-| adjudicated by the curator | 72 |
-| **included in the frozen benchmark** | **38** |
-| excluded at curation (each with a reason) | 34 |
-| screen-pass but never adjudicated (off-scope titles or not reached) | 281 |
+| XML fetched and hashed | 1,320 |
+| fetch list entries with no retrievable full text (HTTP 404, or 5xx after every retry) | 1 |
+| pass the mechanical screen (adult, chest-type complaint early, >= 5 narrative sentences) | 579 |
+| adjudicated by the curator (every screen-passer has a decision) | 579 |
+| of which read at case level (included, or excluded with a case-specific reason) | 200 |
+| of which bulk-excluded by a logged rule (off-scope title, no chest-pain term in the opening, or title and opening sentences read) | 379 |
+| **included in the frozen benchmark** | **97** |
+| excluded at curation (each with a recorded reason) | 482 |
+| screen-pass but never adjudicated | 0 |
 
-**38 is below the 40-case target. The bar was not lowered to pad the count.** The
-benchmark was frozen at the point where the curation budget ran out, not where the
-candidate pool did: 511 fetch-list candidates were never downloaded and 281
-screen-passers were never read (`unadjudicated.json`). Widening is straightforward:
-fetch the remaining 511, adjudicate the 281, and rerun the search again in a few
-months for newer papers.
+The first freeze (38 cases, manifest `05100f40...`) was **widened** before any arm
+ran: the remaining fetch-list candidates were downloaded, every screen-passer received
+a decision (case-level review ordered by likely relevance, then PMCID within each group, not a strict global PMCID sweep), and the 38 earlier decisions and split assignments
+were kept unchanged. The inclusion bar was not lowered. The 80-case target is
+met (97 included). Bulk exclusions are a weaker form of adjudication than a
+full read: they are listed with `triage_class` in `decisions.json`, and a reviewer who suspects missed cases should start there.
+Fetch-list entries that could not be retrieved are in `unadjudicated.json`.
 
 ### ACS balance
 
 | split | ACS yes | ACS no | total |
 |---|---|---|---|
-| dev | 4 | 12 | 16 |
-| test | 11 | 11 | 22 |
-| all | 15 | 23 | 38 |
+| dev | 7 | 30 | 37 |
+| test | 19 | 41 | 60 |
+| all | 26 | 71 | 97 |
 
-(23 of the ACS-no cases are mimics: Takotsubo, aortic dissection/hematoma, PE,
-pheochromocytoma, myocarditis, apical HCM, pneumothorax, esophageal rupture,
-pericarditis, LA sarcoma.) The dev split is small and ACS-poor; per-split ACS
-rates are an accident of hashing, not a design choice.
+The ACS-no cases are mimics (Takotsubo, aortic dissection, pneumothorax and
+pneumomediastinum, esophageal injury, pericarditis and myocarditis, tumours and
+other structural disease, PE and similar). Per-split ACS rates are an accident of
+hashing, not a design choice.
 
 ### Licences
 
-cc by 22, cc by-nc 3, cc by-nc-nd 13. Text and excerpts are committed for the 25
-BY/BY-NC cases (`cases_open/`); the 13 NC-ND cases carry identifiers, hashes and
-byte ranges only, and `python3 fetch_cases.py verify` re-fetches and checks them
-(tested on an ND case). No case here has an unknown licence.
+cc by 56, cc by-nc-nd 33, cc by-nc 7, cc by-nc-sa 1. Text and
+excerpts are committed for the 64 BY/BY-NC/BY-NC-SA cases (`cases_open/`); the 33
+NC-ND cases carry identifiers, hashes and byte ranges only, and
+`python3 fetch_cases.py verify` re-fetches and checks them (all 33 were
+verified for this freeze: `fetch_cases.py verify --only <33 ND ids>` printed `33/33 verified`; xml hash, canonical hash and every byte range matched). No case here has an unknown licence.
 
 ## Contamination argument
 
@@ -141,14 +146,17 @@ as "underwent", "angiography", "diagnosis of" (`later`); outcome words such as
 title+abstract (`abstract`). Every title and abstract names the diagnosis, which is
 why the arms must never see them.
 
-Result: **6 real leaks were found in the first run and fixed by cutting; the
-final run has 68 flags, all waived with a recorded reason and zero unresolved.**
+Result: **9 real leaks were found across the two audit runs and fixed by cutting; the
+final run has 212 flags, all waived with a recorded reason and zero unresolved.**
 
 * Cuts (`audit_cuts.json`): "supporting the diagnosis of AMI" (PMC13462042);
   "a pattern concerning for ... left main thrombotic occlusion" (PMC13420605);
   "features classically associated with acute LMCA occlusion" and "early pre-peak
   phase of troponin kinetics" (PMC13388398); "serial high-sensitivity troponins
-  were within normal" (PMC13379859); later serial D-dimer values (PMC13481195).
+  were within normal" (PMC13379859); later serial D-dimer values (PMC13481195). Widening pass added three more: "suspected
+  Boerhaave syndrome" (PMC13744165), "a highly convincing proximal LAD infarction
+  phenotype" (PMC13749827) and the pre-ablation "no luminal stenosis" CTA sentence
+  (PMC13562387).
 * Waivers (`audit_resolutions.json`, all LLM judgments a human should re-read):
   past/negated history ("no history of myocardial infarction", prior NSTEMI),
   prehospital self-medication, history procedures, anatomical lead names,
@@ -174,7 +182,7 @@ scratch and is re-fetchable with `fetch_cases.py fetch`.
   (83), 2025 (447), 2026 to 2026-01-08 (5): the search ranking favours recent
   papers, so the pool is skewed to 2025.
 * **Disjointness (`disjointness_report.json`)**: against all 3,051 benchmark
-  search candidates (not only the 38 included, since an excluded case must not be
+  search candidates (not only the included, since an excluded case must not be
   trained on either): PMCID intersection 0, DOI intersection 0, PMID intersection
   0; training max date 2026-01-08 < benchmark min date 2026-07-01. Near-duplicate
   screen (title token-Jaccard >= 0.80, or >= 0.50 with difflib ratio >= 0.90;
@@ -186,8 +194,10 @@ scratch and is re-fetchable with `fetch_cases.py fetch`.
 
 ## Frozen artifacts and hashes
 
-* Manifest sha256: `05100f40f6298c29e163336ee0486097e07df3996be90ad6fffb4f5d66411fd9` (hash of the committed
-  `MANIFEST.json`; it does not contain its own hash).
+* Manifest sha256: `b758d1e90e7254d91880b35245784284acf04fe0764080956b9e5df3d30152bd` (hash of the committed
+  `MANIFEST.json`; it does not contain its own hash). **This is the widened freeze (97 cases).**
+* Superseded manifest sha256: `05100f40f6298c29e163336ee0486097e07df3996be90ad6fffb4f5d66411fd9` (38-case first freeze), **superseded (pre-widening), no arm had run**.
+* **Scored fields:** ACS yes/no at first assessment; `final_dx` text is kept for error analysis only. `disposition` is recorded metadata, **not scored (degenerate in case reports)**; each case carries `disposition_scored: false`.
 * Frozen pre-test rulebook: `code/specs/data/adj48/rulebook.adj`, sha256
   `d5fa760fccef9aef12cf7a1fc8469da43821328054b513e32fe02fc531af97c6` (also in the manifest; not edited).
 
@@ -196,14 +206,16 @@ scratch and is re-fetchable with `fetch_cases.py fetch`.
 * **Publication bias:** case reports are unusual cases by nature, often atypical
   or diagnostically difficult; the benchmark is not an ED population. ACS
   prevalence and mimic mix are not epidemiologically representative.
-* **Disposition is degenerate:** all 38 cases have `admit_workup`. The reports
-  never describe a patient who should have been safely discharged at first
-  assessment, so the disposition field cannot discriminate. Safe-discharge cases
-  need a different source (for example chest-pain-unit cohorts).
-* **Small n, one atypical case:** 38 cases (dev 16 / test 22); confidence
-  intervals will be wide. PMC13453318 (STEMI presenting as diarrhea, chest pain
-  denied) is flagged `atypical_presentation`. Several cases are thin
-  (PMC13431896: three presentation sentences).
+* **Disposition is degenerate and not scored:** every case has `admit_workup` or a
+  documented outpatient follow-up; the reports never describe a patient who should
+  have been safely discharged at first assessment, so the field cannot
+  discriminate. It is recorded as metadata only ("not scored (degenerate in case
+  reports)"). Safe-discharge cases need a different source (for example
+  chest-pain-unit cohorts).
+* **Modest n, few atypical cases:** 97 cases (dev 37 / test 60; ACS yes
+  26); confidence intervals will still be wide, especially on the dev split
+  (ACS yes 7). Atypical presentations flagged: PMC13453318, PMC13698950. Several cases are
+  thin (three or four presentation sentences).
 * **Presentation cuts are sentence granular** (plus verbatim truncations), so a
   few cases lose the initial troponin or ECG because it shares a sentence with an
   interpretation; some include early point-of-care echo or labs the report
@@ -214,10 +226,13 @@ scratch and is re-fetchable with `fetch_cases.py fetch`.
   an LLM; there was no second reader. Citations are byte ranges so a human can
   audit each in minutes; a human review of `decisions.json` is recommended before
   the test split is unsealed. ACS-no labels that rest on a confirmed alternative
-  diagnosis (4 cases) are weaker than those with explicit exclusion.
-* Inclusion order was PMCID order with title-based skipping of obviously
-  off-scope topics (cancer, transplant, valve surgery...). That is a selection
-  step; `unadjudicated.json` lists everything it skipped.
+  diagnosis without an explicit ACS exclusion (about 26 of 71 ACS-no cases, grep `acs_basis`) are weaker than those with explicit exclusion.
+* Inclusion order was PMCID order. In the widening pass about 200 screen-passers
+  were read at case level and 379 were bulk-excluded by a logged rule (off-scope
+  title, no chest-pain term in the opening case sentences, or title plus opening
+  sentences read). Bulk exclusions carry `triage_class` in `decisions.json` and
+  are the first place to look for missed cases. One fetch-list entry
+  (PMC13857352) could not be retrieved (`unadjudicated.json`).
 * A reviewer should note one possible circularity: the ADJ48 vignette format and
   rulebook vocabulary were read before curation; presentations were cut by clinical
   timing, not by what the rulebook can parse.

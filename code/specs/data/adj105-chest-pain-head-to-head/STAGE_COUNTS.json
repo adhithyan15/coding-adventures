@@ -2,11 +2,13 @@
  "search_unique_candidates": 3051,
  "title_abstract_prefilter_1700": 1700,
  "strict_prefilter_fetch_list": 1321,
- "xml_fetched_and_hashed": 810,
- "xml_not_fetched_before_stop": 511,
- "screen_pass_(adult,chest-type complaint early in narrative,>=5 narrative sentences)": 353,
- "adjudicated_by_curator": 72,
- "included": 38,
- "excluded_at_curation": 34,
- "screen_pass_not_adjudicated": 281
+ "xml_fetched_and_hashed": 1320,
+ "fetch_list_not_retrievable": 1,
+ "screen_pass_(adult,chest-type complaint early in narrative,>=5 narrative sentences)": 579,
+ "adjudicated_by_curator": 579,
+ "adjudicated_at_case_level": 200,
+ "bulk_excluded_by_logged_rule": 379,
+ "included": 97,
+ "excluded_at_curation": 482,
+ "screen_pass_not_adjudicated": 0
 }
