@@ -22,7 +22,11 @@ graph, and checks the circuit against the Warrant evaluator. VER04w slice 5
 - `blast_model`: the one-call entry point; one input port per parameter, one output port
   named `result`.
 - `W0812` (not blastable) and `W0813` (a budget: AND gates, input bits, lowering nodes,
-  lowering depth), as `BlastError`.
+  lowering depth), as `BlastError`. Every identifier a diagnostic carries is echoed
+  bounded (160 characters) and sanitised (non-printable-ASCII becomes `?`).
+- `Blasted` keeps its fields private: read them with `aig()`, `inputs()` and `outputs()`.
+  `evaluate` returns `None` (never panics) on a wrong argument count, a value that does
+  not fit its port, or ports that do not describe the graph.
 
 ```rust
 use warrant_bitblast::BlastLimits;

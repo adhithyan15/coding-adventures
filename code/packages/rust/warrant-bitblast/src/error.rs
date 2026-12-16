@@ -124,13 +124,41 @@ pub struct BlastError {
     pub span: (usize, usize),
 }
 
+/// The longest caller-controlled text a diagnostic will carry, in characters.
+pub(crate) const MAX_ECHO: usize = 160;
+
+/// Echo caller-controlled text (a model name, a construct, a message built around one) in a
+/// diagnostic: at most [`MAX_ECHO`] characters, and printable ASCII only, anything else (a
+/// control character, a newline, an escape, non-ASCII text) becoming `?`.  A hostile
+/// document can name a model with a megabyte identifier or an ANSI escape; the refusal
+/// that names it must not carry either to a log or a terminal.  Same rule as `hw-proof`'s
+/// `echo`, minus its forbidden-word masking, which is receipt policy this crate has no part in.
+///
+/// ```text
+///   echo("sum_of")        -> "sum_of"
+///   echo("a\nb\u{1b}[31m") -> "a?b?[31m"
+///   echo(<500 'x'>)       -> 160 'x'
+/// ```
+pub(crate) fn echo(text: &str) -> String {
+    text.chars()
+        .take(MAX_ECHO)
+        .map(|c| {
+            if c.is_ascii_graphic() || c == ' ' {
+                c
+            } else {
+                '?'
+            }
+        })
+        .collect()
+}
+
 impl BlastError {
     /// A `W0812` naming `construct` in `model`.
-    pub fn not_blastable(model: &str, construct: impl Into<String>, span: (usize, usize)) -> Self {
+    pub fn not_blastable(model: &str, construct: impl AsRef<str>, span: (usize, usize)) -> Self {
         Self {
             code: BlastCode::W0812,
-            kind: BlastErrorKind::NotBlastable(construct.into()),
-            model: model.to_string(),
+            kind: BlastErrorKind::NotBlastable(echo(construct.as_ref())),
+            model: echo(model),
             span,
         }
     }
@@ -140,16 +168,16 @@ impl BlastError {
         Self {
             code: BlastCode::W0813,
             kind: BlastErrorKind::Budget { kind, limit },
-            model: model.to_string(),
+            model: echo(model),
             span,
         }
     }
 
     /// A `W0812` for a broken precondition of a provided backend method.
-    pub fn precondition(message: impl Into<String>) -> Self {
+    pub fn precondition(message: impl AsRef<str>) -> Self {
         Self {
             code: BlastCode::W0812,
-            kind: BlastErrorKind::Precondition(message.into()),
+            kind: BlastErrorKind::Precondition(echo(message.as_ref())),
             model: String::new(),
             span: (0, 0),
         }
@@ -158,26 +186,26 @@ impl BlastError {
     pub(crate) fn unknown_model(name: &str) -> Self {
         Self {
             code: BlastCode::W0812,
-            kind: BlastErrorKind::UnknownModel(name.to_string()),
-            model: name.to_string(),
+            kind: BlastErrorKind::UnknownModel(echo(name)),
+            model: echo(name),
             span: (0, 0),
         }
     }
 
-    pub(crate) fn bad_arguments(model: &str, message: impl Into<String>) -> Self {
+    pub(crate) fn bad_arguments(model: &str, message: impl AsRef<str>) -> Self {
         Self {
             code: BlastCode::W0812,
-            kind: BlastErrorKind::BadArguments(message.into()),
-            model: model.to_string(),
+            kind: BlastErrorKind::BadArguments(echo(message.as_ref())),
+            model: echo(model),
             span: (0, 0),
         }
     }
 
-    pub(crate) fn ill_typed(model: &str, message: impl Into<String>, span: (usize, usize)) -> Self {
+    pub(crate) fn ill_typed(model: &str, message: impl AsRef<str>, span: (usize, usize)) -> Self {
         Self {
             code: BlastCode::W0812,
-            kind: BlastErrorKind::IllTyped(message.into()),
-            model: model.to_string(),
+            kind: BlastErrorKind::IllTyped(echo(message.as_ref())),
+            model: echo(model),
             span,
         }
     }
@@ -216,13 +244,21 @@ impl fmt::Display for BlastError {
                 self.code
             ),
             BlastErrorKind::BadArguments(what) => {
-                write!(f, "{} not bit-blastable: bad arguments{in_model}: {what}", self.code)
+                write!(
+                    f,
+                    "{} not bit-blastable: bad arguments{in_model}: {what}",
+                    self.code
+                )
             }
             BlastErrorKind::Precondition(what) => {
                 write!(f, "{} backend precondition broken: {what}", self.code)
             }
             BlastErrorKind::IllTyped(what) => {
-                write!(f, "{} not bit-blastable: ill-typed expression{in_model}: {what}", self.code)
+                write!(
+                    f,
+                    "{} not bit-blastable: ill-typed expression{in_model}: {what}",
+                    self.code
+                )
             }
         }
     }
@@ -256,6 +292,45 @@ mod tests {
             let text = e.to_string();
             assert!(text.starts_with("W0813 "), "{text}");
             assert!(text.contains(detail) && text.contains("limit 7") && text.contains("`m`"));
+        }
+    }
+
+    #[test]
+    fn echo_is_bounded_and_sanitised() {
+        assert_eq!(echo("sum_of"), "sum_of");
+        assert_eq!(echo("a\nb\u{1b}[31m\u{e9}\t"), "a?b?[31m??");
+        assert_eq!(echo(&"x".repeat(5000)).len(), MAX_ECHO);
+        // the bound counts characters, not bytes: 200 two-byte characters become 160 `?`
+        assert_eq!(echo(&"\u{e9}".repeat(200)), "?".repeat(MAX_ECHO));
+    }
+
+    #[test]
+    fn every_constructor_echoes_what_it_is_given() {
+        let hostile = format!("m\n\u{1b}[0m{}", "y".repeat(1000));
+        let clean =
+            |s: &str| s.len() <= MAX_ECHO && s.chars().all(|c| c.is_ascii_graphic() || c == ' ');
+        let errors = [
+            BlastError::not_blastable(&hostile, &hostile, (0, 0)),
+            BlastError::budget(&hostile, BudgetKind::AndGates, 1, (0, 0)),
+            BlastError::precondition(&hostile),
+            BlastError::unknown_model(&hostile),
+            BlastError::bad_arguments(&hostile, &hostile),
+            BlastError::ill_typed(&hostile, &hostile, (0, 0)),
+        ];
+        for e in &errors {
+            assert!(clean(&e.model), "model {:?}", e.model);
+            let text = e.to_string();
+            assert!(!text.contains('\n') && !text.contains('\u{1b}'), "{text:?}");
+            // every echoed field is at most 160 characters, so the message is bounded
+            assert!(text.len() < 4 * MAX_ECHO + 200, "{} bytes", text.len());
+            match &e.kind {
+                BlastErrorKind::NotBlastable(s)
+                | BlastErrorKind::UnknownModel(s)
+                | BlastErrorKind::BadArguments(s)
+                | BlastErrorKind::Precondition(s)
+                | BlastErrorKind::IllTyped(s) => assert!(clean(s), "{s:?}"),
+                BlastErrorKind::Budget { .. } => {}
+            }
         }
     }
 
