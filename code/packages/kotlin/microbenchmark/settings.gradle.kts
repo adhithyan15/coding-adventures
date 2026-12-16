@@ -3,7 +3,8 @@ includeBuild("../rank-statistics")
 
 // Tests run on the in-repo Kotlin test-bootstrap harness and decode fixtures with the in-repo
 // JSON stack (java/json-value and its parser chain), all consumed as composite
-// builds: no JUnit and no Jackson in the tests (the shipped ReportCodec still uses Jackson). The Kotlin harness pulls in the Java test-bootstrap engine.
+// builds: no JUnit and no Jackson anywhere. The shipped ReportCodec reads reports with the same
+// json-value stack. The Kotlin harness pulls in the Java test-bootstrap engine.
 includeBuild("../test-bootstrap") { name = "test-bootstrap-kt" }
 includeBuild("../../java/test-bootstrap")
 includeBuild("../../java/grammar-tools")

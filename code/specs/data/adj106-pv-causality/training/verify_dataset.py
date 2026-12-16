@@ -2,7 +2,19 @@
 
     python3 verify_dataset.py data/*.jsonl.gz [--xml-dir raw/epmc] [--phee-dir raw/phee] [--bank-dir DIR]
                               [--llm-specs specs.jsonl] [--allow-unchecked-real] [--allow-unchecked-phee]
-                              [--allow-llm-synth] [--allow-label-noise] [--allow-unpinned-files]
+                              [--allow-llm-synth] [--allow-label-noise] [--allow-unpinned-files] [--allow-subset]
+
+**The data directory is closed** (``data_tree_problems``, always run).  Every file under ``data/`` (walked
+recursively, hidden files included, symlinks and special files refused) must be ``manifest.json`` itself or a file
+the manifest pins: ``files_sha256``, ``aux_sha256`` (``phee_stats.json``, ``real_naranjo_stats.json``) or
+``phrasebank_sha256`` (under ``phrasebank/``); every pinned file must exist; every ``aux_sha256`` file must be the
+pinned bytes.  An extra phrase-bank table, a stats file with prose in it or a stray ``data/extra.jsonl`` fails even
+though no check reads it.
+
+**Every pinned file is checked** (``main``).  Each ``files_sha256`` entry must be among the files given on the command
+line (by name, with the pinned bytes): deleting a pinned file, or leaving it off the command line, fails unless
+``--allow-subset`` (a WARN, for tests and partial runs).  The real-id completeness check (below) runs whenever the
+manifest pins ``real_naranjo.jsonl.gz``, not only when a real file or record is seen.
 
 **Container first.**  Each file's bytes must be the ones ``data/manifest.json`` (``files_sha256``) pins under
 its name (``file_pin_problems``; ``--allow-unpinned-files`` turns that into a WARN, for test and scratch files).
@@ -93,6 +105,9 @@ record is seen (whatever the file is called) the set of real ids must equal the 
   * ``canon_tables.canonicalize(xml)`` hashes to ``canonical_text_sha256`` and is the record's text;
   * every fact range is re-checked (strict) and the facts are recomputed from the XML by
     ``extract_real.extract_doc`` and must equal the stored facts exactly, then the whole record.
+    "Equal" is ``common.dumps`` bytes (``recomputation_problems``), never Python ``==``: ``1``, ``1.0`` and ``true``
+    are equal in Python, so ``==`` would let a bit ride in the type of a number.  ``verify_phee_source`` compares the
+    same way.
 Without ``--xml-dir`` such records FAIL (they were not checked against the source) unless
 ``--allow-unchecked-real`` turns that into a WARN.  I/O errors fail the record, they do not abort the
 run.  Exit 1 on any failure.
@@ -103,6 +118,7 @@ from __future__ import annotations
 import collections
 import hashlib
 import json
+import os
 import re
 import sys
 import zlib
@@ -189,16 +205,23 @@ def verify_source(r: dict, xml_dir: Path) -> list[str]:
     again = ex.extract_doc(pm, xml, meta, collections.Counter())
     if again is None:
         bad.append("not_reproducible")
-    elif again["facts"] != r["facts"]:
-        bad.append("facts_differ_from_recomputation")
-    elif again != r:
-        # Facts match, so something else was edited: the id, the split (moving a document
-        # into or out of test), meta (stated totals) or the search metadata (doi, title,
-        # journal, pubType, date: the CC BY attribution).  These are functions of the PMCID,
-        # the source XML and the fetch's index, so the whole record must recompute.
-        bad.append("record_differs_from_recomputation:" + ",".join(sorted(
-            k for k in set(again) | set(r) if again.get(k) != r.get(k))))
+    else:
+        bad += recomputation_problems(again, r)
     return bad
+
+
+def recomputation_problems(again: dict, r: dict) -> list[str]:
+    """A real record against its recomputation from the source, compared as ``common.dumps`` bytes (Python ``==``
+    would accept ``1`` for ``1.0`` or ``true``).  Facts first, then the whole record: if the facts match, something
+    else was edited -- the id, the split (moving a document into or out of test), meta (stated totals) or the search
+    metadata (doi, title, journal, pubType, date: the CC BY attribution).  These are functions of the PMCID, the
+    source XML and the fetch's index, so the whole record must recompute."""
+    if dumps(again.get("facts")) != dumps(r.get("facts")):
+        return ["facts_differ_from_recomputation"]
+    if dumps(again) != dumps(r):
+        return ["record_differs_from_recomputation:" + ",".join(sorted(
+            k for k in set(again) | set(r) if dumps(again.get(k)) != dumps(r.get(k))))]
+    return []
 
 
 DATE_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
@@ -323,6 +346,62 @@ def manifest() -> dict | None:
         except (OSError, ValueError, RecursionError):
             _MANIFEST.append(None)
     return _MANIFEST[0]
+
+
+def data_dir() -> Path:
+    return Path(__file__).resolve().parent / "data"
+
+
+#: the manifest sections that pin files, and where their files live under data/
+PIN_SECTIONS = (("files_sha256", ""), ("aux_sha256", ""), ("phrasebank_sha256", "phrasebank/"))
+
+
+def pinned_paths(m: dict) -> dict[str, str] | None:
+    """data/-relative path -> pinned sha256, over every pinning section; None if a section is missing."""
+    out = {}
+    for sec, prefix in PIN_SECTIONS:
+        pins = m.get(sec)
+        if not (isinstance(pins, dict) and pins and all(isinstance(k, str) and isinstance(v, str) for k, v in pins.items())):
+            return None
+        out.update({prefix + k: v for k, v in pins.items()})
+    return out
+
+
+def data_tree_problems(root: Path | None = None) -> list[str]:
+    """The data directory is closed: every file under ``data/`` is ``manifest.json`` or a file the manifest pins, every
+    pinned file exists, and the aux files (stats) are the pinned bytes.  Walked with ``os.walk`` (no symlinks followed;
+    a symlink or a special file anywhere under data/ fails)."""
+    root = Path(root) if root is not None else data_dir()
+    m = manifest()
+    pins = pinned_paths(m) if isinstance(m, dict) else None
+    if pins is None:
+        return ["data_tree:manifest_missing_or_without_pins"]
+    bad: list[str] = []
+    have: set[str] = set()
+    # ``os.walk`` silently skips a directory it cannot list (onerror=None); an unreadable subdirectory would
+    # then hide unpinned files and the closure check would pass.  Record every such error as a failure.
+    def unreadable(err: OSError) -> None:
+        bad.append(f"data_tree:unreadable:{err.filename!r}")
+
+    for d, dirs, files in os.walk(root, followlinks=False, onerror=unreadable):
+        for name in sorted(dirs + files):
+            p = Path(d) / name
+            rel = p.relative_to(root).as_posix()
+            if p.is_symlink():
+                bad.append(f"data_tree:symlink:{rel!r}")
+            elif p.is_dir():
+                continue
+            elif not p.is_file():
+                bad.append(f"data_tree:not_a_regular_file:{rel!r}")
+            else:
+                have.add(rel)
+    want = set(pins) | {"manifest.json"}
+    bad += [f"data_tree:file_not_pinned_by_manifest:{rel!r}" for rel in sorted(have - want)]
+    bad += [f"data_tree:pinned_file_missing:{rel!r}" for rel in sorted(want - have)]
+    for name, pin in sorted((m.get("aux_sha256") or {}).items()):
+        if name in have and sha256_hex((root / name).read_bytes()) != pin:
+            bad.append(f"data_tree:aux_sha256_differs:{name!r}")
+    return bad
 
 
 def file_pin_problems(name: str, data: bytes) -> list[str]:
@@ -1025,7 +1104,8 @@ def verify_phee_source(r: dict, phee_dir: Path) -> list[str]:
     if row >= len(rows) or not rows[row].strip():
         return ["phee_row_missing"]
     again = ingest_phee.convert_record(json.loads(rows[row]), split, row, collections.Counter())
-    return [] if again == r else ["phee_record_differs_from_source"]
+    # dumps bytes, not ==: 1 / 1.0 / true are == in Python, so == would let a bit ride in a number's type
+    return [] if dumps(again) == dumps(r) else ["phee_record_differs_from_source"]
 
 
 def verify_against_spec(r: dict, spec: dict | None) -> list[str]:
@@ -1152,9 +1232,9 @@ def main(argv: list[str]) -> int:
         del args[i:i + 2]
     # a real record that was not checked against its source XML FAILS unless this is passed
     flags = ("--allow-unchecked-real", "--allow-unchecked-phee", "--allow-label-noise", "--allow-llm-synth",
-             "--allow-unpinned-files")
+             "--allow-unpinned-files", "--allow-subset")
     (allow_unchecked_real, allow_unchecked_phee, allow_label_noise, allow_llm_synth,
-     allow_unpinned_files) = (f in args for f in flags)
+     allow_unpinned_files, allow_subset) = (f in args for f in flags)
     args = [x for x in args if x not in flags]
     if allow_llm_synth and specs is None:
         print("--allow-llm-synth needs --llm-specs specs.jsonl: an llm_synth record is checked against its spec",
@@ -1164,6 +1244,11 @@ def main(argv: list[str]) -> int:
     bad = n = nreal = unchecked = total = ntemplate = nphee = nllm = unpinned = 0
     real_ids: set[str] = set()
     seen_ids: set[str] = set()
+    checked_pinned: set[str] = set()  # names of files whose bytes are the manifest's pin
+    # the data directory is closed: nothing in it that the manifest does not pin (always, whatever the arguments)
+    for why in data_tree_problems():
+        bad += 1
+        print(why)
     for path in args:
         name = Path(path).name
         try:
@@ -1175,6 +1260,8 @@ def main(argv: list[str]) -> int:
             continue
         # the container: the file's bytes are the ones data/manifest.json pins under its name
         pin = file_pin_problems(name, data)
+        if not pin:
+            checked_pinned.add(name)
         if pin:
             unpinned += 1
             if not allow_unpinned_files:
@@ -1233,9 +1320,21 @@ def main(argv: list[str]) -> int:
             if p:
                 bad += 1
                 print(repr(r.get("id")), p)  # repr: a tampered id cannot emit terminal escapes
-    if any(file_stem(p) == "real_naranjo" for p in args) or real_ids:
-        # Checked even when no real record was seen (all deleted) and when the stats file
-        # is missing: either way the real tier is not what was committed.
+    # every file the manifest pins must have been checked (a deleted or omitted pinned file is not a pass)
+    pinned = (manifest() or {}).get("files_sha256")
+    not_checked = sorted(set(pinned) - checked_pinned) if isinstance(pinned, dict) else ["<manifest files_sha256>"]
+    if not_checked:
+        if not allow_subset:
+            bad += 1
+        print(f"{'WARN' if allow_subset else 'FAIL'}: pinned file(s) not checked: {not_checked} "
+              "(each data/manifest.json files_sha256 entry must be given; --allow-subset makes this a warning)")
+    pins_real = isinstance(pinned, dict) and "real_naranjo.jsonl.gz" in pinned
+    real_given = any(file_stem(p) == "real_naranjo" for p in args) or bool(real_ids)
+    if pins_real and not real_given and allow_subset:
+        print("WARN: real ids not checked against data/real_naranjo_stats.json (no real file given; --allow-subset)")
+    elif pins_real or real_given:
+        # Checked whenever the manifest pins the real tier, even when no real record was seen (all
+        # deleted) and when the stats file is missing: either way the real tier is not what was committed.
         st = real_stats()
         if st is None:
             bad += 1

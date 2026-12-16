@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `compile_source` goes through `nib_type_checker::check_source`, so a lexical error is a `CompileError::Parse` value carrying `nib.E26-syntax` instead of a panic in the lexer, and every refusal reaches the caller with its NIB00 id (#21481).
+
+- Tests (#21481): NIB00 v1 refuses `while`, `*`, `/`, `%` (`nib.E25-not-in-v1`) and `print` (`nib.E10-unknown-function`) in the type checker, so the tests that pinned their lowering now lower an unchecked tree through `compile_typed` (the backstop for an AST that skips the checker), and `v1_excluded_forms_are_refused_by_compile_source` pins that the public entry point refuses the same programs. `const_expression_rejects_calls` gained the `main` NIB00 N11 requires. The lowering code itself is unchanged and is now reachable only through `compile_typed`.
+
 - Test: `const_folder_still_refuses_calls_on_an_unchecked_ast` keeps the
   folder's own "calls are not const-expressions" backstop pinned now that the
   checker refuses calls in initialisers first (E24).

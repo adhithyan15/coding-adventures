@@ -112,18 +112,20 @@ def test_non_ascii_offsets_are_bytes_not_characters():
 def test_cli_rejects_garbage_lines(tmp_path):
     p = tmp_path / "bad.jsonl"
     p.write_text('not json\n[1,2]\n{"id": 1}\n')
-    assert V.main([str(p)]) == 1
+    assert V.main([str(p), "--allow-subset"]) == 1
 
 
 def test_cli_passes_a_good_file(tmp_path):
     p = tmp_path / "template.jsonl"  # a record must sit in its own tier's file
     p.write_text(dumps(GOOD[0]) + "\n")  # one canonical line
-    assert V.main([str(p), "--allow-unpinned-files"]) == 0
-    assert V.main([str(p)]) == 1  # not the bytes data/manifest.json pins: fails unless explicitly allowed
+    assert V.main([str(p), "--allow-unpinned-files", "--allow-subset"]) == 0
+    assert V.main([str(p), "--allow-subset"]) == 1  # not the bytes data/manifest.json pins: fails unless explicitly allowed
 
 
-def test_cli_passes_the_committed_files_without_any_allow_flag():
-    assert V.main([str(DATA / "template.jsonl.gz")]) == 0
+def test_cli_passes_the_committed_template_file_as_a_declared_subset():
+    # one pinned file of several: --allow-subset says so (the full command is test_round3_* in test_attribution.py)
+    assert V.main([str(DATA / "template.jsonl.gz"), "--allow-subset"]) == 0
+    assert V.main([str(DATA / "template.jsonl.gz")]) == 1  # the other pinned files were not checked
 
 
 def test_real_records_without_xml_are_flagged_unchecked(tmp_path):
@@ -235,7 +237,7 @@ def test_overlong_line_is_a_failure_not_a_memory_event(tmp_path, monkeypatch):
     monkeypatch.setattr(V, "MAX_LINE", 1000)
     p = tmp_path / "long.jsonl"
     p.write_text("x" * 5000 + "\n")
-    assert V.main([str(p)]) == 1
+    assert V.main([str(p), "--allow-subset"]) == 1
 
 
 def test_truncated_corrupt_and_non_utf8_files_fail_cleanly(tmp_path):
@@ -244,21 +246,21 @@ def test_truncated_corrupt_and_non_utf8_files_fail_cleanly(tmp_path):
     _write_gz(full, good)
     trunc = tmp_path / "trunc.jsonl.gz"
     trunc.write_bytes(full.read_bytes()[:-20])
-    assert V.main([str(trunc)]) == 1  # EOFError
+    assert V.main([str(trunc), "--allow-subset"]) == 1  # EOFError
     junk = tmp_path / "junk.jsonl.gz"
     junk.write_bytes(b"not gzip at all")
-    assert V.main([str(junk)]) == 1  # OSError (BadGzipFile)
+    assert V.main([str(junk), "--allow-subset"]) == 1  # OSError (BadGzipFile)
     bad = tmp_path / "bad.jsonl"
     bad.write_bytes(b"\xff\xfe\x00bad\n")
-    assert V.main([str(bad)]) == 1  # UnicodeDecodeError
-    assert V.main([str(tmp_path / "missing.jsonl")]) == 1
+    assert V.main([str(bad), "--allow-subset"]) == 1  # UnicodeDecodeError
+    assert V.main([str(tmp_path / "missing.jsonl"), "--allow-subset"]) == 1
 
 
 def test_decompression_bomb_stops_at_the_total_limit(tmp_path, monkeypatch):
     monkeypatch.setattr(V, "MAX_TOTAL", 10_000)
     p = tmp_path / "bomb.jsonl.gz"
     _write_gz(p, (json.dumps(GOOD[0]) + "\n").encode() * 200)
-    assert V.main([str(p)]) == 1
+    assert V.main([str(p), "--allow-subset"]) == 1
 
 
 def test_a_real_record_cannot_silently_disappear(tmp_path):
@@ -266,21 +268,21 @@ def test_a_real_record_cannot_silently_disappear(tmp_path):
     lines = gzip.open(src, "rt", encoding="utf-8").read().splitlines()
     full = tmp_path / "real_naranjo.jsonl.gz"
     full.write_bytes(src.read_bytes())  # the committed, pinned bytes
-    assert V.main([str(full), "--allow-unchecked-real"]) == 0
+    assert V.main([str(full), "--allow-unchecked-real", "--allow-subset"]) == 0
     # the copies below are not the pinned bytes; --allow-unpinned-files isolates the id-set check
     short = tmp_path / "short" / "real_naranjo.jsonl.gz"
     short.parent.mkdir()
     _write_gz(short, ("\n".join(lines[1:]) + "\n").encode())
-    assert V.main([str(short), "--allow-unchecked-real", "--allow-unpinned-files"]) == 1
+    assert V.main([str(short), "--allow-unchecked-real", "--allow-unpinned-files", "--allow-subset"]) == 1
     renamed = tmp_path / "renamed" / "real_naranjo.jsonl.gz"
     renamed.parent.mkdir()
     first = json.loads(lines[0])
     first["id"] = "real-PMC9"
     _write_gz(renamed, ("\n".join([dumps(first), *lines[1:]]) + "\n").encode())
-    assert V.main([str(renamed), "--allow-unchecked-real", "--allow-unpinned-files"]) == 1
+    assert V.main([str(renamed), "--allow-unchecked-real", "--allow-unpinned-files", "--allow-subset"]) == 1
     _write_gz(renamed, ("\n".join(lines) + "\n").encode())  # same records, re-gzipped: only the pin differs
-    assert V.main([str(renamed), "--allow-unchecked-real", "--allow-unpinned-files"]) == 0
-    assert V.main([str(renamed), "--allow-unchecked-real"]) == 1
+    assert V.main([str(renamed), "--allow-unchecked-real", "--allow-unpinned-files", "--allow-subset"]) == 0
+    assert V.main([str(renamed), "--allow-unchecked-real", "--allow-subset"]) == 1
 
 
 def test_real_record_id_split_and_meta_are_bound_to_the_source(tmp_path, monkeypatch):
@@ -307,15 +309,15 @@ def test_real_record_id_split_and_meta_are_bound_to_the_source(tmp_path, monkeyp
 def test_deleting_every_real_record_or_the_stats_file_fails(tmp_path, monkeypatch):
     empty = tmp_path / "real_naranjo.jsonl.gz"
     _write_gz(empty, b"")
-    assert V.main([str(empty)]) == 1  # all real records gone: the id check still runs
+    assert V.main([str(empty), "--allow-subset"]) == 1  # all real records gone: the id check still runs
     gone = tmp_path / "nostats"
     gone.mkdir()
     monkeypatch.setattr(V, "__file__", str(gone / "verify_dataset.py"))
     src = DATA / "real_naranjo.jsonl.gz"
-    assert V.main([str(src)]) == 1  # stats file missing: a failure, not a silent skip
+    assert V.main([str(src), "--allow-subset"]) == 1  # stats file missing: a failure, not a silent skip
 
 
 def test_deeply_nested_json_line_fails_the_line_cleanly(tmp_path):
     p = tmp_path / "deep.jsonl"
     p.write_text("[" * 200_000 + "]" * 200_000 + "\n")
-    assert V.main([str(p)]) == 1
+    assert V.main([str(p), "--allow-subset"]) == 1

@@ -1,0 +1,735 @@
+{
+ "decision": {
+  "abstain": "contradiction",
+  "category": null,
+  "category_if_forced": "probable",
+  "confidence": 0.910754,
+  "min_conf": 0.0
+ },
+ "extraction": {
+  "candidates": [
+   {
+    "byte_end": 13,
+    "byte_start": 2,
+    "id": "e0",
+    "polarity": "present",
+    "predicate": "subject_age",
+    "quote": "27-year-old",
+    "score": 0.991037,
+    "value": null
+   },
+   {
+    "byte_end": 17,
+    "byte_start": 14,
+    "id": "e1",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "man",
+    "score": 0.790765,
+    "value": null
+   },
+   {
+    "attrs": {
+     "role": "indication"
+    },
+    "byte_end": 37,
+    "byte_start": 23,
+    "id": "e2",
+    "polarity": "present",
+    "predicate": "subject_disorder",
+    "quote": "chronic plaque",
+    "score": 0.314536,
+    "value": null
+   },
+   {
+    "byte_end": 47,
+    "byte_start": 38,
+    "id": "e3",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "psoriasis",
+    "score": 0.324104,
+    "value": null
+   },
+   {
+    "byte_end": 57,
+    "byte_start": 48,
+    "id": "e4",
+    "polarity": "present",
+    "predicate": "drug_ae_link",
+    "quote": "developed",
+    "score": 0.343103,
+    "value": null
+   },
+   {
+    "byte_end": 68,
+    "byte_start": 58,
+    "id": "e5",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "DIAN after",
+    "score": 0.298075,
+    "value": null
+   },
+   {
+    "byte_end": 70,
+    "byte_start": 69,
+    "id": "e6",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "7",
+    "score": 0.324237,
+    "value": null
+   },
+   {
+    "attrs": {
+     "role": "indication"
+    },
+    "byte_end": 74,
+    "byte_start": 71,
+    "id": "e7",
+    "polarity": "present",
+    "predicate": "subject_disorder",
+    "quote": "mon",
+    "score": 0.227048,
+    "value": null
+   },
+   {
+    "byte_end": 90,
+    "byte_start": 81,
+    "id": "e8",
+    "polarity": "present",
+    "predicate": "drug_mention",
+    "quote": "cefuroxim",
+    "score": 0.310622,
+    "value": "suspect"
+   },
+   {
+    "byte_end": 114,
+    "byte_start": 106,
+    "id": "e9",
+    "polarity": "present",
+    "predicate": "drug_mention",
+    "quote": "cumulati",
+    "score": 0.269638,
+    "value": "suspect"
+   },
+   {
+    "byte_end": 138,
+    "byte_start": 134,
+    "id": "e10",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "Disc",
+    "score": 0.256954,
+    "value": null
+   },
+   {
+    "byte_end": 157,
+    "byte_start": 149,
+    "id": "e11",
+    "polarity": "present",
+    "predicate": "drug_mention",
+    "quote": "conclusi",
+    "score": 0.35001,
+    "value": "suspect"
+   },
+   {
+    "byte_end": 451,
+    "byte_start": 161,
+    "id": "e12",
+    "polarity": "present",
+    "predicate": "objective_evidence",
+    "quote": "Considering the history of resistance to multiple immunosuppressive therapies, the advanced stage of CKD (histopathologically confirmed), and the presence of significant side effects such as posterior subscapular cataracts, we advised the patient against receiving further immunosuppression",
+    "score": 0.998848,
+    "value": "yes"
+   },
+   {
+    "byte_end": 504,
+    "byte_start": 453,
+    "id": "e13",
+    "polarity": "present",
+    "predicate": "previous_similar_reaction",
+    "quote": "He had no known allergies or adverse drug reactions",
+    "score": 0.984321,
+    "value": "no"
+   },
+   {
+    "byte_end": 566,
+    "byte_start": 565,
+    "id": "e14",
+    "polarity": "present",
+    "predicate": "drug_mention",
+    "quote": "i",
+    "score": 0.34209,
+    "value": "suspect"
+   },
+   {
+    "byte_end": 617,
+    "byte_start": 616,
+    "id": "e15",
+    "polarity": "present",
+    "predicate": "drug_mention",
+    "quote": "i",
+    "score": 0.330039,
+    "value": "suspect"
+   },
+   {
+    "byte_end": 651,
+    "byte_start": 640,
+    "id": "e16",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "irritabilit",
+    "score": 0.387288,
+    "value": null
+   },
+   {
+    "byte_end": 863,
+    "byte_start": 695,
+    "id": "e17",
+    "polarity": "present",
+    "predicate": "alternative_causes",
+    "quote": "He was resuscitated successfully, and as no other cause was identified the arrest was attributed to septic shock and his antifungal treatment was changed to caspofungin",
+    "score": 0.921611,
+    "value": "absent"
+   },
+   {
+    "byte_end": 999,
+    "byte_start": 865,
+    "id": "e18",
+    "polarity": "present",
+    "predicate": "alternative_causes",
+    "quote": "Although manganese levels were not measured during the symptomatic period, manganese accumulation might have caused the symptomatology",
+    "score": 0.910754,
+    "value": "present"
+   },
+   {
+    "byte_end": 1105,
+    "byte_start": 1001,
+    "id": "e19",
+    "polarity": "present",
+    "predicate": "temporal_sequence",
+    "quote": "Because his exacerbated symptoms occurred after taking cefuroxime, we proposed that the two were related",
+    "score": 0.994633,
+    "value": "compatible"
+   },
+   {
+    "byte_end": 1168,
+    "byte_start": 1107,
+    "id": "e20",
+    "polarity": "present",
+    "predicate": "dechallenge",
+    "quote": "This symptom resolved upon discontinuation of the medications",
+    "score": 0.952607,
+    "value": "positive"
+   },
+   {
+    "byte_end": 1289,
+    "byte_start": 1187,
+    "id": "e21",
+    "polarity": "present",
+    "predicate": "rechallenge",
+    "quote": "six months, cefuroxime was administered again twice, and the reaction reappeared with similar features",
+    "score": 0.988218,
+    "value": "positive"
+   }
+  ],
+  "info": {
+   "logits_sha256": "6419571d09ca60824b8f345a8e8df46fef3e3900ee4ad48056923fb5fbf7178e",
+   "n_windows": 5,
+   "thresholds": {
+    "item": 0.9,
+    "other": 0.2
+   }
+  },
+  "kind": "pointer-tagger",
+  "withheld": [
+   {
+    "byte_end": 514,
+    "byte_start": 506,
+    "predicate": "previous_similar_reaction",
+    "reason": "below_threshold",
+    "score": 0.573355,
+    "value": "no"
+   },
+   {
+    "byte_end": 1186,
+    "byte_start": 1170,
+    "predicate": "dechallenge",
+    "reason": "below_threshold",
+    "score": 0.61484,
+    "value": "positive"
+   }
+  ]
+ },
+ "facts": [
+  {
+   "byte_end": 13,
+   "byte_start": 2,
+   "id": "e0",
+   "polarity": "present",
+   "predicate": "subject_age",
+   "quote": "27-year-old",
+   "score": 0.991037,
+   "value": null
+  },
+  {
+   "byte_end": 17,
+   "byte_start": 14,
+   "id": "e1",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "man",
+   "score": 0.790765,
+   "value": null
+  },
+  {
+   "attrs": {
+    "role": "indication"
+   },
+   "byte_end": 37,
+   "byte_start": 23,
+   "id": "e2",
+   "polarity": "present",
+   "predicate": "subject_disorder",
+   "quote": "chronic plaque",
+   "score": 0.314536,
+   "value": null
+  },
+  {
+   "byte_end": 47,
+   "byte_start": 38,
+   "id": "e3",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "psoriasis",
+   "score": 0.324104,
+   "value": null
+  },
+  {
+   "byte_end": 57,
+   "byte_start": 48,
+   "id": "e4",
+   "polarity": "present",
+   "predicate": "drug_ae_link",
+   "quote": "developed",
+   "score": 0.343103,
+   "value": null
+  },
+  {
+   "byte_end": 68,
+   "byte_start": 58,
+   "id": "e5",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "DIAN after",
+   "score": 0.298075,
+   "value": null
+  },
+  {
+   "byte_end": 70,
+   "byte_start": 69,
+   "id": "e6",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "7",
+   "score": 0.324237,
+   "value": null
+  },
+  {
+   "attrs": {
+    "role": "indication"
+   },
+   "byte_end": 74,
+   "byte_start": 71,
+   "id": "e7",
+   "polarity": "present",
+   "predicate": "subject_disorder",
+   "quote": "mon",
+   "score": 0.227048,
+   "value": null
+  },
+  {
+   "byte_end": 90,
+   "byte_start": 81,
+   "id": "e8",
+   "polarity": "present",
+   "predicate": "drug_mention",
+   "quote": "cefuroxim",
+   "score": 0.310622,
+   "value": "suspect"
+  },
+  {
+   "byte_end": 114,
+   "byte_start": 106,
+   "id": "e9",
+   "polarity": "present",
+   "predicate": "drug_mention",
+   "quote": "cumulati",
+   "score": 0.269638,
+   "value": "suspect"
+  },
+  {
+   "byte_end": 138,
+   "byte_start": 134,
+   "id": "e10",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "Disc",
+   "score": 0.256954,
+   "value": null
+  },
+  {
+   "byte_end": 157,
+   "byte_start": 149,
+   "id": "e11",
+   "polarity": "present",
+   "predicate": "drug_mention",
+   "quote": "conclusi",
+   "score": 0.35001,
+   "value": "suspect"
+  },
+  {
+   "byte_end": 451,
+   "byte_start": 161,
+   "id": "e12",
+   "polarity": "present",
+   "predicate": "objective_evidence",
+   "quote": "Considering the history of resistance to multiple immunosuppressive therapies, the advanced stage of CKD (histopathologically confirmed), and the presence of significant side effects such as posterior subscapular cataracts, we advised the patient against receiving further immunosuppression",
+   "score": 0.998848,
+   "value": "yes"
+  },
+  {
+   "byte_end": 504,
+   "byte_start": 453,
+   "id": "e13",
+   "polarity": "present",
+   "predicate": "previous_similar_reaction",
+   "quote": "He had no known allergies or adverse drug reactions",
+   "score": 0.984321,
+   "value": "no"
+  },
+  {
+   "byte_end": 566,
+   "byte_start": 565,
+   "id": "e14",
+   "polarity": "present",
+   "predicate": "drug_mention",
+   "quote": "i",
+   "score": 0.34209,
+   "value": "suspect"
+  },
+  {
+   "byte_end": 617,
+   "byte_start": 616,
+   "id": "e15",
+   "polarity": "present",
+   "predicate": "drug_mention",
+   "quote": "i",
+   "score": 0.330039,
+   "value": "suspect"
+  },
+  {
+   "byte_end": 651,
+   "byte_start": 640,
+   "id": "e16",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "irritabilit",
+   "score": 0.387288,
+   "value": null
+  },
+  {
+   "byte_end": 863,
+   "byte_start": 695,
+   "id": "e17",
+   "polarity": "present",
+   "predicate": "alternative_causes",
+   "quote": "He was resuscitated successfully, and as no other cause was identified the arrest was attributed to septic shock and his antifungal treatment was changed to caspofungin",
+   "score": 0.921611,
+   "value": "absent"
+  },
+  {
+   "byte_end": 999,
+   "byte_start": 865,
+   "id": "e18",
+   "polarity": "present",
+   "predicate": "alternative_causes",
+   "quote": "Although manganese levels were not measured during the symptomatic period, manganese accumulation might have caused the symptomatology",
+   "score": 0.910754,
+   "value": "present"
+  },
+  {
+   "byte_end": 1105,
+   "byte_start": 1001,
+   "id": "e19",
+   "polarity": "present",
+   "predicate": "temporal_sequence",
+   "quote": "Because his exacerbated symptoms occurred after taking cefuroxime, we proposed that the two were related",
+   "score": 0.994633,
+   "value": "compatible"
+  },
+  {
+   "byte_end": 1168,
+   "byte_start": 1107,
+   "id": "e20",
+   "polarity": "present",
+   "predicate": "dechallenge",
+   "quote": "This symptom resolved upon discontinuation of the medications",
+   "score": 0.952607,
+   "value": "positive"
+  },
+  {
+   "byte_end": 1289,
+   "byte_start": 1187,
+   "id": "e21",
+   "polarity": "present",
+   "predicate": "rechallenge",
+   "quote": "six months, cefuroxime was administered again twice, and the reaction reappeared with similar features",
+   "score": 0.988218,
+   "value": "positive"
+  }
+ ],
+ "gate": {
+  "admitted": [
+   "e0",
+   "e1",
+   "e2",
+   "e3",
+   "e4",
+   "e5",
+   "e6",
+   "e7",
+   "e8",
+   "e9",
+   "e10",
+   "e11",
+   "e12",
+   "e13",
+   "e14",
+   "e15",
+   "e16",
+   "e17",
+   "e18",
+   "e19",
+   "e20",
+   "e21"
+  ],
+  "rejected": []
+ },
+ "input": {
+  "length": 1290,
+  "sha256": "5bdfcc59b14746502aba2eecc275799a01569abe9594741ea5a1de42d61fc1dd"
+ },
+ "item_states": {
+  "alternative_causes": {
+   "facts": [
+    "e17",
+    "e18"
+   ],
+   "state": "reported"
+  },
+  "dechallenge": {
+   "facts": [
+    "e20"
+   ],
+   "state": "reported"
+  },
+  "dose_response": {
+   "best_withheld_score": null,
+   "state": "not_reported"
+  },
+  "drug_level_toxic": {
+   "best_withheld_score": null,
+   "state": "not_reported"
+  },
+  "objective_evidence": {
+   "facts": [
+    "e12"
+   ],
+   "state": "reported"
+  },
+  "placebo_given": {
+   "best_withheld_score": null,
+   "state": "not_reported"
+  },
+  "previous_similar_reaction": {
+   "facts": [
+    "e13"
+   ],
+   "state": "reported"
+  },
+  "prior_literature_reports": {
+   "best_withheld_score": null,
+   "state": "not_reported"
+  },
+  "rechallenge": {
+   "facts": [
+    "e21"
+   ],
+   "state": "reported"
+  },
+  "temporal_sequence": {
+   "facts": [
+    "e19"
+   ],
+   "state": "reported"
+  }
+ },
+ "model": {
+  "extractor": {
+   "arch": {
+    "D": 128,
+    "FF": 512,
+    "KCONV": 5,
+    "NC": 37,
+    "NH": 4,
+    "NL": 3,
+    "NLAB": 75,
+    "W": 320
+   },
+   "code_sha256": "bc0c151a6b61b030951f385032d04097570a7048a52af4660bb8b1c0cf160f9a",
+   "kind": "pointer-tagger",
+   "param_count": 677707,
+   "thresholds": {
+    "item": 0.9,
+    "other": 0.2
+   },
+   "training": {
+    "arch": {
+     "D": 128,
+     "FF": 512,
+     "KCONV": 5,
+     "NC": 37,
+     "NH": 4,
+     "NL": 3,
+     "NLAB": 75,
+     "W": 320
+    },
+    "checkpoint_weights_sha256": {
+     "1000": "55670a0cbd2933917a2ad0d20bc58618be780912f2896f9a8eb9c7a9ebab2ea4",
+     "1500": "ada257c19ffe3212dc5ad60c3b4f9eab09fb37698966403c7e47719d70368cf7",
+     "2000": "88ea9f801fe71ad73b306bfb9f127b4c2d73c21a36f85e565dc50fb2245353e2",
+     "2500": "5d973e6b9b3027063a4c13c3678d6855ccd08ac816ee2160d64bcc95046226a2",
+     "3000": "e467c4d0dd7fafbd403b3ad131b7681cb937a92e7357cea3db3863cf3bed4b1a",
+     "3500": "a2f540a31059646a5e246ac579f0e4b10c2b345e4f0b940add938039bd007afb",
+     "4000": "6531b7ba28a801c651034359de3cbeeac9d163aa538bc6ac2133895b7513544b",
+     "4500": "f5debf6127f006d44e4dc1e20c1d695d7f4d024c6d47b2c8b85bf20d85a7c40d",
+     "500": "c2c4525c0fd704353fe5bd53cf1b6749d94ec0bebc02aa88a1943b6760d1a802"
+    },
+    "code_sha256": "bc0c151a6b61b030951f385032d04097570a7048a52af4660bb8b1c0cf160f9a",
+    "code_sha256_at_end": "bc0c151a6b61b030951f385032d04097570a7048a52af4660bb8b1c0cf160f9a",
+    "data_seed": 1000,
+    "facts_lost_to_window_cut": {
+     "phee": 4,
+     "real_naranjo": 0,
+     "template": 180
+    },
+    "final_loss": 0.481950968503952,
+    "gold_overlap_dropped": {
+     "phee": 880,
+     "real_naranjo": 0,
+     "template": 7351
+    },
+    "hparams": {
+     "bs": 32,
+     "clip": 1.0,
+     "final_frac": 0.05,
+     "lr": 0.002,
+     "mix": {
+      "phee": 11,
+      "real_naranjo": 8,
+      "template": 13
+     },
+     "real_pos_frac": 0.5,
+     "warmup": 150,
+     "wd": 0.01
+    },
+    "init_seed": 0,
+    "manifest_def": "sha256 over x bytes then y bytes of every batch, in step order",
+    "numerics": {
+     "backend": "cpu",
+     "devices": "[CpuDevice(id=0)]",
+     "dtype": "float32",
+     "jax": "0.12.1",
+     "numpy": "2.5.5",
+     "optax": "0.2.9",
+     "xla_flags": "--xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=1"
+    },
+    "optimizer": "adamw+clip",
+    "param_count": 677707,
+    "schedule": "warmup_cosine_decay",
+    "steps": 4500,
+    "train_seconds": 5933.703943729401,
+    "train_windows": {
+     "phee": 2924,
+     "real_naranjo": 4891,
+     "template": 10120
+    },
+    "training_data_files_sha256": {
+     "phee_test.jsonl.gz": "31f6dae47d7e38b2947e5e2f3f471bc4271a50c1a86c4b5f43542ba9807eb1d2",
+     "phee_train.jsonl.gz": "dd9f24c71220881548762c52bc5246b52e0fbf8de2ea7d3dd34335b7353cd235",
+     "phee_validation.jsonl.gz": "faa7b962bb3830369588b15feadb218b5f537536c922e78c7836f96f88dec42f",
+     "real_naranjo.jsonl.gz": "f115b160b0e86254c6d5c5f83f64b0f3033af835f1efe468de03a484882bcb51",
+     "template.jsonl.gz": "d910a224a863b96f7309bda592cfbfd6ce53554419dc2641abbdd796280a6cbf"
+    },
+    "training_data_manifest_sha256": "cc49994e4200eeae980589d83e7bddd7327b0e20fead96cc9a5ec9cbf386d6cb",
+    "weights_sha256": "f5debf6127f006d44e4dc1e20c1d695d7f4d024c6d47b2c8b85bf20d85a7c40d"
+   },
+   "weights_sha256": "6531b7ba28a801c651034359de3cbeeac9d163aa538bc6ac2133895b7513544b"
+  },
+  "pipeline_sha256": "20ba0cead13d879978fbb097ff0ed1f13d9ab6e9641e0d6dc4e10895b243ef6f",
+  "rulebook_sha256": "9d8ed0c8cef3612bc1ab08b138009f6bcc6599f1c435595ada28f5b090f12177",
+  "vocabulary_sha256": "96b91cba4971cdfde755b46bec10d8b160fe7c285caaef0d5048bdd5fc8b03b0"
+ },
+ "numerics": {
+  "backend": "cpu",
+  "devices": "[CpuDevice(id=0)]",
+  "dtype": "float32",
+  "jax": "0.12.1",
+  "numpy": "2.5.5",
+  "optax": "0.2.9",
+  "xla_flags": "--xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=1"
+ },
+ "overrides": {
+  "applied": [],
+  "ignored": []
+ },
+ "record_sha256": "937e6188b367a5fde68ef7eef7c2ab71ada519952d85ed9cc1c281223d41303f",
+ "rulebook": {
+  "naranjo": {
+   "abstain": "contradiction",
+   "answers": {
+    "1": "not_reported",
+    "10": "yes",
+    "2": "yes",
+    "3": "yes",
+    "4": "yes",
+    "5": "contradiction",
+    "6": "not_reported",
+    "7": "not_reported",
+    "8": "not_reported",
+    "9": "no"
+   },
+   "category": null,
+   "category_if_forced": "probable",
+   "interval": [
+    5,
+    10
+   ],
+   "problems": [
+    "contradiction:alternative_causes"
+   ],
+   "score": 6
+  },
+  "who_umc": {
+   "category": "unassessable",
+   "problems": [
+    "contradiction:alternative_causes"
+   ],
+   "rule": 1
+  }
+ },
+ "schema": "adj106.record/1"
+}

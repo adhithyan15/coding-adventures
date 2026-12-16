@@ -201,14 +201,14 @@ fn instantiate(aig: &mut Aig, cut: &CutAig, i_new: &[Edge], s_new: &[Edge]) -> V
 /// LSB first): a `refine` claim observes the outputs of every clock (VER18 5.6 (d)).
 pub(crate) fn instantiate_both(
     aig: &mut Aig,
-    cut: &CutAig,
+    cut: &impl crate::system::CutShape,
     i_new: &[Edge],
     s_new: &[Edge],
 ) -> (Vec<Edge>, Vec<Edge>) {
-    let n_i = cut.i.len();
-    let mut map: Vec<Edge> = Vec::with_capacity(cut.aig.num_nodes());
-    for n in 0..cut.aig.num_nodes() {
-        let e = match cut.aig.node(n) {
+    let n_i = cut.i().len();
+    let mut map: Vec<Edge> = Vec::with_capacity(cut.aig().num_nodes());
+    for n in 0..cut.aig().num_nodes() {
+        let e = match cut.aig().node(n) {
             Node::False => Edge::FALSE,
             Node::Input(k) if k < n_i => i_new.get(k).copied().unwrap_or(Edge::FALSE),
             Node::Input(k) => s_new.get(k - n_i).copied().unwrap_or(Edge::FALSE),
@@ -219,15 +219,15 @@ pub(crate) fn instantiate_both(
         };
         map.push(e);
     }
-    let o = cut.o.iter().map(|&e| through(&map, e)).collect();
-    let d = cut.d.iter().map(|&e| through(&map, e)).collect();
+    let o = cut.o().iter().map(|&e| through(&map, e)).collect();
+    let d = cut.d().iter().map(|&e| through(&map, e)).collect();
     (o, d)
 }
 
 /// The `SpecIo` a predicate reads: the cut's port shapes over the given input edges (the
 /// clock bit reads constant 0) and the given state edges.
 pub(crate) fn io_over(
-    cut: &CutAig,
+    cut: &impl crate::system::CutShape,
     ins: &[Edge],
     state: &[Edge],
 ) -> Result<SpecIo<BitVec>, Failure> {
@@ -724,7 +724,7 @@ fn constraint_ref<'c, 'a>(c: &'c Option<Constraint<'a>>) -> Option<&'c Constrain
 /// way `P` is evaluated on a next state).
 pub(crate) fn eval_pred(
     c: &Constraint<'_>,
-    cut: &CutAig,
+    cut: &impl crate::system::CutShape,
     i: &[bool],
     s: &[bool],
     what: &str,

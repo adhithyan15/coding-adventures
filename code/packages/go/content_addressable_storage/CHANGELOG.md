@@ -1,5 +1,22 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- CAS02 pure core (`cas02.go`): `Digest`, `HashAlgorithm`,
+  `ObjectBackend`, `VerifiedCAS`, `MemoryBackend` and the
+  `InvalidDigest`/`MissingObject`/`CorruptObject`/`BackendError`/
+  `ObjectTooLarge` error taxonomy, per
+  `code/specs/CAS02-reusable-verified-object-store.md`. Legacy SHA-1
+  facade untouched.
+- CAS02 file adapter (`cas02_file.go`): `FileBackend` (shared
+  `<root>/<algorithm>/<hex>` layout, exclusive staging, flush,
+  hard-link no-replace publication, symlink refusal, bounded reads,
+  idempotent close) and the `OpenBackend` factory (memory/file/auto
+  profiles). Capability manifest modernized to v1; conformance pinned
+  against the `cas-addresses-v1` vector family.
+
 ## [0.1.0] - 2026-04-12
 
 ### Added

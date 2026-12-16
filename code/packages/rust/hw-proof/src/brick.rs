@@ -981,10 +981,11 @@ impl CiteLine {
         self.render_with_verb("brick-cite")
     }
 
-    /// The same line under another verb. The lock line of the kit's `brick-versions.lock`
+    /// The same line under another verb. The line of the kit's `bricks.lock`
     /// (K1a) has the shape of a citation (a key, a module, its digest, the claim digest, what is
-    /// relied on) and is read and written by this one grammar, so the two cannot drift. The
-    /// verb is one lowercase word, with `-` allowed inside.
+    /// relied on) and is read and written by this one grammar under the verb `brick`, so the two
+    /// cannot drift. (The kit's `brick-versions.lock` is not citation-shaped: its rows have seven
+    /// words and their own grammar.) The verb is one lowercase word, with `-` allowed inside.
     pub fn render_with_verb(&self, verb: &str) -> Result<String, BrickError> {
         verb_grammar(verb)?;
         let prefix = format!(
