@@ -19,7 +19,7 @@ Windows builds that did not build `unix-tools` stayed green. What located it was
 diagnostic step that polled for the file and logged the process list when it
 vanished, then a per-module bisect of the suspect package.
 
-## What to do differently
+### What to do differently
 
 - Never test or implement a "refuse to delete the root" guard by comparing against
   a literal `"/"`. A root is the directory that is its own parent
