@@ -1,10 +1,11 @@
 package com.codingadventures.testbootstrap.pbt;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import com.codingadventures.testbootstrap.support.Cases;
+import static com.codingadventures.testbootstrap.support.Assertions.assertEquals;
+import static com.codingadventures.testbootstrap.support.Assertions.assertFalse;
+import static com.codingadventures.testbootstrap.support.Assertions.assertNull;
+import static com.codingadventures.testbootstrap.support.Assertions.assertSame;
+import static com.codingadventures.testbootstrap.support.Assertions.assertTrue;
 
 import java.math.BigInteger;
 import java.util.ArrayList;
@@ -12,16 +13,13 @@ import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Predicate;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.Test;
 
 /**
  * Regressions for the shrink budget (VER05e section 4.1), ported from the C#
  * security review of VER05g: work is budgeted, the budget is shared by nested
  * shrinkers, initial copies are charged, and re-entrant shrinks are isolated.
  */
-class ShrinkBudgetTest {
-  @AfterEach
+public class ShrinkBudgetTest {
   void reset() {
     Hooks.reset();
     assertNull(ShrinkBudget.current(), "the ambient budget must be restored");
@@ -32,7 +30,6 @@ class ShrinkBudgetTest {
   }
 
   // Attempts alone do not bound the work; elements copied are charged too.
-  @Test
   void aMegabyteWitnessWithAStallingPropertyStaysInsideTheWorkBudget() {
     final int n = 1 << 20;
     AtomicLong touched = new AtomicLong();
@@ -57,7 +54,6 @@ class ShrinkBudgetTest {
     assertTrue(calls[0] < 100, "attempts " + calls[0]);
   }
 
-  @Test
   void theRunnerShrinkOfAMegabyteWitnessIsAlsoBounded() {
     final int n = 1 << 20;
     AtomicLong touched = new AtomicLong();
@@ -75,7 +71,6 @@ class ShrinkBudgetTest {
   }
 
   // Accepted moves apply in place, from the move, never from a mutated candidate.
-  @Test
   void aMutatingPropertyCannotCorruptBisectionOrProbe() {
     List<BigInteger> start = new ArrayList<>(List.of(big(0), big(7), big(0), big(0), big(0), big(0), big(0), big(0)));
     Shrunk<List<BigInteger>> r =
@@ -132,7 +127,6 @@ class ShrinkBudgetTest {
   }
 
   // One budget for the whole shrink, across nested shrinkers.
-  @Test
   void nestedListsShareOneGlobalBudget() {
     Gen<List<List<Integer>>> g = Gens.list(Gens.list(Gens.u8(), 0, 20), 0, 50);
     List<List<Integer>> start = grid(50, 20);
@@ -166,7 +160,6 @@ class ShrinkBudgetTest {
     assertTrue(calls[0] <= 1 + Limits.attemptBudget(maxSteps) + 1, "runner nested evaluations " + calls[0]);
   }
 
-  @Test
   void aNestedShrinkerStillShrinksWhenTheBudgetIsAmple() {
     Gen<List<List<Integer>>> g = Gens.list(Gens.list(Gens.u8(), 0, 5), 0, 5);
     List<List<Integer>> start = new ArrayList<>();
@@ -177,7 +170,6 @@ class ShrinkBudgetTest {
     assertTrue(r.value().get(0).isEmpty());
   }
 
-  @Test
   void aBudgetSpentByWorkEndsEveryLoop() {
     try (ShrinkBudget b = ShrinkBudget.enterChild(1000, 10)) {
       assertTrue(b.charge(6));
@@ -195,7 +187,6 @@ class ShrinkBudgetTest {
     }
   }
 
-  @Test
   void chargeCopyChargesWorkButNotAttempts() {
     try (ShrinkBudget b = ShrinkBudget.enterChild(1000, 10)) {
       assertTrue(b.chargeCopy(8));
@@ -213,7 +204,6 @@ class ShrinkBudgetTest {
         new Options(200, 1000, CiMode.ON));
   }
 
-  @Test
   void aReentrantRunnerCheckIsNotStarvedByTheOuterShrink() {
     Verdict standalone = innerRun();
     assertEquals(FailureIds.COUNTEREXAMPLE, standalone.failureId());
@@ -237,7 +227,6 @@ class ShrinkBudgetTest {
     assertEquals(expected, actual); // the outer verdict is unaffected
   }
 
-  @Test
   void aReentrantGenShrinkAndShrinkListGetFreshBudgetsAndRestoreTheOuterOne() {
     Gen<List<Integer>> g = Gens.list(Gens.u8(), 0, 40);
     List<Integer> start = new ArrayList<>(Collections.nCopies(40, 3));
@@ -261,7 +250,6 @@ class ShrinkBudgetTest {
   }
 
   // Cross-thread: a thread created inside a scope inherits the budget.
-  @Test
   void threadsCreatedInsideAScopeShareOneGlobalBudget() throws Exception {
     Gen<List<Integer>> lists = Gens.list(Gens.u8(), 0, 50);
     List<Integer> start = new ArrayList<>(Collections.nCopies(50, 7));
@@ -301,7 +289,6 @@ class ShrinkBudgetTest {
   }
 
   // Initial copies are charged and skipped once the budget is spent.
-  @Test
   void tuplePassesOverALargeListDoNotCopyAfterTheBudgetIsSpent() {
     ShrinkBudget.defaultMaxWork = 2_000_000; // small allowance so the test is quick
     final int n = 10_000;
@@ -337,7 +324,6 @@ class ShrinkBudgetTest {
     assertTrue(evaluated[0] <= 2_000_000L + n, "elements handed to the property " + evaluated[0]);
   }
 
-  @Test
   void bytesAndListEntryPointsChargeTheirInitialCopyAndReturnTheInputWhenSpent() {
     ShrinkBudget.defaultMaxWork = 5;
     byte[] data = new byte[100];
@@ -364,7 +350,6 @@ class ShrinkBudgetTest {
 
   // A custom Shrinker that shrinks sub-values through the public Gen.shrink joins the
   // enclosing budget; it must not open a fresh one per pass.
-  @Test
   void aCustomShrinkerCallingGenShrinkPerPassStaysInsideOneGlobalBudget() {
     Gen<List<Integer>> inner = Gens.list(Gens.u8(), 0, 50);
     List<Integer> start = new ArrayList<>(Collections.nCopies(50, 7));
@@ -405,7 +390,6 @@ class ShrinkBudgetTest {
   }
 
   // Re-entrancy from inside a property stays isolated for Gen.shrink too.
-  @Test
   void aGenShrinkInsideAPropertyIsIsolatedAndMatchesAStandaloneRun() {
     Gen<List<Integer>> g = Gens.list(Gens.u8(), 0, 50);
     List<Integer> start = new ArrayList<>(Collections.nCopies(50, 3));
@@ -430,7 +414,6 @@ class ShrinkBudgetTest {
   }
 
   // A thread inheriting a budget that outlives its scope must not keep the spent budget.
-  @Test
   void aThreadOutlivingItsScopeShrinksNormallyAfterwards() throws Exception {
     Gen<List<Integer>> lists = Gens.list(Gens.u8(), 0, 50);
     java.util.concurrent.CountDownLatch go = new java.util.concurrent.CountDownLatch(1);
@@ -464,7 +447,6 @@ class ShrinkBudgetTest {
   }
 
   // Byte shrinking converts every candidate back to an array: that copy is charged too.
-  @Test
   void bytePathsChargeTwiceTheCandidateSizePerAttempt() {
     final int n = 4096;
     ShrinkBudget.defaultMaxWork = 1_000_000;
@@ -484,7 +466,6 @@ class ShrinkBudgetTest {
 
   // Property context is per thread: a worker blocked inside the property must not make
   // the shrinker thread's own Gen.shrink calls isolate.
-  @Test
   void aWorkerInsideThePropertyDoesNotMakeTheShrinkerThreadIsolate() throws Exception {
     Gen<List<Integer>> inner = Gens.list(Gens.u8(), 0, 50);
     List<Integer> start = new ArrayList<>(Collections.nCopies(50, 7));
@@ -566,7 +547,6 @@ class ShrinkBudgetTest {
         new Options(100, maxSteps, CiMode.OFF));
   }
 
-  @Test
   void aPropertyCallingRunnerCheckKeepsTheRootTotalsWithinTheRootCap() {
     for (int depth = 1; depth <= 3; depth++) {
       AtomicLong evals = new AtomicLong();
@@ -586,7 +566,6 @@ class ShrinkBudgetTest {
   }
 
   // 2. A custom shrinker recursing into Gen.shrink / shrinkList, and a filter predicate doing so.
-  @Test
   void aRecursingCustomShrinkerStaysInsideTheRootCap() {
     Gen<List<Integer>> inner = Gens.list(Gens.u8(), 0, 50);
     List<Integer> start = new ArrayList<>(Collections.nCopies(50, 7));
@@ -612,7 +591,6 @@ class ShrinkBudgetTest {
     assertTrue(calls.get() + extra.get() <= Limits.attemptBudget(maxSteps), "all evaluations " + (calls.get() + extra.get()));
   }
 
-  @Test
   void aFilterPredicateThatShrinksStaysInsideTheRootCap() {
     Gen<List<Integer>> g = Gens.list(Gens.u8(), 0, 200);
     List<Integer> start = new ArrayList<>(Collections.nCopies(200, 3));
@@ -635,7 +613,6 @@ class ShrinkBudgetTest {
   }
 
   // 3. A thread spawned in a scope charges the root, also after its spawning inner scope closed.
-  @Test
   void aThreadSpawnedInAScopeChargesTheRootEvenAfterTheInnerScopeClosed() throws Exception {
     try (ShrinkBudget root = ShrinkBudget.enterChild(10)) {
       Thread[] t = new Thread[1];
@@ -664,7 +641,6 @@ class ShrinkBudgetTest {
   }
 
   // 4. A thread outliving the root gets a fresh working root; a reused worker is not starved.
-  @Test
   void aThreadOutlivingTheRootGetsAFreshWorkingRootEachTime() throws Exception {
     java.util.concurrent.CountDownLatch go = new java.util.concurrent.CountDownLatch(1);
     Thread[] t = new Thread[1];
@@ -691,7 +667,6 @@ class ShrinkBudgetTest {
   }
 
   // 5. A passing inner check with a huge numTests under an outer shrink is bounded by case charging.
-  @Test
   void aPassingInnerCheckWithHugeNumTestsIsBoundedUnderAnOuterShrink() {
     AtomicLong innerCases = new AtomicLong();
     final int maxSteps = 5;
@@ -719,7 +694,6 @@ class ShrinkBudgetTest {
   }
 
   // 6. shrinkInt and simulateReplay inside a property are charged.
-  @Test
   void shrinkIntAndSimulateReplayInsideAPropertyAreCharged() {
     AtomicLong evals = new AtomicLong();
     final int maxSteps = 5;
@@ -751,7 +725,6 @@ class ShrinkBudgetTest {
   //    (see aReentrantRunnerCheckIsNotStarvedByTheOuterShrink).
   // 8. A starved nested check reports property-exhausted without evaluating anything;
   //    the TOP-LEVEL check, which has no ambient, always evaluates its first case.
-  @Test
   void aStarvedNestedCheckIsExhaustedButATopLevelCheckStillRuns() {
     int[] evaluated = {0};
     try (ShrinkBudget root = ShrinkBudget.enterChild(0)) { // 64 attempts
@@ -798,7 +771,6 @@ class ShrinkBudgetTest {
         new Options(10, 5, CiMode.OFF));
   }
 
-  @Test
   void aBranchingPropertyKeepsTotalEvaluationsWithinTheRootCap() {
     AtomicLong counted = new AtomicLong();
     long[] t = rootTotals(1_000_000, () -> branch(1, counted));
@@ -811,7 +783,6 @@ class ShrinkBudgetTest {
 
   // A nested Runner.check during the outer case loop (generation phase, before any shrink)
   // is charged to the outer root.
-  @Test
   void aNestedCheckInsideTheOuterCaseLoopChargesTheOuterRoot() {
     AtomicLong innerCases = new AtomicLong();
     long[] t =
@@ -838,7 +809,6 @@ class ShrinkBudgetTest {
     assertTrue(innerCases.get() <= cap, "inner cases " + innerCases + " (uncharged: 5 x 200)");
   }
 
-  @Test
   void aRefusedTakeLeavesEveryCounterUnchanged() {
     try (ShrinkBudget root = ShrinkBudget.enterChild(1000, 100)) {
       try (ShrinkBudget child = ShrinkBudget.enterChild(1000, 1_000_000)) {
@@ -853,7 +823,6 @@ class ShrinkBudgetTest {
   }
 
   // 9. A Long.MAX_VALUE cost is refused without wrapping.
-  @Test
   void aHugeCostIsRefusedWithoutWrapping() {
     try (ShrinkBudget b = ShrinkBudget.enterChild(1000, 100)) {
       assertTrue(b.charge(60));
@@ -864,7 +833,6 @@ class ShrinkBudgetTest {
   }
 
   // 10. Concurrent charging from N threads never exceeds the cap.
-  @Test
   void concurrentChargingNeverExceedsTheCap() throws Exception {
     try (ShrinkBudget b = ShrinkBudget.enterChild(1000, 5000)) {
       AtomicLong ok = new AtomicLong();
@@ -892,7 +860,6 @@ class ShrinkBudgetTest {
   }
 
   // 11. AMBIENT is restored after a property or shrinker throws; nesting beyond the cap joins.
-  @Test
   void theAmbientBudgetIsRestoredAfterThrowsAndDeepNestingJoins() {
     Gen<BigInteger> thrower =
         Gen.of(rng -> BigInteger.ZERO, (v, f, s) -> {
@@ -927,7 +894,6 @@ class ShrinkBudgetTest {
   }
 
   // 12. The pool-thread escape is pinned as documented behaviour (VER05e section 4.1).
-  @Test
   void aThreadThatPredatesTheScopeHasNoAmbientBudget() throws Exception {
     java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newSingleThreadExecutor();
     try {
@@ -942,7 +908,6 @@ class ShrinkBudgetTest {
   }
 
   // Sampling a large collection inside a nested check is work.
-  @Test
   void aNestedCheckSamplingLargeListsIsChargedAsWork() {
     List<Verdict> inner = new ArrayList<>();
     rootTotals(
@@ -962,18 +927,16 @@ class ShrinkBudgetTest {
   }
 
   // maxSteps is validated on the public and nested paths; maxSteps 0 returns the input uncopied.
-  @Test
   void maxStepsIsValidatedAndZeroStepsReturnsTheInputUncopied() {
     Gen<List<Integer>> g = Gens.list(Gens.u8(), 0, 5);
-    org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class, () -> g.shrink(new ArrayList<>(), l -> true, -1));
-    org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class, () -> g.shrinkNested(new ArrayList<>(), l -> true, -1));
+    com.codingadventures.testbootstrap.support.Assertions.assertThrows(IllegalArgumentException.class, () -> g.shrink(new ArrayList<>(), l -> true, -1));
+    com.codingadventures.testbootstrap.support.Assertions.assertThrows(IllegalArgumentException.class, () -> g.shrinkNested(new ArrayList<>(), l -> true, -1));
     List<Integer> in = new ArrayList<>(List.of(1, 2, 3));
     assertSame(in, Shrink.shrinkSequence(in, l -> true, 0, 0, null).value());
   }
 
   // LOW 1: when the chain refuses the re-verification charge, the shrunk value is not
   // adopted: the original witness is reported with 0 steps.
-  @Test
   void aRefusedReVerificationReportsTheOriginalWitnessWithZeroSteps() {
     try (ShrinkBudget root = ShrinkBudget.enterChild(0)) { // 64 attempts
       // A shrinker that finds a smaller failing value but spends the whole chain first.
@@ -999,7 +962,6 @@ class ShrinkBudgetTest {
 
   // LOW 4: filter charges before its user predicate runs, so under a spent budget the
   // predicate is not invoked at all.
-  @Test
   void aFilterPredicateIsNotInvokedUnderASpentBudget() {
     int[] calls = {0};
     Gen<BigInteger> filtered =
@@ -1025,7 +987,6 @@ class ShrinkBudgetTest {
   }
 
   // The filter SAMPLER's retries are attempts charged up the chain inside a nested check.
-  @Test
   void aFilterSamplerRejectingEverythingStaysInsideTheRootCapInANestedCheck() {
     AtomicLong predCalls = new AtomicLong();
     Gen<BigInteger> rejecting =
@@ -1052,16 +1013,14 @@ class ShrinkBudgetTest {
     assertTrue(predCalls.get() <= Limits.attemptBudget(maxSteps), "sampler retries " + predCalls);
   }
 
-  @Test
   void maxRetriesIsCappedByALimit() {
     Gen<BigInteger> g = Gens.integer(big(0), big(9));
     Gens.filter(g, x -> true, Limits.MAX_FILTER_RETRIES);
-    org.junit.jupiter.api.Assertions.assertThrows(
+    com.codingadventures.testbootstrap.support.Assertions.assertThrows(
         IllegalArgumentException.class, () -> Gens.filter(g, x -> true, Limits.MAX_FILTER_RETRIES + 1));
   }
 
   // A top-level check whose nested check was starved is exhausted, never passed.
-  @Test
   void aStarvedNestedCheckNeverLetsTheTopLevelCheckPass() {
     Verdict v =
         Runner.check(
@@ -1088,7 +1047,6 @@ class ShrinkBudgetTest {
   }
 
   // Generation work counts one level deeper (a list of lists).
-  @Test
   void sampledListsOfListsAreChargedByTheirContents() {
     List<Verdict> inner = new ArrayList<>();
     rootTotals(
@@ -1113,7 +1071,6 @@ class ShrinkBudgetTest {
 
   // A witness that cannot be rendered still yields a verdict (non-redacted path too), and a
   // hostile collection cannot break the nested work estimate either.
-  @Test
   void anUnrenderableWitnessStillYieldsAVerdictWithoutRedaction() {
     List<Integer> bad =
         new java.util.AbstractList<>() {
@@ -1166,7 +1123,6 @@ class ShrinkBudgetTest {
     return g;
   }
 
-  @Test
   void stackedTopLevelFiltersAreBoundedByTheWorkAllowance() {
     ShrinkBudget.defaultMaxWork = 2_000;
     AtomicLong calls = new AtomicLong();
@@ -1176,7 +1132,6 @@ class ShrinkBudgetTest {
     assertTrue(calls.get() <= 2_000 + 10, "predicate calls " + calls);
   }
 
-  @Test
   void anOrdinaryFilterStillPassesAtTheDefaultAllowance() {
     AtomicLong calls = new AtomicLong();
     Gen<BigInteger> rare =
@@ -1190,5 +1145,443 @@ class ShrinkBudgetTest {
     Verdict v = Runner.check(1, rare, x -> true, new Options(100, 10, CiMode.OFF));
     assertTrue(v.passed(), v.message());
     assertTrue(calls.get() > 100);
+  }
+
+  /**
+   * Registers every case of this class on the L0 suite, one per former JUnit
+   * {@code @Test}; the id is {@code ShrinkBudgetTest.<method>}. Each case gets a fresh
+   * instance, matching JUnit's per-method lifecycle.
+   */
+  public static void register(Cases cases) {
+    cases.add(
+        "ShrinkBudgetTest.aMegabyteWitnessWithAStallingPropertyStaysInsideTheWorkBudget",
+        () -> {
+          ShrinkBudgetTest t = new ShrinkBudgetTest();
+          try {
+            t.aMegabyteWitnessWithAStallingPropertyStaysInsideTheWorkBudget();
+          } finally {
+            t.reset();
+          }
+        });
+    cases.add(
+        "ShrinkBudgetTest.theRunnerShrinkOfAMegabyteWitnessIsAlsoBounded",
+        () -> {
+          ShrinkBudgetTest t = new ShrinkBudgetTest();
+          try {
+            t.theRunnerShrinkOfAMegabyteWitnessIsAlsoBounded();
+          } finally {
+            t.reset();
+          }
+        });
+    cases.add(
+        "ShrinkBudgetTest.aMutatingPropertyCannotCorruptBisectionOrProbe",
+        () -> {
+          ShrinkBudgetTest t = new ShrinkBudgetTest();
+          try {
+            t.aMutatingPropertyCannotCorruptBisectionOrProbe();
+          } finally {
+            t.reset();
+          }
+        });
+    cases.add(
+        "ShrinkBudgetTest.nestedListsShareOneGlobalBudget",
+        () -> {
+          ShrinkBudgetTest t = new ShrinkBudgetTest();
+          try {
+            t.nestedListsShareOneGlobalBudget();
+          } finally {
+            t.reset();
+          }
+        });
+    cases.add(
+        "ShrinkBudgetTest.aNestedShrinkerStillShrinksWhenTheBudgetIsAmple",
+        () -> {
+          ShrinkBudgetTest t = new ShrinkBudgetTest();
+          try {
+            t.aNestedShrinkerStillShrinksWhenTheBudgetIsAmple();
+          } finally {
+            t.reset();
+          }
+        });
+    cases.add(
+        "ShrinkBudgetTest.aBudgetSpentByWorkEndsEveryLoop",
+        () -> {
+          ShrinkBudgetTest t = new ShrinkBudgetTest();
+          try {
+            t.aBudgetSpentByWorkEndsEveryLoop();
+          } finally {
+            t.reset();
+          }
+        });
+    cases.add(
+        "ShrinkBudgetTest.chargeCopyChargesWorkButNotAttempts",
+        () -> {
+          ShrinkBudgetTest t = new ShrinkBudgetTest();
+          try {
+            t.chargeCopyChargesWorkButNotAttempts();
+          } finally {
+            t.reset();
+          }
+        });
+    cases.add(
+        "ShrinkBudgetTest.aReentrantRunnerCheckIsNotStarvedByTheOuterShrink",
+        () -> {
+          ShrinkBudgetTest t = new ShrinkBudgetTest();
+          try {
+            t.aReentrantRunnerCheckIsNotStarvedByTheOuterShrink();
+          } finally {
+            t.reset();
+          }
+        });
+    cases.add(
+        "ShrinkBudgetTest.aReentrantGenShrinkAndShrinkListGetFreshBudgetsAndRestoreTheOuterOne",
+        () -> {
+          ShrinkBudgetTest t = new ShrinkBudgetTest();
+          try {
+            t.aReentrantGenShrinkAndShrinkListGetFreshBudgetsAndRestoreTheOuterOne();
+          } finally {
+            t.reset();
+          }
+        });
+    cases.add(
+        "ShrinkBudgetTest.threadsCreatedInsideAScopeShareOneGlobalBudget",
+        () -> {
+          ShrinkBudgetTest t = new ShrinkBudgetTest();
+          try {
+            t.threadsCreatedInsideAScopeShareOneGlobalBudget();
+          } finally {
+            t.reset();
+          }
+        });
+    cases.add(
+        "ShrinkBudgetTest.tuplePassesOverALargeListDoNotCopyAfterTheBudgetIsSpent",
+        () -> {
+          ShrinkBudgetTest t = new ShrinkBudgetTest();
+          try {
+            t.tuplePassesOverALargeListDoNotCopyAfterTheBudgetIsSpent();
+          } finally {
+            t.reset();
+          }
+        });
+    cases.add(
+        "ShrinkBudgetTest.bytesAndListEntryPointsChargeTheirInitialCopyAndReturnTheInputWhenSpent",
+        () -> {
+          ShrinkBudgetTest t = new ShrinkBudgetTest();
+          try {
+            t.bytesAndListEntryPointsChargeTheirInitialCopyAndReturnTheInputWhenSpent();
+          } finally {
+            t.reset();
+          }
+        });
+    cases.add(
+        "ShrinkBudgetTest.aCustomShrinkerCallingGenShrinkPerPassStaysInsideOneGlobalBudget",
+        () -> {
+          ShrinkBudgetTest t = new ShrinkBudgetTest();
+          try {
+            t.aCustomShrinkerCallingGenShrinkPerPassStaysInsideOneGlobalBudget();
+          } finally {
+            t.reset();
+          }
+        });
+    cases.add(
+        "ShrinkBudgetTest.aGenShrinkInsideAPropertyIsIsolatedAndMatchesAStandaloneRun",
+        () -> {
+          ShrinkBudgetTest t = new ShrinkBudgetTest();
+          try {
+            t.aGenShrinkInsideAPropertyIsIsolatedAndMatchesAStandaloneRun();
+          } finally {
+            t.reset();
+          }
+        });
+    cases.add(
+        "ShrinkBudgetTest.aThreadOutlivingItsScopeShrinksNormallyAfterwards",
+        () -> {
+          ShrinkBudgetTest t = new ShrinkBudgetTest();
+          try {
+            t.aThreadOutlivingItsScopeShrinksNormallyAfterwards();
+          } finally {
+            t.reset();
+          }
+        });
+    cases.add(
+        "ShrinkBudgetTest.bytePathsChargeTwiceTheCandidateSizePerAttempt",
+        () -> {
+          ShrinkBudgetTest t = new ShrinkBudgetTest();
+          try {
+            t.bytePathsChargeTwiceTheCandidateSizePerAttempt();
+          } finally {
+            t.reset();
+          }
+        });
+    cases.add(
+        "ShrinkBudgetTest.aWorkerInsideThePropertyDoesNotMakeTheShrinkerThreadIsolate",
+        () -> {
+          ShrinkBudgetTest t = new ShrinkBudgetTest();
+          try {
+            t.aWorkerInsideThePropertyDoesNotMakeTheShrinkerThreadIsolate();
+          } finally {
+            t.reset();
+          }
+        });
+    cases.add(
+        "ShrinkBudgetTest.aPropertyCallingRunnerCheckKeepsTheRootTotalsWithinTheRootCap",
+        () -> {
+          ShrinkBudgetTest t = new ShrinkBudgetTest();
+          try {
+            t.aPropertyCallingRunnerCheckKeepsTheRootTotalsWithinTheRootCap();
+          } finally {
+            t.reset();
+          }
+        });
+    cases.add(
+        "ShrinkBudgetTest.aRecursingCustomShrinkerStaysInsideTheRootCap",
+        () -> {
+          ShrinkBudgetTest t = new ShrinkBudgetTest();
+          try {
+            t.aRecursingCustomShrinkerStaysInsideTheRootCap();
+          } finally {
+            t.reset();
+          }
+        });
+    cases.add(
+        "ShrinkBudgetTest.aFilterPredicateThatShrinksStaysInsideTheRootCap",
+        () -> {
+          ShrinkBudgetTest t = new ShrinkBudgetTest();
+          try {
+            t.aFilterPredicateThatShrinksStaysInsideTheRootCap();
+          } finally {
+            t.reset();
+          }
+        });
+    cases.add(
+        "ShrinkBudgetTest.aThreadSpawnedInAScopeChargesTheRootEvenAfterTheInnerScopeClosed",
+        () -> {
+          ShrinkBudgetTest t = new ShrinkBudgetTest();
+          try {
+            t.aThreadSpawnedInAScopeChargesTheRootEvenAfterTheInnerScopeClosed();
+          } finally {
+            t.reset();
+          }
+        });
+    cases.add(
+        "ShrinkBudgetTest.aThreadOutlivingTheRootGetsAFreshWorkingRootEachTime",
+        () -> {
+          ShrinkBudgetTest t = new ShrinkBudgetTest();
+          try {
+            t.aThreadOutlivingTheRootGetsAFreshWorkingRootEachTime();
+          } finally {
+            t.reset();
+          }
+        });
+    cases.add(
+        "ShrinkBudgetTest.aPassingInnerCheckWithHugeNumTestsIsBoundedUnderAnOuterShrink",
+        () -> {
+          ShrinkBudgetTest t = new ShrinkBudgetTest();
+          try {
+            t.aPassingInnerCheckWithHugeNumTestsIsBoundedUnderAnOuterShrink();
+          } finally {
+            t.reset();
+          }
+        });
+    cases.add(
+        "ShrinkBudgetTest.shrinkIntAndSimulateReplayInsideAPropertyAreCharged",
+        () -> {
+          ShrinkBudgetTest t = new ShrinkBudgetTest();
+          try {
+            t.shrinkIntAndSimulateReplayInsideAPropertyAreCharged();
+          } finally {
+            t.reset();
+          }
+        });
+    cases.add(
+        "ShrinkBudgetTest.aStarvedNestedCheckIsExhaustedButATopLevelCheckStillRuns",
+        () -> {
+          ShrinkBudgetTest t = new ShrinkBudgetTest();
+          try {
+            t.aStarvedNestedCheckIsExhaustedButATopLevelCheckStillRuns();
+          } finally {
+            t.reset();
+          }
+        });
+    cases.add(
+        "ShrinkBudgetTest.aBranchingPropertyKeepsTotalEvaluationsWithinTheRootCap",
+        () -> {
+          ShrinkBudgetTest t = new ShrinkBudgetTest();
+          try {
+            t.aBranchingPropertyKeepsTotalEvaluationsWithinTheRootCap();
+          } finally {
+            t.reset();
+          }
+        });
+    cases.add(
+        "ShrinkBudgetTest.aNestedCheckInsideTheOuterCaseLoopChargesTheOuterRoot",
+        () -> {
+          ShrinkBudgetTest t = new ShrinkBudgetTest();
+          try {
+            t.aNestedCheckInsideTheOuterCaseLoopChargesTheOuterRoot();
+          } finally {
+            t.reset();
+          }
+        });
+    cases.add(
+        "ShrinkBudgetTest.aRefusedTakeLeavesEveryCounterUnchanged",
+        () -> {
+          ShrinkBudgetTest t = new ShrinkBudgetTest();
+          try {
+            t.aRefusedTakeLeavesEveryCounterUnchanged();
+          } finally {
+            t.reset();
+          }
+        });
+    cases.add(
+        "ShrinkBudgetTest.aHugeCostIsRefusedWithoutWrapping",
+        () -> {
+          ShrinkBudgetTest t = new ShrinkBudgetTest();
+          try {
+            t.aHugeCostIsRefusedWithoutWrapping();
+          } finally {
+            t.reset();
+          }
+        });
+    cases.add(
+        "ShrinkBudgetTest.concurrentChargingNeverExceedsTheCap",
+        () -> {
+          ShrinkBudgetTest t = new ShrinkBudgetTest();
+          try {
+            t.concurrentChargingNeverExceedsTheCap();
+          } finally {
+            t.reset();
+          }
+        });
+    cases.add(
+        "ShrinkBudgetTest.theAmbientBudgetIsRestoredAfterThrowsAndDeepNestingJoins",
+        () -> {
+          ShrinkBudgetTest t = new ShrinkBudgetTest();
+          try {
+            t.theAmbientBudgetIsRestoredAfterThrowsAndDeepNestingJoins();
+          } finally {
+            t.reset();
+          }
+        });
+    cases.add(
+        "ShrinkBudgetTest.aThreadThatPredatesTheScopeHasNoAmbientBudget",
+        () -> {
+          ShrinkBudgetTest t = new ShrinkBudgetTest();
+          try {
+            t.aThreadThatPredatesTheScopeHasNoAmbientBudget();
+          } finally {
+            t.reset();
+          }
+        });
+    cases.add(
+        "ShrinkBudgetTest.aNestedCheckSamplingLargeListsIsChargedAsWork",
+        () -> {
+          ShrinkBudgetTest t = new ShrinkBudgetTest();
+          try {
+            t.aNestedCheckSamplingLargeListsIsChargedAsWork();
+          } finally {
+            t.reset();
+          }
+        });
+    cases.add(
+        "ShrinkBudgetTest.maxStepsIsValidatedAndZeroStepsReturnsTheInputUncopied",
+        () -> {
+          ShrinkBudgetTest t = new ShrinkBudgetTest();
+          try {
+            t.maxStepsIsValidatedAndZeroStepsReturnsTheInputUncopied();
+          } finally {
+            t.reset();
+          }
+        });
+    cases.add(
+        "ShrinkBudgetTest.aRefusedReVerificationReportsTheOriginalWitnessWithZeroSteps",
+        () -> {
+          ShrinkBudgetTest t = new ShrinkBudgetTest();
+          try {
+            t.aRefusedReVerificationReportsTheOriginalWitnessWithZeroSteps();
+          } finally {
+            t.reset();
+          }
+        });
+    cases.add(
+        "ShrinkBudgetTest.aFilterPredicateIsNotInvokedUnderASpentBudget",
+        () -> {
+          ShrinkBudgetTest t = new ShrinkBudgetTest();
+          try {
+            t.aFilterPredicateIsNotInvokedUnderASpentBudget();
+          } finally {
+            t.reset();
+          }
+        });
+    cases.add(
+        "ShrinkBudgetTest.aFilterSamplerRejectingEverythingStaysInsideTheRootCapInANestedCheck",
+        () -> {
+          ShrinkBudgetTest t = new ShrinkBudgetTest();
+          try {
+            t.aFilterSamplerRejectingEverythingStaysInsideTheRootCapInANestedCheck();
+          } finally {
+            t.reset();
+          }
+        });
+    cases.add(
+        "ShrinkBudgetTest.maxRetriesIsCappedByALimit",
+        () -> {
+          ShrinkBudgetTest t = new ShrinkBudgetTest();
+          try {
+            t.maxRetriesIsCappedByALimit();
+          } finally {
+            t.reset();
+          }
+        });
+    cases.add(
+        "ShrinkBudgetTest.aStarvedNestedCheckNeverLetsTheTopLevelCheckPass",
+        () -> {
+          ShrinkBudgetTest t = new ShrinkBudgetTest();
+          try {
+            t.aStarvedNestedCheckNeverLetsTheTopLevelCheckPass();
+          } finally {
+            t.reset();
+          }
+        });
+    cases.add(
+        "ShrinkBudgetTest.sampledListsOfListsAreChargedByTheirContents",
+        () -> {
+          ShrinkBudgetTest t = new ShrinkBudgetTest();
+          try {
+            t.sampledListsOfListsAreChargedByTheirContents();
+          } finally {
+            t.reset();
+          }
+        });
+    cases.add(
+        "ShrinkBudgetTest.anUnrenderableWitnessStillYieldsAVerdictWithoutRedaction",
+        () -> {
+          ShrinkBudgetTest t = new ShrinkBudgetTest();
+          try {
+            t.anUnrenderableWitnessStillYieldsAVerdictWithoutRedaction();
+          } finally {
+            t.reset();
+          }
+        });
+    cases.add(
+        "ShrinkBudgetTest.stackedTopLevelFiltersAreBoundedByTheWorkAllowance",
+        () -> {
+          ShrinkBudgetTest t = new ShrinkBudgetTest();
+          try {
+            t.stackedTopLevelFiltersAreBoundedByTheWorkAllowance();
+          } finally {
+            t.reset();
+          }
+        });
+    cases.add(
+        "ShrinkBudgetTest.anOrdinaryFilterStillPassesAtTheDefaultAllowance",
+        () -> {
+          ShrinkBudgetTest t = new ShrinkBudgetTest();
+          try {
+            t.anOrdinaryFilterStillPassesAtTheDefaultAllowance();
+          } finally {
+            t.reset();
+          }
+        });
   }
 }

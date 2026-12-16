@@ -1,32 +1,31 @@
 package com.codingadventures.testbootstrap.fuzz;
 
+import com.codingadventures.testbootstrap.support.Cases;
 import static com.codingadventures.testbootstrap.fuzz.Fx.bg;
 import static com.codingadventures.testbootstrap.fuzz.Fx.hex;
 import static com.codingadventures.testbootstrap.fuzz.Fx.hx;
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotSame;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static com.codingadventures.testbootstrap.support.Assertions.assertArrayEquals;
+import static com.codingadventures.testbootstrap.support.Assertions.assertEquals;
+import static com.codingadventures.testbootstrap.support.Assertions.assertFalse;
+import static com.codingadventures.testbootstrap.support.Assertions.assertNotSame;
+import static com.codingadventures.testbootstrap.support.Assertions.assertNull;
+import static com.codingadventures.testbootstrap.support.Assertions.assertThrows;
+import static com.codingadventures.testbootstrap.support.Assertions.assertTrue;
 
 import com.codingadventures.testbootstrap.fuzz.Mutate.Endian;
 import com.codingadventures.testbootstrap.prng.SplitMix64;
 import java.math.BigInteger;
 import java.util.Set;
 import java.util.TreeSet;
-import org.junit.jupiter.api.Test;
 
 /**
  * Unit tests of the mutator algebra, including the targeted tests for the known
  * weaknesses of the shared corpus (backlog PT-F1): the single splice case has
  * equal splits and the single mutate_sequence case does not pin every constant.
  */
-class MutateTest {
+public class MutateTest {
   // ---- PT-F1: splice splits ------------------------------------------------------
 
-  @Test
   void spliceUsesTheTargetSplitForThePrefixAndTheDonorSplitForTheSuffix() {
     byte[] t = hx("01020304");
     byte[] d = hx("05060708");
@@ -42,7 +41,6 @@ class MutateTest {
     assertEquals("01" + "0506070809", hex(Mutate.splice(t, longer, 1, 0)));
   }
 
-  @Test
   void spliceClampsBothSplitsIndependently() {
     byte[] t = hx("0102");
     byte[] d = hx("0304");
@@ -56,7 +54,6 @@ class MutateTest {
 
   // ---- PT-F1: mutate_sequence constants -------------------------------------------
 
-  @Test
   void interestListsAreExactlyTheSpecifiedConstants() {
     assertArrayEquals(new long[] {0, 1, 127, 128, 255}, Mutate.interestValues(1));
     assertArrayEquals(new long[] {0, 1, 255, 256, 32767, 32768, 65535}, Mutate.interestValues(2));
@@ -73,7 +70,6 @@ class MutateTest {
     assertArrayEquals(new long[] {-35, -8, -1, 1, 8, 35}, Mutate.sequenceDeltas());
   }
 
-  @Test
   void everyInterestValueLandsAtEveryWidthAndEndian() {
     for (int w : new int[] {1, 2, 4, 8}) {
       for (long v : Mutate.interestValues(w)) {
@@ -91,7 +87,6 @@ class MutateTest {
     }
   }
 
-  @Test
   void aSingleStepSequenceFromOneZeroByteProducesExactlyTheSpecifiedValues() {
     Set<Integer> seen = new TreeSet<>();
     for (long seed = 0; seed < 6000; seed++) {
@@ -113,7 +108,6 @@ class MutateTest {
     assertEquals(want, seen);
   }
 
-  @Test
   void arithmeticDeltasAreAddedExactly() {
     Set<String> seen = new TreeSet<>();
     for (long seed = 0; seed < 6000; seed++) {
@@ -128,7 +122,6 @@ class MutateTest {
     }
   }
 
-  @Test
   void sequenceReferenceValuesFromTheOracle() {
     assertEquals("00ddb08a3e0c0753ff7ffd0100c6fd", hex(Mutate.mutateSequence(hx("b9892d5158ae8d3dfdfa"), 42, 40, 1048576)));
     assertEquals("72bfca0b54", hex(Mutate.mutateSequence(hx("72cb54"), 42, 4, 1048576)));
@@ -139,7 +132,6 @@ class MutateTest {
 
   // ---- flips ----------------------------------------------------------------------
 
-  @Test
   void flipsApplyByParityForEnormousCounts() {
     byte[] data = {0, 0};
     assertEquals("feff", hex(Mutate.bitFlip(data, 0, 17)));
@@ -168,7 +160,6 @@ class MutateTest {
     assertEquals("", hex(Mutate.byteFlipBig(new byte[0], huge, huge)));
   }
 
-  @Test
   void flipsMatchANaiveLoopForEveryOffsetAndSmallCount() {
     byte[] data = hx("a53c");
     for (int off = -20; off < 20; off++) {
@@ -191,7 +182,6 @@ class MutateTest {
 
   // ---- arithmetic and boundary -----------------------------------------------------
 
-  @Test
   void arithmeticWrapsAtEveryWidthAndEndian() {
     assertEquals("00", hex(Mutate.byteArithmetic(hx("ff"), 0, 1, 1, Endian.LITTLE)));
     assertEquals("0001", hex(Mutate.byteArithmetic(hx("ff00"), 0, 1, 2, Endian.LITTLE)));
@@ -213,7 +203,6 @@ class MutateTest {
         hex(Mutate.byteArithmeticBig(hx("0123456789abcdef"), BigInteger.ZERO, bg("18446744073709551613"), 8, Endian.BIG)));
   }
 
-  @Test
   void boundaryInsertsExactBytes() {
     assertEquals("00000080", hex(Mutate.boundaryInsert(hx("00000000"), 0, 4, 0x80000000L, Endian.LITTLE)));
     assertEquals("80000000", hex(Mutate.boundaryInsert(hx("00000000"), 0, 4, 0x80000000L, Endian.BIG)));
@@ -231,7 +220,6 @@ class MutateTest {
 
   // ---- blocks -----------------------------------------------------------------------
 
-  @Test
   void blockOperationsClampAndWrap() {
     assertEquals("01020506", hex(Mutate.blockDelete(hx("010203040506"), 2, 2)));
     assertEquals("0102", hex(Mutate.blockDelete(hx("01020304"), 2, 100)));
@@ -255,7 +243,6 @@ class MutateTest {
     assertEquals("010203010203", hex(Mutate.blockDuplicateBig(hx("010203"), bg("0"), bg("100000000000000000000000000"), bg("3"))));
   }
 
-  @Test
   void noMutatorModifiesItsArgumentOrReturnsItsAlias() {
     byte[] d = hx("0102030405060708");
     byte[] keep = d.clone();
@@ -279,7 +266,6 @@ class MutateTest {
 
   // ---- mutateSequence mechanics -------------------------------------------------------
 
-  @Test
   void mutateSequenceIsDeterministicAndRefillsAnEmptyBuffer() {
     byte[] a = Mutate.mutateSequence(hx("0102030405"), 99, 30, 1 << 20);
     assertArrayEquals(a, Mutate.mutateSequence(hx("0102030405"), 99, 30, 1 << 20));
@@ -287,7 +273,6 @@ class MutateTest {
     assertEquals(0, Mutate.mutateSequence(new byte[0], 5, 0, 64).length);
   }
 
-  @Test
   void growthPastMaxLenIsSkipped() {
     for (long seed = 0; seed < 200; seed++) {
       byte[] out = Mutate.mutateSequence(hx("01020304"), seed, 60, 6);
@@ -295,7 +280,6 @@ class MutateTest {
     }
   }
 
-  @Test
   void mutateSequenceIsCapped() {
     assertThrows(IllegalArgumentException.class, () -> Mutate.mutateSequence(new byte[1], 1, Mutate.MAX_ITERATIONS + 1, 10));
     assertThrows(IllegalArgumentException.class, () -> Mutate.mutateSequence(new byte[Mutate.MAX_INPUT_BYTES + 1], 1, 1, 10));
@@ -313,7 +297,6 @@ class MutateTest {
     assertTrue(Mutate.mutateSequence(new byte[Mutate.MAX_INPUT_BYTES], 1, 4, 10).length > 0);
   }
 
-  @Test
   void bigIntegerReductionsSaturateInsteadOfOverflowing() {
     assertEquals(Long.MAX_VALUE, Mutate.satLong(bg("99999999999999999999999")));
     assertEquals(Long.MIN_VALUE, Mutate.satLong(bg("-99999999999999999999999")));
@@ -321,5 +304,30 @@ class MutateTest {
     assertEquals(-1L, Mutate.low64(bg("-1")));
     assertEquals(0L, Mutate.low64(bg("18446744073709551616")));
     assertEquals(5, Mutate.spliceLength(4, 4, 3, 2));
+  }
+
+  /**
+   * Registers every case of this class on the L0 suite, one per former JUnit
+   * {@code @Test}; the id is {@code MutateTest.<method>}. Each case gets a fresh
+   * instance, matching JUnit's per-method lifecycle.
+   */
+  public static void register(Cases cases) {
+    cases.add("MutateTest.spliceUsesTheTargetSplitForThePrefixAndTheDonorSplitForTheSuffix", () -> new MutateTest().spliceUsesTheTargetSplitForThePrefixAndTheDonorSplitForTheSuffix());
+    cases.add("MutateTest.spliceClampsBothSplitsIndependently", () -> new MutateTest().spliceClampsBothSplitsIndependently());
+    cases.add("MutateTest.interestListsAreExactlyTheSpecifiedConstants", () -> new MutateTest().interestListsAreExactlyTheSpecifiedConstants());
+    cases.add("MutateTest.everyInterestValueLandsAtEveryWidthAndEndian", () -> new MutateTest().everyInterestValueLandsAtEveryWidthAndEndian());
+    cases.add("MutateTest.aSingleStepSequenceFromOneZeroByteProducesExactlyTheSpecifiedValues", () -> new MutateTest().aSingleStepSequenceFromOneZeroByteProducesExactlyTheSpecifiedValues());
+    cases.add("MutateTest.arithmeticDeltasAreAddedExactly", () -> new MutateTest().arithmeticDeltasAreAddedExactly());
+    cases.add("MutateTest.sequenceReferenceValuesFromTheOracle", () -> new MutateTest().sequenceReferenceValuesFromTheOracle());
+    cases.add("MutateTest.flipsApplyByParityForEnormousCounts", () -> new MutateTest().flipsApplyByParityForEnormousCounts());
+    cases.add("MutateTest.flipsMatchANaiveLoopForEveryOffsetAndSmallCount", () -> new MutateTest().flipsMatchANaiveLoopForEveryOffsetAndSmallCount());
+    cases.add("MutateTest.arithmeticWrapsAtEveryWidthAndEndian", () -> new MutateTest().arithmeticWrapsAtEveryWidthAndEndian());
+    cases.add("MutateTest.boundaryInsertsExactBytes", () -> new MutateTest().boundaryInsertsExactBytes());
+    cases.add("MutateTest.blockOperationsClampAndWrap", () -> new MutateTest().blockOperationsClampAndWrap());
+    cases.add("MutateTest.noMutatorModifiesItsArgumentOrReturnsItsAlias", () -> new MutateTest().noMutatorModifiesItsArgumentOrReturnsItsAlias());
+    cases.add("MutateTest.mutateSequenceIsDeterministicAndRefillsAnEmptyBuffer", () -> new MutateTest().mutateSequenceIsDeterministicAndRefillsAnEmptyBuffer());
+    cases.add("MutateTest.growthPastMaxLenIsSkipped", () -> new MutateTest().growthPastMaxLenIsSkipped());
+    cases.add("MutateTest.mutateSequenceIsCapped", () -> new MutateTest().mutateSequenceIsCapped());
+    cases.add("MutateTest.bigIntegerReductionsSaturateInsteadOfOverflowing", () -> new MutateTest().bigIntegerReductionsSaturateInsteadOfOverflowing());
   }
 }
