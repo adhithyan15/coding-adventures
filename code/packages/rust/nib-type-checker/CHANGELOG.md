@@ -2,6 +2,50 @@
 
 ## Unreleased
 
+- **#21481: the checker now refuses every ill-typed program the hostile Nib
+  audit found it accepting, each with the NIB00 refusal id at the front of the
+  message.**  The checker already checked return types, arity, argument types
+  and literal ranges for expressions; what was missing, and is added here, is
+  the program-level and statement-level rule families:
+  - `nib.E06-missing-return` (N10): a function with a return type must return
+    on every path (syntactic rule: a `return`, or an `if`/`else` whose blocks
+    both return; a `for` never counts).  `fn main() -> u8 { }` is refused.
+  - `nib.E11-duplicate-global` (N7, N11): `fn`, `const` and `static` share one
+    namespace, and two `main`s are a duplicate.  One hash-set pass, so 20,000
+    copies of a function are refused after the second without any quadratic
+    work and without checking 20,000 bodies.
+  - `nib.E12-duplicate-local` (N7): real block scopes.  The same name twice in
+    one scope (two parameters, a `let` named like a parameter or like the `for`
+    variable of its body, two `let`s) is refused; an inner block may still hide
+    an outer name, and a local may hide a `const` or `static`.
+  - `nib.E13-assign-const`, `nib.E14-assign-loop-var` (N7).
+  - `nib.E17-static-ram` (N12, invariant 2): statics over 256 nibbles = 128
+    bytes (`u4` 1, `u8` 2, `bcd` 1, `bool` 1).  NIB00 0.3.0 settles the open
+    "160 versus 128" question: 128 is the one number, 160 is withdrawn.
+  - `nib.E18-for-bound-nonconst` (N8, invariant 5): a `for` bound that
+    mentions a parameter, `let`, `for` variable, `static` or a call.
+  - `nib.E20-no-main` (covers the empty program) and
+    `nib.E21-main-signature` (N11).
+  - `nib.E25-not-in-v1` (N13): `while`, and `*`, `/`, `%`, decided on the
+    token stream when the program does not parse (`return 2 *;`) and on the
+    tree otherwise; `let mut n` as well.  `print(x)` is no longer a built-in:
+    it is `nib.E10-unknown-function`.
+  - `nib.E27-limit` when the parser's nesting guard fires (a million nested
+    parentheses), instead of mislabelling it `nib.E26-syntax` (NIB00 E27).
+  - `nib.E26-syntax` for a lexical or syntax error.  `check_source` used the
+    panicking `tokenize_nib`, so a stray `$` or a byte-order mark **panicked**;
+    it now uses the new non-panicking `try_tokenize_nib` and returns a refusal.
+- New `tests/refusals.rs`: a table with a row for every program of the issue
+  (and the NIB00 catalogue rows of the same families) asserting a clean refusal
+  naming the rule, run under `catch_unwind` so a panic fails the row; positive
+  controls (u4 literal 15, `for i: u4 in 0..15`, bcd literal 9, a correctly
+  typed call, `main` returning on every branch, 128 `u8` and 256 `u4` statics,
+  and so on) that must still be accepted; the 20,000-duplicate flood.
+- Not done here, tracked elsewhere or open: recursion and call depth
+  (`nib.E15`, `nib.E16`: #21425, #21454); mixed precedence (`nib.E28`); the
+  built-in conversions `lo`, `hi`, `widen`, `digit` (N17), so a `fn lo()` is
+  not yet refused; the remaining lexical rules of N15 (a BOM, a control byte,
+  uppercase `0X`); `nib.E27-limit`.
 - Round-3 review fix: a reserved word (`break continue u4 u8 bcd bool`) used
   as the name of a top-level `fn`, `const` or `static` is now
   `nib.E26-syntax` even when nothing refers to it (N15); `fn bool() { }`,
@@ -16,8 +60,8 @@
   is `nib.E05-return-type` (no range check, `E23` for a void call).  A `bool`
   `for` variable is `nib.E19-for-var-type` and its bounds are not checked.
   `break`, `continue` and the type names used as a name are `nib.E26-syntax`
-  (N15).  `*`, `/`, `%` are still accepted: refusing them (E25) is the D3
-  removal, #21486.
+  (N15).  (`*`, `/`, `%` were still accepted at this point; they are refused
+  as `nib.E25-not-in-v1` since #21481.)
 
 - Rewrite expression typing to follow NIB00 N1 and N2-N5 (checked against the
   `nib-semantics` reference checker, not depended on): a literal-only operand
