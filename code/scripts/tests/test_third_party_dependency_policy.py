@@ -6,6 +6,7 @@ import json
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from collections.abc import Mapping
 from pathlib import Path
@@ -1348,7 +1349,7 @@ class RubyManifestTests(unittest.TestCase):
 
 
 class MavenManifestTests(unittest.TestCase):
-    """Gradle scripts are parsed as data; see the Maven section of the script."""
+    """Gradle scripts are parsed as data and the parser fails closed."""
 
     def inventory(self, files: Mapping[str, str]) -> dict[str, list[str]]:
         with tempfile.TemporaryDirectory() as directory:
@@ -1364,6 +1365,9 @@ class MavenManifestTests(unittest.TestCase):
     def names(self, text: str, name: str = "build.gradle.kts") -> set[str]:
         return set(self.inventory({name: text}))
 
+    def rejected(self, text: str, reason: str = "", name: str = "build.gradle.kts"):
+        return self.assertRaisesRegex(policy.PolicyError, reason)
+
     def test_every_dependency_configuration_kind_is_recognised(self) -> None:
         configurations = [
             "implementation",
@@ -1378,6 +1382,7 @@ class MavenManifestTests(unittest.TestCase):
             "debugImplementation",
             "coreLibraryDesugaring",
             "annotationProcessor",
+            "someUnheardOfConfiguration",
         ]
         body = "\n".join(
             f'    {configuration}("org.example:{configuration.lower()}:1.0")'
@@ -1385,10 +1390,7 @@ class MavenManifestTests(unittest.TestCase):
         )
         self.assertEqual(
             self.names(f"dependencies {{\n{body}\n}}\n"),
-            {
-                f"org.example:{configuration.lower()}"
-                for configuration in configurations
-            },
+            {f"org.example:{c.lower()}" for c in configurations},
         )
 
     def test_platforms_classifiers_closures_and_map_notation(self) -> None:
@@ -1396,12 +1398,16 @@ class MavenManifestTests(unittest.TestCase):
 dependencies {
     implementation(platform("org.example:bom:2024.1"))
     api(enforcedPlatform("org.example:enforced-bom:1"))
-    testImplementation("org.example:classified:1.0:tests@jar") { isTransitive = false }
+    testImplementation("org.example:classified:1.0:tests@jar") {
+        isTransitive = false
+        exclude(group = "org.other", module = "thing")
+        because("a reason")
+    }
     implementation(group = "org.example", name = "mapped", version = "2")
     implementation(kotlin("stdlib"))
     implementation(project(":sibling"))
     implementation(files("libs/local.jar"))
-    "testImplementation"("org.example:string-invoked:3")
+    constraints { implementation("org.example:constrained:1") }
 }
 """
         self.assertEqual(
@@ -1412,7 +1418,7 @@ dependencies {
                 "org.example:classified",
                 "org.example:mapped",
                 "org.jetbrains.kotlin:kotlin-stdlib",
-                "org.example:string-invoked",
+                "org.example:constrained",
             },
         )
 
@@ -1440,9 +1446,19 @@ dependencies { testImplementation(kotlin("test")) }
             },
         )
 
-    def test_unknown_plugin_declarations_are_rejected(self) -> None:
-        with self.assertRaisesRegex(policy.PolicyError, "build.gradle.kts:3:.*mystery"):
-            self.names("plugins {\n    java\n    mystery\n}\n")
+    def test_unknown_or_malformed_plugin_declarations_are_rejected(self) -> None:
+        for body, reason in (
+            ("java\n    mystery", r"build.gradle.kts:3:.*mystery"),
+            ('id("x") version "1.+"', "dynamic"),
+            ('id("x").apply()', "forbidden"),
+            ('id("x") surprise', "unsupported plugin modifier"),
+            ('id("com.example.$name")', "plugin"),
+        ):
+            with (
+                self.subTest(body=body),
+                self.assertRaisesRegex(policy.PolicyError, reason),
+            ):
+                self.names(f"plugins {{\n    {body}\n}}\n")
 
     def test_catalog_aliases_resolve_through_the_toml(self) -> None:
         catalog = """
@@ -1489,6 +1505,24 @@ dependencies {
         )
         self.assertEqual(inventory, {"org.example:x": ["gradle/libs.versions.toml"]})
 
+    def test_catalog_problems_are_errors(self) -> None:
+        for toml, reason in (
+            ('[libraries]\nx = "org.example:x:+"\n', "dynamic"),
+            ('[versions]\nv = "[1,2)"\n', "dynamic"),
+            (
+                '[libraries]\nx = { module = "a:b", version.ref = "missing" }\n',
+                "unknown version",
+            ),
+            ('[libraries]\nx = { group = "a.$b", name = "n" }\n', "dynamic"),
+            ('[plugins]\np = { id = "a.$b" }\n', "invalid id"),
+            ("[surprise]\nx = 1\n", "unsupported catalog table"),
+        ):
+            with (
+                self.subTest(toml=toml),
+                self.assertRaisesRegex(policy.PolicyError, reason),
+            ):
+                self.inventory({"gradle/libs.versions.toml": toml})
+
     def test_unresolved_catalog_alias_is_an_error(self) -> None:
         with self.assertRaisesRegex(policy.PolicyError, "no gradle/libs.versions.toml"):
             self.names("dependencies { implementation(libs.missing) }\n")
@@ -1518,36 +1552,76 @@ dependencies {
 """
         self.assertEqual(self.names(text), {"org.example:real"})
 
-    def test_local_coordinates_and_include_builds_are_ignored(self) -> None:
+    def test_local_coordinates_are_only_tracked_in_repository_projects(self) -> None:
         files = {
-            "pkg/lib/build.gradle.kts": 'group = "org.local"\n',
-            "pkg/lib/settings.gradle.kts": 'rootProject.name = "lib"\n',
+            "pkg/lib/build.gradle.kts": 'group = "com.codingadventures"\n',
+            "pkg/other/build.gradle.kts": 'group = "com.codingadventures"\n',
+            "pkg/other/settings.gradle.kts": 'rootProject.name = "renamed"\n',
             "pkg/app/build.gradle.kts": (
                 "dependencies {\n"
-                '    api("com.codingadventures:lexer")\n'
-                '    implementation("org.local:lib:0.1.0")\n'
-                '    implementation("org.local:not-local:0.1.0")\n'
+                '    api("com.codingadventures:lib")\n'
+                '    api("com.codingadventures:renamed:1")\n'
+                '    api("com.codingadventures:not-in-this-repo:1")\n'
+                '    api("org.mosaic.flux:mosaic-flux-compose:0.1.0")\n'
                 "}\n"
             ),
-            "pkg/app/settings.gradle.kts": 'includeBuild("../lib")\n',
         }
-        self.assertEqual(set(self.inventory(files)), {"org.local:not-local"})
-
-    def test_versions_may_be_templates_but_group_and_name_may_not(self) -> None:
         self.assertEqual(
-            self.names('dependencies { ksp("org.example:room:$v") }'),
+            set(self.inventory(files)), {"com.codingadventures:not-in-this-repo"}
+        )
+
+    def test_group_declarations_cannot_launder_foreign_coordinates(self) -> None:
+        files = {
+            "junk/x/build.gradle.kts": 'group = "org.evil"\n',
+            "app/build.gradle.kts": 'dependencies { implementation("org.evil:x:1") }\n',
+        }
+        self.assertEqual(set(self.inventory(files)), {"org.evil:x"})
+
+    def test_versions_literal_or_declared_val_only(self) -> None:
+        self.assertEqual(
+            self.names(
+                'dependencies {\n  val v = "2.6.1"\n  ksp("org.example:room:$v")\n}\n'
+            ),
             {"org.example:room"},
         )
+        for version, reason in (
+            ("$undeclared", "must be a literal or"),
+            ("${a.b}", "must be a literal or"),
+            ("1.+", "dynamic"),
+            ("+", "dynamic"),
+            ("latest.release", "dynamic"),
+            ("[1.0,2.0)", "dynamic"),
+            ("(1.0,2.0]", "dynamic"),
+            ("1.0,2.0", "dynamic"),
+        ):
+            with (
+                self.subTest(version=version),
+                self.assertRaisesRegex(policy.PolicyError, reason),
+            ):
+                self.names(
+                    f'dependencies {{\n  implementation("org.example:a:{version}")\n}}\n'
+                )
+        with self.assertRaisesRegex(policy.PolicyError, "dynamic"):
+            self.names(
+                'val v = "+"\ndependencies { implementation("org.example:a:$v") }\n'
+            )
+
+    def test_dynamic_dependencies_are_rejected_with_file_and_line(self) -> None:
         for dynamic, reason in (
             ('implementation("org.example:${artifact}:1")', "dynamic coordinate"),
             ('implementation("$group:name:1")', "dynamic coordinate"),
             ('implementation("org.example:" + artifact + ":1")', "concatenation"),
             ('implementation("org.example:a:1".toString())', "concatenation"),
-            ("implementation(someVariable)", "unsupported dependency expression"),
-            ('implementation(group = groupVar, name = "n")', "must be literal"),
+            ("implementation(someVariable)", "not a `val`"),
+            ('implementation(group = groupVar, name = "n")', "literal string"),
             ('implementation(group = "g")', "needs both group and name"),
+            ('implementation(group = "g", name = "n", surprise = "x")', "map key"),
             ('implementation("not-a-coordinate")', "not a group:name"),
             ('implementation("org.ex ample:x:1")', "not a valid group:name"),
+            ('"implementation"("org.example:x:1")', "unsupported"),
+            ('`implementation`("org.example:x:1")', "unsupported"),
+            ('val sneaky = "org.example:sneaky:1"; x(1)', "unsupported"),
+            ('project.dependencies.add("implementation", "o:x:1")', "forbidden"),
         ):
             with (
                 self.subTest(dynamic=dynamic),
@@ -1557,43 +1631,217 @@ dependencies {
             ):
                 self.names(f"dependencies {{\n    {dynamic}\n}}\n")
 
-    def test_dynamic_plugin_ids_are_rejected(self) -> None:
-        with self.assertRaisesRegex(policy.PolicyError, r"build.gradle.kts:2:.*plugin"):
-            self.names('plugins {\n    id("com.example.$name")\n}\n')
+    def test_poc_values_declared_outside_the_block_are_recorded(self) -> None:
+        text = 'val evil = "org.evil:x:1"\ndependencies { implementation(evil) }\n'
+        self.assertEqual(self.names(text), {"org.evil:x"})
+        platform = 'val bom = platform("org.evil:bom:1")\ndependencies { api(bom) }\n'
+        self.assertEqual(self.names(platform), {"org.evil:bom"})
 
-    def test_variables_declared_in_the_file_are_accepted_only_if_consumed(self) -> None:
-        text = """
-dependencies {
-    val bom = platform("org.example:bom:1")
-    implementation(bom)
-}
-"""
-        self.assertEqual(self.names(text), {"org.example:bom"})
-
-    def test_a_coordinate_no_configuration_consumes_is_rejected(self) -> None:
-        text = 'dependencies {\n    val sneaky = "org.example:sneaky:1"\n}\n'
-        with self.assertRaisesRegex(policy.PolicyError, r"build.gradle.kts:2:.*sneaky"):
-            self.names(text)
-
-    def test_groovy_scripts_are_supported(self) -> None:
-        text = """
-plugins { id 'org.example.plugin' version '1' }
-apply plugin: 'org.example.legacy'
-dependencies {
-    implementation 'org.example:groovy:1'
-    testImplementation group: 'org.example', name: 'mapped', version: '1'
-    classpath "org.example:buildscript-dep:1"
-}
-"""
+    def test_poc_unknown_configuration_names_are_still_parsed(self) -> None:
         self.assertEqual(
-            self.names(text, "build.gradle"),
-            {
-                "plugin:org.example.plugin",
-                "plugin:org.example.legacy",
-                "org.example:groovy",
-                "org.example:mapped",
-                "org.example:buildscript-dep",
-            },
+            self.names(
+                'dependencies { agent(group = "org.evil", name = "x", version = "1") }'
+            ),
+            {"org.evil:x"},
+        )
+        with self.assertRaisesRegex(policy.PolicyError, "concatenation"):
+            self.names('dependencies { agent("org.evil" + ":x:1") }')
+        with self.assertRaisesRegex(policy.PolicyError, "dynamic coordinate"):
+            self.names('dependencies { agent("${g}:x:1") }')
+
+    def test_poc_bypass_attempts_are_rejected(self) -> None:
+        cases = {
+            "template code in string": (
+                'val s = "${dependencies { add("implementation", "org.evil:x:1") }}"\n',
+                "template",
+            ),
+            "template in version": (
+                (
+                    'dependencies { implementation("org.good:a:${project.dependencies.add'
+                    '("implementation","org.evil:y:1")}") }\n'
+                ),
+                "template",
+            ),
+            "project.dependencies": (
+                'project.dependencies { add("implementation", "org.evil:x:1") }\n',
+                "forbidden",
+            ),
+            "dependencies.add": (
+                'dependencies.add("implementation", "org.evil:x:1")\n',
+                "forbidden",
+            ),
+            "apply from": (
+                'apply(from = "https://evil.example/x.gradle")\n',
+                "forbidden",
+            ),
+            "apply from infix": ('apply from: "x.gradle"\n', "forbidden"),
+            "apply block": ('apply { plugin("org.evil") }\n', "forbidden"),
+            "pluginManager": ('pluginManager.apply("org.evil2")\n', "forbidden"),
+            "plugins.apply": ('project.plugins.apply("org.evil3")\n', "forbidden"),
+            "useModule": (
+                (
+                    "pluginManagement { resolutionStrategy { eachPlugin { "
+                    'useModule("org.evil:x:1") } } }\n'
+                ),
+                "forbidden",
+            ),
+            "useTarget": (
+                (
+                    "configurations.all { resolutionStrategy.eachDependency { "
+                    'useTarget("org.evil:x:1") } }\n'
+                ),
+                "forbidden",
+            ),
+            "substitute": (
+                'x { substitute(module("a:b")).using(module("org.evil:x:1")) }\n',
+                "forbidden",
+            ),
+            "dependencySubstitution": (
+                "dependencySubstitution { }\n",
+                "forbidden",
+            ),
+            "force": ('x { force("org.evil:x:1") }\n', "forbidden"),
+            "the<>": ("the<Foo>()\n", "forbidden"),
+            "extensions": ('extensions.getByName("x")\n', "forbidden"),
+            "buildFileName": ('rootProject.buildFileName = "x.gradle"\n', "forbidden"),
+            "versionCatalogs": (
+                'dependencyResolutionManagement { versionCatalogs { create("x") } }\n',
+                "forbidden",
+            ),
+            "initscript": ("initscript { }\n", "forbidden"),
+            "allprojects": ("allprojects { }\n", "forbidden"),
+            "subprojects": ("subprojects { }\n", "forbidden"),
+            "gradle.": ("gradle.allprojects { }\n", "forbidden"),
+            "quoted block": ('"dependencies" { }\n', "unsupported"),
+            "quoted call": ('"x"("org.evil:x:1")\n', "unsupported"),
+            "backticked block": ("`dependencies` { }\n", "unsupported"),
+            "aliased dependencies": ("val d = dependencies\n", "unsupported"),
+            "object": ("object Evil { }\n", "unsupported"),
+            "class": ("class Evil\n", "unsupported"),
+            "fun": ("fun platform(x: String) = x\n", "unsupported"),
+            "typealias": ("typealias P = String\n", "unsupported"),
+            "import alias": ("import a.b.C as implementation\n", "unsupported"),
+            "shadow libs": ('val libs = "x"\n', "shadows"),
+            "shadow kotlin": ('val kotlin = "x"\n', "shadows"),
+            "shadow compose": ('val compose = "x"\n', "shadows"),
+            "kotlin raw string": (
+                (
+                    'val a = """x""""; dependencies { implementation("org.evil:x:1") }'
+                    '; val b = """"\n'
+                ),
+                "raw strings",
+            ),
+            "dynamic template body": ('val s = "${1 + 1}"\n', "template"),
+            "char literal junk": ("val c = 'ab'\n", "character literal"),
+            "unbalanced": ("dependencies {\n", "unbalanced"),
+            "dependency var mutable": (
+                'var v = platform("org.a:b:1")\ndependencies { api(v) }\n',
+                "not a `val`",
+            ),
+            "dependency var other expr": (
+                'val v = listOf("a:b:1")\ndependencies { api(v) }\n',
+                "coordinate or platform",
+            ),
+        }
+        for name, (text, reason) in cases.items():
+            with self.subTest(name), self.assertRaisesRegex(policy.PolicyError, reason):
+                self.names(
+                    text,
+                    "settings.gradle.kts"
+                    if name == "useModule"
+                    else "build.gradle.kts",
+                )
+
+    def test_plain_templates_and_reviewed_constructs_are_allowed(self) -> None:
+        text = """
+plugins { java }
+val dir = "x"
+tasks.test {
+    jvmArgs("-Djava.library.path=$dir", "-Dname=${project.name}")
+    extensions.configure<JacocoTaskExtension> { }
+    executionData.setFrom(
+        runTests.get().extensions.getByType<JacocoTaskExtension>().destinationFile
+    )
+    from(configurations.runtimeClasspath)
+}
+dependencies { implementation("org.example:a:1") }
+"""
+        self.assertEqual(self.names(text), {"org.example:a"})
+
+    def test_scope_blocks_are_allowed_only_in_the_reviewed_file(self) -> None:
+        text = "allprojects { repositories { google() } }\n"
+        with self.assertRaisesRegex(policy.PolicyError, "forbidden"):
+            self.inventory({"build.gradle.kts": text})
+        self.assertEqual(
+            self.inventory(
+                {"code/programs/dart/visicalc-flutter/android/build.gradle.kts": text}
+            ),
+            {},
+        )
+
+    def test_repositories_allow_only_the_standard_three(self) -> None:
+        ok = "repositories { mavenCentral(); google()\n gradlePluginPortal() }\n"
+        self.assertEqual(self.names(ok), set())
+        for entry in (
+            'maven("https://example.invalid/repo")',
+            'maven { url = uri("https://example.invalid") }',
+            "mavenLocal()",
+            'ivy { url = uri("x") }',
+            'flatDir { dirs("libs") }',
+            "mavenCentral { }",
+            "jcenter()",
+        ):
+            with (
+                self.subTest(entry=entry),
+                self.assertRaisesRegex(policy.PolicyError, "not allowed"),
+            ):
+                self.names(f"repositories {{\n  {entry}\n}}\n")
+        for wrapper in ("pluginManagement", "dependencyResolutionManagement"):
+            with (
+                self.subTest(wrapper=wrapper),
+                self.assertRaisesRegex(policy.PolicyError, "not allowed"),
+            ):
+                self.names(
+                    f'{wrapper} {{ repositories {{ maven("https://x.invalid") }} }}\n',
+                    "settings.gradle.kts",
+                )
+        with self.assertRaisesRegex(policy.PolicyError, "unsupported"):
+            self.names("repositories.add(x)\n")
+
+    def test_reviewed_repository_entry_is_allowed_only_in_its_file(self) -> None:
+        text = (
+            "repositories { mavenCentral()\n"
+            ' maven("https://maven.pkg.jetbrains.space/public/p/compose/dev") }\n'
+        )
+        with self.assertRaisesRegex(policy.PolicyError, "not allowed"):
+            self.names(text)
+        self.assertEqual(
+            self.inventory(
+                {"code/programs/kotlin/visicalc-compose/build.gradle.kts": text}
+            ),
+            {},
+        )
+
+    def test_unsupported_files_are_rejected_outright(self) -> None:
+        for path, reason in (
+            ("build.gradle", "Groovy build scripts are not supported"),
+            ("a/settings.gradle", "Groovy build scripts are not supported"),
+            ("buildSrc/build.gradle.kts", "buildSrc/build-logic"),
+            ("x/build-logic/src/Plugin.kt", "buildSrc/build-logic"),
+            ("src/main/kotlin/p.gradle.kts", "precompiled script plugins"),
+        ):
+            with (
+                self.subTest(path=path),
+                self.assertRaisesRegex(policy.PolicyError, reason),
+            ):
+                self.inventory({path: ""})
+
+    def test_other_gradle_kts_files_are_scanned(self) -> None:
+        self.assertEqual(
+            self.names(
+                'dependencies { implementation("org.evil:x:1") }', "deps.gradle.kts"
+            ),
+            {"org.evil:x"},
         )
 
     def test_known_plugin_accessors_stand_for_their_artifact(self) -> None:
@@ -1601,13 +1849,6 @@ dependencies {
             self.names("dependencies { implementation(compose.desktop.currentOs) }"),
             {"org.jetbrains.compose.desktop:desktop-jvm"},
         )
-
-    def test_custom_version_catalogs_are_rejected(self) -> None:
-        with self.assertRaisesRegex(policy.PolicyError, "custom version catalogs"):
-            self.names(
-                'dependencyResolutionManagement { versionCatalogs { create("x") } }',
-                "settings.gradle.kts",
-            )
 
     def test_inventory_records_each_declaring_file(self) -> None:
         inventory = self.inventory(
@@ -1620,6 +1861,55 @@ dependencies {
             inventory, {"org.example:a": ["a/build.gradle.kts", "b/build.gradle.kts"]}
         )
 
+    def test_oversized_and_non_utf8_files_are_errors(self) -> None:
+        with self.assertRaisesRegex(policy.PolicyError, "larger than"):
+            self.names("// " + "x" * (policy.MAVEN_MAX_BYTES + 1) + "\n")
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "build.gradle.kts"
+            path.write_bytes(b"// \xff\xfe\n")
+            with self.assertRaisesRegex(policy.PolicyError, "cannot read"):
+                policy.build_maven_inventory(Path(directory), [path])
+
+
+class MavenPerformanceTests(unittest.TestCase):
+    def timed(self, text: str) -> float:
+        started = time.perf_counter()
+        try:
+            policy.MavenScript(text, "build.gradle.kts", None)
+        except policy.PolicyError:
+            pass
+        return time.perf_counter() - started
+
+    def test_adversarial_inputs_finish_quickly(self) -> None:
+        cases = {
+            "50k comment lines": "// filler\n" * 50_000,
+            "50k plain lines": "val x = 1\n" * 50_000,
+            "spaces after apply": "apply" + " " * 100_000 + "x\n",
+            "deep nesting": "dependencies {" * 5_000 + "}" * 5_000,
+            "unterminated nesting": "(" * 200_000,
+            "many strings": 'val s = "a"\n' * 50_000,
+            "30k dependencies": "dependencies {\n"
+            + 'implementation("a.b:c:1")\n' * 30_000
+            + "}\n",
+        }
+        for name, text in cases.items():
+            with self.subTest(name):
+                self.assertLess(self.timed(text), 2.0)
+
+    def test_deep_nesting_fails_closed(self) -> None:
+        with self.assertRaisesRegex(policy.PolicyError, "nesting deeper"):
+            policy.MavenScript("a(" * 100 + ")" * 100, "build.gradle.kts", None)
+        with self.assertRaisesRegex(policy.PolicyError, "nesting deeper"):
+            policy.MavenScript(
+                "dependencies { implementation("
+                + "platform(" * 400
+                + '"a:b"'
+                + ")" * 401
+                + "}",
+                "build.gradle.kts",
+                None,
+            )
+
 
 class MavenPolicyTests(unittest.TestCase):
     """End-to-end ``check --ecosystem maven`` against a throwaway Git repo."""
@@ -1627,7 +1917,11 @@ class MavenPolicyTests(unittest.TestCase):
     BUILD = 'dependencies { testImplementation("org.example:lib:1") }\n'
 
     def run_check(
-        self, allowed: list[str], build: str | None = None, raw: str | None = None
+        self,
+        allowed: list[str],
+        build: str | None = None,
+        extra: Mapping[str, str] | None = None,
+        mutate=None,
     ) -> tuple[int, str]:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -1636,11 +1930,12 @@ class MavenPolicyTests(unittest.TestCase):
             (root / "pkg" / "build.gradle.kts").write_text(
                 self.BUILD if build is None else build, encoding="utf-8"
             )
+            for relative, text in (extra or {}).items():
+                (root / relative).parent.mkdir(parents=True, exist_ok=True)
+                (root / relative).write_text(text, encoding="utf-8")
             allowlist = root / "maven-allowlist.json"
             allowlist.write_text(
-                raw
-                if raw is not None
-                else json.dumps(
+                json.dumps(
                     {
                         "schema_version": 1,
                         "ecosystem": "maven",
@@ -1650,6 +1945,8 @@ class MavenPolicyTests(unittest.TestCase):
                 encoding="utf-8",
             )
             subprocess.run(["git", "add", "."], cwd=root, check=True)
+            if mutate is not None:
+                mutate(root)
             errors = io.StringIO()
             output = io.StringIO()
             with contextlib.redirect_stderr(errors), contextlib.redirect_stdout(output):
@@ -1693,6 +1990,42 @@ class MavenPolicyTests(unittest.TestCase):
         )
         self.assertEqual(result, 1)
         self.assertIn("pkg/build.gradle.kts:2:", output)
+
+    def test_content_comes_from_the_index_not_the_working_tree(self) -> None:
+        def dirty(root: Path) -> None:
+            (root / "pkg" / "build.gradle.kts").write_text(
+                'dependencies { api("org.evil:x:1") }\n', encoding="utf-8"
+            )
+
+        result, output = self.run_check(["org.example:lib"], mutate=dirty)
+        self.assertEqual(result, 0, output)
+
+    def test_symlinked_manifests_are_rejected(self) -> None:
+        def link(root: Path) -> None:
+            (root / "evil.gradle.kts").symlink_to("pkg/build.gradle.kts")
+            subprocess.run(["git", "add", "."], cwd=root, check=True)
+
+        result, output = self.run_check(["org.example:lib"], mutate=link)
+        self.assertEqual(result, 1)
+        self.assertIn("only regular files", output)
+
+    def test_non_utf8_manifest_is_rejected(self) -> None:
+        def binary(root: Path) -> None:
+            (root / "pkg" / "other.gradle.kts").write_bytes(b"\xff\xfe")
+            subprocess.run(["git", "add", "."], cwd=root, check=True)
+
+        result, output = self.run_check(["org.example:lib"], mutate=binary)
+        self.assertEqual(result, 1)
+        self.assertIn("not valid UTF-8", output)
+
+    def test_build_logic_and_groovy_files_fail_the_command(self) -> None:
+        for relative in ("buildSrc/Plugin.kt", "x/build.gradle", "src/y.gradle.kts"):
+            with self.subTest(relative):
+                result, output = self.run_check(
+                    ["org.example:lib"], extra={relative: ""}
+                )
+                self.assertEqual(result, 1)
+                self.assertIn(relative, output)
 
     def test_the_real_repository_matches_its_allowlist(self) -> None:
         errors = io.StringIO()

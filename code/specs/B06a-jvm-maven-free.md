@@ -294,23 +294,43 @@ left configured against nothing.
 
 **Status.** Slice 1 has landed: `check --ecosystem maven` enforces
 `maven-allowlist.json` (45 names today: 36 `group:name` coordinates and 9
-`plugin:<id>` entries), is wired into the same CI step as the other
-ecosystems, and is covered by parser and policy tests. The parser reads
-tracked `build.gradle(.kts)`, `settings.gradle(.kts)` and `libs.versions.toml`
-files; it resolves `libs.*` aliases through the catalog, maps `kotlin("x")` to
-`org.jetbrains.kotlin:kotlin-x` (dependency) or
-`plugin:org.jetbrains.kotlin.x` (plugin), treats Gradle's bundled plugins
-(`java`, `java-library`, `application`, `maven-publish`, ...) as local, tracks
-`jacoco` because it resolves an agent jar, and treats a coordinate as local
-when its group is `com.codingadventures` or when a tracked build declares
-`group = "..."` for a project of that name (this covers
-`org.mosaic.flux:mosaic-flux-compose`). A `$` in the *version* is accepted,
-since the policy is keyed by `group:name`; a `$`, concatenation or undeclared
-variable in the group, name or plugin id is an error naming file and line.
-Still to do, each as its own slice: `maven-release-allowlist.json` (publishing
-confined to release workflows) and the `repositories` / `pluginManagement`
-rule (no `mavenCentral()` in a build with no allowlisted external
-dependencies). Neither is enforced yet.
+`plugin:<id>` entries) and is wired into the same CI step as the other
+ecosystems. The parser **fails closed**: it reads every tracked
+`*.gradle.kts` and `libs.versions.toml` from the Git index (never the working
+tree), accepts one strict subset of the Kotlin DSL, and turns every other
+spelling into an error naming file and line, instead of ignoring it. It
+refuses Groovy `*.gradle`, `buildSrc/`, `build-logic/` and precompiled script
+plugins outright, plus symlinks, non-UTF-8 text, files over 1 MiB and
+nesting deeper than 48. Forbidden anywhere: resolution and substitution hooks
+(`resolutionStrategy`, `eachDependency`, `useModule`, `useTarget`,
+`substitute`, `force`), `apply`, `pluginManager`, `versionCatalogs`,
+`initscript`, member access to `dependencies`, quoted or backticked method
+names, `${...}` templates that are not plain identifier paths, raw strings,
+and `object`/`class`/`fun` declarations. Inside `dependencies { }` every
+statement is parsed whatever the configuration is called; versions must be
+literal (or a `$name` bound to a string `val`), so `+`, `latest.*` and ranges
+are errors. Local coordinates are `com.codingadventures:<name>` only when a
+tracked build declaring that group is named `<name>` (by directory or
+`rootProject.name`), so a made-up in-group coordinate is external and must be
+allowlisted, plus the reviewed `org.mosaic.flux:mosaic-flux-compose`, which
+`visicalc-compose/settings.gradle.kts` includes with `includeBuild`.
+`repositories { }` (including in `pluginManagement` and
+`dependencyResolutionManagement`) may hold only `mavenCentral()`, `google()`
+and `gradlePluginPortal()`.
+
+Reviewed exceptions, each pinned to an exact file or form in the script:
+the JetBrains compose dev `maven(...)` repository in
+`code/programs/kotlin/visicalc-compose/build.gradle.kts`; `allprojects` and
+`subprojects` in `code/programs/dart/visicalc-flutter/android/build.gradle.kts`;
+the JaCoCo `extensions.configure<JacocoTaskExtension>` / `getByType` lookups
+used across the builds; and `from(configurations.runtimeClasspath)` in
+`kotlin/test-bootstrap`.
+
+Still to do, each as its own slice: `maven-release-allowlist.json`
+(publishing confined to release workflows) and the "no `repositories` block
+when a build has no allowlisted external dependency" rule. Known gaps: task
+code can still do arbitrary work at build time, and the repositories rule
+checks which repositories are named, not whether they are needed.
 
 ## Decisions required
 
