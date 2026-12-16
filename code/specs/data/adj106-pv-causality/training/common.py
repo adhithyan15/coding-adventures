@@ -49,7 +49,7 @@ ATTRS: dict[str, dict[str, set[str]]] = {
     "subject_disorder": {"role": {"subject", "indication"}},
     "dose": {"aspect": {"amount", "frequency"}},
 }
-TIERS = {"phee", "template", "real_naranjo"}
+TIERS = {"phee", "template", "real_naranjo", "llm_synth"}
 SPLITS = {"train", "validation", "test"}
 
 

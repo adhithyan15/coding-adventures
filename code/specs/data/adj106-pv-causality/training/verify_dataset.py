@@ -7,6 +7,13 @@ check (``common.verify_span``: int offsets, not bool, 0 <= start < end <= len, n
 quote); every predicate/value/polarity in the closed vocabulary; item predicates only
 ``present``; ``not_reported`` never stored; link args point at drug / event facts; ids unique.
 
+``llm_synth`` records (tier written from renderer prose, see llm_synth/ingest.py) are
+additionally re-checked on the stored record alone by ``llm_synth/ls_checks.record_problems``:
+provenance shape (renderer_model, prompt/spec/raw-output sha256), split bound to ``sha256(id)``,
+no leakage words, every item quote classifies to its value, ``not_reported`` items never
+mentioned, literals/age/sex consistent, gold recomputed from the facts.  With ``--llm-specs
+specs.jsonl`` each record must also match its spec (hash, fact ids, predicates, values, polarity).
+
 ``real_naranjo`` records (any record with ``provenance.pmcid``, a ``real-`` id, or tier
 ``real_naranjo``) are additionally re-derived from the source when ``--xml-dir`` (a
 directory of ``PMC<id>.xml``) is given:
@@ -28,7 +35,9 @@ import sys
 import zlib
 from pathlib import Path
 
-from common import PMCID_RE, sha256_hex, verify_record, verify_span, xml_reject_reason
+sys.path.insert(0, str(Path(__file__).resolve().parent / "llm_synth"))
+import ls_checks  # noqa: E402
+from common import PMCID_RE, sha256_hex, verify_record, verify_span, xml_reject_reason  # noqa: E402
 
 MAX_LINE = 8 * 1024 * 1024  # one record; the largest genuine record is ~0.2 MB
 MAX_TOTAL = 512 * 1024 * 1024  # decompressed bytes per run (a gzip bomb stops here)
@@ -95,11 +104,29 @@ def verify_source(r: dict, xml_dir: Path) -> list[str]:
     return bad
 
 
-def check_record(r: dict, xml_dir: Path | None) -> tuple[list[str], bool]:
+def verify_against_spec(r: dict, spec: dict | None) -> list[str]:
+    """A ``llm_synth`` record must be exactly what its spec asked for (hash, fact list, labels)."""
+    import make_specs
+
+    if spec is None:
+        return ["no_spec_for_record"]
+    stored = spec.get("spec_sha256")
+    if make_specs.spec_hash(spec) != stored or r.get("provenance", {}).get("spec_sha256") != stored:
+        return ["spec_sha256"]
+    want = [(f["id"], f["predicate"], f["polarity"], f["value"], f.get("attrs"), f.get("args")) for f in spec["facts"]]
+    have = [(f["id"], f["predicate"], f["polarity"], f["value"], f.get("attrs"), f.get("args")) for f in r["facts"]]
+    return [] if want == have else ["facts_differ_from_spec"]
+
+
+def check_record(r: dict, xml_dir: Path | None, specs: dict[str, dict] | None = None) -> tuple[list[str], bool]:
     """Returns (problems, was_real_but_unchecked)."""
     try:
         p = verify_record(r)
         unchecked = False
+        if r.get("tier") == "llm_synth":
+            p += ls_checks.record_problems(r)
+            if specs is not None:
+                p += verify_against_spec(r, specs.get(r.get("id")))
         if is_real(r):
             if xml_dir is None:
                 unchecked = True
@@ -120,6 +147,15 @@ def main(argv: list[str]) -> int:
     if "--xml-dir" in args:
         i = args.index("--xml-dir")
         xml_dir = Path(args[i + 1])
+        del args[i:i + 2]
+    specs = None
+    if "--llm-specs" in args:
+        i = args.index("--llm-specs")
+        specs = {}
+        for ln in Path(args[i + 1]).read_text(encoding="utf-8").splitlines():
+            if ln.strip():
+                sp = json.loads(ln)
+                specs[sp["spec_id"]] = sp
         del args[i:i + 2]
     bad = n = nreal = unchecked = total = 0
     real_ids: set[str] = set()
@@ -162,7 +198,7 @@ def main(argv: list[str]) -> int:
                     bad += 1
                     print(f"{path}:{n}", ["not_an_object"])
                     continue
-                p, unc = check_record(r, xml_dir)
+                p, unc = check_record(r, xml_dir, specs)
                 nreal += is_real(r)
                 if str(r.get("id", "")).startswith("real-"):
                     real_ids.add(r["id"])

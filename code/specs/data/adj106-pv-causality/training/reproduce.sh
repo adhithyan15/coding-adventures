@@ -22,14 +22,25 @@ HASHES
 )
 nice -n 19 python3 ingest_phee.py --raw raw/phee --out data
 
-# 2. Template tier (no network, deterministic from the seed)
-nice -n 19 python3 synth.py --n 3000 --seed 106 --out data/template.jsonl.gz
-
-# 3. Real Naranjo-item reports (Europe PMC, rate-limited; ~1 hour; resumable)
+# 2. Real Naranjo-item reports (Europe PMC, rate-limited; ~1 hour; resumable)
 python3 fetch_real.py --out raw/epmc
 nice -n 19 python3 extract_real.py --xml-dir raw/epmc --out data
 
-# 4. Manifest + verification (offline)
+# 3. Phrase bank (owner's rule: all language in training sets is mined from licensed real text).
+#    MultiCaRe (per-article CC BY / CC BY-SA only, pinned revisions; < 1 GB), benchmark exclusions
+#    (read from the frozen benchmark branch commits), then the miner (~4 min, one thread).
+python3 phrasebank/fetch_multicare.py --out raw/multicare
+python3 phrasebank/make_exclusions.py
+nice -n 19 python3 phrasebank/mine.py --epmc-dir raw/epmc --multicare raw/multicare/cases_filtered.jsonl.gz --out data/phrasebank
+
+# 4. Template tier (no network, deterministic from the seed and the phrase bank)
+nice -n 19 python3 synth.py --n 3000 --seed 106 --out data/template.jsonl.gz
+
+# 5. llm_synth specs (local renderer not run; see llm_synth/README.md)
+(cd llm_synth && python3 make_specs.py --n 2000 --seed 106 --out specs.jsonl --batches batches)
+
+# 6. Manifest + card + verification (offline)
 python3 make_manifest.py
+python3 make_card.py
 python3 verify_dataset.py data/*.jsonl.gz --xml-dir raw/epmc
 python3 -m pytest -q

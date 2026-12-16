@@ -1,5 +1,31 @@
 # Changelog -- ADJ106 pharmacovigilance causality
 
+## Mined phrase banks; local-only renderer; noise injection (2026-12-16)
+
+Driven by the repo owner's rule: every natural-language sentence in a training set comes from licensed real
+text, an open-weights model whose licence permits training on its outputs, or the owner. Claude-written prose
+is not training text (a Claude-render attempt was blocked by Anthropic's terms classifier, stop reason
+`reasoning_extraction`).
+
+* Removed: the 70 hand-written Naranjo phrasings (`templates.py`), the 173 hand-written drug-event pairs,
+  the hand-written `dryrun/` outputs, and the Claude renderer path ("owner approved Claude data" wording withdrawn).
+* New `training/phrasebank/`: `mine.py` (deterministic miner with per-pattern provenance), `cues.py`
+  (classifier A), `fetch_multicare.py` (CC BY / CC BY-SA MultiCaRe cases, pinned revisions),
+  `make_exclusions.py` + `exclusions.json` (ADJ106 and ADJ105 benchmark PMCIDs, frozen from branch commits),
+  `bank.py`, `textutil.py`. Mined data is in `training/data/phrasebank/`.
+* `synth.py` / `render.py` / `templates.py` rewritten: select, slot-fill, order and perturb mined sentences only;
+  hand-written glue is a space, a newline and a full stop. Spans are derived from pieces, so every edit recomputes them.
+* New `noise.py`: typos, defined abbreviations, missing punctuation, mined distractors, reordering, duplicate
+  sentences, hard negation/hedge traps; `--noise`, `--hard-rate`, and an off-by-default `--label-noise RATE`.
+* `claude_synth` renamed `llm_synth`: local renderer only (`llm.py`, `render_local.py`; Qwen3-8B Apache-2.0,
+  Phi-4-mini MIT; not run), `ls_checks.py` refuses any renderer outside `llm.ALLOWED_RENDERERS`; ids `ls-`;
+  pairs and literals mined; `fixtures.py` program-generated test doubles replace the dry run.
+* New tests: `test_phrasebank.py` (provenance scan of every training-tier file, exclusions, licences, classifier
+  agreement), `test_synth.py` rewritten (independent label re-derivation, noise invariants, label noise).
+* `DATASET.md` regenerated; the template tier is regenerated (new hashes in `data/manifest.json`).
+* Known losses: thin item banks (placebo, dose-response, rechallenge-negative, ...), no negated links,
+  no `no_subject` generation, template records are incoherent across sentences.
+
 ## phase 0a hardening (security review follow-ups)
 
 * `extract_real.answer_of`: linear `str.strip` instead of a quadratic regex; cells cut at 500

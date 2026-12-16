@@ -32,7 +32,9 @@ def main() -> None:
                     key = f["predicate"] + (f"={f['value']}" if f.get("value") else "")
                     t["facts"][r["split"]] += 1
                     t["predicates"][key] += 1
-    out = {"files_sha256": files, "canon_py_sha256": hashlib.sha256((HERE / "canon.py").read_bytes()).hexdigest(),
+    pb = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted((DATA / "phrasebank").glob("*.jsonl.gz"))}
+    excl = hashlib.sha256((HERE / "phrasebank" / "exclusions.json").read_bytes()).hexdigest()
+    out = {"files_sha256": files, "phrasebank_sha256": pb, "exclusions_json_sha256": excl, "canon_py_sha256": hashlib.sha256((HERE / "canon.py").read_bytes()).hexdigest(),
            "tiers": {k: {"records": dict(v["records"]), "records_total": sum(v["records"].values()),
                          "facts_total": sum(v["facts"].values()), "facts_per_split": dict(v["facts"]),
                          "predicates": dict(sorted(v["predicates"].items()))} for k, v in sorted(tiers.items())}}

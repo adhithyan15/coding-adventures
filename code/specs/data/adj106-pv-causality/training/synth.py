@@ -1,41 +1,57 @@
-"""synth.py -- fact-first generator for the Naranjo-item template tier.
+"""synth.py -- fact-first generator for the template tier, built only from mined phrase banks.
 
-    python3 synth.py --n 3000 --seed 106 --out data/template.jsonl.gz
+    python3 synth.py --n 3000 --seed 106 --out data/template.jsonl.gz [--noise standard|none] [--label-noise 0.0]
 
-"Fact-first" means the order of operations is: (1) sample a *case*: demographics, a drug,
-an event and a Naranjo answer for each item (or "not reported"); (2) choose a template
-for every fact; (3) render the sentences and strip the ``[[role|text]]`` markers, recording
-where each marked span lands.  The labels are therefore exact by construction: the span
-that is labelled ``dechallenge=positive`` is the span that was *rendered from* a
-``dechallenge=positive`` template.  What construction cannot rule out is a *systematic*
-slip (a key->fact map that drifts), which byte checks cannot see; ``test_synth.py``
-re-derives every label from the quote text by a second route.
+THE RULE (repo owner, 2026-12-16): every natural-language sentence or phrase in a training set comes from
+licensed real text, an open-weights model whose licence permits training on its outputs, or the owner.
+This file therefore contains **no sentence or phrase**.  Claude-written code only
 
-Gold per record (``meta.gold``) is recomputed from the facts by ``rulebook/naranjo.py`` and
-cross-checked against the arithmetic on the sampled answers (``meta.sampled_answers``).
+* *selects* mined sentences (``phrasebank/bank.py``),
+* *slot-fills* them with mined values of the same shape (``render.py``),
+* *orders* them (and may reorder them, ``noise.py``), and
+* *perturbs* them (typos, abbreviations, missing punctuation, distractors, duplicates; ``noise.py``).
+
+"Fact-first" still holds: (1) sample a *case* -- a mined (drug, event) pair, an age and sex, and for each
+Naranjo item either "not reported" or a value; (2) choose a mined sentence for every fact; (3) render, and
+derive each labelled span from the pieces that carry it.  The label of an item span is the label the
+miner derived for the *real sentence* it was copied from (cue grammar + an independent second classifier,
+or the authors' own table), so the labels are exact relative to the mining, and the text is real.
+
+What changed relative to the first template tier (70 hand-written phrasings):
+
+* an item value whose bank has fewer than ``bank.MIN_BANK`` sentences is **never generated**; the
+  generator does not invent text to fill a thin bank (see ``DATASET.md`` for which values are affected);
+* item sentences may now name the suspect drug and the event (they are slotted), and every such
+  mention is labelled;
+* negated drug->event links and ``no_subject`` abstentions are no longer generated: no mined sentence
+  supports them (PHEE annotates only asserted links);
+* gold is recomputed by ``rulebook/naranjo.py`` from the *final* facts (after noise), so a duplicated
+  or contradictory sentence is reflected in the gold, never papered over.
+
+Gold per record (``meta.gold``) comes from the facts; ``meta.sampled_items`` records what the sampler
+intended, and ``test_synth.py`` re-derives the score from those by arithmetic written separately.
 """
 
 from __future__ import annotations
 
 import argparse
 import gzip
+import json
 import random
-import re
 import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "rulebook"))
+sys.path.insert(0, str(HERE))
 
 import naranjo  # noqa: E402
-import templates as T  # noqa: E402
-from common import DataError, char_to_byte_offsets, dumps, sha256_hex, verify_record  # noqa: E402
+from common import DataError, dumps, sha256_hex, verify_record  # noqa: E402
+from noise import PROFILES, apply_noise  # noqa: E402
+from phrasebank.bank import MIN_BANK, Bank  # noqa: E402
+from render import Case, KeyGen, Section, assemble, header_unit, make_unit  # noqa: E402
 
-MARK = re.compile(r"\[\[(\w+)\|(.*?)\]\]")
-SLOT = re.compile(r"\{(\w+)\}")
-
-# Per-item probability that the text reports it at all, and value distribution for a
-# "likely causal" case.  An "unlikely" case flips the favourable values.
+# Per-item probability that the text reports it at all; favourable value for a "likely causal" case.
 P_REPORTED = {"temporal_sequence": 0.93, "dechallenge": 0.75, "rechallenge": 0.35, "alternative_causes": 0.85,
               "placebo_given": 0.04, "drug_level_toxic": 0.12, "dose_response": 0.15,
               "previous_similar_reaction": 0.2, "objective_evidence": 0.55, "prior_literature_reports": 0.3}
@@ -43,133 +59,141 @@ FAVOURABLE = {"temporal_sequence": "compatible", "dechallenge": "positive", "rec
               "alternative_causes": "absent", "placebo_given": "no_reaction", "drug_level_toxic": "toxic",
               "dose_response": "yes", "previous_similar_reaction": "yes", "objective_evidence": "yes",
               "prior_literature_reports": "yes"}
-OTHER_VALUES = {k: [v for (p, v) in T.ITEM if p == k and v != FAVOURABLE[k]] for k in FAVOURABLE}
+ANSWER = {pred: vmap for _, pred, vmap in naranjo.ITEMS}  # predicate -> value -> yes/no/dk
+CASE_HEADER = ("case", "history", "patient", "report", "presentation")
+ITEM_HEADER = ("discussion", "outcome", "follow", "course", "management", "comment", "result")
 
 
-def sample_case(rng: random.Random) -> dict:
-    likely = rng.random() < 0.65
-    sparse = rng.random() < 0.15
+def pick_header(bank: Bank, words: tuple[str, ...], rng: random.Random) -> dict | None:
+    pool = [h for h in bank.headers if any(w in h["text"].lower() for w in words)]
+    return rng.choice(pool) if pool else None
+
+
+def sample_items(bank: Bank, rng: random.Random, likely: bool, sparse: bool) -> dict[str, str]:
+    usable = bank.usable_item_values()
     items: dict[str, str] = {}
     for pred, p in P_REPORTED.items():
-        if rng.random() < (p * (0.35 if sparse else 1.0)):
-            fav_p = 0.85 if likely else 0.2
-            if rng.random() < fav_p:
-                items[pred] = FAVOURABLE[pred]
-            else:
-                items[pred] = rng.choice(OTHER_VALUES[pred])
+        vals = usable.get(pred)
+        if not vals or rng.random() >= p * (0.35 if sparse else 1.0):
+            continue
+        fav = FAVOURABLE[pred] if FAVOURABLE[pred] in vals else rng.choice(vals)
+        others = [v for v in vals if v != fav]
+        items[pred] = fav if (not others or rng.random() < (0.85 if likely else 0.2)) else rng.choice(others)
+    return items
+
+
+def choose_entry(bank: Bank, key: tuple[str, str], case: Case, rng: random.Random, hard_rate: float) -> dict | None:
+    pool = [e for e in bank.items[key] if case.usable(e)]
+    if not pool:
+        return None
+    if rng.random() < hard_rate:  # harder negation / hedging: prefer mined sentences that are negated or hedged
+        hard = [e for e in pool if e["neg"] or e["hedge"]]
+        if hard:
+            pool = hard
+    return rng.choice(pool)
+
+
+def sample_case(bank: Bank, rng: random.Random) -> Case:
+    pair = rng.choices(bank.pairs, weights=[p["n"] ** 0.5 for p in bank.pairs])[0]
+    others = [p["drug"] for p in bank.pairs if p["drug"].lower() != pair["drug"].lower()]
+    return Case(bank=bank, rng=rng, drug=pair["drug"], ae=pair["ae"], cdrug=rng.choice(others), age=rng.randint(2, 89),
+                sex="f" if rng.random() < 0.5 else "m", pair_id=pair["id"])
+
+
+def build_one(bank: Bank, seed: int, i: int, noise: str, hard_rate: float, label_noise: float) -> dict:
+    rng = random.Random(f"{seed}:{i}")
+    case = sample_case(bank, rng)
+    keys = KeyGen()
+    likely = rng.random() < 0.65
+    sparse = rng.random() < 0.15
+    wanted = sample_items(bank, rng, likely, sparse)
     contradiction = None
-    if items and rng.random() < 0.06:
-        contradiction = rng.choice(sorted(items))
-    cdrug = rng.choice(T.CDRUGS) if rng.random() < 0.5 else None
-    age = rng.randint(2, 89)
-    female = rng.random() < 0.5
-    sexw = rng.choice(["girl", "female"] if age < 16 and female else ["boy", "male"] if age < 16
-                      else ["woman", "female"] if female else ["man", "male"])
-    return {
-        "age": age, "sexw": sexw, "Pro": "She" if female else "He", "Pos": "Her" if female else "His",
-        "dis": rng.choice(T.DISORDERS) if rng.random() < 0.7 else None,
-        "drug": rng.choice(T.DRUGS), "cdrug": cdrug, "dose": rng.choice(T.DOSES), "freq": rng.choice(T.FREQS),
-        "route": rng.choice(T.ROUTES), "dur": rng.choice(T.DURS), "ae": rng.choice(T.EVENTS),
-        "ae2": rng.choice(T.EVENTS), "onset": rng.choice(T.ONSETS) if rng.random() < 0.8 else None,
-        "linkp": rng.choice(T.LINK_PHRASES), "nlinkp": rng.choice(T.NEGATED_LINK_PHRASES),
-        "items": items, "contradiction": contradiction,
-        "exposure_style": rng.randrange(len(T.EXPOSURE)), "likely": likely, "sparse": sparse,
-    }
+    if wanted and rng.random() < 0.06:
+        contradiction = rng.choice(sorted(wanted))
 
+    # -- structural sentences: one or two PHEE sentences that name the event (and its link) --------------
+    usable = [e for e in bank.structural if case.usable(e)]
+    with_age = [e for e in usable if "AGE" in e["signature"]]
+    first = rng.choice(with_age if with_age and rng.random() < 0.5 else usable)
+    structural = [first]
+    if rng.random() < 0.3:
+        structural.append(rng.choice([e for e in usable if e is not first and "AGE" not in e["signature"]] or usable))
+    body = [make_unit(e, "structural", case, keys) for e in structural]
 
-def fill(tpl: str, case: dict, rng: random.Random) -> str:
-    vals = {"n": str(rng.randint(2, 14)), "alt": rng.choice(T.ALTERNATIVES), "lvl": rng.choice(["above", "well above"])}
-    return SLOT.sub(lambda m: str(case[m.group(1)]) if m.group(1) in case else vals[m.group(1)], tpl)
-
-
-def render(case: dict, rng: random.Random) -> tuple[str, list[dict]]:
-    """Return (text, facts).  Each sentence is a list of (role, text) pieces."""
-    sentences: list[tuple[str, str | None, str | None]] = []  # (template, pred, value) -- item facts carry pred/value
-    sentences.append((rng.choice(T.DEMOGRAPHIC if case["dis"] else T.DEMOGRAPHIC_NO_DIS), None, None))
-    if rng.random() < 0.8:
-        sentences.append((T.EXPOSURE[case["exposure_style"]], None, None))
-    if case["cdrug"]:
-        sentences.append((rng.choice(T.CONCOMITANT), None, None))
-    sentences.append((rng.choice(T.EVENT if case["onset"] else T.EVENT_NO_ONSET), None, None))
-    if case["cdrug"] and rng.random() < 0.3:
-        sentences.append((rng.choice(T.NEGATED_LINK), None, None))
-    items: list[tuple[str, str]] = sorted(case["items"].items())
-    if case["contradiction"]:
-        p = case["contradiction"]
-        items.append((p, rng.choice([v for (q, v) in T.ITEM if q == p and v != case["items"][p]])))
-    rng.shuffle(items)
-    for pred, val in items:
-        sentences.append((rng.choice(T.ITEM[(pred, val)]), pred, val))
-    for _ in range(rng.choice([0, 1, 1, 2])):
-        sentences.insert(rng.randrange(min(3, len(sentences)), len(sentences) + 1), (rng.choice(T.TRAPS), None, "trap"))
-    text_parts: list[str] = []
-    marks: list[tuple[int, int, str, str | None, str | None]] = []  # char start, end, role, pred, val
-    pos = 0
-    for tpl, pred, val in sentences:
-        s = fill(tpl, case, rng)
-        out, last = [], 0
-        for m in MARK.finditer(s):
-            out.append(s[last:m.start()])
-            start = pos + sum(len(x) for x in out)
-            out.append(m.group(2))
-            marks.append((start, start + len(m.group(2)), m.group(1), pred, val))  # quote is re-read from text below
-            last = m.end()
-        out.append(s[last:])
-        piece = "".join(out)
-        piece = piece[0].upper() + piece[1:]  # sentence-initial capital; same length for ASCII
-        if len(piece) != len("".join(out)):
-            raise DataError("capitalisation changed the length of a sentence")
-        text_parts.append(piece)
-        pos += len(piece) + 1  # joined by one space
-    text = " ".join(text_parts)
-    facts = []
-    bspans = char_to_byte_offsets(text, [(a, b) for a, b, *_ in marks])
-    ids: dict[str, list[str]] = {"drug": [], "cdrug": [], "ae": []}
-    for i, ((a, b, role, pred, val), (bs, be)) in enumerate(zip(marks, bspans, strict=True)):
-        if role == "item":
-            predicate, value, attrs, pol = pred, val, None, "present"
+    # -- item sentences ----------------------------------------------------------------------------------
+    rendered: dict[str, str] = {}
+    item_units = []
+    for pred, val in sorted(wanted.items()):
+        e = choose_entry(bank, (pred, val), case, rng, hard_rate)
+        if e is None:
+            continue  # no mined sentence usable for this case's pronouns: the item is simply not reported
+        rendered[pred] = val
+        item_units.append(make_unit(e, "item", case, keys, item=(pred, val)))
+    if contradiction in rendered:
+        pool = [v for v in bank.usable_item_values()[contradiction]
+                if ANSWER[contradiction][v] != ANSWER[contradiction][rendered[contradiction]]]
+        e = choose_entry(bank, (contradiction, rng.choice(pool)), case, rng, hard_rate) if pool else None
+        if e is not None:
+            second = next(v for v in pool if e in bank.items[(contradiction, v)])
+            item_units.append(make_unit(e, "item", case, keys, item=(contradiction, second)))
         else:
-            predicate, value, attrs = T.ROLE_FACT[role]
-            pol = "negated" if role == "nlink" else "present"
-        f = {"id": f"f{i}", "predicate": predicate, "polarity": pol, "value": value, "quote": text[a:b],
-             "byte_start": bs, "byte_end": be}
-        if attrs:
-            f["attrs"] = attrs
-        f["_role"] = role
-        facts.append(f)
-        if role in ids:
-            ids[role].append(f"f{i}")
-    # Link args: the event/drug mentioned in the same sentence = the nearest preceding ae and
-    # the drug that follows; the generator renders each link as "<ae> <phrase> <drug>".
-    for idx, f in enumerate(facts):
-        if f["_role"] in ("link", "nlink"):
-            ae_id = next(g["id"] for g in reversed(facts[:idx]) if g["_role"] == "ae")
-            dr_role = "cdrug" if f["_role"] == "nlink" else "drug"
-            dr = next(g["id"] for g in facts[idx + 1:] if g["_role"] == dr_role)
-            f["args"] = {"drugs": [dr], "events": [ae_id]}
+            contradiction = None
+    else:
+        contradiction = None
+    rng.shuffle(item_units)
+    traps = [make_unit(t, "trap", case, keys) for t in rng.sample([t for t in bank.traps if case.usable(t)], rng.choice([0, 1, 1, 2]))]
+    for t in traps:
+        item_units.insert(rng.randrange(len(item_units) + 1), t)
+
+    h1 = pick_header(bank, CASE_HEADER, rng) if rng.random() < 0.5 else None
+    h2 = pick_header(bank, ITEM_HEADER, rng) if rng.random() < 0.5 else None
+    sections = [Section(header_unit(h1) if h1 else None, body)]
+    if item_units:
+        sections.append(Section(header_unit(h2) if h2 else None, item_units))
+
+    ops = apply_noise(sections, case, bank, random.Random(f"{seed}:{i}:noise"), keys, PROFILES[noise])
+    text, facts, uprov, glue, key_ids = assemble(sections)
+
+    edited = {key_ids[f.key]: f.clean_quote for s in sections for u in s.units for f in u.facts
+              if f.clean_quote is not None and f.key in key_ids}
     for f in facts:
-        del f["_role"]
-    return text, facts
+        if f["id"] in edited and edited[f["id"]] == f["quote"]:
+            del edited[f["id"]]
+    gold = {"naranjo": naranjo.assess_naranjo(facts), "who_umc": naranjo.assess_who_umc(facts)}
+
+    # -- optional label noise (a separate, off-by-default robustness experiment) ----------------------------
+    lrng = random.Random(f"{seed}:{i}:label-noise")
+    flipped = []
+    gold_clean = None
+    if label_noise > 0:
+        gold_clean = gold
+        for f in facts:
+            if f["predicate"] in naranjo.ITEM_PREDICATES and lrng.random() < label_noise:
+                alt = [v for v in ANSWER[f["predicate"]] if v != f["value"]]
+                new = lrng.choice(alt)
+                flipped.append({"fact": f["id"], "from": f["value"], "to": new})
+                f["value"] = new
+        gold = {"naranjo": naranjo.assess_naranjo(facts), "who_umc": naranjo.assess_who_umc(facts)}
+
+    split = ("test" if (h := int(sha256_hex(f"adj106-split:{seed}:{i}".encode())[:8], 16) % 100) < 5
+             else "validation" if h < 10 else "train")
+    meta = {"sampled_items": rendered, "contradiction": contradiction, "likely": likely, "sparse": sparse, "gold": gold,
+            "pair_id": case.pair_id, "noise": {"profile": noise, "ops": ops, "edited_items": edited}}
+    if gold_clean is not None:
+        meta["gold_clean"] = gold_clean
+    r = {"id": f"tpl-{seed}-{i:05d}", "tier": "template", "split": split, "text": text,
+         "text_sha256": sha256_hex(text.encode("utf-8")), "facts": facts, "meta": meta,
+         "provenance": {"generator": "synth.py", "seed": seed, "index": i, "bank": "data/phrasebank", "units": uprov,
+                        "glue": glue, "label_noise": {"rate": label_noise, "flipped": flipped}, "hard_rate": hard_rate}}
+    if p := verify_record(r):
+        raise DataError(f"{r['id']}: {p}")
+    return r
 
 
-def build(n: int, seed: int) -> list[dict]:
-    recs = []
-    for i in range(n):
-        rng = random.Random(f"{seed}:{i}")
-        case = sample_case(rng)
-        text, facts = render(case, rng)
-        split = ("test" if (h := int(sha256_hex(f"adj106-split:{seed}:{i}".encode())[:8], 16) % 100) < 5
-                 else "validation" if h < 10 else "train")
-        r = {"id": f"tpl-{seed}-{i:05d}", "tier": "template", "split": split, "text": text,
-             "text_sha256": sha256_hex(text.encode("utf-8")), "facts": facts,
-             "meta": {"sampled_items": case["items"], "contradiction": case["contradiction"],
-                      "likely": case["likely"], "sparse": case["sparse"],
-                      "gold": {"naranjo": naranjo.assess_naranjo(facts), "who_umc": naranjo.assess_who_umc(facts)}},
-             "provenance": {"generator": "synth.py", "seed": seed, "index": i}}
-        if verify_record(r):
-            raise DataError(f"{r['id']}: {verify_record(r)}")
-        recs.append(r)
-    return recs
+def build(n: int, seed: int, bank: Bank | None = None, noise: str = "standard", hard_rate: float = 0.25,
+          label_noise: float = 0.0) -> list[dict]:
+    bank = bank or Bank.load()
+    return [build_one(bank, seed, i, noise, hard_rate, label_noise) for i in range(n)]
 
 
 def main() -> None:
@@ -177,12 +201,20 @@ def main() -> None:
     ap.add_argument("--n", type=int, default=3000)
     ap.add_argument("--seed", type=int, default=106)
     ap.add_argument("--out", required=True)
+    ap.add_argument("--bank", default=None, help="phrase-bank directory (default data/phrasebank)")
+    ap.add_argument("--noise", choices=sorted(PROFILES), default="standard")
+    ap.add_argument("--hard-rate", type=float, default=0.25, help="chance an item sentence is drawn from the negated/hedged mined ones")
+    ap.add_argument("--label-noise", type=float, default=0.0, metavar="RATE",
+                    help="OFF by default.  Flip each item fact's value with probability RATE (text unchanged); recorded in provenance.label_noise")
     a = ap.parse_args()
-    recs = build(a.n, a.seed)
+    if not 0.0 <= a.label_noise <= 1.0:
+        raise SystemExit("--label-noise must be in [0, 1]")
+    recs = build(a.n, a.seed, Bank.load(a.bank), a.noise, a.hard_rate, a.label_noise)
     with gzip.GzipFile(a.out, "wb", mtime=0) as gz:
         for r in recs:
             gz.write((dumps(r) + "\n").encode("utf-8"))
     print(len(recs), "records ->", a.out)
+    _ = (json, MIN_BANK)
 
 
 if __name__ == "__main__":

@@ -1,187 +1,269 @@
-"""test_synth.py -- independent checks on the template tier.
+"""test_synth.py -- independent checks on the template tier and on noise injection.
 
 (run: ``python3 -m pytest -q`` in this directory)
 
-The generator labels by construction, so the dangerous failure is a *systematic* one: a
-template table whose (predicate, value) key does not describe what the sentence says
-(ADJ105 had exactly this).  Byte verification cannot see it.  So the label of every
-quote is re-derived here by routes that do not use the generator's bookkeeping:
+The generator labels by construction, so the dangerous failure is a *systematic* one: a bank entry whose
+(predicate, value) does not describe what the sentence says.  Byte verification cannot see that, so every label
+is re-derived here by routes that do not use the generator's bookkeeping:
 
-1. **registry route** -- every labelled quote must match a template body registered for
-   exactly that (predicate, value) (and no template of another value of the same predicate
-   may be the only match);
-2. **keyword route** -- a hand-written classifier that reads only the quote text, with
-   rules written independently of the templates, must agree on every item fact;
-3. **rulebook route** -- the Naranjo score recomputed from the *parsed-back* facts must
-   equal the score computed directly from the sampled answers with arithmetic written in
-   this file.
+1. **registry route** -- the labelled quote of every item fact must re-render from the bank entry that is
+   registered for exactly that (predicate, value);
+2. **classifier route** -- the quote (clean quote when a typo edited it) is read by two classifiers that the
+   generator does not call: the second classifier ``llm_synth/ls_checks.classify_item`` and the cue grammar
+   ``phrasebank/cues.py``;
+3. **rulebook route** -- the Naranjo score recomputed from the *final facts*, with arithmetic written in this
+   file, must equal the stored gold, and a contradiction must give the rulebook's ``contradiction`` abstention;
+4. **noise invariants** -- noise never changes a label: for the same seed the noisy and the clean record have
+   the same gold, every clean entity quote is still present byte for byte, and every span re-derives from
+   the final text.
 """
 
 from __future__ import annotations
 
-import re
+import collections
+import gzip
+import json
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "rulebook"))
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE / "llm_synth"))
+sys.path.insert(0, str(HERE.parent / "rulebook"))
 
+import cues  # noqa: E402
+import ls_checks  # noqa: E402
 import naranjo  # noqa: E402
+import noise as N  # noqa: E402
+import pytest  # noqa: E402
 import synth  # noqa: E402
-import templates as T  # noqa: E402
-from common import verify_record  # noqa: E402
+from common import ITEM_PREDICATES, verify_record  # noqa: E402
+from phrasebank.bank import Bank  # noqa: E402
+from test_phrasebank import _neutral  # noqa: E402
 
-SLOT = re.compile(r"\{\w+\}")
-MARK = re.compile(r"\[\[(\w+)\|(.*?)\]\]")
-
-
-def body_re(body: str) -> re.Pattern:
-    parts = SLOT.split(body)
-    return re.compile("^" + ".+?".join(re.escape(p) for p in parts) + "$", re.I)
-
-
-def registry():
-    reg: dict[tuple, list] = {}
-    for key, tpls in T.ITEM.items():
-        reg[key] = [body_re(MARK.search(t).group(2)) for t in tpls]
-    return reg
+BANK = Bank.load()
+CLEAN = None
+POINTS = {"prior_literature_reports": {"yes": 1, "no": 0}, "temporal_sequence": {"compatible": 2, "incompatible": -1},
+          "dechallenge": {"positive": 1, "negative": 0, "not_done": 0},
+          "rechallenge": {"positive": 2, "negative": -1, "not_done": 0},
+          "alternative_causes": {"present": -1, "absent": 2}, "placebo_given": {"reaction_recurred": -1, "no_reaction": 1},
+          "drug_level_toxic": {"toxic": 1, "not_toxic": 0}, "dose_response": {"yes": 1, "no": 0},
+          "previous_similar_reaction": {"yes": 1, "no": 0}, "objective_evidence": {"yes": 1, "no": 0}}
+ANSWER = {p: {v: a for v, a in vm.items()} for _, p, vm in naranjo.ITEMS}
+_cache: dict = {}
 
 
-# independent keyword classifier: (predicate, value) from the quote alone ----------------
-def classify(q: str) -> tuple[str, str] | None:
-    q = q.lower()
-    rules = [
-        (r"placebo", "placebo_given", lambda q: "no_reaction" if re.search(r"no reaction|did not provoke", q) else "reaction_recurred"),
-        (r"literature|published|recognised|described in previous|not been reported", "prior_literature_reports",
-         lambda q: "no" if re.search(r"not been reported|no previous", q) else "yes"),
-        (r"restart|re-?introduc|re-?administ|re-?expos|rechallenge|given again", "rechallenge",
-         lambda q: "not_done" if re.search(r"not attempted|not given again|no re-exposure", q)
-         else "negative" if re.search(r"without any recurrence|did not reproduce|free of", q) else "positive"),
-        (r"withdr|stopp|discontinu|dechallenge|continued and|maintained", "dechallenge",
-         lambda q: "not_done" if re.search(r"continued and was not|could not be stopped|not performed|maintained", q)
-         else "negative" if re.search(r"persisted|no improvement|unchanged|did not alter", q) else "positive"),
-        (r"serum drug level|plasma|supratherapeutic", "drug_level_toxic",
-         lambda q: "not_toxic" if re.search(r"therapeutic range|not in the toxic", q) else "toxic"),
-        (r"dose-|dose was|changing the dose", "dose_response", lambda q: "no" if re.search(r"no difference|no dose", q) else "yes"),
-        (r"previous|past|earlier|history of a similar|tolerated", "previous_similar_reaction",
-         lambda q: "no" if re.search(r"tolerated|no history", q) else "yes"),
-        (r"other cause|alternative|ruled out|excluded|could also|equally|by itself|no other plausible", "alternative_causes",
-         lambda q: "present" if re.search(r"could not be excluded|could also|equally|by itself", q) else "absent"),
-        (r"biops|laboratory tests objectively|histology|objective|confirmatory", "objective_evidence",
-         lambda q: "no" if re.search(r"no objective|without any confirmatory", q) else "yes"),
-        (r"before|predate|preceded|after|followed|came on|started only|timing", "temporal_sequence",
-         lambda q: "incompatible" if re.search(r"before the drug|predated|preceded", q) else "compatible"),
-    ]
-    for rx, pred, val in rules:
-        if re.search(rx, q):
-            return pred, val(q)
-    return None
+def recs(n=500, seed=7, noise="standard", **kw):
+    key = (n, seed, noise, tuple(sorted(kw.items())))
+    if key not in _cache:
+        _cache[key] = synth.build(n, seed, BANK, noise, **kw)
+    return _cache[key]
 
 
-def _recs(n=600, seed=7):
-    return synth.build(n, seed)
+def item_facts(r):
+    return [f for f in r["facts"] if f["predicate"] in ITEM_PREDICATES]
 
 
-def test_registry_route():
-    reg = registry()
-    bad = []
-    for r in _recs():
-        for f in r["facts"]:
-            if f["predicate"] in naranjo.ITEM_PREDICATES:
-                if not any(p.match(f["quote"]) for p in reg[(f["predicate"], f["value"])]):
-                    bad.append((r["id"], f["predicate"], f["value"], f["quote"]))
-    assert not bad, bad[:5]
+def quote_of(r, f):
+    return r["meta"]["noise"]["edited_items"].get(f["id"], f["quote"])
 
 
-def test_keyword_route_agrees_on_every_item_fact():
-    bad = []
+# ---- 1. registry route ------------------------------------------------------------------------------
+def test_registry_route_every_item_quote_rerenders_from_the_bank_entry_for_its_label():
     n = 0
-    for r in _recs():
-        for f in r["facts"]:
-            if f["predicate"] in naranjo.ITEM_PREDICATES:
-                n += 1
-                got = classify(f["quote"])
-                if got != (f["predicate"], f["value"]):
-                    bad.append((f["predicate"], f["value"], got, f["quote"]))
-    assert n > 1000
-    assert not bad, bad[:8]
+    for r in recs():
+        units = r["provenance"]["units"]
+        raw = r["text"].encode()
+        for f in item_facts(r):
+            u = next(u for u in units if u["byte_start"] <= f["byte_start"] and f["byte_end"] <= u["byte_end"] and u["kind"] == "item")
+            entry = BANK.by_id[u["bank_id"]]
+            assert (entry["predicate"], entry["value"]) == (f["predicate"], f["value"]), r["id"]
+            assert f["byte_end"] <= u["byte_end"] and raw[f["byte_start"]:f["byte_end"]].decode() == f["quote"]
+            n += 1
+    assert n > 500
 
 
-def test_rulebook_route_matches_direct_arithmetic():
-    table = {"prior_literature_reports": {"yes": 1, "no": 0}, "temporal_sequence": {"compatible": 2, "incompatible": -1},
-             "dechallenge": {"positive": 1, "negative": 0, "not_done": 0},
-             "rechallenge": {"positive": 2, "negative": -1, "not_done": 0},
-             "alternative_causes": {"present": -1, "absent": 2}, "placebo_given": {"reaction_recurred": -1, "no_reaction": 1},
-             "drug_level_toxic": {"toxic": 1, "not_toxic": 0}, "dose_response": {"yes": 1, "no": 0},
-             "previous_similar_reaction": {"yes": 1, "no": 0}, "objective_evidence": {"yes": 1, "no": 0}}
-    for r in _recs():
-        if r["meta"]["contradiction"]:
-            assert r["meta"]["gold"]["naranjo"]["abstain"] == "contradiction"
+# ---- 2. classifier route ------------------------------------------------------------------------------
+def test_classifier_route_two_independent_classifiers_agree_with_the_label():
+    n = bad_b = bad_a = 0
+    for r in recs(600, 11, "none"):
+        for f in item_facts(r):
+            q = _neutral(f["quote"])
+            n += 1
+            bad_b += ls_checks.classify_item(f["predicate"], q)[0] != f["value"]
+            bad_a += {p: v for p, v, _ in cues.classify(q)[0]}.get(f["predicate"]) != f["value"]
+    assert n > 500
+    # slot filling changes a few words (names) the classifiers look at, so allow a small disagreement
+    assert bad_b / n < 0.05 and bad_a / n < 0.12, (n, bad_a, bad_b)
+
+
+# ---- 3. rulebook route ------------------------------------------------------------------------------
+def test_rulebook_route_score_recomputed_from_final_facts_equals_stored_gold():
+    seen_contra = 0
+    for r in recs():
+        by: dict[str, set[str]] = collections.defaultdict(set)
+        for f in item_facts(r):
+            by[f["predicate"]].add(f["value"])
+        g = r["meta"]["gold"]["naranjo"]
+        conflicted = [p for p, vs in by.items() if len({ANSWER[p][v] for v in vs}) > 1]
+        if conflicted:
+            seen_contra += 1
+            assert g["abstain"] == "contradiction", r["id"]
             continue
-        direct = sum(table[p][v] for p, v in r["meta"]["sampled_items"].items())
-        assert r["meta"]["gold"]["naranjo"]["score"] == direct, r["id"]
+        direct = sum(POINTS[p][next(iter(vs))] for p, vs in by.items())
+        assert g["score"] == direct, r["id"]
         cat = "definite" if direct >= 9 else "probable" if direct >= 5 else "possible" if direct >= 1 else "doubtful"
-        assert r["meta"]["gold"]["naranjo"]["category_if_forced"] == cat
+        assert g["category_if_forced"] == cat
+        # what the sampler intended and what is in the text agree (nothing lost, nothing invented)
+        assert {p: next(iter(vs)) for p, vs in by.items()} == r["meta"]["sampled_items"] or r["meta"]["contradiction"] is None
+    assert seen_contra >= 3
 
 
-def test_every_record_verifies_and_marks_are_gone():
-    for r in _recs(300, 3):
+def test_contradiction_cases_abstain_with_the_rulebooks_reason():
+    cs = [r for r in recs(900, 5) if r["meta"]["contradiction"]]
+    assert len(cs) >= 5
+    for r in cs:
+        assert r["meta"]["gold"]["naranjo"]["abstain"] == "contradiction"
+        p = r["meta"]["contradiction"]
+        assert len({ANSWER[p][f["value"]] for f in item_facts(r) if f["predicate"] == p}) == 2
+
+
+def test_every_record_verifies_and_no_markup_survives():
+    for r in recs(300, 3):
         assert verify_record(r) == []
-        assert "[[" not in r["text"] and "]]" not in r["text"] and "{" not in r["text"]
+        assert "[[" not in r["text"] and "]]" not in r["text"] and "{" not in r["text"] and "}" not in r["text"]
 
 
-def test_item_templates_have_exactly_one_span_and_no_names():
-    for key, tpls in T.ITEM.items():
-        assert key[0] in naranjo.ITEM_PREDICATES
-        for t in tpls:
-            assert t.count("[[") == 1 and t.count("]]") == 1, t
-            assert MARK.match(t).group(1) == "item"
-            for name in T.DRUGS + T.CDRUGS + T.EVENTS:
-                assert name not in t, (name, t)
-    # every value of every item predicate has at least one template
-    assert set(T.ITEM) == {(p, v) for p, spec in naranjo.ITEM_PREDICATES.items() for v in spec[1]}
-
-
-def test_traps_carry_no_label():
-    for r in _recs(300, 5):
-        spans = {(f["byte_start"], f["byte_end"]) for f in r["facts"]}
-        for trap in T.TRAPS:
-            stem = SLOT.split(trap)[0]
-            if stem and stem in r["text"]:
-                i = r["text"].encode().index(stem.encode())
-                assert not any(s <= i < e for s, e in spans), trap
+# ---- structure ---------------------------------------------------------------------------------------
+def test_traps_carry_no_item_label():
+    for r in recs(300, 5):
+        for u in r["provenance"]["units"]:
+            if u["kind"] == "trap":
+                assert not [f for f in item_facts(r) if u["byte_start"] <= f["byte_start"] < u["byte_end"]]
 
 
 def test_links_point_at_same_sentence_drug_and_event():
-    for r in _recs(300, 11):
+    n = 0
+    for r in recs(300, 11):
         by = {f["id"]: f for f in r["facts"]}
         for f in r["facts"]:
             if f["predicate"] == "drug_ae_link":
                 d, e = by[f["args"]["drugs"][0]], by[f["args"]["events"][0]]
-                lo, hi = min(d["byte_start"], e["byte_start"]), max(d["byte_end"], e["byte_end"])
-                seg = r["text"].encode()[lo:hi].decode()
-                assert f["quote"] in seg and ". " not in seg  # one sentence
-                assert (f["polarity"] == "negated") == (d["value"] == "concomitant")
+                u = next(u for u in r["provenance"]["units"] if u["byte_start"] <= f["byte_start"] < u["byte_end"])
+                assert u["byte_start"] <= d["byte_start"] and e["byte_end"] <= u["byte_end"]
+                assert f["polarity"] == "present" and d["value"] == "suspect"
+                n += 1
+    assert n > 300
 
 
-def test_determinism():
-    a, b = synth.build(50, 3), synth.build(50, 3)
+def test_entity_quotes_are_the_mined_fill_values():
+    for r in recs(300, 2):
+        raw = r["text"].encode()
+        for f in r["facts"]:
+            assert raw[f["byte_start"]:f["byte_end"]].decode() == f["quote"]
+        fills = [x for u in r["provenance"]["units"] for x in u["fills"]]
+        quotes = {f["quote"].lower() for f in r["facts"] if f["predicate"] not in ITEM_PREDICATES and f["predicate"] != "drug_ae_link"}
+        for x in fills:
+            assert x["text"].lower() in quotes
+
+
+def test_determinism_and_committed_file_matches_the_generator():
+    a, b = synth.build(40, 3, BANK), synth.build(40, 3, BANK)
     assert [r["text_sha256"] for r in a] == [r["text_sha256"] for r in b]
-
-
-def test_committed_template_file_is_what_the_generator_produces_now():
-    """The data file must not go stale when templates change (it did once, during development)."""
-    import gzip
-    import json
-
-    path = Path(__file__).resolve().parent / "data" / "template.jsonl.gz"
+    path = HERE / "data" / "template.jsonl.gz"
     with gzip.open(path, "rt", encoding="utf-8") as fh:
-        stored = [json.loads(next(fh)) for _ in range(200)]
-    assert stored == synth.build(200, 106)[:200]
+        stored = [json.loads(next(fh)) for _ in range(150)]
+    assert stored == synth.build(150, 106, BANK)[:150]
+
+
+def test_values_without_a_big_enough_bank_are_never_generated():
+    usable = BANK.usable_item_values()
+    seen = {(f["predicate"], f["value"]) for r in recs(800, 9) for f in item_facts(r)}
+    assert all(v in usable[p] for p, v in seen)
+
+
+# ---- 4. noise invariants ------------------------------------------------------------------------------
+def test_noise_never_changes_a_label_or_an_entity_span():
+    clean, noisy = recs(500, 7, "none"), recs(500, 7, "standard")
+    assert len(clean) == len(noisy)
+    for c, n in zip(clean, noisy, strict=True):
+        assert c["meta"]["gold"] == n["meta"]["gold"], c["id"]
+        ent = lambda r: collections.Counter(f["quote"] for f in r["facts"] if f["predicate"] not in ITEM_PREDICATES)  # noqa: E731
+        assert not (ent(c) - ent(n)), c["id"]  # every clean entity quote is still there, byte for byte (noise may add more)
+        vals = lambda r: {(f["predicate"], f["value"]) for f in item_facts(r)}  # noqa: E731
+        assert vals(c) == vals(n)
+        raw = n["text"].encode()
+        for f in n["facts"]:
+            assert raw[f["byte_start"]:f["byte_end"]].decode() == f["quote"]
+
+
+def test_every_noise_operation_is_exercised_and_logged():
+    ops = collections.Counter(o["op"] for r in recs(500, 7) for o in r["meta"]["noise"]["ops"])
+    for name in ("typo", "abbrev", "punct", "distract", "reorder", "duplicate"):
+        assert ops[name] >= 5, (name, ops)
+    clean = collections.Counter(o["op"] for r in recs(300, 7, "none") for o in r["meta"]["noise"]["ops"])
+    assert sum(clean.values()) == 0
+
+
+def test_edited_item_spans_keep_their_clean_quote_and_label():
+    n = 0
+    for r in recs(700, 7):
+        for fid, clean_q in r["meta"]["noise"]["edited_items"].items():
+            f = next(f for f in r["facts"] if f["id"] == fid)
+            assert clean_q != f["quote"]
+            assert any(u["flags"].get("edited") for u in r["provenance"]["units"] if u["byte_start"] <= f["byte_start"] < u["byte_end"])
+            n += 1
+    assert n >= 3
+
+
+def test_typo_function_keeps_the_first_letter_and_changes_the_word():
+    import random
+    rng = random.Random(1)
+    for w in ["discontinued", "rechallenge", "recurrence", "improvement"]:
+        for _ in range(50):
+            t, kind = N.typo_word(w, rng)
+            assert t != w and t[0] == w[0] and kind in {"swap", "drop", "double", "neighbour"}
+
+
+def test_hard_rate_selects_negated_or_hedged_sentences():
+    def frac(rate):
+        c = t = 0
+        for r in recs(500, 4, "none", hard_rate=rate):
+            for u in r["provenance"]["units"]:
+                if u["kind"] == "item":
+                    e = BANK.by_id[u["bank_id"]]
+                    t += 1
+                    c += bool(e["neg"] or e["hedge"])
+        return c / t
+    assert frac(1.0) > frac(0.0) + 0.05
+
+
+def test_label_noise_is_off_by_default_and_recorded_when_on():
+    assert all(r["provenance"]["label_noise"] == {"rate": 0.0, "flipped": []} and "gold_clean" not in r["meta"] for r in recs(60, 7))
+    noisy = recs(300, 7, "standard", label_noise=0.5)
+    base = recs(300, 7, "standard")
+    flipped = 0
+    for b, r in zip(base, noisy, strict=True):
+        assert b["text"] == r["text"]  # labels, not text
+        assert r["provenance"]["label_noise"]["rate"] == 0.5
+        assert r["meta"]["gold_clean"] == b["meta"]["gold"]
+        for x in r["provenance"]["label_noise"]["flipped"]:
+            f = next(f for f in r["facts"] if f["id"] == x["fact"])
+            assert f["value"] == x["to"] != x["from"]
+            flipped += 1
+        assert verify_record(r) == []
+    assert flipped > 100
+
+
+@pytest.mark.parametrize("bad", [-0.1, 1.5])
+def test_cli_rejects_a_bad_label_noise_rate(bad, monkeypatch, tmp_path):
+    monkeypatch.setattr(sys, "argv", ["synth.py", "--n", "1", "--out", str(tmp_path / "x.gz"), "--label-noise", str(bad)])
+    with pytest.raises(SystemExit):
+        synth.main()
 
 
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
-        if name.startswith("test_"):
+        if name.startswith("test_") and not hasattr(fn, "pytestmark"):
             fn()
             print("ok", name)

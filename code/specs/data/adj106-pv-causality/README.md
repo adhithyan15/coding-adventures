@@ -4,7 +4,7 @@ Status: **phase 0a (training data + rulebook).** Nothing here has been evaluated
 the benchmark; `benchmark/` is owned by a separate worker and is not read by this
 directory's code. The arms below are the design; only the rulebook and the training data
 exist so far. Built so far: `rulebook/naranjo.py` (Python, 11 tests), `training/` (PHEE 4,826
-records, template 3,000, real 107; verifier with negative controls). No extractor has been
+records, template 3,000, real 107, phrase bank mined by `training/phrasebank/mine.py`; verifier with negative controls). No extractor has been
 trained and no LLM arm has been run.
 
 ## 1. The question
@@ -185,7 +185,7 @@ no network.
 | Tier | Source | Labels | Item (Naranjo) facts? |
 |---|---|---|---|
 | `phee` | PHEE, human-annotated PubMed case-report sentences | humans | **no**: PHEE has no dechallenge/rechallenge/etc. labels |
-| `template` | fact-first generator | exact by construction | yes, synthetic |
+| `template` | fact-first generator over a **phrase bank mined from licensed real text** (`training/phrasebank/`) | the label the miner derived for each real sentence (two classifiers / authors' table) | yes, only for values with >= 3 mined sentences |
 | `real_naranjo` | Europe PMC open-access case reports (pre-2026-07-01) that print an item-by-item Naranjo table or explicit per-item answers | deterministic regex/table extraction of *explicit* statements | yes, real but few |
 
 PHEE licences: Hugging Face mirror `mneb/phee` declares MIT; upstream repository
@@ -201,8 +201,8 @@ by a hash of their id.
 The full counts, the unmapped-role log, cue frequencies and the real-data yield are in
 `training/DATASET.md` (numbers generated from `training/data/manifest.json`). Headline,
 honestly: PHEE has **no** Naranjo-item labels (dechallenge words appear in ~4% of its
-sentences, rechallenge in <1%); the template tier has exact item labels but a small phrase
-bank; the real tier yields 107 documents of 602 downloaded (613 candidates) and is
+sentences, rechallenge in <1%); the template tier is built only from mined real sentences
+(owner's rule, 2026-12-16: no Claude-written training prose), so rare item values are missing; the real tier yields 107 documents of 602 downloaded (613 candidates) and is
 skewed to favourable values.
 
 ## 8. Layout
