@@ -7,12 +7,11 @@ import com.codingadventures.testbootstrap.fuzz.Options as JOptions
 import com.codingadventures.testbootstrap.fuzz.Target
 import com.codingadventures.testbootstrap.prng.SplitMix64
 import java.math.BigInteger
-import kotlin.test.Test
-import kotlin.test.assertContentEquals
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
+import com.codingadventures.testbootstrapkt.testkit.assertContentEquals
+import com.codingadventures.testbootstrapkt.testkit.assertEquals
+import com.codingadventures.testbootstrapkt.testkit.assertFailsWith
+import com.codingadventures.testbootstrapkt.testkit.assertFalse
+import com.codingadventures.testbootstrapkt.testkit.assertTrue
 
 /**
  * Pins every Kotlin fuzz wrapper (VER06g section 8).  fuzz-v1 never pins a real
@@ -36,7 +35,6 @@ class FuzzWrapperPinTest {
 
     // ---- pinned values (from BitmapSignatureTest / the reference) ----------------------
 
-    @Test
     fun signaturesArePinnedAgainstTheReference() {
         assertEquals("4eca7ae8", crashSignature("panic", listOf("eval", "step")))
         assertEquals("4e61ea76", crashSignature("timeout", emptyList()))
@@ -46,7 +44,6 @@ class FuzzWrapperPinTest {
         assertEquals("%08x".format(SplitMix64.fnv1a64("panic:eval:step") and 0xFFFFFFFFL), crashSignature("panic", listOf("eval", "step")))
     }
 
-    @Test
     fun dedupSeparatesKindsFramesAndDepth() {
         assertTrue(isDuplicateCrash("panic", listOf("eval", "step"), "panic", listOf("eval", "step")))
         assertFalse(isDuplicateCrash("panic", listOf("eval", "step"), "segv", listOf("alloc", "write")))
@@ -56,7 +53,6 @@ class FuzzWrapperPinTest {
         assertFalse(isDuplicateCrash("a", listOf("x"), "b", listOf("x")))
     }
 
-    @Test
     fun energyScheduleIsPinned() {
         assertEquals(8, calculateEnergy(10, 4, 3, 6))
         assertEquals(3, calculateEnergy(5, 4, 0, 0))
@@ -68,7 +64,6 @@ class FuzzWrapperPinTest {
         assertTrue(calculateEnergy(10, 100, 1, 2) < calculateEnergy(10, 1, 1, 2))
     }
 
-    @Test
     fun admissionCountsUniqueNovelEdgesOverFull64BitIds() {
         val max = ULong.MAX_VALUE
         assertEquals(Novelty(true, 1), corpusAdmit(listOf(1uL, 2uL, 3uL), listOf(2uL, 4uL)))
@@ -81,7 +76,6 @@ class FuzzWrapperPinTest {
         assertEquals(Novelty(false, 0), corpusAdmit(listOf(1uL), emptyList()))
     }
 
-    @Test
     fun tapLinesAreExactAndSanitised() {
         assertEquals("not ok 3 - t [fuzz-oom:0a0b0c0d]", formatTapFailure(3, "t", FuzzFailureId.OOM, "0a0b0c0d"))
         assertEquals("not ok 1 - a_b_c [fuzz-crash:3a8f19b2]", formatTapFailure(1, "a b\nc", FuzzFailureId.CRASH, "3a8f19b2"))
@@ -90,7 +84,6 @@ class FuzzWrapperPinTest {
         assertFailsWith<IllegalArgumentException> { formatTapFailure(1, "t", FuzzFailureId.CRASH, "3a8f19b") }
     }
 
-    @Test
     fun strictCorpusTextIsPinned() {
         assertTrue(tfvIsValid("tfv 1\n"))
         assertFalse(tfvIsValid("bad header\n"))
@@ -98,7 +91,6 @@ class FuzzWrapperPinTest {
         assertFalse(tfvIsValid("tfv 1\nr R1 Kop S706274 Kdata XFF\n"))
     }
 
-    @Test
     fun failureVocabularyIsPinnedAndClosed() {
         assertEquals(listOf("fuzz-crash", "fuzz-timeout", "fuzz-oom", "fuzz-leak", "fuzz-panic"), FuzzFailureId.ALL)
         assertEquals("fuzz-crash", FuzzFailureId.CRASH)
@@ -110,7 +102,6 @@ class FuzzWrapperPinTest {
     }
 
     /** Hand-computed values for the corpus' constants (PT-F1: unequal splice splits, widths, endians). */
-    @Test
     fun handComputedMutatorValues() {
         val z = ByteArray(4)
         assertContentEquals(byteArrayOf(0, 0, 0, 0x80.toByte()), z.boundaryInsert(0, 4, 0x80000000uL, Endian.LITTLE))
@@ -130,7 +121,6 @@ class FuzzWrapperPinTest {
 
     // ---- differential grids: Kotlin wrapper == engine, argument by argument -------------------
 
-    @Test
     fun bitAndByteFlipsMatchTheEngineForEveryArgument() {
         for (o in offsets) for (c in counts) {
             assertContentEquals(Mutate.bitFlip(data, o, c), data.bitFlip(o, c), "bitFlip($o,$c)")
@@ -143,7 +133,6 @@ class FuzzWrapperPinTest {
         assertContentEquals(Mutate.byteFlipBig(data, huge.negate(), huge), data.byteFlip(huge.negate(), huge))
     }
 
-    @Test
     fun arithmeticAndBoundaryMatchTheEngineForEveryArgument() {
         val deltas = listOf(-35L, -1L, 1L, 300L, 70000L, Long.MAX_VALUE, Long.MIN_VALUE)
         val values = listOf(0uL, 1uL, 255uL, 0x80000000uL, 0xFFFFFFFFuL, ULong.MAX_VALUE)
@@ -165,7 +154,6 @@ class FuzzWrapperPinTest {
         }
     }
 
-    @Test
     fun blockOperationsAndSpliceMatchTheEngineForEveryArgument() {
         val ins = byteArrayOf(9, 8, 7)
         val donor = byteArrayOf(50, 51, 52, 53, 54)
@@ -188,7 +176,6 @@ class FuzzWrapperPinTest {
         assertContentEquals(Mutate.blockDeleteBig(data, huge, huge), data.blockDelete(huge, huge))
     }
 
-    @Test
     fun mutateSequenceMatchesTheEngineForSeedStepsAndMaxLen() {
         for (seed in listOf(0uL, 42uL, ULong.MAX_VALUE)) for (steps in listOf(0, 1, 4, 50, -3)) for (maxLen in listOf(0, 9, 20, MutatorLimits.MAX_INPUT_BYTES)) {
             assertContentEquals(Mutate.mutateSequence(data, seed.toLong(), steps, maxLen), data.mutateSequence(seed, steps, maxLen), "seq($seed,$steps,$maxLen)")
@@ -197,7 +184,6 @@ class FuzzWrapperPinTest {
         assertContentEquals(Mutate.mutateSequence(ByteArray(0), 7L, 5, 100), ByteArray(0).mutateSequence(7uL, 5, 100))
     }
 
-    @Test
     fun noMutatorChangesItsReceiverOrItsArguments() {
         val copy = data.copyOf()
         val donor = byteArrayOf(1, 2, 3)
@@ -221,7 +207,6 @@ class FuzzWrapperPinTest {
         if (d.isNotEmpty() && d[0] == 0x42.toByte()) throw IllegalStateException("x")
     }
 
-    @Test
     fun everyOptionReachesTheEngineExactlyAsADirectEngineRunWould() {
         val sets =
             listOf(
@@ -241,7 +226,6 @@ class FuzzWrapperPinTest {
         assertTrue(javaReport(sets[0], knobTarget).toString() != javaReport(sets[1], knobTarget).toString())
     }
 
-    @Test
     fun theDslFeedsTheSameOptionsAsTheExplicitForm() {
         val viaDsl =
             fuzz {
@@ -258,7 +242,6 @@ class FuzzWrapperPinTest {
         assertEquals(5uL, viaDsl.seed)
     }
 
-    @Test
     fun theKotlinHandleReportsTheSameEdgesAndBudgetsAsTheEngineHandle() {
         // One campaign, two paths to the same ids: if the wrapper altered an id the engine
         // handle's edge would be a different slot and the edge total would be 2, not 1.
@@ -279,7 +262,6 @@ class FuzzWrapperPinTest {
         assertTrue(runCampaign(listOf(byteArrayOf(1)), FuzzOptions(maxIterations = 2, memBudget = 100)) { _, h -> h.reserve(60); h.reserve(41) }.ooms > 0)
     }
 
-    @Test
     fun reportAndCrashViewsMirrorTheEngineFieldForField() {
         val report =
             runCampaign(listOf(byteArrayOf(0x42, 1), byteArrayOf(2), byteArrayOf(3, 3)), FuzzOptions(maxIterations = 200, maxInputLen = 12, stepBudget = 6)) { d, h -> knobTarget.run(d, h.engine) }

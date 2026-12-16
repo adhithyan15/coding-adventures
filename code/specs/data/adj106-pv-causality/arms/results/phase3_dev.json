@@ -1,0 +1,3781 @@
+{
+ "arms": {
+  "majority": {
+   "abstain": 0,
+   "abstain_reasons": {},
+   "accuracy_all": 0.7308,
+   "accuracy_all_ci": [
+    0.5975,
+    0.8323
+   ],
+   "balanced_recall": 0.3333,
+   "confusion": {
+    "definite": {
+     "abstain": 0,
+     "definite": 0,
+     "doubtful": 0,
+     "possible": 0,
+     "probable": 5
+    },
+    "possible": {
+     "abstain": 0,
+     "definite": 0,
+     "doubtful": 0,
+     "possible": 0,
+     "probable": 9
+    },
+    "probable": {
+     "abstain": 0,
+     "definite": 0,
+     "doubtful": 0,
+     "possible": 0,
+     "probable": 38
+    }
+   },
+   "coverage": 1.0,
+   "coverage_ci": [
+    0.9312,
+    1.0
+   ],
+   "majority_on_answered_selective_accuracy": 0.7308,
+   "n": 52,
+   "per_category": {
+    "definite": {
+     "abstain": 0,
+     "n": 5,
+     "recall": 0.0,
+     "recall_ci": [
+      0.0,
+      0.4345
+     ],
+     "right": 0,
+     "wrong": 5
+    },
+    "possible": {
+     "abstain": 0,
+     "n": 9,
+     "recall": 0.0,
+     "recall_ci": [
+      0.0,
+      0.2991
+     ],
+     "right": 0,
+     "wrong": 9
+    },
+    "probable": {
+     "abstain": 0,
+     "n": 38,
+     "recall": 1.0,
+     "recall_ci": [
+      0.9082,
+      1.0
+     ],
+     "right": 38,
+     "wrong": 0
+    }
+   },
+   "predicted": {
+    "probable": 52
+   },
+   "right": 38,
+   "selective_accuracy": 0.7308,
+   "selective_accuracy_ci": [
+    0.5975,
+    0.8323
+   ],
+   "vs_majority_accuracy_all_diff": 0.0,
+   "vs_majority_accuracy_all_diff_ci": [
+    0.0,
+    0.0
+   ],
+   "wrong": 14
+  },
+  "phi-A": {
+   "abstain": 6,
+   "abstain_reasons": {
+    "model_abstained": 6
+   },
+   "accuracy_all": 0.4615,
+   "accuracy_all_ci": [
+    0.3334,
+    0.595
+   ],
+   "balanced_recall": 0.4098,
+   "confusion": {
+    "definite": {
+     "abstain": 1,
+     "definite": 1,
+     "doubtful": 0,
+     "possible": 0,
+     "probable": 3
+    },
+    "possible": {
+     "abstain": 1,
+     "definite": 0,
+     "doubtful": 1,
+     "possible": 5,
+     "probable": 2
+    },
+    "probable": {
+     "abstain": 4,
+     "definite": 3,
+     "doubtful": 2,
+     "possible": 11,
+     "probable": 18
+    }
+   },
+   "coverage": 0.8846,
+   "coverage_ci": [
+    0.7703,
+    0.946
+   ],
+   "majority_on_answered_selective_accuracy": 0.7391,
+   "n": 52,
+   "per_category": {
+    "definite": {
+     "abstain": 1,
+     "n": 5,
+     "recall": 0.2,
+     "recall_ci": [
+      0.0362,
+      0.6245
+     ],
+     "right": 1,
+     "wrong": 3
+    },
+    "possible": {
+     "abstain": 1,
+     "n": 9,
+     "recall": 0.5556,
+     "recall_ci": [
+      0.2667,
+      0.8112
+     ],
+     "right": 5,
+     "wrong": 3
+    },
+    "probable": {
+     "abstain": 4,
+     "n": 38,
+     "recall": 0.4737,
+     "recall_ci": [
+      0.3248,
+      0.6274
+     ],
+     "right": 18,
+     "wrong": 16
+    }
+   },
+   "predicted": {
+    "abstain": 6,
+    "definite": 4,
+    "doubtful": 3,
+    "possible": 16,
+    "probable": 23
+   },
+   "right": 24,
+   "risk_coverage": [
+    {
+     "answered": 1,
+     "coverage": 0.0192,
+     "majority_risk_same_cases": 0.0,
+     "risk": 1.0,
+     "threshold": 0.944304
+    },
+    {
+     "answered": 2,
+     "coverage": 0.0385,
+     "majority_risk_same_cases": 0.5,
+     "risk": 0.5,
+     "threshold": 0.906967
+    },
+    {
+     "answered": 3,
+     "coverage": 0.0577,
+     "majority_risk_same_cases": 0.6667,
+     "risk": 0.6667,
+     "threshold": 0.898101
+    },
+    {
+     "answered": 4,
+     "coverage": 0.0769,
+     "majority_risk_same_cases": 0.5,
+     "risk": 0.5,
+     "threshold": 0.873161
+    },
+    {
+     "answered": 5,
+     "coverage": 0.0962,
+     "majority_risk_same_cases": 0.4,
+     "risk": 0.6,
+     "threshold": 0.826667
+    },
+    {
+     "answered": 6,
+     "coverage": 0.1154,
+     "majority_risk_same_cases": 0.3333,
+     "risk": 0.6667,
+     "threshold": 0.826497
+    },
+    {
+     "answered": 7,
+     "coverage": 0.1346,
+     "majority_risk_same_cases": 0.4286,
+     "risk": 0.7143,
+     "threshold": 0.799778
+    },
+    {
+     "answered": 8,
+     "coverage": 0.1538,
+     "majority_risk_same_cases": 0.5,
+     "risk": 0.75,
+     "threshold": 0.792971
+    },
+    {
+     "answered": 9,
+     "coverage": 0.1731,
+     "majority_risk_same_cases": 0.4444,
+     "risk": 0.6667,
+     "threshold": 0.730772
+    },
+    {
+     "answered": 10,
+     "coverage": 0.1923,
+     "majority_risk_same_cases": 0.4,
+     "risk": 0.6,
+     "threshold": 0.730207
+    },
+    {
+     "answered": 11,
+     "coverage": 0.2115,
+     "majority_risk_same_cases": 0.3636,
+     "risk": 0.5455,
+     "threshold": 0.715481
+    },
+    {
+     "answered": 12,
+     "coverage": 0.2308,
+     "majority_risk_same_cases": 0.3333,
+     "risk": 0.5,
+     "threshold": 0.693414
+    },
+    {
+     "answered": 13,
+     "coverage": 0.25,
+     "majority_risk_same_cases": 0.3077,
+     "risk": 0.4615,
+     "threshold": 0.686681
+    },
+    {
+     "answered": 14,
+     "coverage": 0.2692,
+     "majority_risk_same_cases": 0.2857,
+     "risk": 0.5,
+     "threshold": 0.662911
+    },
+    {
+     "answered": 15,
+     "coverage": 0.2885,
+     "majority_risk_same_cases": 0.2667,
+     "risk": 0.5333,
+     "threshold": 0.653007
+    },
+    {
+     "answered": 16,
+     "coverage": 0.3077,
+     "majority_risk_same_cases": 0.25,
+     "risk": 0.5,
+     "threshold": 0.64006
+    },
+    {
+     "answered": 17,
+     "coverage": 0.3269,
+     "majority_risk_same_cases": 0.2353,
+     "risk": 0.4706,
+     "threshold": 0.634116
+    },
+    {
+     "answered": 18,
+     "coverage": 0.3462,
+     "majority_risk_same_cases": 0.2222,
+     "risk": 0.4444,
+     "threshold": 0.60905
+    },
+    {
+     "answered": 19,
+     "coverage": 0.3654,
+     "majority_risk_same_cases": 0.2632,
+     "risk": 0.4211,
+     "threshold": 0.602852
+    },
+    {
+     "answered": 20,
+     "coverage": 0.3846,
+     "majority_risk_same_cases": 0.25,
+     "risk": 0.45,
+     "threshold": 0.602363
+    },
+    {
+     "answered": 21,
+     "coverage": 0.4038,
+     "majority_risk_same_cases": 0.2381,
+     "risk": 0.4762,
+     "threshold": 0.579466
+    },
+    {
+     "answered": 22,
+     "coverage": 0.4231,
+     "majority_risk_same_cases": 0.2273,
+     "risk": 0.4545,
+     "threshold": 0.570908
+    },
+    {
+     "answered": 23,
+     "coverage": 0.4423,
+     "majority_risk_same_cases": 0.2609,
+     "risk": 0.4783,
+     "threshold": 0.564176
+    },
+    {
+     "answered": 24,
+     "coverage": 0.4615,
+     "majority_risk_same_cases": 0.25,
+     "risk": 0.4583,
+     "threshold": 0.563079
+    },
+    {
+     "answered": 25,
+     "coverage": 0.4808,
+     "majority_risk_same_cases": 0.24,
+     "risk": 0.48,
+     "threshold": 0.562191
+    },
+    {
+     "answered": 26,
+     "coverage": 0.5,
+     "majority_risk_same_cases": 0.2308,
+     "risk": 0.5,
+     "threshold": 0.556027
+    },
+    {
+     "answered": 27,
+     "coverage": 0.5192,
+     "majority_risk_same_cases": 0.2222,
+     "risk": 0.4815,
+     "threshold": 0.545265
+    },
+    {
+     "answered": 28,
+     "coverage": 0.5385,
+     "majority_risk_same_cases": 0.25,
+     "risk": 0.4643,
+     "threshold": 0.505446
+    },
+    {
+     "answered": 29,
+     "coverage": 0.5577,
+     "majority_risk_same_cases": 0.2414,
+     "risk": 0.4483,
+     "threshold": 0.501721
+    },
+    {
+     "answered": 30,
+     "coverage": 0.5769,
+     "majority_risk_same_cases": 0.2333,
+     "risk": 0.4667,
+     "threshold": 0.490471
+    },
+    {
+     "answered": 31,
+     "coverage": 0.5962,
+     "majority_risk_same_cases": 0.2258,
+     "risk": 0.4839,
+     "threshold": 0.483941
+    },
+    {
+     "answered": 32,
+     "coverage": 0.6154,
+     "majority_risk_same_cases": 0.2188,
+     "risk": 0.4688,
+     "threshold": 0.456135
+    },
+    {
+     "answered": 33,
+     "coverage": 0.6346,
+     "majority_risk_same_cases": 0.2121,
+     "risk": 0.4848,
+     "threshold": 0.429341
+    },
+    {
+     "answered": 34,
+     "coverage": 0.6538,
+     "majority_risk_same_cases": 0.2353,
+     "risk": 0.4706,
+     "threshold": 0.42914
+    },
+    {
+     "answered": 35,
+     "coverage": 0.6731,
+     "majority_risk_same_cases": 0.2286,
+     "risk": 0.4857,
+     "threshold": 0.422681
+    },
+    {
+     "answered": 36,
+     "coverage": 0.6923,
+     "majority_risk_same_cases": 0.25,
+     "risk": 0.4722,
+     "threshold": 0.418145
+    },
+    {
+     "answered": 37,
+     "coverage": 0.7115,
+     "majority_risk_same_cases": 0.2432,
+     "risk": 0.4865,
+     "threshold": 0.417802
+    },
+    {
+     "answered": 38,
+     "coverage": 0.7308,
+     "majority_risk_same_cases": 0.2368,
+     "risk": 0.5,
+     "threshold": 0.396083
+    },
+    {
+     "answered": 39,
+     "coverage": 0.75,
+     "majority_risk_same_cases": 0.2564,
+     "risk": 0.5128,
+     "threshold": 0.390895
+    },
+    {
+     "answered": 40,
+     "coverage": 0.7692,
+     "majority_risk_same_cases": 0.25,
+     "risk": 0.5,
+     "threshold": 0.38756
+    },
+    {
+     "answered": 41,
+     "coverage": 0.7885,
+     "majority_risk_same_cases": 0.2439,
+     "risk": 0.4878,
+     "threshold": 0.369247
+    },
+    {
+     "answered": 42,
+     "coverage": 0.8077,
+     "majority_risk_same_cases": 0.2619,
+     "risk": 0.5,
+     "threshold": 0.367307
+    },
+    {
+     "answered": 43,
+     "coverage": 0.8269,
+     "majority_risk_same_cases": 0.2791,
+     "risk": 0.4884,
+     "threshold": 0.351202
+    },
+    {
+     "answered": 44,
+     "coverage": 0.8462,
+     "majority_risk_same_cases": 0.2727,
+     "risk": 0.4773,
+     "threshold": 0.349925
+    },
+    {
+     "answered": 45,
+     "coverage": 0.8654,
+     "majority_risk_same_cases": 0.2667,
+     "risk": 0.4889,
+     "threshold": 0.287354
+    },
+    {
+     "answered": 46,
+     "coverage": 0.8846,
+     "majority_risk_same_cases": 0.2609,
+     "risk": 0.4783,
+     "threshold": 0.244524
+    }
+   ],
+   "selective_accuracy": 0.5217,
+   "selective_accuracy_ci": [
+    0.3814,
+    0.6588
+   ],
+   "vs_majority_accuracy_all_diff": -0.2692,
+   "vs_majority_accuracy_all_diff_ci": [
+    -0.4423,
+    -0.0962
+   ],
+   "wrong": 22
+  },
+  "phi-B": {
+   "abstain": 42,
+   "abstain_reasons": {
+    "key_fact_not_reported": 10,
+    "malformed_output": 1,
+    "no_subject": 31
+   },
+   "accuracy_all": 0.0577,
+   "accuracy_all_ci": [
+    0.0198,
+    0.1564
+   ],
+   "balanced_recall": 0.0263,
+   "confusion": {
+    "definite": {
+     "abstain": 4,
+     "definite": 0,
+     "doubtful": 0,
+     "possible": 0,
+     "probable": 1
+    },
+    "possible": {
+     "abstain": 8,
+     "definite": 0,
+     "doubtful": 0,
+     "possible": 0,
+     "probable": 1
+    },
+    "probable": {
+     "abstain": 30,
+     "definite": 0,
+     "doubtful": 0,
+     "possible": 5,
+     "probable": 3
+    }
+   },
+   "coverage": 0.1923,
+   "coverage_ci": [
+    0.108,
+    0.319
+   ],
+   "forced_category": {
+    "accuracy": 0.2745,
+    "accuracy_ci": [
+     0.1711,
+     0.4095
+    ],
+    "n": 51,
+    "predicted": {
+     "definite": 0,
+     "doubtful": 5,
+     "possible": 33,
+     "probable": 13
+    },
+    "right": 14
+   },
+   "majority_on_answered_selective_accuracy": 0.8,
+   "n": 52,
+   "per_category": {
+    "definite": {
+     "abstain": 4,
+     "n": 5,
+     "recall": 0.0,
+     "recall_ci": [
+      0.0,
+      0.4345
+     ],
+     "right": 0,
+     "wrong": 1
+    },
+    "possible": {
+     "abstain": 8,
+     "n": 9,
+     "recall": 0.0,
+     "recall_ci": [
+      0.0,
+      0.2991
+     ],
+     "right": 0,
+     "wrong": 1
+    },
+    "probable": {
+     "abstain": 30,
+     "n": 38,
+     "recall": 0.0789,
+     "recall_ci": [
+      0.0272,
+      0.208
+     ],
+     "right": 3,
+     "wrong": 5
+    }
+   },
+   "predicted": {
+    "abstain": 42,
+    "possible": 5,
+    "probable": 5
+   },
+   "right": 3,
+   "score_abs_error": {
+    "exact": 3,
+    "mean": 3.2,
+    "median": 3.0,
+    "n": 45
+   },
+   "selective_accuracy": 0.3,
+   "selective_accuracy_ci": [
+    0.1078,
+    0.6032
+   ],
+   "vs_majority_accuracy_all_diff": -0.6731,
+   "vs_majority_accuracy_all_diff_ci": [
+    -0.7885,
+    -0.5385
+   ],
+   "wrong": 7
+  },
+  "phi-B-firstocc": {
+   "abstain": 39,
+   "abstain_reasons": {
+    "key_fact_not_reported": 13,
+    "malformed_output": 1,
+    "no_subject": 25
+   },
+   "accuracy_all": 0.0962,
+   "accuracy_all_ci": [
+    0.0418,
+    0.2061
+   ],
+   "balanced_recall": 0.1004,
+   "confusion": {
+    "definite": {
+     "abstain": 3,
+     "definite": 0,
+     "doubtful": 0,
+     "possible": 0,
+     "probable": 2
+    },
+    "possible": {
+     "abstain": 6,
+     "definite": 0,
+     "doubtful": 0,
+     "possible": 2,
+     "probable": 1
+    },
+    "probable": {
+     "abstain": 30,
+     "definite": 0,
+     "doubtful": 0,
+     "possible": 5,
+     "probable": 3
+    }
+   },
+   "coverage": 0.25,
+   "coverage_ci": [
+    0.1523,
+    0.3821
+   ],
+   "forced_category": {
+    "accuracy": 0.2745,
+    "accuracy_ci": [
+     0.1711,
+     0.4095
+    ],
+    "n": 51,
+    "predicted": {
+     "definite": 0,
+     "doubtful": 5,
+     "possible": 33,
+     "probable": 13
+    },
+    "right": 14
+   },
+   "majority_on_answered_selective_accuracy": 0.6154,
+   "n": 52,
+   "per_category": {
+    "definite": {
+     "abstain": 3,
+     "n": 5,
+     "recall": 0.0,
+     "recall_ci": [
+      0.0,
+      0.4345
+     ],
+     "right": 0,
+     "wrong": 2
+    },
+    "possible": {
+     "abstain": 6,
+     "n": 9,
+     "recall": 0.2222,
+     "recall_ci": [
+      0.0632,
+      0.5474
+     ],
+     "right": 2,
+     "wrong": 1
+    },
+    "probable": {
+     "abstain": 30,
+     "n": 38,
+     "recall": 0.0789,
+     "recall_ci": [
+      0.0272,
+      0.208
+     ],
+     "right": 3,
+     "wrong": 5
+    }
+   },
+   "predicted": {
+    "abstain": 39,
+    "possible": 7,
+    "probable": 6
+   },
+   "right": 5,
+   "score_abs_error": {
+    "exact": 3,
+    "mean": 3.2,
+    "median": 3.0,
+    "n": 45
+   },
+   "selective_accuracy": 0.3846,
+   "selective_accuracy_ci": [
+    0.1771,
+    0.6448
+   ],
+   "vs_majority_accuracy_all_diff": -0.6346,
+   "vs_majority_accuracy_all_diff_ci": [
+    -0.7885,
+    -0.4615
+   ],
+   "wrong": 8
+  },
+  "qwen-A": {
+   "abstain": 2,
+   "abstain_reasons": {
+    "model_abstained": 2
+   },
+   "accuracy_all": 0.6731,
+   "accuracy_all_ci": [
+    0.5376,
+    0.7848
+   ],
+   "balanced_recall": 0.3635,
+   "confusion": {
+    "definite": {
+     "abstain": 1,
+     "definite": 0,
+     "doubtful": 0,
+     "possible": 0,
+     "probable": 4
+    },
+    "possible": {
+     "abstain": 1,
+     "definite": 0,
+     "doubtful": 0,
+     "possible": 2,
+     "probable": 6
+    },
+    "probable": {
+     "abstain": 0,
+     "definite": 0,
+     "doubtful": 0,
+     "possible": 5,
+     "probable": 33
+    }
+   },
+   "coverage": 0.9615,
+   "coverage_ci": [
+    0.8702,
+    0.9894
+   ],
+   "majority_on_answered_selective_accuracy": 0.76,
+   "n": 52,
+   "per_category": {
+    "definite": {
+     "abstain": 1,
+     "n": 5,
+     "recall": 0.0,
+     "recall_ci": [
+      0.0,
+      0.4345
+     ],
+     "right": 0,
+     "wrong": 4
+    },
+    "possible": {
+     "abstain": 1,
+     "n": 9,
+     "recall": 0.2222,
+     "recall_ci": [
+      0.0632,
+      0.5474
+     ],
+     "right": 2,
+     "wrong": 6
+    },
+    "probable": {
+     "abstain": 0,
+     "n": 38,
+     "recall": 0.8684,
+     "recall_ci": [
+      0.7267,
+      0.9425
+     ],
+     "right": 33,
+     "wrong": 5
+    }
+   },
+   "predicted": {
+    "abstain": 2,
+    "possible": 7,
+    "probable": 43
+   },
+   "right": 35,
+   "risk_coverage": [
+    {
+     "answered": 1,
+     "coverage": 0.0192,
+     "majority_risk_same_cases": 0.0,
+     "risk": 0.0,
+     "threshold": 0.999999
+    },
+    {
+     "answered": 2,
+     "coverage": 0.0385,
+     "majority_risk_same_cases": 0.5,
+     "risk": 0.5,
+     "threshold": 0.999985
+    },
+    {
+     "answered": 3,
+     "coverage": 0.0577,
+     "majority_risk_same_cases": 0.3333,
+     "risk": 0.3333,
+     "threshold": 0.999981
+    },
+    {
+     "answered": 4,
+     "coverage": 0.0769,
+     "majority_risk_same_cases": 0.25,
+     "risk": 0.25,
+     "threshold": 0.999979
+    },
+    {
+     "answered": 5,
+     "coverage": 0.0962,
+     "majority_risk_same_cases": 0.2,
+     "risk": 0.2,
+     "threshold": 0.999974
+    },
+    {
+     "answered": 6,
+     "coverage": 0.1154,
+     "majority_risk_same_cases": 0.1667,
+     "risk": 0.1667,
+     "threshold": 0.999957
+    },
+    {
+     "answered": 7,
+     "coverage": 0.1346,
+     "majority_risk_same_cases": 0.1429,
+     "risk": 0.1429,
+     "threshold": 0.999952
+    },
+    {
+     "answered": 8,
+     "coverage": 0.1538,
+     "majority_risk_same_cases": 0.125,
+     "risk": 0.125,
+     "threshold": 0.999923
+    },
+    {
+     "answered": 9,
+     "coverage": 0.1731,
+     "majority_risk_same_cases": 0.1111,
+     "risk": 0.1111,
+     "threshold": 0.999907
+    },
+    {
+     "answered": 10,
+     "coverage": 0.1923,
+     "majority_risk_same_cases": 0.2,
+     "risk": 0.2,
+     "threshold": 0.99988
+    },
+    {
+     "answered": 11,
+     "coverage": 0.2115,
+     "majority_risk_same_cases": 0.1818,
+     "risk": 0.1818,
+     "threshold": 0.999843
+    },
+    {
+     "answered": 12,
+     "coverage": 0.2308,
+     "majority_risk_same_cases": 0.1667,
+     "risk": 0.1667,
+     "threshold": 0.999692
+    },
+    {
+     "answered": 13,
+     "coverage": 0.25,
+     "majority_risk_same_cases": 0.1538,
+     "risk": 0.1538,
+     "threshold": 0.999568
+    },
+    {
+     "answered": 14,
+     "coverage": 0.2692,
+     "majority_risk_same_cases": 0.1429,
+     "risk": 0.1429,
+     "threshold": 0.999042
+    },
+    {
+     "answered": 15,
+     "coverage": 0.2885,
+     "majority_risk_same_cases": 0.1333,
+     "risk": 0.1333,
+     "threshold": 0.998871
+    },
+    {
+     "answered": 16,
+     "coverage": 0.3077,
+     "majority_risk_same_cases": 0.125,
+     "risk": 0.125,
+     "threshold": 0.998211
+    },
+    {
+     "answered": 17,
+     "coverage": 0.3269,
+     "majority_risk_same_cases": 0.1176,
+     "risk": 0.1176,
+     "threshold": 0.995758
+    },
+    {
+     "answered": 18,
+     "coverage": 0.3462,
+     "majority_risk_same_cases": 0.1111,
+     "risk": 0.1111,
+     "threshold": 0.995757
+    },
+    {
+     "answered": 19,
+     "coverage": 0.3654,
+     "majority_risk_same_cases": 0.1053,
+     "risk": 0.1053,
+     "threshold": 0.993393
+    },
+    {
+     "answered": 20,
+     "coverage": 0.3846,
+     "majority_risk_same_cases": 0.1,
+     "risk": 0.1,
+     "threshold": 0.993253
+    },
+    {
+     "answered": 21,
+     "coverage": 0.4038,
+     "majority_risk_same_cases": 0.0952,
+     "risk": 0.1429,
+     "threshold": 0.990112
+    },
+    {
+     "answered": 22,
+     "coverage": 0.4231,
+     "majority_risk_same_cases": 0.0909,
+     "risk": 0.1364,
+     "threshold": 0.990062
+    },
+    {
+     "answered": 23,
+     "coverage": 0.4423,
+     "majority_risk_same_cases": 0.087,
+     "risk": 0.1304,
+     "threshold": 0.989552
+    },
+    {
+     "answered": 24,
+     "coverage": 0.4615,
+     "majority_risk_same_cases": 0.0833,
+     "risk": 0.125,
+     "threshold": 0.98814
+    },
+    {
+     "answered": 25,
+     "coverage": 0.4808,
+     "majority_risk_same_cases": 0.12,
+     "risk": 0.16,
+     "threshold": 0.986319
+    },
+    {
+     "answered": 26,
+     "coverage": 0.5,
+     "majority_risk_same_cases": 0.1154,
+     "risk": 0.1538,
+     "threshold": 0.98445
+    },
+    {
+     "answered": 27,
+     "coverage": 0.5192,
+     "majority_risk_same_cases": 0.1111,
+     "risk": 0.1481,
+     "threshold": 0.983464
+    },
+    {
+     "answered": 28,
+     "coverage": 0.5385,
+     "majority_risk_same_cases": 0.1071,
+     "risk": 0.1429,
+     "threshold": 0.981237
+    },
+    {
+     "answered": 29,
+     "coverage": 0.5577,
+     "majority_risk_same_cases": 0.1034,
+     "risk": 0.1379,
+     "threshold": 0.976652
+    },
+    {
+     "answered": 30,
+     "coverage": 0.5769,
+     "majority_risk_same_cases": 0.1,
+     "risk": 0.1333,
+     "threshold": 0.971819
+    },
+    {
+     "answered": 31,
+     "coverage": 0.5962,
+     "majority_risk_same_cases": 0.129,
+     "risk": 0.1613,
+     "threshold": 0.967574
+    },
+    {
+     "answered": 32,
+     "coverage": 0.6154,
+     "majority_risk_same_cases": 0.125,
+     "risk": 0.1562,
+     "threshold": 0.964165
+    },
+    {
+     "answered": 33,
+     "coverage": 0.6346,
+     "majority_risk_same_cases": 0.1212,
+     "risk": 0.1515,
+     "threshold": 0.962689
+    },
+    {
+     "answered": 34,
+     "coverage": 0.6538,
+     "majority_risk_same_cases": 0.1471,
+     "risk": 0.1765,
+     "threshold": 0.960036
+    },
+    {
+     "answered": 35,
+     "coverage": 0.6731,
+     "majority_risk_same_cases": 0.1714,
+     "risk": 0.2,
+     "threshold": 0.957341
+    },
+    {
+     "answered": 36,
+     "coverage": 0.6923,
+     "majority_risk_same_cases": 0.1944,
+     "risk": 0.2222,
+     "threshold": 0.952424
+    },
+    {
+     "answered": 37,
+     "coverage": 0.7115,
+     "majority_risk_same_cases": 0.1892,
+     "risk": 0.2162,
+     "threshold": 0.932869
+    },
+    {
+     "answered": 38,
+     "coverage": 0.7308,
+     "majority_risk_same_cases": 0.1842,
+     "risk": 0.2105,
+     "threshold": 0.915732
+    },
+    {
+     "answered": 39,
+     "coverage": 0.75,
+     "majority_risk_same_cases": 0.2051,
+     "risk": 0.2308,
+     "threshold": 0.915284
+    },
+    {
+     "answered": 40,
+     "coverage": 0.7692,
+     "majority_risk_same_cases": 0.2,
+     "risk": 0.225,
+     "threshold": 0.910774
+    },
+    {
+     "answered": 41,
+     "coverage": 0.7885,
+     "majority_risk_same_cases": 0.1951,
+     "risk": 0.2195,
+     "threshold": 0.833405
+    },
+    {
+     "answered": 42,
+     "coverage": 0.8077,
+     "majority_risk_same_cases": 0.1905,
+     "risk": 0.2143,
+     "threshold": 0.812978
+    },
+    {
+     "answered": 43,
+     "coverage": 0.8269,
+     "majority_risk_same_cases": 0.2093,
+     "risk": 0.2326,
+     "threshold": 0.78413
+    },
+    {
+     "answered": 44,
+     "coverage": 0.8462,
+     "majority_risk_same_cases": 0.2045,
+     "risk": 0.25,
+     "threshold": 0.756722
+    },
+    {
+     "answered": 45,
+     "coverage": 0.8654,
+     "majority_risk_same_cases": 0.2,
+     "risk": 0.2667,
+     "threshold": 0.691554
+    },
+    {
+     "answered": 46,
+     "coverage": 0.8846,
+     "majority_risk_same_cases": 0.2174,
+     "risk": 0.2826,
+     "threshold": 0.664145
+    },
+    {
+     "answered": 47,
+     "coverage": 0.9038,
+     "majority_risk_same_cases": 0.2128,
+     "risk": 0.2979,
+     "threshold": 0.645743
+    },
+    {
+     "answered": 48,
+     "coverage": 0.9231,
+     "majority_risk_same_cases": 0.2292,
+     "risk": 0.2917,
+     "threshold": 0.583284
+    },
+    {
+     "answered": 49,
+     "coverage": 0.9423,
+     "majority_risk_same_cases": 0.2449,
+     "risk": 0.2857,
+     "threshold": 0.578925
+    },
+    {
+     "answered": 50,
+     "coverage": 0.9615,
+     "majority_risk_same_cases": 0.24,
+     "risk": 0.3,
+     "threshold": 0.504177
+    }
+   ],
+   "selective_accuracy": 0.7,
+   "selective_accuracy_ci": [
+    0.5625,
+    0.809
+   ],
+   "vs_majority_accuracy_all_diff": -0.0577,
+   "vs_majority_accuracy_all_diff_ci": [
+    -0.1538,
+    0.0385
+   ],
+   "wrong": 15
+  },
+  "qwen-B": {
+   "abstain": 44,
+   "abstain_reasons": {
+    "key_fact_not_reported": 24,
+    "no_subject": 20
+   },
+   "accuracy_all": 0.0962,
+   "accuracy_all_ci": [
+    0.0418,
+    0.2061
+   ],
+   "balanced_recall": 0.0721,
+   "confusion": {
+    "definite": {
+     "abstain": 4,
+     "definite": 0,
+     "doubtful": 0,
+     "possible": 0,
+     "probable": 1
+    },
+    "possible": {
+     "abstain": 8,
+     "definite": 0,
+     "doubtful": 0,
+     "possible": 1,
+     "probable": 0
+    },
+    "probable": {
+     "abstain": 32,
+     "definite": 0,
+     "doubtful": 0,
+     "possible": 2,
+     "probable": 4
+    }
+   },
+   "coverage": 0.1538,
+   "coverage_ci": [
+    0.0801,
+    0.2752
+   ],
+   "forced_category": {
+    "accuracy": 0.3269,
+    "accuracy_ci": [
+     0.2152,
+     0.4624
+    ],
+    "n": 52,
+    "predicted": {
+     "definite": 0,
+     "doubtful": 1,
+     "possible": 37,
+     "probable": 14
+    },
+    "right": 17
+   },
+   "majority_on_answered_selective_accuracy": 0.75,
+   "n": 52,
+   "per_category": {
+    "definite": {
+     "abstain": 4,
+     "n": 5,
+     "recall": 0.0,
+     "recall_ci": [
+      0.0,
+      0.4345
+     ],
+     "right": 0,
+     "wrong": 1
+    },
+    "possible": {
+     "abstain": 8,
+     "n": 9,
+     "recall": 0.1111,
+     "recall_ci": [
+      0.0199,
+      0.435
+     ],
+     "right": 1,
+     "wrong": 0
+    },
+    "probable": {
+     "abstain": 32,
+     "n": 38,
+     "recall": 0.1053,
+     "recall_ci": [
+      0.0417,
+      0.2413
+     ],
+     "right": 4,
+     "wrong": 2
+    }
+   },
+   "predicted": {
+    "abstain": 44,
+    "possible": 3,
+    "probable": 5
+   },
+   "right": 5,
+   "score_abs_error": {
+    "exact": 2,
+    "mean": 2.891,
+    "median": 3.0,
+    "n": 46
+   },
+   "selective_accuracy": 0.625,
+   "selective_accuracy_ci": [
+    0.3057,
+    0.8632
+   ],
+   "vs_majority_accuracy_all_diff": -0.6346,
+   "vs_majority_accuracy_all_diff_ci": [
+    -0.7692,
+    -0.4808
+   ],
+   "wrong": 3
+  },
+  "qwen-B-firstocc": {
+   "abstain": 42,
+   "abstain_reasons": {
+    "key_fact_not_reported": 26,
+    "no_subject": 16
+   },
+   "accuracy_all": 0.1154,
+   "accuracy_all_ci": [
+    0.054,
+    0.2297
+   ],
+   "balanced_recall": 0.1092,
+   "confusion": {
+    "definite": {
+     "abstain": 4,
+     "definite": 0,
+     "doubtful": 0,
+     "possible": 0,
+     "probable": 1
+    },
+    "possible": {
+     "abstain": 7,
+     "definite": 0,
+     "doubtful": 0,
+     "possible": 2,
+     "probable": 0
+    },
+    "probable": {
+     "abstain": 31,
+     "definite": 0,
+     "doubtful": 0,
+     "possible": 3,
+     "probable": 4
+    }
+   },
+   "coverage": 0.1923,
+   "coverage_ci": [
+    0.108,
+    0.319
+   ],
+   "forced_category": {
+    "accuracy": 0.3269,
+    "accuracy_ci": [
+     0.2152,
+     0.4624
+    ],
+    "n": 52,
+    "predicted": {
+     "definite": 0,
+     "doubtful": 1,
+     "possible": 37,
+     "probable": 14
+    },
+    "right": 17
+   },
+   "majority_on_answered_selective_accuracy": 0.7,
+   "n": 52,
+   "per_category": {
+    "definite": {
+     "abstain": 4,
+     "n": 5,
+     "recall": 0.0,
+     "recall_ci": [
+      0.0,
+      0.4345
+     ],
+     "right": 0,
+     "wrong": 1
+    },
+    "possible": {
+     "abstain": 7,
+     "n": 9,
+     "recall": 0.2222,
+     "recall_ci": [
+      0.0632,
+      0.5474
+     ],
+     "right": 2,
+     "wrong": 0
+    },
+    "probable": {
+     "abstain": 31,
+     "n": 38,
+     "recall": 0.1053,
+     "recall_ci": [
+      0.0417,
+      0.2413
+     ],
+     "right": 4,
+     "wrong": 3
+    }
+   },
+   "predicted": {
+    "abstain": 42,
+    "possible": 5,
+    "probable": 5
+   },
+   "right": 6,
+   "score_abs_error": {
+    "exact": 2,
+    "mean": 2.891,
+    "median": 3.0,
+    "n": 46
+   },
+   "selective_accuracy": 0.6,
+   "selective_accuracy_ci": [
+    0.3127,
+    0.8318
+   ],
+   "vs_majority_accuracy_all_diff": -0.6154,
+   "vs_majority_accuracy_all_diff_ci": [
+    -0.7692,
+    -0.4615
+   ],
+   "wrong": 4
+  },
+  "v1": {
+   "abstain": 51,
+   "abstain_reasons": {
+    "contradiction": 1,
+    "key_fact_not_reported": 49,
+    "no_subject": 1
+   },
+   "accuracy_all": 0.0,
+   "accuracy_all_ci": [
+    0.0,
+    0.0688
+   ],
+   "balanced_recall": 0.0,
+   "confusion": {
+    "definite": {
+     "abstain": 5,
+     "definite": 0,
+     "doubtful": 0,
+     "possible": 0,
+     "probable": 0
+    },
+    "possible": {
+     "abstain": 9,
+     "definite": 0,
+     "doubtful": 0,
+     "possible": 0,
+     "probable": 0
+    },
+    "probable": {
+     "abstain": 37,
+     "definite": 0,
+     "doubtful": 0,
+     "possible": 1,
+     "probable": 0
+    }
+   },
+   "coverage": 0.0192,
+   "coverage_ci": [
+    0.0034,
+    0.1012
+   ],
+   "forced_category": {
+    "accuracy": 0.0577,
+    "accuracy_ci": [
+     0.0198,
+     0.1564
+    ],
+    "n": 52,
+    "predicted": {
+     "definite": 0,
+     "doubtful": 37,
+     "possible": 15,
+     "probable": 0
+    },
+    "right": 3
+   },
+   "majority_on_answered_selective_accuracy": 1.0,
+   "n": 52,
+   "per_category": {
+    "definite": {
+     "abstain": 5,
+     "n": 5,
+     "recall": 0.0,
+     "recall_ci": [
+      0.0,
+      0.4345
+     ],
+     "right": 0,
+     "wrong": 0
+    },
+    "possible": {
+     "abstain": 9,
+     "n": 9,
+     "recall": 0.0,
+     "recall_ci": [
+      0.0,
+      0.2991
+     ],
+     "right": 0,
+     "wrong": 0
+    },
+    "probable": {
+     "abstain": 37,
+     "n": 38,
+     "recall": 0.0,
+     "recall_ci": [
+      0.0,
+      0.0918
+     ],
+     "right": 0,
+     "wrong": 1
+    }
+   },
+   "predicted": {
+    "abstain": 51,
+    "possible": 1
+   },
+   "right": 0,
+   "risk_coverage": [
+    {
+     "answered": 1,
+     "coverage": 0.0192,
+     "majority_risk_same_cases": 0.0,
+     "risk": 1.0,
+     "threshold": 0.936007
+    }
+   ],
+   "score_abs_error": {
+    "exact": 0,
+    "mean": 5.848,
+    "median": 6.0,
+    "n": 46
+   },
+   "selective_accuracy": 0.0,
+   "selective_accuracy_ci": [
+    0.0,
+    0.7935
+   ],
+   "vs_majority_accuracy_all_diff": -0.7308,
+   "vs_majority_accuracy_all_diff_ci": [
+    -0.8462,
+    -0.5962
+   ],
+   "wrong": 1
+  },
+  "v2": {
+   "abstain": 51,
+   "abstain_reasons": {
+    "key_fact_not_reported": 51
+   },
+   "accuracy_all": 0.0,
+   "accuracy_all_ci": [
+    0.0,
+    0.0688
+   ],
+   "balanced_recall": 0.0,
+   "confusion": {
+    "definite": {
+     "abstain": 5,
+     "definite": 0,
+     "doubtful": 0,
+     "possible": 0,
+     "probable": 0
+    },
+    "possible": {
+     "abstain": 9,
+     "definite": 0,
+     "doubtful": 0,
+     "possible": 0,
+     "probable": 0
+    },
+    "probable": {
+     "abstain": 37,
+     "definite": 0,
+     "doubtful": 0,
+     "possible": 1,
+     "probable": 0
+    }
+   },
+   "coverage": 0.0192,
+   "coverage_ci": [
+    0.0034,
+    0.1012
+   ],
+   "forced_category": {
+    "accuracy": 0.0769,
+    "accuracy_ci": [
+     0.0303,
+     0.1817
+    ],
+    "n": 52,
+    "predicted": {
+     "definite": 0,
+     "doubtful": 35,
+     "possible": 17,
+     "probable": 0
+    },
+    "right": 4
+   },
+   "majority_on_answered_selective_accuracy": 1.0,
+   "n": 52,
+   "per_category": {
+    "definite": {
+     "abstain": 5,
+     "n": 5,
+     "recall": 0.0,
+     "recall_ci": [
+      0.0,
+      0.4345
+     ],
+     "right": 0,
+     "wrong": 0
+    },
+    "possible": {
+     "abstain": 9,
+     "n": 9,
+     "recall": 0.0,
+     "recall_ci": [
+      0.0,
+      0.2991
+     ],
+     "right": 0,
+     "wrong": 0
+    },
+    "probable": {
+     "abstain": 37,
+     "n": 38,
+     "recall": 0.0,
+     "recall_ci": [
+      0.0,
+      0.0918
+     ],
+     "right": 0,
+     "wrong": 1
+    }
+   },
+   "predicted": {
+    "abstain": 51,
+    "possible": 1
+   },
+   "right": 0,
+   "risk_coverage": [
+    {
+     "answered": 1,
+     "coverage": 0.0192,
+     "majority_risk_same_cases": 0.0,
+     "risk": 1.0,
+     "threshold": 0.977085
+    }
+   ],
+   "score_abs_error": {
+    "exact": 1,
+    "mean": 5.739,
+    "median": 6.0,
+    "n": 46
+   },
+   "selective_accuracy": 0.0,
+   "selective_accuracy_ci": [
+    0.0,
+    0.7935
+   ],
+   "vs_majority_accuracy_all_diff": -0.7308,
+   "vs_majority_accuracy_all_diff_ci": [
+    -0.8462,
+    -0.5962
+   ],
+   "wrong": 1
+  }
+ },
+ "arms_common": {
+  "majority": {
+   "abstain": 0,
+   "abstain_reasons": {},
+   "accuracy_all": 0.7308,
+   "accuracy_all_ci": [
+    0.5975,
+    0.8323
+   ],
+   "balanced_recall": 0.3333,
+   "confusion": {
+    "definite": {
+     "abstain": 0,
+     "definite": 0,
+     "doubtful": 0,
+     "possible": 0,
+     "probable": 5
+    },
+    "possible": {
+     "abstain": 0,
+     "definite": 0,
+     "doubtful": 0,
+     "possible": 0,
+     "probable": 9
+    },
+    "probable": {
+     "abstain": 0,
+     "definite": 0,
+     "doubtful": 0,
+     "possible": 0,
+     "probable": 38
+    }
+   },
+   "coverage": 1.0,
+   "coverage_ci": [
+    0.9312,
+    1.0
+   ],
+   "majority_on_answered_selective_accuracy": 0.7308,
+   "n": 52,
+   "per_category": {
+    "definite": {
+     "abstain": 0,
+     "n": 5,
+     "recall": 0.0,
+     "recall_ci": [
+      0.0,
+      0.4345
+     ],
+     "right": 0,
+     "wrong": 5
+    },
+    "possible": {
+     "abstain": 0,
+     "n": 9,
+     "recall": 0.0,
+     "recall_ci": [
+      0.0,
+      0.2991
+     ],
+     "right": 0,
+     "wrong": 9
+    },
+    "probable": {
+     "abstain": 0,
+     "n": 38,
+     "recall": 1.0,
+     "recall_ci": [
+      0.9082,
+      1.0
+     ],
+     "right": 38,
+     "wrong": 0
+    }
+   },
+   "predicted": {
+    "probable": 52
+   },
+   "right": 38,
+   "selective_accuracy": 0.7308,
+   "selective_accuracy_ci": [
+    0.5975,
+    0.8323
+   ],
+   "vs_majority_accuracy_all_diff": 0.0,
+   "vs_majority_accuracy_all_diff_ci": [
+    0.0,
+    0.0
+   ],
+   "wrong": 14
+  },
+  "phi-A": {
+   "abstain": 6,
+   "abstain_reasons": {
+    "model_abstained": 6
+   },
+   "accuracy_all": 0.4615,
+   "accuracy_all_ci": [
+    0.3334,
+    0.595
+   ],
+   "balanced_recall": 0.4098,
+   "confusion": {
+    "definite": {
+     "abstain": 1,
+     "definite": 1,
+     "doubtful": 0,
+     "possible": 0,
+     "probable": 3
+    },
+    "possible": {
+     "abstain": 1,
+     "definite": 0,
+     "doubtful": 1,
+     "possible": 5,
+     "probable": 2
+    },
+    "probable": {
+     "abstain": 4,
+     "definite": 3,
+     "doubtful": 2,
+     "possible": 11,
+     "probable": 18
+    }
+   },
+   "coverage": 0.8846,
+   "coverage_ci": [
+    0.7703,
+    0.946
+   ],
+   "majority_on_answered_selective_accuracy": 0.7391,
+   "n": 52,
+   "per_category": {
+    "definite": {
+     "abstain": 1,
+     "n": 5,
+     "recall": 0.2,
+     "recall_ci": [
+      0.0362,
+      0.6245
+     ],
+     "right": 1,
+     "wrong": 3
+    },
+    "possible": {
+     "abstain": 1,
+     "n": 9,
+     "recall": 0.5556,
+     "recall_ci": [
+      0.2667,
+      0.8112
+     ],
+     "right": 5,
+     "wrong": 3
+    },
+    "probable": {
+     "abstain": 4,
+     "n": 38,
+     "recall": 0.4737,
+     "recall_ci": [
+      0.3248,
+      0.6274
+     ],
+     "right": 18,
+     "wrong": 16
+    }
+   },
+   "predicted": {
+    "abstain": 6,
+    "definite": 4,
+    "doubtful": 3,
+    "possible": 16,
+    "probable": 23
+   },
+   "right": 24,
+   "risk_coverage": [
+    {
+     "answered": 1,
+     "coverage": 0.0192,
+     "majority_risk_same_cases": 0.0,
+     "risk": 1.0,
+     "threshold": 0.944304
+    },
+    {
+     "answered": 2,
+     "coverage": 0.0385,
+     "majority_risk_same_cases": 0.5,
+     "risk": 0.5,
+     "threshold": 0.906967
+    },
+    {
+     "answered": 3,
+     "coverage": 0.0577,
+     "majority_risk_same_cases": 0.6667,
+     "risk": 0.6667,
+     "threshold": 0.898101
+    },
+    {
+     "answered": 4,
+     "coverage": 0.0769,
+     "majority_risk_same_cases": 0.5,
+     "risk": 0.5,
+     "threshold": 0.873161
+    },
+    {
+     "answered": 5,
+     "coverage": 0.0962,
+     "majority_risk_same_cases": 0.4,
+     "risk": 0.6,
+     "threshold": 0.826667
+    },
+    {
+     "answered": 6,
+     "coverage": 0.1154,
+     "majority_risk_same_cases": 0.3333,
+     "risk": 0.6667,
+     "threshold": 0.826497
+    },
+    {
+     "answered": 7,
+     "coverage": 0.1346,
+     "majority_risk_same_cases": 0.4286,
+     "risk": 0.7143,
+     "threshold": 0.799778
+    },
+    {
+     "answered": 8,
+     "coverage": 0.1538,
+     "majority_risk_same_cases": 0.5,
+     "risk": 0.75,
+     "threshold": 0.792971
+    },
+    {
+     "answered": 9,
+     "coverage": 0.1731,
+     "majority_risk_same_cases": 0.4444,
+     "risk": 0.6667,
+     "threshold": 0.730772
+    },
+    {
+     "answered": 10,
+     "coverage": 0.1923,
+     "majority_risk_same_cases": 0.4,
+     "risk": 0.6,
+     "threshold": 0.730207
+    },
+    {
+     "answered": 11,
+     "coverage": 0.2115,
+     "majority_risk_same_cases": 0.3636,
+     "risk": 0.5455,
+     "threshold": 0.715481
+    },
+    {
+     "answered": 12,
+     "coverage": 0.2308,
+     "majority_risk_same_cases": 0.3333,
+     "risk": 0.5,
+     "threshold": 0.693414
+    },
+    {
+     "answered": 13,
+     "coverage": 0.25,
+     "majority_risk_same_cases": 0.3077,
+     "risk": 0.4615,
+     "threshold": 0.686681
+    },
+    {
+     "answered": 14,
+     "coverage": 0.2692,
+     "majority_risk_same_cases": 0.2857,
+     "risk": 0.5,
+     "threshold": 0.662911
+    },
+    {
+     "answered": 15,
+     "coverage": 0.2885,
+     "majority_risk_same_cases": 0.2667,
+     "risk": 0.5333,
+     "threshold": 0.653007
+    },
+    {
+     "answered": 16,
+     "coverage": 0.3077,
+     "majority_risk_same_cases": 0.25,
+     "risk": 0.5,
+     "threshold": 0.64006
+    },
+    {
+     "answered": 17,
+     "coverage": 0.3269,
+     "majority_risk_same_cases": 0.2353,
+     "risk": 0.4706,
+     "threshold": 0.634116
+    },
+    {
+     "answered": 18,
+     "coverage": 0.3462,
+     "majority_risk_same_cases": 0.2222,
+     "risk": 0.4444,
+     "threshold": 0.60905
+    },
+    {
+     "answered": 19,
+     "coverage": 0.3654,
+     "majority_risk_same_cases": 0.2632,
+     "risk": 0.4211,
+     "threshold": 0.602852
+    },
+    {
+     "answered": 20,
+     "coverage": 0.3846,
+     "majority_risk_same_cases": 0.25,
+     "risk": 0.45,
+     "threshold": 0.602363
+    },
+    {
+     "answered": 21,
+     "coverage": 0.4038,
+     "majority_risk_same_cases": 0.2381,
+     "risk": 0.4762,
+     "threshold": 0.579466
+    },
+    {
+     "answered": 22,
+     "coverage": 0.4231,
+     "majority_risk_same_cases": 0.2273,
+     "risk": 0.4545,
+     "threshold": 0.570908
+    },
+    {
+     "answered": 23,
+     "coverage": 0.4423,
+     "majority_risk_same_cases": 0.2609,
+     "risk": 0.4783,
+     "threshold": 0.564176
+    },
+    {
+     "answered": 24,
+     "coverage": 0.4615,
+     "majority_risk_same_cases": 0.25,
+     "risk": 0.4583,
+     "threshold": 0.563079
+    },
+    {
+     "answered": 25,
+     "coverage": 0.4808,
+     "majority_risk_same_cases": 0.24,
+     "risk": 0.48,
+     "threshold": 0.562191
+    },
+    {
+     "answered": 26,
+     "coverage": 0.5,
+     "majority_risk_same_cases": 0.2308,
+     "risk": 0.5,
+     "threshold": 0.556027
+    },
+    {
+     "answered": 27,
+     "coverage": 0.5192,
+     "majority_risk_same_cases": 0.2222,
+     "risk": 0.4815,
+     "threshold": 0.545265
+    },
+    {
+     "answered": 28,
+     "coverage": 0.5385,
+     "majority_risk_same_cases": 0.25,
+     "risk": 0.4643,
+     "threshold": 0.505446
+    },
+    {
+     "answered": 29,
+     "coverage": 0.5577,
+     "majority_risk_same_cases": 0.2414,
+     "risk": 0.4483,
+     "threshold": 0.501721
+    },
+    {
+     "answered": 30,
+     "coverage": 0.5769,
+     "majority_risk_same_cases": 0.2333,
+     "risk": 0.4667,
+     "threshold": 0.490471
+    },
+    {
+     "answered": 31,
+     "coverage": 0.5962,
+     "majority_risk_same_cases": 0.2258,
+     "risk": 0.4839,
+     "threshold": 0.483941
+    },
+    {
+     "answered": 32,
+     "coverage": 0.6154,
+     "majority_risk_same_cases": 0.2188,
+     "risk": 0.4688,
+     "threshold": 0.456135
+    },
+    {
+     "answered": 33,
+     "coverage": 0.6346,
+     "majority_risk_same_cases": 0.2121,
+     "risk": 0.4848,
+     "threshold": 0.429341
+    },
+    {
+     "answered": 34,
+     "coverage": 0.6538,
+     "majority_risk_same_cases": 0.2353,
+     "risk": 0.4706,
+     "threshold": 0.42914
+    },
+    {
+     "answered": 35,
+     "coverage": 0.6731,
+     "majority_risk_same_cases": 0.2286,
+     "risk": 0.4857,
+     "threshold": 0.422681
+    },
+    {
+     "answered": 36,
+     "coverage": 0.6923,
+     "majority_risk_same_cases": 0.25,
+     "risk": 0.4722,
+     "threshold": 0.418145
+    },
+    {
+     "answered": 37,
+     "coverage": 0.7115,
+     "majority_risk_same_cases": 0.2432,
+     "risk": 0.4865,
+     "threshold": 0.417802
+    },
+    {
+     "answered": 38,
+     "coverage": 0.7308,
+     "majority_risk_same_cases": 0.2368,
+     "risk": 0.5,
+     "threshold": 0.396083
+    },
+    {
+     "answered": 39,
+     "coverage": 0.75,
+     "majority_risk_same_cases": 0.2564,
+     "risk": 0.5128,
+     "threshold": 0.390895
+    },
+    {
+     "answered": 40,
+     "coverage": 0.7692,
+     "majority_risk_same_cases": 0.25,
+     "risk": 0.5,
+     "threshold": 0.38756
+    },
+    {
+     "answered": 41,
+     "coverage": 0.7885,
+     "majority_risk_same_cases": 0.2439,
+     "risk": 0.4878,
+     "threshold": 0.369247
+    },
+    {
+     "answered": 42,
+     "coverage": 0.8077,
+     "majority_risk_same_cases": 0.2619,
+     "risk": 0.5,
+     "threshold": 0.367307
+    },
+    {
+     "answered": 43,
+     "coverage": 0.8269,
+     "majority_risk_same_cases": 0.2791,
+     "risk": 0.4884,
+     "threshold": 0.351202
+    },
+    {
+     "answered": 44,
+     "coverage": 0.8462,
+     "majority_risk_same_cases": 0.2727,
+     "risk": 0.4773,
+     "threshold": 0.349925
+    },
+    {
+     "answered": 45,
+     "coverage": 0.8654,
+     "majority_risk_same_cases": 0.2667,
+     "risk": 0.4889,
+     "threshold": 0.287354
+    },
+    {
+     "answered": 46,
+     "coverage": 0.8846,
+     "majority_risk_same_cases": 0.2609,
+     "risk": 0.4783,
+     "threshold": 0.244524
+    }
+   ],
+   "selective_accuracy": 0.5217,
+   "selective_accuracy_ci": [
+    0.3814,
+    0.6588
+   ],
+   "vs_majority_accuracy_all_diff": -0.2692,
+   "vs_majority_accuracy_all_diff_ci": [
+    -0.4423,
+    -0.0962
+   ],
+   "wrong": 22
+  },
+  "phi-B": {
+   "abstain": 42,
+   "abstain_reasons": {
+    "key_fact_not_reported": 10,
+    "malformed_output": 1,
+    "no_subject": 31
+   },
+   "accuracy_all": 0.0577,
+   "accuracy_all_ci": [
+    0.0198,
+    0.1564
+   ],
+   "balanced_recall": 0.0263,
+   "confusion": {
+    "definite": {
+     "abstain": 4,
+     "definite": 0,
+     "doubtful": 0,
+     "possible": 0,
+     "probable": 1
+    },
+    "possible": {
+     "abstain": 8,
+     "definite": 0,
+     "doubtful": 0,
+     "possible": 0,
+     "probable": 1
+    },
+    "probable": {
+     "abstain": 30,
+     "definite": 0,
+     "doubtful": 0,
+     "possible": 5,
+     "probable": 3
+    }
+   },
+   "coverage": 0.1923,
+   "coverage_ci": [
+    0.108,
+    0.319
+   ],
+   "forced_category": {
+    "accuracy": 0.2745,
+    "accuracy_ci": [
+     0.1711,
+     0.4095
+    ],
+    "n": 51,
+    "predicted": {
+     "definite": 0,
+     "doubtful": 5,
+     "possible": 33,
+     "probable": 13
+    },
+    "right": 14
+   },
+   "majority_on_answered_selective_accuracy": 0.8,
+   "n": 52,
+   "per_category": {
+    "definite": {
+     "abstain": 4,
+     "n": 5,
+     "recall": 0.0,
+     "recall_ci": [
+      0.0,
+      0.4345
+     ],
+     "right": 0,
+     "wrong": 1
+    },
+    "possible": {
+     "abstain": 8,
+     "n": 9,
+     "recall": 0.0,
+     "recall_ci": [
+      0.0,
+      0.2991
+     ],
+     "right": 0,
+     "wrong": 1
+    },
+    "probable": {
+     "abstain": 30,
+     "n": 38,
+     "recall": 0.0789,
+     "recall_ci": [
+      0.0272,
+      0.208
+     ],
+     "right": 3,
+     "wrong": 5
+    }
+   },
+   "predicted": {
+    "abstain": 42,
+    "possible": 5,
+    "probable": 5
+   },
+   "right": 3,
+   "score_abs_error": {
+    "exact": 3,
+    "mean": 3.2,
+    "median": 3.0,
+    "n": 45
+   },
+   "selective_accuracy": 0.3,
+   "selective_accuracy_ci": [
+    0.1078,
+    0.6032
+   ],
+   "vs_majority_accuracy_all_diff": -0.6731,
+   "vs_majority_accuracy_all_diff_ci": [
+    -0.7885,
+    -0.5385
+   ],
+   "wrong": 7
+  },
+  "phi-B-firstocc": {
+   "abstain": 39,
+   "abstain_reasons": {
+    "key_fact_not_reported": 13,
+    "malformed_output": 1,
+    "no_subject": 25
+   },
+   "accuracy_all": 0.0962,
+   "accuracy_all_ci": [
+    0.0418,
+    0.2061
+   ],
+   "balanced_recall": 0.1004,
+   "confusion": {
+    "definite": {
+     "abstain": 3,
+     "definite": 0,
+     "doubtful": 0,
+     "possible": 0,
+     "probable": 2
+    },
+    "possible": {
+     "abstain": 6,
+     "definite": 0,
+     "doubtful": 0,
+     "possible": 2,
+     "probable": 1
+    },
+    "probable": {
+     "abstain": 30,
+     "definite": 0,
+     "doubtful": 0,
+     "possible": 5,
+     "probable": 3
+    }
+   },
+   "coverage": 0.25,
+   "coverage_ci": [
+    0.1523,
+    0.3821
+   ],
+   "forced_category": {
+    "accuracy": 0.2745,
+    "accuracy_ci": [
+     0.1711,
+     0.4095
+    ],
+    "n": 51,
+    "predicted": {
+     "definite": 0,
+     "doubtful": 5,
+     "possible": 33,
+     "probable": 13
+    },
+    "right": 14
+   },
+   "majority_on_answered_selective_accuracy": 0.6154,
+   "n": 52,
+   "per_category": {
+    "definite": {
+     "abstain": 3,
+     "n": 5,
+     "recall": 0.0,
+     "recall_ci": [
+      0.0,
+      0.4345
+     ],
+     "right": 0,
+     "wrong": 2
+    },
+    "possible": {
+     "abstain": 6,
+     "n": 9,
+     "recall": 0.2222,
+     "recall_ci": [
+      0.0632,
+      0.5474
+     ],
+     "right": 2,
+     "wrong": 1
+    },
+    "probable": {
+     "abstain": 30,
+     "n": 38,
+     "recall": 0.0789,
+     "recall_ci": [
+      0.0272,
+      0.208
+     ],
+     "right": 3,
+     "wrong": 5
+    }
+   },
+   "predicted": {
+    "abstain": 39,
+    "possible": 7,
+    "probable": 6
+   },
+   "right": 5,
+   "score_abs_error": {
+    "exact": 3,
+    "mean": 3.2,
+    "median": 3.0,
+    "n": 45
+   },
+   "selective_accuracy": 0.3846,
+   "selective_accuracy_ci": [
+    0.1771,
+    0.6448
+   ],
+   "vs_majority_accuracy_all_diff": -0.6346,
+   "vs_majority_accuracy_all_diff_ci": [
+    -0.7885,
+    -0.4615
+   ],
+   "wrong": 8
+  },
+  "qwen-A": {
+   "abstain": 2,
+   "abstain_reasons": {
+    "model_abstained": 2
+   },
+   "accuracy_all": 0.6731,
+   "accuracy_all_ci": [
+    0.5376,
+    0.7848
+   ],
+   "balanced_recall": 0.3635,
+   "confusion": {
+    "definite": {
+     "abstain": 1,
+     "definite": 0,
+     "doubtful": 0,
+     "possible": 0,
+     "probable": 4
+    },
+    "possible": {
+     "abstain": 1,
+     "definite": 0,
+     "doubtful": 0,
+     "possible": 2,
+     "probable": 6
+    },
+    "probable": {
+     "abstain": 0,
+     "definite": 0,
+     "doubtful": 0,
+     "possible": 5,
+     "probable": 33
+    }
+   },
+   "coverage": 0.9615,
+   "coverage_ci": [
+    0.8702,
+    0.9894
+   ],
+   "majority_on_answered_selective_accuracy": 0.76,
+   "n": 52,
+   "per_category": {
+    "definite": {
+     "abstain": 1,
+     "n": 5,
+     "recall": 0.0,
+     "recall_ci": [
+      0.0,
+      0.4345
+     ],
+     "right": 0,
+     "wrong": 4
+    },
+    "possible": {
+     "abstain": 1,
+     "n": 9,
+     "recall": 0.2222,
+     "recall_ci": [
+      0.0632,
+      0.5474
+     ],
+     "right": 2,
+     "wrong": 6
+    },
+    "probable": {
+     "abstain": 0,
+     "n": 38,
+     "recall": 0.8684,
+     "recall_ci": [
+      0.7267,
+      0.9425
+     ],
+     "right": 33,
+     "wrong": 5
+    }
+   },
+   "predicted": {
+    "abstain": 2,
+    "possible": 7,
+    "probable": 43
+   },
+   "right": 35,
+   "risk_coverage": [
+    {
+     "answered": 1,
+     "coverage": 0.0192,
+     "majority_risk_same_cases": 0.0,
+     "risk": 0.0,
+     "threshold": 0.999999
+    },
+    {
+     "answered": 2,
+     "coverage": 0.0385,
+     "majority_risk_same_cases": 0.5,
+     "risk": 0.5,
+     "threshold": 0.999985
+    },
+    {
+     "answered": 3,
+     "coverage": 0.0577,
+     "majority_risk_same_cases": 0.3333,
+     "risk": 0.3333,
+     "threshold": 0.999981
+    },
+    {
+     "answered": 4,
+     "coverage": 0.0769,
+     "majority_risk_same_cases": 0.25,
+     "risk": 0.25,
+     "threshold": 0.999979
+    },
+    {
+     "answered": 5,
+     "coverage": 0.0962,
+     "majority_risk_same_cases": 0.2,
+     "risk": 0.2,
+     "threshold": 0.999974
+    },
+    {
+     "answered": 6,
+     "coverage": 0.1154,
+     "majority_risk_same_cases": 0.1667,
+     "risk": 0.1667,
+     "threshold": 0.999957
+    },
+    {
+     "answered": 7,
+     "coverage": 0.1346,
+     "majority_risk_same_cases": 0.1429,
+     "risk": 0.1429,
+     "threshold": 0.999952
+    },
+    {
+     "answered": 8,
+     "coverage": 0.1538,
+     "majority_risk_same_cases": 0.125,
+     "risk": 0.125,
+     "threshold": 0.999923
+    },
+    {
+     "answered": 9,
+     "coverage": 0.1731,
+     "majority_risk_same_cases": 0.1111,
+     "risk": 0.1111,
+     "threshold": 0.999907
+    },
+    {
+     "answered": 10,
+     "coverage": 0.1923,
+     "majority_risk_same_cases": 0.2,
+     "risk": 0.2,
+     "threshold": 0.99988
+    },
+    {
+     "answered": 11,
+     "coverage": 0.2115,
+     "majority_risk_same_cases": 0.1818,
+     "risk": 0.1818,
+     "threshold": 0.999843
+    },
+    {
+     "answered": 12,
+     "coverage": 0.2308,
+     "majority_risk_same_cases": 0.1667,
+     "risk": 0.1667,
+     "threshold": 0.999692
+    },
+    {
+     "answered": 13,
+     "coverage": 0.25,
+     "majority_risk_same_cases": 0.1538,
+     "risk": 0.1538,
+     "threshold": 0.999568
+    },
+    {
+     "answered": 14,
+     "coverage": 0.2692,
+     "majority_risk_same_cases": 0.1429,
+     "risk": 0.1429,
+     "threshold": 0.999042
+    },
+    {
+     "answered": 15,
+     "coverage": 0.2885,
+     "majority_risk_same_cases": 0.1333,
+     "risk": 0.1333,
+     "threshold": 0.998871
+    },
+    {
+     "answered": 16,
+     "coverage": 0.3077,
+     "majority_risk_same_cases": 0.125,
+     "risk": 0.125,
+     "threshold": 0.998211
+    },
+    {
+     "answered": 17,
+     "coverage": 0.3269,
+     "majority_risk_same_cases": 0.1176,
+     "risk": 0.1176,
+     "threshold": 0.995758
+    },
+    {
+     "answered": 18,
+     "coverage": 0.3462,
+     "majority_risk_same_cases": 0.1111,
+     "risk": 0.1111,
+     "threshold": 0.995757
+    },
+    {
+     "answered": 19,
+     "coverage": 0.3654,
+     "majority_risk_same_cases": 0.1053,
+     "risk": 0.1053,
+     "threshold": 0.993393
+    },
+    {
+     "answered": 20,
+     "coverage": 0.3846,
+     "majority_risk_same_cases": 0.1,
+     "risk": 0.1,
+     "threshold": 0.993253
+    },
+    {
+     "answered": 21,
+     "coverage": 0.4038,
+     "majority_risk_same_cases": 0.0952,
+     "risk": 0.1429,
+     "threshold": 0.990112
+    },
+    {
+     "answered": 22,
+     "coverage": 0.4231,
+     "majority_risk_same_cases": 0.0909,
+     "risk": 0.1364,
+     "threshold": 0.990062
+    },
+    {
+     "answered": 23,
+     "coverage": 0.4423,
+     "majority_risk_same_cases": 0.087,
+     "risk": 0.1304,
+     "threshold": 0.989552
+    },
+    {
+     "answered": 24,
+     "coverage": 0.4615,
+     "majority_risk_same_cases": 0.0833,
+     "risk": 0.125,
+     "threshold": 0.98814
+    },
+    {
+     "answered": 25,
+     "coverage": 0.4808,
+     "majority_risk_same_cases": 0.12,
+     "risk": 0.16,
+     "threshold": 0.986319
+    },
+    {
+     "answered": 26,
+     "coverage": 0.5,
+     "majority_risk_same_cases": 0.1154,
+     "risk": 0.1538,
+     "threshold": 0.98445
+    },
+    {
+     "answered": 27,
+     "coverage": 0.5192,
+     "majority_risk_same_cases": 0.1111,
+     "risk": 0.1481,
+     "threshold": 0.983464
+    },
+    {
+     "answered": 28,
+     "coverage": 0.5385,
+     "majority_risk_same_cases": 0.1071,
+     "risk": 0.1429,
+     "threshold": 0.981237
+    },
+    {
+     "answered": 29,
+     "coverage": 0.5577,
+     "majority_risk_same_cases": 0.1034,
+     "risk": 0.1379,
+     "threshold": 0.976652
+    },
+    {
+     "answered": 30,
+     "coverage": 0.5769,
+     "majority_risk_same_cases": 0.1,
+     "risk": 0.1333,
+     "threshold": 0.971819
+    },
+    {
+     "answered": 31,
+     "coverage": 0.5962,
+     "majority_risk_same_cases": 0.129,
+     "risk": 0.1613,
+     "threshold": 0.967574
+    },
+    {
+     "answered": 32,
+     "coverage": 0.6154,
+     "majority_risk_same_cases": 0.125,
+     "risk": 0.1562,
+     "threshold": 0.964165
+    },
+    {
+     "answered": 33,
+     "coverage": 0.6346,
+     "majority_risk_same_cases": 0.1212,
+     "risk": 0.1515,
+     "threshold": 0.962689
+    },
+    {
+     "answered": 34,
+     "coverage": 0.6538,
+     "majority_risk_same_cases": 0.1471,
+     "risk": 0.1765,
+     "threshold": 0.960036
+    },
+    {
+     "answered": 35,
+     "coverage": 0.6731,
+     "majority_risk_same_cases": 0.1714,
+     "risk": 0.2,
+     "threshold": 0.957341
+    },
+    {
+     "answered": 36,
+     "coverage": 0.6923,
+     "majority_risk_same_cases": 0.1944,
+     "risk": 0.2222,
+     "threshold": 0.952424
+    },
+    {
+     "answered": 37,
+     "coverage": 0.7115,
+     "majority_risk_same_cases": 0.1892,
+     "risk": 0.2162,
+     "threshold": 0.932869
+    },
+    {
+     "answered": 38,
+     "coverage": 0.7308,
+     "majority_risk_same_cases": 0.1842,
+     "risk": 0.2105,
+     "threshold": 0.915732
+    },
+    {
+     "answered": 39,
+     "coverage": 0.75,
+     "majority_risk_same_cases": 0.2051,
+     "risk": 0.2308,
+     "threshold": 0.915284
+    },
+    {
+     "answered": 40,
+     "coverage": 0.7692,
+     "majority_risk_same_cases": 0.2,
+     "risk": 0.225,
+     "threshold": 0.910774
+    },
+    {
+     "answered": 41,
+     "coverage": 0.7885,
+     "majority_risk_same_cases": 0.1951,
+     "risk": 0.2195,
+     "threshold": 0.833405
+    },
+    {
+     "answered": 42,
+     "coverage": 0.8077,
+     "majority_risk_same_cases": 0.1905,
+     "risk": 0.2143,
+     "threshold": 0.812978
+    },
+    {
+     "answered": 43,
+     "coverage": 0.8269,
+     "majority_risk_same_cases": 0.2093,
+     "risk": 0.2326,
+     "threshold": 0.78413
+    },
+    {
+     "answered": 44,
+     "coverage": 0.8462,
+     "majority_risk_same_cases": 0.2045,
+     "risk": 0.25,
+     "threshold": 0.756722
+    },
+    {
+     "answered": 45,
+     "coverage": 0.8654,
+     "majority_risk_same_cases": 0.2,
+     "risk": 0.2667,
+     "threshold": 0.691554
+    },
+    {
+     "answered": 46,
+     "coverage": 0.8846,
+     "majority_risk_same_cases": 0.2174,
+     "risk": 0.2826,
+     "threshold": 0.664145
+    },
+    {
+     "answered": 47,
+     "coverage": 0.9038,
+     "majority_risk_same_cases": 0.2128,
+     "risk": 0.2979,
+     "threshold": 0.645743
+    },
+    {
+     "answered": 48,
+     "coverage": 0.9231,
+     "majority_risk_same_cases": 0.2292,
+     "risk": 0.2917,
+     "threshold": 0.583284
+    },
+    {
+     "answered": 49,
+     "coverage": 0.9423,
+     "majority_risk_same_cases": 0.2449,
+     "risk": 0.2857,
+     "threshold": 0.578925
+    },
+    {
+     "answered": 50,
+     "coverage": 0.9615,
+     "majority_risk_same_cases": 0.24,
+     "risk": 0.3,
+     "threshold": 0.504177
+    }
+   ],
+   "selective_accuracy": 0.7,
+   "selective_accuracy_ci": [
+    0.5625,
+    0.809
+   ],
+   "vs_majority_accuracy_all_diff": -0.0577,
+   "vs_majority_accuracy_all_diff_ci": [
+    -0.1538,
+    0.0385
+   ],
+   "wrong": 15
+  },
+  "qwen-B": {
+   "abstain": 44,
+   "abstain_reasons": {
+    "key_fact_not_reported": 24,
+    "no_subject": 20
+   },
+   "accuracy_all": 0.0962,
+   "accuracy_all_ci": [
+    0.0418,
+    0.2061
+   ],
+   "balanced_recall": 0.0721,
+   "confusion": {
+    "definite": {
+     "abstain": 4,
+     "definite": 0,
+     "doubtful": 0,
+     "possible": 0,
+     "probable": 1
+    },
+    "possible": {
+     "abstain": 8,
+     "definite": 0,
+     "doubtful": 0,
+     "possible": 1,
+     "probable": 0
+    },
+    "probable": {
+     "abstain": 32,
+     "definite": 0,
+     "doubtful": 0,
+     "possible": 2,
+     "probable": 4
+    }
+   },
+   "coverage": 0.1538,
+   "coverage_ci": [
+    0.0801,
+    0.2752
+   ],
+   "forced_category": {
+    "accuracy": 0.3269,
+    "accuracy_ci": [
+     0.2152,
+     0.4624
+    ],
+    "n": 52,
+    "predicted": {
+     "definite": 0,
+     "doubtful": 1,
+     "possible": 37,
+     "probable": 14
+    },
+    "right": 17
+   },
+   "majority_on_answered_selective_accuracy": 0.75,
+   "n": 52,
+   "per_category": {
+    "definite": {
+     "abstain": 4,
+     "n": 5,
+     "recall": 0.0,
+     "recall_ci": [
+      0.0,
+      0.4345
+     ],
+     "right": 0,
+     "wrong": 1
+    },
+    "possible": {
+     "abstain": 8,
+     "n": 9,
+     "recall": 0.1111,
+     "recall_ci": [
+      0.0199,
+      0.435
+     ],
+     "right": 1,
+     "wrong": 0
+    },
+    "probable": {
+     "abstain": 32,
+     "n": 38,
+     "recall": 0.1053,
+     "recall_ci": [
+      0.0417,
+      0.2413
+     ],
+     "right": 4,
+     "wrong": 2
+    }
+   },
+   "predicted": {
+    "abstain": 44,
+    "possible": 3,
+    "probable": 5
+   },
+   "right": 5,
+   "score_abs_error": {
+    "exact": 2,
+    "mean": 2.891,
+    "median": 3.0,
+    "n": 46
+   },
+   "selective_accuracy": 0.625,
+   "selective_accuracy_ci": [
+    0.3057,
+    0.8632
+   ],
+   "vs_majority_accuracy_all_diff": -0.6346,
+   "vs_majority_accuracy_all_diff_ci": [
+    -0.7692,
+    -0.4808
+   ],
+   "wrong": 3
+  },
+  "qwen-B-firstocc": {
+   "abstain": 42,
+   "abstain_reasons": {
+    "key_fact_not_reported": 26,
+    "no_subject": 16
+   },
+   "accuracy_all": 0.1154,
+   "accuracy_all_ci": [
+    0.054,
+    0.2297
+   ],
+   "balanced_recall": 0.1092,
+   "confusion": {
+    "definite": {
+     "abstain": 4,
+     "definite": 0,
+     "doubtful": 0,
+     "possible": 0,
+     "probable": 1
+    },
+    "possible": {
+     "abstain": 7,
+     "definite": 0,
+     "doubtful": 0,
+     "possible": 2,
+     "probable": 0
+    },
+    "probable": {
+     "abstain": 31,
+     "definite": 0,
+     "doubtful": 0,
+     "possible": 3,
+     "probable": 4
+    }
+   },
+   "coverage": 0.1923,
+   "coverage_ci": [
+    0.108,
+    0.319
+   ],
+   "forced_category": {
+    "accuracy": 0.3269,
+    "accuracy_ci": [
+     0.2152,
+     0.4624
+    ],
+    "n": 52,
+    "predicted": {
+     "definite": 0,
+     "doubtful": 1,
+     "possible": 37,
+     "probable": 14
+    },
+    "right": 17
+   },
+   "majority_on_answered_selective_accuracy": 0.7,
+   "n": 52,
+   "per_category": {
+    "definite": {
+     "abstain": 4,
+     "n": 5,
+     "recall": 0.0,
+     "recall_ci": [
+      0.0,
+      0.4345
+     ],
+     "right": 0,
+     "wrong": 1
+    },
+    "possible": {
+     "abstain": 7,
+     "n": 9,
+     "recall": 0.2222,
+     "recall_ci": [
+      0.0632,
+      0.5474
+     ],
+     "right": 2,
+     "wrong": 0
+    },
+    "probable": {
+     "abstain": 31,
+     "n": 38,
+     "recall": 0.1053,
+     "recall_ci": [
+      0.0417,
+      0.2413
+     ],
+     "right": 4,
+     "wrong": 3
+    }
+   },
+   "predicted": {
+    "abstain": 42,
+    "possible": 5,
+    "probable": 5
+   },
+   "right": 6,
+   "score_abs_error": {
+    "exact": 2,
+    "mean": 2.891,
+    "median": 3.0,
+    "n": 46
+   },
+   "selective_accuracy": 0.6,
+   "selective_accuracy_ci": [
+    0.3127,
+    0.8318
+   ],
+   "vs_majority_accuracy_all_diff": -0.6154,
+   "vs_majority_accuracy_all_diff_ci": [
+    -0.7692,
+    -0.4615
+   ],
+   "wrong": 4
+  },
+  "v1": {
+   "abstain": 51,
+   "abstain_reasons": {
+    "contradiction": 1,
+    "key_fact_not_reported": 49,
+    "no_subject": 1
+   },
+   "accuracy_all": 0.0,
+   "accuracy_all_ci": [
+    0.0,
+    0.0688
+   ],
+   "balanced_recall": 0.0,
+   "confusion": {
+    "definite": {
+     "abstain": 5,
+     "definite": 0,
+     "doubtful": 0,
+     "possible": 0,
+     "probable": 0
+    },
+    "possible": {
+     "abstain": 9,
+     "definite": 0,
+     "doubtful": 0,
+     "possible": 0,
+     "probable": 0
+    },
+    "probable": {
+     "abstain": 37,
+     "definite": 0,
+     "doubtful": 0,
+     "possible": 1,
+     "probable": 0
+    }
+   },
+   "coverage": 0.0192,
+   "coverage_ci": [
+    0.0034,
+    0.1012
+   ],
+   "forced_category": {
+    "accuracy": 0.0577,
+    "accuracy_ci": [
+     0.0198,
+     0.1564
+    ],
+    "n": 52,
+    "predicted": {
+     "definite": 0,
+     "doubtful": 37,
+     "possible": 15,
+     "probable": 0
+    },
+    "right": 3
+   },
+   "majority_on_answered_selective_accuracy": 1.0,
+   "n": 52,
+   "per_category": {
+    "definite": {
+     "abstain": 5,
+     "n": 5,
+     "recall": 0.0,
+     "recall_ci": [
+      0.0,
+      0.4345
+     ],
+     "right": 0,
+     "wrong": 0
+    },
+    "possible": {
+     "abstain": 9,
+     "n": 9,
+     "recall": 0.0,
+     "recall_ci": [
+      0.0,
+      0.2991
+     ],
+     "right": 0,
+     "wrong": 0
+    },
+    "probable": {
+     "abstain": 37,
+     "n": 38,
+     "recall": 0.0,
+     "recall_ci": [
+      0.0,
+      0.0918
+     ],
+     "right": 0,
+     "wrong": 1
+    }
+   },
+   "predicted": {
+    "abstain": 51,
+    "possible": 1
+   },
+   "right": 0,
+   "risk_coverage": [
+    {
+     "answered": 1,
+     "coverage": 0.0192,
+     "majority_risk_same_cases": 0.0,
+     "risk": 1.0,
+     "threshold": 0.936007
+    }
+   ],
+   "score_abs_error": {
+    "exact": 0,
+    "mean": 5.848,
+    "median": 6.0,
+    "n": 46
+   },
+   "selective_accuracy": 0.0,
+   "selective_accuracy_ci": [
+    0.0,
+    0.7935
+   ],
+   "vs_majority_accuracy_all_diff": -0.7308,
+   "vs_majority_accuracy_all_diff_ci": [
+    -0.8462,
+    -0.5962
+   ],
+   "wrong": 1
+  },
+  "v2": {
+   "abstain": 51,
+   "abstain_reasons": {
+    "key_fact_not_reported": 51
+   },
+   "accuracy_all": 0.0,
+   "accuracy_all_ci": [
+    0.0,
+    0.0688
+   ],
+   "balanced_recall": 0.0,
+   "confusion": {
+    "definite": {
+     "abstain": 5,
+     "definite": 0,
+     "doubtful": 0,
+     "possible": 0,
+     "probable": 0
+    },
+    "possible": {
+     "abstain": 9,
+     "definite": 0,
+     "doubtful": 0,
+     "possible": 0,
+     "probable": 0
+    },
+    "probable": {
+     "abstain": 37,
+     "definite": 0,
+     "doubtful": 0,
+     "possible": 1,
+     "probable": 0
+    }
+   },
+   "coverage": 0.0192,
+   "coverage_ci": [
+    0.0034,
+    0.1012
+   ],
+   "forced_category": {
+    "accuracy": 0.0769,
+    "accuracy_ci": [
+     0.0303,
+     0.1817
+    ],
+    "n": 52,
+    "predicted": {
+     "definite": 0,
+     "doubtful": 35,
+     "possible": 17,
+     "probable": 0
+    },
+    "right": 4
+   },
+   "majority_on_answered_selective_accuracy": 1.0,
+   "n": 52,
+   "per_category": {
+    "definite": {
+     "abstain": 5,
+     "n": 5,
+     "recall": 0.0,
+     "recall_ci": [
+      0.0,
+      0.4345
+     ],
+     "right": 0,
+     "wrong": 0
+    },
+    "possible": {
+     "abstain": 9,
+     "n": 9,
+     "recall": 0.0,
+     "recall_ci": [
+      0.0,
+      0.2991
+     ],
+     "right": 0,
+     "wrong": 0
+    },
+    "probable": {
+     "abstain": 37,
+     "n": 38,
+     "recall": 0.0,
+     "recall_ci": [
+      0.0,
+      0.0918
+     ],
+     "right": 0,
+     "wrong": 1
+    }
+   },
+   "predicted": {
+    "abstain": 51,
+    "possible": 1
+   },
+   "right": 0,
+   "risk_coverage": [
+    {
+     "answered": 1,
+     "coverage": 0.0192,
+     "majority_risk_same_cases": 0.0,
+     "risk": 1.0,
+     "threshold": 0.977085
+    }
+   ],
+   "score_abs_error": {
+    "exact": 1,
+    "mean": 5.739,
+    "median": 6.0,
+    "n": 46
+   },
+   "selective_accuracy": 0.0,
+   "selective_accuracy_ci": [
+    0.0,
+    0.7935
+   ],
+   "vs_majority_accuracy_all_diff": -0.7308,
+   "vs_majority_accuracy_all_diff_ci": [
+    -0.8462,
+    -0.5962
+   ],
+   "wrong": 1
+  }
+ },
+ "citations": {
+  "phi-B": {
+   "admitted": 252,
+   "cases_parse_error": 1,
+   "emitted": 389,
+   "reasons": {
+    "quote_absent": 121,
+    "quote_ambiguous": 16
+   },
+   "validity": 0.6478,
+   "validity_ci": [
+    0.5991,
+    0.6936
+   ]
+  },
+  "qwen-B": {
+   "admitted": 251,
+   "cases_parse_error": 0,
+   "emitted": 318,
+   "reasons": {
+    "quote_absent": 63,
+    "quote_ambiguous": 4
+   },
+   "validity": 0.7893,
+   "validity_ci": [
+    0.7412,
+    0.8305
+   ]
+  }
+ },
+ "common_n": 52,
+ "cost": {
+  "phi-A": {
+   "gen_tokens_max": 0,
+   "gen_tokens_mean": 0.0,
+   "n": 52,
+   "prompt_tokens_evaluated_mean": 1128.0,
+   "prompt_tokens_mean": 2306.9,
+   "truncated": 0,
+   "wall_s_per_doc_mean": 29.45,
+   "wall_s_per_doc_median": 26.4,
+   "wall_s_total": 1531.5
+  },
+  "phi-B": {
+   "gen_tokens_max": 608,
+   "gen_tokens_mean": 423.8,
+   "n": 52,
+   "prompt_tokens_evaluated_mean": 38.1,
+   "prompt_tokens_mean": 2315.2,
+   "truncated": 0,
+   "wall_s_per_doc_mean": 129.46,
+   "wall_s_per_doc_median": 109.98,
+   "wall_s_total": 6731.9
+  },
+  "qwen-A": {
+   "gen_tokens_max": 0,
+   "gen_tokens_mean": 0.0,
+   "n": 52,
+   "prompt_tokens_evaluated_mean": 1201.0,
+   "prompt_tokens_mean": 2384.6,
+   "truncated": 0,
+   "wall_s_per_doc_mean": 58.15,
+   "wall_s_per_doc_median": 50.76,
+   "wall_s_total": 3023.8
+  },
+  "qwen-B": {
+   "gen_tokens_max": 608,
+   "gen_tokens_mean": 369.9,
+   "n": 52,
+   "prompt_tokens_evaluated_mean": 64.4,
+   "prompt_tokens_mean": 2392.9,
+   "truncated": 0,
+   "wall_s_per_doc_mean": 140.29,
+   "wall_s_per_doc_median": 134.51,
+   "wall_s_total": 7295.0
+  },
+  "v1": {
+   "code_sha256": "bc0c151a6b61b030951f385032d04097570a7048a52af4660bb8b1c0cf160f9a",
+   "cpu_s_per_doc_mean": 0.335,
+   "param_count": 677707,
+   "peak_rss_mb": 294.7,
+   "pipeline_sha256": "20ba0cead13d879978fbb097ff0ed1f13d9ab6e9641e0d6dc4e10895b243ef6f",
+   "thresholds": {
+    "item": 0.9,
+    "other": 0.2
+   },
+   "wall_s_per_doc_mean": 0.204,
+   "weights_file_sha256": "f1380297bdc28e04b8b66da61068d0df32c767f9d73447a1d12179fb5df4b66c",
+   "weights_sha256": "6531b7ba28a801c651034359de3cbeeac9d163aa538bc6ac2133895b7513544b"
+  },
+  "v2": {
+   "code_sha256": "5d39b9ba4b5d97f103b6d70d64b03b9f33d63dda49c9802abb5955406e5358ad",
+   "cpu_s_per_doc_mean": 0.38,
+   "param_count": 677836,
+   "peak_rss_mb": 324.3,
+   "thresholds": {
+    "item": 0.9,
+    "other": 0.5
+   },
+   "wall_s_per_doc_mean": 0.252,
+   "weights_file_sha256": "62a5a139def373027507a278f98f89068d797d3400bcc294896ac1e47f1e7505",
+   "weights_sha256": "eae897910d978f585797a7f0530faac5e0ca96b46f36f8130fecb8ecac1cd612"
+  }
+ },
+ "decisions_sha256": "8fa2c13a894210d8ac7259c08c760591caf8cb7e4fded0a077565fb276ae6fcf",
+ "gold_distribution": {
+  "definite": 5,
+  "doubtful": 0,
+  "possible": 9,
+  "probable": 38
+ },
+ "n_dev": 52,
+ "pipeline_record_sha256": {
+  "phi-B": {
+   "PMC13332138": "c69a7cf683787356ead0e969bf2eab3285504aec38645a91b3798c59f44acb58",
+   "PMC13335369": "a0dbdbc390fb8332e9020d924636033ddce52642cf5ad3ab2341f0cdb0549f86",
+   "PMC13339870": "c33c3577803e989fdc1ffbaba9925dc07a61abf534ef5674e59e012b7b3dbfda",
+   "PMC13382088": "ae01e1495265072eb944cdf475b6f616bea1f2d516c6dff397416ac8b0523e11",
+   "PMC13385288": "0507753859b48fc78d0e238d525b8e84fbc0b2a8b9ae6f41d530b3e838d9e5fd",
+   "PMC13412442": "d15a35072173479480eba5c909f9978748f2e2e053a4849b9fb500a21023374f",
+   "PMC13426397": "a2a99af038c1f8ebbaf306b2519508833776cc6757336f39e9c8dfab35abc579",
+   "PMC13448376": "9dcef834fdeffb91f377172b29b067c45b4da51f20384152b5150e6ac72d38e2",
+   "PMC13453062": "c8feb3789f518d80b5c34703c4013225f389cfadd55579ead828297be3b756bc",
+   "PMC13485528": "655a8429c6a17058714489e9faf2e5bd84230834026db9a77180d6963a6246c3",
+   "PMC13488012": "c48d1e445fd46c085642ed056a687c7a4451a0578fffe24b3e9508fc6efe610c",
+   "PMC13489215": "8eccd7159a566e195787eb2c45e13e36bac4bf97b0ed580b63b9e5e7802fdcab",
+   "PMC13496509": "c8e4d91d71bbe21efe30a5f2fb4fa900f0c67320dff0b79cc6efde42f3915d1e",
+   "PMC13500310": "cb650b1813a8cc5d07bbd7932dcd622370bc9e522dacc829a8ba973197428669",
+   "PMC13500491": "980f52533936f080d733f4cabfb2856f79d370db89537bc3aa99124ae324bd33",
+   "PMC13519949": "7c8bd54223d9c1048a6281196d02a4dec963c9c8ac1e92a9da665a8568e630c8",
+   "PMC13525918": "2e71e637edc1fbf1c04ac6fc63dc9359f2cce29081e2dee4c23a7e50b38e0eb4",
+   "PMC13538941": "5f34d4e7f9f3003427106bc3185bb7161bddd2a2d2aabeb09990e10dbde3983a",
+   "PMC13540603": "bf32181247de825ce02f4d8aab6b2ff94d99c4ea0ebf049b7ca7d748889ac536",
+   "PMC13544603": "fdb27ef48febd8ddc6de5c49e8f4233dfc1772bfe9b105aed6794cf96e8bc15b",
+   "PMC13561128": "8e0f805aa60cc0aaa49694d581a0851af556f7ec9177cd0f4a5d719c3bf72189",
+   "PMC13569404": "c884af9832d2b67aaf36ca9528c5dd23842213b21a37ca500f22271a692716b6",
+   "PMC13580166": "dd5103feed24d843c240e7f7f1c89d754b78a23616e5463c4ee63a2293ed2c7b",
+   "PMC13581413": "9a76a4abef4cc2d06c1742e55c6161444e74591ee308406e57793971da73b95f",
+   "PMC13585705": "7a64405546ed408d8d2e99ce35569330bfc81293a6441abfcd64b9e0d7df2d6c",
+   "PMC13593776": "22cf5d86c5f0c18263dbe5534aff27b5a41ecf4f0da00b628702ac5ffad8916f",
+   "PMC13594402": "df4275006068f9d7f801391e2e9a9ae17d62706b6f2d13b2d3a97a1c6cc82e34",
+   "PMC13601699": "8d4ffbde3e6c1d0db68f58acfe6f9cfa7ee7346331db8740e4ce79b0e2d34354",
+   "PMC13605042": "ea3425678622c58ded3e305b0f19b2cc89844ec29613371a4d5ed88d6f77abce",
+   "PMC13612280": "7dfe15ace9ad16138854d4f64f61767d81efc817e514c9d69a8eb0bd90559897",
+   "PMC13619945": "bc3dcac50b0cba1cd7908b4bda35933c8a7a5bb164ac7eb9b5669db9fb4df16c",
+   "PMC13623319": "b5894ca64794b9b4a8c99e6e005709c552aeef8197cc823cd6fddc061a98df0b",
+   "PMC13624146": "f87a0788b6cb78ea6170ce045a54817cda0790aa531d80c83a8456177cfa8d35",
+   "PMC13629389": "9cbf5ff07df77013341ac445b0eb68a12611c0f82b1567244a524c822b83006c",
+   "PMC13650047": "7c5547f4669d42004237f23a7c601b38b2ba48196d73caa4cdd0d5c4dcadcef0",
+   "PMC13668853": "06dbba4e9baaad1ee9903d96aa65a04018d339c0ccb6f7148c1184a3c97fe3fb",
+   "PMC13671738": "1570402957d2d16737fae3f917f0821c250d0f88e37ebd1a8b4bf89b5a0fd4c4",
+   "PMC13673293": "c6b2c1671bd69f9fd917438004e2c5140c0e9ea92f5b97fef6e7bb64e31f6e9f",
+   "PMC13681141": "585deb435b3815efd4c7ff01a8135bb18f568610aff3c5c25376616cc4816bdf",
+   "PMC13689676": "52a62f55778558d1e422888961d032def009efaf6e82b3307fbe1a1e979f1919",
+   "PMC13712895": "8f593a1ce1790db5999631b127ef30220840f6ca4d6db06d6ef40f48c734cf3f",
+   "PMC13736744": "39ceed118790fa2299805d3cdfe8116fb60f70c14c4d6bd738d666f4aca07fb2",
+   "PMC13749976": "e781cc003b4c239864df0037f1c5fc56694161f4be475024404359dfaaf9dea3",
+   "PMC13752534": "cb7023cff546675395eb74398bc6071e89d2520e84ba0da982c8e092fd418d7d",
+   "PMC13754492": "7211e44d4f084261321e1482ec4b1d5b7d919aa284f0ae7fd745f1dfc8c77832",
+   "PMC13761316": "d0234c99f377489856b68f20e470680addfc8d7d27525c33a890e02e8248d3e9",
+   "PMC13774885": "3c2666f64006983e45c9db3a2d462a68f0323e3a01513bcb8e360e0dbcbcc2ec",
+   "PMC13788424": "46ffb23cd0052a1236f47b3fcde1a8961264982d2771f6a01ba893eab3e52aa2",
+   "PMC13832122": "6bccf511dcd558e87f6c3579d2208af465f1682cef95967cbd71a99da70fb8b2",
+   "PMC13862402": "1fc4947c954ace255333f53c8fd03808b2b1b1ff64bc32d4965cd3f8ac909596",
+   "PMC13864065": "d7fa28807a08b288479652fc1e81a5bff10f0abbb3f970a99f6af3ef71725fb8"
+  },
+  "qwen-B": {
+   "PMC13332138": "1d35933ae5f18484705639282fc68bf212f5a584dcbbbf4254f8b740594e7853",
+   "PMC13335369": "e8f91475381a6985a8f4b5e9f4b73683f02861dd275b3b1950e34bfe0b4e3355",
+   "PMC13339870": "e08c28b63bbb47fb4b1f17fc6ca7c6b060ae1eab76d631ddf7ca4cb8e1f11a44",
+   "PMC13382088": "dcf60b4152b2b7e3258548a92e2dce05683fa2df45cbfb9b3c8f8432d5792b99",
+   "PMC13385288": "1e30c0b2dc1cc9b508863309ac772020cd2cb25eea1bf1bd5df1cc271cbaaf06",
+   "PMC13412442": "ad5435fab0d351307206900e6e57c2bd888df9523bc2b19a883c8a400b06a5cc",
+   "PMC13426397": "7a0b3ca3beb5a071790d285cf455f6b4a9fa4c7c3dbf1ef664fbe74eb5dbac33",
+   "PMC13448376": "ae9c949a57566fa004f9c16e2c4aff0ef88d1ff4f20ea3bb5a050c237020c202",
+   "PMC13453062": "239bdf20ce1dbca2ce5074cec08f920116299e9b57a1bd8003095b25ffad6c62",
+   "PMC13485528": "fd5bef74dac5591ef1171ce06448fab8db5ca12c4c86eb1cb10f69dfcd834ab9",
+   "PMC13488012": "550d6c90ecb84721ec770d8df1d7438fc34be4f98a0621b6a68239e9f552b129",
+   "PMC13489215": "7deb96cf9b26f77405e167be43ea68db322a3a9c899e7d1e9087e21a2dd74504",
+   "PMC13496509": "898eae90f73114a371130d2f91a331b9876b7dda1ebc0d7bffb70b6150b63d4c",
+   "PMC13500310": "13ffe4ef429f9b7f4c9be8a47fab7fd1ec4aac0fa950bbef02391213414843d2",
+   "PMC13500491": "8e9c13239b939fd0105c21f35548700500602fddc81dcaa163fcd744532bcc40",
+   "PMC13519949": "56a5cab8577513f9974a1ecd22db43f53b749cc60bdcf837298e3388c578310b",
+   "PMC13525918": "3d11a353bdcc5bc936f26501b87b6b134690abbadb68bee4ccaa25cddedc0ae5",
+   "PMC13538941": "49d3130e51fa227e3ba3376585abbe9d5ae6a0bb251cd3991f73dace982704c0",
+   "PMC13540603": "c1bc0932357d74ed365442283402aaaf67b6ee49510c996e5325f3b0179567ec",
+   "PMC13544603": "3a085f42b89d03564c25aa1d9c43fa9d4876fb8d067a47f580c50d0ad4698ee2",
+   "PMC13561128": "2a5b0e6262afc22f1bd64781461c9da831d71a885575a4d8d5844e1097b69bf7",
+   "PMC13569404": "0900b1460227df7f6a19b77af513b4c97a4908719c6397641131dc2599b2fd1b",
+   "PMC13580166": "168f7a2a349d08b4c2f2fdc49cd34c59235ebc8efabaf573eac69148f02faede",
+   "PMC13581413": "1c43e87eb3ef9952f6c812d0d6f705470c058a0c9fad8dfd0e53772b392cb1f7",
+   "PMC13585705": "cca9f67a00872a59e400be1d40df1743c6e89a0c09ab7d6eccd4b65000b82442",
+   "PMC13593776": "1c7487a16aad4fa22e1dd5398038bb5e80201cea1bf0a9be035bf7f3e317ec76",
+   "PMC13594402": "ee0a913255128093d741d0f6b506f5d60edd074879d09c9df973c98ea7f011ab",
+   "PMC13601699": "125a5be566ffbe494ffea441a96dbae85d925ce9531262dcb84b43bb7644eb56",
+   "PMC13605042": "3c4daa64ea4b7ce45adbcac0f2efce23bd6fea451bab4476b15e4eb315663c8a",
+   "PMC13612280": "ab6f00e447c848bdee7f04de8513f6b55fe95740aa500343adda02a66c8fe541",
+   "PMC13619945": "08c95f6a4649df8869415c7b35cedcdbc9826f70050433d14750bfe96225df49",
+   "PMC13623319": "af2c4bd2ac299897ca34e15fa8b739d0afa2f1c43824e33964a07921d50055b8",
+   "PMC13624146": "accd6404eb1ba479cbc6a98b1c30fd7250b6e2bd34c051104d5d03c3f1375382",
+   "PMC13629389": "ff58dca24c87c9ce4330c1c3835ff00806ac575967562b3be618fdf56b24cd8f",
+   "PMC13632459": "e7f041b2620ff09cb9ebeb8ac2d49fd1d6808f959158d83f625a29dba0417847",
+   "PMC13650047": "837579746e51bd54f1773b1a5b7bc0fff22ed52e22eabc9077cf28c7b553beef",
+   "PMC13668853": "e8e75185384185b3b30f868815877b6149b9b656193bd4c59155d817b02d3b85",
+   "PMC13671738": "2cf2d0421f66447efa8285e8aaadf79928b8b3ff4537e287541582dcc1a06fff",
+   "PMC13673293": "3c93023da4e822eae0e69270560a0fa463290b723cb887c4bfe19cc5abf155a4",
+   "PMC13681141": "214db42d90fd2a99808f38abee4d54e56e46c0d5edd2daa499f2952b9f72870b",
+   "PMC13689676": "fedef47b59cab5a07df1f8831611d02adceeb3550d4afcb1b2405fa79ff1f7c7",
+   "PMC13712895": "e11a25b82cf7f019739c8976a606fb10a7a5e207b33a1fdfd9bcbe21eed763cb",
+   "PMC13736744": "a914da57d6c8880e8cced1f62261c98c5954ac4737066cc6d7cd713468fe0fff",
+   "PMC13749976": "9b1c467e61991a1344f7e07d561639fa58253c98be557390bca0d594670c34b8",
+   "PMC13752534": "e39793d03bf6918cff70c49f43138167bc40f00db52e235891879bbf1e9c8b0f",
+   "PMC13754492": "e87a1dd57c520d1d3d659cf01beab1f5ee233b062636a66855f8330b46a292cb",
+   "PMC13761316": "827329df48a2d94f9e9465cb7d3c18c925d4e524474fb8c0b579b6c079ea42e2",
+   "PMC13774885": "a0c9649618404638896ae2cb6bbc32e4e20b55518ff5ee398a656e033c7c9b83",
+   "PMC13788424": "1d71e76b8ba7965dfc26198dfda2180a8cdb09bf61c92f537396be62dfbd22d4",
+   "PMC13832122": "681b979a999f1290413a6b9da9cc59369eb08f3f3705711c437d257d997b720d",
+   "PMC13862402": "1753478a78a48a5572e803298bcc7916e63a90b5300c0b2a11538e66af1d404f",
+   "PMC13864065": "694d0957d9a57857aa3fe5d5d3ae59e8e09e11bf8488bb5499048103c29981dc"
+  },
+  "v2": {
+   "PMC13332138": "89acbcdc719052b20e539d9a6e2b9b1b697483d1f2b501b440f458c971cf1992",
+   "PMC13335369": "7a8f6a7480573702ee67869fcb8ee017e1728dcbef57ded49dd05fe394254378",
+   "PMC13339870": "1b35934c493d850bcd3fb2c21159c372163f4af407719ec1cdaee06977e10808",
+   "PMC13382088": "9b279a0f96c04580c3ec8caffa1ad2bf950464037138b80621e196579a9e4919",
+   "PMC13385288": "c87002c8a5589f133407186a24264d1caf6e00f289e7adb479c12e273b56ea9a",
+   "PMC13412442": "7a689f4ae788c0b309f826a572b13ae31b68ab7aef92180b2c52c812ef12e8cc",
+   "PMC13426397": "6885a1c3245fd9a208e5410059aa776ffa6712117b73d373c401b73df206f59a",
+   "PMC13448376": "c0357b1038324bc1583cdbc645658214735c49043eb9c8c163d90194bdf72d2e",
+   "PMC13453062": "3f16ae93333ef8e7508725426453d6b9fea4d033148f83fbc070c09dcc292bee",
+   "PMC13485528": "8aa4568897bedaae11bb65bbbd5d33a1fffe35badf0e0277bccc8ac52fb47867",
+   "PMC13488012": "eb1d82452c1ae2c30348ff47538343d397d63aed7c0988b0cd1d613dbfd8dad4",
+   "PMC13489215": "fcff4d91c5b2af0600e6c8e8423f0553ef8e1e54e6ad55454f06652534631834",
+   "PMC13496509": "5592169439220b0d47f9f3324f672c1af6fe5e151eca08cd95fdeb74234825a2",
+   "PMC13500310": "45a3f402ba1ef63fd0e91380aab0403b6016c312a5034127696b0671e77fb45d",
+   "PMC13500491": "96035989ca34489e7e6e95f76444a2e03ff263b70d928c78295f1e56010e940d",
+   "PMC13519949": "51d18f0e4644f4e43e4837294dc17b581e3d4e334aa31c80b16a2827a59f2794",
+   "PMC13525918": "fa5dbc9a94f96c04a68a3848a9edd6b48f55d9fc0ccfd34f95a5b2371b1c8de9",
+   "PMC13538941": "48c9ef2715d8f909067416987bcd0cad59d5cc504f248a45a7d1bd8bc3d34106",
+   "PMC13540603": "bf7be06dbf6f95a6d0a5764950dc6cf1ec33ebbeb1751718d5524538f5c4014d",
+   "PMC13544603": "7888ef17f0940e8021bd7a15d8a91b5fff90e361d460b40d44e5cf4107271e81",
+   "PMC13561128": "909df9f4b34a3105e96be80760178d158360db172779300e05367a551e4c6287",
+   "PMC13569404": "8a6f7c8ffae9be5f8664521c7b677daf5a9a9e2b0d67ac69a4f9295028dff73c",
+   "PMC13580166": "76b2beebfef82cf5e228e95d6da76cf5252336d1483d6c9e135d9c4f326fd923",
+   "PMC13581413": "c5a701c4e8bdbcdba068ff4ba618f8ba09f15c6be2641480e5954756de5cb70c",
+   "PMC13585705": "b9491391e1b34c032a4a2d9ac011492f1333374879e8b1c5b9ad825695bf54eb",
+   "PMC13593776": "0ac82299ebd6c5d9afcd1ff3ee6d6d5f8158aee5c1da4ed6b1b32105d21d4444",
+   "PMC13594402": "62cbee284060a628891c1eec258649774354aa542b75d822da1fb8bcf943d113",
+   "PMC13601699": "4ba8299c8a33508b129d44002042cb99d7e3f17ac6f1cb7993c9978564a9f9b0",
+   "PMC13605042": "c5a4fc6a6f54b63b29ffbfc1b3d7383bed4c07b21ca7b142707747a5d0dd5c83",
+   "PMC13612280": "92cbdc18d5fc68d3cfc599811f504b3459ec8d1e35dcc7c7c9d623430d0276ef",
+   "PMC13619945": "56f79c92324fb46ac9d776165d802139d0050af266f4ba07c90bed0678d93cba",
+   "PMC13623319": "0ffacda375c9a025ffe0c39b623dbdf52693e0b721dc98a8c8b4dca3d1478c55",
+   "PMC13624146": "a972c1f4449032812e15d44c2846c888b2f361c1c35d88b821635cbe12db3f68",
+   "PMC13629389": "242d369a959bac464b8069142f8b0382b8edbc41a0c53f9d1a4e7e6c2f1fd03a",
+   "PMC13632459": "7ebb0f3818038007ada8ca5c812535610b58bbae8d2412012da5735deca675a9",
+   "PMC13650047": "d334ae5e84ec0f127720c5d26d7b65576e40f162b98edb7576ae219ee2cf34dd",
+   "PMC13668853": "f9ebca77c77aa41aa2f819b50c02ac79b265c27daec785e9039061c96bb7ebd3",
+   "PMC13671738": "609220701248ff655910fe02f12e6d7fc5adc5d01ea7533d17fa047ed8f242a9",
+   "PMC13673293": "4f346b513f8848dd7273c7989534ab47a531a59f57a69e64a47f1baf58997ed1",
+   "PMC13681141": "dacc056b2ad5b86feb4c7bb13841380b16b59f7e50a44145b0702b6d38aae398",
+   "PMC13689676": "d0c8a047ee4ce53cef40bbdf8f62973b3bf7c4e7be461575500f1da021ea52bc",
+   "PMC13712895": "ae1c81d7fdab696fc77f90bbfd236c9706a2402d42e72ee91c9e8e3a1052425b",
+   "PMC13736744": "fd5006d842ca1f30bb8b3b116bf0f0ee8267c2c4f4fa4841dcf4e14eb44f3cbf",
+   "PMC13749976": "7c52e63330dc465923be56802fcdb010e152e5816bcd655bb74f80339bcdc381",
+   "PMC13752534": "525dcf18ade53022a6c6417286ba980213d018620b60eaa033cd2716c6c148ef",
+   "PMC13754492": "bb56e6425811f16f4eb98ae9a84a3711a4ca523d6fcb78bf03f1a1f93e4801fd",
+   "PMC13761316": "17fe6345575d06871653cb6c34df28a505ef9eea51fa71d8ffdb4739e6ba6902",
+   "PMC13774885": "7ebcafc0dfd1750d82dec04bc859862e221016d40a7b1a2b584879bedabf97f7",
+   "PMC13788424": "70b1d544664a093937497aac0348289567551a5e88c3c1766d2ec8dcedeb8c90",
+   "PMC13832122": "38bec2981d7b6170c68e4774dfcb76e144c134006f3f7c565acf425d1affd2cb",
+   "PMC13862402": "32be1a80c83a52f5ffc51c9646dfad37cb16d7edfa2f4f236dc97046346f8eeb",
+   "PMC13864065": "e58f1930fbab0f1b91cb5b628c1f30783158b7d80cba143c79c5c5f8046f691e"
+  }
+ },
+ "provenance": {
+  "extractor_code_sha256": "5d39b9ba4b5d97f103b6d70d64b03b9f33d63dda49c9802abb5955406e5358ad",
+  "pipeline_sha256": "d450602876755e0ed7af9ddd246c62aace183c7993ce7c2bd25d64e272cb666d",
+  "prompts": {
+   "a_prefix": "37412acde7a6b261e0765dd341e6bbdce2be62e6ca2f9ce95d08b34869bff054",
+   "bundle": "b020f59230d2aabce23859a9122ca2bac0759a9a8e339caadb9db93c500fa85b",
+   "chat_formats.json": "df46f87d8e91a10357101de3a1d4c70a6face513f5869234ceff71f276e4a74b",
+   "schema_b.json": "7215ebf4395956b9b3986383bf5854fc8903aff7ce6e9de5d021557c6e25bad9",
+   "system.txt": "0352f028a8d1c60407126df94415d42c00a9c494cb40a0f04fbd4ac807207c45",
+   "task_a.txt": "1e965ee9e311a57bff245ec37fc722cc87c4fb8c13afa14b387674e51826bc0b",
+   "task_b.txt": "b73187f4ced054f950072ba2e03810e032b8714794435285c7025edbb02e7359",
+   "user_head.txt": "b905919217e9f4a91daaa2e0bf6bfd1d404915d119de21c7593894de7c339ff0"
+  },
+  "rulebook_sha256": "9d8ed0c8cef3612bc1ab08b138009f6bcc6599f1c435595ada28f5b090f12177",
+  "run_files": [
+   "runs_phi.jsonl",
+   "runs_qwen.jsonl"
+  ],
+  "v2_thresholds": {
+   "item": 0.9,
+   "other": 0.5
+  }
+ },
+ "run_provenance": {
+  "phi": {
+   "affinity": [
+    1,
+    2,
+    3
+   ],
+   "bos": false,
+   "chat_format": "phi4",
+   "decoding": {
+    "A": {
+     "method": "option log-probability after forced prefix",
+     "options": [
+      "definite",
+      "probable",
+      "possible",
+      "doubtful",
+      "abstain"
+     ],
+     "prefix": "{\"category\": \"",
+     "tie_break": "earlier option"
+    },
+    "B": {
+     "max_quote_chars": 300,
+     "max_tokens": 1200,
+     "method": "greedy, json-schema grammar",
+     "min_p": 0.0,
+     "repeat_penalty": 1.0,
+     "temperature": 0.0,
+     "top_k": 1,
+     "top_p": 1.0
+    },
+    "context": {
+     "margin": 32,
+     "marker": "\n[... report truncated ...]",
+     "rule": "head truncation at whitespace to fit mode-B prompt + max_tokens + margin"
+    },
+    "n_batch": 2048,
+    "n_ctx": 8192,
+    "n_threads": 3,
+    "n_threads_batch": 3,
+    "seed": 106
+   },
+   "family": "Phi-4-mini-instruct (Q4_K_M)",
+   "file": "Phi-4-mini-instruct-Q4_K_M.gguf",
+   "license": "MIT",
+   "load_s": 6.0,
+   "model_sha256": "88c00229914083cd112853aab84ed51b87bdf6b9ce42f532d8c85c7c63b1730a",
+   "model_tag": "phi",
+   "nice": 10,
+   "prompts": {
+    "a_prefix": "37412acde7a6b261e0765dd341e6bbdce2be62e6ca2f9ce95d08b34869bff054",
+    "bundle": "b020f59230d2aabce23859a9122ca2bac0759a9a8e339caadb9db93c500fa85b",
+    "chat_formats.json": "df46f87d8e91a10357101de3a1d4c70a6face513f5869234ceff71f276e4a74b",
+    "schema_b.json": "7215ebf4395956b9b3986383bf5854fc8903aff7ce6e9de5d021557c6e25bad9",
+    "system.txt": "0352f028a8d1c60407126df94415d42c00a9c494cb40a0f04fbd4ac807207c45",
+    "task_a.txt": "1e965ee9e311a57bff245ec37fc722cc87c4fb8c13afa14b387674e51826bc0b",
+    "task_b.txt": "b73187f4ced054f950072ba2e03810e032b8714794435285c7025edbb02e7359",
+    "user_head.txt": "b905919217e9f4a91daaa2e0bf6bfd1d404915d119de21c7593894de7c339ff0"
+   },
+   "repo": "unsloth/Phi-4-mini-instruct-GGUF",
+   "revision": "78eb92a46fc37e6b524df991ed9aca9bc6aa7b80",
+   "runtime": {
+    "llama_cpp_python": "0.3.16",
+    "llama_cpp_python_sdist_sha256": "34ed0f9bd9431af045bb63d9324ae620ad0536653740e9bb163a2e1fcb973be6",
+    "llama_cpp_system_info": "CPU : SSE3 = 1 | SSSE3 = 1 | AVX = 1 | AVX_VNNI = 1 | AVX2 = 1 | F16C = 1 | FMA = 1 | BMI2 = 1 | AVX512 = 1 | AVX512_VBMI = 1 | AVX512_VNNI = 1 | AVX512_BF16 = 1 | AMX_INT8 = 1 | LLAMAFILE = 1 | OPENMP = 1 | REPACK = 1 |"
+   }
+  },
+  "qwen": {
+   "affinity": [
+    1,
+    2,
+    3
+   ],
+   "bos": false,
+   "chat_format": "qwen3_nothink",
+   "decoding": {
+    "A": {
+     "method": "option log-probability after forced prefix",
+     "options": [
+      "definite",
+      "probable",
+      "possible",
+      "doubtful",
+      "abstain"
+     ],
+     "prefix": "{\"category\": \"",
+     "tie_break": "earlier option"
+    },
+    "B": {
+     "max_quote_chars": 300,
+     "max_tokens": 1200,
+     "method": "greedy, json-schema grammar",
+     "min_p": 0.0,
+     "repeat_penalty": 1.0,
+     "temperature": 0.0,
+     "top_k": 1,
+     "top_p": 1.0
+    },
+    "context": {
+     "margin": 32,
+     "marker": "\n[... report truncated ...]",
+     "rule": "head truncation at whitespace to fit mode-B prompt + max_tokens + margin"
+    },
+    "n_batch": 2048,
+    "n_ctx": 8192,
+    "n_threads": 3,
+    "n_threads_batch": 3,
+    "seed": 106
+   },
+   "family": "Qwen3-8B (Q4_K_M)",
+   "file": "Qwen3-8B-Q4_K_M.gguf",
+   "license": "Apache-2.0",
+   "load_s": 16.6,
+   "model_sha256": "d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785",
+   "model_tag": "qwen",
+   "nice": 10,
+   "prompts": {
+    "a_prefix": "37412acde7a6b261e0765dd341e6bbdce2be62e6ca2f9ce95d08b34869bff054",
+    "bundle": "b020f59230d2aabce23859a9122ca2bac0759a9a8e339caadb9db93c500fa85b",
+    "chat_formats.json": "df46f87d8e91a10357101de3a1d4c70a6face513f5869234ceff71f276e4a74b",
+    "schema_b.json": "7215ebf4395956b9b3986383bf5854fc8903aff7ce6e9de5d021557c6e25bad9",
+    "system.txt": "0352f028a8d1c60407126df94415d42c00a9c494cb40a0f04fbd4ac807207c45",
+    "task_a.txt": "1e965ee9e311a57bff245ec37fc722cc87c4fb8c13afa14b387674e51826bc0b",
+    "task_b.txt": "b73187f4ced054f950072ba2e03810e032b8714794435285c7025edbb02e7359",
+    "user_head.txt": "b905919217e9f4a91daaa2e0bf6bfd1d404915d119de21c7593894de7c339ff0"
+   },
+   "repo": "Qwen/Qwen3-8B-GGUF",
+   "revision": "7c41481f57cb95916b40956ab2f0b139b296d974",
+   "runtime": {
+    "llama_cpp_python": "0.3.16",
+    "llama_cpp_python_sdist_sha256": "34ed0f9bd9431af045bb63d9324ae620ad0536653740e9bb163a2e1fcb973be6",
+    "llama_cpp_system_info": "CPU : SSE3 = 1 | SSSE3 = 1 | AVX = 1 | AVX_VNNI = 1 | AVX2 = 1 | F16C = 1 | FMA = 1 | BMI2 = 1 | AVX512 = 1 | AVX512_VBMI = 1 | AVX512_VNNI = 1 | AVX512_BF16 = 1 | AMX_INT8 = 1 | LLAMAFILE = 1 | OPENMP = 1 | REPACK = 1 |"
+   }
+  }
+ },
+ "schema": "adj106.phase3.dev/1"
+}

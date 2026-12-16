@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Tests (#21481): test programs without a `main` gained one (NIB00 N11: `nib.E20-no-main`), and the `while` backstop test lowers the unchecked tree after asserting the checker refuses it as `nib.E25-not-in-v1`.
+
 - Tests: a `for` bound that does not fit its loop type and `+%` on `bcd` are
   now refused by the type checker (`nib.E01-literal-range`, `nib.E03-operator-type`)
   before the IR compiler runs; the tests assert the checker's refusal.

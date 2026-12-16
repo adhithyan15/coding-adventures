@@ -8,12 +8,11 @@ repositories { mavenCentral() }
 kotlin { jvmToolchain(21) }
 dependencies {
     api("com.codingadventures:rank-statistics-kt:0.1.0")
-    implementation("com.fasterxml.jackson.core:jackson-databind:2.18.3")
+    // Reports are read and written with the in-repo JSON stack, not Jackson.
+    implementation("com.codingadventures:json-value:0.1.0")
     testImplementation("com.codingadventures:test-bootstrap-kt:0.2.0")
-    testImplementation("com.codingadventures:json-value")
 }
-// Tests are a test-bootstrap L0 suite with a main(), not a JUnit discovery run. (Jackson stays
-// an `implementation` dependency: ReportCodec uses it in the shipped library, not in the tests.)
+// Tests are a test-bootstrap L0 suite with a main(), not a JUnit discovery run.
 val runTests = tasks.register<JavaExec>("runTests") {
     group = "verification"
     description = "Runs the test-bootstrap L0 suite."

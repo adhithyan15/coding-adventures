@@ -15,6 +15,11 @@ select = ["E", "W", "F", "I", "UP"]
 "ingest_phee.py" = ["E501"]
 "test_*.py" = ["E501"]
 "make_card.py" = ["E501"]  # the card prose is long-line markdown
+# phase 2 extractor: report-printing and record-message strings are long single-line literals
+"extractor/summarize.py" = ["E501"]
+"extractor/negative_controls.py" = ["E501"]
+"extractor/verify_record.py" = ["E501"]
+"extractor/corrections.py" = ["E501"]
 "make_manifest.py" = ["E501"]
 "noise.py" = ["E501"]
 "render.py" = ["E501"]
@@ -26,3 +31,5 @@ select = ["E", "W", "F", "I", "UP"]
 "fixtures.py" = ["E501"]
 "pairs.py" = ["E501"]
 "make_specs.py" = ["E501"]
+# phase 3 arms: markdown table rows are long single-line f-strings
+"arms/report.py" = ["E501"]

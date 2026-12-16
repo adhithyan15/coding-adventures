@@ -1,10 +1,11 @@
 package com.codingadventures.testbootstrap.l0;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import com.codingadventures.testbootstrap.support.Cases;
+import static com.codingadventures.testbootstrap.support.Assertions.assertEquals;
+import static com.codingadventures.testbootstrap.support.Assertions.assertFalse;
+import static com.codingadventures.testbootstrap.support.Assertions.assertNotEquals;
+import static com.codingadventures.testbootstrap.support.Assertions.assertThrows;
+import static com.codingadventures.testbootstrap.support.Assertions.assertTrue;
 
 import com.codingadventures.testbootstrap.prng.SplitMix64;
 import com.codingadventures.testbootstrap.tfv.TfvValue;
@@ -19,11 +20,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
-import org.junit.jupiter.api.Test;
 
-class L0ContractsTest {
+public class L0ContractsTest {
 
-  @Test
   void closed15IdVocabulary() {
     assertEquals(6, FailureIds.L0_FAILURE_IDS.size());
     assertEquals(15, FailureIds.REGISTERED_FAILURE_IDS.size());
@@ -36,7 +35,6 @@ class L0ContractsTest {
     }
   }
 
-  @Test
   void verdictCoreMessagesUseTfvNotation() {
     assertEquals(Verdict.PASS, Verdict.deepEqual(TfvValue.of(5), TfvValue.of(5)));
     assertEquals(
@@ -51,7 +49,6 @@ class L0ContractsTest {
         Verdict.errorIs("E2\n\"\\\r\t", "E1"));
   }
 
-  @Test
   void cliArgumentParsing() {
     assertEquals(RunOptions.defaults(), RunOptions.parseArgs());
     assertEquals(
@@ -74,7 +71,6 @@ class L0ContractsTest {
     }
   }
 
-  @Test
   void emptySuitePassesWithPlanZero() throws IOException {
     Suite suite = new Suite();
     StringWriter out = new StringWriter();
@@ -84,7 +80,6 @@ class L0ContractsTest {
     assertEquals("TAP version 14\n# tf-lane: java\n# tf-seed: 0\n1..0\n", out.toString());
   }
 
-  @Test
   void planIsWrittenAndFlushedBeforeFirstTestExecutes() throws IOException {
     Suite suite = new Suite();
     StringBuilder captured = new StringBuilder();
@@ -154,7 +149,6 @@ class L0ContractsTest {
     assertTrue(bodySawPlan.get());
   }
 
-  @Test
   void invalidAndDuplicateIdsBailOutBeforeAnyTestRuns() throws IOException {
     AtomicBoolean executed = new AtomicBoolean(false);
     Suite badId = new Suite();
@@ -182,7 +176,6 @@ class L0ContractsTest {
     assertTrue(dupOut.toString().contains("Bail out! duplicate test id"));
   }
 
-  @Test
   void panicContainmentDoesNotLeakExceptionMessageIntoTap() throws IOException {
     Suite suite = new Suite();
     suite.add(
@@ -200,7 +193,6 @@ class L0ContractsTest {
     assertTrue(tap.contains("  message: \"the test panicked\"\n"));
   }
 
-  @Test
   void unregisteredFailureIdBailsOutAtSerializationBoundary() throws IOException {
     Suite suite = new Suite();
     AtomicInteger ran = new AtomicInteger(0);
@@ -257,7 +249,6 @@ class L0ContractsTest {
     assertTrue(nullOut.toString().contains("Bail out! invalid failure id\n"));
   }
 
-  @Test
   void yamlQuotingNeutralisesControlAndLineBreakingChars() throws IOException {
     StringBuilder hostile = new StringBuilder();
     for (int cp = 0; cp <= 0x20; cp++) {
@@ -285,7 +276,6 @@ class L0ContractsTest {
     }
   }
 
-  @Test
   void subSeedIsolationAcrossRunsAndOrderings() throws IOException {
     Suite a = new Suite();
     List<Long> seedsA = new ArrayList<>();
@@ -314,7 +304,6 @@ class L0ContractsTest {
     assertNotEquals(0L, seedsA.get(0));
   }
 
-  @Test
   void l0RunnerExitCodesAndIoErrorPropagation() {
     Suite passing = new Suite();
     passing.add("p", ctx -> Verdict.PASS);
@@ -352,5 +341,24 @@ class L0ContractsTest {
           }
         };
     assertEquals(1, L0Runner.runMain(passing, new String[0], failingPs, new PrintStream(ioErr)));
+  }
+
+  /**
+   * Registers every case of this class on the L0 suite, one per former JUnit
+   * {@code @Test}; the id is {@code L0ContractsTest.<method>}. Each case gets a fresh
+   * instance, matching JUnit's per-method lifecycle.
+   */
+  public static void register(Cases cases) {
+    cases.add("L0ContractsTest.closed15IdVocabulary", () -> new L0ContractsTest().closed15IdVocabulary());
+    cases.add("L0ContractsTest.verdictCoreMessagesUseTfvNotation", () -> new L0ContractsTest().verdictCoreMessagesUseTfvNotation());
+    cases.add("L0ContractsTest.cliArgumentParsing", () -> new L0ContractsTest().cliArgumentParsing());
+    cases.add("L0ContractsTest.emptySuitePassesWithPlanZero", () -> new L0ContractsTest().emptySuitePassesWithPlanZero());
+    cases.add("L0ContractsTest.planIsWrittenAndFlushedBeforeFirstTestExecutes", () -> new L0ContractsTest().planIsWrittenAndFlushedBeforeFirstTestExecutes());
+    cases.add("L0ContractsTest.invalidAndDuplicateIdsBailOutBeforeAnyTestRuns", () -> new L0ContractsTest().invalidAndDuplicateIdsBailOutBeforeAnyTestRuns());
+    cases.add("L0ContractsTest.panicContainmentDoesNotLeakExceptionMessageIntoTap", () -> new L0ContractsTest().panicContainmentDoesNotLeakExceptionMessageIntoTap());
+    cases.add("L0ContractsTest.unregisteredFailureIdBailsOutAtSerializationBoundary", () -> new L0ContractsTest().unregisteredFailureIdBailsOutAtSerializationBoundary());
+    cases.add("L0ContractsTest.yamlQuotingNeutralisesControlAndLineBreakingChars", () -> new L0ContractsTest().yamlQuotingNeutralisesControlAndLineBreakingChars());
+    cases.add("L0ContractsTest.subSeedIsolationAcrossRunsAndOrderings", () -> new L0ContractsTest().subSeedIsolationAcrossRunsAndOrderings());
+    cases.add("L0ContractsTest.l0RunnerExitCodesAndIoErrorPropagation", () -> new L0ContractsTest().l0RunnerExitCodesAndIoErrorPropagation());
   }
 }

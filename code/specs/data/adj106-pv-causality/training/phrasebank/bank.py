@@ -11,12 +11,17 @@ language; it indexes what was mined so the generator can *select* from it:
 
 Every entry carries ``id`` and ``source`` (corpus, document, licence, byte span, sentence sha256),
 so a generated record can name exactly which mined entry each of its sentences came from.
+
+``Bank.file_sha256`` holds the sha256 of the exact bytes each file was parsed from (and of ``stats.json``,
+which is hashed but not parsed), so a checker comparing them with ``data/manifest.json`` checks the bank it
+actually uses: there is no window between hashing a file and reading it again.
 """
 
 from __future__ import annotations
 
 import collections
 import gzip
+import hashlib
 import json
 from pathlib import Path
 
@@ -27,22 +32,25 @@ DEFAULT_DIR = Path(__file__).resolve().parent.parent / "data" / "phrasebank"
 MIN_BANK = 3
 
 
-def _read(path: Path) -> list[dict]:
-    with gzip.open(path, "rt", encoding="utf-8") as fh:
-        return [json.loads(line) for line in fh]
+#: hashed alongside the tables (``Bank.file_sha256``) though nothing here parses it
+HASHED_ONLY = ("stats.json",)
 
 
 class Bank:
     def __init__(self, d: Path):
         self.dir = d
-        self.item_rows = _read(d / "item_sentences.jsonl.gz")
-        self.structural = _read(d / "structural.jsonl.gz")
-        self.traps = _read(d / "traps.jsonl.gz")
-        self.distractors = _read(d / "distractors.jsonl.gz")
-        self.value_rows = _read(d / "values.jsonl.gz")
-        self.pairs = _read(d / "pairs.jsonl.gz")
-        self.headers = _read(d / "headers.jsonl.gz")
-        self.abbreviations = _read(d / "abbreviations.jsonl.gz")
+        self.file_sha256: dict[str, str] = {}
+        for name in HASHED_ONLY:
+            if (d / name).exists():
+                self.file_sha256[name] = hashlib.sha256((d / name).read_bytes()).hexdigest()
+        self.item_rows = self._read("item_sentences.jsonl.gz")
+        self.structural = self._read("structural.jsonl.gz")
+        self.traps = self._read("traps.jsonl.gz")
+        self.distractors = self._read("distractors.jsonl.gz")
+        self.value_rows = self._read("values.jsonl.gz")
+        self.pairs = self._read("pairs.jsonl.gz")
+        self.headers = self._read("headers.jsonl.gz")
+        self.abbreviations = self._read("abbreviations.jsonl.gz")
         self.items: dict[tuple[str, str], list[dict]] = collections.defaultdict(list)
         for r in self.item_rows:
             self.items[(r["predicate"], r["value"])].append(r)
@@ -56,6 +64,12 @@ class Bank:
                      self.headers, self.abbreviations):
             for r in rows:
                 self.by_id[r["id"]] = r
+
+    def _read(self, name: str) -> list[dict]:
+        """Parse one table from the same bytes that are hashed into ``file_sha256``."""
+        data = (self.dir / name).read_bytes()
+        self.file_sha256[name] = hashlib.sha256(data).hexdigest()
+        return [json.loads(line) for line in gzip.decompress(data).decode("utf-8").split("\n") if line.strip()]
 
     @classmethod
     def load(cls, d: Path | str | None = None) -> Bank:
