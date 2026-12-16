@@ -23,16 +23,24 @@ tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile> {
 }
 
 dependencies {
-    testImplementation(kotlin("test"))
-    testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
-    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+    testImplementation("com.codingadventures:test-bootstrap-kt:0.2.0")
 }
 
-tasks.test {
-    useJUnitPlatform()
+// The suite runs on test-bootstrap's L0 runner via a plain JavaExec.
+val runTests by tasks.registering(JavaExec::class) {
+    dependsOn(tasks.testClasses)
+    outputs.upToDateWhen { false }
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("com.codingadventures.md5native.Md5NativeTestKt")
+
+    // Point the JVM's native library search path at the Rust release build.
     val rustReleaseDir = projectDir.parentFile.parentFile
         .resolve("rust/target/release")
         .absolutePath
     jvmArgs("-Djava.library.path=$rustReleaseDir")
-    testLogging { events("passed", "skipped", "failed") }
+}
+
+tasks.test {
+    enabled = false
+    dependsOn(runTests)
 }

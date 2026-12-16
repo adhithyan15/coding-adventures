@@ -1,1 +1,2 @@
+# build-tool: deps=java/der-asn1,java/der-tlv,java/directed-graph,java/grammar-tools,java/graph,java/json-lexer,java/json-parser,java/json-value,java/lexer,java/parser,java/test-bootstrap
 gradle --no-daemon --no-build-cache --max-workers=1 test jacocoTestReport jacocoTestCoverageVerification

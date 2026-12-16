@@ -1,24 +1,53 @@
 package com.codingadventures.affine2d;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static com.codingadventures.affine2d.Check.*;
 
 import com.codingadventures.point2d.Point;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.codingadventures.testbootstrap.l0.BootstrapAssertionError;
+import com.codingadventures.testbootstrap.l0.Expect;
+import com.codingadventures.testbootstrap.l0.FailureIds;
+import com.codingadventures.testbootstrap.l0.L0Runner;
+import com.codingadventures.testbootstrap.l0.Suite;
+import com.codingadventures.testbootstrap.l0.Verdict;
 import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.Set;
-import org.junit.jupiter.api.Test;
 
 /** G2D01 laws and every checked neutral affine case. */
-class Affine2DTest {
+public final class Affine2DTest {
     private static final double EPS = 1e-12;
 
-    private static Point point(JsonNode pair) {
+    private Affine2DTest() {}
+
+    public static void main(String[] args) {
+        Suite suite = new Suite();
+        test(suite, "factoriesAndPredicates", Affine2DTest::factoriesAndPredicates);
+        test(suite, "consumesEveryNeutralAffineCase", Affine2DTest::consumesEveryNeutralAffineCase);
+        System.exit(L0Runner.runMain(suite, args));
+    }
+
+    private static void test(Suite suite, String id, Expect.ThrowingRunnable body) {
+        suite.add(
+                id,
+                ctx -> {
+                    try {
+                        body.run();
+                        return Verdict.PASS;
+                    } catch (BootstrapAssertionError e) {
+                        return Verdict.fail(FailureIds.NOT_DEEP_EQUAL, e.getMessage());
+                    } catch (RuntimeException | Error e) {
+                        throw e;
+                    } catch (Throwable t) {
+                        throw new AssertionError(t);
+                    }
+                });
+    }
+
+    private static Point point(Node pair) {
         return new Point(pair.get(0).asDouble(), pair.get(1).asDouble());
     }
 
-    private static Affine2D matrix(JsonNode array) {
+    private static Affine2D matrix(Node array) {
         return new Affine2D(array.get(0).asDouble(), array.get(1).asDouble(),
                 array.get(2).asDouble(), array.get(3).asDouble(),
                 array.get(4).asDouble(), array.get(5).asDouble());
@@ -34,8 +63,7 @@ class Affine2DTest {
         for (int i = 0; i < 6; i++) assertEquals(expected[i], actual[i], EPS, "matrix component " + i);
     }
 
-    @Test
-    void factoriesAndPredicates() {
+    static void factoriesAndPredicates() {
         Point p = new Point(1, 2);
         near(p, Affine2D.identity().applyToPoint(p));
         assertTrue(Affine2D.identity().isIdentity());
@@ -57,14 +85,13 @@ class Affine2DTest {
                 .multiply(Affine2D.translate(3, 5).invert()).toArray());
     }
 
-    @Test
-    void consumesEveryNeutralAffineCase() throws Exception {
-        JsonNode corpus = new ObjectMapper().readTree(
-                Path.of("../../../specs/fixtures/geometry2d-v1/cases.json").toFile());
+    static void consumesEveryNeutralAffineCase() throws Exception {
+        Node corpus = Node.read(
+                Path.of("../../../specs/fixtures/geometry2d-v1/cases.json"));
         assertEquals(1, corpus.path("version").asInt());
         assertEquals(EPS, corpus.path("absolute_tolerance").asDouble());
         Set<String> seen = new HashSet<>();
-        for (JsonNode fixture : corpus.path("cases")) {
+        for (Node fixture : corpus.path("cases")) {
             String operation = fixture.path("operation").asText();
             if (!operation.startsWith("affine-")) continue;
             String id = fixture.path("id").asText();
@@ -80,7 +107,7 @@ class Affine2DTest {
                 case "affine-invert" -> {
                     Affine2D original = matrix(fixture.path("matrix"));
                     Affine2D inverse = original.invert();
-                    JsonNode expected = fixture.path("expected_inverse");
+                    Node expected = fixture.path("expected_inverse");
                     if (expected.isNull()) assertNull(inverse);
                     else {
                         assertNotNull(inverse);

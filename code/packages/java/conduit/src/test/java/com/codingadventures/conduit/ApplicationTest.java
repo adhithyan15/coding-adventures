@@ -1,21 +1,27 @@
 package com.codingadventures.conduit;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.junit.jupiter.api.Assertions.assertThrows;
+import static com.codingadventures.testbootstrap.l0.Expect.expect;
+import static com.codingadventures.testbootstrap.l0.Expect.expectThrown;
 
-import org.junit.jupiter.api.Test;
+import com.codingadventures.testbootstrap.l0.Suite;
+
 
 /**
  * Tests for {@link Application} registration and lifecycle. These exercise the
  * native library (each builder call crosses into Rust) but never start a
  * server, so they are fast.
  */
-class ApplicationTest {
+final class ApplicationTest {
 
-    @Test
-    void buildersChainAndReturnSameInstance() {
+    static void register(Suite suite) {
+        TestKit.add(suite, "ApplicationTest.buildersChainAndReturnSameInstance", ApplicationTest::buildersChainAndReturnSameInstance);
+        TestKit.add(suite, "ApplicationTest.settingsRoundTrip", ApplicationTest::settingsRoundTrip);
+        TestKit.add(suite, "ApplicationTest.nullHandlerRejected", ApplicationTest::nullHandlerRejected);
+        TestKit.add(suite, "ApplicationTest.useAfterCloseThrows", ApplicationTest::useAfterCloseThrows);
+        TestKit.add(suite, "ApplicationTest.bindingConsumesTheApp", ApplicationTest::bindingConsumesTheApp);
+    }
+
+    static void buildersChainAndReturnSameInstance() {
         try (Application app = new Application()) {
             Application a2 = app
                     .get("/", req -> Responses.text("ok"))
@@ -27,41 +33,37 @@ class ApplicationTest {
                     .after(req -> null)
                     .notFound(req -> Responses.html("404", 404))
                     .onError(req -> Responses.text("err", 500));
-            assertSame(app, a2);
+            expect(a2).toBeSameAs(app);
         }
     }
 
-    @Test
-    void settingsRoundTrip() {
+    static void settingsRoundTrip() {
         try (Application app = new Application()) {
             app.set("app_name", "Conduit");
-            assertEquals("Conduit", app.getSetting("app_name"));
-            assertNull(app.getSetting("missing"));
+            expect(app.getSetting("app_name")).toBe("Conduit");
+            expect(app.getSetting("missing")).toBeNull();
         }
     }
 
-    @Test
-    void nullHandlerRejected() {
+    static void nullHandlerRejected() {
         try (Application app = new Application()) {
-            assertThrows(NullPointerException.class, () -> app.get("/", null));
+            expectThrown(() -> app.get("/", null)).toThrow(NullPointerException.class);
         }
     }
 
-    @Test
-    void useAfterCloseThrows() {
+    static void useAfterCloseThrows() {
         Application app = new Application();
         app.close();
-        assertThrows(IllegalStateException.class, () -> app.get("/", req -> Responses.text("x")));
+        expectThrown(() -> app.get("/", req -> Responses.text("x"))).toThrow(IllegalStateException.class);
     }
 
-    @Test
-    void bindingConsumesTheApp() {
+    static void bindingConsumesTheApp() {
         Application app = new Application();
         app.get("/", req -> Responses.text("ok"));
         Server server = Server.bind(app, "127.0.0.1", 0);
         try {
             // After a Server consumes it, the app can no longer be used.
-            assertThrows(IllegalStateException.class, () -> app.get("/late", req -> Responses.text("x")));
+            expectThrown(() -> app.get("/late", req -> Responses.text("x"))).toThrow(IllegalStateException.class);
         } finally {
             server.close();
             app.close(); // no-op (consumed) — must not double-free

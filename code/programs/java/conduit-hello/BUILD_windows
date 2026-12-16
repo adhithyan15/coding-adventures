@@ -1,1 +1,2 @@
-cargo build --manifest-path ../../../packages/rust/Cargo.toml -p conduit-jni --release && gradle test
+# build-tool: deps=java/test-bootstrap,java/conduit
+cargo build --manifest-path ../../../packages/rust/Cargo.toml -p conduit-jni --release && gradle --no-daemon --no-build-cache --max-workers=1 test check

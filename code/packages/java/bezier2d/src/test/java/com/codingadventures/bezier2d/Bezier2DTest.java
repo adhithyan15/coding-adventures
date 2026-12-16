@@ -1,22 +1,53 @@
 package com.codingadventures.bezier2d;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static com.codingadventures.bezier2d.Check.*;
 
+
+import com.codingadventures.testbootstrap.l0.BootstrapAssertionError;
+import com.codingadventures.testbootstrap.l0.Expect;
+import com.codingadventures.testbootstrap.l0.FailureIds;
+import com.codingadventures.testbootstrap.l0.L0Runner;
+import com.codingadventures.testbootstrap.l0.Suite;
+import com.codingadventures.testbootstrap.l0.Verdict;
 import com.codingadventures.point2d.Point;
 import com.codingadventures.point2d.Rect;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-import org.junit.jupiter.api.Test;
 
 /** G2D02 polynomial and adversarial flattening evidence, read from the shared corpora. */
-class Bezier2DTest {
+public final class Bezier2DTest {
+
+    private Bezier2DTest() {}
+
+    public static void main(String[] args) {
+        Suite suite = new Suite();
+        test(suite, "consumesAllPolynomialCases", Bezier2DTest::consumesAllPolynomialCases);
+        test(suite, "consumesAllSafeFlatteningCases", Bezier2DTest::consumesAllSafeFlatteningCases);
+        test(suite, "rejectsNonfiniteInputsAndTolerance", Bezier2DTest::rejectsNonfiniteInputsAndTolerance);
+        System.exit(L0Runner.runMain(suite, args));
+    }
+
+    private static void test(Suite suite, String id, Expect.ThrowingRunnable body) {
+        suite.add(
+                id,
+                ctx -> {
+                    try {
+                        body.run();
+                        return Verdict.PASS;
+                    } catch (BootstrapAssertionError e) {
+                        return Verdict.fail(FailureIds.NOT_DEEP_EQUAL, e.getMessage());
+                    } catch (RuntimeException | Error e) {
+                        throw e;
+                    } catch (Throwable t) {
+                        throw new AssertionError(t);
+                    }
+                });
+    }
     private static final double EPS = 1e-12;
 
-    private static Point point(JsonNode node) {
+    private static Point point(Node node) {
         return new Point(node.get(0).asDouble(), node.get(1).asDouble());
     }
 
@@ -32,16 +63,16 @@ class Bezier2DTest {
         assertEquals(expected.height(), actual.height(), EPS);
     }
 
-    private static Rect rect(JsonNode node) {
+    private static Rect rect(Node node) {
         return new Rect(node.get(0).asDouble(), node.get(1).asDouble(),
                 node.get(2).asDouble(), node.get(3).asDouble());
     }
 
-    private static QuadraticBezier quadratic(JsonNode nodes) {
+    private static QuadraticBezier quadratic(Node nodes) {
         return new QuadraticBezier(point(nodes.get(0)), point(nodes.get(1)), point(nodes.get(2)));
     }
 
-    private static CubicBezier cubic(JsonNode nodes) {
+    private static CubicBezier cubic(Node nodes) {
         return new CubicBezier(point(nodes.get(0)), point(nodes.get(1)),
                 point(nodes.get(2)), point(nodes.get(3)));
     }
@@ -61,19 +92,17 @@ class Bezier2DTest {
         return best;
     }
 
-    @Test
-    void consumesAllPolynomialCases() throws Exception {
-        JsonNode corpus = new ObjectMapper().readTree(
-                Path.of("../../../specs/fixtures/geometry2d-v1/cases.json").toFile());
+    static void consumesAllPolynomialCases() throws Exception {
+        Node corpus = Node.read(Path.of("../../../specs/fixtures/geometry2d-v1/cases.json"));
         assertEquals(1, corpus.path("version").asInt());
         assertEquals(EPS, corpus.path("absolute_tolerance").asDouble());
         Set<String> seen = new HashSet<>();
-        for (JsonNode fixture : corpus.path("cases")) {
+        for (Node fixture : corpus.path("cases")) {
             String operation = fixture.path("operation").asText();
             if (!operation.startsWith("bezier-")) continue;
             String id = fixture.path("id").asText();
             assertTrue(seen.add(id), "duplicate fixture: " + id);
-            JsonNode split = fixture.path("expected_split");
+            Node split = fixture.path("expected_split");
             double t = fixture.path("t").asDouble();
             switch (operation) {
                 case "bezier-quadratic" -> {
@@ -114,21 +143,19 @@ class Bezier2DTest {
                 "bezier-cubic-x-overshoot"), seen);
     }
 
-    @Test
-    void consumesAllSafeFlatteningCases() throws Exception {
-        JsonNode corpus = new ObjectMapper().readTree(
-                Path.of("../../../specs/fixtures/bezier2d-flattening-v1/cases.json").toFile());
+    static void consumesAllSafeFlatteningCases() throws Exception {
+        Node corpus = Node.read(Path.of("../../../specs/fixtures/bezier2d-flattening-v1/cases.json"));
         assertEquals(1, corpus.path("version").asInt());
         assertEquals(EPS, corpus.path("absolute_tolerance").asDouble());
         assertEquals(32, corpus.path("max_depth").asInt());
         assertEquals(65535, corpus.path("max_subdivisions").asInt());
         Set<String> seen = new HashSet<>();
-        for (JsonNode fixture : corpus.path("cases")) {
+        for (Node fixture : corpus.path("cases")) {
             String id = fixture.path("id").asText();
             assertTrue(seen.add(id), "duplicate fixture: " + id);
             double tolerance = fixture.path("tolerance").asDouble();
             boolean isQuadratic = fixture.path("degree").asInt() == 2;
-            JsonNode controls = fixture.path("control_points");
+            Node controls = fixture.path("control_points");
             String disposition = fixture.path("expected_disposition").asText();
             if ("invalid-tolerance".equals(disposition)) {
                 assertThrows(IllegalArgumentException.class,
@@ -168,8 +195,7 @@ class Bezier2DTest {
                 "zero-tolerance", "negative-tolerance", "quadratic-budget-exhaustion"), seen);
     }
 
-    @Test
-    void rejectsNonfiniteInputsAndTolerance() {
+    static void rejectsNonfiniteInputsAndTolerance() {
         QuadraticBezier q = new QuadraticBezier(new Point(Double.NaN, 0), new Point(1, 1), new Point(2, 0));
         assertThrows(IllegalArgumentException.class, () -> q.toPolyline(0.1));
         assertThrows(IllegalArgumentException.class, () -> q.toPolyline(Double.NaN));

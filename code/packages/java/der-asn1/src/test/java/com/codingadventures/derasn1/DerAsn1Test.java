@@ -1,8 +1,14 @@
 package com.codingadventures.derasn1;
 
+import static com.codingadventures.derasn1.Check.*;
+
 import com.codingadventures.dertlv.DerTlv;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.codingadventures.testbootstrap.l0.BootstrapAssertionError;
+import com.codingadventures.testbootstrap.l0.Expect;
+import com.codingadventures.testbootstrap.l0.FailureIds;
+import com.codingadventures.testbootstrap.l0.L0Runner;
+import com.codingadventures.testbootstrap.l0.Suite;
+import com.codingadventures.testbootstrap.l0.Verdict;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.math.BigInteger;
@@ -13,44 +19,56 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Stream;
-import org.junit.jupiter.api.DynamicTest;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.TestFactory;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+public final class DerAsn1Test {
+    private static final Node FIXTURE = readFixture("der-asn1-v1");
+    private static final Node UPSTREAM = readFixture("der-tlv-v1");
 
-final class DerAsn1Test {
-    private static final ObjectMapper MAPPER = new ObjectMapper();
-    private static final JsonNode FIXTURE = readFixture("der-asn1-v1");
-    private static final JsonNode UPSTREAM = readFixture("der-tlv-v1");
+    private DerAsn1Test() {}
 
-    @TestFactory
-    Stream<DynamicTest> portableConformance() {
-        assertEquals(122, FIXTURE.path("cases").size());
-        assertEquals(22, FIXTURE.path("error_ids").size());
-        var tests = new ArrayList<DynamicTest>();
-        for (JsonNode testCase : FIXTURE.path("cases")) {
-            tests.add(DynamicTest.dynamicTest(testCase.path("id").asText(), () -> {
-                Object actual = runCase(testCase);
-                JsonNode normalized = MAPPER.readTree(MAPPER.writeValueAsString(actual));
-                assertEquals(testCase.path("expected"), normalized);
-                if (testCase.has("redacted_input_hex")) {
-                    assertFalse(MAPPER.writeValueAsString(actual)
-                        .contains(testCase.path("redacted_input_hex").asText()));
-                }
-            }));
+    public static void main(String[] args) {
+        Suite suite = new Suite();
+        test(suite, "portableConformanceShape", DerAsn1Test::portableConformanceShape);
+        for (Node testCase : FIXTURE.path("cases")) {
+            test(suite, testCase.path("id").asText(), () -> portableConformanceCase(testCase));
         }
-        return tests.stream();
+        test(suite, "nativeContractsCoverViewsLimitsUnsignedOidAndRedaction", DerAsn1Test::nativeContractsCoverViewsLimitsUnsignedOidAndRedaction);
+        test(suite, "equalLimitsCanShareACursor", DerAsn1Test::equalLimitsCanShareACursor);
+        System.exit(L0Runner.runMain(suite, args));
     }
 
-    @Test
-    void nativeContractsCoverViewsLimitsUnsignedOidAndRedaction() {
+    private static void test(Suite suite, String id, Expect.ThrowingRunnable body) {
+        suite.add(
+                id,
+                ctx -> {
+                    try {
+                        body.run();
+                        return Verdict.PASS;
+                    } catch (BootstrapAssertionError e) {
+                        return Verdict.fail(FailureIds.NOT_DEEP_EQUAL, e.getMessage());
+                    } catch (RuntimeException | Error e) {
+                        throw e;
+                    } catch (Throwable t) {
+                        throw new AssertionError(t);
+                    }
+                });
+    }
+
+    static void portableConformanceShape() {
+        assertEquals(122, FIXTURE.path("cases").size());
+        assertEquals(22, FIXTURE.path("error_ids").size());
+    }
+
+    private static void portableConformanceCase(Node testCase) {
+        Object actual = runCase(testCase);
+        String serialized = JsonText.toJson(actual);
+        assertEquals(testCase.path("expected"), Node.parse(serialized));
+        if (testCase.has("redacted_input_hex")) {
+            assertFalse(serialized.contains(testCase.path("redacted_input_hex").asText()));
+        }
+    }
+
+    static void nativeContractsCoverViewsLimitsUnsignedOidAndRedaction() {
         var defaults = DerAsn1.Asn1Limits.defaults();
         assertEquals(defaults, DerAsn1.Asn1Limits.defaults());
         assertEquals(defaults.hashCode(), DerAsn1.Asn1Limits.defaults().hashCode());
@@ -79,8 +97,7 @@ final class DerAsn1Test {
         assertFalse(error.toString().contains("255"));
     }
 
-    @Test
-    void equalLimitsCanShareACursor() {
+    static void equalLimitsCanShareACursor() {
         var first = new DerAsn1.Asn1Decoder(DerAsn1.Asn1Limits.defaults());
         var root = first.decodeExact(hex("30020500"));
         var cursor = first.sequence(root);
@@ -90,7 +107,7 @@ final class DerAsn1Test {
         assertEquals(0, cursor.remaining().remaining());
     }
 
-    private static Object runCase(JsonNode testCase) {
+    private static Object runCase(Node testCase) {
         if (testCase.has("der_tlv_case_id")) {
             return verifyUpstream(testCase.path("der_tlv_case_id").asText());
         }
@@ -138,8 +155,8 @@ final class DerAsn1Test {
     }
 
     private static Object verifyUpstream(String id) {
-        JsonNode referenced = null;
-        for (JsonNode candidate : UPSTREAM.path("cases")) {
+        Node referenced = null;
+        for (Node candidate : UPSTREAM.path("cases")) {
             if (candidate.path("id").asText().equals(id)) {
                 referenced = candidate;
                 break;
@@ -151,7 +168,7 @@ final class DerAsn1Test {
         var derLimits = derLimits(UPSTREAM.path("defaults"), referenced.path("limits"));
         var decoder = new DerAsn1.Asn1Decoder(
             new DerAsn1.Asn1Limits(derLimits, 32, 16_384, 128));
-        JsonNode expected = referenced.path("expected");
+        Node expected = referenced.path("expected");
         byte[] input = materialize(referenced.path("input"));
         try {
             var element = decoder.decodeExact(input);
@@ -232,13 +249,13 @@ final class DerAsn1Test {
     }
 
     private static Object cursorResult(
-            JsonNode testCase,
+            Node testCase,
             DerAsn1.Asn1Decoder decoder,
             DerAsn1.Asn1Element root) {
         var cursor = decoder.sequence(root);
         int total = cursor.remaining().remaining();
         var events = new ArrayList<Map<String, Object>>();
-        for (JsonNode raw : testCase.path("actions")) {
+        for (Node raw : testCase.path("actions")) {
             String action = raw.asText();
             if (action.equals("finish")) {
                 try {
@@ -285,9 +302,9 @@ final class DerAsn1Test {
             "events", events);
     }
 
-    private static DerAsn1.Asn1Limits limits(JsonNode testCase) {
-        JsonNode defaults = FIXTURE.path("defaults");
-        JsonNode overrides = testCase.path("limits");
+    private static DerAsn1.Asn1Limits limits(Node testCase) {
+        Node defaults = FIXTURE.path("defaults");
+        Node overrides = testCase.path("limits");
         return new DerAsn1.Asn1Limits(
             derLimits(defaults.path("der"), overrides.path("der")),
             integerLimit(defaults, overrides, "max_depth"),
@@ -295,7 +312,7 @@ final class DerAsn1Test {
             integerLimit(defaults, overrides, "max_oid_arcs"));
     }
 
-    private static DerTlv.Limits derLimits(JsonNode defaults, JsonNode overrides) {
+    private static DerTlv.Limits derLimits(Node defaults, Node overrides) {
         return new DerTlv.Limits(
             longLimit(defaults, overrides, "max_input_len"),
             longLimit(defaults, overrides, "max_value_len"),
@@ -303,13 +320,13 @@ final class DerAsn1Test {
             longLimit(defaults, overrides, "max_tag_number"));
     }
 
-    private static int integerLimit(JsonNode defaults, JsonNode overrides, String name) {
-        JsonNode value = overrides.has(name) ? overrides.path(name) : defaults.path(name);
+    private static int integerLimit(Node defaults, Node overrides, String name) {
+        Node value = overrides.has(name) ? overrides.path(name) : defaults.path(name);
         return value.asInt();
     }
 
-    private static long longLimit(JsonNode defaults, JsonNode overrides, String name) {
-        JsonNode value = overrides.has(name) ? overrides.path(name) : defaults.path(name);
+    private static long longLimit(Node defaults, Node overrides, String name) {
+        Node value = overrides.has(name) ? overrides.path(name) : defaults.path(name);
         return value.isTextual() ? Long.MAX_VALUE : value.asLong();
     }
 
@@ -340,9 +357,9 @@ final class DerAsn1Test {
         return result;
     }
 
-    private static byte[] materialize(JsonNode segments) {
+    private static byte[] materialize(Node segments) {
         var output = new ByteArrayOutputStream();
-        for (JsonNode segment : segments) {
+        for (Node segment : segments) {
             byte[] value = hex(segment.has("hex")
                 ? segment.path("hex").asText() : segment.path("repeat_hex").asText());
             int count = segment.has("hex") ? 1 : segment.path("count").asInt();
@@ -377,10 +394,10 @@ final class DerAsn1Test {
         return output;
     }
 
-    private static JsonNode readFixture(String name) {
+    private static Node readFixture(String name) {
         Path path = Path.of("..", "..", "..", "specs", "fixtures", name, "cases.json");
         try {
-            return MAPPER.readTree(Files.readString(path));
+            return Node.parse(Files.readString(path));
         } catch (IOException error) {
             throw new ExceptionInInitializerError(error);
         }

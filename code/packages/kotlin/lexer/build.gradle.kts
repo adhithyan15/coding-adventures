@@ -26,11 +26,18 @@ tasks.withType<JavaCompile> {
 dependencies {
     implementation("com.codingadventures:grammar-tools")
     implementation("com.codingadventures:directed-graph")
-    testImplementation(kotlin("test"))
-    testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
-    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+    testImplementation("com.codingadventures:test-bootstrap-kt:0.2.0")
+}
+
+// The suite runs on test-bootstrap's L0 runner via a plain JavaExec.
+val runTests by tasks.registering(JavaExec::class) {
+    dependsOn(tasks.testClasses)
+    outputs.upToDateWhen { false }
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("com.codingadventures.lexer.LexerTestKt")
 }
 
 tasks.test {
-    useJUnitPlatform()
+    enabled = false
+    dependsOn(runTests)
 }
