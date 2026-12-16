@@ -21,6 +21,7 @@ use crate::io::MAX_FILE;
 use std::io::Read;
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 /// The file this program asks git for.
 pub const LOCK_FILE: &str = "brick-versions.lock";
@@ -47,57 +48,119 @@ pub fn valid_ref(r: &str) -> bool {
 /// The most a small git answer (a commit id, a path) may hold.
 const SMALL: u64 = 4096;
 
-/// What a git run printed: success, standard output (at most `cap` bytes) and whether it had more.
-struct Ran {
-    ok: bool,
-    out: Vec<u8>,
-    truncated: bool,
+/// What a run printed: success, standard output (at most `cap` bytes) and whether it had more.
+#[derive(Debug)]
+pub struct Ran {
+    /// The program exited with status 0 and its output fitted.
+    pub ok: bool,
+    /// Standard output, at most `cap` bytes.
+    pub out: Vec<u8>,
+    /// The program printed more than `cap` bytes and was killed.
+    pub truncated: bool,
 }
 
-/// Run `git args` in `dir`, or `None` if git cannot be started.
-///
-/// The environment is narrowed so a caller's own variables cannot point git at another
-/// repository or another set of objects: `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`,
-/// `GIT_OBJECT_DIRECTORY` and `GIT_ALTERNATE_OBJECT_DIRECTORIES` are removed, the system
-/// configuration is not read (`GIT_CONFIG_NOSYSTEM`) and the file-system monitor (a program
-/// the repository's configuration could name) is off.  `GIT_CONFIG_GLOBAL` is left alone on
-/// purpose: its only portable "empty" value would be the null device, which is `/dev/null` on
-/// Unix and `NUL` on Windows, and the user's own configuration is theirs to have.
-///
-/// Standard output is read through a limit, never buffered whole: at most `cap` bytes are kept,
-/// and a run that prints more is killed and reported as truncated.
-fn git(dir: &Path, args: &[&str], cap: u64) -> Option<Ran> {
-    let mut child = Command::new("git")
-        .args(["-c", "core.fsmonitor=false"])
-        .args(args)
-        .env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
-        .env_remove("GIT_INDEX_FILE")
-        .env_remove("GIT_OBJECT_DIRECTORY")
-        .env_remove("GIT_ALTERNATE_OBJECT_DIRECTORIES")
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .current_dir(dir)
+/// How long one git run may take before it is killed and the rule is reported `pending`.
+pub const GIT_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Run a prepared command with its standard output read through a limit and a deadline: at most
+/// `cap` bytes are kept (a run that prints more is killed and `truncated`), and a run that has
+/// not exited within `timeout` is killed and gives `None`.  A reader thread owns the pipe, so a
+/// child that prints nothing and never exits cannot hold this process (no new crate: `std` only).
+pub fn run_command(mut cmd: Command, cap: u64, timeout: Duration) -> Option<Ran> {
+    let mut child = cmd
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .stdout(Stdio::piped())
         .spawn()
         .ok()?;
-    let mut out = Vec::new();
-    if let Some(stdout) = child.stdout.take() {
+    let stdout = child.stdout.take()?;
+    let reader = std::thread::spawn(move || {
+        let mut out = Vec::new();
         let _ = stdout.take(cap + 1).read_to_end(&mut out);
-    }
-    let truncated = out.len() as u64 > cap;
-    if truncated {
+        out
+    });
+    let deadline = Instant::now() + timeout;
+    let nap = || std::thread::sleep(Duration::from_millis(5));
+    let give_up = |child: &mut std::process::Child| {
         let _ = child.kill();
-        out.truncate(cap as usize);
+        let _ = child.wait();
+    };
+    // 1. until the output has ended (end of file, or the limit was reached) or time is up
+    while !reader.is_finished() {
+        if Instant::now() >= deadline {
+            give_up(&mut child);
+            return None;
+        }
+        nap();
     }
-    let status = child.wait().ok()?;
+    let mut out = reader.join().ok()?;
+    let truncated = out.len() as u64 > cap;
+    out.truncate(cap as usize);
+    if truncated {
+        give_up(&mut child);
+        return Some(Ran {
+            ok: false,
+            out,
+            truncated,
+        });
+    }
+    // 2. the output ended inside the limit: the exit status, until time is up
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break st,
+            Ok(None) if Instant::now() < deadline => nap(),
+            _ => {
+                give_up(&mut child);
+                return None;
+            }
+        }
+    };
     Some(Ran {
-        ok: status.success() && !truncated,
+        ok: status.success(),
         out,
         truncated,
     })
+}
+
+/// Run `git args` in `dir`, or `None` if git cannot be run (not found, or no answer in time).
+///
+/// The environment is narrowed so a caller's own variables cannot point git at another
+/// repository, another set of objects, another set of programs or other configuration:
+/// `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY`,
+/// `GIT_ALTERNATE_OBJECT_DIRECTORIES`, `GIT_EXEC_PATH`, `GIT_COMMON_DIR`, `GIT_NAMESPACE`,
+/// `GIT_REPLACE_REF_BASE`, `GIT_GRAFT_FILE`, `GIT_CONFIG_COUNT` and `GIT_CONFIG_PARAMETERS` are
+/// removed, replacement objects and lazy fetches are off, the system configuration is not read
+/// (`GIT_CONFIG_NOSYSTEM`) and the file-system monitor (a program the repository's
+/// configuration could name) is off.  `GIT_CONFIG_GLOBAL` is left alone on purpose: its only
+/// portable "empty" value would be the null device, which is `/dev/null` on Unix and `NUL` on
+/// Windows, and the user's own configuration is theirs to have.
+///
+/// Standard output is read through a limit and the run through a deadline ([`run_command`]).
+fn git(dir: &Path, args: &[&str], cap: u64) -> Option<Ran> {
+    let mut cmd = Command::new("git");
+    cmd.args(["-c", "core.fsmonitor=false"]).args(args);
+    for var in [
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_INDEX_FILE",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_EXEC_PATH",
+        "GIT_COMMON_DIR",
+        "GIT_NAMESPACE",
+        "GIT_REPLACE_REF_BASE",
+        "GIT_GRAFT_FILE",
+        "GIT_CONFIG_COUNT",
+        "GIT_CONFIG_PARAMETERS",
+    ] {
+        cmd.env_remove(var);
+    }
+    cmd.env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_NO_REPLACE_OBJECTS", "1")
+        .env("GIT_NO_LAZY_FETCH", "1")
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .current_dir(dir);
+    run_command(cmd, cap, GIT_TIMEOUT)
 }
 
 /// The table at the merge base of `reference` and `HEAD`, as seen from `dir` (the program
@@ -113,7 +176,9 @@ pub fn base_lock(dir: &Path, reference: &str) -> Result<Base, String> {
     let pending = |why: String| Ok(Base::Pending(why));
     let commit = format!("{reference}^{{commit}}");
     match git(dir, &["rev-parse", "--verify", "--quiet", &commit], SMALL) {
-        None => return pending("git cannot be started".to_string()),
+        None => {
+            return pending("git cannot be run (not found, or no answer within 30 s)".to_string())
+        }
         Some(r) if !r.ok => {
             return pending(format!(
                 "{reference} is not available here (no fetch of it, or not a git checkout)"

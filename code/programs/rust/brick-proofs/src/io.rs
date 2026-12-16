@@ -189,12 +189,32 @@ pub fn list_dirs(dir: &Path) -> Result<Vec<String>, String> {
         .collect())
 }
 
-/// Every entry of `dir`, `(name, is a regular file)`, sorted; a directory, a link or anything
-/// else is `false`.  For a layout check that must say what each entry is.
-pub fn list_all(dir: &Path) -> Result<Vec<(String, bool)>, String> {
+/// What a directory entry is, as the file system says it **without following links**.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// A regular file.
+    File,
+    /// A real directory (not a link to one).
+    Dir,
+    /// A symbolic link, device, socket or anything else.
+    Other,
+}
+
+/// Every entry of `dir`, `(name, kind)`, sorted; a symbolic link is [`Kind::Other`], whatever it
+/// points to.  For a layout check that must say what each entry is.
+pub fn list_all(dir: &Path) -> Result<Vec<(String, Kind)>, String> {
     Ok(entries(dir)?
         .into_iter()
-        .map(|(name, meta)| (name, meta.is_file()))
+        .map(|(name, meta)| {
+            let kind = if meta.is_file() {
+                Kind::File
+            } else if meta.is_dir() {
+                Kind::Dir
+            } else {
+                Kind::Other
+            };
+            (name, kind)
+        })
         .collect())
 }
 

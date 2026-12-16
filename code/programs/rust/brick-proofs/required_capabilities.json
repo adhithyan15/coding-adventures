@@ -13,7 +13,7 @@
       "category": "fs",
       "action": "list",
       "target": "*",
-      "justification": "conform and index list the two source directories (bricks/ and brick-models/src/models/), at most 4096 entries, refusing any entry that is not a regular file; conform lists the packages root (directories only) to find every hnl-bricks-* crate for the manifest scan. The reader also checks that each file is a regular file and not a symlink before the single open."
+      "justification": "conform and index list the two source directories (bricks/ and brick-models/src/models/), at most 4096 entries, refusing any entry that is not a regular file; conform lists the crate roots of brick-models and brick-proofs, their src/ directories and src/bricks/ (to refuse a stray module, build.rs or link); conform lists the packages root (directories only) to find every hnl-bricks-* crate for the manifest scan. The reader also checks that each file is a regular file and not a symlink before the single open."
     },
     {
       "category": "fs",

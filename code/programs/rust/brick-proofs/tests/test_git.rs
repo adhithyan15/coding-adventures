@@ -176,6 +176,12 @@ fn the_callers_git_environment_does_not_redirect_git() {
         ])
         .env("K3_PROG_DIR", s.path().join("prog"))
         .env("GIT_DIR", other.path().join(".git"))
+        .env("GIT_COMMON_DIR", other.path().join(".git"))
+        .env("GIT_EXEC_PATH", "/nonexistent-exec-path")
+        .env("GIT_NAMESPACE", "elsewhere")
+        .env("GIT_CONFIG_COUNT", "1")
+        .env("GIT_CONFIG_KEY_0", "core.repositoryformatversion")
+        .env("GIT_CONFIG_VALUE_0", "2")
         .output()
         .unwrap();
     assert!(
@@ -184,4 +190,44 @@ fn the_callers_git_environment_does_not_redirect_git() {
         String::from_utf8_lossy(&out.stdout),
         String::from_utf8_lossy(&out.stderr)
     );
+}
+
+#[cfg(unix)]
+mod bounded_runs {
+    use brick_proofs::git::run_command;
+    use std::process::Command;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn a_run_that_does_not_exit_in_time_is_killed_and_gives_nothing() {
+        let mut c = Command::new("sleep");
+        c.arg("30");
+        let start = Instant::now();
+        assert!(run_command(c, 100, Duration::from_millis(300)).is_none());
+        assert!(start.elapsed() < Duration::from_secs(10));
+    }
+
+    #[test]
+    fn a_run_that_prints_nothing_and_never_ends_is_bounded_too() {
+        // output never ends *and* nothing is printed: only the deadline can stop it
+        let mut c = Command::new("sh");
+        c.args(["-c", "sleep 30; echo late"]);
+        assert!(run_command(c, 100, Duration::from_millis(300)).is_none());
+    }
+
+    #[test]
+    fn output_over_the_cap_is_cut_and_reported() {
+        let mut c = Command::new("yes");
+        c.arg("x");
+        let r = run_command(c, 100, Duration::from_secs(20)).unwrap();
+        assert!(r.truncated && !r.ok && r.out.len() == 100);
+    }
+
+    #[test]
+    fn a_run_inside_its_limits_returns_its_output() {
+        let mut c = Command::new("echo");
+        c.arg("hi");
+        let r = run_command(c, 100, Duration::from_secs(20)).unwrap();
+        assert!(r.ok && !r.truncated && r.out == b"hi\n");
+    }
 }

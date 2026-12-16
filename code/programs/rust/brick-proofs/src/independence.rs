@@ -623,6 +623,7 @@ pub fn brick_source_problems(own: &str, text: &str) -> Vec<String> {
             }
         }
     }
+    found.extend(brick_path_problems(own, &t, &imported));
     let named = t.windows(7).any(|w| {
         w[0].text == "brick_models"
             && w[1].text == ":"
@@ -639,6 +640,155 @@ pub fn brick_source_problems(own: &str, text: &str) -> Vec<String> {
     }
     found.sort();
     found.dedup();
+    found
+}
+
+/// Names a brick file may start a path with without importing them: the prelude and the
+/// primitive types.
+const PRELUDE: [&str; 33] = [
+    "Self", "Vec", "String", "Option", "Result", "Box", "Some", "None", "Ok", "Err", "Default",
+    "From", "Into", "Iterator", "u8", "u16", "u32", "u64", "u128", "usize", "i8", "i16", "i32",
+    "i64", "i128", "isize", "f32", "f64", "char", "str", "bool", "ToString", "Clone",
+];
+
+/// Words that introduce a name; a name that is imported from `brick-models` may not be
+/// re-introduced by any of them (it would shadow the import).
+const BINDERS: [&str; 13] = [
+    "let", "mut", "fn", "static", "const", "ref", "for", "struct", "enum", "type", "trait",
+    "union", "as",
+];
+
+/// The crates a path in a brick file may start at, or `None` if `t[i..]` (the first segment of a
+/// path) starts somewhere else.  `crate` must continue `::kit`, `brick_models` must continue
+/// `::models::<own>`.
+fn path_root_allowed(t: &[Tok], i: usize, own: &str) -> bool {
+    let word = |k: usize| t.get(i + k).map(|x| x.text.as_str());
+    match word(0) {
+        Some("crate") => colons(t, i + 1) && word(3) == Some("kit"),
+        Some("brick_models") => {
+            colons(t, i + 1)
+                && word(3) == Some("models")
+                && colons(t, i + 4)
+                && word(6) == Some(own)
+        }
+        Some("brick_kit" | "hw_proof" | "std" | "core" | "alloc") => true,
+        Some(w) => w.starts_with("hnl_"),
+        None => false,
+    }
+}
+
+/// The path and binding rules of a brick source file (see [`brick_source_problems`]).
+///
+/// * Every `use` starts at an allowed root (`crate::kit`, `brick_kit`,
+///   `brick_models::models::<own>`, `hnl_*`, `hw_proof`, `std`, `core`, `alloc`) and has no glob;
+///   `super::`, `self::`, a leading `::` and any other `crate::` module are refused.
+/// * A path written inline (`other::Thing::new()`) must start at a name the file imported, at an
+///   allowed root, at a prelude name or at a type the file defines: a fully qualified path
+///   cannot reach what a `use` would have refused.
+/// * A name imported from the own model module is not re-bound (`let`, `fn`, `static`, `const`,
+///   `as`, a closure or pattern binding); a lower-case one (a function) is only ever called.
+/// * No `move` (a closure that carries a model in).
+fn brick_path_problems(own: &str, t: &[Tok], imported: &BTreeSet<&str>) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut introduced: BTreeSet<&str> = BTreeSet::new();
+    let mut in_use = vec![false; t.len()];
+    // `use` declarations
+    let mut i = 0;
+    while i < t.len() {
+        if t[i].text == "use" {
+            let end = t[i..]
+                .iter()
+                .take(4 * LOOKAHEAD)
+                .position(|x| x.text == ";");
+            let Some(len) = end else {
+                found.push("a `use` that does not end within 2048 tokens".to_string());
+                i += 1;
+                continue;
+            };
+            let span = i + 1..i + len;
+            for k in span.clone() {
+                in_use[k] = true;
+                if is_word(&t[k].text) && t[k].text != "self" && !colons(t, k + 1) {
+                    introduced.insert(t[k].text.as_str());
+                }
+            }
+            in_use[i] = true;
+            if !path_root_allowed(t, i + 1, own) {
+                let first = t.get(i + 1).map_or("", |x| x.text.as_str());
+                found.push(format!(
+                    "`use {first}...`: a brick file may import only from crate::kit, brick_kit, brick_models::models::{own}, hnl_*, hw_proof, std, core and alloc"
+                ));
+            }
+            if span.clone().any(|k| t[k].text == "*") {
+                found.push("a glob import hides what is imported".to_string());
+            }
+            i += len;
+        }
+        i += 1;
+    }
+    // locally defined names
+    let mut local: BTreeSet<&str> = BTreeSet::new();
+    for (k, x) in t.iter().enumerate() {
+        if matches!(
+            x.text.as_str(),
+            "struct" | "enum" | "type" | "trait" | "fn" | "const" | "static"
+        ) {
+            if let Some(n) = t.get(k + 1).filter(|n| is_word(&n.text)) {
+                local.insert(n.text.as_str());
+            }
+        }
+    }
+    for (k, x) in t.iter().enumerate() {
+        let w = x.text.as_str();
+        if w == "move" {
+            found.push(
+                "`move`: a closure that carries a value in is not read by this scan".to_string(),
+            );
+        }
+        if in_use[k] {
+            continue;
+        }
+        let prev = k.checked_sub(1).map(|p| t[p].text.as_str());
+        if imported.contains(w) {
+            if prev.is_some_and(|p| BINDERS.contains(&p)) {
+                found.push(format!(
+                    "`{w}` is imported from brick-models and re-bound here"
+                ));
+            }
+            let lower = w.chars().next().is_some_and(|c| c.is_lowercase());
+            if lower && t.get(k + 1).map(|y| y.text.as_str()) != Some("(") {
+                found.push(format!(
+                    "`{w}` (a function of brick-models) is used other than by calling it"
+                ));
+            }
+        }
+        // the first segment of an inline path
+        let mid_path = k >= 2 && t[k - 1].text == ":" && t[k - 2].text == ":";
+        if is_word(w) && colons(t, k + 1) && !mid_path && prev != Some(".") {
+            let ok = path_root_allowed(t, k, own)
+                || imported.contains(w)
+                || introduced.contains(w)
+                || local.contains(w)
+                || PRELUDE.contains(&w);
+            if !ok {
+                found.push(format!(
+                    "the path `{w}::...` starts outside the allowed roots (a model must come from brick_models::models::{own})"
+                ));
+            }
+        }
+        // a path with a leading `::`
+        if w == ":" && colons(t, k) && !mid_path && prev != Some(":") && !prev.is_some_and(is_word)
+        {
+            if let Some(n) = t.get(k + 2) {
+                if !path_root_allowed(t, k + 2, own) {
+                    found.push(format!(
+                        "the path `::{}...` starts outside the allowed roots",
+                        n.text
+                    ));
+                }
+            }
+        }
+    }
     found
 }
 
@@ -957,6 +1107,89 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, String> {
         }
     }
     Ok(manifest)
+}
+
+/// The tables a crate manifest of `brick-models` may have.  Anything else (`[lib]`, `[[bin]]`,
+/// `[[example]]`, `[[test]]`, `[[bench]]`, `[target]`, `[features]`, `[workspace]`, `[patch]`,
+/// a top-level `build = ...`) can name another crate root or another build.
+pub const MANIFEST_TABLES: [&str; 4] = ["package", "dependencies", "dev-dependencies", "lints"];
+
+/// Keys of `[package]` that change what cargo compiles.
+pub const PACKAGE_KEYS_REFUSED: [&str; 8] = [
+    "build",
+    "autobins",
+    "autoexamples",
+    "autotests",
+    "autobenches",
+    "autolib",
+    "workspace",
+    "links",
+];
+
+/// What in a `Cargo.toml` can name another crate root or another build, as readable messages.
+///
+/// Every table header and every `key = ...` line is read with the same reader as
+/// [`parse_manifest`] (so `[ lib ]`, `["lib"]`, `[[ bin ]]`, `lib . path`, `"build" = ...` and a
+/// top-level `lib = { path = ... }` are all seen as what they are), and its **first segment**
+/// must be one of [`MANIFEST_TABLES`]; inside `[package]` the keys in
+/// [`PACKAGE_KEYS_REFUSED`] are refused.  Text the reader cannot read is itself a problem.
+pub fn manifest_layout_problems(text: &str) -> Vec<String> {
+    if let Err(e) = parse_manifest(text) {
+        return vec![e];
+    }
+    let mut found = Vec::new();
+    let mut table: Vec<String> = Vec::new();
+    for raw in text.lines() {
+        let line = strip_comment(raw);
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let full: Vec<String> = if let Some(inner) = line.strip_prefix('[') {
+            let header = inner.trim_start_matches('[').trim_end();
+            let Some(header) = header.strip_suffix(']') else {
+                found.push(format!("`{line}`: a table header without `]`"));
+                continue;
+            };
+            match split_key(header.trim_end_matches(']')) {
+                Ok(k) => {
+                    table = k.clone();
+                    k
+                }
+                Err(e) => {
+                    found.push(format!("`{line}`: {e}"));
+                    continue;
+                }
+            }
+        } else {
+            let parts = split_outside(line, '=');
+            if parts.len() < 2 {
+                continue; // a continuation of a multi-line value
+            }
+            match split_key(&parts[0]) {
+                Ok(k) => table.iter().cloned().chain(k).collect(),
+                Err(_) => continue,
+            }
+        };
+        let first = full.first().map_or("", String::as_str);
+        if !MANIFEST_TABLES.contains(&first) {
+            found.push(format!(
+                "`{line}`: `{first}` is not one of the tables {MANIFEST_TABLES:?} (it could name another crate root or build)"
+            ));
+        } else if first == "package"
+            && full
+                .get(1)
+                .is_some_and(|k| PACKAGE_KEYS_REFUSED.contains(&k.as_str()))
+        {
+            found.push(format!(
+                "`{line}`: package.{} changes what is compiled",
+                full[1]
+            ));
+        }
+    }
+    found.sort();
+    found.dedup();
+    found
 }
 
 /// Every name a `Cargo.toml` depends on, in any table (see [`parse_manifest`] and [`Dep::names`]).

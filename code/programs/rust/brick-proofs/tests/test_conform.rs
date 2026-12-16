@@ -912,7 +912,7 @@ fn note_row_3_an_empty_section_is_incomplete() {
 
 // ================================================================ the second review round ==
 
-use brick_proofs::conform::{check_models_crate, MODELS_LIB_CODE};
+use brick_proofs::conform::{check_models_crate, check_proofs_crate, MODELS_LIB_CODE};
 use hnl_flat::FlatNetlist;
 
 /// A brick whose `build` returns a different netlist than the one `prove` hands to the engine:
@@ -1131,31 +1131,172 @@ fn b3_the_models_manifest_has_no_other_crate_root() {
     let (_dir, ctx) = fixture(&d);
     let manifest = ctx.packages_root.join("brick-models/Cargo.toml");
     let good = std::fs::read_to_string(&manifest).unwrap();
-    for (planted, word) in [
-        ("\n[lib]\npath = \"shadow/lib.rs\"\n", "[lib]"),
-        ("\n[[bin]]\nname = \"x\"\npath = \"x.rs\"\n", "[[bin]]"),
-        ("\n[[example]]\nname = \"x\"\n", "[[example]]"),
-        ("\nbuild = \"build.rs\"\n", "build"),
-        ("\nlib.path = \"shadow/lib.rs\"\n", "lib.path"),
-        ("\nserde = \"1\"\n", "by version or git"),
-    ] {
-        let text = if planted.starts_with("\nbuild") || planted.starts_with("\nlib.") {
-            // keys belong in [package]
-            good.replacen("[package]\n", &format!("[package]{planted}"), 1)
-        } else {
-            format!("{good}{planted}")
+    // (text planted, where, a word the finding must show).  `top` is before the first table,
+    // `end` after the last one, `package` inside [package].
+    let cases: [(&str, &str, &str); 19] = [
+        ("[lib]\npath = \"shadow/lib.rs\"\n", "end", "lib"),
+        ("[ lib ]\npath = \"shadow/lib.rs\"\n", "end", "lib"),
+        ("[\"lib\"]\npath = \"shadow/lib.rs\"\n", "end", "lib"),
+        ("[ 'lib' ]\npath = \"shadow/lib.rs\"\n", "end", "lib"),
+        ("[[bin]]\nname = \"x\"\npath = \"x.rs\"\n", "end", "bin"),
+        ("[[ bin ]]\nname = \"x\"\n", "end", "bin"),
+        ("[[example]]\nname = \"x\"\n", "end", "example"),
+        ("[[test]]\nname = \"x\"\n", "end", "test"),
+        ("[[bench]]\nname = \"x\"\n", "end", "bench"),
+        ("lib = { path = \"shadow/lib.rs\" }\n", "top", "lib"),
+        ("lib . path = \"shadow/lib.rs\"\n", "top", "lib"),
+        ("\"build\" = \"build.rs\"\n", "top", "build"),
+        ("build = \"build.rs\"\n", "package", "package.build"),
+        ("autolib = false\n", "package", "package.autolib"),
+        ("autobins = true\n", "package", "package.autobins"),
+        ("workspace = \"../other\"\n", "package", "package.workspace"),
+        (
+            "[target.'cfg(unix)'.lib]\npath = \"x.rs\"\n",
+            "end",
+            "target",
+        ),
+        ("[features]\nx = []\n", "end", "features"),
+        ("serde = \"1\"\n", "end", "by version or git"),
+    ];
+    for (planted, place, word) in cases {
+        let text = match place {
+            "top" => format!("{planted}{good}"),
+            "package" => good.replacen("[package]\n", &format!("[package]\n{planted}"), 1),
+            _ => {
+                // `serde` belongs under [dependencies], the tables go last
+                let tail = if word == "by version or git" {
+                    good.clone()
+                } else {
+                    format!("{good}\n")
+                };
+                format!("{tail}{planted}")
+            }
         };
-        std::fs::write(&manifest, text).unwrap();
+        std::fs::write(&manifest, &text).unwrap();
         let found = check_models_crate(&ctx);
         assert!(
             found
                 .iter()
                 .any(|f| f.name() == "model-crate-layout" && f.detail().contains(word)),
-            "{planted}: {found:?}"
+            "{planted:?} at {place}: {found:?}"
         );
     }
     std::fs::write(&manifest, good).unwrap();
     assert!(check_models_crate(&ctx).is_empty());
+}
+
+#[test]
+fn s1_an_auto_detected_build_script_is_refused() {
+    let d = Dummy::good();
+    let (_dir, ctx) = fixture(&d);
+    let krate = ctx.packages_root.join("brick-models");
+    std::fs::write(krate.join("build.rs"), "fn main() {}").unwrap();
+    let found = check_models_crate(&ctx);
+    assert!(
+        found
+            .iter()
+            .any(|f| f.name() == "model-crate-layout" && f.detail().contains("build.rs")),
+        "{found:?}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_linked_models_directory_or_src_is_not_a_directory() {
+    let d = Dummy::good();
+    let (dir, ctx) = fixture(&d);
+    let src = ctx.packages_root.join("brick-models/src");
+    // models/ replaced by a link to a real copy
+    let elsewhere = dir.path().join("elsewhere");
+    std::fs::rename(src.join("models"), &elsewhere).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, src.join("models")).unwrap();
+    let found = check_models_crate(&ctx);
+    assert!(
+        found
+            .iter()
+            .any(|f| f.name() == "model-crate-layout" && f.detail().contains("src/models")),
+        "{found:?}"
+    );
+    // and src/ itself
+    std::fs::remove_file(src.join("models")).unwrap();
+    std::fs::rename(&elsewhere, src.join("models")).unwrap();
+    let krate = ctx.packages_root.join("brick-models");
+    let real = dir.path().join("real-src");
+    std::fs::rename(krate.join("src"), &real).unwrap();
+    std::os::unix::fs::symlink(&real, krate.join("src")).unwrap();
+    let found = check_models_crate(&ctx);
+    assert!(
+        found
+            .iter()
+            .any(|f| f.name() == "model-crate-layout" && f.detail().contains("src is not")),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn b1_a_sibling_module_of_brick_proofs_cannot_hold_a_model() {
+    let d = Dummy::good();
+    let (_dir, ctx) = fixture(&d);
+    assert!(check_proofs_crate(&ctx).is_empty());
+    let src = ctx.program_dir.join("src");
+    std::fs::write(src.join("shared.rs"), "").unwrap();
+    std::fs::create_dir(src.join("more")).unwrap();
+    std::fs::write(src.join("bricks/notes.txt"), "").unwrap();
+    let found = check_proofs_crate(&ctx);
+    let msgs: Vec<&str> = found.iter().map(|f| f.detail()).collect();
+    assert!(msgs.iter().any(|m| m.contains("src/shared.rs")), "{msgs:?}");
+    assert!(msgs.iter().any(|m| m.contains("src/more")), "{msgs:?}");
+    assert!(
+        msgs.iter().any(|m| m.contains("bricks/notes.txt")),
+        "{msgs:?}"
+    );
+    assert!(found.iter().all(|f| f.name() == "model-crate-layout"));
+}
+
+#[test]
+fn n_the_receipt_is_the_engines_text_not_the_bricks() {
+    // a brick whose `prove` returns the engine's receipt with one byte changed, and one that
+    // never calls the engine and returns text of its own
+    struct Writes(Dummy, bool);
+    impl BrickProof for Writes {
+        fn name(&self) -> &str {
+            self.0.name()
+        }
+        fn version(&self) -> u32 {
+            1
+        }
+        fn kind(&self) -> hw_proof::BrickKind {
+            self.0.kind()
+        }
+        fn sets(&self) -> Vec<kit::SetInfo> {
+            self.0.sets()
+        }
+        fn build(&self, p: &str) -> Result<FlatNetlist, String> {
+            self.0.build(p)
+        }
+        fn hostile(&self) -> Vec<String> {
+            self.0.hostile()
+        }
+        fn model_files(&self) -> Vec<(String, String)> {
+            self.0.model_files()
+        }
+        fn sabotages(&self) -> Vec<String> {
+            self.0.sabotages()
+        }
+        fn prove(&self, s: Option<usize>, e: &mut kit::Engine<'_>) -> Result<String, Failure> {
+            if self.1 {
+                return Ok("hw-proof 1\n".to_string());
+            }
+            self.0
+                .prove(s, e)
+                .map(|t| t.replacen("bounded -", "bounded 0", 1))
+        }
+    }
+    for never_calls_engine in [false, true] {
+        let w = Writes(Dummy::good(), never_calls_engine);
+        let e = kit::receipt(&w, None).unwrap_err().to_string();
+        assert!(e.contains("not the text of the engine"), "{e}");
+    }
 }
 
 #[test]
@@ -1229,4 +1370,62 @@ fn n3_a_placeholder_is_not_a_section() {
         assert_eq!(names(&r), ["contract-incomplete"], "{placeholder}");
         assert!(r.failures[0].detail().contains("section is empty"));
     }
+}
+
+#[test]
+fn b1_the_model_must_come_from_brick_models_by_every_path() {
+    let d = Dummy::good();
+    let (_dir, ctx) = fixture(&d);
+    let src = ctx.program_dir.join("src/bricks/dummy_adder.rs");
+    let own = "use brick_models::models::dummy_adder::{native, AdderModel, Fault};\n";
+    // the review's sibling module, and every other way to reach a model not in brick-models
+    for planted in [
+        "use crate::shared::{AdderModel2, Fault};\n",
+        "use crate::bricks::other::Model;\n",
+        "use crate::conform::Thing;\n",
+        "use super::other::Model;\n",
+        "use self::local::Model;\n",
+        "use shared::Model;\n",
+        "use ::shared::Model;\n",
+        "use brick_models::models::other::Model;\n",
+        "use brick_models::capabilities::Model;\n",
+        "use brick_proofs::shared::Model;\n",
+        "use hw_proof::*;\n",
+        "use hw_proof::{x, y}; use {a, b};\n",
+        "fn f() { let m = crate::shared::AdderModel::wrong(4); }\n",
+        "fn f() { let m = shared::Model::new(); }\n",
+        "fn f() { let m = ::shared::Model::new(); }\n",
+        "fn f() { let m = brick_proofs::shared::Model::new(); }\n",
+        "fn f() { let m = brick_models::models::other::Model::new(); }\n",
+        // shadowing what brick-models gave
+        "fn f(w: usize) { let native = |w: usize| move |io| g(io); c.with_native(native(w)); }\n",
+        "fn native(w: usize) {}\n",
+        "fn f() { let native = other(); }\n",
+        "fn f(native: usize) {}\n",
+        "fn f() { let (native, x) = y; }\n",
+        "fn f() { g(|native| native(1)); }\n",
+        "use other::thing as native;\n",
+        "fn f() { let g = move |w: usize| w; }\n",
+        "struct AdderModel;\n",
+        "fn f() { let AdderModel = 1; }\n",
+    ] {
+        std::fs::write(&src, format!("{own}{planted}")).unwrap();
+        let r = conform(&d, &ctx);
+        assert!(
+            !r.failures.is_empty() && r.failures.iter().all(|f| f.name() == "model-in-brick"),
+            "{planted}: {:?}",
+            r.failures
+        );
+    }
+    // what the real brick does is fine: the allowed roots, prelude paths, its own imports
+    let fine = format!(
+        "{own}use crate::kit::{{claim_id, BrickProof}};\nuse brick_kit::Params;\nuse hw_proof::{{Claim, Job}};\nuse hnl_flat::FlatNetlist;\nuse std::collections::BTreeMap;\n\
+         fn f(c: Claim, w: usize) {{ let m = AdderModel::wrong(w, Fault::None); let v: Vec<u8> = Vec::new(); let p = Params::new(); let n = crate::kit::claim_id(1); let x = std::cmp::max(1, 2); let y = hw_proof::Claim::comb(); c.with_native(native(w)); }}\n"
+    );
+    std::fs::write(&src, fine).unwrap();
+    assert!(
+        check_brick_source(&d, &ctx).is_empty(),
+        "{:?}",
+        check_brick_source(&d, &ctx)
+    );
 }

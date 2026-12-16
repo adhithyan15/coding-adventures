@@ -53,3 +53,20 @@ A re-review reached `validated` three ways; each is closed and has a test that f
 - `--require-versions-base` (pending bump rule becomes `FAIL bump-rule-undecided`); not in BUILD.
 - A section of only `-`, `TBD` or `TODO` lines is empty. Hidden-import lookahead is capped.
 - `required_capabilities.json` mentions the `git` subprocess. Threat model added to ING05 and the README.
+
+## 0.1.3 (K3 fix round 3)
+
+- **`model-in-brick`, use-root allow-list**: every `use` and inline path of a brick file starts at
+  `crate::kit`, `brick_kit`, `brick_models::models::<own>`, `hnl_*`, `hw_proof`, `std`, `core` or
+  `alloc` (a model in a sibling module is refused); no glob, no `move`; a name imported from the
+  own model is not re-bound and a lower-case one is only called.
+- **`model-crate-layout`**: `brick-proofs/src/` holds only the known modules; the `brick-models`
+  manifest is read header by header and key by key (`[ lib ]`, `["lib"]`, `lib . path`, a top-level
+  `lib = {...}`, `"build"`, `package.build` and the `auto*` keys are refused; only `package`,
+  `dependencies`, `dev-dependencies`, `lints` are allowed); `build.rs` at the crate root; `src` and
+  `models` must be real directories, not links (`io::list_all` returns a `Kind`).
+- `kit::receipt` compares the brick's receipt with the text the engine returned (one call, byte for
+  byte): a brick cannot write its own receipt.
+- `git`: also removes `GIT_EXEC_PATH`, `GIT_COMMON_DIR`, `GIT_NAMESPACE`, `GIT_REPLACE_REF_BASE`,
+  `GIT_GRAFT_FILE`, `GIT_CONFIG_COUNT`, `GIT_CONFIG_PARAMETERS`; sets `GIT_NO_REPLACE_OBJECTS` and
+  `GIT_NO_LAZY_FETCH`; every run has a 30 s deadline (then `pending`). `git::run_command` is public.

@@ -13,7 +13,9 @@
 //!          listed model files ARE the files on disk, no model in the    model-files-mismatch, model-in-brick,
 //!          builder's file, no manifest edge (transitive), the file      manifest-edge, model-files, spec-digest
 //!          list is the import set, the spec digest, the brick-models     model-crate-layout, index-stale
-//!          crate has no other crate root (fixed lib.rs, no [lib]/build)
+//!          crate has no other crate root (fixed lib.rs, manifest tables
+//!          allow-listed, no build.rs), brick-proofs has no sibling module,
+//!          the brick's use-roots are allow-listed
 //!   row 3  contracts/<name>.md (every section non-empty) + provenance    contract-missing, contract-incomplete,
 //!                                                                         contract-not-pending
 //!   row 4  prove() produces the declared obligations (at least the      prove-failed, obligation-missing,
@@ -485,6 +487,7 @@ fn row2_independence(b: &dyn BrickProof, ctx: &Ctx) -> Vec<Reason> {
     found.extend(check_model_files_on_disk(b, ctx));
     found.extend(check_brick_source(b, ctx));
     found.extend(check_models_crate(ctx));
+    found.extend(check_proofs_crate(ctx));
     match manifest_edges(ctx) {
         Ok(edges) => {
             for e in edges {
@@ -566,20 +569,8 @@ pub fn check_models_crate(ctx: &Ctx) -> Vec<Reason> {
     match io::read_text(&krate.join("Cargo.toml")) {
         Err(e) => found.push(bad(format!("Cargo.toml: {e}"))),
         Ok(text) => {
-            for line in text.lines() {
-                let t = line.trim();
-                let head = t.split('=').next().unwrap_or("").trim();
-                if ["[lib]", "[[bin]]", "[[example]]", "[[test]]", "[[bench]]"]
-                    .iter()
-                    .any(|h| t.starts_with(h))
-                    || head == "build"
-                    || head == "autolib"
-                    || head.starts_with("lib.")
-                {
-                    found.push(bad(format!(
-                        "Cargo.toml has `{t}`: the crate root must be the default src/lib.rs"
-                    )));
-                }
+            for p in independence::manifest_layout_problems(&text) {
+                found.push(bad(format!("Cargo.toml: {p}")));
             }
             match independence::parse_manifest(&text) {
                 Err(e) => found.push(bad(format!("Cargo.toml: {e}"))),
@@ -596,20 +587,36 @@ pub fn check_models_crate(ctx: &Ctx) -> Vec<Reason> {
             }
         }
     }
+    // the crate root: `src` is a real directory, and no build script sits where cargo finds it
+    match io::list_all(&krate) {
+        Err(e) => found.push(bad(e)),
+        Ok(entries) => {
+            for (name, kind) in &entries {
+                if name == "build.rs" {
+                    found.push(bad(
+                        "build.rs at the crate root is compiled and run by cargo".to_string(),
+                    ));
+                }
+                if name == "src" && *kind != io::Kind::Dir {
+                    found.push(bad("src is not a real directory".to_string()));
+                }
+            }
+        }
+    }
     // src/
     let src = krate.join("src");
     match io::list_all(&src) {
         Err(e) => found.push(bad(e)),
         Ok(entries) => {
-            for (name, is_file) in entries {
+            for (name, kind) in entries {
                 let ok = match name.as_str() {
-                    "lib.rs" | "capabilities.rs" => is_file,
-                    "models" => !is_file,
+                    "lib.rs" | "capabilities.rs" => kind == io::Kind::File,
+                    "models" => kind == io::Kind::Dir,
                     _ => false,
                 };
                 if !ok {
                     found.push(bad(format!(
-                        "src/{name} is not one of lib.rs, capabilities.rs, models/"
+                        "src/{name} is not one of lib.rs, capabilities.rs, models/ (a real file or directory)"
                     )));
                 }
             }
@@ -650,6 +657,63 @@ pub fn check_models_crate(ctx: &Ctx) -> Vec<Reason> {
                 }
             }
         },
+    }
+    found
+}
+
+/// The modules of `brick-proofs` itself: a model written in a sibling module (`src/shared.rs`
+/// with `use crate::shared::...` in the brick) would not be a model file and would not be hashed,
+/// so a module that is not in this list cannot be added silently.  (The brick's own `use` roots
+/// are refused by `brick_source_problems`; this is the second lock.)
+pub const PROOFS_MODULES: [&str; 10] = [
+    "lib.rs",
+    "main.rs",
+    "cli.rs",
+    "conform.rs",
+    "chip.rs",
+    "independence.rs",
+    "index.rs",
+    "io.rs",
+    "kit.rs",
+    "git.rs",
+];
+
+/// Row 2, the crate that proves (public for tests): `src/` holds exactly known modules (files
+/// from [`PROOFS_MODULES`] and the directory `bricks/`, none a link), and `src/bricks/` holds
+/// only `.rs` files.
+pub fn check_proofs_crate(ctx: &Ctx) -> Vec<Reason> {
+    let bad = Reason::ModelCrateLayout;
+    let src = ctx.program_dir.join("src");
+    let mut found = Vec::new();
+    match io::list_all(&src) {
+        Err(e) => found.push(bad(e)),
+        Ok(entries) => {
+            for (name, kind) in entries {
+                let ok = if name == "bricks" {
+                    kind == io::Kind::Dir
+                } else {
+                    kind == io::Kind::File && PROOFS_MODULES.contains(&name.as_str())
+                };
+                if !ok {
+                    found.push(bad(format!(
+                        "brick-proofs src/{name} is not a known module ({}, bricks/): a model could hide there",
+                        PROOFS_MODULES.join(", ")
+                    )));
+                }
+            }
+        }
+    }
+    match io::list_all(&src.join("bricks")) {
+        Err(e) => found.push(bad(e)),
+        Ok(entries) => {
+            for (name, kind) in entries {
+                if kind != io::Kind::File || !name.ends_with(".rs") {
+                    found.push(bad(format!(
+                        "brick-proofs src/bricks/{name} is not a regular .rs file"
+                    )));
+                }
+            }
+        }
     }
     found
 }

@@ -140,12 +140,28 @@ pub fn refusal(message: impl Into<String>) -> Failure {
 
 /// The receipt text of `b`: the engine over every parameter set, the `brick-claim` lines
 /// appended.  `sabotage` as in [`BrickProof::prove`].
+///
+/// **The text is the engine's, not the brick's.**  `prove` is handed the engine and returns a
+/// `String`; nothing in its type says the string came from the engine.  So the engine closure
+/// given to it records what the engine returned, and the brick's answer must be that text, byte
+/// for byte, from exactly one engine call: a `prove` that returns a receipt it wrote (or edited)
+/// itself is refused.
 pub fn receipt(b: &dyn BrickProof, sabotage: Option<usize>) -> Result<String, Failure> {
     let registry = registry(&[b]).map_err(|e| refusal(format!("registration: {e}")))?;
     let specs = registry.specs(b.name());
-    b.prove(sabotage, &mut |jobs: &[Job<'_>]| {
-        brick::gen_brick(&limits(), jobs, &specs)
-    })
+    let mut produced: Vec<String> = Vec::new();
+    let text = b.prove(sabotage, &mut |jobs: &[Job<'_>]| {
+        let out = brick::gen_brick(&limits(), jobs, &specs)?;
+        produced.push(out.clone());
+        Ok(out)
+    })?;
+    if produced.len() != 1 || produced[0] != text {
+        return Err(refusal(format!(
+            "the receipt `prove` returned is not the text of the engine ({} engine call(s)): a brick may not write its own receipt",
+            produced.len()
+        )));
+    }
+    Ok(text)
 }
 
 /// `hnlf-sha256:<hex>` of a flat netlist: the module digest of a brick whose module is the top.

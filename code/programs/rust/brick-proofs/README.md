@@ -72,7 +72,9 @@ receipt against the regenerated one.
 
 Not the brick's own word. The model text a brick lists is compared byte for byte with
 `brick-models/src/models/<name>.rs` on disk; the brick's builder file is scanned for a model
-defined next to it (token allow-list: no `Spec`, `Pred`, closures for `with_native`, macros, `mod`); the
+defined next to it (token allow-list: no `Spec`, `Pred`, closures for `with_native`, macros, `mod`;
+every `use` and inline path starts at an allowed root, so a model in a sibling module of this crate
+is refused; this crate's `src/` holds only the known modules); the
 `brick-models` crate layout (fixed `lib.rs`, no `[lib]`/`build`, only `capabilities.rs` and `models/`);
 the digest of the netlist the claims were proved on against `build()`; a sabotage counts only if the engine answers it with a counterexample for
 every parameter set. Row 5a (every row carries an engine control) is vacuous through `conform`
