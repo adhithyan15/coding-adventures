@@ -148,6 +148,10 @@ pub enum RowKind {
     /// A `refine` claim (VER18 5.6): one row, citing an `invariant` claim and a second-form
     /// `reset` claim.
     Refine,
+    /// The `init` row of a system with no reset pin (VER04y 6.1): for all `s` with `I.init(s)`,
+    /// `Boundary(s)` and `A.init(abs(s))` and `A.inv(abs(s))`. It cites nothing; the `refine`
+    /// row of the same system cites it.
+    Init,
 }
 
 impl RowKind {
@@ -161,6 +165,7 @@ impl RowKind {
             RowKind::StepEquiv => "step-equiv",
             RowKind::ResetSecondForm => "reset-second-form",
             RowKind::Refine => "refine",
+            RowKind::Init => "init",
         }
     }
 }
@@ -676,6 +681,8 @@ pub(crate) fn known_label(label: &str) -> bool {
         LABEL_INDUCTION,
         LABEL_REFINE_OBS,
         LABEL_REFINE_NO_OBS,
+        LABEL_REFINE_SYSTEM,
+        LABEL_INIT_SYSTEM,
     ]
     .contains(&label)
         || crate::labels::bmc_label_bound(label).is_some()
@@ -807,6 +814,15 @@ impl Row {
             && reset.iter().all(|r| required_reset.contains(r))
     }
 
+    /// The `refine` row of a system with no reset pin: it states no invariant claim and no
+    /// reset claim (a system's refine row rests on its sibling `init` row, VER04y 7.1).
+    fn is_system_refine(&self) -> bool {
+        self.kind == Some(RowKind::Refine)
+            && self.inv.is_none()
+            && self.reset.is_none()
+            && self.label == crate::labels::LABEL_REFINE_SYSTEM
+    }
+
     /// The fields of a row must tell one story (VER18 8.2): the method and `k` follow from the
     /// kind, a row that cites is a stated-under-`Inv` row and the reverse, and a label of the
     /// induction family belongs to an invariant row. A row that does not is one somebody built
@@ -814,7 +830,21 @@ impl Row {
     fn consistent(&self) -> Result<(), Failure> {
         let bad = |m: &str| Err(Failure::finding(Code::Hw10, m.to_string()));
         let citing = self.inv.is_some() || self.reset.is_some();
-        if citing != !self.cites.is_empty() {
+        // The `refine` row of a system with no reset pin states no inv and no reset claim and
+        // cites its sibling `init` row, and only that (VER04y 7.1): `<claim>/refine` cites
+        // `<claim>/init`.
+        let init_cite = self.is_system_refine() && !self.cites.is_empty();
+        if init_cite {
+            let sibling = self
+                .id
+                .strip_suffix("/refine")
+                .map(|stem| format!("{stem}/init"));
+            if sibling.as_ref().map(|s| std::slice::from_ref(s)) != Some(self.cites.as_slice()) {
+                return bad(
+                    "the refine row of a system with no reset pin cites exactly its init row",
+                );
+            }
+        } else if citing != !self.cites.is_empty() {
             return bad("a row cites rows exactly when it states an inv or a reset");
         }
         if citing && (self.inv.is_none() || self.reset.is_none()) {
@@ -835,9 +865,10 @@ impl Row {
                     | RowKind::InvariantStep
                     | RowKind::Bmc
                     | RowKind::ResetSecondForm
+                    | RowKind::Init
             )
         );
-        if inv_part != (about_predicates || citing) {
+        if inv_part != (about_predicates || citing || init_cite) {
             return bad(
                 "a row's iface carries an inv digest exactly when it is an invariant or bmc row or it cites an invariant",
             );
@@ -886,10 +917,15 @@ impl Row {
                 }
             }
             Some(RowKind::Refine) => {
-                if method != Method::SatDrat || k.is_none() || !citing {
+                if method != Method::SatDrat || k.is_none() || !(citing || init_cite) {
                     return bad(
-                        "a refine row is a sat-drat row with a k that cites an invariant and a second-form reset",
+                        "a refine row is a sat-drat row with a k that cites an invariant and a second-form reset (or, for a system with no reset pin, its init row)",
                     );
+                }
+            }
+            Some(RowKind::Init) => {
+                if method != Method::SatDrat || k.is_some() || citing || !self.cites.is_empty() {
+                    return bad("an init row is a sat-drat row with no k and no citation");
                 }
             }
             None => {
@@ -938,6 +974,7 @@ impl Row {
         let parsed = |name: &str| iface_part(iface, name).and_then(|v| v.parse::<u32>().ok());
         match self.kind {
             Some(RowKind::Refine) => {
+                let system = self.is_system_refine();
                 if !refine_form || !has("ext") || !has("done") || !has("mem") {
                     return bad(
                         "a refine row carries the refine iface with its ext, done and mem parts",
@@ -947,13 +984,21 @@ impl Row {
                     return bad("the K of a refine row's iface is the row's k");
                 }
                 let mem = parsed("mem").unwrap_or(0);
-                if !refine_label || (label == crate::labels::LABEL_REFINE_OBS) != (mem >= 1) {
+                if system {
+                    // A system with no reset pin carries its own label (slice 6a).
+                    if label != crate::labels::LABEL_REFINE_SYSTEM {
+                        return bad(
+                            "the refine row of a system with no reset pin carries the system label",
+                        );
+                    }
+                } else if !refine_label || (label == crate::labels::LABEL_REFINE_OBS) != (mem >= 1)
+                {
                     return bad(
                         "a refine row carries a refine label, and the memory-observed label exactly when it observed a memory port",
                     );
                 }
             }
-            Some(RowKind::ResetSecondForm) => {
+            Some(kind @ (RowKind::ResetSecondForm | RowKind::Init)) => {
                 if !refine_form || has("ext") || has("done") || has("mem") || has("obs") {
                     return bad("a second-form reset row carries the refine iface without its ext, done, obs and mem parts");
                 }
@@ -962,6 +1007,11 @@ impl Row {
                 }
                 if refine_label {
                     return bad("the refine labels belong to a refine row");
+                }
+                if (kind == RowKind::Init) != (label == crate::labels::LABEL_INIT_SYSTEM) {
+                    return bad(
+                        "the init label belongs to an init row, and an init row carries it",
+                    );
                 }
             }
             _ => {
@@ -1740,11 +1790,31 @@ fn audit_row(rows: &[&Row], index: &Index<'_>, k: usize) -> Result<(), &'static 
         return Err("a row id is emitted twice");
     }
     let citing = row.inv.is_some() || row.reset.is_some();
-    if citing != !row.cites.is_empty() {
+    // The refine row of a system with no reset pin cites its init row without stating an
+    // inv or a reset (VER04y 7.1): `consistent` checks that the cite is the sibling's id.
+    let system_cite = row.is_system_refine() && !row.cites.is_empty();
+    if !system_cite && citing != !row.cites.is_empty() {
         return Err("a row cites rows without stating an inv and a reset, or the reverse");
     }
     if row.consistent().is_err() {
         return Err("a row's fields do not agree with each other");
+    }
+    if system_cite {
+        // One cited row, which is the init row of the same module and netlist, and cites
+        // nothing itself.
+        let cited = match row.cites.first().and_then(|c| index.unique(c)) {
+            Some(j) if j != k => rows[j],
+            _ => return Err("a cited row is not in the emitted set"),
+        };
+        if cited.kind != Some(RowKind::Init)
+            || !cited.cites.is_empty()
+            || cited.module != row.module
+            || cited.netlist != row.netlist
+            || cited.module_sha != row.module_sha
+        {
+            return Err("the init row a refine row cites is not an init row of the same system");
+        }
+        return Ok(());
     }
     let (Some(inv), Some(reset)) = (&row.inv, &row.reset) else {
         // Not citing (a half-stated citation is not consistent).

@@ -103,6 +103,7 @@ pub mod receipt;
 pub mod refine;
 pub(crate) mod refine_prove;
 pub mod solve;
+pub mod system;
 
 pub use brick::{BrickError, BrickKind, BrickSpec, BrickTag, CiteLine, ClaimLine};
 pub use capabilities::PureCapabilities;
@@ -117,3 +118,7 @@ pub use receipt::{
     Rung,
 };
 pub use refine::{AbsMap, FieldDef, Machine, Refinement};
+pub use system::{
+    ClockRun, Control, ControlScope, Form, NetlistSystem, Replay, SystemIdentity, SystemRules,
+    Transition, TransitionParts, TransitionSystem,
+};
