@@ -4,13 +4,8 @@ import com.codingadventures.pixelcontainer.ImageCodec
 import com.codingadventures.pixelcontainer.PixelContainer
 import com.codingadventures.zip.crc32
 import java.io.ByteArrayOutputStream
-import org.junit.jupiter.api.Assertions.assertArrayEquals
-import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertThrows
-import org.junit.jupiter.api.Test
 
 class PngTest {
-    @Test
     fun codecImplementsPixelContainerContract() {
         val codec: ImageCodec = PngCodec()
         assertEquals("image/png", codec.mimeType)
@@ -22,7 +17,6 @@ class PngTest {
         assertArrayEquals(pixels.data, limited.decode(limited.encode(pixels)).data)
     }
 
-    @Test
     fun callerPixelLimitIsValidatedWithoutCoercion() {
         val invalid = listOf(
             0.0,
@@ -39,7 +33,6 @@ class PngTest {
         }
     }
 
-    @Test
     fun encoderValidatesExplicitPixelContainerStateBeforeAllocating() {
         requireCode("invalid-image-dimensions") { encodePng(null) }
         requireCode("invalid-image-dimensions") {
@@ -56,7 +49,6 @@ class PngTest {
         }
     }
 
-    @Test
     fun errorTaxonomyIsImmutableAndPayloadBlind() {
         assertEquals(29, ERROR_CODES.size)
         assertThrows(UnsupportedOperationException::class.java) {
@@ -68,7 +60,6 @@ class PngTest {
         assertEquals("invalid-filter", error.message)
     }
 
-    @Test
     fun apngRefusalPreservesCrcAndFirstChunkPrecedence() {
         val encoded = encodePng(PixelContainer(1, 1))
         val valid = chunk("acTL", byteArrayOf())
@@ -80,7 +71,6 @@ class PngTest {
         requireCode("chunk-before-ihdr") { decodePng(insert(encoded, 8, valid)) }
     }
 
-    @Test
     fun adlerMatchesPublishedBoundaryVector() {
         assertEquals(0x11e60398L, adler32("Wikipedia".toByteArray(Charsets.US_ASCII)))
         val boundary = ByteArray(5553) { it.toByte() }

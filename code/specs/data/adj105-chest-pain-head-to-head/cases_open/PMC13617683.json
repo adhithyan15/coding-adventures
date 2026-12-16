@@ -1,0 +1,12 @@
+{
+ "pmcid": "PMC13617683",
+ "license": "cc by",
+ "source_doi": "10.1186/s12245-026-01273-3",
+ "attribution": "Text reproduced from the open-access article above under its licence.",
+ "presentation_text": "A man in his 20s with asthma and atopic dermatitis presented with chest pain. He had no medical history of tobacco, alcohol, or drug use, and no known allergies or medication use. Earlier on the day of admission, he had swallowed one‑third of a 10‑cm steamed meat bun without chewing, after which he developed chest pain and throat tightness unrelieved by water. On admission, his vital signs were as follows: Glasgow Coma Scale score, 15 (E4V5M6); blood pressure, 118/78 mmHg; heart rate, 98 beats/min; respiratory rate, 12 breaths/min; temperature, 37.1 °C; oxygen saturation, 98% room air. His heart sounds were normal, lungs were clear, and the abdomen was soft and non-tender, without guarding or rebound. There was no jugular venous distension or peripheral edema. Electrocardiography showed sinus rhythm without ischemic changes. Laboratory findings demonstrated mild leukocytosis and elevated C-reactive protein levels. Chest radiography indicated linear translucency along the cardiac border (Fig. a).",
+ "ground_truth_excerpts": {
+  "acs": "Electrocardiography showed sinus rhythm without ischemic changes. Computed tomography (CT) demonstrated extensive emphysema extending from the neck to the mediastinum without perforation or pneumothorax (Figs. b, c).",
+  "final_dx": "Computed tomography (CT) demonstrated extensive emphysema extending from the neck to the mediastinum without perforation or pneumothorax (Figs. b, c). Esophagography on hospitalization day 2 and an upper endoscopy on day 3 showed no contrast leakage, mucosal disruption, or perforation, and were interpreted as normal (Figs. a–d).",
+  "disposition": "By day 4, his pain had improved and oral intake was resumed. CT findings on hospital day 8 confirmed resolution of the emphysema (Figs. e, f). Antibiotics were discontinued, and he was discharged on day 9 in good condition."
+ }
+}

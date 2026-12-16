@@ -1,13 +1,23 @@
 package com.codingadventures.point2d
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import java.io.File
-import org.junit.jupiter.api.Assertions.*
-import org.junit.jupiter.api.Test
+import com.codingadventures.testbootstrapkt.l0.L0Runner
+import com.codingadventures.testbootstrapkt.l0.Suite
+import java.nio.file.Path
+import kotlin.system.exitProcess
+
+fun main(args: Array<String>) {
+    val suite = Suite()
+    val t = Point2DTest()
+    suite.test("pointArithmeticIsImmutable", t::pointArithmeticIsImmutable)
+    suite.test("vectorGeometryAndAngles", t::vectorGeometryAndAngles)
+    suite.test("rectanglesHaveHalfOpenBoundsAndEmptyIdentities", t::rectanglesHaveHalfOpenBoundsAndEmptyIdentities)
+    suite.test("consumesAllAndOnlyCheckedPointFixtures", t::consumesAllAndOnlyCheckedPointFixtures)
+    exitProcess(L0Runner.runMain(suite, args))
+}
 
 /** Native G2D00 laws, plus the checked mixed-corpus Point2D projection. */
 class Point2DTest {
-    @Test fun pointArithmeticIsImmutable() {
+    fun pointArithmeticIsImmutable() {
         val a = Point(1.0, 2.0)
         val b = Point(3.0, 4.0)
         assertEquals(Point(0.0, 0.0), Point.origin())
@@ -19,7 +29,7 @@ class Point2DTest {
         assertEquals(Point(3.0, 4.0), b)
     }
 
-    @Test fun vectorGeometryAndAngles() {
+    fun vectorGeometryAndAngles() {
         val right = Point(1.0, 0.0)
         val up = Point(0.0, 1.0)
         val threeFour = Point(3.0, 4.0)
@@ -42,7 +52,7 @@ class Point2DTest {
         assertEquals(-Math.PI / 2, Point(0.0, -1.0).angle(), 1e-9)
     }
 
-    @Test fun rectanglesHaveHalfOpenBoundsAndEmptyIdentities() {
+    fun rectanglesHaveHalfOpenBoundsAndEmptyIdentities() {
         val a = Rect(0.0, 0.0, 10.0, 10.0)
         val b = Rect(5.0, 5.0, 10.0, 10.0)
         assertEquals(Rect(0.0, 0.0, 0.0, 0.0), Rect.zero())
@@ -68,8 +78,8 @@ class Point2DTest {
         assertEquals(Rect(0.0, 0.0, 10.0, 10.0), Rect(1.0, 1.0, 8.0, 8.0).expandBy(1.0))
     }
 
-    @Test fun consumesAllAndOnlyCheckedPointFixtures() {
-        val corpus = ObjectMapper().readTree(File("../../../specs/fixtures/geometry2d-v1/cases.json"))
+    fun consumesAllAndOnlyCheckedPointFixtures() {
+        val corpus = Node.read(Path.of("../../../specs/fixtures/geometry2d-v1/cases.json"))
         assertEquals(1, corpus.path("version").asInt())
         assertEquals(1e-12, corpus.path("absolute_tolerance").asDouble())
         val seen = mutableSetOf<String>()
@@ -83,7 +93,7 @@ class Point2DTest {
             when (fixture.path("comparison").asText()) {
                 "exact" -> { assertEquals(expectedX, actual.x, 0.0); assertEquals(expectedY, actual.y, 0.0) }
                 "absolute" -> { assertEquals(expectedX, actual.x, 1e-12); assertEquals(expectedY, actual.y, 1e-12) }
-                else -> fail<String>("unknown comparison for $id")
+                else -> fail("unknown comparison for $id")
             }
         }
         assertEquals(setOf("normalize-zero", "normalize-below-epsilon", "normalize-at-epsilon", "normalize-three-four"), seen)

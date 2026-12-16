@@ -1,5 +1,14 @@
 # Changelog
 
+## [Unreleased]
+
+- Migrate the tests off JUnit 5 / `kotlin.test` and Jackson onto `kotlin/test-bootstrap` TAP v14 with a test-private
+  `Check.kt`, `Node.kt` (over the in-repo `java/json-value` package) and `JsonText.kt`; the report tamper tests now edit a
+  decoded plain map/list tree instead of Jackson `ObjectNode`s. Every case and assertion is preserved and the
+  95% JaCoCo instruction gate is kept on the `runTests` task. Jackson remains an `implementation` dependency of the
+  shipped `ReportCodec`; only the tests stopped using it. `BUILD` and `BUILD_windows` declare `# build-tool: deps=`
+  and `BUILD` takes the shared `jvm-test-bootstrap` lock.
+
 ## 0.1.0
 
 - Add paired collection, portable analysis, report replay, and indexed-array CLI.

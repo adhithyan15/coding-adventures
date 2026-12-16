@@ -5,6 +5,8 @@
 //! University of Illinois Extension citation, and abstains on a word that is not
 //! one of these flower parts (the leaf) — 0 model calls.
 
+#[path = "common/envelope.rs"]
+mod envelope;
 #[path = "common/scratch.rs"]
 mod scratch;
 use scratch::scratch;
@@ -309,7 +311,7 @@ fn the_framing_envelope_never_reaches_an_answer_and_is_pinned() {
     let adj = std::fs::read_to_string(facts_stdlib().join("biology/flower-parts.adj"))
         .expect("read shipped flower-parts.adj");
     assert!(
-        adj.contains(
+        envelope::table_envelope(&adj).contains(
             "    source \"Flowers can be made up of different parts, but there are some parts that are basic equipment.\"\n    locator \"https://web.extension.illinois.edu/gpe/case4/c4facts1a.html\"\n    trust authoritative"
         ),
         "the envelope carries the page's framing sentence, verbatim"

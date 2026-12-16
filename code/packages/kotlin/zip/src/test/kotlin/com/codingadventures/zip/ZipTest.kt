@@ -23,10 +23,48 @@
  */
 package com.codingadventures.zip
 
-import org.junit.jupiter.api.Assertions.*
-import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.assertThrows
+import com.codingadventures.testbootstrapkt.l0.L0Runner
+import com.codingadventures.testbootstrapkt.l0.Suite
 import java.io.IOException
+import kotlin.system.exitProcess
+
+fun main(args: Array<String>) {
+    val suite = Suite()
+    val t = ZipTest()
+    val raw = RawRfc1951ConformanceTest()
+    suite.test("closedPortableCorpusPasses", raw::closedPortableCorpusPasses)
+    suite.test("foreignFullWindowAndHistoricalWrapperPass", raw::foreignFullWindowAndHistoricalWrapperPass)
+    suite.test("zipReaderRequiresExactContainerBoundaries", raw::zipReaderRequiresExactContainerBoundaries)
+    suite.test("TC-CRC01-crc32-known-value-hello-world", t::`TC-CRC01 crc32 known value hello world`)
+    suite.test("TC-CRC02-crc32-empty-input", t::`TC-CRC02 crc32 empty input`)
+    suite.test("TC-CRC03-crc32-incremental-equals-one-shot", t::`TC-CRC03 crc32 incremental equals one-shot`)
+    suite.test("TC-DEFLATE01-empty", t::`TC-DEFLATE01 empty`)
+    suite.test("TC-DEFLATE02-single-byte", t::`TC-DEFLATE02 single byte`)
+    suite.test("TC-DEFLATE03-all-256-byte-values", t::`TC-DEFLATE03 all 256 byte values`)
+    suite.test("TC-DEFLATE04-repetitive-data-compresses", t::`TC-DEFLATE04 repetitive data compresses`)
+    suite.test("TC-DEFLATE05-long-string-round-trip", t::`TC-DEFLATE05 long string round-trip`)
+    suite.test("TC-DEFLATE06-binary-data-round-trip", t::`TC-DEFLATE06 binary data round-trip`)
+    suite.test("TC-01-stored-round-trip", t::`TC-01 stored round-trip`)
+    suite.test("TC-02-DEFLATE-round-trip", t::`TC-02 DEFLATE round-trip`)
+    suite.test("TC-03-multiple-files-in-one-archive", t::`TC-03 multiple files in one archive`)
+    suite.test("TC-04-directory-entry", t::`TC-04 directory entry`)
+    suite.test("TC-05-CRC-32-mismatch-detected", t::`TC-05 CRC-32 mismatch detected`)
+    suite.test("TC-06-random-access-read-single-entry", t::`TC-06 random access read single entry`)
+    suite.test("TC-07-incompressible-data-uses-Stored-method", t::`TC-07 incompressible data uses Stored method`)
+    suite.test("TC-08-empty-file-entry", t::`TC-08 empty file entry`)
+    suite.test("TC-09-large-file-compressed", t::`TC-09 large file compressed`)
+    suite.test("TC-10-unicode-filename", t::`TC-10 unicode filename`)
+    suite.test("TC-11-nested-paths", t::`TC-11 nested paths`)
+    suite.test("TC-12-empty-archive", t::`TC-12 empty archive`)
+    suite.test("TC-R01-ZipReader-read-by-name", t::`TC-R01 ZipReader read by name`)
+    suite.test("TC-R02-dosDt-epoch", t::`TC-R02 dosDt epoch`)
+    suite.test("TC-SEC01-negative-local-offset-in-Central-Directory-raises-IOException", t::`TC-SEC01 negative local_offset in Central Directory raises IOException`)
+    suite.test("TC-SEC02-negative-compressed-size-in-Central-Directory-raises-IOException", t::`TC-SEC02 negative compressed_size in Central Directory raises IOException`)
+    suite.test("TC-SEC03-negative-uncompressed-size-in-Central-Directory-raises-IOException", t::`TC-SEC03 negative uncompressed_size in Central Directory raises IOException`)
+    suite.test("TC-SEC04-huge-cd-size-in-EOCD-raises-IOException-instead-of-overflowing", t::`TC-SEC04 huge cd_size in EOCD raises IOException instead of overflowing`)
+    suite.test("TC-SEC05-truncated-Central-Directory-record-raises-IOException", t::`TC-SEC05 truncated Central Directory record raises IOException`)
+    exitProcess(L0Runner.runMain(suite, args))
+}
 
 class ZipTest {
 
@@ -34,7 +72,6 @@ class ZipTest {
     // CRC-32
     // =========================================================================
 
-    @Test
     fun `TC-CRC01 crc32 known value hello world`() {
         // CRC-32 of "hello world" — verified against Python's binascii.crc32().
         assertEquals(0x0D4A_1185.toInt(), crc32("hello world".toByteArray()))
@@ -42,12 +79,10 @@ class ZipTest {
         assertEquals(0xCBF4_3926.toInt(), crc32("123456789".toByteArray()))
     }
 
-    @Test
     fun `TC-CRC02 crc32 empty input`() {
         assertEquals(0, crc32(ByteArray(0)))
     }
 
-    @Test
     fun `TC-CRC03 crc32 incremental equals one-shot`() {
         val full = crc32("hello world".toByteArray())
         val part1 = crc32("hello ".toByteArray())
@@ -65,18 +100,14 @@ class ZipTest {
         assertArrayEquals(data, decompressed, "DEFLATE round-trip mismatch")
     }
 
-    @Test
     fun `TC-DEFLATE01 empty`() { deflateRt(ByteArray(0)) }
 
-    @Test
     fun `TC-DEFLATE02 single byte`() { deflateRt(byteArrayOf(0x41)) }
 
-    @Test
     fun `TC-DEFLATE03 all 256 byte values`() {
         deflateRt(ByteArray(256) { it.toByte() })
     }
 
-    @Test
     fun `TC-DEFLATE04 repetitive data compresses`() {
         val data = "ABCABCABC".toByteArray().let { it.let { base ->
             ByteArray(base.size * 100).also { out ->
@@ -89,7 +120,6 @@ class ZipTest {
         assertTrue(compressed.size < data.size, "DEFLATE must compress repetitive data")
     }
 
-    @Test
     fun `TC-DEFLATE05 long string round-trip`() {
         val base = "the quick brown fox jumps over the lazy dog ".toByteArray()
         val data = ByteArray(base.size * 20).also { out ->
@@ -98,7 +128,6 @@ class ZipTest {
         deflateRt(data)
     }
 
-    @Test
     fun `TC-DEFLATE06 binary data round-trip`() {
         val data = ByteArray(512) { (it % 256).toByte() }
         deflateRt(data)
@@ -108,7 +137,6 @@ class ZipTest {
     // TC-01: Stored round-trip
     // =========================================================================
 
-    @Test
     fun `TC-01 stored round-trip`() {
         val data = "hello, world".toByteArray()
         val w = ZipWriter()
@@ -130,7 +158,6 @@ class ZipTest {
     // TC-02: DEFLATE round-trip
     // =========================================================================
 
-    @Test
     fun `TC-02 DEFLATE round-trip`() {
         val base = "the quick brown fox jumps over the lazy dog ".toByteArray()
         val text = ByteArray(base.size * 10).also { out ->
@@ -146,7 +173,6 @@ class ZipTest {
     // TC-03: Multiple files
     // =========================================================================
 
-    @Test
     fun `TC-03 multiple files in one archive`() {
         val allBytes = ByteArray(256) { it.toByte() }
         val input = listOf(
@@ -168,7 +194,6 @@ class ZipTest {
     // TC-04: Directory entry
     // =========================================================================
 
-    @Test
     fun `TC-04 directory entry`() {
         val w = ZipWriter()
         w.addDirectory("mydir/")
@@ -189,7 +214,6 @@ class ZipTest {
     // TC-05: CRC-32 mismatch detected
     // =========================================================================
 
-    @Test
     fun `TC-05 CRC-32 mismatch detected`() {
         val archive = ZipArchive.zip(listOf(ZipEntry("f.txt", "test data".toByteArray())))
         val corrupted = archive.copyOf()
@@ -210,7 +234,6 @@ class ZipTest {
     // TC-06: Random access (read single entry)
     // =========================================================================
 
-    @Test
     fun `TC-06 random access read single entry`() {
         val entries = (0 until 10).map { i ->
             ZipEntry("f$i.txt", "content $i".toByteArray())
@@ -226,7 +249,6 @@ class ZipTest {
     // TC-07: Incompressible data uses Stored
     // =========================================================================
 
-    @Test
     fun `TC-07 incompressible data uses Stored method`() {
         // Pseudo-random data via LCG (seed=42): compresses poorly with DEFLATE.
         var seed = 42L
@@ -257,7 +279,6 @@ class ZipTest {
     // TC-08: Empty file entry
     // =========================================================================
 
-    @Test
     fun `TC-08 empty file entry`() {
         val archive = ZipArchive.zip(listOf(ZipEntry("empty.txt", ByteArray(0))))
         val files = ZipArchive.unzip(archive)
@@ -270,7 +291,6 @@ class ZipTest {
     // TC-09: Large file with compression
     // =========================================================================
 
-    @Test
     fun `TC-09 large file compressed`() {
         val base = "abcdefghij".toByteArray()
         val data = ByteArray(base.size * 10_000).also { out ->
@@ -290,7 +310,6 @@ class ZipTest {
     // TC-10: Unicode filename
     // =========================================================================
 
-    @Test
     fun `TC-10 unicode filename`() {
         val name = "日本語/résumé.txt"
         val archive = ZipArchive.zip(listOf(ZipEntry(name, "content".toByteArray())))
@@ -303,7 +322,6 @@ class ZipTest {
     // TC-11: Nested paths
     // =========================================================================
 
-    @Test
     fun `TC-11 nested paths`() {
         val input = listOf(
             ZipEntry("root.txt", "root".toByteArray()),
@@ -323,7 +341,6 @@ class ZipTest {
     // TC-12: Empty archive
     // =========================================================================
 
-    @Test
     fun `TC-12 empty archive`() {
         val archive = ZipArchive.zip(emptyList())
         val files = ZipArchive.unzip(archive)
@@ -334,7 +351,6 @@ class ZipTest {
     // Additional: ZipWriter / ZipReader API
     // =========================================================================
 
-    @Test
     fun `TC-R01 ZipReader read by name`() {
         val archive = ZipArchive.zip(listOf(
             ZipEntry("alpha.txt", "AAA".toByteArray()),
@@ -349,7 +365,6 @@ class ZipTest {
         assertTrue(ex.message?.contains("not found") == true)
     }
 
-    @Test
     fun `TC-R02 dosDt epoch`() {
         // 1980-01-01 00:00:00: year_offset=0, month=1, day=1 → date=(0<<9)|(1<<5)|1=33=0x21; time=0
         val dt = dosDt(1980, 1, 1, 0, 0, 0)
@@ -386,7 +401,6 @@ class ZipTest {
         bytes[offset + 3] = ((value ushr 24) and 0xFF).toByte()
     }
 
-    @Test
     fun `TC-SEC01 negative local_offset in Central Directory raises IOException`() {
         val archive = malformedSingleFileArchive()
         // 0xFFFFFFFF is a plausible-looking large *unsigned* offset that decodes to -1
@@ -399,7 +413,6 @@ class ZipTest {
         assertTrue(ex.message?.contains("invalid negative") == true, "got: ${ex.message}")
     }
 
-    @Test
     fun `TC-SEC02 negative compressed_size in Central Directory raises IOException`() {
         val archive = malformedSingleFileArchive()
         setU32(archive, cdCompressedSizeOff, -1)
@@ -410,7 +423,6 @@ class ZipTest {
         assertTrue(ex.message?.contains("invalid negative") == true, "got: ${ex.message}")
     }
 
-    @Test
     fun `TC-SEC03 negative uncompressed_size in Central Directory raises IOException`() {
         val archive = malformedSingleFileArchive()
         setU32(archive, cdUncompressedSizeOff, -1)
@@ -421,7 +433,6 @@ class ZipTest {
         assertTrue(ex.message?.contains("invalid negative") == true, "got: ${ex.message}")
     }
 
-    @Test
     fun `TC-SEC04 huge cd_size in EOCD raises IOException instead of overflowing`() {
         val archive = malformedSingleFileArchive()
         // EOCD is the last 22 bytes; cd_size is at EOCD offset +12.
@@ -437,7 +448,6 @@ class ZipTest {
         assertTrue(ex.message?.contains("out of bounds") == true, "got: ${ex.message}")
     }
 
-    @Test
     fun `TC-SEC05 truncated Central Directory record raises IOException`() {
         // Build an archive whose EOCD claims a cd_size far too small to hold a full
         // 46-byte fixed CD record, but which still starts with a valid signature —
