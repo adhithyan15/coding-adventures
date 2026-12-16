@@ -20,3 +20,10 @@
 - `iface` gains `ainv=` (only when the machine has `A.inv`) and `iinit=` (init row). Committed rows unchanged.
 - A replay engine's answer is shape-checked; the notes say which engine replayed.
 - `Transition::run` simulates the graph once per clock.
+### Fixed (review round 2)
+- `Replay::name` lets a system name its own engine in the report notes (the netlist says `hnl_flat::Machine`);
+  the no-replay note says `Aig::simulate`.
+- `Row::consistent` refuses an `env` (field or iface part) and a non-empty `ignored=` on a system refine row,
+  and pins `iinit=` to init rows. `rung_of` now keys on `kind == Refine` (a refine row that cites no inv and no
+  reset reads Tested alone); every committed netlist refine row already cited both, so no Ingot-4 rung moved.
+- The duplicate-port scan uses a `HashSet`.

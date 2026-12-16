@@ -294,10 +294,10 @@ fn own_rung(row: &Row) -> Rung {
 /// function cannot see, so it is never above `Tested` here; [`rungs`] resolves the citations
 /// within a receipt and ranks such a row no higher than its weakest cited row.
 pub fn rung_of(row: &Row) -> Rung {
-    // A system refine row has `inv -` and `reset -` but rests on its sibling `init` row (it
-    // cites it), so read alone it is no more than Tested too. The rule is limited to system rows
-    // on purpose: it cannot change the rung of any netlist row (those cite an inv or a reset).
-    if row.inv.is_some() || row.reset.is_some() || row.is_system_refine() {
+    // A refine row that cites no inv and no reset (a system's: it rests on its sibling `init` row)
+    // reads no more than Tested alone. Every committed netlist refine row cites an inv and a reset
+    // and was already Tested here, so keying on the kind changes no Ingot-4 rung.
+    if row.inv.is_some() || row.reset.is_some() || row.kind == Some(RowKind::Refine) {
         return Rung::Tested;
     }
     own_rung(row)
@@ -865,6 +865,25 @@ impl Row {
             }
         } else if citing != !self.cites.is_empty() {
             return bad("a row cites rows exactly when it states an inv or a reset");
+        }
+        // The row-level mirror of what the driver refuses a system with no reset pin: its premises
+        // are Boundary and Inv only (no Env), and (d) is mandatory for every output (none ignored).
+        if self.is_system_refine() {
+            let part = |n: &str| self.iface.as_deref().and_then(|i| iface_part(i, n));
+            if self.env.is_some() || part("env").is_some() {
+                return bad("the refine row of a system with no reset pin states no Env");
+            }
+            if part("ignored").is_some_and(|l| !l.is_empty()) {
+                return bad("the refine row of a system with no reset pin ignores no output");
+            }
+        }
+        // `iinit` (the digest of I.init) belongs to the init row, and every init row has one.
+        let iinit = self
+            .iface
+            .as_deref()
+            .is_some_and(|i| iface_part(i, "iinit").is_some());
+        if iinit != (self.kind == Some(RowKind::Init)) {
+            return bad("an iface carries an iinit digest exactly when the row is an init row");
         }
         if citing && (self.inv.is_none() || self.reset.is_none()) {
             return bad("a row that cites an invariant must also cite its reset claim");

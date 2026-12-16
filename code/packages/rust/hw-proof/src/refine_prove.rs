@@ -3003,10 +3003,9 @@ pub(crate) fn prove_over(
     let rules = sys.rules();
     check_citations(claim, rules.requires_reset)?;
     let identity = sys.identity()?;
-    let engine = if sys.replay().is_some() {
-        "the system's replay engine (a netlist: hnl_flat::Machine, next states and outputs)"
-    } else {
-        "no second engine: the system's own transition graph, Aig::eval"
+    let engine = match sys.replay() {
+        Some(r) => format!("the system's replay engine ({})", r.name()),
+        None => "no second engine: the system's own transition graph, Aig::simulate".to_string(),
     };
     let notes = vec![
         format!("control and counterexample models replayed on the AIG evaluator, the concrete predicates and machine, and {engine}; the hardware-vm simulator is a later slice"),

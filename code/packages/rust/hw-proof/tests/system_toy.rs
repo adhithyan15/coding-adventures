@@ -200,6 +200,14 @@ enum Lie {
     Short,
     /// States of the wrong width.
     Narrow,
+    /// A wrong output value on the first clock.
+    WrongOutput,
+    /// Fewer output vectors than clocks.
+    ShortOuts,
+    /// Output vectors of the wrong width.
+    NarrowOuts,
+    /// `I.init` answered the wrong way round.
+    WrongInit,
 }
 
 struct Toy {
@@ -354,7 +362,20 @@ impl Replay for Toy {
             states.push(vec![v0, v1, ph]);
         }
         match self.lie {
-            Lie::None => {}
+            Lie::None | Lie::WrongInit => {}
+            Lie::WrongOutput => {
+                if let Some(first) = outs.first_mut() {
+                    first[0] = !first[0];
+                }
+            }
+            Lie::ShortOuts => {
+                outs.pop();
+            }
+            Lie::NarrowOuts => {
+                for o in &mut outs {
+                    o.pop();
+                }
+            }
             Lie::WrongNext => {
                 if let Some(first) = states.first_mut() {
                     first[0] = !first[0];
@@ -372,14 +393,19 @@ impl Replay for Toy {
         Ok((states, outs))
     }
 
+    fn name(&self) -> &str {
+        "the toy's plain-Rust engine"
+    }
+
     fn init(&self, s: &[bool]) -> Result<bool, Failure> {
         let zero_v = !s[0] && !s[1];
-        Ok(match self.bug {
+        let honest = match self.bug {
             Bug::InitLoose => !s[2],
             Bug::InitOffBoundary => zero_v,
             Bug::InitFalse => false,
             _ => !s[2] && zero_v,
-        })
+        };
+        Ok(honest != (self.lie == Lie::WrongInit))
     }
 }
 
@@ -757,7 +783,8 @@ fn what_a_system_with_no_reset_pin_cannot_state_is_refused() {
     let r = refinement(&m, 2, &p0, &vok);
     let long = format!("gate/toy/{}", "a".repeat(241));
     let c = Claim::refine_of_system(&long, &r);
-    assert!(prove_system(&c, &toy, &lim).is_err());
+    // (The refusal is HW10 and comes before any row is proved: no solver ran.)
+    finding(prove_system(&c, &toy, &lim), Code::Hw10, "256");
     let ok = format!("gate/toy/{}", "a".repeat(30));
     assert!(prove_system(&Claim::refine_of_system(&ok, &r), &toy, &lim).is_ok());
 }
@@ -767,20 +794,26 @@ fn a_second_engine_that_lies_is_caught_and_never_trusted() {
     let (m, p0, vok) = (ToyMachine { excluded: 3 }, Phase0, VOk);
     let r = refinement(&m, 2, &p0, &vok);
     let lim = Limits::default();
-    // A wrong next state: the model does not replay (HW06), whichever row meets it first.
-    let e = prove_system(&claim(&r), &Toy::lying(Lie::WrongNext), &lim).unwrap_err();
-    assert!(
-        matches!(
-            &e,
-            Failure::Finding {
-                code: Code::Hw06,
-                ..
-            }
-        ) || matches!(&e, Failure::Internal(_)),
-        "{e}"
-    );
-    // Too few states, or states of the wrong width: an internal error, not a panic.
-    for lie in [Lie::Short, Lie::Narrow] {
+    // Every lie ends in a refusal: never Ok and never a panic. A lie about the state or the
+    // output of a clock is met first by a control's model replay, which then differs from the
+    // graph (HW06, "does not replay"), or by the driver's own cross-check (Internal); both are
+    // correct, because which of the two engines' answers is read first is not part of the
+    // contract, only that the disagreement is never accepted.
+    for lie in [Lie::WrongNext, Lie::WrongOutput, Lie::WrongInit] {
+        let e = prove_system(&claim(&r), &Toy::lying(lie), &lim).unwrap_err();
+        assert!(
+            matches!(
+                &e,
+                Failure::Finding {
+                    code: Code::Hw06,
+                    ..
+                }
+            ) || matches!(&e, Failure::Internal(_)),
+            "{e}"
+        );
+    }
+    // Too few states or outputs, or ones of the wrong width: an internal error, not a panic.
+    for lie in [Lie::Short, Lie::Narrow, Lie::ShortOuts, Lie::NarrowOuts] {
         let e = prove_system(&claim(&r), &Toy::lying(lie), &lim).unwrap_err();
         assert!(
             matches!(&e, Failure::Internal(m) if m.contains("wrong shape")),
@@ -1046,7 +1079,7 @@ fn a_row_that_misstates_its_citation_does_not_pass_the_audit() {
     let mut bad = rows.clone();
     bad[0].abs = Some(sha256_hex(b"another map"));
     assert_eq!(rungs(&bad)[1], Rung::Tested);
-    for part in ["boundary", "abs", "init", "mach"] {
+    for part in ["boundary", "bonly", "inv", "abs", "init", "mach", "ainv"] {
         let mut bad = rows.clone();
         let i = bad[0].iface.take().unwrap();
         let h = sha256_hex(part.as_bytes());
@@ -1075,6 +1108,37 @@ fn a_row_that_misstates_its_citation_does_not_pass_the_audit() {
     bad.cites = vec![REFINE.to_string()];
     assert!(bad.render().is_err());
 
+    // The row-level mirror of what a system claim may not state: an Env, an ignored output.
+    let mut bad = rows[1].clone();
+    bad.env = Some("env".to_string());
+    assert!(bad.render().is_err());
+    assert_eq!(rungs(&[rows[0].clone(), bad])[1], Rung::Tested);
+    let with_iface = |f: &dyn Fn(&str) -> String| {
+        let mut bad = rows[1].clone();
+        bad.iface = Some(f(bad.iface.as_deref().unwrap()));
+        assert!(bad.render().is_err());
+        assert_eq!(rungs(&[rows[0].clone(), bad])[1], Rung::Tested);
+    };
+    with_iface(&|i| format!("{i},env={}", sha256_hex(b"e")));
+    with_iface(&|i| i.replace("ignored=,", "ignored=ph,"));
+    // iinit is the init row's, and the init row has it.
+    let mut bad = rows[1].clone();
+    bad.iface = Some(format!(
+        "{},iinit={}",
+        bad.iface.as_deref().unwrap(),
+        sha256_hex(b"i")
+    ));
+    assert!(bad.render().is_err());
+    let mut bad = rows[0].clone();
+    let i = bad.iface.take().unwrap();
+    bad.iface = Some(
+        i.split(',')
+            .filter(|p| !p.starts_with("iinit="))
+            .collect::<Vec<_>>()
+            .join(","),
+    );
+    assert!(bad.render().is_err());
+
     // The labels belong to their kinds.
     let mut bad = rows[0].clone();
     bad.label = hw_proof::labels::LABEL_REFINE_SYSTEM.to_string();
@@ -1085,4 +1149,27 @@ fn a_row_that_misstates_its_citation_does_not_pass_the_audit() {
 
     // A row of a system is not a basis for an ISA-equivalence claim (it is no netlist row).
     assert!(!rows[1].supports_isa_equivalence(&["a"], &["b"], &["c"]));
+}
+
+#[test]
+fn a_replay_engine_that_names_nothing_gets_the_default_name() {
+    struct Bare;
+    impl Replay for Bare {
+        fn run(
+            &self,
+            _: &[bool],
+            _: &[Vec<bool>],
+        ) -> Result<(Vec<Vec<bool>>, Vec<Vec<bool>>), Failure> {
+            Ok((Vec::new(), Vec::new()))
+        }
+        fn init(&self, _: &[bool]) -> Result<bool, Failure> {
+            Ok(true)
+        }
+    }
+    assert_eq!(Bare.name(), "the system's own replay engine");
+    assert!(Bare.run(&[], &[]).is_ok() && Bare.init(&[]).unwrap());
+    assert_eq!(
+        Toy::new(Bug::None).replay().unwrap().name(),
+        "the toy's plain-Rust engine"
+    );
 }

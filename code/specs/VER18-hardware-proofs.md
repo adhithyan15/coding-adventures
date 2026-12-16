@@ -2288,7 +2288,10 @@ Readings taken where VER04y 7 is silent, all the conservative choice:
   unique across a transition's inputs and outputs (`HW10`), as HNLF already requires of a netlist, and each
   output port must be its slice of the output edges. A system `refine` row read alone ranks `Tested`
   (it rests on its `init` row); with the citation resolved it is `Checked`. The audit binds a refine row
-  to the init row it cites: equal `abs`, `boundary`, `bonly`, `inv`, `abs`, `init`, `mach` and `ainv`.
+  to the init row it cites: an equal `abs` row field, and equal `boundary`, `bonly`, `inv`, `abs`, `init`,
+  `mach` and `ainv` parts of the `iface` field. A system refine row that states an `env` (row field or
+  iface part) or a non-empty `ignored=` list is inconsistent (the row-level mirror of the two refusals above), and
+  `iinit=` is required on an `init` row and refused on every other row.
   The `iface` gains `ainv=<h>` only when the machine has an `A.inv`, and `iinit=<h>` on an `init` row
   (the digest of `I.init`); no committed Ingot-4 claim has an `A.inv`, so every committed row is
   byte-identical. A replay engine's answer is shape-checked (an internal error, never a panic).

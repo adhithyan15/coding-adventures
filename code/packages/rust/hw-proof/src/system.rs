@@ -246,15 +246,14 @@ impl Transition {
         }
         // Ports are matched by name everywhere downstream (the observed set, the abstraction map,
         // the data-input check): a repeated name would let a second port escape being compared.
-        let mut names: Vec<&str> = Vec::new();
+        let mut names: std::collections::HashSet<&str> = std::collections::HashSet::new();
         for p in self.input_ports.iter().chain(&self.output_ports) {
-            if names.contains(&p.name.as_str()) {
+            if !names.insert(p.name.as_str()) {
                 return Err(hw10(format!(
                     "a transition has two ports named {}; port names are unique across inputs and outputs",
                     crate::error::echo(&p.name)
                 )));
             }
-            names.push(&p.name);
         }
         // Each output port is its slice of `o`, bit for bit.
         let mut at = 0;
@@ -410,6 +409,10 @@ pub trait Replay {
     fn run(&self, s: &[bool], is: &[Vec<bool>]) -> Result<ClockRun, Failure>;
     /// Whether `I.init` holds at `s`.
     fn init(&self, s: &[bool]) -> Result<bool, Failure>;
+    /// What this engine is, for the report's notes (a netlist: `hnl_flat::Machine`).
+    fn name(&self) -> &str {
+        "the system's own replay engine"
+    }
 }
 
 /// A transition system the `refine` driver can be run over (see the module documentation).
@@ -627,6 +630,10 @@ impl Replay for NetlistSystem<'_> {
     /// Both engines on every clock: the AIG evaluator and `hnl_flat::Machine`.
     fn run(&self, s: &[bool], is: &[Vec<bool>]) -> Result<ClockRun, Failure> {
         run_clocks_out(&self.net, &self.cut, s, is)
+    }
+
+    fn name(&self) -> &str {
+        "hnl_flat::Machine, next states and outputs"
     }
 
     fn init(&self, _: &[bool]) -> Result<bool, Failure> {
