@@ -233,7 +233,6 @@ fn fix_4_a_path_names_the_crate_whatever_the_key() {
         "[dependencies]\nfoo = { path = \"../../packages/rust/hnl-bricks-bus/\" }\n",
         "[dependencies.foo]\npath = \"../hnl-bricks-io\"\n",
         "[dependencies]\nfoo.path = \"../hnl-builder\"\n",
-        "[dependencies]\nfoo = { path = '..\\\\hnl-builder' }\n",
     ] {
         assert_eq!(forward(m).len(), 1, "{m}");
     }
@@ -503,9 +502,215 @@ fn fix_5_the_worked_models_hide_nothing_and_a_brick_file_defines_none() {
         assert!(hidden_imports(name, text).is_empty(), "{name}");
     }
     let brick = std::fs::read_to_string(program_dir().join("src/bricks/ripple_adder.rs")).unwrap();
-    assert!(model_defined_in_brick(&brick).is_empty());
-    assert!(model_defined_in_brick("").is_empty());
-    assert!(model_defined_in_brick("impl Pred for P {}").len() == 1);
-    assert!(model_defined_in_brick("fn f<S: Spec>(s: S) where S: Spec for<'a> Fn() {}").is_empty());
-    assert!(model_defined_in_brick("with_native(").is_empty());
+    assert!(brick_source_problems("ripple_adder", &brick).is_empty());
+}
+
+// ============================================================ the second review round ==
+
+#[test]
+fn b1_a_builder_file_names_its_model_and_defines_none() {
+    let uses = "use brick_models::models::adder::{native, AdderModel};\n";
+    let problems = |t: &str| brick_source_problems("adder", &format!("{uses}{t}"));
+    assert!(problems("fn f(c: C) { c.with_native(native(4)); }").is_empty());
+    assert!(brick_source_problems("adder", "use brick_models::models::adder::native;").is_empty());
+    for bad in [
+        "impl hw_proof::Spec for Fake {}",
+        "impl Spec for Fake {}",
+        "fn f(c: C) { let nat = |io| g(io); c.with_native(nat); }",
+        "fn f(c: C) { c.with_native(|io| g(io)); }",
+        "fn f(c: C) { c.with_native(helper(4)); }",
+        "fn f(c: C) { c.with_native(&native); }",
+        "fn f(c: C) { c.with_native(); }",
+        "fn f(x: SpecIo) {}",
+        "fn f(x: SpecOut) {}",
+        "fn f(x: NativeIo) {}",
+        "fn f(x: NativeOut) {}",
+        "fn f<D: BvDomain>() {}",
+        "fn f<P: Pred>() {}",
+        "macro_rules! m { () => {} }",
+        "macro m() {}",
+        "fn f() { let x = $y; }",
+        "mod m {}",
+        "mod m;",
+        "extern crate x;",
+        "#[path = \"x.rs\"] fn f() {}",
+        "#![path = \"x.rs\"]",
+        "include!(\"x\");",
+        "const T: &str = include_str!(\"x\");",
+        "const T: &[u8] = include_bytes!(\"x\");",
+    ] {
+        assert!(!problems(bad).is_empty(), "not refused: {bad}");
+    }
+    // the model must come from brick_models::models::<own>, not another module or crate
+    assert!(!brick_source_problems("adder", "use brick_models::models::other::native;").is_empty());
+    assert!(!brick_source_problems("adder", "use crate::models::adder::native;").is_empty());
+    // a name inside a comment or a string is not a use
+    assert!(problems("// impl Spec for X\nconst S: &str = \"mod x; macro_rules!\";").is_empty());
+}
+
+#[test]
+fn s2_a_macro_can_not_hide_an_import() {
+    for t in [
+        "macro_rules! m { () => { use super::*; } }",
+        "macro m() {}",
+        "fn f() { m!($x); }",
+    ] {
+        let h = hidden_imports("a.rs", t);
+        assert!(h.iter().any(|m| m.contains("macro")), "{t}: {h:?}");
+    }
+    // the carve-out stays: the one include_str! of the file's own name
+    assert!(hidden_imports("a.rs", "const F: &str = include_str!(\"a.rs\");").is_empty());
+}
+
+#[test]
+fn s3_a_manifest_this_reader_cannot_read_is_refused_not_guessed() {
+    // a backslash escape can spell a key or a value; a multi-line string can hold a table header
+    for m in [
+        "[dependencies]\n\"hnl-b\\u0075ilder\" = \"1\"\n",
+        "[dependencies]\nfoo = { package = \"hnl-b\\u0075ilder\" }\n",
+        "[package]\ndescription = \"\"\"\n[dependencies]\nhnl-builder = \"1\"\n\"\"\"\n",
+        "[package]\ndescription = '''\nx\n'''\n",
+    ] {
+        assert!(parse_manifest(m).is_err(), "{m}");
+        assert!(check_edges(m, &[]).is_err(), "{m}");
+    }
+    // a backslash in a path is refused too (the review's Windows-separator evasion)
+    assert!(parse_manifest("[dependencies]\nfoo = { path = '..\\\\hnl-builder' }\n").is_err());
+}
+
+#[test]
+fn s3_a_path_dependency_without_a_manifest_is_an_error() {
+    let read = memory(&[(
+        "p/a/Cargo.toml",
+        "[package]\nname = \"a\"\n[dependencies]\ngone = { path = \"../gone\" }\n",
+    )]);
+    let e = reachable(Path::new("p/a"), Path::new("p"), &read).unwrap_err();
+    assert!(e.contains("has no Cargo.toml"), "{e}");
+    // the root itself too
+    assert!(reachable(Path::new("p/none"), Path::new("p"), &read).is_err());
+}
+
+#[test]
+fn s3_workspace_dependencies_resolve_against_the_packages_root_only() {
+    // a crate that declares its own [workspace] would make `workspace = true` mean something else
+    let read = memory(&[
+        (
+            "p/a/Cargo.toml",
+            "[package]\nname = \"a\"\n[workspace]\n[workspace.dependencies]\nshared = { path = \"../x\" }\n[dependencies]\nshared.workspace = true\n",
+        ),
+        ("p/x/Cargo.toml", "[package]\nname = \"x\"\n"),
+    ]);
+    let e = reachable(Path::new("p/a"), Path::new("p"), &read).unwrap_err();
+    assert!(e.contains("declares a [workspace]"), "{e}");
+    // two spellings of a workspace table
+    for m in [
+        "[workspace]\n",
+        "workspace.members = []\n",
+        "[workspace.dependencies]\n",
+    ] {
+        assert!(parse_manifest(m).unwrap().has_workspace, "{m}");
+    }
+    assert!(
+        !parse_manifest("[dependencies]\nworkspace = { path = \"x\" }\n")
+            .unwrap()
+            .has_workspace
+    );
+    // the packages root itself may have one
+    let read = memory(&[
+        (
+            "p/Cargo.toml",
+            "[workspace]\nmembers = [\"a\"]\n[workspace.dependencies]\nshared = { path = \"x\" }\n",
+        ),
+        (
+            "p/a/Cargo.toml",
+            "[package]\nname = \"a\"\n[dependencies]\nshared.workspace = true\n",
+        ),
+        ("p/x/Cargo.toml", "[package]\nname = \"x\"\n"),
+    ]);
+    let names = reachable(Path::new("p/a"), Path::new("p"), &read).unwrap();
+    assert!(names.contains("x") && names.contains("shared"));
+}
+
+#[test]
+fn l2_a_path_that_leaves_the_packages_root_is_refused() {
+    let dep = |p: &str| {
+        memory(&[
+            (
+                "p/a/Cargo.toml",
+                &format!("[package]\nname = \"a\"\n[dependencies]\nz = {{ path = \"{p}\" }}\n"),
+            ),
+            ("/etc/Cargo.toml", "[package]\nname = \"z\"\n"),
+            ("q/z/Cargo.toml", "[package]\nname = \"z\"\n"),
+        ])
+    };
+    for p in ["/etc", "../../q/z", "../../../../etc", "../.."] {
+        let e = reachable(Path::new("p/a"), Path::new("p"), &dep(p)).unwrap_err();
+        assert!(
+            e.contains("absolute") || e.contains("not under the packages root"),
+            "{p}: {e}"
+        );
+    }
+    let e = reachable(Path::new("p/a"), Path::new("p"), &dep("/etc")).unwrap_err();
+    assert!(e.contains("absolute"), "{e}");
+    // a root outside the packages root is refused as well
+    let e = reachable(Path::new("q/z"), Path::new("p"), &dep("../b")).unwrap_err();
+    assert!(e.contains("not under"), "{e}");
+}
+
+#[test]
+fn l1_the_queue_is_bounded_by_the_crate_limit() {
+    // one crate with a thousand distinct path dependencies: refused once the limit is passed,
+    // before a thousand entries are held, and a repeated dependency is queued once
+    let mut m = String::from("[package]\nname = \"a\"\n[dependencies]\n");
+    for i in 0..1000 {
+        m.push_str(&format!("d{i} = {{ path = \"../d{i}\" }}\n"));
+    }
+    let big = m.clone();
+    let read = move |p: &Path| -> Result<Option<String>, String> {
+        if p == Path::new("p/a/Cargo.toml") {
+            Ok(Some(big.clone()))
+        } else {
+            Ok(Some("[package]\nname = \"leaf\"\n".to_string()))
+        }
+    };
+    let e = reachable(Path::new("p/a"), Path::new("p"), &read).unwrap_err();
+    assert!(e.contains("more than"), "{e}");
+    // the same dependency a thousand times is one crate
+    let mut dup = String::from("[package]\nname = \"a\"\n[dependencies]\n");
+    for i in 0..1000 {
+        dup.push_str(&format!("k{i} = {{ path = \"../same\" }}\n"));
+    }
+    let read = move |p: &Path| -> Result<Option<String>, String> {
+        if p == Path::new("p/a/Cargo.toml") {
+            Ok(Some(dup.clone()))
+        } else {
+            Ok(Some("[package]\nname = \"same\"\n".to_string()))
+        }
+    };
+    assert!(reachable(Path::new("p/a"), Path::new("p"), &read).is_ok());
+}
+
+#[test]
+fn i6_unclosed_groups_are_not_scanned_to_the_end_each_time() {
+    // 100 000 unclosed `crate::models::{` groups: quadratic scanning would take minutes
+    let text = "use crate::models::{a ".repeat(100_000);
+    let start = std::time::Instant::now();
+    let h = hidden_imports("a.rs", &text);
+    assert!(
+        start.elapsed() < std::time::Duration::from_secs(3),
+        "{:?}",
+        start.elapsed()
+    );
+    assert!(h.iter().any(|m| m.contains("does not close")), "{h:?}");
+    let attrs = "#[a ".repeat(100_000);
+    let start = std::time::Instant::now();
+    let h = hidden_imports("a.rs", &attrs);
+    assert!(
+        start.elapsed() < std::time::Duration::from_secs(3),
+        "{:?}",
+        start.elapsed()
+    );
+    assert!(h.iter().any(|m| m.contains("does not close")), "{h:?}");
+    // a group that does close is still fine
+    assert!(hidden_imports("a.rs", "use crate::models::{a, b};").is_empty());
 }

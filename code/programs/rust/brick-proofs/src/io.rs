@@ -189,6 +189,15 @@ pub fn list_dirs(dir: &Path) -> Result<Vec<String>, String> {
         .collect())
 }
 
+/// Every entry of `dir`, `(name, is a regular file)`, sorted; a directory, a link or anything
+/// else is `false`.  For a layout check that must say what each entry is.
+pub fn list_all(dir: &Path) -> Result<Vec<(String, bool)>, String> {
+    Ok(entries(dir)?
+        .into_iter()
+        .map(|(name, meta)| (name, meta.is_file()))
+        .collect())
+}
+
 /// Every entry of `dir` with its (not link-following) metadata, sorted by name.
 fn entries(dir: &Path) -> Result<Vec<(String, fs::Metadata)>, String> {
     validate_path(dir)?;

@@ -122,6 +122,14 @@ fn code_only(text: &str) -> String {
     out
 }
 
+/// The code of `text` as its tokens joined by single spaces (comments and literals blanked), for
+/// comparing a file with a fixed text: `code_text(a) == code_text(b)` means the same code.
+pub fn code_text(text: &str) -> String {
+    let toks = tokens(&code_only(text));
+    let words: Vec<&str> = toks.iter().map(|t| t.text.as_str()).collect();
+    words.join(" ")
+}
+
 /// `r"`, `r#"`, `r##"` ... at `i` (and not an identifier ending in `r`).
 fn raw_string_at(b: &[char], i: usize) -> bool {
     let ident = |c: char| c.is_alphanumeric() || c == '_';
@@ -314,6 +322,11 @@ fn colons(t: &[Tok], i: usize) -> bool {
     t.get(i).is_some_and(|x| x.text == ":") && t.get(i + 1).is_some_and(|x| x.text == ":")
 }
 
+/// How many tokens a scan looks ahead of where it started (a group, an attribute).  A construct
+/// that does not close within the window is refused rather than scanned to the end of the file
+/// again and again (that would be quadratic in the file size).
+const LOOKAHEAD: usize = 512;
+
 /// What follows `crate::models::` or `super::` at token `i`: a plain module name, or a group
 /// `{a, b::c}` of them.  Returns what is wrong, or `None`.
 fn path_tail_problem(t: &[Tok], i: usize) -> Option<&'static str> {
@@ -323,7 +336,8 @@ fn path_tail_problem(t: &[Tok], i: usize) -> Option<&'static str> {
             // The group runs to its `}`; every item must start with a plain module name.
             let mut depth = 0usize;
             let mut item_start = true;
-            for x in &t[i..] {
+            let mut closed = false;
+            for x in t[i..].iter().take(LOOKAHEAD) {
                 match x.text.as_str() {
                     "{" => {
                         depth += 1;
@@ -332,7 +346,10 @@ fn path_tail_problem(t: &[Tok], i: usize) -> Option<&'static str> {
                         }
                         item_start = true;
                     }
-                    "}" => break,
+                    "}" => {
+                        closed = true;
+                        break;
+                    }
                     "," => item_start = true,
                     "*" => return Some("a glob import hides which model files are used"),
                     w if item_start => {
@@ -344,7 +361,7 @@ fn path_tail_problem(t: &[Tok], i: usize) -> Option<&'static str> {
                     _ => {}
                 }
             }
-            None
+            (!closed).then_some("an import group that does not close within the scan window")
         }
         Some(w) if is_word(w) && !matches!(w, "self" | "super" | "crate") => None,
         _ => Some("the path does not name a model file"),
@@ -389,12 +406,14 @@ pub fn hidden_imports(own: &str, text: &str) -> Vec<String> {
                 }
                 if t.get(j).is_some_and(|x| x.text == "[") {
                     let mut depth = 0usize;
-                    for x in &t[j..] {
+                    let mut closed = false;
+                    for x in t[j..].iter().take(LOOKAHEAD) {
                         match x.text.as_str() {
                             "[" => depth += 1,
                             "]" => {
                                 depth -= 1;
                                 if depth == 0 {
+                                    closed = true;
                                     break;
                                 }
                             }
@@ -408,7 +427,17 @@ pub fn hidden_imports(own: &str, text: &str) -> Vec<String> {
                             _ => {}
                         }
                     }
+                    if !closed {
+                        found.push(
+                            "an attribute that does not close within the scan window".to_string(),
+                        );
+                    }
                 }
+            }
+            "macro_rules" | "macro" | "$" => {
+                found.push(format!(
+                    "`{w}`: a macro can write any of the above, and the scan does not expand macros"
+                ));
             }
             "include" | "include_str" | "include_bytes"
                 if t.get(i + 1).is_some_and(|x| x.text == "!") =>
@@ -490,49 +519,123 @@ fn include_literal(orig: &[char], paren: Option<&Tok>) -> Option<String> {
     (orig.get(i) == Some(&')')).then_some(lit)
 }
 
-/// What a **brick source file** (not a model) must not contain: a model.  A `Spec` or `Pred`
-/// implementation, or a closure handed to `with_native`, means the specification is written next
-/// to the builder instead of in `brick-models`, where independence is checked (empty: none).
+/// Identifiers a brick's builder file may not use: they are how a specification is written
+/// (`Spec`, `Pred`, the I/O of a specification, the bit-vector domain), so a file that never
+/// names them cannot define one.  This is an **allow-list by exclusion**: the model of a brick
+/// comes from `brick-models`, and the builder file only names it.
+pub const MODEL_IDENTS: [&str; 7] = [
+    "Spec",
+    "Pred",
+    "SpecIo",
+    "SpecOut",
+    "NativeIo",
+    "NativeOut",
+    "BvDomain",
+];
+
+/// What a **brick source file** (`src/bricks/<name>.rs`) must not contain, as readable messages
+/// (empty: none).  `own` is the brick's model module (`ripple_adder`).
+///
+/// * none of [`MODEL_IDENTS`] (a model written here, by `impl Spec for`, a closure bound with
+///   `let` and given to `with_native`, a path-qualified trait: all need one of these words);
+/// * no macro definition (`macro_rules`, `macro`, `$`), no `mod` (inline or out of line), no
+///   `#[path]`, no `include!`-family macro: each can hide code from this scan;
+/// * and the file must **name** its model from `brick_models::models::<own>`.
 ///
 /// ```
-/// use brick_proofs::independence::model_defined_in_brick;
-/// assert!(model_defined_in_brick("impl<D> Spec for M { }").len() == 1);
-/// assert!(model_defined_in_brick("c.with_native(|io| out)").len() == 1);
-/// assert!(model_defined_in_brick("c.with_native(native(w))").is_empty());
+/// use brick_proofs::independence::brick_source_problems;
+/// let ok = "use brick_models::models::adder::{native, AdderModel};";
+/// assert!(brick_source_problems("adder", ok).is_empty());
+/// assert!(!brick_source_problems("adder", "impl hw_proof::Spec for M {}").is_empty());
+/// assert!(!brick_source_problems("adder", "fn f() {}").is_empty());
 /// ```
-pub fn model_defined_in_brick(text: &str) -> Vec<String> {
+pub fn brick_source_problems(own: &str, text: &str) -> Vec<String> {
     let t = tokens(&code_only(text));
     let mut found = Vec::new();
-    for i in 0..t.len() {
-        match t[i].text.as_str() {
-            "Spec" | "Pred" if t.get(i + 1).is_some_and(|x| x.text == "for") => {
-                let before = i.checked_sub(1).map(|j| t[j].text.as_str());
-                // `impl ... Spec for` (a trait bound like `S: Spec` is followed by `>` or `,`)
-                if t[..i].iter().rev().take(40).any(|x| x.text == "impl") && before != Some(":") {
-                    found.push(format!("an `impl {} for` (a model)", t[i].text));
-                }
+    for (i, x) in t.iter().enumerate() {
+        let w = x.text.as_str();
+        if MODEL_IDENTS.contains(&w) {
+            found.push(format!(
+                "`{w}`: the model of a brick is written in brick-models, not in its builder file"
+            ));
+        }
+        match w {
+            "macro_rules" | "macro" | "$" | "mod" | "extern" => found.push(format!(
+                "`{w}` can hide code from the scan (no macro, module or extern crate in a builder file)"
+            )),
+            "include" | "include_str" | "include_bytes"
+                if t.get(i + 1).is_some_and(|y| y.text == "!") =>
+            {
+                found.push(format!("{w}! pulls in a file the scan cannot see"));
             }
-            "with_native" if t.get(i + 1).is_some_and(|x| x.text == "(") => {
-                let mut depth = 0usize;
-                for x in &t[i + 1..] {
-                    match x.text.as_str() {
-                        "(" => depth += 1,
-                        ")" => {
-                            depth -= 1;
-                            if depth == 0 {
-                                break;
-                            }
-                        }
-                        "|" | "move" => {
-                            found.push("a closure passed to `with_native` (a model)".to_string());
-                            break;
-                        }
-                        _ => {}
-                    }
+            "#" => {
+                let mut j = i + 1;
+                if t.get(j).is_some_and(|y| y.text == "!") {
+                    j += 1;
+                }
+                if t.get(j).is_some_and(|y| y.text == "[")
+                    && t[j..]
+                        .iter()
+                        .take(LOOKAHEAD)
+                        .take_while(|y| y.text != "]")
+                        .any(|y| y.text == "path")
+                {
+                    found.push("#[path] loads code from a file the scan cannot see".to_string());
                 }
             }
             _ => {}
         }
+    }
+    // The names brought in by `use brick_models::models::<own>::{a, b}` (or `::a;`).
+    let mut imported: BTreeSet<&str> = BTreeSet::new();
+    for (i, w) in t.windows(7).enumerate() {
+        let path = ["brick_models", ":", ":", "models", ":", ":", own];
+        if w.iter().map(|x| x.text.as_str()).eq(path) {
+            let tail = &t[i + 7..];
+            if tail.len() >= 3 && tail[0].text == ":" && tail[1].text == ":" {
+                if tail[2].text == "{" {
+                    imported.extend(
+                        tail[3..]
+                            .iter()
+                            .take(LOOKAHEAD)
+                            .take_while(|x| x.text != "}")
+                            .filter(|x| is_word(&x.text))
+                            .map(|x| x.text.as_str()),
+                    );
+                } else if is_word(&tail[2].text) {
+                    imported.insert(tail[2].text.as_str());
+                }
+            }
+        }
+    }
+    // A native form is a call of something `brick-models` provides: `.with_native(native(w))`.
+    for (i, x) in t.iter().enumerate() {
+        if x.text == "with_native" {
+            let ok = t.get(i + 1).is_some_and(|y| y.text == "(")
+                && t.get(i + 2)
+                    .is_some_and(|y| imported.contains(y.text.as_str()))
+                && t.get(i + 3).is_some_and(|y| y.text == "(");
+            if !ok {
+                found.push(
+                    "`with_native` must be given a call of a function imported from brick_models"
+                        .to_string(),
+                );
+            }
+        }
+    }
+    let named = t.windows(7).any(|w| {
+        w[0].text == "brick_models"
+            && w[1].text == ":"
+            && w[2].text == ":"
+            && w[3].text == "models"
+            && w[4].text == ":"
+            && w[5].text == ":"
+            && w[6].text == own
+    });
+    if !named {
+        found.push(format!(
+            "the file never names its model `brick_models::models::{own}`"
+        ));
     }
     found.sort();
     found.dedup();
@@ -592,6 +695,8 @@ pub struct Manifest {
     pub name: Option<String>,
     /// Every dependency, in every table.
     pub deps: Vec<Dep>,
+    /// The manifest has a `[workspace]` (or `workspace.*`) table: it declares a workspace root.
+    pub has_workspace: bool,
 }
 
 /// `line` without a trailing `# comment` (a `#` inside a quoted string is not a comment).
@@ -737,6 +842,15 @@ fn kind_index(full: &[String]) -> Option<(usize, DepKind)> {
 /// `dependencies.name = { ... }` at the top.  A small reader of the subset the repository's
 /// manifests use; text it cannot read is an `Err` (fail closed), never a panic.
 pub fn parse_manifest(text: &str) -> Result<Manifest, String> {
+    // TOML spellings this reader does not interpret are refused, not guessed at: a backslash
+    // escape can spell a key or a value (`"hnl-b\u0075ilder"`), and a multi-line string can hold
+    // what looks like a table header or a dependency line.
+    if text.contains('\\') || text.contains("\"\"\"") || text.contains("'''") {
+        return Err(
+            "a manifest with a backslash or a multi-line string is not read (refused, not guessed)"
+                .to_string(),
+        );
+    }
     let mut manifest = Manifest::default();
     let mut index: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
     let mut table: Vec<String> = Vec::new();
@@ -782,6 +896,7 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, String> {
             };
             let header = header.trim_end_matches(']');
             table = split_key(header).map_err(&at)?;
+            manifest.has_workspace |= table.first().is_some_and(|f| f == "workspace");
             if let Some((k, kind)) = kind_index(&table) {
                 if let Some(name) = table.get(k + 1) {
                     add(&mut manifest, &table, k, kind, name, None);
@@ -803,6 +918,7 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, String> {
             Err(_) => continue,
         };
         let full: Vec<String> = table.iter().cloned().chain(keysegs).collect();
+        manifest.has_workspace |= full.first().is_some_and(|f| f == "workspace");
         if full == ["package", "name"] {
             manifest.name = string_value(&value);
             continue;
@@ -888,7 +1004,7 @@ pub fn check_edges(
     Ok(edges)
 }
 
-/// How many crates [`reachable`] visits before it gives up.
+/// How many crates [`reachable`] visits (or holds queued) before it gives up.
 pub const MAX_CRATES: usize = 512;
 
 /// `p` with `.` and `a/..` removed (no file system access).
@@ -914,33 +1030,65 @@ fn lexical(p: &std::path::Path) -> std::path::PathBuf {
 
 /// Every crate name reachable from the crate in `root` by following **path** dependencies
 /// (`read` returns a manifest's text, `Ok(None)` if there is none): the keys, package names and
-/// directory names of all dependencies, and the package name of every visited crate.  The root's
-/// `[dev-dependencies]` count; those of the crates below it do not (they are not built for a
-/// dependent).  `workspace = true` dependencies are resolved through `[workspace.dependencies]`
-/// of the manifest in `workspace_root`.  More than [`MAX_CRATES`] crates is an `Err`.
+/// directory names of all dependencies, and the package name of every visited crate.
+///
+/// What it refuses (an `Err`, never a skip), because each is a way past the scan:
+/// * a path dependency whose manifest does not exist;
+/// * an absolute path, or any crate that is not under `workspace_root`;
+/// * a crate other than the workspace root itself that declares a `[workspace]`, since
+///   `workspace = true` is resolved against `workspace_root` and a nested workspace would mean
+///   something else;
+/// * more than [`MAX_CRATES`] crates visited or queued.
+///
+/// The root's `[dev-dependencies]` count; those of the crates below it do not (they are not
+/// built for a dependent).  **What it does not walk:** registry and git dependencies (they are
+/// outside this repository, and a crate on a registry cannot depend on a path crate here).
 pub fn reachable(
     root: &std::path::Path,
     workspace_root: &std::path::Path,
     read: &dyn Fn(&std::path::Path) -> Result<Option<String>, String>,
 ) -> Result<BTreeSet<String>, String> {
+    let workspace_root = lexical(workspace_root);
     let workspace = match read(&workspace_root.join("Cargo.toml"))? {
         Some(t) => parse_manifest(&t)?,
         None => Manifest::default(),
     };
     let mut names = BTreeSet::new();
     let mut seen: BTreeSet<std::path::PathBuf> = BTreeSet::new();
-    let mut queue = vec![(lexical(root), true)];
+    let mut queue: Vec<(std::path::PathBuf, bool)> = Vec::new();
+    let enqueue = |dir: std::path::PathBuf,
+                   is_root: bool,
+                   seen: &mut BTreeSet<std::path::PathBuf>,
+                   queue: &mut Vec<(std::path::PathBuf, bool)>|
+     -> Result<(), String> {
+        if !dir.starts_with(&workspace_root) {
+            return Err(format!(
+                "{} is not under the packages root {}",
+                dir.display(),
+                workspace_root.display()
+            ));
+        }
+        // Checked before it is queued, so the queue holds each crate at most once.
+        if seen.insert(dir.clone()) {
+            if seen.len() > MAX_CRATES {
+                return Err(format!("more than {MAX_CRATES} crates are reachable"));
+            }
+            queue.push((dir, is_root));
+        }
+        Ok(())
+    };
+    enqueue(lexical(root), true, &mut seen, &mut queue)?;
     while let Some((dir, is_root)) = queue.pop() {
-        if !seen.insert(dir.clone()) {
-            continue;
-        }
-        if seen.len() > MAX_CRATES {
-            return Err(format!("more than {MAX_CRATES} crates are reachable"));
-        }
         let Some(text) = read(&dir.join("Cargo.toml"))? else {
-            continue;
+            return Err(format!("{} has no Cargo.toml", dir.display()));
         };
         let manifest = parse_manifest(&text)?;
+        if manifest.has_workspace && dir != workspace_root {
+            return Err(format!(
+                "{} declares a [workspace]: only the packages root may",
+                dir.display()
+            ));
+        }
         names.extend(manifest.name.clone());
         for dep in manifest.deps.iter().filter(|d| !d.in_workspace) {
             if !is_root && dep.kind == DepKind::Dev {
@@ -957,15 +1105,16 @@ pub fn reachable(
                     if let Some(w) = shared {
                         names.extend(w.names());
                     }
-                    (
-                        shared.and_then(|w| w.path.clone()),
-                        workspace_root.to_path_buf(),
-                    )
+                    (shared.and_then(|w| w.path.clone()), workspace_root.clone())
                 }
                 (None, false) => (None, dir.clone()),
             };
             if let Some(p) = path {
-                queue.push((lexical(&base.join(p)), false));
+                let path = std::path::Path::new(&p);
+                if path.is_absolute() || path.has_root() {
+                    return Err(format!("an absolute path dependency {p:?}"));
+                }
+                enqueue(lexical(&base.join(path)), false, &mut seen, &mut queue)?;
             }
         }
     }
