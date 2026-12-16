@@ -71,7 +71,11 @@ final class RBTree<T extends Comparable<dynamic>> {
   RBTree<T> insert(T value) => RBTree<T>._(rbInsert(_clone(_root), value));
 
   /// A tree holding every value here except [value]. Deleting a
-  /// missing value is a no-op (the shape is unchanged).
+  /// missing value keeps the set (the red-pushdown along the
+  /// search path may still reshape, as in the source) but, like
+  /// the source, may then violate the red-black invariants AND
+  /// lose keys on later operations (verified source quirk:
+  /// callers must only delete present values).
   RBTree<T> delete(T value) => RBTree<T>._(rbDelete(_clone(_root), value));
 
   /// The node holding [value], if any.
@@ -178,7 +182,9 @@ RBNode<T>? rbInsert<T extends Comparable<dynamic>>(RBNode<T>? root, T value) {
 /// Delete [value], returning the new root (or `null` when the
 /// tree empties). The surviving root is forced black. Mutates
 /// [root] in place (same ownership note as [rbInsert]). Deleting
-/// a missing value keeps the shape unchanged.
+/// a missing value keeps the set but may corrupt the tree for
+/// later operations (verified source quirk — see
+/// [RBTree.delete]).
 RBNode<T>? rbDelete<T extends Comparable<dynamic>>(RBNode<T>? root, T value) {
   final out = _deleteRec(root, value);
   if (out == null) return null;
