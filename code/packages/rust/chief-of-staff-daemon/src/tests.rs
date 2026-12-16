@@ -369,7 +369,7 @@ fn no_production_vault_opener_bypasses_the_anchor() {
     // that opens each of the six pairing services would need six live
     // device fixtures; the source is the cheaper, exact witness.
     let source = include_str!("lib.rs");
-    let production = source.split("#[cfg(test)]\nmod tests {").next().unwrap();
+    let production = source.split("#[cfg(test)]\nmod tests;").next().unwrap();
     assert!(production.len() < source.len(), "tests module marker moved");
     let unanchored = ["SealedStore", "::new("].concat();
     assert!(
