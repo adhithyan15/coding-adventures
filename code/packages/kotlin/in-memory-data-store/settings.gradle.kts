@@ -5,3 +5,4 @@ includeBuild("../radix-tree")
 includeBuild("../resp-protocol")
 includeBuild("../hyperloglog")
 includeBuild("../skip-list")
+includeBuild("../test-bootstrap") { name = "test-bootstrap-kt" }
