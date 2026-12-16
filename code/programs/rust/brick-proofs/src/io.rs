@@ -4,10 +4,11 @@
 //! manifest, a source file.  This module is the one place that opens files, so the rules sit in
 //! one place:
 //!
-//! * a path is 1 to 4096 bytes, has no NUL and no `..` component;
+//! * a path is 1 to 4096 bytes and has no NUL (a path the user types has no `..` either);
 //! * a file is read only if it is a **regular file, not a symlink** (checked on the name and again
 //!   on the opened handle), and at most [`MAX_FILE`] bytes (one byte more is read, so an oversized
 //!   file is refused without reading the rest);
+//! * a directory listing refuses any entry that is not a regular file (see `list_files`);
 //! * a file is written into a fresh `create_new` temporary beside the target and renamed over
 //!   it, so a link planted at the target is replaced, never written through.
 //!
@@ -53,6 +54,13 @@ pub fn validate_user_path(p: &Path) -> Result<(), String> {
 }
 
 /// Read a regular file (not a symlink) of at most [`MAX_FILE`] bytes.
+///
+/// **A known limit:** only the *final* component of `p` is checked for being a symlink.  A
+/// directory on the way (`packages/rust/brick-models` itself) may be a link, and it is followed.
+/// Refusing that needs `O_NOFOLLOW` on every component (`openat2` with `RESOLVE_NO_SYMLINKS`), which
+/// `std` does not offer and which would need a new dependency (`libc`) to reach.  The files read
+/// here are the repository's own checkout, so a planted directory link is the same threat as a
+/// planted source file: the review of the change is the control, not this reader.
 pub fn read_file(p: &Path) -> Result<Vec<u8>, String> {
     validate_path(p)?;
     let not_regular = || {
@@ -153,9 +161,36 @@ pub fn write_file(p: &Path, text: &str) -> Result<(), String> {
     })
 }
 
-/// The names of the regular files directly inside `dir` (not symlinks, not directories), sorted;
-/// a name that is not UTF-8 is refused.  At most 4096 entries are read.
+/// The names of the regular files directly inside `dir`, sorted.  A directory, a symlink or any
+/// other kind of entry is **refused** (a stray entry in a directory the program treats as a flat
+/// list of files is a finding, not something to skip), and so is a name that is not UTF-8.  At
+/// most 4096 entries are read.
 pub fn list_files(dir: &Path) -> Result<Vec<String>, String> {
+    let mut out = Vec::new();
+    for (name, meta) in entries(dir)? {
+        if !meta.is_file() {
+            return Err(format!(
+                "{} holds {name:?}, which is not a regular file",
+                show(dir)
+            ));
+        }
+        out.push(name);
+    }
+    Ok(out)
+}
+
+/// The names of the entries directly inside `dir` that are **not** regular files (directories and
+/// links), sorted: the crate directories of a packages root.  A name that is not UTF-8 is refused.
+pub fn list_dirs(dir: &Path) -> Result<Vec<String>, String> {
+    Ok(entries(dir)?
+        .into_iter()
+        .filter(|(_, meta)| !meta.is_file())
+        .map(|(name, _)| name)
+        .collect())
+}
+
+/// Every entry of `dir` with its (not link-following) metadata, sorted by name.
+fn entries(dir: &Path) -> Result<Vec<(String, fs::Metadata)>, String> {
     validate_path(dir)?;
     let rd = fs::read_dir(dir).map_err(|e| format!("cannot list {}: {}", show(dir), e.kind()))?;
     let mut out = Vec::new();
@@ -170,10 +205,8 @@ pub fn list_files(dir: &Path) -> Result<Vec<String>, String> {
             .map_err(|_| format!("{} holds a name that is not UTF-8", show(dir)))?;
         let meta = fs::symlink_metadata(entry.path())
             .map_err(|e| format!("cannot stat in {}: {}", show(dir), e.kind()))?;
-        if meta.is_file() {
-            out.push(name);
-        }
+        out.push((name, meta));
     }
-    out.sort();
+    out.sort_by(|a, b| a.0.cmp(&b.0));
     Ok(out)
 }

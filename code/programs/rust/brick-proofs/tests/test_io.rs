@@ -79,12 +79,18 @@ fn refusals_are_clean() {
 }
 
 #[test]
-fn listing_skips_directories_and_sorts() {
+fn listing_sorts_and_refuses_a_directory_entry() {
     let d = Scratch::new("io");
     std::fs::write(d.path().join("b"), "").unwrap();
     std::fs::write(d.path().join("a"), "").unwrap();
-    std::fs::create_dir(d.path().join("sub")).unwrap();
     assert_eq!(list_files(d.path()).unwrap(), ["a", "b"]);
+    // the module documentation says a stray entry is refused, not skipped
+    std::fs::create_dir(d.path().join("sub")).unwrap();
+    let e = list_files(d.path()).unwrap_err();
+    assert!(e.contains("not a regular file") && e.contains("sub"), "{e}");
+    // list_dirs is the other half: only the entries that are not regular files
+    assert_eq!(list_dirs(d.path()).unwrap(), ["sub"]);
+    assert!(list_dirs(&d.path().join("nope")).is_err());
 }
 
 #[cfg(unix)]
@@ -107,7 +113,10 @@ fn a_symlink_is_never_followed_for_reading_and_is_replaced_for_writing() {
     write_file(&link, "new").unwrap();
     assert_eq!(std::fs::read_to_string(&target).unwrap(), "secret");
     assert_eq!(read_text(&link).unwrap(), "new");
-    // a listed symlink is not a regular file
+    // a symlink in a listed directory is refused, not skipped
     symlink(&target, d.path().join("l2")).unwrap();
-    assert!(!list_files(d.path()).unwrap().contains(&"l2".to_string()));
+    assert!(list_files(d.path())
+        .unwrap_err()
+        .contains("not a regular file"));
+    assert!(list_dirs(d.path()).unwrap().contains(&"l2".to_string()));
 }

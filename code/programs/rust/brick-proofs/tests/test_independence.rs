@@ -185,3 +185,327 @@ fn the_real_tree_is_independent() {
     listed.sort();
     assert_eq!(on_disk, listed);
 }
+
+// ============================================================ the review round (K3 fixes) ==
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+fn forward(manifest: &str) -> Vec<Edge> {
+    check_edges(manifest, &[]).unwrap()
+}
+
+fn builders_of(manifest: &str) -> Vec<Edge> {
+    check_edges(
+        "[dependencies]\n",
+        &[("hnl-bricks-x".to_string(), manifest.to_string())],
+    )
+    .unwrap()
+}
+
+// ------------------------------------------------------------------------ should-fix 4 --
+
+#[test]
+fn fix_4_a_renamed_dependency_is_known_by_its_package() {
+    // inline table, detail table and dotted key: the key is innocent, the package is not
+    for m in [
+        "[dependencies]\nfoo = { package = \"hnl-builder\", version = \"1\" }\n",
+        "[dependencies.foo]\npackage = \"hnl-bricks-comb\"\nversion = \"1\"\n",
+        "[dependencies]\nfoo.package = \"hnl-builder\"\n",
+        "[dev-dependencies]\nfoo = { version = \"1\", package = 'hnl-bricks-mem' }\n",
+        "[target.'cfg(unix)'.dependencies]\nfoo = { package = \"hnl-builder\" }\n",
+        "[target.'cfg(target_os = \"linux\")'.build-dependencies]\nfoo = { package = \"hnl-builder\" }\n",
+        "[target.x86_64-unknown-linux-gnu.dev-dependencies.foo]\npackage = \"hnl-builder\"\n",
+    ] {
+        assert_eq!(forward(m).len(), 1, "{m}");
+    }
+    // and the reverse edge: a builder that depends on brick-models under another key
+    assert_eq!(
+        builders_of("[dependencies]\nm = { package = \"brick-models\" }\n").len(),
+        1
+    );
+}
+
+#[test]
+fn fix_4_a_path_names_the_crate_whatever_the_key() {
+    for m in [
+        "[dependencies]\nfoo = { path = \"../hnl-builder\" }\n",
+        "[dependencies]\nfoo = { path = \"../../packages/rust/hnl-bricks-bus/\" }\n",
+        "[dependencies.foo]\npath = \"../hnl-bricks-io\"\n",
+        "[dependencies]\nfoo.path = \"../hnl-builder\"\n",
+        "[dependencies]\nfoo = { path = '..\\\\hnl-builder' }\n",
+    ] {
+        assert_eq!(forward(m).len(), 1, "{m}");
+    }
+    assert_eq!(
+        builders_of("[dependencies]\nm = { path = \"../brick-models\" }\n").len(),
+        1
+    );
+}
+
+#[test]
+fn fix_4_dotted_and_top_level_forms_are_dependencies() {
+    for m in [
+        "dependencies.hnl-builder = \"1\"\n",
+        "dependencies.foo = { package = \"hnl-builder\" }\n",
+        "dependencies = { foo = { package = \"hnl-builder\" } }\n",
+        "dev-dependencies.hnl-bricks-comb.path = \"../x\"\n",
+        "[dependencies]\nhnl-builder.workspace = true\n",
+        "build-dependencies.foo.package = \"hnl-builder\"\n",
+        "target.'cfg(unix)'.dependencies.hnl-builder = \"1\"\n",
+    ] {
+        assert_eq!(forward(m).len(), 1, "{m}");
+    }
+    // not a dependency: a key that only looks like one
+    assert!(forward("[package.metadata.dependencies]\nhnl-builder = \"1\"\n").is_empty());
+    assert!(forward("[features]\nhnl-builder = []\n").is_empty());
+    // a `#` inside a string is not a comment
+    assert_eq!(
+        forward("[dependencies]\nfoo = { package = \"hnl-builder\" } # c\n").len(),
+        1
+    );
+    let m = parse_manifest("[package]\nname = \"x#y\"\n[dependencies]\na = \"1\"\n").unwrap();
+    assert_eq!(m.name.as_deref(), Some("x#y"));
+    // malformed text fails closed
+    assert!(parse_manifest("dependencies = { foo }\n").is_err());
+    assert!(parse_manifest("dependencies = nope\n").is_err());
+    assert!(parse_manifest("[dependencies]\n\"\" = 1\n").is_err());
+    assert!(parse_manifest("[a..b]\n").is_err());
+}
+
+fn memory(files: &[(&str, &str)]) -> impl Fn(&Path) -> Result<Option<String>, String> {
+    let map: BTreeMap<PathBuf, String> = files
+        .iter()
+        .map(|(p, t)| (PathBuf::from(p), t.to_string()))
+        .collect();
+    move |p: &Path| Ok(map.get(p).cloned())
+}
+
+#[test]
+fn fix_4_path_dependencies_are_followed_transitively() {
+    let read = memory(&[
+        (
+            "p/brick-models/Cargo.toml",
+            "[package]\nname = \"brick-models\"\n[dependencies]\nmid = { path = \"../mid\" }\n",
+        ),
+        (
+            "p/mid/Cargo.toml",
+            "[package]\nname = \"mid\"\n[dependencies]\ndeep = { path = \"../deep\" }\n[dev-dependencies]\nhnl-builder = \"1\"\n",
+        ),
+        (
+            "p/deep/Cargo.toml",
+            "[package]\nname = \"deep\"\n[dependencies]\nsneaky = { path = \"../hnl-bricks-comb\" }\n",
+        ),
+        ("p/hnl-bricks-comb/Cargo.toml", "[package]\nname = \"hnl-bricks-comb\"\n"),
+    ]);
+    let names = reachable(Path::new("p/brick-models"), Path::new("p"), &read).unwrap();
+    assert!(names.contains("hnl-bricks-comb") && names.contains("deep") && names.contains("mid"));
+    // the dev-dependency of a crate below the root is not built for a dependent: not reachable
+    assert!(!names.contains("hnl-builder"));
+    // the direct check, which does not follow paths, sees none of it
+    assert!(forward("[dependencies]\nmid = { path = \"../mid\" }\n").is_empty());
+    // a crate whose own package name is a builder is reached even if no key says so
+    let read = memory(&[
+        (
+            "p/a/Cargo.toml",
+            "[package]\nname = \"a\"\n[dependencies]\nz = { path = \"../z\" }\n",
+        ),
+        ("p/z/Cargo.toml", "[package]\nname = \"hnl-builder\"\n"),
+    ]);
+    assert!(reachable(Path::new("p/a"), Path::new("p"), &read)
+        .unwrap()
+        .contains("hnl-builder"));
+    // a cycle terminates; `..` segments collapse so a cycle through them is one crate
+    let read = memory(&[
+        (
+            "p/a/Cargo.toml",
+            "[package]\nname = \"a\"\n[dependencies]\nb = { path = \"../b\" }\n",
+        ),
+        (
+            "p/b/Cargo.toml",
+            "[package]\nname = \"b\"\n[dependencies]\na = { path = \"../a/./\" }\n",
+        ),
+    ]);
+    let both = reachable(Path::new("p/a"), Path::new("p"), &read).unwrap();
+    assert_eq!(both.into_iter().collect::<Vec<_>>(), ["a", "b"]);
+    // workspace = true resolves through [workspace.dependencies] of the workspace manifest
+    let read = memory(&[
+        (
+            "p/Cargo.toml",
+            "[workspace.dependencies]\nshared = { path = \"hnl-builder\" }\n",
+        ),
+        (
+            "p/a/Cargo.toml",
+            "[package]\nname = \"a\"\n[dependencies]\nshared.workspace = true\n",
+        ),
+        (
+            "p/hnl-builder/Cargo.toml",
+            "[package]\nname = \"hnl-builder\"\n",
+        ),
+    ]);
+    assert!(reachable(Path::new("p/a"), Path::new("p"), &read)
+        .unwrap()
+        .contains("hnl-builder"));
+    // an unreadable manifest is an error, never skipped
+    let bad = |_: &Path| -> Result<Option<String>, String> { Err("unreadable".to_string()) };
+    assert!(reachable(Path::new("p/a"), Path::new("p"), &bad).is_err());
+    // too many crates
+    let many = |p: &Path| -> Result<Option<String>, String> {
+        let n: usize = p
+            .parent()
+            .and_then(|d| d.file_name())
+            .and_then(|s| s.to_str())
+            .and_then(|s| s.strip_prefix('c'))
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(0);
+        Ok(Some(format!(
+            "[dependencies]\nx = {{ path = \"../c{}\" }}\ny = {{ path = \"../c{}\" }}\n",
+            n + 1,
+            n + 2
+        )))
+    };
+    assert!(reachable(Path::new("p/c0"), Path::new("p"), &many)
+        .unwrap_err()
+        .contains("more than"));
+}
+
+#[test]
+fn fix_4_the_real_tree_walk_and_a_new_builder_family() {
+    // Real tree: no edge either way, with path dependencies followed.
+    let ctx = real_ctx();
+    assert_eq!(brick_proofs::conform::manifest_edges(&ctx).unwrap(), []);
+    // A scratch packages root: brick-models -> mid -> hnl-builder (two hops), and a builder family
+    // the old fixed list did not know (`hnl-bricks-newfamily`) that depends on brick-models.
+    let pk = Scratch::new("pk4");
+    let w = |rel: &str, text: &str| {
+        let p = pk.path().join(rel);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, text).unwrap();
+    };
+    w(
+        "brick-models/Cargo.toml",
+        "[package]\nname = \"brick-models\"\n[dependencies]\nmid = { path = \"../mid\" }\n",
+    );
+    w(
+        "mid/Cargo.toml",
+        "[package]\nname = \"mid\"\n[dependencies]\nhnl-builder = { path = \"../hnl-builder\" }\n",
+    );
+    w(
+        "hnl-builder/Cargo.toml",
+        "[package]\nname = \"hnl-builder\"\n",
+    );
+    w(
+        "hnl-bricks-newfamily/Cargo.toml",
+        "[package]\nname = \"hnl-bricks-newfamily\"\n[dependencies]\nm = { package = \"brick-models\" }\n",
+    );
+    let mut ctx = real_ctx();
+    ctx.packages_root = pk.path().to_path_buf();
+    let edges = brick_proofs::conform::manifest_edges(&ctx).unwrap();
+    let pairs: Vec<(&str, &str)> = edges
+        .iter()
+        .map(|e| (e.from.as_str(), e.to.as_str()))
+        .collect();
+    assert!(
+        pairs.contains(&("brick-models", "hnl-builder")),
+        "{pairs:?}"
+    );
+    assert!(
+        pairs.contains(&("hnl-bricks-newfamily", "brick-models")),
+        "{pairs:?}"
+    );
+}
+
+// ------------------------------------------------------------------------ should-fix 5 --
+
+#[test]
+fn fix_5_every_way_to_hide_an_import_is_named() {
+    let bad = |t: &str| {
+        let h = hidden_imports("a.rs", t);
+        assert!(!h.is_empty(), "not found: {t}");
+    };
+    bad("#[path = \"../../hnl-builder/src/lib.rs\"]\nmod b;");
+    bad("#![path = \"x.rs\"]");
+    bad("#[cfg_attr(unix, path = \"x.rs\")]\nmod b { }");
+    bad("include!(\"x.rs\");");
+    bad("const T: &str = include_str!(\"../../hnl-builder/src/lib.rs\");");
+    bad("const T: &[u8] = include_bytes!(\"a.rs\");");
+    bad("const T: &str = include_str!(concat!(\"a\", \".rs\"));");
+    bad("const T: &str = include_str!(\"b.rs\");");
+    bad("extern crate hnl_builder;");
+    bad("mod other;");
+    bad("pub mod other ;");
+    bad("use crate as c;");
+    bad("use crate::{models::b};");
+    bad("use crate::models as m;");
+    bad("use crate::models;");
+    bad("use crate::models::*;");
+    bad("use crate::models::{self};");
+    bad("use crate::models::{b, *};");
+    bad("use crate::models::{b::{c}};");
+    bad("use crate::FILES;");
+    bad("use crate :: other :: thing;");
+    bad("use super::*;");
+    bad("use super::super::x;");
+    bad("use super as s;");
+    bad("use super::{self};");
+    // what is allowed
+    let ok = |t: &str| {
+        let h = hidden_imports("a.rs", t);
+        assert!(h.is_empty(), "{t}: {h:?}");
+    };
+    ok("pub const FILES: &[(&str, &str)] = &[(\"a.rs\", include_str!(\"a.rs\"))];");
+    ok("use crate::models::b::x;\nuse super::c::y;\nuse crate::models::{d, e::f};");
+    ok("pub(crate) fn f() {}\npub(super) fn g() {}");
+    ok("mod inline { fn h() {} }");
+    ok("// use crate::models::*;\nlet s = \"extern crate x; #[path]\";");
+    // the lexer lost track of nothing
+    ok("");
+    assert_eq!(hidden_imports("a.rs", "use super::*;").len(), 1);
+}
+
+#[test]
+fn fix_5_byte_and_c_string_prefixes_are_lexed() {
+    // `br#"..."#` holds a quote and then real code: the lexer must close the string at `"#`
+    // and see the builder after it (before the fix the second quote opened a "string" that
+    // swallowed the code, hiding the builder from the scan)
+    assert_eq!(
+        builder_names("let s = br#\"a \" x\"#; hnl_builder::run();"),
+        ["hnl_builder"]
+    );
+    assert_eq!(
+        builder_names("let s = br##\"a \"# NetlistBuilder\"##; hnl_bricks_comb::f();"),
+        ["hnl_bricks_comb"]
+    );
+    // the name inside the byte string is not code
+    assert!(builder_names("let s = br#\"hnl_builder\"#;").is_empty());
+    assert!(builder_names("let s = b\"hnl_builder\";").is_empty());
+    assert!(builder_names("let s = b\"a\\\" hnl_builder\";").is_empty());
+    assert!(builder_names("let s = cr\"hnl_builder\"; let t = c\"NetlistBuilder\";").is_empty());
+    // a byte char holding a quote is a char, not a string start
+    assert_eq!(
+        builder_names("let q = b'\"'; hnl_builder::x();"),
+        ["hnl_builder"]
+    );
+    // `r` after another letter is still part of a name
+    assert_eq!(
+        builder_names("for\"x\"; NetlistBuilder"),
+        ["NetlistBuilder"]
+    );
+    assert_eq!(
+        builder_names("abr\"x\"; NetlistBuilder"),
+        ["NetlistBuilder"]
+    );
+}
+
+#[test]
+fn fix_5_the_worked_models_hide_nothing_and_a_brick_file_defines_none() {
+    for (name, text) in FILES {
+        assert!(hidden_imports(name, text).is_empty(), "{name}");
+    }
+    let brick = std::fs::read_to_string(program_dir().join("src/bricks/ripple_adder.rs")).unwrap();
+    assert!(model_defined_in_brick(&brick).is_empty());
+    assert!(model_defined_in_brick("").is_empty());
+    assert!(model_defined_in_brick("impl Pred for P {}").len() == 1);
+    assert!(model_defined_in_brick("fn f<S: Spec>(s: S) where S: Spec for<'a> Fn() {}").is_empty());
+    assert!(model_defined_in_brick("with_native(").is_empty());
+}
