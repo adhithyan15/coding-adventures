@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Migrate the unit tests and the generated `classical-ciphers-v1` fixture test off JUnit onto the repo's own
+  `test-bootstrap` runner (TAP output, `runTests` Gradle task).
+
 ### Added
 
 - Execute all six normative `classical-ciphers-v1` Atbash objects in generated,

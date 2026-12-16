@@ -551,8 +551,11 @@ def _render_java(cases: list[dict[str, Any]], digest: str) -> str:
         + """
 package com.codingadventures.atbashcipher;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import org.junit.jupiter.api.Test;
+import static com.codingadventures.testbootstrap.l0.Expect.expect;
+
+import com.codingadventures.testbootstrap.l0.BootstrapAssertionError;
+import com.codingadventures.testbootstrap.l0.Suite;
+import com.codingadventures.testbootstrap.l0.Verdict;
 
 class GeneratedClassicalCipherFixtureTest {
     private record FixtureCase(String id, String input, String expected) {}
@@ -563,17 +566,22 @@ class GeneratedClassicalCipherFixtureTest {
         return builder.toString();
     }
 
-    @Test
-    void executesCompleteNormativeAtbashObjects() {
-        FixtureCase[] cases = {
+    static void register(Suite suite) {
+        suite.add("generated-matches-all-normative-atbash-cases", ctx -> {
+            FixtureCase[] cases = {
 """
         + rows
         + """
-        };
-        for (FixtureCase fixtureCase : cases) {
-            assertEquals(fixtureCase.expected(), AtbashCipher.encrypt(fixtureCase.input()),
-                fixtureCase.id());
-        }
+            };
+            for (FixtureCase fixtureCase : cases) {
+                String actual = AtbashCipher.encrypt(fixtureCase.input());
+                if (!actual.equals(fixtureCase.expected())) {
+                    throw new BootstrapAssertionError("fixture case failed: " + fixtureCase.id());
+                }
+                expect(actual).toBe(fixtureCase.expected());
+            }
+            return Verdict.PASS;
+        });
     }
 }
 """
@@ -584,7 +592,7 @@ def _render_kotlin(cases: list[dict[str, Any]], digest: str) -> str:
     rows = _case_rows(
         cases,
         lambda case_id, text, expected: (
-            f'            FixtureCase("{case_id}", s({_numbers(text)}), '
+            f'        FixtureCase("{case_id}", s({_numbers(text)}), '
             f"s({_numbers(expected)})),"
         ),
     )
@@ -593,29 +601,34 @@ def _render_kotlin(cases: list[dict[str, Any]], digest: str) -> str:
         + """
 package com.codingadventures.atbashcipher
 
-import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Test
+import com.codingadventures.testbootstrapkt.l0.BootstrapAssertionError
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+import com.codingadventures.testbootstrapkt.l0.expect
 
-class GeneratedClassicalCipherFixtureTest {
-    private data class FixtureCase(val id: String, val input: String, val expected: String)
+private data class FixtureCase(val id: String, val input: String, val expected: String)
 
-    private fun s(vararg codePoints: Int): String {
-        val builder = StringBuilder()
-        codePoints.forEach { builder.appendCodePoint(it) }
-        return builder.toString()
-    }
+private fun s(vararg codePoints: Int): String {
+    val builder = StringBuilder()
+    codePoints.forEach { builder.appendCodePoint(it) }
+    return builder.toString()
+}
 
-    @Test
-    fun executesCompleteNormativeAtbashObjects() {
+fun registerGeneratedClassicalCipherFixtureCases(suite: Suite) {
+    suite.add("generated-matches-all-normative-atbash-cases") {
         val cases = listOf(
 """
         + rows
         + """
         )
         cases.forEach { fixtureCase ->
-            assertEquals(fixtureCase.expected, AtbashCipher.encrypt(fixtureCase.input),
-                fixtureCase.id)
+            val actual = AtbashCipher.encrypt(fixtureCase.input)
+            if (actual != fixtureCase.expected) {
+                throw BootstrapAssertionError("fixture case failed: " + fixtureCase.id)
+            }
+            expect(actual).toBe(fixtureCase.expected)
         }
+        Verdict.Pass
     }
 }
 """

@@ -4,137 +4,187 @@
 
 package com.codingadventures.atbashcipher
 
-import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.assertThrows
-import kotlin.test.assertEquals
+import com.codingadventures.testbootstrapkt.l0.L0Runner
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+import com.codingadventures.testbootstrapkt.l0.expect
+import kotlin.system.exitProcess
 
-class AtbashCipherTest {
+fun buildSuite(): Suite {
+    val suite = Suite()
+    registerGeneratedClassicalCipherFixtureCases(suite)
 
     // =========================================================================
     // 1. encrypt — basic correctness
     // =========================================================================
 
-    @Test fun encryptSingleUpperA() = assertEquals("Z", AtbashCipher.encrypt("A"))
-    @Test fun encryptSingleUpperZ() = assertEquals("A", AtbashCipher.encrypt("Z"))
-    @Test fun encryptSingleUpperM() = assertEquals("N", AtbashCipher.encrypt("M"))
-    @Test fun encryptSingleUpperN() = assertEquals("M", AtbashCipher.encrypt("N"))
-
-    @Test fun encryptSingleLowerA() = assertEquals("z", AtbashCipher.encrypt("a"))
-    @Test fun encryptSingleLowerZ() = assertEquals("a", AtbashCipher.encrypt("z"))
-    @Test fun encryptSingleLowerM() = assertEquals("n", AtbashCipher.encrypt("m"))
-    @Test fun encryptSingleLowerN() = assertEquals("m", AtbashCipher.encrypt("n"))
-
-    @Test
-    fun encryptFullUppercaseAlphabet() =
-        assertEquals("ZYXWVUTSRQPONMLKJIHGFEDCBA", AtbashCipher.encrypt("ABCDEFGHIJKLMNOPQRSTUVWXYZ"))
-
-    @Test
-    fun encryptFullLowercaseAlphabet() =
-        assertEquals("zyxwvutsrqponmlkjihgfedcba", AtbashCipher.encrypt("abcdefghijklmnopqrstuvwxyz"))
-
-    @Test
-    fun encryptPreservesCase() {
-        assertEquals("Svool", AtbashCipher.encrypt("Hello"))
-        assertEquals("SVOOL", AtbashCipher.encrypt("HELLO"))
-        assertEquals("svool", AtbashCipher.encrypt("hello"))
+    suite.add("encryptSingleUpperA") {
+        expect(AtbashCipher.encrypt("A")).toBe("Z")
+        Verdict.Pass
     }
 
-    @Test
-    fun encryptHelloWorld() = assertEquals("Svool, Dliow!", AtbashCipher.encrypt("Hello, World!"))
-
-    @Test
-    fun encryptPassesThroughNonAlpha() {
-        assertEquals("123", AtbashCipher.encrypt("123"))
-        assertEquals("!@#", AtbashCipher.encrypt("!@#"))
-        assertEquals(" ", AtbashCipher.encrypt(" "))
-        assertEquals("A1B2", AtbashCipher.encrypt("Z1Y2"))
+    suite.add("encryptSingleUpperZ") {
+        expect(AtbashCipher.encrypt("Z")).toBe("A")
+        Verdict.Pass
     }
 
-    @Test fun encryptEmptyString() = assertEquals("", AtbashCipher.encrypt(""))
+    suite.add("encryptSingleUpperM") {
+        expect(AtbashCipher.encrypt("M")).toBe("N")
+        Verdict.Pass
+    }
 
-    @Test
-    fun encryptMixedContent() =
+    suite.add("encryptSingleUpperN") {
+        expect(AtbashCipher.encrypt("N")).toBe("M")
+        Verdict.Pass
+    }
+
+    suite.add("encryptSingleLowerA") {
+        expect(AtbashCipher.encrypt("a")).toBe("z")
+        Verdict.Pass
+    }
+
+    suite.add("encryptSingleLowerZ") {
+        expect(AtbashCipher.encrypt("z")).toBe("a")
+        Verdict.Pass
+    }
+
+    suite.add("encryptSingleLowerM") {
+        expect(AtbashCipher.encrypt("m")).toBe("n")
+        Verdict.Pass
+    }
+
+    suite.add("encryptSingleLowerN") {
+        expect(AtbashCipher.encrypt("n")).toBe("m")
+        Verdict.Pass
+    }
+
+    suite.add("encryptFullUppercaseAlphabet") {
+        expect(AtbashCipher.encrypt("ABCDEFGHIJKLMNOPQRSTUVWXYZ")).toBe("ZYXWVUTSRQPONMLKJIHGFEDCBA")
+        Verdict.Pass
+    }
+
+    suite.add("encryptFullLowercaseAlphabet") {
+        expect(AtbashCipher.encrypt("abcdefghijklmnopqrstuvwxyz")).toBe("zyxwvutsrqponmlkjihgfedcba")
+        Verdict.Pass
+    }
+
+    suite.add("encryptPreservesCase") {
+        expect(AtbashCipher.encrypt("Hello")).toBe("Svool")
+        expect(AtbashCipher.encrypt("HELLO")).toBe("SVOOL")
+        expect(AtbashCipher.encrypt("hello")).toBe("svool")
+        Verdict.Pass
+    }
+
+    suite.add("encryptHelloWorld") {
+        expect(AtbashCipher.encrypt("Hello, World!")).toBe("Svool, Dliow!")
+        Verdict.Pass
+    }
+
+    suite.add("encryptPassesThroughNonAlpha") {
+        expect(AtbashCipher.encrypt("123")).toBe("123")
+        expect(AtbashCipher.encrypt("!@#")).toBe("!@#")
+        expect(AtbashCipher.encrypt(" ")).toBe(" ")
+        expect(AtbashCipher.encrypt("Z1Y2")).toBe("A1B2")
+        Verdict.Pass
+    }
+
+    suite.add("encryptEmptyString") {
+        expect(AtbashCipher.encrypt("")).toBe("")
+        Verdict.Pass
+    }
+
+    suite.add("encryptMixedContent") {
         // A→Z t→g t→g a→z c→x k→p ' ' a→z t→g ' ' D→W a→z w→d n→m
-        assertEquals("Zggzxp zg Wzdm", AtbashCipher.encrypt("Attack at Dawn"))
+        expect(AtbashCipher.encrypt("Attack at Dawn")).toBe("Zggzxp zg Wzdm")
+        Verdict.Pass
+    }
 
     // =========================================================================
     // 2. decrypt — same as encrypt (self-inverse)
     // =========================================================================
 
-    @Test
-    fun decryptIsEncrypt() {
+    suite.add("decryptIsEncrypt") {
         listOf("Hello, World!", "ABCXYZ", "The quick brown fox", "", "123!@#", "Svool")
             .forEach { text ->
-                assertEquals(
-                    AtbashCipher.encrypt(text),
-                    AtbashCipher.decrypt(text),
-                    "decrypt should equal encrypt for: $text"
-                )
+                expect(AtbashCipher.decrypt(text)).toBe(AtbashCipher.encrypt(text))
             }
+        Verdict.Pass
     }
 
-    @Test
-    fun decryptInvertsEncrypt() {
+    suite.add("decryptInvertsEncrypt") {
         listOf(
             "Hello, World!", "ATTACK AT DAWN",
             "The quick brown fox jumps over the lazy dog",
             "abcdefghijklmnopqrstuvwxyz", "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
             "Mixed CASE text!"
         ).forEach { plaintext ->
-            assertEquals(
-                plaintext,
-                AtbashCipher.decrypt(AtbashCipher.encrypt(plaintext)),
-                "Roundtrip failed for: $plaintext"
-            )
+            expect(AtbashCipher.decrypt(AtbashCipher.encrypt(plaintext))).toBe(plaintext)
         }
+        Verdict.Pass
     }
 
-    @Test fun decryptEmptyString() = assertEquals("", AtbashCipher.decrypt(""))
+    suite.add("decryptEmptyString") {
+        expect(AtbashCipher.decrypt("")).toBe("")
+        Verdict.Pass
+    }
 
     // =========================================================================
     // 3. Self-inverse property
     // =========================================================================
 
-    @Test
-    fun selfInverseForEveryLetter() {
+    suite.add("selfInverseForEveryLetter") {
         for (c in 'A'..'Z') {
             val s = c.toString()
-            assertEquals(s, AtbashCipher.encrypt(AtbashCipher.encrypt(s)), "Failed for: $c")
+            expect(AtbashCipher.encrypt(AtbashCipher.encrypt(s))).toBe(s)
         }
         for (c in 'a'..'z') {
             val s = c.toString()
-            assertEquals(s, AtbashCipher.encrypt(AtbashCipher.encrypt(s)), "Failed for: $c")
+            expect(AtbashCipher.encrypt(AtbashCipher.encrypt(s))).toBe(s)
         }
+        Verdict.Pass
     }
 
-    @Test
-    fun selfInverseForSentence() {
+    suite.add("selfInverseForSentence") {
         val original = "The quick brown fox jumps over the lazy dog."
-        assertEquals(original, AtbashCipher.encrypt(AtbashCipher.encrypt(original)))
+        expect(AtbashCipher.encrypt(AtbashCipher.encrypt(original))).toBe(original)
+        Verdict.Pass
     }
 
     // =========================================================================
     // 4. Known test vectors (cross-language parity)
     // =========================================================================
 
-    @Test fun knownVectorAttack() = assertEquals("ZGGZXP", AtbashCipher.encrypt("ATTACK"))
-    @Test fun knownVectorHello()  = assertEquals("SVOOL",  AtbashCipher.encrypt("HELLO"))
+    suite.add("knownVectorAttack") {
+        expect(AtbashCipher.encrypt("ATTACK")).toBe("ZGGZXP")
+        Verdict.Pass
+    }
 
-    @Test
-    fun knownVectorMirrorPairs() {
-        assertEquals("ABCXYZ", AtbashCipher.encrypt("ZYXCBA"))
-        assertEquals("ZYXCBA", AtbashCipher.encrypt("ABCXYZ"))
+    suite.add("knownVectorHello") {
+        expect(AtbashCipher.encrypt("HELLO")).toBe("SVOOL")
+        Verdict.Pass
+    }
+
+    suite.add("knownVectorMirrorPairs") {
+        expect(AtbashCipher.encrypt("ZYXCBA")).toBe("ABCXYZ")
+        expect(AtbashCipher.encrypt("ABCXYZ")).toBe("ZYXCBA")
+        Verdict.Pass
     }
 
     // =========================================================================
     // 5. Non-ASCII pass-through
     // =========================================================================
 
-    @Test
-    fun nonAsciiPassesThrough() {
+    suite.add("nonAsciiPassesThrough") {
         // "Xzuv" → X→C, z→a, u→f, v→e → "Cafe"
-        assertEquals("Cafe", AtbashCipher.encrypt("Xzuv"))
-        assertEquals("Svool Dliow", AtbashCipher.encrypt("Hello World"))
-        assertEquals("C1f2", AtbashCipher.encrypt("X1u2"))
+        expect(AtbashCipher.encrypt("Xzuv")).toBe("Cafe")
+        expect(AtbashCipher.encrypt("Hello World")).toBe("Svool Dliow")
+        expect(AtbashCipher.encrypt("X1u2")).toBe("C1f2")
+        Verdict.Pass
     }
+
+    return suite
+}
+
+fun main(args: Array<String>) {
+    exitProcess(L0Runner.runMain(buildSuite(), args))
 }
