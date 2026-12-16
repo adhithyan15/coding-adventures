@@ -82,8 +82,9 @@ Everything is **checked by tests** (never "proved"): the status word for this cr
   on every golden (over the whole visible line, the frame wrap and dirty start states) and on
   seeded random sweeps (every byte at every slot, and random 16-byte programs).
 * Coverage (`cargo tarpaulin`, LLVM engine, the BUILD command): 665/665 lines, 100%.
-  Tarpaulin 0.38 does not implement branch coverage (`--branch` is "NOT IMPLEMENTED"), so a
-  branch figure is **not** claimed; the row tests above exercise every decode arm.
+  **Branch coverage is pending** (spec section 10 asks for >95% line and branch; tarpaulin
+  0.38.1 does not implement `--branch`); line coverage is 100%. The gate is recorded pending,
+  not skipped, and the row tests exercise every decode arm.
 
 ## Where the spec was ambiguous, and the reading chosen
 

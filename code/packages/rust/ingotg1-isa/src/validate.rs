@@ -154,7 +154,7 @@ impl Tracker {
     fn write(&mut self, which: Resource) {
         let mask = self.mask;
         let cell = match which {
-            Resource::Reg(n) => &mut self.regs[usize::from(n)],
+            Resource::Reg(n) => &mut self.regs[usize::from(n & 3)],
             Resource::Colour => &mut self.colour,
         };
         *cell = match (*cell, mask) {
@@ -205,10 +205,10 @@ pub fn validate(image: &ShaderImage) -> Result<Report, Violation> {
         }
         let instr = decode(byte);
         for r in instr.reads() {
-            if t.regs[usize::from(r)] != Def::Yes {
+            if t.regs[usize::from(r & 3)] != Def::Yes {
                 return Err(Violation::ReadBeforeDefine {
                     slot,
-                    resource: Resource::Reg(r),
+                    resource: Resource::Reg(r & 3),
                 });
             }
         }
@@ -226,7 +226,7 @@ pub fn validate(image: &ShaderImage) -> Result<Report, Violation> {
             }
             other => {
                 if let Some(rd) = other.writes_reg() {
-                    t.write(Resource::Reg(rd));
+                    t.write(Resource::Reg(rd & 3));
                 }
             }
         }

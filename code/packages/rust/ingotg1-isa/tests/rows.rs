@@ -75,12 +75,14 @@ fn expect(
 }
 
 /// The four contexts every row is run in: (t, moff, done).
-const CONTEXTS: [(u8, bool, bool); 5] = [
-    (3, false, false), // active
-    (3, true, false),  // masked off
-    (3, false, true),  // frozen by END
-    (0, true, true),   // slot 0: mask forced active, freeze lifted
-    (15, true, false), // slot 15: the display copy loads
+const CONTEXTS: [(u8, bool, bool); 7] = [
+    (3, false, false),  // active
+    (3, true, false),   // masked off
+    (3, false, true),   // frozen by END
+    (0, true, true),    // slot 0: mask forced active, freeze lifted
+    (15, true, false),  // slot 15, masked: d loads the unchanged c
+    (15, false, false), // slot 15, active: d loads the c the last OUT writes
+    (15, false, true),  // slot 15 while frozen: d still loads c (spec 4.3)
 ];
 
 /// Run `cases` (any number) through the model 64 at a time and compare with `want`.

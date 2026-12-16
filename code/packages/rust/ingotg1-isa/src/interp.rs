@@ -29,7 +29,7 @@ fn lane(l: &LaneScalar, done_eff: bool, clk: &Clock, x: u8, k: u8) -> LaneScalar
         let mut new_m = m_eff;
         match decode(clk.byte) {
             Instr::Two { op, rd, rs } => {
-                let (a, b) = (l.r[usize::from(rd)], l.r[usize::from(rs)]);
+                let (a, b) = (l.r[usize::from(rd & 3)], l.r[usize::from(rs & 3)]);
                 let v = match op {
                     Op2::Mov => Some(b),
                     Op2::Add => Some(a.wrapping_add(b)),
@@ -47,16 +47,16 @@ fn lane(l: &LaneScalar, done_eff: bool, clk: &Clock, x: u8, k: u8) -> LaneScalar
                     }
                 };
                 if let (Some(v), true) = (v, m_eff) {
-                    n.r[usize::from(rd)] = v;
+                    n.r[usize::from(rd & 3)] = v;
                 }
             }
             Instr::Ldi { rd, imm } => {
                 if m_eff {
-                    n.r[usize::from(rd)] = imm;
+                    n.r[usize::from(rd & 3)] = imm;
                 }
             }
             Instr::One { op, rd } => {
-                let a = l.r[usize::from(rd)];
+                let a = l.r[usize::from(rd & 3)];
                 let v = match op {
                     Op1::Shl => a << 1,
                     Op1::Shr => a >> 1,
@@ -64,7 +64,7 @@ fn lane(l: &LaneScalar, done_eff: bool, clk: &Clock, x: u8, k: u8) -> LaneScalar
                     Op1::Swp => a.rotate_left(4),
                 };
                 if m_eff {
-                    n.r[usize::from(rd)] = v;
+                    n.r[usize::from(rd & 3)] = v;
                 }
             }
             Instr::Rds { rd, sel } => {
@@ -75,12 +75,12 @@ fn lane(l: &LaneScalar, done_eff: bool, clk: &Clock, x: u8, k: u8) -> LaneScalar
                     Sel::Lane => k,
                 };
                 if m_eff {
-                    n.r[usize::from(rd)] = v;
+                    n.r[usize::from(rd & 3)] = v;
                 }
             }
             Instr::Out { rs } => {
                 if m_eff {
-                    n.c = l.r[usize::from(rs)] & 0x3F;
+                    n.c = l.r[usize::from(rs & 3)] & 0x3F;
                 }
             }
             Instr::Mset => new_m = true,

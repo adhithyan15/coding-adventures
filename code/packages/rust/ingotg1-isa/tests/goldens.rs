@@ -160,3 +160,47 @@ fn the_rom_image_is_rotated_by_one() {
     assert_eq!(s1[15], 0x83); // slot 0 lives at address 15
     assert_eq!(disassemble(&[0x83, 0xFF]), "LDI r0,3\nEND");
 }
+
+#[test]
+fn the_very_last_out_at_slot_15_reaches_the_display_copy() {
+    let src = format!("{}OUT r0", "LDI r0,3;".repeat(15));
+    let image = assemble(&src).unwrap();
+    assert_eq!(image.len(), 16);
+    let by_interp = run_group(&image, ArrayScalar::default(), 0, 0, 0);
+    let by_model = run_group_cases(
+        &image,
+        &[GroupCase {
+            start: ArrayScalar::default(),
+            g: 0,
+            y: 0,
+            f: 0,
+        }],
+    )
+    .unwrap();
+    assert_eq!(by_interp.colours(), [3; 4]);
+    assert_eq!(by_model[0].colours(), [3; 4]);
+}
+
+#[test]
+fn slot_15_loads_the_display_copy_even_when_frozen() {
+    use ingotg1_isa::concrete::step_cases;
+    use ingotg1_isa::state::Clock;
+    let mut s = ArrayScalar {
+        done: true,
+        ..ArrayScalar::default()
+    };
+    for l in s.lanes.iter_mut() {
+        l.c = 5;
+    }
+    let clk = Clock {
+        byte: 0x83,
+        t: 15,
+        ..Clock::default()
+    }; // LDI would be frozen
+    let m = step_cases(&[(s, clk)]).unwrap().remove(0);
+    let mut i = s;
+    ingotg1_isa::interp::step(&mut i, &clk);
+    assert_eq!(m.colours(), [5; 4]);
+    assert_eq!(i.colours(), [5; 4]);
+    assert_eq!(m.lanes[0].r, [0; 4]); // and nothing else moved
+}

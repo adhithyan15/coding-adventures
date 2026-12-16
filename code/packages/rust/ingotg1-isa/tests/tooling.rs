@@ -496,3 +496,46 @@ fn resource_display_and_closed_form_corners() {
     assert_eq!(closed_form(Golden::T2, 96, 0, 0), 0);
     assert_eq!(closed_form(Golden::S6, 81, 0, 0), 3);
 }
+
+#[test]
+fn unpack_refuses_a_huge_case_count_without_allocating() {
+    let st = pack_states(&[ArrayScalar::default()]).unwrap();
+    let e = ingotg1_isa::concrete::unpack_states(&st, usize::MAX).unwrap_err();
+    assert_eq!(e, IsaError::TooManyLanes { got: usize::MAX });
+}
+
+#[test]
+fn hand_built_instructions_with_wide_register_fields_do_not_panic() {
+    use ingotg1_isa::interp::step;
+    use ingotg1_isa::state::Clock;
+    // reads()/writes_reg() of an out-of-range field are masked like encode does
+    let wide = Instr::Two {
+        op: Op2::Add,
+        rd: 7,
+        rs: 6,
+    };
+    assert_eq!(wide.reads(), vec![3, 2]);
+    assert_eq!(wide.writes_reg(), Some(3));
+    assert_eq!(Instr::Out { rs: 5 }.reads(), vec![1]);
+    // the interpreter indexes by the byte, which cannot be wide; the encoded form agrees
+    let mut s = ArrayScalar::default();
+    step(
+        &mut s,
+        &Clock {
+            byte: ingotg1_isa::encode(wide),
+            t: 1,
+            ..Clock::default()
+        },
+    );
+    // the validator never indexes past r3 either
+    assert!(validate(&image("LDI r3,1; OUT r3; END")).is_ok());
+}
+
+#[test]
+fn from_rom_image_round_trips_up_to_trailing_zero_padding() {
+    let img = ShaderImage::new(&[0x83, 0xE0, 0x00, 0x00]).unwrap();
+    let back = ShaderImage::from_rom_image(&img.rom_image());
+    assert_eq!(back.len(), 2); // the explicit trailing zeros are padding again
+    assert_eq!(back.slots(), img.slots());
+    assert_eq!(back.rom_image(), img.rom_image());
+}

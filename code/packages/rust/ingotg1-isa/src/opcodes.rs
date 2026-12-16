@@ -242,9 +242,9 @@ impl Instr {
             Instr::Two {
                 op: Op2::Mov, rs, ..
             } => vec![rs],
-            Instr::Two { rd, rs, .. } => vec![rd, rs],
-            Instr::One { rd, .. } => vec![rd],
-            Instr::Out { rs } => vec![rs],
+            Instr::Two { rd, rs, .. } => vec![rd & 3, rs & 3],
+            Instr::One { rd, .. } => vec![rd & 3],
+            Instr::Out { rs } => vec![rs & 3],
             _ => Vec::new(),
         }
     }
@@ -253,8 +253,8 @@ impl Instr {
     /// not a register.
     pub fn writes_reg(self) -> Option<u8> {
         match self {
-            Instr::Two { op, rd, .. } if !op.is_compare() => Some(rd),
-            Instr::Ldi { rd, .. } | Instr::One { rd, .. } | Instr::Rds { rd, .. } => Some(rd),
+            Instr::Two { op, rd, .. } if !op.is_compare() => Some(rd & 3),
+            Instr::Ldi { rd, .. } | Instr::One { rd, .. } | Instr::Rds { rd, .. } => Some(rd & 3),
             _ => None,
         }
     }

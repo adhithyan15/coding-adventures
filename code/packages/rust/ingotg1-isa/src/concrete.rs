@@ -106,6 +106,9 @@ pub fn pack_states(cases: &[ArrayScalar]) -> Result<ArrayState<Lanes>, IsaError>
 
 /// Unpack the first `n` cases of a bit-sliced state.
 pub fn unpack_states(s: &ArrayState<Lanes>, n: usize) -> Result<Vec<ArrayScalar>, IsaError> {
+    if n > CASES {
+        return Err(IsaError::TooManyLanes { got: n });
+    }
     let mut out = vec![ArrayScalar::default(); n];
     for (k, lane) in s.lanes.iter().enumerate() {
         for (i, r) in lane.r.iter().enumerate() {

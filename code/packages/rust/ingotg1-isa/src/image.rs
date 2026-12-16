@@ -81,7 +81,10 @@ impl ShaderImage {
     }
 
     /// The inverse of [`ShaderImage::rom_image`]: the shader a rotated ROM image runs. The
-    /// length is recovered as the position after the last non-zero slot (0 for all zeros).
+    /// length is recovered as the position after the last non-zero slot (0 for all zeros), so
+    /// the round trip is exact **up to trailing `0x00` padding**: an image that ends in
+    /// explicit zero bytes comes back with a shorter `len` (derived `Eq` compares `len`), but
+    /// its `slots()` and `rom_image()` are identical.
     pub fn from_rom_image(rom: &[u8; SLOTS]) -> ShaderImage {
         let mut slots = [0u8; SLOTS];
         for (a, &byte) in rom.iter().enumerate() {
