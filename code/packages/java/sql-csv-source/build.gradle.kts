@@ -19,12 +19,21 @@ tasks.withType<JavaCompile> {
 }
 
 dependencies {
+    testImplementation("com.codingadventures:test-bootstrap:0.5.0")
     api("com.codingadventures:csv-parser")
     api("com.codingadventures:sql-execution-engine")
-    testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
-    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+}
+
+val runTests = tasks.register<JavaExec>("runTests") {
+    group = "verification"
+    description = "Runs the test-bootstrap L0 suite."
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("com.codingadventures.sqlcsvsource.SqlCsvSourceTest")
+    outputs.upToDateWhen { false }
 }
 
 tasks.test {
-    useJUnitPlatform()
+    enabled = false
+    dependsOn(runTests)
 }

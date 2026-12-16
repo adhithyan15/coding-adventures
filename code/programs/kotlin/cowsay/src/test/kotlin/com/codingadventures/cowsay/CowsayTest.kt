@@ -1,17 +1,15 @@
 package com.codingadventures.cowsay
 
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+
 import com.codingadventures.clibuilder.ParseOutcome
 import com.codingadventures.clibuilder.ParseResult
 import com.codingadventures.clibuilder.Parser
 import com.codingadventures.paintinstructions.PaintInstruction
 import com.codingadventures.paintvmascii.PaintVmAsciiResult
-import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
 import java.nio.file.Path
-import kotlin.test.assertEquals
-import kotlin.test.assertIs
-import kotlin.test.assertTrue
 
 class CowsayTest {
 
@@ -25,22 +23,18 @@ class CowsayTest {
     // wrapText
     // -------------------------------------------------------------------
 
-    @Test
     fun `does not wrap short text`() {
         assertEquals(listOf("hello"), wrapText("hello", 40))
     }
 
-    @Test
     fun `wraps long text at word boundaries`() {
         assertEquals(listOf("the quick", "brown fox", "jumps over"), wrapText("the quick brown fox jumps over", 10))
     }
 
-    @Test
     fun `returns an empty line for empty text`() {
         assertEquals(listOf(""), wrapText("", 40))
     }
 
-    @Test
     fun `keeps a single word longer than the width whole`() {
         assertEquals(listOf("supercalifragilisticexpialidocious"), wrapText("supercalifragilisticexpialidocious", 5))
     }
@@ -49,22 +43,18 @@ class CowsayTest {
     // formatBubble
     // -------------------------------------------------------------------
 
-    @Test
     fun `returns empty string for no lines`() {
         assertEquals("", formatBubble(emptyList(), false))
     }
 
-    @Test
     fun `draws a single-line speech bubble`() {
         assertEquals(" ____\n< hi >\n ----", formatBubble(listOf("hi"), false))
     }
 
-    @Test
     fun `draws a single-line thought bubble`() {
         assertEquals(" ____\n( hi )\n ----", formatBubble(listOf("hi"), true))
     }
 
-    @Test
     fun `draws a multi-line speech bubble with slash pipe backslash borders`() {
         assertEquals(
             " _______\n/ one   \\\n| two   |\n\\ three /\n -------",
@@ -72,7 +62,6 @@ class CowsayTest {
         )
     }
 
-    @Test
     fun `draws a multi-line thought bubble with parens on every line`() {
         assertEquals(" _____\n( one )\n( two )\n -----", formatBubble(listOf("one", "two"), true))
     }
@@ -81,22 +70,18 @@ class CowsayTest {
     // normalizeTwoChars
     // -------------------------------------------------------------------
 
-    @Test
     fun `pads a one-character value`() {
         assertEquals("o ", normalizeTwoChars("o"))
     }
 
-    @Test
     fun `pads an empty value`() {
         assertEquals("  ", normalizeTwoChars(""))
     }
 
-    @Test
     fun `leaves a two-character value unchanged`() {
         assertEquals("oo", normalizeTwoChars("oo"))
     }
 
-    @Test
     fun `truncates a longer value`() {
         assertEquals("oo", normalizeTwoChars("ooo"))
     }
@@ -105,35 +90,30 @@ class CowsayTest {
     // resolveEyesAndTongue
     // -------------------------------------------------------------------
 
-    @Test
     fun `keeps base values when no modes are active`() {
         val result = resolveEyesAndTongue("oo", "  ", emptyList())
         assertEquals("oo", result.eyes)
         assertEquals("  ", result.tongue)
     }
 
-    @Test
     fun `borg overrides eyes only`() {
         val result = resolveEyesAndTongue("oo", "  ", listOf("borg"))
         assertEquals("==", result.eyes)
         assertEquals("  ", result.tongue)
     }
 
-    @Test
     fun `dead overrides both eyes and tongue`() {
         val result = resolveEyesAndTongue("oo", "  ", listOf("dead"))
         assertEquals("XX", result.eyes)
         assertEquals("U ", result.tongue)
     }
 
-    @Test
     fun `stoned overrides both eyes and tongue`() {
         val result = resolveEyesAndTongue("oo", "  ", listOf("stoned"))
         assertEquals("xx", result.eyes)
         assertEquals("U ", result.tongue)
     }
 
-    @Test
     fun `ignores an unknown mode`() {
         val result = resolveEyesAndTongue("oo", "  ", listOf("not-a-real-mode"))
         assertEquals("oo", result.eyes)
@@ -144,20 +124,17 @@ class CowsayTest {
     // loadCow
     // -------------------------------------------------------------------
 
-    @Test
-    fun `loads the body between heredoc markers`(@TempDir dir: Path) {
+    fun `loads the body between heredoc markers`(dir: Path) {
         writeCow(dir, "default", "\$the_cow = <<EOC;\n  \$thoughts   ^__^\n   (\$eyes)\nEOC\n")
         assertEquals("  \$thoughts   ^__^\n   (\$eyes)\n", loadCow("default", dir))
     }
 
-    @Test
-    fun `falls back to default cow when the named cow is missing`(@TempDir dir: Path) {
+    fun `falls back to default cow when the named cow is missing`(dir: Path) {
         writeCow(dir, "default", "\$the_cow = <<EOC;\nfallback\nEOC\n")
         assertEquals("fallback\n", loadCow("does-not-exist", dir))
     }
 
-    @Test
-    fun `falls back to default cow instead of escaping via traversal`(@TempDir dir: Path, @TempDir outsideDir: Path) {
+    fun `falls back to default cow instead of escaping via traversal`(dir: Path, outsideDir: Path) {
         writeCow(dir, "default", "\$the_cow = <<EOC;\nfallback\nEOC\n")
         writeCow(outsideDir, "secret", "\$the_cow = <<EOC;\nSECRET\nEOC\n")
         writeCow(outsideDir, "outside", "\$the_cow = <<EOC;\nSECRET\nEOC\n")
@@ -166,8 +143,7 @@ class CowsayTest {
         }
     }
 
-    @Test
-    fun `falls back to default cow instead of following a rooted path override`(@TempDir dir: Path, @TempDir outsideDir: Path) {
+    fun `falls back to default cow instead of following a rooted path override`(dir: Path, outsideDir: Path) {
         writeCow(dir, "default", "\$the_cow = <<EOC;\nfallback\nEOC\n")
         val rootedTarget = outsideDir.resolve("win.cow")
         Files.writeString(rootedTarget, "\$the_cow = <<EOC;\nSECRET\nEOC\n")
@@ -181,21 +157,18 @@ class CowsayTest {
 
     private fun baseInvocation() = CowsayInvocation("hi", "oo", "  ", emptyList(), false, 40, false, "default")
 
-    @Test
-    fun `composes bubble and cow with substitutions`(@TempDir dir: Path) {
+    fun `composes bubble and cow with substitutions`(dir: Path) {
         writeCow(dir, "default", "\$the_cow = <<EOC;\n\$thoughts \$eyes \$tongue\nEOC\n")
         assertEquals(" ____\n< hi >\n ----\n\\ oo   \n", composeContent(baseInvocation(), dir))
     }
 
-    @Test
-    fun `think mode uses o for thoughts and a paren bubble`(@TempDir dir: Path) {
+    fun `think mode uses o for thoughts and a paren bubble`(dir: Path) {
         writeCow(dir, "default", "\$the_cow = <<EOC;\n\$thoughts \$eyes \$tongue\nEOC\n")
         val invocation = baseInvocation().copy(think = true)
         assertEquals(" ____\n( hi )\n ----\no oo   \n", composeContent(invocation, dir))
     }
 
-    @Test
-    fun `a mode flag overrides eyes and tongue in the cow template`(@TempDir dir: Path) {
+    fun `a mode flag overrides eyes and tongue in the cow template`(dir: Path) {
         writeCow(dir, "default", "\$the_cow = <<EOC;\n\$thoughts \$eyes \$tongue\nEOC\n")
         val invocation = baseInvocation().copy(activeModes = listOf("dead"))
         assertEquals(" ____\n< hi >\n ----\n\\ XX U \n", composeContent(invocation, dir))
@@ -205,7 +178,6 @@ class CowsayTest {
     // buildScene
     // -------------------------------------------------------------------
 
-    @Test
     fun `creates one glyph_run per non-blank line with correct placements`() {
         val scene = buildScene("hi\n\nyo")
         val runs = scene.instructions.filterIsInstance<PaintInstruction.PaintGlyphRun>()
@@ -216,7 +188,6 @@ class CowsayTest {
         assertEquals(listOf(2 * SCALE_Y, 2 * SCALE_Y), runs[1].glyphs.map { it.y })
     }
 
-    @Test
     fun `skips spaces rather than placing them`() {
         val scene = buildScene("a b")
         val runs = scene.instructions.filterIsInstance<PaintInstruction.PaintGlyphRun>()
@@ -224,7 +195,6 @@ class CowsayTest {
         assertEquals(2, runs[0].glyphs.size)
     }
 
-    @Test
     fun `covers all lines in the scene dimensions`() {
         val scene = buildScene("abc\nde")
         assertEquals((3 * SCALE_X).toInt(), scene.width)
@@ -235,7 +205,6 @@ class CowsayTest {
     // render round trip
     // -------------------------------------------------------------------
 
-    @Test
     fun `round-trips simple single-line text`() {
         val scene = buildScene("hi")
         val result = com.codingadventures.paintvmascii.render(scene, com.codingadventures.paintvmascii.AsciiOptions(SCALE_X.toInt(), SCALE_Y.toInt()))
@@ -243,7 +212,6 @@ class CowsayTest {
         assertEquals("hi", ok.text)
     }
 
-    @Test
     fun `round-trips a bubble and cow block trimming the trailing blank line`() {
         val content = " ____\n< hi >\n ----\n\\   ^__^\n"
         val scene = buildScene(content)
@@ -256,32 +224,26 @@ class CowsayTest {
     // CLI glue
     // -------------------------------------------------------------------
 
-    @Test
     fun `isListRequested is true when the flag is present`() {
         assertTrue(isListRequested(mapOf("list" to true)))
     }
 
-    @Test
     fun `isListRequested is false when the flag is absent`() {
         assertEquals(false, isListRequested(emptyMap()))
     }
 
-    @Test
     fun `resolveMessageFromArguments joins positional words`() {
         assertEquals("hello there", resolveMessageFromArguments(mapOf("message" to listOf("hello", "there"))))
     }
 
-    @Test
     fun `resolveMessageFromArguments returns null when arguments is empty`() {
         assertEquals(null, resolveMessageFromArguments(emptyMap()))
     }
 
-    @Test
     fun `resolveMessageFromArguments returns null when the message list is empty`() {
         assertEquals(null, resolveMessageFromArguments(mapOf("message" to emptyList<Any?>())))
     }
 
-    @Test
     fun `buildInvocation uses defaults when no flags are set`() {
         val invocation = buildInvocation("hi", emptyMap())
         assertEquals("hi", invocation.message)
@@ -294,7 +256,6 @@ class CowsayTest {
         assertTrue(invocation.activeModes.isEmpty())
     }
 
-    @Test
     fun `buildInvocation honors explicit flags`() {
         val flags = mapOf(
             "eyes" to "^^",
@@ -315,14 +276,12 @@ class CowsayTest {
         assertEquals(listOf("borg"), invocation.activeModes)
     }
 
-    @Test
     fun `buildInvocation clamps a very large width and rejects a negative width`() {
         assertEquals(Int.MAX_VALUE, buildInvocation("hi", mapOf("width" to 99_999_999_999L)).width)
         assertEquals(1, buildInvocation("hi", mapOf("width" to -5L)).width)
     }
 
-    @Test
-    fun `listCowFiles returns sorted basenames`(@TempDir dir: Path) {
+    fun `listCowFiles returns sorted basenames`(dir: Path) {
         writeCow(dir, "tux", "")
         writeCow(dir, "default", "")
         writeCow(dir, "dragon", "")
@@ -338,7 +297,6 @@ class CowsayTest {
     // program name and errors if argv is empty), matching the C/Go
     // convention. Verified against the real Parser, not just hand-built
     // flags/arguments maps.
-    @Test
     fun `does not drop the first token when a program-name placeholder is prepended`() {
         val repoRoot = resolveRepoRoot()
         val specPath = repoRoot.resolve("code").resolve("specs").resolve("cowsay.json")
@@ -356,14 +314,12 @@ class CowsayTest {
     // end-to-end golden output
     // -------------------------------------------------------------------
 
-    @Test
     fun `resolves the real cows directory`() {
         val repoRoot = resolveRepoRoot()
         val cowsDir = repoRoot.resolve("code").resolve("specs").resolve("cows")
         assertTrue(listCowFiles(cowsDir).contains("default"))
     }
 
-    @Test
     fun `default cow speaking Hello World`() {
         val repoRoot = resolveRepoRoot()
         val cowsDir = repoRoot.resolve("code").resolve("specs").resolve("cows")
@@ -385,7 +341,6 @@ class CowsayTest {
         )
     }
 
-    @Test
     fun `borg mode thinking with the default cow`() {
         val repoRoot = resolveRepoRoot()
         val cowsDir = repoRoot.resolve("code").resolve("specs").resolve("cows")
@@ -405,5 +360,181 @@ class CowsayTest {
             ).joinToString("\n"),
             ok.text,
         )
+    }
+}
+
+/** Registers every case of [CowsayTest] on test-bootstrap's L0 suite (one fresh instance per case). */
+fun registerCowsayTest(suite: Suite) {
+    suite.add("cowsay/does_not_wrap_short_text") {
+        CowsayTest().`does not wrap short text`()
+        Verdict.Pass
+    }
+    suite.add("cowsay/wraps_long_text_at_word_boundaries") {
+        CowsayTest().`wraps long text at word boundaries`()
+        Verdict.Pass
+    }
+    suite.add("cowsay/returns_an_empty_line_for_empty_text") {
+        CowsayTest().`returns an empty line for empty text`()
+        Verdict.Pass
+    }
+    suite.add("cowsay/keeps_a_single_word_longer_than_the_width_whole") {
+        CowsayTest().`keeps a single word longer than the width whole`()
+        Verdict.Pass
+    }
+    suite.add("cowsay/returns_empty_string_for_no_lines") {
+        CowsayTest().`returns empty string for no lines`()
+        Verdict.Pass
+    }
+    suite.add("cowsay/draws_a_single-line_speech_bubble") {
+        CowsayTest().`draws a single-line speech bubble`()
+        Verdict.Pass
+    }
+    suite.add("cowsay/draws_a_single-line_thought_bubble") {
+        CowsayTest().`draws a single-line thought bubble`()
+        Verdict.Pass
+    }
+    suite.add("cowsay/draws_a_multi-line_speech_bubble_with_slash_pipe_backslash_borders") {
+        CowsayTest().`draws a multi-line speech bubble with slash pipe backslash borders`()
+        Verdict.Pass
+    }
+    suite.add("cowsay/draws_a_multi-line_thought_bubble_with_parens_on_every_line") {
+        CowsayTest().`draws a multi-line thought bubble with parens on every line`()
+        Verdict.Pass
+    }
+    suite.add("cowsay/pads_a_one-character_value") {
+        CowsayTest().`pads a one-character value`()
+        Verdict.Pass
+    }
+    suite.add("cowsay/pads_an_empty_value") {
+        CowsayTest().`pads an empty value`()
+        Verdict.Pass
+    }
+    suite.add("cowsay/leaves_a_two-character_value_unchanged") {
+        CowsayTest().`leaves a two-character value unchanged`()
+        Verdict.Pass
+    }
+    suite.add("cowsay/truncates_a_longer_value") {
+        CowsayTest().`truncates a longer value`()
+        Verdict.Pass
+    }
+    suite.add("cowsay/keeps_base_values_when_no_modes_are_active") {
+        CowsayTest().`keeps base values when no modes are active`()
+        Verdict.Pass
+    }
+    suite.add("cowsay/borg_overrides_eyes_only") {
+        CowsayTest().`borg overrides eyes only`()
+        Verdict.Pass
+    }
+    suite.add("cowsay/dead_overrides_both_eyes_and_tongue") {
+        CowsayTest().`dead overrides both eyes and tongue`()
+        Verdict.Pass
+    }
+    suite.add("cowsay/stoned_overrides_both_eyes_and_tongue") {
+        CowsayTest().`stoned overrides both eyes and tongue`()
+        Verdict.Pass
+    }
+    suite.add("cowsay/ignores_an_unknown_mode") {
+        CowsayTest().`ignores an unknown mode`()
+        Verdict.Pass
+    }
+    suite.add("cowsay/loads_the_body_between_heredoc_markers") {
+        withTempDirs(1) { ds -> CowsayTest().`loads the body between heredoc markers`(ds[0]) }
+        Verdict.Pass
+    }
+    suite.add("cowsay/falls_back_to_default_cow_when_the_named_cow_is_missing") {
+        withTempDirs(1) { ds -> CowsayTest().`falls back to default cow when the named cow is missing`(ds[0]) }
+        Verdict.Pass
+    }
+    suite.add("cowsay/falls_back_to_default_cow_instead_of_escaping_via_traversal") {
+        withTempDirs(2) { ds -> CowsayTest().`falls back to default cow instead of escaping via traversal`(ds[0], ds[1]) }
+        Verdict.Pass
+    }
+    suite.add("cowsay/falls_back_to_default_cow_instead_of_following_a_rooted_path_override") {
+        withTempDirs(2) { ds -> CowsayTest().`falls back to default cow instead of following a rooted path override`(ds[0], ds[1]) }
+        Verdict.Pass
+    }
+    suite.add("cowsay/composes_bubble_and_cow_with_substitutions") {
+        withTempDirs(1) { ds -> CowsayTest().`composes bubble and cow with substitutions`(ds[0]) }
+        Verdict.Pass
+    }
+    suite.add("cowsay/think_mode_uses_o_for_thoughts_and_a_paren_bubble") {
+        withTempDirs(1) { ds -> CowsayTest().`think mode uses o for thoughts and a paren bubble`(ds[0]) }
+        Verdict.Pass
+    }
+    suite.add("cowsay/a_mode_flag_overrides_eyes_and_tongue_in_the_cow_template") {
+        withTempDirs(1) { ds -> CowsayTest().`a mode flag overrides eyes and tongue in the cow template`(ds[0]) }
+        Verdict.Pass
+    }
+    suite.add("cowsay/creates_one_glyph_run_per_non-blank_line_with_correct_placements") {
+        CowsayTest().`creates one glyph_run per non-blank line with correct placements`()
+        Verdict.Pass
+    }
+    suite.add("cowsay/skips_spaces_rather_than_placing_them") {
+        CowsayTest().`skips spaces rather than placing them`()
+        Verdict.Pass
+    }
+    suite.add("cowsay/covers_all_lines_in_the_scene_dimensions") {
+        CowsayTest().`covers all lines in the scene dimensions`()
+        Verdict.Pass
+    }
+    suite.add("cowsay/round-trips_simple_single-line_text") {
+        CowsayTest().`round-trips simple single-line text`()
+        Verdict.Pass
+    }
+    suite.add("cowsay/round-trips_a_bubble_and_cow_block_trimming_the_trailing_blank_line") {
+        CowsayTest().`round-trips a bubble and cow block trimming the trailing blank line`()
+        Verdict.Pass
+    }
+    suite.add("cowsay/isListRequested_is_true_when_the_flag_is_present") {
+        CowsayTest().`isListRequested is true when the flag is present`()
+        Verdict.Pass
+    }
+    suite.add("cowsay/isListRequested_is_false_when_the_flag_is_absent") {
+        CowsayTest().`isListRequested is false when the flag is absent`()
+        Verdict.Pass
+    }
+    suite.add("cowsay/resolveMessageFromArguments_joins_positional_words") {
+        CowsayTest().`resolveMessageFromArguments joins positional words`()
+        Verdict.Pass
+    }
+    suite.add("cowsay/resolveMessageFromArguments_returns_null_when_arguments_is_empty") {
+        CowsayTest().`resolveMessageFromArguments returns null when arguments is empty`()
+        Verdict.Pass
+    }
+    suite.add("cowsay/resolveMessageFromArguments_returns_null_when_the_message_list_is_empty") {
+        CowsayTest().`resolveMessageFromArguments returns null when the message list is empty`()
+        Verdict.Pass
+    }
+    suite.add("cowsay/buildInvocation_uses_defaults_when_no_flags_are_set") {
+        CowsayTest().`buildInvocation uses defaults when no flags are set`()
+        Verdict.Pass
+    }
+    suite.add("cowsay/buildInvocation_honors_explicit_flags") {
+        CowsayTest().`buildInvocation honors explicit flags`()
+        Verdict.Pass
+    }
+    suite.add("cowsay/buildInvocation_clamps_a_very_large_width_and_rejects_a_negative_width") {
+        CowsayTest().`buildInvocation clamps a very large width and rejects a negative width`()
+        Verdict.Pass
+    }
+    suite.add("cowsay/listCowFiles_returns_sorted_basenames") {
+        withTempDirs(1) { ds -> CowsayTest().`listCowFiles returns sorted basenames`(ds[0]) }
+        Verdict.Pass
+    }
+    suite.add("cowsay/does_not_drop_the_first_token_when_a_program-name_placeholder_is_prepended") {
+        CowsayTest().`does not drop the first token when a program-name placeholder is prepended`()
+        Verdict.Pass
+    }
+    suite.add("cowsay/resolves_the_real_cows_directory") {
+        CowsayTest().`resolves the real cows directory`()
+        Verdict.Pass
+    }
+    suite.add("cowsay/default_cow_speaking_Hello_World") {
+        CowsayTest().`default cow speaking Hello World`()
+        Verdict.Pass
+    }
+    suite.add("cowsay/borg_mode_thinking_with_the_default_cow") {
+        CowsayTest().`borg mode thinking with the default cow`()
+        Verdict.Pass
     }
 }

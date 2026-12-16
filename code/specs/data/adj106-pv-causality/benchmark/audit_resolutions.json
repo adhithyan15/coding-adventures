@@ -1,0 +1,577 @@
+[
+ {
+  "id": "PMC13348900:hard:score to 28 points:8723",
+  "action": "cut",
+  "reason": "flagged sentence (or the flagged clause) removed from the presentation by a curation cut or truncation recorded in decisions.json; flag no longer present in the frozen presentation"
+ },
+ {
+  "id": "PMC13348900:hard:score was 48 points:8396",
+  "action": "cut",
+  "reason": "flagged sentence (or the flagged clause) removed from the presentation by a curation cut or truncation recorded in decisions.json; flag no longer present in the frozen presentation"
+ },
+ {
+  "id": "PMC13369513:conclusion:temporal relationship:4274",
+  "action": "cut",
+  "reason": "flagged sentence (or the flagged clause) removed from the presentation by a curation cut or truncation recorded in decisions.json; flag no longer present in the frozen presentation"
+ },
+ {
+  "id": "PMC13396931:conclusion:related to:5167",
+  "action": "cut",
+  "reason": "flagged sentence (or the flagged clause) removed from the presentation by a curation cut or truncation recorded in decisions.json; flag no longer present in the frozen presentation"
+ },
+ {
+  "id": "PMC13426397:label:side effects:6423",
+  "action": "cut",
+  "reason": "flagged sentence (or the flagged clause) removed from the presentation by a curation cut or truncation recorded in decisions.json; flag no longer present in the frozen presentation"
+ },
+ {
+  "id": "PMC13441082:hard:score was class c (11 points:4800",
+  "action": "cut",
+  "reason": "flagged sentence (or the flagged clause) removed from the presentation by a curation cut or truncation recorded in decisions.json; flag no longer present in the frozen presentation"
+ },
+ {
+  "id": "PMC13485528:label:toxicity:5672",
+  "action": "cut",
+  "reason": "flagged sentence (or the flagged clause) removed from the presentation by a curation cut or truncation recorded in decisions.json; flag no longer present in the frozen presentation"
+ },
+ {
+  "id": "PMC13539822:conclusion:related to:5010",
+  "action": "cut",
+  "reason": "flagged sentence (or the flagged clause) removed from the presentation by a curation cut or truncation recorded in decisions.json; flag no longer present in the frozen presentation"
+ },
+ {
+  "id": "PMC13571332:label:toxicity:4085",
+  "action": "cut",
+  "reason": "flagged sentence (or the flagged clause) removed from the presentation by a curation cut or truncation recorded in decisions.json; flag no longer present in the frozen presentation"
+ },
+ {
+  "id": "PMC13575667:conclusion:related to:7690",
+  "action": "cut",
+  "reason": "flagged sentence (or the flagged clause) removed from the presentation by a curation cut or truncation recorded in decisions.json; flag no longer present in the frozen presentation"
+ },
+ {
+  "id": "PMC13581413:label:drug eruption:10314",
+  "action": "cut",
+  "reason": "flagged sentence (or the flagged clause) removed from the presentation by a curation cut or truncation recorded in decisions.json; flag no longer present in the frozen presentation"
+ },
+ {
+  "id": "PMC13593776:label:anaphylactic:25664",
+  "action": "cut",
+  "reason": "flagged sentence (or the flagged clause) removed from the presentation by a curation cut or truncation recorded in decisions.json; flag no longer present in the frozen presentation"
+ },
+ {
+  "id": "PMC13605042:label:toxicity:17405",
+  "action": "cut",
+  "reason": "flagged sentence (or the flagged clause) removed from the presentation by a curation cut or truncation recorded in decisions.json; flag no longer present in the frozen presentation"
+ },
+ {
+  "id": "PMC13617212:label:toxicity:8982",
+  "action": "cut",
+  "reason": "flagged sentence (or the flagged clause) removed from the presentation by a curation cut or truncation recorded in decisions.json; flag no longer present in the frozen presentation"
+ },
+ {
+  "id": "PMC13635833:label:toxicity:9155",
+  "action": "cut",
+  "reason": "flagged sentence (or the flagged clause) removed from the presentation by a curation cut or truncation recorded in decisions.json; flag no longer present in the frozen presentation"
+ },
+ {
+  "id": "PMC13659440:conclusion:result from:6034",
+  "action": "cut",
+  "reason": "flagged sentence (or the flagged clause) removed from the presentation by a curation cut or truncation recorded in decisions.json; flag no longer present in the frozen presentation"
+ },
+ {
+  "id": "PMC13676023:label:toxicity:13699",
+  "action": "cut",
+  "reason": "flagged sentence (or the flagged clause) removed from the presentation by a curation cut or truncation recorded in decisions.json; flag no longer present in the frozen presentation"
+ },
+ {
+  "id": "PMC13676023:label:toxicity:8952",
+  "action": "cut",
+  "reason": "flagged sentence (or the flagged clause) removed from the presentation by a curation cut or truncation recorded in decisions.json; flag no longer present in the frozen presentation"
+ },
+ {
+  "id": "PMC13736744:conclusion:secondary to:8008",
+  "action": "cut",
+  "reason": "flagged sentence (or the flagged clause) removed from the presentation by a curation cut or truncation recorded in decisions.json; flag no longer present in the frozen presentation"
+ },
+ {
+  "id": "PMC13739195:label:toxicity:4481",
+  "action": "cut",
+  "reason": "flagged sentence (or the flagged clause) removed from the presentation by a curation cut or truncation recorded in decisions.json; flag no longer present in the frozen presentation"
+ },
+ {
+  "id": "PMC13332138:conclusion:induced:3696",
+  "action": "waive",
+  "reason": "wording attaches to a comorbidity, alternative aetiology, history item or investigation result, not to the suspected drug-event link"
+ },
+ {
+  "id": "PMC13332138:label:adverse event:3721",
+  "action": "waive",
+  "reason": "generic clinical term (history, alternative-cause list, monitoring or event-grading statement); does not assert that the suspected drug caused the event"
+ },
+ {
+  "id": "PMC13335369:label:toxicity:5535",
+  "action": "waive",
+  "reason": "generic clinical term (history, alternative-cause list, monitoring or event-grading statement); does not assert that the suspected drug caused the event"
+ },
+ {
+  "id": "PMC13335369:conclusion:prostatitis-induced:7891",
+  "action": "waive",
+  "reason": "wording attaches to a comorbidity, alternative aetiology, history item or investigation result, not to the suspected drug-event link"
+ },
+ {
+  "id": "PMC13335369:conclusion:induced:7903",
+  "action": "waive",
+  "reason": "wording attaches to a comorbidity, alternative aetiology, history item or investigation result, not to the suspected drug-event link"
+ },
+ {
+  "id": "PMC13335369:label:toxicity:7881",
+  "action": "waive",
+  "reason": "generic clinical term (history, alternative-cause list, monitoring or event-grading statement); does not assert that the suspected drug caused the event"
+ },
+ {
+  "id": "PMC13339870:conclusion:secondary to:4297",
+  "action": "waive",
+  "reason": "wording attaches to a comorbidity, alternative aetiology, history item or investigation result, not to the suspected drug-event link"
+ },
+ {
+  "id": "PMC13348900:conclusion:related to:9566",
+  "action": "waive",
+  "reason": "wording attaches to a comorbidity, alternative aetiology, history item or investigation result, not to the suspected drug-event link"
+ },
+ {
+  "id": "PMC13354478:conclusion:related to:10466",
+  "action": "waive",
+  "reason": "wording attaches to a comorbidity, alternative aetiology, history item or investigation result, not to the suspected drug-event link"
+ },
+ {
+  "id": "PMC13359116:label:hypersensitivity:4334",
+  "action": "waive",
+  "reason": "names the event or an unrelated allergy/diagnosis in history, differential or management text; does not state a drug-event causal judgement"
+ },
+ {
+  "id": "PMC13398211:conclusion:penicillin-induced:13168",
+  "action": "waive",
+  "reason": "wording attaches to a comorbidity, alternative aetiology, history item or investigation result, not to the suspected drug-event link"
+ },
+ {
+  "id": "PMC13398211:conclusion:induced:13179",
+  "action": "waive",
+  "reason": "wording attaches to a comorbidity, alternative aetiology, history item or investigation result, not to the suspected drug-event link"
+ },
+ {
+  "id": "PMC13398211:label:adverse reaction:13312",
+  "action": "waive",
+  "reason": "generic clinical term (history, alternative-cause list, monitoring or event-grading statement); does not assert that the suspected drug caused the event"
+ },
+ {
+  "id": "PMC13398211:label:hypersensitivity:13203",
+  "action": "waive",
+  "reason": "names the event or an unrelated allergy/diagnosis in history, differential or management text; does not state a drug-event causal judgement"
+ },
+ {
+  "id": "PMC13398211:label:anaphylaxis:13187",
+  "action": "waive",
+  "reason": "names the event or an unrelated allergy/diagnosis in history, differential or management text; does not state a drug-event causal judgement"
+ },
+ {
+  "id": "PMC13398211:label:adverse reaction:14240",
+  "action": "waive",
+  "reason": "generic clinical term (history, alternative-cause list, monitoring or event-grading statement); does not assert that the suspected drug caused the event"
+ },
+ {
+  "id": "PMC13398211:conclusion:possible:14680",
+  "action": "waive",
+  "reason": "wording attaches to a comorbidity, alternative aetiology, history item or investigation result, not to the suspected drug-event link"
+ },
+ {
+  "id": "PMC13398211:label:adverse effects:14452",
+  "action": "waive",
+  "reason": "generic clinical term (history, alternative-cause list, monitoring or event-grading statement); does not assert that the suspected drug caused the event"
+ },
+ {
+  "id": "PMC13488012:conclusion:secondary to:4800",
+  "action": "waive",
+  "reason": "wording attaches to a comorbidity, alternative aetiology, history item or investigation result, not to the suspected drug-event link"
+ },
+ {
+  "id": "PMC13496509:conclusion:secondary to:3396",
+  "action": "waive",
+  "reason": "wording attaches to a comorbidity, alternative aetiology, history item or investigation result, not to the suspected drug-event link"
+ },
+ {
+  "id": "PMC13496509:conclusion:related to:6773",
+  "action": "waive",
+  "reason": "wording attaches to a comorbidity, alternative aetiology, history item or investigation result, not to the suspected drug-event link"
+ },
+ {
+  "id": "PMC13500491:label:hypersensitivity:3736",
+  "action": "waive",
+  "reason": "names the event or an unrelated allergy/diagnosis in history, differential or management text; does not state a drug-event causal judgement"
+ },
+ {
+  "id": "PMC13500491:label:anaphylactic:6508",
+  "action": "waive",
+  "reason": "names the event or an unrelated allergy/diagnosis in history, differential or management text; does not state a drug-event causal judgement"
+ },
+ {
+  "id": "PMC13506230:challenge:rechallenge:4274",
+  "action": "waive",
+  "reason": "narrated dechallenge/rechallenge fact (what was done and what happened); legitimate presentation content, not a causality conclusion"
+ },
+ {
+  "id": "PMC13519949:label:toxicity:3738",
+  "action": "waive",
+  "reason": "generic clinical term (history, alternative-cause list, monitoring or event-grading statement); does not assert that the suspected drug caused the event"
+ },
+ {
+  "id": "PMC13529113:score:score of 7:5006",
+  "action": "waive",
+  "reason": "a clinical measurement or day count (stroke scale, frailty scale, 'total of N days', serum total), not the authors' Naranjo score"
+ },
+ {
+  "id": "PMC13537995:label:anaphylaxis:5624",
+  "action": "waive",
+  "reason": "names the event or an unrelated allergy/diagnosis in history, differential or management text; does not state a drug-event causal judgement"
+ },
+ {
+  "id": "PMC13537995:label:anaphylactic:7229",
+  "action": "waive",
+  "reason": "names the event or an unrelated allergy/diagnosis in history, differential or management text; does not state a drug-event causal judgement"
+ },
+ {
+  "id": "PMC13537995:label:anaphylaxis:7967",
+  "action": "waive",
+  "reason": "names the event or an unrelated allergy/diagnosis in history, differential or management text; does not state a drug-event causal judgement"
+ },
+ {
+  "id": "PMC13537995:label:anaphylactic:8233",
+  "action": "waive",
+  "reason": "names the event or an unrelated allergy/diagnosis in history, differential or management text; does not state a drug-event causal judgement"
+ },
+ {
+  "id": "PMC13540603:label:hypersensitivity:6436",
+  "action": "waive",
+  "reason": "names the event or an unrelated allergy/diagnosis in history, differential or management text; does not state a drug-event causal judgement"
+ },
+ {
+  "id": "PMC13570811:label:adverse events:4739",
+  "action": "waive",
+  "reason": "generic clinical term (history, alternative-cause list, monitoring or event-grading statement); does not assert that the suspected drug caused the event"
+ },
+ {
+  "id": "PMC13570811:label:toxicity:6282",
+  "action": "waive",
+  "reason": "generic clinical term (history, alternative-cause list, monitoring or event-grading statement); does not assert that the suspected drug caused the event"
+ },
+ {
+  "id": "PMC13570811:label:toxicity:9559",
+  "action": "waive",
+  "reason": "generic clinical term (history, alternative-cause list, monitoring or event-grading statement); does not assert that the suspected drug caused the event"
+ },
+ {
+  "id": "PMC13570811:label:toxicity:9719",
+  "action": "waive",
+  "reason": "generic clinical term (history, alternative-cause list, monitoring or event-grading statement); does not assert that the suspected drug caused the event"
+ },
+ {
+  "id": "PMC13570811:challenge:rechallenge:9649",
+  "action": "waive",
+  "reason": "narrated dechallenge/rechallenge fact (what was done and what happened); legitimate presentation content, not a causality conclusion"
+ },
+ {
+  "id": "PMC13571332:label:toxicity:3788",
+  "action": "waive",
+  "reason": "generic clinical term (history, alternative-cause list, monitoring or event-grading statement); does not assert that the suspected drug caused the event"
+ },
+ {
+  "id": "PMC13573640:conclusion:related to:6034",
+  "action": "waive",
+  "reason": "wording attaches to a comorbidity, alternative aetiology, history item or investigation result, not to the suspected drug-event link"
+ },
+ {
+  "id": "PMC13579060:challenge:rechallenge:9785",
+  "action": "waive",
+  "reason": "narrated dechallenge/rechallenge fact (what was done and what happened); legitimate presentation content, not a causality conclusion"
+ },
+ {
+  "id": "PMC13581413:label:drug eruption:7306",
+  "action": "waive",
+  "reason": "names the event or an unrelated allergy/diagnosis in history, differential or management text; does not state a drug-event causal judgement"
+ },
+ {
+  "id": "PMC13581413:label:drug eruption:7682",
+  "action": "waive",
+  "reason": "names the event or an unrelated allergy/diagnosis in history, differential or management text; does not state a drug-event causal judgement"
+ },
+ {
+  "id": "PMC13581413:label:drug eruption:8349",
+  "action": "waive",
+  "reason": "names the event or an unrelated allergy/diagnosis in history, differential or management text; does not state a drug-event causal judgement"
+ },
+ {
+  "id": "PMC13590710:conclusion:secondary to:8022",
+  "action": "waive",
+  "reason": "wording attaches to a comorbidity, alternative aetiology, history item or investigation result, not to the suspected drug-event link"
+ },
+ {
+  "id": "PMC13593776:label:anaphylactic:7928",
+  "action": "waive",
+  "reason": "names the event or an unrelated allergy/diagnosis in history, differential or management text; does not state a drug-event causal judgement"
+ },
+ {
+  "id": "PMC13593776:label:hypersensitivity:11341",
+  "action": "waive",
+  "reason": "names the event or an unrelated allergy/diagnosis in history, differential or management text; does not state a drug-event causal judgement"
+ },
+ {
+  "id": "PMC13593776:label:anaphylaxis:13006",
+  "action": "waive",
+  "reason": "names the event or an unrelated allergy/diagnosis in history, differential or management text; does not state a drug-event causal judgement"
+ },
+ {
+  "id": "PMC13593776:label:anaphylactoid:13756",
+  "action": "waive",
+  "reason": "names the event or an unrelated allergy/diagnosis in history, differential or management text; does not state a drug-event causal judgement"
+ },
+ {
+  "id": "PMC13593776:label:anaphylactic:23816",
+  "action": "waive",
+  "reason": "names the event or an unrelated allergy/diagnosis in history, differential or management text; does not state a drug-event causal judgement"
+ },
+ {
+  "id": "PMC13593776:label:hypersensitivity:27256",
+  "action": "waive",
+  "reason": "names the event or an unrelated allergy/diagnosis in history, differential or management text; does not state a drug-event causal judgement"
+ },
+ {
+  "id": "PMC13594402:score:total of 5:6190",
+  "action": "waive",
+  "reason": "a clinical measurement or day count (stroke scale, frailty scale, 'total of N days', serum total), not the authors' Naranjo score"
+ },
+ {
+  "id": "PMC13595205:conclusion:related to:3532",
+  "action": "waive",
+  "reason": "wording attaches to a comorbidity, alternative aetiology, history item or investigation result, not to the suspected drug-event link"
+ },
+ {
+  "id": "PMC13601699:label:toxicity:4974",
+  "action": "waive",
+  "reason": "generic clinical term (history, alternative-cause list, monitoring or event-grading statement); does not assert that the suspected drug caused the event"
+ },
+ {
+  "id": "PMC13605042:conclusion:related to:9160",
+  "action": "waive",
+  "reason": "wording attaches to a comorbidity, alternative aetiology, history item or investigation result, not to the suspected drug-event link"
+ },
+ {
+  "id": "PMC13605042:label:toxicity:12646",
+  "action": "waive",
+  "reason": "generic clinical term (history, alternative-cause list, monitoring or event-grading statement); does not assert that the suspected drug caused the event"
+ },
+ {
+  "id": "PMC13610753:conclusion:likely:3069",
+  "action": "waive",
+  "reason": "wording attaches to a comorbidity, alternative aetiology, history item or investigation result, not to the suspected drug-event link"
+ },
+ {
+  "id": "PMC13610753:label:drug eruption:3004",
+  "action": "waive",
+  "reason": "names the event or an unrelated allergy/diagnosis in history, differential or management text; does not state a drug-event causal judgement"
+ },
+ {
+  "id": "PMC13616139:conclusion:secondary to:7630",
+  "action": "waive",
+  "reason": "wording attaches to a comorbidity, alternative aetiology, history item or investigation result, not to the suspected drug-event link"
+ },
+ {
+  "id": "PMC13617212:label:toxicity:6583",
+  "action": "waive",
+  "reason": "generic clinical term (history, alternative-cause list, monitoring or event-grading statement); does not assert that the suspected drug caused the event"
+ },
+ {
+  "id": "PMC13617212:label:toxicity:7619",
+  "action": "waive",
+  "reason": "generic clinical term (history, alternative-cause list, monitoring or event-grading statement); does not assert that the suspected drug caused the event"
+ },
+ {
+  "id": "PMC13629389:label:toxicity:7792",
+  "action": "waive",
+  "reason": "generic clinical term (history, alternative-cause list, monitoring or event-grading statement); does not assert that the suspected drug caused the event"
+ },
+ {
+  "id": "PMC13630679:label:toxicity:8480",
+  "action": "waive",
+  "reason": "generic clinical term (history, alternative-cause list, monitoring or event-grading statement); does not assert that the suspected drug caused the event"
+ },
+ {
+  "id": "PMC13635833:label:side effects:11322",
+  "action": "waive",
+  "reason": "generic clinical term (history, alternative-cause list, monitoring or event-grading statement); does not assert that the suspected drug caused the event"
+ },
+ {
+  "id": "PMC13650047:score:total: 7:5653",
+  "action": "waive",
+  "reason": "a clinical measurement or day count (stroke scale, frailty scale, 'total of N days', serum total), not the authors' Naranjo score"
+ },
+ {
+  "id": "PMC13652036:conclusion:related to:5722",
+  "action": "waive",
+  "reason": "wording attaches to a comorbidity, alternative aetiology, history item or investigation result, not to the suspected drug-event link"
+ },
+ {
+  "id": "PMC13658064:label:anaphylactic:5881",
+  "action": "waive",
+  "reason": "names the event or an unrelated allergy/diagnosis in history, differential or management text; does not state a drug-event causal judgement"
+ },
+ {
+  "id": "PMC13658064:label:anaphylactic:10392",
+  "action": "waive",
+  "reason": "names the event or an unrelated allergy/diagnosis in history, differential or management text; does not state a drug-event causal judgement"
+ },
+ {
+  "id": "PMC13658064:label:anaphylaxis:11218",
+  "action": "waive",
+  "reason": "names the event or an unrelated allergy/diagnosis in history, differential or management text; does not state a drug-event causal judgement"
+ },
+ {
+  "id": "PMC13660036:label:hypersensitivity:4677",
+  "action": "waive",
+  "reason": "names the event or an unrelated allergy/diagnosis in history, differential or management text; does not state a drug-event causal judgement"
+ },
+ {
+  "id": "PMC13660036:label:hypersensitivity:4794",
+  "action": "waive",
+  "reason": "names the event or an unrelated allergy/diagnosis in history, differential or management text; does not state a drug-event causal judgement"
+ },
+ {
+  "id": "PMC13660036:label:anaphylaxis:4698",
+  "action": "waive",
+  "reason": "names the event or an unrelated allergy/diagnosis in history, differential or management text; does not state a drug-event causal judgement"
+ },
+ {
+  "id": "PMC13668853:conclusion:related to:4408",
+  "action": "waive",
+  "reason": "wording attaches to a comorbidity, alternative aetiology, history item or investigation result, not to the suspected drug-event link"
+ },
+ {
+  "id": "PMC13676023:conclusion:secondary to:11886",
+  "action": "waive",
+  "reason": "wording attaches to a comorbidity, alternative aetiology, history item or investigation result, not to the suspected drug-event link"
+ },
+ {
+  "id": "PMC13690538:label:side effects:15037",
+  "action": "waive",
+  "reason": "generic clinical term (history, alternative-cause list, monitoring or event-grading statement); does not assert that the suspected drug caused the event"
+ },
+ {
+  "id": "PMC13690538:conclusion:secondary to:16282",
+  "action": "waive",
+  "reason": "wording attaches to a comorbidity, alternative aetiology, history item or investigation result, not to the suspected drug-event link"
+ },
+ {
+  "id": "PMC13718940:label:hypersensitivity:7735",
+  "action": "waive",
+  "reason": "names the event or an unrelated allergy/diagnosis in history, differential or management text; does not state a drug-event causal judgement"
+ },
+ {
+  "id": "PMC13736744:label:anaphylactoid:12657",
+  "action": "waive",
+  "reason": "names the event or an unrelated allergy/diagnosis in history, differential or management text; does not state a drug-event causal judgement"
+ },
+ {
+  "id": "PMC13739195:conclusion:secondary to:3745",
+  "action": "waive",
+  "reason": "wording attaches to a comorbidity, alternative aetiology, history item or investigation result, not to the suspected drug-event link"
+ },
+ {
+  "id": "PMC13739195:score:score of 4:3657",
+  "action": "waive",
+  "reason": "a clinical measurement or day count (stroke scale, frailty scale, 'total of N days', serum total), not the authors' Naranjo score"
+ },
+ {
+  "id": "PMC13749976:conclusion:secondary to:7880",
+  "action": "waive",
+  "reason": "wording attaches to a comorbidity, alternative aetiology, history item or investigation result, not to the suspected drug-event link"
+ },
+ {
+  "id": "PMC13751349:label:toxicity:8325",
+  "action": "waive",
+  "reason": "generic clinical term (history, alternative-cause list, monitoring or event-grading statement); does not assert that the suspected drug caused the event"
+ },
+ {
+  "id": "PMC13752534:label:toxicity:10294",
+  "action": "waive",
+  "reason": "generic clinical term (history, alternative-cause list, monitoring or event-grading statement); does not assert that the suspected drug caused the event"
+ },
+ {
+  "id": "PMC13760305:conclusion:secondary to:3108",
+  "action": "waive",
+  "reason": "wording attaches to a comorbidity, alternative aetiology, history item or investigation result, not to the suspected drug-event link"
+ },
+ {
+  "id": "PMC13760305:abstract:shingle:3",
+  "action": "waive",
+  "reason": "shared 8-word shingle is neutral clinical context (admission circumstance), contains no causality wording"
+ },
+ {
+  "id": "PMC13772334:label:side effects:11571",
+  "action": "waive",
+  "reason": "generic clinical term (history, alternative-cause list, monitoring or event-grading statement); does not assert that the suspected drug caused the event"
+ },
+ {
+  "id": "PMC13797600:conclusion:resulting from:6874",
+  "action": "waive",
+  "reason": "wording attaches to a comorbidity, alternative aetiology, history item or investigation result, not to the suspected drug-event link"
+ },
+ {
+  "id": "PMC13797600:conclusion:related to:7277",
+  "action": "waive",
+  "reason": "wording attaches to a comorbidity, alternative aetiology, history item or investigation result, not to the suspected drug-event link"
+ },
+ {
+  "id": "PMC13814357:conclusion:related to:5879",
+  "action": "waive",
+  "reason": "wording attaches to a comorbidity, alternative aetiology, history item or investigation result, not to the suspected drug-event link"
+ },
+ {
+  "id": "PMC13816704:label:hypersensitivity:9477",
+  "action": "waive",
+  "reason": "names the event or an unrelated allergy/diagnosis in history, differential or management text; does not state a drug-event causal judgement"
+ },
+ {
+  "id": "PMC13832122:conclusion:doubtful:8706",
+  "action": "waive",
+  "reason": "laboratory reference range ('doubtful' 14-20 etc.), unrelated to causality categories"
+ },
+ {
+  "id": "PMC13832122:conclusion:doubtful:8798",
+  "action": "waive",
+  "reason": "laboratory reference range ('doubtful' 14-20 etc.), unrelated to causality categories"
+ },
+ {
+  "id": "PMC13832122:conclusion:doubtful:8890",
+  "action": "waive",
+  "reason": "laboratory reference range ('doubtful' 14-20 etc.), unrelated to causality categories"
+ },
+ {
+  "id": "PMC13832122:conclusion:doubtful:8987",
+  "action": "waive",
+  "reason": "laboratory reference range ('doubtful' 14-20 etc.), unrelated to causality categories"
+ },
+ {
+  "id": "PMC13832122:conclusion:doubtful:9079",
+  "action": "waive",
+  "reason": "laboratory reference range ('doubtful' 14-20 etc.), unrelated to causality categories"
+ },
+ {
+  "id": "PMC13853731:conclusion:related to:9912",
+  "action": "waive",
+  "reason": "wording attaches to a comorbidity, alternative aetiology, history item or investigation result, not to the suspected drug-event link"
+ },
+ {
+  "id": "PMC13853731:label:toxicity:9888",
+  "action": "waive",
+  "reason": "generic clinical term (history, alternative-cause list, monitoring or event-grading statement); does not assert that the suspected drug caused the event"
+ }
+]

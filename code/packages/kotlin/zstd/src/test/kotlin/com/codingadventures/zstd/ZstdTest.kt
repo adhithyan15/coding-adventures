@@ -39,87 +39,147 @@
  */
 package com.codingadventures.zstd
 
-import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.Assumptions.assumeTrue
-import kotlin.test.assertEquals
-import kotlin.test.assertTrue
-import kotlin.test.assertContentEquals
 import java.io.IOException
-import org.junit.jupiter.api.assertThrows
 import java.nio.file.Files
+import com.codingadventures.testbootstrapkt.l0.L0Runner
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+import com.codingadventures.testbootstrapkt.l0.expect
+import com.codingadventures.testbootstrapkt.l0.expectThrown
+import com.codingadventures.testbootstrapkt.l0.BootstrapAssertionError
+import kotlin.system.exitProcess
 
-class ZstdTest {
+// This suite runs on test-bootstrap's L0 runner (suite.add cases, expect matchers).
 
-    // Helper: round-trip via our own compress/decompress.
-    private fun rt(data: ByteArray): ByteArray {
-        val compressed = Zstd.compress(data)
-        return Zstd.decompress(compressed)
+// Helper: round-trip via our own compress/decompress.
+private fun rt(data: ByteArray): ByteArray {
+    val compressed = Zstd.compress(data)
+    return Zstd.decompress(compressed)
+}
+
+// ── Real `zstd` CLI interop helpers ─────────────────────────────────────────
+//
+// Every test above only proves this codec is SELF-consistent: compress()
+// and decompress() were written by the same author from the same mental
+// model of the format, so they can agree with each other while both
+// disagreeing with real RFC 8878. The only test that actually proves the
+// wire format is genuine ZStd — not just an internally-consistent private
+// format — is round-tripping against the real `zstd` CLI in both
+// directions. This is exactly the gap lessons.md Lesson 98 documents: the
+// c/zstd port's own encoder/decoder round trip (and every other port's)
+// never exercises Repeated-Offset (R1/R2/R3) decoding, because this
+// repo's own encoders never emit offset codes < 2 by design. Only real
+// `zstd`-compressed input can surface it.
+//
+// Skips gracefully (does not fail) when `zstd` isn't on PATH, mirroring
+// the pattern noted for `dart/zstd`'s TC-9 in lessons.md.
+private fun zstdCliAvailable(): Boolean {
+    return try {
+        val p = ProcessBuilder("zstd", "--version").redirectErrorStream(true).start()
+        p.inputStream.readBytes()
+        p.waitFor() == 0
+    } catch (e: Exception) {
+        false
     }
+}
+
+/**
+ * Round-trip [original] against the real `zstd` CLI in both directions:
+ *   1. compress with ours, decompress with `zstd -d` — proves our
+ *      *encoder* emits a conforming frame.
+ *   2. compress with `zstd`, decompress with ours — proves our
+ *      *decoder* understands whatever the real encoder actually emits
+ *      (including features, like repeat-offsets, our own encoder never
+ *      produces).
+ */
+private fun assertCliInterop(original: ByteArray) {
+    val dir = Files.createTempDirectory("zstd-kotlin-interop")
+    try {
+        // Direction 1: our compress() -> real `zstd -d`.
+        val oursPath = dir.resolve("ours.zst")
+        Files.write(oursPath, Zstd.compress(original))
+        val decodedPath = dir.resolve("decoded.bin")
+        val p1 = ProcessBuilder(
+            "zstd", "-d", "-q", "-f", "-o", decodedPath.toString(), oursPath.toString(),
+        ).redirectErrorStream(true).start()
+        val p1Out = p1.inputStream.readBytes()
+        val rc1 = p1.waitFor()
+        expect(rc1).toBe(0)
+        val decoded = Files.readAllBytes(decodedPath)
+        expect(decoded.toList()).toBe(original.toList())
+
+        // Direction 2: real `zstd` -> our decompress().
+        val inputPath = dir.resolve("input.bin")
+        Files.write(inputPath, original)
+        val theirsPath = dir.resolve("theirs.zst")
+        val p2 = ProcessBuilder(
+            "zstd", "-q", "-f", "-o", theirsPath.toString(), inputPath.toString(),
+        ).redirectErrorStream(true).start()
+        val p2Out = p2.inputStream.readBytes()
+        val rc2 = p2.waitFor()
+        expect(rc2).toBe(0)
+        val theirComp = Files.readAllBytes(theirsPath)
+        val oursDecoded = Zstd.decompress(theirComp)
+        expect(oursDecoded.toList()).toBe(original.toList())
+    } finally {
+        dir.toFile().deleteRecursively()
+    }
+}
+
+fun buildSuite(): Suite {
+    val suite = Suite()
 
     // ── TC01: empty input ──────────────────────────────────────────────────────
-
-    @Test
-    fun tc01_empty() {
+    suite.add("zstd/tc01_empty") {
         // An empty input must produce a valid ZStd frame and decompress back
         // to empty bytes without exception.
-        assertContentEquals(byteArrayOf(), rt(byteArrayOf()))
+        expect((rt(byteArrayOf())).toList()).toBe(byteArrayOf().toList())
+        Verdict.Pass
     }
 
     // ── TC02: single byte ──────────────────────────────────────────────────────
-
-    @Test
-    fun tc02_singleByte() {
+    suite.add("zstd/tc02_singleByte") {
         // The smallest non-empty input: one byte.
-        assertContentEquals(byteArrayOf(0x42), rt(byteArrayOf(0x42)))
+        expect((rt(byteArrayOf(0x42))).toList()).toBe((byteArrayOf(0x42)).toList())
+        Verdict.Pass
     }
 
     // ── TC03: all 256 byte values ──────────────────────────────────────────────
-
-    @Test
-    fun tc03_allBytes() {
+    suite.add("zstd/tc03_allBytes") {
         // Every possible byte value 0x00..0xFF in order. This exercises
         // literal encoding of non-ASCII and zero bytes.
         val input = ByteArray(256) { it.toByte() }
-        assertContentEquals(input, rt(input))
+        expect((rt(input)).toList()).toBe(input.toList())
+        Verdict.Pass
     }
 
     // ── TC04: RLE block ────────────────────────────────────────────────────────
-
-    @Test
-    fun tc04_rle() {
+    suite.add("zstd/tc04_rle") {
         // 1024 identical bytes should be detected as an RLE block.
         // Expected compressed size: 4 (magic) + 1 (FHD) + 8 (FCS) + 3 (block header)
         //                         + 1 (RLE byte) = 17 bytes < 30.
         val input = ByteArray(1024) { 'A'.code.toByte() }
         val compressed = Zstd.compress(input)
-        assertContentEquals(input, Zstd.decompress(compressed))
-        assertTrue(
-            compressed.size < 30,
-            "RLE of 1024 bytes compressed to ${compressed.size} (expected < 30)"
-        )
+        expect((Zstd.decompress(compressed)).toList()).toBe(input.toList())
+        expect(compressed.size < 30).toBeTrue()
+        Verdict.Pass
     }
 
     // ── TC05: English prose ────────────────────────────────────────────────────
-
-    @Test
-    fun tc05_prose() {
+    suite.add("zstd/tc05_prose") {
         // Repeated English text has strong LZ77 matches. Must achieve ≥ 20%
         // compression (output ≤ 80% of input size).
         val text = "the quick brown fox jumps over the lazy dog ".repeat(25)
         val input = text.encodeToByteArray()
         val compressed = Zstd.compress(input)
-        assertContentEquals(input, Zstd.decompress(compressed))
+        expect((Zstd.decompress(compressed)).toList()).toBe(input.toList())
         val threshold = input.size * 80 / 100
-        assertTrue(
-            compressed.size < threshold,
-            "prose: compressed ${compressed.size} bytes (input ${input.size}), expected < $threshold (80%)"
-        )
+        expect(compressed.size < threshold).toBeTrue()
+        Verdict.Pass
     }
 
     // ── TC06: pseudo-random data ───────────────────────────────────────────────
-
-    @Test
-    fun tc06_random() {
+    suite.add("zstd/tc06_random") {
         // LCG pseudo-random bytes. No significant compression expected, but
         // round-trip must be exact regardless of block type chosen.
         var seed = 42
@@ -127,23 +187,21 @@ class ZstdTest {
             seed = seed * 1664525 + 1013904223
             (seed and 0xFF).toByte()
         }
-        assertContentEquals(input, rt(input))
+        expect((rt(input)).toList()).toBe(input.toList())
+        Verdict.Pass
     }
 
     // ── TC07: multi-block (> 128 KB) ──────────────────────────────────────────
-
-    @Test
-    fun tc07_multiblock() {
+    suite.add("zstd/tc07_multiblock") {
         // 200 KB > MAX_BLOCK_SIZE (128 KB), so this requires at least 2 blocks.
         // Both should be RLE blocks since all bytes are identical.
         val input = ByteArray(200 * 1024) { 'x'.code.toByte() }
-        assertContentEquals(input, rt(input))
+        expect((rt(input)).toList()).toBe(input.toList())
+        Verdict.Pass
     }
 
     // ── TC08: repeat-offset pattern ───────────────────────────────────────────
-
-    @Test
-    fun tc08_repeatOffset() {
+    suite.add("zstd/tc08_repeatOffset") {
         // Alternating pattern with long runs of 'X' and repeated "ABCDEFGH".
         // The 'X' runs and repeated patterns both give strong LZ77 matches.
         val pattern = "ABCDEFGH".encodeToByteArray()
@@ -155,28 +213,23 @@ class ZstdTest {
         }
         val inputArr = input.toByteArray()
         val compressed = Zstd.compress(inputArr)
-        assertContentEquals(inputArr, Zstd.decompress(compressed))
+        expect((Zstd.decompress(compressed)).toList()).toBe(inputArr.toList())
         val threshold = inputArr.size * 70 / 100
-        assertTrue(
-            compressed.size < threshold,
-            "repeat-offset: compressed ${compressed.size} (input ${inputArr.size}), expected < $threshold (70%)"
-        )
+        expect(compressed.size < threshold).toBeTrue()
+        Verdict.Pass
     }
 
     // ── TC09: deterministic output ─────────────────────────────────────────────
-
-    @Test
-    fun tc09_deterministic() {
+    suite.add("zstd/tc09_deterministic") {
         // Compressing the same data twice must produce identical bytes.
         // Required for reproducible builds and cache invalidation.
         val data = "hello, ZStd world! ".repeat(50).encodeToByteArray()
-        assertContentEquals(Zstd.compress(data), Zstd.compress(data))
+        expect((Zstd.compress(data)).toList()).toBe((Zstd.compress(data)).toList())
+        Verdict.Pass
     }
 
     // ── TC10: manual wire-format frame ────────────────────────────────────────
-
-    @Test
-    fun tc10_wireFormat() {
+    suite.add("zstd/tc10_wireFormat") {
         // Manually constructed ZStd frame to verify our decoder reads the
         // wire format correctly without depending on our encoder.
         //
@@ -199,104 +252,93 @@ class ZstdTest {
             0x29, 0x00, 0x00,                             // block header: last=1, raw, size=5
             'h'.code.toByte(), 'e'.code.toByte(), 'l'.code.toByte(), 'l'.code.toByte(), 'o'.code.toByte(),
         )
-        assertContentEquals("hello".encodeToByteArray(), Zstd.decompress(frame))
+        expect((Zstd.decompress(frame)).toList()).toBe(("hello".encodeToByteArray()).toList())
+        Verdict.Pass
     }
 
     // ── TC11: binary data ──────────────────────────────────────────────────────
-
-    @Test
-    fun tc11_binaryData() {
+    suite.add("zstd/tc11_binaryData") {
         // Binary data with repeating pattern — lots of zeros and 0xFF bytes.
         val input = ByteArray(300) { (it % 256).toByte() }
-        assertContentEquals(input, rt(input))
+        expect((rt(input)).toList()).toBe(input.toList())
+        Verdict.Pass
     }
 
     // ── TC12: all zeros ────────────────────────────────────────────────────────
-
-    @Test
-    fun tc12_allZeros() {
+    suite.add("zstd/tc12_allZeros") {
         val input = ByteArray(1000) { 0 }
-        assertContentEquals(input, rt(input))
+        expect((rt(input)).toList()).toBe(input.toList())
+        Verdict.Pass
     }
 
     // ── TC13: all 0xFF ─────────────────────────────────────────────────────────
-
-    @Test
-    fun tc13_allFF() {
+    suite.add("zstd/tc13_allFF") {
         val input = ByteArray(1000) { 0xFF.toByte() }
-        assertContentEquals(input, rt(input))
+        expect((rt(input)).toList()).toBe(input.toList())
+        Verdict.Pass
     }
 
     // ── TC14: hello world ─────────────────────────────────────────────────────
-
-    @Test
-    fun tc14_helloWorld() {
+    suite.add("zstd/tc14_helloWorld") {
         val input = "hello world".encodeToByteArray()
-        assertContentEquals(input, rt(input))
+        expect((rt(input)).toList()).toBe(input.toList())
+        Verdict.Pass
     }
 
     // ── TC15: repeated 6-byte pattern ─────────────────────────────────────────
-
-    @Test
-    fun tc15_repeatedPattern() {
+    suite.add("zstd/tc15_repeatedPattern") {
         val data = ByteArray(3000)
         val pat = "ABCDEF".encodeToByteArray()
         for (i in data.indices) data[i] = pat[i % pat.size]
-        assertContentEquals(data, rt(data))
+        expect((rt(data)).toList()).toBe(data.toList())
+        Verdict.Pass
     }
 
     // ── TC16: LL-to-code mapping for small values ──────────────────────────────
-
-    @Test
-    fun tc16_llToCodeSmall() {
+    suite.add("zstd/tc16_llToCodeSmall") {
         for (i in 0 until 16) {
-            assertEquals(i, llToCode(i.toLong()), "LL code for $i")
+            expect(llToCode(i.toLong())).toBe(i)
         }
+        Verdict.Pass
     }
 
     // ── TC17: ML-to-code mapping for small values ──────────────────────────────
-
-    @Test
-    fun tc17_mlToCodeSmall() {
+    suite.add("zstd/tc17_mlToCodeSmall") {
         for (i in 3 until 35) {
-            assertEquals(i - 3, mlToCode(i.toLong()), "ML code for $i")
+            expect(mlToCode(i.toLong())).toBe(i - 3)
         }
+        Verdict.Pass
     }
 
     // ── TC18: literals section round-trip (short) ──────────────────────────────
-
-    @Test
-    fun tc18_literalsSectionShort() {
+    suite.add("zstd/tc18_literalsSectionShort") {
         val lits = ByteArray(20) { it.toByte() }
         val encoded = encodeLiteralsSection(lits)
         val (decoded, _) = decodeLiteralsSection(encoded)
-        assertContentEquals(lits, decoded)
+        expect(decoded.toList()).toBe(lits.toList())
+        Verdict.Pass
     }
 
     // ── TC19: literals section round-trip (medium) ─────────────────────────────
-
-    @Test
-    fun tc19_literalsSectionMedium() {
+    suite.add("zstd/tc19_literalsSectionMedium") {
         val lits = ByteArray(200) { (it % 256).toByte() }
         val encoded = encodeLiteralsSection(lits)
         val (decoded, _) = decodeLiteralsSection(encoded)
-        assertContentEquals(lits, decoded)
+        expect(decoded.toList()).toBe(lits.toList())
+        Verdict.Pass
     }
 
     // ── TC20: literals section round-trip (large) ──────────────────────────────
-
-    @Test
-    fun tc20_literalsSectionLarge() {
+    suite.add("zstd/tc20_literalsSectionLarge") {
         val lits = ByteArray(5000) { (it % 256).toByte() }
         val encoded = encodeLiteralsSection(lits)
         val (decoded, _) = decodeLiteralsSection(encoded)
-        assertContentEquals(lits, decoded)
+        expect(decoded.toList()).toBe(lits.toList())
+        Verdict.Pass
     }
 
     // ── TC21: RevBitWriter/RevBitReader round-trip ─────────────────────────────
-
-    @Test
-    fun tc21_revBitStreamRoundTrip() {
+    suite.add("zstd/tc21_revBitStreamRoundTrip") {
         // The backward bit stream stores bits so the LAST-written bits are
         // read FIRST by the decoder. This mirrors how ZStd's sequence codec
         // writes the initial FSE states last (so the decoder reads them first).
@@ -311,38 +353,35 @@ class ZstdTest {
         val buf = bw.finish()
 
         val br = RevBitReader(buf)
-        assertEquals(0b1L, br.readBits(1), "C: last written, first read")
-        assertEquals(0b11001100L, br.readBits(8), "B")
-        assertEquals(0b101L, br.readBits(3), "A: first written, last read")
+        expect(br.readBits(1)).toBe(0b1L)
+        expect(br.readBits(8)).toBe(0b11001100L)
+        expect(br.readBits(3)).toBe(0b101L)
+        Verdict.Pass
     }
 
     // ── TC22: FSE decode table coverage ───────────────────────────────────────
-
-    @Test
-    fun tc22_fseDecodeTableCoverage() {
+    suite.add("zstd/tc22_fseDecodeTableCoverage") {
         // Every slot in the decode table should be reachable (sym is valid).
         val dt = buildDecodeTable(LL_NORM, LL_ACC_LOG)
-        assertEquals(1 shl LL_ACC_LOG, dt.size)
+        expect(dt.size).toBe(1 shl LL_ACC_LOG)
         for (cell in dt) {
-            assertTrue(cell.sym < LL_NORM.size, "sym ${cell.sym} out of range")
+            expect(cell.sym < LL_NORM.size).toBeTrue()
         }
+        Verdict.Pass
     }
 
     // ── TC23: sequence count encode/decode round-trip ──────────────────────────
-
-    @Test
-    fun tc23_seqCountRoundTrip() {
+    suite.add("zstd/tc23_seqCountRoundTrip") {
         for (n in listOf(0, 1, 50, 127, 128, 1000, 0x7FFE)) {
             val enc = encodeSeqCount(n)
             val (dec, _) = decodeSeqCount(enc)
-            assertEquals(n, dec, "seq count $n")
+            expect(dec).toBe(n)
         }
+        Verdict.Pass
     }
 
     // ── TC24: two-sequence FSE round-trip ──────────────────────────────────────
-
-    @Test
-    fun tc24_twoSequenceFseRoundTrip() {
+    suite.add("zstd/tc24_twoSequenceFseRoundTrip") {
         // Test encoding and decoding two sequences to verify FSE state
         // transitions, mirroring RFC 8878 §3.1.1.3.2.1.2's exact field
         // order: init LL, OF, ML; per sequence peek all three symbols, read
@@ -387,16 +426,15 @@ class ZstdTest {
                 stateOf = (eOf.base + br.readBits(eOf.nb)).toInt()
             }
 
-            assertEquals(expected.ll, llDec, "seq $i LL")
-            assertEquals(expected.ml, mlDec, "seq $i ML")
-            assertEquals(expected.off, offDec, "seq $i OFF")
+            expect(llDec).toBe(expected.ll)
+            expect(mlDec).toBe(expected.ml)
+            expect(offDec).toBe(expected.off)
         }
+        Verdict.Pass
     }
 
     // ── TC25: security — oversized Block_Size is rejected ──────────────────────
-
-    @Test
-    fun tc25_blockSizeCapEnforced() {
+    suite.add("zstd/tc25_blockSizeCapEnforced") {
         // RFC 8878's Block_Size field is 21 bits (up to ~2 MB), but this
         // implementation never *emits* a block larger than 128 KB
         // (MAX_BLOCK_SIZE). A frame that claims a bigger block is either
@@ -418,17 +456,18 @@ class ZstdTest {
             ((hdr shr 8) and 0xFF).toByte(),
             ((hdr shr 16) and 0xFF).toByte(),
         )
-        val ex = assertThrows<IOException> { Zstd.decompress(frame) }
-        assertTrue(
-            ex.message?.contains("block size") == true,
-            "expected a block-size-cap error, got: ${ex.message}",
-        )
+        val ex = try {
+            Zstd.decompress(frame)
+            throw BootstrapAssertionError("expected IOException to be thrown")
+        } catch (caught: IOException) {
+            caught
+        }
+        expect(ex.message?.contains("block size") == true).toBeTrue()
+        Verdict.Pass
     }
 
     // ── TC26: security — decompressed-size cap enforced mid-block ──────────────
-
-    @Test
-    fun tc26_decompressionBombGuardFiresMidBlock() {
+    suite.add("zstd/tc26_decompressionBombGuardFiresMidBlock") {
         // A Compressed block's on-wire size says nothing about how much
         // output it can produce: each FSE-coded sequence can request a
         // match copy of up to ~128 KB, and a single (well within the 128 KB
@@ -471,29 +510,29 @@ class ZstdTest {
             frame.add(((blkHdr shr 16) and 0xFF).toByte())
             for (b in payloadBytes) frame.add(b)
 
-            val ex = assertThrows<IOException> { Zstd.decompress(frame.toByteArray()) }
-            assertTrue(
-                ex.message?.contains("decompressed size exceeds limit") == true,
-                "expected a decompression-bomb-guard error, got: ${ex.message}",
-            )
+            val ex = try {
+                Zstd.decompress(frame.toByteArray())
+                throw BootstrapAssertionError("expected IOException to be thrown")
+            } catch (caught: IOException) {
+                caught
+            }
+            expect(ex.message?.contains("decompressed size exceeds limit") == true).toBeTrue()
         } finally {
             // Never leak the lowered cap into other tests.
             MAX_DECOMPRESSED_SIZE = savedCap
         }
+        Verdict.Pass
     }
 
     // ── TC27: security — bad magic number is rejected ──────────────────────────
-
-    @Test
-    fun tc27_badMagicRejected() {
+    suite.add("zstd/tc27_badMagicRejected") {
         val frame = byteArrayOf(0x00, 0x00, 0x00, 0x00, 0x20, 0x00)
-        assertThrows<IOException> { Zstd.decompress(frame) }
+        expectThrown { Zstd.decompress(frame) }.toThrow<IOException>()
+        Verdict.Pass
     }
 
     // ── TC28: security — non-Predefined FSE mode is rejected ───────────────────
-
-    @Test
-    fun tc28_unsupportedFseModeRejected() {
+    suite.add("zstd/tc28_unsupportedFseModeRejected") {
         // Symbol_Compression_Modes byte with LL mode = 1 (RLE) instead of the
         // only mode this educational decoder supports: 0 (Predefined). Per
         // CMP07's simplification, custom/RLE/repeat FSE modes are out of
@@ -517,97 +556,32 @@ class ZstdTest {
         frame.add(((blkHdr shr 16) and 0xFF).toByte())
         for (b in payloadBytes) frame.add(b)
 
-        val ex = assertThrows<IOException> { Zstd.decompress(frame.toByteArray()) }
-        assertTrue(
-            ex.message?.contains("unsupported FSE modes") == true,
-            "expected an unsupported-FSE-mode error, got: ${ex.message}",
-        )
-    }
-
-    // ── Real `zstd` CLI interop helpers ─────────────────────────────────────────
-    //
-    // Every test above only proves this codec is SELF-consistent: compress()
-    // and decompress() were written by the same author from the same mental
-    // model of the format, so they can agree with each other while both
-    // disagreeing with real RFC 8878. The only test that actually proves the
-    // wire format is genuine ZStd — not just an internally-consistent private
-    // format — is round-tripping against the real `zstd` CLI in both
-    // directions. This is exactly the gap lessons.md Lesson 98 documents: the
-    // c/zstd port's own encoder/decoder round trip (and every other port's)
-    // never exercises Repeated-Offset (R1/R2/R3) decoding, because this
-    // repo's own encoders never emit offset codes < 2 by design. Only real
-    // `zstd`-compressed input can surface it.
-    //
-    // Skips gracefully (does not fail) when `zstd` isn't on PATH, mirroring
-    // the pattern noted for `dart/zstd`'s TC-9 in lessons.md.
-
-    private fun zstdCliAvailable(): Boolean {
-        return try {
-            val p = ProcessBuilder("zstd", "--version").redirectErrorStream(true).start()
-            p.inputStream.readBytes()
-            p.waitFor() == 0
-        } catch (e: Exception) {
-            false
+        val ex = try {
+            Zstd.decompress(frame.toByteArray())
+            throw BootstrapAssertionError("expected IOException to be thrown")
+        } catch (caught: IOException) {
+            caught
         }
-    }
-
-    /**
-     * Round-trip [original] against the real `zstd` CLI in both directions:
-     *   1. compress with ours, decompress with `zstd -d` — proves our
-     *      *encoder* emits a conforming frame.
-     *   2. compress with `zstd`, decompress with ours — proves our
-     *      *decoder* understands whatever the real encoder actually emits
-     *      (including features, like repeat-offsets, our own encoder never
-     *      produces).
-     */
-    private fun assertCliInterop(original: ByteArray) {
-        val dir = Files.createTempDirectory("zstd-kotlin-interop")
-        try {
-            // Direction 1: our compress() -> real `zstd -d`.
-            val oursPath = dir.resolve("ours.zst")
-            Files.write(oursPath, Zstd.compress(original))
-            val decodedPath = dir.resolve("decoded.bin")
-            val p1 = ProcessBuilder(
-                "zstd", "-d", "-q", "-f", "-o", decodedPath.toString(), oursPath.toString(),
-            ).redirectErrorStream(true).start()
-            val p1Out = p1.inputStream.readBytes()
-            val rc1 = p1.waitFor()
-            assertEquals(0, rc1, "real `zstd -d` failed to decode our output: ${String(p1Out)}")
-            val decoded = Files.readAllBytes(decodedPath)
-            assertContentEquals(original, decoded, "direction 1 (ours -> real zstd) mismatch")
-
-            // Direction 2: real `zstd` -> our decompress().
-            val inputPath = dir.resolve("input.bin")
-            Files.write(inputPath, original)
-            val theirsPath = dir.resolve("theirs.zst")
-            val p2 = ProcessBuilder(
-                "zstd", "-q", "-f", "-o", theirsPath.toString(), inputPath.toString(),
-            ).redirectErrorStream(true).start()
-            val p2Out = p2.inputStream.readBytes()
-            val rc2 = p2.waitFor()
-            assertEquals(0, rc2, "real `zstd` CLI failed to compress our input: ${String(p2Out)}")
-            val theirComp = Files.readAllBytes(theirsPath)
-            val oursDecoded = Zstd.decompress(theirComp)
-            assertContentEquals(original, oursDecoded, "direction 2 (real zstd -> ours) mismatch")
-        } finally {
-            dir.toFile().deleteRecursively()
-        }
+        expect(ex.message?.contains("unsupported FSE modes") == true).toBeTrue()
+        Verdict.Pass
     }
 
     // ── TC29: real `zstd` CLI interop — prose corpus ───────────────────────────
-
-    @Test
-    fun tc29_cliInteropProse() {
-        assumeTrue(zstdCliAvailable(), "zstd CLI not found on PATH -- skipping TC29")
+    suite.add("zstd/tc29_cliInteropProse") {
+        // Missing-tool skip. test-bootstrap has no skip verdict yet (#21696), so the
+        // case reports as a pass; the "# skip" note on stderr keeps it visible.
+        if (!zstdCliAvailable()) {
+            System.err.println("# skip TC29: zstd CLI not found on PATH")
+            return@add Verdict.Pass
+        }
         val phrase = "the quick brown fox jumps over the lazy dog "
         val original = phrase.repeat(25).encodeToByteArray()
         assertCliInterop(original)
+        Verdict.Pass
     }
 
     // ── TC30: real `zstd` CLI interop — Repeated-Offset (R1/R2/R3) decode ──────
-
-    @Test
-    fun tc30_cliInteropRepeatedOffset() {
+    suite.add("zstd/tc30_cliInteropRepeatedOffset") {
         // Proves the gap from lessons.md Lesson 98 (originally found in
         // c/zstd, PR #9941): 4713 bytes of a single repeated byte, compressed
         // by the REAL `zstd` CLI, chooses a Compressed block (not RLE) whose
@@ -622,8 +596,20 @@ class ZstdTest {
         // silently reads a bogus offset for Offset_Value in {2,3}), so this
         // input fails direction 2 (real zstd -> ours) until Repeated-Offset
         // decoding is implemented.
-        assumeTrue(zstdCliAvailable(), "zstd CLI not found on PATH -- skipping TC30")
+        // Missing-tool skip. test-bootstrap has no skip verdict yet (#21696), so the
+        // case reports as a pass; the "# skip" note on stderr keeps it visible.
+        if (!zstdCliAvailable()) {
+            System.err.println("# skip TC30: zstd CLI not found on PATH")
+            return@add Verdict.Pass
+        }
         val original = ByteArray(4713) { 'Z'.code.toByte() }
         assertCliInterop(original)
+        Verdict.Pass
     }
+
+    return suite
+}
+
+fun main(args: Array<String>) {
+    exitProcess(L0Runner.runMain(buildSuite(), args))
 }

@@ -5,6 +5,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- Migrated tests from JUnit 5 to test-bootstrap (L0 runner); wired BUILD/BUILD_windows/settings.
+
 ### Fixed
 
 - Diagonal `line` rendering no longer hangs for some slopes (issue #12093).

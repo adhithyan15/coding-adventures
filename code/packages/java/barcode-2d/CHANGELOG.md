@@ -3,6 +3,12 @@
 All notable changes to this package will be documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [Unreleased]
+
+### Changed
+
+- Migrated tests from JUnit 5 to test-bootstrap (L0 runner, local `Assertions` helper); wired BUILD, BUILD_windows and settings.gradle.kts to `java/test-bootstrap`.
+
 ## [0.1.0] — 2026-04-24
 
 ### Added

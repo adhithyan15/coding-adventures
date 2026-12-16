@@ -15,6 +15,12 @@ Versioning follows [Semantic Versioning 2.0](https://semver.org/).
   test suite.
 - An explicit schema-v1 empty capability profile for the pure encoder.
 
+## [Unreleased]
+
+### Changed
+
+- Migrated tests from JUnit 5 / kotlin.test to test-bootstrap (L0 runner); wired BUILD, BUILD_windows and settings.gradle.kts.
+
 ## [0.1.0] — 2026-04-26
 
 ### Added

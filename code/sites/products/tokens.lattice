@@ -12,6 +12,12 @@
 // Light palette.
 $light-bg: #fbfaf6;      $light-fg: #15231f;       $light-muted: #3f4f49;
 $light-card: #ffffff;    $light-line: #c9d1cc;
+// Design pass B.  --edge is the border of anything that must read as a shape (cards,
+// terminal blocks): at least 3:1 against both the page and the card (WCAG 1.4.11),
+// which the hairline --line (dividers only) is not.  --grid is the faint paper grid
+// shared with the landing page, deliberately close to --bg so text contrast is
+// untouched.  --wash is a quiet tint of the accent for the cross-link callouts.
+$light-edge: #76847e;    $light-grid: #efece3;     $light-wash: #fbeee9;
 $light-accent: #a82c10;  $light-link: #0b5a8f;     $light-focus: #0b5a8f;
 $light-live: #0b5a2b;    $light-ready: #0b5a8f;    $light-proto: #7a4a00;
 $light-research: #5a2a8a; $light-spec: #4a4a4a;
@@ -21,7 +27,8 @@ $light-syntax-identifier: #0b5a8f;
 
 // Dark palette.
 $dark-bg: #101816;       $dark-fg: #eef3f0;        $dark-muted: #b8c6bf;
-$dark-card: #18221f;     $dark-line: #34443e;
+$dark-card: #1b2622;     $dark-line: #34443e;
+$dark-edge: #5a7268;     $dark-grid: #16211e;      $dark-wash: #2a1f1b;
 $dark-accent: #ff9b80;   $dark-link: #8cc8f5;      $dark-focus: #8cc8f5;
 $dark-live: #7fdc9f;     $dark-ready: #8cc8f5;     $dark-proto: #f0c070;
 $dark-research: #d2aef5; $dark-spec: #c8c8c8;
@@ -32,11 +39,12 @@ $dark-syntax-identifier: #8cc8f5;
 // One scheme contains both the site and syntax token palettes. Light and dark
 // differ only in the values handed to this mixin, so a token cannot be added
 // to one scheme and forgotten in the other.
-@mixin scheme($bg, $fg, $muted, $card, $line, $accent, $link, $focus,
+@mixin scheme($bg, $fg, $muted, $card, $line, $edge, $grid, $wash, $accent, $link, $focus,
               $live, $ready, $proto, $research, $spec,
               $syntax-keyword, $syntax-string, $syntax-number, $syntax-comment,
               $syntax-operator, $syntax-punctuation, $syntax-identifier) {
   --bg: $bg; --fg: $fg; --muted: $muted; --card: $card; --line: $line;
+  --edge: $edge; --grid: $grid; --wash: $wash;
   --accent: $accent; --link: $link; --focus: $focus;
   --live: $live; --ready: $ready; --proto: $proto; --research: $research; --spec: $spec;
   --syntax-keyword: $syntax-keyword; --syntax-string: $syntax-string; --syntax-number: $syntax-number;
@@ -46,6 +54,7 @@ $dark-syntax-identifier: #8cc8f5;
 
 :root {
   @include scheme($light-bg, $light-fg, $light-muted, $light-card, $light-line,
+    $light-edge, $light-grid, $light-wash,
     $light-accent, $light-link, $light-focus,
     $light-live, $light-ready, $light-proto, $light-research, $light-spec,
     $light-syntax-keyword, $light-syntax-string, $light-syntax-number, $light-syntax-comment,
@@ -55,6 +64,7 @@ $dark-syntax-identifier: #8cc8f5;
 @media (prefers-color-scheme: dark) {
   :root {
     @include scheme($dark-bg, $dark-fg, $dark-muted, $dark-card, $dark-line,
+      $dark-edge, $dark-grid, $dark-wash,
       $dark-accent, $dark-link, $dark-focus,
       $dark-live, $dark-ready, $dark-proto, $dark-research, $dark-spec,
       $dark-syntax-keyword, $dark-syntax-string, $dark-syntax-number, $dark-syntax-comment,

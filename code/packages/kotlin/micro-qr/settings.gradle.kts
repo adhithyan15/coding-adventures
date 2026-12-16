@@ -6,3 +6,5 @@ rootProject.name = "micro-qr"
 includeBuild("../gf256")
 includeBuild("../paint-instructions")
 includeBuild("../barcode-2d")
+
+includeBuild("../test-bootstrap") { name = "test-bootstrap-kt" }
