@@ -11,3 +11,4 @@ rootProject.name = "micro-qr"
 includeBuild("../gf256")
 includeBuild("../barcode-2d")
 includeBuild("../paint-instructions")
+includeBuild("../test-bootstrap")
