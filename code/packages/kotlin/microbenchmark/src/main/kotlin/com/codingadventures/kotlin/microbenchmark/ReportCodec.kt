@@ -22,6 +22,8 @@ import java.util.ArrayDeque
 object ReportCodec {
     private const val maximumJsonBytes = 4 * 1024 * 1024
     private const val maximumJsonNodes = 65_536
+    // Valid JSON needs at most five tokens per value; see rejectTooManyValues.
+    private const val maximumJsonTokens = 5L * maximumJsonNodes + 8
     private val topKeys = setOf("workload", "invocation", "revision", "runtime", "os", "arch", "config", "batch_size", "pairs", "analysis")
     private val configKeys = setOf("pairs", "confidence_percent", "minimum_factor", "seed", "target_ns", "max_batch")
 
@@ -169,15 +171,28 @@ object ReportCodec {
      * an array, or the first element right after a '['. The count is exact for valid JSON and, because
      * only valid JSON gets past the parser, never lower than the number of nodes validateNodeBudget
      * would see. Strings are skipped by hand (a backslash hides the next character).
+     *
+     * Counting values alone is not enough: text that is not valid JSON, such as four million commas
+     * or "1 1 1 ...", holds almost no values by this count, yet json-value's lexer would still build
+     * a token for every piece before the parser rejected it. So the same pass also counts tokens
+     * (each string, each structural character, each run of other non-space characters) and refuses
+     * more than [maximumJsonTokens]. Valid JSON needs at most five tokens per value (key, ':', both
+     * brackets of an empty container, ','), so that bound never refuses a report the value budget would accept.
      */
     private fun rejectTooManyValues(text: String) {
         val open = StringBuilder() // one char per open container: '[' or '{'
         var values = 1L
+        var tokens = 0L
+        var inBareToken = false // inside a run of non-space, non-structural characters
         var firstElement = false // the previous significant character was '['
         var index = 0
         while (index < text.length) {
             val character = text[index]
-            if (character == ' ' || character == '\t' || character == '\n' || character == '\r') { index++; continue }
+            if (character == ' ' || character == '\t' || character == '\n' || character == '\r') { inBareToken = false; index++; continue }
+            val structural = character == '"' || character == '[' || character == ']' || character == '{' ||
+                character == '}' || character == ',' || character == ':'
+            if (structural || !inBareToken) tokens++
+            inBareToken = !structural
             if (firstElement && character != ']') values++
             firstElement = character == '['
             when (character) {
@@ -190,7 +205,7 @@ object ReportCodec {
                 ':' -> values++
                 ',' -> if (open.isNotEmpty() && open[open.length - 1] == '[') values++
             }
-            require(values <= maximumJsonNodes) { "report exceeds the JSON value limit" }
+            require(values <= maximumJsonNodes && tokens <= maximumJsonTokens) { "report exceeds the JSON value limit" }
             index++
         }
     }

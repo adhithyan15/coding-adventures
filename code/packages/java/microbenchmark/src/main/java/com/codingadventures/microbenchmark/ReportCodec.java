@@ -30,6 +30,8 @@ public final class ReportCodec {
     private ReportCodec() {}
     static final int MAXIMUM_JSON_BYTES = 4 * 1024 * 1024;
     private static final int MAXIMUM_JSON_NODES = 65_536;
+    // Valid JSON needs at most five tokens per value; see rejectTooManyValues.
+    private static final long MAXIMUM_JSON_TOKENS = 5L * MAXIMUM_JSON_NODES + 8;
     private static final Set<String> TOP_KEYS = Set.of("workload", "invocation", "revision", "runtime", "os", "arch", "config", "batch_size", "pairs", "analysis");
     private static final Set<String> CONFIG_KEYS = Set.of("pairs", "confidence_percent", "minimum_factor", "seed", "target_ns", "max_batch");
 
@@ -210,14 +212,30 @@ public final class ReportCodec {
      * an array, or the first element right after a '['. The count is exact for valid JSON and, because
      * only valid JSON gets past the parser, never lower than the number of nodes validateNodeBudget
      * would see. Strings are skipped by hand (a backslash hides the next character).
+     *
+     * <p>Counting values alone is not enough: text that is not valid JSON, such as four million commas
+     * or "1 1 1 ...", holds almost no values by this count, yet json-value's lexer would still build a
+     * token for every piece before the parser rejected it. So the same pass also counts tokens (each
+     * string, each structural character, each run of other non-space characters) and refuses more than
+     * MAXIMUM_JSON_TOKENS. Valid JSON needs at most five tokens per value (key, ':', both brackets of an
+     * empty container, ','), so that bound never refuses a report the value budget would accept.
      */
     private static void rejectTooManyValues(String text) {
         StringBuilder open = new StringBuilder(); // one char per open container: '[' or '{'
         long values = 1;
+        long tokens = 0;
+        boolean inBareToken = false; // inside a run of non-space, non-structural characters
         boolean firstElement = false; // the previous significant character was '['
         for (int index = 0; index < text.length(); index++) {
             char character = text.charAt(index);
-            if (character == ' ' || character == '\t' || character == '\n' || character == '\r') continue;
+            if (character == ' ' || character == '\t' || character == '\n' || character == '\r') {
+                inBareToken = false;
+                continue;
+            }
+            boolean structural = character == '"' || character == '[' || character == ']' || character == '{'
+                || character == '}' || character == ',' || character == ':';
+            if (structural || !inBareToken) tokens++;
+            inBareToken = !structural;
             if (firstElement && character != ']') values++;
             firstElement = character == '[';
             if (character == '"') {
@@ -232,7 +250,9 @@ public final class ReportCodec {
             } else if (character == ',' && open.length() > 0 && open.charAt(open.length() - 1) == '[') {
                 values++;
             }
-            if (values > MAXIMUM_JSON_NODES) throw new IllegalArgumentException("report exceeds the JSON value limit");
+            if (values > MAXIMUM_JSON_NODES || tokens > MAXIMUM_JSON_TOKENS) {
+                throw new IllegalArgumentException("report exceeds the JSON value limit");
+            }
         }
     }
 

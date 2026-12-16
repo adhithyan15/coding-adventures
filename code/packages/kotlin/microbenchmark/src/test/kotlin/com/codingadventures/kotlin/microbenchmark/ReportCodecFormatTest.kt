@@ -118,6 +118,21 @@ class ReportCodecFormatTest {
         assertEquals("report exceeds the JSON value limit", assertFailsWith<IllegalArgumentException> { ReportCodec.replay(nested) }.message)
     }
 
+    fun refusesTokenDenseInvalidTextBeforeLexingNegativeControl() {
+        // Text that is not valid JSON can hold millions of tokens while holding almost no values (a run
+        // of commas counts as one value). json-value's lexer would build every token before the parser
+        // refused the text, so the pre-scan must also bound tokens: each input below is refused quickly
+        // with the value-limit message, never with an OutOfMemoryError.
+        for (text in listOf(",".repeat(4_000_000), "1 ".repeat(2_000_000), "\"a\"".repeat(1_000_000), "{\"a\" " + "\"a\" ".repeat(900_000))) {
+            assertTrue(text.length <= 4 * 1024 * 1024)
+            val started = System.nanoTime()
+            val error = assertFailsWith<IllegalArgumentException> { ReportCodec.replay(text) }
+            val millis = (System.nanoTime() - started) / 1_000_000
+            assertEquals("report exceeds the JSON value limit", error.message)
+            assertTrue(millis < 5_000, "pre-scan took $millis ms")
+        }
+    }
+
     fun valueCountIsExactAtTheBudgetAndIgnoresPunctuationInsideStrings() {
         // root + array + 65,534 elements = 65,536 values: within budget, so it is refused later, by the schema.
         val atLimit = "{\"x\":[" + "0,".repeat(65_533) + "0]}"

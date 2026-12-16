@@ -24,6 +24,7 @@ fun main(args: Array<String>) {
     suite.test("format/rejectsRepeatedKeysAtAnyDepthIncludingEscapedSpellings", f::rejectsRepeatedKeysAtAnyDepthIncludingEscapedSpellings)
     suite.test("format/refusesInputJacksonAlsoRefusedAndWhatJsonValueCannotRepresent", f::refusesInputJacksonAlsoRefusedAndWhatJsonValueCannotRepresent)
     suite.test("format/refusesTooManyValuesBeforeParsingNegativeControl", f::refusesTooManyValuesBeforeParsingNegativeControl)
+    suite.test("format/refusesTokenDenseInvalidTextBeforeLexingNegativeControl", f::refusesTokenDenseInvalidTextBeforeLexingNegativeControl)
     suite.test("format/valueCountIsExactAtTheBudgetAndIgnoresPunctuationInsideStrings", f::valueCountIsExactAtTheBudgetAndIgnoresPunctuationInsideStrings)
     suite.test("format/repeatedKeysAreFoundWhateverEscapesSpellThem", f::repeatedKeysAreFoundWhateverEscapesSpellThem)
     exitProcess(L0Runner.runMain(suite, args))

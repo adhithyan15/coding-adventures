@@ -117,6 +117,21 @@ final class ReportCodecFormatTest {
                 assertThrows(IllegalArgumentException.class, () -> ReportCodec.replay(nested)).getMessage());
     }
 
+    @Test void refusesTokenDenseInvalidTextBeforeLexingNegativeControl() {
+        // Text that is not valid JSON can hold millions of tokens while holding almost no values (a run
+        // of commas counts as one value). json-value's lexer would build every token before the parser
+        // refused the text, so the pre-scan must also bound tokens: each input below is refused quickly
+        // with the value-limit message, never with an OutOfMemoryError.
+        for (String text : List.of(",".repeat(4_000_000), "1 ".repeat(2_000_000), "\"a\"".repeat(1_000_000), "{\"a\" " + "\"a\" ".repeat(900_000))) {
+            assertTrue(text.length() <= 4 * 1024 * 1024);
+            long started = System.nanoTime();
+            IllegalArgumentException error = assertThrows(IllegalArgumentException.class, () -> ReportCodec.replay(text));
+            long millis = (System.nanoTime() - started) / 1_000_000;
+            assertEquals("report exceeds the JSON value limit", error.getMessage());
+            assertTrue(millis < 5_000, "pre-scan took " + millis + " ms");
+        }
+    }
+
     @Test void valueCountIsExactAtTheBudgetAndIgnoresPunctuationInsideStrings() {
         // root + array + 65,534 elements = 65,536 values: within budget, so it is refused later, by the schema.
         String atLimit = "{\"x\":[" + "0,".repeat(65_533) + "0]}";
