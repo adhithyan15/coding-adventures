@@ -85,6 +85,70 @@ def _typo_once(w: str, rng: random.Random) -> tuple[str, str]:
     return w[:i] + (c.upper() if w[i].isupper() else c) + w[i + 1:], kind
 
 
+# ---------------------------------------------------------------------------
+# What a logged edit may be.  ``verify_dataset.py`` must not trust a record's own edit list: an edit
+# {"op": "typo", "before": <a whole sentence>, "after": <anything>} would let arbitrary prose into a
+# training record while still "replaying".  So the verifier asks this module, which *makes* the
+# edits, whether each logged edit is one it could have made.
+#
+#   op       before                                   after
+#   -------  ---------------------------------------  ------------------------------------------------
+#   typo     one word, 5+ ASCII letters               one swap / drop / double / keyboard-neighbour
+#                                                     change, never on the first letter
+#   abbrev   a bank abbreviation's full form          that abbreviation, exactly; not glued to a
+#            (case-insensitive)                       neighbouring letter or hyphen
+#   punct    the unit's final "."                     "" (the full stop dropped)
+#   punct    ", "                                     " " (a comma dropped)
+# ---------------------------------------------------------------------------
+MAX_EDITS_PER_UNIT = 5  # at most 2 typos + 1 abbreviation + 2 punctuation edits are ever made per record
+TYPO_WORD = re.compile(r"[A-Za-z]{5,64}")
+EDIT_KEYS = {"op", "at", "before", "after"}
+
+
+def typo_outputs(w: str) -> set[str]:
+    """Every string ``typo_word(w, rng)`` can return, for any ``rng``."""
+    out = set()
+    for i in range(1, len(w) - 1):
+        out.add(w[:i] + w[i + 1] + w[i] + w[i + 2:])  # swap
+        out.add(w[:i] + w[i + 1:])  # drop
+        out.add(w[:i] + w[i] + w[i:])  # double
+        for c in QWERTY.get(w[i].lower(), ""):
+            out.add(w[:i] + (c.upper() if w[i].isupper() else c) + w[i + 1:])  # neighbour
+    out.discard(w)
+    return out
+
+
+def edit_problem(edit: object, text: str, abbreviations: dict[str, set[str]]) -> str | None:
+    """Why ``edit`` is not an edit this module can make on ``text`` (the unit text just before the
+    edit), or None.  ``abbreviations`` maps a lower-cased full form to the abbreviations defined for it."""
+    if not isinstance(edit, dict) or set(edit) != EDIT_KEYS:
+        return "edit_fields"
+    op, at, before, after = edit["op"], edit["at"], edit["before"], edit["after"]
+    if type(at) is not int or not isinstance(op, str) or not isinstance(before, str) or not isinstance(after, str):
+        return "edit_field_types"
+    if not before or not (0 <= at <= len(text) - len(before)) or text[at:at + len(before)] != before:
+        return "edit_does_not_apply"
+    if op == "typo":
+        if not TYPO_WORD.fullmatch(before) or after not in typo_outputs(before):
+            return "typo_not_a_single_slip"
+        return None
+    if op == "abbrev":
+        if after not in abbreviations.get(before.lower(), ()):
+            return "abbrev_not_in_bank"
+        left = text[at - 1] if at > 0 else ""
+        right = text[at + len(before)] if at + len(before) < len(text) else ""
+        if re.fullmatch(r"[A-Za-z-]", left) or re.fullmatch(r"[A-Za-z-]", right):  # apply_noise's look-arounds
+            return "abbrev_inside_a_word"
+        return None
+    if op == "punct":
+        if (before, after) == (".", "") and at == len(text) - 1:
+            return None
+        if (before, after) == (", ", " "):
+            return None
+        return "punct_not_a_noise_edit"
+    return "unknown_edit_op"
+
+
 def _gender_ok(entry: dict, sex: str) -> bool:
     return entry.get("gender") in (None, sex)
 

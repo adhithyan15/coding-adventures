@@ -24,9 +24,15 @@ against the banks (``--bank-dir``, default ``data/phrasebank``):
   * every byte of ``text`` is covered by exactly one mined unit or one listed glue string
     (``templates.GLUE``: a space or a newline) -- nothing else may appear in a training record;
   * each unit's bytes equal its bank entry's sentence with the unit's logged noise edits
-    replayed (``render.replay_edits``); a unit that is not in the bank fails;
-  * each labelled fact points at a fact of that bank entry with the same predicate and
-    polarity, lies inside the unit, and (unedited) starts at the entry's own character offset.
+    replayed; a unit that is not in the bank fails;
+  * the logged edits are not trusted: each must be an edit ``noise.py`` can make (one-letter typo
+    in one word, a bank abbreviation for its full form, a dropped final full stop or comma;
+    ``noise.edit_problem``), at most ``noise.MAX_EDITS_PER_UNIT`` per unit;
+  * the unit's kind is the bank row's kind; every fact of the bank row is labelled exactly once
+    (headers, traps and distractors carry none), with the same predicate and polarity, at the
+    bank's own span carried through the edits.
+Fail closed: a record whose ``tier`` is not "template" or "real" fails, and every record that is not
+tier "real" is scanned as a template, whatever its id says.
 Files may be ``.jsonl`` or ``.jsonl.gz``.
 """
 
@@ -40,8 +46,10 @@ from pathlib import Path
 
 from assemble import verify
 from common import sha256_hex, verify_span
+from noise import MAX_EDITS_PER_UNIT, edit_problem
 from phrasebank.bank import Bank
-from render import RenderError, replay_edits
+from phrasebank.mine import xml_reject_reason
+from render import RenderError
 from templates import GLUE_STRINGS
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -71,8 +79,9 @@ def verify_canonical(r: dict, xml_dir: Path) -> list[str]:
         xml = (xml_dir / f"{pm}.xml").read_bytes()
     except OSError as ex:
         return [f"io:{ex.__class__.__name__}"]
-    if b"<!ENTITY" in xml:
-        return ["entity_declaration"]
+    why = xml_reject_reason(xml)  # the miner's guard: BOMs, NUL bytes, non-"<" start, <!ENTITY (any case)
+    if why:
+        return [f"xml_refused:{why}"]
     if sha256_hex(xml) != r["provenance"].get("xml_sha256"):
         return ["xml_sha256"]
     cb = phase0.canonicalize(xml).encode()
@@ -92,49 +101,109 @@ def verify_canonical(r: dict, xml_dir: Path) -> list[str]:
     return bad
 
 
+UNIT_KINDS = {"fact", "trap", "distractor", "header"}  # bank row kinds a record may copy (not "abbreviation")
+
+
+def replay_checked(text: str, edits: object, abbreviations: dict[str, set[str]]) -> tuple[str, list[tuple[int, int, int]]]:
+    """Replay a unit's logged edits on its bank sentence, accepting only edits ``noise.py`` can make
+    (``noise.edit_problem``).  Returns the edited text and, per edit, (at, len(before), len(after)) so
+    that a bank fact's character span can be carried through the edits.  Raises ``RenderError``."""
+    if not isinstance(edits, list):
+        raise RenderError("edits_not_a_list")
+    if len(edits) > MAX_EDITS_PER_UNIT:
+        raise RenderError("too_many_edits")
+    shifts = []
+    for e in edits:
+        why = edit_problem(e, text, abbreviations)
+        if why:
+            raise RenderError(why)
+        at, before, after = e["at"], e["before"], e["after"]
+        text = text[:at] + after + text[at + len(before):]
+        shifts.append((at, len(before), len(after)))
+    return text, shifts
+
+
+def shift_position(p: int, shifts: list[tuple[int, int, int]]) -> int:
+    """Where character position ``p`` of the bank sentence lands after the edits.  A position before an
+    edit stays; one after it moves by the length change; one strictly inside an edited stretch has no
+    image (noise only edits inside one piece, so no fact boundary can be there)."""
+    for at, lb, la in shifts:
+        if p <= at:
+            continue
+        if p >= at + lb:
+            p += la - lb
+        else:
+            raise RenderError("fact_boundary_inside_edit")
+    return p
+
+
 def scan_template_record(r: dict, bank: Bank) -> list[str]:
     """Attribute every byte of a template record to a bank unit or to listed glue (see module doc)."""
     bad: list[str] = []
     raw = r["text"].encode("utf-8")
-    prov = r.get("provenance") or {}
-    if "units" not in prov or "glue" not in prov:
+    prov = r.get("provenance")
+    if not isinstance(prov, dict) or not isinstance(prov.get("units"), list) or not isinstance(prov.get("glue"), list):
         return ["template_without_unit_provenance"]
+    facts = r["facts"]
     cover = bytearray(len(raw))
     owner: dict[int, tuple[int, int]] = {}
     for u in prov["units"]:
+        if not isinstance(u, dict):
+            bad.append("unit_not_an_object")
+            continue
         a, b = u.get("byte_start"), u.get("byte_end")
         if not (type(a) is int and type(b) is int and 0 <= a <= b <= len(raw)):
             bad.append("unit_range")
             continue
         for i in range(a, b):
-            cover[i] += 1
+            cover[i] = min(cover[i] + 1, 2)
         entry = bank.by_id.get(u.get("bank_id"))
         if entry is None:
             bad.append(f"unit_not_in_bank:{u.get('bank_id')}")
             continue
+        if entry.get("kind") not in UNIT_KINDS or u.get("kind") != entry["kind"]:
+            bad.append(f"unit_kind_differs_from_bank:{u['bank_id']}")
+            continue
+        flags = u.get("flags", {})
+        edits = flags.get("edits", []) if isinstance(flags, dict) else None
+        if entry["kind"] == "header" and edits:
+            bad.append(f"header_edited:{u['bank_id']}")
+            continue
         try:
-            want = replay_edits(entry["text"], u.get("flags", {}).get("edits", []))
-        except RenderError:
-            bad.append(f"edit_does_not_replay:{u['bank_id']}")
+            want, shifts = replay_checked(entry["text"], edits, bank.abbrev_map)
+        except RenderError as ex:
+            bad.append(f"edit_rejected:{ex}:{u['bank_id']}")
             continue
         if raw[a:b] != want.encode("utf-8"):
             bad.append(f"unit_text_differs_from_bank:{u['bank_id']}")
             continue
-        edited = bool(u.get("flags", {}).get("edits"))
-        for fi, bj in u.get("facts", []):
-            if not (type(fi) is int and type(bj) is int and 0 <= fi < len(r["facts"]) and 0 <= bj < len(entry["facts"])):
+        # every fact of the bank entry is labelled, once (a label cannot be dropped silently);
+        # headers, traps and distractors carry none
+        bank_facts = entry.get("facts", [])
+        links = u.get("facts", [])
+        if not (isinstance(links, list) and all(isinstance(x, list) and len(x) == 2 and type(x[0]) is int
+                                                 and type(x[1]) is int for x in links)):
+            bad.append("unit_fact_index")
+            continue
+        if sorted(bj for _, bj in links) != list(range(len(bank_facts))):
+            bad.append(f"unit_labels_differ_from_bank_facts:{u['bank_id']}")
+            continue
+        for fi, bj in links:
+            if not 0 <= fi < len(facts):
                 bad.append("unit_fact_index")
                 continue
-            f, e = r["facts"][fi], entry["facts"][bj]
+            f, e = facts[fi], bank_facts[bj]
             if (f["predicate"], f["polarity"]) != (e["predicate"], e["polarity"]):
                 bad.append(f"fact_label_differs_from_bank:{u['bank_id']}")
-            if not (a <= f["byte_start"] < f["byte_end"] <= b):
-                bad.append(f"fact_outside_its_unit:{u['bank_id']}")
-            if not edited:
-                text = entry["text"]
-                fs = a + len(text[:e["start"]].encode("utf-8"))
-                if (f["byte_start"], f["byte_end"]) != (fs, fs + len(text[e["start"]:e["end"]].encode("utf-8"))):
-                    bad.append(f"fact_span_differs_from_bank:{u['bank_id']}")
+            try:
+                cs, ce = shift_position(e["start"], shifts), shift_position(e["end"], shifts)
+            except RenderError as ex:
+                bad.append(f"{ex}:{u['bank_id']}")
+                continue
+            fs = a + len(want[:cs].encode("utf-8"))
+            fe = a + len(want[:ce].encode("utf-8"))
+            if (f["byte_start"], f["byte_end"]) != (fs, fe):
+                bad.append(f"fact_span_differs_from_bank:{u['bank_id']}")
             if fi in owner:
                 bad.append("fact_claimed_by_two_units")
             owner[fi] = (a, b)
@@ -147,18 +216,25 @@ def scan_template_record(r: dict, bank: Bank) -> list[str]:
         if t not in GLUE_STRINGS or raw[a:b] != t.encode("utf-8"):
             bad.append(f"glue_not_listed:{t!r}")
         for i in range(a, b):
-            cover[i] += 1
+            cover[i] = min(cover[i] + 1, 2)
     if any(c == 0 for c in cover):
         bad.append("unattributed_bytes")
     if any(c > 1 for c in cover):
         bad.append("bytes_attributed_twice")
-    if len(owner) != len(r["facts"]):
+    if len(owner) != len(facts):
         bad.append("fact_without_a_bank_unit")
     return bad
 
 
+#: the only tiers a training record may carry.  Fail closed: anything that is not "real" is scanned
+#: against the phrase banks, whatever its id or provenance says; any other tier (e.g. the excluded
+#: "paraphrase" tier) fails outright.
+ALLOWED_TIERS = {"template", "real"}
+
+
 def is_template(r: dict) -> bool:
-    return r.get("tier") == "template" or str(r.get("id", "")).startswith("synth-t-")
+    """Every record that is not tier "real" is held to the template standard (byte attribution)."""
+    return r.get("tier") != "real"
 
 
 _DEFAULT_BANK: list[Bank] = []
@@ -175,6 +251,8 @@ def check_record(r: dict, xml_dir: Path | None, bank: Bank | None = None) -> tup
     (default: the committed ``data/phrasebank``)."""
     try:
         p = verify(r)
+        if r.get("tier") not in ALLOWED_TIERS:
+            p.append(f"tier_not_allowed:{r.get('tier')!r}")
         if is_template(r):
             p += scan_template_record(r, bank or default_bank())
         unchecked = False
@@ -230,5 +308,5 @@ if __name__ == "__main__":
         print(f"WARN: {unchecked} real-tier record(s) were NOT checked against the phase-0 canonical text "
               "(pass --xml-dir)", file=sys.stderr)
     print(f"{n} examples ({nreal} real; {nreal - unchecked} checked against phase-0 canonical text; "
-          f"{ntemplate} template, every byte attributed to a mined unit or listed glue), {bad} failing")
+          f"{ntemplate} non-real, each scanned for byte attribution to a mined unit or listed glue), {bad} failing")
     sys.exit(1 if bad else 0)

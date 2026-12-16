@@ -10,14 +10,15 @@ are in `dataset_manifest.json`.
 
 | Tier | Examples | Facts | Text comes from | Labels come from | Model involved |
 |---|---|---|---|---|---|
-| `template` | 3,000 (2,853 train / 147 dev) | 15,000 | whole sentences mined from 308 CC BY / CC BY-SA case reports, joined by a space or newline | both mining classifiers, copied with the sentence; byte ranges derived by construction | none |
+| `template` | 3,000 (2,853 train / 147 dev) | 15,021 | whole sentences mined from 308 CC BY / CC BY-SA case reports, joined by a space or newline | both mining classifiers, copied with the sentence; byte ranges derived by construction | none |
 | `real` | 14 (13 train / 1 dev) of 16 labelled | 28 | phase 0's canonical text of the report | two-teacher agreement on verified quotes | Qwen3-8B and Phi-4-mini |
 | `paraphrase` | **excluded** (15 on disk) | 77 | Qwen3-8B rewrites of phase-1 template records | -- | Qwen3-8B writes; Phi-4-mini checks |
 
 The paraphrase tier is excluded because its prompt quoted the retired Claude-written wording of each
 fact ("Existing wording: ...") and many of its quotes copy that wording verbatim; it stays in
 `data/para.jsonl` for the record and must be regenerated from the mined tier before it is re-admitted
-(`assemble.EXCLUDED_TIERS`, `dataset_manifest.json` `excluded_tiers`).
+(`assemble.EXCLUDED_TIERS`, `dataset_manifest.json` `excluded_tiers`); `verify_dataset.py` fails its records
+(tier not allowed) and `assemble.py` drops them.
 
 Targets were 2,000-5,000 template examples (met).  The real tier is 16 documents out of a
 543-document pool.  At about 3.5 min (A) + 2 min (B) per document on a shared 2-thread CPU,
@@ -141,25 +142,30 @@ Design decisions the rulebook owner should review:
 refused because the pool licence is NC/ND, 1 because the article's own `<license>` element did not
 say CC BY / CC BY-SA, and 16 because the real tier labelled them; no benchmark PMCID is in the
 pool (it was checked anyway).  343 documents were read and 308 contributed at least one entry.
+Every pool record must carry `xml_sha256` and `canonical_text_sha256` (all do); a document that
+fails to parse is skipped and counted (none did).  The article's licence is read from the parsed
+`<license>` elements, not by a regular expression over the raw bytes.
 One cached XML whose PMCID is not in the pool (`PMC12591343`) was not read.
 Largest refusal reasons, per sentence (`data/phrasebank/stats.json` `log` has all of them):
-not in a case-presentation section 21,053; hospital course or outcome 2,196; classifier A found an
-outcome or diagnosis word 1,731; distractor names a treatment, result, anatomy or the authors 820;
-rare acronym 545; proper noun 537; length 405; bad token 394; residual negation 353; distractor
-beyond the opening of its section 269; generic chest-pain mention 185; residual vitals word 185;
-year 157.
+not in a case-presentation section 21,053; hospital course or outcome 2,164; classifier A found an
+outcome or diagnosis word 1,713; distractor names a treatment, result, anatomy or the authors 797;
+proper noun 655; rare acronym 526; length 405; bad token 394; residual negation 342; distractor
+beyond the opening of its section 260; residual vitals word 181; generic chest-pain mention 176;
+year 157; calendar date 15.  The proper-noun test covers the first word too: a sentence-initial
+word passes only if at least 5 documents use it in lower case or open a sentence with it
+("Additionally" passes, "John" or "Massachusetts" would not).
 
-Bank sizes: **757 fact sentences, 4 traps, 187 distractors, 8 headers, 230 abbreviations**
-(64 fact sentences had a figure/table pointer such as "(Figure 1)" deleted; the row keeps the
+Bank sizes: **753 fact sentences, 4 traps, 186 distractors, 8 headers, 230 abbreviations**
+(63 fact sentences had a figure/table pointer such as "(Figure 1)" deleted; the row keeps the
 original and deleted ranges, and its sha256 is of the original sentence).
 
 **Coverage** (mined sentences carrying each rulebook cell; `stats.json` `coverage`):
 
 | cell | present | negated |
 |---|---|---|
-| diaphoresis | 35 | 8 |
-| dyspnea | 82 | 10 |
-| nausea_vomiting | 44 | 6 |
+| diaphoresis | 34 | 8 |
+| dyspnea | 81 | 10 |
+| nausea_vomiting | 43 | 6 |
 | troponin_dynamic_rise | 3 | **0** |
 | troponin_elevated_static | 14 | 5 |
 | troponin_undetectable_serial | *2* | -- |
@@ -186,7 +192,7 @@ original and deleted ranges, and its sha256 is of the original sentence).
 | hypotension_with_chest_pain | 16 | **0** |
 | tachycardia | 40 | **0** |
 | within_normal_limits | 39 | -- |
-| `unmapped` negated items | -- | 428 |
+| `unmapped` negated items | -- | 426 |
 | `unmapped` pending | 0 | -- |
 
 **Bold 0 = uncovered**: no mined sentence, so the cell is never generated and nothing was
@@ -200,32 +206,38 @@ strata are unchanged (numbers are code, not text).  A record is *realised* by pi
 sentences whose mapped facts are a subset of what is still unrealised, with the archetype's age
 bucket and the record's sex (from pronouns / sex words); a sentence that would add a mapped fact
 outside the target is never used.  Negated `unmapped` items may ride along.  The only present
-`unmapped` labels are ages 40-55 ("48-year-old", 619) and former smoking ("ex-smoker", 21); the
+`unmapped` labels are ages 40-55 ("48-year-old", 620) and former smoking ("ex-smoker", 21); the
 phase-1 "other" present items (GERD, anxiety, recent trauma ...) have no labelled mined source, so
 those archetype slots are filled by unlabelled distractor sentences instead.  Contradictions are realised first and
 cancelled unless both sides are realisable.  Layouts: running text (1,374), one sentence per line
-(732), mined headings each followed by a newline (714), and contradiction notes with two mined
-presentation headings (180; vitals 109, polarity flip 54, precipitator 17).  Each record is a list
+(740), mined headings each followed by a newline (708), and contradiction notes with two mined
+presentation headings (178; vitals 108, polarity flip 53, precipitator 17).  Each record is a list
 of units (bank sentence, mined heading, or glue); spans are derived from the units, so a label is
 the bank's own label of the sentence it sits in.
 
 Noise (`standard` profile, ADJ106-style): typo inside a mined word of >= 5 letters, never the first
-letter (1,168 records); a mined abbreviation replaces its full form (590); a full stop dropped or
-", " made " " (1,337); mined distractor or trap sentences added (1,593); two adjacent sentences
-swapped (601); a labelled duplicate sentence (343).  Every edit is logged per unit
+letter (1,161 operations); a mined abbreviation replaces its full form (584); a full stop dropped
+or ", " made " " (1,354); mined distractor or trap sentences added (1,605); two adjacent sentences
+swapped (593); a labelled duplicate sentence (346).  Every edit is logged per unit
 (`flags.edits`: op, position, before, after) and replays exactly; the clean text of an edited fact
-is in `meta.noise.edited`.
+is in `meta.noise.edited`.  The verifier does not trust the log: each edit must be one `noise.py`
+can make (`noise.edit_problem`: a one-letter slip in one word of 5+ letters, a bank abbreviation for
+its own full form, a dropped final full stop or a ", " made " "), at most 5 per unit.
 
 Result (seed 105): 3,000 records of 3,074 attempted (73 realised no fact, 1 duplicate text);
-15,000 facts; 813 distinct bank sentences used.  Strata: `<0.05` 447, `0.05-0.15` 1,135,
-`0.15-0.40` 651, `0.40-0.80` 322, `>=0.80` 445.  Per-cell label counts: `dataset_manifest.json`;
+15,021 facts; 816 distinct bank units used.  Strata: `<0.05` 446, `0.05-0.15` 1,139,
+`0.15-0.40` 647, `0.40-0.80` 320, `>=0.80` 448.  Per-cell label counts: `dataset_manifest.json`;
 what each archetype asked for and could not get: `data/templates_stats.json`
 (`unrealised_by_cell`, e.g. `denied(ecg_acute_st_changes)` 1,373 times, because 10 sentences
 under a 40-use cap cannot carry 3,000 records).
 
 **Checks.**  `verify_dataset.py` attributes every byte of every template record to a bank unit
-or to listed glue (space, newline), replays every logged edit, and compares each fact's predicate,
-polarity and span with the bank entry; `test_phrasebank.py` re-runs both classifiers on every
+or to listed glue (space, newline), replays every logged edit after checking it is an edit
+`noise.py` can make, requires every fact of each unit's bank entry to be labelled exactly once
+(headers, traps and distractors carry none) with the bank's predicate, polarity and span (carried
+through the edits), and fails closed: a tier other than "template" / "real" fails, and every
+non-real record is scanned whatever its id says.  `assemble.py` applies the same scan and drops
+excluded or unknown tiers; `test_phrasebank.py` re-runs both classifiers on every
 bank entry, checks licences, exclusions and stored hashes, scans for the retired phase-1
 phrasings (`test_fixtures/retired_phase1_phrasings.json`, a fixture marked not-training-data),
 and holds a negative control for each check; with `ADJ105_XML_DIR` set it re-mines the pool and
@@ -244,12 +256,12 @@ classifiers and regenerates the committed template file byte for byte.
 * Headings are the 8 mined case-section headings; none is a triage / ED-note heading, so the
   "triage vs physician" contradiction of phase 1 is now "two presentation sections disagree".
 
-**Limits of this tier.**  757 sentences from 308 reports is narrow; a model can memorise
+**Limits of this tier.**  753 sentences from 308 reports is narrow; a model can memorise
 sentences.  Train/dev are split by hash, so a dev record can reuse a train record's sentence:
 dev accuracy on templates is not generalisation.  Real-tier documents are excluded from the banks,
 so the real dev document's text is not in any template.  Some phrases that also appeared in the
 retired Claude templates occur inside mined sentences because they are ordinary clinical English
-("history of diabetes mellitus" in 46 records, "family history of CAD" 38, "vital signs within
+("history of diabetes mellitus" in 47 records, "family history of CAD" 39, "vital signs within
 normal limits" 36); in every case the whole sentence is a mined, attributed bank entry.
 
 **A bug found by reading examples, not by the checks** (phase 1).  The first version numbered
@@ -397,11 +409,11 @@ Verified to reproduce:
 
 | file | sha256 |
 |---|---|
-| templates.jsonl.gz (3,000) | `f2a9e26ce59f172b31bf9f3a5bb8258d7d36bb63087aeda39bcd5a43adbb5c04` |
-| templates.jsonl.gz, uncompressed | `b833b17f0bec9e660a78a39956f4d88bd2b72e8b5de91c1f4d67656f756db650` |
-| train.jsonl (2,866) | `deaada548b8f430cf680d5e312a330907270951ef0ca01a8a498bad88b304e68` |
-| dev.jsonl (148) | `4bb83fa77e9b131b3dd41a3e140b1802b6aaa548f5722a8da463941ed9225e2f` |
-| audit_sample.jsonl (100) | `3014741519aaec9b687c313e8ce5f983c5d6419536191a645126591bfe821cac` |
+| templates.jsonl.gz (3,000) | `d8343e4c7b4a1b81a6cec0d6475898094c30b4e26e2616eb6c0b959fc417ce00` |
+| templates.jsonl.gz, uncompressed | `8b95ad0ec0d7ae81087a9565d76c4d7134a1c5e1dcc51f49f91055d79e4fca24` |
+| train.jsonl (2,866) | `e8144839979d2634313abe2f469c8dbff4d42b28fd89eed84ca9038421cb2a53` |
+| dev.jsonl (148) | `b2d55c8165f592f91581e620579ba2f17f1cab84f1be1f00952684d1724a6f49` |
+| audit_sample.jsonl (100) | `09e5282935ec59f4f00d99c30aecc7ef3a640693b0cf1fb5ed47dae455fdccbd` |
 
 Bank file hashes are in `data/phrasebank/stats.json` (`files_sha256_uncompressed`).
 The phase-1 template file (`33471ca1...`) is retired.

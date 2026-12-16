@@ -1,5 +1,36 @@
 # Changelog -- ADJ105 chest-pain head-to-head
 
+## Training set phase 1b: security review fixes (2026-12-16)
+
+* HIGH -- `verify_dataset.scan_template_record` trusted a record's own edit log: one logged "typo"
+  whose `before` was a whole sentence let arbitrary prose replace a mined sentence and still pass.
+  Each edit must now be one `noise.py` can make (`noise.edit_problem`: a single swap / drop / double /
+  keyboard-neighbour slip in one `[A-Za-z]{5,}` word, never the first letter; a bank abbreviation
+  for its own full form, not glued to a letter or hyphen; a dropped final full stop; ", " made " "),
+  with exactly the fields op/at/before/after, string fields, at most 5 edits per unit.  Fact spans of
+  edited units must equal the bank spans carried through the edits.
+* MEDIUM -- the attribution scan ran only for tier "template" or ids `synth-t-*`.  It now fails
+  closed: a tier other than "template" / "real" fails, and every non-real record is scanned.
+  `assemble.py` rejects excluded and unknown tiers and runs the same bank scan (`--bank-dir`).
+* LOW -- a unit's labels could be dropped silently: every fact of the unit's bank entry must be
+  labelled exactly once with the bank's predicate and polarity, the unit's kind must be the bank
+  row's kind, and headers, traps and distractors carry no label.
+* LOW -- the article licence was found by a lazy regex over raw XML (quadratic on many unclosed
+  `<license` tags); it is now read from the parsed tree.
+* LOW -- the proper-noun test skipped the first word; it now covers it (a first word passes if >= 5
+  documents use it in lower case or open a sentence with it), and calendar dates ("March 3") are
+  refused.
+* INFO -- XML parse errors skip and count the document; pool records must carry `xml_sha256` and
+  `canonical_text_sha256`; `verify_canonical` uses the miner's `xml_reject_reason`; the licence
+  NC/ND check accepts Unicode hyphens.
+* Tests: the review's proofs of concept (forged edit, tier flip, dropped label) and controls for each
+  fix are in `test_phrasebank.py`.
+* Re-mined: 753 fact sentences (was 757), 186 distractors (was 187); the first-word rule removed
+  4 fact sentences and 1 distractor ("Waxing pain ...", "Medics provided ...", "Decannulation ...",
+  "Concomitantly, ...", "Thromboelastography ...").  Template tier regenerated: 3,000 records,
+  15,021 facts, `data/templates.jsonl.gz` sha256 `d8343e4c...`.  `data/para.jsonl` (excluded tier) now
+  fails `verify_dataset.py` by design.
+
 ## Training set phase 1b: mined phrase banks replace the hand-written templates (2026-12-16)
 
 Driven by the repo owner's rule: every natural-language sentence or phrase in a training set comes

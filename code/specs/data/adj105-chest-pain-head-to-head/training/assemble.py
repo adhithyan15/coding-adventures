@@ -11,7 +11,10 @@ Outputs:
     dataset_manifest.json, samples/              (committed)
 
 Rules enforced here, not trusted from upstream:
+* only tiers "template" and "real" are admitted (EXCLUDED_TIERS and unknown tiers are rejected);
 * every fact's quote is re-verified against the example's own text bytes;
+* every non-real record is scanned against the phrase banks (``verify_dataset.scan_template_record``):
+  each byte attributed to a mined unit or listed glue, each edit one ``noise.py`` can make;
 * the split is a pure function of the *source* id (a paraphrase lives in the
   same split as the template it came from; no leakage through rewording);
 * no text sha256 occurs twice.
@@ -100,6 +103,7 @@ def main() -> None:
     ap.add_argument("--scratch", required=True, help="where train/dev/audit are written (not committed)")
     ap.add_argument("--templates", default=str(HERE / "data" / "templates.jsonl.gz"), help="output of `synth.py template`")
     ap.add_argument("--data-dir", default=str(HERE / "data"), help="committed paraphrase/real tiers")
+    ap.add_argument("--bank-dir", default=str(HERE / "data" / "phrasebank"), help="mined phrase banks")
     ap.add_argument("--para-log", default=None)
     ap.add_argument("--real-audit", default=None)
     ap.add_argument("--extra-manifest", default=None, help="json with throughput + pilot numbers")
@@ -110,8 +114,20 @@ def main() -> None:
     recs += read(a.templates)
     recs += read(D / "real.jsonl")
     excluded = {t: len(read(D / "para.jsonl")) for t in EXCLUDED_TIERS}
+    # imported here, not at the top: verify_dataset imports this module (``verify``)
+    from phrasebank.bank import Bank
+    from verify_dataset import ALLOWED_TIERS, scan_template_record
+
+    bank = Bank.load(a.bank_dir)
     seen, out, bad = set(), [], collections.Counter()
     for r in recs:
+        # fail closed: an excluded or unknown tier never reaches train/dev, whichever file it came from
+        if r.get("tier") in EXCLUDED_TIERS:
+            bad[f"excluded_tier:{r['tier']}"] += 1
+            continue
+        if r.get("tier") not in ALLOWED_TIERS:
+            bad["tier_not_allowed"] += 1
+            continue
         if r["text_sha256"] in seen:
             bad["duplicate_text"] += 1
             continue
@@ -120,6 +136,8 @@ def main() -> None:
             bad["real_no_agreed_facts_excluded"] += 1
             continue
         problems = verify(r)
+        if r["tier"] != "real":  # every non-real record must be attributed, byte for byte, to the banks
+            problems += scan_template_record(r, bank)
         if problems:
             bad.update(problems)
             continue

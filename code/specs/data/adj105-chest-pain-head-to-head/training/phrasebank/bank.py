@@ -52,6 +52,10 @@ class Bank:
                 if r["id"] in self.by_id:
                     raise ValueError(f"duplicate bank id {r['id']}")
                 self.by_id[r["id"]] = r
+        # lower-cased full form -> its abbreviations: what ``noise.edit_problem`` accepts as an abbrev edit
+        self.abbrev_map: dict[str, set[str]] = collections.defaultdict(set)
+        for r in self.abbreviations:
+            self.abbrev_map[r["full"].lower()].add(r["abbr"])
         self.by_cell: dict[tuple[str, str], list[dict]] = collections.defaultdict(list)
         for r in self.facts:
             for c in sorted({cell_of(f) for f in r["facts"]}):

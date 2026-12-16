@@ -16,15 +16,17 @@ Pipeline, one document at a time
    the PMCID matches ``PMC[0-9]{1,10}`` (checked before it is used in a path); it is in
    ``TRAIN_POOL.json``; it is not a benchmark or real-tier document (``exclusions.json``); it was
    first published before 2026-07-01; the pool's licence field is ``cc by`` / ``cc by-sa``; the
-   file is at most ``MAX_XML_BYTES``; its sha256 equals the pool's; it has no wide-encoding byte
-   order mark, NUL byte or ``<!ENTITY``; the article's *own* ``<license>`` says CC BY / CC BY-SA
-   (URL or wording, no NC/ND); and phase 0's canonical text of it has the pool's sha256.
+   pool record carries both ``xml_sha256`` and ``canonical_text_sha256``; the file is at most
+   ``MAX_XML_BYTES``; its sha256 equals the pool's; it has no wide-encoding byte order mark, NUL
+   byte or ``<!ENTITY``; it parses (a parse error skips the document and is counted); the
+   article's *own* ``<license>`` elements, read from the parsed tree, say CC BY / CC BY-SA (URL or
+   wording, no NC/ND); and phase 0's canonical text of it has the pool's sha256.
 2. **Cut sentences** in case-presentation sections only (``cues.section_ok``), with the bounded
    splitter in ``textutil.py``.
 3. **Clean gate** (``clean_reason``): 4-45 words; capital or digit first; full stop last; no
-   bracket, citation residue, figure/table reference, URL, e-mail or year; balanced parentheses;
-   not both genders; no child; no proper noun (a capitalised word inside the sentence whose
-   lower-case form is rare in the pool); no rare acronym.
+   bracket, citation residue, figure/table reference, URL, e-mail, year or calendar date; balanced
+   parentheses; not both genders; no child; no proper noun (a capitalised word, the first word
+   included, whose lower-case form is rare in the pool); no rare acronym.
 4. **Two classifiers.**  A (``cues.classify``) returns facts with spans or a refusal; B
    (``concepts.predicates``) returns the set of ``(predicate, polarity)``.  The sentence is kept
    only if the two sets of rulebook facts are equal, and every *negated* span of A (including the
@@ -35,7 +37,7 @@ Pipeline, one document at a time
 6. Section headings used by >= 3 admitted documents -> ``headers``; ``full form (ABBR)`` pairs
    defined in >= 2 admitted documents -> ``abbreviations``.
 7. Near-duplicates (token-set Jaccard >= 0.8 within one fact signature) are dropped; ids are a
-   hash of the content; files are gzip with mtime 0, so a re-run is byte-identical.
+   hash of the content; files are gzip with mtime 0 and no stored name, so a re-run is byte-identical.
 """
 
 from __future__ import annotations
@@ -47,6 +49,7 @@ import hashlib
 import json
 import re
 import sys
+import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -103,8 +106,10 @@ def xml_reject_reason(xml: bytes) -> str | None:
 LICENCE_URL = re.compile(r"creativecommons\.org/licenses/(by|by-sa)/[0-9.]{1,5}", re.I)
 LICENCE_TEXT = re.compile(r"creative commons attribution(?:[- ]share ?alike)?(?: [0-9.]{1,5})?(?: international)?"
                           r"(?: licen[sc]e| \(cc[- ]by(?:-sa)?\))", re.I)
-LICENCE_BAD = re.compile(r"non-?\s?commercial|no-?\s?deriv|\bnc\b|\bnd\b|licenses/by-n", re.I)
-_LICENSE_EL = re.compile(rb"<license\b[^>]{0,2000}>.{0,20000}?</license>", re.S)
+#: any hyphen a publisher may type: ASCII, soft hyphen, the Unicode hyphens and dashes, minus sign
+HYPHEN = "[-\u00ad\u2010\u2011\u2012\u2013\u2014\u2212]"
+LICENCE_BAD = re.compile(rf"non{HYPHEN}?\s?commercial|no{HYPHEN}?\s?deriv|\bnc\b|\bnd\b|licenses/by{HYPHEN}n", re.I)
+XLINK_HREF = "{http://www.w3.org/1999/xlink}href"
 
 
 def licence_ok(text: str | None) -> bool:
@@ -115,11 +120,17 @@ def licence_ok(text: str | None) -> bool:
     return bool(LICENCE_URL.search(text) or LICENCE_TEXT.search(text))
 
 
-def article_licence(xml: bytes) -> str:
-    """Everything the article says about its licence: the ``<license>`` href and its text."""
-    parts = [canon.license_of(xml) or ""]
-    for m in _LICENSE_EL.finditer(xml):
-        parts.append(re.sub(r"<[^>]{0,500}>", " ", m.group(0).decode("utf-8", "replace")))
+def article_licence(root: ET.Element) -> str:
+    """Everything the article says about its licence: every ``<license>`` element's href and text.
+
+    Read from the parsed tree (the document has already passed ``xml_reject_reason``), not by a
+    regular expression over the raw bytes: a lazy ``<license ...>.*?</license>`` scan is quadratic on
+    a document with many unclosed ``<license`` tags."""
+    parts: list[str] = []
+    for el in root.iter():
+        if isinstance(el.tag, str) and el.tag.rsplit("}", 1)[-1] == "license":
+            parts.append(el.get(XLINK_HREF) or el.get("href") or "")
+            parts.append(" ".join(" ".join(el.itertext()).split()))
     return " ".join(p for p in parts if p)
 
 
@@ -168,20 +179,28 @@ def iter_docs(pool: list[dict], xml_dir: Path, excl: dict, log: collections.Coun
         if path.stat().st_size > MAX_XML_BYTES:
             log["doc_refused:xml_too_large"] += 1
             continue
+        if not rec.get("xml_sha256") or not rec.get("canonical_text_sha256"):
+            log["doc_refused:pool_record_without_hashes"] += 1  # nothing to pin the bytes to
+            continue
         xml = path.read_bytes()
-        if rec.get("xml_sha256") and sha256_hex(xml) != rec["xml_sha256"]:
+        if sha256_hex(xml) != rec["xml_sha256"]:
             log["doc_refused:xml_sha256_differs_from_pool"] += 1
             continue
         why = xml_reject_reason(xml)
         if why:
             log[f"doc_refused:{why}"] += 1
             continue
-        lic = article_licence(xml)
+        try:
+            root = ET.fromstring(xml)
+            lic = article_licence(root)
+            text = canon.canonicalize(xml) if licence_ok(lic) else ""
+        except (ET.ParseError, RecursionError):
+            log["doc_refused:xml_parse_error"] += 1  # one bad document is skipped, not fatal
+            continue
         if not licence_ok(lic):
             log["doc_refused:article_licence_not_cc_by_or_by_sa"] += 1
             continue
-        text = canon.canonicalize(xml)
-        if rec.get("canonical_text_sha256") and sha256_hex(text.encode("utf-8")) != rec["canonical_text_sha256"]:
+        if sha256_hex(text.encode("utf-8")) != rec["canonical_text_sha256"]:
             log["doc_refused:canonical_text_sha256_differs_from_pool"] += 1
             continue
         log["doc_admitted"] += 1
@@ -211,6 +230,11 @@ WORD = re.compile(r"[A-Za-z0-9][A-Za-z0-9'’-]{0,40}")
 BAD_TOKENS = re.compile(r"[\[\]{}|=@§#*_~^\\]|\bfig(?:ure)?s?\b|\btables?\b|\bsupplement\w{0,8}|\bet al\b|https?:|www\.|"
                         r"\bdoi\b|\bref\.|\bpanel\b|\bvideo\b|\bappendix\b", re.I)
 YEAR = re.compile(r"\b(?:19|20)\d\d\b")
+_MONTH = (r"(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?"
+          r"|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)")
+#: a calendar date ("March 3", "3rd of March"): it can identify a patient, and it dates the case
+DATE = re.compile(rf"\b{_MONTH}\.?\s{{1,3}}\d{{1,2}}(?:st|nd|rd|th)?\b"
+                  rf"|\b\d{{1,2}}(?:st|nd|rd|th)?\s{{1,3}}(?:of\s{{1,3}})?{_MONTH}\b")
 CITE_GLUE = re.compile(r"[a-z)]\d{1,3}(?:[,–-]\d{1,3}){0,6}(?=[\s.,;]|$)|\.\d{1,3}(?:[,–-]\d{1,3}){0,6}$")
 PRON_M = re.compile(r"\b(?:he|his|him|himself)\b", re.I)
 PRON_F = re.compile(r"\b(?:she|her|hers|herself)\b", re.I)
@@ -222,6 +246,10 @@ CHILD = re.compile(r"\b(?:boy|girl|child|infant|neonate|newborn|toddler|adolesce
 LOWER_DOCS: collections.Counter = collections.Counter()
 #: filled in by ``main``: all-caps token -> number of admitted documents that use it
 CAPS_DOCS: collections.Counter = collections.Counter()
+#: filled in by ``main``: capitalised word -> number of admitted documents that *start a sentence* with it.
+#: A sentence-initial "Additionally" is common although "additionally" is rarely written in lower case;
+#: a name ("John", "Massachusetts") does not open sentences in five different case reports.
+INITIAL_DOCS: collections.Counter = collections.Counter()
 MIN_COMMON_DOCS = 5
 MIN_ACRONYM_DOCS = 3
 
@@ -272,9 +300,15 @@ def clean_reason(s: str) -> str | None:
         return "both_genders"
     if CHILD.search(s):
         return "child"
+    if DATE.search(s):
+        return "date"
     for i, m in enumerate(re.finditer(r"[A-Za-z][A-Za-z'’]{0,40}", s)):
         w = m.group(0)  # hyphens split words: "T-wave" is "T" + "wave", "Q-waves" is "Q" + "waves"
-        if i > 0 and len(w) > 1 and w[0].isupper() and w[1:].islower() and LOWER_DOCS[w.lower()] < MIN_COMMON_DOCS:
+        # the first word too: a sentence-initial capital does not make "John" or "Massachusetts" common.
+        # A first word is common if many documents use it in lower case ("The") or open a sentence with it
+        # ("Additionally"); any later capitalised word must be common in lower case.
+        if len(w) > 1 and w[0].isupper() and w[1:].islower() and LOWER_DOCS[w.lower()] < MIN_COMMON_DOCS \
+                and (i > 0 or INITIAL_DOCS[w] < MIN_COMMON_DOCS):
             return "proper_noun"
         if len(w) >= 2 and w.isupper() and CAPS_DOCS[w] < MIN_ACRONYM_DOCS:
             return "rare_acronym"
@@ -284,7 +318,9 @@ def clean_reason(s: str) -> str | None:
 def count_vocabulary(docs: list[Doc]) -> None:
     LOWER_DOCS.clear()
     CAPS_DOCS.clear()
+    INITIAL_DOCS.clear()
     for d in docs:
+        INITIAL_DOCS.update(set(re.findall(r"(?:^|(?<=[.!?] ))([A-Z][a-z'’]{1,40})\b", d.text, re.M)))
         LOWER_DOCS.update(set(re.findall(r"(?<![A-Za-z])[a-z][a-z'’]{0,40}", d.text)))
         CAPS_DOCS.update(set(re.findall(r"\b[A-Z]{2,8}\b", d.text)))
 
