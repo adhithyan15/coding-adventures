@@ -1,0 +1,12 @@
+[package]
+name = "ingotg1-isa"
+version = "0.1.0"
+edition = "2021"
+description = "The Ingot-G1 ISA model (GPU00 slice G1-03): lane_step written once over hw_proof::BvDomain, the 4-lane wrapper, the assembler with the ROM image rotation, the define-before-use validator, ShaderImage, a closed-form reference and a plain interpreter"
+license = "MIT"
+readme = "README.md"
+
+# Runtime dependencies, all in this repository:
+#   hw-proof  BvDomain, Concrete (64 patterns per call) and DomainFault
+[dependencies]
+hw-proof = { path = "../hw-proof" }
