@@ -541,6 +541,33 @@ next_indent = indent * (depth + 1)
 
 ---
 
+## Java and Kotlin lanes
+
+The Java lane implements `json-value` and `json-serializer`, with tests on
+`java/test-bootstrap`. It differs from the algorithms above in four places,
+all forced by the shared Java grammar tools:
+
+- **String decoding lives in json-value.** The Java `GrammarLexer` returns a
+  STRING token exactly as matched, quotes and escapes included, so
+  `fromToken` strips the quotes and decodes RFC 8259 escapes itself.
+- **Number validation lives in json-value.** The shared NUMBER pattern also
+  matches `01` and `1e`; json-value rejects those, and also raw control
+  characters in strings and decimals that overflow to infinity.
+- **The embedded grammar uses possessive quantifiers.** json-lexer carries a
+  copy of `json.tokens` (library code may not read files) whose STRING
+  pattern uses `++`/`*+`. It accepts the same language; the shared form
+  overflows the `java.util.regex` stack on strings of a few thousand
+  characters.
+- **Nesting is capped at 128.** The generic recursive-descent parser
+  exhausts a default 1 MB thread stack between 128 and 200 levels, so a
+  linear bracket pre-scan rejects deeper text before parsing.
+
+The Java `json-lexer` and `json-parser` were scaffolds before this lane; they
+now expose `tokenize`/`parse` and test on `java/test-bootstrap`. The Kotlin lane consumes the Java packages rather than
+reimplementing them, as `test-bootstrap-kt` does for the Java bootstrap. These
+packages exist so the 33 Java and Kotlin builds that declare jackson-databind
+can drop it; see B06a (`code/specs/B06a-jvm-maven-free.md`).
+
 ## Dependencies
 
 ```

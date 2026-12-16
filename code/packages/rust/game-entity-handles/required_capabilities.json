@@ -1,0 +1,7 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/game-entity-handles",
+  "capabilities": [],
+  "justification": "Pure deterministic generational entity handle allocation, dense sparse-set component storage, and tick-order system planning over caller-provided buffers. No filesystem, network, process, clock, or environment access."
+}

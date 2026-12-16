@@ -148,5 +148,9 @@
   "usedBy": [],
   "posts": [
     "2026-12-12-eight-backends-one-answer"
-  ]
+  ],
+  "measuredAt": {
+    "sha": "5689a65ad45",
+    "date": "2026-12-09"
+  }
 }
