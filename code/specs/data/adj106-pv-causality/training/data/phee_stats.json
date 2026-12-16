@@ -1,0 +1,158 @@
+{
+ "cue_regexes": {
+  "alternative_cause": "other causes?|alternative (?:cause|explanation|etiolog)|ruled out|excluded|differential diagnosis|underlying (?:disease|condition)",
+  "causality_scale": "naranjo|who-umc|causality|probab(?:le|ly) (?:related|caused)|possibl[ey] (?:related|caused)|temporal(?:ly)? (?:relationship|associat)",
+  "dechallenge": "discontinu|withdr[ae]w|withdrawal of|stopp(?:ed|ing) (?:the )?(?:drug|treatment|therapy|medication)|cessation|ceas(?:ed|ing)",
+  "dechallenge_outcome": "resolv|improv|recover|disappear|subsid|remitt",
+  "dose_response": "dose[- ]dependent|dose[- ]related|dose (?:reduction|increase|decrease)|(?:reduc|increas|decreas)(?:ed|ing|tion of) (?:the )?dos",
+  "drug_level": "(?:serum|plasma|blood|trough|peak)\\s+(?:drug\\s+)?(?:level|concentration)|toxic (?:level|concentration)|supratherapeutic",
+  "placebo": "placebo",
+  "previous_reaction": "previous(?:ly)? (?:episode|reaction|exposure)|history of (?:similar|previous)|prior (?:episode|reaction)",
+  "rechallenge": "re-?challenge|re-?introduc|re-?administ|re-?expos|re-?start|resum(?:ed|ption)|re-?institut",
+  "recurrence": "recurr|reappear|relaps"
+ },
+ "cues": {
+  "test": {
+   "records": 968,
+   "records_with_cue": {
+    "alternative_cause": 4,
+    "causality_scale": 11,
+    "dechallenge": 34,
+    "dechallenge_outcome": 20,
+    "dose_response": 5,
+    "drug_level": 9,
+    "placebo": 7,
+    "previous_reaction": 1,
+    "rechallenge": 8,
+    "recurrence": 15
+   }
+  },
+  "train": {
+   "records": 2898,
+   "records_with_cue": {
+    "alternative_cause": 12,
+    "causality_scale": 23,
+    "dechallenge": 118,
+    "dechallenge_outcome": 87,
+    "dose_response": 7,
+    "drug_level": 15,
+    "placebo": 4,
+    "previous_reaction": 2,
+    "rechallenge": 24,
+    "recurrence": 55
+   }
+  },
+  "validation": {
+   "records": 961,
+   "records_with_cue": {
+    "alternative_cause": 5,
+    "causality_scale": 5,
+    "dechallenge": 32,
+    "dechallenge_outcome": 31,
+    "dose_response": 3,
+    "drug_level": 4,
+    "placebo": 2,
+    "rechallenge": 6,
+    "recurrence": 9
+   }
+  }
+ },
+ "input_sha256": {
+  "LICENSE.upstream": "0496a9a5addf622bb0b909f116a5279554f4982c4ff2f3c04cc2dfb5b7e28302",
+  "README.hf.md": "c8a1f2e567e335fd40347d82261c10cac2c0a6f4a6bb0ec0238e8b1d949c8458",
+  "README.upstream.md": "df4989a2fef63dd48df40466fe75e447b4cabcd1031db5022079e8c4bf3c14bd",
+  "test.jsonl": "bb0c62089affb9c454cb314c3eae90f0c4f9d62707c37eace7d5e9666a58e90c",
+  "train.jsonl": "10966bc3204b160904742d0d5cfece1f47ecb8aa5424a1b6cd34e9ad4619203d",
+  "validation.jsonl": "8412639db107123fca8e93be97aad9509c2d748473388a872e26cbba33cc8751"
+ },
+ "splits": {
+  "test": {
+   "dropped_or_logged": {
+    "ae_event_without_drug_or_effect_no_link": 10,
+    "event_with_Treatment_but_no_Treatment.Drug": 13
+   },
+   "facts": 4387,
+   "per_predicate": {
+    "ae_mention": 930,
+    "dose": 139,
+    "drug_ae_link": 879,
+    "drug_mention/concomitant": 238,
+    "drug_mention/suspect": 1059,
+    "drug_mention/therapeutic": 161,
+    "duration": 31,
+    "route": 160,
+    "subject_age": 154,
+    "subject_disorder": 425,
+    "subject_sex": 135,
+    "time_to_onset": 76
+   },
+   "records_in": 968,
+   "records_out": 968
+  },
+  "train": {
+   "dropped_or_logged": {
+    "ae_event_without_drug_or_effect_no_link": 26,
+    "event_with_Treatment_but_no_Treatment.Drug": 32,
+    "records_without_mappable_facts": 1
+   },
+   "facts": 12742,
+   "per_predicate": {
+    "ae_mention": 2875,
+    "dose": 321,
+    "drug_ae_link": 2684,
+    "drug_mention/concomitant": 703,
+    "drug_mention/suspect": 3201,
+    "drug_mention/therapeutic": 396,
+    "duration": 90,
+    "route": 343,
+    "subject_age": 399,
+    "subject_disorder": 1228,
+    "subject_sex": 328,
+    "time_to_onset": 174
+   },
+   "records_in": 2898,
+   "records_out": 2897
+  },
+  "validation": {
+   "dropped_or_logged": {
+    "ae_event_without_drug_or_effect_no_link": 13,
+    "event_with_Treatment_but_no_Treatment.Drug": 12
+   },
+   "facts": 4268,
+   "per_predicate": {
+    "ae_mention": 928,
+    "dose": 122,
+    "drug_ae_link": 873,
+    "drug_mention/concomitant": 261,
+    "drug_mention/suspect": 1050,
+    "drug_mention/therapeutic": 162,
+    "duration": 33,
+    "route": 128,
+    "subject_age": 138,
+    "subject_disorder": 412,
+    "subject_sex": 99,
+    "time_to_onset": 62
+   },
+   "records_in": 961,
+   "records_out": 961
+  }
+ },
+ "unmapped": {
+  "counts": {
+   "Subject": 2502,
+   "Subject.Population": 458,
+   "Subject.Race": 65,
+   "Treatment": 5328,
+   "potential therapeutic event/Effect": 126,
+   "potential therapeutic event/trigger": 534
+  },
+  "why": {
+   "Subject": "structural wrapper around finer Subject.* roles",
+   "Subject.Population": "no population-count predicate",
+   "Subject.Race": "no race predicate in the closed vocabulary",
+   "Treatment": "structural wrapper around finer Treatment.* roles",
+   "potential therapeutic event/Effect": "a therapeutic effect is not an adverse event",
+   "potential therapeutic event/trigger": "a therapeutic-event trigger is not a drug->harm link"
+  }
+ }
+}

@@ -1,0 +1,185 @@
+"""test_verifier.py -- negative controls for verify_dataset.py.
+
+A verifier that has never been seen to fail proves nothing.  Each control below takes a
+known-good record, breaks exactly one thing, and asserts the verifier reports it.  The
+good records come from the committed data files, so the controls also fail if the data
+files go missing (they are not skipped).
+"""
+
+from __future__ import annotations
+
+import copy
+import gzip
+import json
+from pathlib import Path
+
+import pytest
+import verify_dataset as V
+from common import char_to_byte_offsets, verify_span
+
+DATA = Path(__file__).resolve().parent / "data"
+
+
+def first(path: str, pred: str | None = None) -> dict:
+    with gzip.open(DATA / path, "rt", encoding="utf-8") as fh:
+        for ln in fh:
+            r = json.loads(ln)
+            if pred is None or any(f["predicate"] == pred for f in r["facts"]):
+                return r
+    raise AssertionError(path)
+
+
+GOOD = [first("template.jsonl.gz", "dechallenge"), first("phee_train.jsonl.gz", "drug_ae_link")]
+
+
+@pytest.mark.parametrize("rec", GOOD, ids=lambda r: r["tier"])
+def test_good_records_pass(rec):
+    assert V.check_record(rec, None)[0] == []
+
+
+def mut(rec, fn):
+    r = copy.deepcopy(rec)
+    fn(r)
+    return r
+
+
+def fact(r, pred=None):
+    return next(f for f in r["facts"] if pred is None or f["predicate"] == pred)
+
+
+CONTROLS = {
+    "offset_shifted": lambda r: fact(r).update(byte_start=fact(r)["byte_start"] + 1),
+    "end_shifted": lambda r: fact(r).update(byte_end=fact(r)["byte_end"] + 1),
+    "negative_start": lambda r: fact(r).update(byte_start=-1),
+    "reversed": lambda r: fact(r).update(byte_start=fact(r)["byte_end"], byte_end=fact(r)["byte_start"]),
+    "end_past_text": lambda r: fact(r).update(byte_end=10**9),
+    "bool_start": lambda r: fact(r).update(byte_start=True, byte_end=5, quote=r["text"][1:5]),
+    "float_offset": lambda r: fact(r).update(byte_start=float(fact(r)["byte_start"])),
+    "string_offset": lambda r: fact(r).update(byte_start=str(fact(r)["byte_start"])),
+    "empty_quote": lambda r: fact(r).update(quote="", byte_end=fact(r)["byte_start"]),
+    "quote_wrong": lambda r: fact(r).update(quote=fact(r)["quote"][::-1]),
+    "unknown_predicate": lambda r: fact(r).update(predicate="diagnosis"),
+    "bad_polarity": lambda r: fact(r).update(polarity="maybe"),
+    "stored_not_reported": lambda r: fact(r).update(polarity="not_reported"),
+    "text_edited": lambda r: r.update(text=r["text"] + " "),
+    "hash_edited": lambda r: r.update(text_sha256="0" * 64),
+    "bad_tier": lambda r: r.update(tier="gold"),
+    "bad_split": lambda r: r.update(split="dev"),
+    "duplicate_id": lambda r: r["facts"].append(copy.deepcopy(r["facts"][0])),
+    "facts_missing": lambda r: r.pop("facts"),
+}
+
+
+@pytest.mark.parametrize("name", sorted(CONTROLS))
+@pytest.mark.parametrize("rec", GOOD, ids=lambda r: r["tier"])
+def test_negative_control_is_caught(rec, name):
+    assert V.check_record(mut(rec, CONTROLS[name]), None)[0], name
+
+
+def test_item_value_outside_vocabulary_and_negated_item_are_caught():
+    t = GOOD[0]
+    assert V.check_record(mut(t, lambda r: fact(r, "dechallenge").update(value="improved")), None)[0]
+    assert V.check_record(mut(t, lambda r: fact(r, "dechallenge").update(polarity="negated")), None)[0]
+    assert V.check_record(mut(t, lambda r: fact(r, "ae_mention").update(value="suspect")), None)[0]  # value where none allowed
+
+
+def test_link_args_must_point_at_drug_and_event_facts():
+    p = GOOD[1]
+    link = fact(p, "drug_ae_link")
+    other = next(f for f in p["facts"] if f["predicate"] not in ("drug_mention", "ae_mention", "drug_ae_link"))
+    assert V.check_record(mut(p, lambda r: fact(r, "drug_ae_link").update(args={"drugs": [other["id"]], "events": link["args"]["events"]})), None)[0]
+    assert V.check_record(mut(p, lambda r: fact(r, "drug_ae_link").pop("args")), None)[0]
+    assert V.check_record(mut(p, lambda r: fact(r, "drug_ae_link").update(args={"drugs": ["nope"], "events": ["nope"]})), None)[0]
+
+
+def test_verifier_is_strict_where_python_slicing_is_not():
+    raw = b"hello world"
+    assert raw[-5:] == b"world" and not verify_span(raw, -5, 11, "world")
+    assert raw[6:99] == b"world" and not verify_span(raw, 6, 99, "world")
+    assert raw[True:5] == b"ello" and not verify_span(raw, True, 5, "ello")
+    assert verify_span(raw, 6, 11, "world")
+
+
+def test_non_ascii_offsets_are_bytes_not_characters():
+    text = "Café au lait: rash on day 3"
+    (b,) = char_to_byte_offsets(text, [(text.index("rash"), text.index("rash") + 4)])
+    raw = text.encode()
+    assert b[0] == text.index("rash") + 1  # the é is two bytes
+    assert verify_span(raw, b[0], b[1], "rash")
+    assert not verify_span(raw, text.index("rash"), text.index("rash") + 4, "rash")
+
+
+def test_cli_rejects_garbage_lines(tmp_path):
+    p = tmp_path / "bad.jsonl"
+    p.write_text('not json\n[1,2]\n{"id": 1}\n')
+    assert V.main([str(p)]) == 1
+
+
+def test_cli_passes_a_good_file(tmp_path):
+    p = tmp_path / "ok.jsonl"
+    p.write_text(json.dumps(GOOD[0]) + "\n")
+    assert V.main([str(p)]) == 0
+
+
+def test_real_records_without_xml_are_flagged_unchecked(tmp_path):
+    t = copy.deepcopy(GOOD[0])
+    t["id"] = "real-PMC1"
+    assert V.check_record(t, None)[1] is True
+
+
+# ---------------------------------------------------------------------------
+# real_naranjo records: re-derived from the source XML (--xml-dir)
+# ---------------------------------------------------------------------------
+def _real(tmp_path):
+    import collections
+
+    import extract_real as ex
+    import test_extract as TE
+
+    rows, _ = TE.score_rows(["yes", "yes", "yes", "dk", "no", "dk", "dk", "dk", "yes", "yes"])
+    xml = TE.doc([TE.table(rows)])
+    rec = ex.extract_doc("PMC123", xml, TE.META, collections.Counter())
+    (tmp_path / "PMC123.xml").write_bytes(xml)
+    return rec, xml
+
+
+def test_real_record_passes_against_its_source(tmp_path):
+    rec, _ = _real(tmp_path)
+    assert V.check_record(rec, tmp_path) == ([], False)
+
+
+def test_real_record_negative_controls(tmp_path):
+    rec, xml = _real(tmp_path)
+
+    def bad(r, d=tmp_path):
+        p, _ = V.check_record(r, d)
+        return p
+
+    assert bad(mut(rec, lambda r: r["provenance"].update(pmcid="../PMC123")))  # path traversal
+    assert bad(mut(rec, lambda r: r["provenance"].update(pmcid="PMC12345678901")))  # 11 digits
+    assert bad(mut(rec, lambda r: r["provenance"].update(pmcid="PMC999")))  # no such file: io error, not a crash
+    assert bad(mut(rec, lambda r: r["provenance"].update(xml_sha256="0" * 64)))
+    assert bad(mut(rec, lambda r: r["provenance"].update(firstPublicationDate="2026-07-01")))
+    # tamper with the XML on disk: hash, then licence
+    (tmp_path / "PMC123.xml").write_bytes(xml.replace(b"A case", b"B case"))
+    assert bad(rec)
+    (tmp_path / "PMC123.xml").write_bytes(xml.replace(b"/by/4.0/", b"/by-nc/4.0/"))
+    assert bad(rec)
+    (tmp_path / "PMC123.xml").write_bytes(b'<!DOCTYPE a [<!ENTITY x "y">]>' + xml)
+    assert "entity_declaration" in bad(rec)
+    (tmp_path / "PMC123.xml").write_bytes(xml)
+    assert bad(rec) == []  # restored: the controls above failed for their own reasons
+
+
+def test_real_record_wrong_value_for_its_row_is_caught(tmp_path):
+    rec, _ = _real(tmp_path)
+    f = next(f for f in rec["facts"] if f["predicate"] == "alternative_causes")
+    assert f["value"] == "absent"
+    flipped = mut(rec, lambda r: next(g for g in r["facts"] if g["predicate"] == "alternative_causes").update(value="present"))
+    assert V.check_record(flipped, tmp_path)[0]
+    # a fact quoting a different row than its predicate claims
+    swapped = mut(rec, lambda r: next(g for g in r["facts"] if g["predicate"] == "dechallenge").update(predicate="rechallenge"))
+    assert V.check_record(swapped, tmp_path)[0]
+    # a shifted range into the same text
+    shifted = mut(rec, lambda r: r["facts"][0].update(byte_start=r["facts"][0]["byte_start"] + 1))
+    assert V.check_record(shifted, tmp_path)[0]

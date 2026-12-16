@@ -1,0 +1,124 @@
+{
+ "canon_py_sha256": "2388adca8fca60e7d13116984c55532ecff277e21ddf7835b1952edb1fc3055f",
+ "files_sha256": {
+  "phee_test.jsonl.gz": "31f6dae47d7e38b2947e5e2f3f471bc4271a50c1a86c4b5f43542ba9807eb1d2",
+  "phee_train.jsonl.gz": "dd9f24c71220881548762c52bc5246b52e0fbf8de2ea7d3dd34335b7353cd235",
+  "phee_validation.jsonl.gz": "faa7b962bb3830369588b15feadb218b5f537536c922e78c7836f96f88dec42f",
+  "real_naranjo.jsonl.gz": "c50b77af623aa824bdb9e715fa04e9b74b312ea9fb7ad3e38c06bb51a85b38c9",
+  "template.jsonl.gz": "4ada5a49b83bb625943b291b991b5a003cc2b68da7606e1c79674f193fb33eef"
+ },
+ "tiers": {
+  "phee": {
+   "facts_per_split": {
+    "test": 4387,
+    "train": 12742,
+    "validation": 4268
+   },
+   "facts_total": 21397,
+   "predicates": {
+    "ae_mention": 4733,
+    "dose": 582,
+    "drug_ae_link": 4436,
+    "drug_mention=concomitant": 1202,
+    "drug_mention=suspect": 5310,
+    "drug_mention=therapeutic": 719,
+    "duration": 154,
+    "route": 631,
+    "subject_age": 691,
+    "subject_disorder": 2065,
+    "subject_sex": 562,
+    "time_to_onset": 312
+   },
+   "records": {
+    "test": 968,
+    "train": 2897,
+    "validation": 961
+   },
+   "records_total": 4826
+  },
+  "real_naranjo": {
+   "facts_per_split": {
+    "test": 107,
+    "train": 406,
+    "validation": 105
+   },
+   "facts_total": 618,
+   "predicates": {
+    "alternative_causes=absent": 79,
+    "alternative_causes=present": 16,
+    "dechallenge=negative": 1,
+    "dechallenge=not_done": 1,
+    "dechallenge=positive": 95,
+    "dose_response=yes": 18,
+    "drug_level_toxic=not_toxic": 5,
+    "drug_level_toxic=toxic": 2,
+    "objective_evidence=no": 3,
+    "objective_evidence=yes": 75,
+    "placebo_given=no_reaction": 7,
+    "previous_similar_reaction=no": 14,
+    "previous_similar_reaction=yes": 6,
+    "prior_literature_reports=no": 8,
+    "prior_literature_reports=yes": 79,
+    "rechallenge=negative": 4,
+    "rechallenge=not_done": 77,
+    "rechallenge=positive": 22,
+    "temporal_sequence=compatible": 106
+   },
+   "records": {
+    "test": 18,
+    "train": 72,
+    "validation": 17
+   },
+   "records_total": 107
+  },
+  "template": {
+   "facts_per_split": {
+    "test": 2213,
+    "train": 38407,
+    "validation": 1944
+   },
+   "facts_total": 42564,
+   "predicates": {
+    "ae_mention": 3495,
+    "alternative_causes=absent": 1453,
+    "alternative_causes=present": 897,
+    "dechallenge=negative": 371,
+    "dechallenge=not_done": 434,
+    "dechallenge=positive": 1286,
+    "dose": 3000,
+    "dose_response=no": 150,
+    "dose_response=yes": 262,
+    "drug_ae_link": 3495,
+    "drug_level_toxic=not_toxic": 118,
+    "drug_level_toxic=toxic": 205,
+    "drug_mention=concomitant": 2021,
+    "drug_mention=suspect": 5409,
+    "duration": 1216,
+    "objective_evidence=no": 571,
+    "objective_evidence=yes": 977,
+    "placebo_given=no_reaction": 75,
+    "placebo_given=reaction_recurred": 48,
+    "previous_similar_reaction=no": 208,
+    "previous_similar_reaction=yes": 304,
+    "prior_literature_reports=no": 298,
+    "prior_literature_reports=yes": 498,
+    "rechallenge=negative": 183,
+    "rechallenge=not_done": 168,
+    "rechallenge=positive": 599,
+    "route": 1818,
+    "subject_age": 3000,
+    "subject_disorder": 2096,
+    "subject_sex": 3000,
+    "temporal_sequence=compatible": 1586,
+    "temporal_sequence=incompatible": 960,
+    "time_to_onset": 2363
+   },
+   "records": {
+    "test": 157,
+    "train": 2705,
+    "validation": 138
+   },
+   "records_total": 3000
+  }
+ }
+}
