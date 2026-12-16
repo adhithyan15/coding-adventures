@@ -36,6 +36,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import sys
 import threading
 import time
@@ -49,6 +50,19 @@ BASE = "https://www.ebi.ac.uk/europepmc/webservices/rest"
 USER_AGENT = "Mozilla/5.0 (compatible; case-benchmark-fetcher/1.0)"
 CUTOFF = "2026-07-01"  # first-publication date must be >= this
 MIN_INTERVAL = 0.55  # seconds between requests => < 2 requests/second
+MAX_RESPONSE = 64 * 2**20  # one JATS article is ~0.1-2 MB; refuse anything absurd
+
+# A PMCID goes into a URL path and a cache filename, so it must be exactly
+# "PMC" + digits: no "/", no "..", nothing an API response or a hand-edited
+# JSON file could use to point the request or the write somewhere else.
+PMCID_RE = re.compile(r"PMC[0-9]{1,10}")
+
+
+def checked_pmcid(pmcid: object) -> str:
+    """Return *pmcid* unchanged if it is a well-formed PMCID, else raise."""
+    if not isinstance(pmcid, str) or not PMCID_RE.fullmatch(pmcid):
+        raise ValueError(f"malformed PMCID: {pmcid!r}")
+    return pmcid
 
 # --------------------------------------------------------------------------
 # Search strategy.  Each clause is ANDed with: open access, case report,
@@ -98,7 +112,10 @@ def http_get(url: str, retries: int = 12) -> bytes:
         try:
             req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
             with urllib.request.urlopen(req, timeout=60) as resp:
-                return resp.read()
+                body = resp.read(MAX_RESPONSE + 1)  # bounded: never buffer more
+                if len(body) > MAX_RESPONSE:
+                    raise ValueError(f"response over {MAX_RESPONSE} bytes: {url}")
+                return body
         except urllib.error.HTTPError as e:
             if e.code == 404:
                 raise
@@ -145,6 +162,7 @@ def cmd_search(args: argparse.Namespace) -> None:
             pmcid = r.get("pmcid")
             if not pmcid:
                 continue
+            checked_pmcid(pmcid)  # reject at ingest, before it reaches any file
             first = r.get("firstPublicationDate", "")
             if not (args.start <= first <= args.end):
                 continue
@@ -162,7 +180,7 @@ def cmd_search(args: argparse.Namespace) -> None:
 
 
 def fetch_xml(pmcid: str) -> bytes:
-    return http_get(f"{BASE}/{pmcid}/fullTextXML")
+    return http_get(f"{BASE}/{checked_pmcid(pmcid)}/fullTextXML")
 
 
 def cmd_fetch(args: argparse.Namespace) -> None:
@@ -172,7 +190,7 @@ def cmd_fetch(args: argparse.Namespace) -> None:
     hashes_path = Path(args.hashes)
     hashes = json.loads(hashes_path.read_text()) if hashes_path.exists() else {}
     todo = [
-        c["pmcid"] for c in cands
+        checked_pmcid(c["pmcid"]) for c in cands
         if not (c["pmcid"] in hashes and (cache / f"{c['pmcid']}.xml").exists())
     ]
 
@@ -253,7 +271,9 @@ def main() -> None:
     f.add_argument("--cache", required=True)
     f.add_argument("--hashes", default="xml_hashes.json")
     f.add_argument("--workers", type=int, default=6)
-    f.add_argument("--max-bytes", type=int, default=10**12, help="stop once the cache exceeds this")
+    f.add_argument(
+        "--max-bytes", type=int, default=20 * 2**30, help="stop once the cache exceeds this"
+    )
     f.set_defaults(fn=cmd_fetch)
     v = sub.add_parser("verify")
     v.add_argument("--manifest", default=str(HERE / "MANIFEST.json"))
