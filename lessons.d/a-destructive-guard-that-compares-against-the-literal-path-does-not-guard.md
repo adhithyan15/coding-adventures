@@ -17,7 +17,7 @@ It took about a day to find because the symptom was far from the cause: the
 failing tests were in a different language and only ran *after* the culprit, and
 Windows builds that did not build `unix-tools` stayed green. What located it was a
 diagnostic step that polled for the file and logged the process list when it
-vanished, then a per-module bisect of the suspect package.
+vanished, which pointed at the `unix-tools` package; reading its `rm` tests then showed `test_preserve_root`.
 
 ### What to do differently
 
