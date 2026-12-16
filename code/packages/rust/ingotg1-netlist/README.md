@@ -59,13 +59,16 @@ Regenerate with `cargo run -p ingotg1-netlist --example cell_counts`.
 ### How it is checked
 
 * **Exhaustive** (`tests/test_mask.rs`): all ten inputs are enumerated, and the test asserts
-  that the enumerated count is `2^10 = 1024`. For the 768 vectors where at most one class
-  line is high (what a decoder can produce) the expected value is read from the **ISA model
+  that the enumerated count is `2^10 = 1024`. For the 192 vectors where at most one of the five class
+  lines is high (what a decoder can produce) the expected value is read from the **ISA model
   itself**: build a real instruction byte of that class, run `ingotg1_isa::concrete::step_cases`
-  and observe `moff'`, the register write, the colour write and `done'`. For the other 256
+  and observe `moff'`, the register write, the colour write and `done'`. For the other 832
   vectors (two class lines high, which no decoder produces) there is no instruction, so the
   expectation is a plain restatement of the model's priority `MNOT > MSET > CMP`; a separate
-  test checks that restatement against the ISA model on all 768 legal vectors.
+  test checks that restatement against the ISA model on all 192 legal vectors. Exhaustive over 1024: 192 against the ISA model, 832 against a
+  plain restatement of its mux priority. `tests/test_compose.rs` wires the real decoder to
+  the mask unit and compares the composition with the ISA model, which checks that a decoder
+  only produces the legal vectors and that the decoder's lines mean what `lane_step` means.
 * **Sabotage controls**: the same netlist is built with one deliberate mistake
   (`MaskFault`), and the exhaustive check must reject each one. All are rejected:
 
@@ -77,7 +80,13 @@ Regenerate with `cargo run -p ingotg1-netlist --example cell_counts`.
   | `SlotZeroEndIgnored` | an `END` at slot 0 does not set `done` again | rejected (`done_next`) |
   | `ForcingMissing` | no forcing to active at slot 0 | rejected |
   | `WriteIgnoresMask` | a masked-off lane still writes | rejected |
-  | `MaskIgnoresFreeze` | the mask update ignores the freeze | rejected |
+  | `MaskIgnoresFreeze` | the mask update ignores the freeze | rejected (standalone only) |
+  | `WriteIgnoresFreeze` | a frozen lane still writes (`live = m_eff`) | rejected (`wr_en`/`out_en`) |
+
+  `MaskIgnoresFreeze` is observable only on the standalone unit: once the decoder gates the
+  class lines with `go`, the `go` mux on the mask update is redundant (when `done_eff = 1` we
+  are not at slot 0, so `moff_new` already equals `moff`), so the composition test cannot see
+  it. `WriteIgnoresFreeze` is the rejectable control for the write-enable half of the freeze.
 
 * **Single-cell mutation sweep**: every cell is rewritten in turn (AND to OR, NAND to NOR,
   NOT to BUF, MUX data inputs swapped): 13 mutants, 0 survive.
@@ -107,7 +116,7 @@ the raw flop would freeze slot 0).
 
 `rs`, `imm4` and the unary/`RDS` selector are plain wires of the byte (`byte[1:0]`,
 `byte[3:0]`): they cost no cell. The reserved bytes `0xE6..=0xFE` raise no line (`NOP`); the
-generated `we` line came out as a single `NAND(b5, b6)`.
+generated `we` line came out as `OR2(NOT b5, NOT b6)`, equivalent to `NAND(b5, b6)`.
 
 ```text
 ig1_decoder   39 cells   AND2=12 AND3=1 AND4=15 MUX2=2 NOT=8 OR2=1
@@ -137,7 +146,18 @@ for the byte in `ir`. State: 9 flip-flops, all with asynchronous reset.
 * **Sabotage controls**, each rejected by the exhaustive check: a flipped decode bit (`we`
   inverted), each of the 15 lines inverted in turn, `go` ignored (tied high), and reserved
   byte `0xE6` promoted to `MSET`.
-* **Single-cell mutation sweep**: 39 mutants, 0 survive.
+* **Composition** (`tests/test_compose.rs`): the real decoder, `done_gate`, `done_next` and
+  `lane_mask` wired together, exhaustive over byte x done x start x moff x cond (2^12 = 4096,
+  asserted), compared with `ingotg1_isa` `step_cases` (`lane_step`/`done_step`) under five
+  register sets and both `c` values: `moff'`, `done'`, which register is written and
+  whether `c` is written. 64 vectors (a compare byte with `rd == rs` and a `cond` no
+  register can produce) cannot occur and are skipped and counted. This ties the decoder's
+  line meanings to the model, which the table-vs-predicate check alone does not. Four wrong
+  decoders (extra `we` byte, swapped `MSET`/`MNOT`, wrong `rd` field, `END` not decoded) are
+  rejected, and a one-off edit of the library's `we` predicate failed this test and the
+  decoder tests before being reverted.
+* **Single-cell mutation sweep**: 39 mutants, 0 survive (43 for `ig1_front`, 0 survive).
+  Only a genuine output mismatch counts as a kill; a simulator error fails the test.
 * **Clocked** (`tests/test_front.rs`): 64 random sequences x 400 clocks with random
   asynchronous resets; `ir`, `done`, `done_eff`, `go` and every decoded line equal the
   reference each clock, and the next `done` is taken from the ISA's own `array_step`.

@@ -137,7 +137,22 @@ pub fn mutants(nl: &Netlist) -> Vec<(String, Netlist)> {
     out
 }
 
-/// Run `check` on every single-cell mutant; return `(how many, the survivors)`.
+/// True for an error that is an output *mismatch* (the check ran and the netlist differs
+/// from the model), as opposed to a simulator construction, set or read failure.
+pub fn is_mismatch(e: &str) -> bool {
+    e.starts_with("output ") || e.starts_with("mismatch:")
+}
+
+/// Assert that `r` is a genuine mismatch and return its message; any other error (or a pass)
+/// fails the test.
+pub fn expect_mismatch(r: Result<usize, String>, what: &str) -> String {
+    let e = r.expect_err(&format!("{what} must be caught"));
+    assert!(is_mismatch(&e), "{what}: not a mismatch but an error: {e}");
+    e
+}
+
+/// Run `check` on every single-cell mutant; return `(how many, the survivors)`. A mutant
+/// counts as killed only by a genuine mismatch; any other error fails the test.
 pub fn survivors(
     nl: &Netlist,
     check: &dyn Fn(&Netlist) -> Result<usize, String>,
@@ -146,7 +161,13 @@ pub fn survivors(
     let total = all.len();
     let alive = all
         .into_iter()
-        .filter(|(_, m)| check(m).is_ok())
+        .filter(|(d, m)| match check(m) {
+            Ok(_) => true,
+            Err(e) => {
+                assert!(is_mismatch(&e), "{d}: not a mismatch but an error: {e}");
+                false
+            }
+        })
         .map(|(d, _)| d)
         .collect();
     (total, alive)

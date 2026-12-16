@@ -82,13 +82,21 @@ pub enum MaskFault {
     ForcingMissing,
     /// A predicated write ignores the mask: `live = go` (a masked-off lane still writes).
     WriteIgnoresMask,
-    /// The mask update ignores the freeze: `moff' = moff_new` with no `go` mux.
+    /// The mask update ignores the freeze: `moff' = moff_new` with no `go` mux. Observable
+    /// only on the standalone unit: once the decoder gates the class lines with `go`, the
+    /// `go` mux on the mask is redundant (see the module documentation), so a composition
+    /// check cannot see this fault.
     MaskIgnoresFreeze,
+    /// A predicated write ignores the freeze: `live = m_eff` (no `go`), so a frozen lane
+    /// still writes registers and `c`. Unlike [`MaskFault::MaskIgnoresFreeze`] this one stays
+    /// observable when the class lines are decoder-gated only if the decoder's gating is
+    /// also broken; it is the rejectable control for the write-enable half of the freeze.
+    WriteIgnoresFreeze,
 }
 
 impl MaskFault {
     /// Every fault, in a fixed order.
-    pub const ALL: [MaskFault; 7] = [
+    pub const ALL: [MaskFault; 8] = [
         MaskFault::ReplaceNotAnd,
         MaskFault::MnotReadsRawM,
         MaskFault::DoneNeverCleared,
@@ -96,6 +104,7 @@ impl MaskFault {
         MaskFault::ForcingMissing,
         MaskFault::WriteIgnoresMask,
         MaskFault::MaskIgnoresFreeze,
+        MaskFault::WriteIgnoresFreeze,
     ];
 }
 
@@ -204,6 +213,8 @@ pub fn lane_mask(
     };
     let live = if fault == Some(MaskFault::WriteIgnoresMask) {
         g.go
+    } else if fault == Some(MaskFault::WriteIgnoresFreeze) {
+        m_eff
     } else {
         b.and(m_eff, g.go)
     };

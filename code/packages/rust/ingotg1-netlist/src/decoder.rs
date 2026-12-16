@@ -11,14 +11,14 @@
 //! ```text
 //!   Instr predicate --(evaluate on all 256 bytes)--> truth table  f : byte -> {0,1}
 //!        truth table --(Quine-McCluskey: merge minterms that differ in one bit)--> prime cubes
-//!        prime cubes --(greedy cover, then drop redundant cubes)--> a sum of products
+//!        prime cubes --(cover loop as in `product_terms`, then drop redundant cubes)--> a sum of products
 //!        sum of products --(AND of literals per cube, OR across cubes)--> gates
 //! ```
 //!
 //! A **cube** is a pattern over the eight bits where some bits are "don't care". For example
 //! the line `we` (any register-writing instruction) is 1 for bytes `00..5F`, `80..DF` but not
 //! the compares `60..7F` and not `E0..FF`. The merge step discovers that this is
-//! `NOT b5 OR NOT b6`, which is one `NAND2` gate: nobody wrote that down.
+//! `NOT b5 OR NOT b6`, which is equivalent to `NAND(b5, b6)`: nobody wrote that down.
 //!
 //! ```text
 //!   byte  b7 b6 b5 b4 | we          reading the cubes:
@@ -64,6 +64,11 @@ use ingotg1_isa::opcodes::{decode as isa_decode, Instr, Op2};
 /// `care >> k & 1 == 1`, and the literal is true when `value >> k & 1 == 1`. A cube matches
 /// byte `x` when `x & care == value`.
 type Cube = (u8, u8);
+
+/// The exact cell count of the generated decoder (inline form). The builder checks that this
+/// many cells still fit before building; a test pins it to the real count, so a change to the
+/// ISA table that grows the decoder fails loudly instead of being silently under-reserved.
+pub const DECODER_CELLS: usize = 39;
 
 /// Number of inputs of the decoder: the byte and `go`.
 pub const DECODER_INPUTS: usize = 9;
@@ -290,8 +295,10 @@ fn prime_implicants(table: &[bool; 256]) -> Vec<Cube> {
     primes.into_iter().collect()
 }
 
-/// A small sum-of-products cover of `table`: greedy choice of the prime implicant that
-/// covers the most still-uncovered bytes (fewest literals on a tie), then any cube that the
+/// A small sum-of-products cover of `table`. Repeat: take the lowest still-uncovered byte;
+/// the best prime implicant overall (most uncovered bytes, fewest literals on a tie) is chosen
+/// if it covers that byte, otherwise the first prime implicant that does. So it is greedy
+/// only when the global best happens to cover the lowest byte. Afterwards any cube that the
 /// others make redundant is dropped. Deterministic. The result is **exact**: the OR of the
 /// cubes is 1 on precisely the bytes where `table` is 1.
 pub fn product_terms(table: &[bool; 256]) -> Vec<(u8, u8)> {
@@ -377,7 +384,7 @@ fn decode_with(
     ldi_pick: fn(Instr) -> Option<u8>,
     other_pick: fn(Instr) -> Option<u8>,
 ) -> Decoded {
-    if !(b.check_eq("ig1 decoder byte", 8, byte.len()) && b.budget(Some(160))) {
+    if !(b.check_eq("ig1 decoder byte", 8, byte.len()) && b.budget(Some(DECODER_CELLS))) {
         return Decoded::failed_for(b);
     }
     let fields = field_offset(ldi_pick).zip(field_offset(other_pick));

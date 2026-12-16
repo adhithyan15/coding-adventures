@@ -41,6 +41,28 @@ fn a_tiny_cell_budget_is_an_error_not_a_panic() {
 }
 
 #[test]
+fn the_decoder_budget_boundary_is_exact() {
+    // No output ports are declared, so no port buffers are charged: the decoder alone needs
+    // exactly DECODER_CELLS, and the builder accepts that and refuses one fewer.
+    use ingotg1_netlist::DECODER_CELLS;
+    for (max_cells, ok) in [
+        (DECODER_CELLS + 1, true),
+        (DECODER_CELLS, true),
+        (DECODER_CELLS - 1, false),
+    ] {
+        let limits = Limits {
+            max_cells,
+            ..Limits::default()
+        };
+        let mut b = NetlistBuilder::with_limits("t", limits);
+        let byte = b.input("byte", 8);
+        let go = b.input_bit("go");
+        let _ = decode(&mut b, &byte, go);
+        assert_eq!(b.is_ok(), ok, "max_cells {max_cells}: {:?}", b.error());
+    }
+}
+
+#[test]
 fn defining_a_module_twice_reuses_it() {
     let mut b = NetlistBuilder::new("t");
     assert_eq!(mask_module(&mut b), mask_module(&mut b));

@@ -142,17 +142,18 @@ fn run(nl: &Netlist, cycles: usize, seed: u64) -> Result<usize, String> {
             want.push(u64::from(done_eff));
             want.push(u64::from(go));
             want.extend(expected_lines(ir[l], go));
-            let mut got = Vec::new();
-            for p in ["ir", "done", "done_eff", "go", "rd"]
+            let names: Vec<&str> = ["ir", "done", "done_eff", "go", "rd"]
                 .into_iter()
                 .chain(DECODER_SINGLE_PORTS)
-            {
+                .collect();
+            let mut got = Vec::new();
+            for p in &names {
                 got.push(sim.read_lane(p, l).map_err(|e| format!("{e:?}"))?);
             }
-            if got != want {
+            if let Some(k) = (0..names.len()).find(|&k| got[k] != want[k]) {
                 return Err(format!(
-                    "cycle {cyc} lane {l}: got {got:?}, want {want:?} (rom {:#04x}, start {})",
-                    rom[l], start[l]
+                    "mismatch: port {} cycle {cyc} lane {l}: got {:#x}, want {:#x} (rom {:#04x}, start {})",
+                    names[k], got[k], want[k], rom[l], start[l]
                 ));
             }
             checks += 1;
@@ -255,12 +256,11 @@ fn end_freezes_and_slot_zero_forgets_it() {
 }
 
 #[test]
-fn sabotage_ir_not_captured_is_caught() {
-    // the `ir` flops lose their reset: the run (which resets mid-sequence) must notice
+fn sabotage_ir0_without_reset_is_caught() {
+    // the first `ir` flop loses its reset: the run (which resets mid-sequence) must notice
     let nl = front_nl(false);
-    let flat = nl.flatten().unwrap();
-    let top = flat.top.clone();
-    let mut bad = flat.clone();
+    let mut bad = nl.flatten().unwrap();
+    let top = bad.top.clone();
     let m = bad.modules.get_mut(&top).unwrap();
     let inst = m
         .instances
@@ -269,33 +269,44 @@ fn sabotage_ir_not_captured_is_caught() {
         .unwrap();
     inst.cell_type = "DFF".to_string();
     inst.connections.remove("R");
-    assert!(run(&bad, 400, 0xF107).is_err());
+    let e = run(&bad, 400, 0xF107).expect_err("must be caught");
+    assert!(is_mismatch(&e), "{e}");
 }
 
 #[test]
 fn sabotage_done_not_set_by_end_is_caught() {
-    // flatten, then turn the done_next OR into an AND: END can no longer set `done`
+    // Find the OR2 whose output is the D input of the `done` flop (the flop whose D is not a
+    // `rom_data` bit) and turn it into an AND: END can no longer set `done`.
     let nl = front_nl(false);
     let flat = nl.flatten().unwrap();
     let top = flat.top.clone();
     let m = &flat.modules[&top];
-    // the only OR2 whose output feeds the `done` flop is done_next; mutate every OR2 and
-    // require that at least one of them is caught (the OR2 inside the decoder's lines too)
-    let idx: Vec<usize> = m
+    let done_flop = m
         .instances
         .iter()
-        .enumerate()
-        .filter(|(_, i)| i.cell_type == "OR2")
-        .map(|(k, _)| k)
-        .collect();
-    assert!(!idx.is_empty());
-    let mut caught = 0;
-    for k in idx {
-        let mut one = flat.clone();
-        one.modules.get_mut(&top).unwrap().instances[k].cell_type = "AND2".to_string();
-        if run(&one, 400, 0xF107).is_err() {
-            caught += 1;
-        }
-    }
-    assert!(caught >= 1);
+        .find(|i| i.cell_type == "DFF_R" && i.connections["D"].net != "rom_data")
+        .expect("the done flop");
+    let d_net = done_flop.connections["D"].clone();
+    let k = m
+        .instances
+        .iter()
+        .position(|i| i.cell_type == "OR2" && i.connections["Y"] == d_net)
+        .expect("the OR2 driving done");
+    let mut bad = flat.clone();
+    bad.modules.get_mut(&top).unwrap().instances[k].cell_type = "AND2".to_string();
+    let e = run(&bad, 400, 0xF107).expect_err("must be caught");
+    assert!(e.starts_with("mismatch: port done "), "{e}");
+}
+
+#[test]
+fn every_single_cell_mutation_of_the_front_end_is_caught() {
+    let nl = front_nl(false);
+    let check = |n: &Netlist| run(n, 400, 0xF107);
+    let (total, alive) = survivors(&nl, &check);
+    println!(
+        "ig1_front: swept {total} single-cell mutants, {} survived",
+        alive.len()
+    );
+    assert!(total >= 40, "swept {total} mutants");
+    assert!(alive.is_empty(), "front mutants that survived: {alive:?}");
 }

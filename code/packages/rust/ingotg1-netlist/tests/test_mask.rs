@@ -5,15 +5,18 @@
 //!
 //! Where does the expected value come from?
 //!
-//! * For every input vector in which at most one instruction-class line is high (what a
-//!   decoder can produce: 6 classes x 2^7 = 768 vectors), the expectation is read from the
+//! * For every input vector in which at most one of the five instruction-class lines
+//!   (`we out cmp mset mnot`) is high (what a decoder can produce: 6 combinations x 2^5 free
+//!   bits = **192** vectors), the expectation is read from the
 //!   **ISA model**: build a real instruction byte of that class, give the model the matching
 //!   state and `t`, run `ingotg1_isa::step` on the concrete domain and observe the result.
-//! * For the other 256 vectors (two class lines high at once, which no decoder produces)
+//! * For the other **832** vectors (two class lines high at once, which no decoder produces)
 //!   there is no instruction, so the expectation is a plain restatement of the priority
 //!   `MNOT` over `MSET` over `CMP`, which is the order of the model's mux chain. A separate
-//!   test checks that this plain restatement agrees with the ISA model on all 768 legal
-//!   vectors, so it is the same function.
+//!   test checks that this plain restatement agrees with the ISA model on all 192 legal
+//!   vectors. `test_compose.rs` closes the loop: it wires the real decoder to the mask unit
+//!   and compares with the ISA model, so the premise that a decoder only produces legal
+//!   vectors is itself checked.
 
 mod common;
 
@@ -142,7 +145,7 @@ fn plain(i: In) -> Outs {
     )
 }
 
-/// How many of the six instruction-class lines are high.
+/// How many of the five instruction-class lines (`we out cmp mset mnot`) are high.
 fn classes_high(i: In) -> usize {
     [i.we, i.out, i.cmp, i.mset, i.mnot]
         .iter()
@@ -247,7 +250,7 @@ fn check(nl: &Netlist) -> Result<usize, String> {
 }
 
 #[test]
-fn exhaustive_against_the_isa_model_all_1024_inputs() {
+fn exhaustive_over_all_1024_inputs_192_against_the_isa_and_832_against_the_plain_priority() {
     let nl = mask_nl(None);
     assert_valid(&nl);
     let n = check(&nl).expect("ig1_mask equals the ISA model");
@@ -290,7 +293,8 @@ fn the_whole_input_space_is_split_into_legal_and_illegal_vectors() {
             classes_high(decode_in(&v)) > 1
         })
         .count();
-    assert_eq!(illegal, 1024 - 6 * 32);
+    assert_eq!(illegal, 832);
+    assert_eq!(1024 - illegal, 192);
 }
 
 #[test]
@@ -333,7 +337,7 @@ fn cell_count_is_thirteen_and_the_split_is_nine_per_lane() {
 fn caught(fault: MaskFault) -> String {
     let nl = mask_nl(Some(fault));
     assert_valid(&nl);
-    check(&nl).expect_err(&format!("{fault:?} must be caught by the exhaustive check"))
+    expect_mismatch(check(&nl), &format!("{fault:?}"))
 }
 
 #[test]
@@ -351,7 +355,10 @@ fn sabotage_mnot_reading_raw_m_is_caught() {
 #[test]
 fn sabotage_done_never_cleared_is_caught() {
     let why = caught(MaskFault::DoneNeverCleared);
-    assert!(why.contains("done_eff") || why.contains("go"), "{why}");
+    assert!(
+        why.starts_with("output done_eff:") || why.starts_with("output go:"),
+        "{why}"
+    );
 }
 
 #[test]
@@ -371,6 +378,15 @@ fn sabotage_write_ignoring_the_mask_is_caught() {
 }
 
 #[test]
+fn sabotage_write_ignoring_the_freeze_is_caught() {
+    let why = caught(MaskFault::WriteIgnoresFreeze);
+    assert!(
+        why.starts_with("output wr_en:") || why.starts_with("output out_en:"),
+        "{why}"
+    );
+}
+
+#[test]
 fn sabotage_mask_update_ignoring_the_freeze_is_caught() {
     caught(MaskFault::MaskIgnoresFreeze);
 }
@@ -385,7 +401,7 @@ fn every_named_fault_changes_the_netlist_and_is_caught() {
             format!("{:?}", bad.flatten().unwrap().modules),
             "{f:?} built the same netlist"
         );
-        assert!(check(&bad).is_err(), "{f:?}");
+        expect_mismatch(check(&bad), &format!("{f:?}"));
     }
 }
 

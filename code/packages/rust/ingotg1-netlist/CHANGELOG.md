@@ -9,11 +9,11 @@
   `MSET`, `MNOT` from `m_eff`, `done_eff` and the write-enable gating of register and `OUT`
   writes. Inline functions (`done_gate`, `done_next`, `lane_mask`, `mask`) and the module
   `ig1_mask`. 13 cells (4 shared + 9 per lane).
-- `MaskFault`: seven deliberate mistakes (replace-not-AND, `MNOT` on raw `m`, `done` never
+- `MaskFault`: eight deliberate mistakes (replace-not-AND, `MNOT` on raw `m`, `done` never
   cleared, slot-0 `END` ignored, no forcing, mask-ignoring write, freeze-ignoring mask
-  update) used as sabotage controls.
-- Tests: the unit is checked exhaustively over all 2^10 inputs against `ingotg1-isa` (the
-  enumerated count is asserted), every `MaskFault` is rejected, and a single-cell mutation
+  update, freeze-ignoring write enable) used as sabotage controls.
+- Tests: the unit is checked exhaustively over all 2^10 inputs (the enumerated count is asserted):
+  192 vectors against `ingotg1-isa`, 832 against a plain restatement of its mux priority, every `MaskFault` is rejected, and a single-cell mutation
   sweep leaves no survivor.
 - BUILD, BUILD_windows, `required_capabilities.json` (no capabilities) and a committed effect
   certificate.
@@ -30,3 +30,17 @@
   with no survivor; a clocked comparison with the ISA model (64 x 400 cycles with resets);
   hostile-input tests. Library line coverage 99% under `cargo tarpaulin`.
 - `ingotg1-isa` is now a runtime dependency (the decoder is generated from its table).
+
+### Fixed in review
+
+- The legal/illegal split of the mask check is 192 / 832 (not 768 / 256); docs and test names
+  corrected. Added `WriteIgnoresFreeze` and documented that `MaskIgnoresFreeze` is observable
+  only standalone.
+- New `tests/test_compose.rs`: decoder + done gate + mask unit against `ingotg1-isa`
+  (exhaustive over 2^12), with four wrong-decoder vacuity checks.
+- Sabotage assertions now match the exact failing port; kills count only genuine output
+  mismatches; the front-end `done` sabotage targets the single OR2 that drives the `done`
+  flop; a 43-mutant front-end sweep was added.
+- `DECODER_CELLS` (= 39) replaces an over-reserved budget of 160; the boundary is tested.
+- Documentation: the `we` line is `OR2(NOT b5, NOT b6)` (equivalent to NAND), and the cover
+  loop is described as it is.

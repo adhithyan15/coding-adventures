@@ -52,7 +52,7 @@ mod front;
 mod mask;
 
 pub use decoder::{
-    decode, decoder_module, line_names, product_terms, Decoded, DECODER_INPUTS,
+    decode, decoder_module, line_names, product_terms, Decoded, DECODER_CELLS, DECODER_INPUTS,
     DECODER_SINGLE_PORTS,
 };
 pub use front::{front, front_module, Front};

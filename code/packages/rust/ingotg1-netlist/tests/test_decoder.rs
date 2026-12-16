@@ -197,6 +197,7 @@ fn cell_count_is_recorded() {
     // The spec estimated about 70 cells (section 3.4); the generated decoder is smaller.
     let nl = decoder_nl();
     assert_eq!(cell_count(&nl), 39);
+    assert_eq!(cell_count(&nl), ingotg1_netlist::DECODER_CELLS);
     assert_eq!(count_kind(&nl, "NOT"), 8);
     assert_eq!(count_kind(&nl, "MUX2"), 2);
 }
@@ -252,8 +253,8 @@ fn sabotage_flipped_decode_bit_is_caught() {
         d
     });
     assert_valid(&bad);
-    let why = check(&bad).expect_err("a flipped decode bit must be caught");
-    assert!(why.contains("we"), "{why}");
+    let why = expect_mismatch(check(&bad), "a flipped decode bit");
+    assert!(why.starts_with("output we:"), "{why}");
 }
 
 #[test]
@@ -282,7 +283,7 @@ fn sabotage_every_line_flipped_in_turn_is_caught() {
             *line = b.not(*line);
             d
         });
-        assert!(check(&bad).is_err(), "line {k}");
+        expect_mismatch(check(&bad), &format!("line {k}"));
     }
 }
 
@@ -293,8 +294,8 @@ fn sabotage_ignoring_done_is_caught() {
         let one = b.konst(true);
         decode(b, byte, one)
     });
-    let why = check(&bad).expect_err("ignoring done must be caught");
-    assert!(why.contains("go"), "{why}");
+    let why = expect_mismatch(check(&bad), "ignoring done");
+    assert!(why.starts_with("output we:"), "{why}");
 }
 
 #[test]
@@ -316,8 +317,8 @@ fn sabotage_a_reserved_byte_promoted_to_a_real_op_is_caught() {
         d.mset = b.or(d.mset, hit_go);
         d
     });
-    let why = check(&bad).expect_err("a promoted reserved byte must be caught");
-    assert!(why.contains("mset"), "{why}");
+    let why = expect_mismatch(check(&bad), "a promoted reserved byte");
+    assert!(why.starts_with("output mset:"), "{why}");
 }
 
 #[test]
