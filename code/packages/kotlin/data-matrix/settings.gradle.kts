@@ -7,3 +7,5 @@ rootProject.name = "data-matrix"
 //
 // includeBuild("../paint-instructions")
 // includeBuild("../barcode-2d")
+
+includeBuild("../test-bootstrap") { name = "test-bootstrap-kt" }
