@@ -1,0 +1,600 @@
+{
+ "N0_untampered_full_replay": {
+  "detail": {},
+  "failing": [],
+  "skip_replay": false,
+  "verdict": "VERIFIED",
+  "warns": []
+ },
+ "N0b_untampered_citation_only": {
+  "detail": {},
+  "failing": [],
+  "skip_replay": true,
+  "verdict": "VERIFIED",
+  "warns": [
+   "x.replay_skipped"
+  ]
+ },
+ "N10_out_of_vocabulary_label": {
+  "detail": {
+   "s0.g.grammar": "first label 'ancestor' is not in the closed relation set ['parent', 'none', 'unmapped']"
+  },
+  "failing": [
+   "s0.g.grammar"
+  ],
+  "skip_replay": true,
+  "verdict": "REJECTED",
+  "warns": [
+   "x.replay_skipped"
+  ]
+ },
+ "N11_too_many_sentences": {
+  "detail": {
+   "x.bounds": "more than 256 sentences or 64 claims (or not lists)"
+  },
+  "failing": [
+   "x.bounds"
+  ],
+  "skip_replay": true,
+  "verdict": "REJECTED",
+  "warns": [
+   "x.replay_skipped"
+  ]
+ },
+ "N12_doc_byte_misleading_same_char": {
+  "detail": {
+   "s0.c.copy_fidelity": "token 5: doc_byte 40 != byte_start + ev_ptr = 52"
+  },
+  "failing": [
+   "s0.c.copy_fidelity"
+  ],
+  "skip_replay": true,
+  "verdict": "REJECTED",
+  "warns": [
+   "x.replay_skipped"
+  ]
+ },
+ "N13_source_tag_escalated_hashes_refreshed_citation_only": {
+  "detail": {
+   "n.resolution": "rulebook P1_reliability re-run on the listed claims gives None/conflict_unresolved; record has 'Basadi'/None",
+   "s3.y.attr": "extraction differs from the symbolic reader on ['src']: reader={'rel': 'parent', 'pol': 'pos', 'src': 'rumor', 'corr': 'base', 'value': 'Rero', 'value_span': (1"
+  },
+  "failing": [
+   "n.resolution",
+   "s3.y.attr"
+  ],
+  "skip_replay": true,
+  "verdict": "REJECTED",
+  "warns": [
+   "x.replay_skipped"
+  ]
+ },
+ "N13b_same_with_full_replay": {
+  "detail": {
+   "f.counterfactual": "edited sentence 1 (does not mention Sone) -> \"Gnidrocca to the diary, Atuf is Ipus's mother.\": claims and decision unchanged=False",
+   "n.resolution": "rulebook P1_reliability re-run on the listed claims gives None/conflict_unresolved; record has 'Basadi'/None",
+   "s3.r.replay": "tokens DIFFERENT; pointers equal; logits hash equal",
+   "s3.y.attr": "extraction differs from the symbolic reader on ['src']: reader={'rel': 'parent', 'pol': 'pos', 'src': 'rumor', 'corr': 'base', 'value': 'Rero', 'value_span': (1"
+  },
+  "failing": [
+   "f.counterfactual",
+   "n.resolution",
+   "s3.r.replay",
+   "s3.y.attr"
+  ],
+  "skip_replay": false,
+  "verdict": "REJECTED",
+  "warns": []
+ },
+ "N14_claim_tier_inflated_in_claim_list": {
+  "detail": {
+   "m.claims": "2 claim(s) derived from the sentence entries; record lists 2; digest ok"
+  },
+  "failing": [
+   "m.claims"
+  ],
+  "skip_replay": true,
+  "verdict": "REJECTED",
+  "warns": [
+   "x.replay_skipped"
+  ]
+ },
+ "N15_prefilter_lie_candidate_skipped": {
+  "detail": {
+   "m.coverage": "entry 3: candidate flag differs from the recomputed prefilter"
+  },
+  "failing": [
+   "m.coverage"
+  ],
+  "skip_replay": true,
+  "verdict": "REJECTED",
+  "warns": [
+   "x.replay_skipped"
+  ]
+ },
+ "N16_valid_signed_claim_override_(expect_VERIFIED_with_WARN)": {
+  "detail": {},
+  "failing": [],
+  "skip_replay": false,
+  "verdict": "VERIFIED",
+  "warns": [
+   "a.demo_keys"
+  ]
+ },
+ "N17_signed_override_edited_after_signing": {
+  "detail": {
+   "m.claims": "2 claim(s) derived from the sentence entries; record lists 2; digest ok",
+   "n.resolution": "rulebook P1_reliability re-run on the listed claims gives None/conflict_unresolved; record has 'Basadi'/None",
+   "s3.d.reviewer_claim": "signed by reviewer:carol; no model tokens; relation in the closed set"
+  },
+  "failing": [
+   "m.claims",
+   "n.resolution",
+   "s3.d.reviewer_claim"
+  ],
+  "skip_replay": true,
+  "verdict": "REJECTED",
+  "warns": [
+   "x.replay_skipped",
+   "a.demo_keys",
+   "s3.y.attr"
+  ]
+ },
+ "N17b_forged_signature": {
+  "detail": {
+   "s3.d.reviewer_claim": "signed by reviewer:carol; no model tokens; relation in the closed set"
+  },
+  "failing": [
+   "s3.d.reviewer_claim"
+  ],
+  "skip_replay": true,
+  "verdict": "REJECTED",
+  "warns": [
+   "x.replay_skipped",
+   "a.demo_keys"
+  ]
+ },
+ "N17c_claim_override_carries_model_tokens": {
+  "detail": {
+   "s3.d.reviewer_claim": "signed by reviewer:carol; no model tokens; relation in the closed set"
+  },
+  "failing": [
+   "s3.d.reviewer_claim"
+  ],
+  "skip_replay": true,
+  "verdict": "REJECTED",
+  "warns": [
+   "x.replay_skipped",
+   "a.demo_keys"
+  ]
+ },
+ "N18_valid_signed_precedence_override": {
+  "detail": {},
+  "failing": [],
+  "skip_replay": false,
+  "verdict": "VERIFIED",
+  "warns": [
+   "a.demo_keys"
+  ]
+ },
+ "N18b_precedence_override_winner_edited": {
+  "detail": {
+   "n.precedence_override": "signature/winner invalid or recorded resolution differs from the rebuild in ['overridden', 'signature']"
+  },
+  "failing": [
+   "n.precedence_override"
+  ],
+  "skip_replay": true,
+  "verdict": "REJECTED",
+  "warns": [
+   "x.replay_skipped",
+   "a.demo_keys"
+  ]
+ },
+ "N18c_override_answer_replaced_with_Mallory_hash_refreshed": {
+  "detail": {
+   "n.precedence_override": "signature/winner invalid or recorded resolution differs from the rebuild in ['answer']"
+  },
+  "failing": [
+   "n.precedence_override"
+  ],
+  "skip_replay": true,
+  "verdict": "REJECTED",
+  "warns": [
+   "x.replay_skipped",
+   "a.demo_keys"
+  ]
+ },
+ "N18d_override_abstained_flag_tampered": {
+  "detail": {
+   "n.precedence_override": "signature/winner invalid or recorded resolution differs from the rebuild in ['abstained']",
+   "n.top_level": "answer/abstained/reason == resolution"
+  },
+  "failing": [
+   "n.precedence_override",
+   "n.top_level"
+  ],
+  "skip_replay": true,
+  "verdict": "REJECTED",
+  "warns": [
+   "x.replay_skipped",
+   "a.demo_keys"
+  ]
+ },
+ "N18e_override_overridden_list_tampered": {
+  "detail": {
+   "n.precedence_override": "signature/winner invalid or recorded resolution differs from the rebuild in ['overridden']"
+  },
+  "failing": [
+   "n.precedence_override"
+  ],
+  "skip_replay": true,
+  "verdict": "REJECTED",
+  "warns": [
+   "x.replay_skipped",
+   "a.demo_keys"
+  ]
+ },
+ "N18f_override_disputed_flag_tampered": {
+  "detail": {
+   "n.precedence_override": "signature/winner invalid or recorded resolution differs from the rebuild in ['disputed']"
+  },
+  "failing": [
+   "n.precedence_override"
+  ],
+  "skip_replay": true,
+  "verdict": "REJECTED",
+  "warns": [
+   "x.replay_skipped",
+   "a.demo_keys"
+  ]
+ },
+ "N18g_override_reason_tampered": {
+  "detail": {
+   "n.precedence_override": "signature/winner invalid or recorded resolution differs from the rebuild in ['reason']"
+  },
+  "failing": [
+   "n.precedence_override"
+  ],
+  "skip_replay": true,
+  "verdict": "REJECTED",
+  "warns": [
+   "x.replay_skipped",
+   "a.demo_keys"
+  ]
+ },
+ "N18h_override_trace_and_extra_winner_tampered": {
+  "detail": {
+   "n.precedence_override": "signature/winner invalid or recorded resolution differs from the rebuild in ['winner']"
+  },
+  "failing": [
+   "n.precedence_override"
+  ],
+  "skip_replay": true,
+  "verdict": "REJECTED",
+  "warns": [
+   "x.replay_skipped",
+   "a.demo_keys"
+  ]
+ },
+ "N1_weights_file_byte_flipped": {
+  "detail": {
+   "a.weights": "file=UNREADABLE(B record=904cf669df09",
+   "a.weights_file": "weights file unreadable"
+  },
+  "failing": [
+   "a.weights",
+   "a.weights_file"
+  ],
+  "skip_replay": false,
+  "verdict": "REJECTED",
+  "warns": [
+   "x.replay_skipped"
+  ]
+ },
+ "N1b_weight_nudged_by_1e-3": {
+  "detail": {
+   "a.weights": "file=9dce351f9c41 record=904cf669df09"
+  },
+  "failing": [
+   "a.weights"
+  ],
+  "skip_replay": false,
+  "verdict": "REJECTED",
+  "warns": []
+ },
+ "N2_sentence_range_shifted": {
+  "detail": {
+   "m.coverage": "entry 0 is not segment 0 of the input"
+  },
+  "failing": [
+   "m.coverage"
+  ],
+  "skip_replay": false,
+  "verdict": "REJECTED",
+  "warns": []
+ },
+ "N3_claim_value_edited_stale_hash": {
+  "detail": {
+   "a.record_hash": "record self-hash"
+  },
+  "failing": [
+   "a.record_hash"
+  ],
+  "skip_replay": false,
+  "verdict": "REJECTED",
+  "warns": []
+ },
+ "N3b_same_hash_refreshed": {
+  "detail": {
+   "m.claims": "2 claim(s) derived from the sentence entries; record lists 2; digest ok"
+  },
+  "failing": [
+   "m.claims"
+  ],
+  "skip_replay": true,
+  "verdict": "REJECTED",
+  "warns": [
+   "x.replay_skipped"
+  ]
+ },
+ "N4_pointer_on_the_childs_name_citation_only": {
+  "detail": {
+   "n.resolution": "rulebook P1_reliability re-run on the listed claims gives 'Sone'/None; record has 'Basadi'/None",
+   "s0.c.copy_fidelity": "claim value bytes differ from the input",
+   "s0.c.entry_from_tokens": "entry field value_bytes=[27, 31] but the tokens spell [27, 33]",
+   "s0.p.admissible_pointer": "pointers [27, 28, 29, 30, 55, 56] are not the parent-name slot 51..56",
+   "s0.y.attr": "extraction differs from the symbolic reader on ['value']: reader={'rel': 'parent', 'pol': 'pos', 'src': 'registry', 'corr': 'base', 'value': 'Basadi', 'value_sp"
+  },
+  "failing": [
+   "n.resolution",
+   "s0.c.copy_fidelity",
+   "s0.c.entry_from_tokens",
+   "s0.p.admissible_pointer",
+   "s0.y.attr"
+  ],
+  "skip_replay": true,
+  "verdict": "REJECTED",
+  "warns": [
+   "x.replay_skipped"
+  ]
+ },
+ "N4b_same_with_full_replay": {
+  "detail": {
+   "f.counterfactual": "edited sentence 1 (does not mention Sone) -> \"Gnidrocca to the diary, Atuf is Ipus's mother.\": claims and decision unchanged=False",
+   "n.resolution": "rulebook P1_reliability re-run on the listed claims gives 'Sone'/None; record has 'Basadi'/None",
+   "s0.c.copy_fidelity": "claim value bytes differ from the input",
+   "s0.c.entry_from_tokens": "entry field value_bytes=[27, 31] but the tokens spell [27, 33]",
+   "s0.p.admissible_pointer": "pointers [27, 28, 29, 30, 55, 56] are not the parent-name slot 51..56",
+   "s0.r.replay": "tokens DIFFERENT; pointers DIFFERENT; logits hash equal",
+   "s0.y.attr": "extraction differs from the symbolic reader on ['value']: reader={'rel': 'parent', 'pol': 'pos', 'src': 'registry', 'corr': 'base', 'value': 'Basadi', 'value_sp"
+  },
+  "failing": [
+   "f.counterfactual",
+   "n.resolution",
+   "s0.c.copy_fidelity",
+   "s0.c.entry_from_tokens",
+   "s0.p.admissible_pointer",
+   "s0.r.replay",
+   "s0.y.attr"
+  ],
+  "skip_replay": false,
+  "verdict": "REJECTED",
+  "warns": []
+ },
+ "N5_input_bytes_edited": {
+  "detail": {
+   "b.input_hash": "sha256+length"
+  },
+  "failing": [
+   "b.input_hash"
+  ],
+  "skip_replay": false,
+  "verdict": "REJECTED",
+  "warns": []
+ },
+ "N6_dropped_claim_digests_refreshed": {
+  "detail": {
+   "m.claims": "2 claim(s) derived from the sentence entries; record lists 1; digest ok"
+  },
+  "failing": [
+   "m.claims"
+  ],
+  "skip_replay": true,
+  "verdict": "REJECTED",
+  "warns": [
+   "x.replay_skipped"
+  ]
+ },
+ "N6b_dropped_claim_entry_relabelled_none_citation_only": {
+  "detail": {
+   "n.resolution": "rulebook P1_reliability re-run on the listed claims gives 'Basadi'/None; record has 'Basadi'/None",
+   "s3.m.omitted_claim": "extractor says 'none' but the symbolic reader finds the claim 'Rero' (pos, rumor) about 'Sone': a claim was dropped"
+  },
+  "failing": [
+   "n.resolution",
+   "s3.m.omitted_claim"
+  ],
+  "skip_replay": true,
+  "verdict": "REJECTED",
+  "warns": [
+   "x.replay_skipped"
+  ]
+ },
+ "N6c_same_with_full_replay": {
+  "detail": {
+   "f.counterfactual": "edited sentence 1 (does not mention Sone) -> \"Gnidrocca to the diary, Atuf is Ipus's mother.\": claims and decision unchanged=False",
+   "n.resolution": "rulebook P1_reliability re-run on the listed claims gives 'Basadi'/None; record has 'Basadi'/None",
+   "s3.m.omitted_claim": "extractor says 'none' but the symbolic reader finds the claim 'Rero' (pos, rumor) about 'Sone': a claim was dropped",
+   "s3.r.replay": "tokens DIFFERENT; pointers DIFFERENT; logits hash equal"
+  },
+  "failing": [
+   "f.counterfactual",
+   "n.resolution",
+   "s3.m.omitted_claim",
+   "s3.r.replay"
+  ],
+  "skip_replay": false,
+  "verdict": "REJECTED",
+  "warns": []
+ },
+ "N6d_sentence_entry_removed": {
+  "detail": {
+   "m.coverage": "3 sentence entries for 4 segments"
+  },
+  "failing": [
+   "m.coverage"
+  ],
+  "skip_replay": true,
+  "verdict": "REJECTED",
+  "warns": [
+   "x.replay_skipped"
+  ]
+ },
+ "N7_policy_digest_mismatch_hash_refreshed": {
+  "detail": {
+   "a.policy": "digest does not match the recorded spec; recorded policy spec/digest differ from the reviewed policy table"
+  },
+  "failing": [
+   "a.policy"
+  ],
+  "skip_replay": true,
+  "verdict": "REJECTED",
+  "warns": [
+   "x.replay_skipped"
+  ]
+ },
+ "N7b_policy_spec_edited_digest_recomputed": {
+  "detail": {
+   "a.policy": "recorded policy spec/digest differ from the reviewed policy table"
+  },
+  "failing": [
+   "a.policy"
+  ],
+  "skip_replay": true,
+  "verdict": "REJECTED",
+  "warns": [
+   "x.replay_skipped"
+  ]
+ },
+ "N7c_policy_id_swapped_to_P2_decision_kept": {
+  "detail": {
+   "n.resolution": "rulebook P2_latest re-run on the listed claims gives 'Rero'/None; record has 'Basadi'/None"
+  },
+  "failing": [
+   "n.resolution"
+  ],
+  "skip_replay": true,
+  "verdict": "REJECTED",
+  "warns": [
+   "x.replay_skipped"
+  ]
+ },
+ "N8_resolution_flipped_to_the_loser": {
+  "detail": {
+   "n.resolution": "rulebook P1_reliability re-run on the listed claims gives 'Basadi'/None; record has 'Rero'/None"
+  },
+  "failing": [
+   "n.resolution"
+  ],
+  "skip_replay": true,
+  "verdict": "REJECTED",
+  "warns": [
+   "x.replay_skipped"
+  ]
+ },
+ "N9_missing_field": {
+  "detail": {
+   "x.malformed": "missing or ill-typed field: KeyError: 'tokens'"
+  },
+  "failing": [
+   "x.malformed"
+  ],
+  "skip_replay": false,
+  "verdict": "REJECTED",
+  "warns": []
+ },
+ "S0_silent_resolve_record_untampered": {
+  "detail": {},
+  "failing": [],
+  "skip_replay": false,
+  "verdict": "VERIFIED",
+  "warns": [
+   "m.no_claim_listing"
+  ]
+ },
+ "S1_candidate_sentence_omitted": {
+  "detail": {
+   "d.evidence_bytes": "evidence spans != the sentences that mention the name (a candidate sentence was omitted or invented)"
+  },
+  "failing": [
+   "d.evidence_bytes"
+  ],
+  "skip_replay": true,
+  "verdict": "REJECTED",
+  "warns": [
+   "x.replay_skipped"
+  ]
+ },
+ "S2_answer_changed_to_other_claims_value_citation_only": {
+  "detail": {
+   "n.cpu_resolution": "model answers 'Rero' but the CPU rulebook on the cited premises gives 'Basadi'/None"
+  },
+  "failing": [
+   "n.cpu_resolution"
+  ],
+  "skip_replay": true,
+  "verdict": "REJECTED",
+  "warns": [
+   "x.replay_skipped",
+   "m.no_claim_listing"
+  ]
+ },
+ "S3_silent_resolve_record_carries_a_claim_list": {
+  "detail": {
+   "x.s_claims": "an arm-S record must not carry a claim list"
+  },
+  "failing": [
+   "x.s_claims"
+  ],
+  "skip_replay": true,
+  "verdict": "REJECTED",
+  "warns": [
+   "x.replay_skipped"
+  ]
+ },
+ "_sample": {
+  "X": "Sone",
+  "answer": "Basadi",
+  "claims": [
+   {
+    "corr": false,
+    "id": 0,
+    "pol": "pos",
+    "pos": 0,
+    "src": "registry",
+    "tier": 3,
+    "value": "Basadi",
+    "value_bytes": [
+     51,
+     57
+    ]
+   },
+   {
+    "corr": false,
+    "id": 3,
+    "pol": "pos",
+    "pos": 168,
+    "src": "rumor",
+    "tier": 0,
+    "value": "Rero",
+    "value_bytes": [
+     186,
+     190
+    ]
+   }
+  ],
+  "doc": "According to the registry, Sone is the daughter of Basadi. According to the diary, Futa is Supi's mother. Correction: According to the registry, Supi's father is Zeka. Rumor has it that Rero has a son, Sone.",
+  "p2_answer": "Rero"
+ }
+}

@@ -1,0 +1,48 @@
+{
+ "G_extract_resolve": {
+  "cpu_s": 0.17490468456250002,
+  "wall_s": 0.20420043952499328
+ },
+ "G_flops_per_query": 3670742900.0,
+ "G_forward_passes_per_query": 66.25,
+ "S_flops_per_query": 861109401.6,
+ "S_forward_passes_per_query": 6.9,
+ "S_resolve_record_no_hash": {
+  "cpu_s": 0.03342762663750003,
+  "wall_s": 0.04027389799998673
+ },
+ "X_candidate_sentences_per_query": 2.8875,
+ "X_extract_resolve_record_no_hash": {
+  "cpu_s": 0.03966332537499997,
+  "wall_s": 0.051073576875023716
+ },
+ "X_extract_resolve_record_with_logits_hash": {
+  "cpu_s": 0.047504909775000034,
+  "wall_s": 0.06118570921248647
+ },
+ "X_flops_per_query": 896051353.5999999,
+ "X_forward_passes_per_query": 21.775,
+ "X_verify_citation_only": {
+  "cpu_s": 0.0004987024375000093,
+  "wall_s": 0.0004995970999971177
+ },
+ "X_verify_full_replay": {
+  "cpu_s": 0.062395909533333335,
+  "wall_s": 0.07890770016662524
+ },
+ "flops_per_forward": {
+  "G_L176": 55407440.0,
+  "S_L288": 124798464.0,
+  "X_L128": 41150464.0
+ },
+ "n_queries": 80,
+ "params": {
+  "G": 121344,
+  "S1": 142081,
+  "X": 131841
+ },
+ "rulebook_python_per_query": {
+  "cpu_s": 5.153209374999968e-06,
+  "wall_s": 5.443050874873734e-06
+ }
+}
