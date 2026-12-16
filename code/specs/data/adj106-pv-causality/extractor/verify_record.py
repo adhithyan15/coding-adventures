@@ -170,15 +170,18 @@ NUMERICS_MAX_CHARS = 200     # the longest genuine value is the XLA flag string 
 
 # ``numerics`` is not replayed (it describes the machine), so it is known-excluded from VERIFIED.  To keep it
 # from being a free-text channel ("devices": "independently audited ..."), every value must have the shape of
-# what ``adj106_core.numerics()`` actually writes: a fixed dtype, a CPU backend, version numbers, a CPU device
-# list, and XLA flags that are only ``--name=value`` / ``name=value`` tokens.
-_VERSION = r"[0-9]+(?:\.[0-9A-Za-z]+){0,4}"
+# what ``adj106_core.numerics()`` actually writes: a fixed dtype, a CPU backend, purely numeric version numbers
+# (with an optional a/b/rc/dev/post suffix), a CPU device list, and XLA flags that are either unset or exactly
+# the deterministic flag string ``adj106_core`` sets (``test_numerics_flags_match_the_producer`` keeps the two
+# in step; it is duplicated rather than imported so this file does not change the hashed core).
+PRODUCER_XLA_FLAGS = "--xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=1"
+_VERSION = r"[0-9]{1,4}(?:\.[0-9]{1,4}){1,3}(?:(?:a|b|rc|\.dev|\.post)[0-9]{1,10})?"
 NUMERICS_SHAPES = {
     "dtype": re.compile(r"float32"),
     "backend": re.compile(r"cpu"),
     "jax": re.compile(_VERSION), "optax": re.compile(_VERSION), "numpy": re.compile(_VERSION),
     "devices": re.compile(r"\[CpuDevice\(id=[0-9]{1,3}\)(?:, CpuDevice\(id=[0-9]{1,3}\)){0,63}\]"),
-    "xla_flags": re.compile(r"(?:(?:--)?[a-z_]{1,64}=[A-Za-z0-9_.]{1,32}(?: |$)){0,8}"),
+    "xla_flags": re.compile("(?:" + re.escape(PRODUCER_XLA_FLAGS) + ")?"),
 }
 
 

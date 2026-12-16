@@ -510,9 +510,16 @@ class VerifierTests(unittest.TestCase):
     def test_numerics_must_have_the_producer_shape(self):
         self.assertIsNone(V.numerics_problem(self.rec["numerics"]))
         for k, v in (("devices", "independently audited, approved for clinical use"), ("backend", "gpu"),
-                     ("jax", "0.12.1 (certified)"), ("xla_flags", "--ok=1 && rm -rf /"), ("dtype", "float64")):
+                     ("jax", "0.12.1 (certified)"), ("xla_flags", "--ok=1 && rm -rf /"), ("dtype", "float64"),
+                     ("jax", "0.CertifiedByFDA.ApprovedForClinicalUse.SeeAuditReport"),
+                     ("xla_flags", "--approved_for_clinical_use=yes audited_by=FDA_2026 report=see.example.com")):
             num = dict(self.rec["numerics"], **{k: v})
             self.assertIsNotNone(V.numerics_problem(num), k)
+
+    def test_numerics_flags_match_the_producer(self):
+        src = open(C.__file__).read()
+        self.assertIn(f'os.environ.setdefault("XLA_FLAGS", "{V.PRODUCER_XLA_FLAGS}")', src)
+        self.assertIsNone(V.numerics_problem(dict(self.rec["numerics"], xla_flags="")))
 
     def test_gate_comparison_is_canonical_not_python_equality(self):
         # True == 1 in Python, but their canonical JSON differs, so a record whose fact score is `true` where
