@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `parse_nib` no longer panics on a lexical error (a stray character, a bad byte): it returns it as a `GrammarParseError` (NIB00 N15, `nib.E26-syntax`), so every frontend built on it refuses hostile text cleanly (#21481).
+
 - Add the left-associative `shift_expr` precedence level for `<<` and `>>`,
   between addition and the existing multiplicative/bitwise layer.
 

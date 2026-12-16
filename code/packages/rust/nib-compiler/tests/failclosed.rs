@@ -26,6 +26,13 @@ fn unimplemented_constructs_fail_to_compile() {
         ("fn main() { let a: u4 = 3; let r: u4 = a << 1; }", "<<"),
     ] {
         let error = compile_source(source).expect_err(source);
+        // NIB00 N13: `while` and `*` are not in v1, so the type checker
+        // refuses them first (`nib.E25-not-in-v1`); the others reach the IR
+        // compiler, which names itself and the construct.
+        if needle == "while_stmt" || needle == "*" {
+            assert!(error.contains("nib.E25-not-in-v1"), "{source}: {error}");
+            continue;
+        }
         assert!(
             error.contains("nib-ir-compiler") && error.contains(needle),
             "unexpected error for {source}: {error}"

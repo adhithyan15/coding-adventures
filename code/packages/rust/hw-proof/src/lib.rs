@@ -103,6 +103,7 @@ pub mod receipt;
 pub mod refine;
 pub(crate) mod refine_prove;
 pub mod solve;
+pub mod system;
 
 pub use brick::{BrickError, BrickKind, BrickSpec, BrickTag, CiteLine, ClaimLine};
 pub use capabilities::PureCapabilities;
@@ -111,9 +112,15 @@ pub use domain::{BvDomain, Concrete, DomainFault, Lanes, Symbolic, MAX_WIDTH};
 pub use error::{Code, Counterexample, Failure};
 pub use limits::Limits;
 pub use mutate::Mutation;
-pub use prove::{calibrate, obligation_cnf, prove, Calibration, Report, RowEvidence, Uncommitted};
+pub use prove::{
+    calibrate, obligation_cnf, prove, prove_system, Calibration, Report, RowEvidence, Uncommitted,
+};
 pub use receipt::{
     check, closure, compare, gen, rung_of, rungs, Closure, Generated, Job, Refusal, Row, RowKind,
     Rung,
 };
 pub use refine::{AbsMap, FieldDef, Machine, Refinement};
+pub use system::{
+    ClockRun, Control, ControlScope, Form, NetlistSystem, Replay, SystemIdentity, SystemRules,
+    Transition, TransitionParts, TransitionSystem,
+};

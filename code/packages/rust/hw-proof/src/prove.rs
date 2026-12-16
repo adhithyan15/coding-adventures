@@ -53,6 +53,7 @@ use crate::receipt::{Collapsed, ControlKind, Method, Row, RowKind, RowVerdict};
 use crate::solve::{
     judge, model_satisfies, propagation_refutes, solve_cnf, Evidence, Judged, Verdict,
 };
+use crate::system::TransitionSystem;
 use cdcl_sat::{write_dimacs, Cnf};
 use coding_adventures_sha256::sha256_hex;
 use hnl_aig::{import, CutAig};
@@ -356,6 +357,26 @@ pub fn obligation_cnf(
     check_shape(claim, &cut, limits)?;
     let miter = Miter::build(claim, &cut, None, limits)?;
     Ok(miter.encode(true).cnf)
+}
+
+/// Run every gate for a `refine` claim over any [`TransitionSystem`] (VER04y 7.2): the
+/// generalised driver. A netlist system is the path [`prove`] takes; a system with no reset
+/// pin gets an `init` row, then the `refine` row that cites it. The miter, the CNF, the
+/// solver, the checker and the row text are the same code in both.
+pub fn prove_system(
+    claim: &Claim<'_>,
+    system: &dyn TransitionSystem,
+    limits: &Limits,
+) -> Result<Report, Failure> {
+    crate::receipt::id_token("a claim id", &claim.id)?;
+    limits.validate()?;
+    if !matches!(claim.kind, Kind::Refine | Kind::ResetSecondForm) {
+        return Err(hw(
+            Code::Hw10,
+            "prove_system runs refine claims (and the second form of reset) only",
+        ));
+    }
+    crate::refine_prove::prove_over(claim, system, limits)
 }
 
 /// Run every gate for `claim` on `net`. See the module documentation.

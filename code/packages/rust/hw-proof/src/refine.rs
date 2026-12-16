@@ -251,6 +251,24 @@ pub trait Machine {
         let _ = (j, a, ins);
         Ok(d.constant(1, 1))
     }
+
+    /// Whether the machine has an invariant of its own, `A.inv` (VER04y 6.1 (e)). The default
+    /// is no: a machine that has none is checked exactly as before, with no (e) conjunct.
+    /// Must agree with [`Machine::inv`]: a machine that answers `true` here has its `inv`
+    /// asked for, and a refine claim over it gets obligation (e).
+    fn has_inv(&self) -> bool {
+        false
+    }
+
+    /// `A.inv(a)`: the specification's own invariant, over the abstract state `a` only. It is
+    /// never an assumption: obligation (e) of a `refine` claim asks that `Boundary(s)` and
+    /// `Inv(s)` imply it (so the spec's `step` is never relied on where it has no meaning),
+    /// and the `init` row asks that it hold at every initial state. Read only when
+    /// [`Machine::has_inv`] is true.
+    fn inv<D: BvDomain>(&self, d: &mut D, a: &[D::V]) -> Result<D::V, String> {
+        let _ = a;
+        Ok(d.constant(1, 1))
+    }
 }
 
 /// [`Machine`] as an object: one method per function and domain. The generic methods of
@@ -285,6 +303,18 @@ pub(crate) trait MachineObj {
     fn case_s(&self, d: &mut Symbolic, j: usize, a: &[BitVec], ins: &[SpecIo<BitVec>])
         -> R<BitVec>;
     fn case_c(&self, d: &mut Concrete, j: usize, a: &[Lanes], ins: &[SpecIo<Lanes>]) -> R<Lanes>;
+    /// `A.inv` (see [`Machine::has_inv`]); the default is a machine with none.
+    fn has_inv(&self) -> bool {
+        false
+    }
+    fn inv_s(&self, d: &mut Symbolic, a: &[BitVec]) -> R<BitVec> {
+        let _ = a;
+        Ok(d.constant(1, 1))
+    }
+    fn inv_c(&self, d: &mut Concrete, a: &[Lanes]) -> R<Lanes> {
+        let _ = a;
+        Ok(d.constant(1, 1))
+    }
 }
 
 /// What a machine function answers: a value, or the text of why it could not.
@@ -356,6 +386,15 @@ impl<M: Machine> MachineObj for M {
     }
     fn case_c(&self, d: &mut Concrete, j: usize, a: &[Lanes], ins: &[SpecIo<Lanes>]) -> R<Lanes> {
         Machine::case(self, d, j, a, ins)
+    }
+    fn has_inv(&self) -> bool {
+        Machine::has_inv(self)
+    }
+    fn inv_s(&self, d: &mut Symbolic, a: &[BitVec]) -> R<BitVec> {
+        Machine::inv(self, d, a)
+    }
+    fn inv_c(&self, d: &mut Concrete, a: &[Lanes]) -> R<Lanes> {
+        Machine::inv(self, d, a)
     }
 }
 

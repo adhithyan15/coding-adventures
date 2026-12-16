@@ -1628,6 +1628,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "camera2d-viewport"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+]
+
+[[package]]
 name = "capability-cage"
 version = "0.1.0"
 dependencies = [
@@ -9442,6 +9451,7 @@ dependencies = [
  "mos6502-encoder",
  "nib-iir-compiler",
  "nib-semantics",
+ "nib-type-checker",
  "oct-iir-compiler",
  "perl-iir-compiler",
  "python-iir-compiler",
@@ -11116,7 +11126,9 @@ version = "0.2.0"
 name = "nib-type-checker"
 version = "0.6.0"
 dependencies = [
+ "coding-adventures-nib-lexer",
  "coding-adventures-nib-parser",
+ "lexer",
  "parser",
  "type-checker-protocol",
 ]
@@ -18691,6 +18703,8 @@ dependencies = [
  "interpreter-ir",
  "jit-core",
  "lang-aot",
+ "nib-iir-compiler",
+ "nib-type-checker",
  "x86_64-backend",
  "x86_64-encoder",
 ]

@@ -6,8 +6,7 @@ import os
 import struct
 from pathlib import Path
 
-import pytest
-
+from _harness import MonkeyPatch, parametrize, raises
 from storage_sqlite.errors import CorruptDatabaseError, JournalError
 from storage_sqlite.pager import (
     _JOURNAL_HEADER_FMT,
@@ -43,19 +42,19 @@ def test_create_then_open(tmp_path: Path) -> None:
 def test_create_refuses_to_overwrite(tmp_path: Path) -> None:
     p = tmp_path / "db"
     p.touch()
-    with pytest.raises(FileExistsError):
+    with raises(FileExistsError):
         Pager.create(p)
 
 
 def test_open_refuses_missing_file(tmp_path: Path) -> None:
-    with pytest.raises(FileNotFoundError):
+    with raises(FileNotFoundError):
         Pager.open(tmp_path / "missing")
 
 
 def test_open_rejects_unaligned_file(tmp_path: Path) -> None:
     p = tmp_path / "db"
     p.write_bytes(b"\x00" * (PAGE_SIZE + 5))
-    with pytest.raises(CorruptDatabaseError, match="multiple of page size"):
+    with raises(CorruptDatabaseError, match="multiple of page size"):
         Pager.open(p)
 
 
@@ -71,7 +70,7 @@ def test_context_manager_closes(tmp_path: Path) -> None:
     with Pager.create(p) as pager:
         assert pager.size_pages == 0
     # After exit, calls should fail.
-    with pytest.raises(RuntimeError, match="closed"):
+    with raises(RuntimeError, match="closed"):
         pager.read(1)
 
 
@@ -102,24 +101,24 @@ def test_write_then_read_within_txn(tmp_path: Path) -> None:
 
 
 def test_write_rejects_unallocated_page(tmp_path: Path) -> None:
-    with Pager.create(tmp_path / "db") as pager, pytest.raises(ValueError, match="out of range"):
+    with Pager.create(tmp_path / "db") as pager, raises(ValueError, match="out of range"):
         pager.write(1, _page(0))
 
 
 def test_write_rejects_wrong_size(tmp_path: Path) -> None:
     with Pager.create(tmp_path / "db") as pager:
         pager.allocate()
-        with pytest.raises(ValueError, match="exactly"):
+        with raises(ValueError, match="exactly"):
             pager.write(1, b"\x00" * 10)
 
 
 def test_read_rejects_page_zero(tmp_path: Path) -> None:
-    with Pager.create(tmp_path / "db") as pager, pytest.raises(ValueError, match=">= 1"):
+    with Pager.create(tmp_path / "db") as pager, raises(ValueError, match=">= 1"):
         pager.read(0)
 
 
 def test_read_rejects_out_of_range(tmp_path: Path) -> None:
-    with Pager.create(tmp_path / "db") as pager, pytest.raises(ValueError, match="out of range"):
+    with Pager.create(tmp_path / "db") as pager, raises(ValueError, match="out of range"):
         pager.read(5)
 
 
@@ -322,7 +321,7 @@ def test_recover_rejects_bad_journal_magic(tmp_path: Path) -> None:
     (tmp_path / "db-journal").write_bytes(
         struct.pack(_JOURNAL_HEADER_FMT, b"BADMAGIC", PAGE_SIZE, 0, 1)
     )
-    with pytest.raises(JournalError, match="bad journal magic"):
+    with raises(JournalError, match="bad journal magic"):
         Pager.open(p)
 
 
@@ -336,7 +335,7 @@ def test_recover_rejects_wrong_page_size_journal(tmp_path: Path) -> None:
     (tmp_path / "db-journal").write_bytes(
         struct.pack(_JOURNAL_HEADER_FMT, _JOURNAL_MAGIC, 8192, 0, 1)
     )
-    with pytest.raises(JournalError, match="page size"):
+    with raises(JournalError, match="page size"):
         Pager.open(p)
 
 
@@ -351,7 +350,7 @@ def test_recover_rejects_truncated_record_prefix(tmp_path: Path) -> None:
     (tmp_path / "db-journal").write_bytes(
         struct.pack(_JOURNAL_HEADER_FMT, _JOURNAL_MAGIC, PAGE_SIZE, 1, 1)
     )
-    with pytest.raises(JournalError, match="prefix truncated"):
+    with raises(JournalError, match="prefix truncated"):
         Pager.open(p)
 
 
@@ -366,7 +365,7 @@ def test_recover_rejects_truncated_record_payload(tmp_path: Path) -> None:
     prefix = struct.pack(">I", 1)
     # Only 10 bytes of payload instead of 4096.
     (tmp_path / "db-journal").write_bytes(header + prefix + b"\x00" * 10)
-    with pytest.raises(JournalError, match="payload truncated"):
+    with raises(JournalError, match="payload truncated"):
         Pager.open(p)
 
 
@@ -399,7 +398,7 @@ def test_recover_finalised_truncates_new_pages(tmp_path: Path) -> None:
 # ------------------------------------------------------------------
 
 
-def test_recover_wraps_os_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_recover_wraps_os_error(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
     p = tmp_path / "db"
     with Pager.create(p) as pager:
         pager.allocate()
@@ -437,7 +436,7 @@ def test_recover_wraps_os_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
         return f
 
     monkeypatch.setattr("builtins.open", bad_open)
-    with pytest.raises(JournalError, match="recovery failed"):
+    with raises(JournalError, match="recovery failed"):
         Pager.open(p)
 
 
@@ -449,15 +448,15 @@ def test_recover_wraps_os_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
 def test_operations_after_close_fail(tmp_path: Path) -> None:
     pager = Pager.create(tmp_path / "db")
     pager.close()
-    with pytest.raises(RuntimeError, match="closed"):
+    with raises(RuntimeError, match="closed"):
         pager.read(1)
-    with pytest.raises(RuntimeError, match="closed"):
+    with raises(RuntimeError, match="closed"):
         pager.write(1, _page(0))
-    with pytest.raises(RuntimeError, match="closed"):
+    with raises(RuntimeError, match="closed"):
         pager.allocate()
-    with pytest.raises(RuntimeError, match="closed"):
+    with raises(RuntimeError, match="closed"):
         pager.commit()
-    with pytest.raises(RuntimeError, match="closed"):
+    with raises(RuntimeError, match="closed"):
         pager.rollback()
 
 
@@ -475,7 +474,7 @@ def test_short_read_raises_corrupt(tmp_path: Path) -> None:
         f.truncate(10)
     # Reset initial_size so _read_from_main actually hits disk.
     pager._initial_size_pages = 1
-    with pytest.raises(CorruptDatabaseError, match="short read"):
+    with raises(CorruptDatabaseError, match="short read"):
         pager.read(1)
     pager.close()
 
@@ -541,11 +540,11 @@ def test_create_with_8192_page_size(tmp_path: Path) -> None:
 
 
 def test_create_rejects_invalid_page_size(tmp_path: Path) -> None:
-    with pytest.raises(ValueError, match="page_size"):
+    with raises(ValueError, match="page_size"):
         Pager.create(tmp_path / "db", page_size=3000)
 
 
-@pytest.mark.parametrize("ps", [512, 1024, 2048, 8192, 16384, 32768, 65536])
+@parametrize("ps", [512, 1024, 2048, 8192, 16384, 32768, 65536])
 def test_open_reads_page_size_from_sqlite_header(tmp_path: Path, ps: int) -> None:
     """After writing a proper SQLite header, Pager.open detects the page size."""
     import struct as _struct
@@ -584,7 +583,7 @@ def test_open_rejects_sqlite_header_with_bad_page_size(tmp_path: Path) -> None:
     _struct.pack_into(">H", buf, 16, 3000)  # not a valid SQLite page size
     p.write_bytes(bytes(buf))
 
-    with pytest.raises(CorruptDatabaseError, match="invalid page size"):
+    with raises(CorruptDatabaseError, match="invalid page size"):
         Pager.open(p)
 
 

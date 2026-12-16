@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Tests (#21481): test programs that declared only `answer` or `f` gained an empty `main` (NIB00 N11: `nib.E20-no-main`).
+
 - `bcd +%` is refused by the type checker (NIB00 N3, `nib.E03-operator-type`);
   the test that asserted it wraps at 256 now asserts the refusal.
 - Added `tests/wrapping_width.rs`: `+%` wraps at 256 for `u8`/`bcd` and 16 for `u4`, run through the Wasm runtime.
