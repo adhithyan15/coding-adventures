@@ -46,6 +46,24 @@
       "justification": "Prints the per-row report to standard output and findings and usage to standard error."
     },
     {
+      "category": "time",
+      "action": "read",
+      "target": "*",
+      "justification": "conform --versions-base-git reads the monotonic clock (Instant::now) only to bound each git run by a fixed 30-second deadline; no timestamp is recorded or printed."
+    },
+    {
+      "category": "time",
+      "action": "sleep",
+      "target": "*",
+      "justification": "While waiting for a git run to finish within that deadline, the waiter sleeps 5 ms between polls (std::thread::sleep)."
+    },
+    {
+      "category": "thread",
+      "action": "spawn",
+      "target": "*",
+      "justification": "conform --versions-base-git spawns one reader thread per git run, which reads the child's standard output up to a fixed cap so the waiter can enforce the deadline; it is joined when it finishes, or left to end with the killed child's pipe."
+    },
+    {
       "category": "proc",
       "action": "exec",
       "target": "*",
