@@ -1,19 +1,65 @@
 package com.codingadventures.statemachine;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static com.codingadventures.testbootstrap.l0.Expect.expect;
+
+import com.codingadventures.testbootstrap.l0.BootstrapAssertionError;
+import com.codingadventures.testbootstrap.l0.Expect;
+import com.codingadventures.testbootstrap.l0.FailureIds;
+import com.codingadventures.testbootstrap.l0.L0Runner;
+import com.codingadventures.testbootstrap.l0.Suite;
+import com.codingadventures.testbootstrap.l0.Verdict;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.junit.jupiter.api.Test;
 
-final class StateMachineTest {
-    @Test
-    void dfaProcessesTracesActsAndPreservesStateDuringAcceptanceQueries() {
+/**
+ * Cases run on test-bootstrap's L0 runner (no JUnit).
+ */
+public final class StateMachineTest {
+
+    public static void main(String[] args) {
+        Suite suite = new Suite();
+        register(suite);
+        System.exit(L0Runner.runMain(suite, args));
+    }
+
+    static void register(Suite suite) {
+        add(suite, "dfaProcessesTracesActsAndPreservesStateDuringAcceptanceQueries", StateMachineTest::dfaProcessesTracesActsAndPreservesStateDuringAcceptanceQueries);
+        add(suite, "dfaValidatesCompletenessReachabilityAndVisualizations", StateMachineTest::dfaValidatesCompletenessReachabilityAndVisualizations);
+        add(suite, "nfaClosesEpsilonEdgesAndConvertsToAnEquivalentDfa", StateMachineTest::nfaClosesEpsilonEdgesAndConvertsToAnEquivalentDfa);
+        add(suite, "minimizationRemovesUnreachableAndEquivalentStates", StateMachineTest::minimizationRemovesUnreachableAndEquivalentStates);
+        add(suite, "pdaRecognizesBalancedParenthesesAndRecordsItsStack", StateMachineTest::pdaRecognizesBalancedParenthesesAndRecordsItsStack);
+        add(suite, "modalMachineSwitchesResetsAndRejectsUnknownTriggers", StateMachineTest::modalMachineSwitchesResetsAndRejectsUnknownTriggers);
+        add(suite, "rejectsInvalidDefinitionsAndExercisesFailureBoundaries", StateMachineTest::rejectsInvalidDefinitionsAndExercisesFailureBoundaries);
+    }
+
+    private static void add(Suite suite, String id, Expect.ThrowingRunnable body) {
+        suite.add(id, ctx -> {
+            try {
+                body.run();
+                return Verdict.PASS;
+            } catch (BootstrapAssertionError e) {
+                return Verdict.fail(FailureIds.NOT_DEEP_EQUAL, e.getMessage());
+            } catch (Throwable t) {
+                return Verdict.fail(FailureIds.NOT_DEEP_EQUAL, "unexpected " + t);
+            }
+        });
+    }
+
+    /** Asserts the action throws {@code type} (or a subtype) and returns the exception. */
+    private static <T extends Throwable> T thrown(Class<T> type, Expect.ThrowingRunnable action) {
+        try {
+            action.run();
+        } catch (Throwable t) {
+            expect(t).toBeInstanceOf(type);
+            return type.cast(t);
+        }
+        throw new BootstrapAssertionError("expected " + type.getName() + " but nothing was thrown");
+    }
+
+    static void dfaProcessesTracesActsAndPreservesStateDuringAcceptanceQueries() {
         List<String> effects = new ArrayList<>();
         Dfa machine = new Dfa(
                 Set.of("locked", "unlocked"),
@@ -29,23 +75,20 @@ final class StateMachineTest {
                         new TransitionKey("locked", "coin"),
                         new TransitionAction("unlock", (source, event, target) -> effects.add(source + event + target))));
 
-        assertEquals("unlocked", machine.process("coin"));
-        assertEquals(List.of("lockedcoinunlocked"), effects);
-        assertEquals(
-                List.of(new TransitionRecord("locked", "coin", "unlocked", "unlock")),
-                machine.trace());
-        assertFalse(machine.accepts(List.of("push")));
-        assertEquals("unlocked", machine.currentState(), "accepts runs on an isolated copy");
-        assertEquals(2, machine.processSequence(List.of("push", "coin")).size());
-        assertTrue(machine.isAccepting());
+        expect(machine.process("coin")).toBe("unlocked");
+        expect(effects).toBe(List.of("lockedcoinunlocked"));
+        expect(machine.trace()).toBe(List.of(new TransitionRecord("locked", "coin", "unlocked", "unlock")));
+        expect(machine.accepts(List.of("push"))).toBeFalse();
+        expect(machine.currentState()).toBe("unlocked");
+        expect(machine.processSequence(List.of("push", "coin")).size()).toBe(2);
+        expect(machine.isAccepting()).toBeTrue();
         machine.reset();
-        assertEquals("locked", machine.currentState());
-        assertTrue(machine.trace().isEmpty());
-        assertThrows(IllegalArgumentException.class, () -> machine.process("bogus"));
+        expect(machine.currentState()).toBe("locked");
+        expect(machine.trace().isEmpty()).toBeTrue();
+        thrown(IllegalArgumentException.class, () -> machine.process("bogus"));
     }
 
-    @Test
-    void dfaValidatesCompletenessReachabilityAndVisualizations() {
+    static void dfaValidatesCompletenessReachabilityAndVisualizations() {
         Dfa incomplete = new Dfa(
                 Set.of("start", "accept", "orphan"),
                 Set.of("a", "b"),
@@ -53,26 +96,18 @@ final class StateMachineTest {
                 "start",
                 Set.of("accept"));
 
-        assertEquals(Set.of("start", "accept"), incomplete.reachableStates());
-        assertFalse(incomplete.isComplete());
-        assertTrue(incomplete.validate().stream().anyMatch(message -> message.contains("orphan")));
-        assertTrue(incomplete.validate().stream().anyMatch(message -> message.contains("missing")));
-        assertEquals(List.of("State", "a", "b"), incomplete.toTable().get(0));
-        assertTrue(incomplete.toAscii().contains("start"));
-        assertTrue(incomplete.toDot().contains("doublecircle"));
+        expect(incomplete.reachableStates()).toBe(Set.of("start", "accept"));
+        expect(incomplete.isComplete()).toBeFalse();
+        expect(incomplete.validate().stream().anyMatch(message -> message.contains("orphan"))).toBeTrue();
+        expect(incomplete.validate().stream().anyMatch(message -> message.contains("missing"))).toBeTrue();
+        expect(incomplete.toTable().get(0)).toBe(List.of("State", "a", "b"));
+        expect(incomplete.toAscii().contains("start")).toBeTrue();
+        expect(incomplete.toDot().contains("doublecircle")).toBeTrue();
 
-        assertThrows(
-                IllegalArgumentException.class,
-                () -> new Dfa(Set.of(), Set.of("a"), Map.of(), "x", Set.of()));
-        assertThrows(
-                IllegalArgumentException.class,
-                () -> new Dfa(Set.of("x"), Set.of("a"), Map.of(), "y", Set.of()));
-        assertThrows(
-                IllegalArgumentException.class,
-                () -> new Dfa(Set.of("x"), Set.of("a"), Map.of(), "x", Set.of("y")));
-        assertThrows(
-                IllegalArgumentException.class,
-                () -> new Dfa(
+        thrown(IllegalArgumentException.class, () -> new Dfa(Set.of(), Set.of("a"), Map.of(), "x", Set.of()));
+        thrown(IllegalArgumentException.class, () -> new Dfa(Set.of("x"), Set.of("a"), Map.of(), "y", Set.of()));
+        thrown(IllegalArgumentException.class, () -> new Dfa(Set.of("x"), Set.of("a"), Map.of(), "x", Set.of("y")));
+        thrown(IllegalArgumentException.class, () -> new Dfa(
                         Set.of("x"),
                         Set.of("a"),
                         Map.of(new TransitionKey("x", "b"), "x"),
@@ -80,17 +115,16 @@ final class StateMachineTest {
                         Set.of()));
     }
 
-    @Test
-    void nfaClosesEpsilonEdgesAndConvertsToAnEquivalentDfa() {
+    static void nfaClosesEpsilonEdgesAndConvertsToAnEquivalentDfa() {
         Nfa nfa = containsAbNfa();
-        assertEquals(Set.of("q0", "q1"), nfa.currentStates());
-        assertEquals(Set.of("q0", "q1"), nfa.epsilonClosure(Set.of("q0")));
-        assertEquals(Set.of("q1", "q2"), nfa.process("a"));
-        assertEquals(1, nfa.processSequence(List.of("b")).size());
-        assertTrue(nfa.isAccepting());
-        assertTrue(nfa.accepts(List.of("a", "b")));
-        assertFalse(nfa.accepts(List.of("b", "b")));
-        assertTrue(nfa.toDot().contains("ε"));
+        expect(nfa.currentStates()).toBe(Set.of("q0", "q1"));
+        expect(nfa.epsilonClosure(Set.of("q0"))).toBe(Set.of("q0", "q1"));
+        expect(nfa.process("a")).toBe(Set.of("q1", "q2"));
+        expect(nfa.processSequence(List.of("b")).size()).toBe(1);
+        expect(nfa.isAccepting()).toBeTrue();
+        expect(nfa.accepts(List.of("a", "b"))).toBeTrue();
+        expect(nfa.accepts(List.of("b", "b"))).toBeFalse();
+        expect(nfa.toDot().contains("ε")).toBeTrue();
 
         Dfa dfa = nfa.toDfa();
         for (List<String> sample : List.of(
@@ -99,13 +133,12 @@ final class StateMachineTest {
                 List.of("a", "a"),
                 List.of("a", "b"),
                 List.of("b", "a", "b"))) {
-            assertEquals(nfa.accepts(sample), dfa.accepts(sample));
+            expect(dfa.accepts(sample)).toBe(nfa.accepts(sample));
         }
-        assertThrows(IllegalArgumentException.class, () -> nfa.process("z"));
+        thrown(IllegalArgumentException.class, () -> nfa.process("z"));
     }
 
-    @Test
-    void minimizationRemovesUnreachableAndEquivalentStates() {
+    static void minimizationRemovesUnreachableAndEquivalentStates() {
         Dfa dfa = new Dfa(
                 Set.of("a", "b", "c", "dead"),
                 Set.of("0", "1"),
@@ -122,35 +155,33 @@ final class StateMachineTest {
                 Set.of("b", "c"));
 
         Dfa minimized = DfaMinimizer.minimize(dfa);
-        assertEquals(2, minimized.states().size());
+        expect(minimized.states().size()).toBe(2);
         for (List<String> sample : List.of(List.<String>of(), List.of("0"), List.of("1"), List.of("1", "1"))) {
-            assertEquals(dfa.accepts(sample), minimized.accepts(sample));
+            expect(minimized.accepts(sample)).toBe(dfa.accepts(sample));
         }
     }
 
-    @Test
-    void pdaRecognizesBalancedParenthesesAndRecordsItsStack() {
+    static void pdaRecognizesBalancedParenthesesAndRecordsItsStack() {
         PushdownAutomaton pda = balancedParenthesesPda();
-        assertTrue(pda.accepts(List.of("(", ")")));
-        assertTrue(pda.accepts(List.of("(", "(", ")", ")")));
-        assertFalse(pda.accepts(List.of("(", "(", ")")));
-        assertFalse(pda.accepts(List.of(")")));
+        expect(pda.accepts(List.of("(", ")"))).toBeTrue();
+        expect(pda.accepts(List.of("(", "(", ")", ")"))).toBeTrue();
+        expect(pda.accepts(List.of("(", "(", ")"))).toBeFalse();
+        expect(pda.accepts(List.of(")"))).toBeFalse();
 
         pda.reset();
-        assertEquals("scan", pda.process("("));
-        assertEquals(List.of("$", "("), pda.stack());
+        expect(pda.process("(")).toBe("scan");
+        expect(pda.stack()).toBe(List.of("$", "("));
         List<PdaTraceEntry> completed = pda.processSequence(List.of(")"));
-        assertEquals(2, completed.size());
-        assertEquals(List.of(), completed.get(0).stackPush());
-        assertEquals(List.of(), completed.get(1).stackAfter());
-        assertEquals("accept", pda.currentState());
-        assertEquals(List.of(), pda.stack());
-        assertFalse(pda.trace().isEmpty());
-        assertThrows(IllegalStateException.class, () -> pda.process("("));
+        expect(completed.size()).toBe(2);
+        expect(completed.get(0).stackPush()).toBe(List.of());
+        expect(completed.get(1).stackAfter()).toBe(List.of());
+        expect(pda.currentState()).toBe("accept");
+        expect(pda.stack()).toBe(List.of());
+        expect(pda.trace().isEmpty()).toBeFalse();
+        thrown(IllegalStateException.class, () -> pda.process("("));
     }
 
-    @Test
-    void modalMachineSwitchesResetsAndRejectsUnknownTriggers() {
+    static void modalMachineSwitchesResetsAndRejectsUnknownTriggers() {
         Dfa data = loopingDfa("data", "char");
         Dfa tag = loopingDfa("tag", "name");
         ModalStateMachine modal = new ModalStateMachine(
@@ -160,45 +191,38 @@ final class StateMachineTest {
                         new ModeTransitionKey("TAG", "close"), "DATA"),
                 "DATA");
 
-        assertEquals("data", modal.process("char"));
-        assertEquals("TAG", modal.switchMode("open"));
-        assertEquals("tag", modal.process("name"));
-        assertEquals(tag, modal.activeMachine());
-        assertEquals(1, modal.modeTrace().size());
+        expect(modal.process("char")).toBe("data");
+        expect(modal.switchMode("open")).toBe("TAG");
+        expect(modal.process("name")).toBe("tag");
+        expect(modal.activeMachine()).toBe(tag);
+        expect(modal.modeTrace().size()).toBe(1);
         modal.reset();
-        assertEquals("DATA", modal.currentMode());
-        assertTrue(modal.modeTrace().isEmpty());
-        assertThrows(IllegalArgumentException.class, () -> modal.switchMode("missing"));
-        assertThrows(
-                IllegalArgumentException.class,
-                () -> new ModalStateMachine(Map.of("DATA", data), Map.of(), "MISSING"));
+        expect(modal.currentMode()).toBe("DATA");
+        expect(modal.modeTrace().isEmpty()).toBeTrue();
+        thrown(IllegalArgumentException.class, () -> modal.switchMode("missing"));
+        thrown(IllegalArgumentException.class, () -> new ModalStateMachine(Map.of("DATA", data), Map.of(), "MISSING"));
     }
 
-    @Test
-    void rejectsInvalidDefinitionsAndExercisesFailureBoundaries() {
-        assertThrows(IllegalArgumentException.class, () -> new TransitionKey(null, "x"));
-        assertThrows(IllegalArgumentException.class, () -> new ModeTransitionKey("m", null));
-        assertThrows(IllegalArgumentException.class, () -> new TransitionAction("", (a, b, c) -> {}));
-        assertThrows(
-                IllegalArgumentException.class,
-                () -> new PdaTransition("s", null, "$", "s", null));
+    static void rejectsInvalidDefinitionsAndExercisesFailureBoundaries() {
+        thrown(IllegalArgumentException.class, () -> new TransitionKey(null, "x"));
+        thrown(IllegalArgumentException.class, () -> new ModeTransitionKey("m", null));
+        thrown(IllegalArgumentException.class, () -> new TransitionAction("", (a, b, c) -> {}));
+        thrown(IllegalArgumentException.class, () -> new PdaTransition("s", null, "$", "s", null));
 
         Dfa incomplete = new Dfa(
                 Set.of("s"), Set.of("a", "b"), Map.of(new TransitionKey("s", "a"), "s"), "s", Set.of());
-        assertTrue(loopingDfa("s", "a").isComplete());
-        assertFalse(incomplete.accepts(List.of("b")));
-        assertFalse(incomplete.accepts(List.of("z")));
-        assertThrows(IllegalStateException.class, () -> incomplete.process("b"));
-        assertThrows(
-                IllegalArgumentException.class,
-                () -> new Dfa(
+        expect(loopingDfa("s", "a").isComplete()).toBeTrue();
+        expect(incomplete.accepts(List.of("b"))).toBeFalse();
+        expect(incomplete.accepts(List.of("z"))).toBeFalse();
+        thrown(IllegalStateException.class, () -> incomplete.process("b"));
+        thrown(IllegalArgumentException.class, () -> new Dfa(
                         Set.of("s"),
                         Set.of("a"),
                         Map.of(new TransitionKey("s", "a"), "s"),
                         "s",
                         Set.of(),
                         Map.of(new TransitionKey("s", "b"), new TransitionAction("bad", (a, b, c) -> {}))));
-        assertFalse(DfaMinimizer.minimize(incomplete).isComplete());
+        expect(DfaMinimizer.minimize(incomplete).isComplete()).toBeFalse();
         Dfa traceBounded = new Dfa(
                 Set.of("s"),
                 Set.of("a"),
@@ -208,37 +232,29 @@ final class StateMachineTest {
                 Map.of(),
                 1);
         traceBounded.process("a");
-        assertThrows(IllegalStateException.class, () -> traceBounded.process("a"));
+        thrown(IllegalStateException.class, () -> traceBounded.process("a"));
 
-        assertThrows(
-                IllegalArgumentException.class,
-                () -> new Nfa(Set.of(), Set.of("a"), Map.of(), "s", Set.of()));
-        assertThrows(
-                IllegalArgumentException.class,
-                () -> new Nfa(Set.of("s"), Set.of(Nfa.EPSILON), Map.of(), "s", Set.of()));
-        assertThrows(
-                IllegalArgumentException.class,
-                () -> new Nfa(Set.of("s"), Set.of("a"), Map.of(), "x", Set.of()));
-        assertThrows(
-                IllegalArgumentException.class,
-                () -> new Nfa(
+        thrown(IllegalArgumentException.class, () -> new Nfa(Set.of(), Set.of("a"), Map.of(), "s", Set.of()));
+        thrown(IllegalArgumentException.class, () -> new Nfa(Set.of("s"), Set.of(Nfa.EPSILON), Map.of(), "s", Set.of()));
+        thrown(IllegalArgumentException.class, () -> new Nfa(Set.of("s"), Set.of("a"), Map.of(), "x", Set.of()));
+        thrown(IllegalArgumentException.class, () -> new Nfa(
                         Set.of("s"),
                         Set.of("a"),
                         Map.of(new TransitionKey("s", "b"), Set.of("s")),
                         "s",
                         Set.of()));
         Nfa nfa = containsAbNfa();
-        assertThrows(IllegalArgumentException.class, () -> nfa.epsilonClosure(Set.of("missing")));
-        assertFalse(nfa.accepts(List.of("z")));
+        thrown(IllegalArgumentException.class, () -> nfa.epsilonClosure(Set.of("missing")));
+        expect(nfa.accepts(List.of("z"))).toBeFalse();
         nfa.process("a");
         nfa.reset();
-        assertTrue(nfa.trace().isEmpty());
+        expect(nfa.trace().isEmpty()).toBeTrue();
         Nfa collisionNfa = subsetCollisionNfa(16, 16);
-        assertEquals(4, collisionNfa.toDfa().states().size());
-        assertThrows(IllegalStateException.class, () -> subsetCollisionNfa(2, 16).toDfa());
+        expect(collisionNfa.toDfa().states().size()).toBe(4);
+        thrown(IllegalStateException.class, () -> subsetCollisionNfa(2, 16).toDfa());
         Nfa boundedTraceNfa = subsetCollisionNfa(16, 1);
         boundedTraceNfa.process("x");
-        assertThrows(IllegalStateException.class, () -> boundedTraceNfa.process("x"));
+        thrown(IllegalStateException.class, () -> boundedTraceNfa.process("x"));
         Nfa boundedTraceCells = new Nfa(
                 Set.of("a", "b"),
                 Set.of("x"),
@@ -251,22 +267,14 @@ final class StateMachineTest {
                 16,
                 5);
         boundedTraceCells.process("x");
-        assertThrows(IllegalStateException.class, () -> boundedTraceCells.process("x"));
+        thrown(IllegalStateException.class, () -> boundedTraceCells.process("x"));
 
-        assertThrows(
-                IllegalArgumentException.class,
-                () -> new PushdownAutomaton(Set.of(), Set.of(), Set.of("$"), List.of(), "s", "$", Set.of()));
-        assertThrows(
-                IllegalArgumentException.class,
-                () -> new PushdownAutomaton(Set.of("s"), Set.of(), Set.of("$"), List.of(), "x", "$", Set.of()));
+        thrown(IllegalArgumentException.class, () -> new PushdownAutomaton(Set.of(), Set.of(), Set.of("$"), List.of(), "s", "$", Set.of()));
+        thrown(IllegalArgumentException.class, () -> new PushdownAutomaton(Set.of("s"), Set.of(), Set.of("$"), List.of(), "x", "$", Set.of()));
         PdaTransition duplicate = new PdaTransition("s", "x", "$", "s", List.of("$"));
-        assertThrows(
-                IllegalArgumentException.class,
-                () -> new PushdownAutomaton(
+        thrown(IllegalArgumentException.class, () -> new PushdownAutomaton(
                         Set.of("s"), Set.of("x"), Set.of("$"), List.of(duplicate, duplicate), "s", "$", Set.of()));
-        assertThrows(
-                IllegalArgumentException.class,
-                () -> new PushdownAutomaton(
+        thrown(IllegalArgumentException.class, () -> new PushdownAutomaton(
                         Set.of("s"),
                         Set.of("x"),
                         Set.of("$"),
@@ -275,15 +283,15 @@ final class StateMachineTest {
                         "$",
                         Set.of()));
         PushdownAutomaton pda = balancedParenthesesPda();
-        assertThrows(IllegalArgumentException.class, () -> pda.process("bad"));
-        assertThrows(IllegalStateException.class, () -> pda.process(")"));
+        thrown(IllegalArgumentException.class, () -> pda.process("bad"));
+        thrown(IllegalStateException.class, () -> pda.process(")"));
 
         PdaTransition consume = new PdaTransition("s", "x", "$", "s", List.of("$"));
         PdaTransition epsilonCycle = new PdaTransition("s", null, "$", "s", List.of("$"));
         PushdownAutomaton cyclic = new PushdownAutomaton(
                 Set.of("s"), Set.of("x"), Set.of("$"), List.of(consume, epsilonCycle), "s", "$", Set.of());
-        assertFalse(cyclic.accepts(List.of()));
-        assertThrows(IllegalStateException.class, () -> cyclic.processSequence(List.of("x")));
+        expect(cyclic.accepts(List.of())).toBeFalse();
+        thrown(IllegalStateException.class, () -> cyclic.processSequence(List.of("x")));
 
         PdaTransition grow = new PdaTransition("s", null, "$", "s", List.of("$", "$"));
         PushdownAutomaton growing = new PushdownAutomaton(
@@ -296,12 +304,10 @@ final class StateMachineTest {
                 Set.of(),
                 4,
                 16);
-        assertThrows(IllegalStateException.class, () -> growing.processSequence(List.of("x")));
+        thrown(IllegalStateException.class, () -> growing.processSequence(List.of("x")));
 
-        assertThrows(IllegalArgumentException.class, () -> new ModalStateMachine(Map.of(), Map.of(), "x"));
-        assertThrows(
-                IllegalArgumentException.class,
-                () -> new ModalStateMachine(
+        thrown(IllegalArgumentException.class, () -> new ModalStateMachine(Map.of(), Map.of(), "x"));
+        thrown(IllegalArgumentException.class, () -> new ModalStateMachine(
                         Map.of("m", loopingDfa("s", "x")),
                         Map.of(new ModeTransitionKey("m", "go"), "missing"),
                         "m"));
@@ -324,7 +330,7 @@ final class StateMachineTest {
         resetting.process("advance");
         resetting.switchMode("back");
         resetting.switchMode("next");
-        assertEquals("fresh", resetting.activeMachine().currentState());
+        expect(resetting.activeMachine().currentState()).toBe("fresh");
     }
 
     private static Nfa subsetCollisionNfa(int maxDfaStates, int maxTraceEntries) {
