@@ -230,31 +230,31 @@ fn row_2_the_file_list_and_the_spec_digest() {
 fn row_2_manifest_edges_both_ways() {
     let d = Dummy::good();
     let (_dir, mut ctx) = fixture(&d);
-    // a private copy of the manifests, with the two forbidden edges planted
-    let pk = Scratch::new("pk");
-    for (krate, extra) in [
-        (
-            "brick-models",
-            "hnl-builder = { path = \"../hnl-builder\" }\n",
-        ),
-        (
-            "hnl-bricks-comb",
-            "brick-models = { path = \"../brick-models\" }\n",
-        ),
-    ] {
-        std::fs::create_dir_all(pk.path().join(krate)).unwrap();
-        let mut m =
-            std::fs::read_to_string(packages_root().join(krate).join("Cargo.toml")).unwrap();
-        m.push_str(&format!("\n[dev-dependencies]\n{extra}"));
-        std::fs::write(pk.path().join(krate).join("Cargo.toml"), m).unwrap();
-    }
-    // (the model files are still on disk in the private copy)
-    let models = pk.path().join("brick-models/src/models");
-    std::fs::create_dir_all(&models).unwrap();
-    std::fs::write(models.join("dummy_adder.rs"), model_text()).unwrap();
-    ctx.packages_root = pk.path().to_path_buf();
+    // the fixture's own packages root, with the two forbidden edges planted: brick-models gets a
+    // dev-dependency on hnl-builder, and a builder crate depends on brick-models
+    let pk = ctx.packages_root.clone();
+    let w = |rel: &str, text: &str| {
+        std::fs::create_dir_all(pk.join(rel).parent().unwrap()).unwrap();
+        std::fs::write(pk.join(rel), text).unwrap();
+    };
+    let mut m = std::fs::read_to_string(pk.join("brick-models/Cargo.toml")).unwrap();
+    m.push_str("\n[dev-dependencies]\nhnl-builder = { path = \"../hnl-builder\" }\n");
+    w("brick-models/Cargo.toml", &m);
+    w(
+        "hnl-builder/Cargo.toml",
+        "[package]\nname = \"hnl-builder\"\n",
+    );
+    w(
+        "hnl-bricks-comb/Cargo.toml",
+        "[package]\nname = \"hnl-bricks-comb\"\n[dependencies]\nbrick-models = { path = \"../brick-models\" }\n",
+    );
     let r = conform(&d, &ctx);
-    assert_eq!(names(&r), ["manifest-edge", "manifest-edge"]);
+    assert_eq!(
+        names(&r),
+        ["manifest-edge", "manifest-edge"],
+        "{:?}",
+        r.failures
+    );
     let d0 = r.failures[0].detail().to_string();
     let d1 = r.failures[1].detail().to_string();
     assert!(d0.contains("brick-models depends on hnl-builder"), "{d0}");
@@ -263,11 +263,9 @@ fn row_2_manifest_edges_both_ways() {
         "{d1}"
     );
     // the manifest of brick-models itself missing is refused too, not skipped
-    ctx.packages_root = pk.path().join("nowhere");
-    assert_eq!(
-        names(&conform(&d, &ctx)),
-        ["model-files-mismatch", "manifest-edge"]
-    );
+    ctx.packages_root = pk.join("nowhere");
+    let n = names(&conform(&d, &ctx));
+    assert!(n.contains(&"manifest-edge"), "{n:?}");
 }
 
 #[test]
@@ -611,19 +609,43 @@ fn blocker_1_the_builder_file_must_not_define_a_model() {
     let (_dir, ctx) = fixture(&d);
     assert!(check_brick_source(&d, &ctx).is_empty());
     let src = ctx.program_dir.join("src/bricks/dummy_adder.rs");
+    let path = "use brick_models::models::dummy_adder::{native, AdderModel};\n";
     for planted in [
+        // the review's two counterexamples: a path-qualified trait, and a closure bound with `let`
+        "struct Fake;\nimpl hw_proof::Spec for Fake { fn eval() {} }\n",
+        "fn f(c: Claim) { let nat = |io| out(io); c.with_native(nat); }\n",
+        // the older shapes
         "struct M;\nimpl<D> Spec for M { fn eval() {} }\n",
         "fn f(c: Claim) { c.with_native(|io| out(io)); }\n",
         "fn f(c: Claim) { c.with_native(move |io| out(io)); }\n",
+        // every word a specification is written with
+        "fn f(x: &SpecIo, y: SpecOut, z: &NativeIo, w: NativeOut, d: &mut impl BvDomain) {}\n",
+        "fn f<P: hw_proof::Pred>() {}\n",
+        // what can hide one
+        "macro_rules! m { () => { impl Spec for X {} } }\n",
+        "mod shadow { }\n",
+        "mod shadow;\n",
+        "#[path = \"x.rs\"]\nfn f() {}\n",
+        "const T: &str = include_str!(\"x.rs\");\n",
+        "fn f(c: Claim) { c.with_native(other(w)); }\n",
     ] {
-        std::fs::write(&src, planted).unwrap();
+        std::fs::write(&src, format!("{path}{planted}")).unwrap();
         let r = conform(&d, &ctx);
-        assert_eq!(names(&r), ["model-in-brick"], "{planted}");
+        assert!(
+            !r.failures.is_empty() && r.failures.iter().all(|f| f.name() == "model-in-brick"),
+            "{planted}: {:?}",
+            r.failures
+        );
     }
-    // a native model made by `brick-models` is fine; so is a trait bound
+    // the file must name its model from brick-models
+    std::fs::write(&src, "fn f() {}\n").unwrap();
+    let r = conform(&d, &ctx);
+    assert_eq!(names(&r), ["model-in-brick"]);
+    assert!(r.failures[0].detail().contains("never names its model"));
+    // a native model made by `brick-models` is fine
     std::fs::write(
         &src,
-        "fn f<S: Spec>(c: Claim, w: usize) { c.with_native(native(w)); }\n",
+        format!("{path}fn f(c: Claim, w: usize) {{ c.with_native(native(w)); }}\n"),
     )
     .unwrap();
     assert!(conform(&d, &ctx).validated());
@@ -886,4 +908,325 @@ fn note_row_3_an_empty_section_is_incomplete() {
     assert!(r.failures[0]
         .detail()
         .contains("`## Timing` section is empty"));
+}
+
+// ================================================================ the second review round ==
+
+use brick_proofs::conform::{check_models_crate, MODELS_LIB_CODE};
+use hnl_flat::FlatNetlist;
+
+/// A brick whose `build` returns a different netlist than the one `prove` hands to the engine:
+/// the adder with `cout` rewired to `sum[0]` (an honest mistake: the wrong function called).
+struct Miswired(Dummy);
+
+impl BrickProof for Miswired {
+    fn name(&self) -> &str {
+        self.0.name()
+    }
+    fn version(&self) -> u32 {
+        1
+    }
+    fn kind(&self) -> hw_proof::BrickKind {
+        self.0.kind()
+    }
+    fn sets(&self) -> Vec<kit::SetInfo> {
+        self.0.sets()
+    }
+    fn build(&self, p: &str) -> Result<FlatNetlist, String> {
+        let mut net = self.0.build(p)?;
+        // outputs are `sum[w]`, `cout`: `cout` now carries the same bit as `sum[0]`
+        let sum0 = net.outputs[0].bits[0];
+        net.outputs[1].bits = vec![sum0];
+        Ok(net)
+    }
+    fn hostile(&self) -> Vec<String> {
+        self.0.hostile()
+    }
+    fn model_files(&self) -> Vec<(String, String)> {
+        self.0.model_files()
+    }
+    fn sabotages(&self) -> Vec<String> {
+        self.0.sabotages()
+    }
+    fn prove(&self, s: Option<usize>, e: &mut kit::Engine<'_>) -> Result<String, Failure> {
+        // the inner brick proves its own, correct, netlist
+        self.0.prove(s, e)
+    }
+}
+
+#[test]
+fn b2_the_proved_netlist_must_be_the_netlist_build_returns() {
+    let w = Miswired(Dummy::good());
+    // the lock and the receipt agree with each other, as in the review: both come from the brick
+    let (_dir, ctx) = fixture(&w);
+    let r = conform(&w, &ctx);
+    assert!(!r.validated());
+    assert!(
+        r.failures.iter().all(|f| f.name() == "netlist-not-built"),
+        "{:?}",
+        r.failures
+    );
+    // the claims (row 4) and the sabotage runs (row 5) each say so, for each parameter set
+    let claims = r
+        .failures
+        .iter()
+        .filter(|f| f.detail().contains("the claim for width="))
+        .count();
+    let sabotage = r
+        .failures
+        .iter()
+        .filter(|f| f.detail().contains("sabotage `"))
+        .count();
+    assert_eq!(claims, 2, "{:?}", r.failures);
+    assert_eq!(sabotage, 4, "{:?}", r.failures);
+    // row 4 alone: the receipt's module-sha is not the digest of build(params)
+    let text = kit::receipt(&w, None).unwrap();
+    let registry = kit::registry(&[&w]).unwrap();
+    let (found, _) = check_claims(&w, &registry, &text);
+    assert_eq!(
+        found.iter().map(|f| f.name()).collect::<Vec<_>>(),
+        ["netlist-not-built", "netlist-not-built"]
+    );
+}
+
+#[test]
+fn b2_every_receipt_row_must_be_about_the_built_module() {
+    // only the rows' module-sha is altered; the brick-claim lines still carry the right digest
+    let w = Dummy::good();
+    let text = kit::receipt(&w, None).unwrap();
+    let registry = kit::registry(&[&w]).unwrap();
+    let (clean, _) = check_claims(&w, &registry, &text);
+    assert!(clean.is_empty(), "{clean:?}");
+    let mut done = false;
+    let altered: Vec<String> = text
+        .lines()
+        .map(|l| {
+            if !done && l.starts_with("claim ") {
+                done = true;
+                let at =
+                    l.find(" module-sha hnlf-sha256:").unwrap() + " module-sha hnlf-sha256:".len();
+                format!("{}{}{}", &l[..at], "0".repeat(64), &l[at + 64..])
+            } else {
+                l.to_string()
+            }
+        })
+        .collect();
+    let (found, _) = check_claims(&w, &registry, &(altered.join("\n") + "\n"));
+    assert!(
+        found
+            .iter()
+            .any(|f| matches!(f.name(), "netlist-not-built" | "prove-failed")),
+        "{found:?}"
+    );
+    // (the receipt reader already refuses rows about different modules, `prove-failed`; the
+    // comparison with build() is the second line of defence, for a reader that stops doing so)
+}
+
+#[test]
+fn b2_a_sabotage_claim_must_name_a_registered_parameter_set() {
+    // sabotage claims whose ids belong to no registered parameter set
+    struct WrongId(Dummy);
+    impl BrickProof for WrongId {
+        fn name(&self) -> &str {
+            self.0.name()
+        }
+        fn version(&self) -> u32 {
+            1
+        }
+        fn kind(&self) -> hw_proof::BrickKind {
+            self.0.kind()
+        }
+        fn sets(&self) -> Vec<kit::SetInfo> {
+            self.0.sets()
+        }
+        fn build(&self, p: &str) -> Result<FlatNetlist, String> {
+            self.0.build(p)
+        }
+        fn hostile(&self) -> Vec<String> {
+            self.0.hostile()
+        }
+        fn model_files(&self) -> Vec<(String, String)> {
+            self.0.model_files()
+        }
+        fn sabotages(&self) -> Vec<String> {
+            vec!["elsewhere".to_string()]
+        }
+        fn prove(&self, s: Option<usize>, e: &mut kit::Engine<'_>) -> Result<String, Failure> {
+            if s.is_none() {
+                return self.0.prove(s, e);
+            }
+            let sets = self.sets();
+            let nets: Vec<_> = sets
+                .iter()
+                .map(|x| self.build(&x.params).unwrap())
+                .collect();
+            let model = brick_models::models::ripple_adder::AdderModel::wrong(
+                4,
+                brick_models::models::ripple_adder::Fault::CarryOutDropped,
+            );
+            let jobs: Vec<Job<'_>> = nets
+                .iter()
+                .map(|net| Job {
+                    claim: hw_proof::Claim::comb("gate/brick/other-brick/width4", "", &model),
+                    net,
+                })
+                .collect();
+            e(&jobs)
+        }
+    }
+    let w = WrongId(Dummy::good());
+    let (_dir, ctx) = fixture(&w);
+    let r = conform(&w, &ctx);
+    assert!(
+        r.failures
+            .iter()
+            .any(|f| f.name() == "netlist-not-built" && f.detail().contains("any registered")),
+        "{:?}",
+        r.failures
+    );
+}
+
+#[test]
+fn b3_the_models_crate_is_the_crate_whose_files_were_hashed() {
+    let d = Dummy::good();
+    assert!(check_models_crate(&real_ctx()).is_empty());
+    // lib.rs in its fixed form is accepted whatever its comments and layout say
+    let (_dir, ctx) = fixture(&d);
+    assert!(check_models_crate(&ctx).is_empty());
+    let lib = ctx.packages_root.join("brick-models/src/lib.rs");
+    let good = std::fs::read_to_string(&lib).unwrap();
+    assert!(good.contains(&MODELS_LIB_CODE.replace(" pub", "\npub")[..20]));
+    // the review's counterexample: cargo compiles shadow/mod.rs while conform hashes the pristine file
+    for planted in [
+        "#![forbid(unsafe_code)]\npub mod capabilities;\n#[path = \"shadow/mod.rs\"]\npub mod models;\n",
+        "#![forbid(unsafe_code)]\npub mod capabilities;\npub mod models;\npub mod extra;\n",
+        "#![forbid(unsafe_code)]\npub mod capabilities;\npub mod models;\ninclude!(\"x.rs\");\n",
+        "#![forbid(unsafe_code)]\npub mod capabilities;\npub mod models;\nmacro_rules! m { () => {} }\n",
+        "#![forbid(unsafe_code)]\npub mod capabilities;\npub mod models;\npub use hw_proof::Spec;\n",
+        "pub mod capabilities;\npub mod models;\n",
+        "",
+    ] {
+        std::fs::write(&lib, planted).unwrap();
+        let found = check_models_crate(&ctx);
+        assert!(
+            found.iter().any(|f| f.name() == "model-crate-layout"
+                && f.detail().contains("src/lib.rs is not exactly")),
+            "{planted}: {found:?}"
+        );
+        assert_eq!(names(&conform(&d, &ctx))[0], "model-crate-layout");
+    }
+    // comments and whitespace do not matter
+    std::fs::write(
+        &lib,
+        "//! docs\n#![forbid(unsafe_code)]\n\n/// c\npub mod capabilities;   // x\npub  mod models ;\n",
+    )
+    .unwrap();
+    assert!(check_models_crate(&ctx).is_empty());
+    std::fs::write(&lib, good).unwrap();
+}
+
+#[test]
+fn b3_the_models_manifest_has_no_other_crate_root() {
+    let d = Dummy::good();
+    let (_dir, ctx) = fixture(&d);
+    let manifest = ctx.packages_root.join("brick-models/Cargo.toml");
+    let good = std::fs::read_to_string(&manifest).unwrap();
+    for (planted, word) in [
+        ("\n[lib]\npath = \"shadow/lib.rs\"\n", "[lib]"),
+        ("\n[[bin]]\nname = \"x\"\npath = \"x.rs\"\n", "[[bin]]"),
+        ("\n[[example]]\nname = \"x\"\n", "[[example]]"),
+        ("\nbuild = \"build.rs\"\n", "build"),
+        ("\nlib.path = \"shadow/lib.rs\"\n", "lib.path"),
+        ("\nserde = \"1\"\n", "by version or git"),
+    ] {
+        let text = if planted.starts_with("\nbuild") || planted.starts_with("\nlib.") {
+            // keys belong in [package]
+            good.replacen("[package]\n", &format!("[package]{planted}"), 1)
+        } else {
+            format!("{good}{planted}")
+        };
+        std::fs::write(&manifest, text).unwrap();
+        let found = check_models_crate(&ctx);
+        assert!(
+            found
+                .iter()
+                .any(|f| f.name() == "model-crate-layout" && f.detail().contains(word)),
+            "{planted}: {found:?}"
+        );
+    }
+    std::fs::write(&manifest, good).unwrap();
+    assert!(check_models_crate(&ctx).is_empty());
+}
+
+#[test]
+fn b3_nothing_else_lives_in_the_models_crate() {
+    let d = Dummy::good();
+    let (_dir, ctx) = fixture(&d);
+    let src = ctx.packages_root.join("brick-models/src");
+    // a stray file, a stray directory (the `shadow/` of the review), a model file that is a link
+    std::fs::write(src.join("extra.rs"), "").unwrap();
+    std::fs::create_dir(src.join("shadow")).unwrap();
+    let found = check_models_crate(&ctx);
+    let msgs: Vec<&str> = found.iter().map(|f| f.detail()).collect();
+    assert!(msgs.iter().any(|m| m.contains("src/extra.rs")), "{msgs:?}");
+    assert!(msgs.iter().any(|m| m.contains("src/shadow")), "{msgs:?}");
+    std::fs::remove_file(src.join("extra.rs")).unwrap();
+    std::fs::remove_dir(src.join("shadow")).unwrap();
+    // a directory inside models/ is refused by the listing
+    std::fs::create_dir(src.join("models/sub")).unwrap();
+    assert!(check_models_crate(&ctx)
+        .iter()
+        .any(|f| f.name() == "model-crate-layout" && f.detail().contains("not a regular file")));
+    std::fs::remove_dir(src.join("models/sub")).unwrap();
+    // capabilities.rs may not hide code
+    std::fs::write(src.join("capabilities.rs"), "mod shadow;\n").unwrap();
+    assert!(check_models_crate(&ctx)
+        .iter()
+        .any(|f| f.name() == "model-crate-layout" && f.detail().contains("capabilities.rs")));
+    // the generated models/mod.rs stays index-checked
+    std::fs::copy(
+        packages_root().join("brick-models/src/capabilities.rs"),
+        src.join("capabilities.rs"),
+    )
+    .unwrap();
+    std::fs::write(
+        src.join("models/mod.rs"),
+        "pub mod dummy_adder;\npub mod ghost;\n",
+    )
+    .unwrap();
+    let found = check_models_crate(&ctx);
+    assert_eq!(
+        found.iter().map(|f| f.name()).collect::<Vec<_>>(),
+        ["index-stale"]
+    );
+    // and a missing crate is a finding, not a skip
+    let mut gone = ctx.clone();
+    gone.packages_root = ctx.packages_root.join("nowhere");
+    assert!(check_models_crate(&gone).len() >= 3);
+}
+
+#[test]
+fn n3_a_placeholder_is_not_a_section() {
+    let d = Dummy::good();
+    for placeholder in ["TBD", "TODO", "tbd", "-", "  todo  "] {
+        let (_dir, ctx) = fixture(&d);
+        let t = std::fs::read_to_string(ctx.contract_path(d.name())).unwrap();
+        let mut out = Vec::new();
+        let mut in_timing = false;
+        for l in t.lines() {
+            if l.starts_with("## ") {
+                in_timing = l == "## Timing";
+                out.push(l);
+                if in_timing {
+                    out.push(placeholder);
+                }
+            } else if !in_timing {
+                out.push(l);
+            }
+        }
+        std::fs::write(ctx.contract_path(d.name()), out.join("\n")).unwrap();
+        let r = conform(&d, &ctx);
+        assert_eq!(names(&r), ["contract-incomplete"], "{placeholder}");
+        assert!(r.failures[0].detail().contains("section is empty"));
+    }
 }

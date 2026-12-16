@@ -12,13 +12,16 @@
 //!   row 2  independence: no builder in the model, nothing hidden, the   model-imports-builder, model-imports-hidden,
 //!          listed model files ARE the files on disk, no model in the    model-files-mismatch, model-in-brick,
 //!          builder's file, no manifest edge (transitive), the file      manifest-edge, model-files, spec-digest
-//!          list is the import set, the spec digest
+//!          list is the import set, the spec digest, the brick-models     model-crate-layout, index-stale
+//!          crate has no other crate root (fixed lib.rs, no [lib]/build)
 //!   row 3  contracts/<name>.md (every section non-empty) + provenance    contract-missing, contract-incomplete,
 //!                                                                         contract-not-pending
 //!   row 4  prove() produces the declared obligations (at least the      prove-failed, obligation-missing,
-//!          minimum for its kind and role), matching the registration     registry-mismatch
+//!          minimum for its kind and role), matching the registration,    registry-mismatch, netlist-not-built
+//!          about the module build() returns (digest computed here)
 //!   row 5  an engine control per row; every model sabotage is rejected  control-missing, sabotage-accepted,
-//!          by a counterexample for every parameter set                   sabotage-not-run
+//!          by a counterexample for every parameter set, on build()'s     sabotage-not-run, netlist-not-built
+//!          netlist
 //!   row 6  a real instance and a twin enumerated over the full domain   no-real-instance, no-twin, twin-not-enumerated
 //!   row 7  the committed receipt is current; the versions table pins    receipt-missing, receipt-stale,
 //!          it and holds no row for an unregistered brick                 lock-not-pinned, lock-transition, lock-stale
@@ -30,6 +33,14 @@
 //! every problem), except where a row needs what an earlier failure took away (no receipt can be
 //! compared if `prove` failed).  The sweep and the named design sabotage that ING05 2.14 puts in
 //! row 5 are slice K4's and are reported `pending`.
+//!
+//! ## Threat model
+//!
+//! `conform` guards against honest mistakes, drift and the obvious ways around the rules.  It is
+//! **not** a defence against an author who sets out to deceive it: that author can edit `conform`
+//! itself, so code review is the backstop.  It refuses constructs it cannot see through (macros,
+//! `#[path]`, `include*`, TOML escapes) instead of interpreting them, and every binding it reports
+//! is a byte or digest equality it computed itself, never text the brick supplies.
 //!
 //! ## What `conform` does not do
 //!
@@ -121,8 +132,15 @@ pub enum Reason {
     /// Row 2: a model file pulls in code the file-list scan cannot see (`#[path]`, `include!`, a
     /// glob or aliased `crate`/`super` import, ...).
     ModelImportsHidden(String),
-    /// Row 2: the brick's builder file defines a model (a `Spec` impl, a native closure).
+    /// Row 2: the brick's builder file defines or hides a model (it may only name `brick-models`).
     ModelInBrick(String),
+    /// Row 2: the `brick-models` crate is not the crate whose files were hashed: a `lib.rs` that
+    /// is not the fixed one, a `[lib]`, `[[bin]]`, `build` or non-path dependency in its
+    /// manifest, a stray file under `src/`.
+    ModelCrateLayout(String),
+    /// Row 4/5: the netlist the claims (or the sabotage runs) are about is not the module
+    /// `build(params)` returns.
+    NetlistNotBuilt(String),
     /// Row 3: `contracts/<name>.md` is absent or unreadable.
     ContractMissing(String),
     /// Row 3: a required section or provenance line is absent.
@@ -176,6 +194,8 @@ impl Reason {
             Reason::ModelFilesMismatch(_) => "model-files-mismatch",
             Reason::ModelImportsHidden(_) => "model-imports-hidden",
             Reason::ModelInBrick(_) => "model-in-brick",
+            Reason::ModelCrateLayout(_) => "model-crate-layout",
+            Reason::NetlistNotBuilt(_) => "netlist-not-built",
             Reason::ContractMissing(_) => "contract-missing",
             Reason::ContractIncomplete(_) => "contract-incomplete",
             Reason::ContractNotPending => "contract-not-pending",
@@ -211,6 +231,8 @@ impl Reason {
             | Reason::ModelFilesMismatch(d)
             | Reason::ModelImportsHidden(d)
             | Reason::ModelInBrick(d)
+            | Reason::ModelCrateLayout(d)
+            | Reason::NetlistNotBuilt(d)
             | Reason::ContractMissing(d)
             | Reason::ContractIncomplete(d)
             | Reason::ProveFailed(d)
@@ -462,6 +484,7 @@ fn row2_independence(b: &dyn BrickProof, ctx: &Ctx) -> Vec<Reason> {
     }
     found.extend(check_model_files_on_disk(b, ctx));
     found.extend(check_brick_source(b, ctx));
+    found.extend(check_models_crate(ctx));
     match manifest_edges(ctx) {
         Ok(edges) => {
             for e in edges {
@@ -510,20 +533,125 @@ pub fn check_model_files_on_disk(b: &dyn BrickProof, ctx: &Ctx) -> Vec<Reason> {
 /// model.  The model lives in `brick-models`, where the independence checks look at it; one
 /// written next to the builder would be checked by nothing.
 pub fn check_brick_source(b: &dyn BrickProof, ctx: &Ctx) -> Vec<Reason> {
-    let path = ctx
-        .program_dir
-        .join("src")
-        .join("bricks")
-        .join(own_model_file(b));
+    let file = own_model_file(b);
+    let stem = file.strip_suffix(".rs").unwrap_or(&file);
+    let path = ctx.program_dir.join("src").join("bricks").join(&file);
     match io::read_text(&path) {
         Err(e) => vec![Reason::ModelInBrick(format!(
             "the brick's source file cannot be scanned: {e}"
         ))],
-        Ok(text) => independence::model_defined_in_brick(&text)
+        Ok(text) => independence::brick_source_problems(stem, &text)
             .into_iter()
             .map(|m| Reason::ModelInBrick(format!("{}: {m}", io::show(&path))))
             .collect(),
     }
+}
+
+/// The exact code of `brick-models/src/lib.rs` (comments and whitespace aside).  The file is
+/// short and fixed on purpose: any `mod`, `#[path]`, `include!`, macro or re-export beyond these
+/// is a way to make cargo compile a different `models` than the files conform hashed, so the
+/// simplest exact rule is equality, not a scan for what to forbid.
+pub const MODELS_LIB_CODE: &str = "#![forbid(unsafe_code)] pub mod capabilities; pub mod models;";
+
+/// Row 2, the crate that holds the models (public for tests): `src/lib.rs` is exactly
+/// [`MODELS_LIB_CODE`]; `src/` holds nothing but `lib.rs`, `capabilities.rs` (scanned for hidden
+/// code) and `models/` (whose `mod.rs` is index-checked, and whose entries are all regular
+/// files); and the manifest has no `[lib]`, `[[bin]]`, `[[example]]`, `[[test]]`, `[[bench]]` or
+/// `build`, and no dependency that is not a path or workspace dependency.
+pub fn check_models_crate(ctx: &Ctx) -> Vec<Reason> {
+    let krate = ctx.packages_root.join("brick-models");
+    let bad = Reason::ModelCrateLayout;
+    let mut found = Vec::new();
+    // the manifest
+    match io::read_text(&krate.join("Cargo.toml")) {
+        Err(e) => found.push(bad(format!("Cargo.toml: {e}"))),
+        Ok(text) => {
+            for line in text.lines() {
+                let t = line.trim();
+                let head = t.split('=').next().unwrap_or("").trim();
+                if ["[lib]", "[[bin]]", "[[example]]", "[[test]]", "[[bench]]"]
+                    .iter()
+                    .any(|h| t.starts_with(h))
+                    || head == "build"
+                    || head == "autolib"
+                    || head.starts_with("lib.")
+                {
+                    found.push(bad(format!(
+                        "Cargo.toml has `{t}`: the crate root must be the default src/lib.rs"
+                    )));
+                }
+            }
+            match independence::parse_manifest(&text) {
+                Err(e) => found.push(bad(format!("Cargo.toml: {e}"))),
+                Ok(m) => {
+                    for d in m.deps {
+                        if d.path.is_none() && !d.workspace {
+                            found.push(bad(format!(
+                                "Cargo.toml depends on {} by version or git: only path dependencies are walked",
+                                d.key
+                            )));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // src/
+    let src = krate.join("src");
+    match io::list_all(&src) {
+        Err(e) => found.push(bad(e)),
+        Ok(entries) => {
+            for (name, is_file) in entries {
+                let ok = match name.as_str() {
+                    "lib.rs" | "capabilities.rs" => is_file,
+                    "models" => !is_file,
+                    _ => false,
+                };
+                if !ok {
+                    found.push(bad(format!(
+                        "src/{name} is not one of lib.rs, capabilities.rs, models/"
+                    )));
+                }
+            }
+        }
+    }
+    // lib.rs: the exact code
+    match io::read_text(&src.join("lib.rs")) {
+        Err(e) => found.push(bad(format!("src/lib.rs: {e}"))),
+        Ok(text) => {
+            let code = independence::code_text(&text);
+            if code != independence::code_text(MODELS_LIB_CODE) {
+                found.push(bad(format!(
+                    "src/lib.rs is not exactly `{MODELS_LIB_CODE}` (found `{}`)",
+                    code.chars().take(160).collect::<String>()
+                )));
+            }
+        }
+    }
+    // capabilities.rs: generated, and not a place to hide anything
+    if let Ok(text) = io::read_text(&src.join("capabilities.rs")) {
+        for h in independence::hidden_imports("capabilities.rs", &text) {
+            found.push(bad(format!("src/capabilities.rs: {h}")));
+        }
+    }
+    // models/: every entry a regular file, mod.rs the generated index of the rest
+    let dir = src.join("models");
+    match io::list_files(&dir) {
+        Err(e) => found.push(bad(e)),
+        Ok(files) => match index::modules_of(&files) {
+            Err(e) => found.push(bad(e.to_string())),
+            Ok(set) => {
+                let r = io::read_text(&dir.join("mod.rs"))
+                    .and_then(|t| index::check(Kind::Models, &t, &set).map_err(|e| e.to_string()));
+                if let Err(e) = r {
+                    found.push(Reason::IndexStale(format!(
+                        "brick-models models/mod.rs: {e}"
+                    )));
+                }
+            }
+        },
+    }
+    found
 }
 
 /// Every builder crate directory name under `packages_root`: `hnl-builder` and each `hnl-bricks-*`.
@@ -568,6 +696,10 @@ pub fn manifest_edges(ctx: &Ctx) -> Result<Vec<independence::Edge>, String> {
     }
     for name in builder_crates(ctx)? {
         let dir = ctx.packages_root.join(&name);
+        // a builder family that is not in this checkout (yet) has nothing to scan
+        if !io::exists(&dir.join("Cargo.toml")) {
+            continue;
+        }
         if independence::reachable(&dir, &ctx.packages_root, &read)?.contains("brick-models") {
             edges.push(independence::Edge {
                 from: name,
@@ -597,10 +729,14 @@ fn row3(b: &dyn BrickProof, ctx: &Ctx) -> Vec<Reason> {
     for l in text.lines() {
         if let Some(h) = l.strip_prefix("## ") {
             sections.push((h.trim(), false));
-        } else if !l.trim().is_empty() {
-            if let Some(last) = sections.last_mut() {
-                last.1 = true;
-            }
+        } else if let Some(last) = sections.last_mut() {
+            // Text is a line that says something: not blank, not a placeholder (`-`, TBD, TODO).
+            let t = l.trim();
+            let placeholder = t.is_empty()
+                || t == "-"
+                || t.eq_ignore_ascii_case("tbd")
+                || t.eq_ignore_ascii_case("todo");
+            last.1 |= !placeholder;
         }
     }
     for s in CONTRACT_SECTIONS {
@@ -651,6 +787,23 @@ pub fn check_claims(
     if let Err(e) = registry.compare_receipt(&claims) {
         found.push(Reason::RegistryMismatch(e.to_string()));
     }
+    // The module the claims are about is the module `build` returns: a digest computed here,
+    // from `build`, never the brick's word for it.  (A brick whose `prove` builds its jobs
+    // from some other netlist than `build` proves a claim about a module nobody pinned.)
+    for s in b.sets() {
+        let Some(want) = built_digest(b, &s.params) else {
+            continue; // row 1 says why `build` fails
+        };
+        for c in claims.iter().filter(|c| c.line.params == s.params) {
+            let rows_differ = c.rows.iter().any(|r| r.module_sha != want);
+            if c.line.module_sha != want || rows_differ {
+                found.push(Reason::NetlistNotBuilt(format!(
+                    "the claim for {} is about module {}, build({}) gives {want}",
+                    s.params, c.line.module_sha, s.params
+                )));
+            }
+        }
+    }
     for s in b.sets() {
         let Ok(prefix) = kit::claim_id(b, &s.params) else {
             continue;
@@ -683,6 +836,14 @@ pub fn check_claims(
         }
     }
     (found, claims)
+}
+
+/// `hnlf-sha256:<hex>` of the module `build(params)` returns, computed here; `None` if it does
+/// not build.
+fn built_digest(b: &dyn BrickProof, params: &str) -> Option<String> {
+    b.build(params)
+        .ok()
+        .and_then(|n| kit::module_digest(&n).ok())
 }
 
 /// The least a parameter set must declare and produce (ING05 2.14 item 4), from its kind and role.
@@ -759,13 +920,18 @@ enum Verdict {
     Accepted,
     /// A counterexample: the wrong model was rejected, with a witness.
     Rejected,
+    /// The claim was not about the netlist `build` returns for its parameter set (or about no
+    /// registered parameter set at all).
+    WrongNet(String),
     /// Anything else (a budget, a build error, a refusal): no verdict about the model.
     Other(String),
 }
 
 /// Row 5, the model sabotages.  A sabotage counts as **rejected** only when the engine returns its
-/// counterexample for **every** registered parameter set.  Any other error (the brick's `prove`
-/// answering "not implemented", an unknown sabotage name, a budget, a build error) is
+/// counterexample for **every** registered parameter set, run on the **unmutated netlist**: the
+/// digest of the netlist each job carries is computed here and must be the one of `build`, and
+/// each claim id must be that of a registered parameter set.  Any other error (the brick's
+/// `prove` answering "not implemented", an unknown sabotage name, a budget, a build error) is
 /// `sabotage-not-run`: it says nothing about whether the model has teeth.
 fn row5_sabotage(b: &dyn BrickProof) -> Vec<Reason> {
     let names = b.sabotages();
@@ -775,18 +941,51 @@ fn row5_sabotage(b: &dyn BrickProof) -> Vec<Reason> {
         )];
     }
     let sets = b.sets();
+    // per set: the claim id prefix and the digest of the module `build` returns
+    let want: Vec<(String, Option<String>)> = sets
+        .iter()
+        .map(|s| {
+            (
+                kit::claim_id(b, &s.params).unwrap_or_default(),
+                built_digest(b, &s.params),
+            )
+        })
+        .collect();
     let mut found = Vec::new();
     for (i, name) in names.iter().enumerate() {
-        let mut verdicts: Vec<Verdict> = Vec::new();
+        let mut verdicts: Vec<(Option<usize>, Verdict)> = Vec::new();
         let mut called = false;
         let result = b.prove(Some(i), &mut |jobs: &[hw_proof::Job<'_>]| {
             called = true;
             for job in jobs {
-                verdicts.push(match hw_proof::prove(&job.claim, job.net, &kit::limits()) {
-                    Ok(_) => Verdict::Accepted,
-                    Err(hw_proof::Failure::Counterexample(_)) => Verdict::Rejected,
-                    Err(other) => Verdict::Other(other.to_string()),
+                let id = job.claim.id();
+                let set = want.iter().position(|(p, _)| {
+                    !p.is_empty()
+                        && (id == p
+                            || id
+                                .strip_prefix(p.as_str())
+                                .is_some_and(|r| r.starts_with('/')))
                 });
+                let verdict = match set {
+                    None => Verdict::WrongNet(format!(
+                        "claim {id} is not about any registered parameter set"
+                    )),
+                    Some(k) if want[k].1.is_none() => {
+                        Verdict::Other("the parameter set does not build".to_string())
+                    }
+                    Some(k) if kit::module_digest(job.net).ok() != want[k].1 => {
+                        Verdict::WrongNet(format!(
+                            "claim {id} ran on a netlist that is not build({})",
+                            sets[k].params
+                        ))
+                    }
+                    Some(_) => match hw_proof::prove(&job.claim, job.net, &kit::limits()) {
+                        Ok(_) => Verdict::Accepted,
+                        Err(hw_proof::Failure::Counterexample(_)) => Verdict::Rejected,
+                        Err(other) => Verdict::Other(other.to_string()),
+                    },
+                };
+                verdicts.push((set, verdict));
             }
             Err(kit::refusal("sabotage probe finished"))
         });
@@ -800,24 +999,27 @@ fn row5_sabotage(b: &dyn BrickProof) -> Vec<Reason> {
             )));
             continue;
         }
-        if verdicts.len() != sets.len() {
+        // every registered parameter set must have been run
+        let covered: BTreeSet<usize> = verdicts.iter().filter_map(|(k, _)| *k).collect();
+        if covered.len() != sets.len() {
             found.push(Reason::SabotageNotRun(format!(
-                "sabotage `{name}` ran {} claims for {} registered parameter sets",
-                verdicts.len(),
+                "sabotage `{name}` ran claims for {} of {} registered parameter sets",
+                covered.len(),
                 sets.len()
             )));
-            continue;
         }
-        for (set, v) in sets.iter().zip(&verdicts) {
+        for (k, v) in &verdicts {
+            let params = k.map_or("?", |k| sets[k].params.as_str());
             match v {
                 Verdict::Rejected => {}
                 Verdict::Accepted => found.push(Reason::SabotageAccepted(format!(
-                    "the engine accepted the wrong model `{name}` for {}",
-                    set.params
+                    "the engine accepted the wrong model `{name}` for {params}"
                 ))),
+                Verdict::WrongNet(why) => {
+                    found.push(Reason::NetlistNotBuilt(format!("sabotage `{name}`: {why}")))
+                }
                 Verdict::Other(why) => found.push(Reason::SabotageNotRun(format!(
-                    "sabotage `{name}` for {} gave no counterexample: {why}",
-                    set.params
+                    "sabotage `{name}` for {params} gave no counterexample: {why}"
                 ))),
             }
         }

@@ -206,14 +206,44 @@ pub fn fixture_with(b: &dyn BrickProof, disk: &[(String, String)]) -> (Scratch, 
         ctx.packages_root.join("brick-models/Cargo.toml"),
     )
     .unwrap();
+    // the one path dependency of brick-models, as a manifest with no dependencies of its own
+    // (a path dependency with no manifest is refused by the manifest scan)
+    std::fs::create_dir_all(ctx.packages_root.join("hw-proof")).unwrap();
+    std::fs::write(
+        ctx.packages_root.join("hw-proof/Cargo.toml"),
+        "[package]\nname = \"hw-proof\"\n",
+    )
+    .unwrap();
     for (name, text) in disk {
         std::fs::write(models.join(name), text).unwrap();
     }
+    // the rest of the brick-models crate, as conform expects it: the fixed lib.rs, the generated
+    // capabilities.rs, and models/mod.rs as the generated index of the files on disk
+    for f in ["lib.rs", "capabilities.rs"] {
+        std::fs::copy(
+            packages_root().join("brick-models/src").join(f),
+            ctx.packages_root.join("brick-models/src").join(f),
+        )
+        .unwrap();
+    }
+    let stems: std::collections::BTreeSet<String> = disk
+        .iter()
+        .filter_map(|(n, _)| n.strip_suffix(".rs").map(str::to_string))
+        .collect();
+    std::fs::write(
+        models.join("mod.rs"),
+        brick_proofs::index::render(brick_proofs::index::Kind::Models, &stems),
+    )
+    .unwrap();
+    // the builder source: the real one, naming its model by the dummy's name
     let bricks = dir.path().join("src/bricks");
     std::fs::create_dir_all(&bricks).unwrap();
-    std::fs::copy(
-        program_dir().join("src/bricks/ripple_adder.rs"),
-        bricks.join(brick_proofs::conform::own_model_file(b)),
+    let source = std::fs::read_to_string(program_dir().join("src/bricks/ripple_adder.rs")).unwrap();
+    let own = brick_proofs::conform::own_model_file(b);
+    let stem = own.strip_suffix(".rs").unwrap_or(&own);
+    std::fs::write(
+        bricks.join(&own),
+        source.replace("models::ripple_adder", &format!("models::{stem}")),
     )
     .unwrap();
     std::fs::create_dir_all(dir.path().join("receipts")).unwrap();
