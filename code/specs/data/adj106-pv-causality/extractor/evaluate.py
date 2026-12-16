@@ -2,6 +2,7 @@
 
     python evaluate.py select CKPT_DIR_PREFIX OUT.json          # pick the checkpoint on validation
     python evaluate.py test WEIGHTS.npz META.json SELECT.json OUT.json [split]   # report (default split: test)
+    python evaluate.py score RECORDS.jsonl.gz OUT.json [split]   # score records another arm produced (v1, an LLM arm)
 
 Selection and thresholds use ONLY the ``validation`` splits.  The test splits are read once, by
 ``test``.  Nothing here reads the benchmark directory.
@@ -10,6 +11,7 @@ Selection and thresholds use ONLY the ``validation`` splits.  The test splits ar
 from __future__ import annotations
 
 import glob
+import gzip
 import json
 import re
 import resource
@@ -97,11 +99,19 @@ def narrative_only(text: str) -> str:
 
 def eval_tier(ex, tier: str, recs: list[dict], tag: str = "") -> dict:
     t0 = time.perf_counter()
-    out_recs, golds = [], []
-    for r in recs:
-        out_recs.append(P.run_case(ex, r["text"]))
-        golds.append(M.gold_of(r))
-    elapsed = time.perf_counter() - t0
+    out_recs = [P.run_case(ex, r["text"]) for r in recs]
+    res = score_tier(tier, recs, out_recs, tag)
+    res["cpu"] = dict(ms_per_doc_incl_record=1000 * (time.perf_counter() - t0) / len(recs))
+    return res
+
+
+def score_tier(tier: str, recs: list[dict], out_recs: list[dict], tag: str = "") -> dict:
+    """Every metric of one tier from the documents and the records an arm produced for them (any producer: the
+    records only need the record/1 fields).  Gold is the layered gold of ``metrics.gold_of`` (README 10.3)."""
+    for r, o in zip(recs, out_recs, strict=True):
+        if o["input"]["sha256"] != C.sha_bytes(r["text"].encode("utf-8")):
+            raise ValueError(f"record for {r['id']} was made from other input bytes")
+    golds = [M.gold_of(r) for r in recs]
     # Each tier annotates only some predicates, so span metrics are scored on the classes the tier
     # labels: template = all, phee = everything except the Naranjo items, real = Naranjo items only.
     def in_scope(f):
@@ -130,7 +140,6 @@ def eval_tier(ex, tier: str, recs: list[dict], tag: str = "") -> dict:
             n_ok += P.COMMON.verify_span(raw, f.get("byte_start"), f.get("byte_end"), f.get("quote"))
     res["citation_validity"] = dict(candidates=n_cand, valid=n_ok, rate=n_ok / n_cand if n_cand else None)
     res["gate_rejected"] = sum(len(o["gate"]["rejected"]) for o in out_recs)
-    res["cpu"] = dict(ms_per_doc_incl_record=1000 * elapsed / len(recs))
     if tier != "phee":
         ga = [g["answers"] for g in golds]
         pa = [{int(n): a for n, a in o["rulebook"]["naranjo"]["answers"].items()} for o in out_recs]
@@ -210,10 +219,36 @@ def test(npz: str, metap: str, thrp: str, outp: str, split: str = "test"):
     print("wrote", outp)
 
 
+def score(recp: str, outp: str, split: str = "test"):
+    """Score records produced elsewhere (lines ``{"tier", "doc_id", "record"}``; tier ``real_narrative_only`` = the real
+    documents with their tables deleted) with exactly this file's metrics and gold: the v1-versus-v2 comparison."""
+    by_tier: dict = {}
+    with gzip.open(recp, "rt", encoding="utf-8") as fh:
+        for ln in fh:
+            x = json.loads(ln)
+            by_tier.setdefault(x["tier"], {})[x["doc_id"]] = x["record"]
+    tests = {t: C.load_split(t, split) for t in TIERS}
+    tests["real_narrative_only"] = [dict(r, text=narrative_only(r["text"])) for r in tests["real_naranjo"]]
+    res = dict(split=split, records=recp, records_sha256=C.file_sha256(recp), tiers={})
+    for t, docs in tests.items():
+        if t not in by_tier:
+            continue
+        got = by_tier[t]
+        if set(got) != {r["id"] for r in docs}:
+            raise ValueError(f"{t}: the records do not cover exactly the {split} documents")
+        base = "real_naranjo" if t == "real_narrative_only" else t
+        res["tiers"][t] = score_tier(base, docs, [got[r["id"]] for r in docs], "_narrative_only" if base != t else "")
+        print(t, "micro overlap", res["tiers"][t]["micro_overlap"], flush=True)
+    json.dump(res, open(outp, "w"), indent=1, sort_keys=True)
+    print("wrote", outp)
+
+
 if __name__ == "__main__":
     if sys.argv[1] == "select":
         select(sys.argv[2], sys.argv[3])
     elif sys.argv[1] == "test":
         test(*sys.argv[2:7])
+    elif sys.argv[1] == "score":
+        score(*sys.argv[2:5])
     else:
         raise SystemExit(__doc__)
