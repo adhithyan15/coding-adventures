@@ -1,5 +1,8 @@
 package com.codingadventures.wasmexecution
 
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+
 import com.codingadventures.wasmtypes.BLOCK_TYPE_EMPTY
 import com.codingadventures.wasmtypes.FunctionBody
 import com.codingadventures.wasmtypes.GlobalType
@@ -8,23 +11,17 @@ import com.codingadventures.wasmtypes.makeFuncType
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 
 class WasmExecutionTest {
-    @Test
     fun exposesVersion() {
         assertEquals("0.1.0", VERSION)
     }
 
-    @Test
     fun returnsConstant() {
         val result = run(emptyList(), listOf(ValueType.I32), emptyList(), bytes(i32Const(42)))
         assertEquals(42, result[0].value)
     }
 
-    @Test
     fun addsTwoArguments() {
         val result =
             run(
@@ -37,7 +34,6 @@ class WasmExecutionTest {
         assertEquals(7, result[0].value)
     }
 
-    @Test
     fun usesDeclaredLocalAndLocalTee() {
         val result =
             run(
@@ -50,7 +46,6 @@ class WasmExecutionTest {
         assertEquals(99, result[0].value)
     }
 
-    @Test
     fun branchesThroughBlockLoopAndIf() {
         val result =
             run(
@@ -81,7 +76,6 @@ class WasmExecutionTest {
         assertEquals(0, result[0].value)
     }
 
-    @Test
     fun takesElseBranch() {
         val result =
             run(
@@ -93,13 +87,11 @@ class WasmExecutionTest {
         assertEquals(20, result[0].value)
     }
 
-    @Test
     fun returnExitsFunctionEarly() {
         val result = run(emptyList(), listOf(ValueType.I32), emptyList(), bytes(i32Const(42), byteArrayOf(0x0F), i32Const(99)))
         assertEquals(42, result[0].value)
     }
 
-    @Test
     fun callsHostAndIndirectFunctions() {
         val funcType = makeFuncType(listOf(ValueType.I32), listOf(ValueType.I32))
         val hostFunction =
@@ -135,7 +127,6 @@ class WasmExecutionTest {
         assertEquals(42, caller.callFunction(1, emptyList())[0].value)
     }
 
-    @Test
     fun updatesMutableGlobal() {
         val globals = mutableListOf(i32(0))
         val globalTypes = mutableListOf(GlobalType(ValueType.I32, true))
@@ -154,7 +145,6 @@ class WasmExecutionTest {
         assertEquals(99, globals[0].value)
     }
 
-    @Test
     fun roundTripsLoadsStoresAndMemoryGrowth() {
         val memory = LinearMemory(1, 4)
         val result =
@@ -218,7 +208,6 @@ class WasmExecutionTest {
         assertEquals(0x1020_3040_5060_7080L, memory.loadI64(16))
     }
 
-    @Test
     fun trapsWithoutMemoryAndOnUnknownFunction() {
         val noMemory = engine(emptyList(), listOf(ValueType.I32), emptyList(), bytes(i32Const(0), memOp(0x28, 2, 0)))
         assertFailsWith<TrapError> { noMemory.callFunction(0, emptyList()) }
@@ -236,7 +225,6 @@ class WasmExecutionTest {
         assertFailsWith<TrapError> { empty.callFunction(99, emptyList()) }
     }
 
-    @Test
     fun trapsOnUnreachableAndIntegerDivideByZero() {
         val unreachable = engine(emptyList(), emptyList(), emptyList(), byteArrayOf(0x00, 0x0B))
         assertFailsWith<TrapError> { unreachable.callFunction(0, emptyList()) }
@@ -245,7 +233,6 @@ class WasmExecutionTest {
         assertFailsWith<TrapError> { divideByZero.callFunction(0, emptyList()) }
     }
 
-    @Test
     fun comparesAndRotatesI32Values() {
         val result =
             run(
@@ -275,7 +262,6 @@ class WasmExecutionTest {
         assertEquals(5, result[2].value)
     }
 
-    @Test
     fun coversRemainingI32ArithmeticAndBitwiseOpcodes() {
         val result =
             run(
@@ -310,7 +296,6 @@ class WasmExecutionTest {
         assertEquals(listOf(1, 1, 1, 1, 1, 1, 1, 1, 1, 31, 3, 42, 2147483647, -1, 1, 255, 16), result.map { it.value })
     }
 
-    @Test
     fun coversRemainingMemoryOpcodesAndMemorySize() {
         val memory = LinearMemory(1, 4)
         val result =
@@ -356,7 +341,6 @@ class WasmExecutionTest {
         assertEquals(1, result[8].value)
     }
 
-    @Test
     fun trapsOnEngineEdgeCases() {
         val immutableGlobal =
             WasmExecutionEngine(
@@ -383,7 +367,6 @@ class WasmExecutionTest {
         assertFailsWith<TrapError> { operandUnderflow.callFunction(0, emptyList()) }
     }
 
-    @Test
     fun trapsOnIndirectCallErrors() {
         val unary = makeFuncType(listOf(ValueType.I32), listOf(ValueType.I32))
         val nullary = makeFuncType(emptyList(), listOf(ValueType.I32))
@@ -420,7 +403,6 @@ class WasmExecutionTest {
         assertFailsWith<TrapError> { uninitialized.callFunction(1, emptyList()) }
     }
 
-    @Test
     fun coversHostInterfaceDefaultsAndImportedGlobalRecord() {
         val hostInterface = object : HostInterface {}
         assertEquals(null, hostInterface.resolveFunction("env", "f"))
@@ -518,4 +500,80 @@ class WasmExecutionTest {
             parts.forEach(output::writeBytes)
             output.toByteArray()
         }
+}
+
+/** Registers every case of [WasmExecutionTest] on test-bootstrap's L0 suite (one fresh instance per case). */
+fun registerWasmExecutionTest(suite: Suite) {
+    suite.add("wasm-execution/exposesVersion") {
+        WasmExecutionTest().exposesVersion()
+        Verdict.Pass
+    }
+    suite.add("wasm-execution/returnsConstant") {
+        WasmExecutionTest().returnsConstant()
+        Verdict.Pass
+    }
+    suite.add("wasm-execution/addsTwoArguments") {
+        WasmExecutionTest().addsTwoArguments()
+        Verdict.Pass
+    }
+    suite.add("wasm-execution/usesDeclaredLocalAndLocalTee") {
+        WasmExecutionTest().usesDeclaredLocalAndLocalTee()
+        Verdict.Pass
+    }
+    suite.add("wasm-execution/branchesThroughBlockLoopAndIf") {
+        WasmExecutionTest().branchesThroughBlockLoopAndIf()
+        Verdict.Pass
+    }
+    suite.add("wasm-execution/takesElseBranch") {
+        WasmExecutionTest().takesElseBranch()
+        Verdict.Pass
+    }
+    suite.add("wasm-execution/returnExitsFunctionEarly") {
+        WasmExecutionTest().returnExitsFunctionEarly()
+        Verdict.Pass
+    }
+    suite.add("wasm-execution/callsHostAndIndirectFunctions") {
+        WasmExecutionTest().callsHostAndIndirectFunctions()
+        Verdict.Pass
+    }
+    suite.add("wasm-execution/updatesMutableGlobal") {
+        WasmExecutionTest().updatesMutableGlobal()
+        Verdict.Pass
+    }
+    suite.add("wasm-execution/roundTripsLoadsStoresAndMemoryGrowth") {
+        WasmExecutionTest().roundTripsLoadsStoresAndMemoryGrowth()
+        Verdict.Pass
+    }
+    suite.add("wasm-execution/trapsWithoutMemoryAndOnUnknownFunction") {
+        WasmExecutionTest().trapsWithoutMemoryAndOnUnknownFunction()
+        Verdict.Pass
+    }
+    suite.add("wasm-execution/trapsOnUnreachableAndIntegerDivideByZero") {
+        WasmExecutionTest().trapsOnUnreachableAndIntegerDivideByZero()
+        Verdict.Pass
+    }
+    suite.add("wasm-execution/comparesAndRotatesI32Values") {
+        WasmExecutionTest().comparesAndRotatesI32Values()
+        Verdict.Pass
+    }
+    suite.add("wasm-execution/coversRemainingI32ArithmeticAndBitwiseOpcodes") {
+        WasmExecutionTest().coversRemainingI32ArithmeticAndBitwiseOpcodes()
+        Verdict.Pass
+    }
+    suite.add("wasm-execution/coversRemainingMemoryOpcodesAndMemorySize") {
+        WasmExecutionTest().coversRemainingMemoryOpcodesAndMemorySize()
+        Verdict.Pass
+    }
+    suite.add("wasm-execution/trapsOnEngineEdgeCases") {
+        WasmExecutionTest().trapsOnEngineEdgeCases()
+        Verdict.Pass
+    }
+    suite.add("wasm-execution/trapsOnIndirectCallErrors") {
+        WasmExecutionTest().trapsOnIndirectCallErrors()
+        Verdict.Pass
+    }
+    suite.add("wasm-execution/coversHostInterfaceDefaultsAndImportedGlobalRecord") {
+        WasmExecutionTest().coversHostInterfaceDefaultsAndImportedGlobalRecord()
+        Verdict.Pass
+    }
 }
