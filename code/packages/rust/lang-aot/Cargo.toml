@@ -121,6 +121,9 @@ clr-simulator = { path = "../clr-simulator" }
 mccarthy-lisp-vm = { path = "../mccarthy-lisp-vm" }
 macsyma-vm = { path = "../macsyma-vm" }
 iir-to-jvm-class-file = { path = "../iir-to-jvm-class-file" }
+# The Nib reference interpreter: the oracle `tests/nib_conformance.rs` compares
+# every backend with.  An in-repo path dependency with no dependencies of its own.
+nib-semantics = { path = "../nib-semantics" }
 
 # Builder-to-simulator promotion proof for encoded CLR branches.
 ir-to-cil-bytecode = { path = "../ir-to-cil-bytecode" }

@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 import verify_dataset as V
-from common import char_to_byte_offsets, verify_span
+from common import char_to_byte_offsets, dumps, verify_span
 
 DATA = Path(__file__).resolve().parent / "data"
 
@@ -112,13 +112,20 @@ def test_non_ascii_offsets_are_bytes_not_characters():
 def test_cli_rejects_garbage_lines(tmp_path):
     p = tmp_path / "bad.jsonl"
     p.write_text('not json\n[1,2]\n{"id": 1}\n')
-    assert V.main([str(p)]) == 1
+    assert V.main([str(p), "--allow-subset"]) == 1
 
 
 def test_cli_passes_a_good_file(tmp_path):
-    p = tmp_path / "ok.jsonl"
-    p.write_text(json.dumps(GOOD[0]) + "\n")
-    assert V.main([str(p)]) == 0
+    p = tmp_path / "template.jsonl"  # a record must sit in its own tier's file
+    p.write_text(dumps(GOOD[0]) + "\n")  # one canonical line
+    assert V.main([str(p), "--allow-unpinned-files", "--allow-subset"]) == 0
+    assert V.main([str(p), "--allow-subset"]) == 1  # not the bytes data/manifest.json pins: fails unless explicitly allowed
+
+
+def test_cli_passes_the_committed_template_file_as_a_declared_subset():
+    # one pinned file of several: --allow-subset says so (the full command is test_round3_* in test_attribution.py)
+    assert V.main([str(DATA / "template.jsonl.gz"), "--allow-subset"]) == 0
+    assert V.main([str(DATA / "template.jsonl.gz")]) == 1  # the other pinned files were not checked
 
 
 def test_real_records_without_xml_are_flagged_unchecked(tmp_path):
@@ -130,7 +137,7 @@ def test_real_records_without_xml_are_flagged_unchecked(tmp_path):
 # ---------------------------------------------------------------------------
 # real_naranjo records: re-derived from the source XML (--xml-dir)
 # ---------------------------------------------------------------------------
-def _real(tmp_path):
+def _real(tmp_path, monkeypatch):
     import collections
 
     import extract_real as ex
@@ -140,16 +147,22 @@ def _real(tmp_path):
     xml = TE.doc([TE.table(rows)])
     rec = ex.extract_doc("PMC123", xml, TE.META, collections.Counter())
     (tmp_path / "PMC123.xml").write_bytes(xml)
+    # the fetch's index: the search metadata verify_source feeds to extract_doc (never the record's own)
+    (tmp_path / "index.json").write_text(json.dumps({"docs": {"PMC123": {**TE.META, "pmcid": "PMC123"}}}))
+    # the hand-built article is not in data/real_naranjo_stats.json: give the verifier a manifest that lists it
+    monkeypatch.setattr(V, "real_stats", lambda: {"ids": [rec["id"]], "canonical_text_sha256": {
+        "PMC123": rec["provenance"]["canonical_text_sha256"]}, "provenance_metadata": {
+        "PMC123": {k: rec["provenance"][k] for k in V.REAL_META_FIELDS}}})
     return rec, xml
 
 
-def test_real_record_passes_against_its_source(tmp_path):
-    rec, _ = _real(tmp_path)
+def test_real_record_passes_against_its_source(tmp_path, monkeypatch):
+    rec, _ = _real(tmp_path, monkeypatch)
     assert V.check_record(rec, tmp_path) == ([], False)
 
 
-def test_real_record_negative_controls(tmp_path):
-    rec, xml = _real(tmp_path)
+def test_real_record_negative_controls(tmp_path, monkeypatch):
+    rec, xml = _real(tmp_path, monkeypatch)
 
     def bad(r, d=tmp_path):
         p, _ = V.check_record(r, d)
@@ -171,8 +184,35 @@ def test_real_record_negative_controls(tmp_path):
     assert bad(rec) == []  # restored: the controls above failed for their own reasons
 
 
-def test_real_record_wrong_value_for_its_row_is_caught(tmp_path):
-    rec, _ = _real(tmp_path)
+def test_real_search_metadata_comes_from_the_fetch_index_not_the_record(tmp_path, monkeypatch):
+    """Security review round 2, pocA: extract_doc took date / pubType / title / doi / journal from the record
+    itself, so a forged attribution or date always recomputed.  They now come from ``xml_dir/index.json``."""
+    import test_extract as TE
+
+    rec, _ = _real(tmp_path, monkeypatch)
+    assert V.check_record(rec, tmp_path) == ([], False)
+
+    def with_index(obj) -> list[str]:
+        monkeypatch.setattr(V, "_EPMC_INDEX", {})  # the index is cached per directory
+        (tmp_path / "index.json").write_text(obj if isinstance(obj, str) else json.dumps(obj))
+        return V.check_record(rec, tmp_path)[0]
+
+    meta = {**TE.META, "pmcid": "PMC123"}
+    assert any(x.startswith("record_differs") for x in with_index({"docs": {"PMC123": {**meta, "title": "Other case"}}}))
+    assert any(x.startswith("record_differs") for x in with_index({"docs": {"PMC123": {**meta, "doi": "10.1/other"}}}))
+    assert with_index({"docs": {"PMC123": {**meta, "firstPublicationDate": "2026-07-01"}}}) == ["date_not_before_cutoff"]
+    assert with_index({"docs": {"PMC123": {**meta, "pmcid": "PMC124"}}}) == ["epmc_index_missing_or_invalid"]
+    assert with_index({"docs": {"PMC124": {**meta, "pmcid": "PMC124"}}}) == ["epmc_index_has_no_valid_entry_for_pmcid"]
+    assert with_index({"docs": {"../x": meta}}) == ["epmc_index_missing_or_invalid"]
+    assert with_index('{"docs": {"PMC123": {}}, "docs": {}}') == ["epmc_index_missing_or_invalid"]  # duplicate key
+    monkeypatch.setattr(V, "_EPMC_INDEX", {})
+    (tmp_path / "index.json").unlink()
+    assert V.check_record(rec, tmp_path)[0] == ["epmc_index_missing_or_invalid"]
+    assert with_index({"docs": {"PMC123": meta}}) == []  # restored
+
+
+def test_real_record_wrong_value_for_its_row_is_caught(tmp_path, monkeypatch):
+    rec, _ = _real(tmp_path, monkeypatch)
     f = next(f for f in rec["facts"] if f["predicate"] == "alternative_causes")
     assert f["value"] == "absent"
     flipped = mut(rec, lambda r: next(g for g in r["facts"] if g["predicate"] == "alternative_causes").update(value="present"))
@@ -197,7 +237,7 @@ def test_overlong_line_is_a_failure_not_a_memory_event(tmp_path, monkeypatch):
     monkeypatch.setattr(V, "MAX_LINE", 1000)
     p = tmp_path / "long.jsonl"
     p.write_text("x" * 5000 + "\n")
-    assert V.main([str(p)]) == 1
+    assert V.main([str(p), "--allow-subset"]) == 1
 
 
 def test_truncated_corrupt_and_non_utf8_files_fail_cleanly(tmp_path):
@@ -206,53 +246,62 @@ def test_truncated_corrupt_and_non_utf8_files_fail_cleanly(tmp_path):
     _write_gz(full, good)
     trunc = tmp_path / "trunc.jsonl.gz"
     trunc.write_bytes(full.read_bytes()[:-20])
-    assert V.main([str(trunc)]) == 1  # EOFError
+    assert V.main([str(trunc), "--allow-subset"]) == 1  # EOFError
     junk = tmp_path / "junk.jsonl.gz"
     junk.write_bytes(b"not gzip at all")
-    assert V.main([str(junk)]) == 1  # OSError (BadGzipFile)
+    assert V.main([str(junk), "--allow-subset"]) == 1  # OSError (BadGzipFile)
     bad = tmp_path / "bad.jsonl"
     bad.write_bytes(b"\xff\xfe\x00bad\n")
-    assert V.main([str(bad)]) == 1  # UnicodeDecodeError
-    assert V.main([str(tmp_path / "missing.jsonl")]) == 1
+    assert V.main([str(bad), "--allow-subset"]) == 1  # UnicodeDecodeError
+    assert V.main([str(tmp_path / "missing.jsonl"), "--allow-subset"]) == 1
 
 
 def test_decompression_bomb_stops_at_the_total_limit(tmp_path, monkeypatch):
     monkeypatch.setattr(V, "MAX_TOTAL", 10_000)
     p = tmp_path / "bomb.jsonl.gz"
     _write_gz(p, (json.dumps(GOOD[0]) + "\n").encode() * 200)
-    assert V.main([str(p)]) == 1
+    assert V.main([str(p), "--allow-subset"]) == 1
 
 
 def test_a_real_record_cannot_silently_disappear(tmp_path):
     src = DATA / "real_naranjo.jsonl.gz"
     lines = gzip.open(src, "rt", encoding="utf-8").read().splitlines()
     full = tmp_path / "real_naranjo.jsonl.gz"
-    _write_gz(full, ("\n".join(lines) + "\n").encode())
-    assert V.main([str(full)]) == 0
+    full.write_bytes(src.read_bytes())  # the committed, pinned bytes
+    assert V.main([str(full), "--allow-unchecked-real", "--allow-subset"]) == 0
+    # the copies below are not the pinned bytes; --allow-unpinned-files isolates the id-set check
     short = tmp_path / "short" / "real_naranjo.jsonl.gz"
     short.parent.mkdir()
     _write_gz(short, ("\n".join(lines[1:]) + "\n").encode())
-    assert V.main([str(short)]) == 1
+    assert V.main([str(short), "--allow-unchecked-real", "--allow-unpinned-files", "--allow-subset"]) == 1
     renamed = tmp_path / "renamed" / "real_naranjo.jsonl.gz"
     renamed.parent.mkdir()
     first = json.loads(lines[0])
     first["id"] = "real-PMC9"
-    _write_gz(renamed, ("\n".join([json.dumps(first), *lines[1:]]) + "\n").encode())
-    assert V.main([str(renamed)]) == 1
+    _write_gz(renamed, ("\n".join([dumps(first), *lines[1:]]) + "\n").encode())
+    assert V.main([str(renamed), "--allow-unchecked-real", "--allow-unpinned-files", "--allow-subset"]) == 1
+    _write_gz(renamed, ("\n".join(lines) + "\n").encode())  # same records, re-gzipped: only the pin differs
+    assert V.main([str(renamed), "--allow-unchecked-real", "--allow-unpinned-files", "--allow-subset"]) == 0
+    assert V.main([str(renamed), "--allow-unchecked-real", "--allow-subset"]) == 1
 
 
-def test_real_record_id_split_and_meta_are_bound_to_the_source(tmp_path):
+def test_real_record_id_split_and_meta_are_bound_to_the_source(tmp_path, monkeypatch):
     # Facts untouched, but a field that derives from the source is edited.  Moving a
     # document between splits is the one that matters most: it would leak into test.
-    rec, _ = _real(tmp_path)
+    rec, _ = _real(tmp_path, monkeypatch)
     other = {"train": "test", "validation": "test", "test": "train"}[rec["split"]]
     for name, edit in [
         ("split flip", lambda r: r.update(split=other)),
         ("id rename", lambda r: r.update(id="real-PMC124")),
         ("stated total", lambda r: r["meta"].update(stated_total=13)),
+        # the search metadata (the CC BY attribution and the cut-off date) comes from the fetch's
+        # index.json, never from the record (security review round 2, pocA)
+        ("title", lambda r: r["provenance"].update(title="FORGED")),
+        ("doi", lambda r: r["provenance"].update(doi="FORGED")),
+        ("journal", lambda r: r["provenance"].update(journal="FORGED")),
+        ("pubType", lambda r: r["provenance"].update(pubType="case-report; FORGED")),
+        ("date", lambda r: r["provenance"].update(firstPublicationDate="2023-01-01")),
     ]:
-        # Not bound: doi/title/journal/pubType come from Europe PMC search metadata, not the
-        # XML, so the recompute takes them from the record itself (see verify_source).
         p, _ = V.check_record(mut(rec, edit), tmp_path)
         assert any(x.startswith("record_differs") for x in p), (name, p)
 
@@ -260,15 +309,15 @@ def test_real_record_id_split_and_meta_are_bound_to_the_source(tmp_path):
 def test_deleting_every_real_record_or_the_stats_file_fails(tmp_path, monkeypatch):
     empty = tmp_path / "real_naranjo.jsonl.gz"
     _write_gz(empty, b"")
-    assert V.main([str(empty)]) == 1  # all real records gone: the id check still runs
+    assert V.main([str(empty), "--allow-subset"]) == 1  # all real records gone: the id check still runs
     gone = tmp_path / "nostats"
     gone.mkdir()
     monkeypatch.setattr(V, "__file__", str(gone / "verify_dataset.py"))
     src = DATA / "real_naranjo.jsonl.gz"
-    assert V.main([str(src)]) == 1  # stats file missing: a failure, not a silent skip
+    assert V.main([str(src), "--allow-subset"]) == 1  # stats file missing: a failure, not a silent skip
 
 
 def test_deeply_nested_json_line_fails_the_line_cleanly(tmp_path):
     p = tmp_path / "deep.jsonl"
     p.write_text("[" * 200_000 + "]" * 200_000 + "\n")
-    assert V.main([str(p)]) == 1
+    assert V.main([str(p), "--allow-subset"]) == 1

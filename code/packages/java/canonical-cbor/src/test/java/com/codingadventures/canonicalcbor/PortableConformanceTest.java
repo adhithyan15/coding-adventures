@@ -8,8 +8,6 @@ import com.codingadventures.testbootstrap.l0.FailureIds;
 import com.codingadventures.testbootstrap.l0.L0Runner;
 import com.codingadventures.testbootstrap.l0.Suite;
 import com.codingadventures.testbootstrap.l0.Verdict;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -20,7 +18,6 @@ import java.util.List;
 
 /** Executes every language-neutral CBR01 vector against the Java lane. */
 public final class PortableConformanceTest {
-    private static final ObjectMapper JSON = new ObjectMapper();
     private static final HexFormat HEX = HexFormat.of();
 
     private PortableConformanceTest() {}
@@ -87,7 +84,7 @@ public final class PortableConformanceTest {
     }
 
     static void exactPortableBytesMatchSharedOracle() throws Exception {
-        JsonNode root = JSON.readTree(Files.readString(findFixture()));
+        Node root = Node.parse(Files.readString(findFixture()));
         expect(root.path("schema_version").asInt()).toBe(1);
         expect(root.path("profile").asText()).toBe("rfc8949-section-4.2.3-length-first");
         expect(root.path("limits").path("max_nesting_depth").asInt())
@@ -96,7 +93,7 @@ public final class PortableConformanceTest {
                 .toBe(CanonicalCbor.MAX_ENCODED_BYTES);
         expect(root.path("cases").size()).toBe(55);
 
-        for (JsonNode testCase : root.path("cases")) {
+        for (Node testCase : root.path("cases")) {
             String id = testCase.path("id").asText();
             String operation = testCase.path("operation").asText();
             String input = testCase.path("input").asText();

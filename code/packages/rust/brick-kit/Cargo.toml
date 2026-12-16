@@ -1,0 +1,20 @@
+[package]
+name = "brick-kit"
+version = "0.1.1"
+edition = "2021"
+description = "The brick kit library (ING05 slice K1a): the brick key, canonical params and slugs, blob encodings, the registration (kind, declared invariants, slug and module-name checks), the bricks.lock reader and its checks against brick receipts, and the brick-versions.lock test. Pure: bytes in, verdict out."
+license = "MIT"
+readme = "README.md"
+
+# Runtime dependencies, both in this repository, no third-party crate:
+#   hw-proof     the receipt types and the K1b brick checks this crate reuses (`hw_proof::brick`)
+#   sha256       the in-repo digest of a blob
+[dependencies]
+hw-proof = { path = "../hw-proof" }
+coding_adventures_sha256 = { path = "../sha256" }
+
+# Test-only: real builders and real module digests for the blob and versions tests.
+[dev-dependencies]
+hnl-builder = { path = "../hnl-builder" }
+hnl-flat = { path = "../hnl-flat", features = ["hnl"] }
+gate-netlist-format = { path = "../gate-netlist-format" }

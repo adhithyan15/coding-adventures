@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+- `facts_mitosisphaseordinalposition_e2e` now pins each proof step's citation
+  individually (#14745). The rule carries an inline copy of
+  `ordinal-numbers.adj`'s citation, so whole-output `contains` needles were
+  satisfied by either copy and truncating the library's own `source` stayed
+  green. A new `tests/common/steps.rs` helper parses the CLI JSON and asserts the
+  rule, `mitosis_phase_order` and `ordinal_number` steps (found by goal
+  predicate) each carry their own source/locator/trust and no corroborations.
+  Test-only; no `.adj` data or Cargo changes.
 - Envelope pins in the `facts_*_e2e` `the_framing_envelope_never_reaches_an_answer*`
   tests now assert on the table's own envelope instead of a whole-file substring
   (#15184). New `tests/common/envelope.rs` (`table_envelope`) strips `%` comments

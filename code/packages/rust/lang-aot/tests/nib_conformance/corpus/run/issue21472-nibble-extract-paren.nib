@@ -1,0 +1,1 @@
+fn mid(x: u8) -> u8 { return (x & 0x3C) >> 2; } fn main() -> u8 { return mid(0xAB); }

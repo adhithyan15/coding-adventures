@@ -1,23 +1,22 @@
 package com.codingadventures.testbootstrap.corpusjson;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import com.codingadventures.testbootstrap.support.Cases;
+import static com.codingadventures.testbootstrap.support.Assertions.assertEquals;
+import static com.codingadventures.testbootstrap.support.Assertions.assertFalse;
+import static com.codingadventures.testbootstrap.support.Assertions.assertNull;
+import static com.codingadventures.testbootstrap.support.Assertions.assertThrows;
+import static com.codingadventures.testbootstrap.support.Assertions.assertTrue;
 
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
-import org.junit.jupiter.api.Test;
 
-class StrictJsonTest {
+public class StrictJsonTest {
   private static Object parse(String s) {
     return StrictJson.parse(s.getBytes(StandardCharsets.UTF_8));
   }
 
-  @Test
   void parsesEveryValueKind() {
     Object v = parse(" {\"a\": [1, -2.5e+3, true, false, null, \"x\\n\\u00e9\\\"\\\\\\/\\b\\f\\r\\t\"], \"b\": {}, \"c\": []} ");
     Map<?, ?> m = (Map<?, ?>) v;
@@ -33,7 +32,6 @@ class StrictJsonTest {
     assertEquals(List.copyOf(m.keySet()), List.of("a", "b", "c"), "insertion order is kept");
   }
 
-  @Test
   void numbersKeepTheirFullDigits() {
     StrictJson.JsonNumber n = (StrictJson.JsonNumber) parse("123456789012345678901234567890");
     assertEquals(new BigInteger("123456789012345678901234567890"), new BigInteger(n.text()));
@@ -43,7 +41,6 @@ class StrictJsonTest {
     assertEquals("1e-2", ((StrictJson.JsonNumber) parse("1e-2")).text());
   }
 
-  @Test
   void refusesEverythingLenientParsersAccept() {
     String[] bad = {
       "", "   ", "nope", "tru", "nul", "fals", "[1,]", "[,1]", "{\"a\":1,}", "{,}", "{\"a\"}", "{\"a\":}", "{a:1}", "{1:1}",
@@ -56,7 +53,6 @@ class StrictJsonTest {
     }
   }
 
-  @Test
   void nestingAndSizeAreCapped() {
     parse("[".repeat(StrictJson.MAX_DEPTH) + "]".repeat(StrictJson.MAX_DEPTH));
     StrictJson.JsonException e =
@@ -66,13 +62,11 @@ class StrictJsonTest {
     assertThrows(StrictJson.JsonException.class, () -> StrictJson.parse(new byte[StrictJson.MAX_BYTES + 1]));
   }
 
-  @Test
   void invalidUtf8IsRefused() {
     assertThrows(StrictJson.JsonException.class, () -> StrictJson.parse(new byte[] {'"', (byte) 0xff, '"'}));
     assertThrows(StrictJson.JsonException.class, () -> StrictJson.parse(new byte[] {'"', (byte) 0xc3, '"'}));
   }
 
-  @Test
   void duplicateKeysAreNamedAndClipped() {
     String longKey = "k".repeat(500);
     StrictJson.JsonException e = assertThrows(StrictJson.JsonException.class, () -> parse("{\"" + longKey + "\":1,\"" + longKey + "\":2}"));
@@ -80,7 +74,6 @@ class StrictJsonTest {
     assertTrue(e.getMessage().length() < 200);
   }
 
-  @Test
   void clip() {
     assertEquals("abc", Clip.clip("abc", 3));
     assertEquals("ab...", Clip.clip("abcdef", 2));
@@ -91,7 +84,6 @@ class StrictJsonTest {
   }
 
   // Security regression (review item 4): 8 MiB of tiny tokens amplified to ~300 MB of heap.
-  @Test
   void totalValueCountIsCapped() {
     int limit = StrictJson.MAX_NODES;
     // One array plus (limit - 1) numbers is exactly at the limit.
@@ -110,5 +102,21 @@ class StrictJsonTest {
     // The same for a maximal-size document of tiny tokens.
     byte[] big = ("[" + "0,".repeat(4_000_000) + "0]").getBytes(StandardCharsets.UTF_8);
     assertThrows(StrictJson.JsonException.class, () -> StrictJson.parse(big));
+  }
+
+  /**
+   * Registers every case of this class on the L0 suite, one per former JUnit
+   * {@code @Test}; the id is {@code StrictJsonTest.<method>}. Each case gets a fresh
+   * instance, matching JUnit's per-method lifecycle.
+   */
+  public static void register(Cases cases) {
+    cases.add("StrictJsonTest.parsesEveryValueKind", () -> new StrictJsonTest().parsesEveryValueKind());
+    cases.add("StrictJsonTest.numbersKeepTheirFullDigits", () -> new StrictJsonTest().numbersKeepTheirFullDigits());
+    cases.add("StrictJsonTest.refusesEverythingLenientParsersAccept", () -> new StrictJsonTest().refusesEverythingLenientParsersAccept());
+    cases.add("StrictJsonTest.nestingAndSizeAreCapped", () -> new StrictJsonTest().nestingAndSizeAreCapped());
+    cases.add("StrictJsonTest.invalidUtf8IsRefused", () -> new StrictJsonTest().invalidUtf8IsRefused());
+    cases.add("StrictJsonTest.duplicateKeysAreNamedAndClipped", () -> new StrictJsonTest().duplicateKeysAreNamedAndClipped());
+    cases.add("StrictJsonTest.clip", () -> new StrictJsonTest().clip());
+    cases.add("StrictJsonTest.totalValueCountIsCapped", () -> new StrictJsonTest().totalValueCountIsCapped());
   }
 }

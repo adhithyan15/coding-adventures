@@ -176,6 +176,8 @@ pub struct Claim<'a> {
     pub(crate) separate_forms: bool,
     /// `refine` and the second form of `reset`: the refinement they are about (VER18 5.6).
     pub(crate) refinement: Option<&'a crate::Refinement<'a>>,
+    /// The brick this claim belongs to (ING05 2.2): every row it emits carries the tag.
+    pub(crate) brick: Option<crate::brick::BrickTag>,
 }
 
 impl<'a> Claim<'a> {
@@ -198,6 +200,7 @@ impl<'a> Claim<'a> {
             native: None,
             separate_forms: false,
             refinement: None,
+            brick: None,
         }
     }
 
@@ -433,6 +436,28 @@ impl<'a> Claim<'a> {
     pub fn with_native(mut self, f: impl Fn(&NativeIo) -> NativeOut + 'a) -> Claim<'a> {
         self.native = Some(Box::new(f));
         self
+    }
+
+    /// Mark the claim as part of a **brick claim** (ING05 2.2): the receipt must then be of the
+    /// chip token `brick`, the claim id must be `gate/brick/<name>/<slug>` or extend it with
+    /// `/...`, and every row the claim emits carries the brick trailer
+    /// (`brick <name> v<N> params <p> contract <sha256|->`).
+    pub fn with_brick(mut self, tag: crate::brick::BrickTag) -> Claim<'a> {
+        self.brick = Some(tag);
+        self
+    }
+
+    /// Replace the single caller-supplied specification string by a **list of model files**
+    /// (ING05 2.7): the row's `spec` digest is then the SHA-256 of
+    /// [`spec_source_of_files`](crate::brick::spec_source_of_files), which sorts the files by
+    /// name and frames each with its name and length. `Claim::comb(id, source, ..)` keeps hashing
+    /// its string, so every receipt written before this method existed is unchanged.
+    pub fn with_model_files(
+        mut self,
+        files: &[(&str, &[u8])],
+    ) -> Result<Claim<'a>, crate::brick::BrickError> {
+        self.spec_source = crate::brick::spec_source_of_files(files)?;
+        Ok(self)
     }
 
     /// The claim id (`gate/<chip>/...`); rows add `/miter` or `/exhaustive`.

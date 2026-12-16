@@ -1,12 +1,13 @@
 package com.codingadventures.testbootstrap.fuzz;
 
+import com.codingadventures.testbootstrap.support.Cases;
 import static com.codingadventures.testbootstrap.fuzz.Fx.anyContains;
 import static com.codingadventures.testbootstrap.fuzz.Fx.caseAt;
 import static com.codingadventures.testbootstrap.fuzz.Fx.deepCopy;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static com.codingadventures.testbootstrap.support.Assertions.assertEquals;
+import static com.codingadventures.testbootstrap.support.Assertions.assertFalse;
+import static com.codingadventures.testbootstrap.support.Assertions.assertThrows;
+import static com.codingadventures.testbootstrap.support.Assertions.assertTrue;
 
 import com.codingadventures.testbootstrap.corpusjson.StrictJson;
 import com.codingadventures.testbootstrap.fuzz.Mutate.Endian;
@@ -21,15 +22,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.Test;
 
 /**
  * Replays the whole committed fuzz-v1 corpus and carries its negative controls
  * (VER06f section 10). The fixture is read from its committed path, never a copy.
  */
-class FuzzCorpusConformanceTest {
-  @AfterEach
+public class FuzzCorpusConformanceTest {
   void resetHooks() {
     Hooks.reset();
   }
@@ -82,7 +80,6 @@ class FuzzCorpusConformanceTest {
 
   // ---- the positive run ------------------------------------------------------
 
-  @Test
   void corpusConformsToAllTwentyFiveCases() {
     Corpus.Report report = Corpus.evaluate(Fx.loadCases());
     assertEquals(List.of(), report.problems());
@@ -90,7 +87,6 @@ class FuzzCorpusConformanceTest {
     assertEquals(25, Corpus.FUZZV1_CASE_COUNT);
   }
 
-  @Test
   void everyOpIsPresentInTheFixtureAndHasACorruption() {
     java.util.Set<String> ops = new java.util.TreeSet<>();
     for (Object c : Fx.loadCases()) {
@@ -109,7 +105,6 @@ class FuzzCorpusConformanceTest {
    * Per-op, per-case: corrupt the expected value of EVERY real case in every way
    * its op allows and require the run to fail and name exactly that case.
    */
-  @Test
   void corruptingAnyCaseMakesTheRunFailAndNamesThatCase() {
     List<Object> pristine = Fx.loadCases();
     int corrupted = 0;
@@ -133,7 +128,6 @@ class FuzzCorpusConformanceTest {
     assertTrue(corrupted >= 25, "every case must have been corrupted at least once, got " + corrupted);
   }
 
-  @Test
   void droppingAnyCaseIsAProblem() {
     List<Object> pristine = Fx.loadCases();
     for (int i = 0; i < pristine.size(); i++) {
@@ -147,7 +141,6 @@ class FuzzCorpusConformanceTest {
     assertFalse(Corpus.evaluate(pristine.subList(0, 8)).problems().isEmpty());
   }
 
-  @Test
   void droppingEveryCaseOfAnOpIsAProblemEvenWithTheCountDisabled() {
     List<Object> pristine = Fx.loadCases();
     for (String op : Corpus.SHAPES.keySet()) {
@@ -161,21 +154,18 @@ class FuzzCorpusConformanceTest {
     }
   }
 
-  @Test
   void aTruncatedDocumentFailsToParse() throws IOException {
     byte[] data = Files.readAllBytes(Fx.fixturePath());
     byte[] half = Arrays.copyOf(data, data.length / 2);
     assertThrows(StrictJson.JsonException.class, () -> Corpus.parse(half));
   }
 
-  @Test
   void duplicatedCaseIdsAreAProblem() {
     List<Object> cases = new ArrayList<>(Fx.loadCases());
     cases.set(1, deepCopy(cases.get(0)));
     assertTrue(Corpus.evaluate(cases).problems().contains("duplicate or missing case id"));
   }
 
-  @Test
   void anUnknownOpAMissingAndAnExtraFieldAreProblems() {
     List<Object> cases = Fx.copyOfCases(Fx.loadCases());
     Map<String, Object> first = caseAt(cases, 0);
@@ -194,7 +184,6 @@ class FuzzCorpusConformanceTest {
     return Corpus.evaluate(cases).problems().stream().anyMatch(p -> p.startsWith(id + ":") && p.contains(fragment));
   }
 
-  @Test
   void aNonObjectCaseAndANonStringIdAreProblemsNotCrashes() {
     List<Object> cases = new ArrayList<>(Fx.loadCases());
     cases.set(0, "not an object");
@@ -203,7 +192,6 @@ class FuzzCorpusConformanceTest {
     assertTrue(anyContains(Corpus.evaluate(cases).problems(), "missing a string id"));
   }
 
-  @Test
   void nonCanonicalAndWronglyTypedFieldsAreProblemsNamingTheCase() {
     List<Object> pristine = Fx.loadCases();
     String[][] bad = {
@@ -264,7 +252,6 @@ class FuzzCorpusConformanceTest {
     }
   }
 
-  @Test
   void anUnsupportedWidthLeavesTheInputUnchangedNotAProblem() {
     List<Object> cases = Fx.copyOfCases(Fx.loadCases());
     Map<String, Object> c = Fx.firstOf(cases, "mutate_arithmetic");
@@ -275,7 +262,6 @@ class FuzzCorpusConformanceTest {
     assertEquals(List.of(), Fx.problems(Fx.swapped(cases, c)));
   }
 
-  @Test
   void coverageGatesNeedAnAcceptedAndARejectedFailureId() {
     List<Object> only = new ArrayList<>();
     for (Object c : Fx.loadCases()) {
@@ -304,7 +290,6 @@ class FuzzCorpusConformanceTest {
     assertEquals(List.of(), Corpus.evaluate(Fx.loadCases()).problems(), "hooks must reset after " + name);
   }
 
-  @Test
   void everySabotagedEntryPointIsCaught() {
     Hooks.bitFlip = (d, o, c) -> Mutate.bitFlipBig(d, o.add(ONE), c);
     assertCaught("bit_flip offset+1");
@@ -338,13 +323,11 @@ class FuzzCorpusConformanceTest {
     assertCaught("tfv accepts everything");
   }
 
-  @Test
   void aShiftedStreamAndASabotagedConstantAreCaughtOnTheSequenceCase() {
     Hooks.mutateSequence = (d, seed, n, m, cap) -> new Mutate.Counted(Mutate.mutateSequence(d, new SplitMix64(seed + 1), n, m), 0);
     assertTrue(anyContains(Corpus.evaluate(Fx.loadCases()).problems(), "fuzz/mutate_sequence/seed42_steps4"));
   }
 
-  @Test
   void engineInvariantsAreCheckedIndependentlyOfExpectedValues() {
     List<Object> all = Fx.loadCases();
     // A flip that changes the length is reported even when the corpus agrees with it.
@@ -378,7 +361,6 @@ class FuzzCorpusConformanceTest {
     assertTrue(anyContains(Corpus.evaluate(Fx.loadCases()).problems(), "rejects registered ids"));
   }
 
-  @Test
   void aThrowingEngineIsAClippedProblemNotACrash() {
     Hooks.bitFlip = (d, o, n) -> {
       throw new IllegalStateException("engine bug " + "x".repeat(5000));
@@ -400,7 +382,6 @@ class FuzzCorpusConformanceTest {
     assertTrue(anyContains(Corpus.evaluate(Fx.loadCases()).problems(), "refused"));
   }
 
-  @Test
   void aMutatorCaseWithANonBytesOutputIsAProblem() {
     List<Object> all = Fx.loadCases();
     Map<String, Object> c = Fx.firstOf(all, "mutate_bit_flip");
@@ -408,7 +389,6 @@ class FuzzCorpusConformanceTest {
     assertTrue(anyContains(Fx.problems(Fx.swapped(all, c)), "output must be bytes"));
   }
 
-  @Test
   void hooksResetToProduction() {
     Hooks.bitFlip = (d, o, n) -> new byte[0];
     Hooks.reset();
@@ -417,7 +397,6 @@ class FuzzCorpusConformanceTest {
 
   // ---- caps ----------------------------------------------------------------------
 
-  @Test
   void oversizedValuesAreProblemsNotHangs() {
     List<Object> all = Fx.loadCases();
     Map<String, Object> c = Fx.firstOf(all, "mutate_sequence");
@@ -440,7 +419,6 @@ class FuzzCorpusConformanceTest {
    * duplicate grow the buffer, so steps x initial length undercounts: a corpus of tiny
    * inputs with many steps passes the old estimate while copying far more.
    */
-  @Test
   void theAggregateSequenceBudgetChargesActualWorkNotStepsTimesInitialLength() {
     List<Object> all = Fx.loadCases();
     List<Object> many = new ArrayList<>();
@@ -469,7 +447,6 @@ class FuzzCorpusConformanceTest {
    * handed the full aggregate budget again (10,000 cases x 16 MiB). Total work really done
    * stays within the cap and the later cases fail fast without running.
    */
-  @Test
   void casesThatHitTheCapAreChargedAndLaterOnesFailWithoutRunning() {
     List<Object> all = Fx.loadCases();
     List<Object> many = new ArrayList<>();
@@ -502,7 +479,6 @@ class FuzzCorpusConformanceTest {
     assertEquals(300 - (calls[0] - 1), budgetProblems, "the breaching case and every later one fail on the budget");
   }
 
-  @Test
   void tooManyCasesAreCappedAndReported() {
     List<Object> all = Fx.loadCases();
     List<Object> many = new ArrayList<>();
@@ -514,7 +490,6 @@ class FuzzCorpusConformanceTest {
     assertTrue(anyContains(Corpus.evaluate(many, -1).problems(), "exceeds the cap"));
   }
 
-  @Test
   void problemTextIsClipped() {
     List<Object> all = Fx.loadCases();
     Map<String, Object> c = Fx.firstOf(all, "mutate_bit_flip");
@@ -530,7 +505,6 @@ class FuzzCorpusConformanceTest {
     }
   }
 
-  @Test
   void parseCorpusIsStrict() {
     String deep = "[".repeat(100) + "]".repeat(100);
     Map<String, String> bad = new LinkedHashMap<>();
@@ -558,7 +532,6 @@ class FuzzCorpusConformanceTest {
         5, Corpus.parse("{\"schema_version\":1,\"cases\":[1,\"a\",null,true,{\"x\":[]}]}".getBytes(StandardCharsets.UTF_8)).size());
   }
 
-  @Test
   void aHandBuiltTooDeepValueIsAProblemNotAStackOverflow() {
     List<Object> all = Fx.loadCases();
     Map<String, Object> c = Fx.firstOf(all, "mutate_bit_flip");
@@ -570,5 +543,263 @@ class FuzzCorpusConformanceTest {
     }
     c.put("count", nested);
     assertTrue(anyContains(Fx.problems(Fx.swapped(all, c)), "could not be evaluated"));
+  }
+
+  /**
+   * Registers every case of this class on the L0 suite, one per former JUnit
+   * {@code @Test}; the id is {@code FuzzCorpusConformanceTest.<method>}. Each case gets a fresh
+   * instance, matching JUnit's per-method lifecycle.
+   */
+  public static void register(Cases cases) {
+    cases.add(
+        "FuzzCorpusConformanceTest.corpusConformsToAllTwentyFiveCases",
+        () -> {
+          FuzzCorpusConformanceTest t = new FuzzCorpusConformanceTest();
+          try {
+            t.corpusConformsToAllTwentyFiveCases();
+          } finally {
+            t.resetHooks();
+          }
+        });
+    cases.add(
+        "FuzzCorpusConformanceTest.everyOpIsPresentInTheFixtureAndHasACorruption",
+        () -> {
+          FuzzCorpusConformanceTest t = new FuzzCorpusConformanceTest();
+          try {
+            t.everyOpIsPresentInTheFixtureAndHasACorruption();
+          } finally {
+            t.resetHooks();
+          }
+        });
+    cases.add(
+        "FuzzCorpusConformanceTest.corruptingAnyCaseMakesTheRunFailAndNamesThatCase",
+        () -> {
+          FuzzCorpusConformanceTest t = new FuzzCorpusConformanceTest();
+          try {
+            t.corruptingAnyCaseMakesTheRunFailAndNamesThatCase();
+          } finally {
+            t.resetHooks();
+          }
+        });
+    cases.add(
+        "FuzzCorpusConformanceTest.droppingAnyCaseIsAProblem",
+        () -> {
+          FuzzCorpusConformanceTest t = new FuzzCorpusConformanceTest();
+          try {
+            t.droppingAnyCaseIsAProblem();
+          } finally {
+            t.resetHooks();
+          }
+        });
+    cases.add(
+        "FuzzCorpusConformanceTest.droppingEveryCaseOfAnOpIsAProblemEvenWithTheCountDisabled",
+        () -> {
+          FuzzCorpusConformanceTest t = new FuzzCorpusConformanceTest();
+          try {
+            t.droppingEveryCaseOfAnOpIsAProblemEvenWithTheCountDisabled();
+          } finally {
+            t.resetHooks();
+          }
+        });
+    cases.add(
+        "FuzzCorpusConformanceTest.aTruncatedDocumentFailsToParse",
+        () -> {
+          FuzzCorpusConformanceTest t = new FuzzCorpusConformanceTest();
+          try {
+            t.aTruncatedDocumentFailsToParse();
+          } finally {
+            t.resetHooks();
+          }
+        });
+    cases.add(
+        "FuzzCorpusConformanceTest.duplicatedCaseIdsAreAProblem",
+        () -> {
+          FuzzCorpusConformanceTest t = new FuzzCorpusConformanceTest();
+          try {
+            t.duplicatedCaseIdsAreAProblem();
+          } finally {
+            t.resetHooks();
+          }
+        });
+    cases.add(
+        "FuzzCorpusConformanceTest.anUnknownOpAMissingAndAnExtraFieldAreProblems",
+        () -> {
+          FuzzCorpusConformanceTest t = new FuzzCorpusConformanceTest();
+          try {
+            t.anUnknownOpAMissingAndAnExtraFieldAreProblems();
+          } finally {
+            t.resetHooks();
+          }
+        });
+    cases.add(
+        "FuzzCorpusConformanceTest.aNonObjectCaseAndANonStringIdAreProblemsNotCrashes",
+        () -> {
+          FuzzCorpusConformanceTest t = new FuzzCorpusConformanceTest();
+          try {
+            t.aNonObjectCaseAndANonStringIdAreProblemsNotCrashes();
+          } finally {
+            t.resetHooks();
+          }
+        });
+    cases.add(
+        "FuzzCorpusConformanceTest.nonCanonicalAndWronglyTypedFieldsAreProblemsNamingTheCase",
+        () -> {
+          FuzzCorpusConformanceTest t = new FuzzCorpusConformanceTest();
+          try {
+            t.nonCanonicalAndWronglyTypedFieldsAreProblemsNamingTheCase();
+          } finally {
+            t.resetHooks();
+          }
+        });
+    cases.add(
+        "FuzzCorpusConformanceTest.anUnsupportedWidthLeavesTheInputUnchangedNotAProblem",
+        () -> {
+          FuzzCorpusConformanceTest t = new FuzzCorpusConformanceTest();
+          try {
+            t.anUnsupportedWidthLeavesTheInputUnchangedNotAProblem();
+          } finally {
+            t.resetHooks();
+          }
+        });
+    cases.add(
+        "FuzzCorpusConformanceTest.coverageGatesNeedAnAcceptedAndARejectedFailureId",
+        () -> {
+          FuzzCorpusConformanceTest t = new FuzzCorpusConformanceTest();
+          try {
+            t.coverageGatesNeedAnAcceptedAndARejectedFailureId();
+          } finally {
+            t.resetHooks();
+          }
+        });
+    cases.add(
+        "FuzzCorpusConformanceTest.everySabotagedEntryPointIsCaught",
+        () -> {
+          FuzzCorpusConformanceTest t = new FuzzCorpusConformanceTest();
+          try {
+            t.everySabotagedEntryPointIsCaught();
+          } finally {
+            t.resetHooks();
+          }
+        });
+    cases.add(
+        "FuzzCorpusConformanceTest.aShiftedStreamAndASabotagedConstantAreCaughtOnTheSequenceCase",
+        () -> {
+          FuzzCorpusConformanceTest t = new FuzzCorpusConformanceTest();
+          try {
+            t.aShiftedStreamAndASabotagedConstantAreCaughtOnTheSequenceCase();
+          } finally {
+            t.resetHooks();
+          }
+        });
+    cases.add(
+        "FuzzCorpusConformanceTest.engineInvariantsAreCheckedIndependentlyOfExpectedValues",
+        () -> {
+          FuzzCorpusConformanceTest t = new FuzzCorpusConformanceTest();
+          try {
+            t.engineInvariantsAreCheckedIndependentlyOfExpectedValues();
+          } finally {
+            t.resetHooks();
+          }
+        });
+    cases.add(
+        "FuzzCorpusConformanceTest.aThrowingEngineIsAClippedProblemNotACrash",
+        () -> {
+          FuzzCorpusConformanceTest t = new FuzzCorpusConformanceTest();
+          try {
+            t.aThrowingEngineIsAClippedProblemNotACrash();
+          } finally {
+            t.resetHooks();
+          }
+        });
+    cases.add(
+        "FuzzCorpusConformanceTest.aMutatorCaseWithANonBytesOutputIsAProblem",
+        () -> {
+          FuzzCorpusConformanceTest t = new FuzzCorpusConformanceTest();
+          try {
+            t.aMutatorCaseWithANonBytesOutputIsAProblem();
+          } finally {
+            t.resetHooks();
+          }
+        });
+    cases.add(
+        "FuzzCorpusConformanceTest.hooksResetToProduction",
+        () -> {
+          FuzzCorpusConformanceTest t = new FuzzCorpusConformanceTest();
+          try {
+            t.hooksResetToProduction();
+          } finally {
+            t.resetHooks();
+          }
+        });
+    cases.add(
+        "FuzzCorpusConformanceTest.oversizedValuesAreProblemsNotHangs",
+        () -> {
+          FuzzCorpusConformanceTest t = new FuzzCorpusConformanceTest();
+          try {
+            t.oversizedValuesAreProblemsNotHangs();
+          } finally {
+            t.resetHooks();
+          }
+        });
+    cases.add(
+        "FuzzCorpusConformanceTest.theAggregateSequenceBudgetChargesActualWorkNotStepsTimesInitialLength",
+        () -> {
+          FuzzCorpusConformanceTest t = new FuzzCorpusConformanceTest();
+          try {
+            t.theAggregateSequenceBudgetChargesActualWorkNotStepsTimesInitialLength();
+          } finally {
+            t.resetHooks();
+          }
+        });
+    cases.add(
+        "FuzzCorpusConformanceTest.casesThatHitTheCapAreChargedAndLaterOnesFailWithoutRunning",
+        () -> {
+          FuzzCorpusConformanceTest t = new FuzzCorpusConformanceTest();
+          try {
+            t.casesThatHitTheCapAreChargedAndLaterOnesFailWithoutRunning();
+          } finally {
+            t.resetHooks();
+          }
+        });
+    cases.add(
+        "FuzzCorpusConformanceTest.tooManyCasesAreCappedAndReported",
+        () -> {
+          FuzzCorpusConformanceTest t = new FuzzCorpusConformanceTest();
+          try {
+            t.tooManyCasesAreCappedAndReported();
+          } finally {
+            t.resetHooks();
+          }
+        });
+    cases.add(
+        "FuzzCorpusConformanceTest.problemTextIsClipped",
+        () -> {
+          FuzzCorpusConformanceTest t = new FuzzCorpusConformanceTest();
+          try {
+            t.problemTextIsClipped();
+          } finally {
+            t.resetHooks();
+          }
+        });
+    cases.add(
+        "FuzzCorpusConformanceTest.parseCorpusIsStrict",
+        () -> {
+          FuzzCorpusConformanceTest t = new FuzzCorpusConformanceTest();
+          try {
+            t.parseCorpusIsStrict();
+          } finally {
+            t.resetHooks();
+          }
+        });
+    cases.add(
+        "FuzzCorpusConformanceTest.aHandBuiltTooDeepValueIsAProblemNotAStackOverflow",
+        () -> {
+          FuzzCorpusConformanceTest t = new FuzzCorpusConformanceTest();
+          try {
+            t.aHandBuiltTooDeepValueIsAProblemNotAStackOverflow();
+          } finally {
+            t.resetHooks();
+          }
+        });
   }
 }
