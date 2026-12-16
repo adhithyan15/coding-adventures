@@ -213,14 +213,16 @@ README.md                  this spec
 rulebook/naranjo.py        Naranjo + WHO-UMC evaluator, abstention, interval
 rulebook/test_naranjo.py   boundary and abstention tests
 training/                  data, generators, verifier, DATASET.md
-extractor/                 phase 2: pointer extractor, pipeline, verifier, evaluation (section 9)
+extractor/                 phase 2: pointer extractor (v2, two label layers: section 10; v1: section 9),
+                           pipeline, verifier, evaluation; FINDINGS.md; results/v1/ holds v1's results
 benchmark/                 owned by another worker; not read here
 ```
 
 ## 9. Phase 2: extractor (`extractor/`)
 
 Written before the code (CLAUDE.md "specs first"); the numbers it produced are in
-`extractor/FINDINGS.md`, and any divergence is listed in section 9.9.
+`extractor/results/v1/FINDINGS_v1.md` (archived when v2, section 10, replaced it), and any
+divergence is listed in section 9.9.
 
 ### 9.1 What it is
 
@@ -470,4 +472,14 @@ the threshold groups, the window cutter or the training mix. No `drug_ae_link` a
 
 ### 10.9 Divergences from this spec
 
-(filled in after the run)
+* Replay: the box was not idle (a local LLM inference job used cores 1-3), so one full run plus the 150-step replay run
+  was made, not two full runs. The replay matched (weights and batch stream at step 150).
+* Selection used the nine checkpoints at multiples of 500, as v1; the extra step-150 replay checkpoint was set aside
+  before `evaluate.py select` (it is not a candidate). Step 4000 was selected (thresholds item 0.9, other 0.5).
+* `data/manifest.json` gained `aux_sha256["phee_stats.json"]` after the run (dataset-verifier follow-up); its
+  `files_sha256` pins, which the run checked and recorded, are unchanged.
+* The v1 row of the comparison is the committed v1 weights (trained on the earlier tier `d910a224`) run on the final
+  tier's test documents, not a v1 retrained on the final tier.
+* Success bars: hard requirements met (citation validity 1.0, replay, 95 negative controls). Template category right /
+  answered 0.940 (met) and PHEE `drug_mention` overlap F1 0.622 (met). **Not met:** template item span F1 0.8989
+  (< 0.9) and PHEE `ae_mention` overlap F1 0.550 (< 0.6). See `extractor/FINDINGS.md`.
