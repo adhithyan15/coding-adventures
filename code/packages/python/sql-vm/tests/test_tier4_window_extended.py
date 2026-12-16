@@ -726,7 +726,7 @@ class TestEdgeCases:
         """
         import types
 
-        import pytest
+        from _harness import raises
         from sql_codegen import ComputeWindowFunctions
         from sql_codegen.ir import WinFunc, WinFuncSpec
 
@@ -750,7 +750,7 @@ class TestEdgeCases:
             rows=[(1, 100), (2, 200)],
         )
         state = types.SimpleNamespace(result=result_buf)
-        with pytest.raises(RuntimeError, match="LAG offset must be an integer"):
+        with raises(RuntimeError, match="LAG offset must be an integer"):
             _do_compute_window(instr, state)  # type: ignore[arg-type]
 
     def test_ntile_vm_guard_rejects_string_n(self) -> None:
@@ -761,7 +761,7 @@ class TestEdgeCases:
         """
         import types
 
-        import pytest
+        from _harness import raises
         from sql_codegen import ComputeWindowFunctions
         from sql_codegen.ir import WinFunc, WinFuncSpec
 
@@ -785,14 +785,14 @@ class TestEdgeCases:
             rows=[(1,), (2,), (3,)],
         )
         state = types.SimpleNamespace(result=result_buf)
-        with pytest.raises(RuntimeError, match="NTILE n must be an integer"):
+        with raises(RuntimeError, match="NTILE n must be an integer"):
             _do_compute_window(instr, state)  # type: ignore[arg-type]
 
     def test_nth_value_vm_guard_rejects_string_n(self) -> None:
         """Defense-in-depth: NTH_VALUE handler raises RuntimeError for non-int n."""
         import types
 
-        import pytest
+        from _harness import raises
         from sql_codegen import ComputeWindowFunctions
         from sql_codegen.ir import WinFunc, WinFuncSpec
 
@@ -816,5 +816,5 @@ class TestEdgeCases:
             rows=[(1, 100), (2, 200)],
         )
         state = types.SimpleNamespace(result=result_buf)
-        with pytest.raises(RuntimeError, match="NTH_VALUE n must be an integer"):
+        with raises(RuntimeError, match="NTH_VALUE n must be an integer"):
             _do_compute_window(instr, state)  # type: ignore[arg-type]

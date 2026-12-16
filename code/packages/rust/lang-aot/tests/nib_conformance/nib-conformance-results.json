@@ -1656,10 +1656,7 @@
     "audit-call-same-fn-twice-in-expr": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21486"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -2290,10 +2287,7 @@
     "audit-const-chain": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21486"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -2569,10 +2563,7 @@
     "audit-div-u8": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21486"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -2585,10 +2576,7 @@
     "audit-div-u8-big": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21486"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -2769,10 +2757,7 @@
     "audit-fn-arg-eval-order-sidefx": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21486"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -2902,10 +2887,7 @@
     "audit-fn-callee-local-same-name": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21486"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -2918,10 +2900,7 @@
     "audit-fn-callee-modifies-param": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21486"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -3159,10 +3138,7 @@
     "audit-fn-return-in-branches": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21486"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -3858,10 +3834,7 @@
     "audit-loop-early-return-in-nested": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21486"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -4057,10 +4030,7 @@
     "audit-loop-nested-uses-both": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21486"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -4741,11 +4711,7 @@
     "audit-m-at": {
       "cells": {
         "frontend": {
-          "class": "crash",
-          "detail": "stage frontend: Nib tokenization failed: LexerError at 1:1: Unexpected sequence '@'",
-          "issues": [
-            "#21040"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -4771,11 +4737,7 @@
     "audit-m-bom": {
       "cells": {
         "frontend": {
-          "class": "crash",
-          "detail": "stage frontend: Nib tokenization failed: LexerError at 1:1: Unexpected sequence <path>",
-          "issues": [
-            "#21040"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -4788,11 +4750,7 @@
     "audit-m-ctrl": {
       "cells": {
         "frontend": {
-          "class": "crash",
-          "detail": "stage frontend: Nib tokenization failed: LexerError at 1:30: Unexpected sequence <path>",
-          "issues": [
-            "#21040"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -4961,11 +4919,7 @@
     "audit-m-nul": {
       "cells": {
         "frontend": {
-          "class": "crash",
-          "detail": "stage frontend: Nib tokenization failed: LexerError at 1:28: Unexpected sequence <path>",
-          "issues": [
-            "#21040"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -5017,11 +4971,7 @@
     "audit-m-unterminated-string": {
       "cells": {
         "frontend": {
-          "class": "crash",
-          "detail": "stage frontend: Nib tokenization failed: LexerError at 1:26: Unexpected sequence '\"'",
-          "issues": [
-            "#21040"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -5034,11 +4984,7 @@
     "audit-m-utf8-ident": {
       "cells": {
         "frontend": {
-          "class": "crash",
-          "detail": "stage frontend: Nib tokenization failed: LexerError at 1:5: Unexpected sequence 'é'",
-          "issues": [
-            "#21040"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -5159,11 +5105,7 @@
     "audit-mul-u4-wrap": {
       "cells": {
         "frontend": {
-          "class": "refused-wrong-reason",
-          "detail": "refused as nib.E05-return-type",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -5176,10 +5118,7 @@
     "audit-mul-u8-wrap": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21486"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -5192,10 +5131,7 @@
     "audit-mul-u8-wrap2": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21486"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -5208,10 +5144,7 @@
     "audit-no-main-two-fns-first-wins": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -5586,10 +5519,7 @@
     "audit-ref-assign-const": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -5673,10 +5603,7 @@
     "audit-ref-const-dup-static": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -5715,10 +5642,7 @@
     "audit-ref-dup-fn": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -5731,10 +5655,7 @@
     "audit-ref-dup-let": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -5747,10 +5668,7 @@
     "audit-ref-dup-param": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -5776,10 +5694,7 @@
     "audit-ref-loop-call-bound": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21486"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -5792,10 +5707,7 @@
     "audit-ref-loop-let-bound": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21486"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -5808,10 +5720,7 @@
     "audit-ref-loop-static-bound": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21486"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -5824,10 +5733,7 @@
     "audit-ref-loop-var-bound": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21486"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -5853,10 +5759,7 @@
     "audit-ref-missing-return": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -5869,10 +5772,7 @@
     "audit-ref-missing-return-branch": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -6021,10 +5921,7 @@
     "audit-ref-static-dup": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -6037,10 +5934,7 @@
     "audit-ref-static-over-160-bytes": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21486"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -6118,10 +6012,7 @@
     "audit-ret-mul-u8-var": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21486"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -7397,10 +7288,7 @@
     "audit-static-expr-init": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21486"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -7413,10 +7301,7 @@
     "audit-static-init-in-noMain-first-fn": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -7511,10 +7396,7 @@
     "audit-static-init-read-before-main-writes": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21486"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -7621,10 +7503,7 @@
     "audit-static-param-shadow": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21486"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -7637,10 +7516,7 @@
     "audit-static-shadow-global-untouched": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21486"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -8081,10 +7957,7 @@
     "audit-u4-mul-const-wrap": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21486"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -8362,10 +8235,7 @@
     "audit-u8-div-by-zero": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21486"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -8378,10 +8248,7 @@
     "audit-u8-mul-wrap-compare": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21486"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -8548,11 +8415,7 @@
     "audit-v1-array": {
       "cells": {
         "frontend": {
-          "class": "crash",
-          "detail": "stage frontend: Nib tokenization failed: LexerError at 1:26: Unexpected sequence '['",
-          "issues": [
-            "#21040"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -8565,10 +8428,7 @@
     "audit-v1-div": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21486"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -8594,10 +8454,7 @@
     "audit-v1-mul": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21486"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -8610,10 +8467,7 @@
     "audit-v1-print-builtin": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -8639,10 +8493,7 @@
     "audit-v1-while-loop": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21486"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -9537,10 +9388,7 @@
     "catalogue-E06-01": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -9553,10 +9401,7 @@
     "catalogue-E06-02": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -9569,10 +9414,7 @@
     "catalogue-E06-03": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -9715,10 +9557,7 @@
     "catalogue-E10-02": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -9770,10 +9609,7 @@
     "catalogue-E11-01": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -9786,10 +9622,7 @@
     "catalogue-E11-02": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -9802,10 +9635,7 @@
     "catalogue-E11-03": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -9818,10 +9648,7 @@
     "catalogue-E11-04": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -9834,10 +9661,7 @@
     "catalogue-E12-01": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -9850,10 +9674,7 @@
     "catalogue-E12-02": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -9866,10 +9687,7 @@
     "catalogue-E12-03": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -9921,10 +9739,7 @@
     "catalogue-E13-01": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -9937,10 +9752,7 @@
     "catalogue-E14-01": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -10017,10 +9829,7 @@
     "catalogue-E18-01": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21486"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -10033,10 +9842,7 @@
     "catalogue-E18-02": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21486"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -10049,10 +9855,7 @@
     "catalogue-E18-03": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21486"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -10065,10 +9868,7 @@
     "catalogue-E18-04": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21486"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -10081,10 +9881,7 @@
     "catalogue-E18-05": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21486"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -10097,10 +9894,7 @@
     "catalogue-E18-06": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21486"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -10126,10 +9920,7 @@
     "catalogue-E20-01": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -10142,10 +9933,7 @@
     "catalogue-E20-02": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -10158,10 +9946,7 @@
     "catalogue-E20-03": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -10174,10 +9959,7 @@
     "catalogue-E20-04": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -10190,10 +9972,7 @@
     "catalogue-E21-01": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -10401,10 +10180,7 @@
     "catalogue-E25-01": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21486"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -10417,10 +10193,7 @@
     "catalogue-E25-02": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21486"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -10446,10 +10219,7 @@
     "catalogue-E25-04": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21486"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -10462,10 +10232,7 @@
     "catalogue-E25-05": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21486"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -10491,11 +10258,7 @@
     "catalogue-E26-02": {
       "cells": {
         "frontend": {
-          "class": "crash",
-          "detail": "stage frontend: Nib tokenization failed: LexerError at 1:26: Unexpected sequence '$'",
-          "issues": [
-            "#21040"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -10508,11 +10271,7 @@
     "catalogue-E26-03": {
       "cells": {
         "frontend": {
-          "class": "crash",
-          "detail": "stage frontend: Nib tokenization failed: LexerError at 1:26: Unexpected sequence '#'",
-          "issues": [
-            "#21040"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -10525,11 +10284,7 @@
     "catalogue-E26-04": {
       "cells": {
         "frontend": {
-          "class": "crash",
-          "detail": "stage frontend: Nib tokenization failed: LexerError at 1:26: Unexpected sequence '@'",
-          "issues": [
-            "#21040"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -10542,11 +10297,7 @@
     "catalogue-E26-05": {
       "cells": {
         "frontend": {
-          "class": "crash",
-          "detail": "stage frontend: Nib tokenization failed: LexerError at 1:26: Unexpected sequence '\"'",
-          "issues": [
-            "#21040"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -10559,11 +10310,7 @@
     "catalogue-E26-06": {
       "cells": {
         "frontend": {
-          "class": "crash",
-          "detail": "stage frontend: Nib tokenization failed: LexerError at 1:26: Unexpected sequence '['",
-          "issues": [
-            "#21040"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -10576,11 +10323,7 @@
     "catalogue-E26-07": {
       "cells": {
         "frontend": {
-          "class": "crash",
-          "detail": "stage frontend: Nib tokenization failed: LexerError at 1:31: Unexpected sequence '\"'",
-          "issues": [
-            "#21040"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -10619,11 +10362,7 @@
     "catalogue-E26-10": {
       "cells": {
         "frontend": {
-          "class": "crash",
-          "detail": "stage frontend: Nib tokenization failed: LexerError at 1:30: Unexpected sequence '$'",
-          "issues": [
-            "#21040"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -10636,11 +10375,7 @@
     "catalogue-E26-11": {
       "cells": {
         "frontend": {
-          "class": "crash",
-          "detail": "stage frontend: Nib tokenization failed: LexerError at 1:31: Unexpected sequence '\"'",
-          "issues": [
-            "#21040"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -10653,11 +10388,7 @@
     "catalogue-E26-12": {
       "cells": {
         "frontend": {
-          "class": "crash",
-          "detail": "stage frontend: Nib tokenization failed: LexerError at 1:27: Unexpected sequence '.'",
-          "issues": [
-            "#21040"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -10735,11 +10466,7 @@
     "catalogue-E26-18": {
       "cells": {
         "frontend": {
-          "class": "crash",
-          "detail": "stage frontend: Nib tokenization failed: LexerError at 1:42: Unexpected sequence '['",
-          "issues": [
-            "#21040"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -10885,11 +10612,7 @@
     "catalogue-E26-29": {
       "cells": {
         "frontend": {
-          "class": "crash",
-          "detail": "stage frontend: Nib tokenization failed: LexerError at 1:29: Unexpected sequence 'é'",
-          "issues": [
-            "#21040"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -10918,11 +10641,7 @@
     "catalogue-E26-31": {
       "cells": {
         "frontend": {
-          "class": "crash",
-          "detail": "stage frontend: Nib tokenization failed: LexerError at 1:29: Unexpected sequence <path>",
-          "issues": [
-            "#21040"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -10967,11 +10686,7 @@
     "catalogue-E26-34": {
       "cells": {
         "frontend": {
-          "class": "crash",
-          "detail": "stage frontend: Nib tokenization failed: LexerError at 1:1: Unexpected sequence <path>",
-          "issues": [
-            "#21040"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -10984,11 +10699,7 @@
     "catalogue-E26-35": {
       "cells": {
         "frontend": {
-          "class": "crash",
-          "detail": "stage frontend: Nib tokenization failed: LexerError at 1:28: Unexpected sequence <path>",
-          "issues": [
-            "#21040"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -11001,11 +10712,7 @@
     "catalogue-E26-36": {
       "cells": {
         "frontend": {
-          "class": "crash",
-          "detail": "stage frontend: Nib tokenization failed: LexerError at 1:25: Unexpected sequence <path>",
-          "issues": [
-            "#21040"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -11018,11 +10725,7 @@
     "catalogue-E26-37": {
       "cells": {
         "frontend": {
-          "class": "crash",
-          "detail": "stage frontend: Nib tokenization failed: LexerError at 1:25: Unexpected sequence <path>",
-          "issues": [
-            "#21040"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -17793,56 +17496,56 @@
       "cells": {
         "beam": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> error at 1:1: input nests deeper than the s...",
+          "detail": "stage frontend: FrontendError { language: Nib, message: <path> Parse error at 1:1: input nests deeper than...",
           "issues": [
             "#21507"
           ]
         },
         "clr": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> error at 1:1: input nests deeper than the s...",
+          "detail": "stage frontend: FrontendError { language: Nib, message: <path> Parse error at 1:1: input nests deeper than...",
           "issues": [
             "#21507"
           ]
         },
         "jit": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> error at 1:1: input nests deeper than the s...",
+          "detail": "stage frontend: FrontendError { language: Nib, message: <path> Parse error at 1:1: input nests deeper than...",
           "issues": [
             "#21507"
           ]
         },
         "jvm": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> error at 1:1: input nests deeper than the s...",
+          "detail": "stage frontend: FrontendError { language: Nib, message: <path> Parse error at 1:1: input nests deeper than...",
           "issues": [
             "#21507"
           ]
         },
         "llvm": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> error at 1:1: input nests deeper than the s...",
+          "detail": "stage frontend: FrontendError { language: Nib, message: <path> Parse error at 1:1: input nests deeper than...",
           "issues": [
             "#21507"
           ]
         },
         "native": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> error at 1:1: input nests deeper than the s...",
+          "detail": "stage frontend: FrontendError { language: Nib, message: <path> Parse error at 1:1: input nests deeper than...",
           "issues": [
             "#21507"
           ]
         },
         "vm": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> error at 1:1: input nests deeper than the s...",
+          "detail": "stage frontend: FrontendError { language: Nib, message: <path> Parse error at 1:1: input nests deeper than...",
           "issues": [
             "#21507"
           ]
         },
         "wasm": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> error at 1:1: input nests deeper than the s...",
+          "detail": "stage frontend: FrontendError { language: Nib, message: <path> Parse error at 1:1: input nests deeper than...",
           "issues": [
             "#21507"
           ]
@@ -17994,56 +17697,56 @@
       "cells": {
         "beam": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> error at 1:34: input nests deeper than the ...",
+          "detail": "stage frontend: FrontendError { language: Nib, message: <path> Parse error at 1:34: input nests deeper tha...",
           "issues": [
             "#21507"
           ]
         },
         "clr": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> error at 1:34: input nests deeper than the ...",
+          "detail": "stage frontend: FrontendError { language: Nib, message: <path> Parse error at 1:34: input nests deeper tha...",
           "issues": [
             "#21507"
           ]
         },
         "jit": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> error at 1:34: input nests deeper than the ...",
+          "detail": "stage frontend: FrontendError { language: Nib, message: <path> Parse error at 1:34: input nests deeper tha...",
           "issues": [
             "#21507"
           ]
         },
         "jvm": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> error at 1:34: input nests deeper than the ...",
+          "detail": "stage frontend: FrontendError { language: Nib, message: <path> Parse error at 1:34: input nests deeper tha...",
           "issues": [
             "#21507"
           ]
         },
         "llvm": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> error at 1:34: input nests deeper than the ...",
+          "detail": "stage frontend: FrontendError { language: Nib, message: <path> Parse error at 1:34: input nests deeper tha...",
           "issues": [
             "#21507"
           ]
         },
         "native": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> error at 1:34: input nests deeper than the ...",
+          "detail": "stage frontend: FrontendError { language: Nib, message: <path> Parse error at 1:34: input nests deeper tha...",
           "issues": [
             "#21507"
           ]
         },
         "vm": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> error at 1:34: input nests deeper than the ...",
+          "detail": "stage frontend: FrontendError { language: Nib, message: <path> Parse error at 1:34: input nests deeper tha...",
           "issues": [
             "#21507"
           ]
         },
         "wasm": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> error at 1:34: input nests deeper than the ...",
+          "detail": "stage frontend: FrontendError { language: Nib, message: <path> Parse error at 1:34: input nests deeper tha...",
           "issues": [
             "#21507"
           ]
@@ -21945,10 +21648,7 @@
     "synthetic-3000-duplicate-functions": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21481"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -21974,11 +21674,7 @@
     "synthetic-garbage-1mb": {
       "cells": {
         "frontend": {
-          "class": "crash",
-          "detail": "stage frontend: Nib tokenization failed: LexerError at 1:1: Unexpected sequence <path>",
-          "issues": [
-            "#21040"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {

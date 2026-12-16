@@ -10,6 +10,10 @@ gradle run --args="--pairs 40 --revision local"
 For a saved report, run `gradle run --args="--replay path/to/report.json"`. This package targets JDK 21. Gradle output is redirected to `gradle-build/` to avoid colliding with this repository's `BUILD` script. See [`VER07d`](../../../specs/VER07d-reference-microbenchmarks.md) and [`VER07l`](../../../specs/VER07l-jvm-microbenchmarks.md).
 
 The Maven coordinate is `com.codingadventures:microbenchmark:0.1.0`; publish
-`com.codingadventures:rank-statistics:0.1.0` first. Gradle's local composite
-build substitutes that sibling during development. This change does not
+`com.codingadventures:rank-statistics:0.1.0` and
+`com.codingadventures:json-value:0.1.0` (with its parser chain) first. Gradle's
+local composite build substitutes those siblings during development. Reports are
+read with the in-repo [`json-value`](../json-value) package and written by a small
+local writer that keeps the established report layout; the package has no
+third-party runtime dependency (Jackson is used only by the tests). This change does not
 publish either artifact to a remote registry.

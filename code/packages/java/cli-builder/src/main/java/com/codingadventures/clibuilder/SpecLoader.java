@@ -1,10 +1,17 @@
 package com.codingadventures.clibuilder;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.codingadventures.jsonvalue.JsonArray;
+import com.codingadventures.jsonvalue.JsonBool;
+import com.codingadventures.jsonvalue.JsonNull;
+import com.codingadventures.jsonvalue.JsonNumber;
+import com.codingadventures.jsonvalue.JsonObject;
+import com.codingadventures.jsonvalue.JsonString;
+import com.codingadventures.jsonvalue.JsonValue;
+import com.codingadventures.jsonvalue.JsonValueError;
+import com.codingadventures.jsonvalue.JsonValues;
 
 import java.io.IOException;
+import java.math.BigInteger;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
@@ -16,7 +23,6 @@ import java.util.Objects;
 import java.util.Set;
 
 final class SpecLoader {
-    private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final Set<String> VALID_TYPES = Set.of(
             "boolean", "count", "string", "integer", "float", "path", "file", "directory", "enum"
     );
@@ -37,20 +43,25 @@ final class SpecLoader {
     }
 
     CliSpec loadString(String json) {
+        // An empty (or whitespace-only) document is "not an object" rather than
+        // "not valid JSON", exactly as it was when this loader read it with
+        // Jackson (which returned a missing node for empty input).
+        if (json != null && json.isBlank()) {
+            throw new SpecError("Spec must be a JSON object at the top level");
+        }
+        JsonValue root;
         try {
-            JsonNode root = MAPPER.readTree(json);
-            if (root == null || !root.isObject()) {
-                throw new SpecError("Spec must be a JSON object at the top level");
-            }
-            return parseSpec(root);
-        } catch (SpecError error) {
-            throw error;
-        } catch (IOException error) {
+            root = JsonValues.parse(json);
+        } catch (JsonValueError error) {
             throw new SpecError("Spec file is not valid JSON: " + error.getMessage(), error);
         }
+        if (!(root instanceof JsonObject)) {
+            throw new SpecError("Spec must be a JSON object at the top level");
+        }
+        return parseSpec(root);
     }
 
-    private CliSpec parseSpec(JsonNode root) {
+    private CliSpec parseSpec(JsonValue root) {
         String version = text(root, "cli_builder_spec_version");
         if (version == null) {
             throw new SpecError("Missing required field: 'cli_builder_spec_version'");
@@ -74,7 +85,7 @@ final class SpecLoader {
             throw new SpecError("Invalid parsing_mode '" + parsingMode + "'. Must be one of: " + VALID_PARSING_MODES);
         }
 
-        BuiltinFlags builtinFlags = parseBuiltinFlags(root.get("builtin_flags"));
+        BuiltinFlags builtinFlags = parseBuiltinFlags(get(root, "builtin_flags"));
         List<FlagDef> globalFlags = parseFlags(array(root, "global_flags"), "global_flags", null);
         Set<String> globalFlagIds = ids(globalFlags);
         ScopeParts scope = parseScope(root, "root", globalFlagIds);
@@ -94,15 +105,15 @@ final class SpecLoader {
         );
     }
 
-    private BuiltinFlags parseBuiltinFlags(JsonNode node) {
-        if (node == null || node.isMissingNode() || node.isNull()) {
+    private BuiltinFlags parseBuiltinFlags(JsonValue node) {
+        if (node == null || node instanceof JsonNull) {
             return new BuiltinFlags(true, true);
         }
         return new BuiltinFlags(booleanValue(node, "help", true), booleanValue(node, "version", true));
     }
 
-    private ScopeParts parseScope(JsonNode node, String scopeName, Set<String> globalFlagIds) {
-        ArrayNode flagNodes = array(node, "flags");
+    private ScopeParts parseScope(JsonValue node, String scopeName, Set<String> globalFlagIds) {
+        List<JsonValue> flagNodes = array(node, "flags");
         Set<String> localFlagIds = collectIds(flagNodes, "id");
         Set<String> availableIds = new LinkedHashSet<>(globalFlagIds);
         availableIds.addAll(localFlagIds);
@@ -115,12 +126,12 @@ final class SpecLoader {
         return new ScopeParts(flags, arguments, commands, groups);
     }
 
-    private List<CommandDef> parseCommands(ArrayNode commandsNode, String parentScope, Set<String> globalFlagIds) {
+    private List<CommandDef> parseCommands(List<JsonValue> commandsNode, String parentScope, Set<String> globalFlagIds) {
         List<CommandDef> commands = new ArrayList<>();
         Set<String> seenIds = new HashSet<>();
         Set<String> seenNames = new HashSet<>();
 
-        for (JsonNode cmdNode : commandsNode) {
+        for (JsonValue cmdNode : commandsNode) {
             String id = text(cmdNode, "id");
             if (id == null || id.isBlank()) {
                 throw new SpecError("Command in scope '" + parentScope + "' is missing required field 'id'");
@@ -167,11 +178,11 @@ final class SpecLoader {
         return commands;
     }
 
-    private List<FlagDef> parseFlags(ArrayNode flagsNode, String scopeName, Set<String> availableIds) {
+    private List<FlagDef> parseFlags(List<JsonValue> flagsNode, String scopeName, Set<String> availableIds) {
         List<FlagDef> flags = new ArrayList<>();
         Set<String> seenIds = new HashSet<>();
 
-        for (JsonNode flagNode : flagsNode) {
+        for (JsonValue flagNode : flagsNode) {
             String id = text(flagNode, "id");
             if (id == null || id.isBlank()) {
                 throw new SpecError("Flag in scope '" + scopeName + "' is missing required field 'id'");
@@ -252,7 +263,7 @@ final class SpecLoader {
                     description,
                     type,
                     booleanValue(flagNode, "required", false),
-                    value(flagNode.get("default")),
+                    value(get(flagNode, "default")),
                     text(flagNode, "value_name"),
                     enumValues,
                     conflictsWith,
@@ -266,12 +277,12 @@ final class SpecLoader {
         return flags;
     }
 
-    private List<ArgumentDef> parseArguments(ArrayNode argumentsNode, String scopeName) {
+    private List<ArgumentDef> parseArguments(List<JsonValue> argumentsNode, String scopeName) {
         List<ArgumentDef> arguments = new ArrayList<>();
         Set<String> seenIds = new HashSet<>();
         boolean seenVariadic = false;
 
-        for (JsonNode argumentNode : argumentsNode) {
+        for (JsonValue argumentNode : argumentsNode) {
             String id = text(argumentNode, "id");
             if (id == null || id.isBlank()) {
                 throw new SpecError("Argument in scope '" + scopeName + "' is missing required field 'id'");
@@ -315,7 +326,7 @@ final class SpecLoader {
             }
 
             int variadicMin = intValue(argumentNode, "variadic_min", required ? 1 : 0);
-            Integer variadicMax = nullableInt(argumentNode.get("variadic_max"));
+            Integer variadicMax = nullableInt(get(argumentNode, "variadic_max"), "variadic_max");
             arguments.add(new ArgumentDef(
                     id,
                     displayName,
@@ -325,7 +336,7 @@ final class SpecLoader {
                     variadic,
                     variadicMin,
                     variadicMax,
-                    value(argumentNode.get("default")),
+                    value(get(argumentNode, "default")),
                     enumValues,
                     strings(array(argumentNode, "required_unless_flag"))
             ));
@@ -334,9 +345,9 @@ final class SpecLoader {
         return arguments;
     }
 
-    private List<ExclusiveGroupDef> parseGroups(ArrayNode groupsNode, String scopeName, Set<String> availableIds) {
+    private List<ExclusiveGroupDef> parseGroups(List<JsonValue> groupsNode, String scopeName, Set<String> availableIds) {
         List<ExclusiveGroupDef> groups = new ArrayList<>();
-        for (JsonNode groupNode : groupsNode) {
+        for (JsonValue groupNode : groupsNode) {
             String id = text(groupNode, "id");
             if (id == null || id.isBlank()) {
                 throw new SpecError("Exclusive group in scope '" + scopeName + "' is missing 'id'");
@@ -388,62 +399,156 @@ final class SpecLoader {
         }
     }
 
-    private static String text(JsonNode node, String fieldName) {
-        if (node == null) {
-            return null;
-        }
-        JsonNode child = node.get(fieldName);
-        if (child == null || child.isNull() || child.isMissingNode()) {
-            return null;
-        }
-        return child.asText();
+    // ------------------------------------------------------------------
+    // Reading the JSON tree
+    //
+    // This loader used to read specs with Jackson, whose tree nodes coerce
+    // loosely: asText() turns a number into its digits, asBoolean() accepts
+    // the strings "true"/"false" and non-zero numbers, asInt() accepts numeric
+    // strings. Spec files in the wild lean on none of that, but the loader's
+    // behaviour for them is part of what was shipped, so the helpers below
+    // reproduce the same coercions over json-value's JsonValue tree.
+    // ------------------------------------------------------------------
+
+    /** Child of a JSON object, or null when {@code node} is not an object or has no such key. */
+    private static JsonValue get(JsonValue node, String fieldName) {
+        return node instanceof JsonObject object ? object.get(fieldName) : null;
     }
 
-    private static ArrayNode array(JsonNode node, String fieldName) {
-        if (node == null) {
-            return MAPPER.createArrayNode();
+    /** Like {@link #get} but a JSON null reads as absent, as a missing key does. */
+    private static JsonValue present(JsonValue node, String fieldName) {
+        JsonValue child = get(node, fieldName);
+        return child == null || child instanceof JsonNull ? null : child;
+    }
+
+    private static String asText(JsonValue node) {
+        return switch (node) {
+            case JsonString string -> string.value();
+            case JsonNumber number -> number.value().toString();
+            case JsonBool bool -> Boolean.toString(bool.value());
+            default -> ""; // objects, arrays and null have no text form
+        };
+    }
+
+    private static String text(JsonValue node, String fieldName) {
+        JsonValue child = present(node, fieldName);
+        return child == null ? null : asText(child);
+    }
+
+    private static List<JsonValue> array(JsonValue node, String fieldName) {
+        JsonValue child = present(node, fieldName);
+        if (child == null) {
+            return List.of();
         }
-        JsonNode child = node.get(fieldName);
-        if (child == null || child.isNull() || child.isMissingNode()) {
-            return MAPPER.createArrayNode();
-        }
-        if (!child.isArray()) {
+        if (!(child instanceof JsonArray array)) {
             throw new SpecError("Field '" + fieldName + "' must be a JSON array");
         }
-        return (ArrayNode) child;
+        return array.elements();
     }
 
     private static String defaulted(String value, String defaultValue) {
         return value == null ? defaultValue : value;
     }
 
-    private static boolean booleanValue(JsonNode node, String fieldName, boolean defaultValue) {
-        if (node == null) {
+    private static boolean booleanValue(JsonValue node, String fieldName, boolean defaultValue) {
+        JsonValue child = present(node, fieldName);
+        if (child == null) {
             return defaultValue;
         }
-        JsonNode child = node.get(fieldName);
-        if (child == null || child.isNull() || child.isMissingNode()) {
-            return defaultValue;
-        }
-        return child.asBoolean(defaultValue);
+        return switch (child) {
+            case JsonBool bool -> bool.value();
+            case JsonString string -> switch (string.value().trim()) {
+                case "true" -> true;
+                case "false" -> false;
+                default -> defaultValue;
+            };
+            // Integers are "true" when non-zero; decimals carry no truth value.
+            case JsonNumber number when number.isInteger() -> number.toBigInteger().signum() != 0;
+            default -> defaultValue;
+        };
     }
 
-    private static int intValue(JsonNode node, String fieldName, int defaultValue) {
-        if (node == null) {
-            return defaultValue;
-        }
-        JsonNode child = node.get(fieldName);
-        if (child == null || child.isNull() || child.isMissingNode()) {
-            return defaultValue;
-        }
-        return child.asInt(defaultValue);
+    private static int intValue(JsonValue node, String fieldName, int defaultValue) {
+        JsonValue child = present(node, fieldName);
+        return child == null ? defaultValue : asInt(child, fieldName, defaultValue);
     }
 
-    private static Integer nullableInt(JsonNode node) {
-        if (node == null || node.isNull() || node.isMissingNode()) {
+    private static Integer nullableInt(JsonValue node, String fieldName) {
+        if (node == null || node instanceof JsonNull) {
             return null;
         }
-        return node.asInt();
+        return asInt(node, fieldName, 0);
+    }
+
+    /**
+     * Numbers and numeric strings are read as ints; anything else is the default. A value that does
+     * not fit an int is an error: Jackson wrapped integers (4294967297 became 1) and saturated
+     * decimals, which silently turned a bad bound into a different, plausible one.
+     */
+    private static int asInt(JsonValue node, String fieldName, int defaultValue) {
+        return switch (node) {
+            case JsonNumber number -> number.isInteger()
+                    ? exactInt(number.toBigInteger(), fieldName)
+                    : exactInt(number.doubleValue(), fieldName);
+            case JsonString string -> parseAsInt(string.value(), fieldName, defaultValue);
+            default -> defaultValue;
+        };
+    }
+
+    private static int exactInt(BigInteger value, String fieldName) {
+        try {
+            return value.intValueExact();
+        } catch (ArithmeticException tooBig) {
+            throw new SpecError("Field '" + fieldName + "' is out of range for a 32-bit integer: " + value);
+        }
+    }
+
+    /** A decimal truncates toward zero, as a cast does, but only inside the int range. */
+    private static int exactInt(double value, String fieldName) {
+        if (!(value > Integer.MIN_VALUE - 1.0 && value < Integer.MAX_VALUE + 1.0)) {
+            throw new SpecError("Field '" + fieldName + "' is out of range for a 32-bit integer: " + value);
+        }
+        return (int) value;
+    }
+
+    /** Decimal digits in Integer.MAX_VALUE (2147483647). */
+    private static final int MAX_INT_DIGITS = 10;
+
+    /** Digits from {@code from} onward, not counting leading zeros. */
+    private static int significantDigits(String text, int from) {
+        int i = from;
+        while (i < text.length() && text.charAt(i) == '0') {
+            i++;
+        }
+        return text.length() - i;
+    }
+
+    private static int parseAsInt(String raw, String fieldName, int defaultValue) {
+        String text = raw.trim();
+        if (text.startsWith("+")) {
+            text = text.substring(1);
+        }
+        int firstDigit = text.startsWith("-") ? 1 : 0;
+        boolean digitsOnly = true;
+        for (int i = firstDigit; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c < '0' || c > '9') {
+                digitsOnly = false;
+                break;
+            }
+        }
+        if (digitsOnly && significantDigits(text, firstDigit) > MAX_INT_DIGITS) {
+            // A JSON string is not bound by json-value's number-length cap, and
+            // new BigInteger(String) is quadratic in the digit count; an int has
+            // at most 10 significant digits, so anything longer is out of range
+            // without parsing it (and without echoing a megabyte of digits).
+            throw new SpecError("Field '" + fieldName + "' is out of range for a 32-bit integer");
+        }
+        try {
+            return digitsOnly ? exactInt(new BigInteger(text), fieldName) : exactInt(Double.parseDouble(text), fieldName);
+        } catch (NumberFormatException notANumber) {
+            return defaultValue;
+        }
     }
 
     private static Set<String> ids(List<FlagDef> flags) {
@@ -454,9 +559,9 @@ final class SpecLoader {
         return ids;
     }
 
-    private static Set<String> collectIds(ArrayNode nodes, String fieldName) {
+    private static Set<String> collectIds(List<JsonValue> nodes, String fieldName) {
         Set<String> ids = new LinkedHashSet<>();
-        for (JsonNode node : nodes) {
+        for (JsonValue node : nodes) {
             String id = text(node, fieldName);
             if (id != null) {
                 ids.add(id);
@@ -465,37 +570,39 @@ final class SpecLoader {
         return ids;
     }
 
-    private static List<String> strings(ArrayNode arrayNode) {
+    private static long exactLong(BigInteger value) {
+        try {
+            return value.longValueExact();
+        } catch (ArithmeticException tooBig) {
+            throw new SpecError("Default value is out of range for a 64-bit integer: " + value);
+        }
+    }
+
+    private static List<String> strings(List<JsonValue> arrayNode) {
         List<String> values = new ArrayList<>();
-        for (JsonNode item : arrayNode) {
-            if (!item.isNull()) {
-                values.add(item.asText());
+        for (JsonValue item : arrayNode) {
+            if (!(item instanceof JsonNull)) {
+                values.add(asText(item));
             }
         }
         return values;
     }
 
-    private static Object value(JsonNode node) {
-        if (node == null || node.isNull() || node.isMissingNode()) {
-            return null;
-        }
-        if (node.isBoolean()) {
-            return node.asBoolean();
-        }
-        if (node.isIntegralNumber()) {
-            return node.asLong();
-        }
-        if (node.isFloatingPointNumber()) {
-            return node.asDouble();
-        }
-        if (node.isArray()) {
-            List<Object> values = new ArrayList<>();
-            for (JsonNode child : node) {
-                values.add(value(child));
+    private static Object value(JsonValue node) {
+        return switch (node) {
+            case null -> null;
+            case JsonNull ignored -> null;
+            case JsonBool bool -> bool.value();
+            case JsonNumber number -> number.isInteger() ? (Object) exactLong(number.toBigInteger()) : (Object) number.doubleValue();
+            case JsonArray array -> {
+                List<Object> values = new ArrayList<>();
+                for (JsonValue child : array.elements()) {
+                    values.add(value(child));
+                }
+                yield List.copyOf(values);
             }
-            return List.copyOf(values);
-        }
-        return node.asText();
+            default -> asText(node);
+        };
     }
 
     private record ScopeParts(

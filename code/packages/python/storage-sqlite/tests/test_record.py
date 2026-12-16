@@ -5,8 +5,7 @@ from __future__ import annotations
 import math
 import struct
 
-import pytest
-
+from _harness import parametrize, raises
 from storage_sqlite.errors import CorruptDatabaseError
 from storage_sqlite.record import decode, encode
 from storage_sqlite.varint import encode as varint_encode
@@ -46,7 +45,7 @@ def test_multiple_nulls() -> None:
 # ------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
+@parametrize(
     ("value", "expected_serial_type", "payload_width"),
     [
         (0, 8, 0),
@@ -83,7 +82,7 @@ def test_int_serial_type_is_smallest_fit(
 
 
 def test_int_out_of_sqlite_range() -> None:
-    with pytest.raises(ValueError, match="out of SQLite 64-bit range"):
+    with raises(ValueError, match="out of SQLite 64-bit range"):
         encode([1 << 63])
 
 
@@ -110,7 +109,7 @@ def test_bool_false_encodes_as_int_0() -> None:
 # ------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("value", [0.0, 1.5, -3.14159, 1e100, -1e-300])
+@parametrize("value", [0.0, 1.5, -3.14159, 1e100, -1e-300])
 def test_float_round_trip(value: float) -> None:
     values, _ = decode(encode([value]))
     assert values == [value]
@@ -131,7 +130,7 @@ def test_float_inf_round_trips() -> None:
 # ------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
+@parametrize(
     "value",
     ["", "hello", "a" * 100, "αβγ", "🍉 watermelon"],
 )
@@ -154,7 +153,7 @@ def test_text_serial_type_is_13_plus_2n() -> None:
 # ------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
+@parametrize(
     "value",
     [b"", b"\x00\x01\x02", b"\xff" * 50],
 )
@@ -200,12 +199,12 @@ def test_mixed_row() -> None:
 
 
 def test_rejects_list_value() -> None:
-    with pytest.raises(TypeError, match="cannot encode"):
+    with raises(TypeError, match="cannot encode"):
         encode([["nested"]])
 
 
 def test_rejects_dict_value() -> None:
-    with pytest.raises(TypeError, match="cannot encode"):
+    with raises(TypeError, match="cannot encode"):
         encode([{"key": "value"}])
 
 
@@ -238,19 +237,19 @@ def test_large_text_payload() -> None:
 
 def test_decode_bad_header_length_varint() -> None:
     # Empty buffer — varint decode itself raises, wrapped as Corrupt.
-    with pytest.raises(CorruptDatabaseError, match="header length"):
+    with raises(CorruptDatabaseError, match="header length"):
         decode(b"")
 
 
 def test_decode_header_shorter_than_its_own_length_varint() -> None:
     # A header-length of 0 is impossible (it would lie about its own size).
-    with pytest.raises(CorruptDatabaseError, match="shorter"):
+    with raises(CorruptDatabaseError, match="shorter"):
         decode(b"\x00")
 
 
 def test_decode_header_runs_past_buffer() -> None:
     # header_len=50 but buffer is tiny.
-    with pytest.raises(CorruptDatabaseError, match="past buffer"):
+    with raises(CorruptDatabaseError, match="past buffer"):
         decode(b"\x32\x01")
 
 
@@ -258,20 +257,20 @@ def test_decode_reserved_serial_type_10() -> None:
     # header_len=2, serial type 10. Then try to decode — _payload_width
     # bails out on reserved types.
     raw = b"\x02\x0a"
-    with pytest.raises(CorruptDatabaseError, match="reserved"):
+    with raises(CorruptDatabaseError, match="reserved"):
         decode(raw)
 
 
 def test_decode_reserved_serial_type_11() -> None:
     raw = b"\x02\x0b"
-    with pytest.raises(CorruptDatabaseError, match="reserved"):
+    with raises(CorruptDatabaseError, match="reserved"):
         decode(raw)
 
 
 def test_decode_payload_truncated() -> None:
     # header_len=2, serial type 6 (int64 = 8 payload bytes), but no payload.
     raw = b"\x02\x06"
-    with pytest.raises(CorruptDatabaseError, match="payload truncated"):
+    with raises(CorruptDatabaseError, match="payload truncated"):
         decode(raw)
 
 
@@ -279,7 +278,7 @@ def test_decode_bad_utf8_in_text_column() -> None:
     # header_len=2, serial type 15 (TEXT length 1), payload is an invalid
     # UTF-8 continuation byte with no leader.
     raw = b"\x02\x0f\xff"
-    with pytest.raises(CorruptDatabaseError, match="UTF-8"):
+    with raises(CorruptDatabaseError, match="UTF-8"):
         decode(raw)
 
 
@@ -287,7 +286,7 @@ def test_decode_bad_serial_type_varint() -> None:
     # Claim header is 3 bytes, fill the 2-byte body with a truncated
     # varint (0x80 needs a continuation byte but the header ends there).
     raw = b"\x03\x80\x80"
-    with pytest.raises(CorruptDatabaseError, match="serial type"):
+    with raises(CorruptDatabaseError, match="serial type"):
         decode(raw)
 
 
