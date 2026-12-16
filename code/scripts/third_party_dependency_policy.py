@@ -2001,9 +2001,12 @@ def build_elixir_tool_inventory(
 # can therefore NOT be a hard boundary against a deliberately hostile build
 # script (reflection, task bodies that download or run anything, ...). What
 # this section IS: a fail-closed inventory of DECLARED dependencies. It never
-# executes Gradle, it accepts one small strict subset of the Kotlin DSL, and
-# every spelling outside that subset is a PolicyError naming file and line
-# rather than something silently skipped. That stops accidental drift and
+# executes Gradle. Inside plugins/dependencies/repositories blocks it accepts
+# one small strict subset of the Kotlin DSL and every other spelling is a
+# PolicyError naming file and line; code outside those blocks is accepted
+# unless it hits the ban list. Gaps: plugin/DSL-implied artifacts, gradlew and
+# the wrapper jar are not inspected, local com.codingadventures names are
+# repo-global, jacoco toolVersion is a literal but not pinned. That stops accidental drift and
 # makes every addition reviewable. On top of that it carries a best-effort
 # ban list of well-known ways to add dependencies or change resolution from
 # code. The real boundary is a later, structural backstop: CI resolving
@@ -2107,6 +2110,7 @@ MAVEN_MANIFEST_PATHSPECS = (
     ":(glob)**/libs.versions.toml",
     ":(glob)**/gradle-wrapper.properties",
     ":(glob)**/gradle.properties",
+    ":(glob)**/gradle-daemon-jvm.properties",
     ":(glob)**/buildSrc/**",
     ":(glob)**/build-logic/**",
 )
@@ -2152,6 +2156,12 @@ MAVEN_REVIEWED_CLASS_LITERALS = re.compile(
     r"(?<![\w$])(?:JavaExec|Sync)\s*::\s*class(?![\w$])"
     r"|(?:org\s*\.\s*gradle\s*\.\s*testing\s*\.\s*jacoco\s*\.\s*plugins\s*\.\s*)?"
     r"JacocoTaskExtension\s*::\s*class\s*\.\s*java"
+)
+# Reviewed: the JaCoCo agent version, written as a literal inside a `jacoco`
+# block (30+ builds). Any other `toolVersion` (detekt, spotless, ...) can pull
+# an artifact the inventory does not see, so it is forbidden.
+MAVEN_REVIEWED_TOOL_VERSION = re.compile(
+    r'(?<![\w$.])jacoco\s*\{\s*toolVersion\s*=\s*"(?P<version>x+)"'
 )
 # Reviewed: Flutter's generated settings includes the Flutter SDK's tooling
 # build from a path read out of local.properties, outside the repository. The
@@ -2236,9 +2246,11 @@ MAVEN_FORBIDDEN_CODE = re.compile(
     r"|getPlugins|getExtensions|getBuildscript|sourceControl|gitRepository"
     r"|buildCache|HttpBuildCache|toolchainManagement|javaRepositories"
     r"|enableFeaturePreview|javaClass|getMethod|getDeclaredMethod|javaexec"
+    r"|kotlinCompilerExtensionVersion"
     r"|ProcessBuilder|includeFlat)(?![\w$])"
     r"|(?<![\w$])Class\s*\.\s*forName|(?<![\w$])Runtime\s*\."
-    r"|(?<![\w$])(?:invoke|exec|URL|URI|uri)\s*\("
+    r"|(?<![\w$])(?:invoke|exec|URL|URI|uri|useJUnitJupiter|useJUnit|useKotlinTest"
+    r"|useSpock|useTestNG|ktlint)\s*\("
     r"|(?<![\w$])exec\s*\{|::\s*class"
     r"|(?<![\w$])force\s*\(|(?<![\w$])the\s*<"
     r"|(?<![\w$])apply\s*[({]|(?<![\w$])apply\s+(?:from|plugin|to)\b"
@@ -2482,8 +2494,8 @@ class MavenCatalog:
     def __init__(self, text: str, label: str) -> None:
         try:
             document = tomllib.loads(text)
-        except tomllib.TOMLDecodeError as error:
-            raise PolicyError(f"cannot parse {label}: {error}") from error
+        except (tomllib.TOMLDecodeError, RecursionError) as error:
+            raise PolicyError(f"cannot parse {label}: {error!r}") from error
         self.label = label
         self.libraries: dict[str, str] = {}
         self.plugins: dict[str, str] = {}
@@ -2515,6 +2527,16 @@ class MavenCatalog:
                 )
             self._unique(self.bundles, alias)
             self.bundles[self._accessor(alias)] = [self._accessor(m) for m in members]
+        # Validate every bundle member once, and expand each bundle once, so a
+        # build that names a big bundle thousands of times costs nothing.
+        self.bundle_names: dict[str, frozenset[str]] = {}
+        for alias, members in self.bundles.items():
+            missing = [m for m in members if m not in self.libraries]
+            if missing:
+                raise PolicyError(
+                    f"{label}: bundle {alias!r} names unknown library {missing[0]!r}"
+                )
+            self.bundle_names[alias] = frozenset(self.libraries[m] for m in members)
 
     @staticmethod
     def _accessor(alias: str) -> str:
@@ -2523,6 +2545,8 @@ class MavenCatalog:
     def _unique(self, table: Mapping[str, Any], alias: str) -> None:
         """`a-b`, `a_b` and `a.b` are one accessor; two of them would shadow."""
 
+        if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_.-]*", alias):
+            raise PolicyError(f"{self.label}: invalid alias {alias!r}")
         if self._accessor(alias) in table:
             raise PolicyError(
                 f"{self.label}: alias {alias!r} collides with another alias "
@@ -2546,7 +2570,8 @@ class MavenCatalog:
     def _check_version(self, where: str, spec: Mapping[str, Any]) -> None:
         version = spec.get("version")
         if isinstance(version, dict) and "ref" in version:
-            if version["ref"] not in self.versions:
+            ref = version["ref"]
+            if not isinstance(ref, str) or ref not in self.versions:
                 raise PolicyError(f"{self.label}: {where} references unknown version")
         elif version is not None:
             self._version_strings(f"{where} version", version)
@@ -2595,6 +2620,7 @@ class MavenScript:
         self.line_starts = [0] + [m.end() for m in re.finditer("\n", self.code)]
         self.match, self.parents = gradle_bracket_table(self.shape, label)
         self.names: set[str] = set()
+        self._seen_bundles: set[str] = set()
         self._forbidden()
         self._shadowing()
         self._repositories()
@@ -2685,6 +2711,18 @@ class MavenScript:
             if found.group() in allowed_scopes:
                 continue
             raise self.fail(found.start(), f"forbidden construct {found.group()!r}")
+        allowed_versions: set[int] = set()
+        for found in MAVEN_REVIEWED_TOOL_VERSION.finditer(self.shape):
+            allowed_versions.add(found.start() + found.group(0).index("toolVersion"))
+            literal = self._literal(found.start("version") - 1)[0]
+            maven_version(literal, self.where(found.start()))
+        for found in re.finditer(r"(?<![\w$])toolVersion(?![\w$])", self.shape):
+            if found.start() not in allowed_versions:
+                raise self.fail(
+                    found.start(),
+                    "forbidden construct 'toolVersion' (only a literal inside a "
+                    "`jacoco { }` block is reviewed)",
+                )
         for found in MAVEN_FORBIDDEN_SHAPE.finditer(self.shape):
             raise self.fail(
                 found.start(),
@@ -2781,6 +2819,8 @@ class MavenScript:
     def _add_plugin(self, plugin_id: str, offset: int) -> None:
         if not MAVEN_SEGMENT.fullmatch(plugin_id):
             raise self.fail(offset, f"dynamic or invalid plugin id {plugin_id!r}")
+        if plugin_id in GRADLE_BUILTIN_PLUGINS:
+            return  # id("java") is the same built-in as bare `java`
         self.names.add(f"plugin:{plugin_id}")
 
     def _plugin_tail(self, begin: int, end: int) -> None:
@@ -2804,7 +2844,7 @@ class MavenScript:
                 close = self.shape.index(")", after) + 1
             elif found := re.match(r'kotlin\s*\(\s*(?="x*"\s*\))', text):
                 value, after = self._literal(begin + found.end())
-                if not MAVEN_IDENTIFIER.fullmatch(value):
+                if not re.fullmatch(r"[A-Za-z]\w*(?:\.[A-Za-z]\w*)*", value):
                     raise self.fail(begin, f"unsupported kotlin() plugin {value!r}")
                 self.names.add(f"plugin:org.jetbrains.kotlin.{value}")
                 close = self.shape.index(")", after) + 1
@@ -3004,12 +3044,12 @@ class MavenScript:
         catalog = self._catalog(begin)
         path = expression[len("libs.") :]
         if path.startswith("bundles."):
-            members = catalog.bundles.get(path[len("bundles.") :])
-            if members is None or any(
-                member not in catalog.libraries for member in members
-            ):
+            bundle = path[len("bundles.") :]
+            if bundle not in catalog.bundle_names:
                 raise self.fail(begin, f"{expression} is not a bundle in the catalog")
-            self.names.update(catalog.libraries[member] for member in members)
+            if bundle not in self._seen_bundles:
+                self._seen_bundles.add(bundle)
+                self.names.update(catalog.bundle_names[bundle])
         elif path in catalog.libraries:
             self.names.add(catalog.libraries[path])
         else:
@@ -3029,7 +3069,12 @@ def maven_source_error(path: str) -> str | None:
         if "src" in parts[:-1]:
             return "precompiled script plugins are not supported by the policy"
         return None
-    if name in ("libs.versions.toml", "gradle-wrapper.properties", "gradle.properties"):
+    if name in (
+        "libs.versions.toml",
+        "gradle-wrapper.properties",
+        "gradle.properties",
+        "gradle-daemon-jvm.properties",
+    ):
         return None
     return "unexpected file under the Maven scan"
 
@@ -3118,7 +3163,8 @@ def git_index_texts(root: Path, manifests: Iterable[Path]) -> dict[Path, str]:
 
 
 MAVEN_WRAPPER_URL = re.compile(
-    r"https\\://services\.gradle\.org/distributions/gradle-[0-9.]+-(?:bin|all)\.zip"
+    r"https\\://services\.gradle\.org/distributions/"
+    r"gradle-(?P<version>[0-9]+(?:\.[0-9]+)*)-(?:bin|all)\.zip"
 )
 MAVEN_PROPERTY_ASSIGNMENT = re.compile(r"([^\s=:]+)\s*[=:]\s*(.*)")
 
@@ -3140,40 +3186,66 @@ def maven_properties(text: str, label: str) -> dict[str, str]:
     return values
 
 
-def maven_check_properties(name: str, text: str, label: str) -> None:
-    """Check gradle-wrapper.properties and gradle.properties.
+def maven_check_properties(name: str, text: str, label: str) -> str | None:
+    """Check the Gradle properties files; return a wrapper's Gradle version.
 
-    The wrapper must download Gradle itself from services.gradle.org.
-    `distributionSha256Sum` is not required (every tracked wrapper happens to
-    carry one; requiring it is a later, stricter slice) but a present value
-    must be a SHA-256. gradle.properties may not add JVM agents or boot
-    classpath entries, nor proxy/repository/url system properties.
+    gradle-wrapper.properties: distributionUrl must point at
+    services.gradle.org/distributions/gradle-N-(bin|all).zip and
+    distributionSha256Sum (a SHA-256) is required. The returned version is
+    recorded in the inventory as `gradle-dist:<version>`, so a wrapper bump is
+    a reviewable allowlist change. The wrapper jar and gradlew themselves are
+    not inspected (documented gap).
+    gradle-daemon-jvm.properties: no `toolchainUrl.*` keys.
+    gradle.properties: no backslashes (escapes are not decoded, so a key or
+    value cannot be spelled to evade the checks), no JVM agents or boot
+    classpath, no proxy/ssl system properties, no dependency-verification or
+    java-installation switches.
     """
 
     values = maven_properties(text, label)
     if name == "gradle-wrapper.properties":
         url = values.get("distributionUrl")
-        if url is None or not MAVEN_WRAPPER_URL.fullmatch(url):
+        found = MAVEN_WRAPPER_URL.fullmatch(url) if url is not None else None
+        if found is None:
             raise PolicyError(
                 f"{label}: distributionUrl must be "
                 "https://services.gradle.org/distributions/gradle-N-(bin|all).zip"
             )
         digest = values.get("distributionSha256Sum")
-        if digest is not None and not re.fullmatch(r"[0-9a-f]{64}", digest):
-            raise PolicyError(f"{label}: distributionSha256Sum is not a SHA-256")
-        return
+        if digest is None or not re.fullmatch(r"[0-9a-fA-F]{64}", digest):
+            raise PolicyError(
+                f"{label}: distributionSha256Sum (64 hex digits) is required"
+            )
+        return found.group("version")
     for key, value in values.items():
+        if "\\" in key or "\\" in value:
+            raise PolicyError(f"{label}: backslashes are not allowed in {key!r}")
+        if name == "gradle-daemon-jvm.properties":
+            if key.startswith("toolchainUrl"):
+                raise PolicyError(f"{label}: {key} is not allowed")
+            continue
+        if (
+            key.startswith(
+                ("org.gradle.java.installations.", "systemProp.javax.net.ssl")
+            )
+            or key == "org.gradle.dependency.verification"
+        ):
+            raise PolicyError(f"{label}: {key} is not allowed")
         if key.lower().endswith("jvmargs") and re.search(
-            r"-javaagent|-agentlib|-agentpath|-Xbootclasspath|-Xshare|-XX:\+?Flight",
+            r"-javaagent|-agentlib|-agentpath|-Xbootclasspath|-Xshare|-XX:\+?Flight"
+            r"|-D[^\s=]*proxy|-Djavax\.net\.ssl",
             value,
+            re.IGNORECASE,
         ):
             raise PolicyError(
-                f"{label}: {key} may not load agents or the boot classpath"
+                f"{label}: {key} may not load agents, the boot classpath, "
+                "proxy or TLS settings"
             )
         if key.startswith("systemProp.") and re.search(
             r"proxy|repo|url", key, re.IGNORECASE
         ):
             raise PolicyError(f"{label}: {key} is not allowed")
+    return None
 
 
 def maven_resolve_include(display: str, path: str, tracked_dirs: set[str]) -> str:
@@ -3188,6 +3260,19 @@ def maven_resolve_include(display: str, path: str, tracked_dirs: set[str]) -> st
     if resolved not in tracked_dirs:
         raise PolicyError(f"includeBuild path {path!r} is not a tracked Gradle build")
     return resolved
+
+
+def maven_guarded(display: str, factory: Any, *arguments: Any) -> Any:
+    """Run a parser; any unexpected failure becomes a PolicyError naming the file."""
+
+    try:
+        return factory(*arguments)
+    except PolicyError:
+        raise
+    except Exception as error:  # fail closed on parser bugs, never crash open
+        raise PolicyError(
+            f"{display}: unexpected parser failure ({type(error).__name__}: {error})"
+        ) from error
 
 
 def build_maven_inventory(
@@ -3227,6 +3312,7 @@ def build_maven_inventory(
     }
     catalogs: dict[str, MavenCatalog] = {}
     scripts: dict[str, MavenScript] = {}
+    distributions: dict[str, str] = {}
 
     for manifest in manifest_list:
         display = manifest.relative_to(root).as_posix()
@@ -3235,9 +3321,11 @@ def build_maven_inventory(
             raise PolicyError(f"{display}: larger than {MAVEN_MAX_BYTES} bytes")
         maven_check_characters(text, display)
         if manifest.name == "libs.versions.toml":
-            catalogs[display] = MavenCatalog(text, display)
+            catalogs[display] = maven_guarded(display, MavenCatalog, text, display)
         elif manifest.name.endswith(".properties"):
-            maven_check_properties(manifest.name, text, display)
+            version = maven_check_properties(manifest.name, text, display)
+            if version is not None:
+                distributions[display] = f"gradle-dist:{version}"
     for manifest in manifest_list:
         display = manifest.relative_to(root).as_posix()
         if not manifest.name.endswith(".gradle.kts"):
@@ -3249,7 +3337,9 @@ def build_maven_inventory(
             if candidate in tracked:
                 catalog = catalogs[candidate]
                 break
-        scripts[display] = MavenScript(documents[manifest], display, catalog)
+        scripts[display] = maven_guarded(
+            display, MavenScript, documents[manifest], display, catalog
+        )
 
     # Local names. A project is local only if a tracked settings script
     # includeBuild()s its directory, its own build.gradle.kts (exact name)
@@ -3293,6 +3383,8 @@ def build_maven_inventory(
                 continue
             inventory.setdefault(name, set()).add(display_path)
 
+    for display, distribution in distributions.items():
+        record([distribution], display)
     for display, catalog in catalogs.items():
         record(catalog.names(), display)
     for display, script in scripts.items():

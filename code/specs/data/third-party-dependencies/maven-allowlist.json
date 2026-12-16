@@ -29,6 +29,8 @@
     "androidx.wear:wear",
     "androidx.wear:wear-tooling-preview",
     "com.fasterxml.jackson.core:jackson-databind",
+    "gradle-dist:8.11.1",
+    "gradle-dist:9.1.0",
     "junit:junit",
     "net.java.dev.jna:jna",
     "org.jetbrains.compose.desktop:desktop-jvm",

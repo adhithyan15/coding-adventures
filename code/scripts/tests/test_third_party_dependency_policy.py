@@ -2094,9 +2094,13 @@ class MavenSecondReviewTests(MavenTestCase):
             "distributionSha256Sum=" + "a" * 64 + "\n"
         )
         path = "x/gradle/wrapper/gradle-wrapper.properties"
-        self.assertEqual(self.inventory({path: good}), {})
+        self.assertEqual(self.inventory({path: good}), {"gradle-dist:8.11.1": [path]})
         no_sum = good.splitlines()[1] + "\n"
-        self.assertEqual(self.inventory({path: no_sum}), {})
+        self.reject({path: no_sum}, "distributionSha256Sum")
+        self.reject(
+            {path: no_sum + "distributionSha256Sum=" + "a" * 63 + "\n"}, "64 hex"
+        )
+        no_sum = good.splitlines()[1] + "\n"
         for text, reason in (
             ("", "distributionUrl must be"),
             (
@@ -2112,7 +2116,7 @@ class MavenSecondReviewTests(MavenTestCase):
                 "distributionUrl",
             ),
             (good + "distributionSha256Sum=zz\n", "malformed or repeated"),
-            (no_sum + "distributionSha256Sum=zz\n", "SHA-256"),
+            (no_sum + "distributionSha256Sum=zz\n", "64 hex"),
             (no_sum + "a=b\\\n", "continuations"),
         ):
             with self.subTest(text):
@@ -2133,6 +2137,94 @@ class MavenSecondReviewTests(MavenTestCase):
             with self.subTest(text):
                 self.reject({path: text}, "may not|not allowed")
 
+    def test_gradle_properties_round_four_denials(self) -> None:
+        path = "x/gradle.properties"
+        for text in (
+            "org.gradle.dependency.verification=off\n",
+            "org.gradle.java.installations.paths=/tmp/jdk\n",
+            "systemProp.javax.net.ssl.trustStore=/tmp/t\n",
+            "org.gradle.jvmargs=-Xmx1g -Dhttps.proxyHost=evil\n",
+            "org.gradle.jvmargs=-Djavax.net.ssl.trustStore=/t\n",
+            "a.b=c\\u0041\n",
+            "a\\.b=c\n",
+        ):
+            with self.subTest(text):
+                self.reject({path: text}, "")
+
+    def test_daemon_jvm_properties(self) -> None:
+        path = "x/gradle/gradle-daemon-jvm.properties"
+        self.assertEqual(self.inventory({path: "toolchainVersion=21\n"}), {})
+        self.reject(
+            {path: "toolchainUrl.LINUX.X86_64=https://evil/jdk.tgz\n"}, "toolchainUrl"
+        )
+
+    def test_catalog_type_errors_are_policy_errors(self) -> None:
+        for toml in (
+            '[versions]\na = "1"\n[libraries]\nx = { module = "o:x", version.ref = ["a"] }\n',
+            '[versions]\na = "1"\n[libraries]\nx = { module = "o:x", version.ref = 3 }\n',
+            '[libraries]\nx = "o:x:1"\n[bundles]\nb = [1]\n',
+            '[libraries]\nx = "o:x:1"\n[bundles]\nb = ["nope"]\n',
+            "[libraries]\nx = " + "[" * 5000 + "]" * 5000 + "\n",
+        ):
+            with self.subTest(toml[:60]):
+                self.reject({"gradle/libs.versions.toml": toml}, "")
+
+    def test_deep_toml_is_reported_as_a_parse_error(self) -> None:
+        deep = "[libraries]\nx = " + "[" * 5000 + "]" * 5000 + "\n"
+        self.reject({"gradle/libs.versions.toml": deep}, "cannot parse")
+
+    def test_unexpected_parser_failure_is_a_policy_error(self) -> None:
+        def boom(*_: object) -> None:
+            raise ValueError("boom")
+
+        with self.assertRaisesRegex(policy.PolicyError, "unexpected parser failure"):
+            policy.maven_guarded("x/build.gradle.kts", boom, 1)
+
+    def test_implicit_artifact_dsl_is_forbidden(self) -> None:
+        for call in (
+            "useJUnitJupiter()",
+            'useJUnitJupiter("5.10.0")',
+            "useJUnit()",
+            "useKotlinTest()",
+            "useSpock()",
+            "useTestNG()",
+            "ktlint()",
+        ):
+            with self.subTest(call):
+                self.reject(
+                    {"build.gradle.kts": f"testing {{ {call} }}\n"}, "forbidden"
+                )
+        self.reject(
+            {"build.gradle.kts": 'x.kotlinCompilerExtensionVersion = "1"\n'},
+            "forbidden",
+        )
+
+    def test_tool_version_is_reviewed_only_inside_jacoco(self) -> None:
+        for good in (
+            'jacoco { toolVersion = "0.8.12" }\n',
+            'jacoco {\n    toolVersion = "0.8.14"\n    applyTo(x)\n}\n',
+        ):
+            self.assertEqual(self.inventory({"build.gradle.kts": good}), {})
+        for bad in (
+            'detekt { toolVersion = "1.0" }\n',
+            "jacoco { toolVersion = v }\n",
+            'jacoco { toolVersion = "${v}" }\n',
+            'jacoco { toolVersion = "bad version" }\n',
+            'toolVersion = "0.8.12"\n',
+            'jacoco { toolVersion = "0.8.12"; toolVersion = "1" }\n',
+        ):
+            with self.subTest(bad):
+                self.reject({"build.gradle.kts": bad}, "")
+
+    def test_kotlin_plugin_shorthand_and_builtin_ids(self) -> None:
+        names = self.names(
+            'plugins { kotlin("plugin.serialization") version "2.0.0" }\n'
+        )
+        self.assertIn("plugin:org.jetbrains.kotlin.plugin.serialization", names)
+        for body in ('id("java")', 'id("java-library")', "java", "`java-library`"):
+            with self.subTest(body):
+                self.assertEqual(self.names(f"plugins {{ {body} }}\n"), set())
+
     def test_unexpected_files_under_the_scan_are_rejected(self) -> None:
         self.reject({"x/build-logic/y.txt": ""}, "buildSrc/build-logic")
 
@@ -2146,6 +2238,16 @@ class MavenSecondReviewTests(MavenTestCase):
 
 
 class MavenPerformanceTests(unittest.TestCase):
+    def test_many_references_to_a_large_bundle_are_memoised(self) -> None:
+        members = "\n".join(f'm{i} = "o:m{i}:1"' for i in range(5000))
+        bundle = ", ".join(f'"m{i}"' for i in range(5000))
+        toml = f"[libraries]\n{members}\n[bundles]\nb = [{bundle}]\n"
+        script = "dependencies {\n" + "implementation(libs.bundles.b)\n" * 20000 + "}\n"
+        started = time.perf_counter()
+        catalog = policy.MavenCatalog(toml, "gradle/libs.versions.toml")
+        policy.MavenScript(script, "build.gradle.kts", catalog)
+        self.assertLess(time.perf_counter() - started, 1.0)
+
     def timed(self, text: str) -> float:
         started = time.perf_counter()
         try:
