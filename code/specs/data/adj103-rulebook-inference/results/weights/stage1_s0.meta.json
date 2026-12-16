@@ -1,0 +1,66 @@
+{
+ "kind": "cls",
+ "init_seed": 0,
+ "data_seed": 1000,
+ "steps": 10000,
+ "batch_size": 128,
+ "optimizer": "adamw",
+ "hparams": {
+  "lr": 0.001,
+  "wd": 0.01,
+  "warmup": 200,
+  "final_frac": 0.05,
+  "bs": 32
+ },
+ "schedule": "warmup_cosine_decay",
+ "data_config": {
+  "depths": [
+   1,
+   2
+  ],
+  "p_absent": 0.4,
+  "n_sent": [
+   4,
+   7
+  ],
+  "templates": [
+   "{P} is {C}'s {gp}.",
+   "{C}'s {gp} is {P}.",
+   "{C} is the {gc} of {P}.",
+   "{P} is the {gp} of {C}.",
+   "{P} has a {gc}, {C}."
+  ],
+  "absent_kinds": [
+   "noX",
+   "hop_missing",
+   "sibling",
+   "broken"
+  ],
+  "query": "single hop ?1|Name| (stages 1/2)"
+ },
+ "training_data_manifest_sha256": "21bd6b92685ea92e41293df41bfe2e2d6476ac019e69df1dd55edc4e2e5ce37f",
+ "manifest_def": "sha256 over int32 bytes of every batch x then y, in step order",
+ "final_loss": 0.11614865809679031,
+ "weights_sha256": "7fbde194e9117396971fd7adf9056b448e44eea38c70e0e7f72abcd471b11a9c",
+ "code_sha256": "f0e783cd824655056fd0bc0c1680b067b1a88f8b817ddac030792693880b8299",
+ "numerics": {
+  "dtype": "float32",
+  "backend": "cpu",
+  "xla_flags": "--xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=1",
+  "jax": "0.12.1",
+  "optax": "0.2.9",
+  "numpy": "2.5.5",
+  "devices": "[CpuDevice(id=0)]"
+ },
+ "param_count": 112640,
+ "train_seconds": 1839.5795681476593,
+ "arch": {
+  "D": 64,
+  "NL": 2,
+  "NH": 4,
+  "DP": 64,
+  "L": 64,
+  "V": 70,
+  "kind": "cls"
+ }
+}
