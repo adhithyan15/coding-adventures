@@ -1,12 +1,13 @@
 package com.codingadventures.testbootstrap.fuzz;
 
+import com.codingadventures.testbootstrap.support.Cases;
 import static com.codingadventures.testbootstrap.fuzz.Fx.bg;
 import static com.codingadventures.testbootstrap.fuzz.Fx.endian;
 import static com.codingadventures.testbootstrap.fuzz.Fx.hx;
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.fail;
+import static com.codingadventures.testbootstrap.support.Assertions.assertArrayEquals;
+import static com.codingadventures.testbootstrap.support.Assertions.assertEquals;
+import static com.codingadventures.testbootstrap.support.Assertions.assertTrue;
+import static com.codingadventures.testbootstrap.support.Assertions.fail;
 
 import java.io.IOException;
 import java.math.BigInteger;
@@ -18,7 +19,6 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import org.junit.jupiter.api.Test;
 
 /**
  * The 820 differential vectors of the Go lane, computed by the independent Python
@@ -29,7 +29,7 @@ import org.junit.jupiter.api.Test;
  * <p>The fuzz-v1 corpus alone cannot pin these (VER06f section 9 item 9): its splice has
  * equal splits and its mutate_sequence case does not pin every constant.
  */
-class ReferenceVectorsTest {
+public class ReferenceVectorsTest {
   record Vector(String op, List<String> args, String out) {}
 
   private static final Pattern ROW = Pattern.compile("^\\t\\{\"([a-z_]+)\", \\[\\]string\\{(.*)\\}, \"([0-9a-f]*)\"\\},$");
@@ -65,7 +65,6 @@ class ReferenceVectorsTest {
     return true;
   }
 
-  @Test
   void allVectorsMatchBothTheBigAndTheLongEntryPoints() throws IOException {
     List<Vector> vectors = load();
     assertEquals(820, vectors.size(), "the table must hold all 820 oracle vectors");
@@ -145,5 +144,14 @@ class ReferenceVectorsTest {
     for (String op : List.of("bit_flip", "byte_flip", "arithmetic", "boundary", "block_delete", "block_insert", "block_duplicate", "splice", "sequence")) {
       assertTrue(counts.getOrDefault(op, 0) >= 50, "only " + counts.get(op) + " reference vectors for " + op);
     }
+  }
+
+  /**
+   * Registers every case of this class on the L0 suite, one per former JUnit
+   * {@code @Test}; the id is {@code ReferenceVectorsTest.<method>}. Each case gets a fresh
+   * instance, matching JUnit's per-method lifecycle.
+   */
+  public static void register(Cases cases) {
+    cases.add("ReferenceVectorsTest.allVectorsMatchBothTheBigAndTheLongEntryPoints", () -> new ReferenceVectorsTest().allVectorsMatchBothTheBigAndTheLongEntryPoints());
   }
 }

@@ -1,20 +1,20 @@
 package com.codingadventures.testbootstrap.pbt;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import com.codingadventures.testbootstrap.support.Cases;
+import static com.codingadventures.testbootstrap.support.Assertions.assertArrayEquals;
+import static com.codingadventures.testbootstrap.support.Assertions.assertEquals;
+import static com.codingadventures.testbootstrap.support.Assertions.assertFalse;
+import static com.codingadventures.testbootstrap.support.Assertions.assertThrows;
+import static com.codingadventures.testbootstrap.support.Assertions.assertTrue;
 
 import com.codingadventures.testbootstrap.prng.SplitMix64;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Predicate;
-import org.junit.jupiter.api.Test;
 
 /** Generator algebra and shrinker behaviour (VER05e sections 3 and 4). */
-class EngineTest {
+public class EngineTest {
   private static BigInteger big(long v) {
     return BigInteger.valueOf(v);
   }
@@ -23,7 +23,6 @@ class EngineTest {
     return BigInteger.ONE.shiftLeft(n);
   }
 
-  @Test
   void integerStaysInRangeAcrossSeeds() {
     Gen<BigInteger> g = Gens.integer(big(-5), big(5));
     for (long seed = 0; seed < 500; seed++) {
@@ -37,14 +36,12 @@ class EngineTest {
     }
   }
 
-  @Test
   void integerRejectsBadBounds() {
     assertThrows(IllegalArgumentException.class, () -> Gens.integer(big(2), big(1)));
     assertThrows(IllegalArgumentException.class, () -> Gens.integer(null, big(1)));
     assertThrows(IllegalArgumentException.class, () -> Gens.int64(2, 1));
   }
 
-  @Test
   void int64MatchesIntegerDrawsIncludingTheFullRange() {
     for (long[] range : new long[][] {{-100, 100}, {Long.MIN_VALUE, Long.MAX_VALUE}, {0, 9}, {Long.MAX_VALUE - 3, Long.MAX_VALUE}}) {
       Gen<Long> small = Gens.int64(range[0], range[1]);
@@ -55,7 +52,6 @@ class EngineTest {
     }
   }
 
-  @Test
   void i128CoversBothSignsAndStaysInRange() {
     Gen<BigInteger> g = Gens.i128();
     boolean neg = false;
@@ -69,7 +65,6 @@ class EngineTest {
     assertTrue(neg && pos);
   }
 
-  @Test
   void primitivesAndTheirShrinkers() {
     // u8: smallest failing value of x < 10 is 10.
     Shrunk<Integer> u8 = Gens.u8().shrink(200, x -> x >= 10, 1000);
@@ -93,7 +88,6 @@ class EngineTest {
     assertEquals(-3L, i64.value());
   }
 
-  @Test
   void clampZeroTargets() {
     assertEquals(big(5), Gens.clampZero(big(5), big(10)));
     assertEquals(big(-2), Gens.clampZero(big(-10), big(-2)));
@@ -103,7 +97,6 @@ class EngineTest {
     assertEquals(big(-2), Gens.integer(big(-10), big(-2)).shrink(big(-10), x -> true, 100).value());
   }
 
-  @Test
   void bytesAndListLengthsAndStreamPosition() {
     Gen<byte[]> g = Gens.bytes(2, 6);
     for (long seed = 0; seed < 200; seed++) {
@@ -129,7 +122,6 @@ class EngineTest {
     assertThrows(IllegalArgumentException.class, () -> Gens.list(Gens.u8(), 0, Limits.MAX_LIST_LEN + 1));
   }
 
-  @Test
   void listRespectsMinLenWhileShrinking() {
     Gen<List<Integer>> g = Gens.list(Gens.u8(), 3, 8);
     List<Integer> start = List.of(9, 9, 9, 9, 9, 9);
@@ -144,7 +136,6 @@ class EngineTest {
     assertArrayEquals(new byte[] {0, 0}, br.value());
   }
 
-  @Test
   void filterKeepsShrinkingValid() {
     Gen<BigInteger> even = Gens.filter(Gens.integer(big(0), big(1000)), x -> !x.testBit(0));
     for (long seed = 0; seed < 100; seed++) {
@@ -161,7 +152,6 @@ class EngineTest {
     assertThrows(IllegalArgumentException.class, () -> Gens.filter(Gens.bool(), x -> true, 0));
   }
 
-  @Test
   void mapFlatMapConstantAndGenWithoutSampler() {
     Gen<Integer> plusOne = Gens.map(Gens.u8(), x -> x + 1);
     assertEquals(176, plusOne.sample(new SplitMix64(0)));
@@ -180,7 +170,6 @@ class EngineTest {
     assertThrows(IllegalArgumentException.class, () -> Gen.of(null, null));
   }
 
-  @Test
   void oneOfAndFrequency() {
     Gen<Integer> g = Gens.oneOf(Gens.constant(1), Gens.constant(2));
     boolean one = false;
@@ -219,7 +208,6 @@ class EngineTest {
     assertEquals(1, Gens.frequency(new Gens.Arm<>(1L << 32, Gens.constant(1))).sample(new SplitMix64(0)));
   }
 
-  @Test
   void tuples() {
     Gen<Gens.Pair<BigInteger, BigInteger>> pair = Gens.tuple2(Gens.integer(big(0), big(1000)), Gens.integer(big(0), big(1000)));
     Predicate<Gens.Pair<BigInteger, BigInteger>> falsifies = p -> p.first().add(p.second()).compareTo(big(50)) >= 0;
@@ -242,7 +230,6 @@ class EngineTest {
     assertEquals(0, triple.shrink(sampled, x -> true, 0).steps());
   }
 
-  @Test
   void corpusEntryPointErrors() {
     assertThrows(IllegalArgumentException.class, () -> Gens.genPrimitive(0, "bool", -1));
     assertThrows(IllegalArgumentException.class, () -> Gens.genPrimitive(0, "float", 1));
@@ -254,7 +241,6 @@ class EngineTest {
     assertEquals(3, Gens.genBytes(1, 0, 0, 3).size());
   }
 
-  @Test
   void monotoneThresholdsLandExactlyOnT() {
     // VER05 section 7.3: for "fails iff x >= T" the shrunk witness is exactly T.
     for (long t = 1; t <= 120; t++) {
@@ -272,7 +258,6 @@ class EngineTest {
     }
   }
 
-  @Test
   void shrinkIntExtremesDoNotOverflow() {
     BigInteger min = twoPow(127).negate();
     BigInteger max = twoPow(127).subtract(BigInteger.ONE);
@@ -287,7 +272,6 @@ class EngineTest {
     assertTrue(r.value().compareTo(min) >= 0 && r.value().compareTo(max) <= 0);
   }
 
-  @Test
   void shrinkIntBudgetAndErrors() {
     Predicate<BigInteger> le100 = x -> x.compareTo(big(100)) <= 0;
     Shrunk<BigInteger> none = Shrink.shrinkInt(big(54321), BigInteger.ZERO, BigInteger.ZERO, big(100000), le100, 0);
@@ -305,7 +289,6 @@ class EngineTest {
     assertThrows(IllegalArgumentException.class, () -> Shrink.shrinkInt(big(500), BigInteger.ZERO, BigInteger.ZERO, big(1000), le100, Limits.MAX_SHRINK_STEPS + 1));
   }
 
-  @Test
   void shrinkersDoNotAliasTheCaller() {
     List<BigInteger> start = new ArrayList<>(List.of(big(10), big(5), big(8), big(4)));
     Shrunk<List<BigInteger>> r =
@@ -339,7 +322,6 @@ class EngineTest {
     assertArrayEquals(new byte[] {1, 2, 3, 4, 5, 6, 7, 8}, bytes);
   }
 
-  @Test
   void listAndBytesShrinkErrors() {
     assertThrows(NotFalsifyingException.class, () -> Shrink.shrinkList(List.of(big(1)), BigInteger.ZERO, l -> true, 10));
     assertThrows(NotFalsifyingException.class, () -> Shrink.shrinkBytes(new byte[] {1}, b -> true, 10));
@@ -354,7 +336,6 @@ class EngineTest {
   }
 
   /** A sequence shrink result is 1-minimal: deleting any single element makes the property hold. */
-  @Test
   void sequenceShrinkingIsOneMinimalByDeletion() {
     Predicate<List<BigInteger>> sumLe = l -> l.stream().reduce(BigInteger.ZERO, BigInteger::add).compareTo(big(30)) <= 0;
     for (long seed = 0; seed < 60; seed++) {
@@ -372,7 +353,6 @@ class EngineTest {
     }
   }
 
-  @Test
   void simulateReplay() {
     Shrink.Replay r = Shrink.simulateReplay(42, x -> x.compareTo(big(100)) <= 0);
     assertEquals(big(413), r.initialFail());
@@ -381,7 +361,6 @@ class EngineTest {
     assertThrows(IllegalArgumentException.class, () -> Shrink.simulateReplay(1, x -> true));
   }
 
-  @Test
   void sequenceShrinkMinLenPrefixProbe() {
     // minLen 2: the 2-element prefix falsifies, so it is accepted as one step.
     Shrunk<List<Integer>> r = Gens.list(Gens.u8(), 2, 6).shrink(List.of(5, 6, 7, 8, 9), l -> l.size() >= 2, 100);
@@ -395,7 +374,6 @@ class EngineTest {
    * pass it. These pin both halves with exact step counts: three bisections take
    * 8 elements to 1, where per-element deletion would take seven steps.
    */
-  @Test
   void bisectionAcceptsTheLeftHalfThenTheRightHalf() {
     List<BigInteger> ones = new ArrayList<>(java.util.Collections.nCopies(7, BigInteger.ONE));
 
@@ -420,7 +398,6 @@ class EngineTest {
 
   // Security regression (review item 1): count was unbounded up to
   // Integer.MAX_VALUE, and genBytes skipped its budget entirely when maxLen == 0.
-  @Test
   void generationCountIsCappedEvenForEmptyStrings() {
     assertThrows(IllegalArgumentException.class, () -> Gens.genBytes(0, 0, 0, Integer.MAX_VALUE));
     assertThrows(IllegalArgumentException.class, () -> Gens.genBytes(0, 0, 0, Limits.MAX_GEN_COUNT + 1));
@@ -434,7 +411,6 @@ class EngineTest {
 
   // Security regression (review item 2): rejected attempts copy the list but
   // are not accepted steps, so they need their own budget.
-  @Test
   void sequenceShrinkingChargesRejectedAttemptsAgainstABudget() {
     final int n = 20_000;
     List<BigInteger> start = new ArrayList<>(java.util.Collections.nCopies(n, BigInteger.ONE));
@@ -455,7 +431,6 @@ class EngineTest {
 
   // Security regression (re-review 1): every pass of a tuple's repeat-until-no-progress
   // loop gave each component a fresh budget, ~8 * maxSteps^2 evaluations in total.
-  @Test
   void tupleShrinkingSharesOneGlobalBudget() {
     // Component B makes exactly one accepted step per call, so the loop repeats
     // once per step; component A rejects every candidate but costs a full local
@@ -491,7 +466,6 @@ class EngineTest {
 
   // Re-review 2: phase 2 hands its fresh candidate straight to the property; a property
   // that scribbles on it must not reach the shrinker's state.
-  @Test
   void deletionPhaseSurvivesAPropertyThatMutatesItsArgument() {
     Shrunk<List<BigInteger>> r =
         Shrink.shrinkList(
@@ -507,12 +481,46 @@ class EngineTest {
   }
 
   // Re-review 4: the public genBounded needs the same count x width budget Corpus had.
-  @Test
   void genBoundedHasACountTimesWidthBudget() {
     BigInteger wide = BigInteger.TEN.pow(1000);
     assertThrows(IllegalArgumentException.class, () -> Gens.genBounded(0, BigInteger.ZERO, wide, 100_000));
     assertEquals(1000, Gens.genBounded(0, BigInteger.ZERO, wide, 1000).size());
     // The span, not the bounds, sets the width: huge but narrow bounds are cheap.
     assertEquals(1_000_000, Gens.genBounded(0, wide, wide.add(big(1)), 1_000_000).size() );
+  }
+
+  /**
+   * Registers every case of this class on the L0 suite, one per former JUnit
+   * {@code @Test}; the id is {@code EngineTest.<method>}. Each case gets a fresh
+   * instance, matching JUnit's per-method lifecycle.
+   */
+  public static void register(Cases cases) {
+    cases.add("EngineTest.integerStaysInRangeAcrossSeeds", () -> new EngineTest().integerStaysInRangeAcrossSeeds());
+    cases.add("EngineTest.integerRejectsBadBounds", () -> new EngineTest().integerRejectsBadBounds());
+    cases.add("EngineTest.int64MatchesIntegerDrawsIncludingTheFullRange", () -> new EngineTest().int64MatchesIntegerDrawsIncludingTheFullRange());
+    cases.add("EngineTest.i128CoversBothSignsAndStaysInRange", () -> new EngineTest().i128CoversBothSignsAndStaysInRange());
+    cases.add("EngineTest.primitivesAndTheirShrinkers", () -> new EngineTest().primitivesAndTheirShrinkers());
+    cases.add("EngineTest.clampZeroTargets", () -> new EngineTest().clampZeroTargets());
+    cases.add("EngineTest.bytesAndListLengthsAndStreamPosition", () -> new EngineTest().bytesAndListLengthsAndStreamPosition());
+    cases.add("EngineTest.listRespectsMinLenWhileShrinking", () -> new EngineTest().listRespectsMinLenWhileShrinking());
+    cases.add("EngineTest.filterKeepsShrinkingValid", () -> new EngineTest().filterKeepsShrinkingValid());
+    cases.add("EngineTest.mapFlatMapConstantAndGenWithoutSampler", () -> new EngineTest().mapFlatMapConstantAndGenWithoutSampler());
+    cases.add("EngineTest.oneOfAndFrequency", () -> new EngineTest().oneOfAndFrequency());
+    cases.add("EngineTest.tuples", () -> new EngineTest().tuples());
+    cases.add("EngineTest.corpusEntryPointErrors", () -> new EngineTest().corpusEntryPointErrors());
+    cases.add("EngineTest.monotoneThresholdsLandExactlyOnT", () -> new EngineTest().monotoneThresholdsLandExactlyOnT());
+    cases.add("EngineTest.shrinkIntExtremesDoNotOverflow", () -> new EngineTest().shrinkIntExtremesDoNotOverflow());
+    cases.add("EngineTest.shrinkIntBudgetAndErrors", () -> new EngineTest().shrinkIntBudgetAndErrors());
+    cases.add("EngineTest.shrinkersDoNotAliasTheCaller", () -> new EngineTest().shrinkersDoNotAliasTheCaller());
+    cases.add("EngineTest.listAndBytesShrinkErrors", () -> new EngineTest().listAndBytesShrinkErrors());
+    cases.add("EngineTest.sequenceShrinkingIsOneMinimalByDeletion", () -> new EngineTest().sequenceShrinkingIsOneMinimalByDeletion());
+    cases.add("EngineTest.simulateReplay", () -> new EngineTest().simulateReplay());
+    cases.add("EngineTest.sequenceShrinkMinLenPrefixProbe", () -> new EngineTest().sequenceShrinkMinLenPrefixProbe());
+    cases.add("EngineTest.bisectionAcceptsTheLeftHalfThenTheRightHalf", () -> new EngineTest().bisectionAcceptsTheLeftHalfThenTheRightHalf());
+    cases.add("EngineTest.generationCountIsCappedEvenForEmptyStrings", () -> new EngineTest().generationCountIsCappedEvenForEmptyStrings());
+    cases.add("EngineTest.sequenceShrinkingChargesRejectedAttemptsAgainstABudget", () -> new EngineTest().sequenceShrinkingChargesRejectedAttemptsAgainstABudget());
+    cases.add("EngineTest.tupleShrinkingSharesOneGlobalBudget", () -> new EngineTest().tupleShrinkingSharesOneGlobalBudget());
+    cases.add("EngineTest.deletionPhaseSurvivesAPropertyThatMutatesItsArgument", () -> new EngineTest().deletionPhaseSurvivesAPropertyThatMutatesItsArgument());
+    cases.add("EngineTest.genBoundedHasACountTimesWidthBudget", () -> new EngineTest().genBoundedHasACountTimesWidthBudget());
   }
 }

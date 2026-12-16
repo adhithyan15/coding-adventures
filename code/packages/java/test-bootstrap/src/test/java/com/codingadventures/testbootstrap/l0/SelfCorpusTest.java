@@ -1,9 +1,10 @@
 package com.codingadventures.testbootstrap.l0;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import com.codingadventures.testbootstrap.support.Cases;
+import static com.codingadventures.testbootstrap.support.Assertions.assertEquals;
+import static com.codingadventures.testbootstrap.support.Assertions.assertFalse;
+import static com.codingadventures.testbootstrap.support.Assertions.assertThrows;
+import static com.codingadventures.testbootstrap.support.Assertions.assertTrue;
 
 import com.codingadventures.testbootstrap.tfv.Tfv;
 import com.codingadventures.testbootstrap.tfv.TfvRecord;
@@ -17,10 +18,8 @@ import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
-class SelfCorpusTest {
+public class SelfCorpusTest {
 
   private static List<TfvRecord> loadCorpus() throws IOException {
     Path path = SelfCorpusRunner.findCorpusPath(Path.of(""));
@@ -28,7 +27,6 @@ class SelfCorpusTest {
     return Tfv.parseFile(text);
   }
 
-  @Test
   void replaysAll85CasesAndPasses() throws IOException {
     List<TfvRecord> records = loadCorpus();
     assertEquals(85, records.size());
@@ -41,7 +39,6 @@ class SelfCorpusTest {
     assertEquals(0, result.summary().exitCode());
   }
 
-  @Test
   void sabotageAlwaysPassFailsExactlyExpectedFailCoreCases() throws IOException {
     List<TfvRecord> records = loadCorpus();
     Set<String> expectedFailedIds = new HashSet<>();
@@ -73,7 +70,6 @@ class SelfCorpusTest {
     assertEquals(expectedFailedIds, actualFailedIds);
   }
 
-  @Test
   void malformedCorpusRecordsReportCorpusMalformed() throws IOException {
     String malformedTfv =
         """
@@ -115,8 +111,7 @@ class SelfCorpusTest {
     }
   }
 
-  @Test
-  void selfCorpusRunnerCliWorksNormalSabotageAndErrors(@TempDir Path tempDir) throws IOException {
+  void selfCorpusRunnerCliWorksNormalSabotageAndErrors(Path tempDir) throws IOException {
     ByteArrayOutputStream out = new ByteArrayOutputStream();
     ByteArrayOutputStream err = new ByteArrayOutputStream();
     assertEquals(0, SelfCorpusRunner.runCli(new String[0], out, new PrintStream(err)));
@@ -155,5 +150,17 @@ class SelfCorpusTest {
         SelfCorpusRunner.runCli(
             new String[0], tempDir, new ByteArrayOutputStream(), new PrintStream(parseErr)));
     assertTrue(parseErr.toString(StandardCharsets.UTF_8).contains("failed loading"));
+  }
+
+  /**
+   * Registers every case of this class on the L0 suite, one per former JUnit
+   * {@code @Test}; the id is {@code SelfCorpusTest.<method>}. Each case gets a fresh
+   * instance, matching JUnit's per-method lifecycle.
+   */
+  public static void register(Cases cases) {
+    cases.add("SelfCorpusTest.replaysAll85CasesAndPasses", () -> new SelfCorpusTest().replaysAll85CasesAndPasses());
+    cases.add("SelfCorpusTest.sabotageAlwaysPassFailsExactlyExpectedFailCoreCases", () -> new SelfCorpusTest().sabotageAlwaysPassFailsExactlyExpectedFailCoreCases());
+    cases.add("SelfCorpusTest.malformedCorpusRecordsReportCorpusMalformed", () -> new SelfCorpusTest().malformedCorpusRecordsReportCorpusMalformed());
+    cases.addWithTempDir("SelfCorpusTest.selfCorpusRunnerCliWorksNormalSabotageAndErrors", dir -> new SelfCorpusTest().selfCorpusRunnerCliWorksNormalSabotageAndErrors(dir));
   }
 }

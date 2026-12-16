@@ -1,13 +1,12 @@
 package com.codingadventures.testbootstrapkt
 
 import java.math.BigInteger
-import kotlin.test.Test
-import kotlin.test.assertContentEquals
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
-import kotlin.test.assertNotEquals
-import kotlin.test.assertTrue
+import com.codingadventures.testbootstrapkt.testkit.assertContentEquals
+import com.codingadventures.testbootstrapkt.testkit.assertEquals
+import com.codingadventures.testbootstrapkt.testkit.assertFailsWith
+import com.codingadventures.testbootstrapkt.testkit.assertFalse
+import com.codingadventures.testbootstrapkt.testkit.assertNotEquals
+import com.codingadventures.testbootstrapkt.testkit.assertTrue
 
 /** Unit tests for the Kotlin fuzz API (VER06g section 2). */
 class FuzzApiTest {
@@ -26,7 +25,6 @@ class FuzzApiTest {
 
     // ---- the DSL and the explicit form ------------------------------------------------
 
-    @Test
     fun theDslRunsACampaignAndFindsADeduplicatedMinimisedCrash() {
         val report =
             fuzz {
@@ -56,7 +54,6 @@ class FuzzApiTest {
         assertEquals(0, report.admissionsDropped)
     }
 
-    @Test
     fun theExplicitFormIsDeterministicAndSeedSensitive() {
         val opts = FuzzOptions(maxIterations = 500, seed = 1uL, maxInputLen = 16)
         val seeds = listOf(b(0x42, 9))
@@ -69,7 +66,6 @@ class FuzzApiTest {
         assertEquals(a.crashes.single().signature, other.crashes.single().signature)
     }
 
-    @Test
     fun aCleanCampaignIsHonestlyCleanAndBlackBoxWithoutEdges() {
         val clean = runCampaign(listOf(b(1)), FuzzOptions(maxIterations = 50)) { _, _ -> }
         assertTrue(clean.isClean)
@@ -80,14 +76,12 @@ class FuzzApiTest {
         assertFalse(none.isClean, "a campaign that ran nothing fuzzed nothing")
     }
 
-    @Test
     fun theDslNeedsATargetAndTheEngineValidatesOptions() {
         assertFailsWith<IllegalStateException> { fuzz { iterations = 5 } }
         assertFailsWith<IllegalArgumentException> { fuzz { iterations = -1; target { _, _ -> } } }
         assertFailsWith<IllegalArgumentException> { runCampaign(emptyList(), FuzzOptions(maxInputLen = Int.MAX_VALUE)) { _, _ -> } }
     }
 
-    @Test
     fun everyDslKnobReachesTheEngine() {
         var executions = 0
         val report =
@@ -111,7 +105,6 @@ class FuzzApiTest {
 
     // ---- crash dedup, TODO(), budgets ---------------------------------------------------
 
-    @Test
     fun todoIsACrashLikeAnyOtherErrorAndDeduplicates() {
         val report = runCampaign(listOf(b(1, 2, 3)), FuzzOptions(maxIterations = 50)) { _, _ -> TODO("not yet") }
         assertEquals(1, report.crashes.size, "every input hits the same TODO signature")
@@ -122,7 +115,6 @@ class FuzzApiTest {
         assertEquals(1, report.tapFailures("todo_target").size)
     }
 
-    @Test
     fun differentThrowSitesAreDifferentSignaturesAndTheSameSiteIsOne() {
         val report =
             runCampaign(listOf(b(1), b(2)), FuzzOptions(maxIterations = 200, maxInputLen = 8)) { data, _ ->
@@ -137,7 +129,6 @@ class FuzzApiTest {
 
     private fun throwB(): Nothing = throw IllegalArgumentException("b")
 
-    @Test
     fun aStepBudgetBreachIsATimeoutNotACrash() {
         val report =
             runCampaign(listOf(b(1)), FuzzOptions(maxIterations = 5, stepBudget = 10)) { _, h ->
@@ -149,7 +140,6 @@ class FuzzApiTest {
         assertTrue(report.tapFailures("loops").single().contains("[fuzz-timeout:"))
     }
 
-    @Test
     fun aTargetThatSwallowsTheBudgetSentinelIsStillATimeout() {
         val report =
             runCampaign(listOf(b(1)), FuzzOptions(maxIterations = 3, stepBudget = 3)) { _, h ->
@@ -163,7 +153,6 @@ class FuzzApiTest {
         assertEquals(0, report.crashes.size)
     }
 
-    @Test
     fun aMemoryBudgetBreachIsAnOomAndSharesStickyExhaustionWithTick() {
         val report =
             runCampaign(listOf(b(1)), FuzzOptions(maxIterations = 3, memBudget = 100)) { _, h ->
@@ -180,7 +169,6 @@ class FuzzApiTest {
         assertTrue(report.tapFailures("big").single().contains("[fuzz-oom:"))
     }
 
-    @Test
     fun anExecutionThatReservesWithinItsBudgetPasses() {
         val report = runCampaign(listOf(b(1)), FuzzOptions(maxIterations = 5, memBudget = 100)) { _, h -> h.reserve(100) }
         assertTrue(report.isClean)
@@ -191,7 +179,6 @@ class FuzzApiTest {
      * `invoke` frame is part of the stack, so two call sites of the same function have
      * different signatures; a lambda does not (VER06g section 6, item 2).
      */
-    @Test
     fun functionReferencesAddASyntheticFramePerCallSiteButLambdasDoNot() {
         val opts = FuzzOptions(maxIterations = 20, maxInputLen = 8)
         val seeds = listOf(b(0x42, 1))
@@ -206,7 +193,6 @@ class FuzzApiTest {
 
     // ---- privacy -----------------------------------------------------------------------------
 
-    @Test
     fun renderingsNeverShowInputBytesOrTheSeed() {
         val secret = byteArrayOf(0x42, 0x5a, 0x73, 0x6f)
         val report = runCampaign(listOf(secret), FuzzOptions(maxIterations = 100, seed = 123456789uL)) { d, _ ->
@@ -223,7 +209,6 @@ class FuzzApiTest {
         assertEquals(123456789uL, report.seed, "the seed is reachable only by name")
     }
 
-    @Test
     fun privateAccessorsReturnCopies() {
         val report = runCampaign(listOf(b(0x42, 1)), FuzzOptions(maxIterations = 50, maxInputLen = 8), crashTarget)
         val m = report.crashes.single().minimalInput()
@@ -234,7 +219,6 @@ class FuzzApiTest {
         assertTrue(report.corpus().none { c -> c.isNotEmpty() && c.all { it == 7.toByte() } })
     }
 
-    @Test
     fun theTargetGetsItsOwnCopyOfTheInput() {
         val original = b(5, 6, 7)
         runCampaign(listOf(original), FuzzOptions(maxIterations = 3)) { d, _ -> d.fill(0) }
@@ -243,7 +227,6 @@ class FuzzApiTest {
 
     // ---- handle ----------------------------------------------------------------------------------
 
-    @Test
     fun edgeIdsAreStableFnvHashesAndReportedEdgesAreCounted() {
         assertEquals(Handle.edgeId("a"), Handle.edgeId("a"))
         assertNotEquals(Handle.edgeId("a"), Handle.edgeId("b"))
@@ -258,7 +241,6 @@ class FuzzApiTest {
 
     // ---- mutators and support wrappers ----------------------------------------------------------
 
-    @Test
     fun longAndBigIntegerOverloadsAgree() {
         val d = b(1, 2, 3, 4, 5, 6, 7, 8)
         fun big(n: Long) = BigInteger.valueOf(n)
@@ -276,7 +258,6 @@ class FuzzApiTest {
         assertContentEquals(b(1, 2, 3, 4, 5, 6, 7, 8), d, "no mutator changes its receiver")
     }
 
-    @Test
     fun mutateSequenceIsSeededAndCapped() {
         val d = ByteArray(8)
         assertContentEquals(d.mutateSequence(42uL, 4), d.mutateSequence(42uL, 4))
@@ -285,7 +266,6 @@ class FuzzApiTest {
         assertTrue(MutatorLimits.MAX_INPUT_BYTES > 0)
     }
 
-    @Test
     fun supportWrappersDelegateToTheEngine() {
         assertEquals(Novelty(true, 1), corpusAdmit(listOf(1uL, 2uL, 3uL), listOf(2uL, 4uL, 4uL)))
         assertEquals(Novelty(false, 0), corpusAdmit(listOf(1uL, 2uL), listOf(1uL)))
