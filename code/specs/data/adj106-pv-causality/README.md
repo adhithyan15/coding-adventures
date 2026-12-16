@@ -1,6 +1,6 @@
 # ADJ106 — pharmacovigilance causality: was drug X the cause of event Y?
 
-Status: **phase 2 (extractor) added in section 9; phases 0a-1 below are unchanged.**
+Status: **phase 2 (extractor) added in section 9, extractor v2 (two label layers) in section 10; phases 0a-1 below are unchanged.**
 Phase 0a was: **training data + rulebook.** Nothing here has been evaluated against
 the benchmark; `benchmark/` is owned by a separate worker and is not read by this
 directory's code. The arms below are the design; only the rulebook and the training data
@@ -364,3 +364,110 @@ No LLM arm, no benchmark, no WHO-UMC scoring in this phase, no `drug_ae_link` ar
 * Success bars: hard requirements met (citation validity 1.0, bit-identical replay, all negative controls
   rejected). The template item-F1 bar (>= 0.9) is NOT met on test (item micro-F1 reported in FINDINGS), and the PHEE
   `ae_mention` / `drug_mention` overlap-F1 bar (>= 0.6) is NOT met.
+
+## 10. Phase 2b: extractor v2 (two label layers)
+
+Written before the v2 code, like section 9; the numbers are in `extractor/FINDINGS.md` and any
+divergence is listed in 10.9. Everything section 9 says still holds unless this section changes it.
+
+### 10.1 Why
+
+v1 puts one label on each byte. The mined template tier nests drug and event names inside
+Naranjo item sentences ("... after **amoxicillin** was stopped the **rash** resolved ..."), so
+v1's priority rule (items first) dropped 7,351 gold template-train facts, mostly
+`drug_mention=suspect`. The tagger could not learn the subject facts that live inside item
+sentences, and 60 of 157 template test documents abstained `no_subject`, the largest single
+loss of coverage. On the final template tier (`template.jsonl.gz` sha256 `85ac989c...`),
+**every** dropped fact is a cross-layer overlap (an item span containing a non-item span):
+7,351 in train, 416 in test, 0 overlaps among item facts and 0 among non-item facts.
+
+### 10.2 Architecture: one encoder, two label layers
+
+* The encoder is v1's (section 9.2): 320-byte windows run alone (batch 1, fixed shape), byte
+  embedding + learned position + depthwise width-5 convolution, 3 pre-LN bidirectional
+  transformer layers (D=128, 4 heads, FFN 512). About 0.68 M parameters, CPU only.
+* Two linear heads read the same final hidden state:
+  * **layer A, items:** 45 labels, `O` and `B-c` / `I-c` for the 22 item classes
+    (the ten Naranjo item predicates x their values);
+  * **layer B, everything else:** 31 labels, `O` and `B-c` / `I-c` for the 15 other classes
+    (`drug_mention` x 3, `ae_mention`, `drug_ae_link` x 2, `subject_disorder` x 2, `dose` x 2,
+    `route`, `duration`, `time_to_onset`, `subject_age`, `subject_sex`).
+* So a byte carries one label **per layer**: an item sentence and the drug name inside it
+  are both representable. Class ids, the class order and the fact skeletons are v1's
+  (`CLASSES`); the layer of a class is fixed by the class (items -> A, the rest -> B).
+
+### 10.3 Gold and loss
+
+* Gold facts are made non-overlapping **within each layer** (same priority order as v1,
+  inside the layer); facts in different layers may overlap freely. On the template tier
+  nothing is dropped any more; PHEE's within-layer overlaps (a drug labelled both suspect and
+  concomitant: 880 train facts) are still dropped and counted.
+* Partial annotation becomes per layer: a tier either annotates a layer or it does not.
+  Template annotates both; PHEE annotates layer B only; the real tier annotates layer A only.
+  The loss is, per layer, the same weighted cross entropy as v1 (entity bytes x3, padding
+  and straddling facts ignored), averaged over the windows of tiers that annotate that
+  layer; the two layer losses are summed. (In v1's terms: the allowed set of every byte of a
+  layer the tier does not annotate is the whole label set, so its loss is exactly 0.)
+
+### 10.4 Decoding, thresholds and the gate
+
+* Each layer is decoded alone by the constrained Viterbi of section 9.2 (deterministic
+  numpy float64, `I-c` only after `B-c` / `I-c` of the same class in the same layer). A
+  span's score is the mean over its bytes of its class's probability mass **in its own
+  layer**. Within a layer spans are disjoint; across layers they may overlap.
+* Candidates are the union of both layers' spans, in a fixed order: by window, then
+  (`byte_start`, `byte_end`, class). The two score thresholds of v1 map one to one onto the
+  layers: `item` applies to layer A, `other` to layer B. Below-threshold spans are withheld
+  and listed as in v1.
+* The gate is unchanged and treats every candidate on its own (closed vocabulary + strict
+  span). Overlap between an admitted item fact and an admitted mention is **not** a
+  contradiction; a contradiction is still two different answers to one item predicate (which
+  needs two disjoint layer-A spans). The rulebook reads item facts (layer A) and subject facts
+  (layer B) exactly as before, so `no_subject` should fall wherever a mention inside an item
+  sentence was the only one.
+* The replay witness (`extraction.info.logits_sha256`) hashes both layers' float32 logits,
+  layer A then layer B, window by window. The record format is otherwise unchanged.
+
+### 10.5 Training
+
+* Data: the `train` splits of `phee`, `template` (the final mined tier, sha256
+  `85ac989c...`) and `real_naranjo`; nothing else. The sha256 of every data file the run
+  reads is computed from the bytes read, must equal `data/manifest.json`, and is written to
+  the training meta together with the manifest's own sha256.
+* Hyper-parameters, batch mix (13 template / 11 PHEE / 8 real windows), seed 0, 4,500 steps,
+  a checkpoint every 500 steps: all v1's, so the comparison isolates the label layers and the
+  template tier.
+* One pinned core (`taskset -c 0`, `nice 10`), deterministic XLA flags. The code is frozen
+  before launch: `code_sha256` (hashed before step 1) must equal `code_sha256_at_end`.
+* Replay: two identical full runs when the box is idle enough. Otherwise one full run (which
+  also checkpoints step 150) and a replay run in a separate process with the same seed and
+  schedule that stops after step 150: its weights sha256 and its batch-stream sha256 must equal
+  the full run's step-150 checkpoint.
+
+### 10.6 Evaluation (same held-out protocol)
+
+Checkpoint and the two thresholds are selected on the `validation` splits only (section 9's
+rule: mean of template item F1, real item F1 and PHEE other F1, all overlap); the `test` splits
+are scored once, with the same metrics as 9.5. The comparison table puts v1 and v2 on the same
+test documents and the same layered gold: v1's selected weights are re-run on the final tier's
+test split (v1's own code, from git) and both arms' records are scored by v2's metrics. v1's
+originally reported numbers (earlier tier) are shown beside them. No number is tuned on test.
+
+### 10.7 Success criteria (unchanged from 9.7)
+
+* hard: citation validity 1.0, bit-identical replay, every negative control rejected;
+* template test: item span F1 (overlap) >= 0.9 and category right >= 0.85 of answered;
+* PHEE test: `ae_mention` / `drug_mention` overlap F1 >= 0.6.
+
+Expected before running: `no_subject` abstentions and template mention recall improve;
+item F1 changes little (the item gold is identical); PHEE is untouched by the change and its
+bar is likely still missed.
+
+### 10.8 Non-goals
+
+No change to the rulebook, the record schema (beyond the logits hash covering two layers),
+the threshold groups, the window cutter or the training mix. No `drug_ae_link` args.
+
+### 10.9 Divergences from this spec
+
+(filled in after the run)
