@@ -1460,24 +1460,26 @@ const PROGRAMS: &[Prog] = &[
         release: None,
         case: None,
     },
-    // Nib — multiplication (LANG-FULL N1). `*` lowers to the shared IIR `mul`; the
-    // multiplicative level binds tighter than additive (so `2 + 3 * 4` is `2 + (3*4)`).
+    // Nib — a literal sum typed from the `-> u8` return context. (This row was
+    // `6 * 7`, LANG-FULL N1; NIB00 N13 removed `*`, `/`, `%` from Nib v1,
+    // `nib.E25-not-in-v1`, #21481, so the row is the sum 6 + 36.)
     // Executed on every backend — the anti-smoke-test guardrail: proven by RUNNING, not
-    // validating/encoding. `6 * 7` exits 42.
+    // validating/encoding. It exits 42.
     Prog {
         lang: Language::Nib,
         ext: "nib",
-        src: "fn main() -> u8 { return 6 * 7; }",
+        src: "fn main() -> u8 { return 6 + 36; }",
         expect: Expect::Exit(42),
         backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
         release: None,
         case: None,
     },
-    // Nib — division (LANG-FULL N1). `/` lowers to the shared IIR `div`. `84 / 2` exits 42.
+    // Nib — a second literal sum. (This row was `84 / 2`, LANG-FULL N1; `/` is not in
+    // Nib v1, `nib.E25-not-in-v1`.) `21 + 21` exits 42.
     Prog {
         lang: Language::Nib,
         ext: "nib",
-        src: "fn main() -> u8 { return 84 / 2; }",
+        src: "fn main() -> u8 { return 21 + 21; }",
         expect: Expect::Exit(42),
         backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
         release: None,
@@ -1679,24 +1681,27 @@ const PROGRAMS: &[Prog] = &[
         case: None,
     },
     // Nib — `&&` SHORT-CIRCUIT (LANG-FULL N4). The left `1 == 2` is false, so the right
-    // operand `84 / 0 == 0` must NOT be evaluated — if it were, the division by zero would
-    // trap. The program returning 7 (not crashing, not 9) on every backend is positive
-    // proof the RHS was skipped. (`&&`/`||` lower to a result slot + jmp_if_false branches.)
+    // operand `bump() == 1` must NOT be evaluated — if it were, `bump` would set the
+    // static `s` to 1 and the program would return 8. The program returning 7 on every
+    // backend is positive proof the RHS was skipped. (`&&`/`||` lower to a result slot +
+    // jmp_if_false branches.)  The right operand used to be `84 / 0 == 0`, a trap;
+    // NIB00 v1 has no `/` (`nib.E25-not-in-v1`) and no trap, so a side effect is the witness.
     Prog {
         lang: Language::Nib,
         ext: "nib",
-        src: "fn main() -> u8 { if 1 == 2 && 84 / 0 == 0 { return 9; } return 7; }",
+        src: "static s: u8 = 0; fn bump() -> u8 { s = 1; return 1; } fn main() -> u8 { if 1 == 2 && bump() == 1 { return 9; } return 7 + s; }",
         expect: Expect::Exit(7),
         backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
         release: None,
         case: None,
     },
-    // Nib — `||` SHORT-CIRCUIT (LANG-FULL N4). The left `1 == 1` is true, so `84 / 0 == 0`
-    // must NOT be evaluated. Returns 7 on every backend ⇒ the RHS was skipped.
+    // Nib — `||` SHORT-CIRCUIT (LANG-FULL N4). The left `1 == 1` is true, so `bump() == 1`
+    // must NOT be evaluated (it would make `s` 1, and the result 8). Returns 7 on every
+    // backend ⇒ the RHS was skipped. (The witness was `84 / 0 == 0`; see the `&&` row.)
     Prog {
         lang: Language::Nib,
         ext: "nib",
-        src: "fn main() -> u8 { if 1 == 1 || 84 / 0 == 0 { return 7; } return 9; }",
+        src: "static s: u8 = 0; fn bump() -> u8 { s = 1; return 1; } fn main() -> u8 { if 1 == 1 || bump() == 1 { return 7 + s; } return 9; }",
         expect: Expect::Exit(7),
         backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
         release: None,
@@ -1764,15 +1769,16 @@ const PROGRAMS: &[Prog] = &[
         release: None,
         case: None,
     },
-    // Nib — u8 wrap is width-correct, not "any mask": `6 * 7 = 42` must stay 42 (it fits a
-    // byte), proving the mask is mod-256 not a blanket truncation. `6` and `7` are typed
-    // `u8` from the `-> u8` return context (bidirectional typing), so the product is masked
+    // Nib — u8 wrap is width-correct, not "any mask": `30 + 12 = 42` must stay 42 (it fits a
+    // byte), proving the mask is mod-256 not a blanket truncation. `30` and `12` are typed
+    // `u8` from the `-> u8` return context (bidirectional typing), so the sum is masked
     // at 0xFF and 42 < 256 is unchanged. (Guards the regression where magnitude-based
-    // literal typing made `6*7` a `u4` and wrapped it to `42 & 0xF = 10`.)
+    // literal typing made the sum a `u4` and wrapped it to `42 & 0xF = 10`. The row was
+    // `6 * 7`; `*` is not in Nib v1, `nib.E25-not-in-v1`.)
     Prog {
         lang: Language::Nib,
         ext: "nib",
-        src: "fn main() -> u8 { return 6 * 7; }",
+        src: "fn main() -> u8 { return 30 + 12; }",
         expect: Expect::Exit(42),
         backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
         release: None,
@@ -1870,13 +1876,13 @@ const PROGRAMS: &[Prog] = &[
         case: None,
     },
     // Nib — const/static expression folding (LANG-FULL N10). `BASE` folds
-    // `6 * 7` at compile time, then the static initializer folds `BASE + 0`
+    // `6 + 36` at compile time, then the static initializer folds `BASE + 0`
     // before seeding the shared module global. No runtime arithmetic is needed
     // for the initializer, but every backend still observes the global value.
     Prog {
         lang: Language::Nib,
         ext: "nib",
-        src: "const BASE: u8 = 6 * 7; static counter: u8 = BASE + 0; fn main() -> u8 { return counter; }",
+        src: "const BASE: u8 = 6 + 36; static counter: u8 = BASE + 0; fn main() -> u8 { return counter; }",
         expect: Expect::Exit(42),
         backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
         release: None,

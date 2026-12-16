@@ -95,6 +95,9 @@ path = "bin/lang_aot.rs"
 # Decode Cargo artifact messages for the integration tests' GC archive lookup.
 serde_json = "1"
 tempfile = "3"
+# The RV32M tests lower Nib programs the checker refuses (`*`, `/`, `%`, NIB00 N13)
+# through `nib_iir_compiler::compile_typed`, and pin the refusal beside them.
+nib-type-checker = { path = "../nib-type-checker" }
 intel4004-simulator = { path = "../intel4004-simulator" }
 # Executes the intel8080-backend e2e smoke test's emitted bytes to check
 # the actual accumulator value, not just a hand-derived byte array.
