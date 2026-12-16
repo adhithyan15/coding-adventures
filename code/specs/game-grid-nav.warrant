@@ -1,0 +1,141 @@
+-- GBL-054 -- Pure Deterministic 2D Grid Navigation & Pathfinding (`game-grid-nav`).
+--
+-- Warrant document for game-grid-nav (VER04j and VER04m: state=explicit).
+-- Formal verification contract for bounded 2D grid dimensions, cell entry costs,
+-- bounded search expansions, coordinate bounds, and atomic path buffer sizing
+-- invariants (CWE-20 / CWE-190 / CWE-400 / CWE-835).
+
+warrant game_grid_nav v1
+  error NavError = InvalidDimensions | OutOfBounds | InvalidCellCost | ImpassableEndpoint | InvalidExpansionLimit | ScratchTooSmall | BufferTooSmall | EmptyGoals | TooManyGoals | ArithmeticOverflow
+
+  model Unit = Bool
+  variant NavAlgorithm = Bfs | Dijkstra | AStar
+  variant Topology = Cardinal4 | Octile8NoCornerCut | Octile8AllowCornerCut
+
+  -- Grid dimensions bounded to [1, 256] and total cells <= 65_536 (CWE-400 / CWE-190).
+  model valid_grid_dims(width: Nat, height: Nat) -> Bool = width >= 1 and width <= 256 and height >= 1 and height <= 256 and width * height <= 65536
+  -- Cell traversal cost bounded to [0, 10_000], where 0 = impassable wall (CWE-20 / CWE-190).
+  model valid_cell_cost(cost: Nat) -> Bool = cost <= 10000
+  -- Search expansion cap bounded to [1, 65_536] (CWE-400 / CWE-835).
+  model valid_max_expansions(limit: Nat) -> Bool = limit >= 1 and limit <= 65536
+  -- Coordinate strictly within grid bounds [0, width) x [0, height) (CWE-20 / CWE-125).
+  model valid_coord(x: Nat, y: Nat, width: Nat, height: Nat) -> Bool = width >= 1 and width <= 256 and height >= 1 and height <= 256 and x < width and y < height
+  -- Atomic output path buffer validation before writing any coordinate (CWE-20 / CWE-787).
+  model valid_path_buffer(buf_len: Nat, path_len: Nat) -> Bool = path_len >= 1 and path_len <= 65536 and buf_len >= path_len
+
+  op validate_grid_dims(width: Nat, height: Nat) -> Result<Unit, NavError>
+  op validate_cell_cost(cost: Nat) -> Result<Unit, NavError>
+  op validate_max_expansions(limit: Nat) -> Result<Unit, NavError>
+  op validate_coord(x: Nat, y: Nat, width: Nat, height: Nat) -> Result<Unit, NavError>
+  op validate_path_buffer(buf_len: Nat, path_len: Nat) -> Result<Unit, NavError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels validate_grid_dims:
+    width public
+    height public
+  labels validate_cell_cost:
+    cost public
+  labels validate_max_expansions:
+    limit public
+  labels validate_coord:
+    x public
+    y public
+    width public
+    height public
+  labels validate_path_buffer:
+    buf_len public
+    path_len public
+
+  input validate_grid_dims.width:
+    hostile
+    ensures no_panic, terminates
+  input validate_grid_dims.height:
+    hostile
+    ensures no_panic, terminates
+  input validate_cell_cost.cost:
+    hostile
+    ensures no_panic, terminates
+  input validate_max_expansions.limit:
+    hostile
+    ensures no_panic, terminates
+  input validate_coord.x:
+    hostile
+    ensures no_panic, terminates
+  input validate_coord.y:
+    hostile
+    ensures no_panic, terminates
+  input validate_coord.width:
+    hostile
+    ensures no_panic, terminates
+  input validate_coord.height:
+    hostile
+    ensures no_panic, terminates
+  input validate_path_buffer.buf_len:
+    hostile
+    ensures no_panic, terminates
+  input validate_path_buffer.path_len:
+    hostile
+    ensures no_panic, terminates
+
+  bound validate_grid_dims:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_cell_cost:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_max_expansions:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_coord:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_path_buffer:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+
+  example dims_max:
+    validate_grid_dims(256, 256) == Ok(true)
+  example dims_zero:
+    validate_grid_dims(0, 16) == Err(NavError.InvalidDimensions)
+  example dims_over:
+    validate_grid_dims(257, 1) == Err(NavError.InvalidDimensions)
+  example cost_wall:
+    validate_cell_cost(0) == Ok(true)
+  example cost_max:
+    validate_cell_cost(10000) == Ok(true)
+  example cost_over:
+    validate_cell_cost(10001) == Err(NavError.InvalidCellCost)
+  example expansions_min:
+    validate_max_expansions(1) == Ok(true)
+  example expansions_zero:
+    validate_max_expansions(0) == Err(NavError.InvalidExpansionLimit)
+  example expansions_over:
+    validate_max_expansions(65537) == Err(NavError.InvalidExpansionLimit)
+  example coord_valid:
+    validate_coord(3, 4, 8, 8) == Ok(true)
+  example coord_oob:
+    validate_coord(8, 4, 8, 8) == Err(NavError.OutOfBounds)
+  example buf_exact:
+    validate_path_buffer(5, 5) == Ok(true)
+  example buf_too_small:
+    validate_path_buffer(4, 5) == Err(NavError.BufferTooSmall)
+
+  claim validate_grid_dims_agrees:
+    forall w: Nat, h: Nat. validate_grid_dims(w, h) == (if valid_grid_dims(w, h) then Ok(true) else Err(NavError.InvalidDimensions))
+  claim validate_cell_cost_agrees:
+    forall c: Nat. validate_cell_cost(c) == (if valid_cell_cost(c) then Ok(true) else Err(NavError.InvalidCellCost))
+  claim validate_max_expansions_agrees:
+    forall l: Nat. validate_max_expansions(l) == (if valid_max_expansions(l) then Ok(true) else Err(NavError.InvalidExpansionLimit))
+  claim validate_coord_agrees:
+    forall x: Nat, y: Nat, w: Nat, h: Nat. validate_coord(x, y, w, h) == (if valid_coord(x, y, w, h) then Ok(true) else (if w == 0 or w > 256 or h == 0 or h > 256 then Err(NavError.InvalidDimensions) else Err(NavError.OutOfBounds)))
+  claim validate_path_buffer_agrees:
+    forall b: Nat, p: Nat. validate_path_buffer(b, p) == (if valid_path_buffer(b, p) then Ok(true) else Err(NavError.BufferTooSmall))
