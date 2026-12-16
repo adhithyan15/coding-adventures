@@ -359,14 +359,14 @@ def test_dataset_cli_accepts_the_fixture_tier(tmp_path, monkeypatch):
     # canonical lines (verify_dataset.parse_line); the fixture file is not in data/manifest.json, so it is unpinned
     p.write_text("".join(dumps(r) + "\n" for r in good_records()))
     specs = str(HERE / "specs.jsonl")
-    assert V.main([str(p), "--allow-llm-synth", "--llm-specs", specs, "--allow-unpinned-files"]) == 0
-    assert V.main([str(p), "--allow-llm-synth", "--llm-specs", specs]) == 1  # not the manifest's bytes
-    assert V.main([str(p), "--llm-specs", specs, "--allow-unpinned-files"]) == 1  # not allowed by default
-    assert V.main([str(p), "--allow-llm-synth"]) == 2  # allowed only against specs
+    assert V.main([str(p), "--allow-llm-synth", "--llm-specs", specs, "--allow-unpinned-files", "--allow-subset"]) == 0
+    assert V.main([str(p), "--allow-llm-synth", "--llm-specs", specs, "--allow-subset"]) == 1  # not the manifest's bytes
+    assert V.main([str(p), "--llm-specs", specs, "--allow-unpinned-files", "--allow-subset"]) == 1  # not allowed by default
+    assert V.main([str(p), "--allow-llm-synth", "--allow-subset"]) == 2  # allowed only against specs
     bad = good_records()
     bad[0] = reseal(bad[0], extra="\nA probable case.")
     p.write_text("".join(dumps(r) + "\n" for r in bad))
-    assert V.main([str(p), "--allow-llm-synth", "--llm-specs", specs, "--allow-unpinned-files"]) == 1
+    assert V.main([str(p), "--allow-llm-synth", "--llm-specs", specs, "--allow-unpinned-files", "--allow-subset"]) == 1
 
 
 # --- negative controls added after the security review: invisible / look-alike characters ---
