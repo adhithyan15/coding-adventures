@@ -993,7 +993,7 @@ mod tests {
 
     #[test]
     fn compiles_functions_and_returns() {
-        let typed = check_source("fn answer() -> u4 { return 7; }");
+        let typed = check_source("fn answer() -> u4 { return 7; } fn main() { }");
         assert!(typed.ok, "type check failed: {:?}", typed.errors);
         let result = compile_nib(typed.typed_ast, release_config());
         assert!(result.program.instructions.iter().any(|instruction| {
@@ -1015,8 +1015,14 @@ mod tests {
 
     #[test]
     fn while_loops_are_an_error_not_dropped() {
-        let error =
-            compile("fn main() { let x: u4 = 1; while x < 3 { x = x +% 1; } }").unwrap_err();
+        // NIB00 v1 refuses `while` (`nib.E25-not-in-v1`), so the checker's
+        // verdict is "not ok"; the lowering's own refusal is the backstop for a
+        // tree that reaches it unchecked, and is what is pinned here.
+        let source = "fn main() { let x: u4 = 1; while x < 3 { x = x +% 1; } }";
+        let checked = check_source(source);
+        assert!(!checked.ok);
+        assert!(checked.errors[0].message.starts_with("nib.E25-not-in-v1"));
+        let error = try_compile_nib(checked.typed_ast, release_config()).unwrap_err();
         assert!(error.message.contains("while_stmt"), "{error}");
     }
 
@@ -1179,12 +1185,18 @@ mod tests {
     fn wrapping_add_of_literals_takes_the_context_type() {
         assert_eq!(wrap_mask_of("fn main() { let r: u8 = 200 +% 100; }"), 255);
         assert_eq!(wrap_mask_of("fn main() { let r: u4 = 2 +% 3; }"), 15);
-        assert_eq!(wrap_mask_of("fn f() -> u8 { return 200 +% 100; }"), 255);
+        assert_eq!(
+            wrap_mask_of("fn f() -> u8 { return 200 +% 100; } fn main() { }"),
+            255
+        );
     }
 
     #[test]
     fn wrapping_add_uses_parameter_and_call_types() {
-        assert_eq!(wrap_mask_of("fn f(x: u8) -> u8 { return x +% 1; }"), 255);
+        assert_eq!(
+            wrap_mask_of("fn f(x: u8) -> u8 { return x +% 1; } fn main() { }"),
+            255
+        );
         assert_eq!(
             wrap_mask_of("fn g() -> u8 { return 1; } fn main() { let r: u8 = g() +% 1; }"),
             255

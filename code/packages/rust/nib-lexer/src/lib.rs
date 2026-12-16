@@ -13,12 +13,17 @@ pub fn create_nib_lexer(source: &str) -> GrammarLexer<'_> {
     GrammarLexer::new(source, &grammar)
 }
 
-pub fn tokenize_nib(source: &str) -> Vec<Token> {
+/// Tokenize `source`, returning the lexer's error instead of panicking.
+///
+/// NIB00 N15 says every lexical error (a stray character, a bad byte) is
+/// `nib.E26-syntax`, "never a panic".  A frontend that must refuse hostile
+/// input cleanly (the type checker's `check_source`) uses this entry point;
+/// [`tokenize_nib`] keeps its historical panic for callers that have already
+/// validated the text.
+pub fn try_tokenize_nib(source: &str) -> Result<Vec<Token>, lexer::token::LexerError> {
     let grammar = grammar();
     let mut lexer = GrammarLexer::new(source, &grammar);
-    let mut tokens = lexer
-        .tokenize()
-        .unwrap_or_else(|err| panic!("Nib tokenization failed: {err}"));
+    let mut tokens = lexer.tokenize()?;
 
     for token in &mut tokens {
         if token.type_name.as_deref() == Some("KEYWORD") {
@@ -26,7 +31,11 @@ pub fn tokenize_nib(source: &str) -> Vec<Token> {
         }
     }
 
-    tokens
+    Ok(tokens)
+}
+
+pub fn tokenize_nib(source: &str) -> Vec<Token> {
+    try_tokenize_nib(source).unwrap_or_else(|err| panic!("Nib tokenization failed: {err}"))
 }
 
 #[cfg(test)]
@@ -39,6 +48,13 @@ mod tests {
         assert!(tokens.iter().any(|token| token.value == "fn"));
         assert!(tokens.iter().any(|token| token.value == "main"));
         assert!(tokens.iter().any(|token| token.value == "7"));
+    }
+
+    #[test]
+    fn try_tokenize_reports_a_lexical_error_without_panicking() {
+        let err = try_tokenize_nib("fn main() { return $; }").unwrap_err();
+        assert_eq!(err.line, 1);
+        assert!(try_tokenize_nib("fn main() {}").is_ok());
     }
 
     #[test]

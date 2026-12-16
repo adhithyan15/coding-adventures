@@ -7,3 +7,5 @@ edition = "2021"
 parser = { path = "../parser" }
 type-checker-protocol = { path = "../type-checker-protocol" }
 coding-adventures-nib-parser = { path = "../nib-parser" }
+coding-adventures-nib-lexer = { path = "../nib-lexer" }
+lexer = { path = "../lexer" }
