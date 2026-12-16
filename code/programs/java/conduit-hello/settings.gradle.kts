@@ -4,3 +4,6 @@ rootProject.name = "conduit-hello"
 // compiles against its sources without a published artifact. Gradle
 // substitutes the `com.codingadventures:conduit` dependency with this build.
 includeBuild("../../../packages/java/conduit")
+
+// Our own test runner (no JUnit).
+includeBuild("../../../packages/java/test-bootstrap")
