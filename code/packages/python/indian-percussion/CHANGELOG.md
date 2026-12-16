@@ -2,6 +2,15 @@
 
 All notable changes to `coding-adventures-indian-percussion` will be documented in this file.
 
+## [0.1.1] - 2026-12-15
+
+### Changed
+- Added passive 1-pole low-pass noise filtering (`_noise_lp_state`, `_noise_lp_alpha`, `set_noise_cutoff_hz`) inside `StrikeExcitation` (`2200 Hz` default / *Dayan* finger pad, `700 Hz` *Bayan* palm thump) while remaining strictly passive and FTZ-flushed.
+- Tuned *Bayan* defaults (`fundamental_hz=82.41`, `cavity_hz=96.0`, `cavity_coupling=0.55`, `heel_pressure=0.25`, `damping=0.18`), `BAYAN_MODE_SPECS`, `Ge`/`Ghe` excitation (`8.0/8.8 ms` pulse, `-110 -> +170` cents over `140 ms`), and `0.92` output scale, removing double-counted `heel_pressure` in `process_sample`.
+- Tuned *Dayan* `DAYAN_MODE_SPECS`, `Na`/`Ta`/`Tin`/`Tun` stroke weights and finger-pad excitation, natural membrane-tension pitch-drop (`+35 -> 0` cents over `18 ms` on `Na`/`Ta`/`Tin` preserving `_stroke_decay_scale`), and `0.72` output scale.
+- Balanced `TablaConfig` mix (`dayan_level=0.72`, `bayan_level=1.25`).
+- Updated `tests/test_hostile_inputs.py` (`peak > 0.002` and `set_noise_cutoff_hz` hostile validation) and added `test_acoustic_spectral_warmth_and_cross_language_parity` in `tests/test_indian_percussion.py` matching Rust reference parity vectors (`< 1e-6`).
+
 ## [0.1.0] - 2026-11-29
 
 ### Added

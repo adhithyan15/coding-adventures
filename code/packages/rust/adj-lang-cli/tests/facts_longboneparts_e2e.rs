@@ -11,6 +11,8 @@
 //! periosteum sentence has a NON-BREAKING SPACE (U+00A0) between "surrounds"
 //! and "the", which the table shipped as an ordinary space.
 
+mod common;
+
 #[path = "common/scratch.rs"]
 mod scratch;
 use scratch::scratch;
@@ -52,7 +54,7 @@ const ROWS: [(&str, &str, &str); 5] = [
 fn shipped_table() -> String {
     let adj = std::fs::read_to_string(facts_stdlib().join("anatomy/long-bone-parts.adj"))
         .expect("read shipped long-bone-parts.adj");
-    adj[adj.find("table long_bone_part").expect("table")..].to_string()
+    common::table_onward(&adj, "long_bone_part").to_string()
 }
 
 /// The whole citation a row's answer must carry. The serializer writes a
@@ -170,7 +172,7 @@ fn the_table_shape_is_five_row_sources_one_framing_envelope() {
         !body.lines().any(|l| l.starts_with("        locator ") || l.starts_with("        trust ")),
         "no row restates the envelope's locator or trust (ADJ-TABLES §4)"
     );
-    assert!(!body.lines().any(|l| l.trim_start().starts_with("cites ")), "no corroboration anywhere");
+    assert!(!common::has_code_word(&body, "cites"), "no corroboration anywhere");
     let folded = ENVELOPE.to_lowercase();
     let mut keys = 0;
     for line in body.lines() {

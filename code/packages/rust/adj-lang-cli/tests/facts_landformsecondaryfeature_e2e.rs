@@ -14,6 +14,8 @@
 //! `cites`, so every answer carried all four; it is now the thesaurus's own
 //! description, which names no landform.
 
+mod common;
+
 #[path = "common/scratch.rs"]
 mod scratch;
 use scratch::scratch;
@@ -74,7 +76,7 @@ fn definition(landform: &str) -> &'static str {
 fn shipped_table() -> String {
     let adj = std::fs::read_to_string(facts_stdlib().join("geography/landform-secondary-feature.adj"))
         .expect("read shipped landform-secondary-feature.adj");
-    adj[adj.find("table landform_secondary_feature").expect("table")..].to_string()
+    common::table_onward(&adj, "landform_secondary_feature").to_string()
 }
 
 /// The whole primary citation, as the serializer emits it.
@@ -233,8 +235,16 @@ fn no_row_carries_a_source_and_no_cites_is_table_level() {
         5,
         "every row opens its own block"
     );
-    let cites: Vec<&str> = body.lines().filter(|l| l.trim_start().starts_with("cites \"")).collect();
-    assert_eq!(cites.len(), 5, "one corroboration per row: {cites:?}");
+    let cites: Vec<&str> = common::raw_lines_where_code(&body, |c| c.trim_start().starts_with("cites \""));
+    // The token count, not the line-start count, decides the number of
+    // corroborations; the guard then ties the collection to that count so no
+    // `cites` can sit off the line start unseen.
+    assert_eq!(common::count_code_word(&body, "cites"), 5, "one corroboration per row");
+    assert_eq!(
+        cites.len(),
+        common::count_code_word(&body, "cites"),
+        "every cites token is on a line the collection sees: {cites:?}"
+    );
     assert!(
         cites.iter().all(|l| l.starts_with("        cites \"")),
         "no `cites` at table level, where it would reach every answer: {cites:?}"

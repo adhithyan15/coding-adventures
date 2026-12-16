@@ -16,12 +16,9 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_13898_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::{scratch, ScratchDir};
 
 fn run(args: &[&str], program: &Path) -> String {
     let out = Command::new(env!("CARGO_BIN_EXE_adj-lang-cli"))
@@ -53,16 +50,18 @@ table alt_name {
 ? alt_name(coralloid, $N)
 "#;
 
-fn write_case(tag: &str, src: &str) -> PathBuf {
+/// The returned guard owns the scratch directory: keep it bound for as long as
+/// the path is used, or the directory is deleted under the CLI.
+fn write_case(tag: &str, src: &str) -> (ScratchDir, PathBuf) {
     let dir = scratch(tag);
     let p = dir.join("case.adj");
     std::fs::write(&p, src).unwrap();
-    p
+    (dir, p)
 }
 
 #[test]
 fn explain_renders_corroboration_beside_the_premise() {
-    let p = write_case("corro", TABLE);
+    let (_dir, p) = write_case("corro", TABLE);
     let s = run(&["--explain"], &p);
     assert!(
         s.contains("also cited \"Coralloid (or corallite) is a catchall term.\" locator \"https://example.org/second\""),
@@ -72,7 +71,7 @@ fn explain_renders_corroboration_beside_the_premise() {
 
 #[test]
 fn explain_and_json_cite_the_same_corroboration() {
-    let p = write_case("parity", TABLE);
+    let (_dir, p) = write_case("parity", TABLE);
     let json = run(&[], &p);
     let s = run(&["--explain"], &p);
     assert!(json.contains("Coralloid (or corallite) is a catchall term."), "{json}");
@@ -85,7 +84,7 @@ fn explain_escapes_quotes_in_citations() {
         "Coralloid (or corallite) is a catchall term.",
         "called \\\"bacon\\\" here",
     );
-    let p = write_case("escape", &src);
+    let (_dir, p) = write_case("escape", &src);
     let s = run(&["--explain"], &p);
     // The delimiter quote is escaped, so content cannot masquerade as a field end.
     assert!(
@@ -102,7 +101,7 @@ fn explain_folds_newlines_in_citations() {
         "Coralloid (or corallite) is a catchall term.",
         "first\\nFORGED step 99",
     );
-    let p = write_case("newline", &src);
+    let (_dir, p) = write_case("newline", &src);
     let s = run(&["--explain"], &p);
     assert!(s.contains("also cited \"first FORGED step 99\""), "{s}");
     assert!(
@@ -117,7 +116,7 @@ fn explain_makes_bidi_and_del_controls_visible() {
         "Coralloid (or corallite) is a catchall term.",
         "evil\u{202E}txt\u{7f}end",
     );
-    let p = write_case("bidi", &src);
+    let (_dir, p) = write_case("bidi", &src);
     let s = run(&["--explain"], &p);
     assert!(s.contains("evil\\u{202E}txt\\u{007F}end"), "{s}");
     assert!(!s.contains('\u{202E}') && !s.contains('\u{7f}'), "raw control leaked:\n{s}");
@@ -132,7 +131,7 @@ fn hostile_quote_cannot_forge_offset_or_corroboration() {
         infer s1 : therefore conclude exceeds_endurance(axle) from p1 source \"axle failure report\" trust authoritative\n\
         }\n\
         ? exceeds_endurance($X)\n";
-    let p = write_case("hostilequote", src);
+    let (_dir, p) = write_case("hostilequote", src);
     let s = run(&["--explain"], &p);
     // Every delimiter inside the span is escaped, so it stays inside the quote.
     assert!(
