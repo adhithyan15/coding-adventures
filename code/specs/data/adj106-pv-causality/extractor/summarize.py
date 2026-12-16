@@ -20,7 +20,7 @@ def main():
     out = []
     A = out.append
     A("### Model and cost\n")
-    A(f"* parameters: {T['param_count']:,}; arch {meta['arch']}; steps {meta['steps']}; weights `{T['weights_sha256'][:16]}..`")
+    A(f"* parameters: {T['param_count']:,}; arch {meta['arch']}; steps {meta['steps']}; weights `{T['weights_sha256']}`")
     A(f"* training wall time: {meta['train_seconds'] / 60:.0f} min (shared box, one pinned core)")
     A(f"* peak RSS of the evaluation process: {T['peak_rss_mb']:.0f} MB")
     A("* inference (cold cache, model + decode + gate + rulebook, one core): " + "; ".join(
@@ -70,7 +70,7 @@ def main():
     try:
         R = json.load(open(f"{d}/repro_full.json"))
         A(f"\n### Replay (training, two full runs)\n\nbit identical: {R['bit_identical']}; checkpoints equal: "
-          f"{sum(R['checkpoints'].values())}/{len(R['checkpoints'])}; final {R['final_a'][:16]}.. vs {R['final_b'][:16]}..")
+          f"{sum(R['checkpoints'].values())}/{len(R['checkpoints'])}; final {R['final_a']} vs {R['final_b']}")
         S = json.load(open(f"{d}/repro_short.json"))
         A(f"\nShort runs ({S['steps']} steps): deterministic flags identical {S['bit_identical_det']}; default flags identical "
           f"{S['bit_identical_default']}; det == default {S['det_equals_default']}")

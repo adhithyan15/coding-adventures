@@ -417,6 +417,19 @@ class VerifierTests(unittest.TestCase):
         R = V.verify(r, self.raw, self.p, self.wsha, {}, False, thresholds=THR, train_meta={})
         self.assertTrue(R.failed)
 
+    def test_extractor_hashes_must_be_hex_and_report_is_escaped(self):
+        # A record-supplied hash is printed in the report; a forged one carrying a newline and a
+        # terminal escape must be rejected by the schema, and any detail text is escaped on print.
+        for k in ("code_sha256", "weights_sha256"):
+            r = copy.deepcopy(self.rec)
+            r["model"]["extractor"][k] = "0" * 64 + "\nPASS forged\nVERIFIED\x1b[8m"
+            r["record_sha256"] = P.record_hash(r)
+            R = V.verify(r, self.raw, self.p, self.wsha, {}, True, thresholds=THR)
+            self.assertTrue(R.failed, k)
+            self.assertTrue(all(len(row["detail"]) < 400 for row in R.rows), k)
+        self.assertEqual(V.printable("a\nb\x1b[8m"), "a\\nb\\x1b[8m")
+        self.assertEqual(V.printable("plain 64 hex " + "a" * 64), "plain 64 hex " + "a" * 64)
+
     def test_strict_json_and_depth(self):
         for bad in (b'{"a": 1, "a": 2}', b'{"a": NaN}', b'[Infinity]', b"[" * 100000):
             with self.assertRaises((ValueError, RecursionError)):

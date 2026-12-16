@@ -24,27 +24,27 @@
    },
    {
     "check": "c.pipeline",
-    "detail": "supplied 20ba0cead13d8799.. record 20ba0cead13d8799..",
+    "detail": "supplied 20ba0cead13d879978fbb097ff0ed1f13d9ab6e9641e0d6dc4e10895b243ef6f record 20ba0cead13d879978fbb097ff0ed1f13d9ab6e9641e0d6dc4e10895b243ef6f",
     "status": "PASS"
    },
    {
     "check": "c.vocabulary",
-    "detail": "supplied 96b91cba4971cdfd.. record 96b91cba4971cdfd..",
+    "detail": "supplied 96b91cba4971cdfde755b46bec10d8b160fe7c285caaef0d5048bdd5fc8b03b0 record 96b91cba4971cdfde755b46bec10d8b160fe7c285caaef0d5048bdd5fc8b03b0",
     "status": "PASS"
    },
    {
     "check": "c.code",
-    "detail": "supplied bc0c151a6b61b030.. record bc0c151a6b61b030..",
+    "detail": "supplied bc0c151a6b61b030951f385032d04097570a7048a52af4660bb8b1c0cf160f9a record bc0c151a6b61b030951f385032d04097570a7048a52af4660bb8b1c0cf160f9a",
     "status": "PASS"
    },
    {
     "check": "c.weights",
-    "detail": "supplied 6531b7ba28a801c6.. record 6531b7ba28a801c6..",
+    "detail": "supplied 6531b7ba28a801c651034359de3cbeeac9d163aa538bc6ac2133895b7513544b record 6531b7ba28a801c651034359de3cbeeac9d163aa538bc6ac2133895b7513544b",
     "status": "PASS"
    },
    {
     "check": "c.rulebook",
-    "detail": "rulebook 9d8ed0c8cef3612b.. record 9d8ed0c8cef3612b..",
+    "detail": "rulebook 9d8ed0c8cef3612bc1ab08b138009f6bcc6599f1c435595ada28f5b090f12177 record 9d8ed0c8cef3612bc1ab08b138009f6bcc6599f1c435595ada28f5b090f12177",
     "status": "PASS"
    },
    {
