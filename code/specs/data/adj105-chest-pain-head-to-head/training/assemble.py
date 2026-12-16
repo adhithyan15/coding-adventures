@@ -111,7 +111,9 @@ def main() -> None:
     ap.add_argument("--real-audit", default=None)
     ap.add_argument("--extra-manifest", default=None, help="json with throughput + pilot numbers")
     ap.add_argument("--xml-dir", default=None, help="cached pool XML: re-check real records against phase 0's "
-                                                    "canonical text (recommended; without it they are not re-checked)")
+                                                    "canonical text (required unless --allow-unchecked-real)")
+    ap.add_argument("--allow-unchecked-real", action="store_true",
+                    help="admit real records without re-checking them against the canonical text (fails closed otherwise)")
     a = ap.parse_args()
     S = Path(a.scratch)
     D = Path(a.data_dir)
@@ -151,6 +153,9 @@ def main() -> None:
             problems += real_record_problems(r)
             if xml_dir is not None:
                 problems += verify_canonical(r, xml_dir)
+            elif not a.allow_unchecked_real:
+                # same rule as verify_dataset: an unchecked "real" record could carry any prose
+                problems.append("real_not_checked_against_canonical_text")
         if problems:
             bad.update(problems)
             continue

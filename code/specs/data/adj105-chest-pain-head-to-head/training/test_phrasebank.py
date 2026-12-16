@@ -771,11 +771,19 @@ def test_assembly_takes_each_tier_only_from_its_own_file(tmp_path):
     forged["text_sha256"] = hashlib.sha256(forged["text"].encode()).hexdigest()
     forged["provenance"] = {"kind": "synthetic", "units": [], "glue": []}
     del forged["canonical_text_sha256"]
-    res = _assemble(tmp_path, [good_t, good_r], [good_r, good_t, forged])
+    res = _assemble(tmp_path, [good_t, good_r], [good_r, good_t, forged], "--allow-unchecked-real")
     rej = res["rejected"]
     assert rej.get("tier_real_in_the_template_file") == 1 and rej.get("tier_template_in_the_real_file") == 1
     assert {"real_without_valid_pmcid", "real_without_canonical_text_sha256", "real_with_template_markers"} <= set(rej)
     assert sorted(res["kept"]) == sorted([good_t["id"], good_r["id"]])
+
+
+def test_assembly_fails_closed_on_unchecked_real_records(tmp_path):
+    """Round-3 review (LOW): without --xml-dir, assemble admitted a fabricated "real" record."""
+    reals = [json.loads(x) for x in (DATA / "real.jsonl").read_text().splitlines()]
+    good_r = next(x for x in reals if x["facts"])
+    res = _assemble(tmp_path, [], [good_r])
+    assert res["kept"] == [] and res["rejected"].get("real_not_checked_against_canonical_text") == 1
 
 
 @pytest.mark.skipif(XML is None, reason="set ADJ105_XML_DIR to re-check real records against the canonical text")

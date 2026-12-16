@@ -247,7 +247,7 @@ non-real record is scanned whatever its id says.  A tier-"real" record needs a v
 canonical-text sha256 and no template marker, and fails unless it was checked against phase 0's
 canonical text (`--xml-dir`; `--allow-unchecked-real` downgrades that to a warning).
 `assemble.py` applies the same checks, takes "template" only from the templates file and "real"
-only from `real.jsonl`, drops excluded or unknown tiers, and with `--xml-dir` re-checks real records
+only from `real.jsonl`, drops excluded or unknown tiers, and re-checks real records (`--xml-dir`; without it they are dropped unless `--allow-unchecked-real`)
 against the canonical text; `test_phrasebank.py` re-runs both classifiers on every
 bank entry, checks licences, exclusions and stored hashes, scans for the retired phase-1
 phrasings (`test_fixtures/retired_phase1_phrasings.json`, a fixture marked not-training-data),
