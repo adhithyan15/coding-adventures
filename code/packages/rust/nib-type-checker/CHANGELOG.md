@@ -2,6 +2,47 @@
 
 ## Unreleased
 
+- **NIB00 0.3.0 N17 (#21520): the four conversion built-ins and
+  `nib.E28-mixed-precedence`**, matching the reference interpreter
+  (`nib-semantics`, #21527) row for row.
+  - Built-ins (14a): `lo(u8) -> u4`, `hi(u8) -> u4`, `widen(u4) -> u8`,
+    `digit(bcd) -> u4`.  They follow the ordinary call rules (E07 arity, E08
+    argument type, E01 a literal that does not fit the parameter, E02 a result
+    used at the wrong type, E23 a void argument) and are looked up before user
+    functions.  They occupy the global function namespace: a `fn`, `const` or
+    `static` with one of the names is `nib.E11-duplicate-global`, a parameter,
+    `let` or `for` variable with one of the names is `nib.E12-duplicate-local`,
+    and the name used as a value or assigned is `nib.E09-unknown-name`.  A
+    built-in call is a call, so it is never a constant expression: E24 in a
+    `const`/`static` initialiser and E18 in a `for` bound, as for any call.
+    Names are case-sensitive (`Lo`, `lo2` are ordinary names).
+  - E28 (14b): an operator of the additive (`+ - +% +?`), shift (`<< >>`) or
+    bitwise (`& | ^`) level that is a direct, unparenthesised operand of an
+    operator of a different one of those levels is refused.  Same-level chains,
+    parenthesised operands, unary operands and levels separated by `<`, `==`,
+    `&&`, `||` are accepted.  It is decided on the whole tree (initialisers,
+    `for` bounds, dead code) after the program-level refusals and before any
+    typing, which is the slot nib-semantics gives it, so it wins over a type
+    error in the same program.
+  - **Parentheses need no parser or grammar change.**  `nib.grammar` already
+    gives each level its own rule and puts a parenthesised expression under
+    `primary` (`LPAREN expr RPAREN`), so a parenthesised operand is simply an
+    operand whose chain of single-child wrapper nodes ends at a `primary`
+    instead of at a `shift_expr`/`bitwise_expr`/`add_expr` that holds an
+    operator token.  nib-semantics has to record a `parens` flag because its
+    own parser builds a flat arena; the grammar tree keeps that fact in its
+    shape.
+  - **Order change to match nib-semantics:** a `let` or `for` variable that
+    clashes with a function name (user or built-in) is now refused AFTER its
+    initialiser or bounds are checked, because N7 declares the name at the end
+    of its own statement.  `let hi: u4 = (x & 0xF0) >> 4;` (the verbatim 0.2.0
+    text of NIB00 Example 2) is therefore `nib.E02-type-mismatch`, as the
+    oracle says, not E12.  A reserved word (E26) is still decided first.
+  - New `tests/n17.rs` (23 tests): every built-in on its boundary types, every
+    misuse row of the N17 table, the namespace rules for all four names, every
+    pair of E28 levels in both directions for every operator, the accepted
+    shapes, parentheses nested at every depth, and a 200-operand chain.
+
 - **#21481: the checker now refuses every ill-typed program the hostile Nib
   audit found it accepting, each with the NIB00 refusal id at the front of the
   message.**  The checker already checked return types, arity, argument types
