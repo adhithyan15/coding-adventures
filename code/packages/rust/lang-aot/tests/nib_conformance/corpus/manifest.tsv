@@ -615,3 +615,92 @@ run/spec-n9-statics-and-consts-01.nib	run	bcd	bcd-arith bool-literal bool-value	
 run/spec-n9-statics-and-consts-02.nib	run	statics-consts			NIB00 worked program (n9_statics_and_consts)
 run/spec-n9-statics-and-consts-03.nib	run	void-calls	void-call		NIB00 worked program (n9_statics_and_consts)
 run/spec-n9-statics-and-consts-04.nib	run	statics-consts			NIB00 worked program (n9_statics_and_consts)
+run/n17-lo-lit.nib	run	conversions			NIB00 0.3.0 N17 (14a) lo on literal arguments at the boundaries (255, 0xF0, 0, 15, 16, 0xAB)
+run/n17-lo-var.nib	run	conversions			NIB00 0.3.0 N17 (14a) lo on variable arguments at the boundaries
+run/n17-lo-fn.nib	run	conversions			NIB00 0.3.0 N17 (14a) lo of a parameter, called from main
+run/n17-hi-lit.nib	run	conversions	shift		NIB00 0.3.0 N17 (14a) hi on literal arguments at the boundaries (255, 0xF0, 0, 15, 16, 0xAB)
+run/n17-hi-var.nib	run	conversions	shift		NIB00 0.3.0 N17 (14a) hi on variable arguments at the boundaries
+run/n17-hi-fn.nib	run	conversions	shift		NIB00 0.3.0 N17 (14a) hi of a parameter, called from main
+run/n17-widen-lit.nib	run	conversions			NIB00 0.3.0 N17 (14a) widen on literal arguments at the boundaries (0, 1, 9, 15)
+run/n17-widen-var.nib	run	conversions			NIB00 0.3.0 N17 (14a) widen on u4 variables
+run/n17-widen-fn.nib	run	conversions			NIB00 0.3.0 N17 (14a) widen of a u4 parameter, called from main
+run/n17-widen-no-sign-extension.nib	run	conversions			NIB00 0.3.0 N17 (14a) widen(15) is 15, never 255 or -1; widen(15 +% 1) is 0
+run/n17-digit-lit.nib	run	conversions			NIB00 0.3.0 N17 (14a) digit on literal arguments at the boundaries (0, 1, 9)
+run/n17-digit-var.nib	run	conversions			NIB00 0.3.0 N17 (14a) digit on bcd variables
+run/n17-digit-fn.nib	run	conversions			NIB00 0.3.0 N17 (14a) digit of a bcd parameter, called from main
+run/n17-nested.nib	run	conversions	shift		NIB00 0.3.0 N17 (14a) built-ins nested in each other and combined with +
+run/n17-in-expression.nib	run	conversions	shift		NIB00 0.3.0 N17 (14a) built-ins as operands of <<, &, +, ~ and +?
+run/n17-in-condition.nib	run	conversions	shift		NIB00 0.3.0 N17 (14a) built-ins as operands of comparisons and &&
+run/n17-in-loop.nib	run	conversions	shift		NIB00 0.3.0 N17 (14a) hi(i) is 0 for 0..16 and 1 for 16..20: 4 in total
+run/n17-every-byte.nib	run	conversions	shift		NIB00 0.3.0 N17 (14a) every byte 0..254 through lo and hi, summed mod 256
+run/n17-reassemble.nib	run	conversions	shift		NIB00 0.3.0 N17 (14a) (widen(hi(x)) << 4) | widen(lo(x)) is x again
+run/n17-arg-side-effect.nib	run	conversions	shift		NIB00 0.3.0 N17 (14a) the argument's side effect happens once, before the conversion
+run/n17-not-a-call-edge.nib	run	conversions	shift		NIB00 0.3.0 N17 (14a) built-ins are not call-graph edges: main -> f -> g is still depth 2
+run/n17-bcd-roundtrip.nib	run	conversions			NIB00 0.3.0 N17 (14a) a bcd local and a bcd call result converted with digit
+run/n17-e28-same-level.nib	run	parens-precedence	shift		NIB00 0.3.0 N17 (14b) same-level chains are accepted: a + b - c, a +% b +? c, a & b | c, a | b ^ c, a << 1 << 2
+run/n17-e28-parenthesised.nib	run	parens-precedence	shift		NIB00 0.3.0 N17 (14b) every mix is accepted once parenthesised, in both operand positions, redundantly too
+run/n17-e28-unary-and-compare.nib	run	parens-precedence			NIB00 0.3.0 N17 (14b) ~ is not a binary level, and `<` separates the additive and bitwise levels: accepted
+refuse/n17-arity-lo-none.nib	refuse	refusal		nib.E07-arity	NIB00 0.3.0 N17 (14a) lo with no argument
+refuse/n17-arity-hi-none.nib	refuse	refusal		nib.E07-arity	NIB00 0.3.0 N17 (14a) hi with no argument
+refuse/n17-arity-widen-none.nib	refuse	refusal		nib.E07-arity	NIB00 0.3.0 N17 (14a) widen with no argument
+refuse/n17-arity-digit-none.nib	refuse	refusal		nib.E07-arity	NIB00 0.3.0 N17 (14a) digit with no argument
+refuse/n17-arity-lo-two.nib	refuse	refusal		nib.E07-arity	NIB00 0.3.0 N17 (14a) lo with two arguments
+refuse/n17-arity-widen-two.nib	refuse	refusal		nib.E07-arity	NIB00 0.3.0 N17 (14a) widen with two arguments
+refuse/n17-argtype-lo-u4.nib	refuse	refusal		nib.E08-arg-type	NIB00 0.3.0 N17 (14a) lo of a u4 variable
+refuse/n17-argtype-hi-u4.nib	refuse	refusal		nib.E08-arg-type	NIB00 0.3.0 N17 (14a) hi of a u4 variable
+refuse/n17-argtype-widen-u8.nib	refuse	refusal		nib.E08-arg-type	NIB00 0.3.0 N17 (14a) widen of a u8 variable
+refuse/n17-argtype-digit-u4.nib	refuse	refusal		nib.E08-arg-type	NIB00 0.3.0 N17 (14a) digit of a u4 variable
+refuse/n17-argtype-lo-bcd.nib	refuse	refusal		nib.E08-arg-type	NIB00 0.3.0 N17 (14a) lo of a bcd variable
+refuse/n17-argtype-digit-u8.nib	refuse	refusal		nib.E08-arg-type	NIB00 0.3.0 N17 (14a) digit of a u8 variable
+refuse/n17-argtype-widen-bcd.nib	refuse	refusal		nib.E08-arg-type	NIB00 0.3.0 N17 (14a) widen of a bcd variable
+refuse/n17-argtype-lo-comparison.nib	refuse	refusal	bool-value	nib.E08-arg-type	NIB00 0.3.0 N17 (14a) lo of a comparison (a bool)
+refuse/n17-argtype-nested-lo-lo.nib	refuse	refusal		nib.E08-arg-type	NIB00 0.3.0 N17 (14a) lo(lo(1)): the inner call is a u4, the outer wants a u8
+refuse/n17-argtype-nested-widen-widen.nib	refuse	refusal		nib.E08-arg-type	NIB00 0.3.0 N17 (14a) widen(widen(1)): the inner call is a u8, the outer wants a u4
+refuse/n17-argtype-nested-digit-lo.nib	refuse	refusal		nib.E08-arg-type	NIB00 0.3.0 N17 (14a) digit(lo(1)): u4 where bcd is wanted
+refuse/n17-range-lo-300.nib	refuse	refusal		nib.E01-literal-range	NIB00 0.3.0 N17 (14a) lo(300): 300 does not fit u8
+refuse/n17-range-hi-256.nib	refuse	refusal		nib.E01-literal-range	NIB00 0.3.0 N17 (14a) hi(256): 256 does not fit u8
+refuse/n17-range-widen-16.nib	refuse	refusal		nib.E01-literal-range	NIB00 0.3.0 N17 (14a) widen(16): 16 does not fit u4
+refuse/n17-range-digit-10.nib	refuse	refusal		nib.E01-literal-range	NIB00 0.3.0 N17 (14a) digit(10): 10 does not fit bcd
+refuse/n17-result-lo-as-u8.nib	refuse	refusal		nib.E02-type-mismatch	NIB00 0.3.0 N17 (14a) lo gives u4, not u8
+refuse/n17-result-widen-as-u4.nib	refuse	refusal		nib.E02-type-mismatch	NIB00 0.3.0 N17 (14a) widen gives u8, not u4
+refuse/n17-result-digit-as-bcd.nib	refuse	refusal		nib.E02-type-mismatch	NIB00 0.3.0 N17 (14a) digit gives u4, not bcd
+refuse/n17-clash-fn-lo.nib	refuse	refusal		nib.E11-duplicate-global	NIB00 0.3.0 N17 (14a) a fn named lo
+refuse/n17-clash-fn-hi.nib	refuse	refusal		nib.E11-duplicate-global	NIB00 0.3.0 N17 (14a) a fn named hi
+refuse/n17-clash-fn-widen.nib	refuse	refusal		nib.E11-duplicate-global	NIB00 0.3.0 N17 (14a) a fn named widen
+refuse/n17-clash-fn-digit.nib	refuse	refusal		nib.E11-duplicate-global	NIB00 0.3.0 N17 (14a) a fn named digit
+refuse/n17-clash-const-hi.nib	refuse	refusal		nib.E11-duplicate-global	NIB00 0.3.0 N17 (14a) a const named hi
+refuse/n17-clash-static-digit.nib	refuse	refusal		nib.E11-duplicate-global	NIB00 0.3.0 N17 (14a) a static named digit
+refuse/n17-clash-fn-after-main.nib	refuse	refusal		nib.E11-duplicate-global	NIB00 0.3.0 N17 (14a) a fn named lo declared after main
+refuse/n17-clash-let-hi.nib	refuse	refusal		nib.E12-duplicate-local	NIB00 0.3.0 N17 (14a) a let named hi
+refuse/n17-clash-param-lo.nib	refuse	refusal		nib.E12-duplicate-local	NIB00 0.3.0 N17 (14a) a parameter named lo
+refuse/n17-clash-for-digit.nib	refuse	refusal		nib.E12-duplicate-local	NIB00 0.3.0 N17 (14a) a for variable named digit
+refuse/n17-clash-let-nested-widen.nib	refuse	refusal		nib.E12-duplicate-local	NIB00 0.3.0 N17 (14a) a nested-block let named widen
+refuse/n17-value-widen.nib	refuse	refusal		nib.E09-unknown-name	NIB00 0.3.0 N17 (14a) the name widen used as a value
+refuse/n17-value-assign-lo.nib	refuse	refusal		nib.E09-unknown-name	NIB00 0.3.0 N17 (14a) the name lo as an assignment target
+refuse/n17-const-init-lo.nib	refuse	refusal		nib.E24-nonconst-init	NIB00 0.3.0 N17 (14a) a built-in call is never a constant expression (const)
+refuse/n17-static-init-digit.nib	refuse	refusal		nib.E24-nonconst-init	NIB00 0.3.0 N17 (14a) a built-in call is never a constant expression (static)
+refuse/n17-for-bound-lo.nib	refuse	refusal		nib.E18-for-bound-nonconst	NIB00 0.3.0 N17 (14a) a built-in call is not a constant for bound
+refuse/n17-void-arg.nib	refuse	refusal	void-call	nib.E23-void-value	NIB00 0.3.0 N17 (14a) a void call as the argument of lo
+refuse/n17-e28-sub-or.nib	refuse	refusal		nib.E28-mixed-precedence	NIB00 0.3.0 N17 (14b) additive operand of |
+refuse/n17-e28-wrap-xor.nib	refuse	refusal		nib.E28-mixed-precedence	NIB00 0.3.0 N17 (14b) additive operand of ^
+refuse/n17-e28-sat-shl.nib	refuse	refusal	shift	nib.E28-mixed-precedence	NIB00 0.3.0 N17 (14b) shift operand of +?
+refuse/n17-e28-shr-add.nib	refuse	refusal	shift	nib.E28-mixed-precedence	NIB00 0.3.0 N17 (14b) shift operand of +
+refuse/n17-e28-xor-shr.nib	refuse	refusal	shift	nib.E28-mixed-precedence	NIB00 0.3.0 N17 (14b) shift operand of ^
+refuse/n17-e28-long-left.nib	refuse	refusal		nib.E28-mixed-precedence	NIB00 0.3.0 N17 (14b) the mix is the last operand of a long chain
+refuse/n17-e28-parens-left-chain.nib	refuse	refusal		nib.E28-mixed-precedence	NIB00 0.3.0 N17 (14b) a parenthesised first operand does not hide the later mix
+refuse/n17-e28-inner-parens.nib	refuse	refusal		nib.E28-mixed-precedence	NIB00 0.3.0 N17 (14b) the mix is inside parentheses
+refuse/n17-e28-outer-parens.nib	refuse	refusal		nib.E28-mixed-precedence	NIB00 0.3.0 N17 (14b) parentheses around the whole mix do not cancel it
+refuse/n17-e28-double-parens.nib	refuse	refusal		nib.E28-mixed-precedence	NIB00 0.3.0 N17 (14b) redundant parentheses around the whole mix
+refuse/n17-e28-unary-between.nib	refuse	refusal		nib.E28-mixed-precedence	NIB00 0.3.0 N17 (14b) a unary operand does not hide the mix
+refuse/n17-e28-unary-shift.nib	refuse	refusal	shift	nib.E28-mixed-precedence	NIB00 0.3.0 N17 (14b) a unary operand inside the bitwise operand of <<
+refuse/n17-e28-lit-only.nib	refuse	refusal		nib.E28-mixed-precedence	NIB00 0.3.0 N17 (14b) a literal-only mix
+refuse/n17-e28-return.nib	refuse	refusal		nib.E28-mixed-precedence	NIB00 0.3.0 N17 (14b) in a return
+refuse/n17-e28-assignment.nib	refuse	refusal		nib.E28-mixed-precedence	NIB00 0.3.0 N17 (14b) in an assignment
+refuse/n17-e28-condition.nib	refuse	refusal		nib.E28-mixed-precedence	NIB00 0.3.0 N17 (14b) in an if condition
+refuse/n17-e28-builtin-argument.nib	refuse	refusal		nib.E28-mixed-precedence	NIB00 0.3.0 N17 (14b) inside the argument of a built-in
+refuse/n17-e28-user-argument.nib	refuse	refusal		nib.E28-mixed-precedence	NIB00 0.3.0 N17 (14b) inside the argument of a user function
+refuse/n17-e28-const.nib	refuse	refusal		nib.E28-mixed-precedence	NIB00 0.3.0 N17 (14b) in a const initialiser
+refuse/n17-e28-static.nib	refuse	refusal		nib.E28-mixed-precedence	NIB00 0.3.0 N17 (14b) in a static initialiser
+refuse/n17-e28-for-bound.nib	refuse	refusal		nib.E28-mixed-precedence	NIB00 0.3.0 N17 (14b) in a for bound
+refuse/n17-e28-other-function.nib	refuse	refusal		nib.E28-mixed-precedence	NIB00 0.3.0 N17 (14b) in a function main never calls
+refuse/n17-e28-nested-parens-deep.nib	refuse	refusal		nib.E28-mixed-precedence	NIB00 0.3.0 N17 (14b) four levels of parentheses around the mix
