@@ -4,6 +4,8 @@
 //! the source's citation, runs the relation backward (count → structure), and
 //! abstains on a structure not in the table — 0 model calls.
 
+#[path = "common/envelope.rs"]
+mod envelope;
 #[path = "common/scratch.rs"]
 mod scratch;
 use scratch::scratch;
@@ -338,7 +340,7 @@ fn the_framing_envelope_never_reaches_an_answer_and_is_pinned() {
     let adj = std::fs::read_to_string(facts_stdlib().join("anatomy/body-counts.adj"))
         .expect("read shipped body-counts.adj");
     assert!(
-        adj.contains(
+        envelope::table_envelope(&adj).contains(
             "    source \"The human body is a single structure but it is made up of billions of smaller structures of four major kinds:\"\n    locator \"https://training.seer.cancer.gov/anatomy/body/\"\n    trust authoritative"
         ),
         "the envelope carries the module's framing sentence, verbatim"
