@@ -294,7 +294,10 @@ fn own_rung(row: &Row) -> Rung {
 /// function cannot see, so it is never above `Tested` here; [`rungs`] resolves the citations
 /// within a receipt and ranks such a row no higher than its weakest cited row.
 pub fn rung_of(row: &Row) -> Rung {
-    if row.inv.is_some() || row.reset.is_some() {
+    // A system refine row has `inv -` and `reset -` but rests on its sibling `init` row (it
+    // cites it), so read alone it is no more than Tested too. The rule is limited to system rows
+    // on purpose: it cannot change the rung of any netlist row (those cite an inv or a reset).
+    if row.inv.is_some() || row.reset.is_some() || row.is_system_refine() {
         return Rung::Tested;
     }
     own_rung(row)
@@ -631,6 +634,12 @@ fn refine_iface_grammar(s: &str) -> Result<(), Failure> {
     }
     for name in ["init", "mach"] {
         hex64("an iface digest", next(name).ok_or_else(bad)?)?;
+    }
+    // `ainv` (the machine has an A.inv) and `iinit` (an init row's I.init), each optional.
+    for name in ["ainv", "iinit"] {
+        if let Some(h) = next(name) {
+            hex64("an iface digest", h)?;
+        }
     }
     if at.get() < parts.len() {
         hex64("an iface digest", next("ext").ok_or_else(bad)?)?;
@@ -1059,8 +1068,14 @@ impl Row {
         domain_grammar(&self.domain)?;
         // Every other free-form field has a fixed grammar; a row that does not fit it is a row
         // somebody built by hand, and is refused rather than printed.
-        system_id("a netlist digest", &self.netlist)?;
-        system_id("a module digest", &self.module_sha)?;
+        // A `warrant:` id belongs to the rows of a system with no reset pin only.
+        if self.kind == Some(RowKind::Init) || self.is_system_refine() {
+            system_id("a netlist digest", &self.netlist)?;
+            system_id("a module digest", &self.module_sha)?;
+        } else {
+            sha_id("a netlist digest", &self.netlist)?;
+            sha_id("a module digest", &self.module_sha)?;
+        }
         hex64("a spec digest", &self.spec)?;
         for (what, v) in [("a cnf digest", &self.cnf), ("an abs digest", &self.abs)] {
             if let Some(v) = v {
@@ -1823,6 +1838,19 @@ fn audit_row(rows: &[&Row], index: &Index<'_>, k: usize) -> Result<(), &'static 
             || cited.module_sha != row.module_sha
         {
             return Err("the init row a refine row cites is not an init row of the same system");
+        }
+        // The two rows are about the same claim: the same abstraction map and the same
+        // boundary, abstraction, A.init, A.inv and machine digests.
+        fn of<'r>(r: &'r Row, name: &str) -> Option<&'r str> {
+            r.iface.as_deref().and_then(|i| iface_part(i, name))
+        }
+        let same_iface = |name: &str| of(cited, name) == of(row, name);
+        if cited.abs != row.abs
+            || !["boundary", "bonly", "inv", "abs", "init", "mach", "ainv"]
+                .into_iter()
+                .all(same_iface)
+        {
+            return Err("the init row a refine row cites is about another claim (abs, boundary, init, machine or invariant differ)");
         }
         return Ok(());
     }

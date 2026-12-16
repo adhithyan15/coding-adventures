@@ -10,3 +10,13 @@
 ### Changed
 - `Rst`, the second-form reset citation and the `Boundary`/`Inv` minima are rules of the netlist system.
   Every committed Ingot-4 receipt is byte-identical; there is no second Bad-builder.
+### Fixed (review round 1)
+- `Transition::from_parts` refuses duplicate port names (inputs, outputs, and across the two) and an output
+  port that is not its slice of `o`: a second same-named output used to escape obligation (d).
+- A system `refine` row read alone ranks `Tested` (`rung_of`); the audit binds it to its init row
+  (`abs`, `boundary`, `bonly`, `inv`, `init`, `mach`, `ainv`).
+- A reset-free claim may not ignore an output or state an `Env`. `warrant:` ids are accepted only on `init`
+  and system `refine` rows. Both row ids and the identity are validated before the first proof.
+- `iface` gains `ainv=` (only when the machine has `A.inv`) and `iinit=` (init row). Committed rows unchanged.
+- A replay engine's answer is shape-checked; the notes say which engine replayed.
+- `Transition::run` simulates the graph once per clock.

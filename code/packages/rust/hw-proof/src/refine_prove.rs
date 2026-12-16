@@ -359,6 +359,12 @@ pub(crate) fn plan(
             "an Inv conjunct is assumed at the start of the claim and needs rows that establish it (inv/base, inv/step); this driver does not generate them for a system with no reset pin, so the claim states none (VER04y 7.1)",
         ));
     }
+    if !requires_reset && rf.env.is_some() {
+        return Err(hw(
+            Code::Hw10,
+            "the premises of a system with no reset pin are Boundary(s) and Inv(s) only (VER04y 6.1): its claim states no Env",
+        ));
+    }
     if let Some(env) = &rf.env {
         id_token("the Env id", &env.id)?;
     }
@@ -592,6 +598,15 @@ pub(crate) fn plan(
                 return Err(hw(
                     Code::Hw10,
                     format!("output port {} is classified twice", echo(name)),
+                ));
+            }
+            if !requires_reset && *class == PortClass::Ignored {
+                return Err(hw(
+                    Code::Hw10,
+                    format!(
+                        "output port {} is ignored: (d) is mandatory for every output of a system with no reset pin (VER04y 6.1)",
+                        echo(name)
+                    ),
                 ));
             }
             if *class != PortClass::Ignored {
@@ -1202,6 +1217,9 @@ pub(crate) struct Rb {
     constraints: Vec<Edge>,
     bad: Edge,
     digests: RDigests,
+    /// The structural digest of the system's `I.init` (the `init` row only); a row field, not
+    /// part of what a control must leave unchanged.
+    sys_init: Option<String>,
     witnesses: Vec<(Role, Vec<Edge>)>,
 }
 
@@ -1742,6 +1760,7 @@ impl Rb {
                 .flat_map(|k| k.iter().map(|v| v.bits.clone()))
                 .collect()
         };
+        let sys_init_h = sys_init_e.map(|e| cone_digest(sym.aig(), e));
         let digests = RDigests {
             boundary: bnd_s.iter().map(|&e| cone_digest(sym.aig(), e)).collect(),
             inv: inv_s.iter().map(|&e| cone_digest(sym.aig(), e)).collect(),
@@ -1915,6 +1934,7 @@ impl Rb {
             constraints,
             bad,
             digests,
+            sys_init: sys_init_h,
             witnesses,
         })
     }
@@ -2041,10 +2061,25 @@ fn run_system(
     s: &[bool],
     is: &[Vec<bool>],
 ) -> Result<ClockRun, Failure> {
-    match sys.replay() {
-        Some(r) => r.run(s, is),
-        None => sys.transition().run(s, is),
+    let (states, outs) = match sys.replay() {
+        Some(r) => r.run(s, is)?,
+        None => sys.transition().run(s, is)?,
+    };
+    // A replay engine is the system's own code: its answer is checked for shape before it is
+    // indexed, so a short or ragged answer is an internal error and never a panic.
+    let t = sys.transition();
+    let (n_s, n_o) = (CutShape::s(t).len(), CutShape::o(t).len());
+    if states.len() != is.len()
+        || outs.len() != is.len()
+        || states.iter().any(|x| x.len() != n_s)
+        || outs.iter().any(|x| x.len() != n_o)
+    {
+        return Err(Failure::Internal(
+            "the replay engine's answer has the wrong shape (clocks, state bits or output bits)"
+                .to_string(),
+        ));
     }
+    Ok((states, outs))
 }
 
 /// Whether the system's `I.init` holds at `s`, by its replay engine or by the graph.
@@ -2685,13 +2720,20 @@ fn port_list(rf: &Refinement<'_>, class: PortClass) -> String {
 ///
 /// ```text
 ///   K=<n>,boundary=<h>,bonly=<name>:<h>[+..],inv=<h>,abs=<h>,rst=<h>[,env=<h>],init=<h>,mach=<h>
+///        [,ainv=<h>][,iinit=<h>]       (A.inv, if the machine has one; I.init, on an `init` row)
 ///        [,ext=<h>,done=<h>[,obs=<h>],memory=<names>,optional=<names>,ignored=<names>,
 ///         data=<names>,reset=<names>,mem=<n>]           (the last group: a refine row only)
 /// ```
 ///
 /// The port and data-input names are in clear, like the boundary-only conjuncts: whether a row
 /// observed the ports a client needs is read from the row, not taken on the claimant's word.
-fn iface(rf: &Refinement<'_>, plan: &Plan, d: &RDigests, refine: bool) -> String {
+fn iface(
+    rf: &Refinement<'_>,
+    plan: &Plan,
+    d: &RDigests,
+    refine: bool,
+    sys_init: Option<&str>,
+) -> String {
     let mut parts = vec![format!("K={}", if refine { plan.k } else { 1 })];
     parts.push(format!("boundary={}", set_digest(&d.boundary)));
     let mut bonly: Vec<(&str, &String)> = rf
@@ -2715,6 +2757,14 @@ fn iface(rf: &Refinement<'_>, plan: &Plan, d: &RDigests, refine: bool) -> String
     parts.extend(d.env.iter().map(|e| format!("env={e}")));
     parts.push(format!("init={}", d.init));
     parts.push(format!("mach={}", machine_digest(rf, plan, d)));
+    // Only a machine that has an `A.inv` says so, and only the `init` row of a system with an
+    // `I.init` carries its digest: every older row is byte for byte what it was.
+    if let Some(h) = &d.spec_inv {
+        parts.push(format!("ainv={h}"));
+    }
+    if let Some(h) = sys_init {
+        parts.push(format!("iinit={h}"));
+    }
     if refine {
         parts.push(format!("ext={}", d.ext));
         parts.push(format!("done={}", d.done));
@@ -2853,7 +2903,8 @@ fn prove_form(
     let refine = form == Form::Refine;
     let plan = plan(rf, cut, rules.requires_reset, limits, form)?;
     let conjs = conj_list(form, &plan, rf.boundary.len(), rf.invs.len());
-    let reference = Rb::build(rf, &plan, form, cut, RMode::Real, limits)?.digests;
+    let first = Rb::build(rf, &plan, form, cut, RMode::Real, limits)?;
+    let (reference, sys_init) = (first.digests, first.sys_init);
     let ctx = Ctx {
         rf,
         plan: &plan,
@@ -2901,7 +2952,13 @@ fn prove_form(
         cnf: Some(out.cnf.clone()),
         spec: spec_digest(rf, &plan, refine),
         abs: Some(sha256_hex(&map.canonical())),
-        iface: Some(iface(rf, &plan, &ctx.reference, refine)),
+        iface: Some(iface(
+            rf,
+            &plan,
+            &ctx.reference,
+            refine,
+            sys_init.as_deref(),
+        )),
         inv: claim.inv_id.clone(),
         reset: claim.reset.clone(),
         env: rf.env.as_ref().map(|c| c.id.clone()),
@@ -2946,9 +3003,13 @@ pub(crate) fn prove_over(
     let rules = sys.rules();
     check_citations(claim, rules.requires_reset)?;
     let identity = sys.identity()?;
+    let engine = if sys.replay().is_some() {
+        "the system's replay engine (a netlist: hnl_flat::Machine, next states and outputs)"
+    } else {
+        "no second engine: the system's own transition graph, Aig::eval"
+    };
     let notes = vec![
-        "control and counterexample models replayed on the AIG evaluator, the concrete predicates and machine, and the system's replay engine where it has one (a netlist: hnl_flat::Machine, next states and outputs); the hardware-vm simulator is a later slice"
-            .to_string(),
+        format!("control and counterexample models replayed on the AIG evaluator, the concrete predicates and machine, and {engine}; the hardware-vm simulator is a later slice"),
         format!("claim {}", echo(&claim.id)),
     ];
     if rules.requires_reset {
@@ -2988,6 +3049,11 @@ pub(crate) fn prove_over(
     let init_id = format!("{}/init", claim.id);
     let refine_id = format!("{}/refine", claim.id);
     id_token("a claim id", &init_id)?;
+    id_token("a claim id", &refine_id)?;
+    // A bad identity fails here, not when the first row is printed.
+    id_token("a module name", &identity.module)?;
+    crate::receipt::system_id("a netlist digest", &identity.netlist)?;
+    crate::receipt::system_id("a module digest", &identity.module_sha)?;
     let init = prove_form(
         claim,
         rf,

@@ -113,11 +113,16 @@ impl Machine for ToyMachine {
         Ok(vec![d.constant(1, (k - 1) as u128)])
     }
 
+    /// `excluded == 10`: a machine with no invariant at all.
     fn has_inv(&self) -> bool {
-        true
+        self.excluded != 10
     }
 
+    /// `excluded == 9`: an invariant that is constant true (the boundary implies it).
     fn inv<D: BvDomain>(&self, d: &mut D, a: &[D::V]) -> Result<D::V, String> {
+        if self.excluded == 9 {
+            return Ok(d.constant(1, 1));
+        }
         let x = d.constant(2, self.excluded);
         let hit = d.eq(&a[0], &x);
         Ok(d.not(&hit))
@@ -185,7 +190,20 @@ enum Bug {
     ExtraState,
 }
 
+/// How the second engine lies (it must be caught, never trusted and never a panic).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Lie {
+    None,
+    /// A wrong next state on the first clock.
+    WrongNext,
+    /// Fewer states than clocks.
+    Short,
+    /// States of the wrong width.
+    Narrow,
+}
+
 struct Toy {
+    lie: Lie,
     t: Transition,
     bug: Bug,
     with_replay: bool,
@@ -244,6 +262,7 @@ impl Toy {
     fn with(bug: Bug, with_replay: bool, controls: bool) -> Toy {
         let digest = format!("warrant:{}", sha256_hex(b"toy-saturating-counter"));
         Toy {
+            lie: Lie::None,
             t: graph(bug),
             bug,
             with_replay,
@@ -258,6 +277,13 @@ impl Toy {
 
     fn new(bug: Bug) -> Toy {
         Toy::with(bug, true, true)
+    }
+
+    /// A toy whose second engine lies (and whose controls' copies lie in the same way).
+    fn lying(lie: Lie) -> Toy {
+        let mut t = Toy::new(Bug::None);
+        t.lie = lie;
+        t
     }
 }
 
@@ -287,6 +313,7 @@ impl TransitionSystem for Toy {
             Form::Init => &[Bug::InitLoose, Bug::InitOffBoundary, Bug::NoAdd],
             _ => &[Bug::InitLoose, Bug::NoAdd, Bug::StuckPhase, Bug::WrongOut],
         };
+        let lie = self.lie;
         order
             .iter()
             .map(|&b| Control {
@@ -294,7 +321,9 @@ impl TransitionSystem for Toy {
                 description: format!("toy {b:?}"),
                 reset_network: false,
                 make: Box::new(move || {
-                    Ok(Box::new(Toy::with(b, true, false)) as Box<dyn TransitionSystem>)
+                    let mut t = Toy::with(b, true, false);
+                    t.lie = lie;
+                    Ok(Box::new(t) as Box<dyn TransitionSystem>)
                 }),
             })
             .collect()
@@ -323,6 +352,22 @@ impl Replay for Toy {
             let (n0, n1) = (v0 ^ bump, v1 || (bump && v0));
             (v0, v1, ph) = (n0, n1, ph_next);
             states.push(vec![v0, v1, ph]);
+        }
+        match self.lie {
+            Lie::None => {}
+            Lie::WrongNext => {
+                if let Some(first) = states.first_mut() {
+                    first[0] = !first[0];
+                }
+            }
+            Lie::Short => {
+                states.pop();
+            }
+            Lie::Narrow => {
+                for st in &mut states {
+                    st.pop();
+                }
+            }
         }
         Ok((states, outs))
     }
@@ -392,7 +437,8 @@ fn the_toy_system_comes_out_checked_with_an_init_row_and_a_refine_row_that_cites
     assert_eq!(init.conj_controls, Some((4, 4)));
     // The rung: checked, alone and with the citation resolved.
     assert_eq!(rung_of(init), Rung::Checked);
-    assert_eq!(rung_of(refine), Rung::Checked);
+    // Read alone, the refine row rests on a row it cannot see: tested.
+    assert_eq!(rung_of(refine), Rung::Tested);
     assert_eq!(rungs(&rep.rows), [Rung::Checked, Rung::Checked]);
     // The rows print and carry no forbidden word.
     for row in &rep.rows {
@@ -693,6 +739,96 @@ fn a_claim_that_states_what_a_system_with_no_reset_pin_cannot_have_is_refused() 
 }
 
 #[test]
+fn what_a_system_with_no_reset_pin_cannot_state_is_refused() {
+    let (m, p0, vok, one) = (ToyMachine { excluded: 3 }, Phase0, VOk, One);
+    let lim = Limits::default();
+    let toy = Toy::new(Bug::None);
+    // (d) is mandatory for every output (VER04y 6.1): no output may be ignored ...
+    let r = Refinement::new(&m, "toy-source", 2)
+        .abs(AbsMap::new().field("v", &[0, 1]).control(&[2]))
+        .boundary("phase0", &p0)
+        .boundary("v_ok", &vok)
+        .ignore_output("ph");
+    finding(prove_system(&claim(&r), &toy, &lim), Code::Hw10, "ignored");
+    // ... and the premises are Boundary and Inv only: no Env.
+    let r = refinement(&m, 2, &p0, &vok).env("env", &one);
+    finding(prove_system(&claim(&r), &toy, &lim), Code::Hw10, "no Env");
+    // A claim id so long that the refine row's id (not the init row's) is over the limit.
+    let r = refinement(&m, 2, &p0, &vok);
+    let long = format!("gate/toy/{}", "a".repeat(241));
+    let c = Claim::refine_of_system(&long, &r);
+    assert!(prove_system(&c, &toy, &lim).is_err());
+    let ok = format!("gate/toy/{}", "a".repeat(30));
+    assert!(prove_system(&Claim::refine_of_system(&ok, &r), &toy, &lim).is_ok());
+}
+
+#[test]
+fn a_second_engine_that_lies_is_caught_and_never_trusted() {
+    let (m, p0, vok) = (ToyMachine { excluded: 3 }, Phase0, VOk);
+    let r = refinement(&m, 2, &p0, &vok);
+    let lim = Limits::default();
+    // A wrong next state: the model does not replay (HW06), whichever row meets it first.
+    let e = prove_system(&claim(&r), &Toy::lying(Lie::WrongNext), &lim).unwrap_err();
+    assert!(
+        matches!(
+            &e,
+            Failure::Finding {
+                code: Code::Hw06,
+                ..
+            }
+        ) || matches!(&e, Failure::Internal(_)),
+        "{e}"
+    );
+    // Too few states, or states of the wrong width: an internal error, not a panic.
+    for lie in [Lie::Short, Lie::Narrow] {
+        let e = prove_system(&claim(&r), &Toy::lying(lie), &lim).unwrap_err();
+        assert!(
+            matches!(&e, Failure::Internal(m) if m.contains("wrong shape")),
+            "{e}"
+        );
+    }
+}
+
+#[test]
+fn a_machine_invariant_has_a_digest_in_the_row_and_only_then() {
+    let (p0, vok) = (Phase0, VOk);
+    let lim = Limits::default();
+    let ainv = |excluded: u128| -> (Option<String>, Option<String>, String) {
+        let m = ToyMachine { excluded };
+        let r = refinement(&m, 2, &p0, &vok);
+        let rep = prove_system(&claim(&r), &Toy::new(Bug::None), &lim).unwrap();
+        let part = |row: &Row, n: &str| {
+            row.iface
+                .as_ref()
+                .and_then(|i| {
+                    i.split(',')
+                        .find_map(|p| p.strip_prefix(n)?.strip_prefix('='))
+                })
+                .map(str::to_string)
+        };
+        // I.init has a digest on the init row only.
+        assert!(part(&rep.rows[0], "iinit").is_some());
+        assert!(part(&rep.rows[1], "iinit").is_none());
+        for row in &rep.rows {
+            row.render().unwrap();
+        }
+        (
+            part(&rep.rows[0], "ainv"),
+            part(&rep.rows[0], "mach"),
+            rep.rows[1].spec.clone(),
+        )
+    };
+    let (a3, m3, _) = ainv(3);
+    let (a9, m9, _) = ainv(9);
+    let (a10, m10, _) = ainv(10);
+    // Two machines that differ only in A.inv now differ in the row; one without says nothing.
+    assert!(a3.is_some() && a9.is_some() && a3 != a9);
+    assert_eq!(m3, m9);
+    assert_eq!(m3, m10);
+    assert!(a10.is_none());
+}
+
+#[test]
 fn a_vacuous_claim_is_reported_before_any_refutation() {
     let (m, p0, vok) = (ToyMachine { excluded: 3 }, Phase0, VOk);
     let lim = Limits::default();
@@ -756,9 +892,12 @@ fn a_system_without_what_a_row_needs_is_refused() {
             self.0.controls(s)
         }
     }
-    let rep = prove_system(&c, &BadId(Toy::new(Bug::None)), &lim).unwrap();
-    // The driver does not judge the digest; the row refuses to print with it.
-    assert!(rep.rows[0].render().is_err());
+    // The driver judges the identity up front, not when the first row is printed.
+    finding(
+        prove_system(&c, &BadId(Toy::new(Bug::None)), &lim),
+        Code::Hw10,
+        "netlist digest",
+    );
 
     // A control that changes the interface is an engine fault, not a candidate left out.
     struct Rogue(Toy);
@@ -855,6 +994,23 @@ fn a_transition_that_is_not_well_formed_is_refused() {
         }
     });
     refused("I.init reading an input", &|p| p.init = Some(p.i[0]));
+    refused("two outputs with one name", &|p| {
+        let q = p.output_ports[0].clone();
+        p.output_ports.push(q);
+        p.o.push(p.s[0]);
+    });
+    refused("two inputs with one name", &|p| {
+        let q = p.input_ports[0].clone();
+        p.input_ports.push(q);
+    });
+    refused("an input and an output with one name", &|p| {
+        p.output_ports[0].name = "i".to_string()
+    });
+    refused("an output port that is not its slice of o", &|p| {
+        p.output_ports[0].bits = BitVec {
+            bits: vec![!p.s[0]],
+        }
+    });
     // I.init reading the state is what it is for.
     let mut p = parts();
     p.init = Some(p.s[0]);
@@ -885,6 +1041,26 @@ fn a_row_that_misstates_its_citation_does_not_pass_the_audit() {
     let mut bad = rows.clone();
     bad[0].kind = Some(RowKind::Refine);
     assert_eq!(rungs(&bad)[1], Rung::Tested);
+
+    // The cited row is about another claim: another abs, or another iface part.
+    let mut bad = rows.clone();
+    bad[0].abs = Some(sha256_hex(b"another map"));
+    assert_eq!(rungs(&bad)[1], Rung::Tested);
+    for part in ["boundary", "abs", "init", "mach"] {
+        let mut bad = rows.clone();
+        let i = bad[0].iface.take().unwrap();
+        let h = sha256_hex(part.as_bytes());
+        bad[0].iface = Some(
+            i.split(',')
+                .map(|p| match p.split_once('=') {
+                    Some((n, _)) if n == part => format!("{n}={h}"),
+                    _ => p.to_string(),
+                })
+                .collect::<Vec<_>>()
+                .join(","),
+        );
+        assert_eq!(rungs(&bad)[1], Rung::Tested, "{part}");
+    }
 
     // The cited row is about another system.
     let mut bad = rows.clone();

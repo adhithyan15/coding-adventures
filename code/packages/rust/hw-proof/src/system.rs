@@ -74,7 +74,7 @@ use crate::mutate::{
     apply, catalogue_in, catalogue_in_reserving, cone_of_flops, cone_of_flops_and,
     reset_network_candidates, Mutation,
 };
-use bit_blaster::aig::{Aig, Edge};
+use bit_blaster::aig::{edge_value, Aig, Edge};
 use hnl_aig::{import, CutAig, Port};
 use hnl_flat::FlatNetlist;
 use std::borrow::Cow;
@@ -244,6 +244,30 @@ impl Transition {
                 self.o.len()
             )));
         }
+        // Ports are matched by name everywhere downstream (the observed set, the abstraction map,
+        // the data-input check): a repeated name would let a second port escape being compared.
+        let mut names: Vec<&str> = Vec::new();
+        for p in self.input_ports.iter().chain(&self.output_ports) {
+            if names.contains(&p.name.as_str()) {
+                return Err(hw10(format!(
+                    "a transition has two ports named {}; port names are unique across inputs and outputs",
+                    crate::error::echo(&p.name)
+                )));
+            }
+            names.push(&p.name);
+        }
+        // Each output port is its slice of `o`, bit for bit.
+        let mut at = 0;
+        for p in &self.output_ports {
+            let w = p.bits.width();
+            if p.bits.bits[..] != self.o[at..at + w] {
+                return Err(hw10(format!(
+                    "output port {} is not its slice of the output edges",
+                    crate::error::echo(&p.name)
+                )));
+            }
+            at += w;
+        }
         let nodes = self.aig.num_nodes();
         if self
             .d
@@ -289,9 +313,12 @@ impl Transition {
             if i.len() != self.i.len() {
                 return Err(internal("an input vector has the wrong length"));
             }
-            let all: Vec<bool> = i.iter().chain(&cur).copied().collect();
-            outs.push(self.o.iter().map(|&e| self.aig.eval(e, &all)).collect());
-            cur = self.d.iter().map(|&e| self.aig.eval(e, &all)).collect();
+            // One simulation of the whole graph per clock; every edge is read from it.
+            let words: Vec<u64> = i.iter().chain(&cur).map(|&b| u64::from(b)).collect();
+            let values = self.aig.simulate(&words);
+            let bit = |e: &Edge| edge_value(&values, *e) & 1 == 1;
+            outs.push(self.o.iter().map(bit).collect());
+            cur = self.d.iter().map(bit).collect();
             states.push(cur.clone());
         }
         Ok((states, outs))

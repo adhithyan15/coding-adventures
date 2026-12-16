@@ -2281,6 +2281,20 @@ Readings taken where VER04y 7 is silent, all the conservative choice:
   keeps its 6.4 behaviour, so a bound larger than needed is still accepted there.
 * On the `init` row the sabotage may edit `I.init`, so "the original also fails at the control's
   model" is checked as "`I.init` holds there and the obligation is violated".
+* Review round 1 (also slice 6a): a reset-free claim may not mark an output `ignore_output` ((d) is
+  mandatory for every output, VER04y 6.1) and may not state an `Env` (its premises are `Boundary` and
+  `Inv` only); both are refused (`HW10`) as `Rst` and `Inv` are. `Boundary` may be empty for such a
+  system: the claim is then stronger (every state is a boundary), so this is safe. Port names must be
+  unique across a transition's inputs and outputs (`HW10`), as HNLF already requires of a netlist, and each
+  output port must be its slice of the output edges. A system `refine` row read alone ranks `Tested`
+  (it rests on its `init` row); with the citation resolved it is `Checked`. The audit binds a refine row
+  to the init row it cites: equal `abs`, `boundary`, `bonly`, `inv`, `abs`, `init`, `mach` and `ainv`.
+  The `iface` gains `ainv=<h>` only when the machine has an `A.inv`, and `iinit=<h>` on an `init` row
+  (the digest of `I.init`); no committed Ingot-4 claim has an `A.inv`, so every committed row is
+  byte-identical. A replay engine's answer is shape-checked (an internal error, never a panic).
+* **Deferred to 6b:** the kind tables of `ca-assurance-report` (`src/hardware.rs`,
+  `src/hardware_receipts.rs`) and `ingot4-proofs/src/evidence.rs` do not yet know the `init` kind; a
+  receipt with an `init` row is not yet readable by them.
 * The VER04y 7.1 `iface` line and the Warrant labels of 7.5 belong to slice 6b; this slice adds only
   the labels `LABEL_REFINE_SYSTEM` and `LABEL_INIT_SYSTEM`, and `warrant:<hex64>` system ids.
 
