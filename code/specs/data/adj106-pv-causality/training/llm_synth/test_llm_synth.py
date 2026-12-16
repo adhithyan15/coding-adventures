@@ -361,3 +361,16 @@ def test_dataset_cli_accepts_the_fixture_tier(tmp_path, monkeypatch):
     bad[0] = reseal(bad[0], extra="\nA probable case.")
     p.write_text("".join(json.dumps(r) + "\n" for r in bad))
     assert V.main([str(p)]) == 1
+
+
+# --- negative controls added after the security review: invisible / look-alike characters ---
+
+def test_charset_gate_rejects_zero_width_and_homoglyphs():
+    import ls_checks
+
+    hidden = "The drug was disc​ontinued and the rash res​olved."
+    assert ls_checks.charset_problems(hidden, []) == ["non_ascii_or_control_in_text"]
+    cyrillic_o = "The drug was discоntinued."
+    assert ls_checks.charset_problems(cyrillic_o, []) == ["non_ascii_or_control_in_text"]
+    assert ls_checks.charset_problems("Plain ASCII.\nSecond line.", [{"id": "f1", "quote": "Plain"}]) == []
+    assert ls_checks.charset_problems("ok", [{"id": "f1", "quote": "bi‮di"}]) == ["non_ascii_or_control_in_quote:f1"]

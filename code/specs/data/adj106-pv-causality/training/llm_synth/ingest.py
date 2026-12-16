@@ -81,6 +81,9 @@ def ingest_one(spec: dict, obj: dict, raw_line: bytes, renderer_model: str, prom
         reasons.append("text_too_long")
     if any(unicodedata.category(c) in ("Cc", "Cs", "Co") and c not in "\n\t" for c in text):
         reasons.append("control_characters_in_text")
+    # Stricter, shared with the verifier: printable ASCII only in text and quotes (zero-width
+    # and look-alike characters would hide words from every check below).
+    reasons += ls_checks.charset_problems(text, [{"id": k, "quote": v} for k, v in quotes.items()])
     fids = [f["id"] for f in spec["facts"]]
     for k in quotes:
         if k not in fids:
@@ -175,7 +178,7 @@ def run(specs: dict[str, dict], output_files: list[Path], renderer_model: str, p
                 log.append({"where": where, "spec_id": None, "accepted": False, "reasons": ["bad_json"]})
                 continue
             sid = obj.get("spec_id") if isinstance(obj, dict) else None
-            if sid not in specs:
+            if type(sid) is not str or sid not in specs:
                 log.append({"where": where, "spec_id": repr(sid), "accepted": False, "reasons": ["unknown_spec_id"]})
                 continue
             if sid in done:

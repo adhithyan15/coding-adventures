@@ -30,7 +30,7 @@ nice -n 19 python3 extract_real.py --xml-dir raw/epmc --out data
 #    MultiCaRe (per-article CC BY / CC BY-SA only, pinned revisions; < 1 GB), benchmark exclusions
 #    (read from the frozen benchmark branch commits), then the miner (~4 min, one thread).
 python3 phrasebank/fetch_multicare.py --out raw/multicare
-python3 phrasebank/make_exclusions.py
+python3 phrasebank/make_exclusions.py > phrasebank/exclusions.json
 nice -n 19 python3 phrasebank/mine.py --epmc-dir raw/epmc --multicare raw/multicare/cases_filtered.jsonl.gz --out data/phrasebank
 
 # 4. Template tier (no network, deterministic from the seed and the phrase bank)

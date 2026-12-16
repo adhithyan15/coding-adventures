@@ -41,9 +41,11 @@ def main() -> None:
             raw = r.render(system, json.dumps(view, sort_keys=True, ensure_ascii=False))
             try:
                 obj = json.loads(raw)
+                if not isinstance(obj, dict):
+                    raise ValueError("renderer output is not a JSON object")
                 if obj.get("spec_id") != view["spec_id"]:
                     raise ValueError("spec_id changed")
-            except ValueError as e:
+            except (ValueError, RecursionError) as e:
                 obj = {"spec_id": view["spec_id"], "error": f"unparseable renderer output: {e}"}
             fout.write(json.dumps(obj, sort_keys=True, ensure_ascii=False) + "\n")
             n += 1

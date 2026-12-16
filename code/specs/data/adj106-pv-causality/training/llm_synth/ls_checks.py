@@ -283,6 +283,27 @@ LINK_NO = re.compile(r"\bnot (?:related|attributed|due|caused|secondary|associat
 MAX_QUOTE_CHARS = 240
 
 
+# Every check in this file is an ASCII-word regex.  A zero-width space ("disc\u200bontinued"), a
+# bidi override or a Cyrillic look-alike letter would hide a word from all of them while a human
+# (and a tokenizer) still reads it, so a renderer could state a "not reported" item, or leak a
+# causality word, and be accepted with a gold label the text contradicts.  The prompt asks for
+# plain ASCII and every spec literal is ASCII, so the gate is simply: printable ASCII plus
+# newline and tab, nothing else.  Checked on the text and on every quote.
+_ALLOWED_CHARS = frozenset(chr(c) for c in range(0x20, 0x7F)) | {"\n", "\t"}
+
+
+def charset_problems(text: str, facts: list[dict]) -> list[str]:
+    """Reject anything that is not printable ASCII (plus newline and tab) in text or quotes."""
+    out: list[str] = []
+    if not set(text) <= _ALLOWED_CHARS:
+        out.append("non_ascii_or_control_in_text")
+    for f in facts:
+        q = f.get("quote")
+        if type(q) is str and not set(q) <= _ALLOWED_CHARS:
+            out.append(f"non_ascii_or_control_in_quote:{f.get('id')}")
+    return out
+
+
 def content_problems(text: str, facts: list[dict], not_reported: list[str], must_contain: dict[str, str],
                      patient: dict) -> list[str]:
     """All content-level problems for one candidate record (empty list = clean).
@@ -399,7 +420,11 @@ def record_problems(r: dict) -> list[str]:
         return out + ["facts_shape"]
     if {f.get("predicate") for f in facts} & set(nr):
         out.append("not_reported_item_has_a_fact")
-    out += content_problems(r.get("text", ""), facts, nr, must, patient)
+    text = r.get("text", "")
+    if type(text) is not str:
+        return out + ["text_shape"]
+    out += charset_problems(text, facts)
+    out += content_problems(text, facts, nr, must, patient)
     try:
         g = naranjo.assess_naranjo(facts)
         w = naranjo.assess_who_umc(facts)

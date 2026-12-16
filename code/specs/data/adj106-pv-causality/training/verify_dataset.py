@@ -115,7 +115,19 @@ def verify_against_spec(r: dict, spec: dict | None) -> list[str]:
         return ["spec_sha256"]
     want = [(f["id"], f["predicate"], f["polarity"], f["value"], f.get("attrs"), f.get("args")) for f in spec["facts"]]
     have = [(f["id"], f["predicate"], f["polarity"], f["value"], f.get("attrs"), f.get("args")) for f in r["facts"]]
-    return [] if want == have else ["facts_differ_from_spec"]
+    out = [] if want == have else ["facts_differ_from_spec"]
+    # The record's own meta drives the silence / literal / patient checks in ls_checks, so it
+    # must be the spec's, not whatever a hand-edited record claims.
+    meta, prov = r.get("meta", {}), r.get("provenance", {})
+    if prov.get("spec_id") != spec.get("spec_id") or r.get("id") != spec.get("spec_id"):
+        out.append("spec_id_not_bound")
+    for k in ("not_reported", "patient", "bucket"):
+        if meta.get(k) != spec.get(k):
+            out.append(f"meta_{k}_differs_from_spec")
+    want_must = {f["id"]: f["must_contain"] for f in spec["facts"] if "must_contain" in f}
+    if meta.get("must_contain") != want_must:
+        out.append("meta_must_contain_differs_from_spec")
+    return out
 
 
 def check_record(r: dict, xml_dir: Path | None, specs: dict[str, dict] | None = None) -> tuple[list[str], bool]:
@@ -123,7 +135,10 @@ def check_record(r: dict, xml_dir: Path | None, specs: dict[str, dict] | None = 
     try:
         p = verify_record(r)
         unchecked = False
-        if r.get("tier") == "llm_synth":
+        # Run the llm_synth checks on anything that looks like one, whatever its stated tier,
+        # so relabelling an ls- record as "template" does not skip them.
+        rid, gen = r.get("id"), (r.get("provenance") or {}).get("generator")
+        if r.get("tier") == "llm_synth" or (type(rid) is str and rid.startswith("ls-")) or gen == "llm_synth/ingest.py":
             p += ls_checks.record_problems(r)
             if specs is not None:
                 p += verify_against_spec(r, specs.get(r.get("id")))

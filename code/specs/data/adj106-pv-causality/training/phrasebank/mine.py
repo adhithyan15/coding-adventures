@@ -325,7 +325,7 @@ def iter_multicare_docs(path: Path, excl: dict[str, set[str]], log: collections.
 # outcomes, about a *reaction*, and that the whole document be an adverse-drug-reaction report.
 # ---------------------------------------------------------------------------
 ADR_CONTEXT = re.compile(
-    r"adverse (?:drug )?(?:reaction|event|effect)s?|side[- ]effects?|drug[- ]induced|\w+-induced|hypersensitivity|"
+    r"adverse (?:drug )?(?:reaction|event|effect)s?|side[- ]effects?|drug[- ]induced|\b[\w-]{1,40}-induced|hypersensitivity|"
     r"drug (?:reaction|eruption|allergy)|toxicit|allerg|suspected (?:drug|medication)|re-?challeng|de-?challeng|\badr\b", re.I)
 DRUG_NOUN = re.compile(r"\{DRUG\}|\b(?:drugs?|medications?|medicines?|agents?|antibiotics?|therapy|treatment|dose|dosage)\b", re.I)
 EVENT_NOUN = re.compile(r"\{AE\}|\b(?:reactions?|rash|eruptions?|symptoms?|lesions?|adverse|toxicity|side effects?|events?|manifestations?|"
