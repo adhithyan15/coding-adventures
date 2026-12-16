@@ -2,17 +2,20 @@
 
 The independent reference models of the brick kit (ING05 2.7, slice K3).
 
-A brick (a ripple adder, later a counter, a register file) is proved against a *model*: a short,
+A brick (a ripple adder, later a counter, a register file) is checked against a *model*: a short,
 obviously-correct statement of what the brick must compute. If the model were written by
 importing the builder that produces the netlist, a bug in the builder would be copied into the
-model and the proof would agree with itself. This crate is therefore kept apart on purpose:
+model and the check would agree with itself. This crate is therefore kept apart on purpose:
 
 - it depends on `hw-proof` only (the `Spec` trait and the bit-vector domain), never on a builder
   crate (`hnl-builder`, `hnl-bricks-*`, ...);
 - no model source mentions a builder name (checked by `brick-proofs conform`, reason
   `model-imports-builder`);
 - the file list of `src/models/` equals the set of models imported by the proofs program
-  (`model-files`).
+  (`model-files`), and each listed file is compared byte for byte with the file on disk
+  (`model-files-mismatch`). A model file may not use `#[path]`, `include!`, `extern crate`, `mod x;`,
+  or a glob or aliased `crate`/`super` import (`model-imports-hidden`); the one `include_str!` it may
+  have is of its own file name, which is how `FILES` is made.
 
 ## Layout
 

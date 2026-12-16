@@ -7,3 +7,8 @@
   `native(w)`, `FILES`, widths 1..=32.
 - Generated `models/mod.rs` index (`merge=union` in `.gitattributes`).
 - Depends on `hw-proof` only; effect certificate committed.
+
+## 0.1.1 (K3 review round)
+
+- README says `checked`, not `proved`; documents what the conformance scan binds (the listed model
+  text is the file on disk; no hidden imports).
