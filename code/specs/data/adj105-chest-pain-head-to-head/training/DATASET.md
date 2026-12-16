@@ -24,6 +24,91 @@ A fact is `{predicate, polarity, quote, byte_start, byte_end}` (UTF-8 byte offse
 `polarity` is `present`, `negated`, or `pending` (only with `unmapped`).
 `verify_dataset.py` re-checks every byte range and vocabulary entry with no model.
 
+## THE RULE (repo owner, 2026-12-16)
+
+Every natural-language sentence or phrase in a training set must come from one of: (a) licensed
+real text (CC BY / CC BY-SA case reports); (b) a permissive open-weights model run locally
+(Qwen3-8B, Apache-2.0; Phi-4-mini, MIT); or (c) the repo owner.  **Claude-written prose must not
+become training text.**  Claude may write code (miners, combiners, noise injection, verifiers),
+but not a sentence, phrase, clause or filler word bank.  The only hand-written glue allowed is
+whitespace, newline, full stop, a/an agreement and capitalisation.
+
+The phase-1 template tier broke this rule: `templates.py` held ~230 Claude-written phrasings
+(`PRESENT`, `NEGATED`, `UNMAPPED_*`, `FILLER`) and `synth.py` added Claude-written openers and
+layout headings ("presenting to the ED with chest pain.", "TRIAGE NOTE (RN):", "CC: chest pain").
+Phase 1b (below) replaces all of it with sentences mined from the training pool.
+
+## Phase 1b spec: mined phrase banks (written before the code)
+
+**Input.**  The phase-0 training pool only: `TRAIN_POOL.json` (543 PMC case reports first
+published before 2026-07-01) and the cached Europe PMC JATS XML of those PMCIDs.  The XML is
+untrusted: a PMCID must match `PMC[0-9]{1,10}` before it touches a path; a file over 8 MiB, a
+UTF-16/32 byte-order mark, a NUL byte, a document that does not start with `<`, or any
+`<!ENTITY` is refused before parsing; every regular expression has bounded repetition.  An XML
+file in the cache whose PMCID is not in the pool is not read (it is logged).
+
+**Licence, per article.**  The article's own `<license>` element (URL or wording) must say CC BY
+or CC BY-SA, *and* the pool's licence field must agree; anything NC/ND or unknown is skipped.
+Every bank entry records its PMCID, DOI, licence, the byte span of the sentence in phase 0's
+canonical text, and the sentence's sha256.
+
+**Exclusions** (`phrasebank/exclusions.json`, made by `phrasebank/make_exclusions.py`, counted
+in `stats.json`): every PMCID named in this benchmark's `MANIFEST.json` and `cases_open/`
+(sha256 of the manifest recorded); any document first published on or after 2026-07-01; and
+every document the real tier labelled (train *and* dev), so no real-tier text, and in
+particular no real-tier dev text, reaches the template tier.
+
+**What is read.**  Phase 0's canonical text (`canon.canonicalize`), sections whose heading names
+the case presentation (case / history / examination / investigations / findings / admission ...)
+and not the discussion, diagnosis or literature.  Sentences are cut by a bounded splitter and
+kept only if they are 4-45 words, start with a capital or digit, end with a full stop, and carry
+no citation, figure/table reference, bracket, URL, e-mail, year, or diagnosis / outcome / imaging
+/ treatment word (a presentation note must not contain the answer).
+
+**Labels.**  Two classifiers written for this task, by different mechanisms:
+* A, `phrasebank/cues.py`: a regular-expression cue grammar that returns each fact as a
+  character span (negated spans run from the negation cue to the end of the item), or a reason
+  to refuse the sentence; any chest-pain concept word left outside a labelled span refuses it;
+* B, `phrasebank/concepts.py`: token sequences plus a NegEx-style window; returns the set of
+  `(predicate, polarity)` with no spans.
+A sentence is kept only when A's set of rulebook `(predicate, polarity)` equals B's.  `unmapped`
+facts (ages 40-55, a former smoker, a denied non-rulebook item, a pending result) come from A
+only; B confirms that no rulebook fact is hiding in them.  Everything refused is counted by
+reason, never guessed.
+
+**Banks** (`data/phrasebank/*.jsonl.gz`, gzip with mtime 0, stable ids):
+* `fact_sentences` -- sentences with at least one fact: text, facts with character spans, gender
+  (from the sentence's own pronouns / sex word), source block, rule ids;
+* `traps` -- sentences that name a test (ECG, troponin) with no result: no fact;
+* `distractors` -- sentences with no chest-pain concept, no negation, no pending word: no fact;
+* `headers` -- section headings that at least 3 pool documents use;
+* `abbreviations` -- "full form (ABBR)" pairs that at least 2 pool documents define.
+Near-duplicates (token Jaccard >= 0.8) are dropped.  **There are no slots:** the age, sex and
+numbers of a sentence are those its authors wrote; the generator picks sentences whose stated age
+falls in the archetype's range and whose pronouns agree, so no digit or word is substituted.
+
+**Generation.**  `synth.py` keeps the archetype / fact-set sampler (numbers are code), then
+*realises* the target with mined sentences whose facts are a subset of what is still unrealised
+(a fact no bank sentence can carry is dropped from the record and counted), in one of three
+layouts: running text, mined section headings each followed by a newline, or one sentence per
+line.  Contradictions put a sentence and a sentence of opposite polarity for the same predicate
+in two different headed sections; both are labelled, `source_section` is `section_1` /
+`section_2` and they share a `contradiction_group`.  Noise as in ADJ106 (`noise.py`): typos inside
+mined words, mined abbreviations, a dropped full stop or comma, mined distractor and trap
+sentences, reordered sentences, a labelled duplicate.  Spans are derived from pieces after every
+edit; the clean span text of an edited fact is kept in `meta.noise.edited`.
+
+**Glue.**  The only bytes not copied from a bank entry are listed in `templates.GLUE`: a space,
+a newline, and a sentence-final full stop.  Capitalising a mined sentence's first letter and
+a/an agreement are the only other edits (none is needed when sentences are used whole).
+
+**Checks.**  `verify_dataset.py` and `test_phrasebank.py` re-derive every label from the bank
+entry it came from, attribute every byte of every template record to a bank entry or to glue,
+check licences, exclusions and both classifiers on every stored bank entry, scan the generated
+tier for the retired phase-1 phrasings (stored as a test fixture, not as training data), and hold
+negative controls for each check.  A (predicate, polarity) with fewer than 3 mined sentences is
+reported as thin; one with none is reported as uncovered and never invented.
+
 ## Label vocabulary
 
 `schema.json` is generated by `make_schema.py` from `code/specs/data/adj48/rulebook.adj`
