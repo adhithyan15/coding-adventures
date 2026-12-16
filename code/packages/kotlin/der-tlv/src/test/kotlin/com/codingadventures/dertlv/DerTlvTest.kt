@@ -7,9 +7,6 @@ import com.codingadventures.testbootstrapkt.l0.Suite
 import com.codingadventures.testbootstrapkt.l0.Verdict
 import com.codingadventures.testbootstrapkt.l0.expect
 import com.codingadventures.testbootstrapkt.l0.expectThrown
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
-import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.system.exitProcess
 
@@ -36,10 +33,7 @@ private fun add(suite: Suite, id: String, body: () -> Unit) {
 }
 
 class DerTlvTest {
-    private val mapper = ObjectMapper()
-    private val fixture = mapper.readTree(
-        Files.readString(Path.of("..", "..", "..", "specs", "fixtures", "der-tlv-v1", "cases.json")),
-    )
+    private val fixture = Node.read(Path.of("..", "..", "..", "specs", "fixtures", "der-tlv-v1", "cases.json"))
 
     fun registerPortableConformance(suite: Suite) {
         for (testCase in fixture.path("cases")) {
@@ -51,8 +45,8 @@ class DerTlvTest {
                 } else {
                     runDecode(testCase, input)
                 }
-                val encodedActual = mapper.writeValueAsString(actual)
-                expect(mapper.readTree(encodedActual)).toBe(testCase.path("expected"))
+                val encodedActual = JsonText.toJson(actual)
+                expect(Node.parse(encodedActual)).toBe(testCase.path("expected"))
                 if (testCase.has("redacted_input_hex")) {
                     expect(encodedActual.indexOf(testCase.path("redacted_input_hex").asText())).toBe(-1)
                 }
@@ -75,7 +69,7 @@ class DerTlvTest {
         expectThrown { DerTlv.Limits(maxTagNumber = 0x1_0000_0000L) }.toThrow<IllegalArgumentException>()
     }
 
-    private fun runDecode(testCase: JsonNode, input: ByteArray): Any = try {
+    private fun runDecode(testCase: Node, input: ByteArray): Any = try {
         if (testCase.path("operation").asText() == "decode-one") {
             val decoded = DerTlv.decodeOne(input, limits(testCase))
             elementProjection(decoded.element, 0).also {
@@ -88,7 +82,7 @@ class DerTlvTest {
         errorProjection(failure)
     }
 
-    private fun runCursor(testCase: JsonNode, input: ByteArray): Any {
+    private fun runCursor(testCase: Node, input: ByteArray): Any {
         val cursor = DerTlv.Cursor(input, limits(testCase))
         val events = testCase.path("actions").map { action ->
             if (action.asText() == "finish") {
@@ -133,7 +127,7 @@ class DerTlvTest {
         "offset" to error.offset,
     )
 
-    private fun limits(testCase: JsonNode): DerTlv.Limits {
+    private fun limits(testCase: Node): DerTlv.Limits {
         val defaults = fixture.path("defaults")
         val overrides = testCase.path("limits")
         fun value(name: String): Long {
@@ -148,7 +142,7 @@ class DerTlvTest {
         )
     }
 
-    private fun materialize(segments: JsonNode): ByteArray = buildList {
+    private fun materialize(segments: Node): ByteArray = buildList {
         segments.forEach { segment ->
             val value = hex(if (segment.has("hex")) segment.path("hex").asText() else segment.path("repeat_hex").asText())
             repeat(if (segment.has("hex")) 1 else segment.path("count").asInt()) { addAll(value.toList()) }

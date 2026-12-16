@@ -1,17 +1,18 @@
 package com.codingadventures.wasmruntime;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import com.codingadventures.testbootstrap.l0.L0Runner;
+import com.codingadventures.testbootstrap.l0.Suite;
+
+import static com.codingadventures.wasmruntime.Assertions.*;
 
 import com.codingadventures.wasmleb128.WasmLeb128;
 import com.codingadventures.wasmtypes.WasmModule;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
-import org.junit.jupiter.api.Test;
 
+// Runs on test-bootstrap's L0 runner (no JUnit); main() below builds the Suite.
 class WasmRuntimeSquareTest {
-    @Test
     void loadAndRunExecutesSquareModule() {
         WasmRuntime runtime = new WasmRuntime();
         assertEquals(List.of(25), runtime.loadAndRun(buildSquareWasm(), "square", List.of(5)));
@@ -19,7 +20,6 @@ class WasmRuntimeSquareTest {
         assertEquals(List.of(9), runtime.loadAndRun(buildSquareWasm(), "square", List.of(-3)));
     }
 
-    @Test
     void squareModuleSupportsStepByStepFlow() {
         WasmRuntime runtime = new WasmRuntime();
         byte[] wasm = buildSquareWasm();
@@ -67,5 +67,21 @@ class WasmRuntimeSquareTest {
             output.writeBytes(part);
         }
         return output.toByteArray();
+    }
+
+    // =========================================================================
+    // test-bootstrap L0 registration (one case per former @Test method)
+    // =========================================================================
+
+    static void register(Suite suite) {
+        addCase(suite, "loadAndRunExecutesSquareModule", () -> new WasmRuntimeSquareTest().loadAndRunExecutesSquareModule());
+        addCase(suite, "squareModuleSupportsStepByStepFlow", () -> new WasmRuntimeSquareTest().squareModuleSupportsStepByStepFlow());
+    }
+
+    /** Entry point: runs this class's cases on test-bootstrap's L0 runner. */
+    public static void main(String[] args) {
+        Suite suite = new Suite();
+        register(suite);
+        System.exit(L0Runner.runMain(suite, args));
     }
 }

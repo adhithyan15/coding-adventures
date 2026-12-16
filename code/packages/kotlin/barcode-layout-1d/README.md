@@ -6,7 +6,7 @@ and projects bars into `paint-instructions` rectangles. It does not encode a
 symbology, draw text, or invoke a native renderer.
 
 The API follows [barcode-layout-1d v1](../../../specs/barcode-layout-1d-v1.md).
-The native JUnit suite executes every checked-in neutral fixture case plus
+The native test-bootstrap suite (TAP) executes every checked-in neutral fixture case plus
 mutation and text-precedence examples. Run `gradle --no-daemon --no-build-cache
 --max-workers=1 check` from this directory to enforce the coverage gate.
 

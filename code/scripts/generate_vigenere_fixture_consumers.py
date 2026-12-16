@@ -960,60 +960,74 @@ def render_kotlin(cases: list[dict[str, Any]], digest: str) -> str:
         _header("//", digest),
         "package com.codingadventures.vigenerecipher",
         "",
-        "import org.junit.jupiter.api.Test",
-        "import kotlin.test.assertEquals",
-        "import kotlin.test.assertFailsWith",
+        "import com.codingadventures.testbootstrapkt.l0.BootstrapAssertionError",
+        "import com.codingadventures.testbootstrapkt.l0.Suite",
+        "import com.codingadventures.testbootstrapkt.l0.Verdict",
+        "import com.codingadventures.testbootstrapkt.l0.expect",
         "",
-        "class GeneratedClassicalCipherFixtureTest {",
-        "    private fun scalars(vararg values: Int): String = buildString { values.forEach { appendCodePoint(it) } }",
-        "    private fun errorId(error: Exception): String {",
-        "        val message = error.message.orEmpty().lowercase()",
-        '        if (message.contains("key length")) return "vigenere-key-length-limit"',
-        '        if (message.contains("analysis limit")) return "vigenere-analysis-limit"',
-        '        return "vigenere-invalid-key"',
+        "private fun scalars(vararg values: Int): String = buildString { values.forEach { appendCodePoint(it) } }",
+        "",
+        "private fun errorId(error: Exception): String {",
+        "    val message = error.message.orEmpty().lowercase()",
+        '    if (message.contains("key length")) return "vigenere-key-length-limit"',
+        '    if (message.contains("analysis limit")) return "vigenere-analysis-limit"',
+        '    return "vigenere-invalid-key"',
+        "}",
+        "",
+        "private fun expectIllegalArgument(action: () -> Unit): IllegalArgumentException {",
+        "    try {",
+        "        action()",
+        "    } catch (error: IllegalArgumentException) {",
+        "        return error",
+        "    } catch (other: Throwable) {",
+        '        throw BootstrapAssertionError("expected IllegalArgumentException, got " + other.javaClass.name)',
         "    }",
+        '    throw BootstrapAssertionError("expected IllegalArgumentException, but nothing was thrown")',
+        "}",
+        "",
+        "fun registerGeneratedClassicalCipherFixtureCases(suite: Suite) {",
     ]
     for case in cases:
         value = _text_expr(case, q, lambda scalar, count: f"{scalar}.repeat({count})")
         expected = case["expected"]
         op = case["operation"]
-        lines += ["", "    @Test", f"    fun {_method_id(case)}() {{"]
+        lines.append(f'    suite.add("{_method_id(case)}") {{')
         if op in {"vigenere-encrypt", "vigenere-decrypt"}:
             call = f"VigenereCipher.{op.removeprefix('vigenere-')}({value}, {q(case['input']['key'])})"
             if "text" in expected:
-                lines.append(f"        assertEquals({q(expected['text'])}, {call})")
+                lines.append(f"        expect({call}).toBe({q(expected['text'])})")
             else:
                 lines += [
-                    f"        val error = assertFailsWith<IllegalArgumentException> {{ {call} }}",
-                    f"        assertEquals({q(expected['error_id'])}, errorId(error))",
+                    f"        val error = expectIllegalArgument {{ {call} }}",
+                    f"        expect(errorId(error)).toBe({q(expected['error_id'])})",
                 ]
         elif op == "vigenere-find-key-length":
             call = (
                 f"VigenereCipher.findKeyLength({value}, {case['input']['max_length']})"
             )
             if "key_length" in expected:
-                lines.append(f"        assertEquals({expected['key_length']}, {call})")
+                lines.append(f"        expect({call}).toBe({expected['key_length']})")
             else:
                 lines += [
-                    f"        val error = assertFailsWith<IllegalArgumentException> {{ {call} }}",
-                    f"        assertEquals({q(expected['error_id'])}, errorId(error))",
+                    f"        val error = expectIllegalArgument {{ {call} }}",
+                    f"        expect(errorId(error)).toBe({q(expected['error_id'])})",
                 ]
         elif op == "vigenere-find-key":
             call = f"VigenereCipher.findKey({value}, {case['input']['key_length']})"
             if "key" in expected:
-                lines.append(f"        assertEquals({q(expected['key'])}, {call})")
+                lines.append(f"        expect({call}).toBe({q(expected['key'])})")
             else:
                 lines += [
-                    f"        val error = assertFailsWith<IllegalArgumentException> {{ {call} }}",
-                    f"        assertEquals({q(expected['error_id'])}, errorId(error))",
+                    f"        val error = expectIllegalArgument {{ {call} }}",
+                    f"        expect(errorId(error)).toBe({q(expected['error_id'])})",
                 ]
         else:
             lines += [
                 f"        val result = VigenereCipher.breakCipher({value})",
-                f"        assertEquals({q(expected['key'])}, result.key)",
-                f"        assertEquals({q(expected['plaintext'])}, result.plaintext)",
+                f"        expect(result.key).toBe({q(expected['key'])})",
+                f"        expect(result.plaintext).toBe({q(expected['plaintext'])})",
             ]
-        lines.append("    }")
+        lines += ["        Verdict.Pass", "    }"]
     lines.append("}")
     return _ends(lines)
 

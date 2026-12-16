@@ -1,0 +1,224 @@
+{
+ "abstained": false,
+ "answer": "Basadi",
+ "arm": "S",
+ "claims": [],
+ "evidence": [
+  {
+   "byte_end": 58,
+   "byte_start": 0,
+   "ev_offset": 0,
+   "source": "prefilter",
+   "text": "According to the registry, Sone is the daughter of Basadi."
+  },
+  {
+   "byte_end": 207,
+   "byte_start": 168,
+   "ev_offset": 59,
+   "source": "prefilter",
+   "text": "Rumor has it that Rero has a son, Sone."
+  }
+ ],
+ "input": {
+  "length": 207,
+  "query": {
+   "name": "Sone",
+   "slot": "parent_of_record"
+  },
+  "query_text": "?|Sone|",
+  "sha256": "c15103d2361763681676d5cadbcfdf3ffefe5ef6368e643ed6b93a83aa1dacd5"
+ },
+ "model": {
+  "arch": {
+   "D": 64,
+   "DP": 64,
+   "L": 288,
+   "NH": 4,
+   "NL": 2,
+   "V": 82,
+   "arm": "S1",
+   "ptr": true
+  },
+  "code_sha256": "881ffcc15cdace9d366fda9e68dad3bb99d132d04c2a6d9e9dcb3cc6ca04555f",
+  "param_count": 142081,
+  "weights_sha256": "35be9211b8aa233e2754f7c95685d86bcb7aa402ffcd7be7c71316b451f04cbe"
+ },
+ "numerics": {
+  "backend": "cpu",
+  "devices": "[CpuDevice(id=0)]",
+  "dtype": "float32",
+  "jax": "0.12.1",
+  "numpy": "2.5.5",
+  "optax": "0.2.9",
+  "xla_flags": "--xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=1"
+ },
+ "output": {
+  "eos": true,
+  "logits_sha256": "e6d109f8239d2146eb59e541129cac80b64ca91be1d66d7063fcbc57161d2969",
+  "output_sha256": "0a53eb2ce90da8bd31d40536b2a4cfd0ad6be8dc7c21b7d40ca8dceef31f9f24",
+  "text": "Basadi.",
+  "tokens": [
+   {
+    "c": "B",
+    "doc_byte": 51,
+    "ev_ptr": 51,
+    "kind": "copy"
+   },
+   {
+    "c": "a",
+    "doc_byte": 52,
+    "ev_ptr": 52,
+    "kind": "copy"
+   },
+   {
+    "c": "s",
+    "doc_byte": 53,
+    "ev_ptr": 53,
+    "kind": "copy"
+   },
+   {
+    "c": "a",
+    "doc_byte": 54,
+    "ev_ptr": 54,
+    "kind": "copy"
+   },
+   {
+    "c": "d",
+    "doc_byte": 55,
+    "ev_ptr": 55,
+    "kind": "copy"
+   },
+   {
+    "c": "i",
+    "doc_byte": 56,
+    "ev_ptr": 56,
+    "kind": "copy"
+   },
+   {
+    "c": ".",
+    "kind": "label"
+   }
+  ]
+ },
+ "policy": {
+  "digest_sha256": "625cc7e609b9b01e86f23136d9228716ed1829dfb139c7d360f700fe897657b0",
+  "id": "P1_reliability",
+  "spec": {
+   "id": "P1_reliability",
+   "rank": [
+    "tier",
+    "corr"
+   ],
+   "text": "higher source tier wins; at equal tier a Correction beats a non-correction; any remaining tie between different values is conflict_unresolved; a negation retracts a value only if it outranks every claim asserting it",
+   "tier": {
+    "diary": 2,
+    "plain": 1,
+    "registry": 3,
+    "rumor": 0
+   },
+   "version": 1
+  },
+  "version": 1
+ },
+ "reason": null,
+ "record_sha256": "5d379e1f02c9168630f629b29860286c4814b7cb84a0e9e595547a4157e2df65",
+ "schema": "adj104.record/1",
+ "training": {
+  "arch": {
+   "D": 64,
+   "DP": 64,
+   "L": 288,
+   "NH": 4,
+   "NL": 2,
+   "V": 82,
+   "arm": "S1",
+   "ptr": true
+  },
+  "arm": "S1",
+  "batch_size": 32,
+  "code_sha256": "340b7729bb40f38db2c6effac5f25f33dc2513d2997427d5a7719070e981d755",
+  "data_config": {
+   "conds": [
+    "agree1",
+    "agree2",
+    "conf_tier",
+    "conf_tie",
+    "correction",
+    "near_name",
+    "negation",
+    "neg_other",
+    "three_way",
+    "absent"
+   ],
+   "labels": [
+    "parent",
+    "none",
+    "unmapped",
+    "pos",
+    "neg",
+    "registry",
+    "diary",
+    "plain",
+    "rumor",
+    "corr",
+    "base"
+   ],
+   "neg_templates": [
+    "{P} is not {C}'s {gp}.",
+    "{C}'s {gp} is not {P}."
+   ],
+   "policy": "P1_reliability",
+   "tags": {
+    "diary": "According to the diary, ",
+    "plain": "",
+    "registry": "According to the registry, ",
+    "rumor": "Rumor has it that "
+   },
+   "templates": [
+    "{P} is {C}'s {gp}.",
+    "{C}'s {gp} is {P}.",
+    "{C} is the {gc} of {P}.",
+    "{P} is the {gp} of {C}.",
+    "{P} has a {gc}, {C}."
+   ],
+   "weights": [
+    0.08,
+    0.1,
+    0.16,
+    0.12,
+    0.12,
+    0.1,
+    0.1,
+    0.06,
+    0.08,
+    0.08
+   ]
+  },
+  "data_seed": 2000,
+  "final_loss": 0.4316693842411041,
+  "hparams": {
+   "final_frac": 0.05,
+   "lr": 0.001,
+   "warmup": 200,
+   "wd": 0.01
+  },
+  "init_seed": 0,
+  "manifest_def": "sha256 over int32 bytes of every batch x then y, in step order",
+  "numerics": {
+   "backend": "cpu",
+   "devices": "[CpuDevice(id=0)]",
+   "dtype": "float32",
+   "jax": "0.12.1",
+   "numpy": "2.5.5",
+   "optax": "0.2.9",
+   "xla_flags": "--xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=1"
+  },
+  "optimizer": "adamw",
+  "param_count": 142081,
+  "schedule": "warmup_cosine_decay",
+  "steps": 5000,
+  "train_seconds": 2720.0200715065002,
+  "training_data_manifest_sha256": "80a9575e47b14d2c1b311f5d5f2b3227b1f12dfad169d284dd7308cc0df684ec",
+  "weights_sha256": "35be9211b8aa233e2754f7c95685d86bcb7aa402ffcd7be7c71316b451f04cbe"
+ }
+}

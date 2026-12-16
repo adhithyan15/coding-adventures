@@ -27,11 +27,17 @@ tasks.withType<JavaCompile> {
 dependencies {
     api("com.codingadventures:grammar-tools")
     api("com.codingadventures:lexer")
-    testImplementation(kotlin("test"))
-    testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
-    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+    testImplementation("com.codingadventures:test-bootstrap-kt:0.2.0")
+}
+
+val runTests by tasks.registering(JavaExec::class) {
+    dependsOn(tasks.testClasses)
+    outputs.upToDateWhen { false }
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("com.codingadventures.csharplexer.CsharpLexerTestKt")
 }
 
 tasks.test {
-    useJUnitPlatform()
+    enabled = false
+    dependsOn(runTests)
 }

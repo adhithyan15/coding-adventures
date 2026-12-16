@@ -10,17 +10,12 @@ plugins {
 group = "com.codingadventures"
 version = "0.1.0"
 
-repositories {
-    mavenCentral()
-}
-
 dependencies {
     // Local gf256 and polynomial packages pulled in via composite builds.
     api("com.codingadventures:gf256")
     api("com.codingadventures:polynomial")
 
-    testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
-    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+    testImplementation("com.codingadventures:test-bootstrap:0.5.0")
 }
 
 tasks.withType<JavaCompile> {
@@ -29,6 +24,16 @@ tasks.withType<JavaCompile> {
     options.release.set(21)
 }
 
+val runTests = tasks.register<JavaExec>("runTests") {
+    group = "verification"
+    description = "Runs the test-bootstrap L0 suite."
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("com.codingadventures.reedsolomon.ReedSolomonTest")
+    outputs.upToDateWhen { false }
+}
+
 tasks.test {
-    useJUnitPlatform()
+    enabled = false
+    dependsOn(runTests)
 }

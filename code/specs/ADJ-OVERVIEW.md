@@ -287,5 +287,9 @@ ADJ_DEMO_ENDPOINT=http://127.0.0.1:11434 \
   generated executable library, validates ten synthetic cases, then
   compiles an eleventh held-out case into a program that imports the
   cached library and executes with zero answer-time model calls.
+- [ADJ-CPU-FIRST](ADJ-CPU-FIRST.md) — design: nondeterminism at the
+  edges (recorded), determinism in the core (recomputed); extract-don't-
+  resolve contract, model-to-CPU cascade, content-addressed decision log,
+  premise-to-output dependency index, and locally verifiable corrections.
 - [LM00](LM00-llm-gateway-architecture.md) — gateway architecture.
 - [LM00b](LM00b-llm-primitives.md) — primitives layer.

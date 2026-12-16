@@ -4,3 +4,4 @@ rootProject.name = "reed-solomon"
 // This avoids publishing to a local Maven repository during development.
 includeBuild("../gf256")
 includeBuild("../polynomial")
+includeBuild("../test-bootstrap")

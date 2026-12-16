@@ -1,5 +1,8 @@
 package com.codingadventures.sqlvm;
 
+import com.codingadventures.testbootstrap.l0.L0Runner;
+import com.codingadventures.testbootstrap.l0.Suite;
+
 // SqlVmTest.java — integration tests for the SQL VM.
 //
 // All tests use InMemoryBackend so they are self-contained and reproducible.
@@ -42,8 +45,6 @@ import com.codingadventures.sqlcodegen.SqlCodegen.SortKey;
 import com.codingadventures.sqlplanner.SqlPlanner;
 import com.codingadventures.sqlvm.SqlVm.QueryResult;
 
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -53,8 +54,9 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.stream.Collectors;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static com.codingadventures.sqlvm.Assertions.*;
 
+// Runs on test-bootstrap's L0 runner (no JUnit); main() below builds the Suite.
 class SqlVmTest {
 
     // ── Test fixture ──────────────────────────────────────────────────────────
@@ -64,7 +66,6 @@ class SqlVmTest {
 
     private InMemoryBackend backend;
 
-    @BeforeEach
     void setUp() {
         backend = new InMemoryBackend();
         createUsersTable();
@@ -111,7 +112,6 @@ class SqlVmTest {
 
     // ── Test 1: SELECT * (all rows) ───────────────────────────────────────────
 
-    @Test
     void testSelectAllRows() {
         // SELECT id, name FROM users
         //
@@ -158,7 +158,6 @@ class SqlVmTest {
 
     // ── Test 2: SELECT with WHERE filter ─────────────────────────────────────
 
-    @Test
     void testSelectWithWhereFilter() {
         // SELECT id, name FROM users WHERE city = 'NYC'
         //
@@ -200,7 +199,6 @@ class SqlVmTest {
 
     // ── Test 3: SELECT COUNT(*) ───────────────────────────────────────────────
 
-    @Test
     void testSelectCountStar() {
         // SELECT COUNT(*) FROM users
         //
@@ -244,7 +242,6 @@ class SqlVmTest {
 
     // ── Test 4: SELECT SUM ────────────────────────────────────────────────────
 
-    @Test
     void testSelectSum() {
         // SELECT SUM(amount) FROM orders
 
@@ -277,7 +274,6 @@ class SqlVmTest {
 
     // ── Test 5: SELECT AVG ────────────────────────────────────────────────────
 
-    @Test
     void testSelectAvg() {
         // SELECT AVG(age) FROM users → (30+25+35+28)/4 = 29.5
 
@@ -309,7 +305,6 @@ class SqlVmTest {
 
     // ── Test 6: SELECT MIN and MAX ────────────────────────────────────────────
 
-    @Test
     void testSelectMinMax() {
         // SELECT MIN(age), MAX(age) FROM users → 25, 35
 
@@ -349,7 +344,6 @@ class SqlVmTest {
 
     // ── Test 7: SELECT with ORDER BY ─────────────────────────────────────────
 
-    @Test
     void testSelectOrderBy() {
         // SELECT name FROM users ORDER BY age ASC
 
@@ -383,7 +377,6 @@ class SqlVmTest {
 
     // ── Test 8: ORDER BY DESC ─────────────────────────────────────────────────
 
-    @Test
     void testSelectOrderByDesc() {
         // SELECT name FROM users ORDER BY age DESC
 
@@ -416,7 +409,6 @@ class SqlVmTest {
 
     // ── Test 9: SELECT with LIMIT ─────────────────────────────────────────────
 
-    @Test
     void testSelectLimit() {
         // SELECT id FROM users LIMIT 2
 
@@ -444,7 +436,6 @@ class SqlVmTest {
 
     // ── Test 10: SELECT with OFFSET ───────────────────────────────────────────
 
-    @Test
     void testSelectOffset() {
         // SELECT id FROM users LIMIT 2 OFFSET 2
 
@@ -472,7 +463,6 @@ class SqlVmTest {
 
     // ── Test 11: SELECT DISTINCT ──────────────────────────────────────────────
 
-    @Test
     void testSelectDistinct() {
         // SELECT DISTINCT city FROM users → NYC, LA
 
@@ -501,7 +491,6 @@ class SqlVmTest {
 
     // ── Test 12: INSERT → row added ───────────────────────────────────────────
 
-    @Test
     void testInsertRow() {
         // INSERT INTO users (id, name, age, city) VALUES (5, 'Eve', 22, 'Chicago')
 
@@ -522,7 +511,6 @@ class SqlVmTest {
 
     // ── Test 13: UPDATE with WHERE ────────────────────────────────────────────
 
-    @Test
     void testUpdateWithWhere() {
         // UPDATE users SET age = 99 WHERE name = 'Alice'
 
@@ -551,7 +539,6 @@ class SqlVmTest {
 
     // ── Test 14: DELETE with WHERE ────────────────────────────────────────────
 
-    @Test
     void testDeleteWithWhere() {
         // DELETE FROM users WHERE city = 'LA'  → removes Bob and Dave
 
@@ -577,7 +564,6 @@ class SqlVmTest {
 
     // ── Test 15: CREATE TABLE ─────────────────────────────────────────────────
 
-    @Test
     void testCreateTable() {
         Program prog = buildProgram(List.of(
             new Instruction.CreateTable("products", false, List.of(
@@ -594,7 +580,6 @@ class SqlVmTest {
 
     // ── Test 16: CREATE TABLE IF NOT EXISTS ───────────────────────────────────
 
-    @Test
     void testCreateTableIfNotExists() {
         // Should not throw even though users already exists.
         Program prog = buildProgram(List.of(
@@ -608,7 +593,6 @@ class SqlVmTest {
 
     // ── Test 17: DROP TABLE ───────────────────────────────────────────────────
 
-    @Test
     void testDropTable() {
         Program prog = buildProgram(List.of(
             new Instruction.DropTable("orders", false),
@@ -621,7 +605,6 @@ class SqlVmTest {
 
     // ── Test 18: DROP TABLE IF EXISTS ────────────────────────────────────────
 
-    @Test
     void testDropTableIfExists() {
         // Dropping a non-existent table with IF EXISTS should not throw.
         Program prog = buildProgram(List.of(
@@ -633,7 +616,6 @@ class SqlVmTest {
 
     // ── Test 19: NULL arithmetic propagation ─────────────────────────────────
 
-    @Test
     void testNullArithmeticPropagation() {
         // SELECT x + y FROM nulls
         // Row 1: 1 + NULL = NULL
@@ -666,7 +648,6 @@ class SqlVmTest {
 
     // ── Test 20: IS NULL ──────────────────────────────────────────────────────
 
-    @Test
     void testIsNull() {
         // SELECT x, x IS NULL FROM nulls
 
@@ -696,7 +677,6 @@ class SqlVmTest {
 
     // ── Test 21: IS NOT NULL ─────────────────────────────────────────────────
 
-    @Test
     void testIsNotNull() {
         // WHERE x IS NOT NULL → rows with x=1 and x=3
 
@@ -726,7 +706,6 @@ class SqlVmTest {
 
     // ── Test 22: LIKE — percent wildcard ─────────────────────────────────────
 
-    @Test
     void testLikePercentWildcard() {
         // SELECT name FROM users WHERE name LIKE 'A%'  → Alice
 
@@ -756,7 +735,6 @@ class SqlVmTest {
 
     // ── Test 23: LIKE — underscore wildcard ──────────────────────────────────
 
-    @Test
     void testLikeUnderscoreWildcard() {
         // WHERE name LIKE 'Bo_'  → Bob
 
@@ -766,7 +744,6 @@ class SqlVmTest {
 
     // ── Test 24: NOT LIKE ─────────────────────────────────────────────────────
 
-    @Test
     void testNotLike() {
         // SELECT name FROM users WHERE name NOT LIKE '%o%'
         // Excludes Bob (contains o) and Carol (contains o).
@@ -800,7 +777,6 @@ class SqlVmTest {
 
     // ── Test 25: BETWEEN ─────────────────────────────────────────────────────
 
-    @Test
     void testBetween() {
         // SELECT name FROM users WHERE age BETWEEN 28 AND 32
 
@@ -835,7 +811,6 @@ class SqlVmTest {
 
     // ── Test 26: IN list ─────────────────────────────────────────────────────
 
-    @Test
     void testInList() {
         // SELECT name FROM users WHERE city IN ('NYC', 'Chicago')
 
@@ -866,7 +841,6 @@ class SqlVmTest {
 
     // ── Test 27: Empty IN list → always false ────────────────────────────────
 
-    @Test
     void testEmptyInList() {
         // x IN () → always false
         Program prog = buildProgram(List.of(
@@ -893,7 +867,6 @@ class SqlVmTest {
 
     // ── Test 28: Empty table aggregates ──────────────────────────────────────
 
-    @Test
     void testEmptyTableAggregates() {
         // Create an empty table, then SELECT COUNT(*), SUM(x) FROM empty
         backend.createTable("empty_t", List.of(new ColumnDef("x", "INTEGER")), false);
@@ -935,7 +908,6 @@ class SqlVmTest {
 
     // ── Test 29: COUNT(col) — skips NULLs ────────────────────────────────────
 
-    @Test
     void testCountColumnSkipsNulls() {
         // SELECT COUNT(x) FROM nulls → 2 (x=NULL is skipped)
 
@@ -967,7 +939,6 @@ class SqlVmTest {
 
     // ── Test 30: Three-valued logic — AND/OR with NULL ────────────────────────
 
-    @Test
     void testThreeValuedLogicAnd() {
         // NULL AND FALSE → FALSE (short-circuit)
         // NULL AND TRUE  → NULL
@@ -1003,7 +974,6 @@ class SqlVmTest {
         assertNull(r2.rows().get(0).get(0)); // NULL AND TRUE = NULL
     }
 
-    @Test
     void testThreeValuedLogicOr() {
         // NULL OR TRUE → TRUE
         Program orTrue = buildProgram(List.of(
@@ -1034,7 +1004,6 @@ class SqlVmTest {
 
     // ── Test 31: Unary NEG ────────────────────────────────────────────────────
 
-    @Test
     void testUnaryNeg() {
         Program prog = buildProgram(List.of(
             new Instruction.LoadConst(42L),
@@ -1050,7 +1019,6 @@ class SqlVmTest {
 
     // ── Test 32: Unary NOT ────────────────────────────────────────────────────
 
-    @Test
     void testUnaryNot() {
         Program prog = buildProgram(List.of(
             new Instruction.LoadConst(true),
@@ -1066,7 +1034,6 @@ class SqlVmTest {
 
     // ── Test 33: BinaryOp CONCAT ─────────────────────────────────────────────
 
-    @Test
     void testBinaryConcat() {
         Program prog = buildProgram(List.of(
             new Instruction.LoadConst("Hello"),
@@ -1083,7 +1050,6 @@ class SqlVmTest {
 
     // ── Test 34: Arithmetic operators ────────────────────────────────────────
 
-    @Test
     void testArithmeticOperators() {
         assertBinaryOp(10L, BinaryOpCode.ADD, 3L, 13L);
         assertBinaryOp(10L, BinaryOpCode.SUB, 3L, 7L);
@@ -1092,7 +1058,6 @@ class SqlVmTest {
         assertBinaryOp(10L, BinaryOpCode.MOD, 3L, 1L);
     }
 
-    @Test
     void testDivisionByZeroReturnsNull() {
         Program prog = buildProgram(List.of(
             new Instruction.LoadConst(5L),
@@ -1109,7 +1074,6 @@ class SqlVmTest {
 
     // ── Test 35: Comparison operators ────────────────────────────────────────
 
-    @Test
     void testComparisonOperators() {
         assertBinaryOp(3L, BinaryOpCode.LT, 5L, true);
         assertBinaryOp(5L, BinaryOpCode.LT, 3L, false);
@@ -1122,7 +1086,6 @@ class SqlVmTest {
 
     // ── Test 36: JumpIfTrue ───────────────────────────────────────────────────
 
-    @Test
     void testJumpIfTrue() {
         // Push true, JumpIfTrue to "target", push 99 (should be skipped), target: push 42.
         Program prog = buildProgram(List.of(
@@ -1143,7 +1106,6 @@ class SqlVmTest {
 
     // ── Test 37: Halt terminates early ───────────────────────────────────────
 
-    @Test
     void testHaltTerminatesEarly() {
         // The program emits a row, then hits Halt before scanning more rows.
         Program prog = buildProgram(List.of(
@@ -1167,7 +1129,6 @@ class SqlVmTest {
 
     // ── Test 38: Pop instruction ──────────────────────────────────────────────
 
-    @Test
     void testPopInstruction() {
         // Push 1, push 2, pop 2, emit 1.
         Program prog = buildProgram(List.of(
@@ -1185,7 +1146,6 @@ class SqlVmTest {
 
     // ── Test 39: BETWEEN with NULL → NULL ────────────────────────────────────
 
-    @Test
     void testBetweenWithNull() {
         // NULL BETWEEN 1 AND 10 → NULL
         Program prog = buildProgram(List.of(
@@ -1204,7 +1164,6 @@ class SqlVmTest {
 
     // ── Test 40: LIKE with NULL → NULL ───────────────────────────────────────
 
-    @Test
     void testLikeWithNull() {
         // NULL LIKE 'A%' → NULL
         Program prog = buildProgram(List.of(
@@ -1222,7 +1181,6 @@ class SqlVmTest {
 
     // ── Test 41: LEFT JOIN tracking (JoinBeginRow / JoinSetMatched / JoinIfMatched) ──
 
-    @Test
     void testJoinInstructions() {
         // Simulate a LEFT JOIN where the join match tracking is used.
         // We push false (unmatched), then set it to matched (JoinSetMatched),
@@ -1250,7 +1208,6 @@ class SqlVmTest {
 
     // ── Test 42: JoinIfMatched when no match ─────────────────────────────────
 
-    @Test
     void testJoinNoMatch() {
         // JoinBeginRow (false), JoinIfMatched should NOT jump → fall-through to 0.
         Program prog = buildProgram(List.of(
@@ -1273,7 +1230,6 @@ class SqlVmTest {
 
     // ── Test 43: CallScalar — ABS ────────────────────────────────────────────
 
-    @Test
     void testCallScalarAbs() {
         Program prog = buildProgram(List.of(
             new Instruction.LoadConst(-7L),
@@ -1289,7 +1245,6 @@ class SqlVmTest {
 
     // ── Test 44: CallScalar — LENGTH ─────────────────────────────────────────
 
-    @Test
     void testCallScalarLength() {
         Program prog = buildProgram(List.of(
             new Instruction.LoadConst("hello"),
@@ -1305,7 +1260,6 @@ class SqlVmTest {
 
     // ── Test 45: CallScalar — UPPER / LOWER ──────────────────────────────────
 
-    @Test
     void testCallScalarUpperLower() {
         Program prog = buildProgram(List.of(
             new Instruction.LoadConst("hello"),
@@ -1321,7 +1275,6 @@ class SqlVmTest {
 
     // ── Test 46: CallScalar — COALESCE ───────────────────────────────────────
 
-    @Test
     void testCallScalarCoalesce() {
         Program prog = buildProgram(List.of(
             new Instruction.LoadConst(null),
@@ -1339,7 +1292,6 @@ class SqlVmTest {
 
     // ── Test 47: MIN over all-NULL column → NULL ──────────────────────────────
 
-    @Test
     void testMinOverAllNulls() {
         backend.createTable("allnull", List.of(new ColumnDef("v", "INTEGER")), false);
         backend.insert("allnull", row("v", null));
@@ -1373,7 +1325,6 @@ class SqlVmTest {
 
     // ── Test 48: Multiple aggregate slots ────────────────────────────────────
 
-    @Test
     void testMultipleAggregateSlots() {
         // SELECT COUNT(*), MIN(age), MAX(age) FROM users
 
@@ -1417,7 +1368,6 @@ class SqlVmTest {
 
     // ── Test 49: Floating-point arithmetic ───────────────────────────────────
 
-    @Test
     void testFloatingPointArithmetic() {
         Program prog = buildProgram(List.of(
             new Instruction.LoadConst(10.0),
@@ -1434,7 +1384,6 @@ class SqlVmTest {
 
     // ── Test 50: LIKE pattern with regex metacharacters ──────────────────────
 
-    @Test
     void testLikePatternWithRegexMetachars() {
         // The LIKE pattern "3.14" should NOT match "3X14" because . is a literal.
         assertFalse(SqlVm.likeMatch("3X14", "3.14"));
@@ -1447,7 +1396,6 @@ class SqlVmTest {
 
     // ── Test 51: LIMIT with no rows to remove ────────────────────────────────
 
-    @Test
     void testLimitBeyondResultSize() {
         // LIMIT 100 on a 4-row table → all 4 rows
         Program prog = buildProgram(List.of(
@@ -1472,7 +1420,6 @@ class SqlVmTest {
 
     // ── Test 52: DISTINCT on already-distinct data ────────────────────────────
 
-    @Test
     void testDistinctOnUniqueData() {
         Program prog = buildProgram(List.of(
             new Instruction.SetResultSchema(List.of("id")),
@@ -1496,7 +1443,6 @@ class SqlVmTest {
 
     // ── Test 53: NULL in IN list → NULL when no match ─────────────────────────
 
-    @Test
     void testInListWithNullElement() {
         // 5 IN (1, NULL, 3) → NULL (not found, but NULL in list)
         Program prog = buildProgram(List.of(
@@ -1516,7 +1462,6 @@ class SqlVmTest {
 
     // ── Test 54: CallScalar NULLIF ───────────────────────────────────────────
 
-    @Test
     void testCallScalarNullif() {
         // NULLIF(5, 5) → NULL
         Program prog = buildProgram(List.of(
@@ -1547,7 +1492,6 @@ class SqlVmTest {
 
     // ── Test 55: OFFSET-only (null count) ────────────────────────────────────
 
-    @Test
     void testOffsetOnly() {
         // LimitResult(null, 3) → skip first 3 rows → only row 4
         Program prog = buildProgram(List.of(
@@ -1634,5 +1578,76 @@ class SqlVmTest {
         QueryResult result = SqlVm.execute(prog, backend);
         assertEquals(expected, result.rows().get(0).get(0),
             String.format("expected %s %s %s = %s", left, op, right, expected));
+    }
+
+    // =========================================================================
+    // test-bootstrap L0 registration (one case per former @Test method)
+    // =========================================================================
+
+    static void register(Suite suite) {
+        addCase(suite, "testSelectAllRows", () -> { SqlVmTest t = new SqlVmTest(); t.setUp(); t.testSelectAllRows(); });
+        addCase(suite, "testSelectWithWhereFilter", () -> { SqlVmTest t = new SqlVmTest(); t.setUp(); t.testSelectWithWhereFilter(); });
+        addCase(suite, "testSelectCountStar", () -> { SqlVmTest t = new SqlVmTest(); t.setUp(); t.testSelectCountStar(); });
+        addCase(suite, "testSelectSum", () -> { SqlVmTest t = new SqlVmTest(); t.setUp(); t.testSelectSum(); });
+        addCase(suite, "testSelectAvg", () -> { SqlVmTest t = new SqlVmTest(); t.setUp(); t.testSelectAvg(); });
+        addCase(suite, "testSelectMinMax", () -> { SqlVmTest t = new SqlVmTest(); t.setUp(); t.testSelectMinMax(); });
+        addCase(suite, "testSelectOrderBy", () -> { SqlVmTest t = new SqlVmTest(); t.setUp(); t.testSelectOrderBy(); });
+        addCase(suite, "testSelectOrderByDesc", () -> { SqlVmTest t = new SqlVmTest(); t.setUp(); t.testSelectOrderByDesc(); });
+        addCase(suite, "testSelectLimit", () -> { SqlVmTest t = new SqlVmTest(); t.setUp(); t.testSelectLimit(); });
+        addCase(suite, "testSelectOffset", () -> { SqlVmTest t = new SqlVmTest(); t.setUp(); t.testSelectOffset(); });
+        addCase(suite, "testSelectDistinct", () -> { SqlVmTest t = new SqlVmTest(); t.setUp(); t.testSelectDistinct(); });
+        addCase(suite, "testInsertRow", () -> { SqlVmTest t = new SqlVmTest(); t.setUp(); t.testInsertRow(); });
+        addCase(suite, "testUpdateWithWhere", () -> { SqlVmTest t = new SqlVmTest(); t.setUp(); t.testUpdateWithWhere(); });
+        addCase(suite, "testDeleteWithWhere", () -> { SqlVmTest t = new SqlVmTest(); t.setUp(); t.testDeleteWithWhere(); });
+        addCase(suite, "testCreateTable", () -> { SqlVmTest t = new SqlVmTest(); t.setUp(); t.testCreateTable(); });
+        addCase(suite, "testCreateTableIfNotExists", () -> { SqlVmTest t = new SqlVmTest(); t.setUp(); t.testCreateTableIfNotExists(); });
+        addCase(suite, "testDropTable", () -> { SqlVmTest t = new SqlVmTest(); t.setUp(); t.testDropTable(); });
+        addCase(suite, "testDropTableIfExists", () -> { SqlVmTest t = new SqlVmTest(); t.setUp(); t.testDropTableIfExists(); });
+        addCase(suite, "testNullArithmeticPropagation", () -> { SqlVmTest t = new SqlVmTest(); t.setUp(); t.testNullArithmeticPropagation(); });
+        addCase(suite, "testIsNull", () -> { SqlVmTest t = new SqlVmTest(); t.setUp(); t.testIsNull(); });
+        addCase(suite, "testIsNotNull", () -> { SqlVmTest t = new SqlVmTest(); t.setUp(); t.testIsNotNull(); });
+        addCase(suite, "testLikePercentWildcard", () -> { SqlVmTest t = new SqlVmTest(); t.setUp(); t.testLikePercentWildcard(); });
+        addCase(suite, "testLikeUnderscoreWildcard", () -> { SqlVmTest t = new SqlVmTest(); t.setUp(); t.testLikeUnderscoreWildcard(); });
+        addCase(suite, "testNotLike", () -> { SqlVmTest t = new SqlVmTest(); t.setUp(); t.testNotLike(); });
+        addCase(suite, "testBetween", () -> { SqlVmTest t = new SqlVmTest(); t.setUp(); t.testBetween(); });
+        addCase(suite, "testInList", () -> { SqlVmTest t = new SqlVmTest(); t.setUp(); t.testInList(); });
+        addCase(suite, "testEmptyInList", () -> { SqlVmTest t = new SqlVmTest(); t.setUp(); t.testEmptyInList(); });
+        addCase(suite, "testEmptyTableAggregates", () -> { SqlVmTest t = new SqlVmTest(); t.setUp(); t.testEmptyTableAggregates(); });
+        addCase(suite, "testCountColumnSkipsNulls", () -> { SqlVmTest t = new SqlVmTest(); t.setUp(); t.testCountColumnSkipsNulls(); });
+        addCase(suite, "testThreeValuedLogicAnd", () -> { SqlVmTest t = new SqlVmTest(); t.setUp(); t.testThreeValuedLogicAnd(); });
+        addCase(suite, "testThreeValuedLogicOr", () -> { SqlVmTest t = new SqlVmTest(); t.setUp(); t.testThreeValuedLogicOr(); });
+        addCase(suite, "testUnaryNeg", () -> { SqlVmTest t = new SqlVmTest(); t.setUp(); t.testUnaryNeg(); });
+        addCase(suite, "testUnaryNot", () -> { SqlVmTest t = new SqlVmTest(); t.setUp(); t.testUnaryNot(); });
+        addCase(suite, "testBinaryConcat", () -> { SqlVmTest t = new SqlVmTest(); t.setUp(); t.testBinaryConcat(); });
+        addCase(suite, "testArithmeticOperators", () -> { SqlVmTest t = new SqlVmTest(); t.setUp(); t.testArithmeticOperators(); });
+        addCase(suite, "testDivisionByZeroReturnsNull", () -> { SqlVmTest t = new SqlVmTest(); t.setUp(); t.testDivisionByZeroReturnsNull(); });
+        addCase(suite, "testComparisonOperators", () -> { SqlVmTest t = new SqlVmTest(); t.setUp(); t.testComparisonOperators(); });
+        addCase(suite, "testJumpIfTrue", () -> { SqlVmTest t = new SqlVmTest(); t.setUp(); t.testJumpIfTrue(); });
+        addCase(suite, "testHaltTerminatesEarly", () -> { SqlVmTest t = new SqlVmTest(); t.setUp(); t.testHaltTerminatesEarly(); });
+        addCase(suite, "testPopInstruction", () -> { SqlVmTest t = new SqlVmTest(); t.setUp(); t.testPopInstruction(); });
+        addCase(suite, "testBetweenWithNull", () -> { SqlVmTest t = new SqlVmTest(); t.setUp(); t.testBetweenWithNull(); });
+        addCase(suite, "testLikeWithNull", () -> { SqlVmTest t = new SqlVmTest(); t.setUp(); t.testLikeWithNull(); });
+        addCase(suite, "testJoinInstructions", () -> { SqlVmTest t = new SqlVmTest(); t.setUp(); t.testJoinInstructions(); });
+        addCase(suite, "testJoinNoMatch", () -> { SqlVmTest t = new SqlVmTest(); t.setUp(); t.testJoinNoMatch(); });
+        addCase(suite, "testCallScalarAbs", () -> { SqlVmTest t = new SqlVmTest(); t.setUp(); t.testCallScalarAbs(); });
+        addCase(suite, "testCallScalarLength", () -> { SqlVmTest t = new SqlVmTest(); t.setUp(); t.testCallScalarLength(); });
+        addCase(suite, "testCallScalarUpperLower", () -> { SqlVmTest t = new SqlVmTest(); t.setUp(); t.testCallScalarUpperLower(); });
+        addCase(suite, "testCallScalarCoalesce", () -> { SqlVmTest t = new SqlVmTest(); t.setUp(); t.testCallScalarCoalesce(); });
+        addCase(suite, "testMinOverAllNulls", () -> { SqlVmTest t = new SqlVmTest(); t.setUp(); t.testMinOverAllNulls(); });
+        addCase(suite, "testMultipleAggregateSlots", () -> { SqlVmTest t = new SqlVmTest(); t.setUp(); t.testMultipleAggregateSlots(); });
+        addCase(suite, "testFloatingPointArithmetic", () -> { SqlVmTest t = new SqlVmTest(); t.setUp(); t.testFloatingPointArithmetic(); });
+        addCase(suite, "testLikePatternWithRegexMetachars", () -> { SqlVmTest t = new SqlVmTest(); t.setUp(); t.testLikePatternWithRegexMetachars(); });
+        addCase(suite, "testLimitBeyondResultSize", () -> { SqlVmTest t = new SqlVmTest(); t.setUp(); t.testLimitBeyondResultSize(); });
+        addCase(suite, "testDistinctOnUniqueData", () -> { SqlVmTest t = new SqlVmTest(); t.setUp(); t.testDistinctOnUniqueData(); });
+        addCase(suite, "testInListWithNullElement", () -> { SqlVmTest t = new SqlVmTest(); t.setUp(); t.testInListWithNullElement(); });
+        addCase(suite, "testCallScalarNullif", () -> { SqlVmTest t = new SqlVmTest(); t.setUp(); t.testCallScalarNullif(); });
+        addCase(suite, "testOffsetOnly", () -> { SqlVmTest t = new SqlVmTest(); t.setUp(); t.testOffsetOnly(); });
+    }
+
+    /** Entry point: runs this class's cases on test-bootstrap's L0 runner. */
+    public static void main(String[] args) {
+        Suite suite = new Suite();
+        register(suite);
+        System.exit(L0Runner.runMain(suite, args));
     }
 }

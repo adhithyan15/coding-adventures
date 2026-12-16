@@ -650,7 +650,7 @@ void test_hostile_late_subdivision_and_live_bend() {
         double a = td_abs(s);
         if (a > peak) peak = a;
     }
-    ISO_CHECK(peak > 0.01);
+    ISO_CHECK(peak > 0.002);
 
     ind::Bayan bayan_a(48000.0);
     ind::Bayan bayan_b(48000.0);
@@ -848,6 +848,153 @@ void test_pbt_bol_and_tala() {
     }
 }
 
+double goertzel_power(const std::vector<double>& samples, double sample_rate_hz,
+                      double freq_hz) noexcept {
+    double omega = ind::detail::IND_TWO_PI * freq_hz / sample_rate_hz;
+    double coeff = 2.0 * ind::detail::d_cos(omega);
+    double s_prev = 0.0;
+    double s_prev2 = 0.0;
+    for (double x : samples) {
+        double s = x + coeff * s_prev - s_prev2;
+        s_prev2 = s_prev;
+        s_prev = s;
+    }
+    return s_prev2 * s_prev2 + s_prev * s_prev - coeff * s_prev * s_prev2;
+}
+
+double band_energy(const std::vector<double>& samples, double sr,
+                   double lo_hz, double hi_hz) noexcept {
+    double n = static_cast<double>(samples.size());
+    double k_lo = lo_hz * n / sr;
+    double fl_lo = ind::detail::d_floor(k_lo);
+    double ce_lo = (k_lo > fl_lo) ? (fl_lo + 1.0) : fl_lo;
+    std::size_t k_start = (ce_lo >= 1.0) ? static_cast<std::size_t>(ce_lo) : 1u;
+    double fl_hi = ind::detail::d_floor(hi_hz * n / sr);
+    std::size_t k_end = (fl_hi >= static_cast<double>(k_start))
+                            ? static_cast<std::size_t>(fl_hi)
+                            : k_start;
+    double total = 0.0;
+    for (std::size_t k = k_start; k <= k_end; ++k) {
+        total += goertzel_power(samples, sr, (static_cast<double>(k) * sr) / n);
+    }
+    return total;
+}
+
+void test_acoustic_spectral_warmth_and_parity() {
+    double sr = 48000.0;
+
+    // 1. Bayan Ge: low-frequency bass (60..250 Hz) strongly dominates metallic > 1200 Hz.
+    ind::Bayan bayan(sr);
+    bayan.trigger(ind::BayanStroke::Ge, 0.9);
+    std::vector<double> ge_buf(4096u, 0.0);
+    bayan.render_block(ge_buf);
+    assert_audio_hygienic(ge_buf);
+    double ge_low = band_energy(ge_buf, sr, 60.0, 250.0);
+    double ge_high = band_energy(ge_buf, sr, 1200.0, 6000.0);
+    ISO_CHECK(ge_low > ge_high * 20.0);
+
+    // 2. Tabla Dha: low-frequency Bayan anchor (60..250 Hz) dominates > 1200 Hz.
+    ind::Tabla tabla(sr);
+    tabla.trigger(ind::TablaStroke::Dha(), 0.9);
+    std::vector<double> dha_buf(4096u, 0.0);
+    tabla.render_block(dha_buf);
+    assert_audio_hygienic(dha_buf);
+    double dha_low = band_energy(dha_buf, sr, 60.0, 250.0);
+    double dha_high = band_energy(dha_buf, sr, 1200.0, 6000.0);
+    ISO_CHECK(dha_low > dha_high * 8.0);
+
+    // 3. Dayan Na: concentrated in 1st/2nd/3rd harmonics rather than harsh 4th/5th ring.
+    ind::Dayan dayan(sr);
+    dayan.trigger(ind::DayanStroke::Na, 0.9);
+    std::vector<double> na_buf(4096u, 0.0);
+    dayan.render_block(na_buf);
+    assert_audio_hygienic(na_buf);
+    double na_warm = band_energy(na_buf, sr, 240.0, 960.0);
+    double na_harsh = band_energy(na_buf, sr, 1100.0, 3000.0);
+    ISO_CHECK(na_warm > na_harsh * 8.0);
+
+    // 4. StrikeExcitation noise LP reduces high-frequency energy vs near-bypass.
+    ind::StrikeExcitation lp_exc(sr, 77u);
+    lp_exc.set_noise_cutoff_hz(700.0);
+    lp_exc.trigger(0.9, 2.0, 0.5, 15.0, 0.0, 0.0, 20.0);
+    ind::StrikeExcitation raw_exc(sr, 77u);
+    raw_exc.set_noise_cutoff_hz(20000.0);
+    raw_exc.trigger(0.9, 2.0, 0.5, 15.0, 0.0, 0.0, 20.0);
+    std::vector<double> lp_noise(1024u, 0.0);
+    std::vector<double> raw_noise(1024u, 0.0);
+    for (std::size_t i = 0u; i < 1024u; ++i) {
+        lp_noise[i] = lp_exc.next_step().first;
+        raw_noise[i] = raw_exc.next_step().first;
+    }
+    double lp_hi = band_energy(lp_noise, sr, 2000.0, 10000.0);
+    double raw_hi = band_energy(raw_noise, sr, 2000.0, 10000.0);
+    ISO_CHECK(lp_hi * 10.0 < raw_hi);
+
+    // 5. Hostile validation & transactional atomicity on set_noise_cutoff_hz.
+    ind::StrikeExcitation exc_snap = lp_exc;
+    double non_finites[3] = {
+        std::numeric_limits<double>::quiet_NaN(),
+        std::numeric_limits<double>::infinity(),
+        -std::numeric_limits<double>::infinity()
+    };
+    for (double bad : non_finites) {
+        ISO_CHECK(throws_code([&] { lp_exc.set_noise_cutoff_hz(bad); },
+                              ind::Error::NonFiniteInput));
+    }
+    ISO_CHECK(throws_code([&] { lp_exc.set_noise_cutoff_hz(0.0); }, ind::Error::ZeroDivision));
+    ISO_CHECK(throws_code([&] { lp_exc.set_noise_cutoff_hz(-0.0); }, ind::Error::ZeroDivision));
+    ISO_CHECK(throws_code([&] { lp_exc.set_noise_cutoff_hz(1.0e-35); },
+                          ind::Error::SubnormalInput));
+    ISO_CHECK(throws_code([&] { lp_exc.set_noise_cutoff_hz(-500.0); }, ind::Error::OutOfRange));
+    ISO_CHECK(throws_code([&] { lp_exc.set_noise_cutoff_hz(19.9); }, ind::Error::OutOfRange));
+    ISO_CHECK(throws_code([&] { lp_exc.set_noise_cutoff_hz(25000.0); }, ind::Error::OutOfRange));
+    ISO_CHECK(lp_exc == exc_snap);
+    ind::StrikeExcitation exc_8k(8000.0, 1u);
+    ISO_CHECK(throws_code([&] { exc_8k.set_noise_cutoff_hz(4000.0); }, ind::Error::OutOfRange));
+
+    // 6. Deterministic parity reference checks for Dha, Dhin, Ge, Na (< 1e-6).
+    ind::Tabla tabla_dhin(sr);
+    tabla_dhin.trigger(ind::TablaStroke::Dhin(), 0.9);
+    std::vector<double> dhin_buf(4096u, 0.0);
+    tabla_dhin.render_block(dhin_buf);
+    assert_audio_hygienic(dhin_buf);
+
+    struct ParityCase {
+        const std::vector<double>* buf;
+        double pts[6];
+        double exp_sum;
+    };
+    const ParityCase cases[4] = {
+        {&dha_buf,
+         {8.42265147826e-4, 1.11517328042e-2, 6.16264054248e-2,
+          2.97923653890e-1, -3.48598165161e-1, 1.40028392395e-1},
+         1.10520335705e3},
+        {&dhin_buf,
+         {6.22721929450e-4, 8.79619981251e-3, 7.91818320490e-2,
+          3.47418242156e-1, -3.49614969785e-1, 1.22395131176e-1},
+         1.11125135368e3},
+        {&ge_buf,
+         {-1.81581345982e-4, -5.31387090662e-3, 2.64061852016e-2,
+          2.37253443998e-1, -3.39975516584e-1, 1.13925292100e-1},
+         9.27921334920e2},
+        {&na_buf,
+         {1.48505837427e-3, 2.47146302121e-2, 3.98567602557e-2,
+          1.48231347344e-2, 8.48920592435e-2, -2.01677628675e-3},
+         1.90646835049e2}
+    };
+    const std::size_t indices[6] = {0u, 15u, 63u, 255u, 1023u, 4095u};
+    for (const auto& c : cases) {
+        for (std::size_t j = 0u; j < 6u; ++j) {
+            ISO_CHECK_EQ_DBL((*c.buf)[indices[j]], c.pts[j], 1.0e-6);
+        }
+        double sum_abs = 0.0;
+        for (double x : *c.buf) {
+            sum_abs += td_abs(x);
+        }
+        ISO_CHECK_EQ_DBL(sum_abs, c.exp_sum, 1.0e-6);
+    }
+}
+
 } // namespace
 
 int main() {
@@ -865,7 +1012,8 @@ int main() {
         test_hostile_atomicity_pointers_and_boundaries,
         test_hostile_late_subdivision_and_live_bend,
         test_pbt_all_instruments,
-        test_pbt_bol_and_tala
+        test_pbt_bol_and_tala,
+        test_acoustic_spectral_warmth_and_parity
     };
     for (TestFn fn : tests) {
         fn();

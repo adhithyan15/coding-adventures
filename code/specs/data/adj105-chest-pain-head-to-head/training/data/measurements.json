@@ -1,0 +1,67 @@
+{
+ "real_teacher_A": {
+  "docs": 16,
+  "gen_tokens": 6893,
+  "wall_s": 3473,
+  "early_stopped": 1,
+  "truncated_outputs": 12,
+  "prompt_tokens_incl_cached_prefix": 23892
+ },
+ "real_teacher_B": {
+  "docs": 16,
+  "gen_tokens": 6632,
+  "wall_s": 1965,
+  "early_stopped": 3,
+  "truncated_outputs": 13,
+  "prompt_tokens_incl_cached_prefix": 22767
+ },
+ "real_stats": {
+  "docs_both": 16,
+  "facts_A_raw": 208,
+  "facts_B_raw": 183,
+  "quote_fail_A": 33,
+  "quote_fail_B": 68,
+  "facts_A_verified": 175,
+  "facts_B_verified": 115,
+  "kept": 28,
+  "disagree": 228,
+  "docs_with_kept": 14,
+  "agreed_but_rule_rejected": 3,
+  "unparseable_A": 12,
+  "unparseable_B": 13,
+  "quote_fail_rate_A": 0.1587,
+  "quote_fail_rate_B": 0.3716,
+  "agreement_rate": 0.2138
+ },
+ "template_tier": {
+  "attempted": 3000,
+  "kept": 3000,
+  "span_check_rejected": 0,
+  "duplicates": 0
+ },
+ "paraphrase_tier": {
+  "attempts": 69,
+  "kept": 17,
+  "drops": {
+   "judge_failed_negative_control": 21,
+   "fact_ids_not_exactly_once": 7,
+   "judge_rejected_fact": 23,
+   "marker_error": 1
+  },
+  "negative_control_flipped_polarity_judged_no": 17,
+  "negative_control_flipped_polarity_judged_yes_FALSE_ACCEPT": 21,
+  "judge_yes": 287,
+  "judge_no": 28,
+  "paraphraser_gen_tokens": 4523,
+  "paraphraser_wall_s": 2423,
+  "pilot_20_wall_s": 1454,
+  "pilot_20_kept": 7
+ },
+ "pool": {
+  "TRAIN_POOL_records": 543,
+  "xml_present": 543,
+  "usable_presentation_texts": 542,
+  "licence_filter_for_labelling": "cc by, cc by-sa",
+  "docs_labelled": 16
+ }
+}

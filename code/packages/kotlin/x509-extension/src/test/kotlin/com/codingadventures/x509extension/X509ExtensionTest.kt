@@ -2,34 +2,38 @@ package com.codingadventures.x509extension
 
 import com.codingadventures.derasn1.DerAsn1
 import com.codingadventures.dertlv.DerTlv
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
+import com.codingadventures.testbootstrapkt.l0.L0Runner
+import com.codingadventures.testbootstrapkt.l0.Suite
 import java.io.ByteArrayOutputStream
 import java.lang.reflect.Modifier
 import java.nio.ByteBuffer
 import java.nio.ReadOnlyBufferException
-import java.nio.file.Files
 import java.nio.file.Path
-import java.util.stream.Stream
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
-import org.junit.jupiter.api.DynamicTest
-import org.junit.jupiter.api.TestFactory
+import kotlin.system.exitProcess
+
+fun main(args: Array<String>) {
+    val suite = Suite()
+    val t = X509ExtensionTest()
+    suite.test("portableConformanceFixtureShape", t::portableConformanceFixtureShape)
+    t.registerPortableConformance(suite)
+    suite.test("publishedContractCannotForgeOrMutateValidatedValues", t::publishedContractCannotForgeOrMutateValidatedValues)
+    exitProcess(L0Runner.runMain(suite, args))
+}
 
 class X509ExtensionTest {
-    private val mapper = ObjectMapper()
     private val contract = readFixture("x509-extension-v1")
     private val upstream = readFixture("der-asn1-v1")
 
-    @TestFactory
-    fun portableConformance(): Stream<DynamicTest> {
+    /** The fixture-shape guards that used to run inside the dynamic-test factory. */
+    fun portableConformanceFixtureShape() {
         assertEquals(48, contract.path("cases").size())
         assertEquals(8, contract.path("error_ids").size())
-        return contract.path("cases").map { testCase ->
-            DynamicTest.dynamicTest(testCase.path("id").asText()) {
+    }
+
+    /** One TAP case per fixture row (the former dynamic tests). */
+    fun registerPortableConformance(suite: Suite) {
+        for (testCase in contract.path("cases")) {
+            suite.test("portableConformance/" + testCase.path("id").asText()) {
                 val decoder = DerAsn1.Asn1Decoder(limits(testCase))
                 val root = decoder.decodeExact(materialize(testCase.path("input")))
                 val actual: Any = if (testCase.path("operation").asText() == "extension-script") {
@@ -40,16 +44,15 @@ class X509ExtensionTest {
                 } else {
                     attempt(decoder, root)
                 }
-                val serialized = mapper.writeValueAsString(actual)
-                assertEquals(testCase.path("expected"), mapper.readTree(serialized))
+                val serialized = JsonText.toJson(actual)
+                assertEquals(testCase.path("expected"), Node.parse(serialized))
                 if (testCase.has("redacted_input_hex")) {
                     assertFalse(serialized.contains(testCase.path("redacted_input_hex").asText()))
                 }
             }
-        }.stream()
+        }
     }
 
-    @Test
     fun publishedContractCannotForgeOrMutateValidatedValues() {
         assertEquals(8, X509Extension.ErrorKind.entries.size)
         assertEquals(
@@ -115,7 +118,7 @@ class X509ExtensionTest {
         }
     }
 
-    private fun limits(testCase: JsonNode): DerAsn1.Asn1Limits {
+    private fun limits(testCase: Node): DerAsn1.Asn1Limits {
         val defaults = upstream.path("defaults")
         val overrides = testCase.path("limits")
         return DerAsn1.Asn1Limits(
@@ -131,15 +134,15 @@ class X509ExtensionTest {
         )
     }
 
-    private fun intLimit(defaults: JsonNode, overrides: JsonNode, name: String): Int =
+    private fun intLimit(defaults: Node, overrides: Node, name: String): Int =
         (if (overrides.has(name)) overrides.path(name) else defaults.path(name)).asInt()
 
-    private fun longLimit(defaults: JsonNode, overrides: JsonNode, name: String): Long {
+    private fun longLimit(defaults: Node, overrides: Node, name: String): Long {
         val value = if (overrides.has(name)) overrides.path(name) else defaults.path(name)
         return if (value.isTextual) Long.MAX_VALUE else value.asLong()
     }
 
-    private fun materialize(segments: JsonNode): ByteArray {
+    private fun materialize(segments: Node): ByteArray {
         val output = ByteArrayOutputStream()
         for (segment in segments) {
             val value = fromHex(
@@ -165,8 +168,8 @@ class X509ExtensionTest {
         return ByteArray(copy.remaining()).also(copy::get)
     }
 
-    private fun readFixture(name: String): JsonNode {
+    private fun readFixture(name: String): Node {
         val path = Path.of("..", "..", "..", "specs", "fixtures", name, "cases.json")
-        return mapper.readTree(Files.readString(path))
+        return Node.read(path)
     }
 }
