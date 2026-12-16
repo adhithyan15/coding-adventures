@@ -1,86 +1,113 @@
-"""test_synth.py -- independent checks on the template tier (run: python3 -m pytest -q, or directly).
+"""test_synth.py -- independent checks on the template tier (run: python3 -m pytest -q).
 
-The generator labels by construction, so the dangerous failure is a *systematic*
-one (a key->fact map that drifts, as happened once during development: fragments
-were numbered before being shuffled, every byte range was exact and every label
-was wrong).  Byte verification cannot see that.  These tests re-derive the
-label from the *text* using a second route: every labelled quote must match a
-template body registered for exactly that (predicate, polarity).
+The generator labels by construction, so the dangerous failure is a *systematic* one: a
+key->fact map that drifts (it happened once in phase 1: fragments were numbered before being
+shuffled; every byte range was exact and ~90% of labels named the wrong predicate).  Byte
+verification cannot see that.  These tests re-derive each label by a second route: the unit
+that carries a fact names its bank entry, and both mining classifiers, re-run on that entry's
+sentence *now*, must state the same (predicate, polarity) at the same characters.
 """
 
 from __future__ import annotations
 
-import re
+import collections
+import gzip
+import hashlib
+from pathlib import Path
+
+import pytest
 
 import synth
-import templates as T
-from common import MARK, canonicalize
+from phrasebank import concepts, cues
+from phrasebank.bank import Bank
+from verify_dataset import scan_template_record
 
-SLOT = re.compile(r"\{[a-zA-Z_0-9]+\}")
-
-
-def _body_regex(tpl: str) -> re.Pattern:
-    body = MARK.search(tpl).group(2)
-    parts = SLOT.split(body)
-    return re.compile("^" + ".+?".join(re.escape(canonicalize(p)) for p in parts) + "$", re.I)
+HERE = Path(__file__).resolve().parent
+BANK = Bank.load()
 
 
-def _registry() -> dict[tuple[str, str], list[re.Pattern]]:
-    reg: dict[tuple[str, str], list[re.Pattern]] = {}
-    for p, tpls in T.PRESENT.items():
-        reg[(p, "present")] = [_body_regex(t) for t in tpls]
-    for p, tpls in T.NEGATED.items():
-        reg[(p, "negated")] = [_body_regex(t) for t in tpls]
-    for p in ("symptom_quality(radiates_left_arm)", "symptom_quality(radiates_both_arms)"):
-        reg[(p, "negated")] += [_body_regex(t) for t in T.NEGATED_BOTH_ARMS]
-    reg[("unmapped", "present")] = [_body_regex(t) for v in T.UNMAPPED_PRESENT.values() for t in v]
-    reg[("unmapped", "negated")] = [_body_regex(t) for t in T.UNMAPPED_NEGATED]
-    reg[("unmapped", "pending")] = [_body_regex(t) for t in T.UNMAPPED_PENDING]
-    return reg
+@pytest.fixture(scope="module")
+def recs() -> list[dict]:
+    out, _ = synth.build_templates(500, 7, BANK)
+    return out
 
 
-def test_every_label_matches_a_template_for_its_own_predicate():
-    reg = _registry()
-    recs, _ = synth.build_templates(600, 7)
+def test_every_label_rederives_from_its_bank_sentence(recs):
     bad = []
     for r in recs:
-        for f in r["facts"]:
-            pats = reg.get((f["predicate"], f["polarity"]), [])
-            if not any(p.match(f["quote"]) for p in pats):
-                bad.append((r["id"], f["predicate"], f["polarity"], f["quote"]))
-            assert r["text"].encode()[f["byte_start"]:f["byte_end"]].decode() == f["quote"]
+        edited = {e["fact"]: e["clean_quote"] for e in r["meta"]["noise"]["edited"]}
+        for u in r["provenance"]["units"]:
+            entry = BANK.by_id[u["bank_id"]]
+            reading = cues.classify(entry["text"])
+            a_cells = {(f.predicate, f.polarity, f.start, f.end) for f in reading.facts}
+            b_cells = concepts.predicates(entry["text"])
+            for fi, bj in u["facts"]:
+                f, e = r["facts"][fi], entry["facts"][bj]
+                if (f["predicate"], f["polarity"], e["start"], e["end"]) not in a_cells:
+                    bad.append((r["id"], "classifier_A", f["predicate"], f["quote"]))
+                if f["predicate"] != "unmapped" and (f["predicate"], f["polarity"]) not in b_cells:
+                    bad.append((r["id"], "classifier_B", f["predicate"], f["quote"]))
+                clean = edited.get(fi, f["quote"])
+                if clean != entry["text"][e["start"]:e["end"]]:
+                    bad.append((r["id"], "quote", clean, entry["text"][e["start"]:e["end"]]))
     assert not bad, bad[:5]
 
 
-def test_templates_have_exactly_one_span():
-    for tbl in (T.PRESENT, T.NEGATED, T.ITEM_PMH):
-        for p, tpls in tbl.items():
-            assert p in synth.PREDICATES, p
-            for t in tpls:
-                assert t.count("[[") == 1 and t.count("]]") == 1, t
-    for group in (T.NEGATED_BOTH_ARMS, T.UNMAPPED_NEGATED, T.UNMAPPED_PENDING):
-        for t in group:
-            assert t.count("[[") == 1, t
-    for v in T.UNMAPPED_PRESENT.values():
-        for t in v:
-            assert t.count("[[") == 1, t
+def test_every_record_passes_the_verifier_and_the_provenance_scan(recs):
+    from verify_dataset import check_record
+
+    for r in recs:
+        assert check_record(r, None, BANK)[0] == [], r["id"]
+        assert scan_template_record(r, BANK) == [], r["id"]
 
 
-def test_filler_has_no_clinical_concept():
-    banned = re.compile(r"pain|breath|sweat|nause|vomit|troponin|ecg|ekg|bp|hr|smok|diabet|hypert|"
-                        r"pressure|tachy|arm|ST ", re.I)
-    for f in T.FILLER:
-        assert not banned.search(f), f
+def test_no_mapped_fact_outside_the_target(recs):
+    """The realiser may drop a target fact it cannot carry; it may never add a rulebook fact."""
+    for r in recs:
+        target = {tuple(t.rsplit("|", 1)) for t in r["meta"]["target"]}
+        for f in r["facts"]:
+            if f["predicate"] != "unmapped":
+                assert (f["predicate"], f["polarity"]) in target, (r["id"], f["predicate"], f["polarity"])
+
+
+def test_contradictions_carry_both_claims_in_two_sections(recs):
+    n = 0
+    for r in recs:
+        groups = collections.defaultdict(list)
+        for f in r["facts"]:
+            if f.get("contradiction_group"):
+                groups[f["contradiction_group"]].append(f)
+        if r["meta"]["contradiction"]:
+            n += 1
+            assert r["meta"]["style"] == "contradiction"
+            assert groups, r["id"]
+        for fs in groups.values():
+            assert {f["source_section"] for f in fs} == {"section_1", "section_2"}, r["id"]
+    assert n >= 10
+
+
+def test_noise_none_makes_no_text_edit():
+    out, _ = synth.build_templates(60, 11, BANK, noise="none")
+    for r in out:
+        assert r["meta"]["noise"]["ops"] == []
+        assert all(not u["flags"].get("edits") for u in r["provenance"]["units"])
+
+
+def test_naive_posterior_is_recomputed_from_realised_facts(recs):
+    for r in recs[:100]:
+        present = {f["predicate"] for f in r["facts"] if f["polarity"] == "present" and f["predicate"] != "unmapped"}
+        assert r["meta"]["naive_posterior"] == round(synth.naive_posterior(present), 4)
 
 
 def test_determinism():
-    a, _ = synth.build_templates(50, 3)
-    b, _ = synth.build_templates(50, 3)
+    a, _ = synth.build_templates(40, 3, BANK)
+    b, _ = synth.build_templates(40, 3, BANK)
     assert [r["text_sha256"] for r in a] == [r["text_sha256"] for r in b]
 
 
-if __name__ == "__main__":
-    for name, fn in list(globals().items()):
-        if name.startswith("test_"):
-            fn()
-            print("ok", name)
+def test_committed_template_file_regenerates_byte_for_byte(tmp_path):
+    committed = HERE / "data" / "templates.jsonl.gz"
+    recs, _ = synth.build_templates(3000, 105, BANK)
+    synth.write_records(tmp_path / "t.jsonl.gz", recs)
+    with gzip.open(committed, "rb") as a, gzip.open(tmp_path / "t.jsonl.gz", "rb") as b:
+        assert hashlib.sha256(a.read()).hexdigest() == hashlib.sha256(b.read()).hexdigest()

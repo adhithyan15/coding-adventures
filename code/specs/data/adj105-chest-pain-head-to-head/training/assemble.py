@@ -1,9 +1,10 @@
 """assemble.py -- merge the three sources into train / dev / audit files + manifest.
 
-Inputs (all written to the scratch directory by synth.py and label_real.py):
-    templates.jsonl   tier "template"    exact by construction
-    para.jsonl        tier "paraphrase"  Qwen3 paraphrase, Phi-4-mini re-extraction check
-    real.jsonl        tier "real"        two-teacher agreed, quote-verified
+Inputs:
+    data/templates.jsonl.gz  tier "template"    mined real sentences, exact by construction (synth.py)
+    data/real.jsonl          tier "real"        two-teacher agreed, quote-verified (label_real.py)
+    data/para.jsonl          tier "paraphrase"  NOT assembled since phase 1b: see EXCLUDED_TIERS
+
 
 Outputs:
     train.jsonl, dev.jsonl, audit_sample.jsonl   (scratch only, NOT committed)
@@ -20,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 import collections
+import gzip
 import hashlib
 import json
 import random
@@ -32,10 +34,22 @@ from llm import TEACHERS
 HERE = Path(__file__).resolve().parent
 DEV_FRACTION = {"template": 0.05, "paraphrase": 0.10, "real": 0.20}
 
+#: tiers that are committed but deliberately left out of train/dev, with the reason (owner's rule,
+#: 2026-12-16: no Claude-written sentence or phrase in training data)
+EXCLUDED_TIERS = {
+    "paraphrase": "data/para.jsonl (15 Qwen3-8B paraphrases) was made from phase-1 template records, and the paraphrase "
+                  "prompt quoted each fact's Claude-written wording ('Existing wording: ...'); many paraphrase quotes copy "
+                  "that wording verbatim (e.g. 'He denies any recent trauma', 'History of GERD').  Kept on disk for the "
+                  "record; regenerate from the mined template tier before re-admitting it.",
+}
+
 
 def read(path):
     p = Path(path)
-    return [json.loads(ln) for ln in open(p)] if p.exists() else []
+    if not p.exists():
+        return []
+    with (gzip.open(p, "rt", encoding="utf-8") if p.suffix == ".gz" else open(p, encoding="utf-8")) as fh:
+        return [json.loads(ln) for ln in fh if ln.strip()]
 
 
 def split_of(rec) -> str:
@@ -84,7 +98,7 @@ def slim(rec) -> dict:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--scratch", required=True, help="where train/dev/audit are written (not committed)")
-    ap.add_argument("--templates", required=True, help="output of `synth.py template`")
+    ap.add_argument("--templates", default=str(HERE / "data" / "templates.jsonl.gz"), help="output of `synth.py template`")
     ap.add_argument("--data-dir", default=str(HERE / "data"), help="committed paraphrase/real tiers")
     ap.add_argument("--para-log", default=None)
     ap.add_argument("--real-audit", default=None)
@@ -94,8 +108,8 @@ def main() -> None:
     recs = []
     D = Path(a.data_dir)
     recs += read(a.templates)
-    recs += read(D / "para.jsonl")
     recs += read(D / "real.jsonl")
+    excluded = {t: len(read(D / "para.jsonl")) for t in EXCLUDED_TIERS}
     seen, out, bad = set(), [], collections.Counter()
     for r in recs:
         if r["text_sha256"] in seen:
@@ -164,7 +178,7 @@ def main() -> None:
             per_tier[r["tier"]][key] += 1
     counts = collections.Counter((r["tier"], r["split"]) for r in out)
     manifest = {
-        "experiment": "ADJ105 phase 1", "dataset_version": "adj105-train-v1",
+        "experiment": "ADJ105 phase 1b", "dataset_version": "adj105-train-v2",
         "schema_sha256": sha256_file(HERE / "schema.json"),
         "vocabulary_sha256": SCHEMA["vocabulary_source_sha256"],
         "counts": {f"{t}/{s}": n for (t, s), n in sorted(counts.items())},
@@ -180,15 +194,20 @@ def main() -> None:
                   for n in ("train.jsonl", "dev.jsonl", "audit_sample.jsonl")},
         "models": {t: {"family": s.family, "repo": s.repo, "revision": s.revision, "file": s.filename,
                        "sha256": s.sha256, "license": s.license} for t, s in TEACHERS.items()},
+        "excluded_tiers": {t: {"records_on_disk": excluded[t], "reason": EXCLUDED_TIERS[t]} for t in EXCLUDED_TIERS},
         "sources": {
-            "synthetic": {"generator": "adj105-synth-v1", "seed_base": 105,
-                          "template_license": "original to this repo (hand-written phrase tables)",
-                          "paraphrase_license_chain": "Qwen3-8B (Apache-2.0) output; checked by Phi-4-mini (MIT)"},
+            "synthetic": {"generator": "adj105-synth-v3", "seed_base": 105,
+                          "template_file_sha256": sha256_file(a.templates),
+                          "template_text_origin": "sentences mined from CC BY / CC BY-SA case reports of the phase-0 "
+                                                  "training pool (data/phrasebank/, each with PMCID, DOI, licence, byte "
+                                                  "span); glue limited to space and newline; no Claude-written text",
+                          "phrasebank_stats_sha256": sha256_file(HERE / "data" / "phrasebank" / "stats.json")},
             "real": {"origin": "phase-0 TRAIN_POOL.json (pre-2026-07 PMC case reports)",
                      "pmcids": sorted(r["provenance"]["pmcid"] for r in out if r["tier"] == "real"),
                      "text_licensing_note": "source article licences are those recorded by phase 0; "
                                             "not re-checked here"}},
-        "scripts_sha256": {p.name: sha256_file(p) for p in sorted(HERE.glob("*.py"))},
+        "scripts_sha256": {str(p.relative_to(HERE)): sha256_file(p)
+                           for p in sorted([*HERE.glob("*.py"), *HERE.glob("phrasebank/*.py")])},
     }
     if a.extra_manifest and Path(a.extra_manifest).exists():
         manifest["measurements"] = json.loads(Path(a.extra_manifest).read_text())

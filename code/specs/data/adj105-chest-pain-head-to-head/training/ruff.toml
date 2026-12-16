@@ -8,6 +8,4 @@ line-length = 130
 select = ["E", "W", "F", "I", "UP"]
 
 [lint.per-file-ignores]
-# the clinical phrase tables are long literal data, kept one phrase per line
-"templates.py" = ["E501"]
 "llm.py" = ["E501"]  # the verbatim prompt text is hashed; do not re-wrap it

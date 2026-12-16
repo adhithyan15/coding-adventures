@@ -1,46 +1,53 @@
-"""synth.py -- fact-first synthetic chest-pain notes with exact labels.
+"""synth.py -- fact-first synthetic chest-pain notes with exact labels, built from mined real sentences.
 
 "Fact-first" means the order of creation is the reverse of the usual one:
 
-    1. sample a *fact set* from the closed vocabulary (schema.json);
-    2. render it to prose;
-    3. recover each fact's byte range from the rendering.
+    1. sample a *target fact set* from the closed vocabulary (schema.json);
+    2. *realise* it with real sentences from the phrase banks whose own labels are a subset of
+       what is still unrealised (``phrasebank/``: mined from CC BY / CC BY-SA case reports, each
+       sentence labelled by two independent classifiers that had to agree);
+    3. derive each fact's byte range from the pieces the record was assembled from (``render.py``).
 
-The label therefore exists before the text does; no model ever *reads* the text
-to produce it.  There are two rendering tiers:
+THE RULE (repo owner, 2026-12-16): every sentence or phrase in training data comes from licensed
+real text, a permissive open-weights model run locally, or the owner.  Claude wrote this code and
+no word of its output: every byte of a template record is copied from a mined bank entry, except
+the glue strings listed in ``templates.GLUE`` (a space or a newline).  The phase-1 generator, whose
+phrase tables and layout headings were Claude-written, is retired (``DATASET.md``).
 
 tier "template"
-    a deterministic grammar (templates.py + the layouts below).  Same seed, same
-    bytes.  Labels are exact by construction.
+    deterministic: same banks, same seed, same bytes.  Labels are exact by construction *relative
+    to the mining*: a fact is in a record because the bank sentence carrying it was labelled with
+    it; a fact the banks cannot carry is dropped from the record (``meta.unrealised``), never
+    invented.  There are no slots: a sentence's age, sex and numbers are its authors'; the sampler
+    picks sentences whose stated age falls in the archetype's range and whose pronouns agree.
 tier "paraphrase"
-    the local Apache-2.0 teacher (Qwen3-8B) rewrites a fact set in its own words
-    and must mark each fact's span in its output as ``[[k|words]]``.  We verify
-    the markers, strip them, recompute byte ranges, and then ask the *other*
-    family (Phi-4-mini, MIT) to re-extract from the stripped text.  A paraphrase
-    that loses, adds or alters a fact is dropped.
+    the local Apache-2.0 teacher (Qwen3-8B) rewrites a fact set in its own words and must mark
+    each fact's span in its output as ``[[k|words]]``.  We verify the markers, strip them,
+    recompute byte ranges, and ask the *other* family (Phi-4-mini, MIT) to check each fact.  The
+    prompt quotes the source record's wording ("Existing wording: ..."), so a paraphrase built on
+    a phase-1 template record inherited Claude-written wording; see DATASET.md.
 
-Fact-set coverage (by design)
------------------------------
-* realistic co-occurrence: each archetype carries its own per-predicate
-  probabilities, from STEMI through to benign chest-wall pain, so the
-  rulebook's naive posterior spans the whole range (see ``stratum``);
-* mimics: pleuritic, positional, reproducible chest-wall tenderness (the last follows
-  ADJ48's gold mapping to ``precipitator(positional)``; owner decision pending, see DATASET.md);
-* negations ("denies diaphoresis"), including one sentence that negates both
-  arm-radiation predicates;
-* contradictions: a triage note against a physician note; BOTH claims are
-  labelled, neither is resolved (ADJ-CPU-FIRST 5.1);
-* missing / pending items ("troponin pending"), labelled ``unmapped``/``pending``.
+Fact-set coverage (by design, then limited by what the banks hold)
+------------------------------------------------------------------
+* realistic co-occurrence: archetypes from STEMI to benign chest-wall pain, so the rulebook's naive
+  posterior spans the whole range (``stratum``, recomputed from the facts actually realised);
+* negations ("denied any nausea or vomiting") and denials of non-rulebook items (``unmapped``);
+* contradictions: one sentence and one of opposite polarity (or a competing precipitator / vitals
+  state) in two headed sections; BOTH claims are labelled, with ``source_section`` and a shared
+  ``contradiction_group``; neither is resolved (ADJ-CPU-FIRST 5.1);
+* distractor sentences (no label) and traps (a test named with no result: no label).
 
 CLI::
 
-    python3 synth.py template --n 3000 --out templates.jsonl
-    python3 synth.py paraphrase --src templates.jsonl --n 20 --out para.jsonl
+    python3 synth.py template --n 3000 --seed 105 --out data/templates.jsonl.gz
+    python3 synth.py paraphrase --src data/templates.jsonl.gz --n 20 --out para.jsonl --log log.jsonl
 """
 
 from __future__ import annotations
 
 import argparse
+import collections
+import gzip
 import hashlib
 import json
 import random
@@ -49,10 +56,8 @@ import sys
 import time
 from pathlib import Path
 
-import templates as T
 from common import (
     CANONICALIZER_ID,
-    MARK,
     PREDICATES,
     SCHEMA,
     canonicalize,
@@ -63,16 +68,17 @@ from common import (
     verify_span,
 )
 from llm import JUDGE_PROMPT_SHA256
+from noise import PROFILES, apply_noise
+from phrasebank.bank import MIN_BANK, Bank
+from render import KeyGen, RenderError, Section, assemble, header_unit, make_unit
+from templates import GLUE
 
-GEN_VERSION = "adj105-synth-v2"  # v2: chest-wall tenderness -> precipitator(positional)
+GEN_VERSION = "adj105-synth-v3"  # v3: mined phrase banks only (v2: chest-wall tenderness -> precipitator(positional))
 GLOSS_OF = {p["id"]: p["gloss"] for p in SCHEMA["predicates"]}
 VOCAB_SHA = SCHEMA["vocabulary_source_sha256"]
+AGE_PREDICATES = ("demographic(age_over_55)", "demographic(age_under_40)")
 
-# ---------------------------------------------------------------------------
-# Archetypes.  p = probability that the predicate is present.  Exclusive groups
-# (precipitator, vitals, ECG, troponin, radiation) are resolved afterwards, so
-# the numbers here are *preferences*, not independent coin flips.
-# ---------------------------------------------------------------------------
+
 def _a(weight, age, p, neg=0.2, unm=(), unm_p=0.0, pend=0.2):
     return {"weight": weight, "age": age, "p": p, "neg": neg, "unm": list(unm),
             "unm_p": unm_p, "pend": pend}
@@ -217,7 +223,7 @@ def _fact(p, n="present", **kw):
     return {"p": p, "n": n, "group": group, **kw}
 
 
-def sample_fact_set(rng: random.Random) -> dict:
+def sample_fact_set(rng: random.Random, negatable: frozenset[str]) -> dict:
     names = list(ARCHETYPES)
     arch = rng.choices(names, weights=[ARCHETYPES[a]["weight"] for a in names])[0]
     A = ARCHETYPES[arch]
@@ -278,8 +284,8 @@ def sample_fact_set(rng: random.Random) -> dict:
         take(rng.choice(tro))
 
     # negations: explicit denials of things that are absent
-    for p, tpls in T.NEGATED.items():
-        if p in chosen or not tpls:
+    for p in PREDICATES:
+        if p in chosen or p not in negatable:
             continue
         if p in ARM and any(a in chosen for a in ARM):
             continue
@@ -326,7 +332,7 @@ def sample_fact_set(rng: random.Random) -> dict:
     # contradictions: a triage claim against a physician claim
     contradiction = None
     if len(facts) >= 3 and rng.random() < 0.14:
-        contradiction = _make_contradiction(rng, facts)
+        contradiction = _make_contradiction(rng, facts, negatable)
 
     if not any(f["n"] != "pending" for f in facts):
         facts.append(_fact("symptom_quality(pressure_like)"))
@@ -337,7 +343,7 @@ def sample_fact_set(rng: random.Random) -> dict:
             "stratum": stratum(post)}
 
 
-def _make_contradiction(rng, facts):
+def _make_contradiction(rng, facts, negatable):
     """Turn one fact into a triage-vs-physician disagreement.  Returns a tag."""
     cands = [f for f in facts if f["n"] == "present"
              and f["p"] in ("associated_symptom(diaphoresis)", "associated_symptom(nausea_vomiting)",
@@ -358,7 +364,7 @@ def _make_contradiction(rng, facts):
     gid = rng.randint(1, 9)
     if kind == "flip":
         f = rng.choice(cands)
-        if f["p"] not in T.NEGATED:
+        if f["p"] not in negatable:
             return None
         f.update(source="physician", cgroup=gid)
         facts.append(_fact(f["p"], "negated", source="triage", cgroup=gid))
@@ -375,233 +381,314 @@ def _make_contradiction(rng, facts):
     return kind
 
 
+
 # ---------------------------------------------------------------------------
-# Step 2: render.  Every fragment carries exactly one [[...]] span.
+# Step 2: realise the target with mined sentences.
 # ---------------------------------------------------------------------------
-def _slots(rng, fs):
-    male = fs["sex"] == "M"
-    return {
-        "age": fs["age"], "sexword": "man" if male else "woman", "sex1": fs["sex"],
-        "he": "he" if male else "she", "He_cap": "He" if male else "She",
-        "his": "his" if male else "her", "His_cap": "His" if male else "Her",
-        "him": "him" if male else "her",
-        "hr": rng.randint(104, 148), "hrn": rng.randint(58, 96),
-        "sbpn": rng.randint(108, 142), "dbpn": rng.randint(62, 88),
-        "sbph": rng.randint(68, 88), "dbph": rng.randint(38, 56),
-        "t1": rng.randint(8, 30), "t2": rng.randint(52, 640),
-        "packyears": rng.choice([10, 15, 20, 30, 40]), "famage": rng.randint(41, 62),
-        "miyear": rng.randint(2008, 2023), "miyears": rng.randint(2, 12),
-    }
+GROUP_ORDER = ["demo", "hpi", "other", "pmh", "vitals", "ecg", "labs", "pending"]
+WORKUP = ("vitals", "ecg", "labs", "pending")
 
 
-def _fragment(rng, fact, slots):
-    """Pick a template for one fact; returns the fragment text with its span."""
-    p, n = fact["p"], fact["n"]
-    if p == "unmapped":
-        kind = fact["kind"]
-        pool = (T.UNMAPPED_PENDING if n == "pending" else T.UNMAPPED_NEGATED if n == "negated"
-                else T.UNMAPPED_PRESENT[kind])
-    elif n == "negated":
-        pool = T.NEGATED[p]
+#: no mined sentence is used more than this many times in the tier: a sentence repeated hundreds of
+#: times is something a model memorises, not a way of saying a fact
+MAX_REUSE = 40
+
+
+def negatable(bank: Bank, min_bank: int = MIN_BANK) -> frozenset[str]:
+    """Predicates the banks can state as denied (at least ``min_bank`` mined sentences)."""
+    return frozenset(p for (p, pol), rows in bank.by_cell.items()
+                     if pol == "negated" and p != "unmapped" and len(rows) >= min_bank)
+
+
+def age_bucket(fs: dict) -> str | None:
+    for f in fs["facts"]:
+        if f["p"] in AGE_PREDICATES:
+            return f["p"]
+        if f["p"] == "unmapped" and f.get("kind") == "age_mid":
+            return "age_mid"
+    return None
+
+
+def entry_bucket(entry: dict) -> str | None:
+    for f in entry["facts"]:
+        if f["rule"] == "age":
+            return f["predicate"] if f["predicate"] != "unmapped" else "age_mid"
+    return None
+
+
+def mapped_cells(entry: dict) -> collections.Counter:
+    return collections.Counter((f["predicate"], f["polarity"]) for f in entry["facts"]
+                               if f["predicate"] != "unmapped" and f["rule"] != "age")
+
+
+def unit_group(entry: dict) -> str:
+    if entry_bucket(entry):
+        return "demo"
+    fams = [GROUP_OF.get(f["predicate"].split("(")[0], "other") for f in entry["facts"] if f["predicate"] != "unmapped"]
+    if any(f.get("kind") == "pending" for f in entry["facts"]):
+        fams.append("pending")
+    return min(fams, key=GROUP_ORDER.index) if fams else "other"
+
+
+class Realiser:
+    """Pick bank sentences for one target fact set.  Never adds a mapped fact the target lacks."""
+
+    def __init__(self, bank: Bank, fs: dict, rng: random.Random, usage: collections.Counter, min_bank: int = MIN_BANK):
+        self.bank, self.fs, self.rng, self.usage, self.min_bank = bank, fs, rng, usage, min_bank
+        self.cell_n = bank.cell_counts()
+        self.sex = "m" if fs["sex"] == "M" else "f"
+        self.want = collections.Counter((f["p"], f["n"]) for f in fs["facts"]
+                                        if f["p"] != "unmapped" and f["p"] not in AGE_PREDICATES)
+        self.want_neg_unmapped = sum(f["p"] == "unmapped" and f["n"] == "negated" for f in fs["facts"])
+        self.want_pending = sum(f["n"] == "pending" for f in fs["facts"])
+        self.n_other = sum(f["p"] == "unmapped" and f["n"] == "present" and f.get("kind") != "age_mid" for f in fs["facts"])
+        self.used: set[str] = set()
+        self.chosen: list[tuple[dict, str | None]] = []  # (entry, contradiction side or None)
+        self.unrealised: list[str] = []
+        self.smoker = any(c == ("pmh(smoker)", "present") for c in self.want)
+
+    def fits(self, e: dict, want: collections.Counter, allow_age: bool = False) -> bool:
+        if e["id"] in self.used or e.get("gender") not in (None, self.sex) or self.usage[e["id"]] >= MAX_REUSE:
+            return False
+        # a cell with fewer than min_bank mined sentences is not generated (ADJ106's rule): every record
+        # using it would be a near-copy of one or two sentences
+        if any(self.cell_n.get(c, 0) < self.min_bank for c in mapped_cells(e)):
+            return False
+        if entry_bucket(e) and not allow_age:
+            return False
+        for c, n in mapped_cells(e).items():
+            if want[c] < n:
+                return False
+        for f in e["facts"]:
+            if f.get("kind") == "former_smoker" and self.smoker:
+                return False
+            if f.get("kind") == "pending" and self.want_pending <= 0:
+                return False
+        return True
+
+    def take(self, e: dict, side: str | None = None) -> None:
+        self.used.add(e["id"])
+        self.usage[e["id"]] += 1
+        self.chosen.append((e, side))
+        self.want.subtract(mapped_cells(e))
+        k = sum(f["predicate"] == "unmapped" and f["polarity"] == "negated" for f in e["facts"])
+        self.want_neg_unmapped = max(0, self.want_neg_unmapped - k)
+        self.want_pending -= sum(f.get("kind") == "pending" for f in e["facts"])
+
+    def pick(self, pool: list[dict], **kw) -> dict | None:
+        cands = [e for e in pool if self.fits(e, self.want, **kw)]
+        return self.rng.choice(cands) if cands else None
+
+    def run(self) -> None:
+        # 1. contradictions first: both sides must be realisable, or the contradiction is cancelled
+        groups: dict[int, list[dict]] = collections.defaultdict(list)
+        for f in self.fs["facts"]:
+            if f.get("cgroup"):
+                groups[f["cgroup"]].append(f)
+        for gid, pair in sorted(groups.items()):
+            picks = []
+            for f in pair:
+                e = self.pick(self.bank.by_cell.get((f["p"], f["n"]), []))
+                if e is None:
+                    break
+                self.used.add(e["id"])
+                picks.append((e, f))
+            for e, _ in picks:
+                self.used.discard(e["id"])
+            if len(picks) == len(pair) and len({e["id"] for e, _ in picks}) == len(pair):
+                for e, f in picks:
+                    self.take(e, side=f"{f['source']}:{gid}:{f['p']}:{f['n']}")
+            else:  # drop the second claim (the one the contradiction added); keep the first as a plain fact
+                self.want[(pair[-1]["p"], pair[-1]["n"])] -= 1
+                self.unrealised.append(f"contradiction:{pair[-1]['p']}|{pair[-1]['n']}")
+                self.fs["contradiction"] = None
+        # 2. the age sentence (opens the note)
+        bucket = age_bucket(self.fs)
+        if bucket:
+            pool = [e for e in self.bank.facts if entry_bucket(e) == bucket]
+            e = self.pick(pool, allow_age=True)
+            if e is None:
+                self.unrealised.append(f"age:{bucket}")
+            else:
+                self.take(e)
+        # 3. every other target fact, in random order
+        cells = sorted(c for c, n in self.want.items() for _ in range(max(n, 0)))
+        self.rng.shuffle(cells)
+        for c in cells:
+            if self.want[c] <= 0:
+                continue
+            e = self.pick(self.bank.by_cell.get(c, []))
+            if e is None:
+                self.want[c] -= 1
+                self.unrealised.append(f"{c[0]}|{c[1]}")
+                continue
+            self.take(e)
+        # 4. denials of non-rulebook items, pending items, other clinical statements (as distractors)
+        while self.want_neg_unmapped > 0:
+            pool = [e for e in self.bank.by_cell.get(("unmapped", "negated"), []) if not mapped_cells(e)]
+            e = self.pick(pool)
+            if e is None:
+                self.unrealised.append("unmapped|negated")
+                break
+            self.take(e)
+        while self.want_pending > 0:
+            e = self.pick(self.bank.by_cell.get(("unmapped", "pending"), []))
+            if e is None:
+                self.unrealised += ["unmapped|pending"] * self.want_pending
+                break
+            self.take(e)
+        for _ in range(self.n_other):
+            pool = [d for d in self.bank.distractors if d.get("gender") in (None, self.sex) and d["id"] not in self.used
+                    and self.usage[d["id"]] < MAX_REUSE]
+            if pool:
+                d = self.rng.choice(pool)
+                self.used.add(d["id"])
+                self.usage[d["id"]] += 1
+                self.chosen.append((d, None))
+
+
+HEADER_ROLE = (("investigat", "workup"), ("past medical", "pmh"))
+
+
+def header_role(text: str) -> str:
+    low = text.lower()
+    return next((role for key, role in HEADER_ROLE if key in low), "presentation")
+
+
+def layout(real: Realiser, bank: Bank, rng: random.Random, keys: KeyGen) -> tuple[str, list[Section]]:
+    """Order the chosen sentences into sections.  Returns (style, sections)."""
+    units = []
+    for e, side in real.chosen:
+        u = make_unit(e, keys)
+        if side:
+            src, gid, p, n = side.split(":", 3)
+            for f in u.facts:
+                if f.predicate == p and f.polarity == n:
+                    f.source_section, f.contradiction_group = src, int(gid)
+        units.append((unit_group(e), side.split(":")[0] if side else None, u))
+    rng.shuffle(units)
+    units.sort(key=lambda x: GROUP_ORDER.index(x[0]))
+    headers = {role: [h for h in bank.headers if header_role(h["text"]) == role] for role in ("presentation", "pmh", "workup")}
+    if real.fs["contradiction"]:
+        h1, h2 = rng.sample(headers["presentation"], 2)
+        first = [u for g, s, u in units if s == "triage" or g == "demo"]
+        second = [u for g, s, u in units if not (s == "triage" or g == "demo")]
+        for sec_name, us in (("section_1", first), ("section_2", second)):
+            for u in us:
+                for f in u.facts:
+                    if f.contradiction_group:
+                        f.source_section = sec_name
+        return "contradiction", [Section(header_unit(h1), first), Section(header_unit(h2), second)]
+    style = rng.choice(["narrative", "narrative", "lines", "sectioned"])
+    if style != "sectioned":
+        return style, [Section(None, [u for _, _, u in units])]
+    pres = [u for g, _, u in units if g not in WORKUP and g != "pmh"]
+    pmh = [u for g, _, u in units if g == "pmh"]
+    work = [u for g, _, u in units if g in WORKUP]
+    if pmh and headers["pmh"] and rng.random() < 0.5:
+        pmh_sec = Section(header_unit(rng.choice(headers["pmh"])), pmh)
     else:
-        pool = T.PRESENT[p]
-    return rng.choice(pool).format(**slots)
-
-
-def _cap(s: str) -> str:
-    """Capitalise the first letter of a sentence, skipping any ``[[k|`` marker
-    prefix.  A leading digit ("62-year-old") is left alone."""
-    m = re.match(r"(\[\[\d+\|)?", s)
-    i = m.end()
-    return s[:i] + s[i:i + 1].upper() + s[i + 1:] if s[i:i + 1].isalpha() else s
-
-
-def _number_fragment(frag: str, idx: int) -> str:
-    assert frag.count("[[") == 1 and frag.count("]]") == 1, frag
-    return frag.replace("[[", f"[[{idx}|", 1)
-
-
-OPENERS = [" presenting to the ED with chest pain.", " who presents with chest pain.",
-           " seen for chest pain.", " brought in with chest discomfort.", "."]
-BARE_OPENERS = ["Patient presents with chest pain.", "{He_cap} presents to the ED with chest pain.",
-                "Seen in the ED for chest discomfort.", "Chief complaint: chest pain."]
-STYLES = ["narrative", "soap", "terse", "bullets"]
-
-
-def render(rng, fs) -> dict:
-    """Render a fact set; returns marked prose + the fragment->facts mapping."""
-    slots = _slots(rng, fs)
-    facts = fs["facts"]
-    frags: list[dict] = []  # {"text": str(with [[k|..]]), "facts": [fact idx], "group": str, "source": str}
-    done: set[int] = set()
-    for i, f in enumerate(facts):
-        if i in done:
-            continue
-        group = f["group"]
-        ids = [i]
-        if f.get("pair") == "arms":
-            j = next(k for k, g in enumerate(facts) if k != i and g.get("pair") == "arms")
-            ids = [i, j]
-            done.add(j)
-            text = rng.choice(T.NEGATED_BOTH_ARMS).format(**slots)
-        else:
-            text = _fragment(rng, f, slots)
-        k = len(frags)
-        numbered = _number_fragment(text, k)
-        frags.append({"key": k, "quote": MARK.search(numbered).group(2), "text": numbered,
-                      "facts": ids, "group": group,
-                      "source": f.get("source", "physician" if group != "demo" else "triage"),
-                      "item": False, "pmh": f["p"].startswith("pmh(") and f["n"] == "present"})
-        done.add(i)
-
-    # shuffle within group to vary order
-    order = ["demo", "hpi", "other", "pmh", "vitals", "ecg", "labs", "pending"]
-    rng.shuffle(frags)
-    frags.sort(key=lambda fr: order.index(fr["group"]) if fr["group"] in order else 2)
-
-    style = rng.choice(STYLES)
-    if fs["contradiction"]:
-        style = "contradiction"
-    body = _layout(rng, style, frags, slots, fs)
-    return {"marked": body, "style": style, "frags": frags, "slots": slots}
-
-
-def _sentence(frag):
-    s = _cap(frag["text"]).rstrip(".")
-    return s + "."
-
-
-def _layout(rng, style, frags, slots, fs) -> str:
-    demo = [f for f in frags if f["group"] == "demo"]
-    rest = [f for f in frags if f["group"] != "demo"]
-    filler = lambda: rng.choice(T.FILLER).format(**slots)  # noqa: E731
-
-    def opener():
-        if demo:
-            return _cap(demo[0]["text"]) + rng.choice(OPENERS)
-        return rng.choice(BARE_OPENERS).format(**slots)
-
-    def fill_in(sents):
-        if rng.random() < 0.5 and len(sents) > 2:
-            sents.insert(rng.randint(1, len(sents) - 1), filler())
-        return sents
-
-    if style == "narrative":
-        sents = [opener()] + [_sentence(f) for f in rest]
-        return " ".join(fill_in(sents))
-    if style == "terse":
-        head = (_cap(demo[0]["text"]) + " CP") if demo else "CP"
-        parts = [head] + [f["text"].rstrip(".") for f in rest]
-        return rng.choice(["; ", " - ", ". "]).join(parts) + "."
-    if style == "bullets":
-        lines = ["ED note", f"- {_cap(demo[0]['text'])}" if demo else "- Chest pain"]
-        lines += [f"- {_cap(f['text'])}" for f in rest]
-        return "\n".join(lines)
-    if style == "soap":
-        lines = ["CC: chest pain"]
-        by = {g: [f for f in rest if f["group"] == g] for g in order_groups()}
-        hpi = ([demo[0]] if demo else []) + by["hpi"] + by["other"]
-        if hpi:
-            lines.append("HPI: " + " ".join(_sentence(f) for f in hpi))
-        if by["pmh"]:
-            pm = [f for f in by["pmh"] if f["pmh"]]
-            ot = [f for f in by["pmh"] if not f["pmh"]]
-            lines.append("PMH: " + " ".join(_sentence(f) for f in pm + ot))
-        if by["vitals"]:
-            lines.append("Vitals: " + " ".join(_sentence(f) for f in by["vitals"]))
-        if by["ecg"]:
-            lines.append("ECG: " + " ".join(_sentence(f) for f in by["ecg"]))
-        if by["labs"] or by["pending"]:
-            lines.append("Labs: " + " ".join(_sentence(f) for f in by["labs"] + by["pending"]))
-        return "\n".join(lines)
-    # contradiction: two documents about one patient; both stay in the record.
-    tri = [f for f in rest if f["source"] == "triage" or f["group"] == "vitals" and
-           any(g["source"] == "triage" for g in rest if g["group"] == "vitals")]
-    tri_ids = {id(f) for f in tri}
-    phys = [f for f in rest if id(f) not in tri_ids]
-    t_head = _cap(demo[0]["text"]) + "." if demo else "Chest pain."
-    out = ["TRIAGE NOTE (RN): " + " ".join([t_head] + [_sentence(f) for f in tri]),
-           "PHYSICIAN NOTE: " + " ".join(_sentence(f) for f in phys)]
-    return "\n".join(out)
-
-
-def order_groups():
-    return ["hpi", "other", "pmh", "vitals", "ecg", "labs", "pending"]
+        pres, pmh_sec = pres + pmh, None
+    if work and headers["workup"] and rng.random() < 0.7:
+        work_sec = Section(header_unit(rng.choice(headers["workup"])), work)
+    else:
+        pres, work_sec = pres + work, None
+    secs = [Section(header_unit(rng.choice(headers["presentation"])), pres)] if pres else []
+    secs += [s for s in (pmh_sec, work_sec) if s is not None]
+    return style, secs
 
 
 # ---------------------------------------------------------------------------
-# Step 3: strip markers, recompute byte ranges, emit the training record.
+# Step 3: assemble, verify, emit the training record.
 # ---------------------------------------------------------------------------
-def to_record(fs, rendered, seed_info) -> dict | None:
-    marked = canonicalize(rendered["marked"])
-    try:
-        text, spans = parse_markers(marked)
-    except ValueError:
-        return None
-    canon = text.encode()
-    # Keyed by the number baked into each fragment at creation time -- NOT by list
-    # position, because fragments are shuffled into reading order afterwards.
-    frag_facts = {fr["key"]: fr for fr in rendered["frags"]}
-    out = []
-    seen = set()
-    for sp in spans:
-        if sp.key is None or sp.key in seen or sp.key not in frag_facts:
-            return None
-        seen.add(sp.key)
-        if not verify_span(canon, sp.start, sp.end, sp.text):
-            return None
-        # (case-insensitive: sentence-initial capitalisation is applied after numbering)
-        # the span the grammar produced for key k must be the very words that
-        # fragment k was built around, otherwise the key->fact map has drifted
-        if canonicalize(frag_facts[sp.key]["quote"]).casefold() != sp.text.casefold():
-            return None
-        for fi in frag_facts[sp.key]["facts"]:
-            f = fs["facts"][fi]
-            out.append({"predicate": f["p"], "polarity": f["n"], "quote": sp.text,
-                        "byte_start": sp.start, "byte_end": sp.end,
-                        "source_section": f.get("source"), "contradiction_group": f.get("cgroup")})
-    if seen != set(frag_facts):
-        return None
-    out.sort(key=lambda x: (x["byte_start"], x["predicate"]))
-    return {"text": text, "text_sha256": sha256_hex(canon), "canonicalizer": CANONICALIZER_ID,
-            "facts": out,
-            "meta": {"archetype": fs["archetype"], "style": rendered["style"],
-                     "contradiction": fs["contradiction"], "naive_posterior": fs["naive_posterior"],
-                     "stratum": fs["stratum"], "n_facts": len(out), **seed_info}}
-
-
-def make_template_example(base_seed: int, index: int) -> dict | None:
+def make_template_example(bank: Bank, base_seed: int, index: int, noise: str = "standard",
+                          usage: collections.Counter | None = None, min_bank: int = MIN_BANK) -> tuple[dict | None, dict]:
+    """One record.  ``usage`` (bank id -> times used so far in this tier) is shared across a build, so a
+    record depends on the ones generated before it; ``build_templates`` is the unit of determinism."""
+    usage = collections.Counter() if usage is None else usage
     # seed material is hashed so neighbouring indices are not correlated
     seed = int.from_bytes(hashlib.sha256(f"{GEN_VERSION}/{base_seed}/{index}".encode()).digest()[:8], "big")
     rng = random.Random(seed)
-    fs = sample_fact_set(rng)
-    rendered = render(rng, fs)
-    rec = to_record(fs, rendered, {"seed": seed, "base_seed": base_seed, "index": index})
-    if rec is None:
-        return None
-    rec["fact_set"] = fs
-    return rec
+    fs = sample_fact_set(rng, negatable(bank, min_bank))
+    target = sorted(f"{f['p']}|{f['n']}" for f in fs["facts"])
+    real = Realiser(bank, fs, rng, usage, min_bank)
+    real.run()
+    info = {"unrealised": real.unrealised}
+    if not any(e["facts"] for e, _ in real.chosen):
+        return None, info | {"drop": "no_fact_realised"}
+    keys = KeyGen()
+    style, sections = layout(real, bank, rng, keys)
+    ops = apply_noise(sections, bank, real.sex, real.used, rng, keys, PROFILES[noise], bool(fs["contradiction"]),
+                      usage, MAX_REUSE)
+    try:
+        text, facts, uprov, glue, specs = assemble(sections, GLUE["line_separator"] if style == "lines" else
+                                                   GLUE["sentence_separator"])
+    except RenderError as ex:
+        return None, info | {"drop": f"render:{ex}"}
+    raw = text.encode("utf-8")
+    if canonicalize(text) != text:
+        return None, info | {"drop": "text_not_canonical"}
+    for f in facts:
+        if not verify_span(raw, f["byte_start"], f["byte_end"], f["quote"]):
+            return None, info | {"drop": "span_check"}
+    edited = [{"fact": i, "clean_quote": s.clean_quote} for i, s in specs.items() if s.clean_quote != facts[i]["quote"]]
+    present = {f["predicate"] for f in facts if f["polarity"] == "present" and f["predicate"] != "unmapped"}
+    post = naive_posterior(present)
+    rec = {"text": text, "text_sha256": sha256_hex(raw), "canonicalizer": CANONICALIZER_ID, "facts": facts,
+           "meta": {"archetype": fs["archetype"], "style": style, "contradiction": fs["contradiction"],
+                    "naive_posterior": round(post, 4), "stratum": stratum(post), "n_facts": len(facts),
+                    "seed": seed, "base_seed": base_seed, "index": index, "target": target,
+                    "unrealised": real.unrealised, "noise": {"profile": noise, "ops": ops, "edited": edited}},
+           "provenance": {"kind": "synthetic", "generator": GEN_VERSION, "seed": seed, "vocabulary_sha256": VOCAB_SHA,
+                          "phrasebank_sha256": bank.sha256, "units": uprov, "glue": glue,
+                          "license": "every sentence copied from a CC BY / CC BY-SA case report (bank entry "
+                                     "sources name each one); glue: space and newline only; no model used"}}
+    return rec, info
 
 
-def build_templates(n: int, base_seed: int) -> tuple[list[dict], dict]:
-    out, seen, rejected, dup, i = [], set(), 0, 0, 0
+def build_templates(n: int, base_seed: int, bank: Bank | None = None, noise: str = "standard",
+                    min_bank: int = MIN_BANK) -> tuple[list[dict], dict]:
+    bank = bank or Bank.load()
+    usage: collections.Counter = collections.Counter()
+    out, seen, i = [], set(), 0
+    drops: collections.Counter = collections.Counter()
+    unreal: collections.Counter = collections.Counter()
     while len(out) < n and i < n * 3:
-        rec = make_template_example(base_seed, i)
+        rec, info = make_template_example(bank, base_seed, i, noise, usage, min_bank)
         i += 1
+        unreal.update(u.split(":", 1)[-1] if u.startswith("age:") else u for u in info["unrealised"])
         if rec is None:
-            rejected += 1
+            drops[info["drop"]] += 1
             continue
         if rec["text_sha256"] in seen:
-            dup += 1
+            drops["duplicate_text"] += 1
             continue
         seen.add(rec["text_sha256"])
         rec["id"] = f"synth-t-{len(out):05d}"
         rec["tier"] = "template"
-        rec["provenance"] = {"kind": "synthetic", "generator": GEN_VERSION,
-                             "seed": rec["meta"]["seed"], "vocabulary_sha256": VOCAB_SHA,
-                             "license": "generated by this repo's deterministic grammar; no model used"}
         out.append(rec)
-    return out, {"attempted": i, "kept": len(out), "span_check_rejected": rejected, "duplicates": dup}
+    thin = sorted(f"{p}|{pol}" for (p, pol), rows in bank.by_cell.items() if len(rows) < min_bank)
+    return out, {"attempted": i, "kept": len(out), "dropped": dict(drops), "unrealised_by_cell": dict(sorted(unreal.items())),
+                 "phrasebank_sha256": bank.sha256, "min_bank": min_bank, "max_reuse": MAX_REUSE,
+                 "thin_cells_not_generated": thin, "max_reuse_seen": max(usage.values()) if usage else 0}
+
+
+def write_records(path: Path, recs: list[dict]) -> str:
+    blob = b"".join((json.dumps(r, ensure_ascii=False, sort_keys=True) + "\n").encode("utf-8") for r in recs)
+    if path.suffix == ".gz":
+        # mtime=0 and an empty stored filename: the gzip header would otherwise carry the
+        # time and the output's name, and the compressed sha256 would depend on both.
+        with open(path, "wb") as raw, gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0) as gz:
+            gz.write(blob)
+    else:
+        path.write_bytes(blob)
+    return sha256_hex(blob)
+
+
+def read_records(path: Path) -> list[dict]:
+    opener = gzip.open if path.suffix == ".gz" else open
+    with opener(path, "rt", encoding="utf-8") as fh:
+        return [json.loads(line) for line in fh if line.strip()]
 
 
 # ---------------------------------------------------------------------------
@@ -714,7 +801,6 @@ def paraphrase_one(teacher_a, teacher_b, rec, rng) -> dict:
     out["id"] = "synth-p-" + out["text_sha256"][:10]
     return {"record": out, "log": log}
 
-
 def main() -> None:
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -723,6 +809,8 @@ def main() -> None:
     t.add_argument("--seed", type=int, default=105)
     t.add_argument("--out", required=True)
     t.add_argument("--stats", default=None)
+    t.add_argument("--noise", default="standard", choices=sorted(PROFILES))
+    t.add_argument("--min-bank", type=int, default=MIN_BANK, help="cells with fewer mined sentences are not generated")
     p = sub.add_parser("paraphrase")
     p.add_argument("--src", required=True)
     p.add_argument("--n", type=int, default=20)
@@ -733,18 +821,16 @@ def main() -> None:
     args = ap.parse_args()
 
     if args.cmd == "template":
-        recs, st = build_templates(args.n, args.seed)
-        with open(args.out, "w") as fh:
-            for r in recs:
-                fh.write(json.dumps(r, ensure_ascii=False, sort_keys=True) + "\n")
-        print(json.dumps(st))
+        recs, st = build_templates(args.n, args.seed, noise=args.noise, min_bank=args.min_bank)
+        write_records(Path(args.out), recs)
+        print(json.dumps({k: v for k, v in st.items() if k != "unrealised_by_cell"}))
         if args.stats:
             Path(args.stats).write_text(json.dumps(st, indent=1))
         return
 
     from llm import TEACHERS, Teacher, runtime_versions
 
-    srcs = [json.loads(ln) for ln in open(args.src)]
+    srcs = read_records(Path(args.src))
     # choose compact, archetype-balanced seeds (short notes are cheaper on CPU)
     pool = [r for r in srcs if r["meta"]["n_facts"] <= args.max_facts]
     by_arch: dict[str, list] = {}

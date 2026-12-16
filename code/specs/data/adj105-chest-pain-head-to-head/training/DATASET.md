@@ -1,21 +1,27 @@
 # ADJ105 phase 1 -- training set card
 
-Status: **phase 1, small.**  The template tier meets its target; the model-built tiers
-(paraphrase, real) are small because of CPU time, not by design.  Numbers below are
-exact for the files whose hashes are in `dataset_manifest.json`.
+Status: **phase 1b, small.**  The template tier is now built only from sentences mined from
+CC BY / CC BY-SA case reports (see THE RULE below); the phase-1 Claude-written template tier is
+retired and the paraphrase tier that was derived from it is excluded from assembly.  The real tier
+is small because of CPU time, not by design.  Numbers below are exact for the files whose hashes
+are in `dataset_manifest.json`.
 
 ## What is in it
 
-| Tier | Examples | Facts | Labels come from | Model involved |
-|---|---|---|---|---|
-| `template` | 3,000 (2,853 train / 147 dev) | 27,708 | the fact set itself; bytes recovered from `[[...]]` markers | none |
-| `paraphrase` | 15 (train) of 69 attempted (2 more dropped by the palpation change below) | 77 | the same fact set, re-expressed by Qwen3-8B, span-marked, verified | Qwen3-8B (Apache-2.0) writes; Phi-4-mini (MIT) checks |
-| `real` | 14 (13 train / 1 dev) of 16 labelled | 28 | two-teacher agreement on verified quotes | Qwen3-8B and Phi-4-mini |
+| Tier | Examples | Facts | Text comes from | Labels come from | Model involved |
+|---|---|---|---|---|---|
+| `template` | 3,000 (2,853 train / 147 dev) | 15,000 | whole sentences mined from 308 CC BY / CC BY-SA case reports, joined by a space or newline | both mining classifiers, copied with the sentence; byte ranges derived by construction | none |
+| `real` | 14 (13 train / 1 dev) of 16 labelled | 28 | phase 0's canonical text of the report | two-teacher agreement on verified quotes | Qwen3-8B and Phi-4-mini |
+| `paraphrase` | **excluded** (15 on disk) | 77 | Qwen3-8B rewrites of phase-1 template records | -- | Qwen3-8B writes; Phi-4-mini checks |
 
-Targets were 2,000-5,000 template examples (met) and "as many paraphrases as CPU time
-allows" (17).  The real tier is 16 documents out of a 543-document pool.
-At about 3.5 min (A) + 2 min (B) per document on a shared 2-thread CPU, labelling the
-whole pool would take roughly 50 hours.
+The paraphrase tier is excluded because its prompt quoted the retired Claude-written wording of each
+fact ("Existing wording: ...") and many of its quotes copy that wording verbatim; it stays in
+`data/para.jsonl` for the record and must be regenerated from the mined tier before it is re-admitted
+(`assemble.EXCLUDED_TIERS`, `dataset_manifest.json` `excluded_tiers`).
+
+Targets were 2,000-5,000 template examples (met).  The real tier is 16 documents out of a
+543-document pool.  At about 3.5 min (A) + 2 min (B) per document on a shared 2-thread CPU,
+labelling the whole pool would take roughly 50 hours.
 
 Every example is `{id, tier, text, text_sha256, canonicalizer, facts[], meta, provenance}`.
 A fact is `{predicate, polarity, quote, byte_start, byte_end}` (UTF-8 byte offsets into
@@ -121,43 +127,141 @@ Design decisions the rulebook owner should review:
   (generator v2).  This follows ADJ48's own gold mapping (vignette 03) and the rulebook's
   note that positional pain "is often MSK".  Generator v1 labelled it `unmapped`; v1
   templates (sha256 `521d8971bb2f73f06d789af8a2d5d7fc43a7f2bc0f3a7e0ac804ea8a43c6e92c`, no longer produced) are superseded.  **OWNER DECISION PENDING
-  REVIEW:** if the owner prefers `unmapped`, change `templates.py` back and regenerate.
+  REVIEW:** if the owner prefers `unmapped`, change the mapping in the classifiers.  Moot for
+  phase 1b's template tier: no mined sentence carries a positional / palpation fact.
   Consequences: the 2 paraphrases that carried a v1 `unmapped` palpation fact were dropped
   (`data/para_convention_drops.json`); the real tier is unaffected (teachers were not
   told either way, and no agreed real fact is a palpation statement).
 * **Ages 40-55 are `unmapped`** (the rulebook has no predicate there).
 * **`pending` items are `unmapped`**, so they contribute nothing to the rulebook (abstention).
 
-## Synthetic tier: how labels stay exact
+## Synthetic tier: how labels stay exact (generator `adj105-synth-v3`)
 
-`synth.py` samples a fact set from 11 archetypes (STEMI, NSTEMI, stable angina,
-low-risk undifferentiated, pleuritic MSK, chest-wall MSK, GERD, PE mimic, anxiety,
-sparse/pending, shock, high-risk with negative work-up), resolves exclusive groups
-(one precipitator, one vitals state, one troponin pattern), then adds negations,
-unmapped statements, pending items, and (14%) triage-vs-physician contradictions in
-which both claims are labelled and neither is resolved.  Prose is built from
-hand-written fragments (`templates.py`: 158 affirmative, 73 negated phrasings, plus
-unmapped, pending and filler) in four layouts and a contradiction layout.  The marked
-span is stripped and its byte range recomputed.
+**Mining** (`phrasebank/mine.py`, about 10 s, no model).  Of the 543 pool documents, 183 were
+refused because the pool licence is NC/ND, 1 because the article's own `<license>` element did not
+say CC BY / CC BY-SA, and 16 because the real tier labelled them; no benchmark PMCID is in the
+pool (it was checked anyway).  343 documents were read and 308 contributed at least one entry.
+One cached XML whose PMCID is not in the pool (`PMC12591343`) was not read.
+Largest refusal reasons, per sentence (`data/phrasebank/stats.json` `log` has all of them):
+not in a case-presentation section 21,053; hospital course or outcome 2,196; classifier A found an
+outcome or diagnosis word 1,731; distractor names a treatment, result, anatomy or the authors 820;
+rare acronym 545; proper noun 537; length 405; bad token 394; residual negation 353; distractor
+beyond the opening of its section 269; generic chest-pain mention 185; residual vitals word 185;
+year 157.
 
-Coverage (rulebook-naive posterior stratum, an approximation, not the engine's answer):
-`<0.05`: 1,244; `0.05-0.15`: 556; `0.15-0.40`: 332; `0.40-0.80`: 256; `>=0.80`: 627 examples (all synthetic tiers).
-Label distribution per predicate and polarity: `dataset_manifest.json`.  The thinnest
-cells are `ecg(new_q_waves)|present` and `symptom_quality(radiates_both_arms)|present`
-(about 120-130 each); several negated cells are common because explicit denial is the
-main thing being taught.
+Bank sizes: **757 fact sentences, 4 traps, 187 distractors, 8 headers, 230 abbreviations**
+(64 fact sentences had a figure/table pointer such as "(Figure 1)" deleted; the row keeps the
+original and deleted ranges, and its sha256 is of the original sentence).
 
-**A bug found by reading examples, not by the checks.**  The first version numbered
-fragments and then shuffled them; every byte range was exact and ~90% of labels named
-the wrong predicate.  Fix and independent test (`test_synth.py`) are in
-`lessons.d/a-byte-range-check-proves-a-label-points-at-its-own-quote.md`.
+**Coverage** (mined sentences carrying each rulebook cell; `stats.json` `coverage`):
 
-Limits of this tier: ~230 phrasings and fixed layouts mean a model can learn the
-generator.  It is a prior for negation, contradiction and span-copying, not a
-substitute for real text.  Train/dev are split by a hash, so dev is *in-distribution
-for the generator*; do not read dev accuracy on templates as generalisation.
+| cell | present | negated |
+|---|---|---|
+| diaphoresis | 35 | 8 |
+| dyspnea | 82 | 10 |
+| nausea_vomiting | 44 | 6 |
+| troponin_dynamic_rise | 3 | **0** |
+| troponin_elevated_static | 14 | 5 |
+| troponin_undetectable_serial | *2* | -- |
+| age_over_55 / age_under_40 / ages 40-55 (`unmapped`) | 68 / 28 / 34 | -- |
+| denied(ecg_acute_st_changes) | 10 | -- |
+| new_q_waves | 6 | *1* |
+| new_st_depression | 17 | *1* |
+| new_st_elevation | 57 | 3 |
+| new_t_wave_inversion | 14 | **0** |
+| diabetes | 18 | 7 |
+| family_history_cad | *1* | 8 |
+| hypertension | 43 | 7 |
+| prior_mi | *1* | **0** |
+| smoker | 29 | 14 |
+| former smoker (`unmapped`) | 6 | -- |
+| exertional | 11 | 4 |
+| rest | 12 | *2* |
+| positional | **0** | **0** |
+| pleuritic | *2* | **0** |
+| pressure_like | 40 | *1* |
+| radiates_both_arms | *1* | **0** |
+| radiates_left_arm | 9 | **0** |
+| sharp | *2* | **0** |
+| hypotension_with_chest_pain | 16 | **0** |
+| tachycardia | 40 | **0** |
+| within_normal_limits | 39 | -- |
+| `unmapped` negated items | -- | 428 |
+| `unmapped` pending | 0 | -- |
+
+**Bold 0 = uncovered**: no mined sentence, so the cell is never generated and nothing was
+invented for it.  *Italic = thin* (1 or 2 sentences): not generated either (see divergences).
+`--` marks cells the rulebook / phase-1 generator never asked for.  `pending` statements ("results
+awaited") and positional / chest-wall pain do not survive the presentation-section and
+outcome-word filters in this pool.
+
+**Generation** (`synth.py`, `render.py`, `noise.py`).  The archetype sampler and naive-posterior
+strata are unchanged (numbers are code, not text).  A record is *realised* by picking whole bank
+sentences whose mapped facts are a subset of what is still unrealised, with the archetype's age
+bucket and the record's sex (from pronouns / sex words); a sentence that would add a mapped fact
+outside the target is never used.  Negated `unmapped` items may ride along.  The only present
+`unmapped` labels are ages 40-55 ("48-year-old", 619) and former smoking ("ex-smoker", 21); the
+phase-1 "other" present items (GERD, anxiety, recent trauma ...) have no labelled mined source, so
+those archetype slots are filled by unlabelled distractor sentences instead.  Contradictions are realised first and
+cancelled unless both sides are realisable.  Layouts: running text (1,374), one sentence per line
+(732), mined headings each followed by a newline (714), and contradiction notes with two mined
+presentation headings (180; vitals 109, polarity flip 54, precipitator 17).  Each record is a list
+of units (bank sentence, mined heading, or glue); spans are derived from the units, so a label is
+the bank's own label of the sentence it sits in.
+
+Noise (`standard` profile, ADJ106-style): typo inside a mined word of >= 5 letters, never the first
+letter (1,168 records); a mined abbreviation replaces its full form (590); a full stop dropped or
+", " made " " (1,337); mined distractor or trap sentences added (1,593); two adjacent sentences
+swapped (601); a labelled duplicate sentence (343).  Every edit is logged per unit
+(`flags.edits`: op, position, before, after) and replays exactly; the clean text of an edited fact
+is in `meta.noise.edited`.
+
+Result (seed 105): 3,000 records of 3,074 attempted (73 realised no fact, 1 duplicate text);
+15,000 facts; 813 distinct bank sentences used.  Strata: `<0.05` 447, `0.05-0.15` 1,135,
+`0.15-0.40` 651, `0.40-0.80` 322, `>=0.80` 445.  Per-cell label counts: `dataset_manifest.json`;
+what each archetype asked for and could not get: `data/templates_stats.json`
+(`unrealised_by_cell`, e.g. `denied(ecg_acute_st_changes)` 1,373 times, because 10 sentences
+under a 40-use cap cannot carry 3,000 records).
+
+**Checks.**  `verify_dataset.py` attributes every byte of every template record to a bank unit
+or to listed glue (space, newline), replays every logged edit, and compares each fact's predicate,
+polarity and span with the bank entry; `test_phrasebank.py` re-runs both classifiers on every
+bank entry, checks licences, exclusions and stored hashes, scans for the retired phase-1
+phrasings (`test_fixtures/retired_phase1_phrasings.json`, a fixture marked not-training-data),
+and holds a negative control for each check; with `ADJ105_XML_DIR` set it re-mines the pool and
+compares byte for byte.  `test_synth.py` re-derives labels from the sentence text with both
+classifiers and regenerates the committed template file byte for byte.
+
+**Divergences from the phase 1b spec above** (found while building):
+* Cells with fewer than 3 mined sentences are **not generated** (ADJ106's rule; `synth.py
+  --min-bank 1` turns them back on).  The spec only said "reported as thin".  One sentence
+  repeated hundreds of times would teach that sentence, not the concept.
+* Each bank sentence is used at most 40 times across the tier (`synth.MAX_REUSE`); not in the spec.
+* Extra refusal filters, all code: hospital course / outcome words on every sentence; distractors
+  must come from the first 8 sentences of a section and name no treatment, result, anatomy or the
+  authors; a symptom told as past history ("two years ago", "previous admission") is refused; an
+  ECG named next to a non-ECG fact without an ECG label is refused.
+* Headings are the 8 mined case-section headings; none is a triage / ED-note heading, so the
+  "triage vs physician" contradiction of phase 1 is now "two presentation sections disagree".
+
+**Limits of this tier.**  757 sentences from 308 reports is narrow; a model can memorise
+sentences.  Train/dev are split by hash, so a dev record can reuse a train record's sentence:
+dev accuracy on templates is not generalisation.  Real-tier documents are excluded from the banks,
+so the real dev document's text is not in any template.  Some phrases that also appeared in the
+retired Claude templates occur inside mined sentences because they are ordinary clinical English
+("history of diabetes mellitus" in 46 records, "family history of CAD" 38, "vital signs within
+normal limits" 36); in every case the whole sentence is a mined, attributed bank entry.
+
+**A bug found by reading examples, not by the checks** (phase 1).  The first version numbered
+fragments and then shuffled them; every byte range was exact and ~90% of labels named the wrong
+predicate.  See `lessons.d/a-byte-range-check-proves-a-label-points-at-its-own-quote.md`; the
+phase 1b tests re-derive labels from text for the same reason.
 
 ## Paraphrase tier: how it is verified
+
+**Excluded from assembly in phase 1b** (see "What is in it"): the records below were made from
+retired Claude-written template text.  The description is kept because the verification method
+carries over when the tier is regenerated from mined templates.
 
 Qwen3-8B (Apache-2.0, no thinking) rewrites a fact set and must wrap each fact as
 `[[k|words]]`.  Checks, in order, all deterministic except the judge:
@@ -234,7 +338,9 @@ not go into a training set without a decision from the owner).  Sixteen document
 
 ## Provenance (rule 4)
 
-Every record has `provenance`.  Synthetic: generator version, seed, vocabulary sha256;
+Every record has `provenance`.  Synthetic: generator version, seed, vocabulary sha256, the
+phrase-bank file hashes, and per unit the bank id (whose row carries PMCID, DOI, licence, canonical
+text sha256, byte span and sentence sha256);
 paraphrases add paraphraser and checker model sha256, prompt sha256, decoding parameters, and
 the judge prompt sha256.  Real: PMCID, DOI/pmid, licence, xml sha256, canonical-text sha256, both teachers'
 full provenance blocks (model file sha256, prompt-template sha256, decoding, schema sha256), and
@@ -242,13 +348,20 @@ full provenance blocks (model file sha256, prompt-template sha256, decoding, sch
 
 ## Audit sample
 
-`audit_sample.jsonl` (100 examples, regenerated, not committed): 14 real, 15 paraphrase, 71 template, with both
+`audit_sample.jsonl` (100 examples, regenerated, not committed): 14 real, 86 template, with both
 teachers' raw outputs where they exist (templates have none: exact by construction).  Claude may be
 used **only** to audit it; nothing from it re-enters training.
 
 ## Known problems
 
 * The model-built tiers are tiny; the real tier is one 28-fact tier from 14 reports.
+* Mined coverage has holes (table above): no `positional`, no negated `tachycardia` /
+  `hypotension` / `t_wave_inversion` / radiation / quality cells, one `prior_mi` sentence.  The
+  template tier therefore teaches none of those; a model trained on it will not see them.
+* Present `unmapped` statements other than age 40-55 and former smoking are never labelled in
+  templates (distractor sentences may contain such statements unlabelled), but the real tier's
+  teachers did label some; the two tiers disagree on that convention.
+* The paraphrase tier is excluded until it is regenerated from mined templates.
 * Teacher B (Phi-4-mini 3.8B) is weak: 37% of its quotes are not verbatim, it looped under greedy
   decoding, and as a judge it accepts false statements about half the time.  A stronger second
   family (e.g. an OLMo/Granite 7-8B) would raise agreement but needs ~5 GB of disk and double the CPU time.
@@ -261,26 +374,36 @@ used **only** to audit it; nothing from it re-enters training.
 ## Committed data and regeneration (rule: nothing non-reproducible lives only in /tmp)
 
 `data/` holds what a model produced and cannot be regenerated byte-exactly:
-`para.jsonl`, `real.jsonl` (after remap), `real_A.jsonl` / `real_B.jsonl` (raw teacher outputs),
-`real_disagreements.jsonl`, `real_audit.jsonl`, `para_log.jsonl` (raw paraphrase, judge and control outputs),
+`para.jsonl` (excluded from assembly), `real.jsonl` (after remap), `real_A.jsonl` / `real_B.jsonl`
+(raw teacher outputs), `real_disagreements.jsonl`, `real_audit.jsonl`, `para_log.jsonl`,
 `real_remap_log.json`, `real_stats.json`, `measurements.json`, `para_convention_drops.json`.
-Not committed (both regenerate exactly): `templates.jsonl`, `train.jsonl`, `dev.jsonl`, `audit_sample.jsonl`.
+It also holds the mined phrase banks (`data/phrasebank/`, 0.3 MB gzip) and the template tier
+(`data/templates.jsonl.gz`, 1.6 MB) so a reviewer can read them without the XML cache; both
+regenerate byte for byte.  Not committed: `train.jsonl`, `dev.jsonl`, `audit_sample.jsonl`.
 
 ```
 cd code/specs/data/adj105-chest-pain-head-to-head/training
-python3 synth.py template --n 3000 --seed 105 --out OUT/templates.jsonl
-python3 assemble.py --scratch OUT --templates OUT/templates.jsonl \
+python3 phrasebank/make_exclusions.py                       # -> phrasebank/exclusions.json
+python3 phrasebank/mine.py --xml-dir XML_CACHE              # -> data/phrasebank/
+python3 synth.py template --n 3000 --seed 105 --out data/templates.jsonl.gz \
+    --stats data/templates_stats.json
+python3 assemble.py --scratch OUT --templates data/templates.jsonl.gz \
     --para-log data/para_log.jsonl --real-audit data/real_audit.jsonl --extra-manifest data/measurements.json
-python3 verify_dataset.py OUT/train.jsonl OUT/dev.jsonl --xml-dir XML_CACHE
+python3 verify_dataset.py data/templates.jsonl.gz OUT/train.jsonl OUT/dev.jsonl OUT/audit_sample.jsonl \
+    --xml-dir XML_CACHE
 ```
 
-Verified to reproduce (the template hash is unchanged by the verifier work; train/dev/audit changed once because real examples were rebased onto phase 0's canonical slice):
+Verified to reproduce:
 
 | file | sha256 |
 |---|---|
-| templates.jsonl | `33471ca18d81d1aec0bea77c2ed20ad2c430908e958bf29838824dcf9b767d49` |
-| train.jsonl (2,881) | `31368727a8fb1b21e3c4ae459bcf69ed7d592d99d900a908197513969413641a` |
-| dev.jsonl (148) | `d85a09f645a7b3dd2c665006db8a0aab1ec4500fd2d9a723c135e00c5f67824c` |
-| audit_sample.jsonl (100) | `6cf1e6f0d7183fcc8580a11e2df795dd945f5234a65a5e3c8cba3ad510a78f4b` |
+| templates.jsonl.gz (3,000) | `f2a9e26ce59f172b31bf9f3a5bb8258d7d36bb63087aeda39bcd5a43adbb5c04` |
+| templates.jsonl.gz, uncompressed | `b833b17f0bec9e660a78a39956f4d88bd2b72e8b5de91c1f4d67656f756db650` |
+| train.jsonl (2,866) | `deaada548b8f430cf680d5e312a330907270951ef0ca01a8a498bad88b304e68` |
+| dev.jsonl (148) | `4bb83fa77e9b131b3dd41a3e140b1802b6aaa548f5722a8da463941ed9225e2f` |
+| audit_sample.jsonl (100) | `3014741519aaec9b687c313e8ce5f983c5d6419536191a645126591bfe821cac` |
+
+Bank file hashes are in `data/phrasebank/stats.json` (`files_sha256_uncompressed`).
+The phase-1 template file (`33471ca1...`) is retired.
 
 (Template bytes depend on CPython's `random` for the seeded sequence; checked on Python 3.13.)

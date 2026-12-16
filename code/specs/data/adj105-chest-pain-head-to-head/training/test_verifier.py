@@ -72,7 +72,8 @@ def test_all():
     run("excerpt text edited together with its text_sha256", ed, True)
     fl = copy.deepcopy(real)
     fl["tier"] = "template"
-    assert XML is None or not check_record(fl, XML)[0]  # a bare tier flip is not itself an error
+    # a bare tier flip is caught by the phase-1b provenance scan (a template record must name its mined units)
+    assert XML is None or check_record(fl, XML)[0] == ["template_without_unit_provenance"]
     fl["facts"][0]["canon_byte_start"] += 1
     fl["facts"][0]["canon_byte_end"] += 1
     run("tier flipped to 'template' + shifted canonical range (must still be canonical-checked)", fl, True)

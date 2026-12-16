@@ -18,10 +18,21 @@ when ``--xml-dir`` (a directory of ``PMC<id>.xml``) is given:
 Without ``--xml-dir`` such records are listed in a WARN: they were NOT checked against
 the canonical text.  I/O errors fail the record, they do not abort the run.  Exit 1 on
 any failure.
+
+Template-tier records (phase 1b: built from mined phrase banks) are additionally *scanned*
+against the banks (``--bank-dir``, default ``data/phrasebank``):
+  * every byte of ``text`` is covered by exactly one mined unit or one listed glue string
+    (``templates.GLUE``: a space or a newline) -- nothing else may appear in a training record;
+  * each unit's bytes equal its bank entry's sentence with the unit's logged noise edits
+    replayed (``render.replay_edits``); a unit that is not in the bank fails;
+  * each labelled fact points at a fact of that bank entry with the same predicate and
+    polarity, lies inside the unit, and (unedited) starts at the entry's own character offset.
+Files may be ``.jsonl`` or ``.jsonl.gz``.
 """
 
 from __future__ import annotations
 
+import gzip
 import json
 import re
 import sys
@@ -29,6 +40,9 @@ from pathlib import Path
 
 from assemble import verify
 from common import sha256_hex, verify_span
+from phrasebank.bank import Bank
+from render import RenderError, replay_edits
+from templates import GLUE_STRINGS
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -78,10 +92,91 @@ def verify_canonical(r: dict, xml_dir: Path) -> list[str]:
     return bad
 
 
-def check_record(r: dict, xml_dir: Path | None) -> tuple[list[str], bool]:
-    """Returns (problems, was_real_but_unchecked)."""
+def scan_template_record(r: dict, bank: Bank) -> list[str]:
+    """Attribute every byte of a template record to a bank unit or to listed glue (see module doc)."""
+    bad: list[str] = []
+    raw = r["text"].encode("utf-8")
+    prov = r.get("provenance") or {}
+    if "units" not in prov or "glue" not in prov:
+        return ["template_without_unit_provenance"]
+    cover = bytearray(len(raw))
+    owner: dict[int, tuple[int, int]] = {}
+    for u in prov["units"]:
+        a, b = u.get("byte_start"), u.get("byte_end")
+        if not (type(a) is int and type(b) is int and 0 <= a <= b <= len(raw)):
+            bad.append("unit_range")
+            continue
+        for i in range(a, b):
+            cover[i] += 1
+        entry = bank.by_id.get(u.get("bank_id"))
+        if entry is None:
+            bad.append(f"unit_not_in_bank:{u.get('bank_id')}")
+            continue
+        try:
+            want = replay_edits(entry["text"], u.get("flags", {}).get("edits", []))
+        except RenderError:
+            bad.append(f"edit_does_not_replay:{u['bank_id']}")
+            continue
+        if raw[a:b] != want.encode("utf-8"):
+            bad.append(f"unit_text_differs_from_bank:{u['bank_id']}")
+            continue
+        edited = bool(u.get("flags", {}).get("edits"))
+        for fi, bj in u.get("facts", []):
+            if not (type(fi) is int and type(bj) is int and 0 <= fi < len(r["facts"]) and 0 <= bj < len(entry["facts"])):
+                bad.append("unit_fact_index")
+                continue
+            f, e = r["facts"][fi], entry["facts"][bj]
+            if (f["predicate"], f["polarity"]) != (e["predicate"], e["polarity"]):
+                bad.append(f"fact_label_differs_from_bank:{u['bank_id']}")
+            if not (a <= f["byte_start"] < f["byte_end"] <= b):
+                bad.append(f"fact_outside_its_unit:{u['bank_id']}")
+            if not edited:
+                text = entry["text"]
+                fs = a + len(text[:e["start"]].encode("utf-8"))
+                if (f["byte_start"], f["byte_end"]) != (fs, fs + len(text[e["start"]:e["end"]].encode("utf-8"))):
+                    bad.append(f"fact_span_differs_from_bank:{u['bank_id']}")
+            if fi in owner:
+                bad.append("fact_claimed_by_two_units")
+            owner[fi] = (a, b)
+    for g in prov["glue"]:
+        if not (isinstance(g, list) and len(g) == 3 and type(g[0]) is int and type(g[1]) is int
+                and 0 <= g[0] <= g[1] <= len(raw)):
+            bad.append("glue_range")
+            continue
+        a, b, t = g
+        if t not in GLUE_STRINGS or raw[a:b] != t.encode("utf-8"):
+            bad.append(f"glue_not_listed:{t!r}")
+        for i in range(a, b):
+            cover[i] += 1
+    if any(c == 0 for c in cover):
+        bad.append("unattributed_bytes")
+    if any(c > 1 for c in cover):
+        bad.append("bytes_attributed_twice")
+    if len(owner) != len(r["facts"]):
+        bad.append("fact_without_a_bank_unit")
+    return bad
+
+
+def is_template(r: dict) -> bool:
+    return r.get("tier") == "template" or str(r.get("id", "")).startswith("synth-t-")
+
+
+_DEFAULT_BANK: list[Bank] = []
+
+
+def default_bank() -> Bank:
+    if not _DEFAULT_BANK:
+        _DEFAULT_BANK.append(Bank.load())
+    return _DEFAULT_BANK[0]
+
+
+def check_record(r: dict, xml_dir: Path | None, bank: Bank | None = None) -> tuple[list[str], bool]:
+    """Returns (problems, was_real_but_unchecked).  Template records are scanned against ``bank``
+    (default: the committed ``data/phrasebank``)."""
     try:
         p = verify(r)
+        if is_template(r):
+            p += scan_template_record(r, bank or default_bank())
         unchecked = False
         if is_real(r):
             if xml_dir is None:
@@ -100,9 +195,16 @@ if __name__ == "__main__":
         i = args.index("--xml-dir")
         xml_dir = Path(args[i + 1])
         del args[i:i + 2]
+    bank_dir = Path(__file__).resolve().parent / "data" / "phrasebank"
+    if "--bank-dir" in args:
+        i = args.index("--bank-dir")
+        bank_dir = Path(args[i + 1])
+        del args[i:i + 2]
+    bank = Bank.load(bank_dir)
+    ntemplate = 0
     bad = n = nreal = unchecked = 0
     for path in args:
-        with open(path, encoding="utf-8") as fh:
+        with (gzip.open(path, "rt", encoding="utf-8") if path.endswith(".gz") else open(path, encoding="utf-8")) as fh:
             for ln in fh:
                 if not ln.strip():
                     continue
@@ -117,8 +219,9 @@ if __name__ == "__main__":
                     bad += 1
                     print(f"{path}:{n}", ["not_an_object"])
                     continue
-                p, unc = check_record(r, xml_dir)
+                p, unc = check_record(r, xml_dir, bank)
                 nreal += is_real(r)
+                ntemplate += is_template(r)
                 unchecked += unc
                 if p:
                     bad += 1
@@ -126,5 +229,6 @@ if __name__ == "__main__":
     if unchecked:
         print(f"WARN: {unchecked} real-tier record(s) were NOT checked against the phase-0 canonical text "
               "(pass --xml-dir)", file=sys.stderr)
-    print(f"{n} examples ({nreal} real; {nreal - unchecked} checked against phase-0 canonical text), {bad} failing")
+    print(f"{n} examples ({nreal} real; {nreal - unchecked} checked against phase-0 canonical text; "
+          f"{ntemplate} template, every byte attributed to a mined unit or listed glue), {bad} failing")
     sys.exit(1 if bad else 0)
