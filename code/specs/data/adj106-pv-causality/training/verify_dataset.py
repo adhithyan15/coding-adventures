@@ -1,6 +1,7 @@
 """verify_dataset.py -- re-check dataset files with no model and no network.
 
     python3 verify_dataset.py data/*.jsonl.gz [--xml-dir raw/epmc] [--phee-dir raw/phee] [--bank-dir DIR]
+                              [--silver-xml-dir DIR] [--allow-unchecked-silver]
                               [--llm-specs specs.jsonl] [--allow-unchecked-real] [--allow-unchecked-phee]
                               [--allow-llm-synth] [--allow-label-noise] [--allow-unpinned-files] [--allow-subset]
 
@@ -109,7 +110,19 @@ record is seen (whatever the file is called) the set of real ids must equal the 
     are equal in Python, so ``==`` would let a bit ride in the type of a number.  ``verify_phee_source`` compares the
     same way.
 Without ``--xml-dir`` such records FAIL (they were not checked against the source) unless
-``--allow-unchecked-real`` turns that into a WARN.  I/O errors fail the record, they do not abort the
+``--allow-unchecked-real`` turns that into a WARN.
+
+``real_silver`` (README 12.6; ``silver_record_problems``, always): closed schema; id ``silver-<pmcid>`` and the
+real tier's split rule; neither the PMCID nor the DOI is a ``benchmark/MANIFEST.json`` case (dev or test); the
+PMCID, text sha256 and search metadata pinned in ``data/real_silver_stats.json``; the date before the cut-off; the
+model output for the PMCID in ``data/real_silver_llm.jsonl`` (both files pinned in ``aux_sha256``) hashing to
+``provenance.llm.output_sha256``, for this text, these asked items, the pinned model and the committed prompt
+bundle; and the record byte-identical to ``build_silver.assemble`` re-run on (its text, its table answers, that
+output), so every label is a quote the model gave that is a unique byte range of the narrative.  With
+``--silver-xml-dir`` (``verify_silver_source``) the record is recomputed from the XML (guards, sha256, licence,
+index date, text, ``extract_real.extract_doc`` gold); without it a silver record FAILS unless
+``--allow-unchecked-silver``.  A silver marker (``silver-`` id, ``real_report_silver`` kind, an ``llm`` provenance
+block) on any other tier fails, and the set of silver ids must equal the stats'.  I/O errors fail the record, they do not abort the
 run.  Exit 1 on any failure.
 """
 
@@ -149,8 +162,19 @@ MAX_LINE = 8 * 1024 * 1024  # one record; the largest genuine record is ~0.2 MB
 MAX_TOTAL = 512 * 1024 * 1024  # decompressed bytes per run (a gzip bomb stops here)
 
 
-def is_real(r: dict) -> bool:
+def is_silver(r: dict) -> bool:
+    """A ``real_silver`` record, or anything carrying one of its markers (README 12.6), whatever its tier says."""
     prov = r.get("provenance") if isinstance(r.get("provenance"), dict) else {}
+    return (r.get("tier") == "real_silver" or str(r.get("id", "")).startswith("silver-")
+            or prov.get("kind") == "real_report_silver" or "llm" in prov)
+
+
+def is_real(r: dict) -> bool:
+    """A ``real_naranjo`` record or anything with a real marker -- except a silver record, which carries a PMCID too and
+    gets its own (stricter) branch; a silver marker on a ``real_naranjo`` record fails there."""
+    prov = r.get("provenance") if isinstance(r.get("provenance"), dict) else {}
+    if is_silver(r) and r.get("tier") != "real_naranjo":
+        return False
     return (r.get("tier") == "real_naranjo" or str(r.get("id", "")).startswith("real-")
             or prov.get("kind") == "real_report" or "pmcid" in prov or "canonical_text_sha256" in r)
 
@@ -1077,6 +1101,205 @@ def phee_record_problems(r: dict) -> list[str]:
     return []
 
 
+# ---------------------------------------------------------------------------
+# real_silver (README 12.6): every label re-derived from the pinned model output; the source re-derived from the XML
+# ---------------------------------------------------------------------------
+SILVER_PROVENANCE_KEYS = {"kind", "pmcid", "doi", "title", "journal", "pubType", "firstPublicationDate", "licence_text",
+                          "case_typed_by", "xml_sha256", "canonicalizer", "canonical_text_sha256", "gold_text_sha256",
+                          "gold_from", "llm"}
+SILVER_META_KEYS = {"item_answers", "stated_total", "computed_total", "n_items", "asked", "quotes", "truncated"}
+BENCHMARK_MANIFEST = Path(__file__).resolve().parent.parent / "benchmark" / "MANIFEST.json"
+_SILVER: dict[str, object] = {}
+
+
+def _silver_module():
+    if "B" not in _SILVER:
+        sys.path.insert(0, str(Path(__file__).resolve().parent / "silver"))
+        import build_silver
+
+        _SILVER["B"] = build_silver
+    return _SILVER["B"]
+
+
+def _pinned_aux(name: str) -> bytes | None:
+    """The bytes of ``data/<name>`` if and only if they are the ones ``data/manifest.json`` pins in ``aux_sha256``."""
+    try:
+        data = (data_dir() / name).read_bytes()
+    except OSError:
+        return None
+    pin = ((manifest() or {}).get("aux_sha256") or {}).get(name)
+    return data if isinstance(pin, str) and hashlib.sha256(data).hexdigest() == pin else None
+
+
+def silver_stats() -> dict | None:
+    """``data/real_silver_stats.json`` (ids, per-PMCID text sha256 and search metadata), pinned bytes only."""
+    if "stats" not in _SILVER:
+        st = None
+        data = _pinned_aux("real_silver_stats.json")
+        if data is not None:
+            try:
+                st = strict_json(data.decode("utf-8"))
+            except (ValueError, RecursionError):
+                st = None
+            if not (isinstance(st, dict) and isinstance(st.get("ids"), list)
+                    and isinstance(st.get("canonical_text_sha256"), dict)
+                    and isinstance(st.get("provenance_metadata"), dict)):
+                st = None
+        _SILVER["stats"] = st
+    return _SILVER["stats"]
+
+
+def silver_llm_lines() -> dict[str, dict] | None:
+    """``data/real_silver_llm.jsonl``: the model's raw outputs, one canonical JSON line per PMCID (pinned bytes only;
+    a duplicate PMCID, a non-canonical line or a malformed line makes the whole file unusable)."""
+    if "llm" not in _SILVER:
+        out: dict[str, dict] | None = {}
+        data = _pinned_aux("real_silver_llm.jsonl")
+        if data is None:
+            out = None
+        else:
+            for ln in data.decode("utf-8").split("\n")[:-1]:
+                d, p = parse_line(ln + "\n")
+                pm = d.get("pmcid") if isinstance(d, dict) else None
+                if p or not (isinstance(pm, str) and PMCID_RE.fullmatch(pm)) or pm in out:
+                    out = None
+                    break
+                out[pm] = d
+        _SILVER["llm"] = out
+    return _SILVER["llm"]
+
+
+def benchmark_keys() -> tuple[set[str], set[str]] | None:
+    """(PMCIDs, DOIs) of every benchmark case, dev and test (``leakage.manifest_keys``: only those two fields)."""
+    if "bench" not in _SILVER:
+        sys.path.insert(0, str(Path(__file__).resolve().parent / "silver"))
+        import leakage
+
+        try:
+            _SILVER["bench"] = leakage.manifest_keys(BENCHMARK_MANIFEST.read_bytes())
+        except (OSError, ValueError, KeyError, TypeError):
+            _SILVER["bench"] = None
+    return _SILVER["bench"]
+
+
+def silver_record_problems(r: dict) -> list[str]:
+    """Checked with or without ``--silver-xml-dir``: shape, the stats pin, the benchmark wall (PMCID and DOI), the
+    pinned model output, and the record recomputed from (its text, its table answers, that output) by
+    ``build_silver.assemble``: a span the model did not point at, a moved span, another value, an added or dropped fact,
+    another split or another quote count all fail."""
+    B = _silver_module()
+    prov = r.get("provenance") if isinstance(r.get("provenance"), dict) else {}
+    meta = r.get("meta") if isinstance(r.get("meta"), dict) else {}
+    bad = []
+    if set(r) != RECORD_KEYS or set(prov) != SILVER_PROVENANCE_KEYS or set(meta) != SILVER_META_KEYS:
+        return ["silver_schema"]
+    pm = prov.get("pmcid")
+    if not (isinstance(pm, str) and PMCID_RE.fullmatch(pm)):
+        return ["silver_without_valid_pmcid"]
+    if r.get("id") != f"silver-{pm}" or prov.get("kind") != "real_report_silver":
+        bad.append("silver_id_not_its_pmcid")
+    if r.get("split") != B.split_of(pm):
+        bad.append("silver_split_not_its_pmcid")
+    if template_markers(r):
+        bad.append("silver_with_template_markers")
+    keys = benchmark_keys()
+    if keys is None:
+        bad.append("silver_benchmark_manifest_unreadable")
+    else:
+        sys.path.insert(0, str(Path(__file__).resolve().parent / "silver"))
+        import leakage
+
+        if pm in keys[0]:
+            bad.append("silver_pmcid_is_a_benchmark_case")
+        if leakage.norm_doi(prov.get("doi")) and leakage.norm_doi(prov.get("doi")) in keys[1]:
+            bad.append("silver_doi_is_a_benchmark_case")
+    st = silver_stats()
+    text = r.get("text")
+    if st is None:
+        bad.append("silver_stats_missing_or_not_pinned")
+    elif f"silver-{pm}" not in st["ids"] or pm not in st["canonical_text_sha256"]:
+        bad.append("silver_pmcid_not_in_stats")
+    else:
+        if not (isinstance(text, str) and sha256_hex(text.encode("utf-8")) == st["canonical_text_sha256"][pm]
+                == prov.get("canonical_text_sha256")):
+            bad.append("silver_text_differs_from_stats")
+        pin = st["provenance_metadata"].get(pm)
+        if not (isinstance(pin, dict) and all(dumps(prov.get(k)) == dumps(pin.get(k)) for k in REAL_META_FIELDS)):
+            bad.append("silver_provenance_metadata_differs_from_stats")
+    date = prov.get("firstPublicationDate")
+    if not (isinstance(date, str) and DATE_RE.fullmatch(date) and date < REAL_CUTOFF):
+        bad.append("silver_publication_date_not_a_date_before_cutoff")
+    lines = silver_llm_lines()
+    line = lines.get(pm) if lines is not None else None
+    llm = prov.get("llm") if isinstance(prov.get("llm"), dict) else {}
+    if lines is None:
+        bad.append("silver_llm_outputs_missing_or_not_pinned")
+    elif line is None:
+        bad.append("silver_no_model_output_for_pmcid")
+    elif not (isinstance(line.get("raw"), str) and sha256_hex(line["raw"].encode("utf-8")) == llm.get("output_sha256")):
+        bad.append("silver_model_output_sha256")
+    if bad or not isinstance(text, str):
+        return bad
+    # recompute the record from its own text and table answers and the pinned model output
+    gold = {"meta": {k: meta[k] for k in ("item_answers", "stated_total", "computed_total", "n_items")},
+            "text_sha256": prov.get("gold_text_sha256")}
+    index_meta = {k: prov.get(k) for k in REAL_META_FIELDS}
+    try:
+        again, _, why = B.assemble(pm, text, gold, index_meta, prov.get("xml_sha256"), prov.get("licence_text"), line,
+                                   B.prompt_bundle()["bundle"])
+    except DataError as e:
+        return [f"silver_model_output_not_bound:{str(e)[:120]}"]
+    if again is None:
+        return [f"silver_not_reproducible:{why}"]
+    return recomputation_problems(again, r)
+
+
+def verify_silver_source(r: dict, xml_dir: Path) -> list[str]:
+    """``--silver-xml-dir``: the XML (index entry, guards, sha256, licence, date) and the whole record recomputed from it
+    by ``build_silver.build_record``: text, table answers (``extract_real.extract_doc``) and facts."""
+    import extract_real as ex
+
+    B = _silver_module()
+    pm = (r.get("provenance") or {}).get("pmcid")
+    if not isinstance(pm, str) or not PMCID_RE.fullmatch(pm):
+        return ["bad_pmcid"]
+    docs = epmc_index(xml_dir)
+    if docs is None:
+        return ["silver_index_missing_or_invalid"]
+    meta = docs.get(pm)
+    if not (isinstance(meta, dict) and meta.get("pmcid") == pm):
+        return ["silver_index_has_no_valid_entry_for_pmcid"]
+    try:
+        xml = (xml_dir / f"{pm}.xml").read_bytes()
+    except OSError as e:
+        return [f"io:{e.__class__.__name__}"]
+    why = xml_reject_reason(xml)
+    if why:
+        return [why]
+    if sha256_hex(xml) != r["provenance"].get("xml_sha256"):
+        return ["xml_sha256"]
+    import xml.etree.ElementTree as ET
+    try:
+        lic = __import__("canon").license_of(xml)
+    except (ET.ParseError, RecursionError):
+        return ["xml_parse_error"]
+    if not ex.licence_ok(lic):
+        return ["licence"]
+    if not (isinstance(meta.get("firstPublicationDate"), str) and DATE_RE.fullmatch(meta["firstPublicationDate"])
+            and meta["firstPublicationDate"] < ex.CUTOFF):
+        return ["date_not_before_cutoff"]
+    lines = silver_llm_lines() or {}
+    if pm not in lines:
+        return ["silver_no_model_output_for_pmcid"]
+    try:
+        again, _, why = B.build_record(pm, xml, meta, lines[pm], B.prompt_bundle()["bundle"])
+    except DataError as e:
+        return [f"silver_model_output_not_bound:{str(e)[:120]}"]
+    if again is None:
+        return [f"silver_not_reproducible_from_source:{why}"]
+    return recomputation_problems(again, r)
+
+
 _PHEE_ROWS: dict[tuple[str, str], list[str] | None] = {}
 
 
@@ -1136,7 +1359,8 @@ def verify_against_spec(r: dict, spec: dict | None) -> list[str]:
 
 def check_record(r: dict, xml_dir: Path | None, specs: dict[str, dict] | None = None, bank: BankIndex | None = None,
                  *, phee_dir: Path | None = None, allow_label_noise: bool = False,
-                 allow_llm_synth: bool = False, template_run: dict | None = None) -> tuple[list[str], bool]:
+                 allow_llm_synth: bool = False, template_run: dict | None = None,
+                 silver_xml_dir: Path | None = None) -> tuple[list[str], bool]:
     """Returns (problems, was_real_but_unchecked).  Dispatch is by tier and fail-closed (module doc).
     ``template_run`` overrides the manifest's pinned run (tests regenerating records of another seed)."""
     try:
@@ -1152,12 +1376,20 @@ def check_record(r: dict, xml_dir: Path | None, specs: dict[str, dict] | None = 
             p.append("template_markers_on_a_non_template_tier")
         if is_real(r) and tier != "real_naranjo":
             p.append("real_markers_on_a_non_real_tier")
+        if is_silver(r) and tier != "real_silver":
+            p.append("silver_markers_on_a_non_silver_tier")
         if tier == "phee":
             p += phee_record_problems(r)
             if phee_dir is not None and not p:
                 p += verify_phee_source(r, phee_dir)
         if tier == "real_naranjo":
             p += real_record_problems(r)
+        if tier == "real_silver":
+            p += silver_record_problems(r)
+            if silver_xml_dir is None:
+                unchecked = True
+            elif not p:
+                p += verify_silver_source(r, silver_xml_dir)
         # Run the llm_synth checks on anything that looks like one, whatever its stated tier,
         # so relabelling an ls- record as "template" does not skip them.  Its prose rests on a
         # self-declared renderer, so it fails unless explicitly allowed, and then only against specs.
@@ -1182,6 +1414,7 @@ def check_record(r: dict, xml_dir: Path | None, specs: dict[str, dict] | None = 
 
 #: the file each tier lives in (``.jsonl`` or ``.jsonl.gz``); a record in any other file fails
 TIER_FILES = {"template": {"template"}, "real_naranjo": {"real_naranjo"}, "llm_synth": {"llm_synth"},
+              "real_silver": {"real_silver"},
               "phee": {"phee_train", "phee_validation", "phee_test"}}
 
 
@@ -1225,6 +1458,11 @@ def main(argv: list[str]) -> int:
         i = args.index("--bank-dir")
         bank_dir = Path(args[i + 1])
         del args[i:i + 2]
+    silver_xml_dir = None
+    if "--silver-xml-dir" in args:
+        i = args.index("--silver-xml-dir")
+        silver_xml_dir = Path(args[i + 1])
+        del args[i:i + 2]
     phee_dir = None
     if "--phee-dir" in args:
         i = args.index("--phee-dir")
@@ -1232,17 +1470,18 @@ def main(argv: list[str]) -> int:
         del args[i:i + 2]
     # a real record that was not checked against its source XML FAILS unless this is passed
     flags = ("--allow-unchecked-real", "--allow-unchecked-phee", "--allow-label-noise", "--allow-llm-synth",
-             "--allow-unpinned-files", "--allow-subset")
+             "--allow-unpinned-files", "--allow-subset", "--allow-unchecked-silver")
     (allow_unchecked_real, allow_unchecked_phee, allow_label_noise, allow_llm_synth,
-     allow_unpinned_files, allow_subset) = (f in args for f in flags)
+     allow_unpinned_files, allow_subset, allow_unchecked_silver) = (f in args for f in flags)
     args = [x for x in args if x not in flags]
     if allow_llm_synth and specs is None:
         print("--allow-llm-synth needs --llm-specs specs.jsonl: an llm_synth record is checked against its spec",
               file=sys.stderr)
         return 2
     bank = BankIndex(Bank.load(bank_dir)) if bank_dir is not None else None
-    bad = n = nreal = unchecked = total = ntemplate = nphee = nllm = unpinned = 0
+    bad = n = nreal = unchecked = total = ntemplate = nphee = nllm = unpinned = nsilver = silver_unchecked = 0
     real_ids: set[str] = set()
+    silver_ids: set[str] = set()
     seen_ids: set[str] = set()
     checked_pinned: set[str] = set()  # names of files whose bytes are the manifest's pin
     # the data directory is closed: nothing in it that the manifest does not pin (always, whatever the arguments)
@@ -1299,8 +1538,16 @@ def main(argv: list[str]) -> int:
                 print(f"{path}:{lineno}", p)
                 continue
             p += check_record(r, xml_dir, specs, bank, phee_dir=phee_dir, allow_label_noise=allow_label_noise,
-                              allow_llm_synth=allow_llm_synth)[0]
+                              allow_llm_synth=allow_llm_synth, silver_xml_dir=silver_xml_dir)[0]
             unc = is_real(r) and xml_dir is None
+            if r.get("tier") == "real_silver" or is_silver(r):
+                nsilver += 1
+                if isinstance(r.get("id"), str):
+                    silver_ids.add(r["id"])
+                if silver_xml_dir is None:
+                    silver_unchecked += 1
+                    if not allow_unchecked_silver:
+                        p = [*p, "silver_not_checked_against_source"]
             p += file_problems(r, path)
             key = dumps(r.get("id"))
             if key in seen_ids:  # across every file of the run
@@ -1342,6 +1589,22 @@ def main(argv: list[str]) -> int:
         elif real_ids != set(st["ids"]):  # a real record cannot silently disappear, appear or be renamed
             bad += 1
             print("real ids differ from data/real_naranjo_stats.json:", sorted(real_ids ^ set(st["ids"]))[:5])
+    pins_silver = isinstance(pinned, dict) and "real_silver.jsonl.gz" in pinned
+    silver_given = any(file_stem(p) == "real_silver" for p in args) or bool(silver_ids)
+    if pins_silver and not silver_given and allow_subset:
+        print("WARN: silver ids not checked against data/real_silver_stats.json (no silver file given; --allow-subset)")
+    elif pins_silver or silver_given:
+        st = silver_stats()
+        if st is None:
+            bad += 1
+            print("silver ids: data/real_silver_stats.json missing, unreadable or not the manifest's")
+        elif silver_ids != set(st["ids"]):  # a silver record cannot silently disappear, appear or be renamed
+            bad += 1
+            print("silver ids differ from data/real_silver_stats.json:", sorted(silver_ids ^ set(st["ids"]))[:5])
+    if silver_unchecked:
+        print(f"{'WARN' if allow_unchecked_silver else 'FAIL'}: {silver_unchecked} real_silver record(s) were NOT re-derived "
+              "from the source XML (pass --silver-xml-dir; --allow-unchecked-silver makes this a warning; the labels were "
+              "still re-derived from the pinned model output)", file=sys.stderr)
     if unpinned:
         print(f"{'WARN' if allow_unpinned_files else 'FAIL'}: {unpinned} file(s) are not the bytes data/manifest.json "
               "pins under their name (--allow-unpinned-files makes this a warning)", file=sys.stderr)
@@ -1357,7 +1620,8 @@ def main(argv: list[str]) -> int:
               "(--allow-llm-synth --llm-specs specs.jsonl admits them)", file=sys.stderr)
     print(f"{n} examples ({nreal} real; {nreal - unchecked} checked against source; {ntemplate} template, each byte "
           f"traced to a mined unit, a declared slot value or listed glue; {nphee} phee, "
-          f"{nphee if phee_dir is not None else 0} re-derived from raw PHEE; {nllm} llm_synth"
+          f"{nphee if phee_dir is not None else 0} re-derived from raw PHEE; {nllm} llm_synth; {nsilver} real_silver, "
+          f"{nsilver - silver_unchecked} re-derived from source XML"
           f"{' (allowed)' if allow_llm_synth else ''}), {bad} failing")
     return 1 if bad else 0
 

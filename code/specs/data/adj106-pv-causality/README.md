@@ -558,8 +558,8 @@ A quote `q` the model gave for item (predicate, gold value) becomes a fact if an
 3. it occurs **exactly once** in the text (byte search; a second occurrence is `ambiguous`, none is `absent`);
 4. it lies inside one line, and that line is not a heading (`#`);
 5. it does not name the assessment itself (`naranjo`, `causality`, `who-umc`, `probability scale`, `adverse drug
-   reaction probability`; case-insensitive): a sentence that reports a score is the answer key, not evidence, and is
-   not in the benchmark's presentation.
+   reaction probability`, or the word `score` / `scores` / `scored` / `scoring`; case-insensitive): a sentence that
+   reports or discusses a score is the answer key, not evidence, and is not in the benchmark's presentation.
 
 The fact's value is the **table's** answer, never the model's. Facts of different items may share bytes (the layer-A
 resolution of section 10.3 keeps one at training time; the count is reported). A document with no accepted fact is not

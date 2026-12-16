@@ -55,7 +55,11 @@ def main() -> None:
     excl = hashlib.sha256((HERE / "phrasebank" / "exclusions.json").read_bytes()).hexdigest()
     # the verifier's other trust anchors: per-PMCID canonical hashes and search metadata of the real tier
     # and the PHEE ingest's stats: every file under data/ is pinned (verify_dataset.data_tree_problems)
-    aux = {n: hashlib.sha256((DATA / n).read_bytes()).hexdigest() for n in ("phee_stats.json", "real_naranjo_stats.json")}
+    aux_names = ["phee_stats.json", "real_naranjo_stats.json"]
+    # the silver tier (README 12.6): its stats (ids, text hashes, search metadata) and the model outputs every label is
+    # re-derived from; both are trust anchors of verify_dataset, so both are pinned
+    aux_names += [n for n in ("real_silver_stats.json", "real_silver_llm.jsonl") if (DATA / n).exists()]
+    aux = {n: hashlib.sha256((DATA / n).read_bytes()).hexdigest() for n in aux_names}
     out = {"files_sha256": files, "phrasebank_sha256": pb, "template_run": template_run, "aux_sha256": aux, "exclusions_json_sha256": excl, "canon_py_sha256": hashlib.sha256((HERE / "canon.py").read_bytes()).hexdigest(),
            "tiers": {k: {"records": dict(v["records"]), "records_total": sum(v["records"].values()),
                          "facts_total": sum(v["facts"].values()), "facts_per_split": dict(v["facts"]),
