@@ -374,14 +374,30 @@ no-resurrection property holds for as long as the log exists.
 
 **Compaction is derived, never committed (v1).** Replaying a package's log
 produces its present state. To keep that fast, a tool MAY keep a **local
-compaction cache**: the compacted state (including tombstones and per-key
-head digests), stored under a key that is the SHA-256 of the sorted list of
-`(shard file name, shard bytes digest)` for **every** shard in the log. Any
-added, changed or missing shard changes the key, so the cache can only ever
-return the result of replaying exactly the current log. It is an
-optimisation with no authority: a miss, a corrupt entry or a missing cache
-directory means a full replay, never an empty declaration. This is the
-"SSTable, not a journal" snapshot of KILN07 §"Compaction".
+compaction cache** of the compacted state (including tombstones and per-key
+head digests). The cache may stand in **only** for the pure replay and
+compaction step. Admission runs on every run regardless: tracked status,
+index mode, file type, name equal to content digest, bounds, the `package`
+binding (`BUILD_INPUTS_FOREIGN_SHARD`) and `source-profile` legality. The
+rules for the cache:
+
+- **Key.** SHA-256 over a domain tag
+  (`coding-adventures/build-inputs/compaction/v1`), the replay and admission
+  semantics version, the profile identity (§8.2), the package's graph key
+  and canonical root, and the sorted list of `(shard file name, shard bytes
+  digest)` for every shard in the log. A tool upgrade, a profile change, a
+  package move or any added, changed or missing shard therefore misses.
+- **Location.** Process memory, or a directory outside the repository and
+  outside any path that a BUILD can write. Never inside the checkout.
+- **Authoritative runs** (CI, and any run that writes persistent cache
+  entries or saved plans) MUST NOT use compaction-cache entries written by
+  an earlier process. They replay in full, which the bounds of §4.1 keep
+  cheap. The cache is a developer-machine convenience.
+- It has no authority: a miss, a corrupt entry or a missing cache means a
+  full replay, never an empty declaration.
+
+This is the "SSTable, not a journal" derived snapshot of KILN07
+§"Compaction".
 
 **No shard is deleted in v1.** A deleted or modified shard is
 `BUILD_INPUTS_SHARD_DELETED`, enforced by the build tool itself (§7.1) as
@@ -391,9 +407,24 @@ specification. §16 lists the properties that specification must meet. v1
 logs are a few shards per package, and the replay bounds of §4.1 make a log
 that grows too long fail loudly rather than slowly.
 
-**Package removal and moves.** Deleting a package root entirely (no BUILD
-front remains at it) deletes its log with it. That is the one sanctioned
-way shards disappear. The change check lists every `test-reads` consumer
+**Package removal and moves.** Removing a package deletes its log with it.
+That is the one sanctioned way shards disappear, and it is defined against
+the **tracked trees**, never against what the current host's discovery
+sees. Deleting any shard under root `R` is allowed only if all three hold:
+
+1. the base tree has a BUILD front of **any** platform variant at `R`
+   (`BUILD`, `BUILD_linux`, `BUILD_mac`, `BUILD_mac_and_linux`,
+   `BUILD_windows`, and later a log-carried recipe);
+2. the head tracked set has **no** front of any variant at `R`; and
+3. **every** tracked `kiln-*.json` under `R/CHANGELOG.d/` at base is deleted
+   at head.
+
+Any other shard deletion, including deleting the fronts but leaving some
+shards, or deleting only the Linux-visible `BUILD` while `BUILD_windows`
+remains, is `BUILD_INPUTS_SHARD_DELETED`. (Host discovery alone would be
+unsafe here: on Linux a package whose only remaining front is
+`BUILD_windows` looks absent, so a host-based rule would let one PR roll a
+Windows-built package's log back without anyone seeing it.) The change check lists every `test-reads` consumer
 and every declaration that disappears, so a guard package cannot vanish
 unnoticed. Moving a package is a removal plus a new package whose log
 starts with a fresh genesis shard. The review shows the old and new present
@@ -589,9 +620,9 @@ that `git ls-files -z` lists from the repository root, as raw bytes. Then:
   `BUILD_INPUTS_TRACKED_ABSENT`. CI's lean sparse checkout
   (`LEAN_SPARSE_PATTERNS` in `ci.yml`) excludes paths that some packages
   read. A selected package with such a read is refused, never hashed
-  without the file; the checkout must then include it. Only in the
-  object-store mode of §8.3 may such an entry be hashed from the object
-  store instead.
+  without the file; the checkout must then include it. Object-store mode
+  (§8.3) refuses such entries too, because skip-worktree hides local edits
+  from `git status`.
 - A matched path whose working-tree entry is not a regular file is
   `BUILD_INPUTS_NOT_REGULAR`.
 - Untracked and ignored files are never matched, so a local `.env`, a
@@ -672,10 +703,12 @@ TypeScript 5.0 allows, an array. Each element must be a string, otherwise
 resolved lexically against the referencing file's directory and normalized,
 and the result must be in the tracked set, **before** anything is opened.
 An escaping or untracked target is refused without being opened. A bare
-specifier (`@tsconfig/node20`) resolves through `node_modules`. It is
-accepted only if `package-lock.json` (already an input) resolves that
-package from a registry URL with an `integrity` value, so the lock pins its
-bytes. A bare specifier that resolves to a `file:`, `link:` or workspace
+specifier (`@tsconfig/node20`) is resolved from `package-lock.json` alone,
+never by reading `node_modules`, so derivation works on runs that never
+installed dependencies. It is accepted only if the lock (already an input)
+resolves that package from a registry URL with an `integrity` value; the
+pinned lock entry is then the input, opaquely, and nothing under
+`node_modules` is read. A bare specifier that resolves to a `file:`, `link:` or workspace
 package (which would point back into tracked repository files) is
 `BUILD_INPUTS_DERIVATION` unless a declared `reads` entry covers the target.
 
@@ -734,9 +767,13 @@ like code, and it applies to every repository the tool is used in.
 
 Given the change set (raw NUL-delimited paths, rename detection off, run from
 the repository root: the change-source rules of
-[`build-tool-site-inputs.md`](build-tool-site-inputs.md) §11.1 apply
-unchanged), a changed path `p` selects package `X` when **any** of the
-following holds:
+[`build-tool-site-inputs.md`](build-tool-site-inputs.md) §11.1 apply,
+with one adaptation: where that section says a failed, unavailable or
+unparseable change source selects "every active site", here it selects
+**every discovered package, on every platform**, or refuses the run with
+`BUILD_INPUTS_CHANGE_SOURCE_INVALID`. It never selects nothing. A legacy
+hash-based fallback is allowed only if it uses the full §8.1 hash), a
+changed path `p` selects package `X` when **any** of the following holds:
 
 1. `p` is under `X`'s root and is selected by `X`'s language profile today
    (unchanged behaviour);
@@ -789,8 +826,9 @@ check (`BUILD_INPUTS_SHARD_DELETED`) could not be performed.
 
 **The tool enforces log integrity itself.** On every diff-mode run, for
 every package whose `CHANGELOG.d/` appears in the change set, the tool
-checks that no existing shard was modified or deleted (other than by a whole
-package removal, §4.7). This does not depend on the PR check of §10.2b.
+checks that no existing shard was modified or deleted, other than by a
+package removal that meets all three conditions of §4.7, evaluated on the
+tracked base and head trees with every BUILD front variant counted. This does not depend on the PR check of §10.2b.
 
 ### 7.2 What a selection propagates to
 
@@ -832,9 +870,12 @@ Any failure (malformed shard, `BUILD_INPUTS_LOG_CONFLICT`,
 `BUILD_INPUTS_FOREIGN_SHARD`, a failed derivation such as an `extends`
 target that a PR renamed away) **selects and refuses** that package, which
 fails the run. It is never treated as an empty declaration. This is the
-site draft's §3.5 global check, applied to every package. With the local
-compaction cache (§4.7) and the replay bound (§4.1), it costs one hash per
-log on a warm run.
+site draft's §3.5 global check, applied to every package. "Every package"
+means **all-platform discovery** (every BUILD front variant, as the Go
+tool's `DiscoverPackagesAllPlatforms` does), so that a package whose only
+front is `BUILD_windows` is still validated on a Linux run. The deletion
+check of §7.1 uses the same all-platform view. Admission runs in full every
+time; the replay bound (§4.1) keeps the replay itself cheap.
 
 So the two TypeScript programs that extend
 `code/packages/typescript/tsconfig.base.json` from outside its directory
@@ -931,12 +972,21 @@ macOS and Windows legs too. On those hosts a declaration-aware tool MUST use
   skip-worktree or assume-unchanged bit. If not, the package is refused with
   `BUILD_INPUTS_TRACKED_ABSENT`.
 - "Clean" in git's sense does not mean the working-tree bytes equal the
-  blob: clean/smudge filters, `text`, `eol` and `working-tree-encoding`
-  attributes, and `core.autocrlf` (on by default on GitHub's Windows
-  runners) all change bytes. A hashed path that carries any of these (per
-  `git check-attr -z --stdin`), or a checkout with `core.autocrlf` enabled,
-  is refused with `BUILD_INPUTS_TRACKED_ABSENT`. The Windows leg must check
-  out with `core.autocrlf=false` before declarations activate there.
+  blob. A hashed path is refused with `BUILD_INPUTS_TRACKED_ABSENT` when its
+  checkout is **not byte-identical** to its blob: it has a `filter`,
+  `ident` or `working-tree-encoding` attribute (per
+  `git check-attr -z --stdin`), or its effective line ending on checkout is
+  CRLF (attribute `eol=crlf`, or `text`/`text=auto` with `core.eol=crlf` or
+  `core.autocrlf=true`, which is the default on GitHub's Windows runners).
+  `text`, `text=auto` and `eol=lf` with `core.autocrlf` `false` or `input`
+  are byte-identical for committed LF content and are allowed. That matters
+  here: the root `.gitattributes` sets `* text=auto eol=lf` for every file,
+  so refusing on `text` alone would refuse every package. The Windows leg
+  must check out with `core.autocrlf=false` before declarations activate
+  there.
+- As an independent detection layer, the tool SHOULD compare each hashed
+  working-tree file with its blob (`git hash-object --no-filters` against
+  the index entry) and refuse on any difference.
 - The clean check is repeated after the build. A difference is
   `BUILD_INPUTS_CHANGED_DURING_READ`.
 - The tool neither reads nor writes **persistent** cache entries for such a
@@ -997,12 +1047,13 @@ case.
 ### 10.2b Log shards are immutable
 
 A required check fails if the change set **modifies** any existing
-`CHANGELOG.d/kiln-*.json`, or **deletes** one other than by removing the
-whole package (§4.7). The build tool enforces the same rule itself (§7.1);
+`CHANGELOG.d/kiln-*.json`, or **deletes** one other than by a package
+removal that meets all three conditions of §4.7. The build tool enforces the same rule itself (§7.1);
 this check exists to fail early with a clear message. The content-addressed name already catches an edit at
 replay; this check catches it at the PR, with a clear message. Negative
 controls: a one-byte edit to a shard; deletion of a tip shard; replacing
-`CHANGELOG.d` with a symbolic link. Deleting a tip without this check would silently roll the key
+`CHANGELOG.d` with a symbolic link; deleting `BUILD` and one shard while
+`BUILD_windows` remains; deleting every front but only some shards. Deleting a tip without this check would silently roll the key
 back to its previous value, which is exactly the fail-open a log must not
 allow.
 
@@ -1128,7 +1179,7 @@ the offending pattern, never file contents.
 | `BUILD_INPUTS_FOREIGN_SHARD` | A shard's `package` is not the package whose log holds it; the package is refused |
 | `BUILD_INPUTS_FOREIGN_ROOT` | Nested repository or submodule root (was `SITE_INPUT_DECLARATION_FOREIGN_ROOT`) |
 | `BUILD_INPUTS_LOG_CONFLICT` | Replay found a missing predecessor, a cycle or more than one unresolved tip for a key |
-| `BUILD_INPUTS_SHARD_DELETED` | A shard was modified, or deleted other than by removing the whole package; or a base read needed for this check failed |
+| `BUILD_INPUTS_SHARD_DELETED` | A shard was modified, or deleted other than by a §4.7 package removal (all fronts of every variant gone and every shard deleted); or a base read needed for this check failed |
 | `BUILD_INPUTS_PATTERN` | Pattern violates §5.1 or §5.2 |
 | `BUILD_INPUTS_EMPTY_MATCH` | A pattern matched nothing |
 | `BUILD_INPUTS_TOO_MANY_MATCHES` | Over 100,000 matched files |
