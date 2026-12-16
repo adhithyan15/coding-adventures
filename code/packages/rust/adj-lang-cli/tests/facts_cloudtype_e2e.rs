@@ -9,6 +9,8 @@
 //! answers too. The stratus sentence has a NON-BREAKING SPACE (U+00A0) after
 //! "precipitation-free", which the table shipped as an ordinary space.
 
+mod common;
+
 #[path = "common/scratch.rs"]
 mod scratch;
 use scratch::scratch;
@@ -66,7 +68,7 @@ fn row_citation(sentence: &str) -> String {
 fn shipped_table() -> String {
     let adj = std::fs::read_to_string(facts_stdlib().join("meteorology/cloud-type.adj"))
         .expect("read shipped cloud-type.adj");
-    adj[adj.find("table cloud_type").expect("table")..].to_string()
+    common::table_onward(&adj, "cloud_type").to_string()
 }
 
 fn ask(tag: &str, query: &str) -> String {
@@ -139,7 +141,7 @@ fn the_table_shape_is_one_source_per_row_and_a_framing_envelope() {
         ROWS.len() + 1,
         "the row sources and one envelope, at any indentation"
     );
-    assert!(!body.lines().any(|l| l.trim_start().starts_with("cites ")), "no corroboration anywhere");
+    assert!(!common::has_code_word(&body, "cites"), "no corroboration anywhere");
     assert!(
         !body.lines().any(|l| l.starts_with("        locator ") || l.starts_with("        trust ")),
         "no row restates the envelope's locator or trust (ADJ-TABLES section 4)"
