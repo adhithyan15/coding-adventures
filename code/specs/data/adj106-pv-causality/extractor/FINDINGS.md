@@ -110,6 +110,23 @@ The edit-locality check has a positive control only (unit test); samples with no
 Not closed: HMAC overrides remain symmetric (demo keys are public; real use needs asymmetric signatures); the rulebook is executed in-process
 (not a subprocess) when it matches the pin; `ids` of fabricated override-added candidates are checked only via the signed set.
 
+### Security review, round 2
+
+1. MEDIUM: `decision.min_conf` was read from the record and steered the abstention check (and the replay). It is now the `--min-conf`
+   operator anchor (default 0.0): `g.min_conf` FAILs if the record's value differs, non-finite values are rejected, and both g and the replay use
+   the anchor. Controls: `rec_minconf_up`, `rec_minconf_inf`, `rec_minconf_down`, `rec_minconf_nan_anchor`, plus a genuine `min_conf>0` record that
+   VERIFIES with the matching anchor and is REJECTED without it. Audit: the record no longer supplies thresholds, kind, rulebook, keys, overrides or min_conf.
+2. Closed schema: unknown keys are rejected at every level (top, model, extractor, decision, facts, numerics, ...). `model.extractor.training` / `arch` are
+   pinned exactly by `--train-meta FILE` (the training metadata); without it they, and `numerics` (machine dependent, never replayed), are listed on the
+   verdict line as fields VERIFIED does not cover. The exit code stays 0 in that case; the printed line is the disclosure.
+3. Every JSON file read by the verifier goes through `parse_json`: duplicate keys and NaN/Infinity are errors. Requiring canonical bytes for the record
+   was not done: the pipeline writes records with `indent=1, sort_keys=True` rather than canonically; the self-hash plus the closed schema cover the content.
+4. `RecursionError` (deeply nested JSON) is reported as `x.unreadable`.
+5. The replay uses the rulebook that was loaded and hash-checked in `c`, not the module global, and compares `model.pipeline_sha256`,
+   `rulebook_sha256` and `vocabulary_sha256`. `apply_overrides` ignores a second override with an index already used (`duplicate_index`).
+`pipeline_sha256` changed again, so the sample records and `negative_controls.json` were regenerated (76 controls, all as expected).
+Not closed: as in round 1, plus `numerics` stays unverified and `--train-meta` only proves the claimed training metadata equals what the operator holds.
+
 ## Correction locality (pool 413 held-out docs; 9 disputed facts: 6 template, 3 real)
 
 * Signed override, case-scoped (`fact_set`, input sha + span): predicted radius 1 record, recomputed changed set = predicted set in

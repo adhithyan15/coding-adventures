@@ -380,6 +380,58 @@ class VerifierTests(unittest.TestCase):
             R = V.verify(F.refresh(bad), self.raw, self.p, self.wsha, {}, True)
             self.assertTrue(R.failed)
 
+    def test_min_conf_is_an_operator_anchor(self):
+        def fresh(r):
+            r["record_sha256"] = P.record_hash(r)
+            return r
+        up = copy.deepcopy(self.rec)
+        up["decision"].update(min_conf=1.0, abstain="low_confidence", category=None)
+        R = V.verify(fresh(up), self.raw, self.p, self.wsha, {}, True, thresholds=THR)
+        self.assertIn("g.min_conf", {r["check"] for r in R.failed})
+        inf = copy.deepcopy(self.rec)
+        inf["decision"]["min_conf"] = float("inf")
+        self.assertTrue(V.verify(fresh(inf), self.raw, self.p, self.wsha, {}, True, thresholds=THR).failed)
+        R = V.verify(self.rec, self.raw, self.p, self.wsha, {}, True, thresholds=THR, min_conf=float("nan"))
+        self.assertTrue(R.failed)
+        hi = round(self.rec["decision"]["confidence"] + 0.01, 2)
+        genuine = P.run_case(self.ex, TEXT, min_conf=hi)
+        self.assertEqual(genuine["decision"]["min_conf"], hi)
+        self.assertEqual(V.verify(genuine, self.raw, self.p, self.wsha, {}, False, thresholds=THR, min_conf=hi).failed, [])
+        self.assertTrue(V.verify(genuine, self.raw, self.p, self.wsha, {}, False, thresholds=THR).failed)
+
+    def test_closed_schema_and_unverified_fields(self):
+        for path in (("model",), ("model", "extractor"), ("decision",), ("facts", 0)):
+            r = copy.deepcopy(self.rec)
+            node = r
+            for k in path:
+                node = node[k]
+            node["surprise"] = 1
+            r["record_sha256"] = P.record_hash(r)
+            self.assertTrue(V.verify(r, self.raw, self.p, self.wsha, {}, True, thresholds=THR).failed, path)
+        r = copy.deepcopy(self.rec)
+        r["model"]["extractor"]["training"] = {"forged": True}
+        r["record_sha256"] = P.record_hash(r)
+        R = V.verify(r, self.raw, self.p, self.wsha, {}, False, thresholds=THR)
+        self.assertEqual(R.failed, [])
+        self.assertTrue(any("training" in u for u in R.unverified))
+        R = V.verify(r, self.raw, self.p, self.wsha, {}, False, thresholds=THR, train_meta={})
+        self.assertTrue(R.failed)
+
+    def test_strict_json_and_depth(self):
+        for bad in (b'{"a": 1, "a": 2}', b'{"a": NaN}', b'[Infinity]', b"[" * 100000):
+            with self.assertRaises((ValueError, RecursionError)):
+                V.parse_json(bad)
+        self.assertEqual(V.parse_json(b'{"a": [1, 2.5]}'), {"a": [1, 2.5]})
+
+    def test_duplicate_override_index_is_ignored(self):
+        raw = b"abcdefgh " * 4
+        sha = C.sha_bytes(raw)
+        a = P.sign(P.DEMO_KEYS, dict(index=3, kind="fact_drop", by="reviewer:alice", input_sha256=sha, predicate="route", byte_start=0, byte_end=3))
+        b = P.sign(P.DEMO_KEYS, dict(index=3, kind="fact_drop", by="reviewer:alice", input_sha256=sha, predicate="route", byte_start=4, byte_end=7))
+        _, applied, ignored = P.apply_overrides(raw, sha, [], [a, b], P.DEMO_KEYS)
+        self.assertEqual(len(applied), 1)
+        self.assertEqual(ignored[0]["reason"], "duplicate_index")
+
     def test_read_capped_refuses_endless_files(self):
         with self.assertRaises(ValueError):
             V.read_capped("/dev/zero", 1000)

@@ -22,6 +22,10 @@ Operator-supplied trust anchors
   --keys FILE            HMAC keys of reviewers; without it any override is ignored (and an
                          override-bearing record FAILs).  --allow-demo-keys uses the PUBLIC demo keys
                          and forces a non-zero exit.
+  --min-conf X           the abstention threshold the record must have been made with (default 0.0); a record
+                         with another value FAILs, so min_conf is never taken from the record
+  --train-meta FILE      the training meta json; pins model.extractor (training, arch) exactly.  Without it
+                         those fields, and `numerics`, are printed as UNVERIFIED and VERIFIED does not cover them
   --rulebook PATH        an alternative rulebook; read once, hashed, and EXECUTED ONLY if its hash
                          equals the pin (--expect-rulebook-sha256) or the checkout's own rulebook
 
@@ -49,6 +53,7 @@ import argparse
 import hashlib
 import hmac
 import json
+import math
 import os
 import sys
 import types
@@ -65,6 +70,7 @@ class Res:
         self.rows = []
         self.unreplayed = False
         self.demo_keys_used = False
+        self.unverified: list[str] = []      # fields VERIFIED does not cover
 
     def add(self, name, status, detail=""):
         self.rows.append(dict(check=name, status=status, detail=detail))
@@ -80,6 +86,8 @@ class Res:
             return "VERIFIED ONLY WITH THE PUBLIC DEMO KEYS (signatures prove nothing)", 3
         if self.unreplayed and not allow_unreplayable:
             return "NOT REPLAYED (exit 2; pass --allow-unreplayable to accept)", 2
+        if self.unverified:
+            return "VERIFIED, except these fields which VERIFIED does not cover: " + ", ".join(self.unverified), 0
         return "VERIFIED", 0
 
 
@@ -91,6 +99,73 @@ def read_capped(path: str, cap: int) -> bytes:
     if len(data) > cap:
         raise ValueError(f"{path}: more than {cap} bytes")
     return data
+
+
+def _no_dups(pairs):
+    d = {}
+    for k, v in pairs:
+        if k in d:
+            raise ValueError(f"duplicate JSON key {k!r}")
+        d[k] = v
+    return d
+
+
+def _no_const(name):
+    raise ValueError(f"non-finite JSON constant {name}")
+
+
+def parse_json(data: bytes):
+    """json.loads that rejects duplicate keys and NaN / Infinity (used for every file the verifier reads).
+    Deeply nested input raises RecursionError, which callers report as unreadable."""
+    return json.loads(data.decode("utf-8"), object_pairs_hook=_no_dups, parse_constant=_no_const)
+
+
+TOP_KEYS = {"schema", "input", "model", "extraction", "overrides", "gate", "facts", "item_states", "rulebook", "decision",
+            "numerics", "record_sha256"}
+FACT_KEYS = {"id", "predicate", "polarity", "value", "attrs", "args", "quote", "byte_start", "byte_end", "score", "source"}
+POINTER_EXT_KEYS = {"kind", "weights_sha256", "param_count", "code_sha256", "thresholds", "arch", "training"}
+POINTER_INFO_KEYS = {"logits_sha256", "n_windows", "thresholds"}
+NUMERICS_KEYS = {"dtype", "backend", "xla_flags", "jax", "optax", "numpy", "devices"}
+CLOSED = [  # (path, allowed keys); every dict at these paths must have no other keys
+    ("input", {"sha256", "length"}), ("model", {"extractor", "pipeline_sha256", "rulebook_sha256", "vocabulary_sha256"}),
+    ("extraction", {"kind", "info", "candidates", "withheld"}), ("overrides", {"applied", "ignored"}),
+    ("gate", {"admitted", "rejected"}), ("rulebook", {"naranjo", "who_umc"}),
+    ("decision", {"category", "abstain", "category_if_forced", "confidence", "min_conf"}),
+    ("numerics", NUMERICS_KEYS)]
+LIST_CLOSED = [("extraction.candidates", FACT_KEYS), ("facts", FACT_KEYS),
+               ("extraction.withheld", {"predicate", "value", "reason", "score", "byte_start", "byte_end", "occurrences"}),
+               ("gate.rejected", {"id", "predicate", "reason"}), ("overrides.ignored", {"index", "kind", "reason"}),
+               ("overrides.applied", {"index", "kind", "by", "effect", "override"})]
+
+
+def _at(rec, path):
+    for p in path.split("."):
+        rec = rec[p]
+    return rec
+
+
+def unknown_keys(rec) -> str | None:
+    """A closed schema: the first path holding a key the format does not define, or None."""
+    if set(rec) - TOP_KEYS:
+        return "top level: " + ", ".join(sorted(map(str, set(rec) - TOP_KEYS)))
+    for path, allowed in CLOSED:
+        x = _at(rec, path) if path != "numerics" else rec.get("numerics")
+        if isinstance(x, dict) and set(x) - allowed:
+            return f"{path}: " + ", ".join(sorted(map(str, set(x) - allowed)))
+    for path, allowed in LIST_CLOSED:
+        for i, x in enumerate(_at(rec, path)):
+            if set(x) - allowed:
+                return f"{path}[{i}]: " + ", ".join(sorted(map(str, set(x) - allowed)))
+    for k, st in rec["item_states"].items():
+        if not isinstance(st, dict) or set(st) - {"state", "facts", "best_withheld_score"}:
+            return f"item_states.{k}"
+    if rec["extraction"]["kind"] == "pointer-tagger":
+        ext = rec["model"]["extractor"]
+        if set(ext) - POINTER_EXT_KEYS:
+            return "model.extractor: " + ", ".join(sorted(map(str, set(ext) - POINTER_EXT_KEYS)))
+        if set(rec["extraction"]["info"]) - POINTER_INFO_KEYS:
+            return "extraction.info: " + ", ".join(sorted(map(str, set(rec["extraction"]["info"]) - POINTER_INFO_KEYS)))
+    return None
 
 
 def strict_span(raw: bytes, s, e, q) -> bool:
@@ -136,6 +211,15 @@ def check_structure(rec) -> str | None:
         return "decision"
     if not is_hex64(rec.get("record_sha256")):
         return "record_sha256"
+    if "numerics" in rec and not isinstance(rec["numerics"], dict):
+        return "numerics"
+    mc = dec.get("min_conf")
+    if not (isinstance(mc, (int, float)) and math.isfinite(mc)) or not isinstance(dec.get("confidence"), (int, float)) \
+            or not math.isfinite(dec["confidence"]):
+        return "decision (non-finite number)"
+    extra = unknown_keys(rec)
+    if extra:
+        return f"unknown key(s) in {extra}"
     return None
 
 
@@ -150,7 +234,7 @@ def load_rulebook(path: str | None, pin: str | None, claimed: str, R: Res):
             data = read_capped(path, MAX_SMALL_BYTES)
         except (OSError, ValueError) as ex:
             R.add("c.rulebook", "FAIL", f"rulebook unreadable: {ex}")
-            return None
+            return None, None
         have = hashlib.sha256(data).hexdigest()
         mod = None
     trusted = have == pin if pin else have == P.rulebook_sha256()
@@ -159,27 +243,28 @@ def load_rulebook(path: str | None, pin: str | None, claimed: str, R: Res):
           f"rulebook {have[:16]}.. record {claimed[:16]}.." + (f" pinned {pin[:16]}.." if pin else "")
           + ("" if trusted else " (not executed: neither the pin nor the checkout's rulebook)"))
     if not good:
-        return None
+        return None, have
     if mod is None:
         mod = types.ModuleType("adj106_rb_verify")
         exec(compile(data, path, "exec"), mod.__dict__)   # noqa: S102 - hash-checked bytes, same bytes
-    return mod
+    return mod, have
 
 
 def verify(rec, raw: bytes, params, weights_sha: str | None, keys: dict | None, skip_replay: bool,
            pins: dict | None = None, rulebook_path: str | None = None, *, overrides: list | None = None,
-           thresholds: dict | None = None, expect_kind: str | None = None, allow_demo_keys: bool = False) -> Res:
+           thresholds: dict | None = None, expect_kind: str | None = None, allow_demo_keys: bool = False,
+           min_conf: float = 0.0, train_meta: dict | None = None) -> Res:
     R = Res()
     try:
         _verify(R, rec, raw, params, weights_sha, keys, skip_replay, pins or {}, rulebook_path, overrides or [],
-                thresholds, expect_kind, allow_demo_keys)
+                thresholds, expect_kind, allow_demo_keys, min_conf, train_meta)
     except Exception as ex:  # noqa: BLE001 - a hostile record must never produce a traceback
         R.add("x.exception", "FAIL", f"verifier could not process the record ({type(ex).__name__}: {str(ex)[:120]})")
     return R
 
 
 def _verify(R, rec, raw, params, weights_sha, keys, skip_replay, pins, rulebook_path, ops, thresholds, expect_kind,
-            allow_demo_keys):
+            allow_demo_keys, min_conf, train_meta):
     # ---------------------------------------------------------------- x structure
     bad = check_structure(rec)
     if bad:
@@ -187,6 +272,14 @@ def _verify(R, rec, raw, params, weights_sha, keys, skip_replay, pins, rulebook_
         return
     R.add("x.structure", "PASS", "schema and every nested field present with the right type")
     mb = rec["model"]["extractor"]
+    if not (isinstance(min_conf, (int, float)) and math.isfinite(min_conf)):
+        R.add("x.min_conf", "FAIL", "the --min-conf anchor must be a finite number")
+        return
+    if rec["decision"]["min_conf"] != min_conf:
+        R.add("g.min_conf", "FAIL", f"record says min_conf={rec['decision']['min_conf']}, the operator anchor is {min_conf}: "
+              "the abstention threshold is not taken from the record")
+        return
+    R.add("g.min_conf", "PASS", f"decision.min_conf equals the operator anchor ({min_conf})")
     # ---------------------------------------------------------------- a self hash
     ok = hmac.compare_digest(P.record_hash(rec), rec["record_sha256"])
     R.add("a.self_hash", "PASS" if ok else "FAIL", "record_sha256 " + ("matches" if ok else "does not match the contents"))
@@ -221,7 +314,7 @@ def _verify(R, rec, raw, params, weights_sha, keys, skip_replay, pins, rulebook_
         good = have is not None and have == want and (pin is None or have == pin)
         R.add(name, "PASS" if good else "FAIL", f"supplied {str(have)[:16]}.. record {str(want)[:16]}.."
               + ("" if pin is None else f" pinned {pin[:16]}.."))
-    rb = load_rulebook(rulebook_path, pins.get("rulebook"), rec["model"]["rulebook_sha256"], R)
+    rb, rb_sha = load_rulebook(rulebook_path, pins.get("rulebook"), rec["model"]["rulebook_sha256"], R)
     # ---------------------------------------------------------------- d facts
     bad = []
     for f in rec["facts"]:
@@ -268,7 +361,7 @@ def _verify(R, rec, raw, params, weights_sha, keys, skip_replay, pins, rulebook_
                     and json.dumps(who, sort_keys=True) == json.dumps(rec["rulebook"]["who_umc"], sort_keys=True))
         conf = P.confidence(rec["facts"])
         want_abs = ass["abstain"]
-        if want_abs is None and conf < d.get("min_conf", 0.0):
+        if want_abs is None and conf < min_conf:
             want_abs = "low_confidence"
         dec_ok = (d.get("abstain") == want_abs and d.get("category") == (None if want_abs else ass["category"])
                   and d.get("category_if_forced") == ass["category_if_forced"] and d.get("confidence") == conf
@@ -282,6 +375,7 @@ def _verify(R, rec, raw, params, weights_sha, keys, skip_replay, pins, rulebook_
     # ---------------------------------------------------------------- h replay
     if not replayable:
         R.unreplayed = True
+        R.unverified.append("model.extractor block and extraction.info (producer-defined)")
         R.add("h.replay", "WARN", f"extractor kind {claimed_kind!r} is not replayable here; the candidates were gated and "
               "re-checked against the bytes (d, e) but their production was not reproduced")
         return
@@ -295,18 +389,29 @@ def _verify(R, rec, raw, params, weights_sha, keys, skip_replay, pins, rulebook_
     if not (isinstance(thresholds, dict) and all(isinstance(thresholds.get(k), (int, float)) for k in ("item", "other"))):
         R.add("h.replay", "FAIL", "--thresholds must be {\"item\": x, \"other\": y}")
         return
-    ex = P.PointerExtractor(params, weights_sha, {"item": thresholds["item"], "other": thresholds["other"]}, {})
+    ex = P.PointerExtractor(params, weights_sha, {"item": thresholds["item"], "other": thresholds["other"]}, train_meta or {})
     try:
         text = raw.decode("utf-8")
     except UnicodeDecodeError:
         R.add("h.replay", "FAIL", "input is not UTF-8")
         return
-    min_conf = rec["decision"]["min_conf"]
-    new = P.run_case(ex, text, min_conf=min_conf, overrides=ops, keys=use_keys)
+    if rb is None:
+        R.add("h.replay", "FAIL", "no trusted rulebook (see c.rulebook): replay needs the checked one")
+        return
+    new = P.run_case(ex, text, min_conf=min_conf, overrides=ops, keys=use_keys, rulebook=rb, rulebook_sha=rb_sha)
     diff = [k for k in SECTIONS if C.canon(new[k]) != C.canon(rec[k])]
-    for k in ("kind", "weights_sha256", "param_count", "code_sha256", "thresholds"):
-        if C.canon(new["model"]["extractor"].get(k)) != C.canon(mb.get(k)):
-            diff.append(f"model.extractor.{k}")
+    for k in ("pipeline_sha256", "rulebook_sha256", "vocabulary_sha256"):
+        if new["model"][k] != rec["model"][k]:
+            diff.append(f"model.{k}")
+    if train_meta is not None:        # --train-meta pins training + arch: the whole extractor block must match
+        if C.canon(new["model"]["extractor"]) != C.canon(mb):
+            diff.append("model.extractor")
+    else:
+        for k in ("kind", "weights_sha256", "param_count", "code_sha256", "thresholds"):
+            if C.canon(new["model"]["extractor"].get(k)) != C.canon(mb.get(k)):
+                diff.append(f"model.extractor.{k}")
+        R.unverified += ["model.extractor.training", "model.extractor.arch (pass --train-meta to pin)"]
+    R.unverified.append("numerics (machine-dependent, not replayed)")
     R.add("h.replay", "FAIL" if diff else "PASS",
           f"the whole record was rebuilt from the weights: sections {diff} differ" if diff else
           f"rebuilt record equals the recorded one in {len(SECTIONS)} sections (candidates, withheld, item states, facts, "
@@ -341,6 +446,8 @@ def main():
     ap.add_argument("--overrides")
     ap.add_argument("--keys")
     ap.add_argument("--rulebook")
+    ap.add_argument("--min-conf", type=float, default=0.0)
+    ap.add_argument("--train-meta")
     ap.add_argument("--expect-kind")
     ap.add_argument("--skip-replay", action="store_true")
     ap.add_argument("--allow-unreplayable", action="store_true")
@@ -352,20 +459,22 @@ def main():
     a = ap.parse_args()
     R = Res()
     rec = raw = params = wsha = thr = None
-    keys, ops = {}, []
+    keys, ops, tmeta = {}, [], None
     try:
-        rec = json.loads(read_capped(a.record, MAX_RECORD_BYTES).decode("utf-8"))
+        rec = parse_json(read_capped(a.record, MAX_RECORD_BYTES))
         raw = read_capped(a.text, MAX_DOC_BYTES)
         raw.decode("utf-8")
         if a.keys:
-            keys = json.loads(read_capped(a.keys, MAX_SMALL_BYTES).decode("utf-8"))
+            keys = parse_json(read_capped(a.keys, MAX_SMALL_BYTES))
         if a.overrides:
-            ops = json.loads(read_capped(a.overrides, MAX_SMALL_BYTES).decode("utf-8"))
+            ops = parse_json(read_capped(a.overrides, MAX_SMALL_BYTES))
             if not isinstance(ops, list):
                 raise ValueError("--overrides must be a JSON list")
         if a.thresholds:
-            thr = json.loads(read_capped(a.thresholds, MAX_SMALL_BYTES).decode("utf-8"))
-    except (OSError, ValueError) as ex:
+            thr = parse_json(read_capped(a.thresholds, MAX_SMALL_BYTES))
+        if a.train_meta:
+            tmeta = parse_json(read_capped(a.train_meta, MAX_RECORD_BYTES))
+    except (OSError, ValueError, RecursionError) as ex:
         R.add("x.unreadable", "FAIL", f"{type(ex).__name__}: {str(ex)[:160]}")
     if not R.failed:
         if a.weights:
@@ -377,9 +486,9 @@ def main():
         pins = dict(weights=a.expect_weights_sha256, code=a.expect_code_sha256, rulebook=a.expect_rulebook_sha256)
         keys = keys if isinstance(keys, dict) else {}
         sub = verify(rec, raw, params, wsha, keys, a.skip_replay, pins, a.rulebook, overrides=ops, thresholds=thr,
-                     expect_kind=a.expect_kind, allow_demo_keys=a.allow_demo_keys)
+                     expect_kind=a.expect_kind, allow_demo_keys=a.allow_demo_keys, min_conf=a.min_conf, train_meta=tmeta)
         R.rows += sub.rows
-        R.unreplayed, R.demo_keys_used = sub.unreplayed, sub.demo_keys_used
+        R.unreplayed, R.demo_keys_used, R.unverified = sub.unreplayed, sub.demo_keys_used, sub.unverified
     if a.json:
         print(json.dumps(R.rows, indent=1))
     else:

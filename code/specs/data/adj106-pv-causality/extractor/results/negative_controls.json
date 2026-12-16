@@ -8,6 +8,11 @@
     "status": "PASS"
    },
    {
+    "check": "g.min_conf",
+    "detail": "decision.min_conf equals the operator anchor (0.0)",
+    "status": "PASS"
+   },
+   {
     "check": "a.self_hash",
     "detail": "record_sha256 matches",
     "status": "PASS"
@@ -19,7 +24,7 @@
    },
    {
     "check": "c.pipeline",
-    "detail": "supplied 219d2305935f8e2e.. record 219d2305935f8e2e..",
+    "detail": "supplied 20ba0cead13d8799.. record 20ba0cead13d8799..",
     "status": "PASS"
    },
    {
@@ -140,6 +145,15 @@
    "ok": true,
    "verdict": "REJECTED"
   },
+  "deep_json_rejected_at_read": {
+   "expected": "REJECTED",
+   "failing": [
+    "x.unreadable"
+   ],
+   "note": "strict loader",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
   "dev_zero_read_is_capped": {
    "expected": "REJECTED",
    "failing": [
@@ -149,13 +163,75 @@
    "ok": true,
    "verdict": "REJECTED"
   },
+  "dupkey_json_rejected_at_read": {
+   "expected": "REJECTED",
+   "failing": [
+    "x.unreadable"
+   ],
+   "note": "strict loader",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "duplicate_override_index_ignored": {
+   "expected": "REJECTED",
+   "failing": [],
+   "note": "second override with the same signed index is ignored",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
   "evil_rulebook_not_executed": {
    "expected": "REJECTED",
    "failing": [
-    "c.rulebook"
+    "c.rulebook",
+    "h.replay"
    ],
    "marker_file_created": false,
    "note": "PoC evilrb: the file's hash matches neither the pin nor the checkout, so it is never exec'd",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "extra_key_extractor": {
+   "expected": "REJECTED",
+   "failing": [
+    "x.structure"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "extra_key_in_decision": {
+   "expected": "REJECTED",
+   "failing": [
+    "x.structure"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "extra_key_in_fact": {
+   "expected": "REJECTED",
+   "failing": [
+    "x.structure"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "extra_key_model": {
+   "expected": "REJECTED",
+   "failing": [
+    "x.structure"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "extra_key_top_level": {
+   "expected": "REJECTED",
+   "failing": [
+    "x.structure"
+   ],
+   "note": "",
    "ok": true,
    "verdict": "REJECTED"
   },
@@ -193,6 +269,27 @@
    "ok": true,
    "verdict": "REJECTED"
   },
+  "forged_training_arch_with_train_meta_anchor": {
+   "expected": "REJECTED",
+   "failing": [
+    "h.replay"
+   ],
+   "note": "--train-meta pins model.extractor (training, arch) exactly",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "forged_training_arch_without_anchor_is_reported_unverified": {
+   "expected": "VERIFIED",
+   "failing": [],
+   "note": "NOT covered without --train-meta: the verifier lists model.extractor.training/arch and numerics as UNVERIFIED",
+   "ok": true,
+   "unverified": [
+    "model.extractor.training",
+    "model.extractor.arch (pass --train-meta to pin)",
+    "numerics (machine-dependent, not replayed)"
+   ],
+   "verdict": "VERIFIED"
+  },
   "forged_unscored_candidate_inject": {
    "expected": "REJECTED",
    "failing": [
@@ -228,6 +325,15 @@
     "x.exception"
    ],
    "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "infinity_json_rejected_at_read": {
+   "expected": "REJECTED",
+   "failing": [
+    "x.unreadable"
+   ],
+   "note": "strict loader",
    "ok": true,
    "verdict": "REJECTED"
   },
@@ -292,6 +398,31 @@
     "h.replay"
    ],
    "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "minconf_genuine_record_with_matching_anchor": {
+   "expected": "VERIFIED",
+   "failing": [],
+   "note": "a record made with min_conf above its confidence verifies (as an abstention) when the operator says so",
+   "ok": true,
+   "verdict": "VERIFIED"
+  },
+  "minconf_genuine_record_wrong_anchor": {
+   "expected": "REJECTED",
+   "failing": [
+    "g.min_conf"
+   ],
+   "note": "same record, operator anchor 0.0",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "nan_json_rejected_at_read": {
+   "expected": "REJECTED",
+   "failing": [
+    "x.unreadable"
+   ],
+   "note": "strict loader",
    "ok": true,
    "verdict": "REJECTED"
   },
@@ -454,6 +585,42 @@
    "ok": true,
    "verdict": "REJECTED"
   },
+  "rec_minconf_down": {
+   "expected": "REJECTED",
+   "failing": [
+    "g.min_conf"
+   ],
+   "note": "PoC: a genuinely abstained record made to answer by lowering its min_conf, operator expects the real min_conf",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "rec_minconf_inf": {
+   "expected": "REJECTED",
+   "failing": [
+    "x.structure"
+   ],
+   "note": "non-finite min_conf",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "rec_minconf_nan_anchor": {
+   "expected": "REJECTED",
+   "failing": [
+    "x.min_conf"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "rec_minconf_up": {
+   "expected": "REJECTED",
+   "failing": [
+    "g.min_conf"
+   ],
+   "note": "PoC: answered record turned into abstain:low_confidence by raising the record's min_conf",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
   "record_code_hash_forged": {
    "expected": "REJECTED",
    "failing": [
@@ -485,7 +652,8 @@
   "record_pipeline_hash_forged": {
    "expected": "REJECTED",
    "failing": [
-    "c.pipeline"
+    "c.pipeline",
+    "h.replay"
    ],
    "note": "",
    "ok": true,
@@ -494,7 +662,8 @@
   "record_rulebook_hash_forged": {
    "expected": "REJECTED",
    "failing": [
-    "c.rulebook"
+    "c.rulebook",
+    "h.replay"
    ],
    "note": "",
    "ok": true,
@@ -531,7 +700,8 @@
   "rulebook_file_modified": {
    "expected": "REJECTED",
    "failing": [
-    "c.rulebook"
+    "c.rulebook",
+    "h.replay"
    ],
    "note": "",
    "ok": true,
@@ -603,6 +773,13 @@
    "ok": true,
    "verdict": "UNREPLAYED"
   },
+  "untampered_with_train_meta_anchor": {
+   "expected": "VERIFIED",
+   "failing": [],
+   "note": "",
+   "ok": true,
+   "verdict": "VERIFIED"
+  },
   "value_outside_vocabulary": {
    "expected": "REJECTED",
    "failing": [
@@ -610,6 +787,16 @@
     "e.gate",
     "g.rulebook_trace",
     "g.decision",
+    "h.replay"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "weights_from_another_checkpoint": {
+   "expected": "REJECTED",
+   "failing": [
+    "c.weights",
     "h.replay"
    ],
    "note": "",
@@ -649,6 +836,17 @@
  "other_untampered_records": {
   "abstained": "VERIFIED",
   "real": "VERIFIED"
+ },
+ "round2_sample": {
+  "confidence": 0.935263,
+  "decision": {
+   "abstain": "low_confidence",
+   "category": null,
+   "category_if_forced": "probable",
+   "confidence": 0.935263,
+   "min_conf": 0.95
+  },
+  "min_conf": 0.95
  },
  "sample": {
   "decision": {

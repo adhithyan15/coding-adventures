@@ -29,7 +29,7 @@ $PY corrections.py "$SEL" "$W/res/select.json" "$W/a/m.meta.json" "$W/res/correc
 # 6. one record, verified standalone
 for t in answered abstained real; do
   $PY verify_record.py "$W/res/samples/record_$t.json" --text "$W/res/samples/record_$t.txt" --weights "$SEL" \
-      --thresholds "$W/res/thresholds.json" --expect-kind pointer-tagger \
+      --thresholds "$W/res/thresholds.json" --expect-kind pointer-tagger --min-conf 0 --train-meta "$W/a/m.meta.json" \
       --expect-code-sha256 "$($PY -c 'import adj106_core as C;print(C.code_sha256())')" \
       --expect-rulebook-sha256 "$($PY -c 'import pipeline as P;print(P.rulebook_sha256())')"
 done

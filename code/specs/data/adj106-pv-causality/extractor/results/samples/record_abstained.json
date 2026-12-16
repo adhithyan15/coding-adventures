@@ -679,7 +679,7 @@
    },
    "weights_sha256": "6531b7ba28a801c651034359de3cbeeac9d163aa538bc6ac2133895b7513544b"
   },
-  "pipeline_sha256": "219d2305935f8e2efc9f5b57ed32ad3b5f2815c811008d80be33ca363df56223",
+  "pipeline_sha256": "20ba0cead13d879978fbb097ff0ed1f13d9ab6e9641e0d6dc4e10895b243ef6f",
   "rulebook_sha256": "9d8ed0c8cef3612bc1ab08b138009f6bcc6599f1c435595ada28f5b090f12177",
   "vocabulary_sha256": "96b91cba4971cdfde755b46bec10d8b160fe7c285caaef0d5048bdd5fc8b03b0"
  },
@@ -696,7 +696,7 @@
   "applied": [],
   "ignored": []
  },
- "record_sha256": "9b0c5732b434b86e17d2127d91cfbd59dc32ba1ad26a0d20428066a64530034e",
+ "record_sha256": "937e6188b367a5fde68ef7eef7c2ab71ada519952d85ed9cc1c281223d41303f",
  "rulebook": {
   "naranjo": {
    "abstain": "contradiction",

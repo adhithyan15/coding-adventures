@@ -327,7 +327,7 @@ def apply_overrides(raw: bytes, sha: str, cands: list[dict], overrides: list[dic
     """
     keys = keys or {}
     cands = [dict(f) for f in cands]
-    applied, ignored = [], []
+    applied, ignored, seen = [], [], set()
     for o in list(overrides or [])[:MAX_OVERRIDES]:
         if not override_matches(o, sha, raw):
             continue
@@ -339,6 +339,10 @@ def apply_overrides(raw: bytes, sha: str, cands: list[dict], overrides: list[dic
         if not signature_ok(keys, o):
             ignored.append(dict(index=idx, kind=kind, reason="bad_signature"))
             continue
+        if idx in seen:                       # two overrides may not share an index (fact ids o<index>)
+            ignored.append(dict(index=idx, kind=kind, reason="duplicate_index"))
+            continue
+        seen.add(idx)
         try:
             cands, effect = _apply_one(raw, cands, o, idx)
         except (KeyError, TypeError, ValueError) as ex:
@@ -416,7 +420,7 @@ def record_hash(rec: dict) -> str:
 
 
 def run_case(extractor, text: str, min_conf: float = 0.0, overrides: list[dict] | None = None,
-             keys: dict | None = None) -> dict:
+             keys: dict | None = None, rulebook=None, rulebook_sha: str | None = None) -> dict:
     """narrative -> record.  ``min_conf``: below it a case that would be answered abstains
     (``low_confidence``); it exists for the risk-coverage sweep and defaults to off."""
     raw = text.encode("utf-8")
@@ -424,8 +428,9 @@ def run_case(extractor, text: str, min_conf: float = 0.0, overrides: list[dict] 
     res = extractor.extract(text)
     cands, applied, ignored = apply_overrides(raw, sha, res.facts, overrides or [], keys)
     admitted, rejected = gate(raw, cands)
-    ass = RB.assess_naranjo(admitted)
-    who = RB.assess_who_umc(admitted)
+    rb = rulebook or RB                       # the verifier injects the rulebook it hash-checked
+    ass = rb.assess_naranjo(admitted)
+    who = rb.assess_who_umc(admitted)
     conf = confidence(admitted)
     abstain = ass["abstain"]
     if abstain is None and conf < min_conf:
@@ -434,7 +439,7 @@ def run_case(extractor, text: str, min_conf: float = 0.0, overrides: list[dict] 
         schema=SCHEMA,
         input=dict(sha256=sha, length=len(raw)),
         model=dict(extractor=extractor.model_block(), pipeline_sha256=pipeline_sha256(),
-                   rulebook_sha256=rulebook_sha256(), vocabulary_sha256=vocabulary_sha256()),
+                   rulebook_sha256=rulebook_sha or rulebook_sha256(), vocabulary_sha256=vocabulary_sha256()),
         extraction=dict(kind=extractor.kind, info=res.info, candidates=res.facts, withheld=res.rejected),
         overrides=dict(applied=applied, ignored=ignored),   # only overrides that MATCHED this input
         gate=dict(admitted=[f["id"] for f in admitted], rejected=rejected),

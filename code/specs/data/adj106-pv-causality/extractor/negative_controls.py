@@ -32,11 +32,18 @@ def refresh(rec: dict) -> dict:
     return rec
 
 
+def _rec_with(rec, fn):
+    r = copy.deepcopy(rec)
+    fn(r)
+    return refresh(r)
+
+
 def main():
     wpath, selp, metap, outp = sys.argv[1:5]
     sample_dir = sys.argv[5] if len(sys.argv) > 5 else None
     thr = json.load(open(selp))["selected"]["thresholds"]
-    ex = EV.make_extractor(wpath, thr, json.load(open(metap)))
+    meta = json.load(open(metap))
+    ex = EV.make_extractor(wpath, thr, meta)
     tests = {t: C.load_split(t, "test") for t in ("template", "real_naranjo")}
     recs = [(r, P.run_case(ex, r["text"])) for r in tests["template"]]
     ans = next((r, o) for r, o in recs if o["decision"]["category"] and len(o["facts"]) > 6)
@@ -47,9 +54,10 @@ def main():
     p = ex.p
 
     def run(rec_, raw_=raw, params=p, wsha=ex.weights_sha256, skip=False, rulebook=None, pins=None, thresholds=thr,
-            keys=None, overrides=None, expect_kind=None, allow_demo_keys=False):
+            keys=None, overrides=None, expect_kind=None, allow_demo_keys=False, min_conf=0.0, train_meta=None):
         return V.verify(rec_, raw_, params, wsha, keys or {}, skip, pins, rulebook, overrides=overrides,
-                        thresholds=thresholds, expect_kind=expect_kind, allow_demo_keys=allow_demo_keys)
+                        thresholds=thresholds, expect_kind=expect_kind, allow_demo_keys=allow_demo_keys,
+                        min_conf=min_conf, train_meta=train_meta)
 
     def vd(R):
         return ("REJECTED" if R.failed else "DEMO_KEYS" if R.demo_keys_used else "UNREPLAYED" if R.unreplayed else "VERIFIED")
@@ -255,6 +263,61 @@ def main():
         r = copy.deepcopy(rec)
         mut(r)
         case(name, run(refresh(r)))
+    # ------------------------------------------------------------- round-2 security review
+    conf = rec["decision"]["confidence"]
+    mc_hi = min(1.0, round(conf + 0.01, 2))        # just above this record's confidence: it abstains
+    rec_lc = P.run_case(ex, ans[0]["text"], min_conf=mc_hi)
+    assert rec_lc["decision"]["abstain"] == "low_confidence", (conf, mc_hi, rec_lc["decision"])
+    out["round2_sample"] = dict(confidence=conf, min_conf=mc_hi, decision=rec_lc["decision"])
+    case("minconf_genuine_record_with_matching_anchor", run(rec_lc, min_conf=mc_hi), expect="VERIFIED",
+         note="a record made with min_conf above its confidence verifies (as an abstention) when the operator says so")
+    case("minconf_genuine_record_wrong_anchor", run(rec_lc), note="same record, operator anchor 0.0")
+
+    def set_mc(r, mc, abstain, category):
+        r["decision"].update(min_conf=mc, abstain=abstain, category=category)
+    case("rec_minconf_up", tampered(lambda r: set_mc(r, 1.0, "low_confidence", None)),
+         note="PoC: answered record turned into abstain:low_confidence by raising the record's min_conf")
+    case("rec_minconf_inf", tampered(lambda r: set_mc(r, float("inf"), "low_confidence", None)), note="non-finite min_conf")
+    forged_down = copy.deepcopy(rec_lc)
+    set_mc(forged_down, 0.0, None, rec["decision"]["category"])
+    case("rec_minconf_down", run(refresh(forged_down), min_conf=mc_hi),
+         note="PoC: a genuinely abstained record made to answer by lowering its min_conf, operator expects the real min_conf")
+    case("rec_minconf_nan_anchor", run(rec, min_conf=float("nan")))
+    case("extra_key_top_level", tampered(lambda r: r.update(summary=dict(category="certain"))))
+    case("extra_key_model", tampered(lambda r: r["model"].update(reviewer_signoff="Dr. X approved")))
+    case("extra_key_extractor", tampered(lambda r: r["model"]["extractor"].update(extra="x")))
+    case("extra_key_in_fact", tampered(lambda r: r["facts"][0].update(note="x")))
+    case("extra_key_in_decision", tampered(lambda r: r["decision"].update(verdict="certain")))
+
+    def forge_training(r):
+        r["model"]["extractor"]["training"] = {"note": "FORGED: trained on 1M expert-annotated cases"}
+        r["model"]["extractor"]["arch"] = {"forged": True}
+        r["numerics"] = {"backend": "FORGED"}
+    ftr = tampered(forge_training)
+    case("forged_training_arch_with_train_meta_anchor", run(_rec_with(rec, forge_training), train_meta=meta),
+         note="--train-meta pins model.extractor (training, arch) exactly")
+    case("forged_training_arch_without_anchor_is_reported_unverified", ftr, expect="VERIFIED",
+         note="NOT covered without --train-meta: the verifier lists model.extractor.training/arch and numerics as UNVERIFIED")
+    out["controls"]["forged_training_arch_without_anchor_is_reported_unverified"]["unverified"] = ftr.unverified
+    case("untampered_with_train_meta_anchor", run(rec, train_meta=meta), expect="VERIFIED")
+    # files: duplicate keys, NaN/Infinity, deep nesting
+    for name, data, exc in (("dupkey_json", b'{"decision": {"category": "definite"}, "decision": {"category": null}}', ValueError),
+                            ("nan_json", b'{"a": NaN}', ValueError), ("infinity_json", b'{"a": [Infinity]}', ValueError),
+                            ("deep_json", b"[" * 200000 + b"]" * 200000, RecursionError)):
+        try:
+            V.parse_json(data)
+            got = False
+        except exc:
+            got = True
+        out["controls"][name + "_rejected_at_read"] = dict(verdict="REJECTED" if got else "VERIFIED", expected="REJECTED", ok=got,
+                                                          failing=["x.unreadable"], note="strict loader")
+    # duplicate override indices are ignored, not applied twice
+    dup = [ov, P.sign(P.DEMO_KEYS, dict(index=7, kind="fact_drop", by="reviewer:alice", input_sha256=rec["input"]["sha256"],
+                                        predicate=tgt["predicate"], byte_start=0, byte_end=3))]
+    _, ap, ig = P.apply_overrides(raw, rec["input"]["sha256"], [], dup, P.DEMO_KEYS)
+    out["controls"]["duplicate_override_index_ignored"] = dict(verdict="REJECTED" if ig and ig[0]["reason"] == "duplicate_index" else "APPLIED",
+                                                               expected="REJECTED", ok=bool(ig) and len(ap) <= 1 and ig[0]["reason"] == "duplicate_index", failing=[],
+                                                               note="second override with the same signed index is ignored")
     # ------------------------------------------------------------- positive controls
     case("untampered_record", run(rec), expect="VERIFIED")
     case("untampered_record_skip_replay_is_not_a_pass", run(rec, skip=True), expect="UNREPLAYED",
