@@ -2,6 +2,19 @@
 
 All notable changes to this package will be documented in this file.
 
+## [0.2.0] - 2026-12-15
+
+### Added
+
+- Real implementation: `JsonLexer.tokenize(String)` with the embedded JSON grammar (the package was a
+  scaffold with only `ping()`). The original `ping()` is retained.
+
+### Changed
+
+- Tests migrated from JUnit 5 to the zero-dependency `java/test-bootstrap`;
+  removed `mavenCentral()` and all third-party dependencies from the build.
+- `BUILD`, `BUILD_windows` and `settings.gradle.kts` wire `java/test-bootstrap`.
+
 ## [0.1.0] - 2026-04-15
 
 ### Added
