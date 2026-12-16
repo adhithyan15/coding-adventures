@@ -31,6 +31,7 @@ dependencies = [
  "brick-kit",
  "brick-models",
  "coding_adventures_sha256",
+ "gate-netlist-format",
  "hnl-bricks-comb",
  "hnl-builder",
  "hnl-flat",

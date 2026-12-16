@@ -73,11 +73,11 @@ fn code_only(text: &str) -> String {
                 j += 1;
             }
             // j is at the opening quote; blank through the closing quote and hashes.
-            out.extend(std::iter::repeat(' ').take(j - i + 1));
+            out.extend(std::iter::repeat_n(' ', j - i + 1));
             i = j + 1;
             while i < b.len() {
                 if b[i] == '"' && (0..hashes).all(|k| b.get(i + 1 + k) == Some(&'#')) {
-                    out.extend(std::iter::repeat(' ').take(1 + hashes));
+                    out.extend(std::iter::repeat_n(' ', 1 + hashes));
                     i += 1 + hashes;
                     break;
                 }
@@ -136,11 +136,10 @@ fn raw_string_at(b: &[char], i: usize) -> bool {
 
 /// Whether the `'` at `i` opens a character literal (`'x'`, `'\n'`) and not a lifetime (`'a`).
 fn is_char_literal(b: &[char], i: usize) -> bool {
-    match (b.get(i + 1), b.get(i + 2)) {
-        (Some('\\'), _) => true,
-        (Some(_), Some('\'')) => true,
-        _ => false,
-    }
+    matches!(
+        (b.get(i + 1), b.get(i + 2)),
+        (Some('\\'), _) | (Some(_), Some('\''))
+    )
 }
 
 /// The identifiers of the code of `text` (comments and literals blanked), in order.
@@ -176,19 +175,45 @@ pub fn builder_names(text: &str) -> Vec<String> {
     set.into_iter().collect()
 }
 
-/// The model files `text` imports: `crate::models::<m>` and `super::<m>` paths, as `<m>.rs`.
-/// (`self`, `super::super` and glob imports of the whole `models` module name no file.)
+/// The model files `text` imports: `crate::models::<m>`, `crate::models::{<m>, ...}` and
+/// `super::<m>` paths, as `<m>.rs`.  (`self`, `super::super` and a glob import of the whole `models`
+/// module name no file.)
 pub fn model_imports(text: &str) -> BTreeSet<String> {
-    let ids = identifiers(text);
-    let mut out = BTreeSet::new();
-    for w in ids.windows(3) {
-        if w[0] == "crate" && w[1] == "models" && !is_keyword(&w[2]) {
-            out.insert(format!("{}.rs", w[2]));
-        }
+    // Whitespace around `::` removed, so `crate :: models :: x` and a path split over lines read
+    // the same; whitespace elsewhere is kept so that `use crate` does not glue into `usecrate`.
+    let mut code = code_only(text)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    while code.contains(" ::") || code.contains(":: ") {
+        code = code.replace(" ::", "::").replace(":: ", "::");
     }
-    for w in ids.windows(2) {
-        if w[0] == "super" && !is_keyword(&w[1]) {
-            out.insert(format!("{}.rs", w[1]));
+    let mut out = BTreeSet::new();
+    for head in ["crate::models::", "super::"] {
+        let mut from = 0;
+        while let Some(at) = code[from..].find(head) {
+            let start = from + at;
+            from = start + head.len();
+            // `foo_crate::models::` is not `crate::models::`
+            let prev = code[..start].chars().next_back();
+            if prev.is_some_and(|c| c.is_alphanumeric() || c == '_') {
+                continue;
+            }
+            let rest = &code[from..];
+            let items: Vec<&str> = match rest.strip_prefix('{') {
+                Some(group) => group.split('}').next().unwrap_or("").split(',').collect(),
+                None => vec![rest],
+            };
+            for item in items {
+                let name: String = item
+                    .trim_start()
+                    .chars()
+                    .take_while(|c| c.is_alphanumeric() || *c == '_')
+                    .collect();
+                if !name.is_empty() && !is_keyword(&name) {
+                    out.insert(format!("{name}.rs"));
+                }
+            }
         }
     }
     out

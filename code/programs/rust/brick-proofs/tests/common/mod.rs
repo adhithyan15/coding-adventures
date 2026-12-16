@@ -1,0 +1,208 @@
+//! Shared helpers: scratch directories, and `Dummy`, a configurable brick that is the worked brick
+//! with exactly one thing wrong when asked.  Each planted defect of the K3 acceptance is a
+//! `Dummy` (or a damaged file in its fixture), so a defect can only fail the row it targets.
+#![allow(dead_code)]
+
+use brick_models::models::ripple_adder::{native, AdderModel, Fault, FILES};
+use brick_proofs::bricks::ripple_adder::Brick as Real;
+use brick_proofs::conform::Ctx;
+use brick_proofs::kit::{self, BrickProof, Engine, Role, SetInfo};
+use hnl_flat::FlatNetlist;
+use hw_proof::{BrickKind, Claim, Failure, Job};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// A scratch directory, removed (best effort) when dropped.
+pub struct Scratch(pub PathBuf);
+
+static COUNTER: AtomicUsize = AtomicUsize::new(0);
+
+impl Scratch {
+    pub fn new(tag: &str) -> Scratch {
+        let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+        let p = std::env::temp_dir().join(format!("brick-proofs-{tag}-{}-{n}", std::process::id()));
+        std::fs::create_dir_all(&p).unwrap();
+        Scratch(p)
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// The real program directory.
+pub fn program_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+}
+
+/// The real packages root.
+pub fn packages_root() -> PathBuf {
+    program_dir().join("../../../packages/rust")
+}
+
+/// A context on the real program directory and the real packages.
+pub fn real_ctx() -> Ctx {
+    Ctx::new(program_dir())
+}
+
+/// The model text a dummy named `dummy-adder` uses: the real model's text.
+pub fn model_text() -> String {
+    FILES[0].1.to_string()
+}
+
+/// The worked brick with at most one defect.
+pub struct Dummy {
+    pub name: String,
+    pub files: Vec<(String, String)>,
+    pub sabotages: Vec<String>,
+    /// Drop the native form (and so the `exhaustive` row) of the parameter set at this index.
+    pub drop_native_of: Option<usize>,
+    /// Ignore the sabotage and prove the right model (so the engine accepts it).
+    pub ignore_sabotage: bool,
+    pub sets: Vec<SetInfo>,
+    pub hostile: Vec<String>,
+    pub version: u32,
+    pub kind: BrickKind,
+}
+
+impl Dummy {
+    /// A brick that passes everything.
+    pub fn good() -> Dummy {
+        let sets = Real.sets();
+        Dummy {
+            name: "dummy-adder".to_string(),
+            files: vec![("dummy_adder.rs".to_string(), model_text())],
+            sabotages: Real.sabotages(),
+            drop_native_of: None,
+            ignore_sabotage: false,
+            sets,
+            hostile: Real.hostile(),
+            version: 1,
+            kind: BrickKind::Comb,
+        }
+    }
+}
+
+impl BrickProof for Dummy {
+    fn name(&self) -> &str {
+        &self.name
+    }
+
+    fn version(&self) -> u32 {
+        self.version
+    }
+
+    fn kind(&self) -> BrickKind {
+        self.kind
+    }
+
+    fn sets(&self) -> Vec<SetInfo> {
+        self.sets.clone()
+    }
+
+    fn build(&self, params: &str) -> Result<FlatNetlist, String> {
+        Real.build(params)
+    }
+
+    fn hostile(&self) -> Vec<String> {
+        self.hostile.clone()
+    }
+
+    fn model_files(&self) -> Vec<(String, String)> {
+        self.files.clone()
+    }
+
+    fn sabotages(&self) -> Vec<String> {
+        self.sabotages.clone()
+    }
+
+    fn prove(&self, sabotage: Option<usize>, engine: &mut Engine<'_>) -> Result<String, Failure> {
+        let fault = match sabotage {
+            _ if self.ignore_sabotage => Fault::None,
+            None => Fault::None,
+            Some(0) => Fault::CarryInInverted,
+            Some(_) => Fault::CarryOutDropped,
+        };
+        let nets: Vec<FlatNetlist> = self
+            .sets
+            .iter()
+            .map(|s| self.build(&s.params).map_err(kit::refusal))
+            .collect::<Result<_, _>>()?;
+        let widths: Vec<usize> = self
+            .sets
+            .iter()
+            .map(|s| s.params.trim_start_matches("width=").parse().unwrap_or(1))
+            .collect();
+        let models: Vec<AdderModel> = widths
+            .iter()
+            .map(|&w| AdderModel::wrong(w, fault))
+            .collect();
+        let files: Vec<(&str, &[u8])> = self
+            .files
+            .iter()
+            .map(|(n, t)| (n.as_str(), t.as_bytes()))
+            .collect();
+        let mut jobs = Vec::new();
+        for (i, ((s, net), model)) in self.sets.iter().zip(&nets).zip(&models).enumerate() {
+            let id = kit::claim_id(self, &s.params).map_err(|e| kit::refusal(e.to_string()))?;
+            let mut claim = Claim::comb(&id, "", model)
+                .with_brick(kit::tag(self, &s.params).map_err(|e| kit::refusal(e.to_string()))?)
+                .with_model_files(&files)
+                .map_err(|e| kit::refusal(e.to_string()))?;
+            if self.drop_native_of != Some(i) {
+                claim = claim.with_native(native(widths[i]));
+            }
+            jobs.push(Job { claim, net });
+        }
+        engine(&jobs)
+    }
+}
+
+/// The contract text of the worked brick, renamed for a dummy.
+pub fn contract_for(name: &str) -> String {
+    let real = std::fs::read_to_string(program_dir().join("contracts/ripple-adder.md")).unwrap();
+    real.replace("ripple-adder", name)
+}
+
+/// A program directory holding the receipt, contract and versions table of `b`, all current.
+pub fn fixture(b: &dyn BrickProof) -> (Scratch, Ctx) {
+    let dir = Scratch::new("fixture");
+    let mut ctx = Ctx::new(dir.path().to_path_buf());
+    ctx.packages_root = packages_root();
+    std::fs::create_dir_all(dir.path().join("receipts")).unwrap();
+    std::fs::create_dir_all(dir.path().join("contracts")).unwrap();
+    std::fs::write(ctx.receipt_path(b.name()), kit::receipt(b, None).unwrap()).unwrap();
+    std::fs::write(ctx.contract_path(b.name()), contract_for(b.name())).unwrap();
+    let registry = kit::registry(&[b]).unwrap();
+    let digests = kit::module_digests(b).unwrap();
+    let rows = registry
+        .version_rows(&|m| digests.iter().find(|(n, _)| n == m).map(|(_, d)| d.clone()))
+        .unwrap();
+    std::fs::write(
+        ctx.versions_path(),
+        brick_kit::render_versions(&rows).unwrap(),
+    )
+    .unwrap();
+    (dir, ctx)
+}
+
+/// The names of a report's failures, in order.
+pub fn names(r: &brick_proofs::conform::Report) -> Vec<&'static str> {
+    r.failures.iter().map(|f| f.name()).collect()
+}
+
+/// A `Role::Real` set with the standard obligations.
+pub fn set(params: &str, module: &str, role: Role) -> SetInfo {
+    SetInfo {
+        params: params.to_string(),
+        module: module.to_string(),
+        role,
+        obligations: vec!["miter".to_string(), "exhaustive".to_string()],
+    }
+}

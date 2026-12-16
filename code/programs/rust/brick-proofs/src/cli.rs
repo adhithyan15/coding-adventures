@@ -281,7 +281,6 @@ fn index_cmd(ctx: &Ctx, rewrite: bool) -> Outcome {
     let mut out = Vec::new();
     for (kind, dir) in sites {
         let names = match io::list_files(&dir)
-            .map_err(|e| e)
             .and_then(|f| index::modules_of(&f).map_err(|e| e.to_string()))
         {
             Ok(n) => n,

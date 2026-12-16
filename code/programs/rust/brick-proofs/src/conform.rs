@@ -291,10 +291,13 @@ pub fn conform(b: &dyn BrickProof, ctx: &Ctx) -> Report {
     let generated = kit::receipt(b, None);
     match (&generated, &registry) {
         (Ok(text), Some(registry)) => {
-            let (found, claims) = row4(b, registry, text);
+            let (found, claims) = check_claims(b, registry, text);
             r.row("4 prove produces the declared obligations", found);
-            r.row("2b spec digest over the model files", row2_spec(b, text));
-            r.row("5a an engine control on every row", row5_controls(text));
+            r.row(
+                "2b spec digest over the model files",
+                check_spec_digest(b, text),
+            );
+            r.row("5a an engine control on every row", check_controls(text));
             r.row("6 a real instance and an enumerable twin", row6(b, &claims));
             r.row(
                 "7a the committed receipt is current",
@@ -475,9 +478,13 @@ fn row3(b: &dyn BrickProof, ctx: &Ctx) -> Vec<Reason> {
     found
 }
 
-/// Row 4: parse and verify the receipt, compare it with the registration, and check the declared
+/// Row 4 (public so a test can feed it a receipt and a registry that disagree): parse and verify the receipt, compare it with the registration, and check the declared
 /// obligations.  Returns the verified claims for the later rows.
-fn row4(b: &dyn BrickProof, registry: &Registry, text: &str) -> (Vec<Reason>, Vec<VerifiedClaim>) {
+pub fn check_claims(
+    b: &dyn BrickProof,
+    registry: &Registry,
+    text: &str,
+) -> (Vec<Reason>, Vec<VerifiedClaim>) {
     let parsed = brick::parse_receipt(text).and_then(|r| brick::verify_claims(&r));
     let claims = match parsed {
         Ok(c) => c,
@@ -512,8 +519,8 @@ fn word_after<'a>(text: &'a str, key: &str) -> Option<&'a str> {
     words.windows(2).find(|w| w[0] == key).map(|w| w[1])
 }
 
-/// Row 2, the digest half: every row's `spec` is the digest over exactly the model files.
-fn row2_spec(b: &dyn BrickProof, text: &str) -> Vec<Reason> {
+/// Row 2, the digest half (public for tests): every row's `spec` is the digest over exactly the model files.
+pub fn check_spec_digest(b: &dyn BrickProof, text: &str) -> Vec<Reason> {
     let files = b.model_files();
     let list: Vec<(&str, &[u8])> = files
         .iter()
@@ -535,8 +542,8 @@ fn row2_spec(b: &dyn BrickProof, text: &str) -> Vec<Reason> {
     found
 }
 
-/// Row 5, the engine control on every row of the receipt.
-fn row5_controls(text: &str) -> Vec<Reason> {
+/// Row 5, the engine control on every row of the receipt (public for tests).
+pub fn check_controls(text: &str) -> Vec<Reason> {
     let mut found = Vec::new();
     for line in text.lines().filter(|l| l.starts_with("claim ")) {
         let id = line.split(' ').nth(1).unwrap_or("?");
@@ -671,7 +678,7 @@ pub fn check_indexes(ctx: &Ctx) -> Vec<Reason> {
         ),
     ];
     for (kind, dir) in sites {
-        let result = io::list_files(&dir).map_err(|e| e).and_then(|files| {
+        let result = io::list_files(&dir).and_then(|files| {
             index::modules_of(&files)
                 .map_err(|e| e.to_string())
                 .and_then(|dirset| {
