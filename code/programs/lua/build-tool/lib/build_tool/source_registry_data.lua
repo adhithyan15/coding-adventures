@@ -1,6 +1,6 @@
 -- Generated from the reviewed language source-input registry.
 -- Reviewed package-data projection; tests check the full registry and digest.
-return { digest = "b9cf9ab8b3d4b4ea8a35bf59e0c91e2f84c1e537393daaad2f46d5c1bd4a4e99", data = {
+return { digest = "9f9038afc62ae7d5fe3bab86c7ef9967ef61dcb646376f49261519e233beab03", data = {
   ["languages"] = {
     {
       ["case_alias_groups"] = {
@@ -1759,6 +1759,7 @@ return { digest = "b9cf9ab8b3d4b4ea8a35bf59e0c91e2f84c1e537393daaad2f46d5c1bd4a4
             "data/.nibble-4.product.id.json",
             "data/.paint-vm.product.id.json",
             "data/.proof-kernel.product.id.json",
+            "data/.release-pipeline.product.id.json",
             "data/.safex.product.id.json",
             "data/.semantic-ir.product.id.json",
             "data/.smart-home.product.id.json",
@@ -1767,6 +1768,7 @@ return { digest = "b9cf9ab8b3d4b4ea8a35bf59e0c91e2f84c1e537393daaad2f46d5c1bd4a4
             "data/.tls-x509.product.id.json",
             "data/.trestle.product.id.json",
             "data/.twig.product.id.json",
+            "data/.unix-history.product.id.json",
             "data/.vault-pm.product.id.json",
             "data/.venture.product.id.json",
             "data/.vintage-cpus.product.id.json",
@@ -1816,6 +1818,7 @@ return { digest = "b9cf9ab8b3d4b4ea8a35bf59e0c91e2f84c1e537393daaad2f46d5c1bd4a4
             "data/pages/factory.page",
             "data/paint-vm.product",
             "data/proof-kernel.product",
+            "data/release-pipeline.product",
             "data/safex.product",
             "data/semantic-ir.product",
             "data/smart-home.product",
@@ -1824,6 +1827,7 @@ return { digest = "b9cf9ab8b3d4b4ea8a35bf59e0c91e2f84c1e537393daaad2f46d5c1bd4a4
             "data/tls-x509.product",
             "data/trestle.product",
             "data/twig.product",
+            "data/unix-history.product",
             "data/vault-pm.product",
             "data/venture.product",
             "data/vintage-cpus.product",
