@@ -1,5 +1,12 @@
 # Changelog -- ADJ106 pharmacovigilance causality
 
+## phase 2: extractor (2026-12-16)
+
+* `extractor/`: pointer-only byte tagger (0.68 M parameters, trained on CPU), injected Extractor / DirectAnswerer
+  interfaces, verifier gate, signed overrides, record + standalone `verify_record.py`, 36 negative controls,
+  evaluation, correction-locality experiment, bit-exact replay of two full trainings, FINDINGS.md.
+* README section 9 (spec written first; divergences in 9.9). Trained on the mined template tier.
+
 ## Mined phrase banks; local-only renderer; noise injection (2026-12-16)
 
 Driven by the repo owner's rule: every natural-language sentence in a training set comes from licensed real

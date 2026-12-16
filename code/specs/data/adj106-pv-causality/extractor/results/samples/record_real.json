@@ -1,0 +1,6688 @@
+{
+ "decision": {
+  "abstain": null,
+  "category": "probable",
+  "category_if_forced": "probable",
+  "confidence": 0.976707,
+  "min_conf": 0.0
+ },
+ "extraction": {
+  "candidates": [
+   {
+    "byte_end": 34,
+    "byte_start": 22,
+    "id": "e0",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "intoxication",
+    "score": 0.317419,
+    "value": null
+   },
+   {
+    "byte_end": 43,
+    "byte_start": 35,
+    "id": "e1",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "mimickin",
+    "score": 0.290245,
+    "value": null
+   },
+   {
+    "byte_end": 524,
+    "byte_start": 520,
+    "id": "e2",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "juic",
+    "score": 0.375515,
+    "value": null
+   },
+   {
+    "byte_end": 534,
+    "byte_start": 526,
+    "id": "e3",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "toxicity",
+    "score": 0.436373,
+    "value": null
+   },
+   {
+    "byte_end": 545,
+    "byte_start": 535,
+    "id": "e4",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "presenting",
+    "score": 0.362616,
+    "value": null
+   },
+   {
+    "byte_end": 561,
+    "byte_start": 555,
+    "id": "e5",
+    "polarity": "present",
+    "predicate": "drug_mention",
+    "quote": "cholan",
+    "score": 0.274391,
+    "value": "suspect"
+   },
+   {
+    "byte_end": 578,
+    "byte_start": 568,
+    "id": "e6",
+    "polarity": "present",
+    "predicate": "drug_mention",
+    "quote": "emphasizin",
+    "score": 0.334438,
+    "value": "suspect"
+   },
+   {
+    "byte_end": 607,
+    "byte_start": 598,
+    "id": "e7",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "healthcar",
+    "score": 0.292474,
+    "value": null
+   },
+   {
+    "byte_end": 616,
+    "byte_start": 609,
+    "id": "e8",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "provide",
+    "score": 0.289916,
+    "value": null
+   },
+   {
+    "byte_end": 637,
+    "byte_start": 629,
+    "id": "e9",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "detailed",
+    "score": 0.254679,
+    "value": null
+   },
+   {
+    "attrs": {
+     "role": "indication"
+    },
+    "byte_end": 644,
+    "byte_start": 638,
+    "id": "e10",
+    "polarity": "present",
+    "predicate": "subject_disorder",
+    "quote": "herbal",
+    "score": 0.297859,
+    "value": null
+   },
+   {
+    "attrs": {
+     "role": "indication"
+    },
+    "byte_end": 654,
+    "byte_start": 645,
+    "id": "e11",
+    "polarity": "present",
+    "predicate": "subject_disorder",
+    "quote": "supplemen",
+    "score": 0.282667,
+    "value": null
+   },
+   {
+    "byte_end": 670,
+    "byte_start": 667,
+    "id": "e12",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "###",
+    "score": 0.292638,
+    "value": null
+   },
+   {
+    "byte_end": 702,
+    "byte_start": 691,
+    "id": "e13",
+    "polarity": "present",
+    "predicate": "subject_age",
+    "quote": "65-year-old",
+    "score": 0.722524,
+    "value": null
+   },
+   {
+    "byte_end": 708,
+    "byte_start": 703,
+    "id": "e14",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "woman",
+    "score": 0.240879,
+    "value": null
+   },
+   {
+    "attrs": {
+     "role": "indication"
+    },
+    "byte_end": 733,
+    "byte_start": 724,
+    "id": "e15",
+    "polarity": "present",
+    "predicate": "subject_disorder",
+    "quote": "abdominal",
+    "score": 0.335007,
+    "value": null
+   },
+   {
+    "byte_end": 1127,
+    "byte_start": 1121,
+    "id": "e16",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "alkalo",
+    "score": 0.341308,
+    "value": null
+   },
+   {
+    "attrs": {
+     "role": "indication"
+    },
+    "byte_end": 1279,
+    "byte_start": 1266,
+    "id": "e17",
+    "polarity": "present",
+    "predicate": "subject_disorder",
+    "quote": "### Conclusio",
+    "score": 0.294037,
+    "value": null
+   },
+   {
+    "byte_end": 1355,
+    "byte_start": 1354,
+    "id": "e18",
+    "polarity": "present",
+    "predicate": "drug_mention",
+    "quote": "c",
+    "score": 0.372655,
+    "value": "suspect"
+   },
+   {
+    "byte_end": 1402,
+    "byte_start": 1396,
+    "id": "e19",
+    "polarity": "present",
+    "predicate": "drug_mention",
+    "quote": "mimick",
+    "score": 0.330606,
+    "value": "suspect"
+   },
+   {
+    "byte_end": 1596,
+    "byte_start": 1586,
+    "id": "e20",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "emphasizes",
+    "score": 0.448226,
+    "value": null
+   },
+   {
+    "byte_end": 1624,
+    "byte_start": 1610,
+    "id": "e21",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "public awarene",
+    "score": 0.477382,
+    "value": null
+   },
+   {
+    "byte_end": 1635,
+    "byte_start": 1627,
+    "id": "e22",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "regardin",
+    "score": 0.490199,
+    "value": null
+   },
+   {
+    "byte_end": 1658,
+    "byte_start": 1641,
+    "id": "e23",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "possible toxicity",
+    "score": 0.430421,
+    "value": null
+   },
+   {
+    "byte_end": 1682,
+    "byte_start": 1662,
+    "id": "e24",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "therapeutic herbs an",
+    "score": 0.402263,
+    "value": null
+   },
+   {
+    "byte_end": 1746,
+    "byte_start": 1737,
+    "id": "e25",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "healthcar",
+    "score": 0.292841,
+    "value": null
+   },
+   {
+    "byte_end": 1763,
+    "byte_start": 1758,
+    "id": "e26",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "Keywo",
+    "score": 0.260138,
+    "value": null
+   },
+   {
+    "byte_end": 1797,
+    "byte_start": 1788,
+    "id": "e27",
+    "polarity": "present",
+    "predicate": "drug_mention",
+    "quote": "intoxicat",
+    "score": 0.28969,
+    "value": "suspect"
+   },
+   {
+    "attrs": {
+     "role": "indication"
+    },
+    "byte_end": 1856,
+    "byte_start": 1841,
+    "id": "e28",
+    "polarity": "present",
+    "predicate": "subject_disorder",
+    "quote": "Vinca alkaloids",
+    "score": 0.285859,
+    "value": null
+   },
+   {
+    "byte_end": 1908,
+    "byte_start": 1907,
+    "id": "e29",
+    "polarity": "present",
+    "predicate": "drug_mention",
+    "quote": "f",
+    "score": 0.453854,
+    "value": "suspect"
+   },
+   {
+    "byte_end": 2129,
+    "byte_start": 2128,
+    "id": "e30",
+    "polarity": "present",
+    "predicate": "drug_ae_link",
+    "quote": "c",
+    "score": 0.350573,
+    "value": null
+   },
+   {
+    "byte_end": 2186,
+    "byte_start": 2176,
+    "id": "e31",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "recognized",
+    "score": 0.294391,
+    "value": null
+   },
+   {
+    "byte_end": 2203,
+    "byte_start": 2195,
+    "id": "e32",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "alkaloid",
+    "score": 0.307344,
+    "value": null
+   },
+   {
+    "byte_end": 2212,
+    "byte_start": 2204,
+    "id": "e33",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "compound",
+    "score": 0.299848,
+    "value": null
+   },
+   {
+    "byte_end": 2401,
+    "byte_start": 2365,
+    "id": "e34",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "for chemotherapy in clinical practic",
+    "score": 0.37623,
+    "value": null
+   },
+   {
+    "attrs": {
+     "role": "indication"
+    },
+    "byte_end": 2730,
+    "byte_start": 2719,
+    "id": "e35",
+    "polarity": "present",
+    "predicate": "subject_disorder",
+    "quote": "herbal soup",
+    "score": 0.349413,
+    "value": null
+   },
+   {
+    "byte_end": 2780,
+    "byte_start": 2777,
+    "id": "e36",
+    "polarity": "present",
+    "predicate": "drug_ae_link",
+    "quote": "lea",
+    "score": 0.334511,
+    "value": null
+   },
+   {
+    "byte_end": 2794,
+    "byte_start": 2790,
+    "id": "e37",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "marr",
+    "score": 0.369632,
+    "value": null
+   },
+   {
+    "byte_end": 2834,
+    "byte_start": 2827,
+    "id": "e38",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "toxicit",
+    "score": 0.325429,
+    "value": null
+   },
+   {
+    "attrs": {
+     "role": "indication"
+    },
+    "byte_end": 2902,
+    "byte_start": 2884,
+    "id": "e39",
+    "polarity": "present",
+    "predicate": "subject_disorder",
+    "quote": "multi-organ failur",
+    "score": 0.330244,
+    "value": null
+   },
+   {
+    "attrs": {
+     "role": "indication"
+    },
+    "byte_end": 3221,
+    "byte_start": 3215,
+    "id": "e40",
+    "polarity": "present",
+    "predicate": "subject_disorder",
+    "quote": "herbal",
+    "score": 0.315616,
+    "value": null
+   },
+   {
+    "attrs": {
+     "role": "indication"
+    },
+    "byte_end": 3240,
+    "byte_start": 3231,
+    "id": "e41",
+    "polarity": "present",
+    "predicate": "subject_disorder",
+    "quote": "supplemen",
+    "score": 0.296147,
+    "value": null
+   },
+   {
+    "byte_end": 3258,
+    "byte_start": 3255,
+    "id": "e42",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "awa",
+    "score": 0.214771,
+    "value": null
+   },
+   {
+    "attrs": {
+     "role": "indication"
+    },
+    "byte_end": 3289,
+    "byte_start": 3272,
+    "id": "e43",
+    "polarity": "present",
+    "predicate": "subject_disorder",
+    "quote": "potential toxicit",
+    "score": 0.3059,
+    "value": null
+   },
+   {
+    "byte_end": 3296,
+    "byte_start": 3294,
+    "id": "e44",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "##",
+    "score": 0.330639,
+    "value": null
+   },
+   {
+    "byte_end": 3322,
+    "byte_start": 3311,
+    "id": "e45",
+    "polarity": "present",
+    "predicate": "subject_age",
+    "quote": "65-year-old",
+    "score": 0.994804,
+    "value": null
+   },
+   {
+    "byte_end": 3328,
+    "byte_start": 3323,
+    "id": "e46",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "woman",
+    "score": 0.825604,
+    "value": null
+   },
+   {
+    "attrs": {
+     "role": "indication"
+    },
+    "byte_end": 3365,
+    "byte_start": 3346,
+    "id": "e47",
+    "polarity": "present",
+    "predicate": "subject_disorder",
+    "quote": "emergency departmen",
+    "score": 0.290808,
+    "value": null
+   },
+   {
+    "byte_end": 3378,
+    "byte_start": 3374,
+    "id": "e48",
+    "polarity": "present",
+    "predicate": "subject_age",
+    "quote": "2-da",
+    "score": 0.763847,
+    "value": null
+   },
+   {
+    "byte_end": 3387,
+    "byte_start": 3380,
+    "id": "e49",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "history",
+    "score": 0.297142,
+    "value": null
+   },
+   {
+    "byte_end": 3392,
+    "byte_start": 3391,
+    "id": "e50",
+    "polarity": "present",
+    "predicate": "drug_mention",
+    "quote": "a",
+    "score": 0.227225,
+    "value": "suspect"
+   },
+   {
+    "attrs": {
+     "role": "indication"
+    },
+    "byte_end": 3406,
+    "byte_start": 3397,
+    "id": "e51",
+    "polarity": "present",
+    "predicate": "subject_disorder",
+    "quote": "abdominal",
+    "score": 0.282292,
+    "value": null
+   },
+   {
+    "byte_end": 3417,
+    "byte_start": 3416,
+    "id": "e52",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "f",
+    "score": 0.322255,
+    "value": null
+   },
+   {
+    "byte_end": 3911,
+    "byte_start": 3910,
+    "id": "e53",
+    "polarity": "present",
+    "predicate": "drug_mention",
+    "quote": "m",
+    "score": 0.446519,
+    "value": "suspect"
+   },
+   {
+    "byte_end": 3916,
+    "byte_start": 3915,
+    "id": "e54",
+    "polarity": "present",
+    "predicate": "drug_mention",
+    "quote": "i",
+    "score": 0.360085,
+    "value": "suspect"
+   },
+   {
+    "byte_end": 3932,
+    "byte_start": 3931,
+    "id": "e55",
+    "polarity": "present",
+    "predicate": "drug_mention",
+    "quote": "H",
+    "score": 0.342724,
+    "value": "suspect"
+   },
+   {
+    "byte_end": 4027,
+    "byte_start": 4026,
+    "id": "e56",
+    "polarity": "present",
+    "predicate": "drug_mention",
+    "quote": "M",
+    "score": 0.307194,
+    "value": "suspect"
+   },
+   {
+    "attrs": {
+     "role": "indication"
+    },
+    "byte_end": 4478,
+    "byte_start": 4467,
+    "id": "e57",
+    "polarity": "present",
+    "predicate": "subject_disorder",
+    "quote": "glutamyl-tr",
+    "score": 0.240888,
+    "value": null
+   },
+   {
+    "attrs": {
+     "role": "indication"
+    },
+    "byte_end": 4546,
+    "byte_start": 4510,
+    "id": "e58",
+    "polarity": "present",
+    "predicate": "subject_disorder",
+    "quote": "hyperbilirubinemia (direct bilirubin",
+    "score": 0.295304,
+    "value": null
+   },
+   {
+    "byte_end": 4574,
+    "byte_start": 4559,
+    "id": "e59",
+    "polarity": "present",
+    "predicate": "drug_mention",
+    "quote": "total bilirubin",
+    "score": 0.297135,
+    "value": "suspect"
+   },
+   {
+    "byte_end": 4887,
+    "byte_start": 4886,
+    "id": "e60",
+    "polarity": "present",
+    "predicate": "drug_mention",
+    "quote": "E",
+    "score": 0.287816,
+    "value": "suspect"
+   },
+   {
+    "byte_end": 5228,
+    "byte_start": 5227,
+    "id": "e61",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "M",
+    "score": 0.337713,
+    "value": null
+   },
+   {
+    "byte_end": 5259,
+    "byte_start": 5246,
+    "id": "e62",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "Cholangio-Pan",
+    "score": 0.299493,
+    "value": null
+   },
+   {
+    "byte_end": 6316,
+    "byte_start": 6311,
+    "id": "e63",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "Naran",
+    "score": 0.259627,
+    "value": null
+   },
+   {
+    "byte_end": 6332,
+    "byte_start": 6323,
+    "id": "e64",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "probabili",
+    "score": 0.222799,
+    "value": null
+   },
+   {
+    "attrs": {
+     "role": "indication"
+    },
+    "byte_end": 6366,
+    "byte_start": 6355,
+    "id": "e65",
+    "polarity": "present",
+    "predicate": "subject_disorder",
+    "quote": "association",
+    "score": 0.235224,
+    "value": null
+   },
+   {
+    "attrs": {
+     "role": "indication"
+    },
+    "byte_end": 6385,
+    "byte_start": 6371,
+    "id": "e66",
+    "polarity": "present",
+    "predicate": "subject_disorder",
+    "quote": "\u201cprobable\u201d",
+    "score": 0.272361,
+    "value": null
+   },
+   {
+    "attrs": {
+     "role": "indication"
+    },
+    "byte_end": 6392,
+    "byte_start": 6386,
+    "id": "e67",
+    "polarity": "present",
+    "predicate": "subject_disorder",
+    "quote": "(score",
+    "score": 0.293162,
+    "value": null
+   },
+   {
+    "attrs": {
+     "role": "indication"
+    },
+    "byte_end": 6401,
+    "byte_start": 6396,
+    "id": "e68",
+    "polarity": "present",
+    "predicate": "subject_disorder",
+    "quote": "Table",
+    "score": 0.351184,
+    "value": null
+   },
+   {
+    "attrs": {
+     "role": "indication"
+    },
+    "byte_end": 6410,
+    "byte_start": 6405,
+    "id": "e69",
+    "polarity": "present",
+    "predicate": "subject_disorder",
+    "quote": "Table",
+    "score": 0.345686,
+    "value": null
+   },
+   {
+    "attrs": {
+     "role": "indication"
+    },
+    "byte_end": 6418,
+    "byte_start": 6412,
+    "id": "e70",
+    "polarity": "present",
+    "predicate": "subject_disorder",
+    "quote": "Naranj",
+    "score": 0.407428,
+    "value": null
+   },
+   {
+    "attrs": {
+     "role": "indication"
+    },
+    "byte_end": 6434,
+    "byte_start": 6424,
+    "id": "e71",
+    "polarity": "present",
+    "predicate": "subject_disorder",
+    "quote": "probabilit",
+    "score": 0.444992,
+    "value": null
+   },
+   {
+    "attrs": {
+     "role": "indication"
+    },
+    "byte_end": 6441,
+    "byte_start": 6436,
+    "id": "e72",
+    "polarity": "present",
+    "predicate": "subject_disorder",
+    "quote": "scale",
+    "score": 0.316213,
+    "value": null
+   },
+   {
+    "byte_end": 6507,
+    "byte_start": 6499,
+    "id": "e73",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "intoxica",
+    "score": 0.302247,
+    "value": null
+   },
+   {
+    "byte_end": 6638,
+    "byte_start": 6557,
+    "id": "e74",
+    "polarity": "present",
+    "predicate": "prior_literature_reports",
+    "quote": "1. Are there previous conclusive reports on this reaction? |  | + 1 | 0 | 0 | + 1",
+    "score": 0.976707,
+    "value": "yes"
+   },
+   {
+    "byte_end": 6737,
+    "byte_start": 6639,
+    "id": "e75",
+    "polarity": "present",
+    "predicate": "temporal_sequence",
+    "quote": "2. Did the adverse event appear after the suspected drug was administered? |  | + 2 | -1 | 0 | + 2",
+    "score": 0.989615,
+    "value": "compatible"
+   },
+   {
+    "byte_end": 6867,
+    "byte_start": 6738,
+    "id": "e76",
+    "polarity": "present",
+    "predicate": "dechallenge",
+    "quote": "3. Did the adverse event improve when the drug was discontinued or a specific antagonist was administered? |  | + 1 | 0 | 0 | + 1",
+    "score": 0.996078,
+    "value": "positive"
+   },
+   {
+    "byte_end": 6957,
+    "byte_start": 6868,
+    "id": "e77",
+    "polarity": "present",
+    "predicate": "rechallenge",
+    "quote": "4. Did the adverse event reappear when the drug was readministered? |  | + 2 | -1 | 0 | 0",
+    "score": 0.998407,
+    "value": "not_done"
+   },
+   {
+    "byte_end": 7063,
+    "byte_start": 6958,
+    "id": "e78",
+    "polarity": "present",
+    "predicate": "alternative_causes",
+    "quote": "5. Are there alternative causes that could on their own have caused the reaction? |  | -1 | + 2 | 0 | + 2",
+    "score": 0.99145,
+    "value": "absent"
+   },
+   {
+    "byte_end": 7142,
+    "byte_start": 7141,
+    "id": "e79",
+    "polarity": "present",
+    "predicate": "subject_age",
+    "quote": "7",
+    "score": 0.268657,
+    "value": null
+   },
+   {
+    "byte_end": 7210,
+    "byte_start": 7209,
+    "id": "e80",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "k",
+    "score": 0.35562,
+    "value": null
+   },
+   {
+    "byte_end": 7232,
+    "byte_start": 7231,
+    "id": "e81",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "|",
+    "score": 0.439284,
+    "value": null
+   },
+   {
+    "byte_end": 7236,
+    "byte_start": 7235,
+    "id": "e82",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "1",
+    "score": 0.62226,
+    "value": null
+   },
+   {
+    "byte_end": 7238,
+    "byte_start": 7237,
+    "id": "e83",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "|",
+    "score": 0.590395,
+    "value": null
+   },
+   {
+    "byte_end": 7240,
+    "byte_start": 7239,
+    "id": "e84",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "0",
+    "score": 0.509604,
+    "value": null
+   },
+   {
+    "byte_end": 7242,
+    "byte_start": 7241,
+    "id": "e85",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "|",
+    "score": 0.593627,
+    "value": null
+   },
+   {
+    "byte_end": 7244,
+    "byte_start": 7243,
+    "id": "e86",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "0",
+    "score": 0.582433,
+    "value": null
+   },
+   {
+    "byte_end": 7246,
+    "byte_start": 7245,
+    "id": "e87",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "|",
+    "score": 0.622605,
+    "value": null
+   },
+   {
+    "byte_end": 7248,
+    "byte_start": 7247,
+    "id": "e88",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "0",
+    "score": 0.475025,
+    "value": null
+   },
+   {
+    "byte_end": 7253,
+    "byte_start": 7252,
+    "id": "e89",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "W",
+    "score": 0.787901,
+    "value": null
+   },
+   {
+    "byte_end": 7254,
+    "byte_start": 7253,
+    "id": "e90",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "a",
+    "score": 0.773295,
+    "value": null
+   },
+   {
+    "byte_end": 7255,
+    "byte_start": 7254,
+    "id": "e91",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "s",
+    "score": 0.701834,
+    "value": null
+   },
+   {
+    "byte_end": 7257,
+    "byte_start": 7256,
+    "id": "e92",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "t",
+    "score": 0.597447,
+    "value": null
+   },
+   {
+    "byte_end": 7258,
+    "byte_start": 7257,
+    "id": "e93",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "h",
+    "score": 0.609988,
+    "value": null
+   },
+   {
+    "byte_end": 7259,
+    "byte_start": 7258,
+    "id": "e94",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "e",
+    "score": 0.657483,
+    "value": null
+   },
+   {
+    "byte_end": 7261,
+    "byte_start": 7260,
+    "id": "e95",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "r",
+    "score": 0.834313,
+    "value": null
+   },
+   {
+    "byte_end": 7262,
+    "byte_start": 7261,
+    "id": "e96",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "e",
+    "score": 0.775907,
+    "value": null
+   },
+   {
+    "byte_end": 7263,
+    "byte_start": 7262,
+    "id": "e97",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "a",
+    "score": 0.786675,
+    "value": null
+   },
+   {
+    "byte_end": 7264,
+    "byte_start": 7263,
+    "id": "e98",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "c",
+    "score": 0.772327,
+    "value": null
+   },
+   {
+    "byte_end": 7265,
+    "byte_start": 7264,
+    "id": "e99",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "t",
+    "score": 0.677977,
+    "value": null
+   },
+   {
+    "byte_end": 7266,
+    "byte_start": 7265,
+    "id": "e100",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "i",
+    "score": 0.708442,
+    "value": null
+   },
+   {
+    "byte_end": 7267,
+    "byte_start": 7266,
+    "id": "e101",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "o",
+    "score": 0.657219,
+    "value": null
+   },
+   {
+    "byte_end": 7268,
+    "byte_start": 7267,
+    "id": "e102",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "n",
+    "score": 0.815905,
+    "value": null
+   },
+   {
+    "byte_end": 7270,
+    "byte_start": 7269,
+    "id": "e103",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "m",
+    "score": 0.90551,
+    "value": null
+   },
+   {
+    "byte_end": 7271,
+    "byte_start": 7270,
+    "id": "e104",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "o",
+    "score": 0.814736,
+    "value": null
+   },
+   {
+    "byte_end": 7272,
+    "byte_start": 7271,
+    "id": "e105",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "r",
+    "score": 0.801389,
+    "value": null
+   },
+   {
+    "byte_end": 7273,
+    "byte_start": 7272,
+    "id": "e106",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "e",
+    "score": 0.63002,
+    "value": null
+   },
+   {
+    "byte_end": 7275,
+    "byte_start": 7274,
+    "id": "e107",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "s",
+    "score": 0.798059,
+    "value": null
+   },
+   {
+    "byte_end": 7276,
+    "byte_start": 7275,
+    "id": "e108",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "e",
+    "score": 0.7187,
+    "value": null
+   },
+   {
+    "byte_end": 7277,
+    "byte_start": 7276,
+    "id": "e109",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "v",
+    "score": 0.758135,
+    "value": null
+   },
+   {
+    "byte_end": 7278,
+    "byte_start": 7277,
+    "id": "e110",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "e",
+    "score": 0.773982,
+    "value": null
+   },
+   {
+    "byte_end": 7279,
+    "byte_start": 7278,
+    "id": "e111",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "r",
+    "score": 0.780847,
+    "value": null
+   },
+   {
+    "byte_end": 7280,
+    "byte_start": 7279,
+    "id": "e112",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "e",
+    "score": 0.692926,
+    "value": null
+   },
+   {
+    "byte_end": 7282,
+    "byte_start": 7281,
+    "id": "e113",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "w",
+    "score": 0.76929,
+    "value": null
+   },
+   {
+    "byte_end": 7283,
+    "byte_start": 7282,
+    "id": "e114",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "h",
+    "score": 0.754192,
+    "value": null
+   },
+   {
+    "byte_end": 7284,
+    "byte_start": 7283,
+    "id": "e115",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "e",
+    "score": 0.767799,
+    "value": null
+   },
+   {
+    "byte_end": 7285,
+    "byte_start": 7284,
+    "id": "e116",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "n",
+    "score": 0.791535,
+    "value": null
+   },
+   {
+    "byte_end": 7287,
+    "byte_start": 7286,
+    "id": "e117",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "t",
+    "score": 0.731409,
+    "value": null
+   },
+   {
+    "byte_end": 7288,
+    "byte_start": 7287,
+    "id": "e118",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "h",
+    "score": 0.766811,
+    "value": null
+   },
+   {
+    "byte_end": 7289,
+    "byte_start": 7288,
+    "id": "e119",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "e",
+    "score": 0.642969,
+    "value": null
+   },
+   {
+    "byte_end": 7291,
+    "byte_start": 7290,
+    "id": "e120",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "d",
+    "score": 0.825931,
+    "value": null
+   },
+   {
+    "byte_end": 7292,
+    "byte_start": 7291,
+    "id": "e121",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "o",
+    "score": 0.667308,
+    "value": null
+   },
+   {
+    "byte_end": 7293,
+    "byte_start": 7292,
+    "id": "e122",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "s",
+    "score": 0.788019,
+    "value": null
+   },
+   {
+    "byte_end": 7294,
+    "byte_start": 7293,
+    "id": "e123",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "e",
+    "score": 0.697099,
+    "value": null
+   },
+   {
+    "byte_end": 7296,
+    "byte_start": 7295,
+    "id": "e124",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "w",
+    "score": 0.764726,
+    "value": null
+   },
+   {
+    "byte_end": 7297,
+    "byte_start": 7296,
+    "id": "e125",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "a",
+    "score": 0.748971,
+    "value": null
+   },
+   {
+    "byte_end": 7298,
+    "byte_start": 7297,
+    "id": "e126",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "s",
+    "score": 0.667667,
+    "value": null
+   },
+   {
+    "byte_end": 7300,
+    "byte_start": 7299,
+    "id": "e127",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "i",
+    "score": 0.808201,
+    "value": null
+   },
+   {
+    "byte_end": 7301,
+    "byte_start": 7300,
+    "id": "e128",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "n",
+    "score": 0.73151,
+    "value": null
+   },
+   {
+    "byte_end": 7302,
+    "byte_start": 7301,
+    "id": "e129",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "c",
+    "score": 0.816427,
+    "value": null
+   },
+   {
+    "byte_end": 7303,
+    "byte_start": 7302,
+    "id": "e130",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "r",
+    "score": 0.693356,
+    "value": null
+   },
+   {
+    "byte_end": 7304,
+    "byte_start": 7303,
+    "id": "e131",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "e",
+    "score": 0.718699,
+    "value": null
+   },
+   {
+    "byte_end": 7305,
+    "byte_start": 7304,
+    "id": "e132",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "a",
+    "score": 0.761984,
+    "value": null
+   },
+   {
+    "byte_end": 7306,
+    "byte_start": 7305,
+    "id": "e133",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "s",
+    "score": 0.65846,
+    "value": null
+   },
+   {
+    "byte_end": 7307,
+    "byte_start": 7306,
+    "id": "e134",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "e",
+    "score": 0.6436,
+    "value": null
+   },
+   {
+    "byte_end": 7308,
+    "byte_start": 7307,
+    "id": "e135",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "d",
+    "score": 0.61134,
+    "value": null
+   },
+   {
+    "byte_end": 7310,
+    "byte_start": 7309,
+    "id": "e136",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "o",
+    "score": 0.703699,
+    "value": null
+   },
+   {
+    "byte_end": 7311,
+    "byte_start": 7310,
+    "id": "e137",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "r",
+    "score": 0.736292,
+    "value": null
+   },
+   {
+    "byte_end": 7313,
+    "byte_start": 7312,
+    "id": "e138",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "l",
+    "score": 0.817931,
+    "value": null
+   },
+   {
+    "byte_end": 7314,
+    "byte_start": 7313,
+    "id": "e139",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "e",
+    "score": 0.722804,
+    "value": null
+   },
+   {
+    "byte_end": 7315,
+    "byte_start": 7314,
+    "id": "e140",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "s",
+    "score": 0.686625,
+    "value": null
+   },
+   {
+    "byte_end": 7316,
+    "byte_start": 7315,
+    "id": "e141",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "s",
+    "score": 0.684358,
+    "value": null
+   },
+   {
+    "byte_end": 7318,
+    "byte_start": 7317,
+    "id": "e142",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "s",
+    "score": 0.705633,
+    "value": null
+   },
+   {
+    "byte_end": 7319,
+    "byte_start": 7318,
+    "id": "e143",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "e",
+    "score": 0.713944,
+    "value": null
+   },
+   {
+    "byte_end": 7320,
+    "byte_start": 7319,
+    "id": "e144",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "v",
+    "score": 0.740001,
+    "value": null
+   },
+   {
+    "byte_end": 7321,
+    "byte_start": 7320,
+    "id": "e145",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "e",
+    "score": 0.736062,
+    "value": null
+   },
+   {
+    "byte_end": 7322,
+    "byte_start": 7321,
+    "id": "e146",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "r",
+    "score": 0.642165,
+    "value": null
+   },
+   {
+    "byte_end": 7323,
+    "byte_start": 7322,
+    "id": "e147",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "e",
+    "score": 0.638045,
+    "value": null
+   },
+   {
+    "byte_end": 7325,
+    "byte_start": 7324,
+    "id": "e148",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "w",
+    "score": 0.714813,
+    "value": null
+   },
+   {
+    "byte_end": 7326,
+    "byte_start": 7325,
+    "id": "e149",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "h",
+    "score": 0.636583,
+    "value": null
+   },
+   {
+    "byte_end": 7327,
+    "byte_start": 7326,
+    "id": "e150",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "e",
+    "score": 0.725684,
+    "value": null
+   },
+   {
+    "byte_end": 7328,
+    "byte_start": 7327,
+    "id": "e151",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "n",
+    "score": 0.712549,
+    "value": null
+   },
+   {
+    "byte_end": 7330,
+    "byte_start": 7329,
+    "id": "e152",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "t",
+    "score": 0.695554,
+    "value": null
+   },
+   {
+    "byte_end": 7331,
+    "byte_start": 7330,
+    "id": "e153",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "h",
+    "score": 0.705302,
+    "value": null
+   },
+   {
+    "byte_end": 7332,
+    "byte_start": 7331,
+    "id": "e154",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "e",
+    "score": 0.641354,
+    "value": null
+   },
+   {
+    "byte_end": 7334,
+    "byte_start": 7333,
+    "id": "e155",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "d",
+    "score": 0.770748,
+    "value": null
+   },
+   {
+    "byte_end": 7335,
+    "byte_start": 7334,
+    "id": "e156",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "o",
+    "score": 0.583546,
+    "value": null
+   },
+   {
+    "byte_end": 7336,
+    "byte_start": 7335,
+    "id": "e157",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "s",
+    "score": 0.670953,
+    "value": null
+   },
+   {
+    "byte_end": 7337,
+    "byte_start": 7336,
+    "id": "e158",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "e",
+    "score": 0.659247,
+    "value": null
+   },
+   {
+    "byte_end": 7339,
+    "byte_start": 7338,
+    "id": "e159",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "w",
+    "score": 0.756555,
+    "value": null
+   },
+   {
+    "byte_end": 7340,
+    "byte_start": 7339,
+    "id": "e160",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "a",
+    "score": 0.680751,
+    "value": null
+   },
+   {
+    "byte_end": 7341,
+    "byte_start": 7340,
+    "id": "e161",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "s",
+    "score": 0.512051,
+    "value": null
+   },
+   {
+    "byte_end": 7343,
+    "byte_start": 7342,
+    "id": "e162",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "d",
+    "score": 0.779783,
+    "value": null
+   },
+   {
+    "byte_end": 7344,
+    "byte_start": 7343,
+    "id": "e163",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "e",
+    "score": 0.706679,
+    "value": null
+   },
+   {
+    "byte_end": 7345,
+    "byte_start": 7344,
+    "id": "e164",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "c",
+    "score": 0.793015,
+    "value": null
+   },
+   {
+    "byte_end": 7346,
+    "byte_start": 7345,
+    "id": "e165",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "r",
+    "score": 0.700174,
+    "value": null
+   },
+   {
+    "byte_end": 7347,
+    "byte_start": 7346,
+    "id": "e166",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "e",
+    "score": 0.70282,
+    "value": null
+   },
+   {
+    "byte_end": 7348,
+    "byte_start": 7347,
+    "id": "e167",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "a",
+    "score": 0.71831,
+    "value": null
+   },
+   {
+    "byte_end": 7349,
+    "byte_start": 7348,
+    "id": "e168",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "s",
+    "score": 0.654248,
+    "value": null
+   },
+   {
+    "byte_end": 7350,
+    "byte_start": 7349,
+    "id": "e169",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "e",
+    "score": 0.659983,
+    "value": null
+   },
+   {
+    "byte_end": 7351,
+    "byte_start": 7350,
+    "id": "e170",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "d",
+    "score": 0.489822,
+    "value": null
+   },
+   {
+    "byte_end": 7352,
+    "byte_start": 7351,
+    "id": "e171",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "?",
+    "score": 0.632803,
+    "value": null
+   },
+   {
+    "byte_end": 7354,
+    "byte_start": 7353,
+    "id": "e172",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "|",
+    "score": 0.587246,
+    "value": null
+   },
+   {
+    "byte_end": 7357,
+    "byte_start": 7356,
+    "id": "e173",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "|",
+    "score": 0.755132,
+    "value": null
+   },
+   {
+    "byte_end": 7359,
+    "byte_start": 7358,
+    "id": "e174",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "+",
+    "score": 0.68314,
+    "value": null
+   },
+   {
+    "byte_end": 7361,
+    "byte_start": 7360,
+    "id": "e175",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "1",
+    "score": 0.758784,
+    "value": null
+   },
+   {
+    "byte_end": 7363,
+    "byte_start": 7362,
+    "id": "e176",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "|",
+    "score": 0.767823,
+    "value": null
+   },
+   {
+    "byte_end": 7365,
+    "byte_start": 7364,
+    "id": "e177",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "0",
+    "score": 0.789911,
+    "value": null
+   },
+   {
+    "byte_end": 7367,
+    "byte_start": 7366,
+    "id": "e178",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "|",
+    "score": 0.764244,
+    "value": null
+   },
+   {
+    "byte_end": 7369,
+    "byte_start": 7368,
+    "id": "e179",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "0",
+    "score": 0.782949,
+    "value": null
+   },
+   {
+    "byte_end": 7371,
+    "byte_start": 7370,
+    "id": "e180",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "|",
+    "score": 0.790555,
+    "value": null
+   },
+   {
+    "byte_end": 7508,
+    "byte_start": 7507,
+    "id": "e181",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "v",
+    "score": 0.396469,
+    "value": null
+   },
+   {
+    "byte_end": 7512,
+    "byte_start": 7511,
+    "id": "e182",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "e",
+    "score": 0.600548,
+    "value": null
+   },
+   {
+    "byte_end": 7514,
+    "byte_start": 7513,
+    "id": "e183",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "e",
+    "score": 0.64427,
+    "value": null
+   },
+   {
+    "byte_end": 7523,
+    "byte_start": 7522,
+    "id": "e184",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "f",
+    "score": 0.685686,
+    "value": null
+   },
+   {
+    "attrs": {
+     "role": "indication"
+    },
+    "byte_end": 7592,
+    "byte_start": 7589,
+    "id": "e185",
+    "polarity": "present",
+    "predicate": "subject_disorder",
+    "quote": "Sco",
+    "score": 0.311724,
+    "value": null
+   },
+   {
+    "byte_end": 7599,
+    "byte_start": 7598,
+    "id": "e186",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "#",
+    "score": 0.274632,
+    "value": null
+   },
+   {
+    "byte_end": 7602,
+    "byte_start": 7601,
+    "id": "e187",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "D",
+    "score": 0.276632,
+    "value": null
+   },
+   {
+    "byte_end": 7661,
+    "byte_start": 7653,
+    "id": "e188",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "anticanc",
+    "score": 0.232866,
+    "value": null
+   },
+   {
+    "attrs": {
+     "role": "indication"
+    },
+    "byte_end": 7787,
+    "byte_start": 7762,
+    "id": "e189",
+    "polarity": "present",
+    "predicate": "subject_disorder",
+    "quote": "hematological malignancie",
+    "score": 0.331735,
+    "value": null
+   },
+   {
+    "byte_end": 7835,
+    "byte_start": 7829,
+    "id": "e190",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "includ",
+    "score": 0.356589,
+    "value": null
+   },
+   {
+    "byte_end": 7847,
+    "byte_start": 7843,
+    "id": "e191",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "marr",
+    "score": 0.458423,
+    "value": null
+   },
+   {
+    "byte_end": 7943,
+    "byte_start": 7937,
+    "id": "e192",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "alkalo",
+    "score": 0.266287,
+    "value": null
+   },
+   {
+    "attrs": {
+     "role": "indication"
+    },
+    "byte_end": 8011,
+    "byte_start": 8001,
+    "id": "e193",
+    "polarity": "present",
+    "predicate": "subject_disorder",
+    "quote": "could lead",
+    "score": 0.405834,
+    "value": null
+   },
+   {
+    "attrs": {
+     "role": "indication"
+    },
+    "byte_end": 8034,
+    "byte_start": 8015,
+    "id": "e194",
+    "polarity": "present",
+    "predicate": "subject_disorder",
+    "quote": "multi-organ failure",
+    "score": 0.413675,
+    "value": null
+   },
+   {
+    "byte_end": 8048,
+    "byte_start": 8041,
+    "id": "e195",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "Our cas",
+    "score": 0.365711,
+    "value": null
+   },
+   {
+    "byte_end": 8106,
+    "byte_start": 8065,
+    "id": "e196",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "symptoms of lower leg numbness indicative",
+    "score": 0.327505,
+    "value": null
+   },
+   {
+    "byte_end": 8133,
+    "byte_start": 8110,
+    "id": "e197",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "neurotoxicity following",
+    "score": 0.293245,
+    "value": null
+   },
+   {
+    "byte_end": 8147,
+    "byte_start": 8138,
+    "id": "e198",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "ingestion",
+    "score": 0.360024,
+    "value": null
+   },
+   {
+    "byte_end": 8160,
+    "byte_start": 8151,
+    "id": "e199",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "Catharant",
+    "score": 0.326961,
+    "value": null
+   },
+   {
+    "byte_end": 8180,
+    "byte_start": 8172,
+    "id": "e200",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "Alkaloid",
+    "score": 0.27598,
+    "value": null
+   },
+   {
+    "attrs": {
+     "role": "indication"
+    },
+    "byte_end": 8287,
+    "byte_start": 8257,
+    "id": "e201",
+    "polarity": "present",
+    "predicate": "subject_disorder",
+    "quote": "microtubule formation, leading",
+    "score": 0.29012,
+    "value": null
+   },
+   {
+    "attrs": {
+     "role": "indication"
+    },
+    "byte_end": 8329,
+    "byte_start": 8291,
+    "id": "e202",
+    "polarity": "present",
+    "predicate": "subject_disorder",
+    "quote": "disruption of normal cellular processe",
+    "score": 0.336931,
+    "value": null
+   },
+   {
+    "byte_end": 8756,
+    "byte_start": 8732,
+    "id": "e203",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "histopathological toxici",
+    "score": 0.287683,
+    "value": null
+   },
+   {
+    "byte_end": 8799,
+    "byte_start": 8790,
+    "id": "e204",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "Similarly",
+    "score": 0.556719,
+    "value": null
+   },
+   {
+    "byte_end": 8815,
+    "byte_start": 8801,
+    "id": "e205",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "hepatotoxicity",
+    "score": 0.419933,
+    "value": null
+   },
+   {
+    "byte_end": 8838,
+    "byte_start": 8825,
+    "id": "e206",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "common concer",
+    "score": 0.438802,
+    "value": null
+   },
+   {
+    "byte_end": 8872,
+    "byte_start": 8864,
+    "id": "e207",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "alkaloid",
+    "score": 0.343805,
+    "value": null
+   },
+   {
+    "byte_end": 9118,
+    "byte_start": 9115,
+    "id": "e208",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "pla",
+    "score": 0.356438,
+    "value": null
+   },
+   {
+    "byte_end": 9132,
+    "byte_start": 9131,
+    "id": "e209",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "r",
+    "score": 0.310418,
+    "value": null
+   },
+   {
+    "byte_end": 9155,
+    "byte_start": 9154,
+    "id": "e210",
+    "polarity": "present",
+    "predicate": "drug_ae_link",
+    "quote": "a",
+    "score": 0.311879,
+    "value": null
+   },
+   {
+    "byte_end": 9159,
+    "byte_start": 9158,
+    "id": "e211",
+    "polarity": "present",
+    "predicate": "drug_ae_link",
+    "quote": "d",
+    "score": 0.496044,
+    "value": null
+   },
+   {
+    "byte_end": 9201,
+    "byte_start": 9200,
+    "id": "e212",
+    "polarity": "present",
+    "predicate": "drug_mention",
+    "quote": "a",
+    "score": 0.412295,
+    "value": "suspect"
+   },
+   {
+    "byte_end": 9390,
+    "byte_start": 9377,
+    "id": "e213",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "hepatocellula",
+    "score": 0.239815,
+    "value": null
+   },
+   {
+    "byte_end": 9405,
+    "byte_start": 9400,
+    "id": "e214",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "leadi",
+    "score": 0.238059,
+    "value": null
+   },
+   {
+    "attrs": {
+     "role": "indication"
+    },
+    "byte_end": 9443,
+    "byte_start": 9424,
+    "id": "e215",
+    "polarity": "present",
+    "predicate": "subject_disorder",
+    "quote": "hepatotoxic effects",
+    "score": 0.314981,
+    "value": null
+   },
+   {
+    "byte_end": 9685,
+    "byte_start": 9682,
+    "id": "e216",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "Ano",
+    "score": 0.429319,
+    "value": null
+   },
+   {
+    "byte_end": 9695,
+    "byte_start": 9690,
+    "id": "e217",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "anima",
+    "score": 0.436288,
+    "value": null
+   },
+   {
+    "byte_end": 9702,
+    "byte_start": 9697,
+    "id": "e218",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "study",
+    "score": 0.335458,
+    "value": null
+   },
+   {
+    "byte_end": 9704,
+    "byte_start": 9703,
+    "id": "e219",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "i",
+    "score": 0.351824,
+    "value": null
+   },
+   {
+    "byte_end": 9737,
+    "byte_start": 9717,
+    "id": "e220",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "accidental poisoning",
+    "score": 0.41083,
+    "value": null
+   },
+   {
+    "byte_end": 9750,
+    "byte_start": 9741,
+    "id": "e221",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "Catharant",
+    "score": 0.377378,
+    "value": null
+   },
+   {
+    "byte_end": 9774,
+    "byte_start": 9766,
+    "id": "e222",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "observed",
+    "score": 0.301954,
+    "value": null
+   },
+   {
+    "byte_end": 9791,
+    "byte_start": 9783,
+    "id": "e223",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "anorexia",
+    "score": 0.32878,
+    "value": null
+   },
+   {
+    "byte_end": 9802,
+    "byte_start": 9796,
+    "id": "e224",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "marked",
+    "score": 0.251497,
+    "value": null
+   },
+   {
+    "byte_end": 9807,
+    "byte_start": 9803,
+    "id": "e225",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "incr",
+    "score": 0.262131,
+    "value": null
+   },
+   {
+    "attrs": {
+     "role": "indication"
+    },
+    "byte_end": 9824,
+    "byte_start": 9815,
+    "id": "e226",
+    "polarity": "present",
+    "predicate": "subject_disorder",
+    "quote": "Activated",
+    "score": 0.266281,
+    "value": null
+   },
+   {
+    "attrs": {
+     "role": "indication"
+    },
+    "byte_end": 9832,
+    "byte_start": 9825,
+    "id": "e227",
+    "polarity": "present",
+    "predicate": "subject_disorder",
+    "quote": "Partial",
+    "score": 0.302079,
+    "value": null
+   },
+   {
+    "attrs": {
+     "role": "indication"
+    },
+    "byte_end": 9844,
+    "byte_start": 9833,
+    "id": "e228",
+    "polarity": "present",
+    "predicate": "subject_disorder",
+    "quote": "Thromboplas",
+    "score": 0.318789,
+    "value": null
+   },
+   {
+    "byte_end": 9849,
+    "byte_start": 9848,
+    "id": "e229",
+    "polarity": "present",
+    "predicate": "drug_mention",
+    "quote": "T",
+    "score": 0.301778,
+    "value": "suspect"
+   },
+   {
+    "attrs": {
+     "role": "indication"
+    },
+    "byte_end": 9868,
+    "byte_start": 9861,
+    "id": "e230",
+    "polarity": "present",
+    "predicate": "subject_disorder",
+    "quote": "D-DIMER",
+    "score": 0.3272,
+    "value": null
+   },
+   {
+    "attrs": {
+     "role": "indication"
+    },
+    "byte_end": 9880,
+    "byte_start": 9870,
+    "id": "e231",
+    "polarity": "present",
+    "predicate": "subject_disorder",
+    "quote": "hemoglobin",
+    "score": 0.332099,
+    "value": null
+   },
+   {
+    "attrs": {
+     "role": "indication"
+    },
+    "byte_end": 9886,
+    "byte_start": 9882,
+    "id": "e232",
+    "polarity": "present",
+    "predicate": "subject_disorder",
+    "quote": "urea",
+    "score": 0.305584,
+    "value": null
+   },
+   {
+    "attrs": {
+     "role": "indication"
+    },
+    "byte_end": 9907,
+    "byte_start": 9891,
+    "id": "e233",
+    "polarity": "present",
+    "predicate": "subject_disorder",
+    "quote": "creatinine level",
+    "score": 0.340987,
+    "value": null
+   },
+   {
+    "attrs": {
+     "role": "indication"
+    },
+    "byte_end": 9926,
+    "byte_start": 9918,
+    "id": "e234",
+    "polarity": "present",
+    "predicate": "subject_disorder",
+    "quote": "decrease",
+    "score": 0.312246,
+    "value": null
+   },
+   {
+    "attrs": {
+     "role": "indication"
+    },
+    "byte_end": 9972,
+    "byte_start": 9930,
+    "id": "e235",
+    "polarity": "present",
+    "predicate": "subject_disorder",
+    "quote": "cholinesterase activity and calcium levels",
+    "score": 0.327745,
+    "value": null
+   },
+   {
+    "attrs": {
+     "role": "indication"
+    },
+    "byte_end": 11044,
+    "byte_start": 11030,
+    "id": "e236",
+    "polarity": "present",
+    "predicate": "subject_disorder",
+    "quote": "mucosal lining",
+    "score": 0.313393,
+    "value": null
+   },
+   {
+    "byte_end": 11086,
+    "byte_start": 11085,
+    "id": "e237",
+    "polarity": "present",
+    "predicate": "subject_sex",
+    "quote": "i",
+    "score": 0.334658,
+    "value": null
+   },
+   {
+    "attrs": {
+     "role": "indication"
+    },
+    "byte_end": 11106,
+    "byte_start": 11093,
+    "id": "e238",
+    "polarity": "present",
+    "predicate": "subject_disorder",
+    "quote": "concentration",
+    "score": 0.372011,
+    "value": null
+   },
+   {
+    "attrs": {
+     "role": "indication"
+    },
+    "byte_end": 11195,
+    "byte_start": 11187,
+    "id": "e239",
+    "polarity": "present",
+    "predicate": "subject_disorder",
+    "quote": "Conclusi",
+    "score": 0.324919,
+    "value": null
+   },
+   {
+    "byte_end": 11236,
+    "byte_start": 11233,
+    "id": "e240",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "may",
+    "score": 0.506573,
+    "value": null
+   },
+   {
+    "byte_end": 11240,
+    "byte_start": 11237,
+    "id": "e241",
+    "polarity": "present",
+    "predicate": "drug_ae_link",
+    "quote": "lea",
+    "score": 0.295909,
+    "value": null
+   },
+   {
+    "byte_end": 11258,
+    "byte_start": 11245,
+    "id": "e242",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "hepato-toxici",
+    "score": 0.38089,
+    "value": null
+   },
+   {
+    "byte_end": 11510,
+    "byte_start": 11507,
+    "id": "e243",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "Hea",
+    "score": 0.400925,
+    "value": null
+   },
+   {
+    "byte_end": 11525,
+    "byte_start": 11518,
+    "id": "e244",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "provide",
+    "score": 0.321623,
+    "value": null
+   },
+   {
+    "byte_end": 11545,
+    "byte_start": 11538,
+    "id": "e245",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "vigilan",
+    "score": 0.371417,
+    "value": null
+   },
+   {
+    "byte_end": 11559,
+    "byte_start": 11550,
+    "id": "e246",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "obtaining",
+    "score": 0.386079,
+    "value": null
+   },
+   {
+    "byte_end": 11568,
+    "byte_start": 11560,
+    "id": "e247",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "detailed",
+    "score": 0.311173,
+    "value": null
+   },
+   {
+    "byte_end": 11595,
+    "byte_start": 11588,
+    "id": "e248",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "includi",
+    "score": 0.294474,
+    "value": null
+   },
+   {
+    "byte_end": 11668,
+    "byte_start": 11663,
+    "id": "e249",
+    "polarity": "present",
+    "predicate": "drug_mention",
+    "quote": "toxic",
+    "score": 0.336506,
+    "value": "suspect"
+   },
+   {
+    "byte_end": 11862,
+    "byte_start": 11855,
+    "id": "e250",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "equally",
+    "score": 0.327338,
+    "value": null
+   },
+   {
+    "byte_end": 11907,
+    "byte_start": 11898,
+    "id": "e251",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "manuscrip",
+    "score": 0.36189,
+    "value": null
+   },
+   {
+    "byte_end": 11922,
+    "byte_start": 11914,
+    "id": "e252",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "approval",
+    "score": 0.305213,
+    "value": null
+   },
+   {
+    "byte_end": 11931,
+    "byte_start": 11926,
+    "id": "e253",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "final",
+    "score": 0.292752,
+    "value": null
+   },
+   {
+    "byte_end": 11939,
+    "byte_start": 11932,
+    "id": "e254",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "version",
+    "score": 0.274218,
+    "value": null
+   },
+   {
+    "byte_end": 11951,
+    "byte_start": 11944,
+    "id": "e255",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "Funding",
+    "score": 0.247973,
+    "value": null
+   },
+   {
+    "byte_end": 11966,
+    "byte_start": 11956,
+    "id": "e256",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "applicable",
+    "score": 0.234572,
+    "value": null
+   },
+   {
+    "attrs": {
+     "role": "indication"
+    },
+    "byte_end": 11988,
+    "byte_start": 11976,
+    "id": "e257",
+    "polarity": "present",
+    "predicate": "subject_disorder",
+    "quote": "availability",
+    "score": 0.284429,
+    "value": null
+   },
+   {
+    "byte_end": 11992,
+    "byte_start": 11989,
+    "id": "e258",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "All",
+    "score": 0.27506,
+    "value": null
+   },
+   {
+    "attrs": {
+     "role": "indication"
+    },
+    "byte_end": 12007,
+    "byte_start": 11998,
+    "id": "e259",
+    "polarity": "present",
+    "predicate": "subject_disorder",
+    "quote": "generated",
+    "score": 0.269493,
+    "value": null
+   },
+   {
+    "byte_end": 12019,
+    "byte_start": 12011,
+    "id": "e260",
+    "polarity": "present",
+    "predicate": "drug_mention",
+    "quote": "analyzed",
+    "score": 0.229086,
+    "value": "suspect"
+   },
+   {
+    "byte_end": 12025,
+    "byte_start": 12020,
+    "id": "e261",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "durin",
+    "score": 0.241239,
+    "value": null
+   },
+   {
+    "byte_end": 12037,
+    "byte_start": 12032,
+    "id": "e262",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "study",
+    "score": 0.264108,
+    "value": null
+   },
+   {
+    "byte_end": 12050,
+    "byte_start": 12042,
+    "id": "e263",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "included",
+    "score": 0.292391,
+    "value": null
+   },
+   {
+    "byte_end": 12068,
+    "byte_start": 12059,
+    "id": "e264",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "published",
+    "score": 0.250448,
+    "value": null
+   },
+   {
+    "byte_end": 12076,
+    "byte_start": 12069,
+    "id": "e265",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "article",
+    "score": 0.246947,
+    "value": null
+   },
+   {
+    "byte_end": 12091,
+    "byte_start": 12081,
+    "id": "e266",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "Declaratio",
+    "score": 0.256622,
+    "value": null
+   },
+   {
+    "byte_end": 12095,
+    "byte_start": 12094,
+    "id": "e267",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "#",
+    "score": 0.423608,
+    "value": null
+   },
+   {
+    "attrs": {
+     "role": "indication"
+    },
+    "byte_end": 12316,
+    "byte_start": 12294,
+    "id": "e268",
+    "polarity": "present",
+    "predicate": "subject_disorder",
+    "quote": "cal committee approval",
+    "score": 0.374958,
+    "value": null
+   },
+   {
+    "attrs": {
+     "role": "indication"
+    },
+    "byte_end": 12363,
+    "byte_start": 12353,
+    "id": "e269",
+    "polarity": "present",
+    "predicate": "subject_disorder",
+    "quote": "previously",
+    "score": 0.359459,
+    "value": null
+   },
+   {
+    "attrs": {
+     "role": "indication"
+    },
+    "byte_end": 12379,
+    "byte_start": 12370,
+    "id": "e270",
+    "polarity": "present",
+    "predicate": "subject_disorder",
+    "quote": "### Conse",
+    "score": 0.323029,
+    "value": null
+   },
+   {
+    "attrs": {
+     "role": "indication"
+    },
+    "byte_end": 12396,
+    "byte_start": 12386,
+    "id": "e271",
+    "polarity": "present",
+    "predicate": "subject_disorder",
+    "quote": "publicatio",
+    "score": 0.38496,
+    "value": null
+   },
+   {
+    "byte_end": 12562,
+    "byte_start": 12561,
+    "id": "e272",
+    "polarity": "present",
+    "predicate": "drug_ae_link",
+    "quote": "a",
+    "score": 0.23731,
+    "value": null
+   },
+   {
+    "attrs": {
+     "role": "indication"
+    },
+    "byte_end": 12628,
+    "byte_start": 12619,
+    "id": "e273",
+    "polarity": "present",
+    "predicate": "subject_disorder",
+    "quote": "available",
+    "score": 0.327709,
+    "value": null
+   },
+   {
+    "attrs": {
+     "role": "indication"
+    },
+    "byte_end": 12669,
+    "byte_start": 12662,
+    "id": "e274",
+    "polarity": "present",
+    "predicate": "subject_disorder",
+    "quote": "journal",
+    "score": 0.35169,
+    "value": null
+   },
+   {
+    "attrs": {
+     "role": "indication"
+    },
+    "byte_end": 12690,
+    "byte_start": 12670,
+    "id": "e275",
+    "polarity": "present",
+    "predicate": "subject_disorder",
+    "quote": "### Competing intere",
+    "score": 0.362724,
+    "value": null
+   },
+   {
+    "byte_end": 12753,
+    "byte_start": 12752,
+    "id": "e276",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "P",
+    "score": 0.330269,
+    "value": null
+   },
+   {
+    "attrs": {
+     "role": "indication"
+    },
+    "byte_end": 12887,
+    "byte_start": 12862,
+    "id": "e277",
+    "polarity": "present",
+    "predicate": "subject_disorder",
+    "quote": "institutional affiliation",
+    "score": 0.33684,
+    "value": null
+   },
+   {
+    "attrs": {
+     "role": "indication"
+    },
+    "byte_end": 12903,
+    "byte_start": 12893,
+    "id": "e278",
+    "polarity": "present",
+    "predicate": "subject_disorder",
+    "quote": "References",
+    "score": 0.288862,
+    "value": null
+   },
+   {
+    "attrs": {
+     "role": "indication"
+    },
+    "byte_end": 12916,
+    "byte_start": 12907,
+    "id": "e279",
+    "polarity": "present",
+    "predicate": "subject_disorder",
+    "quote": "Associate",
+    "score": 0.298246,
+    "value": null
+   },
+   {
+    "attrs": {
+     "role": "indication"
+    },
+    "byte_end": 12943,
+    "byte_start": 12932,
+    "id": "e280",
+    "polarity": "present",
+    "predicate": "subject_disorder",
+    "quote": "Availabilit",
+    "score": 0.313301,
+    "value": null
+   },
+   {
+    "byte_end": 12956,
+    "byte_start": 12955,
+    "id": "e281",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "A",
+    "score": 0.297154,
+    "value": null
+   },
+   {
+    "byte_end": 12960,
+    "byte_start": 12959,
+    "id": "e282",
+    "polarity": "present",
+    "predicate": "drug_ae_link",
+    "quote": "d",
+    "score": 0.330589,
+    "value": null
+   },
+   {
+    "byte_end": 12985,
+    "byte_start": 12977,
+    "id": "e283",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "analyzed",
+    "score": 0.334816,
+    "value": null
+   },
+   {
+    "byte_end": 12991,
+    "byte_start": 12986,
+    "id": "e284",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "durin",
+    "score": 0.410535,
+    "value": null
+   },
+   {
+    "byte_end": 13042,
+    "byte_start": 12998,
+    "id": "e285",
+    "polarity": "present",
+    "predicate": "ae_mention",
+    "quote": "study are included in this published article",
+    "score": 0.391687,
+    "value": null
+   }
+  ],
+  "info": {
+   "logits_sha256": "8b4a0852158155480b46bb55e12c96cd29d3f7431d9d66486d12bba628eeb9e1",
+   "n_windows": 53,
+   "thresholds": {
+    "item": 0.9,
+    "other": 0.2
+   }
+  },
+  "kind": "pointer-tagger",
+  "withheld": [
+   {
+    "byte_end": 783,
+    "byte_start": 782,
+    "predicate": "alternative_causes",
+    "reason": "below_threshold",
+    "score": 0.469798,
+    "value": "present"
+   },
+   {
+    "byte_end": 861,
+    "byte_start": 849,
+    "predicate": "alternative_causes",
+    "reason": "below_threshold",
+    "score": 0.558531,
+    "value": "present"
+   },
+   {
+    "byte_end": 1692,
+    "byte_start": 1684,
+    "predicate": "dechallenge",
+    "reason": "below_threshold",
+    "score": 0.719746,
+    "value": "positive"
+   },
+   {
+    "byte_end": 1705,
+    "byte_start": 1702,
+    "predicate": "dechallenge",
+    "reason": "below_threshold",
+    "score": 0.854381,
+    "value": "positive"
+   },
+   {
+    "byte_end": 3059,
+    "byte_start": 3005,
+    "predicate": "prior_literature_reports",
+    "reason": "below_threshold",
+    "score": 0.531932,
+    "value": "no"
+   },
+   {
+    "byte_end": 3702,
+    "byte_start": 3676,
+    "predicate": "dechallenge",
+    "reason": "below_threshold",
+    "score": 0.70434,
+    "value": "positive"
+   },
+   {
+    "byte_end": 5423,
+    "byte_start": 5282,
+    "predicate": "alternative_causes",
+    "reason": "below_threshold",
+    "score": 0.633122,
+    "value": "absent"
+   },
+   {
+    "byte_end": 7250,
+    "byte_start": 7249,
+    "predicate": "previous_similar_reaction",
+    "reason": "below_threshold",
+    "score": 0.262367,
+    "value": "no"
+   },
+   {
+    "byte_end": 7416,
+    "byte_start": 7374,
+    "predicate": "previous_similar_reaction",
+    "reason": "below_threshold",
+    "score": 0.660417,
+    "value": "no"
+   },
+   {
+    "byte_end": 7428,
+    "byte_start": 7424,
+    "predicate": "previous_similar_reaction",
+    "reason": "below_threshold",
+    "score": 0.661565,
+    "value": "no"
+   },
+   {
+    "byte_end": 7495,
+    "byte_start": 7493,
+    "predicate": "objective_evidence",
+    "reason": "below_threshold",
+    "score": 0.699176,
+    "value": "yes"
+   },
+   {
+    "byte_end": 9664,
+    "byte_start": 9448,
+    "predicate": "prior_literature_reports",
+    "reason": "below_threshold",
+    "score": 0.751782,
+    "value": "no"
+   },
+   {
+    "byte_end": 10643,
+    "byte_start": 10480,
+    "predicate": "prior_literature_reports",
+    "reason": "below_threshold",
+    "score": 0.829627,
+    "value": "yes"
+   },
+   {
+    "byte_end": 10736,
+    "byte_start": 10645,
+    "predicate": "prior_literature_reports",
+    "reason": "below_threshold",
+    "score": 0.593613,
+    "value": "yes"
+   },
+   {
+    "byte_end": 12527,
+    "byte_start": 12466,
+    "predicate": "prior_literature_reports",
+    "reason": "below_threshold",
+    "score": 0.497696,
+    "value": "no"
+   }
+  ]
+ },
+ "facts": [
+  {
+   "byte_end": 34,
+   "byte_start": 22,
+   "id": "e0",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "intoxication",
+   "score": 0.317419,
+   "value": null
+  },
+  {
+   "byte_end": 43,
+   "byte_start": 35,
+   "id": "e1",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "mimickin",
+   "score": 0.290245,
+   "value": null
+  },
+  {
+   "byte_end": 524,
+   "byte_start": 520,
+   "id": "e2",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "juic",
+   "score": 0.375515,
+   "value": null
+  },
+  {
+   "byte_end": 534,
+   "byte_start": 526,
+   "id": "e3",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "toxicity",
+   "score": 0.436373,
+   "value": null
+  },
+  {
+   "byte_end": 545,
+   "byte_start": 535,
+   "id": "e4",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "presenting",
+   "score": 0.362616,
+   "value": null
+  },
+  {
+   "byte_end": 561,
+   "byte_start": 555,
+   "id": "e5",
+   "polarity": "present",
+   "predicate": "drug_mention",
+   "quote": "cholan",
+   "score": 0.274391,
+   "value": "suspect"
+  },
+  {
+   "byte_end": 578,
+   "byte_start": 568,
+   "id": "e6",
+   "polarity": "present",
+   "predicate": "drug_mention",
+   "quote": "emphasizin",
+   "score": 0.334438,
+   "value": "suspect"
+  },
+  {
+   "byte_end": 607,
+   "byte_start": 598,
+   "id": "e7",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "healthcar",
+   "score": 0.292474,
+   "value": null
+  },
+  {
+   "byte_end": 616,
+   "byte_start": 609,
+   "id": "e8",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "provide",
+   "score": 0.289916,
+   "value": null
+  },
+  {
+   "byte_end": 637,
+   "byte_start": 629,
+   "id": "e9",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "detailed",
+   "score": 0.254679,
+   "value": null
+  },
+  {
+   "attrs": {
+    "role": "indication"
+   },
+   "byte_end": 644,
+   "byte_start": 638,
+   "id": "e10",
+   "polarity": "present",
+   "predicate": "subject_disorder",
+   "quote": "herbal",
+   "score": 0.297859,
+   "value": null
+  },
+  {
+   "attrs": {
+    "role": "indication"
+   },
+   "byte_end": 654,
+   "byte_start": 645,
+   "id": "e11",
+   "polarity": "present",
+   "predicate": "subject_disorder",
+   "quote": "supplemen",
+   "score": 0.282667,
+   "value": null
+  },
+  {
+   "byte_end": 670,
+   "byte_start": 667,
+   "id": "e12",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "###",
+   "score": 0.292638,
+   "value": null
+  },
+  {
+   "byte_end": 702,
+   "byte_start": 691,
+   "id": "e13",
+   "polarity": "present",
+   "predicate": "subject_age",
+   "quote": "65-year-old",
+   "score": 0.722524,
+   "value": null
+  },
+  {
+   "byte_end": 708,
+   "byte_start": 703,
+   "id": "e14",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "woman",
+   "score": 0.240879,
+   "value": null
+  },
+  {
+   "attrs": {
+    "role": "indication"
+   },
+   "byte_end": 733,
+   "byte_start": 724,
+   "id": "e15",
+   "polarity": "present",
+   "predicate": "subject_disorder",
+   "quote": "abdominal",
+   "score": 0.335007,
+   "value": null
+  },
+  {
+   "byte_end": 1127,
+   "byte_start": 1121,
+   "id": "e16",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "alkalo",
+   "score": 0.341308,
+   "value": null
+  },
+  {
+   "attrs": {
+    "role": "indication"
+   },
+   "byte_end": 1279,
+   "byte_start": 1266,
+   "id": "e17",
+   "polarity": "present",
+   "predicate": "subject_disorder",
+   "quote": "### Conclusio",
+   "score": 0.294037,
+   "value": null
+  },
+  {
+   "byte_end": 1355,
+   "byte_start": 1354,
+   "id": "e18",
+   "polarity": "present",
+   "predicate": "drug_mention",
+   "quote": "c",
+   "score": 0.372655,
+   "value": "suspect"
+  },
+  {
+   "byte_end": 1402,
+   "byte_start": 1396,
+   "id": "e19",
+   "polarity": "present",
+   "predicate": "drug_mention",
+   "quote": "mimick",
+   "score": 0.330606,
+   "value": "suspect"
+  },
+  {
+   "byte_end": 1596,
+   "byte_start": 1586,
+   "id": "e20",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "emphasizes",
+   "score": 0.448226,
+   "value": null
+  },
+  {
+   "byte_end": 1624,
+   "byte_start": 1610,
+   "id": "e21",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "public awarene",
+   "score": 0.477382,
+   "value": null
+  },
+  {
+   "byte_end": 1635,
+   "byte_start": 1627,
+   "id": "e22",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "regardin",
+   "score": 0.490199,
+   "value": null
+  },
+  {
+   "byte_end": 1658,
+   "byte_start": 1641,
+   "id": "e23",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "possible toxicity",
+   "score": 0.430421,
+   "value": null
+  },
+  {
+   "byte_end": 1682,
+   "byte_start": 1662,
+   "id": "e24",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "therapeutic herbs an",
+   "score": 0.402263,
+   "value": null
+  },
+  {
+   "byte_end": 1746,
+   "byte_start": 1737,
+   "id": "e25",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "healthcar",
+   "score": 0.292841,
+   "value": null
+  },
+  {
+   "byte_end": 1763,
+   "byte_start": 1758,
+   "id": "e26",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "Keywo",
+   "score": 0.260138,
+   "value": null
+  },
+  {
+   "byte_end": 1797,
+   "byte_start": 1788,
+   "id": "e27",
+   "polarity": "present",
+   "predicate": "drug_mention",
+   "quote": "intoxicat",
+   "score": 0.28969,
+   "value": "suspect"
+  },
+  {
+   "attrs": {
+    "role": "indication"
+   },
+   "byte_end": 1856,
+   "byte_start": 1841,
+   "id": "e28",
+   "polarity": "present",
+   "predicate": "subject_disorder",
+   "quote": "Vinca alkaloids",
+   "score": 0.285859,
+   "value": null
+  },
+  {
+   "byte_end": 1908,
+   "byte_start": 1907,
+   "id": "e29",
+   "polarity": "present",
+   "predicate": "drug_mention",
+   "quote": "f",
+   "score": 0.453854,
+   "value": "suspect"
+  },
+  {
+   "byte_end": 2129,
+   "byte_start": 2128,
+   "id": "e30",
+   "polarity": "present",
+   "predicate": "drug_ae_link",
+   "quote": "c",
+   "score": 0.350573,
+   "value": null
+  },
+  {
+   "byte_end": 2186,
+   "byte_start": 2176,
+   "id": "e31",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "recognized",
+   "score": 0.294391,
+   "value": null
+  },
+  {
+   "byte_end": 2203,
+   "byte_start": 2195,
+   "id": "e32",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "alkaloid",
+   "score": 0.307344,
+   "value": null
+  },
+  {
+   "byte_end": 2212,
+   "byte_start": 2204,
+   "id": "e33",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "compound",
+   "score": 0.299848,
+   "value": null
+  },
+  {
+   "byte_end": 2401,
+   "byte_start": 2365,
+   "id": "e34",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "for chemotherapy in clinical practic",
+   "score": 0.37623,
+   "value": null
+  },
+  {
+   "attrs": {
+    "role": "indication"
+   },
+   "byte_end": 2730,
+   "byte_start": 2719,
+   "id": "e35",
+   "polarity": "present",
+   "predicate": "subject_disorder",
+   "quote": "herbal soup",
+   "score": 0.349413,
+   "value": null
+  },
+  {
+   "byte_end": 2780,
+   "byte_start": 2777,
+   "id": "e36",
+   "polarity": "present",
+   "predicate": "drug_ae_link",
+   "quote": "lea",
+   "score": 0.334511,
+   "value": null
+  },
+  {
+   "byte_end": 2794,
+   "byte_start": 2790,
+   "id": "e37",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "marr",
+   "score": 0.369632,
+   "value": null
+  },
+  {
+   "byte_end": 2834,
+   "byte_start": 2827,
+   "id": "e38",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "toxicit",
+   "score": 0.325429,
+   "value": null
+  },
+  {
+   "attrs": {
+    "role": "indication"
+   },
+   "byte_end": 2902,
+   "byte_start": 2884,
+   "id": "e39",
+   "polarity": "present",
+   "predicate": "subject_disorder",
+   "quote": "multi-organ failur",
+   "score": 0.330244,
+   "value": null
+  },
+  {
+   "attrs": {
+    "role": "indication"
+   },
+   "byte_end": 3221,
+   "byte_start": 3215,
+   "id": "e40",
+   "polarity": "present",
+   "predicate": "subject_disorder",
+   "quote": "herbal",
+   "score": 0.315616,
+   "value": null
+  },
+  {
+   "attrs": {
+    "role": "indication"
+   },
+   "byte_end": 3240,
+   "byte_start": 3231,
+   "id": "e41",
+   "polarity": "present",
+   "predicate": "subject_disorder",
+   "quote": "supplemen",
+   "score": 0.296147,
+   "value": null
+  },
+  {
+   "byte_end": 3258,
+   "byte_start": 3255,
+   "id": "e42",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "awa",
+   "score": 0.214771,
+   "value": null
+  },
+  {
+   "attrs": {
+    "role": "indication"
+   },
+   "byte_end": 3289,
+   "byte_start": 3272,
+   "id": "e43",
+   "polarity": "present",
+   "predicate": "subject_disorder",
+   "quote": "potential toxicit",
+   "score": 0.3059,
+   "value": null
+  },
+  {
+   "byte_end": 3296,
+   "byte_start": 3294,
+   "id": "e44",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "##",
+   "score": 0.330639,
+   "value": null
+  },
+  {
+   "byte_end": 3322,
+   "byte_start": 3311,
+   "id": "e45",
+   "polarity": "present",
+   "predicate": "subject_age",
+   "quote": "65-year-old",
+   "score": 0.994804,
+   "value": null
+  },
+  {
+   "byte_end": 3328,
+   "byte_start": 3323,
+   "id": "e46",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "woman",
+   "score": 0.825604,
+   "value": null
+  },
+  {
+   "attrs": {
+    "role": "indication"
+   },
+   "byte_end": 3365,
+   "byte_start": 3346,
+   "id": "e47",
+   "polarity": "present",
+   "predicate": "subject_disorder",
+   "quote": "emergency departmen",
+   "score": 0.290808,
+   "value": null
+  },
+  {
+   "byte_end": 3378,
+   "byte_start": 3374,
+   "id": "e48",
+   "polarity": "present",
+   "predicate": "subject_age",
+   "quote": "2-da",
+   "score": 0.763847,
+   "value": null
+  },
+  {
+   "byte_end": 3387,
+   "byte_start": 3380,
+   "id": "e49",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "history",
+   "score": 0.297142,
+   "value": null
+  },
+  {
+   "byte_end": 3392,
+   "byte_start": 3391,
+   "id": "e50",
+   "polarity": "present",
+   "predicate": "drug_mention",
+   "quote": "a",
+   "score": 0.227225,
+   "value": "suspect"
+  },
+  {
+   "attrs": {
+    "role": "indication"
+   },
+   "byte_end": 3406,
+   "byte_start": 3397,
+   "id": "e51",
+   "polarity": "present",
+   "predicate": "subject_disorder",
+   "quote": "abdominal",
+   "score": 0.282292,
+   "value": null
+  },
+  {
+   "byte_end": 3417,
+   "byte_start": 3416,
+   "id": "e52",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "f",
+   "score": 0.322255,
+   "value": null
+  },
+  {
+   "byte_end": 3911,
+   "byte_start": 3910,
+   "id": "e53",
+   "polarity": "present",
+   "predicate": "drug_mention",
+   "quote": "m",
+   "score": 0.446519,
+   "value": "suspect"
+  },
+  {
+   "byte_end": 3916,
+   "byte_start": 3915,
+   "id": "e54",
+   "polarity": "present",
+   "predicate": "drug_mention",
+   "quote": "i",
+   "score": 0.360085,
+   "value": "suspect"
+  },
+  {
+   "byte_end": 3932,
+   "byte_start": 3931,
+   "id": "e55",
+   "polarity": "present",
+   "predicate": "drug_mention",
+   "quote": "H",
+   "score": 0.342724,
+   "value": "suspect"
+  },
+  {
+   "byte_end": 4027,
+   "byte_start": 4026,
+   "id": "e56",
+   "polarity": "present",
+   "predicate": "drug_mention",
+   "quote": "M",
+   "score": 0.307194,
+   "value": "suspect"
+  },
+  {
+   "attrs": {
+    "role": "indication"
+   },
+   "byte_end": 4478,
+   "byte_start": 4467,
+   "id": "e57",
+   "polarity": "present",
+   "predicate": "subject_disorder",
+   "quote": "glutamyl-tr",
+   "score": 0.240888,
+   "value": null
+  },
+  {
+   "attrs": {
+    "role": "indication"
+   },
+   "byte_end": 4546,
+   "byte_start": 4510,
+   "id": "e58",
+   "polarity": "present",
+   "predicate": "subject_disorder",
+   "quote": "hyperbilirubinemia (direct bilirubin",
+   "score": 0.295304,
+   "value": null
+  },
+  {
+   "byte_end": 4574,
+   "byte_start": 4559,
+   "id": "e59",
+   "polarity": "present",
+   "predicate": "drug_mention",
+   "quote": "total bilirubin",
+   "score": 0.297135,
+   "value": "suspect"
+  },
+  {
+   "byte_end": 4887,
+   "byte_start": 4886,
+   "id": "e60",
+   "polarity": "present",
+   "predicate": "drug_mention",
+   "quote": "E",
+   "score": 0.287816,
+   "value": "suspect"
+  },
+  {
+   "byte_end": 5228,
+   "byte_start": 5227,
+   "id": "e61",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "M",
+   "score": 0.337713,
+   "value": null
+  },
+  {
+   "byte_end": 5259,
+   "byte_start": 5246,
+   "id": "e62",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "Cholangio-Pan",
+   "score": 0.299493,
+   "value": null
+  },
+  {
+   "byte_end": 6316,
+   "byte_start": 6311,
+   "id": "e63",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "Naran",
+   "score": 0.259627,
+   "value": null
+  },
+  {
+   "byte_end": 6332,
+   "byte_start": 6323,
+   "id": "e64",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "probabili",
+   "score": 0.222799,
+   "value": null
+  },
+  {
+   "attrs": {
+    "role": "indication"
+   },
+   "byte_end": 6366,
+   "byte_start": 6355,
+   "id": "e65",
+   "polarity": "present",
+   "predicate": "subject_disorder",
+   "quote": "association",
+   "score": 0.235224,
+   "value": null
+  },
+  {
+   "attrs": {
+    "role": "indication"
+   },
+   "byte_end": 6385,
+   "byte_start": 6371,
+   "id": "e66",
+   "polarity": "present",
+   "predicate": "subject_disorder",
+   "quote": "\u201cprobable\u201d",
+   "score": 0.272361,
+   "value": null
+  },
+  {
+   "attrs": {
+    "role": "indication"
+   },
+   "byte_end": 6392,
+   "byte_start": 6386,
+   "id": "e67",
+   "polarity": "present",
+   "predicate": "subject_disorder",
+   "quote": "(score",
+   "score": 0.293162,
+   "value": null
+  },
+  {
+   "attrs": {
+    "role": "indication"
+   },
+   "byte_end": 6401,
+   "byte_start": 6396,
+   "id": "e68",
+   "polarity": "present",
+   "predicate": "subject_disorder",
+   "quote": "Table",
+   "score": 0.351184,
+   "value": null
+  },
+  {
+   "attrs": {
+    "role": "indication"
+   },
+   "byte_end": 6410,
+   "byte_start": 6405,
+   "id": "e69",
+   "polarity": "present",
+   "predicate": "subject_disorder",
+   "quote": "Table",
+   "score": 0.345686,
+   "value": null
+  },
+  {
+   "attrs": {
+    "role": "indication"
+   },
+   "byte_end": 6418,
+   "byte_start": 6412,
+   "id": "e70",
+   "polarity": "present",
+   "predicate": "subject_disorder",
+   "quote": "Naranj",
+   "score": 0.407428,
+   "value": null
+  },
+  {
+   "attrs": {
+    "role": "indication"
+   },
+   "byte_end": 6434,
+   "byte_start": 6424,
+   "id": "e71",
+   "polarity": "present",
+   "predicate": "subject_disorder",
+   "quote": "probabilit",
+   "score": 0.444992,
+   "value": null
+  },
+  {
+   "attrs": {
+    "role": "indication"
+   },
+   "byte_end": 6441,
+   "byte_start": 6436,
+   "id": "e72",
+   "polarity": "present",
+   "predicate": "subject_disorder",
+   "quote": "scale",
+   "score": 0.316213,
+   "value": null
+  },
+  {
+   "byte_end": 6507,
+   "byte_start": 6499,
+   "id": "e73",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "intoxica",
+   "score": 0.302247,
+   "value": null
+  },
+  {
+   "byte_end": 6638,
+   "byte_start": 6557,
+   "id": "e74",
+   "polarity": "present",
+   "predicate": "prior_literature_reports",
+   "quote": "1. Are there previous conclusive reports on this reaction? |  | + 1 | 0 | 0 | + 1",
+   "score": 0.976707,
+   "value": "yes"
+  },
+  {
+   "byte_end": 6737,
+   "byte_start": 6639,
+   "id": "e75",
+   "polarity": "present",
+   "predicate": "temporal_sequence",
+   "quote": "2. Did the adverse event appear after the suspected drug was administered? |  | + 2 | -1 | 0 | + 2",
+   "score": 0.989615,
+   "value": "compatible"
+  },
+  {
+   "byte_end": 6867,
+   "byte_start": 6738,
+   "id": "e76",
+   "polarity": "present",
+   "predicate": "dechallenge",
+   "quote": "3. Did the adverse event improve when the drug was discontinued or a specific antagonist was administered? |  | + 1 | 0 | 0 | + 1",
+   "score": 0.996078,
+   "value": "positive"
+  },
+  {
+   "byte_end": 6957,
+   "byte_start": 6868,
+   "id": "e77",
+   "polarity": "present",
+   "predicate": "rechallenge",
+   "quote": "4. Did the adverse event reappear when the drug was readministered? |  | + 2 | -1 | 0 | 0",
+   "score": 0.998407,
+   "value": "not_done"
+  },
+  {
+   "byte_end": 7063,
+   "byte_start": 6958,
+   "id": "e78",
+   "polarity": "present",
+   "predicate": "alternative_causes",
+   "quote": "5. Are there alternative causes that could on their own have caused the reaction? |  | -1 | + 2 | 0 | + 2",
+   "score": 0.99145,
+   "value": "absent"
+  },
+  {
+   "byte_end": 7142,
+   "byte_start": 7141,
+   "id": "e79",
+   "polarity": "present",
+   "predicate": "subject_age",
+   "quote": "7",
+   "score": 0.268657,
+   "value": null
+  },
+  {
+   "byte_end": 7210,
+   "byte_start": 7209,
+   "id": "e80",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "k",
+   "score": 0.35562,
+   "value": null
+  },
+  {
+   "byte_end": 7232,
+   "byte_start": 7231,
+   "id": "e81",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "|",
+   "score": 0.439284,
+   "value": null
+  },
+  {
+   "byte_end": 7236,
+   "byte_start": 7235,
+   "id": "e82",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "1",
+   "score": 0.62226,
+   "value": null
+  },
+  {
+   "byte_end": 7238,
+   "byte_start": 7237,
+   "id": "e83",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "|",
+   "score": 0.590395,
+   "value": null
+  },
+  {
+   "byte_end": 7240,
+   "byte_start": 7239,
+   "id": "e84",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "0",
+   "score": 0.509604,
+   "value": null
+  },
+  {
+   "byte_end": 7242,
+   "byte_start": 7241,
+   "id": "e85",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "|",
+   "score": 0.593627,
+   "value": null
+  },
+  {
+   "byte_end": 7244,
+   "byte_start": 7243,
+   "id": "e86",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "0",
+   "score": 0.582433,
+   "value": null
+  },
+  {
+   "byte_end": 7246,
+   "byte_start": 7245,
+   "id": "e87",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "|",
+   "score": 0.622605,
+   "value": null
+  },
+  {
+   "byte_end": 7248,
+   "byte_start": 7247,
+   "id": "e88",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "0",
+   "score": 0.475025,
+   "value": null
+  },
+  {
+   "byte_end": 7253,
+   "byte_start": 7252,
+   "id": "e89",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "W",
+   "score": 0.787901,
+   "value": null
+  },
+  {
+   "byte_end": 7254,
+   "byte_start": 7253,
+   "id": "e90",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "a",
+   "score": 0.773295,
+   "value": null
+  },
+  {
+   "byte_end": 7255,
+   "byte_start": 7254,
+   "id": "e91",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "s",
+   "score": 0.701834,
+   "value": null
+  },
+  {
+   "byte_end": 7257,
+   "byte_start": 7256,
+   "id": "e92",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "t",
+   "score": 0.597447,
+   "value": null
+  },
+  {
+   "byte_end": 7258,
+   "byte_start": 7257,
+   "id": "e93",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "h",
+   "score": 0.609988,
+   "value": null
+  },
+  {
+   "byte_end": 7259,
+   "byte_start": 7258,
+   "id": "e94",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "e",
+   "score": 0.657483,
+   "value": null
+  },
+  {
+   "byte_end": 7261,
+   "byte_start": 7260,
+   "id": "e95",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "r",
+   "score": 0.834313,
+   "value": null
+  },
+  {
+   "byte_end": 7262,
+   "byte_start": 7261,
+   "id": "e96",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "e",
+   "score": 0.775907,
+   "value": null
+  },
+  {
+   "byte_end": 7263,
+   "byte_start": 7262,
+   "id": "e97",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "a",
+   "score": 0.786675,
+   "value": null
+  },
+  {
+   "byte_end": 7264,
+   "byte_start": 7263,
+   "id": "e98",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "c",
+   "score": 0.772327,
+   "value": null
+  },
+  {
+   "byte_end": 7265,
+   "byte_start": 7264,
+   "id": "e99",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "t",
+   "score": 0.677977,
+   "value": null
+  },
+  {
+   "byte_end": 7266,
+   "byte_start": 7265,
+   "id": "e100",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "i",
+   "score": 0.708442,
+   "value": null
+  },
+  {
+   "byte_end": 7267,
+   "byte_start": 7266,
+   "id": "e101",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "o",
+   "score": 0.657219,
+   "value": null
+  },
+  {
+   "byte_end": 7268,
+   "byte_start": 7267,
+   "id": "e102",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "n",
+   "score": 0.815905,
+   "value": null
+  },
+  {
+   "byte_end": 7270,
+   "byte_start": 7269,
+   "id": "e103",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "m",
+   "score": 0.90551,
+   "value": null
+  },
+  {
+   "byte_end": 7271,
+   "byte_start": 7270,
+   "id": "e104",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "o",
+   "score": 0.814736,
+   "value": null
+  },
+  {
+   "byte_end": 7272,
+   "byte_start": 7271,
+   "id": "e105",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "r",
+   "score": 0.801389,
+   "value": null
+  },
+  {
+   "byte_end": 7273,
+   "byte_start": 7272,
+   "id": "e106",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "e",
+   "score": 0.63002,
+   "value": null
+  },
+  {
+   "byte_end": 7275,
+   "byte_start": 7274,
+   "id": "e107",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "s",
+   "score": 0.798059,
+   "value": null
+  },
+  {
+   "byte_end": 7276,
+   "byte_start": 7275,
+   "id": "e108",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "e",
+   "score": 0.7187,
+   "value": null
+  },
+  {
+   "byte_end": 7277,
+   "byte_start": 7276,
+   "id": "e109",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "v",
+   "score": 0.758135,
+   "value": null
+  },
+  {
+   "byte_end": 7278,
+   "byte_start": 7277,
+   "id": "e110",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "e",
+   "score": 0.773982,
+   "value": null
+  },
+  {
+   "byte_end": 7279,
+   "byte_start": 7278,
+   "id": "e111",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "r",
+   "score": 0.780847,
+   "value": null
+  },
+  {
+   "byte_end": 7280,
+   "byte_start": 7279,
+   "id": "e112",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "e",
+   "score": 0.692926,
+   "value": null
+  },
+  {
+   "byte_end": 7282,
+   "byte_start": 7281,
+   "id": "e113",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "w",
+   "score": 0.76929,
+   "value": null
+  },
+  {
+   "byte_end": 7283,
+   "byte_start": 7282,
+   "id": "e114",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "h",
+   "score": 0.754192,
+   "value": null
+  },
+  {
+   "byte_end": 7284,
+   "byte_start": 7283,
+   "id": "e115",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "e",
+   "score": 0.767799,
+   "value": null
+  },
+  {
+   "byte_end": 7285,
+   "byte_start": 7284,
+   "id": "e116",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "n",
+   "score": 0.791535,
+   "value": null
+  },
+  {
+   "byte_end": 7287,
+   "byte_start": 7286,
+   "id": "e117",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "t",
+   "score": 0.731409,
+   "value": null
+  },
+  {
+   "byte_end": 7288,
+   "byte_start": 7287,
+   "id": "e118",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "h",
+   "score": 0.766811,
+   "value": null
+  },
+  {
+   "byte_end": 7289,
+   "byte_start": 7288,
+   "id": "e119",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "e",
+   "score": 0.642969,
+   "value": null
+  },
+  {
+   "byte_end": 7291,
+   "byte_start": 7290,
+   "id": "e120",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "d",
+   "score": 0.825931,
+   "value": null
+  },
+  {
+   "byte_end": 7292,
+   "byte_start": 7291,
+   "id": "e121",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "o",
+   "score": 0.667308,
+   "value": null
+  },
+  {
+   "byte_end": 7293,
+   "byte_start": 7292,
+   "id": "e122",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "s",
+   "score": 0.788019,
+   "value": null
+  },
+  {
+   "byte_end": 7294,
+   "byte_start": 7293,
+   "id": "e123",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "e",
+   "score": 0.697099,
+   "value": null
+  },
+  {
+   "byte_end": 7296,
+   "byte_start": 7295,
+   "id": "e124",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "w",
+   "score": 0.764726,
+   "value": null
+  },
+  {
+   "byte_end": 7297,
+   "byte_start": 7296,
+   "id": "e125",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "a",
+   "score": 0.748971,
+   "value": null
+  },
+  {
+   "byte_end": 7298,
+   "byte_start": 7297,
+   "id": "e126",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "s",
+   "score": 0.667667,
+   "value": null
+  },
+  {
+   "byte_end": 7300,
+   "byte_start": 7299,
+   "id": "e127",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "i",
+   "score": 0.808201,
+   "value": null
+  },
+  {
+   "byte_end": 7301,
+   "byte_start": 7300,
+   "id": "e128",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "n",
+   "score": 0.73151,
+   "value": null
+  },
+  {
+   "byte_end": 7302,
+   "byte_start": 7301,
+   "id": "e129",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "c",
+   "score": 0.816427,
+   "value": null
+  },
+  {
+   "byte_end": 7303,
+   "byte_start": 7302,
+   "id": "e130",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "r",
+   "score": 0.693356,
+   "value": null
+  },
+  {
+   "byte_end": 7304,
+   "byte_start": 7303,
+   "id": "e131",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "e",
+   "score": 0.718699,
+   "value": null
+  },
+  {
+   "byte_end": 7305,
+   "byte_start": 7304,
+   "id": "e132",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "a",
+   "score": 0.761984,
+   "value": null
+  },
+  {
+   "byte_end": 7306,
+   "byte_start": 7305,
+   "id": "e133",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "s",
+   "score": 0.65846,
+   "value": null
+  },
+  {
+   "byte_end": 7307,
+   "byte_start": 7306,
+   "id": "e134",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "e",
+   "score": 0.6436,
+   "value": null
+  },
+  {
+   "byte_end": 7308,
+   "byte_start": 7307,
+   "id": "e135",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "d",
+   "score": 0.61134,
+   "value": null
+  },
+  {
+   "byte_end": 7310,
+   "byte_start": 7309,
+   "id": "e136",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "o",
+   "score": 0.703699,
+   "value": null
+  },
+  {
+   "byte_end": 7311,
+   "byte_start": 7310,
+   "id": "e137",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "r",
+   "score": 0.736292,
+   "value": null
+  },
+  {
+   "byte_end": 7313,
+   "byte_start": 7312,
+   "id": "e138",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "l",
+   "score": 0.817931,
+   "value": null
+  },
+  {
+   "byte_end": 7314,
+   "byte_start": 7313,
+   "id": "e139",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "e",
+   "score": 0.722804,
+   "value": null
+  },
+  {
+   "byte_end": 7315,
+   "byte_start": 7314,
+   "id": "e140",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "s",
+   "score": 0.686625,
+   "value": null
+  },
+  {
+   "byte_end": 7316,
+   "byte_start": 7315,
+   "id": "e141",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "s",
+   "score": 0.684358,
+   "value": null
+  },
+  {
+   "byte_end": 7318,
+   "byte_start": 7317,
+   "id": "e142",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "s",
+   "score": 0.705633,
+   "value": null
+  },
+  {
+   "byte_end": 7319,
+   "byte_start": 7318,
+   "id": "e143",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "e",
+   "score": 0.713944,
+   "value": null
+  },
+  {
+   "byte_end": 7320,
+   "byte_start": 7319,
+   "id": "e144",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "v",
+   "score": 0.740001,
+   "value": null
+  },
+  {
+   "byte_end": 7321,
+   "byte_start": 7320,
+   "id": "e145",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "e",
+   "score": 0.736062,
+   "value": null
+  },
+  {
+   "byte_end": 7322,
+   "byte_start": 7321,
+   "id": "e146",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "r",
+   "score": 0.642165,
+   "value": null
+  },
+  {
+   "byte_end": 7323,
+   "byte_start": 7322,
+   "id": "e147",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "e",
+   "score": 0.638045,
+   "value": null
+  },
+  {
+   "byte_end": 7325,
+   "byte_start": 7324,
+   "id": "e148",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "w",
+   "score": 0.714813,
+   "value": null
+  },
+  {
+   "byte_end": 7326,
+   "byte_start": 7325,
+   "id": "e149",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "h",
+   "score": 0.636583,
+   "value": null
+  },
+  {
+   "byte_end": 7327,
+   "byte_start": 7326,
+   "id": "e150",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "e",
+   "score": 0.725684,
+   "value": null
+  },
+  {
+   "byte_end": 7328,
+   "byte_start": 7327,
+   "id": "e151",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "n",
+   "score": 0.712549,
+   "value": null
+  },
+  {
+   "byte_end": 7330,
+   "byte_start": 7329,
+   "id": "e152",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "t",
+   "score": 0.695554,
+   "value": null
+  },
+  {
+   "byte_end": 7331,
+   "byte_start": 7330,
+   "id": "e153",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "h",
+   "score": 0.705302,
+   "value": null
+  },
+  {
+   "byte_end": 7332,
+   "byte_start": 7331,
+   "id": "e154",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "e",
+   "score": 0.641354,
+   "value": null
+  },
+  {
+   "byte_end": 7334,
+   "byte_start": 7333,
+   "id": "e155",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "d",
+   "score": 0.770748,
+   "value": null
+  },
+  {
+   "byte_end": 7335,
+   "byte_start": 7334,
+   "id": "e156",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "o",
+   "score": 0.583546,
+   "value": null
+  },
+  {
+   "byte_end": 7336,
+   "byte_start": 7335,
+   "id": "e157",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "s",
+   "score": 0.670953,
+   "value": null
+  },
+  {
+   "byte_end": 7337,
+   "byte_start": 7336,
+   "id": "e158",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "e",
+   "score": 0.659247,
+   "value": null
+  },
+  {
+   "byte_end": 7339,
+   "byte_start": 7338,
+   "id": "e159",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "w",
+   "score": 0.756555,
+   "value": null
+  },
+  {
+   "byte_end": 7340,
+   "byte_start": 7339,
+   "id": "e160",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "a",
+   "score": 0.680751,
+   "value": null
+  },
+  {
+   "byte_end": 7341,
+   "byte_start": 7340,
+   "id": "e161",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "s",
+   "score": 0.512051,
+   "value": null
+  },
+  {
+   "byte_end": 7343,
+   "byte_start": 7342,
+   "id": "e162",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "d",
+   "score": 0.779783,
+   "value": null
+  },
+  {
+   "byte_end": 7344,
+   "byte_start": 7343,
+   "id": "e163",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "e",
+   "score": 0.706679,
+   "value": null
+  },
+  {
+   "byte_end": 7345,
+   "byte_start": 7344,
+   "id": "e164",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "c",
+   "score": 0.793015,
+   "value": null
+  },
+  {
+   "byte_end": 7346,
+   "byte_start": 7345,
+   "id": "e165",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "r",
+   "score": 0.700174,
+   "value": null
+  },
+  {
+   "byte_end": 7347,
+   "byte_start": 7346,
+   "id": "e166",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "e",
+   "score": 0.70282,
+   "value": null
+  },
+  {
+   "byte_end": 7348,
+   "byte_start": 7347,
+   "id": "e167",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "a",
+   "score": 0.71831,
+   "value": null
+  },
+  {
+   "byte_end": 7349,
+   "byte_start": 7348,
+   "id": "e168",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "s",
+   "score": 0.654248,
+   "value": null
+  },
+  {
+   "byte_end": 7350,
+   "byte_start": 7349,
+   "id": "e169",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "e",
+   "score": 0.659983,
+   "value": null
+  },
+  {
+   "byte_end": 7351,
+   "byte_start": 7350,
+   "id": "e170",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "d",
+   "score": 0.489822,
+   "value": null
+  },
+  {
+   "byte_end": 7352,
+   "byte_start": 7351,
+   "id": "e171",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "?",
+   "score": 0.632803,
+   "value": null
+  },
+  {
+   "byte_end": 7354,
+   "byte_start": 7353,
+   "id": "e172",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "|",
+   "score": 0.587246,
+   "value": null
+  },
+  {
+   "byte_end": 7357,
+   "byte_start": 7356,
+   "id": "e173",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "|",
+   "score": 0.755132,
+   "value": null
+  },
+  {
+   "byte_end": 7359,
+   "byte_start": 7358,
+   "id": "e174",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "+",
+   "score": 0.68314,
+   "value": null
+  },
+  {
+   "byte_end": 7361,
+   "byte_start": 7360,
+   "id": "e175",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "1",
+   "score": 0.758784,
+   "value": null
+  },
+  {
+   "byte_end": 7363,
+   "byte_start": 7362,
+   "id": "e176",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "|",
+   "score": 0.767823,
+   "value": null
+  },
+  {
+   "byte_end": 7365,
+   "byte_start": 7364,
+   "id": "e177",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "0",
+   "score": 0.789911,
+   "value": null
+  },
+  {
+   "byte_end": 7367,
+   "byte_start": 7366,
+   "id": "e178",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "|",
+   "score": 0.764244,
+   "value": null
+  },
+  {
+   "byte_end": 7369,
+   "byte_start": 7368,
+   "id": "e179",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "0",
+   "score": 0.782949,
+   "value": null
+  },
+  {
+   "byte_end": 7371,
+   "byte_start": 7370,
+   "id": "e180",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "|",
+   "score": 0.790555,
+   "value": null
+  },
+  {
+   "byte_end": 7508,
+   "byte_start": 7507,
+   "id": "e181",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "v",
+   "score": 0.396469,
+   "value": null
+  },
+  {
+   "byte_end": 7512,
+   "byte_start": 7511,
+   "id": "e182",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "e",
+   "score": 0.600548,
+   "value": null
+  },
+  {
+   "byte_end": 7514,
+   "byte_start": 7513,
+   "id": "e183",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "e",
+   "score": 0.64427,
+   "value": null
+  },
+  {
+   "byte_end": 7523,
+   "byte_start": 7522,
+   "id": "e184",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "f",
+   "score": 0.685686,
+   "value": null
+  },
+  {
+   "attrs": {
+    "role": "indication"
+   },
+   "byte_end": 7592,
+   "byte_start": 7589,
+   "id": "e185",
+   "polarity": "present",
+   "predicate": "subject_disorder",
+   "quote": "Sco",
+   "score": 0.311724,
+   "value": null
+  },
+  {
+   "byte_end": 7599,
+   "byte_start": 7598,
+   "id": "e186",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "#",
+   "score": 0.274632,
+   "value": null
+  },
+  {
+   "byte_end": 7602,
+   "byte_start": 7601,
+   "id": "e187",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "D",
+   "score": 0.276632,
+   "value": null
+  },
+  {
+   "byte_end": 7661,
+   "byte_start": 7653,
+   "id": "e188",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "anticanc",
+   "score": 0.232866,
+   "value": null
+  },
+  {
+   "attrs": {
+    "role": "indication"
+   },
+   "byte_end": 7787,
+   "byte_start": 7762,
+   "id": "e189",
+   "polarity": "present",
+   "predicate": "subject_disorder",
+   "quote": "hematological malignancie",
+   "score": 0.331735,
+   "value": null
+  },
+  {
+   "byte_end": 7835,
+   "byte_start": 7829,
+   "id": "e190",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "includ",
+   "score": 0.356589,
+   "value": null
+  },
+  {
+   "byte_end": 7847,
+   "byte_start": 7843,
+   "id": "e191",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "marr",
+   "score": 0.458423,
+   "value": null
+  },
+  {
+   "byte_end": 7943,
+   "byte_start": 7937,
+   "id": "e192",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "alkalo",
+   "score": 0.266287,
+   "value": null
+  },
+  {
+   "attrs": {
+    "role": "indication"
+   },
+   "byte_end": 8011,
+   "byte_start": 8001,
+   "id": "e193",
+   "polarity": "present",
+   "predicate": "subject_disorder",
+   "quote": "could lead",
+   "score": 0.405834,
+   "value": null
+  },
+  {
+   "attrs": {
+    "role": "indication"
+   },
+   "byte_end": 8034,
+   "byte_start": 8015,
+   "id": "e194",
+   "polarity": "present",
+   "predicate": "subject_disorder",
+   "quote": "multi-organ failure",
+   "score": 0.413675,
+   "value": null
+  },
+  {
+   "byte_end": 8048,
+   "byte_start": 8041,
+   "id": "e195",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "Our cas",
+   "score": 0.365711,
+   "value": null
+  },
+  {
+   "byte_end": 8106,
+   "byte_start": 8065,
+   "id": "e196",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "symptoms of lower leg numbness indicative",
+   "score": 0.327505,
+   "value": null
+  },
+  {
+   "byte_end": 8133,
+   "byte_start": 8110,
+   "id": "e197",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "neurotoxicity following",
+   "score": 0.293245,
+   "value": null
+  },
+  {
+   "byte_end": 8147,
+   "byte_start": 8138,
+   "id": "e198",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "ingestion",
+   "score": 0.360024,
+   "value": null
+  },
+  {
+   "byte_end": 8160,
+   "byte_start": 8151,
+   "id": "e199",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "Catharant",
+   "score": 0.326961,
+   "value": null
+  },
+  {
+   "byte_end": 8180,
+   "byte_start": 8172,
+   "id": "e200",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "Alkaloid",
+   "score": 0.27598,
+   "value": null
+  },
+  {
+   "attrs": {
+    "role": "indication"
+   },
+   "byte_end": 8287,
+   "byte_start": 8257,
+   "id": "e201",
+   "polarity": "present",
+   "predicate": "subject_disorder",
+   "quote": "microtubule formation, leading",
+   "score": 0.29012,
+   "value": null
+  },
+  {
+   "attrs": {
+    "role": "indication"
+   },
+   "byte_end": 8329,
+   "byte_start": 8291,
+   "id": "e202",
+   "polarity": "present",
+   "predicate": "subject_disorder",
+   "quote": "disruption of normal cellular processe",
+   "score": 0.336931,
+   "value": null
+  },
+  {
+   "byte_end": 8756,
+   "byte_start": 8732,
+   "id": "e203",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "histopathological toxici",
+   "score": 0.287683,
+   "value": null
+  },
+  {
+   "byte_end": 8799,
+   "byte_start": 8790,
+   "id": "e204",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "Similarly",
+   "score": 0.556719,
+   "value": null
+  },
+  {
+   "byte_end": 8815,
+   "byte_start": 8801,
+   "id": "e205",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "hepatotoxicity",
+   "score": 0.419933,
+   "value": null
+  },
+  {
+   "byte_end": 8838,
+   "byte_start": 8825,
+   "id": "e206",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "common concer",
+   "score": 0.438802,
+   "value": null
+  },
+  {
+   "byte_end": 8872,
+   "byte_start": 8864,
+   "id": "e207",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "alkaloid",
+   "score": 0.343805,
+   "value": null
+  },
+  {
+   "byte_end": 9118,
+   "byte_start": 9115,
+   "id": "e208",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "pla",
+   "score": 0.356438,
+   "value": null
+  },
+  {
+   "byte_end": 9132,
+   "byte_start": 9131,
+   "id": "e209",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "r",
+   "score": 0.310418,
+   "value": null
+  },
+  {
+   "byte_end": 9155,
+   "byte_start": 9154,
+   "id": "e210",
+   "polarity": "present",
+   "predicate": "drug_ae_link",
+   "quote": "a",
+   "score": 0.311879,
+   "value": null
+  },
+  {
+   "byte_end": 9159,
+   "byte_start": 9158,
+   "id": "e211",
+   "polarity": "present",
+   "predicate": "drug_ae_link",
+   "quote": "d",
+   "score": 0.496044,
+   "value": null
+  },
+  {
+   "byte_end": 9201,
+   "byte_start": 9200,
+   "id": "e212",
+   "polarity": "present",
+   "predicate": "drug_mention",
+   "quote": "a",
+   "score": 0.412295,
+   "value": "suspect"
+  },
+  {
+   "byte_end": 9390,
+   "byte_start": 9377,
+   "id": "e213",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "hepatocellula",
+   "score": 0.239815,
+   "value": null
+  },
+  {
+   "byte_end": 9405,
+   "byte_start": 9400,
+   "id": "e214",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "leadi",
+   "score": 0.238059,
+   "value": null
+  },
+  {
+   "attrs": {
+    "role": "indication"
+   },
+   "byte_end": 9443,
+   "byte_start": 9424,
+   "id": "e215",
+   "polarity": "present",
+   "predicate": "subject_disorder",
+   "quote": "hepatotoxic effects",
+   "score": 0.314981,
+   "value": null
+  },
+  {
+   "byte_end": 9685,
+   "byte_start": 9682,
+   "id": "e216",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "Ano",
+   "score": 0.429319,
+   "value": null
+  },
+  {
+   "byte_end": 9695,
+   "byte_start": 9690,
+   "id": "e217",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "anima",
+   "score": 0.436288,
+   "value": null
+  },
+  {
+   "byte_end": 9702,
+   "byte_start": 9697,
+   "id": "e218",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "study",
+   "score": 0.335458,
+   "value": null
+  },
+  {
+   "byte_end": 9704,
+   "byte_start": 9703,
+   "id": "e219",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "i",
+   "score": 0.351824,
+   "value": null
+  },
+  {
+   "byte_end": 9737,
+   "byte_start": 9717,
+   "id": "e220",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "accidental poisoning",
+   "score": 0.41083,
+   "value": null
+  },
+  {
+   "byte_end": 9750,
+   "byte_start": 9741,
+   "id": "e221",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "Catharant",
+   "score": 0.377378,
+   "value": null
+  },
+  {
+   "byte_end": 9774,
+   "byte_start": 9766,
+   "id": "e222",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "observed",
+   "score": 0.301954,
+   "value": null
+  },
+  {
+   "byte_end": 9791,
+   "byte_start": 9783,
+   "id": "e223",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "anorexia",
+   "score": 0.32878,
+   "value": null
+  },
+  {
+   "byte_end": 9802,
+   "byte_start": 9796,
+   "id": "e224",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "marked",
+   "score": 0.251497,
+   "value": null
+  },
+  {
+   "byte_end": 9807,
+   "byte_start": 9803,
+   "id": "e225",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "incr",
+   "score": 0.262131,
+   "value": null
+  },
+  {
+   "attrs": {
+    "role": "indication"
+   },
+   "byte_end": 9824,
+   "byte_start": 9815,
+   "id": "e226",
+   "polarity": "present",
+   "predicate": "subject_disorder",
+   "quote": "Activated",
+   "score": 0.266281,
+   "value": null
+  },
+  {
+   "attrs": {
+    "role": "indication"
+   },
+   "byte_end": 9832,
+   "byte_start": 9825,
+   "id": "e227",
+   "polarity": "present",
+   "predicate": "subject_disorder",
+   "quote": "Partial",
+   "score": 0.302079,
+   "value": null
+  },
+  {
+   "attrs": {
+    "role": "indication"
+   },
+   "byte_end": 9844,
+   "byte_start": 9833,
+   "id": "e228",
+   "polarity": "present",
+   "predicate": "subject_disorder",
+   "quote": "Thromboplas",
+   "score": 0.318789,
+   "value": null
+  },
+  {
+   "byte_end": 9849,
+   "byte_start": 9848,
+   "id": "e229",
+   "polarity": "present",
+   "predicate": "drug_mention",
+   "quote": "T",
+   "score": 0.301778,
+   "value": "suspect"
+  },
+  {
+   "attrs": {
+    "role": "indication"
+   },
+   "byte_end": 9868,
+   "byte_start": 9861,
+   "id": "e230",
+   "polarity": "present",
+   "predicate": "subject_disorder",
+   "quote": "D-DIMER",
+   "score": 0.3272,
+   "value": null
+  },
+  {
+   "attrs": {
+    "role": "indication"
+   },
+   "byte_end": 9880,
+   "byte_start": 9870,
+   "id": "e231",
+   "polarity": "present",
+   "predicate": "subject_disorder",
+   "quote": "hemoglobin",
+   "score": 0.332099,
+   "value": null
+  },
+  {
+   "attrs": {
+    "role": "indication"
+   },
+   "byte_end": 9886,
+   "byte_start": 9882,
+   "id": "e232",
+   "polarity": "present",
+   "predicate": "subject_disorder",
+   "quote": "urea",
+   "score": 0.305584,
+   "value": null
+  },
+  {
+   "attrs": {
+    "role": "indication"
+   },
+   "byte_end": 9907,
+   "byte_start": 9891,
+   "id": "e233",
+   "polarity": "present",
+   "predicate": "subject_disorder",
+   "quote": "creatinine level",
+   "score": 0.340987,
+   "value": null
+  },
+  {
+   "attrs": {
+    "role": "indication"
+   },
+   "byte_end": 9926,
+   "byte_start": 9918,
+   "id": "e234",
+   "polarity": "present",
+   "predicate": "subject_disorder",
+   "quote": "decrease",
+   "score": 0.312246,
+   "value": null
+  },
+  {
+   "attrs": {
+    "role": "indication"
+   },
+   "byte_end": 9972,
+   "byte_start": 9930,
+   "id": "e235",
+   "polarity": "present",
+   "predicate": "subject_disorder",
+   "quote": "cholinesterase activity and calcium levels",
+   "score": 0.327745,
+   "value": null
+  },
+  {
+   "attrs": {
+    "role": "indication"
+   },
+   "byte_end": 11044,
+   "byte_start": 11030,
+   "id": "e236",
+   "polarity": "present",
+   "predicate": "subject_disorder",
+   "quote": "mucosal lining",
+   "score": 0.313393,
+   "value": null
+  },
+  {
+   "byte_end": 11086,
+   "byte_start": 11085,
+   "id": "e237",
+   "polarity": "present",
+   "predicate": "subject_sex",
+   "quote": "i",
+   "score": 0.334658,
+   "value": null
+  },
+  {
+   "attrs": {
+    "role": "indication"
+   },
+   "byte_end": 11106,
+   "byte_start": 11093,
+   "id": "e238",
+   "polarity": "present",
+   "predicate": "subject_disorder",
+   "quote": "concentration",
+   "score": 0.372011,
+   "value": null
+  },
+  {
+   "attrs": {
+    "role": "indication"
+   },
+   "byte_end": 11195,
+   "byte_start": 11187,
+   "id": "e239",
+   "polarity": "present",
+   "predicate": "subject_disorder",
+   "quote": "Conclusi",
+   "score": 0.324919,
+   "value": null
+  },
+  {
+   "byte_end": 11236,
+   "byte_start": 11233,
+   "id": "e240",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "may",
+   "score": 0.506573,
+   "value": null
+  },
+  {
+   "byte_end": 11240,
+   "byte_start": 11237,
+   "id": "e241",
+   "polarity": "present",
+   "predicate": "drug_ae_link",
+   "quote": "lea",
+   "score": 0.295909,
+   "value": null
+  },
+  {
+   "byte_end": 11258,
+   "byte_start": 11245,
+   "id": "e242",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "hepato-toxici",
+   "score": 0.38089,
+   "value": null
+  },
+  {
+   "byte_end": 11510,
+   "byte_start": 11507,
+   "id": "e243",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "Hea",
+   "score": 0.400925,
+   "value": null
+  },
+  {
+   "byte_end": 11525,
+   "byte_start": 11518,
+   "id": "e244",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "provide",
+   "score": 0.321623,
+   "value": null
+  },
+  {
+   "byte_end": 11545,
+   "byte_start": 11538,
+   "id": "e245",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "vigilan",
+   "score": 0.371417,
+   "value": null
+  },
+  {
+   "byte_end": 11559,
+   "byte_start": 11550,
+   "id": "e246",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "obtaining",
+   "score": 0.386079,
+   "value": null
+  },
+  {
+   "byte_end": 11568,
+   "byte_start": 11560,
+   "id": "e247",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "detailed",
+   "score": 0.311173,
+   "value": null
+  },
+  {
+   "byte_end": 11595,
+   "byte_start": 11588,
+   "id": "e248",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "includi",
+   "score": 0.294474,
+   "value": null
+  },
+  {
+   "byte_end": 11668,
+   "byte_start": 11663,
+   "id": "e249",
+   "polarity": "present",
+   "predicate": "drug_mention",
+   "quote": "toxic",
+   "score": 0.336506,
+   "value": "suspect"
+  },
+  {
+   "byte_end": 11862,
+   "byte_start": 11855,
+   "id": "e250",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "equally",
+   "score": 0.327338,
+   "value": null
+  },
+  {
+   "byte_end": 11907,
+   "byte_start": 11898,
+   "id": "e251",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "manuscrip",
+   "score": 0.36189,
+   "value": null
+  },
+  {
+   "byte_end": 11922,
+   "byte_start": 11914,
+   "id": "e252",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "approval",
+   "score": 0.305213,
+   "value": null
+  },
+  {
+   "byte_end": 11931,
+   "byte_start": 11926,
+   "id": "e253",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "final",
+   "score": 0.292752,
+   "value": null
+  },
+  {
+   "byte_end": 11939,
+   "byte_start": 11932,
+   "id": "e254",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "version",
+   "score": 0.274218,
+   "value": null
+  },
+  {
+   "byte_end": 11951,
+   "byte_start": 11944,
+   "id": "e255",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "Funding",
+   "score": 0.247973,
+   "value": null
+  },
+  {
+   "byte_end": 11966,
+   "byte_start": 11956,
+   "id": "e256",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "applicable",
+   "score": 0.234572,
+   "value": null
+  },
+  {
+   "attrs": {
+    "role": "indication"
+   },
+   "byte_end": 11988,
+   "byte_start": 11976,
+   "id": "e257",
+   "polarity": "present",
+   "predicate": "subject_disorder",
+   "quote": "availability",
+   "score": 0.284429,
+   "value": null
+  },
+  {
+   "byte_end": 11992,
+   "byte_start": 11989,
+   "id": "e258",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "All",
+   "score": 0.27506,
+   "value": null
+  },
+  {
+   "attrs": {
+    "role": "indication"
+   },
+   "byte_end": 12007,
+   "byte_start": 11998,
+   "id": "e259",
+   "polarity": "present",
+   "predicate": "subject_disorder",
+   "quote": "generated",
+   "score": 0.269493,
+   "value": null
+  },
+  {
+   "byte_end": 12019,
+   "byte_start": 12011,
+   "id": "e260",
+   "polarity": "present",
+   "predicate": "drug_mention",
+   "quote": "analyzed",
+   "score": 0.229086,
+   "value": "suspect"
+  },
+  {
+   "byte_end": 12025,
+   "byte_start": 12020,
+   "id": "e261",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "durin",
+   "score": 0.241239,
+   "value": null
+  },
+  {
+   "byte_end": 12037,
+   "byte_start": 12032,
+   "id": "e262",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "study",
+   "score": 0.264108,
+   "value": null
+  },
+  {
+   "byte_end": 12050,
+   "byte_start": 12042,
+   "id": "e263",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "included",
+   "score": 0.292391,
+   "value": null
+  },
+  {
+   "byte_end": 12068,
+   "byte_start": 12059,
+   "id": "e264",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "published",
+   "score": 0.250448,
+   "value": null
+  },
+  {
+   "byte_end": 12076,
+   "byte_start": 12069,
+   "id": "e265",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "article",
+   "score": 0.246947,
+   "value": null
+  },
+  {
+   "byte_end": 12091,
+   "byte_start": 12081,
+   "id": "e266",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "Declaratio",
+   "score": 0.256622,
+   "value": null
+  },
+  {
+   "byte_end": 12095,
+   "byte_start": 12094,
+   "id": "e267",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "#",
+   "score": 0.423608,
+   "value": null
+  },
+  {
+   "attrs": {
+    "role": "indication"
+   },
+   "byte_end": 12316,
+   "byte_start": 12294,
+   "id": "e268",
+   "polarity": "present",
+   "predicate": "subject_disorder",
+   "quote": "cal committee approval",
+   "score": 0.374958,
+   "value": null
+  },
+  {
+   "attrs": {
+    "role": "indication"
+   },
+   "byte_end": 12363,
+   "byte_start": 12353,
+   "id": "e269",
+   "polarity": "present",
+   "predicate": "subject_disorder",
+   "quote": "previously",
+   "score": 0.359459,
+   "value": null
+  },
+  {
+   "attrs": {
+    "role": "indication"
+   },
+   "byte_end": 12379,
+   "byte_start": 12370,
+   "id": "e270",
+   "polarity": "present",
+   "predicate": "subject_disorder",
+   "quote": "### Conse",
+   "score": 0.323029,
+   "value": null
+  },
+  {
+   "attrs": {
+    "role": "indication"
+   },
+   "byte_end": 12396,
+   "byte_start": 12386,
+   "id": "e271",
+   "polarity": "present",
+   "predicate": "subject_disorder",
+   "quote": "publicatio",
+   "score": 0.38496,
+   "value": null
+  },
+  {
+   "byte_end": 12562,
+   "byte_start": 12561,
+   "id": "e272",
+   "polarity": "present",
+   "predicate": "drug_ae_link",
+   "quote": "a",
+   "score": 0.23731,
+   "value": null
+  },
+  {
+   "attrs": {
+    "role": "indication"
+   },
+   "byte_end": 12628,
+   "byte_start": 12619,
+   "id": "e273",
+   "polarity": "present",
+   "predicate": "subject_disorder",
+   "quote": "available",
+   "score": 0.327709,
+   "value": null
+  },
+  {
+   "attrs": {
+    "role": "indication"
+   },
+   "byte_end": 12669,
+   "byte_start": 12662,
+   "id": "e274",
+   "polarity": "present",
+   "predicate": "subject_disorder",
+   "quote": "journal",
+   "score": 0.35169,
+   "value": null
+  },
+  {
+   "attrs": {
+    "role": "indication"
+   },
+   "byte_end": 12690,
+   "byte_start": 12670,
+   "id": "e275",
+   "polarity": "present",
+   "predicate": "subject_disorder",
+   "quote": "### Competing intere",
+   "score": 0.362724,
+   "value": null
+  },
+  {
+   "byte_end": 12753,
+   "byte_start": 12752,
+   "id": "e276",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "P",
+   "score": 0.330269,
+   "value": null
+  },
+  {
+   "attrs": {
+    "role": "indication"
+   },
+   "byte_end": 12887,
+   "byte_start": 12862,
+   "id": "e277",
+   "polarity": "present",
+   "predicate": "subject_disorder",
+   "quote": "institutional affiliation",
+   "score": 0.33684,
+   "value": null
+  },
+  {
+   "attrs": {
+    "role": "indication"
+   },
+   "byte_end": 12903,
+   "byte_start": 12893,
+   "id": "e278",
+   "polarity": "present",
+   "predicate": "subject_disorder",
+   "quote": "References",
+   "score": 0.288862,
+   "value": null
+  },
+  {
+   "attrs": {
+    "role": "indication"
+   },
+   "byte_end": 12916,
+   "byte_start": 12907,
+   "id": "e279",
+   "polarity": "present",
+   "predicate": "subject_disorder",
+   "quote": "Associate",
+   "score": 0.298246,
+   "value": null
+  },
+  {
+   "attrs": {
+    "role": "indication"
+   },
+   "byte_end": 12943,
+   "byte_start": 12932,
+   "id": "e280",
+   "polarity": "present",
+   "predicate": "subject_disorder",
+   "quote": "Availabilit",
+   "score": 0.313301,
+   "value": null
+  },
+  {
+   "byte_end": 12956,
+   "byte_start": 12955,
+   "id": "e281",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "A",
+   "score": 0.297154,
+   "value": null
+  },
+  {
+   "byte_end": 12960,
+   "byte_start": 12959,
+   "id": "e282",
+   "polarity": "present",
+   "predicate": "drug_ae_link",
+   "quote": "d",
+   "score": 0.330589,
+   "value": null
+  },
+  {
+   "byte_end": 12985,
+   "byte_start": 12977,
+   "id": "e283",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "analyzed",
+   "score": 0.334816,
+   "value": null
+  },
+  {
+   "byte_end": 12991,
+   "byte_start": 12986,
+   "id": "e284",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "durin",
+   "score": 0.410535,
+   "value": null
+  },
+  {
+   "byte_end": 13042,
+   "byte_start": 12998,
+   "id": "e285",
+   "polarity": "present",
+   "predicate": "ae_mention",
+   "quote": "study are included in this published article",
+   "score": 0.391687,
+   "value": null
+  }
+ ],
+ "gate": {
+  "admitted": [
+   "e0",
+   "e1",
+   "e2",
+   "e3",
+   "e4",
+   "e5",
+   "e6",
+   "e7",
+   "e8",
+   "e9",
+   "e10",
+   "e11",
+   "e12",
+   "e13",
+   "e14",
+   "e15",
+   "e16",
+   "e17",
+   "e18",
+   "e19",
+   "e20",
+   "e21",
+   "e22",
+   "e23",
+   "e24",
+   "e25",
+   "e26",
+   "e27",
+   "e28",
+   "e29",
+   "e30",
+   "e31",
+   "e32",
+   "e33",
+   "e34",
+   "e35",
+   "e36",
+   "e37",
+   "e38",
+   "e39",
+   "e40",
+   "e41",
+   "e42",
+   "e43",
+   "e44",
+   "e45",
+   "e46",
+   "e47",
+   "e48",
+   "e49",
+   "e50",
+   "e51",
+   "e52",
+   "e53",
+   "e54",
+   "e55",
+   "e56",
+   "e57",
+   "e58",
+   "e59",
+   "e60",
+   "e61",
+   "e62",
+   "e63",
+   "e64",
+   "e65",
+   "e66",
+   "e67",
+   "e68",
+   "e69",
+   "e70",
+   "e71",
+   "e72",
+   "e73",
+   "e74",
+   "e75",
+   "e76",
+   "e77",
+   "e78",
+   "e79",
+   "e80",
+   "e81",
+   "e82",
+   "e83",
+   "e84",
+   "e85",
+   "e86",
+   "e87",
+   "e88",
+   "e89",
+   "e90",
+   "e91",
+   "e92",
+   "e93",
+   "e94",
+   "e95",
+   "e96",
+   "e97",
+   "e98",
+   "e99",
+   "e100",
+   "e101",
+   "e102",
+   "e103",
+   "e104",
+   "e105",
+   "e106",
+   "e107",
+   "e108",
+   "e109",
+   "e110",
+   "e111",
+   "e112",
+   "e113",
+   "e114",
+   "e115",
+   "e116",
+   "e117",
+   "e118",
+   "e119",
+   "e120",
+   "e121",
+   "e122",
+   "e123",
+   "e124",
+   "e125",
+   "e126",
+   "e127",
+   "e128",
+   "e129",
+   "e130",
+   "e131",
+   "e132",
+   "e133",
+   "e134",
+   "e135",
+   "e136",
+   "e137",
+   "e138",
+   "e139",
+   "e140",
+   "e141",
+   "e142",
+   "e143",
+   "e144",
+   "e145",
+   "e146",
+   "e147",
+   "e148",
+   "e149",
+   "e150",
+   "e151",
+   "e152",
+   "e153",
+   "e154",
+   "e155",
+   "e156",
+   "e157",
+   "e158",
+   "e159",
+   "e160",
+   "e161",
+   "e162",
+   "e163",
+   "e164",
+   "e165",
+   "e166",
+   "e167",
+   "e168",
+   "e169",
+   "e170",
+   "e171",
+   "e172",
+   "e173",
+   "e174",
+   "e175",
+   "e176",
+   "e177",
+   "e178",
+   "e179",
+   "e180",
+   "e181",
+   "e182",
+   "e183",
+   "e184",
+   "e185",
+   "e186",
+   "e187",
+   "e188",
+   "e189",
+   "e190",
+   "e191",
+   "e192",
+   "e193",
+   "e194",
+   "e195",
+   "e196",
+   "e197",
+   "e198",
+   "e199",
+   "e200",
+   "e201",
+   "e202",
+   "e203",
+   "e204",
+   "e205",
+   "e206",
+   "e207",
+   "e208",
+   "e209",
+   "e210",
+   "e211",
+   "e212",
+   "e213",
+   "e214",
+   "e215",
+   "e216",
+   "e217",
+   "e218",
+   "e219",
+   "e220",
+   "e221",
+   "e222",
+   "e223",
+   "e224",
+   "e225",
+   "e226",
+   "e227",
+   "e228",
+   "e229",
+   "e230",
+   "e231",
+   "e232",
+   "e233",
+   "e234",
+   "e235",
+   "e236",
+   "e237",
+   "e238",
+   "e239",
+   "e240",
+   "e241",
+   "e242",
+   "e243",
+   "e244",
+   "e245",
+   "e246",
+   "e247",
+   "e248",
+   "e249",
+   "e250",
+   "e251",
+   "e252",
+   "e253",
+   "e254",
+   "e255",
+   "e256",
+   "e257",
+   "e258",
+   "e259",
+   "e260",
+   "e261",
+   "e262",
+   "e263",
+   "e264",
+   "e265",
+   "e266",
+   "e267",
+   "e268",
+   "e269",
+   "e270",
+   "e271",
+   "e272",
+   "e273",
+   "e274",
+   "e275",
+   "e276",
+   "e277",
+   "e278",
+   "e279",
+   "e280",
+   "e281",
+   "e282",
+   "e283",
+   "e284",
+   "e285"
+  ],
+  "rejected": []
+ },
+ "input": {
+  "length": 13043,
+  "sha256": "04e775c60d3bdf58f2b10f91291a351d6f1b530c6e958d94142e24908f5ac8ad"
+ },
+ "item_states": {
+  "alternative_causes": {
+   "facts": [
+    "e78"
+   ],
+   "state": "reported"
+  },
+  "dechallenge": {
+   "facts": [
+    "e76"
+   ],
+   "state": "reported"
+  },
+  "dose_response": {
+   "best_withheld_score": null,
+   "state": "not_reported"
+  },
+  "drug_level_toxic": {
+   "best_withheld_score": null,
+   "state": "not_reported"
+  },
+  "objective_evidence": {
+   "best_withheld_score": 0.699176,
+   "state": "not_reported"
+  },
+  "placebo_given": {
+   "best_withheld_score": null,
+   "state": "not_reported"
+  },
+  "previous_similar_reaction": {
+   "best_withheld_score": 0.661565,
+   "state": "not_reported"
+  },
+  "prior_literature_reports": {
+   "facts": [
+    "e74"
+   ],
+   "state": "reported"
+  },
+  "rechallenge": {
+   "facts": [
+    "e77"
+   ],
+   "state": "reported"
+  },
+  "temporal_sequence": {
+   "facts": [
+    "e75"
+   ],
+   "state": "reported"
+  }
+ },
+ "model": {
+  "extractor": {
+   "arch": {
+    "D": 128,
+    "FF": 512,
+    "KCONV": 5,
+    "NC": 37,
+    "NH": 4,
+    "NL": 3,
+    "NLAB": 75,
+    "W": 320
+   },
+   "code_sha256": "bc0c151a6b61b030951f385032d04097570a7048a52af4660bb8b1c0cf160f9a",
+   "kind": "pointer-tagger",
+   "param_count": 677707,
+   "thresholds": {
+    "item": 0.9,
+    "other": 0.2
+   },
+   "training": {
+    "arch": {
+     "D": 128,
+     "FF": 512,
+     "KCONV": 5,
+     "NC": 37,
+     "NH": 4,
+     "NL": 3,
+     "NLAB": 75,
+     "W": 320
+    },
+    "checkpoint_weights_sha256": {
+     "1000": "55670a0cbd2933917a2ad0d20bc58618be780912f2896f9a8eb9c7a9ebab2ea4",
+     "1500": "ada257c19ffe3212dc5ad60c3b4f9eab09fb37698966403c7e47719d70368cf7",
+     "2000": "88ea9f801fe71ad73b306bfb9f127b4c2d73c21a36f85e565dc50fb2245353e2",
+     "2500": "5d973e6b9b3027063a4c13c3678d6855ccd08ac816ee2160d64bcc95046226a2",
+     "3000": "e467c4d0dd7fafbd403b3ad131b7681cb937a92e7357cea3db3863cf3bed4b1a",
+     "3500": "a2f540a31059646a5e246ac579f0e4b10c2b345e4f0b940add938039bd007afb",
+     "4000": "6531b7ba28a801c651034359de3cbeeac9d163aa538bc6ac2133895b7513544b",
+     "4500": "f5debf6127f006d44e4dc1e20c1d695d7f4d024c6d47b2c8b85bf20d85a7c40d",
+     "500": "c2c4525c0fd704353fe5bd53cf1b6749d94ec0bebc02aa88a1943b6760d1a802"
+    },
+    "code_sha256": "bc0c151a6b61b030951f385032d04097570a7048a52af4660bb8b1c0cf160f9a",
+    "code_sha256_at_end": "bc0c151a6b61b030951f385032d04097570a7048a52af4660bb8b1c0cf160f9a",
+    "data_seed": 1000,
+    "facts_lost_to_window_cut": {
+     "phee": 4,
+     "real_naranjo": 0,
+     "template": 180
+    },
+    "final_loss": 0.481950968503952,
+    "gold_overlap_dropped": {
+     "phee": 880,
+     "real_naranjo": 0,
+     "template": 7351
+    },
+    "hparams": {
+     "bs": 32,
+     "clip": 1.0,
+     "final_frac": 0.05,
+     "lr": 0.002,
+     "mix": {
+      "phee": 11,
+      "real_naranjo": 8,
+      "template": 13
+     },
+     "real_pos_frac": 0.5,
+     "warmup": 150,
+     "wd": 0.01
+    },
+    "init_seed": 0,
+    "manifest_def": "sha256 over x bytes then y bytes of every batch, in step order",
+    "numerics": {
+     "backend": "cpu",
+     "devices": "[CpuDevice(id=0)]",
+     "dtype": "float32",
+     "jax": "0.12.1",
+     "numpy": "2.5.5",
+     "optax": "0.2.9",
+     "xla_flags": "--xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=1"
+    },
+    "optimizer": "adamw+clip",
+    "param_count": 677707,
+    "schedule": "warmup_cosine_decay",
+    "steps": 4500,
+    "train_seconds": 5933.703943729401,
+    "train_windows": {
+     "phee": 2924,
+     "real_naranjo": 4891,
+     "template": 10120
+    },
+    "training_data_files_sha256": {
+     "phee_test.jsonl.gz": "31f6dae47d7e38b2947e5e2f3f471bc4271a50c1a86c4b5f43542ba9807eb1d2",
+     "phee_train.jsonl.gz": "dd9f24c71220881548762c52bc5246b52e0fbf8de2ea7d3dd34335b7353cd235",
+     "phee_validation.jsonl.gz": "faa7b962bb3830369588b15feadb218b5f537536c922e78c7836f96f88dec42f",
+     "real_naranjo.jsonl.gz": "f115b160b0e86254c6d5c5f83f64b0f3033af835f1efe468de03a484882bcb51",
+     "template.jsonl.gz": "d910a224a863b96f7309bda592cfbfd6ce53554419dc2641abbdd796280a6cbf"
+    },
+    "training_data_manifest_sha256": "cc49994e4200eeae980589d83e7bddd7327b0e20fead96cc9a5ec9cbf386d6cb",
+    "weights_sha256": "f5debf6127f006d44e4dc1e20c1d695d7f4d024c6d47b2c8b85bf20d85a7c40d"
+   },
+   "weights_sha256": "6531b7ba28a801c651034359de3cbeeac9d163aa538bc6ac2133895b7513544b"
+  },
+  "pipeline_sha256": "eca20e50582374abfafa0edb0cc1bc4802ac94aaebfe4e1633e305ba3f7e55bb",
+  "rulebook_sha256": "9d8ed0c8cef3612bc1ab08b138009f6bcc6599f1c435595ada28f5b090f12177",
+  "vocabulary_sha256": "96b91cba4971cdfde755b46bec10d8b160fe7c285caaef0d5048bdd5fc8b03b0"
+ },
+ "numerics": {
+  "backend": "cpu",
+  "devices": "[CpuDevice(id=0)]",
+  "dtype": "float32",
+  "jax": "0.12.1",
+  "numpy": "2.5.5",
+  "optax": "0.2.9",
+  "xla_flags": "--xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=1"
+ },
+ "overrides": {
+  "applied": [],
+  "ignored": []
+ },
+ "record_sha256": "b8fc8e3ad8c6df4fe0d5ed68ee04f7c0fff629de829782d9795c5e3b86483a1d",
+ "rulebook": {
+  "naranjo": {
+   "abstain": null,
+   "answers": {
+    "1": "yes",
+    "10": "not_reported",
+    "2": "yes",
+    "3": "yes",
+    "4": "dk",
+    "5": "no",
+    "6": "not_reported",
+    "7": "not_reported",
+    "8": "not_reported",
+    "9": "not_reported"
+   },
+   "category": "probable",
+   "category_if_forced": "probable",
+   "interval": [
+    5,
+    11
+   ],
+   "problems": [],
+   "score": 6
+  },
+  "who_umc": {
+   "category": "probable",
+   "problems": [],
+   "rule": 7
+  }
+ },
+ "schema": "adj106.record/1"
+}

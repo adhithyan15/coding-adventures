@@ -1,0 +1,459 @@
+{
+ "all_ok": true,
+ "baseline": {
+  "rows": [
+   {
+    "check": "x.structure",
+    "detail": "schema and required fields present",
+    "status": "PASS"
+   },
+   {
+    "check": "a.self_hash",
+    "detail": "record_sha256 matches",
+    "status": "PASS"
+   },
+   {
+    "check": "b.input",
+    "detail": "sha256 and length (949 bytes) match",
+    "status": "PASS"
+   },
+   {
+    "check": "c.pipeline",
+    "detail": "supplied eca20e50582374ab.. record eca20e50582374ab..",
+    "status": "PASS"
+   },
+   {
+    "check": "c.rulebook",
+    "detail": "supplied 9d8ed0c8cef3612b.. record 9d8ed0c8cef3612b..",
+    "status": "PASS"
+   },
+   {
+    "check": "c.vocabulary",
+    "detail": "supplied 96b91cba4971cdfd.. record 96b91cba4971cdfd..",
+    "status": "PASS"
+   },
+   {
+    "check": "c.code",
+    "detail": "supplied bc0c151a6b61b030.. record bc0c151a6b61b030..",
+    "status": "PASS"
+   },
+   {
+    "check": "c.weights",
+    "detail": "supplied 6531b7ba28a801c6.. record 6531b7ba28a801c6..",
+    "status": "PASS"
+   },
+   {
+    "check": "d.facts",
+    "detail": "15 admitted fact(s): vocabulary ok, span == input bytes",
+    "status": "PASS"
+   },
+   {
+    "check": "e.gate",
+    "detail": "gate re-run admits exactly the recorded facts",
+    "status": "PASS"
+   },
+   {
+    "check": "f.contradiction",
+    "detail": "0 contradictory item(s); none",
+    "status": "PASS"
+   },
+   {
+    "check": "g.rulebook_trace",
+    "detail": "score/answers/interval/WHO-UMC recomputed from the admitted facts",
+    "status": "PASS"
+   },
+   {
+    "check": "g.decision",
+    "detail": "decision = probable is what the rulebook implies",
+    "status": "PASS"
+   },
+   {
+    "check": "h.replay",
+    "detail": "15 candidate span(s) and the logits hash reproduced",
+    "status": "PASS"
+   },
+   {
+    "check": "i.locality",
+    "detail": "no window without admitted facts to edit",
+    "status": "WARN"
+   }
+  ],
+  "verdict": "VERIFIED"
+ },
+ "controls": {
+  "abstention_removed": {
+   "expected": "REJECTED",
+   "failing": [
+    "f.contradiction",
+    "g.decision"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "answer_turned_into_abstention": {
+   "expected": "REJECTED",
+   "failing": [
+    "g.decision"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "candidate_class_changed_replay": {
+   "expected": "REJECTED",
+   "failing": [
+    "g.decision",
+    "h.replay"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "category_flipped": {
+   "expected": "REJECTED",
+   "failing": [
+    "g.decision"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "contradiction_admitted_and_answered": {
+   "expected": "REJECTED",
+   "failing": [
+    "f.contradiction",
+    "g.rulebook_trace",
+    "g.decision"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "facts_not_a_list_of_objects": {
+   "expected": "REJECTED",
+   "failing": [
+    "x.structure"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "input_edited_one_byte": {
+   "expected": "REJECTED",
+   "failing": [
+    "b.input"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "item_answer_edited": {
+   "expected": "REJECTED",
+   "failing": [
+    "g.rulebook_trace"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "item_polarity_negated": {
+   "expected": "REJECTED",
+   "failing": [
+    "d.facts",
+    "e.gate",
+    "g.rulebook_trace",
+    "g.decision"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "key_fact_removed_still_answered": {
+   "expected": "REJECTED",
+   "failing": [
+    "g.rulebook_trace",
+    "g.decision",
+    "h.replay"
+   ],
+   "note": "temporal_sequence deleted from facts, candidates and gate; trace and decision left as recorded",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "negative_offset": {
+   "expected": "REJECTED",
+   "failing": [
+    "d.facts",
+    "e.gate",
+    "h.replay"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "offsets_are_booleans": {
+   "expected": "REJECTED",
+   "failing": [
+    "d.facts",
+    "e.gate",
+    "h.replay"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "override_signature_forged": {
+   "expected": "REJECTED",
+   "failing": [
+    "e.overrides"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "override_unknown_signer": {
+   "expected": "REJECTED",
+   "failing": [
+    "e.overrides"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "pinned_code_hash_mismatch": {
+   "expected": "REJECTED",
+   "failing": [
+    "c.code"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "pinned_weights_hash_mismatch": {
+   "expected": "REJECTED",
+   "failing": [
+    "c.weights"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "predicate_outside_vocabulary": {
+   "expected": "REJECTED",
+   "failing": [
+    "d.facts",
+    "e.gate",
+    "g.rulebook_trace",
+    "g.decision",
+    "h.replay"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "quote_changed": {
+   "expected": "REJECTED",
+   "failing": [
+    "d.facts",
+    "e.gate"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "record_code_hash_forged": {
+   "expected": "REJECTED",
+   "failing": [
+    "c.code"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "record_for_another_document": {
+   "expected": "REJECTED",
+   "failing": [
+    "b.input"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "record_missing_fields": {
+   "expected": "REJECTED",
+   "failing": [
+    "x.structure"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "record_pipeline_hash_forged": {
+   "expected": "REJECTED",
+   "failing": [
+    "c.pipeline"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "record_rulebook_hash_forged": {
+   "expected": "REJECTED",
+   "failing": [
+    "c.rulebook"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "record_weights_hash_forged": {
+   "expected": "REJECTED",
+   "failing": [
+    "c.weights"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "replay_skipped_but_weights_wrong": {
+   "expected": "REJECTED",
+   "failing": [
+    "c.weights"
+   ],
+   "note": "even with --skip-replay the weights hash must match",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "rulebook_file_modified": {
+   "expected": "REJECTED",
+   "failing": [
+    "c.rulebook",
+    "g.rulebook_trace"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "rulebook_score_edited": {
+   "expected": "REJECTED",
+   "failing": [
+    "g.rulebook_trace"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "schema_wrong": {
+   "expected": "REJECTED",
+   "failing": [
+    "x.structure"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "self_hash_not_refreshed": {
+   "expected": "REJECTED",
+   "failing": [
+    "a.self_hash",
+    "g.decision"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "span_past_end_of_input": {
+   "expected": "REJECTED",
+   "failing": [
+    "d.facts",
+    "e.gate",
+    "h.replay"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "span_shifted_by_one": {
+   "expected": "REJECTED",
+   "failing": [
+    "d.facts",
+    "e.gate",
+    "h.replay"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "untampered_record": {
+   "expected": "VERIFIED",
+   "failing": [],
+   "note": "",
+   "ok": true,
+   "verdict": "VERIFIED"
+  },
+  "untampered_record_skip_replay": {
+   "expected": "VERIFIED",
+   "failing": [],
+   "note": "",
+   "ok": true,
+   "verdict": "VERIFIED"
+  },
+  "value_outside_vocabulary": {
+   "expected": "REJECTED",
+   "failing": [
+    "d.facts",
+    "e.gate",
+    "g.rulebook_trace",
+    "g.decision",
+    "h.replay"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "weights_from_another_checkpoint": {
+   "expected": "REJECTED",
+   "failing": [
+    "c.weights",
+    "h.replay"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "weights_perturbed_1e-3": {
+   "expected": "REJECTED",
+   "failing": [
+    "c.weights",
+    "h.replay"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  }
+ },
+ "lying_producer": {
+  "admitted": 1,
+  "candidates": 3,
+  "rejected": [
+   "span_not_input_bytes",
+   "predicate_outside_vocabulary"
+  ],
+  "verdict": "VERIFIED"
+ },
+ "other_untampered_records": {
+  "abstained": "VERIFIED",
+  "real": "VERIFIED"
+ },
+ "sample": {
+  "decision": {
+   "abstain": null,
+   "category": "probable",
+   "category_if_forced": "probable",
+   "confidence": 0.935263,
+   "min_conf": 0.0
+  },
+  "doc_id": "tpl-106-00041",
+  "n_facts": 15
+ }
+}
