@@ -293,7 +293,7 @@ residue, Dependabot's Gradle entry should be narrowed to those apps rather than
 left configured against nothing.
 
 **Status and threat model.** Slice 1 has landed: `check --ecosystem maven`
-enforces `maven-allowlist.json` (47 names today: 36 `group:name` coordinates,
+enforces `maven-allowlist.json` (46 names today: 35 `group:name` coordinates,
 9 `plugin:<id>` entries and 2 `gradle-dist:<version>` entries, 8.11.1 and
 9.1.0) and is wired into the same CI step as the other
 ecosystems.
