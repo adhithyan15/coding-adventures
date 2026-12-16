@@ -1,5 +1,53 @@
 # Changelog -- ADJ106 pharmacovigilance causality
 
+## phase 2b: extractor v2, two-layer tagger (2026-12-16)
+
+* README section 10 (spec written first; divergences in 10.9). `adj106_core.py` gains two tagging layers on one
+  encoder (layer A: item facts, 22 classes; layer B: other annotations, 15 classes). Gold is resolved per layer, so
+  nested spans are no longer dropped across layers (template tier: 7,351 cross-layer drops in v1, 0 in v2). Loss is
+  masked by what each tier annotates (template both layers, PHEE layer B only, real layer A only).
+* Training reads and hashes the bytes it trains on; `train_meta.json` records every dataset file's sha256, the
+  manifest's pins and sha256, checkpoint batch hashes, and the code sha256 at start and end (equal).
+* One training run (4,500 steps, one pinned core) plus a bit-exact 150-step replay (`results/repro_replay.json`);
+  two full runs were not made because the machine was shared. Step 4000 selected on validation only.
+* Test (scored once): template item F1 0.875 -> 0.899, category coverage 0.480 -> 0.840 at selective accuracy
+  0.917 -> 0.940, `no_subject` 60 -> 11; PHEE ae_mention F1 0.338 -> 0.550, drug_mention 0.292 -> 0.622; real item F1
+  0.794 -> 0.815. Bars missed: template item F1 (0.8989 < 0.90) and PHEE ae_mention (0.550 < 0.60). See
+  `extractor/FINDINGS.md`.
+* `evaluate.py score` scores any records file; `v1_baseline.py` re-runs v1 from a v1 checkout on the same documents;
+  `repro_check.py replay`; `reproduce.sh` rewritten for the v2 flow.
+* v1 artefacts moved to `extractor/results/v1/` (FINDINGS_v1.md) and `extractor/weights/v1/`.
+
+## Verifier follow-ups (LOW, round-2 reviews) (2026-12-16)
+
+Record verifier (`extractor/verify_record.py`), each with a negative control (`negative_controls.py`) and unit tests:
+
+* `numerics` values must be short (<= 200 characters) printable-ASCII strings of the known keys.
+* Without `--train-meta` a replayed record exits **4** ("training not pinned") unless `--allow-unpinned-training`.
+* `numerics` is known-excluded by design: with every anchor supplied the verdict line is exactly `VERIFIED`.
+* `--json` prints exactly one JSON object (rows, verdict, exit code, fields not covered) and nothing else on stdout.
+* `parse_json` refuses numbers that overflow to infinity (`1e400`) via `parse_float`.
+* Thresholds must be exactly `{item, other}`, finite and not bool (`True` used to pass as 1).
+
+Dataset verifier (`training/verify_dataset.py`), each review PoC a test (`test_round3_*` in `test_attribution.py`):
+
+* **pocG** The data directory is closed: every file under `data/` must be `manifest.json` or a file the manifest pins
+  (`files_sha256`, `aux_sha256`, `phrasebank_sha256`); hidden files count, symlinks and special files fail.
+  `phee_stats.json` is now pinned in `aux_sha256` (`make_manifest.py`) and every aux file's bytes are checked.
+* **pocI** Every `files_sha256` entry must be among the files checked (a deleted or omitted pinned file fails unless
+  `--allow-subset`), and the real-id check runs whenever the manifest pins `real_naranjo.jsonl.gz`.
+* **pocH** `verify_phee_source` and `verify_source` (`recomputation_problems`) compare `common.dumps` bytes, not
+  Python `==`, so `1` / `1.0` / `true` look-alikes no longer pass.
+* Tests that run the CLI on a single file now pass `--allow-subset` explicitly.
+* Data: no data file changed except `data/manifest.json` (gains `aux_sha256["phee_stats.json"]`) and the regenerated
+  `DATASET.md`.
+
+## phase 2: extractor (2026-12-16)
+
+* `extractor/`: pointer-only byte tagger (0.68 M parameters, trained on CPU), injected Extractor / DirectAnswerer
+  interfaces, verifier gate, signed overrides, record + standalone `verify_record.py`, 36 negative controls,
+  evaluation, correction-locality experiment, bit-exact replay of two full trainings, FINDINGS.md.
+* README section 9 (spec written first; divergences in 9.9). Trained on the mined template tier.
 ## Verifier security review, round 2: regeneration, pinned containers, real metadata (2026-12-16)
 
 Fixes for the round-2 review of the verifier. Each PoC (pocA-pocF) is a negative control: `test_round2_*` in

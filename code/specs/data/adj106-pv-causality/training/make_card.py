@@ -192,8 +192,13 @@ text]` for every separator. A record fails unless all of the following hold:
    must equal both the manifest's canonical sha256 for that pmcid and `provenance.canonical_text_sha256`; its
    doi, title, journal, pubType and firstPublicationDate must equal the stats' per-PMCID pin
    (`provenance_metadata`) and the date must be a `YYYY-MM-DD` before the cut-off; the set of real ids must equal
-   the manifest's whenever any real record is seen, whatever the file is called. The stats file itself must be
-   the bytes `data/manifest.json` pins (`aux_sha256`). With `--xml-dir`, the search metadata `extract_doc` copies
+   the manifest's whenever the manifest pins the real tier or any real record is seen, whatever the file is called.
+   The stats file itself must be the bytes `data/manifest.json` pins (`aux_sha256`, which also pins `phee_stats.json`).
+   **The data directory is closed:** every file under `data/` (hidden files included; symlinks and special files fail)
+   must be `manifest.json` or a file it pins (`files_sha256`, `aux_sha256`, `phrasebank_sha256`), every pinned file
+   must exist, and every `files_sha256` entry must be among the files checked (`--allow-subset` makes a partial run
+   a WARN). Re-derived PHEE and real records are compared with their recomputation as `common.dumps` bytes, never
+   Python `==`, so `1`, `1.0` and `true` are different values. With `--xml-dir`, the search metadata `extract_doc` copies
    and tests comes from the fetch's `index.json`, never from the record.
 2. **Layout.** Units are in text order and tile `text`: the first starts at byte 0, the last ends at the end,
    and between two neighbours there is exactly one glue entry, a space or a newline, whose bytes are that
