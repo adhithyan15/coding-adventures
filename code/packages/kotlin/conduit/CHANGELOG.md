@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- Run the Kotlin compiler in-process (`gradle.properties`: `kotlin.compiler.execution.strategy=in-process`, `kotlin.incremental=false`) so no compile daemon outlives Gradle and holds the build's output open on Windows.
+- Migrated tests from kotlin.test (JUnit 5 platform) to test-bootstrap; wired BUILD/BUILD_windows/settings (runTests JavaExec, native library path preserved).
+
 ## 0.1.0 — 2026-06-14
 
 Initial release. Kotlin port (WEB10) of the Conduit web framework — a thin

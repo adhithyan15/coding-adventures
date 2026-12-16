@@ -1,17 +1,49 @@
 package com.codingadventures.rankstatistics;
 
-import static org.junit.jupiter.api.Assertions.*;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import static com.codingadventures.rankstatistics.Check.*;
+
+import com.codingadventures.testbootstrap.l0.BootstrapAssertionError;
+import com.codingadventures.testbootstrap.l0.Expect;
+import com.codingadventures.testbootstrap.l0.FailureIds;
+import com.codingadventures.testbootstrap.l0.L0Runner;
+import com.codingadventures.testbootstrap.l0.Suite;
+import com.codingadventures.testbootstrap.l0.Verdict;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Random;
-import org.junit.jupiter.api.Test;
 
-final class RankStatisticsTest {
-    private static final ObjectMapper JSON = new ObjectMapper();
+public final class RankStatisticsTest {
 
-    @Test void medianEdgesAndDoesNotMutate() {
+    private RankStatisticsTest() {}
+
+    public static void main(String[] args) {
+        Suite suite = new Suite();
+        test(suite, "medianEdgesAndDoesNotMutate", RankStatisticsTest::medianEdgesAndDoesNotMutate);
+        test(suite, "exactRankMatchesIndependentSignEnumeration", RankStatisticsTest::exactRankMatchesIndependentSignEnumeration);
+        test(suite, "deterministicGeneratedSamplesRespectOrderInvariants", RankStatisticsTest::deterministicGeneratedSamplesRespectOrderInvariants);
+        test(suite, "sharedFixtureIsPresentAndConforms", RankStatisticsTest::sharedFixtureIsPresentAndConforms);
+        test(suite, "wideExactCutoffVectorsPinOrderStatisticEndpoints", RankStatisticsTest::wideExactCutoffVectorsPinOrderStatisticEndpoints);
+        System.exit(L0Runner.runMain(suite, args));
+    }
+
+    private static void test(Suite suite, String id, Expect.ThrowingRunnable body) {
+        suite.add(
+                id,
+                ctx -> {
+                    try {
+                        body.run();
+                        return Verdict.PASS;
+                    } catch (BootstrapAssertionError e) {
+                        return Verdict.fail(FailureIds.NOT_DEEP_EQUAL, e.getMessage());
+                    } catch (RuntimeException | Error e) {
+                        throw e;
+                    } catch (Throwable t) {
+                        throw new AssertionError(t);
+                    }
+                });
+    }
+
+    static void medianEdgesAndDoesNotMutate() {
         double[] values = {4, 1, 3, 2};
         assertEquals(2.5, RankStatistics.median(values));
         assertArrayEquals(new double[] {4, 1, 3, 2}, values);
@@ -29,7 +61,7 @@ final class RankStatisticsTest {
         assertThrows(IllegalArgumentException.class, () -> RankStatistics.medianInterval(new double[] {1.0}, 0));
     }
 
-    @Test void exactRankMatchesIndependentSignEnumeration() {
+    static void exactRankMatchesIndependentSignEnumeration() {
         for (int n = 1; n <= 12; n++) for (int confidence = 1; confidence <= 99; confidence++) {
             int expected = 0;
             for (int k = 1; k <= n / 2; k++) {
@@ -42,7 +74,7 @@ final class RankStatisticsTest {
         }
     }
 
-    @Test void deterministicGeneratedSamplesRespectOrderInvariants() {
+    static void deterministicGeneratedSamplesRespectOrderInvariants() {
         Random random = new Random(0x5eedL);
         for (int trial = 0; trial < 500; trial++) {
             double[] sample = new double[1 + random.nextInt(96)];
@@ -56,22 +88,22 @@ final class RankStatisticsTest {
         }
     }
 
-    @Test void sharedFixtureIsPresentAndConforms() throws Exception {
+    static void sharedFixtureIsPresentAndConforms() throws Exception {
         Path local = Path.of("testdata", "microbenchmark-pairs-v1.json");
         Path canonical = Path.of("../../../specs/fixtures/microbenchmark-pairs-v1.json");
         assertArrayEquals(Files.readAllBytes(canonical), Files.readAllBytes(local));
-        JsonNode cases = JSON.readTree(local.toFile()).path("cases");
+        Node cases = Node.read(local).path("cases");
         assertFalse(cases.isMissingNode());
-        int confidence = JSON.readTree(local.toFile()).path("confidence_percent").intValue();
-        for (JsonNode sample : cases) {
-            JsonNode candidates = sample.path("candidate_ns");
+        int confidence = Node.read(local).path("confidence_percent").intValue();
+        for (Node sample : cases) {
+            Node candidates = sample.path("candidate_ns");
             double[] ratios = new double[candidates.size()];
             for (int i = 0; i < ratios.length; i++) {
                 ratios[i] = candidates.get(i).longValue() / (double) sample.path("baseline_ns").longValue();
             }
             assertEquals(sample.path("ratio").doubleValue(), RankStatistics.median(ratios), 1e-12);
             RankStatistics.Interval interval = RankStatistics.medianInterval(ratios, confidence);
-            JsonNode want = sample.path("interval");
+            Node want = sample.path("interval");
             if (want.isNull()) assertNull(interval);
             else {
                 assertNotNull(interval);
@@ -80,7 +112,7 @@ final class RankStatisticsTest {
             }
         }
     }
-    @Test void wideExactCutoffVectorsPinOrderStatisticEndpoints() {
+    static void wideExactCutoffVectorsPinOrderStatisticEndpoints() {
         int[][] vectors = {
             {64, 95, 23, 40}, {65, 99, 21, 43}, {127, 95, 51, 75},
             {128, 95, 52, 75}, {256, 99, 106, 149}, {1000, 95, 468, 531},

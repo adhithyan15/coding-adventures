@@ -2,6 +2,9 @@
 generated, never typed).
 
     python summarize.py RESULTS_DIR META.json > tables.md
+
+With ``RESULTS_DIR/v1_scored.json`` (``evaluate.py score`` on v1's records, README 10.6) the first table is the
+v1-versus-v2 comparison on the same test documents and the same layered gold.
 """
 
 import json
@@ -19,8 +22,13 @@ def main():
     sel = json.load(open(f"{d}/select.json"))
     out = []
     A = out.append
+    try:
+        V1 = json.load(open(f"{d}/v1_scored.json"))
+        A(comparison(V1, T))
+    except FileNotFoundError:
+        pass
     A("### Model and cost\n")
-    A(f"* parameters: {T['param_count']:,}; arch {meta['arch']}; steps {meta['steps']}; weights `{T['weights_sha256'][:16]}..`")
+    A(f"* parameters: {T['param_count']:,}; arch {meta['arch']}; steps {meta['steps']}; weights `{T['weights_sha256']}`")
     A(f"* training wall time: {meta['train_seconds'] / 60:.0f} min (shared box, one pinned core)")
     A(f"* peak RSS of the evaluation process: {T['peak_rss_mb']:.0f} MB")
     A("* inference (cold cache, model + decode + gate + rulebook, one core): " + "; ".join(
@@ -68,9 +76,15 @@ def main():
     A("\n### Replay (inference)\n")
     A(json.dumps(T["replay"]))
     try:
+        R = json.load(open(f"{d}/repro_replay.json"))
+        A(f"\n### Replay (training: full run vs a separate {R['step']}-step replay run)\n\nweights equal: {R['weights_equal']}; "
+          f"batch stream equal: {R['batches_equal']}; code equal: {R['code_equal']}; {R['full_weights']} vs {R['replay_weights']}")
+    except FileNotFoundError:
+        pass
+    try:
         R = json.load(open(f"{d}/repro_full.json"))
         A(f"\n### Replay (training, two full runs)\n\nbit identical: {R['bit_identical']}; checkpoints equal: "
-          f"{sum(R['checkpoints'].values())}/{len(R['checkpoints'])}; final {R['final_a'][:16]}.. vs {R['final_b'][:16]}..")
+          f"{sum(R['checkpoints'].values())}/{len(R['checkpoints'])}; final {R['final_a']} vs {R['final_b']}")
         S = json.load(open(f"{d}/repro_short.json"))
         A(f"\nShort runs ({S['steps']} steps): deterministic flags identical {S['bit_identical_det']}; default flags identical "
           f"{S['bit_identical_default']}; det == default {S['det_equals_default']}")
@@ -97,6 +111,68 @@ def main():
     except FileNotFoundError:
         pass
     print("\n".join(out))
+
+
+def _g(v, *path):
+    for k in path:
+        if v is None:
+            return None
+        v = v.get(k)
+    return v
+
+
+def comparison(V1: dict, T: dict) -> str:
+    """v1 (re-run on the final tier's test documents) vs v2, both scored by the same evaluate.score_tier."""
+    rows = [
+        ("template", "item span F1 (overlap)", ("item_micro_overlap", "f1")),
+        ("template", "item span recall / precision", None),
+        ("template", "all-class micro F1 overlap / exact", None),
+        ("template", "drug_mention=suspect F1 overlap", ("span_overlap", "drug_mention=suspect", "f1")),
+        ("template", "ae_mention F1 overlap", ("span_overlap", "ae_mention", "f1")),
+        ("template", "drug_ae_link=present F1 overlap", ("span_overlap", "drug_ae_link=present", "f1")),
+        ("template", "Naranjo item accuracy", ("item_answers", "total", "accuracy")),
+        ("template", "category right / wrong / abstain", None),
+        ("template", "coverage of answerable / selective accuracy", None),
+        ("template", "gold-abstain: correct abstain / false answer", None),
+        ("template", "abstain `no_subject` (all docs)", ("abstain_reasons", "no_subject")),
+        ("template", "abstain `key_fact_not_reported` / `contradiction`", None),
+        ("real_naranjo", "item span F1 (overlap)", ("item_micro_overlap", "f1")),
+        ("real_naranjo", "category right / wrong / abstain", None),
+        ("real_naranjo", "coverage of answerable / selective accuracy", None),
+        ("real_narrative_only", "category right / wrong / abstain", None),
+        ("phee", "ae_mention F1 overlap (bar 0.6)", ("predicate_overlap", "ae_mention", "f1")),
+        ("phee", "drug_mention F1 overlap, value-agnostic (bar 0.6)", ("predicate_overlap", "drug_mention", "f1")),
+        ("phee", "drug_mention=suspect F1 overlap", ("span_overlap", "drug_mention=suspect", "f1")),
+        ("phee", "non-item micro F1 overlap / exact", None),
+    ]
+
+    def cell(res, tier, label, path):
+        v = res["tiers"].get(tier)
+        if v is None:
+            return "-"
+        if path is not None:
+            return f(_g(v, *path))
+        c = v.get("category", {})
+        if label.startswith("category"):
+            return f"{c['right']} / {c['wrong']} / {c['abstain']}"
+        if label.startswith("coverage"):
+            return f"{f(c['coverage_of_answerable'])} / {f(c['selective_accuracy'])}"
+        if label.startswith("gold-abstain"):
+            return f"{c['correct_abstain']} / {c['false_answer']}"
+        if label.startswith("abstain `key"):
+            return f"{v['abstain_reasons']['key_fact_not_reported']} / {v['abstain_reasons']['contradiction']}"
+        if label.startswith("item span recall"):
+            return f"{f(v['item_micro_overlap']['recall'])} / {f(v['item_micro_overlap']['precision'])}"
+        return f"{f(v['micro_overlap']['f1'])} / {f(v['micro_exact']['f1'])}"
+    n = {t: v["n_docs"] for t, v in T["tiers"].items()}
+    out = ["### v1 versus v2 (test, final template tier, same documents, same layered gold)\n",
+           f"Documents: template {n.get('template')}, real {n.get('real_naranjo')}, PHEE {n.get('phee')}. "
+           "v1 = the committed v1 weights (one label layer, trained on the earlier template tier) re-run by v1's own code "
+           "with v1's validation-selected thresholds; v2 = the selected v2 checkpoint.\n",
+           "| tier | metric | v1 | v2 |", "|---|---|---|---|"]
+    for tier, label, path in rows:
+        out.append(f"| {tier} | {label} | {cell(V1, tier, label, path)} | {cell(T, tier, label, path)} |")
+    return "\n".join(out) + "\n"
 
 
 if __name__ == "__main__":

@@ -24,20 +24,126 @@
 
 package com.codingadventures.huffmancompression;
 
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import static com.codingadventures.testbootstrap.l0.Expect.expect;
+
+import com.codingadventures.testbootstrap.l0.BootstrapAssertionError;
+import com.codingadventures.testbootstrap.l0.Expect;
+import com.codingadventures.testbootstrap.l0.FailureIds;
+import com.codingadventures.testbootstrap.l0.L0Runner;
+import com.codingadventures.testbootstrap.l0.Suite;
+import com.codingadventures.testbootstrap.l0.Verdict;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.Arrays;
 
-import static org.junit.jupiter.api.Assertions.*;
-
 /**
  * Unit tests for {@link HuffmanCompression}.
  */
-class HuffmanCompressionTest {
+/**
+ * Cases run on test-bootstrap's L0 runner (no JUnit).
+ */
+public final class HuffmanCompressionTest {
+
+    public static void main(String[] args) {
+        Suite suite = new Suite();
+        register(suite);
+        System.exit(L0Runner.runMain(suite, args));
+    }
+
+    static void register(Suite suite) {
+        add(suite, "roundTrip_simpleAAABBC", HuffmanCompressionTest::roundTrip_simpleAAABBC);
+        add(suite, "roundTrip_helloWorld", HuffmanCompressionTest::roundTrip_helloWorld);
+        add(suite, "roundTrip_all256ByteValues", HuffmanCompressionTest::roundTrip_all256ByteValues);
+        add(suite, "roundTrip_all256BytesRepeated", HuffmanCompressionTest::roundTrip_all256BytesRepeated);
+        add(suite, "roundTrip_singleByte", HuffmanCompressionTest::roundTrip_singleByte);
+        add(suite, "roundTrip_twoBytes", HuffmanCompressionTest::roundTrip_twoBytes);
+        add(suite, "roundTrip_loremIpsum", HuffmanCompressionTest::roundTrip_loremIpsum);
+        add(suite, "roundTrip_binaryData", HuffmanCompressionTest::roundTrip_binaryData);
+        add(suite, "roundTrip_repeatedPattern", HuffmanCompressionTest::roundTrip_repeatedPattern);
+        add(suite, "roundTrip_singleRepeatedByte", HuffmanCompressionTest::roundTrip_singleRepeatedByte);
+        add(suite, "roundTrip_twoSymbolInput", HuffmanCompressionTest::roundTrip_twoSymbolInput);
+        add(suite, "roundTrip_newlineHeavyText", HuffmanCompressionTest::roundTrip_newlineHeavyText);
+        add(suite, "roundTrip_longInput", HuffmanCompressionTest::roundTrip_longInput);
+        add(suite, "wireFormat_emptyInput", HuffmanCompressionTest::wireFormat_emptyInput);
+        add(suite, "wireFormat_nullInput", HuffmanCompressionTest::wireFormat_nullInput);
+        add(suite, "wireFormat_aaabbc_exactBytes", HuffmanCompressionTest::wireFormat_aaabbc_exactBytes);
+        add(suite, "wireFormat_symbolCountField", HuffmanCompressionTest::wireFormat_symbolCountField);
+        add(suite, "wireFormat_codeLengthsTableSorted", HuffmanCompressionTest::wireFormat_codeLengthsTableSorted);
+        add(suite, "wireFormat_bitStreamStartsAfterTable", HuffmanCompressionTest::wireFormat_bitStreamStartsAfterTable);
+        add(suite, "wireFormat_singleByteInput", HuffmanCompressionTest::wireFormat_singleByteInput);
+        add(suite, "edgeCase_emptyCompress", HuffmanCompressionTest::edgeCase_emptyCompress);
+        add(suite, "edgeCase_emptyDecompress", HuffmanCompressionTest::edgeCase_emptyDecompress);
+        add(suite, "edgeCase_decompressEmptyBytes", HuffmanCompressionTest::edgeCase_decompressEmptyBytes);
+        add(suite, "edgeCase_decompressShortHeader", HuffmanCompressionTest::edgeCase_decompressShortHeader);
+        add(suite, "edgeCase_decompressNullReturnsEmpty", HuffmanCompressionTest::edgeCase_decompressNullReturnsEmpty);
+        add(suite, "edgeCase_singleSymbolEncodesToOneBit", HuffmanCompressionTest::edgeCase_singleSymbolEncodesToOneBit);
+        add(suite, "edgeCase_nullBytes", HuffmanCompressionTest::edgeCase_nullBytes);
+        add(suite, "edgeCase_twoSymbolsEqualFrequency", HuffmanCompressionTest::edgeCase_twoSymbolsEqualFrequency);
+        add(suite, "edgeCase_allByteValuesSingleOccurrence", HuffmanCompressionTest::edgeCase_allByteValuesSingleOccurrence);
+        add(suite, "edgeCase_highByteValues", HuffmanCompressionTest::edgeCase_highByteValues);
+        add(suite, "effectiveness_compressibleInputShrinks", HuffmanCompressionTest::effectiveness_compressibleInputShrinks);
+        add(suite, "effectiveness_repeatedByte_compressesWell", HuffmanCompressionTest::effectiveness_repeatedByte_compressesWell);
+        add(suite, "effectiveness_uniformDistributionLargerThanOriginal", HuffmanCompressionTest::effectiveness_uniformDistributionLargerThanOriginal);
+        add(suite, "idempotent_deterministicCompression", HuffmanCompressionTest::idempotent_deterministicCompression);
+        add(suite, "idempotent_deterministicDecompression", HuffmanCompressionTest::idempotent_deterministicDecompression);
+        add(suite, "idempotent_compressTwiceSameResult", HuffmanCompressionTest::idempotent_compressTwiceSameResult);
+        add(suite, "error_bitStreamExhausted_throwsIllegalArgument", HuffmanCompressionTest::error_bitStreamExhausted_throwsIllegalArgument);
+        add(suite, "hostileHugeLengthGapRejected", HuffmanCompressionTest::hostileHugeLengthGapRejected);
+        add(suite, "hostileZeroLengthRejected", HuffmanCompressionTest::hostileZeroLengthRejected);
+        add(suite, "hostileOversubscribedRejected", HuffmanCompressionTest::hostileOversubscribedRejected);
+        add(suite, "hostileUnsortedRejected", HuffmanCompressionTest::hostileUnsortedRejected);
+        add(suite, "hostileSymbolCountOver256Rejected", HuffmanCompressionTest::hostileSymbolCountOver256Rejected);
+        add(suite, "hostileDuplicateSymbolRejected", HuffmanCompressionTest::hostileDuplicateSymbolRejected);
+        add(suite, "hostileDeclaredLengthU32MaxRejected", HuffmanCompressionTest::hostileDeclaredLengthU32MaxRejected);
+        add(suite, "hostileTruncatedTableRejected", HuffmanCompressionTest::hostileTruncatedTableRejected);
+        add(suite, "hostileUnmatchedBitsFailFast", HuffmanCompressionTest::hostileUnmatchedBitsFailFast);
+        add(suite, "largeRoundTripIsLinear", HuffmanCompressionTest::largeRoundTripIsLinear);
+        // Former JUnit @ParameterizedTest/@ValueSource cases: one case per value.
+        for (int length : new int[] {1, 5, 100, 1000}) {
+            add(suite, "wireFormat_originalLengthField_" + length,
+                () -> wireFormat_originalLengthField(length));
+        }
+        for (int sym : new int[] {0, 65, 127, 255}) {
+            add(suite, "edgeCase_singleSymbolRoundTrip_" + sym,
+                () -> edgeCase_singleSymbolRoundTrip(sym));
+        }
+    }
+
+    private static void add(Suite suite, String id, Expect.ThrowingRunnable body) {
+        suite.add(id, ctx -> {
+            try {
+                body.run();
+                return Verdict.PASS;
+            } catch (BootstrapAssertionError e) {
+                return Verdict.fail(FailureIds.NOT_DEEP_EQUAL, e.getMessage());
+            } catch (Throwable t) {
+                return Verdict.fail(FailureIds.NOT_DEEP_EQUAL, "unexpected " + t);
+            }
+        });
+    }
+
+    /** Asserts the action throws {@code type} (or a subtype) and returns the exception. */
+    private static <T extends Throwable> T thrown(Class<T> type, Expect.ThrowingRunnable action) {
+        try {
+            action.run();
+        } catch (Throwable t) {
+            expect(t).toBeInstanceOf(type);
+            return type.cast(t);
+        }
+        throw new BootstrapAssertionError("expected " + type.getName() + " but nothing was thrown");
+    }
+
+    /**
+     * Element-wise array comparison (any array type, nested arrays included).
+     * The bootstrap's deep equality covers byte[] only, so the arrays are
+     * compared through their exact textual form; Double.toString round-trips,
+     * so distinct values (including -0.0 and +0.0) stay distinct.
+     */
+    private static void arrayEquals(Object expected, Object actual) {
+        expect(java.util.Arrays.deepToString(new Object[] {actual}))
+            .toBe(java.util.Arrays.deepToString(new Object[] {expected}));
+    }
 
     // =========================================================================
     // 1. Round-trip tests
@@ -45,90 +151,77 @@ class HuffmanCompressionTest {
 
     /** compress(data) → decompress → original for a variety of inputs. */
 
-    @Test
-    void roundTrip_simpleAAABBC() {
+    static void roundTrip_simpleAAABBC() {
         byte[] data = "AAABBC".getBytes();
-        assertArrayEquals(data, HuffmanCompression.decompress(HuffmanCompression.compress(data)));
+        arrayEquals(data, HuffmanCompression.decompress(HuffmanCompression.compress(data)));
     }
 
-    @Test
-    void roundTrip_helloWorld() {
+    static void roundTrip_helloWorld() {
         byte[] data = "hello world".getBytes();
-        assertArrayEquals(data, HuffmanCompression.decompress(HuffmanCompression.compress(data)));
+        arrayEquals(data, HuffmanCompression.decompress(HuffmanCompression.compress(data)));
     }
 
-    @Test
-    void roundTrip_all256ByteValues() {
+    static void roundTrip_all256ByteValues() {
         byte[] data = new byte[256];
         for (int i = 0; i < 256; i++) data[i] = (byte) i;
-        assertArrayEquals(data, HuffmanCompression.decompress(HuffmanCompression.compress(data)));
+        arrayEquals(data, HuffmanCompression.decompress(HuffmanCompression.compress(data)));
     }
 
-    @Test
-    void roundTrip_all256BytesRepeated() {
+    static void roundTrip_all256BytesRepeated() {
         byte[] base = new byte[256];
         for (int i = 0; i < 256; i++) base[i] = (byte) i;
         byte[] data = repeatBytes(base, 10);
-        assertArrayEquals(data, HuffmanCompression.decompress(HuffmanCompression.compress(data)));
+        arrayEquals(data, HuffmanCompression.decompress(HuffmanCompression.compress(data)));
     }
 
-    @Test
-    void roundTrip_singleByte() {
+    static void roundTrip_singleByte() {
         byte[] data = new byte[]{(byte) 'X'};
-        assertArrayEquals(data, HuffmanCompression.decompress(HuffmanCompression.compress(data)));
+        arrayEquals(data, HuffmanCompression.decompress(HuffmanCompression.compress(data)));
     }
 
-    @Test
-    void roundTrip_twoBytes() {
+    static void roundTrip_twoBytes() {
         byte[] data = new byte[]{(byte) 'A', (byte) 'B'};
-        assertArrayEquals(data, HuffmanCompression.decompress(HuffmanCompression.compress(data)));
+        arrayEquals(data, HuffmanCompression.decompress(HuffmanCompression.compress(data)));
     }
 
-    @Test
-    void roundTrip_loremIpsum() {
+    static void roundTrip_loremIpsum() {
         byte[] data = (
             "Lorem ipsum dolor sit amet, consectetur adipiscing elit. " +
             "Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua."
         ).getBytes();
-        assertArrayEquals(data, HuffmanCompression.decompress(HuffmanCompression.compress(data)));
+        arrayEquals(data, HuffmanCompression.decompress(HuffmanCompression.compress(data)));
     }
 
-    @Test
-    void roundTrip_binaryData() {
+    static void roundTrip_binaryData() {
         byte[] data = new byte[]{0, 1, 2, 3, (byte)255, (byte)254, (byte)253, (byte)128, 64, 32};
-        assertArrayEquals(data, HuffmanCompression.decompress(HuffmanCompression.compress(data)));
+        arrayEquals(data, HuffmanCompression.decompress(HuffmanCompression.compress(data)));
     }
 
-    @Test
-    void roundTrip_repeatedPattern() {
+    static void roundTrip_repeatedPattern() {
         byte[] pattern = "ABCABC".getBytes();
         byte[] data = repeatBytes(pattern, 100);
-        assertArrayEquals(data, HuffmanCompression.decompress(HuffmanCompression.compress(data)));
+        arrayEquals(data, HuffmanCompression.decompress(HuffmanCompression.compress(data)));
     }
 
-    @Test
-    void roundTrip_singleRepeatedByte() {
+    static void roundTrip_singleRepeatedByte() {
         byte[] data = new byte[100];
         Arrays.fill(data, (byte) 'A');
-        assertArrayEquals(data, HuffmanCompression.decompress(HuffmanCompression.compress(data)));
+        arrayEquals(data, HuffmanCompression.decompress(HuffmanCompression.compress(data)));
     }
 
-    @Test
-    void roundTrip_twoSymbolInput() {
+    static void roundTrip_twoSymbolInput() {
         byte[] data = repeatBytes(new byte[]{'A', 'B'}, 50);
-        assertArrayEquals(data, HuffmanCompression.decompress(HuffmanCompression.compress(data)));
+        arrayEquals(data, HuffmanCompression.decompress(HuffmanCompression.compress(data)));
     }
 
-    @Test
-    void roundTrip_newlineHeavyText() {
+    static void roundTrip_newlineHeavyText() {
         byte[] data = repeatBytes("line\n".getBytes(), 200);
-        assertArrayEquals(data, HuffmanCompression.decompress(HuffmanCompression.compress(data)));
+        arrayEquals(data, HuffmanCompression.decompress(HuffmanCompression.compress(data)));
     }
 
-    @Test
-    void roundTrip_longInput() {
+    static void roundTrip_longInput() {
         byte[] data = repeatBytes("the quick brown fox jumps over the lazy dog ".getBytes(), 500);
-        assertArrayEquals(data, HuffmanCompression.decompress(HuffmanCompression.compress(data)));
+        arrayEquals(data, HuffmanCompression.decompress(HuffmanCompression.compress(data)));
     }
 
     // =========================================================================
@@ -137,24 +230,22 @@ class HuffmanCompressionTest {
 
     /** Verify the exact byte layout of the CMP04 wire format. */
 
-    @Test
-    void wireFormat_emptyInput() {
+    static void wireFormat_emptyInput() {
         // compress(b'') must produce exactly an 8-byte header.
         byte[] result = HuffmanCompression.compress(new byte[0]);
-        assertEquals(8, result.length);
+        expect(result.length).toBe(8);
         ByteBuffer buf = ByteBuffer.wrap(result).order(ByteOrder.BIG_ENDIAN);
-        assertEquals(0, buf.getInt(), "original_length must be 0");
-        assertEquals(0, buf.getInt(), "symbol_count must be 0");
+        expect(buf.getInt()).toBe(0);
+        expect(buf.getInt()).toBe(0);
     }
 
-    @Test
-    void wireFormat_nullInput() {
+    static void wireFormat_nullInput() {
         // compress(null) must behave same as empty.
         byte[] result = HuffmanCompression.compress(null);
-        assertEquals(8, result.length);
+        expect(result.length).toBe(8);
         ByteBuffer buf = ByteBuffer.wrap(result).order(ByteOrder.BIG_ENDIAN);
-        assertEquals(0, buf.getInt(), "original_length must be 0");
-        assertEquals(0, buf.getInt(), "symbol_count must be 0");
+        expect(buf.getInt()).toBe(0);
+        expect(buf.getInt()).toBe(0);
     }
 
     /**
@@ -181,56 +272,51 @@ class HuffmanCompressionTest {
      * Total: 4+4+6+2 = 16 bytes
      * </pre>
      */
-    @Test
-    void wireFormat_aaabbc_exactBytes() {
+    static void wireFormat_aaabbc_exactBytes() {
         byte[] result = HuffmanCompression.compress("AAABBC".getBytes());
 
         // Header
         ByteBuffer buf = ByteBuffer.wrap(result).order(ByteOrder.BIG_ENDIAN);
-        assertEquals(6, buf.getInt(), "original_length");
-        assertEquals(3, buf.getInt(), "symbol_count");
+        expect(buf.getInt()).toBe(6);
+        expect(buf.getInt()).toBe(3);
 
         // Code-lengths table
-        assertEquals(65, result[8]  & 0xFF, "symbol 'A'");
-        assertEquals(1,  result[9]  & 0xFF, "length 1");
-        assertEquals(66, result[10] & 0xFF, "symbol 'B'");
-        assertEquals(2,  result[11] & 0xFF, "length 2");
-        assertEquals(67, result[12] & 0xFF, "symbol 'C'");
-        assertEquals(2,  result[13] & 0xFF, "length 2");
+        expect(result[8]  & 0xFF).toBe(65);
+        expect(result[9]  & 0xFF).toBe(1);
+        expect(result[10] & 0xFF).toBe(66);
+        expect(result[11] & 0xFF).toBe(2);
+        expect(result[12] & 0xFF).toBe(67);
+        expect(result[13] & 0xFF).toBe(2);
 
         // Bit stream
-        assertEquals(0xA8, result[14] & 0xFF, "bit-stream byte 0");
-        assertEquals(0x01, result[15] & 0xFF, "bit-stream byte 1");
+        expect(result[14] & 0xFF).toBe(0xA8);
+        expect(result[15] & 0xFF).toBe(0x01);
 
-        assertEquals(16, result.length, "total compressed length");
+        expect(result.length).toBe(16);
     }
 
-    @ParameterizedTest
-    @ValueSource(ints = {1, 5, 100, 1000})
-    void wireFormat_originalLengthField(int length) {
+    static void wireFormat_originalLengthField(int length) {
         byte[] data = new byte[length];
         Arrays.fill(data, (byte) 'A');
         byte[] compressed = HuffmanCompression.compress(data);
         ByteBuffer buf = ByteBuffer.wrap(compressed).order(ByteOrder.BIG_ENDIAN);
-        assertEquals(length, buf.getInt(), "original_length field");
+        expect(buf.getInt()).toBe(length);
     }
 
-    @Test
-    void wireFormat_symbolCountField() {
+    static void wireFormat_symbolCountField() {
         // 1 distinct byte
-        assertEquals(1, symbolCountOf(HuffmanCompression.compress("A".getBytes())));
+        expect(symbolCountOf(HuffmanCompression.compress("A".getBytes()))).toBe(1);
         // 2 distinct bytes
-        assertEquals(2, symbolCountOf(HuffmanCompression.compress("AB".getBytes())));
+        expect(symbolCountOf(HuffmanCompression.compress("AB".getBytes()))).toBe(2);
         // 3 distinct bytes
-        assertEquals(3, symbolCountOf(HuffmanCompression.compress("ABC".getBytes())));
+        expect(symbolCountOf(HuffmanCompression.compress("ABC".getBytes()))).toBe(3);
         // All 256 distinct bytes
         byte[] all256 = new byte[256];
         for (int i = 0; i < 256; i++) all256[i] = (byte) i;
-        assertEquals(256, symbolCountOf(HuffmanCompression.compress(all256)));
+        expect(symbolCountOf(HuffmanCompression.compress(all256))).toBe(256);
     }
 
-    @Test
-    void wireFormat_codeLengthsTableSorted() {
+    static void wireFormat_codeLengthsTableSorted() {
         // Wire format entries must be sorted by (code_length, symbol).
         byte[] result = HuffmanCompression.compress("AAABBC".getBytes());
         int symbolCount = symbolCountOf(result);
@@ -238,195 +324,157 @@ class HuffmanCompressionTest {
         for (int i = 0; i < symbolCount; i++) {
             int sym = result[8 + 2 * i] & 0xFF;
             int len = result[8 + 2 * i + 1] & 0xFF;
-            assertTrue(len > prev_len || (len == prev_len && sym > prev_sym),
-                "Code-lengths table not sorted at entry " + i);
+            expect(len > prev_len || (len == prev_len && sym > prev_sym)).toBeTrue();
             prev_len = len;
             prev_sym = sym;
         }
     }
 
-    @Test
-    void wireFormat_bitStreamStartsAfterTable() {
+    static void wireFormat_bitStreamStartsAfterTable() {
         // Bit stream must begin at offset 8 + 2*symbol_count.
         byte[] result = HuffmanCompression.compress("AAABBC".getBytes());
         int symbolCount = symbolCountOf(result);
         int bitsOffset = 8 + 2 * symbolCount;
-        assertTrue(result.length > bitsOffset, "Bit stream has no content");
+        expect(result.length > bitsOffset).toBeTrue();
     }
 
-    @Test
-    void wireFormat_singleByteInput() {
+    static void wireFormat_singleByteInput() {
         // Single byte input: symbol='A'(65), length=1, bit stream = [0x00].
         byte[] result = HuffmanCompression.compress("A".getBytes());
         ByteBuffer buf = ByteBuffer.wrap(result).order(ByteOrder.BIG_ENDIAN);
-        assertEquals(1, buf.getInt(), "original_length");
-        assertEquals(1, buf.getInt(), "symbol_count");
+        expect(buf.getInt()).toBe(1);
+        expect(buf.getInt()).toBe(1);
         // Code-lengths table: (65, 1)
-        assertEquals(65, result[8] & 0xFF, "symbol 'A'");
-        assertEquals(1,  result[9] & 0xFF, "code length 1");
+        expect(result[8] & 0xFF).toBe(65);
+        expect(result[9] & 0xFF).toBe(1);
         // Bit stream: "0" packed → 0x00
-        assertEquals(0x00, result[10] & 0xFF, "bit-stream byte");
-        assertEquals(11, result.length, "total length");
+        expect(result[10] & 0xFF).toBe(0x00);
+        expect(result.length).toBe(11);
     }
 
     // =========================================================================
     // 3. Edge cases
     // =========================================================================
 
-    @Test
-    void edgeCase_emptyCompress() {
+    static void edgeCase_emptyCompress() {
         byte[] expected = ByteBuffer.allocate(8).order(ByteOrder.BIG_ENDIAN)
             .putInt(0).putInt(0).array();
-        assertArrayEquals(expected, HuffmanCompression.compress(new byte[0]));
+        arrayEquals(expected, HuffmanCompression.compress(new byte[0]));
     }
 
-    @Test
-    void edgeCase_emptyDecompress() {
-        assertArrayEquals(new byte[0],
-            HuffmanCompression.decompress(HuffmanCompression.compress(new byte[0])));
+    static void edgeCase_emptyDecompress() {
+        arrayEquals(new byte[0], HuffmanCompression.decompress(HuffmanCompression.compress(new byte[0])));
     }
 
-    @Test
-    void edgeCase_decompressEmptyBytes() {
+    static void edgeCase_decompressEmptyBytes() {
         // Decompressing raw b'' should return b'' gracefully.
-        assertArrayEquals(new byte[0], HuffmanCompression.decompress(new byte[0]));
+        arrayEquals(new byte[0], HuffmanCompression.decompress(new byte[0]));
     }
 
-    @Test
-    void edgeCase_decompressShortHeader() {
+    static void edgeCase_decompressShortHeader() {
         // Headers shorter than 8 bytes return b''.
-        assertArrayEquals(new byte[0],
-            HuffmanCompression.decompress(new byte[]{0, 0, 0, 0}));
+        arrayEquals(new byte[0], HuffmanCompression.decompress(new byte[]{0, 0, 0, 0}));
     }
 
-    @Test
-    void edgeCase_decompressNullReturnsEmpty() {
-        assertArrayEquals(new byte[0], HuffmanCompression.decompress(null));
+    static void edgeCase_decompressNullReturnsEmpty() {
+        arrayEquals(new byte[0], HuffmanCompression.decompress(null));
     }
 
-    @ParameterizedTest
-    @ValueSource(ints = {0, 65, 127, 255})
-    void edgeCase_singleSymbolRoundTrip(int sym) {
+    static void edgeCase_singleSymbolRoundTrip(int sym) {
         byte[] data = new byte[50];
         Arrays.fill(data, (byte) sym);
-        assertArrayEquals(data, HuffmanCompression.decompress(HuffmanCompression.compress(data)));
+        arrayEquals(data, HuffmanCompression.decompress(HuffmanCompression.compress(data)));
     }
 
-    @Test
-    void edgeCase_singleSymbolEncodesToOneBit() {
+    static void edgeCase_singleSymbolEncodesToOneBit() {
         // With one distinct symbol, each occurrence uses exactly 1 bit.
         byte[] data = new byte[8];
         Arrays.fill(data, (byte) 'A');
         byte[] result = HuffmanCompression.compress(data);
         int symbolCount = symbolCountOf(result);
-        assertEquals(1, symbolCount, "symbol_count");
+        expect(symbolCount).toBe(1);
         // 8 bits → 1 byte bit stream
         int bitsOffset = 8 + 2 * symbolCount;
-        assertEquals(bitsOffset + 1, result.length, "bit-stream should be exactly 1 byte");
+        expect(result.length).toBe(bitsOffset + 1);
     }
 
-    @Test
-    void edgeCase_nullBytes() {
+    static void edgeCase_nullBytes() {
         byte[] data = new byte[100]; // all zeros
-        assertArrayEquals(data, HuffmanCompression.decompress(HuffmanCompression.compress(data)));
+        arrayEquals(data, HuffmanCompression.decompress(HuffmanCompression.compress(data)));
     }
 
-    @Test
-    void edgeCase_twoSymbolsEqualFrequency() {
+    static void edgeCase_twoSymbolsEqualFrequency() {
         byte[] data = repeatBytes(new byte[]{'A', 'B'}, 100);
-        assertArrayEquals(data, HuffmanCompression.decompress(HuffmanCompression.compress(data)));
+        arrayEquals(data, HuffmanCompression.decompress(HuffmanCompression.compress(data)));
     }
 
-    @Test
-    void edgeCase_allByteValuesSingleOccurrence() {
+    static void edgeCase_allByteValuesSingleOccurrence() {
         byte[] data = new byte[256];
         for (int i = 0; i < 256; i++) data[i] = (byte) i;
-        assertArrayEquals(data, HuffmanCompression.decompress(HuffmanCompression.compress(data)));
+        arrayEquals(data, HuffmanCompression.decompress(HuffmanCompression.compress(data)));
     }
 
-    @Test
-    void edgeCase_highByteValues() {
+    static void edgeCase_highByteValues() {
         // Bytes 128–255 (signed in Java) must round-trip correctly.
         byte[] data = new byte[128];
         for (int i = 0; i < 128; i++) data[i] = (byte) (128 + i);
-        assertArrayEquals(data, HuffmanCompression.decompress(HuffmanCompression.compress(data)));
+        arrayEquals(data, HuffmanCompression.decompress(HuffmanCompression.compress(data)));
     }
 
     // =========================================================================
     // 4. Compression effectiveness
     // =========================================================================
 
-    @Test
-    void effectiveness_compressibleInputShrinks() {
+    static void effectiveness_compressibleInputShrinks() {
         // 'A' × 900 + 'B' × 100 should compress to fewer bytes than the original.
         byte[] data = new byte[1000];
         Arrays.fill(data, 0, 900, (byte) 'A');
         Arrays.fill(data, 900, 1000, (byte) 'B');
         byte[] compressed = HuffmanCompression.compress(data);
-        assertTrue(compressed.length < data.length,
-            "Highly skewed distribution should compress below raw size");
+        expect(compressed.length < data.length).toBeTrue();
     }
 
-    @Test
-    void effectiveness_repeatedByte_compressesWell() {
+    static void effectiveness_repeatedByte_compressesWell() {
         byte[] data = new byte[1000];
         Arrays.fill(data, (byte) 'X');
         byte[] compressed = HuffmanCompression.compress(data);
         // 1000 bits = 125 bytes of bit stream + ~11 bytes overhead ≪ 1000 raw bytes.
-        assertTrue(compressed.length < data.length,
-            "Repeated byte should compress well below raw size");
+        expect(compressed.length < data.length).toBeTrue();
     }
 
-    @Test
-    void effectiveness_uniformDistributionLargerThanOriginal() {
+    static void effectiveness_uniformDistributionLargerThanOriginal() {
         // All 256 symbols once — overhead dominates small inputs.
         byte[] data = new byte[256];
         for (int i = 0; i < 256; i++) data[i] = (byte) i;
         byte[] compressed = HuffmanCompression.compress(data);
-        assertTrue(compressed.length > data.length,
-            "Uniform 256-symbol input should be larger when compressed");
+        expect(compressed.length > data.length).toBeTrue();
     }
 
     // =========================================================================
     // 5. Idempotency / determinism
     // =========================================================================
 
-    @Test
-    void idempotent_deterministicCompression() {
+    static void idempotent_deterministicCompression() {
         byte[] data = "the quick brown fox jumps over the lazy dog".getBytes();
-        assertArrayEquals(
-            HuffmanCompression.compress(data),
-            HuffmanCompression.compress(data),
-            "compress must be deterministic"
-        );
+        arrayEquals(HuffmanCompression.compress(data), HuffmanCompression.compress(data));
     }
 
-    @Test
-    void idempotent_deterministicDecompression() {
+    static void idempotent_deterministicDecompression() {
         byte[] data = "hello world".getBytes();
         byte[] compressed = HuffmanCompression.compress(data);
-        assertArrayEquals(
-            HuffmanCompression.decompress(compressed),
-            HuffmanCompression.decompress(compressed),
-            "decompress must be deterministic"
-        );
+        arrayEquals(HuffmanCompression.decompress(compressed), HuffmanCompression.decompress(compressed));
     }
 
-    @Test
-    void idempotent_compressTwiceSameResult() {
+    static void idempotent_compressTwiceSameResult() {
         byte[] data = repeatBytes("ABCABCABC".getBytes(), 10);
-        assertArrayEquals(
-            HuffmanCompression.compress(data),
-            HuffmanCompression.compress(data)
-        );
+        arrayEquals(HuffmanCompression.compress(data), HuffmanCompression.compress(data));
     }
 
     // =========================================================================
     // 6. Error handling
     // =========================================================================
 
-    @Test
-    void error_bitStreamExhausted_throwsIllegalArgument() {
+    static void error_bitStreamExhausted_throwsIllegalArgument() {
         // Craft a header claiming originalLength=100 but supply only 1 symbol + 1 bit byte.
         // Decompress must throw rather than silently corrupt.
         ByteBuffer buf = ByteBuffer.allocate(11).order(ByteOrder.BIG_ENDIAN);
@@ -437,9 +485,7 @@ class HuffmanCompressionTest {
         buf.put((byte) 0);   // 1 byte of bit stream (8 bits → 8 symbols, need 100)
         byte[] truncated = buf.array();
 
-        assertThrows(IllegalArgumentException.class,
-            () -> HuffmanCompression.decompress(truncated),
-            "Should throw when bit stream is exhausted before all symbols decoded");
+        thrown(IllegalArgumentException.class, () -> HuffmanCompression.decompress(truncated));
     }
 
     // =========================================================================
@@ -479,67 +525,57 @@ class HuffmanCompressionTest {
         return a;
     }
 
-    @Test
-    void hostileHugeLengthGapRejected() {
-        assertThrows(IllegalArgumentException.class, () ->
+    static void hostileHugeLengthGapRejected() {
+        thrown(IllegalArgumentException.class, () ->
             HuffmanCompression.decompress(hostile(new int[][]{{0, 1}, {1, 255}}, 4, filled(8, 0xFF))));
     }
 
-    @Test
-    void hostileZeroLengthRejected() {
-        assertThrows(IllegalArgumentException.class, () ->
+    static void hostileZeroLengthRejected() {
+        thrown(IllegalArgumentException.class, () ->
             HuffmanCompression.decompress(hostile(new int[][]{{0, 0}}, 1, filled(1, 0))));
     }
 
-    @Test
-    void hostileOversubscribedRejected() {
-        assertThrows(IllegalArgumentException.class, () ->
+    static void hostileOversubscribedRejected() {
+        thrown(IllegalArgumentException.class, () ->
             HuffmanCompression.decompress(hostile(new int[][]{{0, 1}, {1, 1}, {2, 1}}, 1, filled(1, 0))));
     }
 
-    @Test
-    void hostileUnsortedRejected() {
-        assertThrows(IllegalArgumentException.class, () ->
+    static void hostileUnsortedRejected() {
+        thrown(IllegalArgumentException.class, () ->
             HuffmanCompression.decompress(hostile(new int[][]{{0, 2}, {1, 1}}, 1, filled(1, 0))));
     }
 
-    @Test
-    void hostileSymbolCountOver256Rejected() {
+    static void hostileSymbolCountOver256Rejected() {
         int[][] entries = new int[257][];
         for (int i = 0; i < 257; i++) entries[i] = new int[]{i % 256, 9};
-        assertThrows(IllegalArgumentException.class, () ->
+        thrown(IllegalArgumentException.class, () ->
             HuffmanCompression.decompress(hostile(entries, 1, filled(1, 0))));
     }
 
-    @Test
-    void hostileDuplicateSymbolRejected() {
-        assertThrows(IllegalArgumentException.class, () ->
+    static void hostileDuplicateSymbolRejected() {
+        thrown(IllegalArgumentException.class, () ->
             HuffmanCompression.decompress(hostile(new int[][]{{0, 1}, {0, 1}}, 1, filled(1, 0))));
     }
 
-    @Test
-    void hostileDeclaredLengthU32MaxRejected() {
-        assertThrows(IllegalArgumentException.class, () ->
+    static void hostileDeclaredLengthU32MaxRejected() {
+        thrown(IllegalArgumentException.class, () ->
             HuffmanCompression.decompress(hostile(new int[][]{{0, 1}, {1, 1}}, 0xFFFFFFFFL, filled(4, 0))));
     }
 
-    @Test
-    void hostileTruncatedTableRejected() {
+    static void hostileTruncatedTableRejected() {
         byte[] d = ByteBuffer.allocate(10).order(ByteOrder.BIG_ENDIAN)
             .putInt(1).putInt(5).put((byte) 0).put((byte) 1).array();
-        assertThrows(IllegalArgumentException.class, () -> HuffmanCompression.decompress(d));
+        thrown(IllegalArgumentException.class, () -> HuffmanCompression.decompress(d));
     }
 
-    @Test
-    void hostileUnmatchedBitsFailFast() {
-        assertThrows(IllegalArgumentException.class, () ->
+    static void hostileUnmatchedBitsFailFast() {
+        thrown(IllegalArgumentException.class, () ->
             HuffmanCompression.decompress(hostile(new int[][]{{0, 1}}, 8, filled(100_000, 0xFF))));
     }
 
-    @Test
-    void largeRoundTripIsLinear() {
+    static void largeRoundTripIsLinear() {
         byte[] data = new byte[400_000];
         for (int i = 0; i < data.length; i++) data[i] = (byte) (i % 7);
-        assertArrayEquals(data, HuffmanCompression.decompress(HuffmanCompression.compress(data)));
+        arrayEquals(data, HuffmanCompression.decompress(HuffmanCompression.compress(data)));
     }
 }

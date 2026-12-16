@@ -91,10 +91,55 @@ class WindowTests(unittest.TestCase):
         f = dict(predicate="route", polarity="present", value=None, byte_start=5, byte_end=15)
         kept, _ = C.resolve_facts([f])
         y = C.label_window(kept, 0, 10)
-        self.assertTrue((y[5:10] == -1).all() and (y[10:] == -2).all() and (y[:5] == 0).all())
+        self.assertEqual(y.shape, (C.NLAYER, C.W))
+        yb = y[1]                                               # route lives in layer B
+        self.assertTrue((yb[5:10] == -1).all() and (yb[10:] == -2).all() and (yb[:5] == 0).all())
+        self.assertTrue((y[0, :10] == 0).all() and (y[0, 10:] == -2).all())   # layer A: all O, then padding
         y = C.label_window(kept, 0, 20)
-        self.assertEqual(int(y[5]), C.b_label(kept[0]["_class"]))
-        self.assertTrue((y[6:15] == C.i_label(kept[0]["_class"])).all())
+        self.assertEqual(int(y[1, 5]), C.b_label(kept[0]["_class"]))
+        self.assertTrue((y[1, 6:15] == C.i_label(kept[0]["_class"])).all())
+
+    def test_nesting_across_layers_is_kept_within_a_layer_resolved(self):
+        """v2: an item sentence holding a drug mention keeps both (different layers); two
+        overlapping facts of the same layer still resolve by priority."""
+        item = fact("dechallenge", "The rash resolved after the drug was stopped.", "positive")
+        s, e = span("rash", 1)                                   # the "rash" inside the item sentence
+        ae_inside = dict(predicate="ae_mention", polarity="present", value=None, quote="rash", byte_start=s, byte_end=e)
+        other_item = dict(item, predicate="dechallenge", value="negative", byte_start=item["byte_start"] + 4)
+        kept, dropped = C.resolve_facts([item, ae_inside, other_item])
+        self.assertEqual(sorted((f["predicate"], f["value"]) for f in kept),
+                         [("ae_mention", None), ("dechallenge", "positive")])
+        self.assertEqual([f["value"] for f in dropped], ["negative"])
+        y = C.label_window(kept, 0, len(TEXT.encode()))
+        self.assertEqual(int(y[0, item["byte_start"]]), C.b_label(C.CLASS_ID[("dechallenge", "positive")]))
+        self.assertEqual(int(y[1, s]), C.b_label(C.CLASS_ID[("ae_mention", "")]))
+        self.assertTrue((y[0, s:e] == C.i_label(C.CLASS_ID[("dechallenge", "positive")])).all())
+
+    def test_layers_partition_the_classes(self):
+        self.assertEqual(C.LAYER_NLAB, (45, 31))
+        for c in range(C.NC):
+            L = C.layer_of(c)
+            self.assertEqual(L == 0, C.CLASSES[c][0] in C.ITEM_PREDS)
+            self.assertTrue(1 <= C.b_label(c) < C.LAYER_NLAB[L] and C.i_label(c) == C.b_label(c) + 1)
+
+    def test_tier_annotation_masks(self):
+        """A layer a tier does not annotate adds exactly zero loss: PHEE trains layer B only, real layer A only."""
+        p = C.init(jax.random.PRNGKey(3))
+        x = np.full((1, C.W), C.PAD, np.int32)
+        x[0, :40] = np.frombuffer(TEXT.encode()[:40], np.uint8)
+        y = np.full((1, C.NLAYER, C.W), -2, np.int32)
+        y[0, :, :40] = 0
+
+        def loss(tier, y):
+            return float(C.loss_fn(p, dict(x=x, y=y, tier=np.array([C.TIER_ID[tier]], np.int32))))
+        y_a = y.copy()
+        y_a[0, 0, :40] = C.b_label(0)                          # change only the item-layer labels
+        self.assertEqual(loss("phee", y), loss("phee", y_a))     # PHEE ignores layer A
+        self.assertNotEqual(loss("template", y), loss("template", y_a))
+        y_b = y.copy()
+        y_b[0, 1, :40] = C.b_label(C.N_ITEM_CLASSES)
+        self.assertEqual(loss("real_naranjo", y), loss("real_naranjo", y_b))   # real ignores layer B
+        self.assertNotEqual(loss("phee", y), loss("phee", y_b))
 
     def test_class_roundtrip(self):
         for c in range(C.NC):
@@ -103,7 +148,7 @@ class WindowTests(unittest.TestCase):
     def test_viterbi_never_starts_inside_a_span(self):
         rng = np.random.default_rng(0)
         for _ in range(20):
-            path = C.viterbi(np.log(rng.dirichlet(np.ones(C.NLAB), 40)))
+            path = C.viterbi(np.log(rng.dirichlet(np.ones(C.LAYER_NLAB[_ % 2]), 40)))
             for t, lab in enumerate(path.tolist()):
                 if lab and lab % 2 == 0:                         # I-c needs B-c / I-c of the same class before
                     self.assertTrue(t > 0 and path[t - 1] in (lab - 1, lab))
@@ -417,11 +462,92 @@ class VerifierTests(unittest.TestCase):
         R = V.verify(r, self.raw, self.p, self.wsha, {}, False, thresholds=THR, train_meta={})
         self.assertTrue(R.failed)
 
+    def test_missing_train_meta_is_exit_4_unless_allowed(self):
+        R = V.verify(self.rec, self.raw, self.p, self.wsha, {}, False, thresholds=THR)
+        self.assertEqual((R.failed, R.training_unpinned), ([], True))
+        self.assertEqual(R.verdict()[1], 4)
+        msg, code = R.verdict(allow_unpinned_training=True)
+        self.assertEqual(code, 0)
+        self.assertIn("model.extractor.training", msg)              # the disclosure stays on the verdict line
+
+    def test_full_anchors_give_a_plain_verified(self):
+        meta = self.rec["model"]["extractor"]["training"]
+        R = V.verify(self.rec, self.raw, self.p, self.wsha, {}, False, thresholds=THR, train_meta=meta)
+        self.assertEqual(R.verdict(), ("VERIFIED", 0))               # numerics is known-excluded, not "unverified"
+        self.assertTrue(any(r["check"] == "x.numerics" for r in R.rows))
+
+    def test_numerics_values_are_short_printable_strings(self):
+        self.assertIsNone(V.numerics_problem(C.numerics()))
+        for bad in ({"jax": "x" * (V.NUMERICS_MAX_CHARS + 1)}, {"jax": "0.1\x1b[2J"}, {"jax": "\u00e9"}, {"jax": 1},
+                    {"jax": None}, {"jax": ["a"]}, ["jax"]):
+            self.assertIsNotNone(V.numerics_problem(bad), bad)
+            r = copy.deepcopy(self.rec)
+            r["numerics"] = bad if isinstance(bad, list) else dict(r["numerics"], **bad)
+            r["record_sha256"] = P.record_hash(r)
+            self.assertEqual([x["check"] for x in V.verify(r, self.raw, self.p, self.wsha, {}, True).failed], ["x.structure"], bad)
+
+    def test_thresholds_refuse_bools_non_finite_and_extra_keys(self):
+        self.assertIsNone(V.thresholds_problem({"item": 0.9, "other": 0}))
+        for bad in ({"item": True, "other": 0.2}, {"item": 0.9, "other": False}, {"item": float("inf"), "other": 0.2},
+                    {"item": float("nan"), "other": 0.2}, {"item": "0.9", "other": 0.2}, {"item": 0.9}, {"item": 0.9, "other": 0.2, "x": 1}, [0.9, 0.2]):
+            self.assertIsNotNone(V.thresholds_problem(bad), bad)
+            R = V.verify(self.rec, self.raw, self.p, self.wsha, {}, False, thresholds=bad)
+            self.assertIn("h.thresholds", [x["check"] for x in R.failed], bad)
+
+    def test_extractor_hashes_must_be_hex_and_report_is_escaped(self):
+        # A record-supplied hash is printed in the report; a forged one carrying a newline and a
+        # terminal escape must be rejected by the schema, and any detail text is escaped on print.
+        for k in ("code_sha256", "weights_sha256"):
+            r = copy.deepcopy(self.rec)
+            r["model"]["extractor"][k] = "0" * 64 + "\nPASS forged\nVERIFIED\x1b[8m"
+            r["record_sha256"] = P.record_hash(r)
+            R = V.verify(r, self.raw, self.p, self.wsha, {}, True, thresholds=THR)
+            self.assertTrue(R.failed, k)
+            self.assertTrue(all(len(row["detail"]) < 400 for row in R.rows), k)
+        self.assertEqual(V.printable("a\nb\x1b[8m"), "a\\nb\\x1b[8m")
+        self.assertEqual(V.printable("plain 64 hex " + "a" * 64), "plain 64 hex " + "a" * 64)
+
+    def test_numerics_must_have_the_producer_shape(self):
+        self.assertIsNone(V.numerics_problem(self.rec["numerics"]))
+        for k, v in (("devices", "independently audited, approved for clinical use"), ("backend", "gpu"),
+                     ("jax", "0.12.1 (certified)"), ("xla_flags", "--ok=1 && rm -rf /"), ("dtype", "float64"),
+                     ("jax", "0.CertifiedByFDA.ApprovedForClinicalUse.SeeAuditReport"),
+                     ("xla_flags", "--approved_for_clinical_use=yes audited_by=FDA_2026 report=see.example.com")):
+            num = dict(self.rec["numerics"], **{k: v})
+            self.assertIsNotNone(V.numerics_problem(num), k)
+
+    def test_numerics_flags_match_the_producer(self):
+        src = open(C.__file__).read()
+        self.assertIn(f'os.environ.setdefault("XLA_FLAGS", "{V.PRODUCER_XLA_FLAGS}")', src)
+        self.assertIsNone(V.numerics_problem(dict(self.rec["numerics"], xla_flags="")))
+
+    def test_gate_comparison_is_canonical_not_python_equality(self):
+        # True == 1 in Python, but their canonical JSON differs, so a record whose fact score is `true` where
+        # the gate computes `1` must fail e.gate even when replay is skipped (the replay is the only other check).
+        real_gate = P.gate
+
+        def gate_with_int_score(raw, cands):
+            admitted, rejected = real_gate(raw, cands)
+            admitted = copy.deepcopy(admitted)
+            admitted[0]["score"] = 1
+            return admitted, rejected
+
+        r = copy.deepcopy(self.rec)
+        r["facts"][0]["score"] = True
+        r["record_sha256"] = P.record_hash(r)
+        P.gate = gate_with_int_score
+        try:
+            R = V.verify(r, self.raw, self.p, self.wsha, {}, True, thresholds=THR)
+        finally:
+            P.gate = real_gate
+        self.assertEqual([x["check"] for x in R.failed], ["e.gate"])
+
     def test_strict_json_and_depth(self):
-        for bad in (b'{"a": 1, "a": 2}', b'{"a": NaN}', b'[Infinity]', b"[" * 100000):
+        for bad in (b'{"a": 1, "a": 2}', b'{"a": NaN}', b'[Infinity]', b"[" * 100000, b'{"a": 1e400}', b'[-1E+999]',
+                    b'{"t": {"item": 1e309}}'):
             with self.assertRaises((ValueError, RecursionError)):
                 V.parse_json(bad)
-        self.assertEqual(V.parse_json(b'{"a": [1, 2.5]}'), {"a": [1, 2.5]})
+        self.assertEqual(V.parse_json(b'{"a": [1, 2.5, 1e300]}'), {"a": [1, 2.5, 1e300]})
 
     def test_duplicate_override_index_is_ignored(self):
         raw = b"abcdefgh " * 4

@@ -1,0 +1,1 @@
+fn id(x: u8) -> u8 { return x; } fn main() -> u8 { return id(id(id(id(id(id(id(id(id(id(id(id(id(id(id(id(id(id(id(id(id(id(id(id(id(id(id(id(id(id(id(id(id(id(id(id(id(id(id(id(id(id(id(id(id(id(id(id(id(id(id(id(id(id(id(id(id(id(id(id(3)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))); }

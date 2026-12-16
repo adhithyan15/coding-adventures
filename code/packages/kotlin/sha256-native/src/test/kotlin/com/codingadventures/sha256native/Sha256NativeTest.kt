@@ -1,72 +1,94 @@
 package com.codingadventures.sha256native
 
-import kotlin.test.Test
-import kotlin.test.assertContentEquals
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
+import com.codingadventures.testbootstrapkt.l0.L0Runner
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+import com.codingadventures.testbootstrapkt.l0.expect
+import com.codingadventures.testbootstrapkt.l0.expectThrown
+import kotlin.system.exitProcess
 
-class Sha256NativeTest {
-    private fun a(s: String) = s.toByteArray(Charsets.UTF_8)
+// The suite runs on test-bootstrap's L0 runner (no kotlin.test / JUnit). The
+// native library is required: a missing cdylib makes every case fail rather
+// than skip.
 
-    @Test fun fipsVectors() {
-        assertEquals("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", Sha256Native.sha256Hex(a("")))
-        assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", Sha256Native.sha256Hex(a("abc")))
-        assertEquals("248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1",
-            Sha256Native.sha256Hex(a("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq")))
+private fun a(s: String) = s.toByteArray(Charsets.UTF_8)
+
+fun buildSuite(): Suite {
+    val suite = Suite()
+
+    suite.add("sha256-native/fipsVectors") {
+        expect(Sha256Native.sha256Hex(a(""))).toBe("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
+        expect(Sha256Native.sha256Hex(a("abc"))).toBe("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+        expect(Sha256Native.sha256Hex(a("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq")))
+            .toBe("248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1")
+        Verdict.Pass
     }
 
-    @Test fun millionA() {
+    suite.add("sha256-native/millionA") {
         val data = ByteArray(1_000_000) { 'a'.code.toByte() }
-        assertEquals("cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0", Sha256Native.sha256Hex(data))
+        expect(Sha256Native.sha256Hex(data)).toBe("cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0")
+        Verdict.Pass
     }
 
-    @Test fun digestIs32Bytes() {
-        assertEquals(32, Sha256Native.sha256(a("")).size)
-        assertEquals(32, Sha256Native.sha256(a("hello world")).size)
+    suite.add("sha256-native/digestIs32Bytes") {
+        expect(Sha256Native.sha256(a("")).size).toBe(32)
+        expect(Sha256Native.sha256(a("hello world")).size).toBe(32)
+        Verdict.Pass
     }
 
-    @Test fun streamingMatchesOneShot() {
+    suite.add("sha256-native/streamingMatchesOneShot") {
         Sha256Native.Hasher().use { h ->
             h.update(a("ab")); h.update(a("c"))
-            assertContentEquals(Sha256Native.sha256(a("abc")), h.digest())
+            expect(h.digest()).toEqual(Sha256Native.sha256(a("abc")))
         }
+        Verdict.Pass
     }
 
-    @Test fun streamingByteAtATime() {
+    suite.add("sha256-native/streamingByteAtATime") {
         val data = ByteArray(100) { it.toByte() }
         Sha256Native.Hasher().use { h ->
             for (x in data) h.update(byteArrayOf(x))
-            assertContentEquals(Sha256Native.sha256(data), h.digest())
+            expect(h.digest()).toEqual(Sha256Native.sha256(data))
         }
+        Verdict.Pass
     }
 
-    @Test fun streamingEmptyAndNonDestructive() {
-        Sha256Native.Hasher().use { e -> assertContentEquals(Sha256Native.sha256(a("")), e.digest()) }
+    suite.add("sha256-native/streamingEmptyAndNonDestructive") {
+        Sha256Native.Hasher().use { e -> expect(e.digest()).toEqual(Sha256Native.sha256(a(""))) }
         Sha256Native.Hasher().use { h ->
             h.update(a("abc"))
-            assertContentEquals(h.digest(), h.digest())
+            expect(h.digest()).toEqual(h.digest())
             h.update(a("d"))
-            assertContentEquals(Sha256Native.sha256(a("abcd")), h.digest())
+            expect(h.digest()).toEqual(Sha256Native.sha256(a("abcd")))
         }
+        Verdict.Pass
     }
 
-    @Test fun copyIsIndependent() {
+    suite.add("sha256-native/copyIsIndependent") {
         Sha256Native.Hasher().use { h ->
             h.update(a("ab"))
             h.copy().use { h2 ->
                 h2.update(a("c")); h.update(a("x"))
-                assertContentEquals(Sha256Native.sha256(a("abc")), h2.digest())
-                assertContentEquals(Sha256Native.sha256(a("abx")), h.digest())
+                expect(h2.digest()).toEqual(Sha256Native.sha256(a("abc")))
+                expect(h.digest()).toEqual(Sha256Native.sha256(a("abx")))
             }
         }
+        Verdict.Pass
     }
 
-    @Test fun usingClosedThrows() {
+    suite.add("sha256-native/usingClosedThrows") {
         val h = Sha256Native.Hasher()
         h.update(a("abc"))
         h.close()
-        assertFailsWith<IllegalStateException> { h.update(a("x")) }
-        assertFailsWith<IllegalStateException> { h.digest() }
+        expectThrown { h.update(a("x")) }.toThrow(IllegalStateException::class.java)
+        expectThrown { h.digest() }.toThrow(IllegalStateException::class.java)
         h.close()
+        Verdict.Pass
     }
+
+    return suite
+}
+
+fun main(args: Array<String>) {
+    exitProcess(L0Runner.runMain(buildSuite(), args))
 }

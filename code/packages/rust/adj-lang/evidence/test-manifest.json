@@ -1,0 +1,1089 @@
+{
+  "evidence_seed": "4702965684043337287",
+  "module": "adj_lang",
+  "schema": "warrant-test-evidence-v1",
+  "source_sha256": "14a851cba9600809e8a13d6d49c30e18fcacc18081cde946afdd0c19731104ad",
+  "spec": "code/specs/adj-lang.warrant",
+  "spec_sha256": "20b37b7f85db392453583b5c7fe81f5b93ded51a66d94bb4c7d16623cbef7d36",
+  "tests": [
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adj_lang/example/chain_0",
+      "kind": "example",
+      "op": "chain_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adj_lang/example/chain_1",
+      "kind": "example",
+      "op": "chain_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adj_lang/example/chain_2",
+      "kind": "example",
+      "op": "chain_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adj_lang/example/chain_3",
+      "kind": "example",
+      "op": "chain_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adj_lang/example/chain_32",
+      "kind": "example",
+      "op": "chain_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adj_lang/example/chain_33_err",
+      "kind": "example",
+      "op": "chain_markers",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adj_lang/example/star_0",
+      "kind": "example",
+      "op": "star_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adj_lang/example/star_1",
+      "kind": "example",
+      "op": "star_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adj_lang/example/star_2",
+      "kind": "example",
+      "op": "star_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adj_lang/example/star_3",
+      "kind": "example",
+      "op": "star_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adj_lang/example/star_100",
+      "kind": "example",
+      "op": "star_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adj_lang/example/star_200",
+      "kind": "example",
+      "op": "star_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adj_lang/example/star_255",
+      "kind": "example",
+      "op": "star_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adj_lang/example/star_markers_ok_3",
+      "kind": "example",
+      "op": "star_markers",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adj_lang/example/star_markers_ok_255",
+      "kind": "example",
+      "op": "star_markers",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adj_lang/example/star_256_err",
+      "kind": "example",
+      "op": "star_markers",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adj_lang/example/star_257_err",
+      "kind": "example",
+      "op": "star_markers",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adj_lang/example/star_300_err",
+      "kind": "example",
+      "op": "star_markers",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adj_lang/example/star_huge_err",
+      "kind": "example",
+      "op": "star_markers",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adj_lang/example/cycle_0",
+      "kind": "example",
+      "op": "cycle_markers",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adj_lang/example/cycle_1_err",
+      "kind": "example",
+      "op": "cycle_markers",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adj_lang/example/cycle_32_err",
+      "kind": "example",
+      "op": "cycle_markers",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adj_lang/example/cycle_33_err",
+      "kind": "example",
+      "op": "cycle_markers",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adj_lang/example/cycle_255_err",
+      "kind": "example",
+      "op": "cycle_markers",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adj_lang/example/cycle_256_err",
+      "kind": "example",
+      "op": "cycle_markers",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adj_lang/example/cycle_257_err",
+      "kind": "example",
+      "op": "cycle_markers",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adj_lang/example/cycle_300_err",
+      "kind": "example",
+      "op": "cycle_markers",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adj_lang/example/cycle_huge_err",
+      "kind": "example",
+      "op": "cycle_markers",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adj_lang/example/diamond_exact",
+      "kind": "example",
+      "op": "diamond_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adj_lang/example/missing_exact",
+      "kind": "example",
+      "op": "missing_markers",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adj_lang/example/garbage_exact",
+      "kind": "example",
+      "op": "parse_markers",
+      "verdict": "pass"
+    },
+    {
+      "cases": 33,
+      "claim": "chain_length",
+      "demoted": [],
+      "discarded": 32,
+      "domain": "d: Nat set(65)",
+      "id": "warrant/adj_lang/exhaustive/chain_length",
+      "kind": "exhaustive",
+      "op": "chain_bytes",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 4096,
+      "claim": "chain_length",
+      "discarded": 4074,
+      "equal_cases": 0,
+      "id": "warrant/adj_lang/property/chain_length",
+      "kind": "property",
+      "op": "chain_bytes",
+      "seed": "17256681850184688946",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "admitted": 2645,
+      "claim": "chain_length",
+      "id": "warrant/adj_lang/fuzz/chain_length",
+      "iterations": 5000,
+      "kind": "fuzz",
+      "op": "chain_bytes",
+      "seed": "1973310658529417714",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 33,
+      "claim": "chain_first_marker",
+      "demoted": [],
+      "discarded": 32,
+      "domain": "d: Nat set(65)",
+      "id": "warrant/adj_lang/exhaustive/chain_first_marker",
+      "kind": "exhaustive",
+      "op": "chain_bytes",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 4096,
+      "claim": "chain_first_marker",
+      "discarded": 4129,
+      "equal_cases": 0,
+      "id": "warrant/adj_lang/property/chain_first_marker",
+      "kind": "property",
+      "op": "chain_bytes",
+      "seed": "6660904887212167631",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "admitted": 2476,
+      "claim": "chain_first_marker",
+      "id": "warrant/adj_lang/fuzz/chain_first_marker",
+      "iterations": 5000,
+      "kind": "fuzz",
+      "op": "chain_bytes",
+      "seed": "10433708275816250553",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 32,
+      "claim": "chain_depth_rejected",
+      "demoted": [],
+      "discarded": 33,
+      "domain": "d: Nat set(65)",
+      "id": "warrant/adj_lang/exhaustive/chain_depth_rejected",
+      "kind": "exhaustive",
+      "op": "chain_markers",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 4096,
+      "claim": "chain_depth_rejected",
+      "discarded": 4102,
+      "equal_cases": 0,
+      "id": "warrant/adj_lang/property/chain_depth_rejected",
+      "kind": "property",
+      "op": "chain_markers",
+      "seed": "570155778875949739",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "admitted": 2409,
+      "claim": "chain_depth_rejected",
+      "id": "warrant/adj_lang/fuzz/chain_depth_rejected",
+      "iterations": 5000,
+      "kind": "fuzz",
+      "op": "chain_markers",
+      "seed": "13716849155438368035",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 65,
+      "claim": "star_length",
+      "demoted": [],
+      "discarded": 0,
+      "domain": "f: Nat set(65)",
+      "id": "warrant/adj_lang/exhaustive/star_length",
+      "kind": "exhaustive",
+      "op": "star_bytes",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 4096,
+      "claim": "star_length",
+      "discarded": 0,
+      "equal_cases": 0,
+      "id": "warrant/adj_lang/property/star_length",
+      "kind": "property",
+      "op": "star_bytes",
+      "seed": "1105819592479003611",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "admitted": 5008,
+      "claim": "star_length",
+      "id": "warrant/adj_lang/fuzz/star_length",
+      "iterations": 5000,
+      "kind": "fuzz",
+      "op": "star_bytes",
+      "seed": "1816136870973197812",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 65,
+      "claim": "star_first_marker",
+      "demoted": [],
+      "discarded": 0,
+      "domain": "f: Nat set(65)",
+      "id": "warrant/adj_lang/exhaustive/star_first_marker",
+      "kind": "exhaustive",
+      "op": "star_bytes",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 4096,
+      "claim": "star_first_marker",
+      "discarded": 0,
+      "equal_cases": 0,
+      "id": "warrant/adj_lang/property/star_first_marker",
+      "kind": "property",
+      "op": "star_bytes",
+      "seed": "18336430599837329464",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "admitted": 5008,
+      "claim": "star_first_marker",
+      "id": "warrant/adj_lang/fuzz/star_first_marker",
+      "iterations": 5000,
+      "kind": "fuzz",
+      "op": "star_bytes",
+      "seed": "12041645255926621742",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 65,
+      "claim": "star_first_result",
+      "demoted": [],
+      "discarded": 0,
+      "domain": "f: Nat set(65)",
+      "id": "warrant/adj_lang/exhaustive/star_first_result",
+      "kind": "exhaustive",
+      "op": "star_markers",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 4096,
+      "claim": "star_first_result",
+      "discarded": 0,
+      "equal_cases": 0,
+      "id": "warrant/adj_lang/property/star_first_result",
+      "kind": "property",
+      "op": "star_markers",
+      "seed": "13525051539275792063",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "admitted": 5008,
+      "claim": "star_first_result",
+      "id": "warrant/adj_lang/fuzz/star_first_result",
+      "iterations": 5000,
+      "kind": "fuzz",
+      "op": "star_markers",
+      "seed": "10934505354615316240",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 65,
+      "claim": "cycle_law",
+      "demoted": [],
+      "discarded": 0,
+      "domain": "l: Nat set(65)",
+      "id": "warrant/adj_lang/exhaustive/cycle_law",
+      "kind": "exhaustive",
+      "op": "cycle_markers",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 4096,
+      "claim": "cycle_law",
+      "discarded": 0,
+      "equal_cases": 0,
+      "id": "warrant/adj_lang/property/cycle_law",
+      "kind": "property",
+      "op": "cycle_markers",
+      "seed": "6632944063620813388",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "admitted": 5008,
+      "claim": "cycle_law",
+      "id": "warrant/adj_lang/fuzz/cycle_law",
+      "iterations": 5000,
+      "kind": "fuzz",
+      "op": "cycle_markers",
+      "seed": "10213480617467521038",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 2,
+      "claim": "diamond_shared_once_law",
+      "demoted": [],
+      "discarded": 0,
+      "domain": "b: Bool set(2)",
+      "id": "warrant/adj_lang/exhaustive/diamond_shared_once_law",
+      "kind": "exhaustive",
+      "op": "diamond_bytes",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 4096,
+      "claim": "diamond_shared_once_law",
+      "discarded": 0,
+      "equal_cases": 0,
+      "id": "warrant/adj_lang/property/diamond_shared_once_law",
+      "kind": "property",
+      "op": "diamond_bytes",
+      "seed": "11039936358968786502",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "admitted": 5008,
+      "claim": "diamond_shared_once_law",
+      "id": "warrant/adj_lang/fuzz/diamond_shared_once_law",
+      "iterations": 5000,
+      "kind": "fuzz",
+      "op": "diamond_bytes",
+      "seed": "9502493218813109785",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 2,
+      "claim": "missing_target_law",
+      "demoted": [],
+      "discarded": 0,
+      "domain": "b: Bool set(2)",
+      "id": "warrant/adj_lang/exhaustive/missing_target_law",
+      "kind": "exhaustive",
+      "op": "missing_markers",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 4096,
+      "claim": "missing_target_law",
+      "discarded": 0,
+      "equal_cases": 0,
+      "id": "warrant/adj_lang/property/missing_target_law",
+      "kind": "property",
+      "op": "missing_markers",
+      "seed": "11853172241824666688",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "admitted": 5008,
+      "claim": "missing_target_law",
+      "id": "warrant/adj_lang/fuzz/missing_target_law",
+      "iterations": 5000,
+      "kind": "fuzz",
+      "op": "missing_markers",
+      "seed": "15364649468050353121",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 2,
+      "claim": "garbage_root_law",
+      "demoted": [],
+      "discarded": 0,
+      "domain": "b: Bool set(2)",
+      "id": "warrant/adj_lang/exhaustive/garbage_root_law",
+      "kind": "exhaustive",
+      "op": "parse_markers",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 4096,
+      "claim": "garbage_root_law",
+      "discarded": 0,
+      "equal_cases": 0,
+      "id": "warrant/adj_lang/property/garbage_root_law",
+      "kind": "property",
+      "op": "parse_markers",
+      "seed": "9665887463708067559",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "admitted": 5008,
+      "claim": "garbage_root_law",
+      "id": "warrant/adj_lang/fuzz/garbage_root_law",
+      "iterations": 5000,
+      "kind": "fuzz",
+      "op": "parse_markers",
+      "seed": "12480487582962523994",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "chain_0",
+      "claim": "",
+      "fault": "drop-last-result-byte",
+      "id": "warrant/adj_lang/negctl/example/chain_bytes/drop-last-result-byte",
+      "kind": "negctl",
+      "op": "chain_bytes",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "chain_0",
+      "claim": "",
+      "fault": "flip-result-bit",
+      "id": "warrant/adj_lang/negctl/example/chain_bytes/flip-result-bit",
+      "kind": "negctl",
+      "op": "chain_bytes",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "chain_length",
+      "claim": "",
+      "fault": "drop-last-result-byte",
+      "id": "warrant/adj_lang/negctl/exhaustive/chain_bytes/drop-last-result-byte",
+      "kind": "negctl",
+      "op": "chain_bytes",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "chain_first_marker",
+      "claim": "",
+      "fault": "flip-result-bit",
+      "id": "warrant/adj_lang/negctl/exhaustive/chain_bytes/flip-result-bit",
+      "kind": "negctl",
+      "op": "chain_bytes",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "chain_length",
+      "claim": "",
+      "fault": "drop-last-result-byte",
+      "id": "warrant/adj_lang/negctl/property/chain_bytes/drop-last-result-byte",
+      "kind": "negctl",
+      "op": "chain_bytes",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "chain_first_marker",
+      "claim": "",
+      "fault": "flip-result-bit",
+      "id": "warrant/adj_lang/negctl/property/chain_bytes/flip-result-bit",
+      "kind": "negctl",
+      "op": "chain_bytes",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "chain_length",
+      "claim": "",
+      "fault": "drop-last-result-byte",
+      "id": "warrant/adj_lang/negctl/fuzz/chain_bytes/drop-last-result-byte",
+      "kind": "negctl",
+      "op": "chain_bytes",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "chain_first_marker",
+      "claim": "",
+      "fault": "flip-result-bit",
+      "id": "warrant/adj_lang/negctl/fuzz/chain_bytes/flip-result-bit",
+      "kind": "negctl",
+      "op": "chain_bytes",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "chain_33_err",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/adj_lang/negctl/example/chain_markers/missing-error",
+      "kind": "negctl",
+      "op": "chain_markers",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "chain_depth_rejected",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/adj_lang/negctl/exhaustive/chain_markers/missing-error",
+      "kind": "negctl",
+      "op": "chain_markers",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "chain_depth_rejected",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/adj_lang/negctl/property/chain_markers/missing-error",
+      "kind": "negctl",
+      "op": "chain_markers",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "chain_depth_rejected",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/adj_lang/negctl/fuzz/chain_markers/missing-error",
+      "kind": "negctl",
+      "op": "chain_markers",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "cycle_1_err",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/adj_lang/negctl/example/cycle_markers/missing-error",
+      "kind": "negctl",
+      "op": "cycle_markers",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "cycle_law",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/adj_lang/negctl/exhaustive/cycle_markers/missing-error",
+      "kind": "negctl",
+      "op": "cycle_markers",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "cycle_law",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/adj_lang/negctl/property/cycle_markers/missing-error",
+      "kind": "negctl",
+      "op": "cycle_markers",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "cycle_law",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/adj_lang/negctl/fuzz/cycle_markers/missing-error",
+      "kind": "negctl",
+      "op": "cycle_markers",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "diamond_exact",
+      "claim": "",
+      "fault": "drop-last-result-byte",
+      "id": "warrant/adj_lang/negctl/example/diamond_bytes/drop-last-result-byte",
+      "kind": "negctl",
+      "op": "diamond_bytes",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "diamond_exact",
+      "claim": "",
+      "fault": "flip-result-bit",
+      "id": "warrant/adj_lang/negctl/example/diamond_bytes/flip-result-bit",
+      "kind": "negctl",
+      "op": "diamond_bytes",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "diamond_shared_once_law",
+      "claim": "",
+      "fault": "drop-last-result-byte",
+      "id": "warrant/adj_lang/negctl/exhaustive/diamond_bytes/drop-last-result-byte",
+      "kind": "negctl",
+      "op": "diamond_bytes",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "diamond_shared_once_law",
+      "claim": "",
+      "fault": "flip-result-bit",
+      "id": "warrant/adj_lang/negctl/exhaustive/diamond_bytes/flip-result-bit",
+      "kind": "negctl",
+      "op": "diamond_bytes",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "diamond_shared_once_law",
+      "claim": "",
+      "fault": "drop-last-result-byte",
+      "id": "warrant/adj_lang/negctl/property/diamond_bytes/drop-last-result-byte",
+      "kind": "negctl",
+      "op": "diamond_bytes",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "diamond_shared_once_law",
+      "claim": "",
+      "fault": "flip-result-bit",
+      "id": "warrant/adj_lang/negctl/property/diamond_bytes/flip-result-bit",
+      "kind": "negctl",
+      "op": "diamond_bytes",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "diamond_shared_once_law",
+      "claim": "",
+      "fault": "drop-last-result-byte",
+      "id": "warrant/adj_lang/negctl/fuzz/diamond_bytes/drop-last-result-byte",
+      "kind": "negctl",
+      "op": "diamond_bytes",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "diamond_shared_once_law",
+      "claim": "",
+      "fault": "flip-result-bit",
+      "id": "warrant/adj_lang/negctl/fuzz/diamond_bytes/flip-result-bit",
+      "kind": "negctl",
+      "op": "diamond_bytes",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "missing_exact",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/adj_lang/negctl/example/missing_markers/missing-error",
+      "kind": "negctl",
+      "op": "missing_markers",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "missing_target_law",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/adj_lang/negctl/exhaustive/missing_markers/missing-error",
+      "kind": "negctl",
+      "op": "missing_markers",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "missing_target_law",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/adj_lang/negctl/property/missing_markers/missing-error",
+      "kind": "negctl",
+      "op": "missing_markers",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "missing_target_law",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/adj_lang/negctl/fuzz/missing_markers/missing-error",
+      "kind": "negctl",
+      "op": "missing_markers",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "garbage_exact",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/adj_lang/negctl/example/parse_markers/missing-error",
+      "kind": "negctl",
+      "op": "parse_markers",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "garbage_root_law",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/adj_lang/negctl/exhaustive/parse_markers/missing-error",
+      "kind": "negctl",
+      "op": "parse_markers",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "garbage_root_law",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/adj_lang/negctl/property/parse_markers/missing-error",
+      "kind": "negctl",
+      "op": "parse_markers",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "garbage_root_law",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/adj_lang/negctl/fuzz/parse_markers/missing-error",
+      "kind": "negctl",
+      "op": "parse_markers",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "star_0",
+      "claim": "",
+      "fault": "drop-last-result-byte",
+      "id": "warrant/adj_lang/negctl/example/star_bytes/drop-last-result-byte",
+      "kind": "negctl",
+      "op": "star_bytes",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "star_0",
+      "claim": "",
+      "fault": "flip-result-bit",
+      "id": "warrant/adj_lang/negctl/example/star_bytes/flip-result-bit",
+      "kind": "negctl",
+      "op": "star_bytes",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "star_length",
+      "claim": "",
+      "fault": "drop-last-result-byte",
+      "id": "warrant/adj_lang/negctl/exhaustive/star_bytes/drop-last-result-byte",
+      "kind": "negctl",
+      "op": "star_bytes",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "star_first_marker",
+      "claim": "",
+      "fault": "flip-result-bit",
+      "id": "warrant/adj_lang/negctl/exhaustive/star_bytes/flip-result-bit",
+      "kind": "negctl",
+      "op": "star_bytes",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "star_length",
+      "claim": "",
+      "fault": "drop-last-result-byte",
+      "id": "warrant/adj_lang/negctl/property/star_bytes/drop-last-result-byte",
+      "kind": "negctl",
+      "op": "star_bytes",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "star_first_marker",
+      "claim": "",
+      "fault": "flip-result-bit",
+      "id": "warrant/adj_lang/negctl/property/star_bytes/flip-result-bit",
+      "kind": "negctl",
+      "op": "star_bytes",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "star_length",
+      "claim": "",
+      "fault": "drop-last-result-byte",
+      "id": "warrant/adj_lang/negctl/fuzz/star_bytes/drop-last-result-byte",
+      "kind": "negctl",
+      "op": "star_bytes",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "star_first_marker",
+      "claim": "",
+      "fault": "flip-result-bit",
+      "id": "warrant/adj_lang/negctl/fuzz/star_bytes/flip-result-bit",
+      "kind": "negctl",
+      "op": "star_bytes",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "star_markers_ok_3",
+      "claim": "",
+      "fault": "flip-result-bit",
+      "id": "warrant/adj_lang/negctl/example/star_markers/flip-result-bit",
+      "kind": "negctl",
+      "op": "star_markers",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "star_markers_ok_3",
+      "claim": "",
+      "fault": "drop-last-result-byte",
+      "id": "warrant/adj_lang/negctl/example/star_markers/drop-last-result-byte",
+      "kind": "negctl",
+      "op": "star_markers",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "star_first_result",
+      "claim": "",
+      "fault": "flip-result-bit",
+      "id": "warrant/adj_lang/negctl/exhaustive/star_markers/flip-result-bit",
+      "kind": "negctl",
+      "op": "star_markers",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "star_first_result",
+      "claim": "",
+      "fault": "drop-last-result-byte",
+      "id": "warrant/adj_lang/negctl/exhaustive/star_markers/drop-last-result-byte",
+      "kind": "negctl",
+      "op": "star_markers",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "star_first_result",
+      "claim": "",
+      "fault": "flip-result-bit",
+      "id": "warrant/adj_lang/negctl/property/star_markers/flip-result-bit",
+      "kind": "negctl",
+      "op": "star_markers",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "star_first_result",
+      "claim": "",
+      "fault": "drop-last-result-byte",
+      "id": "warrant/adj_lang/negctl/property/star_markers/drop-last-result-byte",
+      "kind": "negctl",
+      "op": "star_markers",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "star_first_result",
+      "claim": "",
+      "fault": "flip-result-bit",
+      "id": "warrant/adj_lang/negctl/fuzz/star_markers/flip-result-bit",
+      "kind": "negctl",
+      "op": "star_markers",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "star_first_result",
+      "claim": "",
+      "fault": "drop-last-result-byte",
+      "id": "warrant/adj_lang/negctl/fuzz/star_markers/drop-last-result-byte",
+      "kind": "negctl",
+      "op": "star_markers",
+      "target": "fuzz",
+      "verdict": "pass"
+    }
+  ],
+  "warrant_version": "v1"
+}

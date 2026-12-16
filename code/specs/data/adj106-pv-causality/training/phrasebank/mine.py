@@ -532,6 +532,19 @@ def src_block(doc: Doc, sentence: str, bs: int, be: int) -> dict:  # sentence = 
             "sentence_sha256": sha256_hex(sentence.encode("utf-8"))}
 
 
+#: a defined abbreviation whose captured full form starts with one of these is a capture of the words *before*
+#: the term ("and albumin (ALB)", "the tumor mutational burden (TMB)"); it stays a known acronym (``ABBR_OK``)
+#: but is not written to the bank, so noise never swaps "and albumin" for "ALB"
+ABBR_STOPWORDS = frozenset({"a", "an", "the", "and", "or", "nor", "but", "of", "in", "on", "at", "to", "for", "by",
+                            "with", "from", "into", "as", "no", "not", "is", "was", "were", "be", "that", "this",
+                            "than", "its", "their", "his", "her"})
+
+
+def bank_abbreviations(rows: list[dict]) -> list[dict]:
+    """The rows written to ``abbreviations.jsonl.gz``: full forms that start with a stopword are dropped."""
+    return [r for r in rows if r["full"].split()[0] not in ABBR_STOPWORDS]
+
+
 def mine_abbreviations(docs: list[Doc]) -> list[dict]:
     """Defined abbreviations ``full form (ABBR)`` seen in >= 5 different documents.
 
@@ -928,7 +941,10 @@ def main() -> None:
     for d in docs:
         WORD_FREQ.update(w.lower() for w in re.findall(r"[A-Za-z]{9,}", d.text))
     abbr = mine_abbreviations(docs)
-    ABBR_OK.update(r["abbr"] for r in abbr)
+    ABBR_OK.update(r["abbr"] for r in abbr)  # every defined acronym, before the stopword filter (unchanged rule)
+    n_abbr = len(abbr)
+    abbr = bank_abbreviations(abbr)
+    log["abbreviations:dropped_full_form_starts_with_stopword"] = n_abbr - len(abbr)
     headers = mine_headers([d for d in docs if d.corpus != "multicare"])
     items, traps, distractors, title_pairs = mine_unlabelled(docs, lex, log)
     structural, raw_values = mine_phee(phee, lex, log)

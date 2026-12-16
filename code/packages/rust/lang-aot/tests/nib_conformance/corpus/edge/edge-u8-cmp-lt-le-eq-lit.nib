@@ -1,0 +1,219 @@
+static r0: u8 = 0;
+static r1: u8 = 0;
+static r2: u8 = 0;
+static r3: u8 = 0;
+static r4: u8 = 0;
+static r5: u8 = 0;
+static r6: u8 = 0;
+static r7: u8 = 0;
+static r8: u8 = 0;
+static r9: u8 = 0;
+static r10: u8 = 0;
+static r11: u8 = 0;
+static r12: u8 = 0;
+static r13: u8 = 0;
+static r14: u8 = 0;
+static r15: u8 = 0;
+static r16: u8 = 0;
+static r17: u8 = 0;
+static r18: u8 = 0;
+static r19: u8 = 0;
+static r20: u8 = 0;
+static r21: u8 = 0;
+static r22: u8 = 0;
+static r23: u8 = 0;
+static r24: u8 = 0;
+static r25: u8 = 0;
+static r26: u8 = 0;
+static r27: u8 = 0;
+static r28: u8 = 0;
+static r29: u8 = 0;
+static r30: u8 = 0;
+static r31: u8 = 0;
+static r32: u8 = 0;
+static r33: u8 = 0;
+static r34: u8 = 0;
+static r35: u8 = 0;
+static r36: u8 = 0;
+static r37: u8 = 0;
+static r38: u8 = 0;
+static r39: u8 = 0;
+static r40: u8 = 0;
+static r41: u8 = 0;
+static r42: u8 = 0;
+static r43: u8 = 0;
+static r44: u8 = 0;
+static r45: u8 = 0;
+static r46: u8 = 0;
+static r47: u8 = 0;
+static r48: u8 = 0;
+static r49: u8 = 0;
+static r50: u8 = 0;
+static r51: u8 = 0;
+static r52: u8 = 0;
+static r53: u8 = 0;
+static r54: u8 = 0;
+static r55: u8 = 0;
+static r56: u8 = 0;
+static r57: u8 = 0;
+static r58: u8 = 0;
+static r59: u8 = 0;
+static r60: u8 = 0;
+static r61: u8 = 0;
+static r62: u8 = 0;
+static r63: u8 = 0;
+static r64: u8 = 0;
+static r65: u8 = 0;
+static r66: u8 = 0;
+static r67: u8 = 0;
+static r68: u8 = 0;
+static r69: u8 = 0;
+static r70: u8 = 0;
+static r71: u8 = 0;
+static r72: u8 = 0;
+static r73: u8 = 0;
+static r74: u8 = 0;
+static r75: u8 = 0;
+static r76: u8 = 0;
+static r77: u8 = 0;
+static r78: u8 = 0;
+static r79: u8 = 0;
+static r80: u8 = 0;
+static r81: u8 = 0;
+static r82: u8 = 0;
+static r83: u8 = 0;
+static r84: u8 = 0;
+static r85: u8 = 0;
+static r86: u8 = 0;
+static r87: u8 = 0;
+static r88: u8 = 0;
+static r89: u8 = 0;
+static r90: u8 = 0;
+static r91: u8 = 0;
+static r92: u8 = 0;
+static r93: u8 = 0;
+static r94: u8 = 0;
+static r95: u8 = 0;
+static r96: u8 = 0;
+static r97: u8 = 0;
+static r98: u8 = 0;
+static r99: u8 = 0;
+static r100: u8 = 0;
+static r101: u8 = 0;
+static r102: u8 = 0;
+static r103: u8 = 0;
+static r104: u8 = 0;
+static r105: u8 = 0;
+static r106: u8 = 0;
+static r107: u8 = 0;
+fn main() -> u8 {
+    if 0 < 0 { r0 = 1; }
+    if 0 <= 0 { r1 = 1; }
+    if 0 == 0 { r2 = 1; }
+    if 0 < 1 { r3 = 1; }
+    if 0 <= 1 { r4 = 1; }
+    if 0 == 1 { r5 = 1; }
+    if 0 < 127 { r6 = 1; }
+    if 0 <= 127 { r7 = 1; }
+    if 0 == 127 { r8 = 1; }
+    if 0 < 128 { r9 = 1; }
+    if 0 <= 128 { r10 = 1; }
+    if 0 == 128 { r11 = 1; }
+    if 0 < 254 { r12 = 1; }
+    if 0 <= 254 { r13 = 1; }
+    if 0 == 254 { r14 = 1; }
+    if 0 < 255 { r15 = 1; }
+    if 0 <= 255 { r16 = 1; }
+    if 0 == 255 { r17 = 1; }
+    if 1 < 0 { r18 = 1; }
+    if 1 <= 0 { r19 = 1; }
+    if 1 == 0 { r20 = 1; }
+    if 1 < 1 { r21 = 1; }
+    if 1 <= 1 { r22 = 1; }
+    if 1 == 1 { r23 = 1; }
+    if 1 < 127 { r24 = 1; }
+    if 1 <= 127 { r25 = 1; }
+    if 1 == 127 { r26 = 1; }
+    if 1 < 128 { r27 = 1; }
+    if 1 <= 128 { r28 = 1; }
+    if 1 == 128 { r29 = 1; }
+    if 1 < 254 { r30 = 1; }
+    if 1 <= 254 { r31 = 1; }
+    if 1 == 254 { r32 = 1; }
+    if 1 < 255 { r33 = 1; }
+    if 1 <= 255 { r34 = 1; }
+    if 1 == 255 { r35 = 1; }
+    if 127 < 0 { r36 = 1; }
+    if 127 <= 0 { r37 = 1; }
+    if 127 == 0 { r38 = 1; }
+    if 127 < 1 { r39 = 1; }
+    if 127 <= 1 { r40 = 1; }
+    if 127 == 1 { r41 = 1; }
+    if 127 < 127 { r42 = 1; }
+    if 127 <= 127 { r43 = 1; }
+    if 127 == 127 { r44 = 1; }
+    if 127 < 128 { r45 = 1; }
+    if 127 <= 128 { r46 = 1; }
+    if 127 == 128 { r47 = 1; }
+    if 127 < 254 { r48 = 1; }
+    if 127 <= 254 { r49 = 1; }
+    if 127 == 254 { r50 = 1; }
+    if 127 < 255 { r51 = 1; }
+    if 127 <= 255 { r52 = 1; }
+    if 127 == 255 { r53 = 1; }
+    if 128 < 0 { r54 = 1; }
+    if 128 <= 0 { r55 = 1; }
+    if 128 == 0 { r56 = 1; }
+    if 128 < 1 { r57 = 1; }
+    if 128 <= 1 { r58 = 1; }
+    if 128 == 1 { r59 = 1; }
+    if 128 < 127 { r60 = 1; }
+    if 128 <= 127 { r61 = 1; }
+    if 128 == 127 { r62 = 1; }
+    if 128 < 128 { r63 = 1; }
+    if 128 <= 128 { r64 = 1; }
+    if 128 == 128 { r65 = 1; }
+    if 128 < 254 { r66 = 1; }
+    if 128 <= 254 { r67 = 1; }
+    if 128 == 254 { r68 = 1; }
+    if 128 < 255 { r69 = 1; }
+    if 128 <= 255 { r70 = 1; }
+    if 128 == 255 { r71 = 1; }
+    if 254 < 0 { r72 = 1; }
+    if 254 <= 0 { r73 = 1; }
+    if 254 == 0 { r74 = 1; }
+    if 254 < 1 { r75 = 1; }
+    if 254 <= 1 { r76 = 1; }
+    if 254 == 1 { r77 = 1; }
+    if 254 < 127 { r78 = 1; }
+    if 254 <= 127 { r79 = 1; }
+    if 254 == 127 { r80 = 1; }
+    if 254 < 128 { r81 = 1; }
+    if 254 <= 128 { r82 = 1; }
+    if 254 == 128 { r83 = 1; }
+    if 254 < 254 { r84 = 1; }
+    if 254 <= 254 { r85 = 1; }
+    if 254 == 254 { r86 = 1; }
+    if 254 < 255 { r87 = 1; }
+    if 254 <= 255 { r88 = 1; }
+    if 254 == 255 { r89 = 1; }
+    if 255 < 0 { r90 = 1; }
+    if 255 <= 0 { r91 = 1; }
+    if 255 == 0 { r92 = 1; }
+    if 255 < 1 { r93 = 1; }
+    if 255 <= 1 { r94 = 1; }
+    if 255 == 1 { r95 = 1; }
+    if 255 < 127 { r96 = 1; }
+    if 255 <= 127 { r97 = 1; }
+    if 255 == 127 { r98 = 1; }
+    if 255 < 128 { r99 = 1; }
+    if 255 <= 128 { r100 = 1; }
+    if 255 == 128 { r101 = 1; }
+    if 255 < 254 { r102 = 1; }
+    if 255 <= 254 { r103 = 1; }
+    if 255 == 254 { r104 = 1; }
+    if 255 < 255 { r105 = 1; }
+    if 255 <= 255 { r106 = 1; }
+    if 255 == 255 { r107 = 1; }
+    return 0;
+}

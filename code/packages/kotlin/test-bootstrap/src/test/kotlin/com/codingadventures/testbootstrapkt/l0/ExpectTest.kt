@@ -2,11 +2,9 @@ package com.codingadventures.testbootstrapkt.l0
 
 import java.math.BigDecimal
 import java.math.BigInteger
-import kotlin.test.Test
-import kotlin.test.assertFailsWith
+import com.codingadventures.testbootstrapkt.testkit.assertFailsWith
 
 class ExpectTest {
-    @Test
     fun identityAndDeepEqualityMatchers() {
         expect(42).toBe(42)
         expect("abc").not().toBe("xyz")
@@ -32,7 +30,6 @@ class ExpectTest {
         assertFailsWith<BootstrapAssertionError> { expect(listOf(1)).toEqual(listOf(2)) }
     }
 
-    @Test
     fun booleanNullAndTruthinessMatchers() {
         expect<Any?>(null).toBeNull()
         expect("x").toBeNotNull()
@@ -75,7 +72,6 @@ class ExpectTest {
         assertFailsWith<BootstrapAssertionError> { expect(true).toBeFalse() }
     }
 
-    @Test
     fun numericOrderingAndCloseToMatchers() {
         expect(10).toBeGreaterThan(5)
         expect(10L).toBeGreaterThanOrEqual(10)
@@ -102,7 +98,6 @@ class ExpectTest {
         assertFailsWith<BootstrapAssertionError> { expect(2.0).toBeCloseTo(1.0) }
     }
 
-    @Test
     fun collectionLengthInstanceAndThrowMatchers() {
         expect("hello world").toContain("world")
         expect(listOf(1, 2, 3)).toContain(2)

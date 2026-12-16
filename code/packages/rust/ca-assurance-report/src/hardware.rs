@@ -73,6 +73,7 @@ use std::fmt;
 use std::path::Path;
 
 use crate::catalogue::{is_hex64, is_id, Catalogue, CatalogueSet, STACK_LAYERS};
+use crate::hardware_receipts::{manifest_brick_cites, CiteLabel};
 use crate::json::JsonValue;
 
 /// The schema name a hardware claim manifest declares.
@@ -207,6 +208,28 @@ pub struct HwReport {
     pub chip: String,
     /// The rows, in manifest order.
     pub claims: Vec<HwClaim>,
+    /// The chip's citations of bricks (ING05 2.5), in manifest order; empty for a chip that
+    /// cites none (the Ingot-4 manifests).
+    pub brick_cites: Vec<HwBrickCite>,
+}
+
+/// One citation of a brick claim, as the report shows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HwBrickCite {
+    /// Brick name.
+    pub name: String,
+    /// `N` of `v<N>`.
+    pub version: u32,
+    /// Canonical params.
+    pub params: String,
+    /// **pinned** or **re-run** (VER18 8.8, K1b).
+    pub label: crate::hardware_receipts::CiteLabel,
+    /// The obligations relied on.
+    pub relies: Vec<String>,
+    /// How many rows the claim lists (`relies.len()` of them are relied on).
+    pub requires: usize,
+    /// No higher than the weakest relied row (VER18 8.8).
+    pub rung: Rung,
 }
 
 impl HwReport {
@@ -247,6 +270,26 @@ impl HwReport {
                 c.cites.len(),
                 c.assumptions.len(),
                 c.unsigned.len()
+            ));
+        }
+        for b in &self.brick_cites {
+            out.push_str(&format!(
+                "brick-cite {} v{} params {} | label {} (claimed) | {} | relies {}/{}\n",
+                b.name,
+                b.version,
+                b.params,
+                b.label.spelling(),
+                b.rung,
+                b.relies.len(),
+                b.requires
+            ));
+        }
+        if !self.brick_cites.is_empty() {
+            let count = |l| self.brick_cites.iter().filter(|b| b.label == l).count();
+            out.push_str(&format!(
+                "brick citations: pinned {}, re-run {}\n",
+                count(CiteLabel::Pinned),
+                count(CiteLabel::ReRun)
             ));
         }
         let rungs: Vec<String> = self
@@ -292,6 +335,11 @@ fn str_of<'a>(o: &'a JsonValue, key: &str, what: &str) -> Result<&'a str, HwErro
         Some(s) => Ok(s),
         None => bad(format!("{what}: `{key}` must be a string")),
     }
+}
+
+/// Whether `o` is an object with no member outside `allowed`.
+pub(crate) fn only_keys_ok(o: &JsonValue, allowed: &[&str]) -> bool {
+    only_keys(o, allowed, "").is_ok()
 }
 
 /// Refuse any member of `o` outside `allowed` (fail closed: a stray field is never ignored).
@@ -778,7 +826,7 @@ pub fn check_hw_claims(
     let doc = JsonValue::parse(manifest).map_err(|e| HwError(format!("manifest: {e}")))?;
     only_keys(
         &doc,
-        &["schema", "chip", "receipts", "claims"],
+        &["schema", "chip", "receipts", "claims", "brick_cites"],
         "the manifest",
     )?;
     if str_of(&doc, "schema", "the manifest")? != HW_SCHEMA {
@@ -850,6 +898,33 @@ pub fn check_hw_claims(
         }
         ranked.push(rung);
     }
+    // The citations of bricks: each relied row is a row of this manifest, and the citation is
+    // ranked no higher than the weakest row it relies on.
+    let mut brick_cites = Vec::new();
+    for m in manifest_brick_cites(&doc)? {
+        let mut rung: Option<Rung> = None;
+        for id in &m.relies {
+            let Some(&j) = index.get(id.as_str()) else {
+                return bad(format!(
+                    "brick citation of {} relies on {id}, which is not a row of the manifest",
+                    m.name
+                ));
+            };
+            rung = Some(rung.map_or(ranked[j], |r| r.min(ranked[j])));
+        }
+        let Some(rung) = rung else {
+            return bad(format!("brick citation of {} relies on nothing", m.name));
+        };
+        brick_cites.push(HwBrickCite {
+            name: m.name,
+            version: m.version,
+            params: m.params,
+            label: m.label,
+            relies: m.relies,
+            requires: m.requires,
+            rung,
+        });
+    }
     let claims = raws
         .into_iter()
         .zip(ranked)
@@ -858,6 +933,7 @@ pub fn check_hw_claims(
     Ok(HwReport {
         chip: chip.to_string(),
         claims,
+        brick_cites,
     })
 }
 

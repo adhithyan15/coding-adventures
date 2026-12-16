@@ -1,0 +1,1 @@
+static n: u8 = 3; fn main() -> u8 { let c: u8 = 0; for i: u8 in 0..n { c = c + 1; } return c; }

@@ -53,14 +53,16 @@ def main():
     rec = ans[1]
     p = ex.p
 
+    # The operator normally holds the training meta (--train-meta); controls that test its absence pass None.
     def run(rec_, raw_=raw, params=p, wsha=ex.weights_sha256, skip=False, rulebook=None, pins=None, thresholds=thr,
-            keys=None, overrides=None, expect_kind=None, allow_demo_keys=False, min_conf=0.0, train_meta=None):
+            keys=None, overrides=None, expect_kind=None, allow_demo_keys=False, min_conf=0.0, train_meta=meta):
         return V.verify(rec_, raw_, params, wsha, keys or {}, skip, pins, rulebook, overrides=overrides,
                         thresholds=thresholds, expect_kind=expect_kind, allow_demo_keys=allow_demo_keys,
                         min_conf=min_conf, train_meta=train_meta)
 
     def vd(R):
-        return ("REJECTED" if R.failed else "DEMO_KEYS" if R.demo_keys_used else "UNREPLAYED" if R.unreplayed else "VERIFIED")
+        return ("REJECTED" if R.failed else "DEMO_KEYS" if R.demo_keys_used else "UNREPLAYED" if R.unreplayed
+                else "UNPINNED_TRAINING" if R.training_unpinned else "VERIFIED")
 
     base = run(rec)
     out = dict(baseline=dict(verdict=vd(base), rows=base.rows),
@@ -156,9 +158,13 @@ def main():
         p2 = C.load_weights(f"{tmp}/w.npz")
         case("weights_perturbed_1e-3", run(rec, params=p2, wsha=C.weights_sha256(p2)))
         other = sorted(x for x in os.listdir(os.path.dirname(wpath) or ".") if x.endswith(".npz") and x != os.path.basename(wpath))
-        if other:
-            p3 = C.load_weights(os.path.join(os.path.dirname(wpath) or ".", other[0]))
-            case("weights_from_another_checkpoint", run(rec, params=p3, wsha=C.weights_sha256(p3)))
+        for x in other:                      # the first other checkpoint of this architecture (v1 weights do not load)
+            try:
+                p3 = C.load_weights(os.path.join(os.path.dirname(wpath) or ".", x))
+            except (KeyError, ValueError):
+                continue
+            case("weights_from_another_checkpoint", run(rec, params=p3, wsha=C.weights_sha256(p3)), note=x)
+            break
         case("replay_skipped_but_weights_wrong", run(rec, params=p2, wsha=C.weights_sha256(p2), skip=True),
              note="even with --skip-replay the weights hash must match")
         src = open(C.RULEBOOK_PATH).read()
@@ -292,13 +298,15 @@ def main():
     def forge_training(r):
         r["model"]["extractor"]["training"] = {"note": "FORGED: trained on 1M expert-annotated cases"}
         r["model"]["extractor"]["arch"] = {"forged": True}
-        r["numerics"] = {"backend": "FORGED"}
-    ftr = tampered(forge_training)
+        r["numerics"] = dict(r["numerics"], jax="9.9.9")   # well-formed but different: numerics is not replayed
+    ftr = tampered(forge_training, train_meta=None)
     case("forged_training_arch_with_train_meta_anchor", run(_rec_with(rec, forge_training), train_meta=meta),
          note="--train-meta pins model.extractor (training, arch) exactly")
-    case("forged_training_arch_without_anchor_is_reported_unverified", ftr, expect="VERIFIED",
-         note="NOT covered without --train-meta: the verifier lists model.extractor.training/arch and numerics as UNVERIFIED")
-    out["controls"]["forged_training_arch_without_anchor_is_reported_unverified"]["unverified"] = ftr.unverified
+    case("forged_training_arch_without_anchor_exits_4", ftr, expect="UNPINNED_TRAINING",
+         note="NOT covered without --train-meta: listed as not covered and exit 4 unless --allow-unpinned-training")
+    out["controls"]["forged_training_arch_without_anchor_exits_4"]["unverified"] = ftr.unverified
+    out["controls"]["forged_training_arch_without_anchor_exits_4"]["exit_codes"] = [ftr.verdict()[1], ftr.verdict(allow_unpinned_training=True)[1]]
+    out["controls"]["forged_training_arch_without_anchor_exits_4"]["ok"] &= ftr.verdict()[1] == 4 and ftr.verdict(allow_unpinned_training=True)[1] == 0
     case("untampered_with_train_meta_anchor", run(rec, train_meta=meta), expect="VERIFIED")
     # files: duplicate keys, NaN/Infinity, deep nesting
     for name, data, exc in (("dupkey_json", b'{"decision": {"category": "definite"}, "decision": {"category": null}}', ValueError),
@@ -311,6 +319,45 @@ def main():
             got = True
         out["controls"][name + "_rejected_at_read"] = dict(verdict="REJECTED" if got else "VERIFIED", expected="REJECTED", ok=got,
                                                           failing=["x.unreadable"], note="strict loader")
+    # ------------------------------------------------------------- follow-ups (LOW, round-2 reviews)
+    # numerics: known-excluded from VERIFIED, so it must not be a free channel
+    for name, val in (("numerics_value_too_long", "A" * (V.NUMERICS_MAX_CHARS + 1)),
+                      ("numerics_value_not_printable", "cpu\x1b[2J\x1b[31mVERIFIED"),
+                      ("numerics_value_non_ascii", "cpu \u202e"),
+                      ("numerics_value_not_a_string", {"nested": "payload"})):
+        case(name, tampered(lambda r, v=val: r["numerics"].update(backend=v)), note="numerics values: short printable ASCII strings")
+    case("numerics_not_an_object", tampered(lambda r: r.update(numerics=["x"])))
+    # no --train-meta: a distinct exit code (4), unless --allow-unpinned-training
+    nm = run(rec, train_meta=None)
+    out["controls"]["no_train_meta_exits_4"] = dict(
+        verdict=vd(nm), expected="UNPINNED_TRAINING", exit_codes=[nm.verdict()[1], nm.verdict(allow_unpinned_training=True)[1]],
+        ok=vd(nm) == "UNPINNED_TRAINING" and nm.verdict()[1] == 4 and nm.verdict(allow_unpinned_training=True)[1] == 0,
+        failing=[], note="untampered record, every anchor but --train-meta: exit 4; with --allow-unpinned-training exit 0 + disclosure")
+    # with every anchor the verdict is a plain VERIFIED (numerics is known-excluded, not 'unverified')
+    full = run(rec)
+    out["controls"]["full_anchors_plain_verified"] = dict(
+        verdict=vd(full), expected="VERIFIED", message=full.verdict()[0], ok=full.verdict() == ("VERIFIED", 0),
+        failing=[r["check"] for r in full.failed], note="the verdict line is exactly VERIFIED, exit 0")
+    # thresholds: bools, non-finite, extra keys
+    for name, bad_thr in (("thresholds_bool", {"item": True, "other": thr["other"]}),
+                          ("thresholds_both_bool", {"item": False, "other": False}),
+                          ("thresholds_infinite", {"item": float("inf"), "other": thr["other"]}),
+                          ("thresholds_string", {"item": "0.9", "other": thr["other"]}),
+                          ("thresholds_extra_key", dict(thr, min_conf=0.0))):
+        case(name, run(rec, thresholds=bad_thr), note="operator thresholds must be exactly {item, other}, finite, not bool")
+    # strict parse: numbers that overflow to infinity are errors (parse_float)
+    for name, data in (("overflow_float_1e400", b'{"item": 1e400, "other": 0.2}'),
+                       ("overflow_negative_float", b'{"item": -1e400, "other": 0.2}'),
+                       ("overflow_float_in_record", b'{"decision": {"min_conf": 1e999}}')):
+        try:
+            V.parse_json(data)
+            got = False
+        except ValueError:
+            got = True
+        out["controls"][name + "_rejected_at_read"] = dict(verdict="REJECTED" if got else "VERIFIED", expected="REJECTED", ok=got,
+                                                          failing=["x.unreadable"], note="parse_float refuses non-finite values")
+    # --json: stdout is exactly one JSON document; the command line exit codes 0 / 4 / 1
+    out["controls"].update(cli_controls(rec, raw, wpath, thr, metap))
     # duplicate override indices are ignored, not applied twice
     dup = [ov, P.sign(P.DEMO_KEYS, dict(index=7, kind="fact_drop", by="reviewer:alice", input_sha256=rec["input"]["sha256"],
                                         predicate=tgt["predicate"], byte_start=0, byte_end=3))]
@@ -333,6 +380,47 @@ def main():
     json.dump(out, open(outp, "w"), indent=1, sort_keys=True)
     print("ALL CONTROLS AS EXPECTED" if out["all_ok"] else "SOME CONTROL FAILED", flush=True)
     sys.exit(0 if out["all_ok"] else 1)
+
+
+def cli_controls(rec: dict, raw: bytes, wpath: str, thr: dict, metap: str) -> dict:
+    """Run verify_record.py as the operator would (separate process) and check its stdout and exit codes."""
+    import subprocess
+
+    here = os.path.dirname(os.path.abspath(__file__))
+    out = {}
+    with tempfile.TemporaryDirectory() as d:
+        json.dump(rec, open(f"{d}/rec.json", "w"))
+        open(f"{d}/in.txt", "wb").write(raw)
+        json.dump(thr, open(f"{d}/thr.json", "w"))
+        open(f"{d}/thr_overflow.json", "w").write('{"item": 1e400, "other": 0.2}')
+        base = [sys.executable, os.path.join(here, "verify_record.py"), f"{d}/rec.json", "--text", f"{d}/in.txt", "--weights", wpath,
+                "--expect-kind", "pointer-tagger", "--min-conf", "0"]
+
+        def go(*extra):
+            r = subprocess.run(base + list(extra), capture_output=True, text=True, cwd=here)
+            return r.returncode, r.stdout
+        code, so = go("--thresholds", f"{d}/thr.json", "--train-meta", metap, "--json")
+        try:
+            doc = json.loads(so)
+            pure = isinstance(doc, dict) and doc.get("verdict") == "VERIFIED" and doc.get("exit_code") == 0
+        except ValueError:
+            pure = False
+        out["cli_json_stdout_is_one_json_document"] = dict(verdict="VERIFIED" if pure else "NOT_JSON", expected="VERIFIED", ok=pure and code == 0,
+                                                            failing=[], note="--json: json.loads(stdout) succeeds; verdict and exit code inside")
+        code, so = go("--thresholds", f"{d}/thr.json", "--train-meta", metap)
+        last = so.strip().splitlines()[-1] if so.strip() else ""
+        out["cli_full_anchors_plain_verified"] = dict(verdict=last, expected="VERIFIED", ok=code == 0 and last == "VERIFIED", failing=[],
+                                                      note="every anchor supplied: the last line is exactly VERIFIED, exit 0")
+        code, so = go("--thresholds", f"{d}/thr.json")
+        code2, _ = go("--thresholds", f"{d}/thr.json", "--allow-unpinned-training")
+        out["cli_missing_train_meta_exit_4"] = dict(verdict=f"exit {code}", expected="exit 4", ok=code == 4 and code2 == 0, failing=[],
+                                                    note=f"no --train-meta: exit {code}; with --allow-unpinned-training: exit {code2}")
+        code, so = go("--thresholds", f"{d}/thr_overflow.json", "--train-meta", metap)
+        out["cli_thresholds_1e400_rejected"] = dict(verdict=f"exit {code}", expected="exit 1", ok=code == 1 and "x.unreadable" in so,
+                                                    failing=["x.unreadable"], note="a thresholds file with 1e400 is unreadable, not infinity")
+    for k, v in out.items():
+        print(f"{k:34} {v['verdict']:9} ok={v['ok']}", flush=True)
+    return out
 
 
 class LyingExtractor:

@@ -52,3 +52,11 @@ it ("has no bucket") until the owner signs them. That is deliberate.
 
 Per-chip ids (for example one id per Ingot-4 block) were considered and not proposed: every assumption
 here is about the engine or the model, not about one block, and the claim id already names the block.
+
+## Addendum: three cut and clock-domain ids (ING05, slice K1b)
+
+`ingot4-ids.proposed.json` also lists `cut.rom.function-of-address`, `cut.sram.contract` and
+`gate.cdc.async-input-synchronised` (ING05 sections 4.1 and 6), proposed in the same way: assumed or
+floor, bucket a, never discharged. The first two are about a memory that is outside our gates, so
+they have no discharge plan; the third is discharged per netlist by a structural lint. The family
+`cut` is not in VER13's family list, so signing the first two needs the owner to add it or rename them.

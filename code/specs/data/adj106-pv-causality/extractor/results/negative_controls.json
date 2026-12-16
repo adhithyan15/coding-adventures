@@ -24,32 +24,32 @@
    },
    {
     "check": "c.pipeline",
-    "detail": "supplied 20ba0cead13d8799.. record 20ba0cead13d8799..",
+    "detail": "supplied d450602876755e0ed7af9ddd246c62aace183c7993ce7c2bd25d64e272cb666d record d450602876755e0ed7af9ddd246c62aace183c7993ce7c2bd25d64e272cb666d",
     "status": "PASS"
    },
    {
     "check": "c.vocabulary",
-    "detail": "supplied 96b91cba4971cdfd.. record 96b91cba4971cdfd..",
+    "detail": "supplied 96b91cba4971cdfde755b46bec10d8b160fe7c285caaef0d5048bdd5fc8b03b0 record 96b91cba4971cdfde755b46bec10d8b160fe7c285caaef0d5048bdd5fc8b03b0",
     "status": "PASS"
    },
    {
     "check": "c.code",
-    "detail": "supplied bc0c151a6b61b030.. record bc0c151a6b61b030..",
+    "detail": "supplied 5d39b9ba4b5d97f103b6d70d64b03b9f33d63dda49c9802abb5955406e5358ad record 5d39b9ba4b5d97f103b6d70d64b03b9f33d63dda49c9802abb5955406e5358ad",
     "status": "PASS"
    },
    {
     "check": "c.weights",
-    "detail": "supplied 6531b7ba28a801c6.. record 6531b7ba28a801c6..",
+    "detail": "supplied eae897910d978f585797a7f0530faac5e0ca96b46f36f8130fecb8ecac1cd612 record eae897910d978f585797a7f0530faac5e0ca96b46f36f8130fecb8ecac1cd612",
     "status": "PASS"
    },
    {
     "check": "c.rulebook",
-    "detail": "rulebook 9d8ed0c8cef3612b.. record 9d8ed0c8cef3612b..",
+    "detail": "rulebook 9d8ed0c8cef3612bc1ab08b138009f6bcc6599f1c435595ada28f5b090f12177 record 9d8ed0c8cef3612bc1ab08b138009f6bcc6599f1c435595ada28f5b090f12177",
     "status": "PASS"
    },
    {
     "check": "d.facts",
-    "detail": "15 admitted fact(s): vocabulary ok, span == input bytes",
+    "detail": "16 admitted fact(s): vocabulary ok, span == input bytes",
     "status": "PASS"
    },
    {
@@ -78,8 +78,13 @@
     "status": "PASS"
    },
    {
+    "check": "x.numerics",
+    "detail": "numerics: short printable strings; machine-dependent, known-excluded from replay by design",
+    "status": "PASS"
+   },
+   {
     "check": "h.replay",
-    "detail": "rebuilt record equals the recorded one in 8 sections (candidates, withheld, item states, facts, gate, trace, decision, ...), incl. 15 candidate(s) and the logits hash",
+    "detail": "rebuilt record equals the recorded one in 8 sections (candidates, withheld, item states, facts, gate, trace, decision, ...), incl. 16 candidate(s) and the logits hash",
     "status": "PASS"
    },
    {
@@ -131,6 +136,36 @@
    "note": "",
    "ok": true,
    "verdict": "REJECTED"
+  },
+  "cli_full_anchors_plain_verified": {
+   "expected": "VERIFIED",
+   "failing": [],
+   "note": "every anchor supplied: the last line is exactly VERIFIED, exit 0",
+   "ok": true,
+   "verdict": "VERIFIED"
+  },
+  "cli_json_stdout_is_one_json_document": {
+   "expected": "VERIFIED",
+   "failing": [],
+   "note": "--json: json.loads(stdout) succeeds; verdict and exit code inside",
+   "ok": true,
+   "verdict": "VERIFIED"
+  },
+  "cli_missing_train_meta_exit_4": {
+   "expected": "exit 4",
+   "failing": [],
+   "note": "no --train-meta: exit 4; with --allow-unpinned-training: exit 0",
+   "ok": true,
+   "verdict": "exit 4"
+  },
+  "cli_thresholds_1e400_rejected": {
+   "expected": "exit 1",
+   "failing": [
+    "x.unreadable"
+   ],
+   "note": "a thresholds file with 1e400 is unreadable, not infinity",
+   "ok": true,
+   "verdict": "exit 1"
   },
   "contradiction_admitted_and_answered": {
    "expected": "REJECTED",
@@ -278,17 +313,20 @@
    "ok": true,
    "verdict": "REJECTED"
   },
-  "forged_training_arch_without_anchor_is_reported_unverified": {
-   "expected": "VERIFIED",
+  "forged_training_arch_without_anchor_exits_4": {
+   "exit_codes": [
+    4,
+    0
+   ],
+   "expected": "UNPINNED_TRAINING",
    "failing": [],
-   "note": "NOT covered without --train-meta: the verifier lists model.extractor.training/arch and numerics as UNVERIFIED",
+   "note": "NOT covered without --train-meta: listed as not covered and exit 4 unless --allow-unpinned-training",
    "ok": true,
    "unverified": [
     "model.extractor.training",
-    "model.extractor.arch (pass --train-meta to pin)",
-    "numerics (machine-dependent, not replayed)"
+    "model.extractor.arch (pass --train-meta to pin)"
    ],
-   "verdict": "VERIFIED"
+   "verdict": "UNPINNED_TRAINING"
   },
   "forged_unscored_candidate_inject": {
    "expected": "REJECTED",
@@ -298,6 +336,14 @@
    "note": "PoC `inject`: candidate id x0 without a score; gate/trace/decision/hash all recomputed by the forger",
    "ok": true,
    "verdict": "REJECTED"
+  },
+  "full_anchors_plain_verified": {
+   "expected": "VERIFIED",
+   "failing": [],
+   "message": "VERIFIED",
+   "note": "the verdict line is exactly VERIFIED, exit 0",
+   "ok": true,
+   "verdict": "VERIFIED"
   },
   "hostile_decision_types": {
    "expected": "REJECTED",
@@ -446,6 +492,62 @@
    "ok": true,
    "verdict": "REJECTED"
   },
+  "no_train_meta_exits_4": {
+   "exit_codes": [
+    4,
+    0
+   ],
+   "expected": "UNPINNED_TRAINING",
+   "failing": [],
+   "note": "untampered record, every anchor but --train-meta: exit 4; with --allow-unpinned-training exit 0 + disclosure",
+   "ok": true,
+   "verdict": "UNPINNED_TRAINING"
+  },
+  "numerics_not_an_object": {
+   "expected": "REJECTED",
+   "failing": [
+    "x.structure"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "numerics_value_non_ascii": {
+   "expected": "REJECTED",
+   "failing": [
+    "x.structure"
+   ],
+   "note": "numerics values: short printable ASCII strings",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "numerics_value_not_a_string": {
+   "expected": "REJECTED",
+   "failing": [
+    "x.structure"
+   ],
+   "note": "numerics values: short printable ASCII strings",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "numerics_value_not_printable": {
+   "expected": "REJECTED",
+   "failing": [
+    "x.structure"
+   ],
+   "note": "numerics values: short printable ASCII strings",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "numerics_value_too_long": {
+   "expected": "REJECTED",
+   "failing": [
+    "x.structure"
+   ],
+   "note": "numerics values: short printable ASCII strings",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
   "offsets_are_booleans": {
    "expected": "REJECTED",
    "failing": [
@@ -454,6 +556,33 @@
     "h.replay"
    ],
    "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "overflow_float_1e400_rejected_at_read": {
+   "expected": "REJECTED",
+   "failing": [
+    "x.unreadable"
+   ],
+   "note": "parse_float refuses non-finite values",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "overflow_float_in_record_rejected_at_read": {
+   "expected": "REJECTED",
+   "failing": [
+    "x.unreadable"
+   ],
+   "note": "parse_float refuses non-finite values",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "overflow_negative_float_rejected_at_read": {
+   "expected": "REJECTED",
+   "failing": [
+    "x.unreadable"
+   ],
+   "note": "parse_float refuses non-finite values",
    "ok": true,
    "verdict": "REJECTED"
   },
@@ -759,6 +888,51 @@
    "ok": true,
    "verdict": "REJECTED"
   },
+  "thresholds_bool": {
+   "expected": "REJECTED",
+   "failing": [
+    "h.thresholds"
+   ],
+   "note": "operator thresholds must be exactly {item, other}, finite, not bool",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "thresholds_both_bool": {
+   "expected": "REJECTED",
+   "failing": [
+    "h.thresholds"
+   ],
+   "note": "operator thresholds must be exactly {item, other}, finite, not bool",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "thresholds_extra_key": {
+   "expected": "REJECTED",
+   "failing": [
+    "h.thresholds"
+   ],
+   "note": "operator thresholds must be exactly {item, other}, finite, not bool",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "thresholds_infinite": {
+   "expected": "REJECTED",
+   "failing": [
+    "h.thresholds"
+   ],
+   "note": "operator thresholds must be exactly {item, other}, finite, not bool",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "thresholds_string": {
+   "expected": "REJECTED",
+   "failing": [
+    "h.thresholds"
+   ],
+   "note": "operator thresholds must be exactly {item, other}, finite, not bool",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
   "untampered_record": {
    "expected": "VERIFIED",
    "failing": [],
@@ -799,7 +973,7 @@
     "c.weights",
     "h.replay"
    ],
-   "note": "",
+   "note": "m.step1000.npz",
    "ok": true,
    "verdict": "REJECTED"
   },
@@ -838,25 +1012,25 @@
   "real": "VERIFIED"
  },
  "round2_sample": {
-  "confidence": 0.935263,
+  "confidence": 0.948812,
   "decision": {
    "abstain": "low_confidence",
    "category": null,
    "category_if_forced": "probable",
-   "confidence": 0.935263,
-   "min_conf": 0.95
+   "confidence": 0.948812,
+   "min_conf": 0.96
   },
-  "min_conf": 0.95
+  "min_conf": 0.96
  },
  "sample": {
   "decision": {
    "abstain": null,
    "category": "probable",
    "category_if_forced": "probable",
-   "confidence": 0.935263,
+   "confidence": 0.948812,
    "min_conf": 0.0
   },
   "doc_id": "tpl-106-00041",
-  "n_facts": 15
+  "n_facts": 16
  }
 }

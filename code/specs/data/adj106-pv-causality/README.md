@@ -1,9 +1,9 @@
 # ADJ106 — pharmacovigilance causality: was drug X the cause of event Y?
 
-Status: **phase 3 (local open-weights LLM arms, benchmark DEV split only) added in section 11;
-phase 2 (extractor) in section 9; phases 0a-1 below are unchanged.** `arms/` is the only code here
-that reads `benchmark/`, and only through a loader that drops test cases before opening any file.
-The paragraph below is the phase-0a status, kept as written.
+Status: **phase 3 (local open-weights LLM arms vs extractor v2, benchmark DEV split only) added in
+section 11; phase 2 (extractor) in section 9, extractor v2 (two label layers) in section 10; phases 0a-1
+below are unchanged.** `arms/` is the only code here that reads `benchmark/`, and only through a loader
+that drops test cases before opening any file. The paragraph below is the phase-0a status, kept as written.
 Phase 0a was: **training data + rulebook.** Nothing here has been evaluated against
 the benchmark; `benchmark/` is owned by a separate worker and is not read by this
 directory's code. The arms below are the design; only the rulebook and the training data
@@ -216,15 +216,17 @@ README.md                  this spec
 rulebook/naranjo.py        Naranjo + WHO-UMC evaluator, abstention, interval
 rulebook/test_naranjo.py   boundary and abstention tests
 training/                  data, generators, verifier, DATASET.md
-extractor/                 phase 2: pointer extractor, pipeline, verifier, evaluation (section 9)
-arms/                      phase 3: local-LLM arms + v1 on the benchmark dev split (section 11)
+extractor/                 phase 2: pointer extractor (v2, two label layers: section 10; v1: section 9),
+                           pipeline, verifier, evaluation; FINDINGS.md; results/v1/ holds v1's results
+arms/                      phase 3: local-LLM arms + extractor v2 (v1 reference) on the benchmark dev split (section 11)
 benchmark/                 owned by another worker; read only by arms/devset.py (dev split only)
 ```
 
 ## 9. Phase 2: extractor (`extractor/`)
 
 Written before the code (CLAUDE.md "specs first"); the numbers it produced are in
-`extractor/FINDINGS.md`, and any divergence is listed in section 9.9.
+`extractor/results/v1/FINDINGS_v1.md` (archived when v2, section 10, replaced it), and any
+divergence is listed in section 9.9.
 
 ### 9.1 What it is
 
@@ -369,6 +371,123 @@ No LLM arm, no benchmark, no WHO-UMC scoring in this phase, no `drug_ae_link` ar
   rejected). The template item-F1 bar (>= 0.9) is NOT met on test (item micro-F1 reported in FINDINGS), and the PHEE
   `ae_mention` / `drug_mention` overlap-F1 bar (>= 0.6) is NOT met.
 
+## 10. Phase 2b: extractor v2 (two label layers)
+
+Written before the v2 code, like section 9; the numbers are in `extractor/FINDINGS.md` and any
+divergence is listed in 10.9. Everything section 9 says still holds unless this section changes it.
+
+### 10.1 Why
+
+v1 puts one label on each byte. The mined template tier nests drug and event names inside
+Naranjo item sentences ("... after **amoxicillin** was stopped the **rash** resolved ..."), so
+v1's priority rule (items first) dropped 7,351 gold template-train facts, mostly
+`drug_mention=suspect`. The tagger could not learn the subject facts that live inside item
+sentences, and 60 of 157 template test documents abstained `no_subject`, the largest single
+loss of coverage. On the final template tier (`template.jsonl.gz` sha256 `85ac989c...`),
+**every** dropped fact is a cross-layer overlap (an item span containing a non-item span):
+7,351 in train, 416 in test, 0 overlaps among item facts and 0 among non-item facts.
+
+### 10.2 Architecture: one encoder, two label layers
+
+* The encoder is v1's (section 9.2): 320-byte windows run alone (batch 1, fixed shape), byte
+  embedding + learned position + depthwise width-5 convolution, 3 pre-LN bidirectional
+  transformer layers (D=128, 4 heads, FFN 512). About 0.68 M parameters, CPU only.
+* Two linear heads read the same final hidden state:
+  * **layer A, items:** 45 labels, `O` and `B-c` / `I-c` for the 22 item classes
+    (the ten Naranjo item predicates x their values);
+  * **layer B, everything else:** 31 labels, `O` and `B-c` / `I-c` for the 15 other classes
+    (`drug_mention` x 3, `ae_mention`, `drug_ae_link` x 2, `subject_disorder` x 2, `dose` x 2,
+    `route`, `duration`, `time_to_onset`, `subject_age`, `subject_sex`).
+* So a byte carries one label **per layer**: an item sentence and the drug name inside it
+  are both representable. Class ids, the class order and the fact skeletons are v1's
+  (`CLASSES`); the layer of a class is fixed by the class (items -> A, the rest -> B).
+
+### 10.3 Gold and loss
+
+* Gold facts are made non-overlapping **within each layer** (same priority order as v1,
+  inside the layer); facts in different layers may overlap freely. On the template tier
+  nothing is dropped any more; PHEE's within-layer overlaps (a drug labelled both suspect and
+  concomitant: 880 train facts) are still dropped and counted.
+* Partial annotation becomes per layer: a tier either annotates a layer or it does not.
+  Template annotates both; PHEE annotates layer B only; the real tier annotates layer A only.
+  The loss is, per layer, the same weighted cross entropy as v1 (entity bytes x3, padding
+  and straddling facts ignored), averaged over the windows of tiers that annotate that
+  layer; the two layer losses are summed. (In v1's terms: the allowed set of every byte of a
+  layer the tier does not annotate is the whole label set, so its loss is exactly 0.)
+
+### 10.4 Decoding, thresholds and the gate
+
+* Each layer is decoded alone by the constrained Viterbi of section 9.2 (deterministic
+  numpy float64, `I-c` only after `B-c` / `I-c` of the same class in the same layer). A
+  span's score is the mean over its bytes of its class's probability mass **in its own
+  layer**. Within a layer spans are disjoint; across layers they may overlap.
+* Candidates are the union of both layers' spans, in a fixed order: by window, then
+  (`byte_start`, `byte_end`, class). The two score thresholds of v1 map one to one onto the
+  layers: `item` applies to layer A, `other` to layer B. Below-threshold spans are withheld
+  and listed as in v1.
+* The gate is unchanged and treats every candidate on its own (closed vocabulary + strict
+  span). Overlap between an admitted item fact and an admitted mention is **not** a
+  contradiction; a contradiction is still two different answers to one item predicate (which
+  needs two disjoint layer-A spans). The rulebook reads item facts (layer A) and subject facts
+  (layer B) exactly as before, so `no_subject` should fall wherever a mention inside an item
+  sentence was the only one.
+* The replay witness (`extraction.info.logits_sha256`) hashes both layers' float32 logits,
+  layer A then layer B, window by window. The record format is otherwise unchanged.
+
+### 10.5 Training
+
+* Data: the `train` splits of `phee`, `template` (the final mined tier, sha256
+  `85ac989c...`) and `real_naranjo`; nothing else. The sha256 of every data file the run
+  reads is computed from the bytes read, must equal `data/manifest.json`, and is written to
+  the training meta together with the manifest's own sha256.
+* Hyper-parameters, batch mix (13 template / 11 PHEE / 8 real windows), seed 0, 4,500 steps,
+  a checkpoint every 500 steps: all v1's, so the comparison isolates the label layers and the
+  template tier.
+* One pinned core (`taskset -c 0`, `nice 10`), deterministic XLA flags. The code is frozen
+  before launch: `code_sha256` (hashed before step 1) must equal `code_sha256_at_end`.
+* Replay: two identical full runs when the box is idle enough. Otherwise one full run (which
+  also checkpoints step 150) and a replay run in a separate process with the same seed and
+  schedule that stops after step 150: its weights sha256 and its batch-stream sha256 must equal
+  the full run's step-150 checkpoint.
+
+### 10.6 Evaluation (same held-out protocol)
+
+Checkpoint and the two thresholds are selected on the `validation` splits only (section 9's
+rule: mean of template item F1, real item F1 and PHEE other F1, all overlap); the `test` splits
+are scored once, with the same metrics as 9.5. The comparison table puts v1 and v2 on the same
+test documents and the same layered gold: v1's selected weights are re-run on the final tier's
+test split (v1's own code, from git) and both arms' records are scored by v2's metrics. v1's
+originally reported numbers (earlier tier) are shown beside them. No number is tuned on test.
+
+### 10.7 Success criteria (unchanged from 9.7)
+
+* hard: citation validity 1.0, bit-identical replay, every negative control rejected;
+* template test: item span F1 (overlap) >= 0.9 and category right >= 0.85 of answered;
+* PHEE test: `ae_mention` / `drug_mention` overlap F1 >= 0.6.
+
+Expected before running: `no_subject` abstentions and template mention recall improve;
+item F1 changes little (the item gold is identical); PHEE is untouched by the change and its
+bar is likely still missed.
+
+### 10.8 Non-goals
+
+No change to the rulebook, the record schema (beyond the logits hash covering two layers),
+the threshold groups, the window cutter or the training mix. No `drug_ae_link` args.
+
+### 10.9 Divergences from this spec
+
+* Replay: the box was not idle (a local LLM inference job used cores 1-3), so one full run plus the 150-step replay run
+  was made, not two full runs. The replay matched (weights and batch stream at step 150).
+* Selection used the nine checkpoints at multiples of 500, as v1; the extra step-150 replay checkpoint was set aside
+  before `evaluate.py select` (it is not a candidate). Step 4000 was selected (thresholds item 0.9, other 0.5).
+* `data/manifest.json` gained `aux_sha256["phee_stats.json"]` after the run (dataset-verifier follow-up); its
+  `files_sha256` pins, which the run checked and recorded, are unchanged.
+* The v1 row of the comparison is the committed v1 weights (trained on the earlier tier `d910a224`) run on the final
+  tier's test documents, not a v1 retrained on the final tier.
+* Success bars: hard requirements met (citation validity 1.0, replay, 95 negative controls). Template category right /
+  answered 0.940 (met) and PHEE `drug_mention` overlap F1 0.622 (met). **Not met:** template item span F1 0.8989
+  (< 0.9) and PHEE `ae_mention` overlap F1 0.550 (< 0.6). See `extractor/FINDINGS.md`.
+
 ## 11. Phase 3: local open-weights LLM comparison arms (`arms/`, dev split only)
 
 Written before any benchmark case was run (CLAUDE.md "specs first"). Section 10 is left to the
@@ -391,7 +510,8 @@ re-checked; a mismatch refuses the case.
 | Arm | What answers | Abstains when |
 |---|---|---|
 | `majority` | always `probable` (dev majority, 38/52) | never |
-| `v1` (ours) | PR #21709 pointer extractor (`extractor/weights/extractor_step4000.npz`, thresholds item 0.9 / other 0.2) -> gate -> rulebook | rulebook's typed reasons (`no_subject`, `contradiction`, `key_fact_not_reported`) |
+| `v2` (ours, primary) | extractor v2 (section 10; `extractor/weights/extractor_v2_step4000.npz`, thresholds item 0.9 / other 0.5 from its validation selection) -> gate -> rulebook | rulebook's typed reasons (`no_subject`, `contradiction`, `key_fact_not_reported`) |
+| `v1` (ours, reference) | the PR #21709 extractor (`extractor/weights/v1/extractor_step4000.npz`, v1's own code at git c18254ff7df, thresholds item 0.9 / other 0.2), run by `arms/v1_dev.py` in its own process | same |
 | `qwen-A`, `phi-A` | the model, asked for the category directly | the model's top option is `abstain`; or a malformed record |
 | `qwen-B`, `phi-B` | the model fills ten Naranjo answers with verbatim quotes -> `QuoteJsonExtractor` -> gate -> rulebook | `malformed_output` (strict parse failed), else the rulebook's typed reasons |
 
@@ -409,8 +529,8 @@ occurrence instead of rejected. It measures how much of mode B's abstention is t
 
 Each arm sees the **presentation** (the curated case narrative; no title, abstract, discussion or
 the authors' assessment sentences; README of `benchmark/`). The LLM arms are also told the question:
-the manifest's `suspect_drug` and `adverse_event` strings (the question, not the answer). The v1
-extractor is not given them (it has no input for them; its rulebook needs only that some drug and
+the manifest's `suspect_drug` and `adverse_event` strings (the question, not the answer). The
+extractors (v1, v2) are not given them (it has no input for them; its rulebook needs only that some drug and
 event were mentioned).
 
 ### 11.4 Prompts (written by Claude as instructions; frozen by sha256)
@@ -472,7 +592,7 @@ section 5), then the Naranjo rulebook with its abstentions (section 6.2). An ite
 dropped (becomes `not_reported`), never repaired.
 
 Consequence, stated in advance: Naranjo question 1 (previous conclusive reports) is answered from the
-literature, which the narrative-only presentation rarely contains. Mode B and `v1` will usually score it
+literature, which the narrative-only presentation rarely contains. Mode B and the extractors will usually score it
 `not_reported` (0 points), while authors usually give +1. This biases rulebook totals down by up to 1
 point relative to the authors and is reported in the score-error metric.
 
@@ -489,14 +609,14 @@ All on the dev cases each arm ran; also on the set of cases common to every arm.
 * **Per category:** for each gold category, n / right / wrong / abstain and recall with a Wilson
   interval; the confusion table; **balanced recall** (mean per-category recall over the gold categories
   present; majority = 1/3).
-* **Risk-coverage:** a curve for arms with a confidence (mode A: renormalised option probability; `v1`:
+* **Risk-coverage:** a curve for arms with a confidence (mode A: renormalised option probability; `v1` / `v2`:
   the weakest admitted item-fact score); a single point for mode B.
 * **Citation validity (mode B):** admitted / emitted quoted facts, pooled, with the rejection reasons
   (`quote_absent`, `quote_ambiguous`, `span_not_input_bytes`, vocabulary); and the number of
-  `malformed_output` cases. For `v1` it is 1.0 by construction.
-* **Score error** (mode B, `v1`): |rulebook total - author total| where the author stated a total.
+  `malformed_output` cases. For `v1` / `v2` it is 1.0 by construction.
+* **Score error** (mode B, `v1`, `v2`): |rulebook total - author total| where the author stated a total.
 * **Cost:** wall seconds per document, prompt tokens (total and evaluated after KV reuse) and generated
-  tokens, model load time; for `v1` CPU seconds per document, parameters and peak RSS. Mode A runs first
+  tokens, model load time; for `v1` / `v2` CPU seconds per document, parameters and peak RSS. Mode A runs first
   on a case and pays the shared report evaluation; mode B's prompt time is only its task tail.
 * **Replay:** every decision is recomputed from the recorded raw outputs by `arms/score_dev.py`; the
   sha256 of the per-case decision file is reported and must reproduce.
@@ -530,7 +650,7 @@ prefixes that look like item IDs).
 
 `arms/phase4_freeze.json` records, before any test case is touched: the prompt bundle and per-file
 sha256, the chat formats, the mode-B schema, the decoding parameters, the model files and sha256, the
-llama-cpp-python version, the `v1` weights sha256 and thresholds, and the sha256 of every code file on
+llama-cpp-python version, the `v2` (and reference `v1`) weights sha256 and thresholds, and the sha256 of every code file on
 the path (arms, pipeline, rulebook, extractor core, canon). Phase 4 may change exactly one thing: the
 split predicate that selects cases (a separate, reviewed test loader). Phase 3 does not run test.
 
@@ -541,6 +661,7 @@ split predicate that selects cases (a separate, reviewed test loader). Phase 3 d
 * Mode B is expected to abstain often: the gate drops paraphrased or non-unique quotes, and a missing
   `temporal_sequence` or `alternative_causes` makes the rulebook abstain.
 * `v1` is expected to abstain on most cases (phase 2 found low item recall on narrative-only real text).
+  (No expectation was written for `v2` before the LLM run; see 11.13.)
 * Mode A is expected to answer almost always and to over-predict `probable` and `definite`.
 
 ### 11.13 Divergences from this section
@@ -556,10 +677,16 @@ split predicate that selects cases (a separate, reviewed test loader). Phase 3 d
   except that "{drug}" / "{event}" inside the moved text became "the suspect drug" / "the adverse event"
   and the mode-A sentence order was kept.
 * **Post-hoc diagnostic added:** `category_if_forced` (the rulebook's band with abstention switched off) is
-  reported for `v1` and mode B as a labelled diagnostic, because both abstain on most cases. It is not an
+  reported for `v1`, `v2` and mode B as a labelled diagnostic, because both abstain on most cases. It is not an
   arm and not frozen.
 * **Raw outputs are not committed** (11.10 first said: committed for redistributable licences). The
   repository's benchmark content guard forbids benchmark item text in committed files, and quotes are item
   text; only hashes, token counts and timings are committed.
 * `score_dev.py` was exercised once on the 5 pilot cases as a code check before the full run; those
   numbers were not used for any decision (the prompts were already frozen).
+* **Extractor v2 became the primary arm after the LLM runs.** Extractor v2 (section 10, PR #21722) merged
+  while the LLM arms were running. On the coordinator's instruction it is scored on the same 52 dev cases as
+  our primary arm, with the thresholds from its own validation selection (item 0.9 / other 0.5); v1 is kept
+  as a reference row. v1's code cannot load in v2's `extractor/`, so `arms/v1_dev.py` imports v1's code from a
+  `git archive` of c18254ff7df (as `extractor/v1_baseline.py` does). Neither extractor was tuned on dev, and
+  the LLM arms, prompts and decoding were not changed.

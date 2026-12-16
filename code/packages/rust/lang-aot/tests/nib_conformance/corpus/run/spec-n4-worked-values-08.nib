@@ -1,0 +1,1 @@
+fn main() -> u4 { let r: u4 = 9 << 4; return r; }

@@ -114,9 +114,12 @@ def run_direct(answerer: DirectAnswerer, text: str) -> dict:
 
 
 class PointerExtractor:
-    """The ADJ106 pointer/copy tagger.  ``thresholds`` maps "item" / "other" to the minimum span
-    score; a span below it is withheld and listed (with its score) under ``rejected``, which is
-    how the explicit per-predicate ``not_reported`` states carry their best candidate."""
+    """The ADJ106 pointer/copy tagger (v2: one encoder, two label layers, README section 10).
+    ``thresholds`` maps "item" / "other" to the minimum span score; the groups are exactly the
+    layers (layer A = items, layer B = everything else).  A span below its threshold is withheld
+    and listed (with its score) under ``rejected``, which is how the explicit per-predicate
+    ``not_reported`` states carry their best candidate.  Spans of the two layers may overlap (an
+    item sentence and the drug name inside it); the gate takes each on its own."""
 
     kind = "pointer-tagger"
 

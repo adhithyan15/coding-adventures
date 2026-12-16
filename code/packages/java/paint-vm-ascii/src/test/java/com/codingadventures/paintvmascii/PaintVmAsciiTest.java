@@ -1,78 +1,143 @@
 package com.codingadventures.paintvmascii;
 
+import static com.codingadventures.testbootstrap.l0.Expect.expect;
+
+import com.codingadventures.testbootstrap.l0.BootstrapAssertionError;
+import com.codingadventures.testbootstrap.l0.Expect;
+import com.codingadventures.testbootstrap.l0.FailureIds;
+import com.codingadventures.testbootstrap.l0.L0Runner;
+import com.codingadventures.testbootstrap.l0.Suite;
+import com.codingadventures.testbootstrap.l0.Verdict;
+
 import com.codingadventures.paintinstructions.PaintGlyphPlacement;
 import com.codingadventures.paintinstructions.PaintInstruction;
 import com.codingadventures.paintinstructions.PaintInstructions;
 import com.codingadventures.paintinstructions.PaintScene;
 import com.codingadventures.paintinstructions.Transform2D;
-import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Nested;
-import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-import static org.junit.jupiter.api.Assertions.*;
+/**
+ * Cases run on test-bootstrap's L0 runner (no JUnit).
+ */
+public final class PaintVmAsciiTest {
 
-class PaintVmAsciiTest {
+    public static void main(String[] args) {
+        Suite suite = new Suite();
+        register(suite);
+        System.exit(L0Runner.runMain(suite, args));
+    }
+
+    static void register(Suite suite) {
+        add(suite, "MetadataTests.version", MetadataTests::version);
+        add(suite, "MetadataTests.defaultOptions", MetadataTests::defaultOptions);
+        add(suite, "RectRenderTests.filledRectangleInclusive", RectRenderTests::filledRectangleInclusive);
+        add(suite, "RectRenderTests.painterOrderClipped", RectRenderTests::painterOrderClipped);
+        add(suite, "RectRenderTests.skipsInvisibleFills", RectRenderTests::skipsInvisibleFills);
+        add(suite, "RectRenderTests.mapsCoordinatesThroughScale", RectRenderTests::mapsCoordinatesThroughScale);
+        add(suite, "RectRenderTests.zeroSizedScene", RectRenderTests::zeroSizedScene);
+        add(suite, "RectRenderTests.rejectsPaths", RectRenderTests::rejectsPaths);
+        add(suite, "RectRenderTests.rejectsNonPositiveScaleX", RectRenderTests::rejectsNonPositiveScaleX);
+        add(suite, "RectRenderTests.rejectsNonPositiveScaleY", RectRenderTests::rejectsNonPositiveScaleY);
+        add(suite, "RectRenderTests.rejectsNegativeSceneDimensions", RectRenderTests::rejectsNegativeSceneDimensions);
+        add(suite, "RectRenderTests.rejectsInvalidRectangleGeometry", RectRenderTests::rejectsInvalidRectangleGeometry);
+        add(suite, "RectRenderTests.rejectsEnormousScene", RectRenderTests::rejectsEnormousScene);
+        add(suite, "RectRenderTests.rejectsZeroWidthHugeHeight", RectRenderTests::rejectsZeroWidthHugeHeight);
+        add(suite, "RectRenderTests.rejectsHugeWidthZeroHeight", RectRenderTests::rejectsHugeWidthZeroHeight);
+        add(suite, "StrokedRectTests.boxDrawing", StrokedRectTests::boxDrawing);
+        add(suite, "StrokedRectTests.clampsEnormousRectangle", StrokedRectTests::clampsEnormousRectangle);
+        add(suite, "GlyphRunTests.placesLiteralCharacters", GlyphRunTests::placesLiteralCharacters);
+        add(suite, "GlyphRunTests.mapsControlCodePoints", GlyphRunTests::mapsControlCodePoints);
+        add(suite, "GlyphRunTests.mapsSurrogateCodePoint", GlyphRunTests::mapsSurrogateCodePoint);
+        add(suite, "GlyphRunTests.mapsSupplementaryPlaneCodePoint", GlyphRunTests::mapsSupplementaryPlaneCodePoint);
+        add(suite, "GlyphRunTests.skipsNonFinitePosition", GlyphRunTests::skipsNonFinitePosition);
+        add(suite, "LineTests.horizontal", LineTests::horizontal);
+        add(suite, "LineTests.vertical", LineTests::vertical);
+        add(suite, "LineTests.rejectsNonFiniteCoordinate", LineTests::rejectsNonFiniteCoordinate);
+        add(suite, "LineTests.clampsEnormousDiagonalLine", LineTests::clampsEnormousDiagonalLine);
+        add(suite, "BresenhamTests.shallowLineFromIssueTerminates", BresenhamTests::shallowLineFromIssueTerminates);
+        add(suite, "BresenhamTests.shallowLineReversed", BresenhamTests::shallowLineReversed);
+        add(suite, "BresenhamTests.steepLineTerminates", BresenhamTests::steepLineTerminates);
+        add(suite, "BresenhamTests.steepLineReversed", BresenhamTests::steepLineReversed);
+        add(suite, "BresenhamTests.allEightOctants", BresenhamTests::allEightOctants);
+        add(suite, "BresenhamTests.diagonals", BresenhamTests::diagonals);
+        add(suite, "BresenhamTests.degenerateLines", BresenhamTests::degenerateLines);
+        add(suite, "BresenhamTests.exhaustiveSweep", BresenhamTests::exhaustiveSweep);
+        add(suite, "GroupTests.recursesIntoChildren", GroupTests::recursesIntoChildren);
+        add(suite, "GroupTests.rejectsNonIdentityTransform", GroupTests::rejectsNonIdentityTransform);
+        add(suite, "GroupTests.rejectsNonDefaultOpacity", GroupTests::rejectsNonDefaultOpacity);
+        add(suite, "ClipTests.dropsOutsideChildren", ClipTests::dropsOutsideChildren);
+        add(suite, "ClipTests.rejectsNonFiniteCoordinate", ClipTests::rejectsNonFiniteCoordinate);
+        add(suite, "ClipTests.rejectsSumOverflow", ClipTests::rejectsSumOverflow);
+        add(suite, "ClipTests.largeClipExtentStaysClamped", ClipTests::largeClipExtentStaysClamped);
+        add(suite, "LayerTests.recursesWhenPlain", LayerTests::recursesWhenPlain);
+        add(suite, "LayerTests.rejectsFilters", LayerTests::rejectsFilters);
+        add(suite, "LayerTests.rejectsNonNormalBlendMode", LayerTests::rejectsNonNormalBlendMode);
+    }
+
+    private static void add(Suite suite, String id, Expect.ThrowingRunnable body) {
+        suite.add(id, ctx -> {
+            try {
+                body.run();
+                return Verdict.PASS;
+            } catch (BootstrapAssertionError e) {
+                return Verdict.fail(FailureIds.NOT_DEEP_EQUAL, e.getMessage());
+            } catch (Throwable t) {
+                return Verdict.fail(FailureIds.NOT_DEEP_EQUAL, "unexpected " + t);
+            }
+        });
+    }
+
+    /** Asserts the runtime type and returns the value narrowed to it. */
+    private static <T> T instanceOf(Class<T> type, Object value) {
+        expect(value).toBeInstanceOf(type);
+        return type.cast(value);
+    }
 
     private static PaintScene withInstructions(int width, int height, String background, List<PaintInstruction> instructions) {
         return new PaintScene(width, height, background, instructions);
     }
 
     private static String okText(PaintVmAsciiResult result) {
-        assertInstanceOf(PaintVmAsciiResult.Ok.class, result, "expected Ok, got " + result);
+        instanceOf(PaintVmAsciiResult.Ok.class, result);
         return ((PaintVmAsciiResult.Ok) result).text();
     }
 
     private static PaintVmAsciiError errorOf(PaintVmAsciiResult result) {
-        assertInstanceOf(PaintVmAsciiResult.Err.class, result, "expected Err, got " + result);
+        instanceOf(PaintVmAsciiResult.Err.class, result);
         return ((PaintVmAsciiResult.Err) result).error();
     }
 
-    @Nested
-    @DisplayName("metadata")
-    class MetadataTests {
-        @Test
-        @DisplayName("reports the shared package version")
-        void version() {
-            assertEquals("0.1.0", PaintVmAscii.VERSION);
+    static final class MetadataTests {
+        static void version() {
+            expect(PaintVmAscii.VERSION).toBe("0.1.0");
         }
 
-        @Test
-        @DisplayName("default options use the shared 8x16 cell scale")
-        void defaultOptions() {
-            assertEquals(8, AsciiOptions.DEFAULT.scaleX);
-            assertEquals(16, AsciiOptions.DEFAULT.scaleY);
+        static void defaultOptions() {
+            expect(AsciiOptions.DEFAULT.scaleX).toBe(8);
+            expect(AsciiOptions.DEFAULT.scaleY).toBe(16);
         }
     }
 
-    @Nested
-    @DisplayName("render — rect")
-    class RectRenderTests {
-        @Test
-        @DisplayName("renders a filled rectangle inclusively")
-        void filledRectangleInclusive() {
+    static final class RectRenderTests {
+        static void filledRectangleInclusive() {
             var scene = withInstructions(4, 3, "#ffffff",
                     List.of(PaintInstructions.paintRect(0, 0, 2, 1, "#000000")));
             var result = PaintVmAscii.render(scene, new AsciiOptions(1, 1));
-            assertEquals("███\n███", okText(result));
+            expect(okText(result)).toBe("███\n███");
         }
 
-        @Test
-        @DisplayName("uses painter order while clipping rectangles to the buffer")
-        void painterOrderClipped() {
+        static void painterOrderClipped() {
             var scene = withInstructions(3, 2, "transparent", List.of(
                     PaintInstructions.paintRect(-2, -2, 3, 3, "red"),
                     PaintInstructions.paintRect(2, 1, 4, 4, "blue")));
             var result = PaintVmAscii.render(scene, new AsciiOptions(1, 1));
-            assertEquals("██\n███", okText(result));
+            expect(okText(result)).toBe("██\n███");
         }
 
-        @Test
-        @DisplayName("skips empty and transparent fills after trimming whitespace")
-        void skipsInvisibleFills() {
+        static void skipsInvisibleFills() {
             // Uses the raw constructor, not the PaintInstructions.paintRect
             // builder — that builder defaults a blank fill to black, which
             // would defeat the point of this test.
@@ -81,200 +146,152 @@ class PaintVmAsciiTest {
                     new PaintInstruction.PaintRect(0, 0, 2, 1, " transparent "),
                     new PaintInstruction.PaintRect(0, 0, 2, 1, "none")));
             var result = PaintVmAscii.render(scene, new AsciiOptions(1, 1));
-            assertEquals("", okText(result));
+            expect(okText(result)).toBe("");
         }
 
-        @Test
-        @DisplayName("maps coordinates through the default scale")
-        void mapsCoordinatesThroughScale() {
+        static void mapsCoordinatesThroughScale() {
             var scene = withInstructions(16, 32, "transparent",
                     List.of(PaintInstructions.paintRect(8, 16, 0, 0, "black")));
             var result = PaintVmAscii.renderDefault(scene);
-            assertEquals("\n █", okText(result));
+            expect(okText(result)).toBe("\n █");
         }
 
-        @Test
-        @DisplayName("renders a zero-sized scene as empty text")
-        void zeroSizedScene() {
+        static void zeroSizedScene() {
             var scene = withInstructions(0, 0, "transparent", List.of());
-            assertEquals("", okText(PaintVmAscii.renderDefault(scene)));
+            expect(okText(PaintVmAscii.renderDefault(scene))).toBe("");
         }
 
-        @Test
-        @DisplayName("rejects paths instead of returning an incomplete rendering")
-        void rejectsPaths() {
+        static void rejectsPaths() {
             var scene = withInstructions(10, 10, "transparent",
                     List.of(PaintInstructions.paintPath(List.of(), "black")));
             var error = errorOf(PaintVmAscii.renderDefault(scene));
-            assertInstanceOf(PaintVmAsciiError.UnsupportedInstruction.class, error);
-            assertEquals("path", ((PaintVmAsciiError.UnsupportedInstruction) error).reason());
+            instanceOf(PaintVmAsciiError.UnsupportedInstruction.class, error);
+            expect(((PaintVmAsciiError.UnsupportedInstruction) error).reason()).toBe("path");
         }
 
-        @Test
-        @DisplayName("rejects non-positive horizontal scale")
-        void rejectsNonPositiveScaleX() {
+        static void rejectsNonPositiveScaleX() {
             var scene = withInstructions(1, 1, "transparent", List.of());
             var error = errorOf(PaintVmAscii.render(scene, new AsciiOptions(0, 1)));
-            assertEquals(new PaintVmAsciiError.InvalidScaleX(0), error);
+            expect(error).toBe(new PaintVmAsciiError.InvalidScaleX(0));
         }
 
-        @Test
-        @DisplayName("rejects non-positive vertical scale")
-        void rejectsNonPositiveScaleY() {
+        static void rejectsNonPositiveScaleY() {
             var scene = withInstructions(1, 1, "transparent", List.of());
             var error = errorOf(PaintVmAscii.render(scene, new AsciiOptions(1, -1)));
-            assertEquals(new PaintVmAsciiError.InvalidScaleY(-1), error);
+            expect(error).toBe(new PaintVmAsciiError.InvalidScaleY(-1));
         }
 
-        @Test
-        @DisplayName("rejects negative scene dimensions")
-        void rejectsNegativeSceneDimensions() {
+        static void rejectsNegativeSceneDimensions() {
             var scene = withInstructions(-1, 1, "transparent", List.of());
             var error = errorOf(PaintVmAscii.renderDefault(scene));
-            assertEquals(new PaintVmAsciiError.InvalidSceneDimensions(-1, 1), error);
+            expect(error).toBe(new PaintVmAsciiError.InvalidSceneDimensions(-1, 1));
         }
 
-        @Test
-        @DisplayName("rejects invalid rectangle geometry")
-        void rejectsInvalidRectangleGeometry() {
+        static void rejectsInvalidRectangleGeometry() {
             var scene = withInstructions(2, 2, "transparent",
                     List.of(PaintInstructions.paintRect(0, 0, -1, 1, "black")));
             var error = errorOf(PaintVmAscii.renderDefault(scene));
-            assertEquals(new PaintVmAsciiError.InvalidRectangleGeometry(0, 0, -1, 1), error);
+            expect(error).toBe(new PaintVmAsciiError.InvalidRectangleGeometry(0, 0, -1, 1));
         }
 
-        @Test
-        @DisplayName("rejects an enormous scene instead of hanging")
-        void rejectsEnormousScene() {
+        static void rejectsEnormousScene() {
             var scene = withInstructions(1_000_000_000, 1_000_000_000, "transparent", List.of());
             var error = errorOf(PaintVmAscii.render(scene, AsciiOptions.DEFAULT));
-            assertInstanceOf(PaintVmAsciiError.SceneTooLarge.class, error);
+            instanceOf(PaintVmAsciiError.SceneTooLarge.class, error);
         }
 
-        @Test
-        @DisplayName("rejects a zero-width, huge-height scene instead of hanging (product-only check bypass)")
-        void rejectsZeroWidthHugeHeight() {
+        static void rejectsZeroWidthHugeHeight() {
             var scene = withInstructions(0, 1_000_000_000, "transparent", List.of());
             var error = errorOf(PaintVmAscii.render(scene, AsciiOptions.DEFAULT));
-            assertInstanceOf(PaintVmAsciiError.SceneTooLarge.class, error);
+            instanceOf(PaintVmAsciiError.SceneTooLarge.class, error);
         }
 
-        @Test
-        @DisplayName("rejects a huge-width, zero-height scene instead of hanging (product-only check bypass)")
-        void rejectsHugeWidthZeroHeight() {
+        static void rejectsHugeWidthZeroHeight() {
             var scene = withInstructions(1_000_000_000, 0, "transparent", List.of());
             var error = errorOf(PaintVmAscii.render(scene, AsciiOptions.DEFAULT));
-            assertInstanceOf(PaintVmAsciiError.SceneTooLarge.class, error);
+            instanceOf(PaintVmAsciiError.SceneTooLarge.class, error);
         }
     }
 
-    @Nested
-    @DisplayName("stroked rect")
-    class StrokedRectTests {
-        @Test
-        @DisplayName("draws box-drawing corners and edges")
-        void boxDrawing() {
+    static final class StrokedRectTests {
+        static void boxDrawing() {
             var rect = PaintInstructions.paintRect(0, 0, 16, 16, "", "#000000", 1);
             var scene = withInstructions(24, 32, "transparent", List.of(rect));
             var result = PaintVmAscii.render(scene, new AsciiOptions(8, 16));
-            assertEquals("┌─┐\n└─┘", okText(result));
+            expect(okText(result)).toBe("┌─┐\n└─┘");
         }
 
-        @Test
-        @DisplayName("clamps an enormous rectangle to the clip bounds instead of hanging")
-        void clampsEnormousRectangle() {
+        static void clampsEnormousRectangle() {
             var scene = withInstructions(8, 8, "transparent",
                     List.of(PaintInstructions.paintRect(0, 0, Integer.MAX_VALUE, Integer.MAX_VALUE, "#000000")));
-            assertEquals("█", okText(PaintVmAscii.render(scene, new AsciiOptions(8, 8))));
+            expect(okText(PaintVmAscii.render(scene, new AsciiOptions(8, 8)))).toBe("█");
         }
     }
 
-    @Nested
-    @DisplayName("glyph_run")
-    class GlyphRunTests {
-        @Test
-        @DisplayName("places literal characters at their scene positions")
-        void placesLiteralCharacters() {
+    static final class GlyphRunTests {
+        static void placesLiteralCharacters() {
             var run = PaintInstructions.paintGlyphRun(
                     List.of(new PaintGlyphPlacement('h', 0, 0), new PaintGlyphPlacement('i', 8, 0)),
                     "terminal-mono", 16, "#000000");
             var scene = withInstructions(16, 16, "transparent", List.of(run));
-            assertEquals("hi", okText(PaintVmAscii.render(scene, new AsciiOptions(8, 16))));
+            expect(okText(PaintVmAscii.render(scene, new AsciiOptions(8, 16)))).toBe("hi");
         }
 
-        @Test
-        @DisplayName("maps unsafe control code points to a placeholder")
-        void mapsControlCodePoints() {
+        static void mapsControlCodePoints() {
             var run = PaintInstructions.paintGlyphRun(
                     List.of(new PaintGlyphPlacement(0x07, 0, 0)), "terminal-mono", 16, "#000000");
             var scene = withInstructions(16, 16, "transparent", List.of(run));
-            assertEquals("?", okText(PaintVmAscii.render(scene, new AsciiOptions(8, 16))));
+            expect(okText(PaintVmAscii.render(scene, new AsciiOptions(8, 16)))).toBe("?");
         }
 
-        @Test
-        @DisplayName("maps a UTF-16 surrogate code point to a placeholder")
-        void mapsSurrogateCodePoint() {
+        static void mapsSurrogateCodePoint() {
             var run = PaintInstructions.paintGlyphRun(
                     List.of(new PaintGlyphPlacement(0xDC80, 0, 0)), "terminal-mono", 16, "#000000");
             var scene = withInstructions(16, 16, "transparent", List.of(run));
-            assertEquals("?", okText(PaintVmAscii.render(scene, new AsciiOptions(8, 16))));
+            expect(okText(PaintVmAscii.render(scene, new AsciiOptions(8, 16)))).toBe("?");
         }
 
-        @Test
-        @DisplayName("maps a supplementary-plane code point (needs a surrogate pair) to a placeholder")
-        void mapsSupplementaryPlaneCodePoint() {
+        static void mapsSupplementaryPlaneCodePoint() {
             var run = PaintInstructions.paintGlyphRun(
                     List.of(new PaintGlyphPlacement(0x1F600, 0, 0)), "terminal-mono", 16, "#000000");
             var scene = withInstructions(16, 16, "transparent", List.of(run));
-            assertEquals("?", okText(PaintVmAscii.render(scene, new AsciiOptions(8, 16))));
+            expect(okText(PaintVmAscii.render(scene, new AsciiOptions(8, 16)))).toBe("?");
         }
 
-        @Test
-        @DisplayName("skips a glyph with a non-finite position instead of failing the render")
-        void skipsNonFinitePosition() {
+        static void skipsNonFinitePosition() {
             var run = PaintInstructions.paintGlyphRun(List.of(
                     new PaintGlyphPlacement('h', Double.POSITIVE_INFINITY, 0),
                     new PaintGlyphPlacement('i', 8, 0)), "terminal-mono", 16, "#000000");
             var scene = withInstructions(16, 16, "transparent", List.of(run));
-            assertEquals(" i", okText(PaintVmAscii.render(scene, new AsciiOptions(8, 16))));
+            expect(okText(PaintVmAscii.render(scene, new AsciiOptions(8, 16)))).toBe(" i");
         }
     }
 
-    @Nested
-    @DisplayName("line")
-    class LineTests {
-        @Test
-        @DisplayName("draws a horizontal box-drawing run")
-        void horizontal() {
+    static final class LineTests {
+        static void horizontal() {
             var line = PaintInstructions.paintLine(0, 0, 24, 0, "#000000", 1);
             var scene = withInstructions(32, 16, "transparent", List.of(line));
-            assertEquals("────", okText(PaintVmAscii.render(scene, new AsciiOptions(8, 16))));
+            expect(okText(PaintVmAscii.render(scene, new AsciiOptions(8, 16)))).toBe("────");
         }
 
-        @Test
-        @DisplayName("draws a vertical box-drawing run")
-        void vertical() {
+        static void vertical() {
             var line = PaintInstructions.paintLine(0, 0, 0, 32, "#000000", 1);
             var scene = withInstructions(8, 48, "transparent", List.of(line));
-            assertEquals("│\n│\n│", okText(PaintVmAscii.render(scene, new AsciiOptions(8, 16))));
+            expect(okText(PaintVmAscii.render(scene, new AsciiOptions(8, 16)))).toBe("│\n│\n│");
         }
 
-        @Test
-        @DisplayName("rejects a line with a non-finite coordinate")
-        void rejectsNonFiniteCoordinate() {
+        static void rejectsNonFiniteCoordinate() {
             var line = PaintInstructions.paintLine(Double.POSITIVE_INFINITY, 0, 8, 8, "#000000", 1);
             var scene = withInstructions(8, 8, "transparent", List.of(line));
             var error = errorOf(PaintVmAscii.render(scene, new AsciiOptions(8, 8)));
-            assertEquals(new PaintVmAsciiError.InvalidLineGeometry(Double.POSITIVE_INFINITY, 0, 8, 8), error);
+            expect(error).toBe(new PaintVmAsciiError.InvalidLineGeometry(Double.POSITIVE_INFINITY, 0, 8, 8));
         }
 
-        @Test
-        @DisplayName("clamps an enormous diagonal line to the clip bounds instead of hanging")
-        void clampsEnormousDiagonalLine() {
+        static void clampsEnormousDiagonalLine() {
             var line = PaintInstructions.paintLine(0, 0, 1.0e12, 1.0e12, "#000000", 1);
             var scene = withInstructions(8, 8, "transparent", List.of(line));
             var text = okText(PaintVmAscii.render(scene, new AsciiOptions(8, 8)));
-            assertTrue(text.length() <= 3, "expected a bounded render, got: " + text);
+            expect(text.length() <= 3).toBeTrue();
         }
     }
 
@@ -342,54 +359,41 @@ class PaintVmAsciiTest {
         path.sort(java.util.Comparator.comparingInt(
                 c -> majorSign * (colMajor ? c.col() : c.row())));
 
-        assertEquals(Math.max(Math.abs(dRow), Math.abs(dCol)) + 1, path.size(),
-                label + " cell count, got " + path);
-        assertEquals(new GridCell(row0, col0), path.get(0), label + " start");
-        assertEquals(new GridCell(row1, col1), path.get(path.size() - 1), label + " end");
+        expect(path.size()).toBe(Math.max(Math.abs(dRow), Math.abs(dCol)) + 1);
+        expect(path.get(0)).toBe(new GridCell(row0, col0));
+        expect(path.get(path.size() - 1)).toBe(new GridCell(row1, col1));
         for (int i = 1; i < path.size(); i++) {
             GridCell a = path.get(i - 1);
             GridCell b = path.get(i);
             int stepMajor = colMajor ? b.col() - a.col() : b.row() - a.row();
             int stepMinor = colMajor ? b.row() - a.row() : b.col() - a.col();
-            assertEquals(majorSign == 0 ? 0 : 1, Math.abs(stepMajor), label + " major step at " + b);
-            assertTrue(Math.abs(stepMinor) <= 1, label + " minor step at " + b);
+            expect(Math.abs(stepMajor)).toBe(majorSign == 0 ? 0 : 1);
+            expect(Math.abs(stepMinor) <= 1).toBeTrue();
         }
     }
 
-    @Nested
-    @DisplayName("line (Bresenham, issue #12093)")
-    class BresenhamTests {
-        @Test
-        @DisplayName("a shallow line (dRow=1, dCol=3) terminates with the exact Bresenham cells")
-        void shallowLineFromIssueTerminates() {
-            assertEquals("──\n  ──", renderLineCells(0, 0, 1, 3));
+    static final class BresenhamTests {
+        static void shallowLineFromIssueTerminates() {
+            expect(renderLineCells(0, 0, 1, 3)).toBe("──\n  ──");
             assertBresenhamPath(0, 0, 1, 3);
         }
 
-        @Test
-        @DisplayName("the same shallow line drawn in reverse terminates")
-        void shallowLineReversed() {
-            assertEquals("──\n  ──", renderLineCells(1, 3, 0, 0));
+        static void shallowLineReversed() {
+            expect(renderLineCells(1, 3, 0, 0)).toBe("──\n  ──");
             assertBresenhamPath(1, 3, 0, 0);
         }
 
-        @Test
-        @DisplayName("a steep line (dx=1, dy=3) terminates with the exact Bresenham cells")
-        void steepLineTerminates() {
-            assertEquals("│\n│\n │\n │", renderLineCells(0, 0, 3, 1));
+        static void steepLineTerminates() {
+            expect(renderLineCells(0, 0, 3, 1)).toBe("│\n│\n │\n │");
             assertBresenhamPath(0, 0, 3, 1);
         }
 
-        @Test
-        @DisplayName("the same steep line drawn in reverse terminates")
-        void steepLineReversed() {
-            assertEquals("│\n│\n │\n │", renderLineCells(3, 1, 0, 0));
+        static void steepLineReversed() {
+            expect(renderLineCells(3, 1, 0, 0)).toBe("│\n│\n │\n │");
             assertBresenhamPath(3, 1, 0, 0);
         }
 
-        @Test
-        @DisplayName("covers all eight octants from a central point")
-        void allEightOctants() {
+        static void allEightOctants() {
             int[][] deltas = {
                 {2, 5}, {5, 2}, {5, -2}, {2, -5}, {-2, -5}, {-5, -2}, {-5, 2}, {-2, 5},
             };
@@ -398,29 +402,23 @@ class PaintVmAsciiTest {
             }
         }
 
-        @Test
-        @DisplayName("covers the four 45-degree diagonals")
-        void diagonals() {
+        static void diagonals() {
             assertBresenhamPath(7, 7, 11, 11);
             assertBresenhamPath(7, 7, 11, 3);
             assertBresenhamPath(7, 7, 3, 3);
             assertBresenhamPath(7, 7, 3, 11);
         }
 
-        @Test
-        @DisplayName("horizontal, vertical and single-point lines keep the path property")
-        void degenerateLines() {
+        static void degenerateLines() {
             assertBresenhamPath(4, 2, 4, 12);
             assertBresenhamPath(4, 12, 4, 2);
             assertBresenhamPath(2, 4, 12, 4);
             assertBresenhamPath(12, 4, 2, 4);
             assertBresenhamPath(5, 5, 5, 5);
-            assertEquals("     ─", renderLineCells(0, 5, 0, 5));
+            expect(renderLineCells(0, 5, 0, 5)).toBe("     ─");
         }
 
-        @Test
-        @DisplayName("every endpoint within 6 cells of the centre yields a valid path")
-        void exhaustiveSweep() {
+        static void exhaustiveSweep() {
             for (int dRow = -6; dRow <= 6; dRow++) {
                 for (int dCol = -6; dCol <= 6; dCol++) {
                     assertBresenhamPath(7, 7, 7 + dRow, 7 + dCol);
@@ -429,117 +427,88 @@ class PaintVmAsciiTest {
         }
     }
 
-    @Nested
-    @DisplayName("group")
-    class GroupTests {
-        @Test
-        @DisplayName("recurses into its children")
-        void recursesIntoChildren() {
+    static final class GroupTests {
+        static void recursesIntoChildren() {
             var group = PaintInstructions.paintGroup(
                     List.of(PaintInstructions.paintRect(0, 0, 8, 16, "#000000")));
             var scene = withInstructions(16, 16, "transparent", List.of(group));
-            assertEquals("██", okText(PaintVmAscii.render(scene, new AsciiOptions(8, 16))));
+            expect(okText(PaintVmAscii.render(scene, new AsciiOptions(8, 16)))).toBe("██");
         }
 
-        @Test
-        @DisplayName("rejects a group with a non-identity transform")
-        void rejectsNonIdentityTransform() {
+        static void rejectsNonIdentityTransform() {
             var group = new PaintInstruction.PaintGroup(
                     List.of(), Optional.of(new Transform2D(2, 0, 0, 1, 0, 0)), Optional.empty(), Map.of());
             var scene = withInstructions(16, 16, "transparent", List.of(group));
             var error = errorOf(PaintVmAscii.render(scene, new AsciiOptions(8, 16)));
-            assertEquals(
-                    new PaintVmAsciiError.UnsupportedInstruction("group with a non-identity transform"), error);
+            expect(error).toBe(new PaintVmAsciiError.UnsupportedInstruction("group with a non-identity transform"));
         }
 
-        @Test
-        @DisplayName("rejects a group with non-default opacity")
-        void rejectsNonDefaultOpacity() {
+        static void rejectsNonDefaultOpacity() {
             var group = new PaintInstruction.PaintGroup(
                     List.of(), Optional.empty(), Optional.of(0.5), Map.of());
             var scene = withInstructions(16, 16, "transparent", List.of(group));
             var error = errorOf(PaintVmAscii.render(scene, new AsciiOptions(8, 16)));
-            assertEquals(new PaintVmAsciiError.UnsupportedInstruction("group with non-default opacity"), error);
+            expect(error).toBe(new PaintVmAsciiError.UnsupportedInstruction("group with non-default opacity"));
         }
     }
 
-    @Nested
-    @DisplayName("clip")
-    class ClipTests {
-        @Test
-        @DisplayName("drops children outside the clip rectangle")
-        void dropsOutsideChildren() {
+    static final class ClipTests {
+        static void dropsOutsideChildren() {
             var run = PaintInstructions.paintGlyphRun(List.of(
                     new PaintGlyphPlacement('a', 0, 0),
                     new PaintGlyphPlacement('b', 8, 0)), "terminal-mono", 16, "#000000");
             var clip = PaintInstructions.paintClip(0, 0, 8, 16, List.of(run));
             var scene = withInstructions(16, 16, "transparent", List.of(clip));
-            assertEquals("a", okText(PaintVmAscii.render(scene, new AsciiOptions(8, 16))));
+            expect(okText(PaintVmAscii.render(scene, new AsciiOptions(8, 16)))).toBe("a");
         }
 
-        @Test
-        @DisplayName("rejects a clip with a non-finite coordinate")
-        void rejectsNonFiniteCoordinate() {
+        static void rejectsNonFiniteCoordinate() {
             var clip = PaintInstructions.paintClip(Double.POSITIVE_INFINITY, 0, 8, 16, List.of());
             var scene = withInstructions(16, 16, "transparent", List.of(clip));
             var error = errorOf(PaintVmAscii.render(scene, new AsciiOptions(8, 16)));
-            assertEquals(
-                    new PaintVmAsciiError.InvalidClipGeometry(Double.POSITIVE_INFINITY, 0, 8, 16), error);
+            expect(error).toBe(new PaintVmAsciiError.InvalidClipGeometry(Double.POSITIVE_INFINITY, 0, 8, 16));
         }
 
-        @Test
-        @DisplayName("rejects a clip whose individually-finite x+width overflows to infinity")
-        void rejectsSumOverflow() {
+        static void rejectsSumOverflow() {
             double hugeX = 1.7e308;
             double hugeW = 1.0e308;
             var clip = PaintInstructions.paintClip(hugeX, 0, hugeW, 16, List.of());
             var scene = withInstructions(16, 16, "transparent", List.of(clip));
             var error = errorOf(PaintVmAscii.render(scene, new AsciiOptions(8, 16)));
-            assertEquals(new PaintVmAsciiError.InvalidClipGeometry(hugeX, 0, hugeW, 16), error);
+            expect(error).toBe(new PaintVmAsciiError.InvalidClipGeometry(hugeX, 0, hugeW, 16));
         }
 
-        @Test
-        @DisplayName("does not let a large clip extent unclamp a nested rect's fill range")
-        void largeClipExtentStaysClamped() {
+        static void largeClipExtentStaysClamped() {
             var rect = PaintInstructions.paintRect(0, 0, Integer.MAX_VALUE, 16, "#000000");
             var clip = PaintInstructions.paintClip(0, 0, 6.6461399789245786e35, 16, List.of(rect));
             var scene = withInstructions(800, 16, "transparent", List.of(clip));
             var text = okText(PaintVmAscii.render(scene, new AsciiOptions(8, 16)));
-            assertTrue(text.length() <= 100, "expected a bounded render, got length " + text.length());
+            expect(text.length() <= 100).toBeTrue();
         }
     }
 
-    @Nested
-    @DisplayName("layer")
-    class LayerTests {
-        @Test
-        @DisplayName("recurses into its children when plain")
-        void recursesWhenPlain() {
+    static final class LayerTests {
+        static void recursesWhenPlain() {
             var layer = PaintInstructions.paintLayer(
                     List.of(PaintInstructions.paintRect(0, 0, 8, 16, "#000000")));
             var scene = withInstructions(16, 16, "transparent", List.of(layer));
-            assertEquals("██", okText(PaintVmAscii.render(scene, new AsciiOptions(8, 16))));
+            expect(okText(PaintVmAscii.render(scene, new AsciiOptions(8, 16)))).toBe("██");
         }
 
-        @Test
-        @DisplayName("rejects a layer with filters")
-        void rejectsFilters() {
+        static void rejectsFilters() {
             var layer = new PaintInstruction.PaintLayer(
                     List.of(), true, Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
             var scene = withInstructions(16, 16, "transparent", List.of(layer));
             var error = errorOf(PaintVmAscii.render(scene, new AsciiOptions(8, 16)));
-            assertEquals(new PaintVmAsciiError.UnsupportedInstruction("layer with filters"), error);
+            expect(error).toBe(new PaintVmAsciiError.UnsupportedInstruction("layer with filters"));
         }
 
-        @Test
-        @DisplayName("rejects a layer with a non-normal blend mode")
-        void rejectsNonNormalBlendMode() {
+        static void rejectsNonNormalBlendMode() {
             var layer = new PaintInstruction.PaintLayer(
                     List.of(), false, Optional.of("multiply"), Optional.empty(), Optional.empty(), Map.of());
             var scene = withInstructions(16, 16, "transparent", List.of(layer));
             var error = errorOf(PaintVmAscii.render(scene, new AsciiOptions(8, 16)));
-            assertEquals(
-                    new PaintVmAsciiError.UnsupportedInstruction("layer with a non-normal blend mode"), error);
+            expect(error).toBe(new PaintVmAsciiError.UnsupportedInstruction("layer with a non-normal blend mode"));
         }
     }
 }
