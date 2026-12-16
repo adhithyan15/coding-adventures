@@ -25,7 +25,7 @@ print(restored == file);
 - `writeLdp` serialises deterministically (first-occurrence string
   table); `readLdp` parses bytes back. (Named with the `Ldp`
   suffix because bare `read`/`write` would collide everywhere.)
-- [LdpReadError] (11 variants) and [LdpWriteError] (5 variants)
+- [LdpReadError] (10 variants) and [LdpWriteError] (5 variants)
   mirror the source, with `toString` mirroring its `Display` text.
 - Counters are [int]s; values outside the 63-bit signed range
   throw [RangeError] (fail-loud representability policy).
