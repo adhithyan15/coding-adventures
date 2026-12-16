@@ -7,7 +7,7 @@
 // for fine-grained Compose `collectAsState` integration.
 
 plugins {
-    kotlin("jvm") version "2.0.0"
+    kotlin("jvm") version "2.1.20"
 }
 
 group = "org.mosaic.flux"
@@ -26,25 +26,34 @@ repositories {
 
 dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0")
-    testImplementation(kotlin("test"))
-    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
-    testImplementation("org.junit.jupiter:junit-jupiter:5.10.0")
+    testImplementation("com.codingadventures:test-bootstrap-kt:0.2.0")
+}
+
+// Tests run on test-bootstrap's L0 runner (TAP v14), not JUnit.
+val runTests by tasks.registering(JavaExec::class) {
+    group = "verification"
+    description = "Runs the test-bootstrap L0 suite."
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("org.mosaic.flux.TestMainKt")
+    outputs.upToDateWhen { false }
 }
 
 tasks.test {
-    useJUnitPlatform()
+    enabled = false
+    dependsOn(runTests)
 }
 
 kotlin {
-    // JVM 17 is the minimum but the CI environment may have only JDK
-    // 21; we use jvmTarget=17 with whatever JDK is available rather
-    // than requiring a toolchain download.
+    // test-bootstrap-kt is built for JVM 21, and Gradle refuses to resolve a
+    // JVM-21 library for a JVM-17 consumer, so this package targets 21 too
+    // (whatever JDK is available; no toolchain download).
     compilerOptions {
-        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21)
     }
 }
 
 java {
-    sourceCompatibility = JavaVersion.VERSION_17
-    targetCompatibility = JavaVersion.VERSION_17
+    sourceCompatibility = JavaVersion.VERSION_21
+    targetCompatibility = JavaVersion.VERSION_21
 }

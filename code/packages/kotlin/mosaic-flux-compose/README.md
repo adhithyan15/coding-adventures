@@ -48,7 +48,7 @@ unsubscribe()
 
 ## Build
 
-Uses Gradle 8.14+ with the Kotlin JVM plugin. JVM 17 minimum.
+Uses Gradle 8.14+ with the Kotlin JVM plugin. JVM 21 minimum (the test-bootstrap-kt test dependency is built for JVM 21).
 
 ```bash
 gradle test
