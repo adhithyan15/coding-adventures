@@ -67,8 +67,10 @@ fn twig_scalar_emits_and_runs_on_clr() {
 
 #[test]
 fn nib_remainder_and_not_execute_on_encoded_clr() {
+    // NIB00 N13 removed `%` from Nib (`nib.E25-not-in-v1`), so the CIL `rem`
+    // encoding is driven by ALGOL 60's `mod`; `~` stays a Nib test.
     assert_eq!(
-        compile_and_run(Language::Nib, "fn main() -> u8 { return 86 % 7; }"),
+        compile_and_run(Language::Algol60, "begin integer result; result := 86 mod 7 end"),
         2,
     );
     assert_eq!(

@@ -83,13 +83,20 @@ struct X86Function {
 fn compile_to_x86_functions(lang: Language, src: &str) -> (Vec<X86Function>, String) {
     let module = compile_source_to_iir(lang, src, "matrix_x86")
         .expect("frontend should lower the matrix program to IIR");
+    compile_module_to_x86_functions(&module)
+}
 
+/// Steps 2 onward of [`compile_to_x86_functions`], for an `IIRModule` that did not
+/// come from `compile_source_to_iir` (the unchecked Nib lowering below).
+fn compile_module_to_x86_functions(
+    module: &interpreter_ir::IIRModule,
+) -> (Vec<X86Function>, String) {
     // Module globals (E6/O3/AL6): each `global_load`/`global_store` name gets a
     // slot; the backend lowers an access to `lea rax,[rip+_twig_globals]` + a
     // `mov` at `[rax + slot*8]`, recorded as a `PcRel32` reloc the harness
     // resolves to its zeroed `_twig_globals` region. Empty map ⇒ no global ops
     // ⇒ no such reloc (the pre-globals programs are unchanged).
-    let global_slots = collect_global_slots(&module);
+    let global_slots = collect_global_slots(module);
 
     let mut funcs = Vec::with_capacity(module.functions.len());
     for fn_ in &module.functions {
@@ -126,7 +133,11 @@ fn compile_to_x86_functions(lang: Language, src: &str) -> (Vec<X86Function>, Str
 /// Compile `src` with the x86_64 backend and **run the machine code** on the
 /// simulator, returning the process exit code (`rax & 0xFF`).
 fn run_on_x86_sim(lang: Language, src: &str) -> i32 {
-    let (funcs, entry) = compile_to_x86_functions(lang, src);
+    run_functions_on_x86_sim(compile_to_x86_functions(lang, src))
+}
+
+/// Link the per-function blobs into the harness and run them from `entry`.
+fn run_functions_on_x86_sim((funcs, entry): (Vec<X86Function>, String)) -> i32 {
     let mut builder = MachineCodeHarness::new();
     for f in &funcs {
         builder = builder.function(&f.name, &f.bytes, &f.relocs);
@@ -380,10 +391,28 @@ fn algol_own_variable_runs_on_x86_sim() {
 /// x86 unsigned-division sequence `xor rdx,rdx; div rcx` — exercising the
 /// group-3 `0xF7 /6` end-to-end (S4's unit tests cover `div` in isolation; this
 /// runs it from real backend output).
+///
+/// NIB00 N13 removed `*`, `/` and `%` from Nib, so the checked frontend
+/// (`compile_source_to_iir`) now refuses this program as `nib.E25-not-in-v1`
+/// (#21481).  Nib's lowering is still the only frontend that emits the
+/// *unsigned* `div` op (ALGOL's `div` is the signed `idiv` row below), so the
+/// test pins the refusal first and then lowers the refused tree through
+/// `nib_iir_compiler::compile_typed`, the backstop entry for a tree that skipped
+/// the checker — the same arrangement as lang-aot's RV32M rows.
 #[test]
 fn nib_unsigned_division_runs_on_x86_sim() {
+    let src = "fn main() -> u8 { return 84 / 2; }";
+    let err = compile_source_to_iir(Language::Nib, src, "matrix_x86")
+        .expect_err("NIB00 v1 must refuse `/` through the checked frontend");
+    assert!(
+        err.to_string().contains("nib.E25-not-in-v1"),
+        "expected nib.E25-not-in-v1, got {err}"
+    );
+    let checked = nib_type_checker::check_source(src);
+    let module = nib_iir_compiler::compile_typed(checked.typed_ast, "matrix_x86")
+        .expect("the lowering must still produce IIR for an unchecked tree");
     assert_eq!(
-        run_on_x86_sim(Language::Nib, "fn main() -> u8 { return 84 / 2; }"),
+        run_functions_on_x86_sim(compile_module_to_x86_functions(&module)),
         42
     );
 }
