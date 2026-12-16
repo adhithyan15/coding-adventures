@@ -23,8 +23,29 @@
 //!   (c)   Bad_c[f]   = OR_k  c=k  and  abs_f(s_k) /= step_f          per abs field f
 //!   (d)   Bad_d[p]   = OR_k  mid_{k-1}  and  o_k[p] /= obs_k[p]      per observed port p
 //!
+//!   (e)   Bad_e      = NOT A.inv(abs(s))                  only if the machine has an invariant
+//!
 //!   Bad = OR of every conjunct's Bad
 //! ```
+//!
+//! ## One driver, any `TransitionSystem` (VER04y 7.2, slice 6a)
+//!
+//! The driver reads the transition, the identity, the controls and the optional replay engine
+//! from a [`TransitionSystem`](crate::system::TransitionSystem). What used to be written into
+//! the driver is now a rule of the system (`SystemRules::requires_reset`):
+//!
+//! ```text
+//!                       netlist system                    reset-free system (toy, Warrant)
+//!   Rst                 required, NOT Rst(i_k) assumed    none (rst = FALSE inside)
+//!   Boundary / Inv      >= 1 Boundary and >= 1 Inv        Boundary; no Inv in this slice
+//!   rows                <id>  (refine, cites inv + reset) <id>/init, then <id>/refine (cites init)
+//!   non-vacuity         as VER18 6.4                      plus one witness per clock (c = k)
+//! ```
+//!
+//! The `init` row asks `Boundary(s)`, `A.init(abs(s))` and `A.inv(abs(s))` for every `s` with
+//! `I.init(s)`. The AIG is built in the same node order for a netlist as before, so every
+//! committed netlist receipt is byte for byte what it was; the extra (e) and `init` structure
+//! adds no node to a system that does not have them.
 //!
 //! `step_A` is built **once**, on `e` selected by `done` (`e_1` if `done_1`, else `e_2` ...),
 //! which is the same formula as `K` copies of `c = k and abs(s_k) /= step_A(a, e_k)` and `K`
@@ -3266,5 +3287,48 @@ mod tests {
             matches!(&e, Failure::Internal(m) if m.contains("changed the interface")),
             "{e}"
         );
+    }
+    /// The defaults a machine inherits (`case`, `has_inv`, `inv`), in both object forms, and
+    /// the accessors a netlist system and its graph answer with.
+    #[test]
+    fn machine_defaults_and_system_accessors() {
+        use crate::system::{CutShape, Replay, TransitionSystem};
+        let mut sym = Symbolic::new(Aig::new(), 1000);
+        let mut con = Concrete::new();
+        let io = SpecIo {
+            inputs: Vec::new(),
+            state: BitVec { bits: Vec::new() },
+        };
+        assert!(Machine::case(&Holder, &mut sym, 0, &[], &[io]).is_ok());
+        assert!(Machine::inv(&Holder, &mut sym, &[]).is_ok());
+        assert!(!Machine::has_inv(&Holder));
+        let hostile = Hostile(Tamper::ExtraVariable);
+        assert!(!MachineObj::has_inv(&hostile));
+        assert!(hostile.inv_s(&mut sym, &[]).is_ok());
+        assert!(hostile.inv_c(&mut con, &[]).is_ok());
+
+        let net = design(false);
+        let system = NetlistSystem::new(&net).unwrap();
+        assert_eq!(system.netlist().flops.len(), net.flops.len());
+        let t = system.transition();
+        assert!(system.identity().is_ok());
+        // Both graph shapes answer the same accessors.
+        let cut = import(&net).unwrap();
+        assert_eq!(CutShape::s(t).len(), CutShape::s(&cut).len());
+        assert_eq!(
+            CutShape::output_ports(&cut).len(),
+            CutShape::output_ports(t).len()
+        );
+        // A netlist has no I.init, and the graph evaluator refuses bad lengths.
+        let r: &dyn Replay = &system;
+        assert!(matches!(r.init(&[]), Err(Failure::Internal(_))));
+        assert!(matches!(t.init_at(&[]), Err(Failure::Internal(_))));
+        assert!(matches!(t.run(&[], &[]), Err(Failure::Internal(_))));
+        let zeros = vec![false; CutShape::s(t).len()];
+        assert!(matches!(
+            t.run(&zeros, &[vec![]]),
+            Err(Failure::Internal(_))
+        ));
+        assert!(t.run(&zeros, &[]).is_ok());
     }
 }

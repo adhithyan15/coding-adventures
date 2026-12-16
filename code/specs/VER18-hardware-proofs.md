@@ -2242,7 +2242,10 @@ Section 8.8 sketched the emitter; this is what was built, and where it differs.
   the encoder and the checker or it is refused. Of the 48 rows, 8 are enumerations (seven `exhaustive`, one restricted and `tested`) and 40 are
   `checked` (30 `sat-drat`, 10 `induction(1)`).
 
-### 14.7 The refine driver over a `TransitionSystem` (VER04y 7.2, slice 6a; #21626)
+### 14.7 The refine driver over a `TransitionSystem` (VER04y 7.2, slice 6a; #21626, #21621)
+
+**Slice-6a amendment (implemented in `hw-proof`, #21621).** The trait and its readings are in
+the last list of this section. The rest is the plan of #21626, kept as it was written.
 
 Recorded here because 14.5 describes the slice-3 driver as netlist-bound. VER04y 7.2 generalises it, and
 what 14.5 lists as requirements of the driver become properties of the **netlist system**:
@@ -2261,6 +2264,25 @@ what 14.5 lists as requirements of the driver become properties of the **netlist
 * **Acceptance.** Every committed Ingot-4 receipt (`ingot4-proofs/receipts/cpu.txt`, `blocks.txt`) is
   **byte-identical** after the generalisation; the digests, `iface` lines and labels of 8.2 and 8.6 are
   unchanged for the netlist system. There is no second Bad-builder and no fake netlist.
+
+**As built (slice 6a).** `hw_proof::system::TransitionSystem` has `transition()` (the `Transition`
+graph: `i`, `s`, `d`, `o`, ports, optional `I.init`), `identity()`, `rules()`
+(`SystemRules::requires_reset`), `controls(&ControlScope)` and an optional `replay()` (`Replay`:
+`run`, `init`). `NetlistSystem` is the existing path; `prove_system` is the public entry point.
+Readings taken where VER04y 7 is silent, all the conservative choice:
+
+* A reset-free system has rows `<id>/init` and `<id>/refine`; the refine row cites the init row.
+  A netlist keeps its single row. `RowKind::Init` prints `init`.
+* A reset-free claim with `Inv` conjuncts is refused (`HW10`): the `inv/base` and `inv/step` rows
+  are still netlist-bound (`induct`), and an `Inv` premise nobody proved must not be assumed.
+* `A.init` is one conjunct; (e) is unguarded and read at the premise state; the `init` row's
+  conjuncts are each `Boundary` conjunct, `A.init` and `A.inv`.
+* The per-clock non-vacuity witness (VER04y 7.4 (2)) is on for reset-free systems only; the netlist
+  keeps its 6.4 behaviour, so a bound larger than needed is still accepted there.
+* On the `init` row the sabotage may edit `I.init`, so "the original also fails at the control's
+  model" is checked as "`I.init` holds there and the obligation is violated".
+* The VER04y 7.1 `iface` line and the Warrant labels of 7.5 belong to slice 6b; this slice adds only
+  the labels `LABEL_REFINE_SYSTEM` and `LABEL_INIT_SYSTEM`, and `warrant:<hex64>` system ids.
 
 ## 15. Amendments to other specifications
 
