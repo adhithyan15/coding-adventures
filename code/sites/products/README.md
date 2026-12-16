@@ -79,6 +79,11 @@ npx tsc --noEmit
 npm run deploy:dry-run   # needs GITHUB_TOKEN; lists writes, touches nothing
 ```
 
+`npm run build` runs Forme with `--max-old-space-size=4096`. The site has about
+2,200 pages, all built in one process, and the peak is above V8's default heap
+on some runners (macOS). Raise the limit there rather than with an inline
+`NODE_OPTIONS=` prefix, which Windows shells do not understand.
+
 Set `PORTFOLIO_PRIVACY_WORDLIST` to an untracked file of private words to extend
 the privacy lint; if set but unreadable the build fails.
 
@@ -283,7 +288,7 @@ titles clipped to 120 characters (each row links to the full text), and a byte
 budget per list that drops the oldest rows first. `now-building-size.test.ts`
 renders the page from hostile input (400-character titles of `&`, the largest
 PR numbers, hundreds of rows) and checks it stays under `NOW_BUILDING_MAX_BYTES`
-(44 KiB); the blog's web-quality ceiling for the page (48 KiB) is checked to sit
+(45 KiB); the blog's web-quality ceiling for the page (48 KiB) is checked to sit
 just above that bound.
 
 ## Forme stress test (PF-021)
