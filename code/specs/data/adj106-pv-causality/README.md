@@ -1,6 +1,6 @@
 # ADJ106 — pharmacovigilance causality: was drug X the cause of event Y?
 
-Status: **phase 2 (extractor) added in section 9, extractor v2 (two label layers) in section 10; phases 0a-1 below are unchanged.**
+Status: **phase 2 (extractor) added in section 9, extractor v2 (two label layers) in section 10, real-narrative silver labels (phase 2c) in section 12; phases 0a-1 below are unchanged.**
 Phase 0a was: **training data + rulebook.** Nothing here has been evaluated against
 the benchmark; `benchmark/` is owned by a separate worker and is not read by this
 directory's code. The arms below are the design; only the rulebook and the training data
@@ -483,3 +483,166 @@ the threshold groups, the window cutter or the training mix. No `drug_ae_link` a
 * Success bars: hard requirements met (citation validity 1.0, replay, 95 negative controls). Template category right /
   answered 0.940 (met) and PHEE `drug_mention` overlap F1 0.622 (met). **Not met:** template item span F1 0.8989
   (< 0.9) and PHEE `ae_mention` overlap F1 0.550 (< 0.6). See `extractor/FINDINGS.md`.
+
+## 12. Phase 2c: real-narrative silver span labels (`training/silver/`, tier `real_silver`)
+
+Written before any of its code, data or runs (CLAUDE.md "specs first"). Section 11 (the phase-3 LLM arms, dev split
+only) lives on the `adj/106-arms` branch; this section only *uses* its dev numbers as the motivation and its
+`arms/devset.py` split guard for one diagnostic run (12.9). The numbers this phase produced are in
+`extractor/FINDINGS.md` and `training/DATASET.md`; any divergence from this section is listed in 12.12.
+
+### 12.1 Why
+
+On the 52 benchmark **dev** cases (section 11), extractor v2 abstains on 51, nearly all `key_fact_not_reported`; it
+finds `temporal_sequence` in 4 and `alternative_causes` in 9, and its Naranjo totals run about 5.7 points below the
+authors'. On the real tier's own test documents with their tables deleted it answers 0 of 17 (section 10). The cause is
+the training data: the template tier is short mined sentences, PHEE has no item labels, and the real tier labels only
+the printed Naranjo **table** rows. Worse, the real tier trains every narrative byte of its 72 documents as layer-A `O`,
+i.e. as "not evidence", including the very sentences that state the dechallenge or the time course. Nothing teaches the
+extractor where Naranjo evidence sits in real case-report prose.
+
+### 12.2 Documents, gold answers and the benchmark wall
+
+* **Documents.** Europe PMC open-access articles, first published before 2026-07-01, case-typed, with a CC BY or
+  CC BY-SA `<license>` in the XML itself (`extract_real.licence_ok`; NonCommercial / NoDerivatives refused). Sources:
+  the existing fetch (613 candidates, 602 XML cached) plus new searches run by `silver/fetch_silver.py`, which reuses
+  `fetch_real.get` / `fetch_real.search` unchanged (one request start per 0.7 s, 8 MB cap, XML guards before parsing,
+  a generic User-Agent) with these queries: `"Naranjo" AND "case report"`, `"Naranjo" AND ("case presentation" OR
+  "case description")`, `"Naranjo" AND "rechallenge"`, `"Naranjo" AND "dechallenge"`. Raw XML stays in scratch.
+* **Gold item answers** come only from the report: `extract_real.extract_doc`, unchanged (exactly one Naranjo item
+  table, answers stated in the rows, the authors' printed total equal to the recomputed one). An item yields an answer
+  exactly where the real tier would emit a fact. Prose-only item statements are not parsed (section 7's reason).
+* **Benchmark wall** (`silver/leakage.py`), applied before the local model sees a document, for dev **and** test
+  cases: (a) the PMCID is in `benchmark/MANIFEST.json` (only its `pmcid` and `doi` fields are read) or names a file in
+  the benchmark XML cache; (b) the case-folded DOI equals a manifest DOI or a DOI in a cache XML; (c) the normalised
+  title (lower-case alphanumeric words) equals a cache XML's title; (d) near-duplicate text: the word 8-gram shingles
+  of the candidate's canonical text against those of every cache XML's canonical text (`canon.canonicalize`); a
+  candidate sharing >= 5 % of either side's shingles with one cache document is excluded. Nothing read from the cache
+  is printed or committed: only counts, and the sha256 of the sorted PMCID / DOI / title exclusion sets. (a) and (b)
+  are re-checked by the verifier from the committed manifest; (c) and (d) need the cache and are reported as counts.
+
+### 12.3 The text
+
+`text = canon_tables.redact(canon.canonicalize(xml))`: the benchmark's own canonicalisation rules (title, abstract and
+body; no tables, figures or back matter) with author e-mails redacted. Every table of the article, the Naranjo table
+included, is absent **by construction**, so a quote cannot come from a table, and the text has the shape of the
+benchmark's canonical text. (The real tier's text, `canon_tables.canonicalize`, keeps the tables; the gold answers are
+read there.)
+
+### 12.4 The local model points at evidence; it writes nothing
+
+* Qwen3-8B Q4_K_M (Apache-2.0, sha256 `d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785`, the file
+  section 11 pins), llama-cpp-python 0.3.16, CPU only, `taskset -c 1-3 nice -n 10`, `n_threads` 3, seed 106,
+  `n_ctx` 12288, non-thinking chat rendering (section 11.4), greedy (temperature 0, top_k 1, top_p 1, min_p 0,
+  repeat penalty 1), at most 1024 new tokens, constrained by a JSON-schema grammar: one key per asked item, each an
+  array of at most two strings of at most 400 characters.
+* **Asked items** are those whose gold answer maps to a fact value. For each, the prompt gives the Naranjo question,
+  the authors' answer, and what evidence for that answer looks like, and asks for the sentence(s) of the report that
+  state it, copied verbatim, or an empty list. The prompt files (`silver/prompt/`) are instructions written by Claude
+  (allowed by the owner's rule); they are hashed into a bundle sha256 that every output line carries, and they may
+  change only before the full run (the pilot is a cost and format check).
+* A report too long for the context is cut to the longest head that fits, at whitespace (section 11.6); the output
+  line records `truncated`.
+* Every output line (the raw completion, token counts, timings, the prompt-token sha256, the model and prompt
+  hashes) is appended to a scratch file and copied, unchanged, into `training/data/real_silver_llm.jsonl` (pinned in
+  `data/manifest.json` `aux_sha256`), so the verifier can bind every label to the output that pointed at it. A raw
+  completion holds the model's JSON and quotes of CC BY / CC BY-SA text, never benchmark text.
+
+### 12.5 Acceptance of a quote (deterministic, `silver/build_silver.py`)
+
+A quote `q` the model gave for item (predicate, gold value) becomes a fact if and only if:
+
+1. the completion parses strictly (one JSON object; duplicate keys, NaN and over-deep nesting refused; exactly the
+   asked keys; arrays of strings) - else the whole document yields nothing (`malformed_output`);
+2. `q` with its outer whitespace stripped is 20 to 600 UTF-8 bytes and at least 4 words;
+3. it occurs **exactly once** in the text (byte search; a second occurrence is `ambiguous`, none is `absent`);
+4. it lies inside one line, and that line is not a heading (`#`);
+5. it does not name the assessment itself (`naranjo`, `causality`, `who-umc`, `probability scale`, `adverse drug
+   reaction probability`; case-insensitive): a sentence that reports a score is the answer key, not evidence, and is
+   not in the benchmark's presentation.
+
+The fact's value is the **table's** answer, never the model's. Facts of different items may share bytes (the layer-A
+resolution of section 10.3 keeps one at training time; the count is reported). A document with no accepted fact is not
+emitted. The split is the real tier's: `sha256("adj106-split:" + PMCID) % 100` (15 test / 15 validation / 70 train),
+so every document sits in the same split in both real tiers.
+
+### 12.6 Record and fail-closed verification
+
+Record: `{id: "silver-<PMCID>", tier: "real_silver", split, text, text_sha256, facts, meta, provenance}`; `meta` holds
+the table's `item_answers`, `stated_total`, `computed_total`, the asked items and the per-reason quote counts;
+`provenance` holds the PMCID, DOI, title, journal, pubType, date, licence text, `xml_sha256`, the canonicaliser name,
+the canonical text sha256, the sha256 of the real-tier text the gold was read from, and the model / prompt / output
+sha256. `training/verify_dataset.py` gains a `real_silver` branch:
+
+* **always:** the id is `silver-<PMCID>` with a valid PMCID, pinned with its text sha256 and search metadata in
+  `data/real_silver_stats.json` (itself pinned by the manifest); the date is before the cut-off; neither the PMCID nor
+  the DOI is a benchmark manifest entry; the output line for this PMCID in `data/real_silver_llm.jsonl` exists, hashes
+  to `provenance.llm.output_sha256` and carries the pinned model and prompt hashes; and the record is byte-identical
+  (`common.dumps`) to `build_silver.build_record` re-run on the record's text, its `meta.item_answers` and that output
+  line: every fact is re-derived from the model's quotes by the rules of 12.5, so a span the model did not point at,
+  a moved span, a changed value or a dropped fact all fail;
+* **with `--silver-xml-dir`:** the XML has no entity declaration, hashes to `xml_sha256`, its licence is CC BY /
+  CC BY-SA, its index date is before the cut-off, the text is recomputed from it, and the gold answers are recomputed
+  by `extract_real.extract_doc` and must equal `meta`; then the whole record recomputes;
+* **without `--silver-xml-dir`** a silver record FAILS unless `--allow-unchecked-silver`;
+* real markers on a silver record, silver markers on any other tier and a silver record outside
+  `real_silver.jsonl.gz` fail; the set of silver ids must equal the stats'.
+
+### 12.7 Silver precision (measured, not assumed)
+
+A seeded sample (sha256 order, 150 facts or all if fewer) is checked by the two deterministic classifiers already in
+the tree, neither of which saw the model's output: B = `llm_synth/ls_checks.classify_item(predicate, quote)` and
+A = `phrasebank/cues.classify(quote)`. Per fact: **confirmed** (B returns the gold value), **contradicted** (B returns
+another value of the item), **silent** (B finds no cue). Reported: confirmed / n as a lower bound on precision,
+contradicted / n as an estimate of clear errors, A's verdicts beside B's, and v2's agreement (v2 admits an overlapping
+layer-A span of the same class). Cue grammars miss paraphrase, so "silent" is not "wrong"; no number is presented as
+precision without this caveat.
+
+**Stopping rule (stated before running).** If fewer than 40 documents yield an accepted fact, or B contradicts more
+than 30 % of the sample, the phase stops before training and reports what it measured.
+
+### 12.8 Training v2+silver
+
+* Architecture, `adj106_core.py` (unchanged, so the same `code_sha256`), hyper-parameters, seed 0, 4,500 steps and
+  checkpoints every 500 plus step 150: v2's (section 10.5). `extractor/train_silver.py` adds a fourth pool, the
+  `real_silver` train split, which annotates layer A only (the real tier's annotation).
+* Batch of 32 windows: template 12, PHEE 10, real 4 (2 with a table fact), silver 6 (4 with a silver fact). Fixed
+  before training, not tuned.
+* A `real_naranjo` train document that also has a `real_silver` train record contributes only its windows that
+  contain a table fact: its narrative is the silver record's, and the same sentence must not be layer-A `O` in one
+  pool and labelled in the other.
+* One pinned core (`taskset -c 0`, `nice 10`), the deterministic XLA flags, data hashes computed from the bytes read
+  and checked against the manifest, `train_silver.py` and `adj106_core.py` hashed before step 1 and after the last.
+  Replay: a 150-step run in a separate process must match the full run's step-150 weights and batch stream.
+
+### 12.9 Selection and evaluation
+
+* Checkpoint and thresholds are chosen on the **validation** splits only: maximise the mean of template item F1,
+  real item F1, PHEE other F1 and silver item F1 (overlap); the item threshold is tuned on template + real + silver
+  validation pooled.
+* **Test, once** (v2 and v2+silver on the same documents): template, PHEE, real, real with tables deleted (section 10),
+  and the **silver test slice**: span recall / precision (overlap) against the silver spans, item answers against the
+  table gold, category right / wrong / abstain against the rulebook on the table answers plus the three subject facts
+  (as the real tier), abstention reasons, how often `temporal_sequence` / `alternative_causes` are found, and the
+  rulebook total minus the authors' printed total.
+* **Benchmark dev diagnostic, once**, after selection and test: v2 and v2+silver on the 52 dev presentations through
+  `arms/devset.py` (split guard: test entries are dropped before any per-case file is opened). Reported as a
+  diagnostic; no choice depends on it. The benchmark **test** split is never touched.
+
+### 12.10 Budget
+
+A 10-document pilot (the first 10 of the seeded order `sha256("adj106-silver-order:" + PMCID)`) measures seconds per
+document. The full run is capped at about 8 hours of model time: if the eligible documents would take longer, the first
+N of that seeded order are run and the cut is reported.
+
+### 12.11 Expectations (before running)
+
+Silver precision by the cue check: confirmed well under 100 % (paraphrase), contradicted low. With silver training:
+more `temporal_sequence` / `alternative_causes` found on narrative text and fewer `key_fact_not_reported` abstentions
+on the silver slice, real-tables-deleted and dev; template item F1 may fall slightly (less weight on template); PHEE
+unchanged within noise. The silver slice and the 17 real-tables-deleted documents are small; differences of a few
+documents are not evidence.
+
+### 12.12 Divergences from this section
+
+(Filled in after the run.)
