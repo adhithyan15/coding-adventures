@@ -733,9 +733,20 @@ pub fn check_proofs_crate(ctx: &Ctx) -> Vec<Reason> {
     found
 }
 
-/// The `.rs` files under `dir`, recursively (at most 512, depth 8); a link or an odd entry is an `Err`.
-fn rust_files(dir: &std::path::Path, depth: usize, out: &mut Vec<PathBuf>) -> Result<(), String> {
-    if depth > 8 || out.len() > 512 {
+/// How many directories one scan of `brick-kit/src` may enter: with the 512-file and depth-8 limits
+/// this bounds the whole walk, since a tree of empty directories adds no file to count.
+const MAX_SCAN_DIRS: usize = 256;
+
+/// The `.rs` files under `dir`, recursively (at most 512 files, 256 directories, depth 8); a link or
+/// an odd entry is an `Err`.  `dirs` counts every directory entered, across the whole walk.
+fn rust_files(
+    dir: &std::path::Path,
+    depth: usize,
+    dirs: &mut usize,
+    out: &mut Vec<PathBuf>,
+) -> Result<(), String> {
+    *dirs += 1;
+    if depth > 8 || out.len() > 512 || *dirs > MAX_SCAN_DIRS {
         return Err(format!(
             "{} is nested or large beyond the scan",
             io::show(dir)
@@ -745,7 +756,7 @@ fn rust_files(dir: &std::path::Path, depth: usize, out: &mut Vec<PathBuf>) -> Re
         match kind {
             io::Kind::File if name.ends_with(".rs") => out.push(dir.join(&name)),
             io::Kind::File => {}
-            io::Kind::Dir => rust_files(&dir.join(&name), depth + 1, out)?,
+            io::Kind::Dir => rust_files(&dir.join(&name), depth + 1, dirs, out)?,
             io::Kind::Other => {
                 return Err(format!(
                     "{} holds {name:?}, which is not a file or directory",
@@ -794,7 +805,7 @@ pub fn check_allowed_crates(ctx: &Ctx) -> Vec<Reason> {
     let kit = ctx.packages_root.join("brick-kit/src");
     if io::exists(&kit) {
         let mut files = Vec::new();
-        match rust_files(&kit, 0, &mut files) {
+        match rust_files(&kit, 0, &mut 0, &mut files) {
             Err(e) => found.push(Reason::ModelCrateLayout(e)),
             Ok(()) => {
                 for f in files {

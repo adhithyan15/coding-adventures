@@ -83,3 +83,5 @@ A re-review reached `validated` three ways; each is closed and has a test that f
 - An unterminated `use` is reported once and the scan stops (no rescan). `git`: `saturating_add`,
   the kill on a failed reader join.
 - Spec: known limits (cargo config files, process-group kill).
+- The `brick-kit/src` scan also counts the directories it enters (at most 256), so a tree of empty
+  directories, which adds no `.rs` file to count, cannot make the walk unbounded.

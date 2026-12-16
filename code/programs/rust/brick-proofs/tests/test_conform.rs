@@ -1558,3 +1558,23 @@ fn r4_an_exhaustive_row_the_minimum_demands_is_enumerated_over_the_full_domain()
         ["exhaustive-not-full"]
     );
 }
+
+/// Security review, round 4 (LOW): a `brick-kit/src` tree of empty directories adds no `.rs` file
+/// to count, so the walk must also count the directories it enters.
+#[test]
+fn r4_a_tree_of_empty_directories_is_bounded() {
+    let d = Dummy::good();
+    let (_dir, ctx) = fixture(&d);
+    let src = ctx.packages_root.join("brick-kit/src");
+    std::fs::create_dir_all(&src).unwrap();
+    std::fs::write(src.join("lib.rs"), "pub fn ok() {}\n").unwrap();
+    for i in 0..300 {
+        std::fs::create_dir_all(src.join(format!("d{i}"))).unwrap();
+    }
+    let found = check_allowed_crates(&ctx);
+    assert!(
+        found.iter().any(|f| f.name() == "model-crate-layout"
+            && f.detail().contains("nested or large beyond the scan")),
+        "{found:?}"
+    );
+}
