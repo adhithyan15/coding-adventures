@@ -1,5 +1,120 @@
 # Changelog -- ADJ106 pharmacovigilance causality
 
+## Verifier security review, round 2: regeneration, pinned containers, real metadata (2026-12-16)
+
+Fixes for the round-2 review of the verifier. Each PoC (pocA-pocF) is a negative control: `test_round2_*` in
+`test_attribution.py`, plus `test_real_search_metadata_comes_from_the_fetch_index_not_the_record` in
+`test_verifier.py`.
+
+* **Real search metadata is no longer read from the record (MEDIUM).** `verify_source` used to feed the
+  record's own firstPublicationDate, pubType, title, doi and journal back into `extract_doc`, so a forged CC BY
+  attribution or date always recomputed. It now loads `xml_dir/index.json` (validated as `extract_real.main`
+  does, duplicate keys refused) and passes that entry. Offline, the five fields must equal a new per-PMCID pin,
+  `provenance_metadata` in `data/real_naranjo_stats.json` (written by `extract_real.py`), and the date must be a
+  `YYYY-MM-DD` before the cut-off. The stats file is itself pinned in `data/manifest.json` (`aux_sha256`).
+  The old documented limit ("doi/title/journal/pubType not bound by the recompute") is removed.
+* **Template records are regenerated (LOW).** Beside the byte-attribution scan, which stays as an independent
+  check, every template record must be byte-identical (`common.dumps`) to `synth.build_one` re-run with the run
+  pinned in the new `data/manifest.json` `template_run` (seed 106, n 3000, noise standard, hard rate 0.25,
+  label noise 0; `make_manifest.py` reads it off the records and requires one run with indexes 0..n-1). This
+  binds fact ids, the seed and op positions, likely / sparse, `meta.case` of records with no age or sex word, and
+  float / bool look-alikes. Record ids must be unique across all files of a run.
+* **Container smuggling (LOW).** Each data file must be the bytes `data/manifest.json` `files_sha256` pins under
+  its name (new `--allow-unpinned-files` makes this a WARN, for test files). Gzip files must be one member as
+  `gzip.GzipFile` writes it (no FEXTRA / FCOMMENT / FHCRC / reserved flags, FNAME only the file's own name, no
+  second member or trailing bytes, CRC and length checked). Lines must be strict JSON (duplicate keys and
+  NaN / Infinity refused) and exactly `common.dumps(record) + "\n"`.
+* **A huge integer no longer aborts the run (LOW).** The plain `ValueError` from an integer over
+  `sys.int_max_str_digits` fails its line (`json_value_error`).
+* **Bank hashes are of the parsed bytes (INFO).** `Bank` now records `file_sha256` from the same bytes it parses
+  (no check-then-use window), and `phrasebank/stats.json` is hashed and pinned too.
+* Data: no data file changed (`template.jsonl.gz`, `real_naranjo.jsonl.gz` and the PHEE files are
+  byte-identical; `extract_real.py` re-run reproduces `real_naranjo.jsonl.gz` exactly).
+  `data/real_naranjo_stats.json` gains `provenance_metadata`: sha256
+  `0bba24db49d4848acd3c331376b69a6d3c9f717d8a37430b629c9ec78ad29858` ->
+  `cde1410c38d383ebdcd5931a519c1f35b59a385adb49a3a594c3c5f450a5ab38`. `data/manifest.json` gains
+  `template_run`, `aux_sha256` and `phrasebank_sha256["stats.json"]`. `DATASET.md` "Byte attribution" gains
+  rules 10 (regeneration) and 11 (container); `llm_synth/README.md` runs `make_manifest.py` before verifying.
+
+## Verifier security review, round 1: closed schema, recomputed meta, gated tiers (2026-12-16)
+
+Fixes for the round-1 security review of the byte-attribution verifier. The review's six PoCs
+(free text and a rewritten gold in fields the scan did not read, PHEE-shaped forgeries, llm_synth prose,
+inconsistent age / sex, unchecked real records, free-text `pair_id`) are now negative controls in
+`test_attribution.py` (`test_round1_*`) and all fail.
+
+* **Gold and meta are recomputed, never trusted.** `meta.gold` must equal `rulebook/naranjo.assess_naranjo` /
+  `assess_who_umc` over the record's facts; under `--allow-label-noise`, `meta.gold_clean` is recomputed with
+  the listed flips reversed. `split` and `id` are recomputed from seed and index. `meta.sampled_items` and
+  `meta.contradiction` are recomputed from the item units; `likely` / `sparse` must be booleans.
+* **Closed schema.** Exact key sets for the record, `meta`, `meta.noise`, each noise op, `provenance`, units,
+  fills and facts; `provenance` values are the generator's constants. Unit `flags` and `meta.noise.ops` are
+  recomputed from the replay (they were untraced log strings). `meta.pair_id` must always be a bank pair id.
+* **One age, one sex.** The generator now writes `meta.case = {age, sex}`. Every AGE fill must carry that age,
+  every SEX fill must be the generator's word for that sex and age (boy / girl exactly when age < 16), and a
+  bank sentence the miner marked gendered (`entry.gender`) must match the sex.
+* **Gated tiers.** `llm_synth` records fail unless `--allow-llm-synth`, which requires `--llm-specs` (exit 2
+  otherwise); the summary prints a WARN and the count. A PHEE record not re-derived from its raw row (no
+  `--phee-dir`) now FAILS unless `--allow-unchecked-phee`. Each record must be in its own tier's file
+  (`record_not_in_its_tiers_file`, `phee_record_not_in_its_splits_file`). Real markers on a non-real tier fail.
+* **Real records bound to the manifest without XML.** The id must be `real-<pmcid>`, the pmcid must be in
+  `data/real_naranjo_stats.json`, and `sha256(text)` must equal both its canonical sha256 there and
+  `provenance.canonical_text_sha256`. The real-id set check runs whenever a real record is seen, whatever the
+  file name.
+* **Bank integrity.** Each phrase-bank file's sha256 is checked against `data/manifest.json` before use.
+* **Miner fix.** `phrasebank/mine.py` drops abbreviation full forms that start with a stopword
+  (`ABBR_STOPWORDS`; e.g. "and albumin" -> ALB): 28 of 524 rows dropped, 496 remain; every other bank file is
+  byte-identical. `abbreviations.jsonl.gz` sha256 `9972f12b7f404c1e9a44a2517c6e6f88d0550578c8d38537d6e95902d06df5ea` ->
+  `469c4e34e2001bdb4d610f8ebecde259a66612a2e60ed2e27fd111f3e5ff7164`; `phrasebank/stats.json` updated
+  (adds the drop count). `data/template.jsonl.gz` regenerated (seed 106): sha256
+  `4a87219ff47f2260038a33e33f3ac1ce209745dff46994837e44c24dc4a6da8d` ->
+  `85ac989c2c2a9b2244075f1da077a81e9414aa6706b50a60caa98631bf02968e`. The abbreviation list feeds the
+  generator's shuffle, so 527 of 3000 texts changed; no gold and no label changed. `manifest.json` and
+  `DATASET.md` regenerated.
+* Documented commands now pass the right flags (`llm_synth/README.md`: `--allow-llm-synth --llm-specs`;
+  `DATASET.md`: `--phee-dir` is no longer optional). Supersedes the previous entry's "Not closed by default"
+  note.
+
+## Verifier traces every template byte to the phrase bank, fail-closed (2026-12-16)
+
+THE RULE (owner) needs evidence the verifier itself produces, not only the tests. `verify_dataset.py` now
+replays every template record from the committed phrase bank and fails it unless every byte is a mined unit,
+a declared slot value or listed glue. Designed against the five bypasses the ADJ105 security reviews found.
+
+* `verify_dataset.scan_template_record` (spec: `DATASET.md`, "Byte attribution"): units must tile the text with
+  one listed separator (space / newline; `templates.GLUE_SEPARATORS`) between neighbours; each `bank_id` must be
+  in the bank table of the unit's own kind; fills must match the pattern's slots one to one and be declared bank
+  values of the slot's type (`fill_problem`: mined drug-event pairs for DRUG/AE/CDRUG tied to `meta.pair_id`,
+  value rows of the right slot and shape, AGE with a sampled age 2-89 in place of the number, SEX words of the
+  replaced kind); each logged edit must be one `noise.py` can make (`noise.edit_problem`), inside one mined-text
+  piece, never overlapping an earlier edit, within the per-record maxima `noise.RECORD_EDIT_LIMITS`; the unit's
+  bytes must equal `render.layout` of the bank pattern with the edits replayed; the unit's facts are derived from
+  the bank entry and must all be present with exact predicate, polarity, value, attrs, args and byte span, and
+  every record fact must belong to exactly one unit; `meta.noise.edited_items` must equal the replayed pre-edit
+  item quotes. Label noise fails unless `--allow-label-noise`.
+* Fail-closed dispatch: tiers outside the four fail; `template` is scanned, `llm_synth` (or any `ls-` id) gets
+  `ls_checks`, `real_naranjo` gets a shape check plus source re-derivation, `phee` gets a shape check plus, with
+  the new `--phee-dir`, a re-run of `ingest_phee.convert_record` on the hash-pinned raw row. Template markers on
+  a non-template tier fail. A real record not checked against its source XML now **fails** unless
+  `--allow-unchecked-real`. New `--bank-dir`.
+* Provenance added by the generator (`render.assemble`): per unit `edits` (`op`, `at`, `before`, `after`) and
+  `facts` (fact ids in render order); a CDRUG fill records its mined pair id (was the placeholder `cdrug`); a
+  SEX fill must be a mined value (placeholder `sex-word` removed; it never occurred). `render.layout` is the
+  single (pattern, fills) -> pieces step shared by `make_unit` and the verifier; `render.edit_piece` logs edits.
+* Generator fix: `noise.py` used to re-typo an already-typo'd word (`drugs` -> `drjgs` -> `drrjgs`); 45 of the
+  3000 seed-106 records had such chains. Typos and abbreviations now skip words that are not whole in the unit or
+  that overlap an earlier edit. `data/template.jsonl.gz` regenerated (seed 106): those 45 records' text changed,
+  the other 2955 are byte-identical; labels, fact counts and gold are unchanged. sha256
+  `d910a224a863b96f7309bda592cfbfd6ce53554419dc2641abbdd796280a6cbf` ->
+  `4a87219ff47f2260038a33e33f3ac1ce209745dff46994837e44c24dc4a6da8d`; `data/manifest.json` and `DATASET.md` regenerated.
+* New `test_attribution.py`: negative controls for each bypass (forged whole-sentence edit, edits on fills, chained
+  and part-word typos, edit limits, tier relabelling, PHEE source, dropped / added / relabelled / moved labels,
+  kind flip, label noise, unchecked real records), slot forgery (free text, unknown ids, wrong slot type, wrong
+  shape, impossible age, wrong sex word, another pair) and glue forgery (words as glue, a free-standing full stop,
+  appended or hidden text). `test_phrasebank.py` also runs the verifier over every committed record.
+* Not closed by default: PHEE records are re-derived from the raw rows only with `--phee-dir` (WARN otherwise);
+  log strings nobody trains on (`meta.noise.ops`, unit `flags`) are not traced. `reproduce.sh` now passes `--phee-dir`.
+
 ## Mined phrase banks; local-only renderer; noise injection (2026-12-16)
 
 Driven by the repo owner's rule: every natural-language sentence in a training set comes from licensed real

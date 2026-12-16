@@ -1,6 +1,6 @@
 {
  "bank_sizes": {
-  "abbreviations": 524,
+  "abbreviations": 496,
   "distractors": 909,
   "headers": 39,
   "item_sentences": 145,
@@ -12,7 +12,7 @@
  "cutoff": "2026-07-01",
  "exclusions_file": "phrasebank/exclusions.json",
  "file_sha256": {
-  "abbreviations": "dfab097cd180fbd44c68122810ef4269e5aa5b0220298f1d27c678d92de1b477",
+  "abbreviations": "37ae27eeeb4f888e45e3df31b2f466e93de2e69dbaa5fde0c11399c400ae5ddf",
   "distractors": "ab4478fca9d8a1827c79cc27383a51880b1c38c09c956ae48de3d0afa40a2933",
   "headers": "0afc725f423cf029779f8fe4d81f0ad7f65caf1fe625bd94ce9555df68a8f953",
   "item_sentences": "4064e29df62f0adda96924e79a80fe99afcc7bcf391e0df35616764f6aed0da8",
@@ -237,6 +237,7 @@
   }
  },
  "log": {
+  "abbreviations:dropped_full_form_starts_with_stopword": 28,
   "dedup:distractors": 36,
   "dedup:items": 6,
   "dedup:structural": 93,

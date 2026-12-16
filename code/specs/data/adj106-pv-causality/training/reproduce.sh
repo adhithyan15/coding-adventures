@@ -42,5 +42,5 @@ nice -n 19 python3 synth.py --n 3000 --seed 106 --out data/template.jsonl.gz
 # 6. Manifest + card + verification (offline)
 python3 make_manifest.py
 python3 make_card.py
-python3 verify_dataset.py data/*.jsonl.gz --xml-dir raw/epmc
+python3 verify_dataset.py data/*.jsonl.gz --xml-dir raw/epmc --phee-dir raw/phee
 python3 -m pytest -q
