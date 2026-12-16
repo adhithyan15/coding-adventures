@@ -293,10 +293,24 @@ residue, Dependabot's Gradle entry should be narrowed to those apps rather than
 left configured against nothing.
 
 **Status and threat model.** Slice 1 has landed: `check --ecosystem maven`
-enforces `maven-allowlist.json` (46 names today: 35 `group:name` coordinates,
+enforces `maven-allowlist.json` (43 names today: 32 `group:name` coordinates,
 9 `plugin:<id>` entries and 2 `gradle-dist:<version>` entries, 8.11.1 and
 9.1.0) and is wired into the same CI step as the other
 ecosystems.
+
+Waves (b) and (c) are complete outside the Android apps. When the last Java
+package moved its tests to `test-bootstrap` and `json-value`
+(`java/microbenchmark`), the gate reported four names as no longer declared
+anywhere, and each was deleted from the allowlist:
+- `com.fasterxml.jackson.core:jackson-databind`;
+- `org.junit.jupiter:junit-jupiter`;
+- `org.junit.platform:junit-platform-launcher`;
+- `org.jetbrains.kotlin:kotlin-test`.
+
+The JUnit names still listed (`junit:junit`, `androidx.test.ext:junit`,
+`androidx.compose.ui:ui-test-junit4`) are JUnit 4 instrumentation dependencies
+of the Android programs, which belong to the Tier 3 residue. The inventory
+tables above record the starting point and are left as history.
 
 What this gate is: a fail-closed inventory of **declared** dependencies. It
 never executes Gradle. Inside `plugins { }`, `dependencies { }` and
