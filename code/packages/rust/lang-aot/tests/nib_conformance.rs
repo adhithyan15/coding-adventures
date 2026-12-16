@@ -274,7 +274,7 @@ fn regressions(old: &serde_json::Value, new: &serde_json::Value) -> Vec<String> 
 /// `lang_matrix` skips an absent toolchain but holds a column to a floor
 /// wherever its toolchain is present (`proven_columns_do_not_silently_skip`):
 /// the in-process columns (wasm, vm, jit) are always required, and so is native
-/// on Linux and macOS.  `NIB_CONFORMANCE_REQUIRE_TOOLS` adds columns:
+/// on x86-64 Linux and macOS.  `NIB_CONFORMANCE_REQUIRE_TOOLS` adds columns:
 /// a comma-separated list of column names, or `all`.
 fn required_columns() -> Vec<String> {
     let extra = std::env::var("NIB_CONFORMANCE_REQUIRE_TOOLS").unwrap_or_default();
@@ -285,7 +285,9 @@ fn required_columns() -> Vec<String> {
 /// an error: a typo must not silently require nothing.
 fn parse_required(extra: &str) -> Result<Vec<String>, String> {
     let mut cols: Vec<String> = ["wasm", "vm", "jit"].iter().map(|s| s.to_string()).collect();
-    if cfg!(any(target_os = "linux", target_os = "macos")) {
+    // native is required where the ledger's native column was recorded: an
+    // x86-64 Linux or macOS host (see `runners::tool_missing`, #21688).
+    if cfg!(all(any(target_os = "linux", target_os = "macos"), target_arch = "x86_64")) {
         cols.push("native".into());
     }
     for c in extra.split(',').map(str::trim).filter(|c| !c.is_empty()) {

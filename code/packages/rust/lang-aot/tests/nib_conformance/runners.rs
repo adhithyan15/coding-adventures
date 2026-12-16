@@ -194,6 +194,14 @@ fn tool_missing_uncached(backend: Backend) -> Option<&'static str> {
         Backend::Native => {
             if !cfg!(any(target_os = "linux", target_os = "macos")) {
                 Some("native linker (linux or macos host)")
+            } else if !cfg!(target_arch = "x86_64") {
+                // The committed ledger's `native` cells describe x86-64 code (it is
+                // generated on a Linux x86-64 host).  An arm64 host emits different
+                // code and refuses programs x86-64 compiles (#21688), so comparing
+                // it against this ledger would fail on the architecture, not on a
+                // regression.  It is reported as not run until the ledger carries
+                // an arm64 column of its own.
+                Some("native x86-64 host (arm64 native is tracked in #21688)")
             } else if !on_path("cc") {
                 Some("cc")
             } else {

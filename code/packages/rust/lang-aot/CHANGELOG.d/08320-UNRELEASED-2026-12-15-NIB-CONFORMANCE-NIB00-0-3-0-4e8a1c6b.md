@@ -28,3 +28,9 @@
   ledger could not be reproduced on Windows. Cells of a value-returning `main` keep
   their exact `got` value. The ledger was regenerated, and only the #21480 cells'
   detail text changed.
+- The `native` column now runs only on an x86-64 Linux or macOS host. The
+  committed ledger is generated on Linux x86-64. The macOS arm64 runner's native
+  backend refuses 21 programs that x86-64 compiles (comparisons and wide calls,
+  #21688), so the ratchet failed on the architecture rather than on a regression.
+  On other architectures the cells report `not-run (native x86-64 host ...)`, and
+  `native` is no longer an always-required column there.
