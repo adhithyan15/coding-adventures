@@ -10,7 +10,7 @@ cursor has no current row (right cursor is closed after the inner scan).
 
 from __future__ import annotations
 
-import pytest
+from _harness import fixture
 from sql_backend.in_memory import InMemoryBackend
 from sql_backend.schema import ColumnDef
 from sql_codegen import compile
@@ -34,7 +34,7 @@ from sql_vm import execute
 # ---------------------------------------------------------------------------
 
 
-@pytest.fixture
+@fixture
 def two_table_backend() -> InMemoryBackend:
     """Two related tables: customers (3 rows) and orders (2 rows).
 

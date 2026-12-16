@@ -1,6 +1,6 @@
 """Tests for the Modal State Machine implementation."""
 
-import pytest
+from _harness import fixture, raises
 
 from state_machine.dfa import DFA
 from state_machine.modal import ModalStateMachine
@@ -56,7 +56,7 @@ def _make_script_mode() -> DFA:
     )
 
 
-@pytest.fixture()
+@fixture
 def html_tokenizer() -> ModalStateMachine:
     """Simplified HTML tokenizer with 3 modes."""
     return ModalStateMachine(
@@ -92,14 +92,14 @@ class TestModalConstruction:
 
     def test_no_modes_rejected(self) -> None:
         """Must have at least one mode."""
-        with pytest.raises(ValueError, match="one mode"):
+        with raises(ValueError, match="one mode"):
             ModalStateMachine(
                 modes={}, mode_transitions={}, initial_mode="data"
             )
 
     def test_invalid_initial_mode(self) -> None:
         """Initial mode must exist."""
-        with pytest.raises(ValueError, match="Initial mode"):
+        with raises(ValueError, match="Initial mode"):
             ModalStateMachine(
                 modes={"data": _make_data_mode()},
                 mode_transitions={},
@@ -108,7 +108,7 @@ class TestModalConstruction:
 
     def test_invalid_transition_source(self) -> None:
         """Mode transition source must be a valid mode."""
-        with pytest.raises(ValueError, match="source"):
+        with raises(ValueError, match="source"):
             ModalStateMachine(
                 modes={"data": _make_data_mode()},
                 mode_transitions={("missing", "trigger"): "data"},
@@ -117,7 +117,7 @@ class TestModalConstruction:
 
     def test_invalid_transition_target(self) -> None:
         """Mode transition target must be a valid mode."""
-        with pytest.raises(ValueError, match="target"):
+        with raises(ValueError, match="target"):
             ModalStateMachine(
                 modes={"data": _make_data_mode()},
                 mode_transitions={("data", "trigger"): "missing"},
@@ -186,7 +186,7 @@ class TestModeSwitching:
         self, html_tokenizer: ModalStateMachine
     ) -> None:
         """Invalid trigger should raise ValueError."""
-        with pytest.raises(ValueError, match="No mode transition"):
+        with raises(ValueError, match="No mode transition"):
             html_tokenizer.switch_mode("nonexistent_trigger")
 
     def test_mode_trace(self, html_tokenizer: ModalStateMachine) -> None:
@@ -243,7 +243,7 @@ class TestProcessingInModes:
     ) -> None:
         """Events invalid for the current mode's DFA should raise."""
         # "close_angle" is not in data mode's alphabet
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             html_tokenizer.process("close_angle")
 
     def test_active_machine_property(
