@@ -475,6 +475,7 @@ public static class Program
 
     private static void FrameCases()
     {
+        PublicCoverageWitnesses.BoardFrameNullPayload();
         var limits = new ProtocolLimits(3);
         var original = new byte[] { 1, 2, 3, 4 };
         var frame = new BoardFrame(1, 0, 128, 42, new byte[] { 1, 2 }, limits);
@@ -580,6 +581,8 @@ public static class Program
 
     private static void UnicodeAndBounds()
     {
+        PublicCoverageWitnesses.ByteArrayLimitPrecedesTruncation();
+        PublicCoverageWitnesses.StringLimitPrecedesTruncation();
         var limits = new ProtocolLimits(10);
         var hello = new HelloPayload(1, 1, "abc", 0x01020304);
         Bytes(PayloadCodec.EncodeHello(hello, limits), new byte[] { 1, 1, 3, 0x61, 0x62, 0x63, 4, 3, 2, 1 }, "small HELLO encoding");
@@ -632,6 +635,15 @@ public static class Program
 
     private static void HeaderCountCases()
     {
+        PublicCoverageWitnesses.DecodeProgramBeginWithoutLimits();
+        PublicCoverageWitnesses.DecodeProgramEndWithoutLimits();
+        PublicCoverageWitnesses.DecodeStoreProgramWithoutLimits();
+        PublicCoverageWitnesses.DecodePingWithoutLimits();
+        PublicCoverageWitnesses.DecodePongWithoutLimits();
+        PublicCoverageWitnesses.CapsMaximumCountHeader();
+        PublicCoverageWitnesses.ReaderUlebMaximumAndOverflow();
+        PublicCoverageWitnesses.CapsFalseStoreFlag();
+        PublicCoverageWitnesses.WriterUlebContinuation();
         var caps = new byte[] { 1, (byte)'b', 1, (byte)'r', 0, 0, 0, 0, 1, 2, 1, 0x7f };
         var capsResult = PayloadCodec.DecodeCapsHeader(caps, 0, caps.Length);
         Same(capsResult.Value.CapabilityCount, 127U, "CAPS header count");
@@ -655,6 +667,8 @@ public static class Program
 
     private static void OwnershipCases()
     {
+        PublicCoverageWitnesses.UnitAndBooleanBytesAreNonNullEmpty();
+        PublicCoverageWitnesses.BoardValueByteArrayNull();
         var source = new byte[] { 1, 2, 3 };
         var value = BoardValue.ByteArray(source);
         source[0] = 9;
@@ -677,6 +691,14 @@ public static class Program
 
     private static void TypedRefusals()
     {
+        PublicCoverageWitnesses.InvalidProgramBeginFormat();
+        PublicCoverageWitnesses.InvalidRunRequestFlags();
+        PublicCoverageWitnesses.InvalidRunReportStatus();
+        PublicCoverageWitnesses.InvalidStoreBootPolicy();
+        PublicCoverageWitnesses.ErrorDefaultEncoding();
+        PublicCoverageWitnesses.InvalidErrorString();
+        PublicCoverageWitnesses.InvalidLimitsRange();
+        PublicCoverageWitnesses.ProgramChunkNullBytes();
         ExpectError(() => PayloadCodec.DecodeHello(null!, 0, 0), "invalid_argument", "payload null rejection");
         ExpectError(() => BoardVmCodec.DecodeRawFrame(null!, 0, 0), "invalid_argument", "raw null rejection");
         ExpectError(() => new ProtocolLimits(65536), "out_of_range", "absolute limit cap");
