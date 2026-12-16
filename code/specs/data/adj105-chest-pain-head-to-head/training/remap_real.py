@@ -44,6 +44,8 @@ OK_LICENSES = {"cc by", "cc by-sa"}
 
 def attribution(xml_bytes: bytes, entry: dict) -> str:
     """CC-BY style credit line, from the article's own metadata."""
+    if b"<!ENTITY" in xml_bytes:
+        raise ValueError("entity declaration rejected")
     root = ET.fromstring(re.sub(rb"<!DOCTYPE[^>\[]*(\[.*?\])?\s*>", b"", xml_bytes, flags=re.S))
     names = []
     for c in root.iter("contrib"):
@@ -83,7 +85,17 @@ def main() -> None:
         if e["license"] not in OK_LICENSES:
             log["licence_rejected"].append({"pmcid": pm, "licence": e["license"]})
             continue
-        xml = (Path(a.xml_dir) / f"{pm}.xml").read_bytes()
+        if not re.fullmatch(r"PMC[0-9]{1,10}", pm):
+            log["docs_rejected"].append({"pmcid": pm, "why": "bad_pmcid"})
+            continue
+        try:
+            xml = (Path(a.xml_dir) / f"{pm}.xml").read_bytes()
+        except OSError as ex:
+            log["docs_rejected"].append({"pmcid": pm, "why": f"io:{ex.__class__.__name__}"})
+            continue
+        if b"<!ENTITY" in xml:
+            log["docs_rejected"].append({"pmcid": pm, "why": "entity_declaration"})
+            continue
         if sha256_hex(xml) != e["xml_sha256"]:
             log["docs_rejected"].append({"pmcid": pm, "why": "xml_sha256_mismatch"})
             continue
@@ -117,6 +129,24 @@ def main() -> None:
             s = canon_occ[j]
             facts.append({**f, "canon_byte_start": s, "canon_byte_end": s + len(q)})
             log["anchored"] += 1
+        # Rebase: the excerpt made by common.canonicalize contains text phase 0 drops
+        # (figure/table captions) and joins paragraphs with a blank line, so it is not a
+        # slice of phase 0's text.  Replace it by the canonical slice itself, so that
+        #   text == canonical[excerpt_start : excerpt_start + len(text)]   and
+        #   canon_byte_start == excerpt_start + byte_start    (both are checkable).
+        end = min(len(cb), start + len(eb.replace(b"\n\n", b"\n")))
+        end = max(end, max((f["canon_byte_end"] for f in facts), default=end))
+        nxt = [i for i in (cb.find(b"\n", end), cb.find(b". ", end) + 1 if cb.find(b". ", end) >= 0 else -1)
+               if i >= 0]
+        end = min(nxt) if nxt else len(cb)
+        newtext = cb[start:end]
+        r["legacy_excerpt_text_sha256"] = r["text_sha256"]
+        r["text"] = newtext.decode()
+        r["text_sha256"] = sha256_hex(newtext)
+        r["canonicalizer"] = "adj105-phase0-canon.py"
+        for f in facts:
+            f["legacy_byte_start"], f["legacy_byte_end"] = f["byte_start"], f["byte_end"]
+            f["byte_start"], f["byte_end"] = f["canon_byte_start"] - start, f["canon_byte_end"] - start
         r["facts"] = facts
         r["excerpt_start_in_canonical"] = start
         r["canonical_text_sha256"] = e["canonical_text_sha256"]

@@ -35,9 +35,15 @@ from dataclasses import dataclass, field
 
 from common import HERE, SCHEMA, sha256_file, sha256_hex
 
-MODEL_DIR = os.environ.get(
-    "ADJ105_MODELS", "/tmp/claude-0/s/938013087252/scratchpad/adj105/models"
-)
+
+def model_dir() -> str:
+    """Directory holding the pinned GGUF files; must be given via ADJ105_MODELS."""
+    d = os.environ.get("ADJ105_MODELS")
+    if not d:
+        raise RuntimeError("set ADJ105_MODELS to the directory holding the GGUF files in MODELS.md")
+    return d
+
+
 N_THREADS = 2  # hard cap set by the coordinator (a second experiment shares the CPU)
 SEED = 105
 N_CTX = 4096
@@ -165,7 +171,7 @@ class TeacherSpec:
 
     @property
     def path(self) -> str:
-        return os.path.join(MODEL_DIR, self.filename)
+        return os.path.join(model_dir(), self.filename)
 
 
 TEACHERS = {
@@ -200,7 +206,7 @@ class Teacher:
     stats: dict = field(default_factory=lambda: {"calls": 0, "prompt_tokens": 0, "gen_tokens": 0,
                                                   "prompt_s": 0.0, "gen_s": 0.0, "wall_s": 0.0})
 
-    def load(self, verify_sha: bool = False) -> Teacher:
+    def load(self, verify_sha: bool = True) -> Teacher:
         from llama_cpp import Llama
 
         if verify_sha and sha256_file(self.spec.path) != self.spec.sha256:

@@ -113,14 +113,22 @@ not go into a training set without a decision from the owner).  Sixteen document
   (542/543 usable; 450 titled sections, 14 abstract, 5 first paragraphs among the first run's 469 files),
   capped at 1,800 characters at a sentence boundary.  Cap was chosen for CPU time; many presentations are
   cut (4.7k characters in the first one).
-* Canonicalizer and remap: labels were made against an *excerpt* canonicalized by `common.canonicalize`
-  (`byte_start/byte_end`).  `remap_real.py` then rebuilds phase 0's canonical text with `canon.canonicalize(xml)`
-  from the cached XML (XML sha256 and `canonical_text_sha256` both checked against `TRAIN_POOL.json`), finds the
-  excerpt start, and re-anchors each quote by exact substring (j-th repeated occurrence for repeated quotes).
-  New ranges are `canon_byte_start/canon_byte_end`, next to `canonical_text_sha256` and
-  `excerpt_start_in_canonical`.  Result: **28 of 28 facts re-anchored, 0 dropped, 0 ambiguous**; 16 documents in,
-  14 out (the 2 with no agreed fact were already excluded).  `verify_dataset.py --xml-dir DIR` checks the canonical
-  ranges (negative control: shifting one range by a byte fails).
+* Canonicalizer and remap: labels were first made against an excerpt built by `common.canonicalize`, which keeps
+  figure/table captions and joins paragraphs with a blank line, so it is **not** a slice of phase 0's text.
+  `remap_real.py` rebuilds phase 0's canonical text with `canon.canonicalize(xml)` (XML sha256 and
+  `canonical_text_sha256` both checked against `TRAIN_POOL.json`), re-anchors each quote by exact substring
+  (j-th occurrence for repeated quotes), and **rebases the example onto the canonical slice**:
+  `text == canonical[excerpt_start : excerpt_start + len(text)]` and `canon_byte_start == excerpt_start + byte_start`.
+  The pre-rebase ranges and text hash are kept as `legacy_*`.  **28 of 28 facts re-anchored, 0 dropped, 0 ambiguous**;
+  16 documents in, 14 out (the 2 with no agreed fact were already excluded).  Teachers saw the pre-rebase excerpt
+  (it contained the extra caption text); every label is nonetheless a verbatim quote of the canonical slice.
+  `verify_dataset.py --xml-dir DIR` checks all of this, for any record carrying a pmcid or `canon_*` field regardless
+  of its `tier`; without `--xml-dir` it prints a WARN that real records were not canonically checked.
+* Verifier hardening: ranges are checked by `common.verify_span` (int not bool, `0 <= start < end <= len`,
+  non-empty quote, exact bytes) rather than slicing; `test_verifier.py` holds the negative controls.  PMCIDs must match
+  `PMC[0-9]{1,10}` before they touch a path; any XML containing `<!ENTITY` is rejected (none of the 543 cached pool
+  files contains one; 229 contain a plain DOCTYPE).  GGUF sha256 is verified on load by default; the model directory
+  comes from `ADJ105_MODELS` (no default).
 * Licence: all 14 real documents are `cc by` (or `cc by-sa`); records carry `pmcid`, `doi`, `licence`,
   and an `attribution` line built from the article's own title/journal/year.  The cached XML has no author
   list, so the line says "Authors: see the DOI".  NC/ND documents are not in the committed data.
@@ -181,13 +189,13 @@ python3 assemble.py --scratch OUT --templates OUT/templates.jsonl \
 python3 verify_dataset.py OUT/train.jsonl OUT/dev.jsonl --xml-dir XML_CACHE
 ```
 
-Verified to reproduce (run twice into separate directories, identical):
+Verified to reproduce (the template hash is unchanged by the verifier work; train/dev/audit changed once because real examples were rebased onto phase 0's canonical slice):
 
 | file | sha256 |
 |---|---|
 | templates.jsonl | `33471ca18d81d1aec0bea77c2ed20ad2c430908e958bf29838824dcf9b767d49` |
-| train.jsonl (2,881) | `5820b5118cd1a4a94e7ceb8cde0d45fc2c8f28ab5bdc8768e5be9c10b8d9f360` |
-| dev.jsonl (148) | `baf0b4dd5f422af653a30f11136fe4a60a8c88c58f345ef449bc41a251ac2c7c` |
-| audit_sample.jsonl (100) | `57d2d7cd7e8a8eecb805176ec3d7c02e53cfd22d9a68d98d79872e7bde1a99c4` |
+| train.jsonl (2,881) | `31368727a8fb1b21e3c4ae459bcf69ed7d592d99d900a908197513969413641a` |
+| dev.jsonl (148) | `d85a09f645a7b3dd2c665006db8a0aab1ec4500fd2d9a723c135e00c5f67824c` |
+| audit_sample.jsonl (100) | `6cf1e6f0d7183fcc8580a11e2df795dd945f5234a65a5e3c8cba3ad510a78f4b` |
 
 (Template bytes depend on CPython's `random` for the seeded sequence; checked on Python 3.13.)

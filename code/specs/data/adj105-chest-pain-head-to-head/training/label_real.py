@@ -88,6 +88,8 @@ def _text(el: ET.Element) -> str:
 def parse_jats(xml_bytes: bytes) -> ET.Element:
     # Strip any DOCTYPE so no entity can be declared (stdlib expat has no
     # network access, but billion-laughs style expansion needs a DTD).
+    if b"<!ENTITY" in xml_bytes:
+        raise ET.ParseError("entity declaration rejected")
     s = re.sub(rb"<!DOCTYPE[^>\[]*(\[.*?\])?\s*>", b"", xml_bytes, flags=re.S)
     return ET.fromstring(s)
 
@@ -167,7 +169,12 @@ def pool_entries(pool_json: Path) -> list[dict]:
     return sorted(out, key=lambda e: e["pmcid"])
 
 
+PMCID_RE = re.compile(r"PMC[0-9]{1,10}")
+
+
 def find_xml(xml_dir: Path, entry: dict) -> Path | None:
+    if not PMCID_RE.fullmatch(entry["pmcid"]):
+        return None
     for key in ("xml_path", "xml", "path", "file"):
         if entry.get(key):
             p = Path(entry[key])
@@ -228,7 +235,7 @@ def cmd_extract(a) -> None:
     # labels an unbiased subset, and both teachers visit the same documents.
     docs.sort(key=lambda d: sha256_hex(d["pmcid"].encode()))
     todo = [d for d in docs if d["pmcid"] not in done][: a.max_docs]
-    T = Teacher(TEACHERS[a.teacher]).load(verify_sha=a.verify_sha)
+    T = Teacher(TEACHERS[a.teacher]).load(verify_sha=not a.skip_sha_check)
     rv = runtime_versions()
     t0 = time.time()
     with open(a.out, "a") as fo:
@@ -329,7 +336,7 @@ def main() -> None:
     e.add_argument("--out", required=True)
     e.add_argument("--max-docs", type=int, default=10**9)
     e.add_argument("--budget-min", type=float, default=0)
-    e.add_argument("--verify-sha", action="store_true")
+    e.add_argument("--skip-sha-check", action="store_true", help="skip the GGUF sha256 check (default: verify)")
     e.add_argument("--licenses", default=None, help='comma list, e.g. "cc by,cc by-sa"')
     c = sub.add_parser("combine")
     c.add_argument("--sections", required=True)

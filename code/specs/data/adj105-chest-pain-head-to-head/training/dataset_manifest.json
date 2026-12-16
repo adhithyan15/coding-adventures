@@ -12,19 +12,19 @@
  "facts_total": 27813,
  "files": {
   "audit_sample.jsonl": {
-   "bytes": 402647,
+   "bytes": 404311,
    "lines": 100,
-   "sha256": "57d2d7cd7e8a8eecb805176ec3d7c02e53cfd22d9a68d98d79872e7bde1a99c4"
+   "sha256": "6cf1e6f0d7183fcc8580a11e2df795dd945f5234a65a5e3c8cba3ad510a78f4b"
   },
   "dev.jsonl": {
-   "bytes": 333772,
+   "bytes": 333840,
    "lines": 148,
-   "sha256": "baf0b4dd5f422af653a30f11136fe4a60a8c88c58f345ef449bc41a251ac2c7c"
+   "sha256": "d85a09f645a7b3dd2c665006db8a0aab1ec4500fd2d9a723c135e00c5f67824c"
   },
   "train.jsonl": {
-   "bytes": 6345438,
+   "bytes": 6347034,
    "lines": 2881,
-   "sha256": "5820b5118cd1a4a94e7ceb8cde0d45fc2c8f28ab5bdc8768e5be9c10b8d9f360"
+   "sha256": "31368727a8fb1b21e3c4ae459bcf69ed7d592d99d900a908197513969413641a"
   }
  },
  "label_distribution": {
@@ -273,17 +273,18 @@
  "rejected_at_assembly": {},
  "schema_sha256": "570610857854ee503e3a684ac9cb0ef3443c30647ad40477b6c978cb72c5ef5e",
  "scripts_sha256": {
-  "assemble.py": "bb0881d09ff05802ca5d01d234b8d92bfa1cf0468d68873be0cb4bc77ecfcc7a",
-  "common.py": "b75e0b640de94825f4319a395f146a2713a5379b3cd05c99270df07b5e3f143a",
-  "label_real.py": "96390bbb0f285dfd13137eba2cf4d1df654cac89933a5a91a4691dfce970f4bb",
-  "llm.py": "5fd9e3e2a34f15a22e93be7c276115339d1893ee8c78a6c6642b7f5787577aab",
+  "assemble.py": "00c6f324c62568ec4db0982813607f542c9833976bd675c3f7e8b09c8400adab",
+  "common.py": "30d1146c2c195637e37d55cd3729bc11efa7874ac03a2c639f061cc94589c041",
+  "label_real.py": "80f9c2e54a6f29a1b4308d63d30f04afb1fd3ca896ac9f3b74bfa4ff23000c3c",
+  "llm.py": "55f7397bb8ddacfd5dd42cf927e38f5f40f12f4b441e50bc223e9489db59107d",
   "make_schema.py": "79dc7a2db5c7297d1a7794d96010aa3d98de8acb40d54a0f7d351320e19d6535",
-  "remap_real.py": "d5a4b42a9c56071c2a229128c1267f2688a674a3bf6cb7fea8c6e5f3fd363d55",
+  "remap_real.py": "26d79f93c2c6e53ac4ad5f967879e23fe5fa167063bab8aaff207a0661746f8d",
   "synth.py": "d5f0a3acc0c36e57bacf142c4ef02796d65d72b323f09148d910ba634eab3f26",
   "templates.py": "381ec2da19ca6828318c126da804bc52cdf99ad2a91e95f22556a95751cda0a5",
   "test_agreement.py": "efe43b99b66e7522caf7bc1e9ddfbb1d1900859ad009f5b1ce337b60b805ee89",
   "test_synth.py": "a5856e6e418cc5204224934ecc5cb1cc03d0b1f720c8a382b7208be04864d28c",
-  "verify_dataset.py": "9e3047969de000f344302f3ad1f0706baca4723bd091b901a284deef2b1a72ca"
+  "test_verifier.py": "53c781dc801ce5eaf54d1a5a5bef42e8f8cc8eadb611b72b0a01eab09dd63146",
+  "verify_dataset.py": "0d015ba6bf74a75c4f66a7f149f5de801c6e0cfabb2a44c4a42a64906d6d270a"
  },
  "sources": {
   "real": {

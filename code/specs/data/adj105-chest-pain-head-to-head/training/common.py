@@ -133,8 +133,17 @@ def find_quote(canon: bytes, quote: str, limit: int = 8) -> list[tuple[int, int]
     return hits
 
 
-def verify_span(canon: bytes, start: int, end: int, quote: str) -> bool:
-    """True iff ``canon[start:end]`` is exactly ``quote``."""
+def verify_span(canon: bytes, start: object, end: object, quote: object) -> bool:
+    """Strict: True iff ``canon[start:end]`` is exactly ``quote``.
+
+    Python slicing forgives bad input (negative offsets count from the end, an end
+    past the text is clamped, reversed ranges give b"", ``True`` is 1), so a plain
+    ``canon[s:e] == q`` accepts tampered records.  Here offsets must be real ``int``s
+    (``type(x) is int``, so not ``bool``), ``0 <= start < end <= len(canon)``, the quote
+    must be a non-empty ``str`` and the bytes must match exactly.
+    """
+    if type(start) is not int or type(end) is not int or type(quote) is not str or not quote:
+        return False
     return 0 <= start < end <= len(canon) and canon[start:end] == quote.encode()
 
 

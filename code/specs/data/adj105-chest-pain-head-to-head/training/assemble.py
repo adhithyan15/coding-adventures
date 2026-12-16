@@ -26,7 +26,7 @@ import random
 import re
 from pathlib import Path
 
-from common import SCHEMA, canonicalize, parse_markers, sha256_file, sha256_hex
+from common import SCHEMA, canonicalize, parse_markers, sha256_file, sha256_hex, verify_span
 from llm import TEACHERS
 
 HERE = Path(__file__).resolve().parent
@@ -50,12 +50,15 @@ def verify(rec) -> list[str]:
     b = rec["text"].encode()
     if sha256_hex(b) != rec["text_sha256"]:
         problems.append("text_sha256")
+    vocab = SCHEMA["output_json_schema"]["properties"]["facts"]["items"]["properties"]["p"]["enum"]
     for f in rec["facts"]:
-        if b[f["byte_start"]:f["byte_end"]] != f["quote"].encode():
-            problems.append(f"quote_bytes:{f['predicate']}")
-        if f["predicate"] not in SCHEMA["output_json_schema"]["properties"]["facts"]["items"]["properties"]["p"]["enum"]:
-            problems.append(f"vocab:{f['predicate']}")
-        if f["polarity"] == "pending" and f["predicate"] != "unmapped":
+        if not verify_span(b, f.get("byte_start"), f.get("byte_end"), f.get("quote")):
+            problems.append(f"quote_bytes:{f.get('predicate')}")
+        if f.get("predicate") not in vocab:
+            problems.append(f"vocab:{f.get('predicate')}")
+        if f.get("polarity") not in SCHEMA["polarities"]:
+            problems.append("polarity")
+        if f.get("polarity") == "pending" and f.get("predicate") != "unmapped":
             problems.append("pending_on_predicate")
     return problems
 
