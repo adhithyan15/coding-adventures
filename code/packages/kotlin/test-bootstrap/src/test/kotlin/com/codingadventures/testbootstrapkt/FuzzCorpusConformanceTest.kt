@@ -4,12 +4,10 @@ import com.codingadventures.testbootstrap.corpusjson.StrictJson
 import java.math.BigInteger
 import java.nio.file.Files
 import java.nio.file.Path
-import kotlin.test.AfterTest
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
+import com.codingadventures.testbootstrapkt.testkit.assertEquals
+import com.codingadventures.testbootstrapkt.testkit.assertFailsWith
+import com.codingadventures.testbootstrapkt.testkit.assertFalse
+import com.codingadventures.testbootstrapkt.testkit.assertTrue
 
 /**
  * Replays the whole committed fuzz-v1 corpus through the KOTLIN API, with its
@@ -29,7 +27,6 @@ class FuzzCorpusConformanceTest {
 
     private fun loadCases(): List<Any?> = KotlinFuzzCorpusRunner.parse(Files.readAllBytes(fixturePath()))
 
-    @AfterTest
     fun resetSeams() = Seams.reset()
 
     // ---- helpers ---------------------------------------------------------------
@@ -88,7 +85,6 @@ class FuzzCorpusConformanceTest {
 
     // ---- the positive run --------------------------------------------------------
 
-    @Test
     fun corpusConformsToAllTwentyFiveCasesThroughKotlin() {
         val report = KotlinFuzzCorpusRunner.evaluate(loadCases())
         assertEquals(emptyList(), report.problems)
@@ -96,7 +92,6 @@ class FuzzCorpusConformanceTest {
         assertEquals(25, KotlinFuzzCorpusRunner.CASE_COUNT)
     }
 
-    @Test
     fun everyOpIsPresentInTheFixtureAndHasACorruption() {
         val ops = loadCases().map { (it as Map<*, *>)["op"] as String }.toSortedSet()
         assertEquals(14, ops.size, "ops: $ops")
@@ -106,7 +101,6 @@ class FuzzCorpusConformanceTest {
     // ---- negative controls ----------------------------------------------------------
 
     @Suppress("UNCHECKED_CAST")
-    @Test
     fun corruptingAnyCaseMakesTheRunFailAndNamesThatCase() {
         val pristine = loadCases()
         var corrupted = 0
@@ -128,7 +122,6 @@ class FuzzCorpusConformanceTest {
         assertTrue(corrupted >= 25, "every case must have been corrupted at least once, got $corrupted")
     }
 
-    @Test
     fun droppingAnyCaseIsAProblem() {
         val pristine = loadCases()
         for (i in pristine.indices) {
@@ -140,7 +133,6 @@ class FuzzCorpusConformanceTest {
         assertTrue(KotlinFuzzCorpusRunner.evaluate(pristine.subList(0, 8)).problems.isNotEmpty())
     }
 
-    @Test
     fun droppingEveryCaseOfAnOpIsAProblemEvenWithTheCountDisabled() {
         val pristine = loadCases()
         for (op in pristine.map { (it as Map<*, *>)["op"] as String }.toSet()) {
@@ -149,13 +141,11 @@ class FuzzCorpusConformanceTest {
         }
     }
 
-    @Test
     fun aTruncatedDocumentFailsToParse() {
         val data = Files.readAllBytes(fixturePath())
         assertFailsWith<StrictJson.JsonException> { KotlinFuzzCorpusRunner.parse(data.copyOf(data.size / 2)) }
     }
 
-    @Test
     fun duplicatedCaseIdsAreAProblem() {
         val cases = loadCases().toMutableList()
         cases[1] = deepCopy(cases[0])
@@ -165,7 +155,6 @@ class FuzzCorpusConformanceTest {
     private fun problemFor(cases: List<Any?>, id: String, fragment: String) =
         KotlinFuzzCorpusRunner.evaluate(cases).problems.any { it.startsWith("$id:") && fragment in it }
 
-    @Test
     fun anUnknownOpAMissingAndAnExtraFieldAreProblems() {
         val cases = copyAll(loadCases())
         @Suppress("UNCHECKED_CAST")
@@ -181,7 +170,6 @@ class FuzzCorpusConformanceTest {
         assertTrue(problemFor(cases, id, "fields"))
     }
 
-    @Test
     fun aNonObjectCaseAndANonStringIdAreProblemsNotCrashes() {
         val cases = loadCases().toMutableList()
         cases[0] = "not an object"
@@ -190,7 +178,6 @@ class FuzzCorpusConformanceTest {
         assertTrue(anyContains(KotlinFuzzCorpusRunner.evaluate(cases).problems, "missing a string id"))
     }
 
-    @Test
     fun nonCanonicalAndWronglyTypedFieldsAreProblemsNamingTheCase() {
         val pristine = loadCases()
         val bad =
@@ -234,7 +221,6 @@ class FuzzCorpusConformanceTest {
         }
     }
 
-    @Test
     fun anUnsupportedWidthLeavesTheInputUnchangedNotAProblem() {
         val cases = copyAll(loadCases())
         val c = firstOf(cases, "mutate_arithmetic")
@@ -245,14 +231,12 @@ class FuzzCorpusConformanceTest {
         }
     }
 
-    @Test
     fun coverageGatesNeedAnAcceptedAndARejectedFailureId() {
         fun only(input: String) = loadCases().filter { (it as Map<*, *>)["input"] == input }
         assertTrue(anyContains(problems(only("fuzz-crash")), "unregistered-id rejection"))
         assertTrue(anyContains(problems(only("fuzz-arbitrary-error")), "registered-id acceptance"))
     }
 
-    @Test
     fun theSequenceWorkBudgetIsAggregateAndFixtureSizesAreProblemsNotHangs() {
         val all = loadCases()
         val c = firstOf(all, "mutate_sequence")
@@ -275,7 +259,6 @@ class FuzzCorpusConformanceTest {
         assertTrue(anyContains(problems(tooMany), "exceeds the cap"))
     }
 
-    @Test
     fun problemTextIsClippedAndAnOutputThatIsNotBytesIsAProblem() {
         val all = loadCases()
         val c = firstOf(all, "mutate_bit_flip")
@@ -287,7 +270,6 @@ class FuzzCorpusConformanceTest {
         assertTrue(anyContains(problems(swapped(all, d)), "output must be bytes"))
     }
 
-    @Test
     fun aHandBuiltTooDeepValueIsAProblemNotAStackOverflow() {
         val all = loadCases()
         val c = firstOf(all, "mutate_bit_flip")
@@ -297,7 +279,6 @@ class FuzzCorpusConformanceTest {
         assertTrue(anyContains(problems(swapped(all, c)), "could not be evaluated"))
     }
 
-    @Test
     fun theEnvelopeIsParsedStrictly() {
         val bad = listOf("nope", "", "{\"schema_version\":2,\"cases\":[]}", "{\"schema_version\":1}", "{\"schema_version\":1,\"cases\":{}}", "[1]")
         for (text in bad) assertFailsWith<StrictJson.JsonException>(text) { KotlinFuzzCorpusRunner.parse(text.toByteArray()) }
@@ -314,49 +295,41 @@ class FuzzCorpusConformanceTest {
         assertEquals(emptyList(), KotlinFuzzCorpusRunner.evaluate(loadCases()).problems, "seams must reset after $name")
     }
 
-    @Test
     fun aWrapperThatShiftsMutatorOffsetsIsCaught() {
         Seams.fuzzOffsetDelta = 1
         assertCaught("offset+1", "mutate_bit_flip/", "mutate_byte_flip/", "mutate_block_delete/", "mutate_splice/")
     }
 
-    @Test
     fun aWrapperThatSwapsByteOrderIsCaught() {
         Seams.swapEndian = true
         assertCaught("endian swapped", "mutate_arithmetic/u16_le_add35", "mutate_boundary/u32_signed_min_le")
     }
 
-    @Test
     fun aWrapperThatShiftsTheSequenceSeedIsCaught() {
         Seams.seedOffset = 1
         assertCaught("sequence seed+1", "mutate_sequence/seed42_steps4")
     }
 
-    @Test
     fun aWrapperThatInvertsDedupIsCaught() {
         Seams.invertDedup = true
         assertCaught("dedup inverted", "crash_dedup/same_signature", "crash_dedup/divergent_signature")
     }
 
-    @Test
     fun aWrapperThatLeaksTheTargetIsCaught() {
         Seams.leakTapTarget = true
         assertCaught("tap leaks target", "private_reporting/opaque_token")
     }
 
-    @Test
     fun aWrapperThatAdmitsEverythingIsCaught() {
         Seams.admitEverything = true
         assertCaught("admit everything", "corpus_admit/redundant_edge")
     }
 
-    @Test
     fun aWrapperThatAcceptsAnyFailureIdIsCaught() {
         Seams.acceptAnyFailureId = true
         assertCaught("any failure id", "failure_id/unregistered")
     }
 
-    @Test
     fun seamsResetToProduction() {
         Seams.fuzzOffsetDelta = 3
         Seams.swapEndian = true
@@ -369,7 +342,6 @@ class FuzzCorpusConformanceTest {
     }
 
     /** Every registered fuzz id is accepted and an unregistered one is not (the engine owns the list). */
-    @Test
     fun theKotlinFailureVocabularyMatchesTheEngine() {
         assertEquals(listOf("fuzz-crash", "fuzz-timeout", "fuzz-oom", "fuzz-leak", "fuzz-panic"), FuzzFailureId.ALL)
         assertTrue(FuzzFailureId.ALL.all { FuzzFailureId.isValid(it) })
