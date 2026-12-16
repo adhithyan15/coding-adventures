@@ -1,6 +1,6 @@
 """precision.py -- how often is a silver label right?  A deterministic check on a seeded sample (README 12.7).
 
-    python3 silver/precision.py --data data --n 150 --out silver_precision.json
+    python3 silver/precision.py --data data --n 150 --out data/real_silver_precision.json
 
 Nobody hand-labelled the silver spans, so their precision cannot be measured exactly.  This file gives
 two bounds from two cue grammars that were written earlier for other purposes and never saw a model

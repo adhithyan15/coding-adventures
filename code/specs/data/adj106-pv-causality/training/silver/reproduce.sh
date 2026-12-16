@@ -21,8 +21,9 @@ taskset -c 1-3 nice -n 10 "$LPY" -I silver/qwen_quote.py --xml-dir "$W/xml" --pl
     --out "$W/runs.jsonl" ${FIRST:+--first "$FIRST"}
 # 4. deterministic acceptance -> data/real_silver.jsonl.gz, data/real_silver_llm.jsonl, data/real_silver_stats.json
 python3 -I silver/build_silver.py build --xml-dir "$W/xml" --plan "$W/plan.json" --runs "$W/runs.jsonl" --out data
+# 5. silver precision on a seeded sample (README 12.7), then pin everything in the manifest and the card
+python3 silver/precision.py --data data --n 150 --out data/real_silver_precision.json
 python3 make_manifest.py
-# 5. fail-closed verification (labels re-derived from the pinned model output and from the source XML)
+python3 make_card.py
+# 6. fail-closed verification (labels re-derived from the pinned model output and from the source XML)
 python3 verify_dataset.py data/*.jsonl.gz --silver-xml-dir "$W/xml" --allow-unchecked-real --allow-unchecked-phee
-# 6. silver precision on a seeded sample (README 12.7)
-python3 silver/precision.py --data data --n 150 --out "$W/silver_precision.json"

@@ -9,7 +9,8 @@ label-noise rate).  It is read off the records and must be one run with indexes 
 then regenerates every template record with exactly these parameters (``verify_dataset.regeneration_problems``),
 so no per-record number (seed, index, rate) is free.  ``phrasebank_sha256`` includes ``stats.json``;
 ``aux_sha256`` pins ``real_naranjo_stats.json`` (the real tier's per-PMCID hashes and search metadata) and
-``phee_stats.json`` (the PHEE ingest's counts): with these, every file under ``data/`` is pinned, and the verifier
+``phee_stats.json`` (the PHEE ingest's counts), and, when the phase-2c silver tier is built, its stats, the
+pinned model outputs (``real_silver_llm.jsonl``) and the precision sample (``real_silver_precision.json``): with these, every file under ``data/`` is pinned, and the verifier
 refuses any file there that is not (``verify_dataset.data_tree_problems``).
 """
 
@@ -58,7 +59,7 @@ def main() -> None:
     aux_names = ["phee_stats.json", "real_naranjo_stats.json"]
     # the silver tier (README 12.6): its stats (ids, text hashes, search metadata) and the model outputs every label is
     # re-derived from; both are trust anchors of verify_dataset, so both are pinned
-    aux_names += [n for n in ("real_silver_stats.json", "real_silver_llm.jsonl") if (DATA / n).exists()]
+    aux_names += [n for n in ("real_silver_stats.json", "real_silver_llm.jsonl", "real_silver_precision.json") if (DATA / n).exists()]
     aux = {n: hashlib.sha256((DATA / n).read_bytes()).hexdigest() for n in aux_names}
     out = {"files_sha256": files, "phrasebank_sha256": pb, "template_run": template_run, "aux_sha256": aux, "exclusions_json_sha256": excl, "canon_py_sha256": hashlib.sha256((HERE / "canon.py").read_bytes()).hexdigest(),
            "tiers": {k: {"records": dict(v["records"]), "records_total": sum(v["records"].values()),

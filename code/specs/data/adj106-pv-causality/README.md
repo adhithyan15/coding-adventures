@@ -213,8 +213,11 @@ README.md                  this spec
 rulebook/naranjo.py        Naranjo + WHO-UMC evaluator, abstention, interval
 rulebook/test_naranjo.py   boundary and abstention tests
 training/                  data, generators, verifier, DATASET.md
+training/silver/           phase 2c: real-narrative silver labels (section 12): fetch, benchmark wall,
+                           local-model pointer runner, deterministic acceptance, precision check
 extractor/                 phase 2: pointer extractor (v2, two label layers: section 10; v1: section 9),
-                           pipeline, verifier, evaluation; FINDINGS.md; results/v1/ holds v1's results
+                           pipeline, verifier, evaluation; FINDINGS.md; results/v1/ holds v1's results;
+                           train_silver.py / evaluate_silver.py / dev_diagnostic.py and results/silver/ (section 12)
 benchmark/                 owned by another worker; not read here
 ```
 

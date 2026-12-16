@@ -1,7 +1,7 @@
 """evaluate_silver.py -- selection and held-out scoring for v2+silver (README 12.9).
 
     python evaluate_silver.py select CKPT_PREFIX OUT.json
-    python evaluate_silver.py test WEIGHTS.npz THRESHOLDS_JSON OUT.json [ARM_NAME]
+    python evaluate_silver.py test WEIGHTS.npz THRESHOLDS_JSON OUT.json [ARM_NAME] [base,silver]
     python evaluate_silver.py silver-precision WEIGHTS.npz THRESHOLDS_JSON OUT.json     # 12.7 (v2's agreement)
 
 ``select`` uses the VALIDATION splits only: for every checkpoint, the item threshold is tuned on template +
@@ -134,28 +134,36 @@ def select(prefix: str, outp: str):
     print("selected", best["step"], best["val_score"])
 
 
-def test(npz: str, thrp: str, outp: str, arm: str = "arm"):
+def test(npz: str, thrp: str, outp: str, arm: str = "arm", parts: str = "base,silver"):
+    """``parts``: ``base`` = the section-10 test tiers, ``silver`` = the silver test slice (both by default)."""
+    parts = set(parts.split(","))
     thr = json.load(open(thrp))
     thr = thr.get("selected", {}).get("thresholds", thr)
     ex = E.make_extractor(npz, thr)
-    tests = {t: C.load_split(t, "test") for t in E.TIERS}
     res = dict(arm=arm, split="test", weights_sha256=ex.weights_sha256, thresholds=thr, code_sha256=C.code_sha256(),
-               pipeline_sha256=P.pipeline_sha256(), rulebook_sha256=P.rulebook_sha256(), tiers={})
+               pipeline_sha256=P.pipeline_sha256(), rulebook_sha256=P.rulebook_sha256(), tiers={}, replay={})
+    if "silver" in parts:
+        silver = C.load_split(SILVER, "test")
+        outs = [P.run_case(ex, r["text"]) for r in silver]
+        res["tiers"][SILVER] = score_silver(silver, outs)
+        ex2 = E.make_extractor(npz, thr)
+        res["replay"][SILVER] = all(P.run_case(ex2, r["text"])["record_sha256"] == h
+                                    for r, h in zip(silver, res["tiers"][SILVER]["record_hashes"]))
+        print(arm, "silver", {k: res["tiers"][SILVER][k] for k in ("item_micro_overlap", "category", "found")}, flush=True)
+    if "base" not in parts:
+        json.dump(res, open(outp, "w"), indent=1, sort_keys=True)
+        print("wrote", outp)
+        return
+    tests = {t: C.load_split(t, "test") for t in E.TIERS}
     for t in E.TIERS:
         res["tiers"][t] = E.eval_tier(ex, t, tests[t])
         print(arm, t, "micro overlap", res["tiers"][t]["micro_overlap"], flush=True)
     real_narr = [dict(r, text=E.narrative_only(r["text"])) for r in tests["real_naranjo"]]
     res["tiers"]["real_narrative_only"] = E.eval_tier(ex, "real_naranjo", real_narr, tag="_narrative_only")
-    silver = C.load_split(SILVER, "test")
-    outs = [P.run_case(ex, r["text"]) for r in silver]
-    res["tiers"][SILVER] = score_silver(silver, outs)
-    # replay: a fresh extractor reproduces the silver and real record hashes
+    # replay: a fresh extractor reproduces the real record hashes
     ex2 = E.make_extractor(npz, thr)
-    res["replay"] = {SILVER: all(P.run_case(ex2, r["text"])["record_sha256"] == h
-                                 for r, h in zip(silver, res["tiers"][SILVER]["record_hashes"])),
-                     "real_naranjo": all(P.run_case(ex2, r["text"])["record_sha256"] == h
-                                         for r, h in zip(tests["real_naranjo"], res["tiers"]["real_naranjo"]["record_hashes"]))}
-    print(arm, "silver", {k: res["tiers"][SILVER][k] for k in ("item_micro_overlap", "category", "found")}, flush=True)
+    res["replay"]["real_naranjo"] = all(P.run_case(ex2, r["text"])["record_sha256"] == h for r, h in
+                                        zip(tests["real_naranjo"], res["tiers"]["real_naranjo"]["record_hashes"]))
     json.dump(res, open(outp, "w"), indent=1, sort_keys=True)
     print("wrote", outp)
 
@@ -186,7 +194,7 @@ if __name__ == "__main__":
     if cmd == "select":
         select(sys.argv[2], sys.argv[3])
     elif cmd == "test":
-        test(*sys.argv[2:6])
+        test(*sys.argv[2:7])
     elif cmd == "silver-precision":
         silver_precision_v2(*sys.argv[2:6])
     else:

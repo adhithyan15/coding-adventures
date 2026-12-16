@@ -47,6 +47,19 @@ def this_sha256() -> str:
     return C.file_sha256(os.path.abspath(__file__))
 
 
+def real_windows(real: list[dict], silver_pm: set[str]) -> dict:
+    """The real pool: every window of a document without a silver record, and only the table-fact windows of a
+    document with one (module docstring)."""
+    w = C.build_windows(real)
+    keep = []
+    for r in real:
+        covered = r["provenance"]["pmcid"] in silver_pm
+        keep += [not covered] * len(C.windows(r["text"].encode("utf-8")))
+    keep = np.array(keep, bool) | w["has_fact"]
+    return dict(w, x=w["x"][keep], y=w["y"][keep], has_fact=w["has_fact"][keep],
+                narrative_windows_removed=int((~keep).sum()))
+
+
 def load_train_windows() -> dict:
     """The four training pools (train splits only)."""
     silver = C.load_split(SILVER, "train")
@@ -56,18 +69,7 @@ def load_train_windows() -> dict:
         w = C.build_windows(C.load_split(tier, "train"))
         w["tier"] = C.TIER_ID[tier]
         out[tier] = w
-    real = C.load_split("real_naranjo", "train")
-    w = C.build_windows(real)
-    # which real windows to keep: every window of a document without a silver record, and only the
-    # table-fact windows of a document with one (module docstring)
-    keep = []
-    for r in real:
-        covered = r["provenance"]["pmcid"] in silver_pm
-        for _ in C.windows(r["text"].encode("utf-8")):
-            keep.append(not covered)
-    keep = np.array(keep) | w["has_fact"]
-    w = dict(w, x=w["x"][keep], y=w["y"][keep], has_fact=w["has_fact"][keep],
-             narrative_windows_removed=int((~keep).sum()))
+    w = real_windows(C.load_split("real_naranjo", "train"), silver_pm)
     w["tier"] = C.TIER_ID["real_naranjo"]
     out["real_naranjo"] = w
     ws = C.build_windows(silver)

@@ -122,8 +122,8 @@ output), so every label is a quote the model gave that is a unique byte range of
 ``--silver-xml-dir`` (``verify_silver_source``) the record is recomputed from the XML (guards, sha256, licence,
 index date, text, ``extract_real.extract_doc`` gold); without it a silver record FAILS unless
 ``--allow-unchecked-silver``.  A silver marker (``silver-`` id, ``real_report_silver`` kind, an ``llm`` provenance
-block) on any other tier fails, and the set of silver ids must equal the stats'.  I/O errors fail the record, they do not abort the
-run.  Exit 1 on any failure.
+block) on any other tier fails, and the set of silver ids must equal the stats'.  I/O errors fail the record, they do
+not abort the run.  Exit 1 on any failure.
 """
 
 from __future__ import annotations
