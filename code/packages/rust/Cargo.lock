@@ -69,6 +69,8 @@ dependencies = [
  "asciimath",
  "bignum-core",
  "cas-solve",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
  "grammar-tools",
  "latex",
  "lexer",

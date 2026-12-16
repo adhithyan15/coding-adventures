@@ -1,12 +1,92 @@
 package com.codingadventures.imagegeometrictransforms;
 
+import static com.codingadventures.testbootstrap.l0.Expect.expect;
+
+import com.codingadventures.testbootstrap.l0.BootstrapAssertionError;
+import com.codingadventures.testbootstrap.l0.Expect;
+import com.codingadventures.testbootstrap.l0.FailureIds;
+import com.codingadventures.testbootstrap.l0.L0Runner;
+import com.codingadventures.testbootstrap.l0.Suite;
+import com.codingadventures.testbootstrap.l0.Verdict;
+
 import com.codingadventures.pixelcontainer.PixelContainer;
 import com.codingadventures.pixelcontainer.PixelOps;
-import org.junit.jupiter.api.Test;
 
-import static org.junit.jupiter.api.Assertions.*;
+/**
+ * Cases run on test-bootstrap's L0 runner (no JUnit).
+ */
+public final class ImageGeometricTransformsTest {
 
-class ImageGeometricTransformsTest {
+    public static void main(String[] args) {
+        Suite suite = new Suite();
+        register(suite);
+        System.exit(L0Runner.runMain(suite, args));
+    }
+
+    static void register(Suite suite) {
+        add(suite, "flipHorizontalRespectsDimensions", ImageGeometricTransformsTest::flipHorizontalRespectsDimensions);
+        add(suite, "flipHorizontalSwapsLeftRight", ImageGeometricTransformsTest::flipHorizontalSwapsLeftRight);
+        add(suite, "flipHorizontalDoubleRestoresInput", ImageGeometricTransformsTest::flipHorizontalDoubleRestoresInput);
+        add(suite, "flipVerticalSwapsTopBottom", ImageGeometricTransformsTest::flipVerticalSwapsTopBottom);
+        add(suite, "flipVerticalDoubleRestoresInput", ImageGeometricTransformsTest::flipVerticalDoubleRestoresInput);
+        add(suite, "rotate90CwSwapsDimensions", ImageGeometricTransformsTest::rotate90CwSwapsDimensions);
+        add(suite, "rotate90CwTopLeftGoesToTopRight", ImageGeometricTransformsTest::rotate90CwTopLeftGoesToTopRight);
+        add(suite, "rotate90CwFourTimesIsIdentity", ImageGeometricTransformsTest::rotate90CwFourTimesIsIdentity);
+        add(suite, "rotate90CcwIsInverseOfCw", ImageGeometricTransformsTest::rotate90CcwIsInverseOfCw);
+        add(suite, "rotate180SwapsOppositeCorners", ImageGeometricTransformsTest::rotate180SwapsOppositeCorners);
+        add(suite, "rotate180EqualsTwoCw", ImageGeometricTransformsTest::rotate180EqualsTwoCw);
+        add(suite, "cropExtractsRegion", ImageGeometricTransformsTest::cropExtractsRegion);
+        add(suite, "cropOutsideGivesTransparent", ImageGeometricTransformsTest::cropOutsideGivesTransparent);
+        add(suite, "cropPartiallyOutside", ImageGeometricTransformsTest::cropPartiallyOutside);
+        add(suite, "scaleToSameSizeIsApproximatelyIdentity", ImageGeometricTransformsTest::scaleToSameSizeIsApproximatelyIdentity);
+        add(suite, "scaleDoubleNearest", ImageGeometricTransformsTest::scaleDoubleNearest);
+        add(suite, "scaleHalveBilinear", ImageGeometricTransformsTest::scaleHalveBilinear);
+        add(suite, "scaleBicubic", ImageGeometricTransformsTest::scaleBicubic);
+        add(suite, "translateZeroIsIdentity", ImageGeometricTransformsTest::translateZeroIsIdentity);
+        add(suite, "translateShiftRight", ImageGeometricTransformsTest::translateShiftRight);
+        add(suite, "translateOutOfBoundsZero", ImageGeometricTransformsTest::translateOutOfBoundsZero);
+        add(suite, "rotateZeroIsIdentity", ImageGeometricTransformsTest::rotateZeroIsIdentity);
+        add(suite, "rotateFitGrowsCanvas", ImageGeometricTransformsTest::rotateFitGrowsCanvas);
+        add(suite, "rotateCropKeepsDimensions", ImageGeometricTransformsTest::rotateCropKeepsDimensions);
+        add(suite, "rotate360IsApproximatelyIdentity", ImageGeometricTransformsTest::rotate360IsApproximatelyIdentity);
+        add(suite, "affineIdentity", ImageGeometricTransformsTest::affineIdentity);
+        add(suite, "affineTranslate", ImageGeometricTransformsTest::affineTranslate);
+        add(suite, "affineScale", ImageGeometricTransformsTest::affineScale);
+        add(suite, "perspectiveIdentity", ImageGeometricTransformsTest::perspectiveIdentity);
+        add(suite, "perspectiveDegenerateGivesZero", ImageGeometricTransformsTest::perspectiveDegenerateGivesZero);
+        add(suite, "oobZeroGivesTransparent", ImageGeometricTransformsTest::oobZeroGivesTransparent);
+        add(suite, "oobReplicateGivesEdge", ImageGeometricTransformsTest::oobReplicateGivesEdge);
+        add(suite, "oobWrapTiles", ImageGeometricTransformsTest::oobWrapTiles);
+        add(suite, "oobReflectMirrors", ImageGeometricTransformsTest::oobReflectMirrors);
+        add(suite, "allInterpolationModesProduceSameSizedOutput", ImageGeometricTransformsTest::allInterpolationModesProduceSameSizedOutput);
+        add(suite, "allOobModesWorkInBicubic", ImageGeometricTransformsTest::allOobModesWorkInBicubic);
+        add(suite, "bilinearAlphaBlends", ImageGeometricTransformsTest::bilinearAlphaBlends);
+        add(suite, "doesNotMutateInput", ImageGeometricTransformsTest::doesNotMutateInput);
+    }
+
+    private static void add(Suite suite, String id, Expect.ThrowingRunnable body) {
+        suite.add(id, ctx -> {
+            try {
+                body.run();
+                return Verdict.PASS;
+            } catch (BootstrapAssertionError e) {
+                return Verdict.fail(FailureIds.NOT_DEEP_EQUAL, e.getMessage());
+            } catch (Throwable t) {
+                return Verdict.fail(FailureIds.NOT_DEEP_EQUAL, "unexpected " + t);
+            }
+        });
+    }
+
+    /**
+     * Element-wise array comparison (any array type, nested arrays included).
+     * The bootstrap's deep equality covers byte[] only, so the arrays are
+     * compared through their exact textual form; Double.toString round-trips,
+     * so distinct values (including -0.0 and +0.0) stay distinct.
+     */
+    private static void arrayEquals(Object expected, Object actual) {
+        expect(java.util.Arrays.deepToString(new Object[] {actual}))
+            .toBe(java.util.Arrays.deepToString(new Object[] {expected}));
+    }
 
     /**
      * Build a distinctive test image with unique colours per pixel, so tests
@@ -26,294 +106,264 @@ class ImageGeometricTransformsTest {
 
     /* -------- Flips -------- */
 
-    @Test
-    void flipHorizontalRespectsDimensions() {
+    static void flipHorizontalRespectsDimensions() {
         PixelContainer src = makeGrid(3, 2);
         PixelContainer out = ImageGeometricTransforms.flipHorizontal(src);
-        assertEquals(3, out.width);
-        assertEquals(2, out.height);
+        expect(out.width).toBe(3);
+        expect(out.height).toBe(2);
     }
 
-    @Test
-    void flipHorizontalSwapsLeftRight() {
+    static void flipHorizontalSwapsLeftRight() {
         PixelContainer src = makeGrid(4, 2);
         PixelContainer out = ImageGeometricTransforms.flipHorizontal(src);
-        assertArrayEquals(px(src, 0, 0), px(out, 3, 0));
-        assertArrayEquals(px(src, 3, 0), px(out, 0, 0));
+        arrayEquals(px(src, 0, 0), px(out, 3, 0));
+        arrayEquals(px(src, 3, 0), px(out, 0, 0));
     }
 
-    @Test
-    void flipHorizontalDoubleRestoresInput() {
+    static void flipHorizontalDoubleRestoresInput() {
         PixelContainer src = makeGrid(5, 4);
         PixelContainer twice = ImageGeometricTransforms.flipHorizontal(
             ImageGeometricTransforms.flipHorizontal(src));
         for (int y = 0; y < 4; y++)
             for (int x = 0; x < 5; x++)
-                assertArrayEquals(px(src, x, y), px(twice, x, y));
+                arrayEquals(px(src, x, y), px(twice, x, y));
     }
 
-    @Test
-    void flipVerticalSwapsTopBottom() {
+    static void flipVerticalSwapsTopBottom() {
         PixelContainer src = makeGrid(2, 4);
         PixelContainer out = ImageGeometricTransforms.flipVertical(src);
-        assertArrayEquals(px(src, 0, 0), px(out, 0, 3));
-        assertArrayEquals(px(src, 0, 3), px(out, 0, 0));
+        arrayEquals(px(src, 0, 0), px(out, 0, 3));
+        arrayEquals(px(src, 0, 3), px(out, 0, 0));
     }
 
-    @Test
-    void flipVerticalDoubleRestoresInput() {
+    static void flipVerticalDoubleRestoresInput() {
         PixelContainer src = makeGrid(3, 3);
         PixelContainer twice = ImageGeometricTransforms.flipVertical(
             ImageGeometricTransforms.flipVertical(src));
         for (int y = 0; y < 3; y++)
             for (int x = 0; x < 3; x++)
-                assertArrayEquals(px(src, x, y), px(twice, x, y));
+                arrayEquals(px(src, x, y), px(twice, x, y));
     }
 
     /* -------- 90 rotations -------- */
 
-    @Test
-    void rotate90CwSwapsDimensions() {
+    static void rotate90CwSwapsDimensions() {
         PixelContainer src = makeGrid(4, 2);
         PixelContainer out = ImageGeometricTransforms.rotate90CW(src);
-        assertEquals(2, out.width);
-        assertEquals(4, out.height);
+        expect(out.width).toBe(2);
+        expect(out.height).toBe(4);
     }
 
-    @Test
-    void rotate90CwTopLeftGoesToTopRight() {
+    static void rotate90CwTopLeftGoesToTopRight() {
         PixelContainer src = makeGrid(3, 2);
         PixelContainer out = ImageGeometricTransforms.rotate90CW(src);
         // (0,0) in src → (out.width-1, 0) = (1, 0) in out.
-        assertArrayEquals(px(src, 0, 0), px(out, 1, 0));
+        arrayEquals(px(src, 0, 0), px(out, 1, 0));
     }
 
-    @Test
-    void rotate90CwFourTimesIsIdentity() {
+    static void rotate90CwFourTimesIsIdentity() {
         PixelContainer src = makeGrid(3, 2);
         PixelContainer r = src;
         for (int i = 0; i < 4; i++) r = ImageGeometricTransforms.rotate90CW(r);
         for (int y = 0; y < 2; y++)
             for (int x = 0; x < 3; x++)
-                assertArrayEquals(px(src, x, y), px(r, x, y));
+                arrayEquals(px(src, x, y), px(r, x, y));
     }
 
-    @Test
-    void rotate90CcwIsInverseOfCw() {
+    static void rotate90CcwIsInverseOfCw() {
         PixelContainer src = makeGrid(4, 3);
         PixelContainer back = ImageGeometricTransforms.rotate90CCW(
             ImageGeometricTransforms.rotate90CW(src));
         for (int y = 0; y < 3; y++)
             for (int x = 0; x < 4; x++)
-                assertArrayEquals(px(src, x, y), px(back, x, y));
+                arrayEquals(px(src, x, y), px(back, x, y));
     }
 
-    @Test
-    void rotate180SwapsOppositeCorners() {
+    static void rotate180SwapsOppositeCorners() {
         PixelContainer src = makeGrid(3, 2);
         PixelContainer out = ImageGeometricTransforms.rotate180(src);
-        assertArrayEquals(px(src, 0, 0), px(out, 2, 1));
-        assertArrayEquals(px(src, 2, 1), px(out, 0, 0));
+        arrayEquals(px(src, 0, 0), px(out, 2, 1));
+        arrayEquals(px(src, 2, 1), px(out, 0, 0));
     }
 
-    @Test
-    void rotate180EqualsTwoCw() {
+    static void rotate180EqualsTwoCw() {
         PixelContainer src = makeGrid(3, 2);
         PixelContainer a = ImageGeometricTransforms.rotate180(src);
         PixelContainer b = ImageGeometricTransforms.rotate90CW(
             ImageGeometricTransforms.rotate90CW(src));
         for (int y = 0; y < 2; y++)
             for (int x = 0; x < 3; x++)
-                assertArrayEquals(px(a, x, y), px(b, x, y));
+                arrayEquals(px(a, x, y), px(b, x, y));
     }
 
     /* -------- Crop -------- */
 
-    @Test
-    void cropExtractsRegion() {
+    static void cropExtractsRegion() {
         PixelContainer src = makeGrid(5, 5);
         PixelContainer out = ImageGeometricTransforms.crop(src, 1, 1, 2, 2);
-        assertEquals(2, out.width);
-        assertEquals(2, out.height);
-        assertArrayEquals(px(src, 1, 1), px(out, 0, 0));
-        assertArrayEquals(px(src, 2, 2), px(out, 1, 1));
+        expect(out.width).toBe(2);
+        expect(out.height).toBe(2);
+        arrayEquals(px(src, 1, 1), px(out, 0, 0));
+        arrayEquals(px(src, 2, 2), px(out, 1, 1));
     }
 
-    @Test
-    void cropOutsideGivesTransparent() {
+    static void cropOutsideGivesTransparent() {
         PixelContainer src = makeGrid(3, 3);
         PixelContainer out = ImageGeometricTransforms.crop(src, 5, 5, 2, 2);
         for (int y = 0; y < 2; y++)
             for (int x = 0; x < 2; x++)
-                assertArrayEquals(new int[]{0, 0, 0, 0}, px(out, x, y));
+                arrayEquals(new int[]{0, 0, 0, 0}, px(out, x, y));
     }
 
-    @Test
-    void cropPartiallyOutside() {
+    static void cropPartiallyOutside() {
         PixelContainer src = makeGrid(3, 3);
         // Region straddles the right edge.
         PixelContainer out = ImageGeometricTransforms.crop(src, 2, 0, 3, 1);
-        assertArrayEquals(px(src, 2, 0), px(out, 0, 0));
-        assertArrayEquals(new int[]{0, 0, 0, 0}, px(out, 1, 0));
+        arrayEquals(px(src, 2, 0), px(out, 0, 0));
+        arrayEquals(new int[]{0, 0, 0, 0}, px(out, 1, 0));
     }
 
     /* -------- Scale -------- */
 
-    @Test
-    void scaleToSameSizeIsApproximatelyIdentity() {
+    static void scaleToSameSizeIsApproximatelyIdentity() {
         PixelContainer src = makeGrid(4, 4);
         PixelContainer out = ImageGeometricTransforms.scale(
             src, 4, 4, Interpolation.NEAREST, OutOfBounds.REPLICATE);
-        assertEquals(4, out.width);
-        assertEquals(4, out.height);
-        assertArrayEquals(px(src, 2, 2), px(out, 2, 2));
+        expect(out.width).toBe(4);
+        expect(out.height).toBe(4);
+        arrayEquals(px(src, 2, 2), px(out, 2, 2));
     }
 
-    @Test
-    void scaleDoubleNearest() {
+    static void scaleDoubleNearest() {
         PixelContainer src = makeGrid(2, 2);
         PixelContainer out = ImageGeometricTransforms.scale(
             src, 4, 4, Interpolation.NEAREST, OutOfBounds.REPLICATE);
-        assertEquals(4, out.width);
-        assertEquals(4, out.height);
+        expect(out.width).toBe(4);
+        expect(out.height).toBe(4);
     }
 
-    @Test
-    void scaleHalveBilinear() {
+    static void scaleHalveBilinear() {
         PixelContainer src = makeGrid(4, 4);
         PixelContainer out = ImageGeometricTransforms.scale(
             src, 2, 2, Interpolation.BILINEAR, OutOfBounds.REPLICATE);
-        assertEquals(2, out.width);
-        assertEquals(2, out.height);
+        expect(out.width).toBe(2);
+        expect(out.height).toBe(2);
     }
 
-    @Test
-    void scaleBicubic() {
+    static void scaleBicubic() {
         PixelContainer src = makeGrid(4, 4);
         PixelContainer out = ImageGeometricTransforms.scale(
             src, 8, 8, Interpolation.BICUBIC, OutOfBounds.REPLICATE);
-        assertEquals(8, out.width);
-        assertEquals(8, out.height);
+        expect(out.width).toBe(8);
+        expect(out.height).toBe(8);
     }
 
     /* -------- Translate -------- */
 
-    @Test
-    void translateZeroIsIdentity() {
+    static void translateZeroIsIdentity() {
         PixelContainer src = makeGrid(3, 3);
         PixelContainer out = ImageGeometricTransforms.translate(
             src, 0, 0, Interpolation.NEAREST, OutOfBounds.ZERO);
         for (int y = 0; y < 3; y++)
             for (int x = 0; x < 3; x++)
-                assertArrayEquals(px(src, x, y), px(out, x, y));
+                arrayEquals(px(src, x, y), px(out, x, y));
     }
 
-    @Test
-    void translateShiftRight() {
+    static void translateShiftRight() {
         PixelContainer src = makeGrid(3, 1);
         PixelContainer out = ImageGeometricTransforms.translate(
             src, 1, 0, Interpolation.NEAREST, OutOfBounds.ZERO);
         // New (1,0) should equal old (0,0).
-        assertArrayEquals(px(src, 0, 0), px(out, 1, 0));
+        arrayEquals(px(src, 0, 0), px(out, 1, 0));
     }
 
-    @Test
-    void translateOutOfBoundsZero() {
+    static void translateOutOfBoundsZero() {
         PixelContainer src = makeGrid(3, 1);
         PixelContainer out = ImageGeometricTransforms.translate(
             src, 5, 0, Interpolation.NEAREST, OutOfBounds.ZERO);
         for (int x = 0; x < 3; x++)
-            assertArrayEquals(new int[]{0, 0, 0, 0}, px(out, x, 0));
+            arrayEquals(new int[]{0, 0, 0, 0}, px(out, x, 0));
     }
 
     /* -------- Rotate free -------- */
 
-    @Test
-    void rotateZeroIsIdentity() {
+    static void rotateZeroIsIdentity() {
         PixelContainer src = makeGrid(3, 3);
         PixelContainer out = ImageGeometricTransforms.rotate(
             src, 0, RotateBounds.CROP, Interpolation.NEAREST, OutOfBounds.ZERO);
-        assertEquals(3, out.width);
-        assertEquals(3, out.height);
-        assertArrayEquals(px(src, 1, 1), px(out, 1, 1));
+        expect(out.width).toBe(3);
+        expect(out.height).toBe(3);
+        arrayEquals(px(src, 1, 1), px(out, 1, 1));
     }
 
-    @Test
-    void rotateFitGrowsCanvas() {
+    static void rotateFitGrowsCanvas() {
         PixelContainer src = makeGrid(4, 4);
         PixelContainer out = ImageGeometricTransforms.rotate(
             src, 45, RotateBounds.FIT, Interpolation.BILINEAR, OutOfBounds.ZERO);
-        assertTrue(out.width >= 4);
-        assertTrue(out.height >= 4);
+        expect(out.width >= 4).toBeTrue();
+        expect(out.height >= 4).toBeTrue();
     }
 
-    @Test
-    void rotateCropKeepsDimensions() {
+    static void rotateCropKeepsDimensions() {
         PixelContainer src = makeGrid(4, 4);
         PixelContainer out = ImageGeometricTransforms.rotate(
             src, 30, RotateBounds.CROP, Interpolation.BILINEAR, OutOfBounds.ZERO);
-        assertEquals(4, out.width);
-        assertEquals(4, out.height);
+        expect(out.width).toBe(4);
+        expect(out.height).toBe(4);
     }
 
-    @Test
-    void rotate360IsApproximatelyIdentity() {
+    static void rotate360IsApproximatelyIdentity() {
         PixelContainer src = makeGrid(5, 5);
         PixelContainer out = ImageGeometricTransforms.rotate(
             src, 360, RotateBounds.CROP, Interpolation.BILINEAR, OutOfBounds.REPLICATE);
         // Centre pixel should be very close to the original.
         int[] a = px(src, 2, 2), b = px(out, 2, 2);
-        for (int i = 0; i < 3; i++) assertTrue(Math.abs(a[i] - b[i]) <= 5);
+        for (int i = 0; i < 3; i++) expect(Math.abs(a[i] - b[i]) <= 5).toBeTrue();
     }
 
     /* -------- Affine -------- */
 
-    @Test
-    void affineIdentity() {
+    static void affineIdentity() {
         PixelContainer src = makeGrid(3, 3);
         double[][] id = { {1, 0, 0}, {0, 1, 0} };
         PixelContainer out = ImageGeometricTransforms.affine(
             src, id, Interpolation.NEAREST, OutOfBounds.ZERO);
         for (int y = 0; y < 3; y++)
             for (int x = 0; x < 3; x++)
-                assertArrayEquals(px(src, x, y), px(out, x, y));
+                arrayEquals(px(src, x, y), px(out, x, y));
     }
 
-    @Test
-    void affineTranslate() {
+    static void affineTranslate() {
         PixelContainer src = makeGrid(3, 1);
         double[][] t = { {1, 0, 1}, {0, 1, 0} };
         PixelContainer out = ImageGeometricTransforms.affine(
             src, t, Interpolation.NEAREST, OutOfBounds.ZERO);
         // Forward shift by +1: output (1,0) should equal input (0,0).
-        assertArrayEquals(px(src, 0, 0), px(out, 1, 0));
+        arrayEquals(px(src, 0, 0), px(out, 1, 0));
     }
 
-    @Test
-    void affineScale() {
+    static void affineScale() {
         PixelContainer src = makeGrid(4, 4);
         double[][] s = { {2, 0, 0}, {0, 2, 0} };
         PixelContainer out = ImageGeometricTransforms.affine(
             src, s, Interpolation.NEAREST, OutOfBounds.REPLICATE);
         // Output canvas size equals input; scale>1 forward → input (1,1) maps to output (2,2).
-        assertArrayEquals(px(src, 1, 1), px(out, 2, 2));
+        arrayEquals(px(src, 1, 1), px(out, 2, 2));
     }
 
     /* -------- Perspective -------- */
 
-    @Test
-    void perspectiveIdentity() {
+    static void perspectiveIdentity() {
         PixelContainer src = makeGrid(3, 3);
         double[][] id = { {1, 0, 0}, {0, 1, 0}, {0, 0, 1} };
         PixelContainer out = ImageGeometricTransforms.perspectiveWarp(
             src, id, Interpolation.NEAREST, OutOfBounds.ZERO);
         for (int y = 0; y < 3; y++)
             for (int x = 0; x < 3; x++)
-                assertArrayEquals(px(src, x, y), px(out, x, y));
+                arrayEquals(px(src, x, y), px(out, x, y));
     }
 
-    @Test
-    void perspectiveDegenerateGivesZero() {
+    static void perspectiveDegenerateGivesZero() {
         PixelContainer src = makeGrid(3, 3);
         // Singular matrix with a row of zeros produces wh ≈ 0 for some pixels.
         // We use a highly skewed matrix to force near-zero w.
@@ -321,77 +371,70 @@ class ImageGeometricTransformsTest {
         PixelContainer out = ImageGeometricTransforms.perspectiveWarp(
             src, m, Interpolation.NEAREST, OutOfBounds.ZERO);
         // Just sanity: output dimensions preserved and no crash.
-        assertEquals(3, out.width);
-        assertEquals(3, out.height);
+        expect(out.width).toBe(3);
+        expect(out.height).toBe(3);
     }
 
     /* -------- Out-of-bounds modes -------- */
 
-    @Test
-    void oobZeroGivesTransparent() {
+    static void oobZeroGivesTransparent() {
         PixelContainer src = makeGrid(2, 2);
         PixelContainer out = ImageGeometricTransforms.translate(
             src, 10, 0, Interpolation.NEAREST, OutOfBounds.ZERO);
-        assertArrayEquals(new int[]{0, 0, 0, 0}, px(out, 0, 0));
+        arrayEquals(new int[]{0, 0, 0, 0}, px(out, 0, 0));
     }
 
-    @Test
-    void oobReplicateGivesEdge() {
+    static void oobReplicateGivesEdge() {
         PixelContainer src = makeGrid(2, 2);
         PixelContainer out = ImageGeometricTransforms.translate(
             src, 10, 0, Interpolation.NEAREST, OutOfBounds.REPLICATE);
         // Translate +10 means output(x,y) samples source(x-10, y); far to the
         // left of the source. REPLICATE clamps to column 0.
-        assertArrayEquals(px(src, 0, 0), px(out, 0, 0));
+        arrayEquals(px(src, 0, 0), px(out, 0, 0));
     }
 
-    @Test
-    void oobWrapTiles() {
+    static void oobWrapTiles() {
         PixelContainer src = makeGrid(2, 1);
         PixelContainer out = ImageGeometricTransforms.translate(
             src, -2, 0, Interpolation.NEAREST, OutOfBounds.WRAP);
         // Shift by -2 wraps back to the same image.
         for (int x = 0; x < 2; x++)
-            assertArrayEquals(px(src, x, 0), px(out, x, 0));
+            arrayEquals(px(src, x, 0), px(out, x, 0));
     }
 
-    @Test
-    void oobReflectMirrors() {
+    static void oobReflectMirrors() {
         PixelContainer src = makeGrid(3, 1);
         // Sample at x=-1 under REFLECT should fold back to x=0.
         PixelContainer out = ImageGeometricTransforms.translate(
             src, 1, 0, Interpolation.NEAREST, OutOfBounds.REFLECT);
-        assertArrayEquals(px(src, 0, 0), px(out, 0, 0));
+        arrayEquals(px(src, 0, 0), px(out, 0, 0));
     }
 
     /* -------- Interpolation mode coverage -------- */
 
-    @Test
-    void allInterpolationModesProduceSameSizedOutput() {
+    static void allInterpolationModesProduceSameSizedOutput() {
         PixelContainer src = makeGrid(4, 4);
         for (Interpolation i : Interpolation.values()) {
             PixelContainer out = ImageGeometricTransforms.scale(
                 src, 6, 6, i, OutOfBounds.REPLICATE);
-            assertEquals(6, out.width);
-            assertEquals(6, out.height);
+            expect(out.width).toBe(6);
+            expect(out.height).toBe(6);
         }
     }
 
-    @Test
-    void allOobModesWorkInBicubic() {
+    static void allOobModesWorkInBicubic() {
         PixelContainer src = makeGrid(3, 3);
         for (OutOfBounds o : OutOfBounds.values()) {
             PixelContainer out = ImageGeometricTransforms.scale(
                 src, 5, 5, Interpolation.BICUBIC, o);
-            assertEquals(5, out.width);
-            assertEquals(5, out.height);
+            expect(out.width).toBe(5);
+            expect(out.height).toBe(5);
         }
     }
 
     /* -------- Alpha behaviour -------- */
 
-    @Test
-    void bilinearAlphaBlends() {
+    static void bilinearAlphaBlends() {
         PixelContainer src = PixelOps.create(2, 1);
         PixelOps.setPixel(src, 0, 0, 255, 0, 0, 0);
         PixelOps.setPixel(src, 1, 0, 255, 0, 0, 255);
@@ -399,16 +442,15 @@ class ImageGeometricTransformsTest {
         PixelContainer out = ImageGeometricTransforms.scale(
             src, 4, 1, Interpolation.BILINEAR, OutOfBounds.REPLICATE);
         int midAlpha = px(out, 2, 0)[3];
-        assertTrue(midAlpha > 0 && midAlpha < 255);
+        expect(midAlpha > 0 && midAlpha < 255).toBeTrue();
     }
 
-    @Test
-    void doesNotMutateInput() {
+    static void doesNotMutateInput() {
         PixelContainer src = makeGrid(3, 3);
         int[] before = px(src, 1, 1).clone();
         ImageGeometricTransforms.rotate180(src);
         ImageGeometricTransforms.flipHorizontal(src);
         ImageGeometricTransforms.scale(src, 2, 2, Interpolation.BILINEAR, OutOfBounds.ZERO);
-        assertArrayEquals(before, px(src, 1, 1));
+        arrayEquals(before, px(src, 1, 1));
     }
 }
