@@ -1,15 +1,13 @@
 package com.codingadventures.wasmexecution
 
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+
 import com.codingadventures.wasmtypes.ValueType
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import kotlin.test.Test
-import kotlin.test.assertContentEquals
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 
 class WasmExecutionHelpersTest {
-    @Test
     fun defaultValueCoercionAndConstExprsWork() {
         assertEquals(0, defaultValue(ValueType.I32).value)
         assertEquals(0L, defaultValue(ValueType.I64).value)
@@ -30,7 +28,6 @@ class WasmExecutionHelpersTest {
         assertFailsWith<TrapError> { evaluateConstExpr(byteArrayOf(0x41, 0x00), emptyList()) }
     }
 
-    @Test
     fun linearMemoryAndTableHelpersHandleEdgeCases() {
         val memory = LinearMemory(1, 2)
         assertEquals(1, memory.size())
@@ -79,4 +76,16 @@ class WasmExecutionHelpersTest {
     private fun f64Bytes(value: Double): ByteArray = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).putDouble(value).array()
 
     private fun concat(vararg parts: ByteArray): ByteArray = parts.fold(ByteArray(0)) { acc, part -> acc + part }
+}
+
+/** Registers every case of [WasmExecutionHelpersTest] on test-bootstrap's L0 suite (one fresh instance per case). */
+fun registerWasmExecutionHelpersTest(suite: Suite) {
+    suite.add("wasm-execution/defaultValueCoercionAndConstExprsWork") {
+        WasmExecutionHelpersTest().defaultValueCoercionAndConstExprsWork()
+        Verdict.Pass
+    }
+    suite.add("wasm-execution/linearMemoryAndTableHelpersHandleEdgeCases") {
+        WasmExecutionHelpersTest().linearMemoryAndTableHelpersHandleEdgeCases()
+        Verdict.Pass
+    }
 }

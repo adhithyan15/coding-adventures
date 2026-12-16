@@ -74,3 +74,35 @@ This positive proves CRC handoff only. It does not qualify a Go SDK or session b
 ## 6. Status and non-claims
 
 This contract authorizes source review and implementation planning only. Provider qualification requires exact source/tool manifests, independent positive and named negative controls, raw captured results, external review, and its separately admitted execution profile. Public delegated-cgroup positive evidence remains pending. Fuzzing, general containment, security certification, release readiness, and hardware claims are outside scope.
+
+## 7. Pure capture-grant preflight
+
+### 7.1 Boundary and denial fields
+
+On Linux/POSIX, `_preflight_capture_grant(expected, candidate) -> _CaptureGrant` is the pure validation boundary for a proposed capture grant. `expected` is trusted, consumer-owned authority and `candidate` is independently supplied. Both inputs must remain stable during the call. Each must be an exact instance of the frozen private `_CaptureGrant` type containing an exact frozen `CaptureRequest`.
+
+Validation completes the whole expected grant before starting the candidate grant. For each grant, it checks outer type, grant-field presence in §7.2 order, request type, request-field presence and values in §7.2 order, then remaining grant values in order. Both complete values must be valid before comparison. Comparison checks exact type before value, so integer `5` and float `5.0` differ. The first valid unequal field raises `_GrantDenied`, a private `CaptureDenied` subclass whose `.field` is the unprefixed field name, such as `request.argv`. An invalid or missing field reports a label-prefixed dotted or indexed name, such as `candidate.request.env[0].key`. A wrong outer type reports exactly `expected` or `candidate`. All malformed and drift denials raise `_GrantDenied`. Comparison visits the request members in §7.2 order before the remaining grant members in §7.2 order. Equal stream identifiers use `expected.request.resource_ids` or `candidate.request.resource_ids`.
+
+### 7.2 Validation contract
+
+Request fields are checked in this exact order: `role`, `argv`, `cwd`, `env`, `stdout_resource_id`, `stderr_resource_id`, `max_stdout_bytes`, `max_stderr_bytes`, `max_total_bytes`, `timeout_seconds`. Grant fields are checked in this exact order: `request`, `executable_sha256`, `source_sha256`, `tool_sha256`, `input_sha256`, `profile_sha256`, `delegated_root_sha256`, `ownership_policy`, `reap_policy`, `output_directory`, `output_count`, `max_output_file_bytes`, `max_output_total_bytes`, `cleanup_grace_seconds`.
+
+The role must be the `CaptureRole.ORACLE_VERIFY_V2` enum member itself. All text fields require exact built-in `str`, excluding subclasses. `argv` is a nonempty exact tuple of exact strings. Text is nonempty except environment values, contains no NUL, and encodes as strict UTF-8. The executable path, `cwd`, and `output_directory` are normalized absolute lexical paths. POSIX paths beginning `//` are rejected. These checks do not resolve paths or establish filesystem containment.
+
+`env` is an exact tuple of exact two-item tuples of strings. Keys are nonempty, contain no `=`, and are unique and sorted by case-folded value. Values may be empty. Resource identifiers match `[A-Za-z0-9][A-Za-z0-9._:-]{0,254}` and stdout and stderr identifiers differ.
+
+Each request byte cap is an exact integer from 1 through 67,108,864 inclusive. Booleans and integer subclasses are excluded. The aggregate cap does not exceed the sum of the stream caps. Timeout is an exact integer or float, excluding booleans and numeric subclasses, finite, greater than zero and at most 86,400 seconds.
+
+All six digest fields are exact 64-character lowercase hexadecimal strings. This validates syntax, not freshness or correspondence to a file. `ownership_policy` is exactly `guardian-owned-child`; `reap_policy` is exactly `root-and-adopted-reap`.
+
+`output_count`, `max_output_file_bytes`, and `max_output_total_bytes` are exact positive integers, excluding booleans and subclasses. Total output bytes do not exceed count multiplied by per-file bytes. `cleanup_grace_seconds` is an exact positive integer or a finite positive float, excluding booleans and numeric subclasses. There is no global maximum for output count, file bytes, or cleanup grace. The trusted consumer sets practical bounds before use.
+
+### 7.3 Result and constructor boundary
+
+After validation and exact-type/value comparison succeed, preflight returns a fresh outer grant and fresh inner request rebuilt from `expected`. Immutable strings and tuples may be shared. It returns no value on denial. Public constructors retain their existing `TypeError` and `ValueError` behavior; those errors are distinct from preflight `CaptureDenied` results. Low-level mutation that creates malformed frozen values is tested as defensive internal state, not ordinary constructor coverage.
+
+### 7.4 Evidence and limits
+
+Promotion evidence calls the actual helper and includes an independently judged valid pair, a positive reconstruction check, and named negative controls with literal expected `.field` values. Controls cover expected-before-candidate ordering, invalid-before-drift ordering, request and grant validation, and valid field drift. A source-sensitive control must fail when a relevant preflight check is removed. Include a discriminator mutant proving that cleanup `5.0` and `5` are distinguished at the intended assertion.
+
+For the exact source bytes under review, report coverage of all added executable lines, including unreachable lines, and all branch exits. Apply the 95% threshold to that scoped added-line profile with no exclusions. Report whole-module coverage separately as partial when appropriate, using those same source bytes; do not transfer coverage from stale source or an older broader program. These controls establish only pure preflight behavior. They do not establish provider qualification, generated Warrant behavior, filesystem containment, digest freshness, serialization safety, output freshness, process launch safety, or hardware or language adoption. This section adds no default launcher, cgroup, execution, delegation, or release authority. §§1–6 remain unchanged. No universal vulnerability claim follows.

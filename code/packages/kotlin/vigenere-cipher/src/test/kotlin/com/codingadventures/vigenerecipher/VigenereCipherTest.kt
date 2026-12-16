@@ -4,85 +4,89 @@
 
 package com.codingadventures.vigenerecipher
 
-import org.junit.jupiter.api.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
+import com.codingadventures.testbootstrapkt.l0.L0Runner
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+import com.codingadventures.testbootstrapkt.l0.expect
+import com.codingadventures.testbootstrapkt.l0.expectThrown
+import kotlin.system.exitProcess
 
-class VigenereCipherTest {
+fun buildSuite(): Suite {
+    val suite = Suite()
+    registerGeneratedClassicalCipherFixtureCases(suite)
 
     // =========================================================================
     // 1. encrypt — known test vectors
     // =========================================================================
 
-    @Test
-    fun encryptClassicLemon() {
+    suite.add("encryptClassicLemon") {
         // Cross-language test vector from the Python/Java implementations
-        assertEquals("LXFOPVEFRNHR", VigenereCipher.encrypt("ATTACKATDAWN", "LEMON"))
+        expect(VigenereCipher.encrypt("ATTACKATDAWN", "LEMON")).toBe("LXFOPVEFRNHR")
+        Verdict.Pass
     }
 
-    @Test
-    fun encryptMixedCase() {
+    suite.add("encryptMixedCase") {
         // Key is case-insensitive; output preserves input case
-        assertEquals("Rijvs, Uyvjn!", VigenereCipher.encrypt("Hello, World!", "key"))
+        expect(VigenereCipher.encrypt("Hello, World!", "key")).toBe("Rijvs, Uyvjn!")
+        Verdict.Pass
     }
 
-    @Test
-    fun encryptKeyRepeats() {
+    suite.add("encryptKeyRepeats") {
         // Key "AB" means alternating shifts 0 and 1
         // A+0=A, B+1=C, C+0=C, D+1=E, F+0=F
-        assertEquals("ACCEF", VigenereCipher.encrypt("ABCDF", "AB"))
+        expect(VigenereCipher.encrypt("ABCDF", "AB")).toBe("ACCEF")
         // A+0=A, B+1=C, C+0=C, D+1=E, E+0=E
-        assertEquals("ACCEE", VigenereCipher.encrypt("ABCDE", "AB"))
+        expect(VigenereCipher.encrypt("ABCDE", "AB")).toBe("ACCEE")
+        Verdict.Pass
     }
 
-    @Test
-    fun encryptNonAlphaPassesThrough() {
-        assertEquals("Rijvs, Uyvjn!", VigenereCipher.encrypt("Hello, World!", "key"))
+    suite.add("encryptNonAlphaPassesThrough") {
+        expect(VigenereCipher.encrypt("Hello, World!", "key")).toBe("Rijvs, Uyvjn!")
+        Verdict.Pass
     }
 
-    @Test
-    fun encryptNonAlphaDoesNotAdvanceKey() {
+    suite.add("encryptNonAlphaDoesNotAdvanceKey") {
         // "A B" with key "B": 'A' shifted by B(1) → B, ' ' passes through,
         // 'B' also shifted by B(1) → C (key length=1, every letter shifts by 1)
-        assertEquals("B C", VigenereCipher.encrypt("A B", "B"))
+        expect(VigenereCipher.encrypt("A B", "B")).toBe("B C")
+        Verdict.Pass
     }
 
-    @Test
-    fun encryptEmptyString() {
-        assertEquals("", VigenereCipher.encrypt("", "KEY"))
+    suite.add("encryptEmptyString") {
+        expect(VigenereCipher.encrypt("", "KEY")).toBe("")
+        Verdict.Pass
     }
 
-    @Test
-    fun encryptKeyLongerThanText() {
+    suite.add("encryptKeyLongerThanText") {
         // Only the first key letters are used
-        assertEquals("L", VigenereCipher.encrypt("A", "LEMON"))  // A+L=L
+        expect(VigenereCipher.encrypt("A", "LEMON")).toBe("L")  // A+L=L
+        Verdict.Pass
     }
 
     // =========================================================================
     // 2. decrypt — known test vectors
     // =========================================================================
 
-    @Test
-    fun decryptClassicLemon() {
-        assertEquals("ATTACKATDAWN", VigenereCipher.decrypt("LXFOPVEFRNHR", "LEMON"))
+    suite.add("decryptClassicLemon") {
+        expect(VigenereCipher.decrypt("LXFOPVEFRNHR", "LEMON")).toBe("ATTACKATDAWN")
+        Verdict.Pass
     }
 
-    @Test
-    fun decryptMixedCase() {
-        assertEquals("Hello, World!", VigenereCipher.decrypt("Rijvs, Uyvjn!", "key"))
+    suite.add("decryptMixedCase") {
+        expect(VigenereCipher.decrypt("Rijvs, Uyvjn!", "key")).toBe("Hello, World!")
+        Verdict.Pass
     }
 
-    @Test
-    fun decryptEmptyString() {
-        assertEquals("", VigenereCipher.decrypt("", "KEY"))
+    suite.add("decryptEmptyString") {
+        expect(VigenereCipher.decrypt("", "KEY")).toBe("")
+        Verdict.Pass
     }
 
     // =========================================================================
     // 3. roundtrip
     // =========================================================================
 
-    @Test
-    fun roundtripVariousKeys() {
+    suite.add("roundtripVariousKeys") {
         val texts = listOf(
             "ATTACKATDAWN", "Hello, World!", "The quick brown fox jumps over the lazy dog.",
             "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
@@ -90,48 +94,44 @@ class VigenereCipherTest {
         val keys = listOf("KEY", "LEMON", "A", "SECRETKEY")
         for (text in texts) {
             for (key in keys) {
-                assertEquals(
-                    text,
-                    VigenereCipher.decrypt(VigenereCipher.encrypt(text, key), key),
-                    "Roundtrip failed for text='$text', key=$key",
-                )
+                expect(VigenereCipher.decrypt(VigenereCipher.encrypt(text, key), key)).toBe(text)
             }
         }
+        Verdict.Pass
     }
 
-    @Test
-    fun roundtripSingleCharKey() {
+    suite.add("roundtripSingleCharKey") {
         // Single-char key is equivalent to a Caesar cipher
         val text = "Hello World"
-        assertEquals(text, VigenereCipher.decrypt(VigenereCipher.encrypt(text, "C"), "C"))
+        expect(VigenereCipher.decrypt(VigenereCipher.encrypt(text, "C"), "C")).toBe(text)
+        Verdict.Pass
     }
 
     // =========================================================================
     // 4. Input validation
     // =========================================================================
 
-    @Test
-    fun encryptRejectsEmptyKey() {
-        assertFailsWith<IllegalArgumentException> { VigenereCipher.encrypt("Hello", "") }
+    suite.add("encryptRejectsEmptyKey") {
+        expectThrown { VigenereCipher.encrypt("Hello", "") }.toThrow<IllegalArgumentException>()
+        Verdict.Pass
     }
 
-    @Test
-    fun encryptRejectsNonAlphaKey() {
-        assertFailsWith<IllegalArgumentException> { VigenereCipher.encrypt("Hello", "KEY1") }
-        assertFailsWith<IllegalArgumentException> { VigenereCipher.encrypt("Hello", "KE Y") }
+    suite.add("encryptRejectsNonAlphaKey") {
+        expectThrown { VigenereCipher.encrypt("Hello", "KEY1") }.toThrow<IllegalArgumentException>()
+        expectThrown { VigenereCipher.encrypt("Hello", "KE Y") }.toThrow<IllegalArgumentException>()
+        Verdict.Pass
     }
 
-    @Test
-    fun decryptRejectsEmptyKey() {
-        assertFailsWith<IllegalArgumentException> { VigenereCipher.decrypt("HELLO", "") }
+    suite.add("decryptRejectsEmptyKey") {
+        expectThrown { VigenereCipher.decrypt("HELLO", "") }.toThrow<IllegalArgumentException>()
+        Verdict.Pass
     }
 
     // =========================================================================
     // 5. findKeyLength
     // =========================================================================
 
-    @Test
-    fun findKeyLengthForLongText() {
+    suite.add("findKeyLengthForLongText") {
         // Use 300+ chars of natural English prose for reliable IC analysis
         val plaintext =
             "THE ART OF ENCIPHERING AND DECIPHERING MESSAGES HAS A LONG AND STORIED " +
@@ -140,11 +140,11 @@ class VigenereCipherTest {
             "VIGENERE CIPHER WAS CONSIDERED UNBREAKABLE FOR NEARLY THREE HUNDRED YEARS."
         val ciphertext = VigenereCipher.encrypt(plaintext, "LEMON")
         val keyLen = VigenereCipher.findKeyLength(ciphertext)
-        assertEquals(5, keyLen)
+        expect(keyLen).toBe(5)
+        Verdict.Pass
     }
 
-    @Test
-    fun findKeyLengthKey3() {
+    suite.add("findKeyLengthKey3") {
         val plaintext =
             "THE HISTORY OF CRYPTOGRAPHY IS THE HISTORY OF ATTEMPTS TO COMMUNICATE " +
             "PRIVATELY IN THE PRESENCE OF ADVERSARIES. SINCE THE EARLIEST RECORDED " +
@@ -152,15 +152,15 @@ class VigenereCipherTest {
             "PROTECT SENSITIVE INFORMATION FROM ENEMIES AND RIVALS WHO MIGHT INTERCEPT."
         val ciphertext = VigenereCipher.encrypt(plaintext, "KEY")
         val keyLen = VigenereCipher.findKeyLength(ciphertext)
-        assertEquals(3, keyLen)
+        expect(keyLen).toBe(3)
+        Verdict.Pass
     }
 
     // =========================================================================
     // 6. findKey
     // =========================================================================
 
-    @Test
-    fun findKeyForLongTextLemon() {
+    suite.add("findKeyForLongTextLemon") {
         val plaintext =
             "THE ART OF ENCIPHERING AND DECIPHERING MESSAGES HAS A LONG AND STORIED " +
             "HISTORY STRETCHING BACK TO ANCIENT TIMES. THE SPARTANS USED THE SCYTALE, " +
@@ -168,11 +168,11 @@ class VigenereCipherTest {
             "VIGENERE CIPHER WAS CONSIDERED UNBREAKABLE FOR NEARLY THREE HUNDRED YEARS."
         val ciphertext = VigenereCipher.encrypt(plaintext, "LEMON")
         val recoveredKey = VigenereCipher.findKey(ciphertext, 5)
-        assertEquals("LEMON", recoveredKey)
+        expect(recoveredKey).toBe("LEMON")
+        Verdict.Pass
     }
 
-    @Test
-    fun findKeyForKey3() {
+    suite.add("findKeyForKey3") {
         val plaintext =
             "THE HISTORY OF CRYPTOGRAPHY IS THE HISTORY OF ATTEMPTS TO COMMUNICATE " +
             "PRIVATELY IN THE PRESENCE OF ADVERSARIES. SINCE THE EARLIEST RECORDED " +
@@ -180,15 +180,15 @@ class VigenereCipherTest {
             "PROTECT SENSITIVE INFORMATION FROM ENEMIES AND RIVALS WHO MIGHT INTERCEPT."
         val ciphertext = VigenereCipher.encrypt(plaintext, "KEY")
         val recoveredKey = VigenereCipher.findKey(ciphertext, 3)
-        assertEquals("KEY", recoveredKey)
+        expect(recoveredKey).toBe("KEY")
+        Verdict.Pass
     }
 
     // =========================================================================
     // 7. breakCipher — full automatic attack
     // =========================================================================
 
-    @Test
-    fun breakCipherEndToEnd() {
+    suite.add("breakCipherEndToEnd") {
         val plaintext =
             "THE ART OF ENCIPHERING AND DECIPHERING MESSAGES HAS A LONG AND STORIED " +
             "HISTORY STRETCHING BACK TO ANCIENT TIMES. THE SPARTANS USED THE SCYTALE, " +
@@ -197,68 +197,75 @@ class VigenereCipherTest {
             "CHARLES BABBAGE BROKE THE CIPHER IN THE EIGHTEEN FIFTIES USING THE INDEX."
         val ciphertext = VigenereCipher.encrypt(plaintext, "LEMON")
         val result = VigenereCipher.breakCipher(ciphertext)
-        assertEquals("LEMON", result.key)
-        assertEquals(plaintext, result.plaintext)
+        expect(result.key).toBe("LEMON")
+        expect(result.plaintext).toBe(plaintext)
+        Verdict.Pass
     }
 
     // =========================================================================
     // 8. ENGLISH_FREQUENCIES
     // =========================================================================
 
-    @Test
-    fun englishFrequenciesLength() {
-        assertEquals(26, VigenereCipher.ENGLISH_FREQUENCIES.size)
+    suite.add("englishFrequenciesLength") {
+        expect(VigenereCipher.ENGLISH_FREQUENCIES.size).toBe(26)
+        Verdict.Pass
     }
 
-    @Test
-    fun englishFrequenciesSumToOne() {
+    suite.add("englishFrequenciesSumToOne") {
         val sum = VigenereCipher.ENGLISH_FREQUENCIES.sum()
-        assertEquals(1.0, sum, 0.001)
+        expect(sum).toBeCloseTo(1.0, 3)
+        Verdict.Pass
     }
 
     // =========================================================================
     // 9. BreakResult data class
     // =========================================================================
 
-    @Test
-    fun breakResultDataClass() {
+    suite.add("breakResultDataClass") {
         val r = VigenereCipher.BreakResult("LEMON", "ATTACKATDAWN")
-        assertEquals("LEMON", r.key)
-        assertEquals("ATTACKATDAWN", r.plaintext)
+        expect(r.key).toBe("LEMON")
+        expect(r.plaintext).toBe("ATTACKATDAWN")
         // Data class equality
         val r2 = VigenereCipher.BreakResult("LEMON", "ATTACKATDAWN")
-        assertEquals(r, r2)
+        expect(r2 == r).toBeTrue()
+        Verdict.Pass
     }
 
-    @Test
-    fun breakResultToString() {
+    suite.add("breakResultToString") {
         val r = VigenereCipher.BreakResult("KEY", "HELLO")
         val s = r.toString()
-        assert(s.contains("KEY")) { "toString should include key: $s" }
-        assert(s.contains("HELLO")) { "toString should include plaintext: $s" }
+        expect(s.contains("KEY")).toBeTrue()
+        expect(s.contains("HELLO")).toBeTrue()
+        Verdict.Pass
     }
 
-    @Test
-    fun cr03AsciiAndExactKeyLength() {
+    suite.add("cr03AsciiAndExactKeyLength") {
         val plaintext = "Hello, 😀Wörld!"
         val ciphertext = "Rijvs, 😀Uöbpb!"
-        assertEquals(ciphertext, VigenereCipher.encrypt(plaintext, "kEy"))
-        assertEquals(plaintext, VigenereCipher.decrypt(ciphertext, "kEy"))
-        assertFailsWith<IllegalArgumentException> { VigenereCipher.decrypt("", "KÉY") }
-        assertFailsWith<IllegalArgumentException> { VigenereCipher.decrypt("", "KſY") }
-        assertEquals(2, VigenereCipher.findKeyLength("AéA😀AЖAéABB", 4))
-        assertEquals("A".repeat(40), VigenereCipher.findKey("Eé😀Ж", 40))
+        expect(VigenereCipher.encrypt(plaintext, "kEy")).toBe(ciphertext)
+        expect(VigenereCipher.decrypt(ciphertext, "kEy")).toBe(plaintext)
+        expectThrown { VigenereCipher.decrypt("", "KÉY") }.toThrow<IllegalArgumentException>()
+        expectThrown { VigenereCipher.decrypt("", "KſY") }.toThrow<IllegalArgumentException>()
+        expect(VigenereCipher.findKeyLength("AéA😀AЖAéABB", 4)).toBe(2)
+        expect(VigenereCipher.findKey("Eé😀Ж", 40)).toBe("A".repeat(40))
+        Verdict.Pass
     }
 
-    @Test
-    fun cr03AnalysisLimitsAndOrdering() {
+    suite.add("cr03AnalysisLimitsAndOrdering") {
         val atLimit = "😀".repeat(8192)
         val overLimit = atLimit + "😀"
-        assertEquals(1, VigenereCipher.findKeyLength(atLimit, 40))
-        assertFailsWith<IllegalArgumentException> { VigenereCipher.findKeyLength(overLimit, 20) }
-        assertFailsWith<IllegalArgumentException> { VigenereCipher.findKeyLength(overLimit, 41) }
-        assertEquals("", VigenereCipher.findKey(overLimit, 0))
-        assertFailsWith<IllegalArgumentException> { VigenereCipher.findKey(overLimit, 1) }
-        assertFailsWith<IllegalArgumentException> { VigenereCipher.findKey(overLimit, 41) }
+        expect(VigenereCipher.findKeyLength(atLimit, 40)).toBe(1)
+        expectThrown { VigenereCipher.findKeyLength(overLimit, 20) }.toThrow<IllegalArgumentException>()
+        expectThrown { VigenereCipher.findKeyLength(overLimit, 41) }.toThrow<IllegalArgumentException>()
+        expect(VigenereCipher.findKey(overLimit, 0)).toBe("")
+        expectThrown { VigenereCipher.findKey(overLimit, 1) }.toThrow<IllegalArgumentException>()
+        expectThrown { VigenereCipher.findKey(overLimit, 41) }.toThrow<IllegalArgumentException>()
+        Verdict.Pass
     }
+
+    return suite
+}
+
+fun main(args: Array<String>) {
+    exitProcess(L0Runner.runMain(buildSuite(), args))
 }

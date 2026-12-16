@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "bootstrap": "node ../../packages/typescript/forme-cli/bin/bootstrap.mjs .",
-    "build": "forme build --report dist/.forme-build-report.json --deploy-input .forme/deploy-input && tsx verify.ts",
+    "build": "node --max-old-space-size=4096 node_modules/@coding-adventures/forme-cli/bin/forme.mjs build --report dist/.forme-build-report.json --deploy-input .forme/deploy-input && tsx verify.ts",
     "deploy:dry-run": "forme deploy --manifest .forme/deploy-input/deploy-manifest.json --content-dir .forme/deploy-input/content --target github-pages --target-config deploy.github-pages.json --dry-run",
     "deploy": "forme deploy --manifest .forme/deploy-input/deploy-manifest.json --content-dir .forme/deploy-input/content --target github-pages --target-config deploy.github-pages.json",
     "check": "forme check",

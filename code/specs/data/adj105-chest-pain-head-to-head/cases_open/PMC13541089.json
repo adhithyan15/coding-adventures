@@ -1,0 +1,12 @@
+{
+ "pmcid": "PMC13541089",
+ "license": "cc by",
+ "source_doi": "10.7759/cureus.115682",
+ "attribution": "Text reproduced from the open-access article above under its licence.",
+ "presentation_text": "The case is that of a 46-year-old Nigerian man who had a previous history of hypertension, hyperlipidemia, and peripheral arterial disease (PAD) complaining of exertional chest pain and dyspnea. His condition had gradually worsened, with his pain symptoms now occurring at rest. His father also had coronary artery disease. Alcohol and tobacco use history was negative. His outpatient medications included amlodipine 10 mg once daily, hydrochlorothiazide 12.5 mg once daily, atorvastatin 20 mg nocte, and aspirin 75 mg once daily, which he has been taking consistently for the six months before presentation. On presentation, his vital signs were as follows: pulse rate was 66 beats per minute, blood pressure was 136/97 mmHg, respiratory rate was 18 breaths per minute, and oxygen saturation was 99% on room air. Electrocardiogram showed normal sinus rhythm with T-wave inversion in the lateral, anterior, and antero-lateral leads",
+ "ground_truth_excerpts": {
+  "acs": "A diagnosis of unstable angina was made with an intermediate score of 3 using the thrombolysis in myocardial infarction (TIMI) risk score. Coronary angiogram obtained showed angiographically normal left main coronary with type 1 SCAD involving the proximal and mid LAD and the proximal segment of the LCX with TIMI 3 flow (Figures , ).",
+  "final_dx": "Coronary angiogram obtained showed angiographically normal left main coronary with type 1 SCAD involving the proximal and mid LAD and the proximal segment of the LCX with TIMI 3 flow (Figures , ).",
+  "disposition": "A diagnosis of unstable angina was made with an intermediate score of 3 using the thrombolysis in myocardial infarction (TIMI) risk score. He was initiated on metoprolol succinate 25 mg once daily, continued on atorvastatin 20 mg nocte, amlodipine 10 mg once daily and hydrochlorothiazide 12.5 mg once daily with a planned cardiac catheterization within 24-72 hours using a delayed invasive strategy."
+ }
+}

@@ -1,0 +1,12 @@
+{
+ "pmcid": "PMC13343773",
+ "license": "cc by",
+ "source_doi": "10.1093/omcr/omag108",
+ "attribution": "Text reproduced from the open-access article above under its licence.",
+ "presentation_text": "The patient is a 65-year-old lady with a previous medical history including hypertension, type II diabetes mellitus, and dyslipidemia. She had been following in cardiology outpatient clinics for atypical chest pain for several months prior to her presentation. Outpatient workup of electrocardiogram (ECG) and transthoracic echocardiography turned out to be normal. The patient was hesitant to continue the rest of the diagnostic tests and lost follow up. Months later, She sought medical care for typical anginal chest pain for 3 days. The pain was associated with shortness of breath that becomes more prominent with physical activity. There was no lower limb edema, orthopnea or paroxysmal exertional dyspnea. As part of standard care for chest pain, ECG, troponin, and the rest of the blood workup were ordered. She was found to have ST segment elevation (STE) in the anterolateral leads ().",
+ "ground_truth_excerpts": {
+  "acs": "Coronary angiography was done urgently, and the results were surprisingly normal (). However, left ventricular angiogram revealed apical ballooning, which is suggestive of Takotsubo Cardiomyopathy (). Absence of obstructive coronary artery disease, confirmed by normal coronary angiography findings.",
+  "final_dx": "However, left ventricular angiogram revealed apical ballooning, which is suggestive of Takotsubo Cardiomyopathy (). For further evaluation, the treating team performed transthoracic echocardiography (), which confirmed moderately reduced systolic left ventricular function with a drop in ejection fraction from 58% five months ago to 35%, with apical akinesia and hyperkinetic remaining segments of the left ventricle. The diagnosis of Takotsubo Cardiomyopathy was made based on the Mayo Clinic Criteria [], which includes: These findings are consistent with Takotsubo cardiomyopathy.",
+  "disposition": "She was treated as a case of ACS and admitted to the Cardiac Intensive Care Unit, SCAI A classification."
+ }
+}

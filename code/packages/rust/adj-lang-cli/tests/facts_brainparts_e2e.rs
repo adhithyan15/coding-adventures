@@ -5,6 +5,8 @@
 //! backward (function → part), and abstains on a non-part (a neuron) — 0 model
 //! calls.
 
+#[path = "common/envelope.rs"]
+mod envelope;
 #[path = "common/scratch.rs"]
 mod scratch;
 use scratch::scratch;
@@ -267,7 +269,7 @@ fn the_framing_envelope_never_reaches_an_answer_and_is_pinned() {
     )
     .expect("read shipped brain-parts.adj");
     assert!(
-        adj.contains(
+        envelope::table_envelope(&adj).contains(
             "    source \"The 3 main parts of the human brain are the cerebrum, cerebellum, and brainstem.\"\n    locator \"https://www.ncbi.nlm.nih.gov/books/NBK551718/\"\n    trust authoritative"
         ),
         "the envelope carries the framing sentence, verbatim"

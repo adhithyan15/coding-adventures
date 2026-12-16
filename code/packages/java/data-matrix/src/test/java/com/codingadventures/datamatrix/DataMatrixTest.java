@@ -1,19 +1,22 @@
 package com.codingadventures.datamatrix;
 
+import com.codingadventures.testbootstrap.l0.BootstrapAssertionError;
+import com.codingadventures.testbootstrap.l0.Expect.ThrowingRunnable;
+import com.codingadventures.testbootstrap.l0.FailureIds;
+import com.codingadventures.testbootstrap.l0.L0Runner;
+import com.codingadventures.testbootstrap.l0.Suite;
+import com.codingadventures.testbootstrap.l0.Verdict;
+import static com.codingadventures.datamatrix.Assertions.*;
+
 import com.codingadventures.barcode2d.ModuleGrid;
 import com.codingadventures.barcode2d.ModuleShape;
 import com.codingadventures.datamatrix.DataMatrix.DataMatrixOptions;
 import com.codingadventures.datamatrix.DataMatrix.InputTooLongException;
 import com.codingadventures.datamatrix.DataMatrix.SymbolShape;
 
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
-import org.junit.jupiter.params.provider.ValueSource;
 
 import java.nio.charset.StandardCharsets;
 
-import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Unit and integration tests for the Data Matrix ECC200 encoder.
@@ -34,7 +37,8 @@ import static org.junit.jupiter.api.Assertions.*;
  *   <li>Determinism</li>
  * </ul>
  */
-class DataMatrixTest {
+// Runs on test-bootstrap's L0 runner (no JUnit); main() below builds the Suite.
+public class DataMatrixTest {
 
     // =========================================================================
     // Helpers
@@ -74,7 +78,6 @@ class DataMatrixTest {
      * α^255 = 1   (0x01) — multiplicative order = 255
      * </pre>
      */
-    @Test
     void testGfExpTableBoundaryValues() {
         int[] exp = DataMatrix.gfExp();
         assertEquals(1,    exp[0],   "α^0 = 1");
@@ -96,7 +99,6 @@ class DataMatrixTest {
      *
      * <p>Log and exp are inverses: gfLog[gfExp[i]] == i for all 0 ≤ i &lt; 255.
      */
-    @Test
     void testGfLogTableInverseOfExp() {
         int[] exp = DataMatrix.gfExp();
         int[] log = DataMatrix.gfLog();
@@ -118,7 +120,6 @@ class DataMatrixTest {
      * gfMul(0x80, 2) = 0x2D  (α^7 × α^1 = α^8 = 0x2D)
      * </pre>
      */
-    @Test
     void testGfMulSpecificValues() {
         assertEquals(0,    DataMatrix.gfMul(0, 0),    "0 × 0 = 0");
         assertEquals(0,    DataMatrix.gfMul(0, 0xFF), "0 × 255 = 0");
@@ -130,7 +131,6 @@ class DataMatrixTest {
     }
 
     /** GF multiplication must be commutative: a×b == b×a. */
-    @Test
     void testGfMulCommutativity() {
         assertEquals(DataMatrix.gfMul(3, 7),  DataMatrix.gfMul(7, 3),  "3×7 == 7×3");
         assertEquals(DataMatrix.gfMul(42, 99), DataMatrix.gfMul(99, 42), "42×99 == 99×42");
@@ -138,7 +138,6 @@ class DataMatrixTest {
     }
 
     /** GF multiplication must be associative: (a×b)×c == a×(b×c). */
-    @Test
     void testGfMulAssociativity() {
         int a = 3, b = 7, c = 11;
         int ab_c = DataMatrix.gfMul(DataMatrix.gfMul(a, b), c);
@@ -158,7 +157,6 @@ class DataMatrixTest {
      * 'A' (65) → 66    ' ' (32) → 33    NUL (0) → 1    DEL (127) → 128
      * </pre>
      */
-    @Test
     void testAsciiSingleCharacters() {
         assertArrayEquals(new int[]{66}, DataMatrix.encodeAscii("A".getBytes(StandardCharsets.UTF_8)),
                 "'A' → [66]");
@@ -181,7 +179,6 @@ class DataMatrixTest {
      * "1234" → [142, 174]      (two consecutive pairs)
      * </pre>
      */
-    @Test
     void testDigitPairs() {
         assertArrayEquals(new int[]{142},
                 DataMatrix.encodeAscii("12".getBytes(StandardCharsets.UTF_8)),
@@ -204,7 +201,6 @@ class DataMatrixTest {
      * <p>A digit followed by a non-digit is encoded as a single ASCII codeword.
      * "1A" → [50, 66]:  '1' (49) → 50, 'A' (65) → 66 — no pair because 'A' is not a digit.
      */
-    @Test
     void testNoDigitPairWithNonDigitAdjacent() {
         assertArrayEquals(new int[]{50, 66},
                 DataMatrix.encodeAscii("1A".getBytes(StandardCharsets.UTF_8)),
@@ -216,7 +212,6 @@ class DataMatrixTest {
      *
      * <p>"123" → [142, 52]: "12" pairs to 142, then "3" (51) → 52.
      */
-    @Test
     void testOddLengthDigitString() {
         assertArrayEquals(new int[]{142, 52},
                 DataMatrix.encodeAscii("123".getBytes(StandardCharsets.UTF_8)),
@@ -233,7 +228,6 @@ class DataMatrixTest {
      * </ul>
      * So: 26 letters (single) + 5 digit pairs = 31 codewords total.
      */
-    @Test
     void testAlphanumericCrossLanguageCorpus() {
         byte[] input = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".getBytes(StandardCharsets.UTF_8);
         int[] cws = DataMatrix.encodeAscii(input);
@@ -262,7 +256,6 @@ class DataMatrixTest {
      * Final: [66, 129, 70]
      * </pre>
      */
-    @Test
     void testPadCodewordsForAIn10x10() {
         int[] data = {66};  // "A" encoded
         int[] padded = DataMatrix.padCodewords(data, 3);
@@ -271,7 +264,6 @@ class DataMatrixTest {
     }
 
     /** First pad is always literal 129 regardless of position. */
-    @Test
     void testFirstPadIsAlways129() {
         int[] data = {66, 67};  // two data codewords
         int[] padded = DataMatrix.padCodewords(data, 5);
@@ -279,7 +271,6 @@ class DataMatrixTest {
     }
 
     /** Padding to full capacity: no padding needed when already at capacity. */
-    @Test
     void testNoPaddingWhenAtCapacity() {
         int[] data = {66, 67, 68};
         int[] padded = DataMatrix.padCodewords(data, 3);
@@ -302,7 +293,6 @@ class DataMatrixTest {
      * gen5 = [1, 62, 111, 15, 48, 228]
      * ECC  = [138, 234, 82, 82, 95]
      */
-    @Test
     void testRsEncodeBlock10x10() {
         int[] data = {66, 129, 70};
         int[] gen  = DataMatrix.buildGenerator(5);
@@ -318,7 +308,6 @@ class DataMatrixTest {
      * RS encoding with zero data produces all-zero ECC
      * (GF polynomial division of 0 is 0).
      */
-    @Test
     void testRsEncodeAllZeroData() {
         int[] data = {0, 0, 0};
         int[] gen  = DataMatrix.buildGenerator(5);
@@ -329,7 +318,6 @@ class DataMatrixTest {
     }
 
     /** Generator polynomial degree must equal nEcc. */
-    @Test
     void testGeneratorPolynomialDegree() {
         for (int n : new int[]{5, 7, 10, 12, 14, 18, 20, 24, 28}) {
             int[] gen = DataMatrix.buildGenerator(n);
@@ -345,7 +333,6 @@ class DataMatrixTest {
     // =========================================================================
 
     /** Single character → 10×10 symbol (smallest square). */
-    @Test
     void testSymbolSelectionSingleChar() {
         DataMatrix.SymbolSizeEntry e = DataMatrix.selectSymbol(1, SymbolShape.SQUARE);
         assertEquals(10, e.symbolRows(), "1 codeword → 10×10");
@@ -353,21 +340,18 @@ class DataMatrixTest {
     }
 
     /** 1 codeword fits in 10×10 (dataCW=3). */
-    @Test
     void testSymbolSelectionFitsIn10x10() {
         DataMatrix.SymbolSizeEntry e = DataMatrix.selectSymbol(3, SymbolShape.SQUARE);
         assertEquals(10, e.symbolRows(), "3 codewords → 10×10");
     }
 
     /** 4 codewords does not fit in 10×10 (dataCW=3), needs 12×12 (dataCW=5). */
-    @Test
     void testSymbolSelectionNeedsLarger() {
         DataMatrix.SymbolSizeEntry e = DataMatrix.selectSymbol(4, SymbolShape.SQUARE);
         assertEquals(12, e.symbolRows(), "4 codewords → 12×12");
     }
 
     /** 45 codewords needs 32×32 (dataCW=62, first multi-region square). */
-    @Test
     void testSymbolSelectionMultiRegion() {
         DataMatrix.SymbolSizeEntry e = DataMatrix.selectSymbol(45, SymbolShape.SQUARE);
         assertEquals(32, e.symbolRows(), "45 codewords → 32×32");
@@ -376,7 +360,6 @@ class DataMatrixTest {
     }
 
     /** Input too long should throw InputTooLongException. */
-    @Test
     void testSymbolSelectionInputTooLong() {
         assertThrows(InputTooLongException.class,
                 () -> DataMatrix.selectSymbol(1559, SymbolShape.SQUARE),
@@ -384,7 +367,6 @@ class DataMatrixTest {
     }
 
     /** Rectangular shape selection: 5 codewords → 8×18 (dataCW=5). */
-    @Test
     void testSymbolSelectionRectangular() {
         DataMatrix.SymbolSizeEntry e = DataMatrix.selectSymbol(5, SymbolShape.RECTANGULAR);
         assertEquals(8,  e.symbolRows(), "5 codewords rectangular → 8×18");
@@ -404,8 +386,6 @@ class DataMatrixTest {
      *   <li>Bottom row (row R-1): all dark</li>
      * </ul>
      */
-    @ParameterizedTest
-    @ValueSource(strings = {"A", "Hello World", "1234", "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"})
     void testLFinderPattern(String input) {
         ModuleGrid grid = DataMatrix.encode(input, null);
         int R = grid.rows, C = grid.cols;
@@ -442,8 +422,6 @@ class DataMatrixTest {
      *   <li>Right column is written last in {@code initGrid}, so it overrides top-row timing</li>
      * </ul>
      */
-    @ParameterizedTest
-    @ValueSource(strings = {"A", "Hello World", "1234", "https://coding-adventures.dev"})
     void testTimingPattern(String input) {
         ModuleGrid grid = DataMatrix.encode(input, null);
         int R = grid.rows, C = grid.cols;
@@ -471,8 +449,6 @@ class DataMatrixTest {
     }
 
     /** Corner (0,0) must be dark (L-finder left leg meets timing row). */
-    @ParameterizedTest
-    @ValueSource(strings = {"A", "Hello", "12345678901234567890"})
     void testCorner00IsDark(String input) {
         ModuleGrid grid = DataMatrix.encode(input, null);
         assertTrue(grid.modules.get(0).get(0),
@@ -484,7 +460,6 @@ class DataMatrixTest {
     // =========================================================================
 
     /** "A" → 10×10 symbol (1 codeword, fits smallest square). */
-    @Test
     void testEncodeAIs10x10() {
         ModuleGrid grid = DataMatrix.encode("A", null);
         assertEquals(10, grid.rows, "\"A\" → 10 rows");
@@ -492,7 +467,6 @@ class DataMatrixTest {
     }
 
     /** "Hello World" → 16×16 symbol (11 codewords → 12-codeword capacity). */
-    @Test
     void testEncodeHelloWorldIs16x16() {
         ModuleGrid grid = DataMatrix.encode("Hello World", null);
         assertEquals(16, grid.rows, "\"Hello World\" → 16 rows");
@@ -500,7 +474,6 @@ class DataMatrixTest {
     }
 
     /** "1234" → 10×10 symbol (2 digit-pair codewords, fits in dataCW=3). */
-    @Test
     void testEncode1234Is10x10() {
         ModuleGrid grid = DataMatrix.encode("1234", null);
         assertEquals(10, grid.rows, "\"1234\" → 10 rows");
@@ -508,7 +481,6 @@ class DataMatrixTest {
     }
 
     /** Module shape is always SQUARE for Data Matrix. */
-    @Test
     void testModuleShapeIsSquare() {
         ModuleGrid grid = DataMatrix.encode("test", null);
         assertEquals(ModuleShape.SQUARE, grid.moduleShape, "Data Matrix module shape must be SQUARE");
@@ -531,7 +503,6 @@ class DataMatrixTest {
      * <p>The expected grid is the authoritative cross-language test vector
      * for "A" in a 10×10 Data Matrix ECC200 symbol.
      */
-    @Test
     void testEncodeA10x10FullGrid() {
         ModuleGrid grid = DataMatrix.encode("A", null);
         assertEquals(10, grid.rows, "rows");
@@ -571,7 +542,6 @@ class DataMatrixTest {
      *
      * <p>Digit-pair encoding: "12" → 142, "34" → 164. Two codewords fit in dataCW=3.
      */
-    @Test
     void testEncode1234CrossLanguage() {
         ModuleGrid grid = DataMatrix.encode("1234", null);
         assertEquals(10, grid.rows, "\"1234\" → 10×10");
@@ -587,7 +557,6 @@ class DataMatrixTest {
      *
      * <p>11 ASCII chars → 11 codewords → 16×16 (dataCW=12, one pad needed).
      */
-    @Test
     void testEncodeHelloWorldCrossLanguage() {
         ModuleGrid grid = DataMatrix.encode("Hello World", null);
         assertEquals(16, grid.rows, "\"Hello World\" → 16×16");
@@ -608,7 +577,6 @@ class DataMatrixTest {
      *   <li>Total: 31 codewords → first symbol with dataCW ≥ 31 is 24×24 (dataCW=36)</li>
      * </ul>
      */
-    @Test
     void testEncodeAlphanumericCrossLanguage() {
         String input = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
         ModuleGrid grid = DataMatrix.encode(input, null);
@@ -622,7 +590,6 @@ class DataMatrixTest {
      * <p>"https://coding-adventures.dev" → 29 single-char codewords (no digit pairs).
      * The first symbol with dataCW ≥ 29 is 22×22 (dataCW=30).
      */
-    @Test
     void testEncodeUrlCrossLanguage() {
         ModuleGrid grid = DataMatrix.encode("https://coding-adventures.dev", null);
         assertEquals(22, grid.rows, "URL (29 codewords) → 22×22");
@@ -651,7 +618,6 @@ class DataMatrixTest {
      *   <li>Vertical AB: col 15 (all dark), col 16 (alternating)</li>
      * </ul>
      */
-    @Test
     void testAlignmentBordersIn32x32() {
         // Use a string that requires 32×32: 45–62 codewords
         // 45 'A' chars = 45 single-char codewords → 32×32 (dataCW=62)
@@ -725,7 +691,6 @@ class DataMatrixTest {
     // =========================================================================
 
     /** Rectangular shape option produces rectangular symbols. */
-    @Test
     void testRectangularSymbol8x18() {
         DataMatrixOptions opts = new DataMatrixOptions(SymbolShape.RECTANGULAR);
         ModuleGrid grid = DataMatrix.encode("A", opts);
@@ -735,7 +700,6 @@ class DataMatrixTest {
     }
 
     /** Rectangular 8×18: L-finder and timing patterns must be correct. */
-    @Test
     void testRectangular8x18BorderPattern() {
         DataMatrixOptions opts = new DataMatrixOptions(SymbolShape.RECTANGULAR);
         ModuleGrid grid = DataMatrix.encode("A", opts);
@@ -766,7 +730,6 @@ class DataMatrixTest {
     // =========================================================================
 
     /** Very long input should throw InputTooLongException. */
-    @Test
     void testInputTooLong() {
         // 1559 'A' characters → at least 1559 codewords (far exceeds 1558)
         String tooLong = "A".repeat(1560);
@@ -776,14 +739,12 @@ class DataMatrixTest {
     }
 
     /** Null options should default to SQUARE shape. */
-    @Test
     void testNullOptionsDefaultsToSquare() {
         ModuleGrid grid = DataMatrix.encode("A", null);
         assertEquals(10, grid.rows, "null options → square 10×10");
     }
 
     /** Empty string should encode to 10×10 (0 codewords fits in dataCW=3). */
-    @Test
     void testEmptyStringEncodes() {
         // 0 encoded codewords → needs dataCW ≥ 0 → smallest symbol is 10×10
         ModuleGrid grid = DataMatrix.encode("", null);
@@ -796,9 +757,6 @@ class DataMatrixTest {
     // =========================================================================
 
     /** Encoding the same input twice must produce identical grids. */
-    @ParameterizedTest
-    @ValueSource(strings = {"A", "Hello World", "1234", "https://coding-adventures.dev",
-                             "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"})
     void testDeterminism(String input) {
         ModuleGrid g1 = DataMatrix.encode(input, null);
         ModuleGrid g2 = DataMatrix.encode(input, null);
@@ -811,7 +769,6 @@ class DataMatrixTest {
     // =========================================================================
 
     /** Boundary capacity test: input that exactly fills a 10×10 symbol. */
-    @Test
     void testExactCapacity10x10() {
         // 10×10 has dataCW=3; "A" is 1 codeword, leaving room for 2 pads
         // 3 codewords "ABC" → [66, 67, 68] — fits exactly
@@ -820,7 +777,6 @@ class DataMatrixTest {
     }
 
     /** Input that overflows 10×10 but fits in 12×12. */
-    @Test
     void testOverflow10x10FitsIn12x12() {
         // 10×10 has dataCW=3. 4 codewords overflows → needs 12×12 (dataCW=5)
         ModuleGrid grid = DataMatrix.encode("ABCD", null);
@@ -828,7 +784,6 @@ class DataMatrixTest {
     }
 
     /** 26×26 is the last single-region square (dataCW=44). */
-    @Test
     void testLastSingleRegionSquare26x26() {
         // Generate exactly 44 ASCII codewords: "AAAAAAA..." × 44
         String input = "A".repeat(44);
@@ -837,7 +792,6 @@ class DataMatrixTest {
     }
 
     /** 64×64 is a 4×4 region symbol. */
-    @Test
     void testFourByFourRegion64x64() {
         // 64×64 has dataCW=280. Generate input requiring 63+ codewords (just over 26×26)
         String input = "A".repeat(63);
@@ -853,7 +807,6 @@ class DataMatrixTest {
      * "Hello" = H(72+1=73), e(101+1=102), l(108+1=109), l(109+1=110), o(111+1=112)
      * = 5 codewords → 12×12 (dataCW=5 exactly fits).
      */
-    @Test
     void testByteArrayInput() {
         byte[] bytes = "Hello".getBytes(StandardCharsets.UTF_8);
         ModuleGrid grid = DataMatrix.encode(bytes, null);
@@ -863,7 +816,6 @@ class DataMatrixTest {
     }
 
     /** String and byte[] input produce the same result for ASCII text. */
-    @Test
     void testStringAndBytesProduceSameResult() {
         String input = "DataMatrix";
         ModuleGrid fromString = DataMatrix.encode(input, null);
@@ -887,7 +839,6 @@ class DataMatrixTest {
      * different grids (at least the data modules differ), proving the Utah walk
      * actually writes data.
      */
-    @Test
     void testDifferentInputsProduceDifferentGrids() {
         ModuleGrid g1 = DataMatrix.encode("A", null);
         ModuleGrid g2 = DataMatrix.encode("B", null);
@@ -902,7 +853,6 @@ class DataMatrixTest {
      * The total codewords = dataCW(3) + eccCW(5) = 8 codewords × 8 bits = 64 bits.
      * This confirms the algorithm exactly fills the grid.
      */
-    @Test
     void testUtahPlacementFills8x8LogicalGrid() {
         // Build the full interleaved stream for "A" in 10×10
         int[] data = {66, 129, 70};  // "A" + pads
@@ -918,5 +868,88 @@ class DataMatrixTest {
         // Verify grid dimensions
         assertEquals(8, logical.length, "logical grid height = 8");
         assertEquals(8, logical[0].length, "logical grid width = 8");
+    }
+
+    // =========================================================================
+    // test-bootstrap L0 entry point
+    // =========================================================================
+
+    public static void main(String[] args) {
+        Suite suite = new Suite();
+        add(suite, "testGfExpTableBoundaryValues", () -> new DataMatrixTest().testGfExpTableBoundaryValues());
+        add(suite, "testGfLogTableInverseOfExp", () -> new DataMatrixTest().testGfLogTableInverseOfExp());
+        add(suite, "testGfMulSpecificValues", () -> new DataMatrixTest().testGfMulSpecificValues());
+        add(suite, "testGfMulCommutativity", () -> new DataMatrixTest().testGfMulCommutativity());
+        add(suite, "testGfMulAssociativity", () -> new DataMatrixTest().testGfMulAssociativity());
+        add(suite, "testAsciiSingleCharacters", () -> new DataMatrixTest().testAsciiSingleCharacters());
+        add(suite, "testDigitPairs", () -> new DataMatrixTest().testDigitPairs());
+        add(suite, "testNoDigitPairWithNonDigitAdjacent", () -> new DataMatrixTest().testNoDigitPairWithNonDigitAdjacent());
+        add(suite, "testOddLengthDigitString", () -> new DataMatrixTest().testOddLengthDigitString());
+        add(suite, "testAlphanumericCrossLanguageCorpus", () -> new DataMatrixTest().testAlphanumericCrossLanguageCorpus());
+        add(suite, "testPadCodewordsForAIn10x10", () -> new DataMatrixTest().testPadCodewordsForAIn10x10());
+        add(suite, "testFirstPadIsAlways129", () -> new DataMatrixTest().testFirstPadIsAlways129());
+        add(suite, "testNoPaddingWhenAtCapacity", () -> new DataMatrixTest().testNoPaddingWhenAtCapacity());
+        add(suite, "testRsEncodeBlock10x10", () -> new DataMatrixTest().testRsEncodeBlock10x10());
+        add(suite, "testRsEncodeAllZeroData", () -> new DataMatrixTest().testRsEncodeAllZeroData());
+        add(suite, "testGeneratorPolynomialDegree", () -> new DataMatrixTest().testGeneratorPolynomialDegree());
+        add(suite, "testSymbolSelectionSingleChar", () -> new DataMatrixTest().testSymbolSelectionSingleChar());
+        add(suite, "testSymbolSelectionFitsIn10x10", () -> new DataMatrixTest().testSymbolSelectionFitsIn10x10());
+        add(suite, "testSymbolSelectionNeedsLarger", () -> new DataMatrixTest().testSymbolSelectionNeedsLarger());
+        add(suite, "testSymbolSelectionMultiRegion", () -> new DataMatrixTest().testSymbolSelectionMultiRegion());
+        add(suite, "testSymbolSelectionInputTooLong", () -> new DataMatrixTest().testSymbolSelectionInputTooLong());
+        add(suite, "testSymbolSelectionRectangular", () -> new DataMatrixTest().testSymbolSelectionRectangular());
+        add(suite, "testLFinderPattern.0", () -> new DataMatrixTest().testLFinderPattern("A"));
+        add(suite, "testLFinderPattern.1", () -> new DataMatrixTest().testLFinderPattern("Hello World"));
+        add(suite, "testLFinderPattern.2", () -> new DataMatrixTest().testLFinderPattern("1234"));
+        add(suite, "testLFinderPattern.3", () -> new DataMatrixTest().testLFinderPattern("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"));
+        add(suite, "testTimingPattern.0", () -> new DataMatrixTest().testTimingPattern("A"));
+        add(suite, "testTimingPattern.1", () -> new DataMatrixTest().testTimingPattern("Hello World"));
+        add(suite, "testTimingPattern.2", () -> new DataMatrixTest().testTimingPattern("1234"));
+        add(suite, "testTimingPattern.3", () -> new DataMatrixTest().testTimingPattern("https://coding-adventures.dev"));
+        add(suite, "testCorner00IsDark.0", () -> new DataMatrixTest().testCorner00IsDark("A"));
+        add(suite, "testCorner00IsDark.1", () -> new DataMatrixTest().testCorner00IsDark("Hello"));
+        add(suite, "testCorner00IsDark.2", () -> new DataMatrixTest().testCorner00IsDark("12345678901234567890"));
+        add(suite, "testEncodeAIs10x10", () -> new DataMatrixTest().testEncodeAIs10x10());
+        add(suite, "testEncodeHelloWorldIs16x16", () -> new DataMatrixTest().testEncodeHelloWorldIs16x16());
+        add(suite, "testEncode1234Is10x10", () -> new DataMatrixTest().testEncode1234Is10x10());
+        add(suite, "testModuleShapeIsSquare", () -> new DataMatrixTest().testModuleShapeIsSquare());
+        add(suite, "testEncodeA10x10FullGrid", () -> new DataMatrixTest().testEncodeA10x10FullGrid());
+        add(suite, "testEncode1234CrossLanguage", () -> new DataMatrixTest().testEncode1234CrossLanguage());
+        add(suite, "testEncodeHelloWorldCrossLanguage", () -> new DataMatrixTest().testEncodeHelloWorldCrossLanguage());
+        add(suite, "testEncodeAlphanumericCrossLanguage", () -> new DataMatrixTest().testEncodeAlphanumericCrossLanguage());
+        add(suite, "testEncodeUrlCrossLanguage", () -> new DataMatrixTest().testEncodeUrlCrossLanguage());
+        add(suite, "testAlignmentBordersIn32x32", () -> new DataMatrixTest().testAlignmentBordersIn32x32());
+        add(suite, "testRectangularSymbol8x18", () -> new DataMatrixTest().testRectangularSymbol8x18());
+        add(suite, "testRectangular8x18BorderPattern", () -> new DataMatrixTest().testRectangular8x18BorderPattern());
+        add(suite, "testInputTooLong", () -> new DataMatrixTest().testInputTooLong());
+        add(suite, "testNullOptionsDefaultsToSquare", () -> new DataMatrixTest().testNullOptionsDefaultsToSquare());
+        add(suite, "testEmptyStringEncodes", () -> new DataMatrixTest().testEmptyStringEncodes());
+        add(suite, "testDeterminism.0", () -> new DataMatrixTest().testDeterminism("A"));
+        add(suite, "testDeterminism.1", () -> new DataMatrixTest().testDeterminism("Hello World"));
+        add(suite, "testDeterminism.2", () -> new DataMatrixTest().testDeterminism("1234"));
+        add(suite, "testDeterminism.3", () -> new DataMatrixTest().testDeterminism("https://coding-adventures.dev"));
+        add(suite, "testDeterminism.4", () -> new DataMatrixTest().testDeterminism("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"));
+        add(suite, "testExactCapacity10x10", () -> new DataMatrixTest().testExactCapacity10x10());
+        add(suite, "testOverflow10x10FitsIn12x12", () -> new DataMatrixTest().testOverflow10x10FitsIn12x12());
+        add(suite, "testLastSingleRegionSquare26x26", () -> new DataMatrixTest().testLastSingleRegionSquare26x26());
+        add(suite, "testFourByFourRegion64x64", () -> new DataMatrixTest().testFourByFourRegion64x64());
+        add(suite, "testByteArrayInput", () -> new DataMatrixTest().testByteArrayInput());
+        add(suite, "testStringAndBytesProduceSameResult", () -> new DataMatrixTest().testStringAndBytesProduceSameResult());
+        add(suite, "testDifferentInputsProduceDifferentGrids", () -> new DataMatrixTest().testDifferentInputsProduceDifferentGrids());
+        add(suite, "testUtahPlacementFills8x8LogicalGrid", () -> new DataMatrixTest().testUtahPlacementFills8x8LogicalGrid());
+        System.exit(L0Runner.runMain(suite, args));
+    }
+
+    private static void add(Suite suite, String id, ThrowingRunnable body) {
+        suite.add(id, ctx -> {
+            try {
+                body.run();
+                return Verdict.PASS;
+            } catch (BootstrapAssertionError e) {
+                return Verdict.fail(FailureIds.NOT_DEEP_EQUAL, String.valueOf(e.getMessage()));
+            } catch (Throwable t) {
+                return Verdict.fail(FailureIds.PANIC, t.toString());
+            }
+        });
     }
 }

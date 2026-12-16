@@ -1,0 +1,12 @@
+{
+ "pmcid": "PMC13754505",
+ "license": "cc by",
+ "source_doi": "10.5811/cpcem.62229",
+ "attribution": "Text reproduced from the open-access article above under its licence.",
+ "presentation_text": "A 31-year-old man with a history of hypertension presented to the ED with chest pain. The patient presented with severe central chest pain that began several hours earlier. There was no radiation to the back, although he did report mild back pain that he attributed to his job as a house cleaner. He denied shortness of breath, nausea, vomiting, diaphoresis, headache, neurologic symptoms, or preceding trauma. He had no other medical history but noted he had not been adherent to his antihypertensive medications due to inability to access primary care. Social history was relevant for smoking 0.5 packs per day and weekly marijuana use. Initial vital signs were notable for marked hypertension with blood pressure (BP) 225/134 mm Hg. Temperature, heart rate, respiratory rate, and oxygenation were normal. On arrival, his physical exam was unremarkable, without cardiac or pulmonary abnormalities noted, and he was able to ambulate without difficulty. It was not immediately clear whether the marked hypertension was the cause or a consequence of his chest pain.",
+ "ground_truth_excerpts": {
+  "acs": "The spontaneous spinal epidural hematoma was ultimately ascribed to hypertensive emergency, and he was discharged with near-resolution of his neurologic deficits.",
+  "final_dx": "The spontaneous spinal epidural hematoma was ultimately ascribed to hypertensive emergency, and he was discharged with near-resolution of his neurologic deficits.",
+  "disposition": "The spontaneous spinal epidural hematoma was ultimately ascribed to hypertensive emergency, and he was discharged with near-resolution of his neurologic deficits."
+ }
+}

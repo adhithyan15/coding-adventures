@@ -27,7 +27,7 @@ SPEC_FILE = str(Path(__file__).parent.parent / "rm.json")
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from rm_tool import remove_file
+from rm_tool import is_filesystem_root, remove_file
 
 
 def parse_argv(argv: list[str]) -> Any:  # noqa: ANN401
@@ -160,6 +160,23 @@ class TestRemoveFile:
             verbose=False, dir_flag=False, preserve_root=True,
         )
         assert result is False
+
+    def test_filesystem_root_is_recognised_on_every_platform(self) -> None:
+        """The root guard must not depend on the root being spelled ``/``.
+
+        On Windows ``abspath("/")`` is the current drive root (``D:\\``), and a
+        guard that compared against the literal ``"/"`` let ``rm -r /`` delete
+        the whole checkout. The guard now asks "is this directory its own
+        parent?", which holds for both spellings.
+        """
+        assert is_filesystem_root("/")
+        assert is_filesystem_root(os.path.abspath(os.sep))
+        assert is_filesystem_root(os.path.join(os.path.abspath(os.sep), "."))
+
+    def test_ordinary_paths_are_not_filesystem_roots(self, tmp_path: Path) -> None:
+        assert not is_filesystem_root(str(tmp_path))
+        assert not is_filesystem_root(str(tmp_path / "missing"))
+        assert not is_filesystem_root(".")
 
     def test_remove_symlink(self, tmp_path: Path) -> None:
         require_symlink(tmp_path)

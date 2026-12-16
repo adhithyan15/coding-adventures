@@ -1,0 +1,13 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/board-vm-tcp-server",
+  "capabilities": [
+    {"category":"net","action":"listen","target":"127.*.*.*:*","justification":"OwnedBoardVmTcpServer accepts numeric IPv4 loopback addresses across 127/8, subject to its loopback check."},
+    {"category":"net","action":"listen","target":"[::1]:*","justification":"OwnedBoardVmTcpServer accepts the IPv6 loopback address when selected by the caller."},
+    {"category":"net","action":"connect","target":"127.0.0.1:*","justification":"Tests connect a local peer to the owned server and blocking adapter using numeric IPv4 loopback only."},
+    {"category":"time","action":"read","target":"*","justification":"Peer and frame deadline checks read monotonic wall time."},
+    {"category":"time","action":"sleep","target":"*","justification":"The endpoint uses finite deadline-aware waits through the host stream and timing boundary."}
+  ],
+  "justification": "Host-side TCP server metadata for numeric loopback listening and finite deadline handling. The library does not require stdout, filesystem, process, DNS, or hardware capabilities directly."
+}

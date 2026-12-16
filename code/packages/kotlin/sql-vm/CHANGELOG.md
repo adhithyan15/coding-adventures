@@ -2,6 +2,12 @@
 
 All notable changes to this package are documented here.
 
+## [Unreleased]
+
+### Changed
+
+- Migrated tests from JUnit 5 / kotlin.test to test-bootstrap (L0 runner, `runTests` JavaExec with JaCoCo attached); wired BUILD/BUILD_windows/settings.
+
 ## [0.1.0] — 2026-06-30
 
 ### Added

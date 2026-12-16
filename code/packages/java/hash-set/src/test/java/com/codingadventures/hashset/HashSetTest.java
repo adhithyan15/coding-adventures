@@ -1,30 +1,60 @@
 package com.codingadventures.hashset;
 
-import org.junit.jupiter.api.Test;
+import static com.codingadventures.testbootstrap.l0.Expect.expect;
 
-import static org.junit.jupiter.api.Assertions.*;
+import com.codingadventures.testbootstrap.l0.BootstrapAssertionError;
+import com.codingadventures.testbootstrap.l0.FailureIds;
+import com.codingadventures.testbootstrap.l0.L0Runner;
+import com.codingadventures.testbootstrap.l0.Suite;
+import com.codingadventures.testbootstrap.l0.Verdict;
 
-class HashSetTest {
-    @Test
-    void supportsMembershipAndRemoval() {
+public final class HashSetTest {
+
+    private HashSetTest() {}
+
+    @FunctionalInterface
+    private interface Body {
+        void run() throws Exception;
+    }
+
+    public static void main(String[] args) {
+        Suite suite = new Suite();
+        add(suite, "supportsMembershipAndRemoval", HashSetTest::supportsMembershipAndRemoval);
+        add(suite, "supportsSetAlgebra", HashSetTest::supportsSetAlgebra);
+        System.exit(L0Runner.runMain(suite, args));
+    }
+
+    private static void add(Suite suite, String id, Body body) {
+        suite.add(id, ctx -> {
+            try {
+                body.run();
+                return Verdict.PASS;
+            } catch (BootstrapAssertionError e) {
+                return Verdict.fail(FailureIds.NOT_DEEP_EQUAL, e.getMessage());
+            } catch (Exception e) {
+                return Verdict.fail(FailureIds.PANIC, e.toString());
+            }
+        });
+    }
+
+    static void supportsMembershipAndRemoval() throws Exception {
         HashSet<String> set = new HashSet<>();
         set.add("alpha").add("beta");
 
-        assertTrue(set.contains("alpha"));
-        assertEquals(2, set.size());
-        assertTrue(set.remove("alpha"));
-        assertFalse(set.contains("alpha"));
+        expect(set.contains("alpha")).toBeTrue();
+        expect(set.size()).toBe(2);
+        expect(set.remove("alpha")).toBeTrue();
+        expect(set.contains("alpha")).toBeFalse();
     }
 
-    @Test
-    void supportsSetAlgebra() {
+    static void supportsSetAlgebra() throws Exception {
         HashSet<String> left = new HashSet<>();
         left.add("alpha").add("beta");
         HashSet<String> right = new HashSet<>();
         right.add("beta").add("gamma");
 
-        assertEquals(3, left.union(right).size());
-        assertEquals(1, left.intersection(right).size());
-        assertTrue(left.difference(right).contains("alpha"));
+        expect(left.union(right).size()).toBe(3);
+        expect(left.intersection(right).size()).toBe(1);
+        expect(left.difference(right).contains("alpha")).toBeTrue();
     }
 }

@@ -12,3 +12,5 @@ rootProject.name = "barcode-2d"
 // in the barcode-2d build.gradle.kts, this includeBuild() directive tells
 // Gradle to find it at ../paint-instructions relative to this file.
 includeBuild("../paint-instructions")
+
+includeBuild("../test-bootstrap") { name = "test-bootstrap-kt" }

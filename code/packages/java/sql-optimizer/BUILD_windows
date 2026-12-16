@@ -1,2 +1,3 @@
+# build-tool: deps=java/test-bootstrap
 (cd ../sql-planner && gradle jar --quiet)
-gradle test
+gradle --no-daemon --no-build-cache --max-workers=1 test check

@@ -26,14 +26,23 @@ tasks.withType<JavaCompile> {
 }
 
 dependencies {
-    testImplementation(kotlin("test"))
-    testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
-    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+    testImplementation("com.codingadventures:test-bootstrap-kt:0.2.0")
 }
 
-tasks.test {
-    useJUnitPlatform()
+val runTests by tasks.registering(JavaExec::class) {
+    group = "verification"
+    description = "Run the TF01 test-bootstrap suite"
+    dependsOn(tasks.testClasses)
+    outputs.upToDateWhen { false }
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("com.codingadventures.scytalecipher.ScytaleCipherTestKt")
     finalizedBy(tasks.jacocoTestReport)
+}
+jacoco.applyTo(runTests.get())
+
+tasks.test {
+    enabled = false
+    dependsOn(runTests)
 }
 
 jacoco {
@@ -41,11 +50,17 @@ jacoco {
 }
 
 tasks.jacocoTestReport {
-    dependsOn(tasks.test)
+    dependsOn(runTests)
+    executionData.setFrom(
+        files(runTests.map { it.extensions.getByType(JacocoTaskExtension::class.java).destinationFile })
+    )
 }
 
 tasks.jacocoTestCoverageVerification {
-    dependsOn(tasks.test)
+    dependsOn(tasks.jacocoTestReport)
+    executionData.setFrom(
+        files(runTests.map { it.extensions.getByType(JacocoTaskExtension::class.java).destinationFile })
+    )
     violationRules {
         rule {
             limit {
