@@ -1,0 +1,1 @@
+static s: u8 = 3; fn main() -> u8 { for i: u8 in 0..s { } return 0; }

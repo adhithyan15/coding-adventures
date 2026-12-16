@@ -20,25 +20,36 @@ tasks.withType<JavaCompile> {
     options.encoding = "UTF-8"
 }
 
-dependencies {
-    testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
-    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+// The test source set already sees this project's main classes, so unlike
+// consumer packages there is no dependency on the published
+// com.codingadventures:test-bootstrap coordinate: the package tests itself.
+val runTests = tasks.register<JavaExec>("runTests") {
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("com.codingadventures.testbootstrap.SelfTest")
+    outputs.upToDateWhen { false }
+    finalizedBy(tasks.jacocoTestReport)
 }
 
 tasks.test {
-    useJUnitPlatform()
+    enabled = false
+    dependsOn(runTests)
     finalizedBy(tasks.jacocoTestReport)
 }
 
 jacoco { toolVersion = "0.8.14" }
 
+jacoco.applyTo(runTests.get())
+
 tasks.jacocoTestReport {
-    dependsOn(tasks.test)
+    dependsOn(runTests)
+    executionData.setFrom(runTests.get().extensions.getByType<JacocoTaskExtension>().destinationFile)
     reports { xml.required.set(true); html.required.set(true) }
 }
 
 tasks.jacocoTestCoverageVerification {
     dependsOn(tasks.jacocoTestReport)
+    executionData.setFrom(runTests.get().extensions.getByType<JacocoTaskExtension>().destinationFile)
     violationRules {
         rule {
             limit {

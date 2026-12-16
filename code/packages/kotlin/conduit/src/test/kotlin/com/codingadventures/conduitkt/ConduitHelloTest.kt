@@ -1,34 +1,31 @@
 package com.codingadventures.conduitkt
 
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+import com.codingadventures.testbootstrapkt.l0.expect
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.time.Duration
-import java.util.concurrent.TimeUnit
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
-import kotlin.test.Test
-import kotlin.test.assertContains
-import kotlin.test.assertEquals
-import kotlin.test.assertTrue
-import org.junit.jupiter.api.Timeout
 
 /**
  * Integration tests for the bundled 8-route demo ([demoApp]) over real HTTP —
  * the Kotlin equivalent of the other ports' `conduit-hello` test suites.
+ *
+ * Runs on test-bootstrap's L0 runner (no JUnit). Each case starts its own
+ * server and stops it afterwards (the old @BeforeTest / @AfterTest), bounded by
+ * the 30s watchdog in [bounded]. The native library is required: a missing
+ * cdylib makes cases fail, not skip.
  */
-@Timeout(value = 30, unit = TimeUnit.SECONDS)
-class ConduitHelloTest {
-
-    private lateinit var app: ConduitApp
-    private var port = 0
-    private val client = HttpClient.newBuilder()
+private class HelloFixture {
+    lateinit var app: ConduitApp
+    var port = 0
+    val client: HttpClient = HttpClient.newBuilder()
         .followRedirects(HttpClient.Redirect.NEVER)
         .connectTimeout(Duration.ofSeconds(5))
         .build()
 
-    @BeforeTest
     fun start() {
         app = demoApp()
         app.serveBackground("127.0.0.1", 0)
@@ -36,20 +33,19 @@ class ConduitHelloTest {
         port = app.localPort()
     }
 
-    @AfterTest
     fun stop() {
         app.stop()
         app.close()
     }
 
-    private fun get(path: String): HttpResponse<String> =
+    fun get(path: String): HttpResponse<String> =
         client.send(
             HttpRequest.newBuilder(URI.create("http://127.0.0.1:$port$path"))
                 .timeout(Duration.ofSeconds(5)).GET().build(),
             HttpResponse.BodyHandlers.ofString(),
         )
 
-    private fun post(path: String, body: String): HttpResponse<String> =
+    fun post(path: String, body: String): HttpResponse<String> =
         client.send(
             HttpRequest.newBuilder(URI.create("http://127.0.0.1:$port$path"))
                 .timeout(Duration.ofSeconds(5))
@@ -57,60 +53,179 @@ class ConduitHelloTest {
                 .POST(HttpRequest.BodyPublishers.ofString(body)).build(),
             HttpResponse.BodyHandlers.ofString(),
         )
+}
 
-    @Test fun root() {
-        val r = get("/")
-        assertEquals(200, r.statusCode())
-        assertContains(r.body(), "Hello from Conduit")
-        assertContains(r.body(), "/hello/Adhithya")
+internal fun addHelloCases(suite: Suite) {
+
+    suite.add("conduit-kt-hello/root") {
+        val f = HelloFixture()
+        bounded {
+            f.start()
+            try {
+            val r = f.get("/")
+            expect(r.statusCode()).toBe(200)
+            expect(r.body().contains("Hello from Conduit")).toBeTrue()
+            expect(r.body().contains("/hello/Adhithya")).toBeTrue()
+            } finally {
+                f.stop()
+            }
+        }
+        Verdict.Pass
     }
 
-    @Test fun helloParam() = assertContains(get("/hello/Adhithya").body(), "Hello Adhithya")
-
-    @Test fun echo() {
-        val r = post("/echo", "ping=pong")
-        assertEquals(200, r.statusCode())
-        assertEquals("ping=pong", r.body())
+    suite.add("conduit-kt-hello/helloParam") {
+        val f = HelloFixture()
+        bounded {
+            f.start()
+            try {
+            expect(f.get("/hello/Adhithya").body().contains("Hello Adhithya")).toBeTrue()
+            } finally {
+                f.stop()
+            }
+        }
+        Verdict.Pass
     }
 
-    @Test fun echoEmpty() = assertEquals("", post("/echo", "").body())
-
-    @Test fun redirect() {
-        val r = get("/redirect")
-        assertEquals(301, r.statusCode())
-        assertEquals("/", r.headers().firstValue("location").orElse(""))
+    suite.add("conduit-kt-hello/echo") {
+        val f = HelloFixture()
+        bounded {
+            f.start()
+            try {
+            val r = f.post("/echo", "ping=pong")
+            expect(r.statusCode()).toBe(200)
+            expect(r.body()).toBe("ping=pong")
+            } finally {
+                f.stop()
+            }
+        }
+        Verdict.Pass
     }
 
-    @Test fun halt() {
-        val r = get("/halt")
-        assertEquals(403, r.statusCode())
-        assertEquals("Forbidden", r.body())
+    suite.add("conduit-kt-hello/echoEmpty") {
+        val f = HelloFixture()
+        bounded {
+            f.start()
+            try {
+            expect(f.post("/echo", "").body()).toBe("")
+            } finally {
+                f.stop()
+            }
+        }
+        Verdict.Pass
     }
 
-    @Test fun down() {
-        val r = get("/down")
-        assertEquals(503, r.statusCode())
-        assertEquals("Under maintenance", r.body())
+    suite.add("conduit-kt-hello/redirect") {
+        val f = HelloFixture()
+        bounded {
+            f.start()
+            try {
+            val r = f.get("/redirect")
+            expect(r.statusCode()).toBe(301)
+            expect(r.headers().firstValue("location").orElse("")).toBe("/")
+            } finally {
+                f.stop()
+            }
+        }
+        Verdict.Pass
     }
 
-    @Test fun error() {
-        val r = get("/error")
-        assertEquals(500, r.statusCode())
-        assertContains(r.body(), "Internal Server Error")
-        assertContains(r.body(), "Something went wrong")
+    suite.add("conduit-kt-hello/halt") {
+        val f = HelloFixture()
+        bounded {
+            f.start()
+            try {
+            val r = f.get("/halt")
+            expect(r.statusCode()).toBe(403)
+            expect(r.body()).toBe("Forbidden")
+            } finally {
+                f.stop()
+            }
+        }
+        Verdict.Pass
     }
 
-    @Test fun missing() {
-        val r = get("/missing")
-        assertEquals(404, r.statusCode())
-        assertContains(r.body(), "Not Found: /missing")
+    suite.add("conduit-kt-hello/down") {
+        val f = HelloFixture()
+        bounded {
+            f.start()
+            try {
+            val r = f.get("/down")
+            expect(r.statusCode()).toBe(503)
+            expect(r.body()).toBe("Under maintenance")
+            } finally {
+                f.stop()
+            }
+        }
+        Verdict.Pass
     }
 
-    @Test fun anyUnknownIs404() = assertEquals(404, get("/a/b/c").statusCode())
+    suite.add("conduit-kt-hello/error") {
+        val f = HelloFixture()
+        bounded {
+            f.start()
+            try {
+            val r = f.get("/error")
+            expect(r.statusCode()).toBe(500)
+            expect(r.body().contains("Internal Server Error")).toBeTrue()
+            expect(r.body().contains("Something went wrong")).toBeTrue()
+            } finally {
+                f.stop()
+            }
+        }
+        Verdict.Pass
+    }
 
-    @Test fun localPortAssigned() = assertTrue(port > 0)
+    suite.add("conduit-kt-hello/missing") {
+        val f = HelloFixture()
+        bounded {
+            f.start()
+            try {
+            val r = f.get("/missing")
+            expect(r.statusCode()).toBe(404)
+            expect(r.body().contains("Not Found: /missing")).toBeTrue()
+            } finally {
+                f.stop()
+            }
+        }
+        Verdict.Pass
+    }
 
-    @Test fun appNameSetting() {
-        demoApp().use { assertEquals("Conduit Hello (Kotlin)", it.getSetting("app_name")) }
+    suite.add("conduit-kt-hello/anyUnknownIs404") {
+        val f = HelloFixture()
+        bounded {
+            f.start()
+            try {
+            expect(f.get("/a/b/c").statusCode()).toBe(404)
+            } finally {
+                f.stop()
+            }
+        }
+        Verdict.Pass
+    }
+
+    suite.add("conduit-kt-hello/localPortAssigned") {
+        val f = HelloFixture()
+        bounded {
+            f.start()
+            try {
+            expect(f.port > 0).toBeTrue()
+            } finally {
+                f.stop()
+            }
+        }
+        Verdict.Pass
+    }
+
+    suite.add("conduit-kt-hello/appNameSetting") {
+        val f = HelloFixture()
+        bounded {
+            f.start()
+            try {
+            demoApp().use { expect(it.getSetting("app_name")).toBe("Conduit Hello (Kotlin)") }
+            } finally {
+                f.stop()
+            }
+        }
+        Verdict.Pass
     }
 }

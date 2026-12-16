@@ -1,11 +1,12 @@
 package com.codingadventures.testbootstrap.pbt;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import com.codingadventures.testbootstrap.support.Cases;
+import static com.codingadventures.testbootstrap.support.Assertions.assertEquals;
+import static com.codingadventures.testbootstrap.support.Assertions.assertFalse;
+import static com.codingadventures.testbootstrap.support.Assertions.assertNotNull;
+import static com.codingadventures.testbootstrap.support.Assertions.assertNull;
+import static com.codingadventures.testbootstrap.support.Assertions.assertThrows;
+import static com.codingadventures.testbootstrap.support.Assertions.assertTrue;
 
 import com.codingadventures.testbootstrap.corpusjson.Canon;
 import java.math.BigInteger;
@@ -13,10 +14,9 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import org.junit.jupiter.api.Test;
 
 /** Verdict honesty, CI redaction and the failure vocabulary (VER05e section 5). */
-class RunnerTest {
+public class RunnerTest {
   private static final long SECRET_SEED = 987654321987L;
 
   private static Options local() {
@@ -27,7 +27,6 @@ class RunnerTest {
     return new Options(100, 1000, CiMode.ON);
   }
 
-  @Test
   void aHoldingPropertyPasses() {
     Verdict v = Runner.check(1, Gens.int64(0, 100), x -> x >= 0 && x <= 100, null);
     assertTrue(v.passed());
@@ -37,7 +36,6 @@ class RunnerTest {
     v.assertPassed();
   }
 
-  @Test
   void aFalsifiablePropertyIsNeverAPass() {
     // x < 90 is false for roughly one case in ten; 100 cases must find it.
     for (long seed = 0; seed < 50; seed++) {
@@ -49,7 +47,6 @@ class RunnerTest {
     }
   }
 
-  @Test
   void zeroCasesIsNotAPass() {
     Verdict v = Runner.check(1, Gens.int64(0, 1), x -> true, new Options(0, 10, CiMode.ON));
     assertFalse(v.passed());
@@ -58,7 +55,6 @@ class RunnerTest {
     assertTrue(v.message().contains("never ran"));
   }
 
-  @Test
   void invalidOptionsProduceNoVerdictAtAll() {
     Gen<Long> g = Gens.int64(0, 1);
     assertThrows(IllegalArgumentException.class, () -> Runner.check(1, g, x -> true, new Options(-1, 10, CiMode.ON)));
@@ -69,7 +65,6 @@ class RunnerTest {
     assertThrows(IllegalArgumentException.class, () -> Runner.check(1, null, x -> true, null));
   }
 
-  @Test
   void aPropertyThatThrowsIsAPanicVerdict() {
     Verdict v = Runner.check(1, Gens.int64(0, 9), x -> { throw new IllegalStateException("boom-" + SECRET_SEED); }, local());
     assertEquals(FailureIds.PANIC, v.failureId());
@@ -87,7 +82,6 @@ class RunnerTest {
     assertEquals(FailureIds.PANIC, so.failureId());
   }
 
-  @Test
   void generatorFailuresAreExhausted() {
     Gen<Long> filtered = Gens.filter(Gens.int64(0, 5), x -> false, 3);
     Verdict v = Runner.check(1, filtered, x -> true, local());
@@ -104,7 +98,6 @@ class RunnerTest {
     assertTrue(redacted.message().contains("IllegalStateException"));
   }
 
-  @Test
   void shrinkingFindsTheMinimalWitness() {
     Verdict v = Runner.check(7, Gens.int64(0, 100000), x -> x < 500, local());
     assertEquals(FailureIds.COUNTEREXAMPLE, v.failureId());
@@ -120,7 +113,6 @@ class RunnerTest {
     assertEquals(BigInteger.valueOf(21), m.stream().reduce(BigInteger.ZERO, BigInteger::add), "sum lands exactly on the threshold");
   }
 
-  @Test
   void aLyingShrinkerCannotChangeTheVerdict() {
     Gen<Long> g = Gens.int64(0, 1000);
     // Returns a value that does NOT falsify: the original must be reported, 0 steps.
@@ -142,7 +134,6 @@ class RunnerTest {
     assertEquals(0, honest.shrinkSteps());
   }
 
-  @Test
   void aPropertyThatThrowsOnTheShrunkValueReportsTheOriginal() {
     // Fails (returns false) for x >= 500 but throws for x == 500 exactly: a throwing
     // candidate is not "falsifying", so the walk must not accept it.
@@ -156,7 +147,6 @@ class RunnerTest {
     assertTrue((Long) v.minimal() > 500);
   }
 
-  @Test
   void ciMessagesCarryNoWitnessAndNoSeed() {
     Gen<Long> g = Gens.int64(0, 1_000_000);
     Verdict v = Runner.check(SECRET_SEED, g, x -> x < 777_777, ci());
@@ -186,7 +176,6 @@ class RunnerTest {
     assertEquals(SECRET_SEED, l.seed());
   }
 
-  @Test
   void ciFromLookup() {
     for (String on : new String[] {"1", "true", "yes", "TRUE", " 1 ", "anything"}) {
       assertTrue(Options.ciFromLookup(k -> on), on);
@@ -201,7 +190,6 @@ class RunnerTest {
     assertEquals(CiMode.UNSET, Options.defaults().ci());
   }
 
-  @Test
   void failureVocabularyIsClosed() {
     assertEquals(
         List.of("property-counterexample", "property-exhausted", "property-timeout", "property-panic"), FailureIds.ALL);
@@ -214,7 +202,6 @@ class RunnerTest {
     assertFalse(FailureIds.isPbtFailureId(null));
   }
 
-  @Test
   void theVerdictIsDeterministicForASeed() {
     for (long seed = 0; seed < 20; seed++) {
       Verdict a = Runner.check(seed, Gens.int64(0, 1000), x -> x < 400, local());
@@ -225,7 +212,6 @@ class RunnerTest {
 
   // ---- Canon -----------------------------------------------------------------
 
-  @Test
   void canonRendersCommonShapes() {
     assertEquals("true", Canon.render(true));
     assertEquals("-12", Canon.render(BigInteger.valueOf(-12)));
@@ -248,7 +234,6 @@ class RunnerTest {
     }).contains("custom"));
   }
 
-  @Test
   void canonIsTotalForHostileWitnesses() {
     // Depth.
     Object deep = new ArrayList<>();
@@ -300,7 +285,6 @@ class RunnerTest {
     assertTrue(Canon.render(bigMap).length() < 400_000);
   }
 
-  @Test
   void checkReturnsAVerdictForAHostileWitness() {
     Gen<Object> deep = Gen.of(rng -> {
       List<Object> top = new ArrayList<>();
@@ -328,7 +312,6 @@ class RunnerTest {
 
   // Security regression (review item 3): Canon documents totality but a hostile
   // iterator / entrySet / CharSequence used to escape it, so redacted Runner.check threw.
-  @Test
   void canonAndRunnerSurviveThrowingContainers() {
     List<Integer> badIterator = new java.util.AbstractList<>() {
       @Override public Integer get(int i) { throw new IllegalStateException("get"); }
@@ -368,7 +351,6 @@ class RunnerTest {
 
   // Re-review 3: AssertionError / LinkageError from a hostile toString or iterator used to
   // escape Canon and make Runner.check throw.
-  @Test
   void canonAndRunnerSurviveErrorsOtherThanStackOverflow() {
     Object assertionToString = new Object() {
       @Override public String toString() { throw new AssertionError("evil"); }
@@ -398,5 +380,31 @@ class RunnerTest {
     Verdict v = Runner.check(1, Gens.int64(0, 9), x -> false, local(), (value, falsifies, max) -> { throw new AssertionError("bad shrinker"); });
     assertEquals(FailureIds.COUNTEREXAMPLE, v.failureId());
     assertEquals(0, v.shrinkSteps());
+  }
+
+  /**
+   * Registers every case of this class on the L0 suite, one per former JUnit
+   * {@code @Test}; the id is {@code RunnerTest.<method>}. Each case gets a fresh
+   * instance, matching JUnit's per-method lifecycle.
+   */
+  public static void register(Cases cases) {
+    cases.add("RunnerTest.aHoldingPropertyPasses", () -> new RunnerTest().aHoldingPropertyPasses());
+    cases.add("RunnerTest.aFalsifiablePropertyIsNeverAPass", () -> new RunnerTest().aFalsifiablePropertyIsNeverAPass());
+    cases.add("RunnerTest.zeroCasesIsNotAPass", () -> new RunnerTest().zeroCasesIsNotAPass());
+    cases.add("RunnerTest.invalidOptionsProduceNoVerdictAtAll", () -> new RunnerTest().invalidOptionsProduceNoVerdictAtAll());
+    cases.add("RunnerTest.aPropertyThatThrowsIsAPanicVerdict", () -> new RunnerTest().aPropertyThatThrowsIsAPanicVerdict());
+    cases.add("RunnerTest.generatorFailuresAreExhausted", () -> new RunnerTest().generatorFailuresAreExhausted());
+    cases.add("RunnerTest.shrinkingFindsTheMinimalWitness", () -> new RunnerTest().shrinkingFindsTheMinimalWitness());
+    cases.add("RunnerTest.aLyingShrinkerCannotChangeTheVerdict", () -> new RunnerTest().aLyingShrinkerCannotChangeTheVerdict());
+    cases.add("RunnerTest.aPropertyThatThrowsOnTheShrunkValueReportsTheOriginal", () -> new RunnerTest().aPropertyThatThrowsOnTheShrunkValueReportsTheOriginal());
+    cases.add("RunnerTest.ciMessagesCarryNoWitnessAndNoSeed", () -> new RunnerTest().ciMessagesCarryNoWitnessAndNoSeed());
+    cases.add("RunnerTest.ciFromLookup", () -> new RunnerTest().ciFromLookup());
+    cases.add("RunnerTest.failureVocabularyIsClosed", () -> new RunnerTest().failureVocabularyIsClosed());
+    cases.add("RunnerTest.theVerdictIsDeterministicForASeed", () -> new RunnerTest().theVerdictIsDeterministicForASeed());
+    cases.add("RunnerTest.canonRendersCommonShapes", () -> new RunnerTest().canonRendersCommonShapes());
+    cases.add("RunnerTest.canonIsTotalForHostileWitnesses", () -> new RunnerTest().canonIsTotalForHostileWitnesses());
+    cases.add("RunnerTest.checkReturnsAVerdictForAHostileWitness", () -> new RunnerTest().checkReturnsAVerdictForAHostileWitness());
+    cases.add("RunnerTest.canonAndRunnerSurviveThrowingContainers", () -> new RunnerTest().canonAndRunnerSurviveThrowingContainers());
+    cases.add("RunnerTest.canonAndRunnerSurviveErrorsOtherThanStackOverflow", () -> new RunnerTest().canonAndRunnerSurviveErrorsOtherThanStackOverflow());
   }
 }

@@ -1,0 +1,1 @@
+static c: u8 = 40; fn get() -> u8 { return c; } fn main() -> u8 { return get(); }

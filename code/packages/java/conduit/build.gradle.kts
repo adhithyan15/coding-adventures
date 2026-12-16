@@ -6,7 +6,7 @@
 //
 //   cargo build --manifest-path ../../rust/Cargo.toml -p conduit-jni --release
 //
-// The BUILD script runs that command before invoking `gradle test`.
+// The BUILD script runs that command before invoking `gradle test check`.
 
 layout.buildDirectory = file("gradle-build")
 
@@ -29,13 +29,17 @@ tasks.withType<JavaCompile> {
 }
 
 dependencies {
-    testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
-    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+    testImplementation("com.codingadventures:test-bootstrap:0.5.0")
 }
 
-tasks.test {
-    useJUnitPlatform()
-
+// The suite runs on test-bootstrap's L0 runner via a plain JavaExec.
+val runTests = tasks.register<JavaExec>("runTests") {
+    group = "verification"
+    description = "Runs the test-bootstrap L0 suite."
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("com.codingadventures.conduit.ConduitTest")
+    outputs.upToDateWhen { false }
     // Point the JVM's native library search path at the Rust release build.
     // The executor runs BUILD scripts from the package directory, so
     // projectDir = code/packages/java/conduit and
@@ -47,7 +51,9 @@ tasks.test {
     jvmArgs("-Djava.library.path=$rustReleaseDir")
 
     // E2E tests start real servers; give them a little breathing room.
-    testLogging {
-        events("passed", "skipped", "failed")
-    }
+}
+
+tasks.test {
+    enabled = false
+    dependsOn(runTests)
 }

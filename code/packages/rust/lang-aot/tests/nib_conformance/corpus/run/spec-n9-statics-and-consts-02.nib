@@ -1,0 +1,1 @@
+const A: u8 = 3; const B: u8 = A + 4; static s: u8 = B + A; fn main() -> u8 { return s; }

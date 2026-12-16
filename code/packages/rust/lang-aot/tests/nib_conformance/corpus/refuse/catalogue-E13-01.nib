@@ -1,0 +1,1 @@
+const K: u8 = 1; fn main() -> u8 { K = 2; return 0; }

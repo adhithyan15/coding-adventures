@@ -1,19 +1,52 @@
 package com.codingadventures.arc2d;
 
+import static com.codingadventures.arc2d.Check.*;
+
+import com.codingadventures.testbootstrap.l0.BootstrapAssertionError;
+import com.codingadventures.testbootstrap.l0.Expect;
+import com.codingadventures.testbootstrap.l0.FailureIds;
+import com.codingadventures.testbootstrap.l0.L0Runner;
+import com.codingadventures.testbootstrap.l0.Suite;
+import com.codingadventures.testbootstrap.l0.Verdict;
 import com.codingadventures.bezier2d.CubicBezier;
 import com.codingadventures.point2d.Point;
 import com.codingadventures.point2d.Rect;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.file.Path;
 import java.util.List;
-import org.junit.jupiter.api.Test;
-import static org.junit.jupiter.api.Assertions.*;
 
-class Arc2DTest {
+public final class Arc2DTest {
+
+    private Arc2DTest() {}
+
+    public static void main(String[] args) {
+        Suite suite = new Suite();
+        test(suite, "neutralArcCases", Arc2DTest::neutralArcCases);
+        test(suite, "svgConversionAndEvaluation", Arc2DTest::svgConversionAndEvaluation);
+        test(suite, "flagsRotationAndStrictBoundaries", Arc2DTest::flagsRotationAndStrictBoundaries);
+        test(suite, "invalidCenterInputFailsBeforeWork", Arc2DTest::invalidCenterInputFailsBeforeWork);
+        test(suite, "degenerateLineRejectsNonfiniteResults", Arc2DTest::degenerateLineRejectsNonfiniteResults);
+        System.exit(L0Runner.runMain(suite, args));
+    }
+
+    private static void test(Suite suite, String id, Expect.ThrowingRunnable body) {
+        suite.add(
+                id,
+                ctx -> {
+                    try {
+                        body.run();
+                        return Verdict.PASS;
+                    } catch (BootstrapAssertionError e) {
+                        return Verdict.fail(FailureIds.NOT_DEEP_EQUAL, e.getMessage());
+                    } catch (RuntimeException | Error e) {
+                        throw e;
+                    } catch (Throwable t) {
+                        throw new AssertionError(t);
+                    }
+                });
+    }
     private static final double EPS = 1e-12;
 
-    private static Point point(JsonNode value) {
+    private static Point point(Node value) {
         return new Point(value.get(0).asDouble(), value.get(1).asDouble());
     }
 
@@ -26,18 +59,17 @@ class Arc2DTest {
         close(actual.y(), expected.y());
     }
 
-    private static void close(Rect actual, JsonNode expected) {
+    private static void close(Rect actual, Node expected) {
         close(actual.x(), expected.get(0).asDouble());
         close(actual.y(), expected.get(1).asDouble());
         close(actual.width(), expected.get(2).asDouble());
         close(actual.height(), expected.get(3).asDouble());
     }
 
-    @Test void neutralArcCases() throws Exception {
-        JsonNode cases = new ObjectMapper().readTree(
-                Path.of("../../../specs/fixtures/geometry2d-v1/cases.json").toFile()).path("cases");
+    static void neutralArcCases() throws Exception {
+        Node cases = Node.read(Path.of("../../../specs/fixtures/geometry2d-v1/cases.json")).path("cases");
         int consumed = 0;
-        for (JsonNode fixture : cases) {
+        for (Node fixture : cases) {
             String operation = fixture.path("operation").asText();
             if (operation.equals("svg-arc-degenerate")) {
                 SvgArc arc = new SvgArc(point(fixture.path("from")), point(fixture.path("to")),
@@ -75,7 +107,7 @@ class Arc2DTest {
         assertEquals(11, consumed, "consume every current Arc2D fixture");
     }
 
-    @Test void svgConversionAndEvaluation() {
+    static void svgConversionAndEvaluation() {
         SvgArc quarter = new SvgArc(new Point(1, 0), new Point(0, 1), 1, 1, 0, false, true);
         CenterArc center = quarter.toCenterArc();
         assertNotNull(center);
@@ -100,7 +132,7 @@ class Arc2DTest {
         close(scaled.evaluate(1), scaled.to());
     }
 
-    @Test void flagsRotationAndStrictBoundaries() {
+    static void flagsRotationAndStrictBoundaries() {
         Point from = new Point(1, 0), to = new Point(0, 1);
         for (boolean large : new boolean[] {false, true}) {
             for (boolean sweep : new boolean[] {false, true}) {
@@ -124,7 +156,7 @@ class Arc2DTest {
         close(positive.toCenterArc().center(), negative.toCenterArc().center());
     }
 
-    @Test void invalidCenterInputFailsBeforeWork() {
+    static void invalidCenterInputFailsBeforeWork() {
         double[] invalid = {Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY};
         for (double value : invalid) {
             CenterArc[] arcs = {
@@ -143,7 +175,7 @@ class Arc2DTest {
         assertThrows(IllegalArgumentException.class, overflow::toCubicBeziers);
     }
 
-    @Test void degenerateLineRejectsNonfiniteResults() {
+    static void degenerateLineRejectsNonfiniteResults() {
         SvgArc line = new SvgArc(new Point(-1e308, 0), new Point(1e308, 0),
                 0, 1, 0, false, true);
         assertThrows(IllegalArgumentException.class, line::boundingBox);

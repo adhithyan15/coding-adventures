@@ -1,0 +1,15 @@
+{
+ "bit_identical_default": true,
+ "bit_identical_det": true,
+ "default_flags": [
+  "5b6926aec7cf9a0fd27b342e5b15e183eac9ac5190d27a82291609462ad5441d",
+  "5b6926aec7cf9a0fd27b342e5b15e183eac9ac5190d27a82291609462ad5441d"
+ ],
+ "det_equals_default": true,
+ "deterministic_flags": [
+  "5b6926aec7cf9a0fd27b342e5b15e183eac9ac5190d27a82291609462ad5441d",
+  "5b6926aec7cf9a0fd27b342e5b15e183eac9ac5190d27a82291609462ad5441d"
+ ],
+ "seed": 0,
+ "steps": 150
+}

@@ -1,0 +1,1 @@
+fn a(n: u8) -> u8 { if n == 0 { return 0; } return b(n - 1); } fn b(n: u8) -> u8 { return a(n); } fn main() -> u8 { return a(3); }
