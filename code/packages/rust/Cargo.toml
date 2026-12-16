@@ -117,6 +117,7 @@ members = [
     "board-vm-cli",
     "board-vm-stream",
     "board-vm-tcp",
+    "board-vm-tcp-server",
     "board-vm-bluetooth",
     "board-vm-serial",
     "board-vm-uart",

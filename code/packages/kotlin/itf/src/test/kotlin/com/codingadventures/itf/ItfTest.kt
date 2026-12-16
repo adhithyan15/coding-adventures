@@ -2,33 +2,43 @@ package com.codingadventures.itf
 
 import com.codingadventures.barcodelayout1d.BarcodeLayout1DV1
 import com.codingadventures.paintinstructions.PaintScene
-import org.junit.jupiter.api.DisplayName
-import org.junit.jupiter.api.Nested
-import org.junit.jupiter.api.Test
+import com.codingadventures.testbootstrapkt.l0.L0Runner
+import com.codingadventures.testbootstrapkt.l0.Suite
 import java.util.Random
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
-import kotlin.test.assertTrue
+import kotlin.system.exitProcess
+
+fun main(args: Array<String>) {
+    val suite = Suite()
+    val t = ItfTest()
+    val showcase = t.SecurityShowcase()
+    val conformance = ItfConformanceTest()
+    conformance.registerCanonicalItfCases(suite)
+    suite.test("testCanonicalItfCaseCount", conformance::testCanonicalItfCaseCount)
+    suite.test("testVersionExists", t::testVersionExists)
+    suite.test("testClass1PrecedenceEnforcement", showcase::testClass1PrecedenceEnforcement)
+    suite.test("testClass2NonAsciiDigitRejection", showcase::testClass2NonAsciiDigitRejection)
+    suite.test("testClass3CapacityLimits", showcase::testClass3CapacityLimits)
+    suite.test("testClass4StructuralInvariants", showcase::testClass4StructuralInvariants)
+    suite.test("testClass5PayloadBlindSecurity", showcase::testClass5PayloadBlindSecurity)
+    suite.test("testBijectiveDecodeOracle", t::testBijectiveDecodeOracle)
+    suite.test("test10000IterationFuzzLoop", t::test10000IterationFuzzLoop)
+    suite.test("testCustomSceneOptions", t::testCustomSceneOptions)
+    suite.test("testItfMessages", t::testItfMessages)
+    exitProcess(L0Runner.runMain(suite, args))
+}
 
 /**
  * Unit tests, 5-Class Security Showcase, bijective oracle, and 10,000-iteration PRNG mutation fuzz loop in Kotlin.
  */
 class ItfTest {
 
-    @Test
     fun testVersionExists() {
         assertEquals("0.1.0", Itf.version)
         assertEquals("0.1.0", ItfConstants.VERSION)
     }
 
-    @Nested
-    @DisplayName("5-Class Barcode/ITF Security Showcase")
     inner class SecurityShowcase {
 
-        @Test
-        @DisplayName("Class 1: Strict Precedence Enforcement")
         fun testClass1PrecedenceEnforcement() {
             // Precedence 1: Null input throws IllegalArgumentException with payload-blind message
             val nullEx = assertFailsWith<IllegalArgumentException> { Itf.normalizeItf(null) }
@@ -101,8 +111,6 @@ class ItfTest {
             assertEquals(ItfErrorCode.INVALID_CHARACTER, charEx.errorCode)
         }
 
-        @Test
-        @DisplayName("Class 2: Strict ASCII Digits Only (Reject Non-ASCII Digits)")
         fun testClass2NonAsciiDigitRejection() {
             // Fullwidth digits (e.g. U+FF11 '１', U+FF12 '２') must be rejected as invalid-character
             val fullwidthEx = assertFailsWith<InvalidItfInputException> {
@@ -122,8 +130,6 @@ class ItfTest {
             assertFailsWith<InvalidItfInputException> { Itf.normalizeItf("12-4") }
         }
 
-        @Test
-        @DisplayName("Class 3: High Capacity & Boundary Limit Verification")
         fun testClass3CapacityLimits() {
             // Exactly 4096 ASCII digits must be accepted
             val limitInput = "0".repeat(4096)
@@ -144,8 +150,6 @@ class ItfTest {
             assertEquals(ItfMessages.ERROR_INPUT_TOO_LONG, ex4098.errorId)
         }
 
-        @Test
-        @DisplayName("Class 4: Structural & Layout Invariants")
         fun testClass4StructuralInvariants() {
             val data = "1234"
             val pairs = Itf.encodeItf(data)
@@ -175,8 +179,6 @@ class ItfTest {
             assertEquals(120, scene.height)
         }
 
-        @Test
-        @DisplayName("Class 5: Payload-Blind Security & Zero Leak")
         fun testClass5PayloadBlindSecurity() {
             val secretSensitiveData = "9876543210"
             val ex = assertFailsWith<InvalidItfInputException> {
@@ -194,8 +196,6 @@ class ItfTest {
         }
     }
 
-    @Test
-    @DisplayName("Bijective Decode Oracle for all 100 Digit Pairs")
     fun testBijectiveDecodeOracle() {
         val patterns = ItfConstants.DIGIT_PATTERNS
 
@@ -242,8 +242,6 @@ class ItfTest {
         }
     }
 
-    @Test
-    @DisplayName("10,000-Iteration PRNG Mutation Fuzz Loop")
     fun test10000IterationFuzzLoop() {
         val rng = Random(0x17F_D00DL)
 
@@ -315,8 +313,6 @@ class ItfTest {
         }
     }
 
-    @Test
-    @DisplayName("Custom SceneOptions and Metadata Handling")
     fun testCustomSceneOptions() {
         val callerMeta = HashMap<String, String>()
         callerMeta["customKey"] = "customVal"
@@ -341,8 +337,6 @@ class ItfTest {
         assertEquals(160, scene.height)
     }
 
-    @Test
-    @DisplayName("ItfMessages messageFor coverage")
     fun testItfMessages() {
         assertEquals(ItfMessages.MESSAGE_INPUT_TOO_LONG, ItfMessages.messageFor(ItfErrorCode.INPUT_TOO_LONG))
         assertEquals(ItfMessages.MESSAGE_INVALID_LENGTH, ItfMessages.messageFor(ItfErrorCode.INVALID_LENGTH))
