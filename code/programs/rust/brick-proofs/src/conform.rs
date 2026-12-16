@@ -166,6 +166,9 @@ pub enum Reason {
     NoRealInstance,
     /// Row 6: no parameter set has the role `twin`.
     NoTwin,
+    /// Row 4: an `exhaustive` row the minimum demands is not enumerated over the full domain
+    /// (an environment or a don't-care restricted it).
+    ExhaustiveNotFull(String),
     /// Row 6: a twin has no `exhaustive` row.
     TwinNotEnumerated(String),
     /// Row 7: `receipts/<name>.txt` is absent or unreadable.
@@ -210,6 +213,7 @@ impl Reason {
             Reason::NoRealInstance => "no-real-instance",
             Reason::NoTwin => "no-twin",
             Reason::TwinNotEnumerated(_) => "twin-not-enumerated",
+            Reason::ExhaustiveNotFull(_) => "exhaustive-not-full",
             Reason::ReceiptMissing(_) => "receipt-missing",
             Reason::ReceiptStale(_) => "receipt-stale",
             Reason::LockNotPinned(_) => "lock-not-pinned",
@@ -244,6 +248,7 @@ impl Reason {
             | Reason::SabotageAccepted(d)
             | Reason::SabotageNotRun(d)
             | Reason::TwinNotEnumerated(d)
+            | Reason::ExhaustiveNotFull(d)
             | Reason::ReceiptMissing(d)
             | Reason::ReceiptStale(d)
             | Reason::LockNotPinned(d)
@@ -488,6 +493,7 @@ fn row2_independence(b: &dyn BrickProof, ctx: &Ctx) -> Vec<Reason> {
     found.extend(check_brick_source(b, ctx));
     found.extend(check_models_crate(ctx));
     found.extend(check_proofs_crate(ctx));
+    found.extend(check_allowed_crates(ctx));
     match manifest_edges(ctx) {
         Ok(edges) => {
             for e in edges {
@@ -703,6 +709,15 @@ pub fn check_proofs_crate(ctx: &Ctx) -> Vec<Reason> {
             }
         }
     }
+    // no module of this crate (except the brick files, scanned by `brick_source_problems`)
+    // implements a specification
+    for m in PROOFS_MODULES.iter().copied().chain(["bricks/mod.rs"]) {
+        if let Ok(text) = io::read_text(&src.join(m)) {
+            for p in independence::model_impls(&text) {
+                found.push(Reason::ModelInBrick(format!("brick-proofs src/{m}: {p}")));
+            }
+        }
+    }
     match io::list_all(&src.join("bricks")) {
         Err(e) => found.push(bad(e)),
         Ok(entries) => {
@@ -711,6 +726,86 @@ pub fn check_proofs_crate(ctx: &Ctx) -> Vec<Reason> {
                     found.push(bad(format!(
                         "brick-proofs src/bricks/{name} is not a regular .rs file"
                     )));
+                }
+            }
+        }
+    }
+    found
+}
+
+/// The `.rs` files under `dir`, recursively (at most 512, depth 8); a link or an odd entry is an `Err`.
+fn rust_files(dir: &std::path::Path, depth: usize, out: &mut Vec<PathBuf>) -> Result<(), String> {
+    if depth > 8 || out.len() > 512 {
+        return Err(format!(
+            "{} is nested or large beyond the scan",
+            io::show(dir)
+        ));
+    }
+    for (name, kind) in io::list_all(dir)? {
+        match kind {
+            io::Kind::File if name.ends_with(".rs") => out.push(dir.join(&name)),
+            io::Kind::File => {}
+            io::Kind::Dir => rust_files(&dir.join(&name), depth + 1, out)?,
+            io::Kind::Other => {
+                return Err(format!(
+                    "{} holds {name:?}, which is not a file or directory",
+                    io::show(dir)
+                ))
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Row 2, the crates a brick file may import from besides `brick-models` (public for tests):
+/// a model written there would be named by a `use` the allow-list permits.  So (1) no `hnl-*`
+/// crate reaches `hw-proof` (they could not then implement `Spec`), and (2) no source file of
+/// `brick-kit` implements `Spec` or `Pred` (it depends on `hw-proof` already).
+pub fn check_allowed_crates(ctx: &Ctx) -> Vec<Reason> {
+    let mut found = Vec::new();
+    let read = |p: &std::path::Path| -> Result<Option<String>, String> {
+        if io::exists(p) {
+            io::read_text(p).map(Some)
+        } else {
+            Ok(None)
+        }
+    };
+    match io::list_dirs(&ctx.packages_root) {
+        Err(e) => found.push(Reason::ModelCrateLayout(e)),
+        Ok(dirs) => {
+            for d in dirs.into_iter().filter(|d| d.starts_with("hnl-")) {
+                let dir = ctx.packages_root.join(&d);
+                if !io::exists(&dir.join("Cargo.toml")) {
+                    continue;
+                }
+                match independence::reachable(&dir, &ctx.packages_root, &read) {
+                    Err(e) => found.push(Reason::ModelCrateLayout(format!("{d}: {e}"))),
+                    Ok(names) => {
+                        if names.iter().any(|n| n == "hw-proof" || n == "hw_proof") {
+                            found.push(Reason::ModelInBrick(format!(
+                                "{d} reaches hw-proof: a brick may import from it, so it could hold a model"
+                            )));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let kit = ctx.packages_root.join("brick-kit/src");
+    if io::exists(&kit) {
+        let mut files = Vec::new();
+        match rust_files(&kit, 0, &mut files) {
+            Err(e) => found.push(Reason::ModelCrateLayout(e)),
+            Ok(()) => {
+                for f in files {
+                    match io::read_text(&f) {
+                        Err(e) => found.push(Reason::ModelCrateLayout(e)),
+                        Ok(text) => {
+                            for p in independence::model_impls(&text) {
+                                found.push(Reason::ModelInBrick(format!("{}: {p}", io::show(&f))));
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -1101,6 +1196,29 @@ pub fn check_roles(b: &dyn BrickProof, claims: &[VerifiedClaim]) -> Vec<Reason> 
     }
     if !sets.iter().any(|s| s.role == Role::Twin) {
         found.push(Reason::NoTwin);
+    }
+    // Wherever the minimum demands `exhaustive` (a twin always; a real instance whose inputs fit
+    // the enumeration bound), the row must be enumerated over the *full* domain: a claim with an
+    // environment or don't-care bits written into the brick would restrict it and still be
+    // called exhaustive.
+    for s in sets.iter().filter(|s| s.role != Role::Twin) {
+        if !minimum_obligations(b, s).iter().any(|o| o == "exhaustive") {
+            continue;
+        }
+        let of_set = || claims.iter().filter(|c| c.line.params == s.params);
+        // a missing `exhaustive` row is `obligation-missing` (row 4), not said twice
+        if !of_set().any(|c| c.line.requires.iter().any(|r| r.ends_with("/exhaustive"))) {
+            continue;
+        }
+        let full = of_set()
+            .flat_map(|c| c.rows.iter().filter(|r| c.line.requires.contains(&r.id)))
+            .any(|r| r.method == "enumerated" && word_after(&r.text, "domain") == Some("full"));
+        if !full {
+            found.push(Reason::ExhaustiveNotFull(format!(
+                "{} must be enumerated over the full domain (its inputs fit the bound) and no row says `method enumerated` with `domain full`",
+                s.params
+            )));
+        }
     }
     for s in sets.iter().filter(|s| s.role == Role::Twin) {
         // A row the claim requires whose own fields say it was enumerated over the full domain:

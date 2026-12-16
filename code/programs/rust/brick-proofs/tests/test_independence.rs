@@ -714,3 +714,64 @@ fn i6_unclosed_groups_are_not_scanned_to_the_end_each_time() {
     // a group that does close is still fine
     assert!(hidden_imports("a.rs", "use crate::models::{a, b};").is_empty());
 }
+
+#[test]
+fn r4_an_inline_table_outside_the_dependencies_can_not_hide_a_key() {
+    use brick_proofs::independence::manifest_layout_problems;
+    let good = "[package]\nname = \"x\"\n[dependencies]\na = { path = \"../a\" }\n";
+    assert!(manifest_layout_problems(good).is_empty());
+    for bad in [
+        "package = { name = \"x\", build = \"b.rs\" }\n",
+        "[package]\nmetadata = { build = 1 }\n",
+        "[lints]\nrust = { unsafe_code = \"allow\" }\n",
+    ] {
+        let p = manifest_layout_problems(bad);
+        assert!(p.iter().any(|m| m.contains("inline table")), "{bad}: {p:?}");
+    }
+}
+
+#[test]
+fn r4_an_unterminated_use_is_one_finding_and_no_rescan() {
+    // 1 000 000 `use` with no `;` anywhere: one finding, and quickly (a rescan from each is quadratic)
+    let text = "use a ".repeat(1_000_000);
+    let start = std::time::Instant::now();
+    let p = brick_source_problems("ripple_adder", &text);
+    assert!(
+        start.elapsed() < std::time::Duration::from_secs(3),
+        "{:?}",
+        start.elapsed()
+    );
+    assert_eq!(
+        p.iter().filter(|m| m.contains("does not end")).count(),
+        1,
+        "{p:?}"
+    );
+}
+
+#[test]
+fn r4_impls_of_a_specification_are_found_by_tokens_only() {
+    use brick_proofs::independence::model_impls;
+    for bad in [
+        "impl Spec for X {}",
+        "impl hw_proof::Spec for X {}",
+        "impl<D: BvDomain> hw_proof::Pred for X<D> {}",
+        "use hw_proof::Pred as P;",
+    ] {
+        assert!(!model_impls(bad).is_empty(), "{bad}");
+    }
+    for fine in [
+        "// impl Spec for X",
+        "/* impl Pred for X */",
+        "const S: &str = \"impl Spec for X\";",
+        "const R: &str = r#\"impl Spec for X\"#;",
+        "impl<S: Spec> Wrapper for X<S> {}",
+        "fn f(x: impl Fn(u8) -> u8) {}",
+        "impl Clone for Spec2 {}",
+    ] {
+        assert!(
+            model_impls(fine).is_empty(),
+            "{fine}: {:?}",
+            model_impls(fine)
+        );
+    }
+}

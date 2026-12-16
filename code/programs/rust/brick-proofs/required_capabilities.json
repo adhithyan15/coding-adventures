@@ -7,7 +7,7 @@
       "category": "fs",
       "action": "read",
       "target": "*",
-      "justification": "gen/check/conform read the contract, receipt, lock, the brick-models model files (compared byte for byte with what the brick lists), the brick's own source file, and the Cargo.toml manifests of brick-models, the builder crates and the path dependencies reachable from brick-models; each is a regular file, never a symlink as its last component, at most 4 MiB. A user-supplied path containing .. is refused."
+      "justification": "gen/check/conform read the contract, receipt, lock, the brick-models model files (compared byte for byte with what the brick lists), the brick's own source file, the sources of brick-kit and of this crate (scanned for an impl of Spec or Pred), and the Cargo.toml manifests of brick-models, the builder crates and the path dependencies reachable from brick-models; each is a regular file, never a symlink as its last component, at most 4 MiB. A user-supplied path containing .. is refused."
     },
     {
       "category": "fs",

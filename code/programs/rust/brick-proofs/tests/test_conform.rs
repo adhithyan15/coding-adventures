@@ -248,7 +248,10 @@ fn row_2_manifest_edges_both_ways() {
         "hnl-bricks-comb/Cargo.toml",
         "[package]\nname = \"hnl-bricks-comb\"\n[dependencies]\nbrick-models = { path = \"../brick-models\" }\n",
     );
-    let r = conform(&d, &ctx);
+    let mut r = conform(&d, &ctx);
+    // (the planted builder crate also reaches hw-proof through brick-models: said separately)
+    assert!(r.failures.iter().any(|f| f.name() == "model-in-brick"));
+    r.failures.retain(|f| f.name() != "model-in-brick");
     assert_eq!(
         names(&r),
         ["manifest-edge", "manifest-edge"],
@@ -912,7 +915,9 @@ fn note_row_3_an_empty_section_is_incomplete() {
 
 // ================================================================ the second review round ==
 
-use brick_proofs::conform::{check_models_crate, check_proofs_crate, MODELS_LIB_CODE};
+use brick_proofs::conform::{
+    check_allowed_crates, check_models_crate, check_proofs_crate, MODELS_LIB_CODE,
+};
 use hnl_flat::FlatNetlist;
 
 /// A brick whose `build` returns a different netlist than the one `prove` hands to the engine:
@@ -1133,7 +1138,7 @@ fn b3_the_models_manifest_has_no_other_crate_root() {
     let good = std::fs::read_to_string(&manifest).unwrap();
     // (text planted, where, a word the finding must show).  `top` is before the first table,
     // `end` after the last one, `package` inside [package].
-    let cases: [(&str, &str, &str); 19] = [
+    let cases: [(&str, &str, &str); 20] = [
         ("[lib]\npath = \"shadow/lib.rs\"\n", "end", "lib"),
         ("[ lib ]\npath = \"shadow/lib.rs\"\n", "end", "lib"),
         ("[\"lib\"]\npath = \"shadow/lib.rs\"\n", "end", "lib"),
@@ -1156,6 +1161,11 @@ fn b3_the_models_manifest_has_no_other_crate_root() {
             "target",
         ),
         ("[features]\nx = []\n", "end", "features"),
+        (
+            "package = { name = \"x\", build = \"b.rs\" }\n",
+            "top",
+            "inline table",
+        ),
         ("serde = \"1\"\n", "end", "by version or git"),
     ];
     for (planted, place, word) in cases {
@@ -1406,6 +1416,8 @@ fn b1_the_model_must_come_from_brick_models_by_every_path() {
         "fn f() { g(|native| native(1)); }\n",
         "use other::thing as native;\n",
         "fn f() { let g = move |w: usize| w; }\n",
+        "fn f(c: Claim) { c.with_env_parts(\"env/cin\", |_, io| io, |_, io| io); }\n",
+        "fn f() { let c = Claim::from_parts(1, 2, |a, b| a, |a, b| b); }\n",
         "struct AdderModel;\n",
         "fn f() { let AdderModel = 1; }\n",
     ] {
@@ -1427,5 +1439,122 @@ fn b1_the_model_must_come_from_brick_models_by_every_path() {
         check_brick_source(&d, &ctx).is_empty(),
         "{:?}",
         check_brick_source(&d, &ctx)
+    );
+}
+
+// ------------------------------------------------------------------------------ round 4 --
+
+#[test]
+fn r4_a_model_in_an_allowed_crate_is_refused() {
+    let d = Dummy::good();
+    let (_dir, ctx) = fixture(&d);
+    assert!(check_allowed_crates(&ctx).is_empty());
+    let pk = ctx.packages_root.clone();
+    let w = |rel: &str, text: &str| {
+        std::fs::create_dir_all(pk.join(rel).parent().unwrap()).unwrap();
+        std::fs::write(pk.join(rel), text).unwrap();
+    };
+    // (1) an hnl-* crate that depends on hw-proof (directly, and through another crate)
+    w(
+        "hnl-bricks-evil/Cargo.toml",
+        "[package]\nname = \"hnl-bricks-evil\"\n[dependencies]\nhw-proof = { path = \"../hw-proof\" }\n",
+    );
+    let found = check_allowed_crates(&ctx);
+    assert!(
+        found.iter().any(|f| f.name() == "model-in-brick"
+            && f.detail().contains("hnl-bricks-evil reaches hw-proof")),
+        "{found:?}"
+    );
+    std::fs::remove_dir_all(pk.join("hnl-bricks-evil")).unwrap();
+    w(
+        "hnl-mid/Cargo.toml",
+        "[package]\nname = \"hnl-mid\"\n[dependencies]\nlink = { path = \"../link\" }\n",
+    );
+    w(
+        "link/Cargo.toml",
+        "[package]\nname = \"link\"\n[dependencies]\nhw-proof = { path = \"../hw-proof\" }\n",
+    );
+    assert!(check_allowed_crates(&ctx)
+        .iter()
+        .any(|f| f.detail().contains("hnl-mid reaches hw-proof")));
+    std::fs::remove_dir_all(pk.join("hnl-mid")).unwrap();
+    // (2) brick-kit holds an `impl Spec for`, in a file and in a nested directory
+    for (file, text, hit) in [
+        ("lib.rs", "pub struct Evil;\nimpl hw_proof::Spec for Evil {}\n", true),
+        ("deep/er/x.rs", "impl<D> Pred for Evil<D> { }\n", true),
+        ("a.rs", "use hw_proof::Spec as S;\n", true),
+        // comments, strings, a bound and a use are not an implementation
+        ("b.rs", "// impl Spec for X\nconst S: &str = \"impl Spec for X\";\nfn f<T: Spec>(t: T) {}\nuse hw_proof::Spec;\nimpl Clone for Y { }\n", false),
+    ] {
+        w(&format!("brick-kit/src/{file}"), text);
+        let found = check_allowed_crates(&ctx);
+        assert_eq!(
+            found.iter().any(|f| f.name() == "model-in-brick"),
+            hit,
+            "{file}: {found:?}"
+        );
+        std::fs::remove_file(pk.join("brick-kit/src").join(file)).unwrap();
+    }
+    assert!(check_allowed_crates(&ctx).is_empty());
+}
+
+#[test]
+fn r4_no_module_of_brick_proofs_can_host_a_model() {
+    let d = Dummy::good();
+    let (_dir, ctx) = fixture(&d);
+    let src = ctx.program_dir.join("src");
+    for module in ["io.rs", "kit.rs", "lib.rs", "cli.rs"] {
+        std::fs::write(
+            src.join(module),
+            "impl Spec for crate::bricks::ripple_adder::Marker {}\n",
+        )
+        .unwrap();
+        let found = check_proofs_crate(&ctx);
+        assert!(
+            found
+                .iter()
+                .any(|f| f.name() == "model-in-brick" && f.detail().contains(module)),
+            "{module}: {found:?}"
+        );
+        // a string or comment that says it is not an implementation
+        std::fs::write(
+            src.join(module),
+            "// impl Spec for X\nconst S: &str = \"impl Pred for X\";\n",
+        )
+        .unwrap();
+        assert!(check_proofs_crate(&ctx).is_empty());
+        std::fs::remove_file(src.join(module)).unwrap();
+    }
+}
+
+#[test]
+fn r4_an_exhaustive_row_the_minimum_demands_is_enumerated_over_the_full_domain() {
+    let text = kit::receipt(&Brick, None).unwrap();
+    let claims = verify_claims(&parse_receipt(&text).unwrap()).unwrap();
+    assert!(check_roles(&Brick, &claims).is_empty());
+    // the real instance's exhaustive row says it was restricted (an environment in the claim)
+    let mut restricted = claims.clone();
+    for c in &mut restricted {
+        for row in &mut c.rows {
+            if row.id.ends_with("width4/exhaustive") {
+                row.text = row.text.replace("domain full", "domain restricted");
+            }
+        }
+    }
+    assert_eq!(
+        names_of(&check_roles(&Brick, &restricted)),
+        ["exhaustive-not-full"]
+    );
+    let mut by_method = claims.clone();
+    for c in &mut by_method {
+        for row in &mut c.rows {
+            if row.id.ends_with("width4/exhaustive") {
+                row.method = "sat-drat".to_string();
+            }
+        }
+    }
+    assert_eq!(
+        names_of(&check_roles(&Brick, &by_method)),
+        ["exhaustive-not-full"]
     );
 }

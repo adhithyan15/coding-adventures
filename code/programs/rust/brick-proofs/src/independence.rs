@@ -560,6 +560,9 @@ pub fn brick_source_problems(own: &str, text: &str) -> Vec<String> {
             ));
         }
         match w {
+            "with_env_parts" | "from_parts" => found.push(format!(
+                "`{w}` takes closures: an environment or a model written here (use a Pred or a model of brick-models)"
+            )),
             "macro_rules" | "macro" | "$" | "mod" | "extern" => found.push(format!(
                 "`{w}` can hide code from the scan (no macro, module or extern crate in a builder file)"
             )),
@@ -643,6 +646,55 @@ pub fn brick_source_problems(own: &str, text: &str) -> Vec<String> {
     found
 }
 
+/// Where, outside a brick file, a specification is *implemented* (`impl <path>Spec for X`,
+/// `impl <path>Pred for X`) or its trait renamed (`Spec as S`), as readable messages.  Comments and
+/// string literals do not count (the text is lexed first), and a bound (`impl<S: Spec> T for X`)
+/// is not an implementation.  Used on the modules of this crate and on the crates a brick may
+/// import from: a model is written in `brick-models`, nowhere else.
+pub fn model_impls(text: &str) -> Vec<String> {
+    let t = tokens(&code_only(text));
+    let mut found = Vec::new();
+    for (i, x) in t.iter().enumerate() {
+        let w = x.text.as_str();
+        if matches!(w, "Spec" | "Pred") && t.get(i + 1).is_some_and(|y| y.text == "as") {
+            found.push(format!("`{w} as ...` renames the trait of a specification"));
+        }
+        if w != "impl" {
+            continue;
+        }
+        let mut j = i + 1;
+        let mut depth = 0usize;
+        let mut path: Vec<&str> = Vec::new();
+        let mut generics = t.get(j).is_some_and(|y| y.text == "<");
+        for y in t[j..].iter().take(LOOKAHEAD) {
+            let yt = y.text.as_str();
+            match yt {
+                "<" => depth += 1,
+                ">" => {
+                    depth = depth.saturating_sub(1);
+                    if depth == 0 {
+                        generics = false;
+                    }
+                }
+                "{" | ";" | "," | ")" | "where" if depth == 0 && !generics => break,
+                "for" if depth == 0 && !generics => {
+                    if path.iter().any(|p| matches!(*p, "Spec" | "Pred")) {
+                        found.push("an `impl ... Spec/Pred for` outside brick-models".to_string());
+                    }
+                    break;
+                }
+                _ if depth == 0 && !generics && is_word(yt) => path.push(yt),
+                _ => {}
+            }
+            j += 1;
+        }
+        let _ = j;
+    }
+    found.sort();
+    found.dedup();
+    found
+}
+
 /// Names a brick file may start a path with without importing them: the prelude and the
 /// primitive types.
 const PRELUDE: [&str; 33] = [
@@ -701,9 +753,9 @@ fn brick_path_problems(own: &str, t: &[Tok], imported: &BTreeSet<&str>) -> Vec<S
                 .take(4 * LOOKAHEAD)
                 .position(|x| x.text == ";");
             let Some(len) = end else {
+                // reported once; the rest of the file is not scanned for more
                 found.push("a `use` that does not end within 2048 tokens".to_string());
-                i += 1;
-                continue;
+                break;
             };
             let span = i + 1..i + len;
             for k in span.clone() {
@@ -1167,7 +1219,19 @@ pub fn manifest_layout_problems(text: &str) -> Vec<String> {
                 continue; // a continuation of a multi-line value
             }
             match split_key(&parts[0]) {
-                Ok(k) => table.iter().cloned().chain(k).collect(),
+                Ok(k) => {
+                    let full: Vec<String> = table.iter().cloned().chain(k).collect();
+                    let deps = matches!(
+                        full.first().map(String::as_str),
+                        Some("dependencies" | "dev-dependencies")
+                    );
+                    if !deps && parts[1..].join("=").trim_start().starts_with('{') {
+                        found.push(format!(
+                            "`{line}`: an inline table outside the dependencies can hide keys (`package = {{ build = ... }}`)"
+                        ));
+                    }
+                    full
+                }
                 Err(_) => continue,
             }
         };

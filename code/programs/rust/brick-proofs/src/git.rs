@@ -76,7 +76,7 @@ pub fn run_command(mut cmd: Command, cap: u64, timeout: Duration) -> Option<Ran>
     let stdout = child.stdout.take()?;
     let reader = std::thread::spawn(move || {
         let mut out = Vec::new();
-        let _ = stdout.take(cap + 1).read_to_end(&mut out);
+        let _ = stdout.take(cap.saturating_add(1)).read_to_end(&mut out);
         out
     });
     let deadline = Instant::now() + timeout;
@@ -93,7 +93,10 @@ pub fn run_command(mut cmd: Command, cap: u64, timeout: Duration) -> Option<Ran>
         }
         nap();
     }
-    let mut out = reader.join().ok()?;
+    let Ok(mut out) = reader.join() else {
+        give_up(&mut child);
+        return None;
+    };
     let truncated = out.len() as u64 > cap;
     out.truncate(cap as usize);
     if truncated {

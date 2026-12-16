@@ -70,3 +70,16 @@ A re-review reached `validated` three ways; each is closed and has a test that f
 - `git`: also removes `GIT_EXEC_PATH`, `GIT_COMMON_DIR`, `GIT_NAMESPACE`, `GIT_REPLACE_REF_BASE`,
   `GIT_GRAFT_FILE`, `GIT_CONFIG_COUNT`, `GIT_CONFIG_PARAMETERS`; sets `GIT_NO_REPLACE_OBJECTS` and
   `GIT_NO_LAZY_FETCH`; every run has a 30 s deadline (then `pending`). `git::run_command` is public.
+
+## 0.1.4 (K3 fix round 4)
+
+- **A model cannot come from another allowed crate**: no `hnl-*` crate reaches `hw-proof`; no file of
+  `brick-kit` and no module of `brick-proofs` has `impl ... Spec/Pred for` or `Spec as ...` (token
+  scan, `model-in-brick`).
+- `with_env_parts` and `from_parts` are refused in a brick file; a row the minimum demands
+  `exhaustive` for must be `method enumerated`, `domain full` on a real instance too
+  (`exhaustive-not-full`).
+- An inline table outside the dependencies in the `brick-models` manifest is refused.
+- An unterminated `use` is reported once and the scan stops (no rescan). `git`: `saturating_add`,
+  the kill on a failed reader join.
+- Spec: known limits (cargo config files, process-group kill).

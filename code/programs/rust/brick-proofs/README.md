@@ -26,7 +26,7 @@ never a panic).
 `prove-failed`, `obligation-missing`, `registry-mismatch`, `control-missing`, `sabotage-accepted`,
 `sabotage-not-run`,`no-real-instance`, `no-twin`, `twin-not-enumerated`, `receipt-missing`, `receipt-stale`,
 `lock-not-pinned`, `lock-transition`, `lock-stale`, `index-stale`, `netlist-not-built`,
-`model-crate-layout`. The K4 sweep, K4 named sabotage and K5 votes are
+`model-crate-layout`, `exhaustive-not-full`. The K4 sweep, K4 named sabotage and K5 votes are
 printed as `pending`, never as a pass. `--chip` reasons: `lock-malformed`, `not-registered`,
 `module-missing`, `module-changed`, `receipt-unavailable`, `claim-not-current`, `declared-mismatch`,
 `brick-not-validated`.
