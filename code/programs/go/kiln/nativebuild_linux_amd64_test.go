@@ -1061,7 +1061,22 @@ func nativeRequestTestHome(t *testing.T) string {
 	return path
 }
 
+func requireNativeRequestStaticTestHost(t *testing.T) {
+	t.Helper()
+	self, err := os.ReadFile("/proc/self/exe")
+	if err != nil {
+		t.Fatalf("read test executable: %v", err)
+	}
+	if err := checkNativeStaticELF(self); err != nil {
+		if err.Error() == "PT_INTERP is not allowed" {
+			t.Skip("KILN15 acceptance requires a CGO_ENABLED=0 test binary; rerun the bounded KILN15 controls with CGO_ENABLED=0")
+		}
+		t.Fatalf("test executable failed the required static ELF profile: %v", err)
+	}
+}
+
 func TestPrepareNativeRunWithOptionsDefaultFalseAndSelectedOwner(t *testing.T) {
+	requireNativeRequestStaticTestHost(t)
 	root := makeNativeRequestBuiltinFixture(t, 0)
 	home := nativeRequestTestHome(t)
 	legacy, err := prepareNativeRunVersion(root, "demo", home, nil, 2)
@@ -1171,6 +1186,7 @@ func TestPrepareNativeRequestAuditUnsupportedVersionPrecedesSelection(t *testing
 }
 
 func TestNativeRequestAssertionInputSealAndRetirement(t *testing.T) {
+	requireNativeRequestStaticTestHost(t)
 	root := makeNativeRequestBuiltinFixture(t, 0)
 	home := nativeRequestTestHome(t)
 	run, err := prepareNativeRunWithOptions(root, "demo", home, nil, nativeRunOptions{receiptVersion: 2, requestAudit: true})
@@ -1197,6 +1213,7 @@ func TestNativeRequestAssertionInputSealAndRetirement(t *testing.T) {
 }
 
 func TestNativeRequestAssertionProductsSealZeroAndOriginalFacts(t *testing.T) {
+	requireNativeRequestStaticTestHost(t)
 	root := makeNativeRequestBuiltinFixture(t, 0)
 	home := nativeRequestTestHome(t)
 	run, err := prepareNativeRunWithOptions(root, "demo", home, nil, nativeRunOptions{receiptVersion: 2, requestAudit: true})

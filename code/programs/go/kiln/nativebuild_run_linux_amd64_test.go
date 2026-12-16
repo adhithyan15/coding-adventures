@@ -643,13 +643,7 @@ app:
 }
 
 func TestNativeRequestAuditWholeReceiptRefusalDoesNotPublish(t *testing.T) {
-	self, err := os.ReadFile("/proc/self/exe")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := checkNativeStaticELF(self); err != nil {
-		t.Fatalf("requires authorized static test host: %v", err)
-	}
+	requireNativeRequestStaticTestHost(t)
 	root := makeNativeRequestBuiltinFixture(t, 768)
 	home := nativeRequestTestHome(t)
 	prepared, err := prepareNativeRunWithOptions(root, "demo", home, nil, nativeRunOptions{receiptVersion: 2, requestAudit: true})
@@ -684,13 +678,7 @@ func TestNativeRequestAuditWholeReceiptRefusalDoesNotPublish(t *testing.T) {
 }
 
 func TestNativeRequestAuditWrongProjectionDoesNotPublish(t *testing.T) {
-	self, err := os.ReadFile("/proc/self/exe")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := checkNativeStaticELF(self); err != nil {
-		t.Fatalf("requires authorized static test host: %v", err)
-	}
+	requireNativeRequestStaticTestHost(t)
 	root := makeNativeRequestBuiltinFixture(t, 0)
 	home := nativeRequestTestHome(t)
 	prepared, err := prepareNativeRunWithOptions(root, "demo", home, nil, nativeRunOptions{receiptVersion: 2, requestAudit: true})
@@ -754,6 +742,7 @@ func TestNativeRequestAuditWrongProjectionDoesNotPublish(t *testing.T) {
 }
 
 func TestExecutePreparedNativeBuildOldGuardPrecedesRequestAuditSelector(t *testing.T) {
+	requireNativeRequestStaticTestHost(t)
 	root := makeNativeRequestBuiltinFixture(t, 0)
 	home := nativeRequestTestHome(t)
 	run, err := prepareNativeRunWithOptions(root, "demo", home, nil, nativeRunOptions{receiptVersion: 2, requestAudit: true})
@@ -783,6 +772,7 @@ func TestExecutePreparedNativeBuildOldGuardPrecedesRequestAuditSelector(t *testi
 }
 
 func TestExecutePreparedNativeBuildRequestAuditSelectorRowsAndCleanupOverride(t *testing.T) {
+	requireNativeRequestStaticTestHost(t)
 	// A and B preserve deliberate legacy odd combinations; C/D refuse only
 	// after the old capture predicate; E exercises an ordinary selected run.
 	cases := []struct {
@@ -924,6 +914,7 @@ func TestExecutePreparedNativeBuildRequestAuditSelectorRowsAndCleanupOverride(t 
 }
 
 func TestNativeRequestAuditCompletionBranchesAndPublicationOrder(t *testing.T) {
+	requireNativeRequestStaticTestHost(t)
 	for _, tc := range []struct {
 		name     string
 		version  int
@@ -1099,6 +1090,7 @@ type writerFunc func([]byte) (int, error)
 func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
 
 func TestNativeRequestAuditFailureRetirementMatrix(t *testing.T) {
+	requireNativeRequestStaticTestHost(t)
 	for _, tc := range []struct {
 		name, build, code, phase, cause string
 		step                            int
