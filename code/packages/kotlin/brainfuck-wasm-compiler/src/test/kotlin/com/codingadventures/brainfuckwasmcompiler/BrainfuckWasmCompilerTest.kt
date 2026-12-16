@@ -1,59 +1,82 @@
+// Test suite for brainfuck-wasm-compiler.
+//
+// This suite runs on test-bootstrap's L0 runner (TAP v14), not on JUnit or
+// kotlin.test: `gradle test` delegates to the `runTests` JavaExec task,
+// which calls main() below.
 package com.codingadventures.brainfuckwasmcompiler
 
 import com.codingadventures.wasmruntime.WasmRuntime
 import java.nio.file.Files
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
-import kotlin.test.assertNotNull
-import kotlin.test.assertTrue
+import com.codingadventures.testbootstrapkt.l0.L0Runner
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+import com.codingadventures.testbootstrapkt.l0.expect
+import kotlin.system.exitProcess
 
-class BrainfuckWasmCompilerTest {
-    @Test
-    fun compilesSourceIntoWasmBytes() {
+fun buildSuite(): Suite {
+    val suite = Suite()
+
+    suite.add("brainfuck-wasm-compiler/compilesSourceIntoWasmBytes") {
         val result = BrainfuckWasmCompiler.compileSource("++>+")
-        assertTrue(result.wasmBytes.size > 8)
-        assertEquals(listOf('+', '+', '>', '+'), result.operations)
+        expect(result.wasmBytes.size > 8).toBeTrue()
+        expect(result.operations).toBe(listOf('+', '+', '>', '+'))
+        Verdict.Pass
     }
 
-    @Test
-    fun lowersLoopsIntoAValidModule() {
+    suite.add("brainfuck-wasm-compiler/lowersLoopsIntoAValidModule") {
         val result = BrainfuckWasmCompiler.compileSource("++[>+<-]")
-        assertNotNull(WasmRuntime().load(result.wasmBytes))
+        expect(WasmRuntime().load(result.wasmBytes)).toBeNotNull()
+        Verdict.Pass
     }
 
-    @Test
-    fun packSourceAliasesCompileSource() {
-        assertEquals(
-            BrainfuckWasmCompiler.compileSource("+").wasmBytes.size,
-            BrainfuckWasmCompiler.packSource("+").wasmBytes.size,
-        )
+    suite.add("brainfuck-wasm-compiler/packSourceAliasesCompileSource") {
+        expect(BrainfuckWasmCompiler.packSource("+").wasmBytes.size)
+            .toBe(BrainfuckWasmCompiler.compileSource("+").wasmBytes.size)
+        Verdict.Pass
     }
 
-    @Test
-    fun writesWasmBytes() {
+    suite.add("brainfuck-wasm-compiler/writesWasmBytes") {
         val path = Files.createTempFile("kotlin-brainfuck", ".wasm")
         val result = BrainfuckWasmCompiler.writeWasmFile("+", path)
-        assertEquals(path, result.wasmPath)
-        assertTrue(Files.size(path) > 8)
+        expect(result.wasmPath).toBe(path)
+        expect(Files.size(path) > 8).toBeTrue()
+        Verdict.Pass
     }
 
-    @Test
-    fun reportsMalformedLoops() {
-        val error = assertFailsWith<PackageError> { BrainfuckWasmCompiler.compileSource("[") }
-        assertEquals("parse", error.stage)
+    suite.add("brainfuck-wasm-compiler/reportsMalformedLoops") {
+        var error: PackageError? = null
+        try {
+            BrainfuckWasmCompiler.compileSource("[")
+            throw AssertionError("expected PackageError to be thrown")
+        } catch (e: PackageError) {
+            error = e
+        }
+        expect(error!!.stage).toBe("parse")
+        Verdict.Pass
     }
 
-    @Test
-    fun rejectsExcessiveLoopNesting() {
+    suite.add("brainfuck-wasm-compiler/rejectsExcessiveLoopNesting") {
         val source = "[".repeat(513) + "]".repeat(513)
-        val error = assertFailsWith<PackageError> { BrainfuckWasmCompiler.compileSource(source) }
-        assertEquals("parse", error.stage)
+        var error: PackageError? = null
+        try {
+            BrainfuckWasmCompiler.compileSource(source)
+            throw AssertionError("expected PackageError to be thrown")
+        } catch (e: PackageError) {
+            error = e
+        }
+        expect(error!!.stage).toBe("parse")
+        Verdict.Pass
     }
 
-    @Test
-    fun runsTapeMutationThroughRuntime() {
+    suite.add("brainfuck-wasm-compiler/runsTapeMutationThroughRuntime") {
         val result = BrainfuckWasmCompiler.compileSource("+")
-        assertEquals(emptyList(), WasmRuntime().loadAndRun(result.wasmBytes, "_start", emptyList()))
+        expect(WasmRuntime().loadAndRun(result.wasmBytes, "_start", emptyList())).toBe(emptyList<Any?>())
+        Verdict.Pass
     }
+
+    return suite
+}
+
+fun main(args: Array<String>) {
+    exitProcess(L0Runner.runMain(buildSuite(), args))
 }
