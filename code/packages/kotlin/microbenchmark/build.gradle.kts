@@ -6,7 +6,7 @@ repositories { mavenCentral() }
 kotlin { jvmToolchain(21) }
 dependencies {
     api("com.codingadventures:rank-statistics-kt:0.1.0")
-    implementation("com.fasterxml.jackson.core:jackson-databind:2.18.3")
+    implementation("com.codingadventures:json-value:0.1.0")
     testImplementation(kotlin("test"))
     testImplementation("com.fasterxml.jackson.core:jackson-databind:2.18.3")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")

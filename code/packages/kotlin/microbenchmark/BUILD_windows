@@ -1,2 +1,3 @@
+# build-tool: deps=kotlin/rank-statistics,java/grammar-tools,java/graph,java/directed-graph,java/lexer,java/parser,java/json-lexer,java/json-parser,java/json-value
 gradle --no-daemon --no-build-cache --max-workers=1 test jacocoTestReport jacocoTestCoverageVerification installDist generatePomFileForLibraryPublication
 powershell -NoProfile -ExecutionPolicy Bypass -File tools/install-test.ps1

@@ -1,12 +1,13 @@
 package com.codingadventures.kotlin.microbenchmark
 
-import com.fasterxml.jackson.core.JsonFactory
-import com.fasterxml.jackson.core.StreamReadConstraints
-import com.fasterxml.jackson.core.StreamReadFeature
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.DeserializationFeature
-import com.fasterxml.jackson.databind.ObjectMapper
-import java.io.IOException
+import com.codingadventures.jsonvalue.JsonArray
+import com.codingadventures.jsonvalue.JsonNull
+import com.codingadventures.jsonvalue.JsonNumber
+import com.codingadventures.jsonvalue.JsonObject
+import com.codingadventures.jsonvalue.JsonString
+import com.codingadventures.jsonvalue.JsonValue
+import com.codingadventures.jsonvalue.JsonValueError
+import com.codingadventures.jsonvalue.JsonValues
 import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.CharBuffer
@@ -21,11 +22,6 @@ import java.util.ArrayDeque
 object ReportCodec {
     private const val maximumJsonBytes = 4 * 1024 * 1024
     private const val maximumJsonNodes = 65_536
-    private val json = ObjectMapper(JsonFactory.builder()
-        .streamReadConstraints(StreamReadConstraints.builder()
-            .maxNestingDepth(128).maxStringLength(maximumJsonBytes).build())
-        .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION).build())
-        .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
     private val topKeys = setOf("workload", "invocation", "revision", "runtime", "os", "arch", "config", "batch_size", "pairs", "analysis")
     private val configKeys = setOf("pairs", "confidence_percent", "minimum_factor", "seed", "target_ns", "max_batch")
 
@@ -42,27 +38,91 @@ object ReportCodec {
                 "interval" to if (report.analysis.hasInterval) listOf(report.analysis.low, report.analysis.high) else null,
                 "verdict" to report.analysis.verdict),
         )
-        return json.writerWithDefaultPrettyPrinter().writeValueAsString(root) + "\n"
+        return StringBuilder().also { write(root, 0, it) }.append('\n').toString()
+    }
+
+    // ---- Writer ----------------------------------------------------------------
+    //
+    // Reports are written in the layout Jackson's DefaultPrettyPrinter produced, because
+    // that is what every report written so far looks like (and what a diff of two
+    // reports is read against). json-serializer prints a different, equally valid
+    // layout, so this small writer keeps the published bytes stable:
+    //
+    //   objects   one member per line, two spaces per object level, `"key" : value`
+    //   arrays    on one line, `[ a, b ]`, `[ ]` when empty (arrays add no indent)
+    //   doubles   Double.toString text (`1.0E-5`, upper-case E); NaN/Infinity are quoted
+    //   strings   quote, backslash and controls are escaped (b f n r t short forms, others as
+    //             a four-digit UPPER-case hex escape such as backslash-u-001F); everything
+    //             else, the slash and DEL included, is written raw
+    //
+    // Only the value kinds a report contains are supported: non-empty Map, List, String,
+    // Int, Long, Double and null.
+    private fun write(value: Any?, level: Int, out: StringBuilder) {
+        when (value) {
+            null -> out.append("null")
+            is String -> writeString(value, out)
+            is Double -> if (value.isFinite()) out.append(value) else writeString(value.toString(), out)
+            is Map<*, *> -> {
+                out.append('{')
+                var separator = "\n"
+                for ((key, member) in value) {
+                    out.append(separator).append("  ".repeat(level + 1))
+                    writeString(key as String, out)
+                    out.append(" : ")
+                    write(member, level + 1, out)
+                    separator = ",\n"
+                }
+                out.append('\n').append("  ".repeat(level)).append('}')
+            }
+            is List<*> -> {
+                if (value.isEmpty()) {
+                    out.append("[ ]")
+                } else {
+                    out.append("[ ")
+                    value.forEachIndexed { index, element ->
+                        if (index > 0) out.append(", ")
+                        write(element, level, out)
+                    }
+                    out.append(" ]")
+                }
+            }
+            else -> out.append(value) // Int and Long: plain digits
+        }
+    }
+
+    private fun writeString(text: String, out: StringBuilder) {
+        out.append('"')
+        for (character in text) {
+            when (character) {
+                '"' -> out.append("\\\"")
+                '\\' -> out.append("\\\\")
+                '\b' -> out.append("\\b")
+                '\u000C' -> out.append("\\f")
+                '\n' -> out.append("\\n")
+                '\r' -> out.append("\\r")
+                '\t' -> out.append("\\t")
+                else -> if (character < ' ') out.append("\\u%04X".format(character.code)) else out.append(character)
+            }
+        }
+        out.append('"')
     }
 
     fun replay(text: String): Report {
         checkTextSize(text)
-        val root = try { json.readTree(text) } catch (error: IOException) {
-            throw IllegalArgumentException("invalid JSON report", error)
-        }
-        require(root != null && root.isObject) { "report must be an object" }
+        val root = parse(text)
+        require(root is JsonObject) { "report must be an object" }
         validateNodeBudget(root)
         val fields = names(root)
         require(fields == topKeys || fields == topKeys + "profile") { "report fields do not match portable schema" }
         val workload = metadataString(root, "workload")
         require(isValidWorkload(workload)) { "workload must contain a non-ASCII-whitespace character and no NUL" }
-        val invocation = root.path("invocation")
-        require(invocation.isArray && invocation.all { it.isTextual }) { "invocation must contain strings" }
-        require(invocation.all { '\u0000' !in it.textValue() }) { "invocation entries must not contain NUL" }
+        val invocation = (root.get("invocation") as? JsonArray)?.elements()
+        require(invocation != null && invocation.all { it is JsonString }) { "invocation must contain strings" }
+        require(invocation.all { '\u0000' !in (it as JsonString).value() }) { "invocation entries must not contain NUL" }
         listOf("revision", "runtime", "os", "arch").forEach { metadataString(root, it) }
         if ("profile" in fields) metadataString(root, "profile")
-        val cfg = root.path("config")
-        require(cfg.isObject && names(cfg) == configKeys) { "invalid config fields" }
+        val cfg = root.get("config")
+        require(cfg is JsonObject && names(cfg) == configKeys) { "invalid config fields" }
         val config = Config(
             int(cfg, "pairs", 1, 10_000), int(cfg, "confidence_percent", 1, 99), number(cfg, "minimum_factor"),
             long(cfg, "seed", Long.MIN_VALUE, Long.MAX_VALUE), long(cfg, "target_ns", 1, Long.MAX_VALUE),
@@ -70,16 +130,65 @@ object ReportCodec {
         )
         config.validate()
         val batchSize = long(root, "batch_size", 1, config.maxBatch)
-        val rows = root.path("pairs")
-        require(rows.isArray && rows.size() == config.pairs) { "pair count does not match config" }
+        val rows = (root.get("pairs") as? JsonArray)?.elements()
+        require(rows != null && rows.size == config.pairs) { "pair count does not match config" }
         val pairs = rows.map { row ->
-            require(row.isObject && names(row) == setOf("baseline_ns", "candidate_ns", "order")) { "invalid pair fields" }
+            require(row is JsonObject && names(row) == setOf("baseline_ns", "candidate_ns", "order")) { "invalid pair fields" }
             Observation(long(row, "baseline_ns", 1, Long.MAX_VALUE), long(row, "candidate_ns", 1, Long.MAX_VALUE), string(row, "order"))
         }
         require(pairs.count { it.order == Microbenchmark.BASELINE_FIRST } == (config.pairs + 1) / 2) { "pair order schedule is unbalanced" }
         val analysis = Microbenchmark.analyze(pairs, config.confidencePercent, config.minimumFactor)
-        checkAnalysis(root.path("analysis"), analysis)
+        checkAnalysis(root.get("analysis"), analysis)
         return Report(config, batchSize, pairs, analysis)
+    }
+
+    // ---- Reading -----------------------------------------------------------------
+    //
+    // The reader is json-value (RFC 8259, depth capped at JsonValues.MAX_DEPTH = 128, number
+    // literals capped at 4,300 characters, one document and nothing after it), plus a
+    // duplicate-key check, because json-value keeps the last of two equal keys silently and a
+    // report that says "seed" twice is ambiguous rather than merely redundant.
+
+    private fun parse(text: String): JsonValue {
+        val root = try {
+            JsonValues.parse(text)
+        } catch (error: JsonValueError) {
+            throw IllegalArgumentException("invalid JSON report", error)
+        }
+        rejectDuplicateKeys(text)
+        return root
+    }
+
+    /**
+     * Throws if any object in already-valid JSON text repeats a key. It walks the text once,
+     * keeping one key set per open object. Strings are skipped by hand (a backslash hides the
+     * next character), and a string is a key exactly when it follows "{" or "," inside an object.
+     */
+    private fun rejectDuplicateKeys(text: String) {
+        val open = ArrayList<MutableSet<String>?>() // one entry per open container; null for an array
+        var expectKey = false
+        var index = 0
+        while (index < text.length) {
+            when (text[index]) {
+                '{' -> { open.add(HashSet()); expectKey = true }
+                '[' -> { open.add(null); expectKey = false }
+                '}', ']' -> { open.removeAt(open.size - 1); expectKey = false }
+                ',' -> expectKey = open.isNotEmpty() && open.last() != null
+                '"' -> {
+                    var end = index + 1
+                    while (text[end] != '"') end += if (text[end] == '\\') 2 else 1
+                    if (expectKey) {
+                        val literal = text.substring(index, end + 1)
+                        val key = if ('\\' !in literal) literal.substring(1, literal.length - 1)
+                        else (JsonValues.parse(literal) as JsonString).value()
+                        require(open.last()!!.add(key)) { "duplicate JSON object key" }
+                        expectKey = false
+                    }
+                    index = end
+                }
+            }
+            index++
+        }
     }
 
     /** Reads no more than the replay byte budget from a caller-selected report path. */
@@ -109,34 +218,43 @@ object ReportCodec {
         }
     }
 
-    private fun validateNodeBudget(root: JsonNode) {
-        val pending = ArrayDeque<JsonNode>()
+    private fun validateNodeBudget(root: JsonValue) {
+        val pending = ArrayDeque<JsonValue>()
         pending.addLast(root)
         var nodes = 0
         while (pending.isNotEmpty()) {
             val node = pending.removeLast()
             nodes++
             require(nodes <= maximumJsonNodes) { "report exceeds the JSON value limit" }
-            val children = node.elements()
-            while (children.hasNext()) {
+            for (child in children(node)) {
                 require(nodes + pending.size < maximumJsonNodes) { "report exceeds the JSON value limit" }
-                pending.addLast(children.next())
+                pending.addLast(child)
             }
         }
     }
 
-    private fun checkAnalysis(node: JsonNode, want: Analysis) {
-        require(node.isObject && names(node) == setOf("ratio", "interval", "verdict")) { "invalid analysis fields" }
+    private fun children(node: JsonValue): Collection<JsonValue> = when (node) {
+        is JsonObject -> node.pairs().values
+        is JsonArray -> node.elements()
+        else -> emptyList()
+    }
+
+    private fun checkAnalysis(node: JsonValue?, want: Analysis) {
+        require(node is JsonObject && names(node) == setOf("ratio", "interval", "verdict")) { "invalid analysis fields" }
         require(number(node, "ratio").toBits() == want.ratio.toBits()) { "analysis ratio does not match raw pairs" }
         require(string(node, "verdict") == want.verdict) { "analysis verdict does not match raw pairs" }
-        val interval = node.path("interval")
-        if (!want.hasInterval) require(interval.isNull) { "analysis interval should be null" }
-        else require(interval.isArray && interval.size() == 2 && interval[0].isNumber && interval[1].isNumber &&
-            interval[0].doubleValue().toBits() == want.low!!.toBits() && interval[1].doubleValue().toBits() == want.high!!.toBits()) {
-            "analysis interval does not match raw pairs"
+        val interval = node.get("interval")
+        if (!want.hasInterval) require(interval is JsonNull) { "analysis interval should be null" }
+        else {
+            val bounds = (interval as? JsonArray)?.elements()
+            require(bounds != null && bounds.size == 2 && bounds[0] is JsonNumber && bounds[1] is JsonNumber &&
+                (bounds[0] as JsonNumber).doubleValue().toBits() == want.low!!.toBits() &&
+                (bounds[1] as JsonNumber).doubleValue().toBits() == want.high!!.toBits()) {
+                "analysis interval does not match raw pairs"
+            }
         }
     }
-    private fun names(node: JsonNode) = node.fieldNames().asSequence().toSet()
+    private fun names(node: JsonObject): Set<String> = node.pairs().keys.toSet()
     private fun isValidWorkload(workload: String): Boolean {
         if ('\u0000' in workload) return false
         var hasNonWhitespace = false
@@ -156,28 +274,28 @@ object ReportCodec {
         }
         return hasNonWhitespace
     }
-    private fun string(node: JsonNode, name: String): String {
-        val value = node.path(name)
-        require(value.isTextual) { "$name must be a string" }
-        return value.textValue()
+    private fun string(node: JsonObject, name: String): String {
+        val value = node.get(name)
+        require(value is JsonString) { "$name must be a string" }
+        return value.value()
     }
-    private fun metadataString(node: JsonNode, name: String): String {
+    private fun metadataString(node: JsonObject, name: String): String {
         val value = string(node, name)
         require(value.isNotEmpty()) { "$name must not be empty" }
         require('\u0000' !in value) { "$name must not contain NUL" }
         return value
     }
-    private fun long(node: JsonNode, name: String, min: Long, max: Long): Long {
-        val value = node.path(name)
-        require(value.isIntegralNumber && value.canConvertToLong()) { "$name must be an exact signed 64-bit integer" }
-        val result = value.longValue()
-        require(result in min..max) { "$name is outside its allowed range" }
-        return result
+    /** Integers that do not fit a signed 64-bit long are BigInteger in json-value; decimals are Double. */
+    private fun long(node: JsonObject, name: String, min: Long, max: Long): Long {
+        val value = (node.get(name) as? JsonNumber)?.value()
+        require(value is Long) { "$name must be an exact signed 64-bit integer" }
+        require(value in min..max) { "$name is outside its allowed range" }
+        return value
     }
-    private fun int(node: JsonNode, name: String, min: Int, max: Int): Int = long(node, name, min.toLong(), max.toLong()).toInt()
-    private fun number(node: JsonNode, name: String): Double {
-        val value = node.path(name)
-        require(value.isNumber && value.doubleValue().isFinite()) { "$name must be finite number" }
+    private fun int(node: JsonObject, name: String, min: Int, max: Int): Int = long(node, name, min.toLong(), max.toLong()).toInt()
+    private fun number(node: JsonObject, name: String): Double {
+        val value = node.get(name)
+        require(value is JsonNumber && value.doubleValue().isFinite()) { "$name must be finite number" }
         return value.doubleValue()
     }
 }
