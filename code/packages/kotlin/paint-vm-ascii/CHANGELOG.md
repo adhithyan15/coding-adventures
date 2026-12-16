@@ -6,6 +6,10 @@ Follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) and
 
 ## [Unreleased]
 
+### Changed
+
+- Migrated tests from JUnit 5 / kotlin.test to test-bootstrap (L0 runner); wired BUILD, BUILD_windows and settings.gradle.kts.
+
 ### Fixed
 
 - Diagonal `line` rendering no longer hangs for some slopes (issue #12093).

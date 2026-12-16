@@ -1,0 +1,12 @@
+{
+ "pmcid": "PMC13722521",
+ "license": "cc by",
+ "source_doi": "10.7759/cureus.117254",
+ "attribution": "Text reproduced from the open-access article above under its licence.",
+ "presentation_text": "A 74-year-old woman with a past medical history of cerebrovascular accident and hypertension presented to the emergency department with 3 hours of severe, persistent chest pain. On arrival, her vital signs included a blood pressure of 169/82 mmHg, heart rate of 93 beats per minute, and oxygen saturation of 95% on room air. Laboratory testing revealed a markedly elevated high-sensitivity troponin concentration of 9,143 ng/L (reference range, 0-14 ng/L). Electrocardiography demonstrated sinus bradycardia with anterolateral T wave inversions (Figure ). Despite medical therapy, the patient continued to experience chest pain.",
+ "ground_truth_excerpts": {
+  "acs": "Given the clinical presentation, she was diagnosed with a non-ST-segment elevation myocardial infarction (NSTEMI). Invasive coronary angiography demonstrated spontaneous coronary artery dissection (SCAD) involving the apical segment of the left anterior descending (LAD) artery (Figure ).",
+  "final_dx": "Invasive coronary angiography demonstrated spontaneous coronary artery dissection (SCAD) involving the apical segment of the left anterior descending (LAD) artery (Figure ). Echocardiogram revealed findings suggestive of stress-induced (Takotsubo) cardiomyopathy, characterized by apical ballooning with relative preservation of basal contractility (Figure ).",
+  "disposition": "The patient was admitted to the intensive care unit for close monitoring."
+ }
+}

@@ -1,0 +1,117 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/game-grid-nav",
+  "source_digest": "1901cc5f0e63a1b987740166e4b01f008e17434d9286c0b3f801647b87d33b0f",
+  "manifest_digest": "47f957d02fc956e6f3d36048c514295fbe3cd321e55597ada03dca69e31b5685",
+  "declared_effects": [],
+  "entry_points": [
+    {
+      "name": "validate_grid_dims",
+      "signature": "pub const fn validate_grid_dims(width: u16, height: u16) -> Result<bool, NavError>",
+      "effects": []
+    },
+    {
+      "name": "validate_cell_cost",
+      "signature": "pub const fn validate_cell_cost(cost: u16) -> Result<bool, NavError>",
+      "effects": []
+    },
+    {
+      "name": "validate_max_expansions",
+      "signature": "pub const fn validate_max_expansions(limit: u32) -> Result<bool, NavError>",
+      "effects": []
+    },
+    {
+      "name": "validate_coord",
+      "signature": "pub const fn validate_coord(x: u16, y: u16, width: u16, height: u16) -> Result<bool, NavError>",
+      "effects": []
+    },
+    {
+      "name": "validate_path_buffer",
+      "signature": "pub const fn validate_path_buffer(buf_len: usize, path_len: usize) -> Result<bool, NavError>",
+      "effects": []
+    },
+    {
+      "name": "new",
+      "signature": "pub const fn new(x: u16, y: u16) -> Self",
+      "effects": []
+    },
+    {
+      "name": "new",
+      "signature": "pub fn new(width: u16, height: u16, default_cost: u16) -> Result<Self, NavError>",
+      "effects": []
+    },
+    {
+      "name": "from_costs",
+      "signature": "pub fn from_costs(width: u16, height: u16, costs: &[u16]) -> Result<Self, NavError>",
+      "effects": []
+    },
+    {
+      "name": "width",
+      "signature": "pub const fn width(&self) -> u16",
+      "effects": []
+    },
+    {
+      "name": "height",
+      "signature": "pub const fn height(&self) -> u16",
+      "effects": []
+    },
+    {
+      "name": "cell_count",
+      "signature": "pub fn cell_count(&self) -> usize",
+      "effects": []
+    },
+    {
+      "name": "min_passable_cost",
+      "signature": "pub const fn min_passable_cost(&self) -> u16",
+      "effects": []
+    },
+    {
+      "name": "in_bounds",
+      "signature": "pub const fn in_bounds(&self, coord: NavCoord) -> bool",
+      "effects": []
+    },
+    {
+      "name": "cells",
+      "signature": "pub fn cells(&self) -> &[u16]",
+      "effects": []
+    },
+    {
+      "name": "get_cost",
+      "signature": "pub fn get_cost(&self, coord: NavCoord) -> Result<u16, NavError>",
+      "effects": []
+    },
+    {
+      "name": "is_passable",
+      "signature": "pub fn is_passable(&self, coord: NavCoord) -> Result<bool, NavError>",
+      "effects": []
+    },
+    {
+      "name": "set_cost",
+      "signature": "pub fn set_cost(&mut self, coord: NavCoord, cost: u16) -> Result<(), NavError>",
+      "effects": []
+    },
+    {
+      "name": "fill_cost",
+      "signature": "pub fn fill_cost(&mut self, cost: u16) -> Result<(), NavError>",
+      "effects": []
+    },
+    {
+      "name": "find_path_into",
+      "signature": "pub fn find_path_into( &self, start: NavCoord, goal: NavCoord, algo: NavAlgorithm, topology: Topology, max_expansions: u32, scratch: &mut NavScratch, out_path: &mut [NavCoord], ) -> Result<NavOutcome, NavError>",
+      "effects": []
+    },
+    {
+      "name": "compute_distance_field_into",
+      "signature": "pub fn compute_distance_field_into( &self, goals: &[NavCoord], topology: Topology, max_expansions: u32, scratch: &mut NavScratch, out_distances: &mut [u64], ) -> Result<DistanceFieldOutcome, NavError>",
+      "effects": []
+    },
+    {
+      "name": "next_step_from_distance_field",
+      "signature": "pub fn next_step_from_distance_field( &self, distances: &[u64], from: NavCoord, topology: Topology, ) -> Result<Option<NavCoord>, NavError>",
+      "effects": []
+    }
+  ],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}

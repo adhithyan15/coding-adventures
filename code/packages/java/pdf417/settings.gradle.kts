@@ -14,3 +14,4 @@ rootProject.name = "pdf417"
 // so that our classpath can see PaintScene at compile time.
 includeBuild("../paint-instructions")
 includeBuild("../barcode-2d")
+includeBuild("../test-bootstrap")

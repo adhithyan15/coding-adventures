@@ -12,8 +12,16 @@ kotlin { compilerOptions { jvmTarget = JvmTarget.JVM_21 } }
 repositories { mavenCentral() }
 dependencies {
     implementation("com.codingadventures:neural-network:0.1.0")
-    testImplementation(kotlin("test"))
-    testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
-    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+    testImplementation("com.codingadventures:test-bootstrap-kt:0.2.0")
 }
-tasks.test { useJUnitPlatform() }
+val runTests by tasks.registering(JavaExec::class) {
+    dependsOn(tasks.testClasses)
+    outputs.upToDateWhen { false }
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("com.codingadventures.neuralgraphvm.NeuralGraphVMTestKt")
+}
+
+tasks.test {
+    enabled = false
+    dependsOn(runTests)
+}

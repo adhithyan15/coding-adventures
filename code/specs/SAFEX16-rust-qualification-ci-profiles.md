@@ -643,3 +643,25 @@ closure remains the explicit path set above.
 ## r7 public-main reconciliation
 
 The normative lock identity for public main `8d009a19adbf71a1e0239e16f0d8975a361c834f` is Git blob `ea224db2a9d4fa84dd7d392cd2566a5a0ba91213` and SHA-256 `c97e5960140035e28581568c158eb73606320324ab9532da7b40fb37b325ffce`. This advances the frozen workspace lock while preserving the previously reviewed profile graph.
+
+## r8 public-main reconciliation
+
+For the r8 integration, the normative workspace inputs are taken from public
+main commit `c96cdb47946375573d258a94e68250fde6c3674e` (tree
+`4ed895fa1215eeef1531c2ab6d0ff3f235155d4d`). The exact Git object identities
+and content digests are:
+
+| Input | Git blob | SHA-256 |
+| --- | --- | --- |
+| `code/packages/rust/Cargo.toml` | `f4cfa3753387fc1ffa2b4a2c085c3bd07271c19d` | `7fdcce8af0a461e6b6d69ccd365792205b487e8a6bfc23abc519b861ba1b436b` |
+| `code/packages/rust/Cargo.lock` | `f92bb652a1fdfb54d62f5ed123136db25833dcea` | `6ebb0445dde534e11b5571eafd138c18d6164bf0b03a33f603e3e1871cf7ebdf` |
+
+The full public-main manifest and lock are normative. This advance adds the
+local `game-grid-nav` workspace package and its lock entry; all 377 registry
+package name/version/source/checksum tuples are unchanged from the preceding
+public lock. Preserve the complete merged Cargo union when publishing this
+profile. The refreshed helper pins for these two Cargo blobs are a separate
+implementation commit that follows this specification update. A local static
+comparison is inventory evidence only; actual Cargo metadata on the frozen
+candidate remains the authority for resolved members, targets, and selected
+closure.

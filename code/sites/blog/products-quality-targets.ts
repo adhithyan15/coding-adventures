@@ -158,11 +158,12 @@ export const productsTargets: readonly QualityTarget[] = [
     // the oldest rows first. The arithmetic:
     //   rows    20 KiB merged + 5 KiB in progress + 7 KiB open PRs   = 32 KiB
     //   chrome  head + sliced CSS, header, footer, lede, stats, group
-    //           headings and "and N more" lines (~10 KB measured)    <= 12 KiB
+    //           headings and "and N more" lines (~11 KB measured)    <= 13 KiB
     //   document bound NOW_BUILDING_MAX_BYTES (proved by the products
-    //           test now-building-size.test.ts on hostile input)      = 44 KiB
-    //   + response headers (< 1 KiB) + 3 KiB for edits to the shared shell and CSS
-    //   = 48 KiB. The worst case measured 42.7 KB and the real page 38.5 KB on
+    //           test now-building-size.test.ts on hostile input)      = 45 KiB
+    //   + response headers (< 1 KiB) + 2 KiB for edits to the shared shell and CSS
+    //   = 48 KiB (design pass B grew the shared CSS by about 0.7 KB on every page,
+    //   so the bound moved from 44 to 45 KiB). The worst case measured 42.7 KB and the real page 38.5 KB on
     //   2026-12-13 (it was 65.8 KB on 2026-12-12 with count caps alone, which forced
     //   the ceiling from 48 to 64 KiB (#21117) and then to 80 KiB (#21266)).
     // products-quality-targets.test.ts keeps this ceiling above the bound.
