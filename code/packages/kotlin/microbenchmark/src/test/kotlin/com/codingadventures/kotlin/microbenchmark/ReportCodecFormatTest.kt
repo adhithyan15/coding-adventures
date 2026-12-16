@@ -1,16 +1,14 @@
 package com.codingadventures.kotlin.microbenchmark
 
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
-import kotlin.test.assertTrue
-
 /**
  * Pins the exact bytes [ReportCodec.toJson] writes and the JSON the reader accepts.
  *
  * The expected text below was produced by Jackson's DefaultPrettyPrinter (the writer that
  * shipped before the report codec moved onto the in-repo json-value package) for the same
  * documents, so these tests are the evidence that the output layout did not change.
+ *
+ * The cases run on test-bootstrap's L0 runner: `main` in MicrobenchmarkTest.kt registers each
+ * method below, and the assert helpers come from the test-private Check.kt.
  */
 class ReportCodecFormatTest {
     private val config = Config(2, 90, 1.05, -5, 1000, 8)
@@ -51,7 +49,7 @@ class ReportCodecFormatTest {
         "  \"analysis\" : {",
     ) + analysis + listOf("  }", "}")).joinToString("\n") + "\n"
 
-    @Test fun writesTheJacksonPrettyPrinterLayoutWithEscapedStrings() {
+    fun writesTheJacksonPrettyPrinterLayoutWithEscapedStrings() {
         val report = Report(config, 3, pairs, Microbenchmark.analyze(pairs, 90, 1.05))
         val actual = ReportCodec.toJson(
             report, listOf("bench", "q\" b\\ s/ \b\u000C\n\r\t \u0001\u001f\u007f \u00e9 \u2028 \ud83d\ude80"), "r1", "Kotlin 21", "Linux", "x86_64",
@@ -62,7 +60,7 @@ class ReportCodecFormatTest {
         assertEquals(report.pairs, ReportCodec.replay(actual).pairs)
     }
 
-    @Test fun writesEmptyArraysIntervalsExponentsAndQuotedNonFiniteNumbers() {
+    fun writesEmptyArraysIntervalsExponentsAndQuotedNonFiniteNumbers() {
         val nan = Report(config, 1, pairs, Analysis(Double.NaN, 1e-5, 1.0E10, "inconclusive"))
         assertEquals(
             head("[ ]", "", "J", "O", "A") +
@@ -77,7 +75,7 @@ class ReportCodecFormatTest {
         )
     }
 
-    @Test fun rejectsRepeatedKeysAtAnyDepthIncludingEscapedSpellings() {
+    fun rejectsRepeatedKeysAtAnyDepthIncludingEscapedSpellings() {
         for (text in listOf(
             "{\"a\":1,\"a\":2}",
             "{\"pairs\":[{\"x\":1},{\"x\":1,\"x\":2}]}",
@@ -96,13 +94,13 @@ class ReportCodecFormatTest {
         }
     }
 
-    @Test fun refusesInputJacksonAlsoRefusedAndWhatJsonValueCannotRepresent() {
+    fun refusesInputJacksonAlsoRefusedAndWhatJsonValueCannotRepresent() {
         for (text in listOf("", "{", "{} {}", "[1,]", "{'a':1}", "{\"a\":01}", "{\"a\":NaN}", "/*c*/{}", "{\"a\":1e999}", "[".repeat(129) + "]".repeat(129))) {
             assertFailsWith<IllegalArgumentException>(text) { ReportCodec.replay(text) }
         }
     }
 
-    @Test fun refusesTooManyValuesBeforeParsingNegativeControl() {
+    fun refusesTooManyValuesBeforeParsingNegativeControl() {
         // 4,000,000 characters, two million elements. json-value's parser needs far more memory per
         // value than the 65,536-node budget allows, so this must be refused by the pre-scan, quickly
         // and without an OutOfMemoryError, under the ordinary test heap.
@@ -120,7 +118,7 @@ class ReportCodecFormatTest {
         assertEquals("report exceeds the JSON value limit", assertFailsWith<IllegalArgumentException> { ReportCodec.replay(nested) }.message)
     }
 
-    @Test fun valueCountIsExactAtTheBudgetAndIgnoresPunctuationInsideStrings() {
+    fun valueCountIsExactAtTheBudgetAndIgnoresPunctuationInsideStrings() {
         // root + array + 65,534 elements = 65,536 values: within budget, so it is refused later, by the schema.
         val atLimit = "{\"x\":[" + "0,".repeat(65_533) + "0]}"
         assertEquals("report fields do not match portable schema", assertFailsWith<IllegalArgumentException> { ReportCodec.replay(atLimit) }.message)
@@ -131,7 +129,7 @@ class ReportCodecFormatTest {
         assertEquals("report fields do not match portable schema", assertFailsWith<IllegalArgumentException> { ReportCodec.replay(punctuation) }.message)
     }
 
-    @Test fun repeatedKeysAreFoundWhateverEscapesSpellThem() {
+    fun repeatedKeysAreFoundWhateverEscapesSpellThem() {
         val text = "{\"\\\"\\\\\\/\\b\\f\\n\\r\\t\\u00e9\":1,\"\\u0022\\u005c\\u002f\\u0008\\u000c\\u000a\\u000d\\u0009\u00e9\":2}"
         assertEquals("duplicate JSON object key", assertFailsWith<IllegalArgumentException> { ReportCodec.replay(text) }.message)
     }

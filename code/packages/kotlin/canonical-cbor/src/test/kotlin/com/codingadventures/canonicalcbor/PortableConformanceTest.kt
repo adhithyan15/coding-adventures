@@ -7,7 +7,6 @@ import com.codingadventures.testbootstrapkt.l0.Suite
 import com.codingadventures.testbootstrapkt.l0.Verdict
 import com.codingadventures.testbootstrapkt.l0.expect
 import com.codingadventures.testbootstrapkt.l0.expectThrown
-import com.fasterxml.jackson.databind.ObjectMapper
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.nio.file.Files
@@ -57,7 +56,7 @@ private inline fun <reified E : Throwable> expectThrows(context: String = "", ac
 /** Executes every language-neutral CBR01 vector against the Kotlin lane. */
 class PortableConformanceTest {
     fun exactPortableBytesMatchSharedOracle() {
-        val root = json.readTree(Files.readString(findFixture()))
+        val root = Node.read(findFixture())
         expect(root.path("schema_version").asInt()).toBe(1)
         expect(root.path("profile").asText()).toBe("rfc8949-section-4.2.3-length-first")
         expect(root.path("limits").path("max_nesting_depth").asInt()).toBe(CanonicalCbor.MAX_NESTING_DEPTH)
@@ -188,7 +187,6 @@ class PortableConformanceTest {
     }
 
     companion object {
-        private val json = ObjectMapper()
         private val hex = HexFormat.of()
 
         private fun fromHex(value: String): ByteArray = hex.parseHex(value)

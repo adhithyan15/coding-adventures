@@ -1,0 +1,12 @@
+{
+ "pmcid": "PMC13537527",
+ "license": "cc by-nc",
+ "source_doi": "10.1093/ehjcr/ytag623",
+ "attribution": "Text reproduced from the open-access article above under its licence.",
+ "presentation_text": "A 57-year-old Asian man with no prior history of cardiovascular disease presented to our emergency department with chest pain following flu-like symptoms 5 days earlier. The medical history includes essential hypertension. On admission, his blood pressure was 79/47 mmHg, heart rate 79 beats/min, and oxygen saturation 98% on room air. Electrocardiography showed an escape rhythm with ST-segment elevation in leads I, aVL, and V2, and ST-segment depression in leads II, III, aVF, V1, and V3–6 (). Laboratory findings revealed markedly elevated cardiac biomarkers (troponin I 258 447 pg/mL, creatine kinase (CK) 1827 U/L, CK-MB 270 μg/L), a brain natriuretic peptide (BNP) level of 1256 pg/mL, alanine aminotransferase (ALT) of 2567 U/L and creatinine of 2.44 mg/dL. Transthoracic echocardiography demonstrated global hypokinesia with a left ventricular ejection fraction (LVEF) of approximately 40% (, , ).",
+ "ground_truth_excerpts": {
+  "acs": "Haemodynamics were temporarily stabilized with norepinephrine at 0.06 μg/kg/min. Acute coronary syndrome (ACS) was suspected, and emergent coronary angiography (CAG) was performed, which revealed no significant coronary stenosis.",
+  "final_dx": "Histopathological examination demonstrated lymphocytic infiltration, confirming the diagnosis of lymphocytic myocarditis ().",
+  "disposition": "Right heart catheterization revealed a pulmonary capillary wedge pressure (PCWP) of 24 mmHg, cardiac index (CI) of 1.42 L/min/m2, cardiac power output of 0.4 W, and pulmonary artery pulsatility index of 0.44, indicating severe biventricular dysfunction."
+ }
+}

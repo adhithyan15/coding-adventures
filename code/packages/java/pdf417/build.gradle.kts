@@ -11,10 +11,6 @@ plugins {
 group = "com.codingadventures"
 version = "0.1.0"
 
-repositories {
-    mavenCentral()
-}
-
 dependencies {
     // Local composite builds resolved via settings.gradle.kts includeBuild() declarations.
     // Order: leaf → root (paint-instructions has no local deps; barcode-2d depends on it).
@@ -23,8 +19,7 @@ dependencies {
     api("com.codingadventures:paint-instructions")
     api("com.codingadventures:barcode-2d")
 
-    testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
-    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+    testImplementation("com.codingadventures:test-bootstrap:0.5.0")
 }
 
 tasks.withType<JavaCompile> {
@@ -33,6 +28,16 @@ tasks.withType<JavaCompile> {
     options.release.set(21)
 }
 
+val runTests = tasks.register<JavaExec>("runTests") {
+    group = "verification"
+    description = "Runs the test-bootstrap L0 suite."
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("com.codingadventures.pdf417.PDF417Test")
+    outputs.upToDateWhen { false }
+}
+
 tasks.test {
-    useJUnitPlatform()
+    enabled = false
+    dependsOn(runTests)
 }

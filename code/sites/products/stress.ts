@@ -26,11 +26,14 @@ import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const forme = resolve(here, "../../packages/typescript/forme-cli/bin/forme.mjs");
+// The same explicit V8 heap as `npm run build` (package.json): a full build of the
+// ~2,200 pages peaks above Node's default old-space limit on the macOS runner.
+const NODE_HEAP = "--max-old-space-size=4096";
 const edited = resolve(here, "../../specs/cli-builder-v1.1-spec.md");
 
 function run(...args: string[]): number {
   const start = process.hrtime.bigint();
-  execFileSync(process.execPath, [forme, ...args], { cwd: here, stdio: ["ignore", "ignore", "inherit"] });
+  execFileSync(process.execPath, [NODE_HEAP, forme, ...args], { cwd: here, stdio: ["ignore", "ignore", "inherit"] });
   return Number(process.hrtime.bigint() - start) / 1e9;
 }
 

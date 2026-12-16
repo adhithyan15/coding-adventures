@@ -42,9 +42,9 @@
  *   chrome   the document head with the sliced CSS (~3.8 KB), site header
  *            and footer, title, lede, intro paragraphs, the stats list, the
  *            bot line, the "and N more" lines and at most `groups` group
- *            headings: fixed text and bounded numbers, ~10 KB     <= 12 KiB
+ *            headings: fixed text and bounded numbers, ~11 KB     <= 13 KiB
  *   ──────────────────────────────────────────────────────────────────────
- *   bound    NOW_BUILDING_MAX_BYTES                                 44 KiB
+ *   bound    NOW_BUILDING_MAX_BYTES                                 45 KiB
  *
  * Measured on 2026-12-13: the hostile shapes in the test render at 30.4 KB
  * (many tiny rows), 41.5 KB (every field at its maximum) and 42.7 KB (rows just
@@ -90,4 +90,4 @@ export const NOW_BUILDING_LIMITS = {
  * Upper bound, in bytes, of the /factory/now-building/ HTML document for any
  * input the feed parsers accept.  Proved by now-building-size.test.ts.
  */
-export const NOW_BUILDING_MAX_BYTES = 44 * 1024;
+export const NOW_BUILDING_MAX_BYTES = 45 * 1024;

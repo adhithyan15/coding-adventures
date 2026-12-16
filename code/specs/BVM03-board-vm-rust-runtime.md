@@ -658,3 +658,48 @@ provides no guarantee about unrelated external hardware resources. Required
 tests cover cursor clearing, loaded-program preservation, fallible resource
 cleanup and retry, and unchanged STOP/RESET wire behavior; TCP ownership and
 CLI lifecycle remain specified by BVMS-63c.
+
+## Loopback Typed-Return Producer Profile
+
+This profile is normative for the `board-vm-loopback` producer. It does not
+change the BVM01 `RunReport` grammar or the return-value behavior of other
+producers.
+
+For a report produced by the loopback `Runtime::run_module` path, `return_count`
+is one exactly when the run status is `halted` and the runtime result is a
+non-`unit` `RETURN_TOP` value. Encode that value using the same
+`RuntimeValue`-to-BVM01-`Value` mapping and report serialization rules as
+`board-vm-device`. The value already present in the run report is serialized as
+observed; the producer does not pop an additional stack value or transfer
+resource ownership. A `unit` result and every non-`halted` status carry zero
+return values, even when the VM stack still contains a value. `stack_depth`
+reports the runtime stack depth after execution; it is independent of
+`return_count`. `STOP` returns status `stopped` and zero values only after the runtime reset
+succeeds. A failed reset must not be reported as a successful STOP.
+
+The loopback CAPS list contains exactly seven descriptors, in this order: six
+bytecode-callable descriptors, each at version 1, `gpio.open` (0x0001),
+`gpio.write` (0x0002), `gpio.read` (0x0003), `gpio.close` (0x0004),
+`time.sleep_ms` (0x0010), and `time.now_ms` (0x0011); followed by the
+`program.ram_exec` protocol-feature descriptor (0x7001, version 1). This list
+describes handlers supported by the current loopback runtime and `FakeHal`; it
+is not a claim that loopback implements every BVM capability.
+
+For this profile, `FakeHal::gpio_read` returns LOW, so `gpio.read` reports
+`bool(false)`. `time.now_ms` reports the `u32` virtual millisecond counter,
+initially zero and advanced by `time.sleep_ms`; it does not read wall time. The
+validator and runtime support the `time.now_ms` capability, so CAPS advertises
+it. The current fake GPIO adapter accepts plain input and output modes. Pull-up
+and pull-down modes are refused before a GPIO-open event is recorded.
+
+Instruction-budget exhaustion maps to `running` when the request selects the
+background flag and to `budget_exceeded` otherwise. This one-shot loopback RUN
+path does not retain a cursor across RUN requests; this profile promises no
+background scheduling or hardware timing behavior.
+
+The producer emits a complete successful report only when it fits the caller's
+output buffers. If it does not fit, it emits the correlated error response when
+that response fits; otherwise the raw-frame API returns
+`LoopbackError::Protocol(ProtocolError::OutputTooSmall)`. It
+does not return a partial success report. Program side effects completed before
+encoding failure are not rolled back.

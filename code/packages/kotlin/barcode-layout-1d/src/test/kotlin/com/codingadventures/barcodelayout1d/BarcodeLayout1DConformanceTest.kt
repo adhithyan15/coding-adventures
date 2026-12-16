@@ -2,15 +2,11 @@ package com.codingadventures.barcodelayout1d
 
 import com.codingadventures.paintinstructions.PaintInstruction
 import com.codingadventures.paintinstructions.PaintScene
-import com.fasterxml.jackson.core.JsonParser
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
-import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertThrows
-import org.junit.jupiter.api.Assertions.assertTrue
-import org.junit.jupiter.api.DynamicTest
-import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.TestFactory
+import com.codingadventures.testbootstrapkt.l0.Suite
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.CodingErrorAction
+import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
 import java.security.MessageDigest
@@ -22,12 +18,11 @@ class BarcodeLayout1DConformanceTest {
     private val maxBytes = 131_072
     private val corpusSha = "be95aa0381041ef3bd729b36bb4292f7a20692e139b53adca97af4e157cb7388"
     private val corpusPath = Path.of("..", "..", "..", "..", "code", "specs", "fixtures", "barcode-layout-1d-v1", "cases.json")
-    private val json = ObjectMapper().apply { factory.enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION) }
 
     private fun sha256(bytes: ByteArray): String =
         HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes))
 
-    private fun load(bytes: ByteArray): JsonNode {
+    private fun load(bytes: ByteArray): Node {
         require(bytes.size <= maxBytes) { "fixture-size-limit" }
         var depth = 0
         var quoted = false
@@ -44,13 +39,28 @@ class BarcodeLayout1DConformanceTest {
                 require(depth <= 8) { "fixture-depth-limit" }
             } else if (ch == ']' || ch == '}') depth--
         }
-        val document = json.readTree(bytes)
-        require(document != null && document.isObject && document.path("cases").isArray) { "fixture-schema-invalid" }
+        // A strict decode (no replacement characters) plus a duplicate-member scan stand in for
+        // the old STRICT_DUPLICATE_DETECTION reader: a fixture may not say two things at once.
+        val text = try {
+            StandardCharsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+                .decode(ByteBuffer.wrap(bytes)).toString()
+        } catch (error: CharacterCodingException) {
+            throw IllegalArgumentException("fixture-invalid-json", error)
+        }
+        val document = try {
+            DuplicateKeys.reject(text)
+            Node.parse(text)
+        } catch (error: RuntimeException) {
+            throw IllegalArgumentException("fixture-invalid-json", error)
+        }
+        require(document.isObject && document.path("cases").isArray) { "fixture-schema-invalid" }
         validateScalars(document)
         return document
     }
 
-    private fun validateScalars(node: JsonNode) {
+    private fun validateScalars(node: Node) {
         if (node.isTextual) {
             val value = node.textValue()
             var index = 0
@@ -64,11 +74,11 @@ class BarcodeLayout1DConformanceTest {
             }
         } else if (node.isContainerNode) {
             node.forEach(::validateScalars)
-            if (node.isObject) node.fieldNames().forEachRemaining { validateScalars(json.valueToTree(it)) }
+            if (node.isObject) node.fieldNames().forEach { validateScalars(Node.fromNative(it)) }
         }
     }
 
-    private fun corpus(): JsonNode {
+    private fun corpus(): Node {
         val bytes = Files.newInputStream(corpusPath).use { it.readNBytes(maxBytes + 1) }
         require(bytes.size <= maxBytes) { "fixture-size-limit" }
         assertEquals(corpusSha, sha256(bytes))
@@ -79,7 +89,7 @@ class BarcodeLayout1DConformanceTest {
         return document
     }
 
-    private fun pattern(input: JsonNode): String {
+    private fun pattern(input: Node): String {
         if (input.has("pattern")) return input.path("pattern").asText()
         val repeated = input.path("repeat")
         val count = repeated.path("count").asInt(-1)
@@ -90,7 +100,7 @@ class BarcodeLayout1DConformanceTest {
         return token.repeat(count) + suffix
     }
 
-    private fun runs(input: JsonNode): List<BarcodeLayout1DV1.Run> {
+    private fun runs(input: Node): List<BarcodeLayout1DV1.Run> {
         if (input.has("runs")) return input.path("runs").map { row ->
             BarcodeLayout1DV1.Run(row.path("color").asText(), row.path("modules").asInt(),
                 row.path("sourceLabel").asText(), row.path("sourceIndex").asLong(), row.path("role").asText())
@@ -108,7 +118,7 @@ class BarcodeLayout1DConformanceTest {
         }
     }
 
-    private fun symbols(input: JsonNode): List<BarcodeLayout1DV1.Symbol>? {
+    private fun symbols(input: Node): List<BarcodeLayout1DV1.Symbol>? {
         if (input.has("symbols")) return input.path("symbols").map { row ->
             BarcodeLayout1DV1.Symbol(row.path("label").asText(), row.path("modules").asInt(),
                 row.path("sourceIndex").asLong(), row.path("role").asText())
@@ -123,13 +133,13 @@ class BarcodeLayout1DConformanceTest {
         }
     }
 
-    private fun integer(row: JsonNode, key: String, fallback: Int): Int =
+    private fun integer(row: Node, key: String, fallback: Int): Int =
         if (row.has(key)) row.path(key).asInt() else fallback
 
-    private fun string(row: JsonNode, key: String, fallback: String): String =
+    private fun string(row: Node, key: String, fallback: String): String =
         if (row.has(key)) row.path(key).asText() else fallback
 
-    private fun execute(row: JsonNode): Any {
+    private fun execute(row: Node): Any {
         val input = row.path("input")
         return when (row.path("operation").asText()) {
             "expand-binary" -> BarcodeLayout1DV1.expandBinary(pattern(input), input.path("sourceLabel").asText(),
@@ -193,38 +203,48 @@ class BarcodeLayout1DConformanceTest {
         else -> error("unexpected neutral result")
     }
 
-    @TestFactory
-    fun allNeutralCases(): List<DynamicTest> = corpus().path("cases").map { row ->
-        DynamicTest.dynamicTest(row.path("id").asText()) {
-            val expected = row.path("expected")
-            if (expected.has("error")) {
-                val error = assertThrows(BarcodeLayout1DV1.V1Error::class.java) { execute(row) }
-                assertEquals(expected.path("error").asText(), error.errorId)
+    private fun neutralCase(row: Node) {
+        val expected = row.path("expected")
+        if (expected.has("error")) {
+            val error = assertThrows(BarcodeLayout1DV1.V1Error::class.java) { execute(row) }
+            assertEquals(expected.path("error").asText(), error.errorId)
+        } else {
+            val actual = project(execute(row))
+            if (expected.has("runDigest")) {
+                val digest = expected.path("runDigest")
+                val projected = actual as List<*>
+                assertEquals(digest.path("runCount").asInt(), projected.size)
+                assertEquals(digest.path("contentModules").asInt(), projected.sumOf {
+                    ((it as Map<*, *>)["modules"] as Number).toInt()
+                })
+                assertEquals(digest.path("firstRun"), Node.fromNative(projected.first()))
+                assertEquals(digest.path("lastRun"), Node.fromNative(projected.last()))
+                assertEquals(digest.path("runsSha256").asText(), sha256(JsonText.toJson(projected).toByteArray(Charsets.UTF_8)))
             } else {
-                val actual = project(execute(row))
-                if (expected.has("runDigest")) {
-                    val digest = expected.path("runDigest")
-                    val projected = actual as List<*>
-                    assertEquals(digest.path("runCount").asInt(), projected.size)
-                    assertEquals(digest.path("contentModules").asInt(), projected.sumOf {
-                        ((it as Map<*, *>)["modules"] as Number).toInt()
-                    })
-                    assertEquals(digest.path("firstRun"), json.valueToTree<JsonNode>(projected.first()))
-                    assertEquals(digest.path("lastRun"), json.valueToTree<JsonNode>(projected.last()))
-                    assertEquals(digest.path("runsSha256").asText(), sha256(json.writeValueAsBytes(projected)))
-                } else {
-                    val key = when {
-                        expected.has("runs") -> "runs"
-                        expected.has("layout") -> "layout"
-                        else -> "scene"
-                    }
-                    assertEquals(expected.path(key), json.valueToTree<JsonNode>(actual))
+                val key = when {
+                    expected.has("runs") -> "runs"
+                    expected.has("layout") -> "layout"
+                    else -> "scene"
                 }
+                assertEquals(expected.path(key), Node.fromNative(actual))
             }
         }
     }
 
-    @Test
+    /** Registers one suite case per neutral corpus row (the corpus itself is checked first). */
+    fun registerNeutralCases(suite: Suite) {
+        val corpus = try {
+            corpus()
+        } catch (failure: Throwable) {
+            // A corpus that cannot be loaded must fail loudly, not register zero cases.
+            suite.test("allNeutralCases") { throw failure }
+            return
+        }
+        for (row in corpus.path("cases")) {
+            suite.test(row.path("id").asText()) { neutralCase(row) }
+        }
+    }
+
     fun hostileFixturesFailBeforeDispatch() {
         assertThrows(IllegalArgumentException::class.java) { load(ByteArray(maxBytes + 1)) }
         assertThrows(IllegalArgumentException::class.java) { load("[[[[[[[[[0]]]]]]]]]".toByteArray()) }
@@ -234,7 +254,7 @@ class BarcodeLayout1DConformanceTest {
         }
         assertThrows(Exception::class.java) { load(byteArrayOf(0xff.toByte())) }
         assertThrows(IllegalArgumentException::class.java) {
-            pattern(json.valueToTree(mapOf("repeat" to mapOf("token" to "1", "count" to 65_570))))
+            pattern(Node.fromNative(mapOf("repeat" to mapOf("token" to "1", "count" to 65_570))))
         }
     }
 }

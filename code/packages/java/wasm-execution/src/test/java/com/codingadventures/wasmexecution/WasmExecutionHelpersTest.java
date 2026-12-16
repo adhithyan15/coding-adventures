@@ -1,18 +1,18 @@
 package com.codingadventures.wasmexecution;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
+import com.codingadventures.testbootstrap.l0.L0Runner;
+import com.codingadventures.testbootstrap.l0.Suite;
+
+import static com.codingadventures.wasmexecution.Assertions.*;
 
 import com.codingadventures.wasmtypes.WasmTypes.ValueType;
 import java.io.ByteArrayOutputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.List;
-import org.junit.jupiter.api.Test;
 
+// Runs on test-bootstrap's L0 runner (no JUnit); main() below builds the Suite.
 class WasmExecutionHelpersTest {
-    @Test
     void defaultValueCoercionAndConstExprsWork() {
         assertEquals(0, WasmExecution.defaultValue(ValueType.I32).value());
         assertEquals(0L, WasmExecution.defaultValue(ValueType.I64).value());
@@ -33,7 +33,6 @@ class WasmExecutionHelpersTest {
         assertThrows(WasmExecution.TrapError.class, () -> WasmExecution.evaluateConstExpr(new byte[]{0x41, 0x00}, List.of()));
     }
 
-    @Test
     void linearMemoryAndTableHelpersHandleEdgeCases() {
         WasmExecution.LinearMemory memory = new WasmExecution.LinearMemory(1, 2);
         assertEquals(1, memory.size());
@@ -91,5 +90,21 @@ class WasmExecutionHelpersTest {
             output.writeBytes(part);
         }
         return output.toByteArray();
+    }
+
+    // =========================================================================
+    // test-bootstrap L0 registration (one case per former @Test method)
+    // =========================================================================
+
+    static void register(Suite suite) {
+        addCase(suite, "defaultValueCoercionAndConstExprsWork", () -> new WasmExecutionHelpersTest().defaultValueCoercionAndConstExprsWork());
+        addCase(suite, "linearMemoryAndTableHelpersHandleEdgeCases", () -> new WasmExecutionHelpersTest().linearMemoryAndTableHelpersHandleEdgeCases());
+    }
+
+    /** Entry point: runs this class's cases on test-bootstrap's L0 runner. */
+    public static void main(String[] args) {
+        Suite suite = new Suite();
+        register(suite);
+        System.exit(L0Runner.runMain(suite, args));
     }
 }

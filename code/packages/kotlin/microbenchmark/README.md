@@ -11,5 +11,5 @@ first. The included local composite build substitutes those siblings during
 development. Reports are read with the in-repo
 [`java/json-value`](../../java/json-value) package and written by a small local
 writer that keeps the established report layout; the package has no third-party
-runtime dependency (Jackson is used only by the tests). No remote
+runtime dependency, and its tests use none either. No remote
 registry publication is performed here.
