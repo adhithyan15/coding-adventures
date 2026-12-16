@@ -17,12 +17,14 @@ The prompt is a list of *segments*.  Chat-template control tokens are tokenized 
 ``special=False``, so a report that contains the text ``<|im_end|>`` cannot inject a control
 token::
 
-    [chat: system open] [system.txt] [chat: system close, user open]
-    [user_head.txt with drug, event, report]          <- identical for modes A and B
+    [chat: system open] [system.txt] [chat: system close, user open]   <- identical for EVERY case
+    [user_head.txt with drug, event, report]          <- identical for modes A and B of a case
     [task_a.txt | task_b.txt] [chat: user close, assistant open] [A only: {"category": "]
 
-Modes A and B of one model run back to back on one case, so llama.cpp re-uses the evaluated KV
-cache for everything up to the task segment: the report is processed once per model, not twice.
+``system.txt`` carries the Naranjo table AND both modes' full instructions, so it is evaluated once
+per model run and re-used from the KV cache for every later case; the task segments are one line
+each.  Modes A and B of one model run back to back on one case, so the report is processed once per
+model, not twice.  (This packing is README 11.9 scope cut (a), adopted after the first pilot.)
 
 Mode A: option scoring, not free generation
 -------------------------------------------
@@ -65,7 +67,7 @@ PROMPT_FILES = ("system.txt", "user_head.txt", "task_a.txt", "task_b.txt")
 SEED = 106
 N_CTX = 8192
 N_THREADS = 3                 # cores 1-3 (core 0 belongs to a training job); see run_arms.sh
-N_BATCH = 512
+N_BATCH = 2048              # README 11.9 scope cut (a): longer prompt-eval batch
 MAX_TOKENS_B = 1200
 TRUNC_MARK = "\n[... report truncated ...]"
 CTX_MARGIN = 32

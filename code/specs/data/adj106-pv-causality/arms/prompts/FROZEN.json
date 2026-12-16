@@ -1,0 +1,13 @@
+{
+ "note": "Prompt artefacts frozen after the 5-case cost pilot and before the full dev run (README 11.4). run_arms.py --expect-prompts <bundle> refuses any other prompt set.",
+ "shas": {
+  "a_prefix": "37412acde7a6b261e0765dd341e6bbdce2be62e6ca2f9ce95d08b34869bff054",
+  "bundle": "b020f59230d2aabce23859a9122ca2bac0759a9a8e339caadb9db93c500fa85b",
+  "chat_formats.json": "df46f87d8e91a10357101de3a1d4c70a6face513f5869234ceff71f276e4a74b",
+  "schema_b.json": "7215ebf4395956b9b3986383bf5854fc8903aff7ce6e9de5d021557c6e25bad9",
+  "system.txt": "0352f028a8d1c60407126df94415d42c00a9c494cb40a0f04fbd4ac807207c45",
+  "task_a.txt": "1e965ee9e311a57bff245ec37fc722cc87c4fb8c13afa14b387674e51826bc0b",
+  "task_b.txt": "b73187f4ced054f950072ba2e03810e032b8714794435285c7025edbb02e7359",
+  "user_head.txt": "b905919217e9f4a91daaa2e0bf6bfd1d404915d119de21c7593894de7c339ff0"
+ }
+}

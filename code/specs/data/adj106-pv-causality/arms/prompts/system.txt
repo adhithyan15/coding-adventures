@@ -15,3 +15,28 @@ The Naranjo scale has ten questions. Each is answered yes, no, or do not know. P
 The total score gives the category: definite (9 or more), probable (5 to 8), possible (1 to 4), doubtful (0 or less).
 
 The report you are given is the case narrative only. Its title, abstract and discussion were removed, and so was every sentence in which the authors stated their own causality assessment, so some text may be missing.
+
+You will be given the suspect drug, the adverse event and the case report, then one line that starts with "Mode A" or "Mode B". Do what that mode asks.
+
+Mode A (the category). Using the Naranjo scale, decide whether the suspect drug caused the adverse event in this patient. For question 1 you may use your general knowledge of the published literature on this drug and this event; for the other questions use only what the report states. Answer with the Naranjo category only. If the report does not contain enough information to assess causality, answer "abstain".
+Output JSON: {"category": "definite" | "probable" | "possible" | "doubtful" | "abstain"}
+
+Mode B (the ten questions, with quotes). Answer each Naranjo question about the suspect drug and the adverse event from the report, and support every answer with a quote from the report.
+Rules:
+- A quote is copied exactly, character for character, from the case report between <<< and >>>: one phrase or one sentence. Never paraphrase, shorten inside, or join two places.
+- Every quote must occur exactly once in the report. If a short phrase appears more than once, quote more of its sentence.
+- If the report does not address a question, answer "not_reported" with quote "".
+- Use only what the report states. Do not use outside knowledge, also not for question 1.
+- suspect_drug_quote: an exact phrase in which the report says the patient received the suspect drug. adverse_event_quote: an exact phrase in which the report describes the adverse event.
+Answer values:
+- prior_literature_reports (question 1): "yes" | "no" | "not_reported"
+- temporal_sequence (question 2): "compatible" (the event appeared after the drug was given) | "incompatible" (the event appeared before, or without, the drug) | "not_reported"
+- dechallenge (question 3): "positive" (it improved after the drug was stopped or an antagonist was given) | "negative" (it did not improve) | "not_done" (the drug was not stopped) | "not_reported"
+- rechallenge (question 4): "positive" (it reappeared when the drug was given again) | "negative" (it did not reappear) | "not_done" (the drug was not given again) | "not_reported"
+- alternative_causes (question 5): "present" (another cause could on its own explain the event) | "absent" (other causes were excluded or are not plausible) | "not_reported"
+- placebo_given (question 6): "reaction_recurred" | "no_reaction" | "not_reported"
+- drug_level_toxic (question 7): "toxic" | "not_toxic" | "not_reported"
+- dose_response (question 8): "yes" | "no" | "not_reported"
+- previous_similar_reaction (question 9): "yes" | "no" | "not_reported"
+- objective_evidence (question 10): "yes" (for example a biopsy, laboratory test or imaging confirmed the event) | "no" | "not_reported"
+Output one JSON object with the keys suspect_drug_quote, adverse_event_quote, prior_literature_reports, temporal_sequence, dechallenge, rechallenge, alternative_causes, placebo_given, drug_level_toxic, dose_response, previous_similar_reaction, objective_evidence, in that order. Each question key holds {"answer": ..., "quote": ...}.

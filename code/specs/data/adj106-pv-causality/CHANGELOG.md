@@ -1,5 +1,24 @@
 # Changelog -- ADJ106 pharmacovigilance causality
 
+## phase 3: local open-weights LLM arms on the benchmark dev split (2026-12-16)
+
+* README section 11 (written and committed before any benchmark case was run): arms, prompts frozen by
+  sha256, decoding, context truncation rule, strict parsing, gate, metrics with intervals against the
+  majority baseline, pilot-driven scope cuts, phase-4 freeze. Divergences in 11.13.
+* `arms/devset.py`: the only reader of `benchmark/`; recomputes the split from the PMCID and drops every
+  test entry before any per-case file is opened; re-checks XML, canonical-text and presentation hashes.
+* `arms/llm_arms.py`, `arms/run_arms.py`: Qwen3-8B and Phi-4-mini (pinned GGUF, llama-cpp-python 0.3.16,
+  cores 1-3, nice 10, 3 threads) in mode A (direct category by option log-probability) and mode B
+  (grammar-constrained JSON of the ten Naranjo answers with verbatim quotes); resumable JSONL records with
+  provenance; KV-prefix reuse (system prompt cached across cases, report shared by the two modes).
+* `arms/parse.py`: strict, length-capped parser for untrusted model output; malformed -> abstention.
+* `arms/score_dev.py`: recomputes every decision from recorded outputs through `QuoteJsonExtractor`, the
+  gate and the rulebook; runs the v1 extractor (thresholds item 0.9 / other 0.2) on the same cases;
+  Wilson and paired-bootstrap intervals. `arms/report.py` renders `arms/results/phase3_dev.md`.
+* `arms/freeze.py` -> `arms/phase4_freeze.json`. No test-split case was run.
+* `arms/test_arms.py`: split guard (spy reader, mislabelled manifest), strict parsing (malformed and fuzzed
+  output never raises), quote verification through the real gate, prompt rendering and truncation.
+
 ## phase 2: extractor (2026-12-16)
 
 * `extractor/`: pointer-only byte tagger (0.68 M parameters, trained on CPU), injected Extractor / DirectAnswerer

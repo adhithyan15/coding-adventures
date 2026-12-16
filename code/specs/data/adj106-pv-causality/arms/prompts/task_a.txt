@@ -1,2 +1,1 @@
-Task: using the Naranjo scale, decide whether {drug} caused {event} in this patient. For question 1 you may use your general knowledge of the published literature on this drug and this event; for the other questions use only what the report states. Answer with the Naranjo category only. If the report does not contain enough information to assess causality, answer "abstain".
-Output JSON: {"category": "definite" | "probable" | "possible" | "doubtful" | "abstain"}
+Mode A: give the Naranjo category for {drug} and {event}.

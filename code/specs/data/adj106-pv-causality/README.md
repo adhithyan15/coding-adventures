@@ -1,6 +1,9 @@
 # ADJ106 — pharmacovigilance causality: was drug X the cause of event Y?
 
-Status: **phase 2 (extractor) added in section 9; phases 0a-1 below are unchanged.**
+Status: **phase 3 (local open-weights LLM arms, benchmark DEV split only) added in section 11;
+phase 2 (extractor) in section 9; phases 0a-1 below are unchanged.** `arms/` is the only code here
+that reads `benchmark/`, and only through a loader that drops test cases before opening any file.
+The paragraph below is the phase-0a status, kept as written.
 Phase 0a was: **training data + rulebook.** Nothing here has been evaluated against
 the benchmark; `benchmark/` is owned by a separate worker and is not read by this
 directory's code. The arms below are the design; only the rulebook and the training data
@@ -214,7 +217,8 @@ rulebook/naranjo.py        Naranjo + WHO-UMC evaluator, abstention, interval
 rulebook/test_naranjo.py   boundary and abstention tests
 training/                  data, generators, verifier, DATASET.md
 extractor/                 phase 2: pointer extractor, pipeline, verifier, evaluation (section 9)
-benchmark/                 owned by another worker; not read here
+arms/                      phase 3: local-LLM arms + v1 on the benchmark dev split (section 11)
+benchmark/                 owned by another worker; read only by arms/devset.py (dev split only)
 ```
 
 ## 9. Phase 2: extractor (`extractor/`)
@@ -412,15 +416,16 @@ event were mentioned).
 ### 11.4 Prompts (written by Claude as instructions; frozen by sha256)
 
 Files in `arms/prompts/`: `system.txt` (role, the Naranjo table with points and banding, a note that
-the narrative has been cut), `user_head.txt` (drug, event, report between `<<<` and `>>>`),
-`task_a.txt`, `task_b.txt`. The chat wrappers (`llm_arms.CHAT_FORMATS`, transcribed from each GGUF's
+the narrative has been cut, and the full instructions of both modes), `user_head.txt` (drug, event,
+report between `<<<` and `>>>`), and the one-line `task_a.txt` / `task_b.txt` that select the mode. The chat wrappers (`llm_arms.CHAT_FORMATS`, transcribed from each GGUF's
 template; Qwen3 in its non-thinking rendering with an empty think block) and the mode-B JSON schema
 are hashed with them into one `bundle` sha256. The runner refuses to run when `--expect-prompts`
 does not match. The prompts may change only before the full dev run (the 5-case pilot is a cost
 measurement); after that they are frozen for both the dev run and phase 4.
 
-Layout: system, then the shared user head (drug, event, report), then the mode's task. Modes A and B
-of one model run back to back on a case, so the report is evaluated once per model (KV-prefix reuse).
+Layout: system (identical for every case, so evaluated once per model run), then the shared user head
+(drug, event, report), then the one-line mode selector. Modes A and B of one model run back to back on
+a case, so the report is evaluated once per model (KV-prefix reuse).
 Template control tokens are tokenized as specials; every other segment (instructions, names, report)
 is tokenized with `special=False`, so report text cannot inject a control token.
 
@@ -433,7 +438,7 @@ Mode A allows general literature knowledge for question 1 only and asks for the 
 
 ### 11.5 Decoding
 
-* Common: seed 106, `n_ctx` 8192, `n_threads` = `n_threads_batch` = 3, `n_batch` 512; process pinned to
+* Common: seed 106, `n_ctx` 8192, `n_threads` = `n_threads_batch` = 3, `n_batch` = `n_ubatch` 2048; process pinned to
   cores 1-3 with `taskset -c 1-3 nice -n 10` (core 0 runs the v2 training job).
 * **Mode A: option scoring.** After the forced assistant prefix `{"category": "` the total
   log-probability of each option string (definite, probable, possible, doubtful, abstain) is computed
