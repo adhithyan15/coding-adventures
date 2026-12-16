@@ -704,3 +704,4 @@ refuse/n17-e28-static.nib	refuse	refusal		nib.E28-mixed-precedence	NIB00 0.3.0 N
 refuse/n17-e28-for-bound.nib	refuse	refusal		nib.E28-mixed-precedence	NIB00 0.3.0 N17 (14b) in a for bound
 refuse/n17-e28-other-function.nib	refuse	refusal		nib.E28-mixed-precedence	NIB00 0.3.0 N17 (14b) in a function main never calls
 refuse/n17-e28-nested-parens-deep.nib	refuse	refusal		nib.E28-mixed-precedence	NIB00 0.3.0 N17 (14b) four levels of parentheses around the mix
+run/n17-digit-of-bcd-sum.nib	run	conversions	bcd-arith		NIB00 0.3.0 N17 (14a) digit of a bcd sum: oracle decimal-wraps/saturates (8 and 9); the backends do not adjust bcd +/+? (#21473), so digit inherits that defect

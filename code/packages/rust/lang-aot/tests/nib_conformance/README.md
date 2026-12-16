@@ -159,7 +159,7 @@ in-process.
 
 ## NIB00 N17 rows
 
-`corpus/run/n17-*.nib` and `corpus/refuse/n17-*.nib` (89 rows) cover the four
+`corpus/run/n17-*.nib` and `corpus/refuse/n17-*.nib` (90 rows) cover the four
 conversion built-ins (`lo`, `hi`, `widen`, `digit`) and
 `nib.E28-mixed-precedence`.  Run rows compare `(r, S)` with the oracle like any
 other row, so no expected value is written down anywhere; refusal rows name the

@@ -1,6 +1,8 @@
 //! NIB00 N17 (14a): the conversion built-ins `lo`, `hi`, `widen`, `digit`
-//! lower to existing IIR ops, so every backend that lowers `and`, `shr`,
-//! `mov` and `const` handles them with no backend change.
+//! lower to the existing IIR ops `and`, `shr`, `mov` and `const`, with no
+//! backend change.  Whether each backend handles them is the conformance
+//! ledger's question: `hi` does not compile on LLVM (#21477), and the JIT
+//! does not run them as compiled code (#21482).
 //!
 //! The tests check four things:
 //!

@@ -965,7 +965,7 @@ impl Compiler {
 
         // Case 0 (NIB00 N17, 14a): the four conversion built-ins.  They are
         // total and pure, and they are NOT calls: each is lowered in place to
-        // ops every backend already has, so no helper function and no `call`
+        // the existing IIR ops `and`/`shr`/`mov`, so no helper function and no `call`
         // edge exists for them (N10, N12).  The type checker has already
         // refused a wrong arity or argument type, so a mismatch here can only
         // come from compiling an unchecked tree.
@@ -1048,9 +1048,11 @@ impl Compiler {
     ///   let a backend that narrows operands to the hint width truncate `x`
     ///   to its low nibble before shifting.
     /// * `widen` and `digit` change only the *type*, never the integer: a
-    ///   `u4` or `bcd` slot is already a masked non-negative value, so
-    ///   zero-extension to `u8` and reading a `bcd` digit as a `u4` are both
-    ///   the same bits.  A `mov` keeps the result in its own slot, exactly
+    ///   `u4` slot is already a masked non-negative value, and a conforming
+    ///   `bcd` slot holds 0..9, so zero-extension to `u8` and reading a
+    ///   `bcd` digit as a `u4` are both the same bits.  (A `bcd` value
+    ///   produced by `+` or `+?` is not decimal-adjusted, #21473; `digit`
+    ///   inherits that and adds no mask.)  A `mov` keeps the result in its own slot, exactly
     ///   as `let` does.
     fn lower_nib_builtin(
         &mut self,

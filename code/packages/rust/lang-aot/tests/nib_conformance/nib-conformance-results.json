@@ -16639,6 +16639,76 @@
       "kind": "run",
       "origin": "NIB00 0.3.0 N17 (14a) digit on literal arguments at the boundaries (0, 1, 9)"
     },
+    "n17-digit-of-bcd-sum": {
+      "cells": {
+        "beam": {
+          "class": "wrong-result",
+          "detail": "r: want 8, got 18; a static of block 0 differs from the oracle",
+          "issues": [
+            "#21473"
+          ]
+        },
+        "clr": {
+          "class": "wrong-result",
+          "detail": "r: want 8, got 18; a static of block 0 differs from the oracle",
+          "issues": [
+            "#21473"
+          ]
+        },
+        "jit": {
+          "class": "wrong-result",
+          "detail": "r: want 8, got 18; a static of block 0 differs from the oracle",
+          "issues": [
+            "#21473"
+          ]
+        },
+        "jvm": {
+          "class": "wrong-result",
+          "detail": "r: want 8, got 18; a static of block 0 differs from the oracle",
+          "issues": [
+            "#21473"
+          ]
+        },
+        "llvm": {
+          "class": "wrong-result",
+          "detail": "r: want 8, got 18; a static of block 0 differs from the oracle",
+          "issues": [
+            "#21473"
+          ]
+        },
+        "native": {
+          "class": "wrong-result",
+          "detail": "r: want 8, got 18; a static of block 0 differs from the oracle",
+          "issues": [
+            "#21473"
+          ]
+        },
+        "vm": {
+          "class": "wrong-result",
+          "detail": "r: want 8, got 18; a static of block 0 differs from the oracle",
+          "issues": [
+            "#21473"
+          ]
+        },
+        "wasm": {
+          "class": "wrong-result",
+          "detail": "r: want 8, got 18; a static of block 0 differs from the oracle",
+          "issues": [
+            "#21473"
+          ]
+        }
+      },
+      "expect": {
+        "r": 8,
+        "statics": {
+          "a": 8,
+          "b": 9
+        }
+      },
+      "family": "conversions",
+      "kind": "run",
+      "origin": "NIB00 0.3.0 N17 (14a) digit of a bcd sum: oracle decimal-wraps/saturates (8 and 9); the backends do not adjust bcd +/+? (#21473), so digit inherits that defect"
+    },
     "n17-digit-var": {
       "cells": {
         "beam": {

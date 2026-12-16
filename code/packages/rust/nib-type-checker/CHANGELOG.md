@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- N15 reserved words are scanned for before E28 (`let bool: u4 = lo(1 + 2 & 3);` is E26, as in nib-semantics where it is a parse error).  The other multi-violation orders are unchanged.
+
 - **NIB00 0.3.0 N17 (#21520): the four conversion built-ins and
   `nib.E28-mixed-precedence`**, matching the reference interpreter
   (`nib-semantics`, #21527) row for row.

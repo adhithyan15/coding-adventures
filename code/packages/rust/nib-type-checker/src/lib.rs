@@ -221,12 +221,38 @@ impl Checker {
         // N17 (14b): E28 is a property of the tree's shape, so it is decided
         // before any typing, after the program-level refusals above (the same
         // slot nib-semantics gives it).
+        // N15: a reserved word used as a name is a *syntax* error in the
+        // oracle, decided before every other rule, so it is scanned for first.
+        self.refuse_reserved_names(root);
         self.refuse_mixed_precedence(root);
         self.check_global_initializers(root);
         for decl in child_nodes(root) {
             if let Some(fn_decl) = fn_decl_node(decl) {
                 self.check_function(fn_decl);
             }
+        }
+    }
+
+    /// NIB00 N15: `break continue u4 u8 bcd bool` used as a name anywhere
+    /// (a declaration, a parameter, a use, a call) is `nib.E26-syntax`.  The
+    /// lexer hands them over as NAME tokens; the `type` rule's own keywords are
+    /// skipped.  Run before E28 so `let bool: u4 = lo(1 + 2 & 3);` is E26, as in
+    /// nib-semantics, where it is a parse error.
+    fn refuse_reserved_names(&mut self, root: &GrammarASTNode) {
+        let mut stack = vec![root];
+        while let Some(node) = stack.pop() {
+            if node.rule_name == "type" {
+                continue;
+            }
+            for child in &node.children {
+                if let ASTNodeOrToken::Token(t) = child {
+                    if t.effective_type_name() == "NAME" && is_reserved_name(&t.value) {
+                        self.error(format!("{E26}: `{}` is a reserved word", t.value), node);
+                        return;
+                    }
+                }
+            }
+            stack.extend(child_nodes(node).into_iter().rev());
         }
     }
 

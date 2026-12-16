@@ -515,3 +515,22 @@ fn a_clashing_local_name_is_decided_after_its_initialiser_like_the_oracle() {
     refused(&body("for u4: u8 in 0..300 { } return 0;"), "E26-syntax");
     refused(&body("for bcd: u8 in 0..3 { } return 0;"), "E26-syntax");
 }
+
+#[test]
+fn a_reserved_name_beats_e28_like_the_oracle() {
+    // In nib-semantics a reserved word is a parse error, so it is E26 even
+    // when the same program also mixes precedence levels.
+    refused(
+        &body("let bool: u4 = lo(1 + 2 & 3); return 0;"),
+        "E26-syntax",
+    );
+    refused(&body("let break: u8 = 1 + 2 & 3; return 0;"), "E26-syntax");
+    refused(
+        "fn f(continue: u8) -> u8 { return continue + 1 & 3; } fn main() -> u8 { return 0; }",
+        "E26-syntax",
+    );
+    // The type keywords in `type` positions are not names.
+    accepted(&body(
+        "let a: u4 = 1; let b: bcd = 2; let c: bool = a == 1; return 0;",
+    ));
+}

@@ -3,8 +3,8 @@
 ## Unreleased
 
 - **NIB00 0.3.0 N17 (14a, #21520): the conversion built-ins `lo`, `hi`,
-  `widen` and `digit` lower on every backend with no backend change.**  Each
-  is lowered in place to ops that every IIR consumer already has, never to a
+  `widen` and `digit` lower in the IIR with no backend change.**  Each
+  is lowered in place to the existing `and`/`shr`/`mov`/`const` ops, never to a
   `call` (they are not call-graph edges, N10, and a target may not need a
   helper routine for them, N12):
 
@@ -12,14 +12,16 @@
   |----------|-----|
   | `lo(x)` | `const 0xF`, `and x, c` with the `u4` hint (`x & 0xF`) |
   | `hi(x)` | `const 4`, `shr x, c` with the `u8` hint (`x >> 4`, logical) |
-  | `widen(x)` | `mov x` (zero-extension: a `u4` slot is already a masked, non-negative value) |
-  | `digit(x)` | `mov x` (the bcd digit 0..9 read as a `u4`) |
+  | `widen(x)` | `mov x` (zero-extension: a conforming `u4` slot is already a masked, non-negative value) |
+  | `digit(x)` | `mov x` (a conforming bcd digit 0..9 read as a `u4`; a non-conforming bcd value from `+`/`+?` is #21473 and is not masked here) |
 
   `hi` carries the operand's width (`u8`) rather than the result's, so a
   backend that narrows operands to the hint width cannot truncate `x` to its
   low nibble before shifting.  `fold_const_binary` and the const folder are
   untouched: a call in an initialiser is refused by the type checker (E24) and
-  by the folder's own backstop.
+  by the folder's own backstop.  Measured on the nib-conformance ledger: native,
+  WASM, JVM, CLR, BEAM and the VM pass every built-in row; `hi` does not compile on
+  LLVM (no `shr`, #21477); the JIT did not run these rows as compiled code (#21482).
 - `compile_source` now reports `nib.E28-mixed-precedence` and the built-in
   argument errors (E07, E08, E01, E02, E09, E11, E12, E18, E24) through the
   type checker, with their ids at the front of the message.

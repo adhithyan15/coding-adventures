@@ -35,14 +35,18 @@ let obj = compile_module_macos_arm64_object(&m)?;
 ## N17 conversion built-ins
 
 NIB00 0.3.0 N17 adds `lo`, `hi`, `widen` and `digit`.  They are lowered in
-place, never as a `call`, to ops every backend already has:
+place, never as a `call`, to existing IIR ops (`and`, `shr`, `mov`):
 
 | Built-in | IIR |
 |----------|-----|
 | `lo(x)` (`u8 -> u4`) | `and x, 0xF` with the `u4` hint |
 | `hi(x)` (`u8 -> u4`) | `shr x, 4` with the `u8` hint (logical shift) |
 | `widen(x)` (`u4 -> u8`) | `mov x` (zero-extension) |
-| `digit(x)` (`bcd -> u4`) | `mov x` (the digit 0..9 as a `u4`) |
+| `digit(x)` (`bcd -> u4`) | `mov x` (the digit 0..9 as a `u4`; correct for a conforming bcd value, see #21473) |
+
+Per the conformance ledger, native, WASM, JVM, CLR, BEAM and the VM pass every
+built-in row; `hi` does not compile on LLVM (no `shr`, #21477); the JIT did not
+run these rows as compiled code (#21482).
 
 The type checker (`nib-type-checker`) has already refused a misuse (arity,
 argument type, name clash) and a mixed-precedence expression (`nib.E28`) before
