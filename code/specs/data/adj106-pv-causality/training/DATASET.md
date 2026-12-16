@@ -141,6 +141,17 @@ dose / route / duration / onset, and nothing about the Naranjo items.
 
 ## Numbers (generated)
 
+### Canonicalizer v2: e-mail redaction (hardening commit)
+
+`canon_tables.canonicalize` now replaces every author e-mail address (correspondence lines)
+with the fixed string `[email redacted]` (bounded-quantifier regex `canon_tables.EMAIL_RE`).
+It is deterministic, so `verify_dataset.py --xml-dir` still recomputes the stored text from
+the XML bytes. **35 addresses were redacted** across the 107 admitted articles; no `@`
+remains in `real_naranjo.jsonl.gz`. Real-tier counts did not change (107 documents, 618 facts).
+Changed hashes: `real_naranjo.jsonl.gz` `c50b77af623aa824bdb9e715fa04e9b74b312ea9fb7ad3e38c06bb51a85b38c9` -> `f115b160b0e86254c6d5c5f83f64b0f3033af835f1efe468de03a484882bcb51`;
+`canon_tables.py` `71a2b9abca03387223eb96add989c6a851db58686182fd7337d21dc7cef96f4b` -> `d3474dec50c33e1b545d1ae116a816195ec58c8e08974fe86fc1059311829c7f`. Per-article canonical-text hashes: `data/real_naranjo_stats.json`.
+
+
 ### Records and facts per tier and split
 
 | tier | train | validation | test | records | facts |
@@ -233,8 +244,6 @@ dose / route / duration / onset, and nothing about the Naranjo items.
 | file | sha256 |
 |---|---|
 | LICENSE.upstream | 0496a9a5addf622bb0b909f116a5279554f4982c4ff2f3c04cc2dfb5b7e28302 |
-| README.hf.md | c8a1f2e567e335fd40347d82261c10cac2c0a6f4a6bb0ec0238e8b1d949c8458 |
-| README.upstream.md | df4989a2fef63dd48df40466fe75e447b4cabcd1031db5022079e8c4bf3c14bd |
 | test.jsonl | bb0c62089affb9c454cb314c3eae90f0c4f9d62707c37eace7d5e9666a58e90c |
 | train.jsonl | 10966bc3204b160904742d0d5cfece1f47ecb8aa5424a1b6cd34e9ad4619203d |
 | validation.jsonl | 8412639db107123fca8e93be97aad9509c2d748473388a872e26cbba33cc8751 |

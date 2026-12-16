@@ -40,9 +40,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "rulebook"))
 import canon  # noqa: E402
 import canon_tables  # noqa: E402
 import naranjo  # noqa: E402
-from common import PREDICATES, dumps, sha256_hex, verify_record, verify_span  # noqa: E402
+from common import PMCID_RE, PREDICATES, DataError, dumps, sha256_hex, verify_record, verify_span, xml_reject_reason  # noqa: E402
 
-PMCID_RE = re.compile(r"PMC[0-9]{1,10}")
 CUTOFF = "2026-07-01"
 LICENCE_RE = re.compile(r"creativecommons\.org/licenses/(by|by-sa)/[0-9.]+", re.I)
 MIN_ITEMS = 6
@@ -101,8 +100,12 @@ VALUE["dechallenge"]["dk"] = "not_done"
 VALUE["rechallenge"]["dk"] = "not_done"
 
 
+MAX_CELL = 500  # no genuine answer / question cell is longer; longer cells are cut before any regex runs
+
+
 def answer_of(cell: str) -> str | None:
-    c = re.sub(r"^[\s(\[]+|[\s)\].:;]+$", "", cell)
+    # str.strip is linear; the earlier re.sub("^[...]+|[...]+$") was quadratic on long punctuation runs
+    c = cell[:MAX_CELL].strip(" \t\r\n\u00a0()[].:;")
     if YES_RE.match(c):
         return "yes"
     if DK_RE.match(c):
@@ -113,7 +116,7 @@ def answer_of(cell: str) -> str | None:
 
 
 def item_of(cell: str) -> int | None:
-    low = cell.lower()
+    low = cell[:MAX_CELL].lower()
     if len(low) < 12:  # a bare "1" or "Yes" is not a question
         return None
     for n, rx in QUESTIONS:
@@ -240,14 +243,15 @@ def extract_doc(pm: str, xml: bytes, meta: dict, log: collections.Counter) -> di
     if not PMCID_RE.fullmatch(pm):
         log["bad_pmcid"] += 1
         return None
-    if b"<!ENTITY" in xml:
-        log["entity_declaration"] += 1
+    why = xml_reject_reason(xml)
+    if why:
+        log[why] += 1
         return None
     try:
         lic = canon.license_of(xml)
         text = canon_tables.canonicalize(xml)
         tabs = tables_of(xml)
-    except ET.ParseError:
+    except (ET.ParseError, RecursionError):  # malformed or absurdly deep XML: this document only
         log["xml_parse_error"] += 1
         return None
     if not licence_ok(lic):  # by / by-sa only (never -nc, -nd)
@@ -305,7 +309,8 @@ def extract_doc(pm: str, xml: bytes, meta: dict, log: collections.Counter) -> di
             return None
         facts.append({"id": f"f{len(facts)}", "predicate": pred, "polarity": "present", "value": val,
                       "quote": body[ri], "byte_start": sp[0], "byte_end": sp[1]})
-    assert all(f["predicate"] in PREDICATES for f in facts)
+    if not all(f["predicate"] in PREDICATES for f in facts):
+        raise DataError(f"{pm}: predicate outside the vocabulary")
     if not facts:
         log["table_states_no_answers"] += 1
         return None
@@ -321,7 +326,8 @@ def extract_doc(pm: str, xml: bytes, meta: dict, log: collections.Counter) -> di
                         "xml_sha256": sha256_hex(xml), "canonicalizer": "canon_tables.canonicalize",
                         "canon_py_sha256": sha256_hex(Path(canon.__file__).read_bytes()),
                         "canonical_text_sha256": sha256_hex(raw)}}
-    assert not verify_record(r), (pm, verify_record(r))
+    if verify_record(r):
+        raise DataError(f"{pm}: {verify_record(r)}")
     return r
 
 
@@ -336,9 +342,22 @@ def main() -> None:
     recs = []
     for pm, meta in sorted(index["docs"].items()):
         log["docs_seen"] += 1
-        r = extract_doc(pm, (xd / f"{pm}.xml").read_bytes(), meta, log)
+        if not isinstance(pm, str) or not PMCID_RE.fullmatch(pm) or not isinstance(meta, dict) \
+                or not PMCID_RE.fullmatch(str(meta.get("pmcid", ""))):
+            log["bad_pmcid_in_index"] += 1  # validated before it is ever joined into a path
+            continue
+        try:
+            xml = (xd / f"{pm}.xml").read_bytes()
+        except OSError:
+            log["io_error"] += 1
+            continue
+        r = extract_doc(pm, xml, meta, log)
         if r:
             recs.append(r)
+    redactions = 0
+    for r in recs:
+        redactions += len(canon_tables.EMAIL_RE.findall(canon_tables.canonicalize_unredacted(
+            (xd / f"{r['provenance']['pmcid']}.xml").read_bytes())))
     out.mkdir(parents=True, exist_ok=True)
     with gzip.GzipFile(out / "real_naranjo.jsonl.gz", "wb", mtime=0) as gz:
         for r in recs:
@@ -351,6 +370,7 @@ def main() -> None:
           "per_split": dict(collections.Counter(r["split"] for r in recs)),
           "total_checked": sum(r["meta"]["total_checked"] for r in recs),
           "n_items_hist": dict(sorted(collections.Counter(r["meta"]["n_items"] for r in recs).items())),
+          "email_redactions": redactions, "canonical_text_sha256": {r["provenance"]["pmcid"]: r["text_sha256"] for r in recs},
           "candidates_in_index": len(index.get("candidates", {})),
           "queries": index.get("queries"), "failed_queries": index.get("failed_queries", {}),
           "index_rejected": collections.Counter(

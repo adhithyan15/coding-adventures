@@ -24,13 +24,14 @@ from __future__ import annotations
 
 import gzip
 import json
-import re
 import sys
+import zlib
 from pathlib import Path
 
-from common import sha256_hex, verify_record, verify_span
+from common import PMCID_RE, sha256_hex, verify_record, verify_span, xml_reject_reason
 
-PMCID_RE = re.compile(r"PMC[0-9]{1,10}")
+MAX_LINE = 8 * 1024 * 1024  # one record; the largest genuine record is ~0.2 MB
+MAX_TOTAL = 512 * 1024 * 1024  # decompressed bytes per run (a gzip bomb stops here)
 
 
 def is_real(r: dict) -> bool:
@@ -51,15 +52,16 @@ def verify_source(r: dict, xml_dir: Path) -> list[str]:
         xml = (xml_dir / f"{pm}.xml").read_bytes()
     except OSError as e:
         return [f"io:{e.__class__.__name__}"]
-    if b"<!ENTITY" in xml:
-        return ["entity_declaration"]
+    why = xml_reject_reason(xml)
+    if why:
+        return [why]
     if sha256_hex(xml) != prov.get("xml_sha256"):
         return ["xml_sha256"]
     import xml.etree.ElementTree as ET
     try:
         text = canon_tables.canonicalize(xml)
         lic = __import__("canon").license_of(xml)
-    except ET.ParseError:
+    except (ET.ParseError, RecursionError):
         return ["xml_parse_error"]
     if not ex.licence_ok(lic):
         return ["licence"]
@@ -111,10 +113,34 @@ def main(argv: list[str]) -> int:
         i = args.index("--xml-dir")
         xml_dir = Path(args[i + 1])
         del args[i:i + 2]
-    bad = n = nreal = unchecked = 0
+    bad = n = nreal = unchecked = total = 0
+    real_ids: set[str] = set()
     for path in args:
-        with open_text(path) as fh:
-            for ln in fh:
+        try:
+            fh = open_text(path)
+        except OSError as e:
+            bad += 1
+            print(path, [f"io:{e.__class__.__name__}"])
+            continue
+        with fh:
+            while True:
+                try:
+                    ln = fh.readline(MAX_LINE + 1)
+                except (OSError, EOFError, UnicodeDecodeError, zlib.error) as e:
+                    bad += 1
+                    print(path, [f"read_error:{e.__class__.__name__}"])
+                    break
+                if not ln:
+                    break
+                total += len(ln)
+                if total > MAX_TOTAL:
+                    bad += 1
+                    print(path, ["total_size_limit"])
+                    return 1
+                if len(ln) > MAX_LINE:
+                    bad += 1
+                    print(path, ["line_too_long"])
+                    break  # the rest of the file cannot be framed reliably
                 if not ln.strip():
                     continue
                 n += 1
@@ -130,10 +156,18 @@ def main(argv: list[str]) -> int:
                     continue
                 p, unc = check_record(r, xml_dir)
                 nreal += is_real(r)
+                if str(r.get("id", "")).startswith("real-"):
+                    real_ids.add(r["id"])
                 unchecked += unc
                 if p:
                     bad += 1
                     print(r.get("id"), p)
+    manifest = Path(__file__).resolve().parent / "data" / "real_naranjo_stats.json"
+    if real_ids and manifest.exists() and any(Path(p).name == "real_naranjo.jsonl.gz" for p in args):
+        expected = set(json.loads(manifest.read_text()).get("ids", []))
+        if real_ids != expected:  # a real record cannot silently disappear, appear or be renamed
+            bad += 1
+            print("real ids differ from data/real_naranjo_stats.json:", sorted(real_ids ^ expected)[:5])
     if unchecked:
         print(f"WARN: {unchecked} real_naranjo record(s) were NOT checked against the source XML (pass --xml-dir)",
               file=sys.stderr)

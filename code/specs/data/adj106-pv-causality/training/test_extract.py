@@ -207,3 +207,66 @@ def test_authors_own_arithmetic_error_is_not_trusted():
     rows[2][4] = 1  # the awarded cell for item 2 says 1, though yes prints +2
     r, log = run(doc([table(rows)]))
     assert r is None and log["total_mismatch"] == 1
+
+
+# ---------------------------------------------------------------------------
+# hardening: ReDoS, hostile encodings, deep XML, index.json validation, e-mail redaction
+# ---------------------------------------------------------------------------
+def test_answer_of_is_linear_on_long_punctuation_runs():
+    import time
+
+    t0 = time.perf_counter()
+    assert ex.answer_of("." * 1_000_000 + "x") is None
+    assert ex.answer_of("(" * 1_000_000 + "yes") is None  # cut at MAX_CELL before the strip
+    assert ex.item_of("a" * 1_000_000) is None
+    assert time.perf_counter() - t0 < 1.0
+    assert ex.answer_of("  (Yes). ") == "yes" and ex.answer_of("[No]:") == "no"
+
+
+def test_hostile_encodings_are_rejected_before_parsing():
+    rows, _ = score_rows(["yes"] * 10)
+    good = doc([table(rows)])
+    assert run(good)[0]
+    utf16 = good.decode().replace("<?xml version=\"1.0\"?>", "").encode("utf-16")  # BOM + wide chars
+    assert run(utf16)[1]["wide_encoding_bom"] == 1
+    assert run(good.decode().encode("utf-16-le"))[1]["nul_byte"] == 1  # wide, no BOM: ENTITY hidden from a byte search
+    evil = b'<!DOCTYPE a [<!entity x "y">]>' + good  # lower-case spelling
+    assert run(evil)[1]["entity_declaration"] == 1
+    assert run(b"garbage" + good)[1]["not_ascii_compatible_start"] == 1
+    assert run(b"\xef\xbb\xbf" + good)[0]  # a UTF-8 BOM is fine
+
+
+def test_deeply_nested_xml_is_a_per_document_failure():
+    deep = b"<article><body>" + b"<sec>" * 20000 + b"</sec>" * 20000 + b"</body></article>"
+    r, log = run(deep)
+    assert r is None and log["xml_parse_error"] == 1
+
+
+def test_index_pmcids_are_validated_before_use(tmp_path, monkeypatch):
+    import json
+    import sys
+
+    (tmp_path / "index.json").write_text(json.dumps({"docs": {
+        "../../etc/passwd": {"pmcid": "../../etc/passwd"}, "PMC1": {"pmcid": "PMC2; rm"}, "PMC3": "not a dict"}}))
+    out = tmp_path / "out"
+    monkeypatch.setattr(sys, "argv", ["x", "--xml-dir", str(tmp_path), "--out", str(out)])
+    ex.main()
+    import json as _j
+    st = _j.loads((out / "real_naranjo_stats.json").read_text())
+    assert st["rejections"]["bad_pmcid_in_index"] == 3 and st["admitted"] == 0
+
+
+def test_author_emails_are_redacted_deterministically_and_verifiably(tmp_path):
+    import canon_tables
+
+    rows, _ = score_rows(["yes"] * 10)
+    xml = doc([table(rows)], extra=" Correspondence: Jane.Doe+x@hospital-example.org, or j_d@a.b.co.uk.")
+    r, _ = run(xml)
+    assert r and "@" not in r["text"] and r["text"].count("[email redacted]") == 2
+    assert len(canon_tables.EMAIL_RE.findall(canon_tables.canonicalize_unredacted(xml))) == 2
+    assert canon_tables.canonicalize(xml) == r["text"]  # recomputation reproduces the stored bytes
+    import time
+
+    t0 = time.perf_counter()
+    canon_tables.redact("a" * 200_000 + "@" + "b" * 200_000)  # bounded quantifiers: no quadratic scan
+    assert time.perf_counter() - t0 < 1.0

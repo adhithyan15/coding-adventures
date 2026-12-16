@@ -29,7 +29,7 @@ sys.path.insert(0, str(HERE.parent / "rulebook"))
 
 import naranjo  # noqa: E402
 import templates as T  # noqa: E402
-from common import char_to_byte_offsets, dumps, sha256_hex, verify_record  # noqa: E402
+from common import DataError, char_to_byte_offsets, dumps, sha256_hex, verify_record  # noqa: E402
 
 MARK = re.compile(r"\[\[(\w+)\|(.*?)\]\]")
 SLOT = re.compile(r"\{(\w+)\}")
@@ -117,7 +117,8 @@ def render(case: dict, rng: random.Random) -> tuple[str, list[dict]]:
         out.append(s[last:])
         piece = "".join(out)
         piece = piece[0].upper() + piece[1:]  # sentence-initial capital; same length for ASCII
-        assert len(piece) == len("".join(out))
+        if len(piece) != len("".join(out)):
+            raise DataError("capitalisation changed the length of a sentence")
         text_parts.append(piece)
         pos += len(piece) + 1  # joined by one space
     text = " ".join(text_parts)
@@ -165,7 +166,8 @@ def build(n: int, seed: int) -> list[dict]:
                       "likely": case["likely"], "sparse": case["sparse"],
                       "gold": {"naranjo": naranjo.assess_naranjo(facts), "who_umc": naranjo.assess_who_umc(facts)}},
              "provenance": {"generator": "synth.py", "seed": seed, "index": i}}
-        assert not verify_record(r), (r["id"], verify_record(r))
+        if verify_record(r):
+            raise DataError(f"{r['id']}: {verify_record(r)}")
         recs.append(r)
     return recs
 

@@ -6,7 +6,7 @@ Safety rules, each of which is a test or an explicit check here:
 * a PMCID must match ``PMC[0-9]{1,10}`` before it is put in a URL or a file name;
 * at most one request per 0.7 s (< 2 requests/second, Europe PMC's stated courtesy limit);
 * a response larger than ``MAX_BYTES`` is abandoned, never partially kept;
-* any XML containing ``<!ENTITY`` is rejected (billion-laughs / external-entity risk);
+* any XML with ``<!ENTITY``, a UTF-16/32 BOM or NUL bytes is rejected (entity-expansion risk);
 * only articles whose ``firstPublicationDate`` is strictly before 2026-07-01 are kept
   (also enforced in the query), and only ``cc by`` / ``cc by-sa`` licences, checked twice:
   from the search record and from the ``<license>`` element of the XML itself;
@@ -21,7 +21,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 import threading
 import time
 import urllib.parse
@@ -29,10 +28,9 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from common import sha256_hex
+from common import PMCID_RE, sha256_hex, xml_reject_reason
 
 BASE = "https://www.ebi.ac.uk/europepmc/webservices/rest"
-PMCID_RE = re.compile(r"PMC[0-9]{1,10}")
 MAX_BYTES = 8 * 1024 * 1024
 MIN_INTERVAL = 0.7
 CUTOFF = "2026-07-01"
@@ -100,6 +98,10 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
     idx_path = out / "index.json"
     index = json.loads(idx_path.read_text()) if idx_path.exists() else {"queries": QUERIES, "docs": {}, "rejected": {}}
+    for sect in ("candidates", "docs"):  # validated before any key is used in a URL or a file name
+        index[sect] = {k: v for k, v in index.get(sect, {}).items()
+                       if isinstance(k, str) and PMCID_RE.fullmatch(k) and isinstance(v, dict)
+                       and PMCID_RE.fullmatch(str(v.get("pmcid", k)))}
     cands: dict[str, dict] = dict(index.get("candidates", {}))  # cached: the searches are slow and flaky
     for q in QUERIES if not cands else []:
         try:
@@ -136,8 +138,9 @@ def main() -> None:
             xml = get(f"{BASE}/{pm}/fullTextXML")
         except Exception as ex:  # network or size: record and go on
             return pm, meta, None, f"fetch:{ex.__class__.__name__}:{ex}"
-        if b"<!ENTITY" in xml:
-            return pm, meta, None, "entity_declaration"
+        why = xml_reject_reason(xml)
+        if why:
+            return pm, meta, None, why
         return pm, meta, xml, None
 
     # 10 I/O-bound workers: each request takes ~10 s server-side, but starts stay >= 0.7 s apart.

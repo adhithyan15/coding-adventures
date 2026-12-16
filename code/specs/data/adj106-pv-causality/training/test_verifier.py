@@ -183,3 +183,59 @@ def test_real_record_wrong_value_for_its_row_is_caught(tmp_path):
     # a shifted range into the same text
     shifted = mut(rec, lambda r: r["facts"][0].update(byte_start=r["facts"][0]["byte_start"] + 1))
     assert V.check_record(shifted, tmp_path)[0]
+
+
+# ---------------------------------------------------------------------------
+# verify_dataset resource limits and the real-id manifest check
+# ---------------------------------------------------------------------------
+def _write_gz(path, data: bytes):
+    with gzip.open(path, "wb") as fh:
+        fh.write(data)
+
+
+def test_overlong_line_is_a_failure_not_a_memory_event(tmp_path, monkeypatch):
+    monkeypatch.setattr(V, "MAX_LINE", 1000)
+    p = tmp_path / "long.jsonl"
+    p.write_text("x" * 5000 + "\n")
+    assert V.main([str(p)]) == 1
+
+
+def test_truncated_corrupt_and_non_utf8_files_fail_cleanly(tmp_path):
+    good = (json.dumps(GOOD[0]) + "\n").encode() * 50
+    full = tmp_path / "ok.jsonl.gz"
+    _write_gz(full, good)
+    trunc = tmp_path / "trunc.jsonl.gz"
+    trunc.write_bytes(full.read_bytes()[:-20])
+    assert V.main([str(trunc)]) == 1  # EOFError
+    junk = tmp_path / "junk.jsonl.gz"
+    junk.write_bytes(b"not gzip at all")
+    assert V.main([str(junk)]) == 1  # OSError (BadGzipFile)
+    bad = tmp_path / "bad.jsonl"
+    bad.write_bytes(b"\xff\xfe\x00bad\n")
+    assert V.main([str(bad)]) == 1  # UnicodeDecodeError
+    assert V.main([str(tmp_path / "missing.jsonl")]) == 1
+
+
+def test_decompression_bomb_stops_at_the_total_limit(tmp_path, monkeypatch):
+    monkeypatch.setattr(V, "MAX_TOTAL", 10_000)
+    p = tmp_path / "bomb.jsonl.gz"
+    _write_gz(p, (json.dumps(GOOD[0]) + "\n").encode() * 200)
+    assert V.main([str(p)]) == 1
+
+
+def test_a_real_record_cannot_silently_disappear(tmp_path):
+    src = DATA / "real_naranjo.jsonl.gz"
+    lines = gzip.open(src, "rt", encoding="utf-8").read().splitlines()
+    full = tmp_path / "real_naranjo.jsonl.gz"
+    _write_gz(full, ("\n".join(lines) + "\n").encode())
+    assert V.main([str(full)]) == 0
+    short = tmp_path / "short" / "real_naranjo.jsonl.gz"
+    short.parent.mkdir()
+    _write_gz(short, ("\n".join(lines[1:]) + "\n").encode())
+    assert V.main([str(short)]) == 1
+    renamed = tmp_path / "renamed" / "real_naranjo.jsonl.gz"
+    renamed.parent.mkdir()
+    first = json.loads(lines[0])
+    first["id"] = "real-PMC9"
+    _write_gz(renamed, ("\n".join([json.dumps(first), *lines[1:]]) + "\n").encode())
+    assert V.main([str(renamed)]) == 1

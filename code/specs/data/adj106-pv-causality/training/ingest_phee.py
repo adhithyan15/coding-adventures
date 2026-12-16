@@ -41,7 +41,7 @@ import json
 import re
 from pathlib import Path
 
-from common import char_to_byte_offsets, dumps, sha256_hex, verify_record, verify_span
+from common import DataError, char_to_byte_offsets, dumps, sha256_hex, verify_record, verify_span
 
 AE, PTE = "adverse event", "potential therapeutic event"
 
@@ -185,7 +185,7 @@ def main() -> None:
     raw_dir, out = Path(a.raw), Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     stats: dict = {"input_sha256": {}, "splits": {}, "unmapped": {}, "cues": {}}
-    for name in sorted(p.name for p in raw_dir.iterdir() if p.is_file()):
+    for name in ("train.jsonl", "validation.jsonl", "test.jsonl", "LICENSE.upstream"):  # the pinned files only
         stats["input_sha256"][name] = sha256_hex((raw_dir / name).read_bytes())
     unmapped_total: collections.Counter = collections.Counter()
     cue_hits = {s: collections.Counter() for s in ("train", "validation", "test")}
@@ -206,7 +206,8 @@ def main() -> None:
                 c = convert_record(r, split, idx, log)
                 if c is None:
                     continue
-                assert not verify_record(c), (c["id"], verify_record(c))
+                if verify_record(c):
+                    raise DataError(f"{c['id']}: {verify_record(c)}")
                 recs.append(c)
                 n_out += 1
                 pred_counts.update(f["predicate"] + (f"/{f['value']}" if f["value"] else "") for f in c["facts"])

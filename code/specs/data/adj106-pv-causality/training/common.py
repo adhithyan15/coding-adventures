@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from typing import Any
 
 # ---------------------------------------------------------------------------
@@ -50,6 +51,36 @@ ATTRS: dict[str, dict[str, set[str]]] = {
 }
 TIERS = {"phee", "template", "real_naranjo"}
 SPLITS = {"train", "validation", "test"}
+
+
+class DataError(ValueError):
+    """A dataset invariant was violated (raised instead of ``assert``, which ``python -O`` removes)."""
+
+
+PMCID_RE = re.compile(r"PMC[0-9]{1,10}")
+_ENTITY_RE = re.compile(rb"<!ENTITY", re.I)
+_BOMS = (b"\xff\xfe", b"\xfe\xff", b"\x00\x00\xfe\xff", b"\xff\xfe\x00\x00")
+
+
+def xml_reject_reason(xml: bytes) -> str | None:
+    """Why an XML byte string must not be parsed, or None.
+
+    ``<!ENTITY`` is looked for as ASCII bytes, so a UTF-16/UTF-32 document (every character
+    two or four bytes wide) would slip past the search and still be parsed by ElementTree.
+    Reject, before the entity search: UTF-16/32 byte-order marks, any NUL byte (wide encodings
+    without a BOM), and any document that does not start (after an optional UTF-8 BOM and
+    whitespace) with ``<``.
+    """
+    if xml.startswith(_BOMS):
+        return "wide_encoding_bom"
+    if b"\x00" in xml:
+        return "nul_byte"
+    head = xml[3:] if xml.startswith(b"\xef\xbb\xbf") else xml
+    if not head.lstrip(b" \t\r\n").startswith(b"<"):
+        return "not_ascii_compatible_start"
+    if _ENTITY_RE.search(xml):
+        return "entity_declaration"
+    return None
 
 
 def sha256_hex(b: bytes) -> str:

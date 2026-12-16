@@ -6,10 +6,24 @@ generated file so the card cannot drift from the data.  Run after make_manifest.
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+
+OLD_REAL = "c50b77af623aa824bdb9e715fa04e9b74b312ea9fb7ad3e38c06bb51a85b38c9"
+OLD_CANON = "71a2b9abca03387223eb96add989c6a851db58686182fd7337d21dc7cef96f4b"
+PII = """### Canonicalizer v2: e-mail redaction (hardening commit)
+
+`canon_tables.canonicalize` now replaces every author e-mail address (correspondence lines)
+with the fixed string `[email redacted]` (bounded-quantifier regex `canon_tables.EMAIL_RE`).
+It is deterministic, so `verify_dataset.py --xml-dir` still recomputes the stored text from
+the XML bytes. **{n} addresses were redacted** across the 107 admitted articles; no `@`
+remains in `real_naranjo.jsonl.gz`. Real-tier counts did not change (107 documents, 618 facts).
+Changed hashes: `real_naranjo.jsonl.gz` `{old}` -> `{new}`;
+`canon_tables.py` `{oldc}` -> `{newc}`. Per-article canonical-text hashes: `data/real_naranjo_stats.json`.
+"""
 
 HEAD = """# ADJ106 phase 0a -- training set card
 
@@ -175,6 +189,9 @@ def main() -> None:
     real = json.loads((D / "real_naranjo_stats.json").read_text())
     parts = []
     tiers = m["tiers"]
+    parts.append(PII.format(n=real["email_redactions"], old=OLD_REAL, oldc=OLD_CANON,
+                            new=m["files_sha256"]["real_naranjo.jsonl.gz"], newc=hashlib.sha256(
+                                (HERE / "canon_tables.py").read_bytes()).hexdigest()))
     parts.append("### Records and facts per tier and split\n\n" + table(
         [[t, v["records"].get("train", 0), v["records"].get("validation", 0), v["records"].get("test", 0),
           v["records_total"], v["facts_total"]] for t, v in tiers.items()],
