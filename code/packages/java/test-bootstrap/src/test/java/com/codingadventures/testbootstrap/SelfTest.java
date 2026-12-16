@@ -79,6 +79,14 @@ public final class SelfTest {
   /** Exit status when the executed case count differs from the registered count. */
   static final int COUNT_EXIT = 4;
 
+  /**
+   * The number of cases this suite must register. Pinned so that dropping a
+   * {@code X.register(cases)} call or a single {@code cases.add} line fails
+   * the build instead of passing with a smaller but self-consistent count.
+   * Change it in the same commit that adds or removes a case.
+   */
+  static final int EXPECTED_CASES = 263;
+
   private static final Pattern PLAN = Pattern.compile("^1\\.\\.(\\d+)$", Pattern.MULTILINE);
   private static final Pattern RESULT =
       Pattern.compile("^(not ok|ok) \\d+ - (\\S+)$", Pattern.MULTILINE);
@@ -100,6 +108,11 @@ public final class SelfTest {
     Cases cases = new Cases(suite);
     register(cases);
     int registered = cases.count();
+    if (registered != EXPECTED_CASES) {
+      System.err.println(
+          "SELFTEST: " + registered + " cases registered, expected " + EXPECTED_CASES);
+      return COUNT_EXIT;
+    }
     if (suite.size() != registered) {
       System.err.println(
           "SELFTEST: " + registered + " cases registered but the suite accepted " + suite.size() + " (duplicate id?)");
