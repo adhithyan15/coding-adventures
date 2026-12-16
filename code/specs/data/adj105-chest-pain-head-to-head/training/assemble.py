@@ -1,0 +1,196 @@
+"""assemble.py -- merge the three sources into train / dev / audit files + manifest.
+
+Inputs (all written to the scratch directory by synth.py and label_real.py):
+    templates.jsonl   tier "template"    exact by construction
+    para.jsonl        tier "paraphrase"  Qwen3 paraphrase, Phi-4-mini re-extraction check
+    real.jsonl        tier "real"        two-teacher agreed, quote-verified
+
+Outputs:
+    train.jsonl, dev.jsonl, audit_sample.jsonl   (scratch only, NOT committed)
+    dataset_manifest.json, samples/              (committed)
+
+Rules enforced here, not trusted from upstream:
+* every fact's quote is re-verified against the example's own text bytes;
+* the split is a pure function of the *source* id (a paraphrase lives in the
+  same split as the template it came from; no leakage through rewording);
+* no text sha256 occurs twice.
+"""
+
+from __future__ import annotations
+
+import argparse
+import collections
+import hashlib
+import json
+import random
+import re
+from pathlib import Path
+
+from common import SCHEMA, canonicalize, parse_markers, sha256_file, sha256_hex
+from llm import TEACHERS
+
+HERE = Path(__file__).resolve().parent
+DEV_FRACTION = {"template": 0.05, "paraphrase": 0.10, "real": 0.20}
+
+
+def read(path):
+    p = Path(path)
+    return [json.loads(ln) for ln in open(p)] if p.exists() else []
+
+
+def split_of(rec) -> str:
+    src = rec["meta"].get("source_template_id") or rec["id"]
+    h = int.from_bytes(hashlib.sha256(("split/" + src).encode()).digest()[:8], "big") / 2**64
+    return "dev" if h < DEV_FRACTION[rec["tier"]] else "train"
+
+
+def verify(rec) -> list[str]:
+    """Return a list of problems (empty = every label re-verified)."""
+    problems = []
+    b = rec["text"].encode()
+    if sha256_hex(b) != rec["text_sha256"]:
+        problems.append("text_sha256")
+    for f in rec["facts"]:
+        if b[f["byte_start"]:f["byte_end"]] != f["quote"].encode():
+            problems.append(f"quote_bytes:{f['predicate']}")
+        if f["predicate"] not in SCHEMA["output_json_schema"]["properties"]["facts"]["items"]["properties"]["p"]["enum"]:
+            problems.append(f"vocab:{f['predicate']}")
+        if f["polarity"] == "pending" and f["predicate"] != "unmapped":
+            problems.append("pending_on_predicate")
+    return problems
+
+
+def slim(rec) -> dict:
+    """The training-facing record: ADJ103-style byte_start/byte_end plus provenance."""
+    return {"id": rec["id"], "tier": rec["tier"], "text": rec["text"], "text_sha256": rec["text_sha256"],
+            "canonicalizer": rec["canonicalizer"],
+            "facts": [{k: f[k] for k in ("predicate", "polarity", "quote", "byte_start", "byte_end")
+                       if k in f} | ({"source_section": f["source_section"]} if f.get("source_section") else {})
+                      | ({"contradiction_group": f["contradiction_group"]} if f.get("contradiction_group") else {})
+                      for f in rec["facts"]],
+            "meta": {k: v for k, v in rec["meta"].items() if k in
+                     ("archetype", "style", "contradiction", "stratum", "naive_posterior", "n_facts",
+                      "style_hint", "source_template_id", "section_log")},
+            "provenance": rec["provenance"]}
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--scratch", required=True)
+    ap.add_argument("--para-log", default=None)
+    ap.add_argument("--real-audit", default=None)
+    ap.add_argument("--extra-manifest", default=None, help="json with throughput + pilot numbers")
+    a = ap.parse_args()
+    S = Path(a.scratch)
+    recs = []
+    for name in ("templates.jsonl", "para.jsonl", "real.jsonl"):
+        recs += read(S / "out" / name)
+    seen, out, bad = set(), [], collections.Counter()
+    for r in recs:
+        if r["text_sha256"] in seen:
+            bad["duplicate_text"] += 1
+            continue
+        if r["tier"] == "real" and not r["facts"]:
+            # no agreed fact is not evidence of "no facts"; training on it would teach omission
+            bad["real_no_agreed_facts_excluded"] += 1
+            continue
+        problems = verify(r)
+        if problems:
+            bad.update(problems)
+            continue
+        seen.add(r["text_sha256"])
+        r["split"] = split_of(r)
+        out.append(r)
+    train = [slim(r) | {"split": "train"} for r in out if r["split"] == "train"]
+    dev = [slim(r) | {"split": "dev"} for r in out if r["split"] == "dev"]
+    for name, rows in (("train.jsonl", train), ("dev.jsonl", dev)):
+        with open(S / "out" / name, "w") as fh:
+            for r in rows:
+                fh.write(json.dumps(r, ensure_ascii=False, sort_keys=True) + "\n")
+
+    # ---- audit sample: ~100 random examples with both teachers' raw outputs ----------
+    raw_real = {x["id"]: x for x in read(a.real_audit)} if a.real_audit else {}
+    # paraphrase logs are matched to records by the *text* they produced (the pilot ran
+    # against an earlier template file, so template ids alone are ambiguous)
+    raw_para = {}
+    for pth in (a.para_log or "").split(","):
+        for lg in read(pth) if pth else []:
+            if "drop" in lg:
+                continue
+            try:
+                body = re.sub(r"<think>.*?</think>", "", lg["paraphrase"]["raw"], flags=re.S).strip()
+                raw_para[sha256_hex(parse_markers(canonicalize(body))[0].encode())] = lg
+            except ValueError:
+                pass
+    rng = random.Random(105)
+    by_tier = {t: [r for r in out if r["tier"] == t] for t in ("real", "paraphrase", "template")}
+    pick = []
+    for t, quota in (("real", 40), ("paraphrase", 30), ("template", 30)):
+        pool = by_tier[t]
+        pick += rng.sample(pool, min(quota, len(pool)))
+    short = 100 - len(pick)
+    if short > 0:
+        rest = [r for r in out if r not in pick]
+        pick += rng.sample(rest, min(short, len(rest)))
+    with open(S / "out" / "audit_sample.jsonl", "w") as fh:
+        for r in pick:
+            row = slim(r)
+            if r["tier"] == "real":
+                row["teacher_raw"] = raw_real.get(r["id"])
+            elif r["tier"] == "paraphrase":
+                row["teacher_raw"] = raw_para.get(r["text_sha256"])
+            else:
+                row["teacher_raw"] = None  # exact by construction, no model output exists
+            fh.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
+
+    # ---- manifest -----------------------------------------------------------------------
+    dist = collections.Counter()
+    per_tier = collections.defaultdict(collections.Counter)
+    for r in out:
+        for f in r["facts"]:
+            key = f"{f['predicate']}|{f['polarity']}"
+            dist[key] += 1
+            per_tier[r["tier"]][key] += 1
+    counts = collections.Counter((r["tier"], r["split"]) for r in out)
+    manifest = {
+        "experiment": "ADJ105 phase 1", "dataset_version": "adj105-train-v1",
+        "schema_sha256": sha256_file(HERE / "schema.json"),
+        "vocabulary_sha256": SCHEMA["vocabulary_source_sha256"],
+        "counts": {f"{t}/{s}": n for (t, s), n in sorted(counts.items())},
+        "examples_total": len(out), "rejected_at_assembly": dict(bad),
+        "facts_total": sum(dist.values()),
+        "label_distribution": dict(sorted(dist.items())),
+        "label_distribution_by_tier": {t: dict(sorted(c.items())) for t, c in per_tier.items()},
+        "stratum_counts_synthetic": dict(collections.Counter(
+            r["meta"].get("stratum") for r in out if r["tier"] != "real")),
+        "files": {n: {"sha256": sha256_file(S / "out" / n),
+                      "bytes": (S / "out" / n).stat().st_size,
+                      "lines": sum(1 for _ in open(S / "out" / n))}
+                  for n in ("train.jsonl", "dev.jsonl", "audit_sample.jsonl")},
+        "models": {t: {"family": s.family, "repo": s.repo, "revision": s.revision, "file": s.filename,
+                       "sha256": s.sha256, "license": s.license} for t, s in TEACHERS.items()},
+        "sources": {
+            "synthetic": {"generator": "adj105-synth-v1", "seed_base": 105,
+                          "template_license": "original to this repo (hand-written phrase tables)",
+                          "paraphrase_license_chain": "Qwen3-8B (Apache-2.0) output; checked by Phi-4-mini (MIT)"},
+            "real": {"origin": "phase-0 TRAIN_POOL.json (pre-2026-07 PMC case reports)",
+                     "pmcids": sorted(r["provenance"]["pmcid"] for r in out if r["tier"] == "real"),
+                     "text_licensing_note": "source article licences are those recorded by phase 0; "
+                                            "not re-checked here"}},
+        "scripts_sha256": {p.name: sha256_file(p) for p in sorted(HERE.glob("*.py"))},
+    }
+    if a.extra_manifest and Path(a.extra_manifest).exists():
+        manifest["measurements"] = json.loads(Path(a.extra_manifest).read_text())
+    (HERE / "dataset_manifest.json").write_text(json.dumps(manifest, indent=1, sort_keys=True) + "\n")
+
+    # ---- a small committed sample --------------------------------------------------------
+    (HERE / "samples").mkdir(exist_ok=True)
+    with open(HERE / "samples" / "sample_examples.jsonl", "w") as fh:
+        for t, k in (("template", 12), ("paraphrase", 6), ("real", 4)):
+            for r in by_tier[t][:k]:
+                fh.write(json.dumps(slim(r), ensure_ascii=False, sort_keys=True) + "\n")
+    print(json.dumps({"counts": manifest["counts"], "rejected": dict(bad)}, indent=1))
+
+
+if __name__ == "__main__":
+    main()
