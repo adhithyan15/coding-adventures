@@ -1,15 +1,19 @@
 package com.codingadventures.barcode2d;
 
+import com.codingadventures.testbootstrap.l0.BootstrapAssertionError;
+import com.codingadventures.testbootstrap.l0.Expect.ThrowingRunnable;
+import com.codingadventures.testbootstrap.l0.FailureIds;
+import com.codingadventures.testbootstrap.l0.L0Runner;
+import com.codingadventures.testbootstrap.l0.Suite;
+import com.codingadventures.testbootstrap.l0.Verdict;
+import static com.codingadventures.barcode2d.Assertions.*;
+
 import com.codingadventures.paintinstructions.PaintInstruction;
 import com.codingadventures.paintinstructions.PaintScene;
 import com.codingadventures.paintinstructions.PathCommand;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Nested;
 
 import java.util.List;
 
-import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Unit tests for the barcode-2d package.
@@ -27,14 +31,13 @@ import static org.junit.jupiter.api.Assertions.*;
  *
  * <p>Cross-validated against the TypeScript and Kotlin reference implementations.
  */
-class Barcode2DTest {
+// Runs on test-bootstrap's L0 runner (no JUnit); main() below builds the Suite.
+public class Barcode2DTest {
 
     // =========================================================================
     // Version
     // =========================================================================
 
-    @Test
-    @DisplayName("VERSION constant is present")
     void testVersion() {
         assertNotNull(Barcode2D.VERSION);
         assertFalse(Barcode2D.VERSION.isBlank());
@@ -45,24 +48,16 @@ class Barcode2DTest {
     // ModuleShape
     // =========================================================================
 
-    @Nested
-    @DisplayName("ModuleShape")
     class ModuleShapeTests {
 
-        @Test
-        @DisplayName("SQUARE and HEX are the only values")
         void onlyTwoValues() {
             assertEquals(2, ModuleShape.values().length);
         }
 
-        @Test
-        @DisplayName("SQUARE name is correct")
         void squareName() {
             assertEquals("SQUARE", ModuleShape.SQUARE.name());
         }
 
-        @Test
-        @DisplayName("HEX name is correct")
         void hexName() {
             assertEquals("HEX", ModuleShape.HEX.name());
         }
@@ -72,27 +67,19 @@ class Barcode2DTest {
     // ModuleGrid construction
     // =========================================================================
 
-    @Nested
-    @DisplayName("ModuleGrid construction")
     class ModuleGridConstructionTests {
 
-        @Test
-        @DisplayName("stores rows and cols correctly")
         void storesRowsCols() {
             var grid = Barcode2D.makeModuleGrid(5, 7);
             assertEquals(5, grid.rows);
             assertEquals(7, grid.cols);
         }
 
-        @Test
-        @DisplayName("default moduleShape is SQUARE")
         void defaultModuleShapeIsSquare() {
             var grid = Barcode2D.makeModuleGrid(3, 3);
             assertEquals(ModuleShape.SQUARE, grid.moduleShape);
         }
 
-        @Test
-        @DisplayName("can create HEX grid")
         void hexGrid() {
             var grid = Barcode2D.makeModuleGrid(33, 30, ModuleShape.HEX);
             assertEquals(ModuleShape.HEX, grid.moduleShape);
@@ -100,8 +87,6 @@ class Barcode2DTest {
             assertEquals(30, grid.cols);
         }
 
-        @Test
-        @DisplayName("all modules are false (light) on creation")
         void allModulesLight() {
             var grid = Barcode2D.makeModuleGrid(3, 3);
             for (int r = 0; r < 3; r++) {
@@ -112,32 +97,24 @@ class Barcode2DTest {
             }
         }
 
-        @Test
-        @DisplayName("modules list is immutable")
         void modulesImmutable() {
             var grid = Barcode2D.makeModuleGrid(3, 3);
             assertThrows(UnsupportedOperationException.class,
                     () -> grid.modules.add(List.of()));
         }
 
-        @Test
-        @DisplayName("inner row list is immutable")
         void innerRowImmutable() {
             var grid = Barcode2D.makeModuleGrid(3, 3);
             assertThrows(UnsupportedOperationException.class,
                     () -> grid.modules.get(0).set(0, true));
         }
 
-        @Test
-        @DisplayName("null moduleShape throws NullPointerException")
         void nullModuleShapeThrows() {
             var modules = List.of(List.of(false));
             assertThrows(NullPointerException.class,
                     () -> new ModuleGrid(1, 1, modules, null));
         }
 
-        @Test
-        @DisplayName("equality — same grid equals")
         void equalityEqual() {
             var g1 = Barcode2D.makeModuleGrid(3, 3);
             var g2 = Barcode2D.makeModuleGrid(3, 3);
@@ -145,16 +122,12 @@ class Barcode2DTest {
             assertEquals(g1.hashCode(), g2.hashCode());
         }
 
-        @Test
-        @DisplayName("equality — different size not equal")
         void equalityDifferentSize() {
             var g1 = Barcode2D.makeModuleGrid(3, 3);
             var g2 = Barcode2D.makeModuleGrid(4, 4);
             assertNotEquals(g1, g2);
         }
 
-        @Test
-        @DisplayName("toString includes rows and cols")
         void toStringFormat() {
             var grid = Barcode2D.makeModuleGrid(5, 7);
             String s = grid.toString();
@@ -167,20 +140,14 @@ class Barcode2DTest {
     // setModule
     // =========================================================================
 
-    @Nested
-    @DisplayName("setModule")
     class SetModuleTests {
 
-        @Test
-        @DisplayName("returns new grid with module set to true")
         void setsDarkModule() {
             var g = Barcode2D.makeModuleGrid(3, 3);
             var g2 = Barcode2D.setModule(g, 1, 1, true);
             assertTrue(g2.modules.get(1).get(1));
         }
 
-        @Test
-        @DisplayName("original grid is not modified")
         void originalUnchanged() {
             var g = Barcode2D.makeModuleGrid(3, 3);
             var g2 = Barcode2D.setModule(g, 1, 1, true);
@@ -188,24 +155,18 @@ class Barcode2DTest {
             assertTrue(g2.modules.get(1).get(1), "new grid should be true");
         }
 
-        @Test
-        @DisplayName("sets module at top-left corner")
         void topLeftCorner() {
             var g = Barcode2D.makeModuleGrid(5, 5);
             var g2 = Barcode2D.setModule(g, 0, 0, true);
             assertTrue(g2.modules.get(0).get(0));
         }
 
-        @Test
-        @DisplayName("sets module at bottom-right corner")
         void bottomRightCorner() {
             var g = Barcode2D.makeModuleGrid(5, 5);
             var g2 = Barcode2D.setModule(g, 4, 4, true);
             assertTrue(g2.modules.get(4).get(4));
         }
 
-        @Test
-        @DisplayName("can set module back to false (light)")
         void setLightModule() {
             var g = Barcode2D.makeModuleGrid(3, 3);
             var g2 = Barcode2D.setModule(g, 1, 1, true);
@@ -213,16 +174,12 @@ class Barcode2DTest {
             assertFalse(g3.modules.get(1).get(1));
         }
 
-        @Test
-        @DisplayName("preserves moduleShape")
         void preservesModuleShape() {
             var g = Barcode2D.makeModuleGrid(3, 3, ModuleShape.HEX);
             var g2 = Barcode2D.setModule(g, 0, 0, true);
             assertEquals(ModuleShape.HEX, g2.moduleShape);
         }
 
-        @Test
-        @DisplayName("row out of bounds throws IndexOutOfBoundsException")
         void rowOutOfBounds() {
             var g = Barcode2D.makeModuleGrid(3, 3);
             assertThrows(IndexOutOfBoundsException.class,
@@ -231,8 +188,6 @@ class Barcode2DTest {
                     () -> Barcode2D.setModule(g, -1, 0, true));
         }
 
-        @Test
-        @DisplayName("col out of bounds throws IndexOutOfBoundsException")
         void colOutOfBounds() {
             var g = Barcode2D.makeModuleGrid(3, 3);
             assertThrows(IndexOutOfBoundsException.class,
@@ -241,15 +196,11 @@ class Barcode2DTest {
                     () -> Barcode2D.setModule(g, 0, -1, true));
         }
 
-        @Test
-        @DisplayName("null grid throws NullPointerException")
         void nullGridThrows() {
             assertThrows(NullPointerException.class,
                     () -> Barcode2D.setModule(null, 0, 0, true));
         }
 
-        @Test
-        @DisplayName("multiple setModule calls chain correctly")
         void chaining() {
             var g = Barcode2D.makeModuleGrid(3, 3);
             var g2 = Barcode2D.setModule(g, 0, 0, true);
@@ -267,12 +218,8 @@ class Barcode2DTest {
     // Barcode2DLayoutConfig
     // =========================================================================
 
-    @Nested
-    @DisplayName("Barcode2DLayoutConfig")
     class LayoutConfigTests {
 
-        @Test
-        @DisplayName("defaults() returns expected values")
         void defaultValues() {
             var config = Barcode2DLayoutConfig.defaults();
             assertEquals(10, config.moduleSizePx);
@@ -282,8 +229,6 @@ class Barcode2DTest {
             assertEquals(ModuleShape.SQUARE, config.moduleShape);
         }
 
-        @Test
-        @DisplayName("Builder overrides moduleSizePx")
         void builderModuleSizePx() {
             var config = new Barcode2DLayoutConfig.Builder().moduleSizePx(5).build();
             assertEquals(5, config.moduleSizePx);
@@ -291,36 +236,26 @@ class Barcode2DTest {
             assertEquals(4, config.quietZoneModules);
         }
 
-        @Test
-        @DisplayName("Builder overrides quietZoneModules")
         void builderQuietZone() {
             var config = new Barcode2DLayoutConfig.Builder().quietZoneModules(1).build();
             assertEquals(1, config.quietZoneModules);
         }
 
-        @Test
-        @DisplayName("Builder overrides foreground")
         void builderForeground() {
             var config = new Barcode2DLayoutConfig.Builder().foreground("#112233").build();
             assertEquals("#112233", config.foreground);
         }
 
-        @Test
-        @DisplayName("Builder overrides background")
         void builderBackground() {
             var config = new Barcode2DLayoutConfig.Builder().background("#aabbcc").build();
             assertEquals("#aabbcc", config.background);
         }
 
-        @Test
-        @DisplayName("Builder overrides moduleShape to HEX")
         void builderModuleShapeHex() {
             var config = new Barcode2DLayoutConfig.Builder().moduleShape(ModuleShape.HEX).build();
             assertEquals(ModuleShape.HEX, config.moduleShape);
         }
 
-        @Test
-        @DisplayName("equality — same values equal")
         void equalityEqual() {
             var a = Barcode2DLayoutConfig.defaults();
             var b = Barcode2DLayoutConfig.defaults();
@@ -328,23 +263,17 @@ class Barcode2DTest {
             assertEquals(a.hashCode(), b.hashCode());
         }
 
-        @Test
-        @DisplayName("equality — different moduleSizePx not equal")
         void equalityDifferent() {
             var a = Barcode2DLayoutConfig.defaults();
             var b = new Barcode2DLayoutConfig.Builder().moduleSizePx(5).build();
             assertNotEquals(a, b);
         }
 
-        @Test
-        @DisplayName("null foreground in Builder throws NullPointerException")
         void nullForegroundThrows() {
             assertThrows(NullPointerException.class,
                     () -> new Barcode2DLayoutConfig.Builder().foreground(null));
         }
 
-        @Test
-        @DisplayName("toString includes moduleSizePx")
         void toStringFormat() {
             var config = Barcode2DLayoutConfig.defaults();
             assertTrue(config.toString().contains("10"));
@@ -356,12 +285,8 @@ class Barcode2DTest {
     // layout() — validation
     // =========================================================================
 
-    @Nested
-    @DisplayName("layout() validation")
     class LayoutValidationTests {
 
-        @Test
-        @DisplayName("throws on moduleSizePx <= 0")
         void throwsOnZeroModuleSize() {
             var grid = Barcode2D.makeModuleGrid(5, 5);
             var config = new Barcode2DLayoutConfig.Builder().moduleSizePx(0).build();
@@ -369,8 +294,6 @@ class Barcode2DTest {
                     () -> Barcode2D.layout(grid, config));
         }
 
-        @Test
-        @DisplayName("throws on negative moduleSizePx")
         void throwsOnNegativeModuleSize() {
             var grid = Barcode2D.makeModuleGrid(5, 5);
             var config = new Barcode2DLayoutConfig.Builder().moduleSizePx(-1).build();
@@ -378,8 +301,6 @@ class Barcode2DTest {
                     () -> Barcode2D.layout(grid, config));
         }
 
-        @Test
-        @DisplayName("throws on negative quietZoneModules")
         void throwsOnNegativeQuietZone() {
             var grid = Barcode2D.makeModuleGrid(5, 5);
             var config = new Barcode2DLayoutConfig.Builder().quietZoneModules(-1).build();
@@ -387,8 +308,6 @@ class Barcode2DTest {
                     () -> Barcode2D.layout(grid, config));
         }
 
-        @Test
-        @DisplayName("throws when config.moduleShape != grid.moduleShape")
         void throwsOnShapeMismatch() {
             var grid = Barcode2D.makeModuleGrid(5, 5, ModuleShape.SQUARE);
             var config = new Barcode2DLayoutConfig.Builder().moduleShape(ModuleShape.HEX).build();
@@ -396,23 +315,17 @@ class Barcode2DTest {
                     () -> Barcode2D.layout(grid, config));
         }
 
-        @Test
-        @DisplayName("zero quietZone is valid")
         void zeroQuietZoneIsValid() {
             var grid = Barcode2D.makeModuleGrid(3, 3);
             var config = new Barcode2DLayoutConfig.Builder().quietZoneModules(0).build();
             assertDoesNotThrow(() -> Barcode2D.layout(grid, config));
         }
 
-        @Test
-        @DisplayName("null grid throws NullPointerException")
         void nullGridThrows() {
             assertThrows(NullPointerException.class,
                     () -> Barcode2D.layout(null, Barcode2DLayoutConfig.defaults()));
         }
 
-        @Test
-        @DisplayName("null config throws NullPointerException")
         void nullConfigThrows() {
             var grid = Barcode2D.makeModuleGrid(3, 3);
             assertThrows(NullPointerException.class,
@@ -424,12 +337,8 @@ class Barcode2DTest {
     // layout() — square modules
     // =========================================================================
 
-    @Nested
-    @DisplayName("layout() square modules")
     class LayoutSquareTests {
 
-        @Test
-        @DisplayName("all-light grid produces background rect only")
         void allLightProducesBackgroundOnly() {
             var grid = Barcode2D.makeModuleGrid(3, 3);
             var config = new Barcode2DLayoutConfig.Builder()
@@ -441,8 +350,6 @@ class Barcode2DTest {
             assertInstanceOf(PaintInstruction.PaintRect.class, scene.instructions.get(0));
         }
 
-        @Test
-        @DisplayName("total canvas size includes quiet zone on all sides")
         void canvasSize() {
             var grid = Barcode2D.makeModuleGrid(21, 21);
             var config = new Barcode2DLayoutConfig.Builder()
@@ -455,8 +362,6 @@ class Barcode2DTest {
             assertEquals(290, scene.height);
         }
 
-        @Test
-        @DisplayName("single dark module produces background + 1 rect")
         void singleDarkModule() {
             var grid = Barcode2D.makeModuleGrid(3, 3);
             grid = Barcode2D.setModule(grid, 1, 1, true);
@@ -468,8 +373,6 @@ class Barcode2DTest {
             assertEquals(2, scene.instructions.size());
         }
 
-        @Test
-        @DisplayName("dark module position is correctly computed")
         void darkModulePosition() {
             var grid = Barcode2D.makeModuleGrid(3, 3);
             grid = Barcode2D.setModule(grid, 1, 2, true);  // row=1, col=2
@@ -488,8 +391,6 @@ class Barcode2DTest {
             assertEquals(10, darkRect.height);
         }
 
-        @Test
-        @DisplayName("background fill matches config.background")
         void backgroundFill() {
             var grid = Barcode2D.makeModuleGrid(3, 3);
             var config = new Barcode2DLayoutConfig.Builder()
@@ -501,8 +402,6 @@ class Barcode2DTest {
             assertEquals("#ffeecc", bgRect.fill);
         }
 
-        @Test
-        @DisplayName("foreground fill matches config.foreground")
         void foregroundFill() {
             var grid = Barcode2D.makeModuleGrid(3, 3);
             grid = Barcode2D.setModule(grid, 0, 0, true);
@@ -514,8 +413,6 @@ class Barcode2DTest {
             assertEquals("#112233", darkRect.fill);
         }
 
-        @Test
-        @DisplayName("default layout() uses default config")
         void defaultLayoutUsesDefaults() {
             var grid = Barcode2D.makeModuleGrid(5, 5);
             var scene = Barcode2D.layout(grid);
@@ -525,8 +422,6 @@ class Barcode2DTest {
             assertEquals("#ffffff", scene.background);
         }
 
-        @Test
-        @DisplayName("multiple dark modules — instruction count matches")
         void multipleDarkModules() {
             var grid = Barcode2D.makeModuleGrid(5, 5);
             grid = Barcode2D.setModule(grid, 0, 0, true);
@@ -539,8 +434,6 @@ class Barcode2DTest {
             assertEquals(4, scene.instructions.size());
         }
 
-        @Test
-        @DisplayName("scene instruction order: background first, dark modules after")
         void instructionOrder() {
             var grid = Barcode2D.makeModuleGrid(3, 3);
             grid = Barcode2D.setModule(grid, 0, 0, true);
@@ -562,12 +455,8 @@ class Barcode2DTest {
     // layout() — hex modules
     // =========================================================================
 
-    @Nested
-    @DisplayName("layout() hex modules")
     class LayoutHexTests {
 
-        @Test
-        @DisplayName("all-light hex grid produces background only")
         void allLightHexGrid() {
             var grid = Barcode2D.makeModuleGrid(5, 5, ModuleShape.HEX);
             var config = new Barcode2DLayoutConfig.Builder()
@@ -576,8 +465,6 @@ class Barcode2DTest {
             assertEquals(1, scene.instructions.size());
         }
 
-        @Test
-        @DisplayName("single dark hex module produces background + 1 path")
         void singleDarkHexModule() {
             var grid = Barcode2D.makeModuleGrid(5, 5, ModuleShape.HEX);
             grid = Barcode2D.setModule(grid, 2, 2, true);
@@ -589,8 +476,6 @@ class Barcode2DTest {
             assertInstanceOf(PaintInstruction.PaintPath.class, scene.instructions.get(1));
         }
 
-        @Test
-        @DisplayName("hex path has exactly 7 commands (6 vertices + ClosePath)")
         void hexPathHas7Commands() {
             var grid = Barcode2D.makeModuleGrid(3, 3, ModuleShape.HEX);
             grid = Barcode2D.setModule(grid, 0, 0, true);
@@ -602,8 +487,6 @@ class Barcode2DTest {
             assertEquals(7, path.commands.size());
         }
 
-        @Test
-        @DisplayName("hex path starts with MoveTo and ends with ClosePath")
         void hexPathStartsAndEnds() {
             var grid = Barcode2D.makeModuleGrid(3, 3, ModuleShape.HEX);
             grid = Barcode2D.setModule(grid, 0, 0, true);
@@ -616,8 +499,6 @@ class Barcode2DTest {
             assertInstanceOf(PathCommand.ClosePath.class, path.commands.get(6));
         }
 
-        @Test
-        @DisplayName("hex path has 1 MoveTo, 5 LineTo, 1 ClosePath")
         void hexPathCommandTypes() {
             var grid = Barcode2D.makeModuleGrid(3, 3, ModuleShape.HEX);
             grid = Barcode2D.setModule(grid, 1, 1, true);
@@ -640,33 +521,23 @@ class Barcode2DTest {
     // buildFlatTopHexPath
     // =========================================================================
 
-    @Nested
-    @DisplayName("buildFlatTopHexPath geometry")
     class BuildFlatTopHexPathTests {
 
-        @Test
-        @DisplayName("returns exactly 7 commands")
         void returns7Commands() {
             var cmds = Barcode2D.buildFlatTopHexPath(50.0, 50.0, 6.0);
             assertEquals(7, cmds.size());
         }
 
-        @Test
-        @DisplayName("first command is MoveTo")
         void firstIsMoveTo() {
             var cmds = Barcode2D.buildFlatTopHexPath(50.0, 50.0, 6.0);
             assertInstanceOf(PathCommand.MoveTo.class, cmds.get(0));
         }
 
-        @Test
-        @DisplayName("last command is ClosePath")
         void lastIsClosePath() {
             var cmds = Barcode2D.buildFlatTopHexPath(50.0, 50.0, 6.0);
             assertInstanceOf(PathCommand.ClosePath.class, cmds.get(6));
         }
 
-        @Test
-        @DisplayName("commands 1..5 are all LineTo")
         void middleAreLineTo() {
             var cmds = Barcode2D.buildFlatTopHexPath(50.0, 50.0, 6.0);
             for (int i = 1; i <= 5; i++) {
@@ -675,8 +546,6 @@ class Barcode2DTest {
             }
         }
 
-        @Test
-        @DisplayName("vertex 0 is at angle 0 degrees (right midpoint)")
         void vertex0AtAngle0() {
             double cx = 100.0;
             double cy = 100.0;
@@ -689,8 +558,6 @@ class Barcode2DTest {
             assertEquals(cy, v0.y, 1e-9);
         }
 
-        @Test
-        @DisplayName("all six vertices are at distance circumR from centre")
         void allVerticesAtCircumR() {
             double cx = 50.0;
             double cy = 60.0;
@@ -712,8 +579,6 @@ class Barcode2DTest {
             }
         }
 
-        @Test
-        @DisplayName("returned list is unmodifiable")
         void returnedListUnmodifiable() {
             var cmds = Barcode2D.buildFlatTopHexPath(50.0, 50.0, 6.0);
             assertThrows(UnsupportedOperationException.class,
@@ -725,12 +590,8 @@ class Barcode2DTest {
     // Full pipeline integration
     // =========================================================================
 
-    @Nested
-    @DisplayName("Full pipeline integration")
     class FullPipelineTests {
 
-        @Test
-        @DisplayName("QR-like 21x21 grid — instruction count = background + dark modules")
         void qrLikeGrid() {
             // A minimal QR-like grid with 4 dark modules (corners of finder pattern top-left)
             var grid = Barcode2D.makeModuleGrid(21, 21);
@@ -747,8 +608,6 @@ class Barcode2DTest {
             assertEquals(290, scene.height);
         }
 
-        @Test
-        @DisplayName("MaxiCode-like 33x30 hex grid — dark modules produce PaintPath instructions")
         void maxiCodeLikeGrid() {
             var grid = Barcode2D.makeModuleGrid(33, 30, ModuleShape.HEX);
             grid = Barcode2D.setModule(grid, 0, 0, true);
@@ -768,8 +627,6 @@ class Barcode2DTest {
             assertInstanceOf(PaintInstruction.PaintPath.class, scene.instructions.get(2)); // hex
         }
 
-        @Test
-        @DisplayName("scene dimensions are correct for 5x5 grid with quiet zone 2")
         void sceneDimensions5x5() {
             var grid = Barcode2D.makeModuleGrid(5, 5);
             var config = new Barcode2DLayoutConfig.Builder()
@@ -780,5 +637,92 @@ class Barcode2DTest {
             assertEquals(90, scene.width);
             assertEquals(90, scene.height);
         }
+    }
+
+    // =========================================================================
+    // test-bootstrap L0 entry point
+    // =========================================================================
+
+    public static void main(String[] args) {
+        Suite suite = new Suite();
+        add(suite, "testVersion", () -> new Barcode2DTest().testVersion());
+        add(suite, "ModuleShapeTests.onlyTwoValues", () -> new Barcode2DTest().new ModuleShapeTests().onlyTwoValues());
+        add(suite, "ModuleShapeTests.squareName", () -> new Barcode2DTest().new ModuleShapeTests().squareName());
+        add(suite, "ModuleShapeTests.hexName", () -> new Barcode2DTest().new ModuleShapeTests().hexName());
+        add(suite, "ModuleGridConstructionTests.storesRowsCols", () -> new Barcode2DTest().new ModuleGridConstructionTests().storesRowsCols());
+        add(suite, "ModuleGridConstructionTests.defaultModuleShapeIsSquare", () -> new Barcode2DTest().new ModuleGridConstructionTests().defaultModuleShapeIsSquare());
+        add(suite, "ModuleGridConstructionTests.hexGrid", () -> new Barcode2DTest().new ModuleGridConstructionTests().hexGrid());
+        add(suite, "ModuleGridConstructionTests.allModulesLight", () -> new Barcode2DTest().new ModuleGridConstructionTests().allModulesLight());
+        add(suite, "ModuleGridConstructionTests.modulesImmutable", () -> new Barcode2DTest().new ModuleGridConstructionTests().modulesImmutable());
+        add(suite, "ModuleGridConstructionTests.innerRowImmutable", () -> new Barcode2DTest().new ModuleGridConstructionTests().innerRowImmutable());
+        add(suite, "ModuleGridConstructionTests.nullModuleShapeThrows", () -> new Barcode2DTest().new ModuleGridConstructionTests().nullModuleShapeThrows());
+        add(suite, "ModuleGridConstructionTests.equalityEqual", () -> new Barcode2DTest().new ModuleGridConstructionTests().equalityEqual());
+        add(suite, "ModuleGridConstructionTests.equalityDifferentSize", () -> new Barcode2DTest().new ModuleGridConstructionTests().equalityDifferentSize());
+        add(suite, "ModuleGridConstructionTests.toStringFormat", () -> new Barcode2DTest().new ModuleGridConstructionTests().toStringFormat());
+        add(suite, "SetModuleTests.setsDarkModule", () -> new Barcode2DTest().new SetModuleTests().setsDarkModule());
+        add(suite, "SetModuleTests.originalUnchanged", () -> new Barcode2DTest().new SetModuleTests().originalUnchanged());
+        add(suite, "SetModuleTests.topLeftCorner", () -> new Barcode2DTest().new SetModuleTests().topLeftCorner());
+        add(suite, "SetModuleTests.bottomRightCorner", () -> new Barcode2DTest().new SetModuleTests().bottomRightCorner());
+        add(suite, "SetModuleTests.setLightModule", () -> new Barcode2DTest().new SetModuleTests().setLightModule());
+        add(suite, "SetModuleTests.preservesModuleShape", () -> new Barcode2DTest().new SetModuleTests().preservesModuleShape());
+        add(suite, "SetModuleTests.rowOutOfBounds", () -> new Barcode2DTest().new SetModuleTests().rowOutOfBounds());
+        add(suite, "SetModuleTests.colOutOfBounds", () -> new Barcode2DTest().new SetModuleTests().colOutOfBounds());
+        add(suite, "SetModuleTests.nullGridThrows", () -> new Barcode2DTest().new SetModuleTests().nullGridThrows());
+        add(suite, "SetModuleTests.chaining", () -> new Barcode2DTest().new SetModuleTests().chaining());
+        add(suite, "LayoutConfigTests.defaultValues", () -> new Barcode2DTest().new LayoutConfigTests().defaultValues());
+        add(suite, "LayoutConfigTests.builderModuleSizePx", () -> new Barcode2DTest().new LayoutConfigTests().builderModuleSizePx());
+        add(suite, "LayoutConfigTests.builderQuietZone", () -> new Barcode2DTest().new LayoutConfigTests().builderQuietZone());
+        add(suite, "LayoutConfigTests.builderForeground", () -> new Barcode2DTest().new LayoutConfigTests().builderForeground());
+        add(suite, "LayoutConfigTests.builderBackground", () -> new Barcode2DTest().new LayoutConfigTests().builderBackground());
+        add(suite, "LayoutConfigTests.builderModuleShapeHex", () -> new Barcode2DTest().new LayoutConfigTests().builderModuleShapeHex());
+        add(suite, "LayoutConfigTests.equalityEqual", () -> new Barcode2DTest().new LayoutConfigTests().equalityEqual());
+        add(suite, "LayoutConfigTests.equalityDifferent", () -> new Barcode2DTest().new LayoutConfigTests().equalityDifferent());
+        add(suite, "LayoutConfigTests.nullForegroundThrows", () -> new Barcode2DTest().new LayoutConfigTests().nullForegroundThrows());
+        add(suite, "LayoutConfigTests.toStringFormat", () -> new Barcode2DTest().new LayoutConfigTests().toStringFormat());
+        add(suite, "LayoutValidationTests.throwsOnZeroModuleSize", () -> new Barcode2DTest().new LayoutValidationTests().throwsOnZeroModuleSize());
+        add(suite, "LayoutValidationTests.throwsOnNegativeModuleSize", () -> new Barcode2DTest().new LayoutValidationTests().throwsOnNegativeModuleSize());
+        add(suite, "LayoutValidationTests.throwsOnNegativeQuietZone", () -> new Barcode2DTest().new LayoutValidationTests().throwsOnNegativeQuietZone());
+        add(suite, "LayoutValidationTests.throwsOnShapeMismatch", () -> new Barcode2DTest().new LayoutValidationTests().throwsOnShapeMismatch());
+        add(suite, "LayoutValidationTests.zeroQuietZoneIsValid", () -> new Barcode2DTest().new LayoutValidationTests().zeroQuietZoneIsValid());
+        add(suite, "LayoutValidationTests.nullGridThrows", () -> new Barcode2DTest().new LayoutValidationTests().nullGridThrows());
+        add(suite, "LayoutValidationTests.nullConfigThrows", () -> new Barcode2DTest().new LayoutValidationTests().nullConfigThrows());
+        add(suite, "LayoutSquareTests.allLightProducesBackgroundOnly", () -> new Barcode2DTest().new LayoutSquareTests().allLightProducesBackgroundOnly());
+        add(suite, "LayoutSquareTests.canvasSize", () -> new Barcode2DTest().new LayoutSquareTests().canvasSize());
+        add(suite, "LayoutSquareTests.singleDarkModule", () -> new Barcode2DTest().new LayoutSquareTests().singleDarkModule());
+        add(suite, "LayoutSquareTests.darkModulePosition", () -> new Barcode2DTest().new LayoutSquareTests().darkModulePosition());
+        add(suite, "LayoutSquareTests.backgroundFill", () -> new Barcode2DTest().new LayoutSquareTests().backgroundFill());
+        add(suite, "LayoutSquareTests.foregroundFill", () -> new Barcode2DTest().new LayoutSquareTests().foregroundFill());
+        add(suite, "LayoutSquareTests.defaultLayoutUsesDefaults", () -> new Barcode2DTest().new LayoutSquareTests().defaultLayoutUsesDefaults());
+        add(suite, "LayoutSquareTests.multipleDarkModules", () -> new Barcode2DTest().new LayoutSquareTests().multipleDarkModules());
+        add(suite, "LayoutSquareTests.instructionOrder", () -> new Barcode2DTest().new LayoutSquareTests().instructionOrder());
+        add(suite, "LayoutHexTests.allLightHexGrid", () -> new Barcode2DTest().new LayoutHexTests().allLightHexGrid());
+        add(suite, "LayoutHexTests.singleDarkHexModule", () -> new Barcode2DTest().new LayoutHexTests().singleDarkHexModule());
+        add(suite, "LayoutHexTests.hexPathHas7Commands", () -> new Barcode2DTest().new LayoutHexTests().hexPathHas7Commands());
+        add(suite, "LayoutHexTests.hexPathStartsAndEnds", () -> new Barcode2DTest().new LayoutHexTests().hexPathStartsAndEnds());
+        add(suite, "LayoutHexTests.hexPathCommandTypes", () -> new Barcode2DTest().new LayoutHexTests().hexPathCommandTypes());
+        add(suite, "BuildFlatTopHexPathTests.returns7Commands", () -> new Barcode2DTest().new BuildFlatTopHexPathTests().returns7Commands());
+        add(suite, "BuildFlatTopHexPathTests.firstIsMoveTo", () -> new Barcode2DTest().new BuildFlatTopHexPathTests().firstIsMoveTo());
+        add(suite, "BuildFlatTopHexPathTests.lastIsClosePath", () -> new Barcode2DTest().new BuildFlatTopHexPathTests().lastIsClosePath());
+        add(suite, "BuildFlatTopHexPathTests.middleAreLineTo", () -> new Barcode2DTest().new BuildFlatTopHexPathTests().middleAreLineTo());
+        add(suite, "BuildFlatTopHexPathTests.vertex0AtAngle0", () -> new Barcode2DTest().new BuildFlatTopHexPathTests().vertex0AtAngle0());
+        add(suite, "BuildFlatTopHexPathTests.allVerticesAtCircumR", () -> new Barcode2DTest().new BuildFlatTopHexPathTests().allVerticesAtCircumR());
+        add(suite, "BuildFlatTopHexPathTests.returnedListUnmodifiable", () -> new Barcode2DTest().new BuildFlatTopHexPathTests().returnedListUnmodifiable());
+        add(suite, "FullPipelineTests.qrLikeGrid", () -> new Barcode2DTest().new FullPipelineTests().qrLikeGrid());
+        add(suite, "FullPipelineTests.maxiCodeLikeGrid", () -> new Barcode2DTest().new FullPipelineTests().maxiCodeLikeGrid());
+        add(suite, "FullPipelineTests.sceneDimensions5x5", () -> new Barcode2DTest().new FullPipelineTests().sceneDimensions5x5());
+        System.exit(L0Runner.runMain(suite, args));
+    }
+
+    private static void add(Suite suite, String id, ThrowingRunnable body) {
+        suite.add(id, ctx -> {
+            try {
+                body.run();
+                return Verdict.PASS;
+            } catch (BootstrapAssertionError e) {
+                return Verdict.fail(FailureIds.NOT_DEEP_EQUAL, String.valueOf(e.getMessage()));
+            } catch (Throwable t) {
+                return Verdict.fail(FailureIds.PANIC, t.toString());
+            }
+        });
     }
 }
