@@ -665,3 +665,23 @@ implementation commit that follows this specification update. A local static
 comparison is inventory evidence only; actual Cargo metadata on the frozen
 candidate remains the authority for resolved members, targets, and selected
 closure.
+
+## r9 public-main reconciliation
+
+For the r9 integration, the normative workspace inputs are taken from public
+main commit `4d1188726c019f8061818994ef806b8a6092252a` (tree
+`68e5a8f0bc4d63dfae727e9885077c5e11a21fbe`). The exact Git object identities
+and content digests are:
+
+| Input | Git blob | SHA-256 |
+| --- | --- | --- |
+| `code/packages/rust/Cargo.toml` | `f78e729db99268372d9b79fc8c9a6d1f76ced2d5` | `737493b20992f3db81bf687d4776fab07c97b4ff480f7526ca6986a07a049e67` |
+| `code/packages/rust/Cargo.lock` | `c1765616c7aa513227e7e82c408267a88e70605a` | `af5a17b601cad67f895abf914250e991f2f5b6caa05c861e427c4542c37fd29c` |
+
+The complete public-main manifest and lock are normative. This advance adds
+`board-vm-tcp-server` and its lock entry while preserving the previously
+integrated `game-grid-nav` package and the full Cargo union. The two refreshed
+helper pins are a separate implementation commit that follows this
+specification update. A local static comparison is inventory evidence only;
+actual Cargo metadata on the frozen candidate remains authoritative for
+resolved members, targets, and selected closure.
