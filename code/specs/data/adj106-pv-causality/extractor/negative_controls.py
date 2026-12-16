@@ -298,7 +298,7 @@ def main():
     def forge_training(r):
         r["model"]["extractor"]["training"] = {"note": "FORGED: trained on 1M expert-annotated cases"}
         r["model"]["extractor"]["arch"] = {"forged": True}
-        r["numerics"] = {"backend": "FORGED"}
+        r["numerics"] = dict(r["numerics"], jax="9.9.9")   # well-formed but different: numerics is not replayed
     ftr = tampered(forge_training, train_meta=None)
     case("forged_training_arch_with_train_meta_anchor", run(_rec_with(rec, forge_training), train_meta=meta),
          note="--train-meta pins model.extractor (training, arch) exactly")

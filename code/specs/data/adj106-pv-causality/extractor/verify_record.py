@@ -66,6 +66,7 @@ import hmac
 import json
 import math
 import os
+import re
 import sys
 import types
 
@@ -167,9 +168,23 @@ NUMERICS_KEYS = {"dtype", "backend", "xla_flags", "jax", "optax", "numpy", "devi
 NUMERICS_MAX_CHARS = 200     # the longest genuine value is the XLA flag string (~65 characters)
 
 
+# ``numerics`` is not replayed (it describes the machine), so it is known-excluded from VERIFIED.  To keep it
+# from being a free-text channel ("devices": "independently audited ..."), every value must have the shape of
+# what ``adj106_core.numerics()`` actually writes: a fixed dtype, a CPU backend, version numbers, a CPU device
+# list, and XLA flags that are only ``--name=value`` / ``name=value`` tokens.
+_VERSION = r"[0-9]+(?:\.[0-9A-Za-z]+){0,4}"
+NUMERICS_SHAPES = {
+    "dtype": re.compile(r"float32"),
+    "backend": re.compile(r"cpu"),
+    "jax": re.compile(_VERSION), "optax": re.compile(_VERSION), "numpy": re.compile(_VERSION),
+    "devices": re.compile(r"\[CpuDevice\(id=[0-9]{1,3}\)(?:, CpuDevice\(id=[0-9]{1,3}\)){0,63}\]"),
+    "xla_flags": re.compile(r"(?:(?:--)?[a-z_]{1,64}=[A-Za-z0-9_.]{1,32}(?: |$)){0,8}"),
+}
+
+
 def numerics_problem(num) -> str | None:
     """``numerics`` is known-excluded from VERIFIED, so it must not be a channel: a dict of the known keys whose
-    values are short printable ASCII strings."""
+    values each match the exact shape the producer writes (``NUMERICS_SHAPES``)."""
     if not isinstance(num, dict):
         return "not an object"
     for k, v in num.items():
@@ -177,8 +192,9 @@ def numerics_problem(num) -> str | None:
             return f"{k}: not a string"
         if len(v) > NUMERICS_MAX_CHARS:
             return f"{k}: longer than {NUMERICS_MAX_CHARS} characters"
-        if not all(" " <= ch <= "~" for ch in v):
-            return f"{k}: not printable ASCII"
+        shape = NUMERICS_SHAPES.get(k)
+        if shape is None or not shape.fullmatch(v):
+            return f"{k}: not the shape the producer writes"
     return None
 CLOSED = [  # (path, allowed keys); every dict at these paths must have no other keys
     ("input", {"sha256", "length"}), ("model", {"extractor", "pipeline_sha256", "rulebook_sha256", "vocabulary_sha256"}),
@@ -395,7 +411,7 @@ def _verify(R, rec, raw, params, weights_sha, keys, skip_replay, pins, rulebook_
         R.add("e.keys", "FAIL", "the supplied override file has overrides for this input but no --keys were given")
     use_keys = keys if keys else (P.DEMO_KEYS if allow_demo_keys else {})
     cands, applied2, ignored2 = P.apply_overrides(raw, sha, rec["extraction"]["candidates"], ops, use_keys)
-    ov_ok = rec["overrides"]["applied"] == applied2 and rec["overrides"]["ignored"] == ignored2
+    ov_ok = C.canon(rec["overrides"]["applied"]) == C.canon(applied2) and C.canon(rec["overrides"]["ignored"]) == C.canon(ignored2)
     R.add("e.overrides", "PASS" if ov_ok else "FAIL",
           f"the record's overrides equal the operator's signed set applied to this input ({len(applied2)} applied, "
           f"{len(ignored2)} ignored)" if ov_ok else "recorded `overrides` differ from the operator's signed override set "
@@ -404,9 +420,12 @@ def _verify(R, rec, raw, params, weights_sha, keys, skip_replay, pins, rulebook_
         R.demo_keys_used = True
         R.add("e.demo_keys", "WARN", "overrides were checked with the PUBLIC demo HMAC keys: signatures prove nothing about authorship")
     admitted2, rejected2 = P.gate(raw, cands)
-    same = (admitted2 == rec["facts"] and [f["id"] for f in admitted2] == rec["gate"]["admitted"]
-            and rejected2 == rec["gate"]["rejected"]
-            and P.item_states(admitted2, rec["extraction"]["withheld"]) == rec["item_states"])
+    # Canonical-JSON comparison, not ``==``: in Python 1 == 1.0 == True, so ``==`` would let a type change ride
+    # through when the record is not replayed (the replay below compares canonically too).
+    cn = C.canon
+    same = (cn(admitted2) == cn(rec["facts"]) and cn([f["id"] for f in admitted2]) == cn(rec["gate"]["admitted"])
+            and cn(rejected2) == cn(rec["gate"]["rejected"])
+            and cn(P.item_states(admitted2, rec["extraction"]["withheld"])) == cn(rec["item_states"]))
     R.add("e.gate", "PASS" if same else "FAIL",
           "gate re-run on the recorded candidates reproduces facts, admitted/rejected sets and item states" if same
           else "gate re-run differs from the recorded facts / admitted / rejected / item_states")

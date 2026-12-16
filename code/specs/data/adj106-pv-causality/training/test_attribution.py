@@ -1265,3 +1265,23 @@ def test_round3_pocH_full_command_with_raw_sources(tree):
                        cwd=tree, capture_output=True, text=True, timeout=3600)
     assert r.returncode == 1
     assert "phee_record_differs_from_source" in r.stdout and "record_differs_from_recomputation:meta" in r.stdout
+
+
+def test_round4_an_unreadable_directory_under_data_fails(tree, monkeypatch):
+    """os.walk skips a directory it cannot list unless ``onerror`` is set, which would hide unpinned files inside it.
+    (Running as root ignores mode 000, so the listing error is simulated.)"""
+    import os
+
+    import verify_dataset as vd
+
+    real_walk = os.walk
+
+    def walk_with_error(top, *a, **kw):
+        err = PermissionError(13, "Permission denied", str(Path(top) / "locked"))
+        if kw.get("onerror"):
+            kw["onerror"](err)
+        yield from real_walk(top, *a, **kw)
+
+    monkeypatch.setattr(vd.os, "walk", walk_with_error)
+    probs = vd.data_tree_problems(tree / "data")
+    assert any(p.startswith("data_tree:unreadable:") for p in probs), probs

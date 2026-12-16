@@ -378,7 +378,12 @@ def data_tree_problems(root: Path | None = None) -> list[str]:
         return ["data_tree:manifest_missing_or_without_pins"]
     bad: list[str] = []
     have: set[str] = set()
-    for d, dirs, files in os.walk(root, followlinks=False):
+    # ``os.walk`` silently skips a directory it cannot list (onerror=None); an unreadable subdirectory would
+    # then hide unpinned files and the closure check would pass.  Record every such error as a failure.
+    def unreadable(err: OSError) -> None:
+        bad.append(f"data_tree:unreadable:{err.filename!r}")
+
+    for d, dirs, files in os.walk(root, followlinks=False, onerror=unreadable):
         for name in sorted(dirs + files):
             p = Path(d) / name
             rel = p.relative_to(root).as_posix()

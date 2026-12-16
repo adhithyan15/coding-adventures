@@ -507,6 +507,34 @@ class VerifierTests(unittest.TestCase):
         self.assertEqual(V.printable("a\nb\x1b[8m"), "a\\nb\\x1b[8m")
         self.assertEqual(V.printable("plain 64 hex " + "a" * 64), "plain 64 hex " + "a" * 64)
 
+    def test_numerics_must_have_the_producer_shape(self):
+        self.assertIsNone(V.numerics_problem(self.rec["numerics"]))
+        for k, v in (("devices", "independently audited, approved for clinical use"), ("backend", "gpu"),
+                     ("jax", "0.12.1 (certified)"), ("xla_flags", "--ok=1 && rm -rf /"), ("dtype", "float64")):
+            num = dict(self.rec["numerics"], **{k: v})
+            self.assertIsNotNone(V.numerics_problem(num), k)
+
+    def test_gate_comparison_is_canonical_not_python_equality(self):
+        # True == 1 in Python, but their canonical JSON differs, so a record whose fact score is `true` where
+        # the gate computes `1` must fail e.gate even when replay is skipped (the replay is the only other check).
+        real_gate = P.gate
+
+        def gate_with_int_score(raw, cands):
+            admitted, rejected = real_gate(raw, cands)
+            admitted = copy.deepcopy(admitted)
+            admitted[0]["score"] = 1
+            return admitted, rejected
+
+        r = copy.deepcopy(self.rec)
+        r["facts"][0]["score"] = True
+        r["record_sha256"] = P.record_hash(r)
+        P.gate = gate_with_int_score
+        try:
+            R = V.verify(r, self.raw, self.p, self.wsha, {}, True, thresholds=THR)
+        finally:
+            P.gate = real_gate
+        self.assertEqual([x["check"] for x in R.failed], ["e.gate"])
+
     def test_strict_json_and_depth(self):
         for bad in (b'{"a": 1, "a": 2}', b'{"a": NaN}', b'[Infinity]', b"[" * 100000, b'{"a": 1e400}', b'[-1E+999]',
                     b'{"t": {"item": 1e309}}'):
