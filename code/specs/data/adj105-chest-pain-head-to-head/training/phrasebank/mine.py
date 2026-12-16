@@ -110,6 +110,8 @@ LICENCE_TEXT = re.compile(r"creative commons attribution(?:[- ]share ?alike)?(?:
 HYPHEN = "[-\u00ad\u2010\u2011\u2012\u2013\u2014\u2212]"
 LICENCE_BAD = re.compile(rf"non{HYPHEN}?\s?commercial|no{HYPHEN}?\s?deriv|\bnc\b|\bnd\b|licenses/by{HYPHEN}n", re.I)
 XLINK_HREF = "{http://www.w3.org/1999/xlink}href"
+LICENCE_ELEMENT_CHARS = 20_000  # a real licence statement is a few hundred characters
+LICENCE_TOTAL_CHARS = 64 * 1024
 
 
 def licence_ok(text: str | None) -> bool:
@@ -125,13 +127,48 @@ def article_licence(root: ET.Element) -> str:
 
     Read from the parsed tree (the document has already passed ``xml_reject_reason``), not by a
     regular expression over the raw bytes: a lazy ``<license ...>.*?</license>`` scan is quadratic on
-    a document with many unclosed ``<license`` tags."""
+    a document with many unclosed ``<license`` tags.
+
+    The walk is iterative and bounded: a ``<license>`` inside another ``<license>`` is not visited
+    again (its text is already part of the outer one's, and visiting every level of a deep nest would
+    copy the same text once per level: quadratic), each element contributes at most
+    ``LICENCE_ELEMENT_CHARS`` and the whole result at most ``LICENCE_TOTAL_CHARS``."""
     parts: list[str] = []
-    for el in root.iter():
+    total = 0
+    stack = [root]
+    while stack and total < LICENCE_TOTAL_CHARS:
+        el = stack.pop()
         if isinstance(el.tag, str) and el.tag.rsplit("}", 1)[-1] == "license":
-            parts.append(el.get(XLINK_HREF) or el.get("href") or "")
-            parts.append(" ".join(" ".join(el.itertext()).split()))
-    return " ".join(p for p in parts if p)
+            href = (el.get(XLINK_HREF) or el.get("href") or "")[:LICENCE_ELEMENT_CHARS]
+            text = " ".join(_capped_text(el, LICENCE_ELEMENT_CHARS).split())
+            for s in (href, text):
+                if s and total < LICENCE_TOTAL_CHARS:
+                    parts.append(s[:LICENCE_TOTAL_CHARS - total])
+                    total += len(parts[-1])
+            continue  # never descend: nested <license> elements are inside this one's text already
+        stack.extend(reversed(list(el)))
+    return " ".join(parts)
+
+
+def _capped_text(el: ET.Element, cap: int) -> str:
+    """``el``'s text in document order (its own tail excluded), stopping after ``cap`` characters.
+    Iterative, so a deep nest cannot exhaust the recursion limit the way ``itertext`` can."""
+    out: list[str] = []
+    n = 0
+    stack: list[tuple[ET.Element, bool]] = [(el, False)]
+    while stack and n < cap:
+        node, is_tail = stack.pop()
+        if is_tail:
+            s = node.tail
+        else:
+            s = node.text
+            for c in reversed(list(node)):
+                stack.append((c, True))
+                stack.append((c, False))
+        if s:
+            out.append(s[:cap - n])
+            n += len(out[-1])
+    return " ".join(out)
 
 
 # ---------------------------------------------------------------------------
@@ -235,6 +272,12 @@ _MONTH = (r"(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|
 #: a calendar date ("March 3", "3rd of March"): it can identify a patient, and it dates the case
 DATE = re.compile(rf"\b{_MONTH}\.?\s{{1,3}}\d{{1,2}}(?:st|nd|rd|th)?\b"
                   rf"|\b\d{{1,2}}(?:st|nd|rd|th)?\s{{1,3}}(?:of\s{{1,3}})?{_MONTH}\b")
+#: a numeric date: day/month/year with one separator ("3/14/2025", "14.03.25"; not "5-7/10"), "on 3/14", or month/day
+#: with a day 13-31 ("3/14").  Scores ("8/10", "4/5"), blood pressures ("90/60") and GCS ("13/15") do
+#: not match: a month is 1-12, and an m/d pair with a day <= 12 is only a date after "on" / "dated".
+NUMERIC_DATE = re.compile(r"\b\d{1,2}([/.-])\d{1,2}\1(?:19|20)?\d{2}\b"
+                          r"|\b(?:on|dated|since|until)\s\d{1,2}/\d{1,2}\b"
+                          r"|(?<![\d/])(?:0?[1-9]|1[0-2])/(?:1[3-9]|2\d|3[01])(?![\d/])")
 CITE_GLUE = re.compile(r"[a-z)]\d{1,3}(?:[,–-]\d{1,3}){0,6}(?=[\s.,;]|$)|\.\d{1,3}(?:[,–-]\d{1,3}){0,6}$")
 PRON_M = re.compile(r"\b(?:he|his|him|himself)\b", re.I)
 PRON_F = re.compile(r"\b(?:she|her|hers|herself)\b", re.I)
@@ -250,6 +293,20 @@ CAPS_DOCS: collections.Counter = collections.Counter()
 #: A sentence-initial "Additionally" is common although "additionally" is rarely written in lower case;
 #: a name ("John", "Massachusetts") does not open sentences in five different case reports.
 INITIAL_DOCS: collections.Counter = collections.Counter()
+#: filled in by ``main``: capitalised word with a capital inside ("McDonald", "O'Brien", "DeBakey",
+#: "QTc") -> number of admitted documents that use it.  Rare ones are names; common ones are terms.
+MIXED_DOCS: collections.Counter = collections.Counter()
+
+
+#: a whole token, digits included, so "SaO2" / "HbA1c" stay one token and are not taken for names
+NAME_TOKEN = re.compile(r"(?<![A-Za-z0-9'’])[A-Z][A-Za-z0-9'’]{0,40}")
+
+
+def is_mixed_case_name_shape(w: str) -> bool:
+    """A capitalised word with another capital after a lower-case letter or an apostrophe."""
+    return bool(re.fullmatch(r"[A-Z](?:[a-z]{1,20}|['’])[A-Z][A-Za-z'’]{0,40}", w)) and any(c.islower() for c in w)
+
+
 MIN_COMMON_DOCS = 5
 MIN_ACRONYM_DOCS = 3
 
@@ -300,7 +357,7 @@ def clean_reason(s: str) -> str | None:
         return "both_genders"
     if CHILD.search(s):
         return "child"
-    if DATE.search(s):
+    if DATE.search(s) or NUMERIC_DATE.search(s):
         return "date"
     for i, m in enumerate(re.finditer(r"[A-Za-z][A-Za-z'’]{0,40}", s)):
         w = m.group(0)  # hyphens split words: "T-wave" is "T" + "wave", "Q-waves" is "Q" + "waves"
@@ -312,6 +369,9 @@ def clean_reason(s: str) -> str | None:
             return "proper_noun"
         if len(w) >= 2 and w.isupper() and CAPS_DOCS[w] < MIN_ACRONYM_DOCS:
             return "rare_acronym"
+    for w in NAME_TOKEN.findall(s):
+        if is_mixed_case_name_shape(w) and MIXED_DOCS[w] < MIN_COMMON_DOCS:
+            return "proper_noun"  # "McDonald", "O'Brien", "DeBakey" (a capital inside the word)
     return None
 
 
@@ -319,8 +379,10 @@ def count_vocabulary(docs: list[Doc]) -> None:
     LOWER_DOCS.clear()
     CAPS_DOCS.clear()
     INITIAL_DOCS.clear()
+    MIXED_DOCS.clear()
     for d in docs:
         INITIAL_DOCS.update(set(re.findall(r"(?:^|(?<=[.!?] ))([A-Z][a-z'’]{1,40})\b", d.text, re.M)))
+        MIXED_DOCS.update({w for w in NAME_TOKEN.findall(d.text) if is_mixed_case_name_shape(w)})
         LOWER_DOCS.update(set(re.findall(r"(?<![A-Za-z])[a-z][a-z'’]{0,40}", d.text)))
         CAPS_DOCS.update(set(re.findall(r"\b[A-Z]{2,8}\b", d.text)))
 

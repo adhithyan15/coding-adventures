@@ -1,5 +1,33 @@
 # Changelog -- ADJ105 chest-pain head-to-head
 
+## Training set phase 1b: security review round 2 (2026-12-16)
+
+* MEDIUM -- chained typos could invert a fact: four edits, each a valid one-letter slip, turned
+  "without ST-segment changes" into "with ST-segment changes" under its denial label.  The verifier is
+  now no looser than the generator: no edit may touch text an earlier edit wrote (tracked through the
+  replay), a typo's `before` must be a whole word, and a record may carry at most 2 typos, 1
+  abbreviation, 1 dropped full stop and 1 dropped comma (`noise.RECORD_EDIT_LIMITS`).  The generator
+  follows the same rules (`render.Piece.edited`; `edit_piece` refuses an overlapping edit); 9 records
+  of the previous tier had re-typoed one word and are now generated differently.
+* LOW -- a tier-"real" record skipped attribution.  It now needs a valid PMCID and canonical-text
+  sha256 and no template marker; `verify_dataset.py` fails a real record it could not check against
+  the canonical text unless `--allow-unchecked-real` is passed; `assemble.py` takes each tier only
+  from its own file and re-checks real records with `--xml-dir` (manifest:
+  `real_checked_against_canonical_text`).
+* LOW -- `article_licence` was quadratic on nested `<license>` elements.  The walk is iterative,
+  does not descend into a `<license>` inside a `<license>`, and caps each element at 20,000 and the
+  total at 65,536 characters.
+* INFO -- the proper-noun rule also flags internal-capital words used by fewer than 5 documents
+  ("McDonald", "O'Brien", "DeBakey"); numeric dates ("3/14", "on 3/14", "12/03/2024") are refused.
+  This removed one fact sentence: "A 62-year-old woman had been receiving for 6 months MenoMaster, a
+  product containing soy isoflavones, used to alleviate menopausal symptoms." (a brand name).
+* Tests: poc3 (the "without" -> "with" chain), poc4 (prose relabelled "real") and poc5 (8,000 nested
+  licences) are negative controls in `test_phrasebank.py`, with controls for whole-word typos, record
+  edit limits, the generator's refusal to re-edit, the command line's unchecked-real failure, per-file
+  tiers and the `--xml-dir` re-check in assembly.
+* Re-mined: 752 fact sentences (was 753).  Template tier regenerated: 3,000 records, 15,051 facts,
+  `data/templates.jsonl.gz` sha256 `b53c0f54...`.
+
 ## Training set phase 1b: security review fixes (2026-12-16)
 
 * HIGH -- `verify_dataset.scan_template_record` trusted a record's own edit log: one logged "typo"

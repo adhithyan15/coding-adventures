@@ -38,6 +38,9 @@ class Piece:
     marks: tuple[int, ...] = ()
     kind: str = "bank"  # bank | punct | glue
     editable: bool = True
+    #: [start, end) ranges of ``text`` written by an earlier noise edit.  Noise never edits them again: a
+    #: chain of one-letter typos on one word ("without" -> "withut" -> ... -> "with") could invert a fact.
+    edited: list[tuple[int, int]] = field(default_factory=list)
 
 
 @dataclass
@@ -129,7 +132,11 @@ def edit_piece(u: Unit, piece: Piece, start: int, end: int, after: str, op: str)
     else:
         raise RenderError("piece not in unit")
     before = piece.text[start:end]
+    if any(start < e and s < end for s, e in piece.edited):
+        raise RenderError("edit overlaps an earlier edit")
     piece.text = piece.text[:start] + after + piece.text[end:]
+    d = len(after) - len(before)
+    piece.edited = [(s + d, e + d) if s >= end else (s, e) for s, e in piece.edited] + [(start, start + len(after))]
     u.flags.setdefault("edits", []).append({"op": op, "at": off + start, "before": before, "after": after})
 
 

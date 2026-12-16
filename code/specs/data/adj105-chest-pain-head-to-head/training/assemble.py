@@ -11,7 +11,10 @@ Outputs:
     dataset_manifest.json, samples/              (committed)
 
 Rules enforced here, not trusted from upstream:
-* only tiers "template" and "real" are admitted (EXCLUDED_TIERS and unknown tiers are rejected);
+* only tiers "template" and "real" are admitted (EXCLUDED_TIERS and unknown tiers are rejected), and
+  each only from its own file (templates file -> "template", real.jsonl -> "real");
+* a "real" record needs a valid PMCID and canonical-text sha256 and no template marker; with
+  ``--xml-dir`` it is re-checked against phase 0's canonical text (``verify_dataset.verify_canonical``);
 * every fact's quote is re-verified against the example's own text bytes;
 * every non-real record is scanned against the phrase banks (``verify_dataset.scan_template_record``):
   each byte attributed to a mined unit or listed glue, each edit one ``noise.py`` can make;
@@ -107,26 +110,32 @@ def main() -> None:
     ap.add_argument("--para-log", default=None)
     ap.add_argument("--real-audit", default=None)
     ap.add_argument("--extra-manifest", default=None, help="json with throughput + pilot numbers")
+    ap.add_argument("--xml-dir", default=None, help="cached pool XML: re-check real records against phase 0's "
+                                                    "canonical text (recommended; without it they are not re-checked)")
     a = ap.parse_args()
     S = Path(a.scratch)
-    recs = []
     D = Path(a.data_dir)
-    recs += read(a.templates)
-    recs += read(D / "real.jsonl")
+    # each file may contribute only its own tier: a "real" record inside the template file (or the other
+    # way round) would dodge the check that tier is meant to get
+    recs = [("template", r) for r in read(a.templates)] + [("real", r) for r in read(D / "real.jsonl")]
     excluded = {t: len(read(D / "para.jsonl")) for t in EXCLUDED_TIERS}
     # imported here, not at the top: verify_dataset imports this module (``verify``)
     from phrasebank.bank import Bank
-    from verify_dataset import ALLOWED_TIERS, scan_template_record
+    from verify_dataset import ALLOWED_TIERS, real_record_problems, scan_template_record, verify_canonical
 
     bank = Bank.load(a.bank_dir)
+    xml_dir = Path(a.xml_dir) if a.xml_dir else None
     seen, out, bad = set(), [], collections.Counter()
-    for r in recs:
+    for expected_tier, r in recs:
         # fail closed: an excluded or unknown tier never reaches train/dev, whichever file it came from
         if r.get("tier") in EXCLUDED_TIERS:
             bad[f"excluded_tier:{r['tier']}"] += 1
             continue
         if r.get("tier") not in ALLOWED_TIERS:
             bad["tier_not_allowed"] += 1
+            continue
+        if r["tier"] != expected_tier:
+            bad[f"tier_{r['tier']}_in_the_{expected_tier}_file"] += 1
             continue
         if r["text_sha256"] in seen:
             bad["duplicate_text"] += 1
@@ -138,6 +147,10 @@ def main() -> None:
         problems = verify(r)
         if r["tier"] != "real":  # every non-real record must be attributed, byte for byte, to the banks
             problems += scan_template_record(r, bank)
+        else:
+            problems += real_record_problems(r)
+            if xml_dir is not None:
+                problems += verify_canonical(r, xml_dir)
         if problems:
             bad.update(problems)
             continue
@@ -201,6 +214,7 @@ def main() -> None:
         "vocabulary_sha256": SCHEMA["vocabulary_source_sha256"],
         "counts": {f"{t}/{s}": n for (t, s), n in sorted(counts.items())},
         "examples_total": len(out), "rejected_at_assembly": dict(bad),
+        "real_checked_against_canonical_text": xml_dir is not None,
         "facts_total": sum(dist.values()),
         "label_distribution": dict(sorted(dist.items())),
         "label_distribution_by_tier": {t: dict(sorted(c.items())) for t, c in per_tier.items()},

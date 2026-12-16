@@ -629,3 +629,193 @@ def test_re_mining_reproduces_the_committed_banks(tmp_path):
     for kind, rows in banks.items():
         sha = mine.write_jsonl_gz(tmp_path / mine.FILES[kind], rows)
         assert sha == STATS["files_sha256_uncompressed"][mine.FILES[kind]], kind
+
+
+# ---- 7. security review, round 2 ---------------------------------------------------------------------
+def _one_unit_record(entry: dict, text: str, edits: list, spans: list[tuple[int, int]]) -> dict:
+    """A one-unit template record built by hand (as a forger would), labelling ``entry``'s facts at
+    ``spans`` (character offsets into ``text``) -- no verifier code is used to build it."""
+    raw = text.encode("utf-8")
+    facts = []
+    for e, (cs, ce) in zip(entry["facts"], spans, strict=True):
+        bs, be = len(text[:cs].encode("utf-8")), len(text[:ce].encode("utf-8"))
+        facts.append({"predicate": e["predicate"], "polarity": e["polarity"], "quote": raw[bs:be].decode("utf-8"),
+                      "byte_start": bs, "byte_end": be})
+    unit = {"bank_id": entry["id"], "kind": entry["kind"], "byte_start": 0, "byte_end": len(raw),
+            "facts": [[j, j] for j in range(len(entry["facts"]))], "flags": {"edits": edits}}
+    return {"id": "synth-t-forged", "tier": "template", "text": text, "text_sha256": hashlib.sha256(raw).hexdigest(),
+            "facts": facts, "provenance": {"kind": "synthetic", "units": [unit], "glue": []}, "meta": {}}
+
+
+def test_poc3_chained_typos_cannot_turn_without_into_with():
+    """poc3.py (MEDIUM): four edits, each a valid one-letter slip, turned "without ST-segment changes"
+    into "with ST-segment changes" while the denial label stayed.  An edit may not touch characters an
+    earlier edit wrote, so the second link of the chain is refused."""
+    entry = next(e for e in BANK.facts if " without " in e["text"] and len(e["facts"]) == 1)
+    t = entry["text"]
+    w = t.index(" without ") + 1
+    chain = [("without", "withut"), ("withut", "witht"), ("witht", "witth"), ("witth", "with")]
+    edits = [{"op": "typo", "at": w, "before": b, "after": a} for b, a in chain]
+    for b, a in chain:  # every link on its own *is* a single slip: the old check could not see the chain
+        assert a in typo_outputs(b) or len(b) < 5
+    text = t[:w] + "with" + t[w + len("without"):]
+    f = entry["facts"][0]
+    d = len("with") - len("without")
+    span = (f["start"] + (d if f["start"] > w else 0), f["end"] + (d if f["end"] > w else 0))
+    problems, _ = check_record(_one_unit_record(entry, text, edits, [span]), None, BANK)
+    assert any(p.startswith("edit_rejected:edit_overlaps_an_earlier_edit") for p in problems), problems
+    # the exact poc3 row, when it is in the bank
+    if "fs-187edf6ac63e" in BANK.by_id:
+        e2 = BANK.by_id["fs-187edf6ac63e"]
+        w2 = e2["text"].index("without")
+        edits2 = [{"op": "typo", "at": w2, "before": b, "after": a} for b, a in chain]
+        text2 = e2["text"][:w2] + "with" + e2["text"][w2 + 7:]
+        r2 = _one_unit_record(e2, text2, edits2, [(f2["start"], f2["end"]) for f2 in e2["facts"]])
+        assert any("edit_rejected" in p for p in check_record(r2, None, BANK)[0])
+
+
+def test_typo_must_be_a_whole_word_and_record_edit_limits_hold():
+    entry = next(e for e in BANK.distractors if re.search(r"\b[a-z]{8,}\b", e["text"]))
+    t = entry["text"]
+    m = re.search(r"\b[a-z]{8,}\b", t)
+    frag = m.group(0)[1:]  # the word without its first letter: a slip there would hit "the first letter"
+    after = next(iter(sorted(typo_outputs(frag))))
+    text = t[:m.start() + 1] + after + t[m.end():]
+    r = _one_unit_record(entry, text, [{"op": "typo", "at": m.start() + 1, "before": frag, "after": after}], [])
+    assert any(p.startswith("edit_rejected:typo_not_a_whole_word") for p in check_record(r, None, BANK)[0])
+    # three typos in one record (the generator makes at most two), on three different whole words
+    words = [mm for mm in re.finditer(r"\b[A-Za-z]{5,}\b", t)][:3]
+    if len(words) == 3:
+        edits, text, shift = [], t, 0
+        for mm in words:
+            w = mm.group(0)
+            a = w[0] + w[2] + w[1] + w[3:]  # swap letters 2 and 3
+            edits.append({"op": "typo", "at": mm.start() + shift, "before": w, "after": a})
+            text = text[:mm.start() + shift] + a + text[mm.end() + shift:]
+        r3 = _one_unit_record(entry, text, edits, [])
+        assert any("too_many_typo_edits_in_record" in p for p in check_record(r3, None, BANK)[0])
+
+
+def test_generator_never_re_edits_its_own_edit():
+    from render import RenderError, edit_piece, make_unit
+
+    entry = next(e for e in BANK.distractors if re.search(r"\b[a-z]{6,}\b", e["text"]))
+    u = make_unit(entry, lambda: 0)
+    p = u.pieces[0]
+    m = re.search(r"\b[a-z]{6,}\b", p.text)
+    edit_piece(u, p, m.start(), m.end(), m.group(0)[0] + m.group(0)[2:], "typo")
+    with pytest.raises(RenderError):
+        edit_piece(u, p, m.start(), m.start() + 3, "xyz", "typo")
+
+
+def test_poc4_a_real_tier_record_needs_a_real_source():
+    """poc4.py (LOW): a "real" record skipped the bank scan, so prose relabelled "real" passed."""
+    txt = "This sentence was not mined from any article about chest pain."
+    i = txt.index("chest pain")
+    r = {"id": "synth-t-x", "tier": "real", "text": txt, "text_sha256": hashlib.sha256(txt.encode()).hexdigest(),
+         "facts": [{"predicate": "unmapped", "polarity": "pending", "quote": "chest pain", "byte_start": i,
+                    "byte_end": i + 10}],
+         "provenance": {"kind": "synthetic", "units": [], "glue": []}, "meta": {}}
+    problems, unchecked = check_record(r, None, BANK)
+    assert {"real_without_valid_pmcid", "real_without_canonical_text_sha256", "real_with_template_markers"} <= set(problems)
+    assert unchecked  # and the command line fails it unless --allow-unchecked-real is given (below)
+
+
+def test_command_line_fails_unchecked_real_records(tmp_path):
+    import subprocess
+    import sys
+
+    real = (DATA / "real.jsonl").read_text().splitlines()[0]
+    f = tmp_path / "one_real.jsonl"
+    f.write_text(real + "\n")
+    cmd = [sys.executable, str(HERE / "verify_dataset.py"), str(f)]
+    fail = subprocess.run(cmd, capture_output=True, text=True, cwd=HERE)
+    assert fail.returncode == 1 and "real_not_checked_against_canonical_text" in fail.stdout
+    ok = subprocess.run([*cmd, "--allow-unchecked-real"], capture_output=True, text=True, cwd=HERE)
+    assert ok.returncode == 0 and "WARN" in ok.stderr
+    if XML is not None:
+        checked = subprocess.run([*cmd, "--xml-dir", str(XML)], capture_output=True, text=True, cwd=HERE)
+        assert checked.returncode == 0, checked.stdout
+
+
+def _assemble(tmp_path, template_rows: list[dict], real_rows: list[dict], *extra: str) -> dict:
+    """Run assemble.py on hand-made inputs; return its "rejected" counts and the kept ids."""
+    import subprocess
+    import sys
+
+    tpl = tmp_path / "templates.jsonl"
+    tpl.write_text("".join(json.dumps(x) + "\n" for x in template_rows))
+    data = tmp_path / "data"
+    data.mkdir(exist_ok=True)
+    (data / "real.jsonl").write_text("".join(json.dumps(x) + "\n" for x in real_rows))
+    out = tmp_path / "out"
+    out.mkdir(exist_ok=True)
+    manifest, sample = HERE / "dataset_manifest.json", HERE / "samples" / "sample_examples.jsonl"
+    saved = manifest.read_bytes(), sample.read_bytes()
+    try:
+        res = subprocess.run([sys.executable, str(HERE / "assemble.py"), "--scratch", str(out), "--templates", str(tpl),
+                              "--data-dir", str(data), *extra], capture_output=True, text=True, cwd=HERE, check=True)
+    finally:  # assemble.py rewrites the committed manifest and sample: put them back
+        manifest.write_bytes(saved[0])
+        sample.write_bytes(saved[1])
+    kept = [json.loads(x)["id"] for f in ("train.jsonl", "dev.jsonl") for x in (out / f).read_text().splitlines()]
+    return {"rejected": json.loads(res.stdout)["rejected"], "kept": kept}
+
+
+def test_assembly_takes_each_tier_only_from_its_own_file(tmp_path):
+    good_t = copy.deepcopy(_clean_template())
+    reals = [json.loads(x) for x in (DATA / "real.jsonl").read_text().splitlines()]
+    good_r = next(x for x in reals if x["facts"])
+    forged = copy.deepcopy(good_r)  # prose relabelled "real", with template markers and no PMCID
+    forged["id"], forged["text"] = "synth-t-x", good_r["text"] + " "
+    forged["text_sha256"] = hashlib.sha256(forged["text"].encode()).hexdigest()
+    forged["provenance"] = {"kind": "synthetic", "units": [], "glue": []}
+    del forged["canonical_text_sha256"]
+    res = _assemble(tmp_path, [good_t, good_r], [good_r, good_t, forged])
+    rej = res["rejected"]
+    assert rej.get("tier_real_in_the_template_file") == 1 and rej.get("tier_template_in_the_real_file") == 1
+    assert {"real_without_valid_pmcid", "real_without_canonical_text_sha256", "real_with_template_markers"} <= set(rej)
+    assert sorted(res["kept"]) == sorted([good_t["id"], good_r["id"]])
+
+
+@pytest.mark.skipif(XML is None, reason="set ADJ105_XML_DIR to re-check real records against the canonical text")
+def test_assembly_with_xml_dir_rechecks_real_records(tmp_path):
+    reals = [json.loads(x) for x in (DATA / "real.jsonl").read_text().splitlines()]
+    good_r = next(x for x in reals if x["facts"])
+    shifted = copy.deepcopy(good_r)  # still a valid record on its own, but no longer phase 0's slice
+    shifted["id"] = good_r["id"] + "-shifted"
+    shifted["excerpt_start_in_canonical"] += 1
+    res = _assemble(tmp_path, [], [shifted, good_r], "--xml-dir", str(XML))  # shifted first: not a duplicate
+    assert res["kept"] == [good_r["id"]] and res["rejected"].get("excerpt_not_canonical_slice") == 1
+
+
+def test_poc5_nested_licences_are_linear_and_capped():
+    """poc5.py (LOW): 8,000 nested <license> elements made a 6.4 GB string (each level copied the text)."""
+    import time
+
+    n, body = 8000, 800_000
+    xml = b"<article>" + b"<license>" * n + b"x" * body + b"</license>" * n + b"</article>"
+    root = mine.ET.fromstring(xml)
+    t0 = time.time()
+    s = mine.article_licence(root)
+    assert time.time() - t0 < 2.0
+    assert len(s) <= mine.LICENCE_ELEMENT_CHARS
+    many = b"<article>" + b"<license>" + b"y" * 30_000 + b"</license>" * 1 + b"<license>z</license>" * 50_000 + b"</article>"
+    assert len(mine.article_licence(mine.ET.fromstring(many))) <= mine.LICENCE_TOTAL_CHARS + 50_000
+
+
+def test_clean_gate_mixed_case_names_and_numeric_dates(monkeypatch):
+    common = {w: 50 for w in "the patient was seen by dr with chest pain on and had a rate of".split()}
+    monkeypatch.setattr(mine, "LOWER_DOCS", __import__("collections").Counter(common))
+    monkeypatch.setattr(mine, "INITIAL_DOCS", __import__("collections").Counter({"The": 50}))
+    monkeypatch.setattr(mine, "CAPS_DOCS", __import__("collections").Counter({"BP": 50}))
+    monkeypatch.setattr(mine, "MIXED_DOCS", __import__("collections").Counter({"SaO": 0}))
+    assert mine.clean_reason("The patient was seen with chest pain.") is None  # control
+    for name in ("McDonald", "O'Brien", "DeBakey"):
+        assert mine.clean_reason(f"The patient was seen by {name} with chest pain.") == "proper_noun", name
+    assert mine.clean_reason("The patient was seen on 3/14 with chest pain.") == "date"
+    assert mine.clean_reason("The patient was seen 3/14 with chest pain.") == "date"
+    assert mine.clean_reason("The patient was seen with chest pain on 12/03/2024.") in ("date", "year")
+    for fine in ("The patient had chest pain rated 8/10.", "The patient had chest pain rated 5-7/10.",
+                 "The patient had chest pain and a BP of 90/60.", "The patient had chest pain and SaO2 of 88%."):
+        assert mine.clean_reason(fine) is None, fine

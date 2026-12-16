@@ -100,7 +100,10 @@ def _typo_once(w: str, rng: random.Random) -> tuple[str, str]:
 #   punct    the unit's final "."                     "" (the full stop dropped)
 #   punct    ", "                                     " " (a comma dropped)
 # ---------------------------------------------------------------------------
-MAX_EDITS_PER_UNIT = 5  # at most 2 typos + 1 abbreviation + 2 punctuation edits are ever made per record
+#: the most edits of each kind ``apply_noise`` makes in one *record* (the verifier allows no more)
+MAX_TYPOS = 2
+RECORD_EDIT_LIMITS = {"typo": MAX_TYPOS, "abbrev": 1, "punct:full_stop": 1, "punct:comma": 1}
+MAX_EDITS_PER_UNIT = sum(RECORD_EDIT_LIMITS.values())
 TYPO_WORD = re.compile(r"[A-Za-z]{5,64}")
 EDIT_KEYS = {"op", "at", "before", "after"}
 
@@ -118,9 +121,18 @@ def typo_outputs(w: str) -> set[str]:
     return out
 
 
-def edit_problem(edit: object, text: str, abbreviations: dict[str, set[str]]) -> str | None:
+def edit_kind(edit: dict) -> str:
+    """The ``RECORD_EDIT_LIMITS`` key of a (well-formed) edit."""
+    if edit["op"] == "punct":
+        return "punct:full_stop" if edit["before"] == "." else "punct:comma"
+    return edit["op"]
+
+
+def edit_problem(edit: object, text: str, abbreviations: dict[str, set[str]],
+                 edited: list[tuple[int, int]] = ()) -> str | None:
     """Why ``edit`` is not an edit this module can make on ``text`` (the unit text just before the
-    edit), or None.  ``abbreviations`` maps a lower-cased full form to the abbreviations defined for it."""
+    edit), or None.  ``abbreviations`` maps a lower-cased full form to the abbreviations defined for it;
+    ``edited`` holds the [start, end) ranges of ``text`` that earlier edits wrote (never edited again)."""
     if not isinstance(edit, dict) or set(edit) != EDIT_KEYS:
         return "edit_fields"
     op, at, before, after = edit["op"], edit["at"], edit["before"], edit["after"]
@@ -128,15 +140,19 @@ def edit_problem(edit: object, text: str, abbreviations: dict[str, set[str]]) ->
         return "edit_field_types"
     if not before or not (0 <= at <= len(text) - len(before)) or text[at:at + len(before)] != before:
         return "edit_does_not_apply"
+    if any(at < e and s < at + len(before) for s, e in edited):
+        return "edit_overlaps_an_earlier_edit"
+    left = text[at - 1] if at > 0 else ""
+    right = text[at + len(before)] if at + len(before) < len(text) else ""
     if op == "typo":
         if not TYPO_WORD.fullmatch(before) or after not in typo_outputs(before):
             return "typo_not_a_single_slip"
+        if re.fullmatch(r"[A-Za-z]", left) or re.fullmatch(r"[A-Za-z]", right):
+            return "typo_not_a_whole_word"
         return None
     if op == "abbrev":
         if after not in abbreviations.get(before.lower(), ()):
             return "abbrev_not_in_bank"
-        left = text[at - 1] if at > 0 else ""
-        right = text[at + len(before)] if at + len(before) < len(text) else ""
         if re.fullmatch(r"[A-Za-z-]", left) or re.fullmatch(r"[A-Za-z-]", right):  # apply_noise's look-arounds
             return "abbrev_inside_a_word"
         return None
@@ -147,6 +163,23 @@ def edit_problem(edit: object, text: str, abbreviations: dict[str, set[str]]) ->
             return None
         return "punct_not_a_noise_edit"
     return "unknown_edit_op"
+
+
+def _fresh(p, start: int, end: int) -> bool:
+    """No earlier edit wrote any of ``p.text[start:end]``."""
+    return not any(start < e and s < end for s, e in p.edited)
+
+
+def _whole_word(u, p, start: int, end: int) -> bool:
+    """``p.text[start:end]`` is a whole word of the *unit*: a piece boundary may fall inside a word."""
+    off = 0
+    for q in u.pieces:
+        if q is p:
+            break
+        off += len(q.text)
+    text = u.text
+    a, b = off + start, off + end
+    return not (a > 0 and re.fullmatch(r"[A-Za-z]", text[a - 1])) and not (b < len(text) and re.fullmatch(r"[A-Za-z]", text[b]))
 
 
 def _gender_ok(entry: dict, sex: str) -> bool:
@@ -191,8 +224,9 @@ def apply_noise(sections: list[Section], bank: Bank, sex: str, used: set[str], r
     snapshot_quotes(sections)
     # -- text ---------------------------------------------------------------------------------------
     if rng.random() < cfg.typo:
-        for _ in range(rng.choice([1, 1, 2])):
-            cands = [(u, p, m) for u, p in _editable(sections) for m in re.finditer(r"[A-Za-z]{5,}", p.text)]
+        for _ in range(rng.choice([1, 1, MAX_TYPOS])):
+            cands = [(u, p, m) for u, p in _editable(sections) for m in re.finditer(r"[A-Za-z]{5,}", p.text)
+                     if _whole_word(u, p, m.start(), m.end()) and _fresh(p, m.start(), m.end())]
             if not cands:
                 break
             u, p, m = rng.choice(cands)
@@ -204,7 +238,8 @@ def apply_noise(sections: list[Section], bank: Bank, sex: str, used: set[str], r
         rng.shuffle(order)
         for ab in order:
             rx = re.compile(r"(?<![A-Za-z-])" + re.escape(ab["full"]) + r"(?![A-Za-z-])", re.I)
-            hit = next(((u, p, m) for u, p in _editable(sections) for m in [rx.search(p.text)] if m), None)
+            hit = next(((u, p, m) for u, p in _editable(sections) for m in rx.finditer(p.text)
+                        if _fresh(p, m.start(), m.end())), None)
             if hit:
                 u, p, m = hit
                 edit_piece(u, p, m.start(), m.end(), ab["abbr"], "abbrev")
@@ -216,7 +251,7 @@ def apply_noise(sections: list[Section], bank: Bank, sex: str, used: set[str], r
             u, p = rng.choice(stops)
             edit_piece(u, p, 0, 1, "", "punct")
             ops.append({"op": "punct", "what": "full_stop", "bank_id": u.bank_id})
-        commas = [(u, p, i) for u, p in _editable(sections) for i in [p.text.find(", ")] if i >= 0]
+        commas = [(u, p, i) for u, p in _editable(sections) for i in [p.text.find(", ")] if i >= 0 and _fresh(p, i, i + 2)]
         if commas and rng.random() < 0.5:
             u, p, i = rng.choice(commas)
             edit_piece(u, p, i, i + 2, " ", "punct")

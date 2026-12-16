@@ -15,8 +15,11 @@ when ``--xml-dir`` (a directory of ``PMC<id>.xml``) is given:
   * ``text`` is the byte slice ``canonical[excerpt_start : excerpt_start + len(text)]``;
   * for every fact ``canon_byte_start - excerpt_start == byte_start`` (same for the end)
     and the canonical range equals the quote (strict).
-Without ``--xml-dir`` such records are listed in a WARN: they were NOT checked against
-the canonical text.  I/O errors fail the record, they do not abort the run.  Exit 1 on
+Without ``--xml-dir`` such records FAIL (they were NOT checked against the canonical text)
+unless ``--allow-unchecked-real`` is passed, which turns the failure into a WARN.  A tier-"real"
+record must carry a valid PMCID and canonical-text sha256 and no template marker (unit provenance,
+glue, a ``synth-`` id), because it is not scanned against the phrase banks.  I/O errors fail
+the record, they do not abort the run.  Exit 1 on
 any failure.
 
 Template-tier records (phase 1b: built from mined phrase banks) are additionally *scanned*
@@ -38,6 +41,7 @@ Files may be ``.jsonl`` or ``.jsonl.gz``.
 
 from __future__ import annotations
 
+import collections
 import gzip
 import json
 import re
@@ -46,7 +50,7 @@ from pathlib import Path
 
 from assemble import verify
 from common import sha256_hex, verify_span
-from noise import MAX_EDITS_PER_UNIT, edit_problem
+from noise import MAX_EDITS_PER_UNIT, RECORD_EDIT_LIMITS, edit_kind, edit_problem
 from phrasebank.bank import Bank
 from phrasebank.mine import xml_reject_reason
 from render import RenderError
@@ -104,21 +108,34 @@ def verify_canonical(r: dict, xml_dir: Path) -> list[str]:
 UNIT_KINDS = {"fact", "trap", "distractor", "header"}  # bank row kinds a record may copy (not "abbreviation")
 
 
-def replay_checked(text: str, edits: object, abbreviations: dict[str, set[str]]) -> tuple[str, list[tuple[int, int, int]]]:
+def replay_checked(text: str, edits: object, abbreviations: dict[str, set[str]],
+                   counts: collections.Counter | None = None) -> tuple[str, list[tuple[int, int, int]]]:
     """Replay a unit's logged edits on its bank sentence, accepting only edits ``noise.py`` can make
     (``noise.edit_problem``).  Returns the edited text and, per edit, (at, len(before), len(after)) so
-    that a bank fact's character span can be carried through the edits.  Raises ``RenderError``."""
+    that a bank fact's character span can be carried through the edits.  Raises ``RenderError``.
+
+    The verifier is no looser than the generator: a stretch an earlier edit wrote is never edited again
+    (four valid one-letter typos would otherwise turn "without" into "with" and invert a fact), and
+    ``counts`` (shared by every unit of one record) may not exceed ``noise.RECORD_EDIT_LIMITS``."""
     if not isinstance(edits, list):
         raise RenderError("edits_not_a_list")
     if len(edits) > MAX_EDITS_PER_UNIT:
         raise RenderError("too_many_edits")
-    shifts = []
+    counts = collections.Counter() if counts is None else counts
+    shifts: list[tuple[int, int, int]] = []
+    edited: list[tuple[int, int]] = []  # [start, end) of the current text written by an edit
     for e in edits:
-        why = edit_problem(e, text, abbreviations)
+        why = edit_problem(e, text, abbreviations, edited)
         if why:
             raise RenderError(why)
         at, before, after = e["at"], e["before"], e["after"]
+        kind = edit_kind(e)
+        counts[kind] += 1
+        if counts[kind] > RECORD_EDIT_LIMITS[kind]:
+            raise RenderError(f"too_many_{kind}_edits_in_record")
         text = text[:at] + after + text[at + len(before):]
+        d = len(after) - len(before)
+        edited = [(s + d, x + d) if s >= at + len(before) else (s, x) for s, x in edited] + [(at, at + len(after))]
         shifts.append((at, len(before), len(after)))
     return text, shifts
 
@@ -147,6 +164,7 @@ def scan_template_record(r: dict, bank: Bank) -> list[str]:
     facts = r["facts"]
     cover = bytearray(len(raw))
     owner: dict[int, tuple[int, int]] = {}
+    counts: collections.Counter = collections.Counter()  # edits of each kind across the whole record
     for u in prov["units"]:
         if not isinstance(u, dict):
             bad.append("unit_not_an_object")
@@ -170,7 +188,7 @@ def scan_template_record(r: dict, bank: Bank) -> list[str]:
             bad.append(f"header_edited:{u['bank_id']}")
             continue
         try:
-            want, shifts = replay_checked(entry["text"], edits, bank.abbrev_map)
+            want, shifts = replay_checked(entry["text"], edits, bank.abbrev_map, counts)
         except RenderError as ex:
             bad.append(f"edit_rejected:{ex}:{u['bank_id']}")
             continue
@@ -246,6 +264,26 @@ def default_bank() -> Bank:
     return _DEFAULT_BANK[0]
 
 
+SHA256_RE = re.compile(r"[0-9a-f]{64}")
+
+
+def real_record_problems(r: dict) -> list[str]:
+    """A tier-"real" record skips the bank scan, so it must look like one and only one thing: a slice of
+    phase 0's canonical text.  It needs a valid PMCID and canonical-text hash and carries no template
+    marker (unit provenance, glue, a ``synth-`` id)."""
+    bad = []
+    prov = r.get("provenance") if isinstance(r.get("provenance"), dict) else {}
+    pm = prov.get("pmcid")
+    if not (isinstance(pm, str) and PMCID_RE.fullmatch(pm)):
+        bad.append("real_without_valid_pmcid")
+    cs = r.get("canonical_text_sha256")
+    if not (isinstance(cs, str) and SHA256_RE.fullmatch(cs)):
+        bad.append("real_without_canonical_text_sha256")
+    if "units" in prov or "glue" in prov or str(r.get("id", "")).startswith("synth-"):
+        bad.append("real_with_template_markers")
+    return bad
+
+
 def check_record(r: dict, xml_dir: Path | None, bank: Bank | None = None) -> tuple[list[str], bool]:
     """Returns (problems, was_real_but_unchecked).  Template records are scanned against ``bank``
     (default: the committed ``data/phrasebank``)."""
@@ -255,6 +293,8 @@ def check_record(r: dict, xml_dir: Path | None, bank: Bank | None = None) -> tup
             p.append(f"tier_not_allowed:{r.get('tier')!r}")
         if is_template(r):
             p += scan_template_record(r, bank or default_bank())
+        else:
+            p += real_record_problems(r)
         unchecked = False
         if is_real(r):
             if xml_dir is None:
@@ -278,6 +318,9 @@ if __name__ == "__main__":
         i = args.index("--bank-dir")
         bank_dir = Path(args[i + 1])
         del args[i:i + 2]
+    # a real record that was not checked against phase 0's canonical text FAILS unless this is passed
+    allow_unchecked_real = "--allow-unchecked-real" in args
+    args = [x for x in args if x != "--allow-unchecked-real"]
     bank = Bank.load(bank_dir)
     ntemplate = 0
     bad = n = nreal = unchecked = 0
@@ -301,12 +344,15 @@ if __name__ == "__main__":
                 nreal += is_real(r)
                 ntemplate += is_template(r)
                 unchecked += unc
+                if unc and not allow_unchecked_real:
+                    p = [*p, "real_not_checked_against_canonical_text"]
                 if p:
                     bad += 1
                     print(r.get("id"), p)
     if unchecked:
-        print(f"WARN: {unchecked} real-tier record(s) were NOT checked against the phase-0 canonical text "
-              "(pass --xml-dir)", file=sys.stderr)
+        print(f"{'WARN' if allow_unchecked_real else 'FAIL'}: {unchecked} real-tier record(s) were NOT checked "
+              "against the phase-0 canonical text (pass --xml-dir; --allow-unchecked-real makes this a warning)",
+              file=sys.stderr)
     print(f"{n} examples ({nreal} real; {nreal - unchecked} checked against phase-0 canonical text; "
           f"{ntemplate} non-real, each scanned for byte attribution to a mined unit or listed glue), {bad} failing")
     sys.exit(1 if bad else 0)
