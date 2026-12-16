@@ -1,0 +1,1 @@
+static a: u4 = 15 + 1; static b: u8 = 200 + 100; static c: bcd = 7 + 5; static d: bool = true; fn main() -> u8 { return 0; }

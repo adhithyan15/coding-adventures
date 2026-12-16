@@ -1,0 +1,1 @@
+fn main() -> u8 { let t: bool = true; let u: u8 = t + 1; return 0; }

@@ -1,0 +1,1 @@
+fn main() -> bcd { let t: bcd = 0; for i: bcd in 0..9 { t = t +? i; } return t; }
