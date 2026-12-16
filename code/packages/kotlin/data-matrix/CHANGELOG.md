@@ -9,6 +9,12 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   lock loop (`while ! mkdir ...; do sleep 1; done; ...; status=$?`), which `cmd /C` cannot run.
   Flagged by the build tool's new Windows env-assignment check.
 
+## [Unreleased]
+
+### Changed
+
+- Migrated tests from JUnit 5 / kotlin.test to test-bootstrap (L0 runner); wired BUILD, BUILD_windows and settings.gradle.kts.
+
 ## [0.1.0] — 2026-05-06
 
 ### Added
