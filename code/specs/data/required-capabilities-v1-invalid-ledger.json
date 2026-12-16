@@ -115,7 +115,6 @@
     "code/packages/go/binary-search-tree/required_capabilities.json": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
     "code/packages/go/binary-tree/required_capabilities.json": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
     "code/packages/go/conduit/required_capabilities.json": "9de1e9bdb39e6faf5cd050dae07ee0749a2bf42227a243881e81f56a53efb9fb",
-    "code/packages/go/content_addressable_storage/required_capabilities.json": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
     "code/packages/go/gf256/required_capabilities.json": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
     "code/packages/go/hmac/required_capabilities.json": "82589a72a6f7a42ceb3623eae23b5f933309673ff73a05bab857fefc8a7b98c2",
     "code/packages/go/irc-net-stdlib/required_capabilities.json": "8aabd1e504ad046e64b71a34cf4718bc74ce49ef94e42448d9ab62e59eaf5454",

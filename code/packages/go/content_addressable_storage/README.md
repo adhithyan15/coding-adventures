@@ -4,6 +4,12 @@ A Go port of the `coding-adventures-content-addressable-storage` Rust crate. Pro
 content-addressable storage (CAS) where every blob is keyed by the SHA-1 hash
 of its bytes — the same model Git uses for its object store.
 
+The package also carries the additive CAS02 profile (`cas02.go`): an
+algorithm-injected `VerifiedCAS` facade over the narrow `ObjectBackend`
+protocol, with a `MemoryBackend` for tests and embedding. The legacy
+SHA-1 facade keeps its original contract; see
+`code/specs/CAS02-reusable-verified-object-store.md`.
+
 ## What Is Content-Addressable Storage?
 
 Traditional storage maps a *name* to content. CAS maps the *hash of content*
