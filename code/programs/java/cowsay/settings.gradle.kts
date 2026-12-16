@@ -8,3 +8,4 @@ rootProject.name = "cowsay"
 includeBuild("../../../packages/java/cli-builder")
 includeBuild("../../../packages/java/paint-instructions")
 includeBuild("../../../packages/java/paint-vm-ascii")
+includeBuild("../../../packages/java/test-bootstrap")

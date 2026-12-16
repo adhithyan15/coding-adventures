@@ -12,3 +12,4 @@ includeBuild("../sql-optimizer")
 includeBuild("../sql-codegen")
 includeBuild("../sql-vm")
 rootProject.name = "mini-sqlite"
+includeBuild("../test-bootstrap")
