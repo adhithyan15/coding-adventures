@@ -520,6 +520,7 @@ class FreezeVerification(unittest.TestCase):
         shutil.rmtree(self.root)
 
     def verify(self, **kw):
+        kw.setdefault("allow_partial", True)
         return F.verify_freeze(self.path, root=self.root, **kw)
 
     def refused(self, needle: str, **kw) -> list[str]:
@@ -529,7 +530,10 @@ class FreezeVerification(unittest.TestCase):
         return cm.exception.problems
 
     def test_committed_freeze_verifies(self):
-        r = F.verify_freeze(os.path.join(F.HERE, "phase4_freeze.json"))
+        with self.assertRaises(F.FreezeMismatch) as cm:          # partial is an error unless allowed
+            F.verify_freeze(os.path.join(F.HERE, "phase4_freeze.json"))
+        self.assertTrue(any("partial verification" in p for p in cm.exception.problems))
+        r = F.verify_freeze(os.path.join(F.HERE, "phase4_freeze.json"), allow_partial=True)
         with open(os.path.join(F.HERE, "phase4_freeze.json"), encoding="utf-8") as fh:
             self.assertEqual(r["freeze_sha256"], json.load(fh)["freeze_sha256"])
         self.assertIn("model file bytes (pass --model-dir)", r["not_checked"])   # never reported as passed
@@ -584,7 +588,8 @@ class FreezeVerification(unittest.TestCase):
         with open(self.lay["selector"]["arms/devset.py"], "a") as fh:
             fh.write("\n")
         self.refused("freeze.selector_sha256.arms/devset.py")
-        r = self.verify(allow_selector_change=True)
+        self.refused("not to the expected sha256", expect_selector="0" * 64)
+        r = self.verify(expect_selector=L.sha256_file(self.lay["selector"]["arms/devset.py"]))
         self.assertEqual(len(r["selector_changed"]), 1)
 
     def test_model_files_are_hashed(self):
@@ -628,10 +633,10 @@ class FreezeVerification(unittest.TestCase):
         with open(self.path, "a") as fh:
             fh.write(" ")                                                       # whitespace only: still verifies
         flip_one_byte(self.lay["code"]["arms/run_arms.py"], at=5)
-        err = io.StringIO()
-        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
-            self.assertEqual(F.main(["verify", self.path, "--root", self.root, "--allow-partial"]), 1)
-        self.assertIn("arms/run_arms.py", err.getvalue())
+        self.refused("arms/run_arms.py")
+        with self.assertRaises(SystemExit):                               # no --root: a pristine copy cannot vouch
+            with contextlib.redirect_stderr(io.StringIO()):
+                F.main(["verify", self.path, "--root", self.root])
 
 
 # ---------------------------------------------------------------------------

@@ -3,7 +3,7 @@ must reuse unchanged, by sha256.  Reads no benchmark case.
 
     python freeze.py write  OUT.json --dev-results results/phase3_dev.json [--force-new-freeze]
     python freeze.py verify phase4_freeze.json [--model-dir MODELS] [--v1-dir V1_EXTRACTOR_DIR]
-                            [--allow-partial] [--allow-selector-change] [--root ADJ106_DIR]
+                            [--allow-partial] [--expect-selector SHA256]
 
 Why a verifier, not just a writer
 ---------------------------------
@@ -31,13 +31,18 @@ recomputed, and from what::
 
 A check that could not run (no --model-dir, no --v1-dir, no llama_cpp) is listed in
 ``not_checked``; it is never reported as passed.  The CLI prints ``VERIFIED`` only when nothing is
-left unchecked, and otherwise exits 3 unless ``--allow-partial`` is given.
+left unchecked, and otherwise exits 3 unless ``--allow-partial`` is given.  Called as a function,
+``verify_freeze`` RAISES on a partial check unless ``allow_partial=True`` is passed, so a phase-4
+runner that ignores the returned dict cannot proceed on a partial verification.  The CLI always checks
+the files next to this script (there is no ``--root``: an alternate root would let a pristine copy
+vouch for a tampered checkout); tests call ``verify_freeze(root=...)`` on scratch copies directly.
 
 Writing a freeze is deliberate: ``write`` refuses to replace an existing file unless
 ``--force-new-freeze`` is given, and it verifies what it wrote.  The one change phase 4 may make is
 the case-selection predicate (``devset.is_dev`` -> a reviewed test loader); its file is listed
 separately (``selector_sha256``) so the reviewer sees exactly what moved, and ``verify`` reports a
-change there as an error unless ``--allow-selector-change`` is given.
+change there as an error unless the new selector's exact sha256 is given with ``--expect-selector``
+(a pre-reviewed value, so the one permitted change cannot be swapped for another).
 """
 
 from __future__ import annotations
@@ -205,11 +210,14 @@ def _diff(path: str, want, got, out: list[str]) -> None:
 
 
 def verify_freeze(path: str, *, root: str = ROOT, dev_results: str | None = None, model_dir: str | None = None,
-                  v1_dir: str | None = None, allow_selector_change: bool = False) -> dict:
+                  v1_dir: str | None = None, expect_selector: str | None = None,
+                  allow_partial: bool = False) -> dict:
     """Recompute everything ``path`` records; raise ``FreezeMismatch`` on any difference.
 
     Returns ``{"freeze_sha256", "checked", "not_checked", "selector_changed"}``.  ``not_checked`` names
-    the checks that could not run with the arguments given; they are NOT passes."""
+    the checks that could not run with the arguments given; they are NOT passes, and unless
+    ``allow_partial`` is true a non-empty ``not_checked`` raises ``FreezeMismatch``.  A changed selector
+    is accepted only when every changed selector file now hashes to ``expect_selector``."""
     lay = layout(root)
     problems: list[str] = []
     checked: list[str] = []
@@ -243,8 +251,13 @@ def verify_freeze(path: str, *, root: str = ROOT, dev_results: str | None = None
     _diff("freeze", {k: v for k, v in rec.items() if k != "freeze_sha256"},
           {k: v for k, v in now.items() if k != "freeze_sha256"}, diffs)
     selector_changed = [d for d in diffs if d.startswith("freeze.selector_sha256")]
-    if allow_selector_change:
-        diffs = [d for d in diffs if d not in selector_changed]
+    if selector_changed and expect_selector is not None:
+        live = {rel: L.sha256_file(fp) for rel, fp in lay["selector"].items()}
+        changed_files = {rel for rel in live if any(d.startswith(f"freeze.selector_sha256.{rel}") for d in diffs)}
+        if changed_files and all(live[rel] == expect_selector for rel in changed_files):
+            diffs = [d for d in diffs if d not in selector_changed]
+        else:
+            problems.append(f"selector: changed, but not to the expected sha256 {expect_selector}")
     problems += diffs
     checked += ["prompts", "chat_formats", "mode_a_prefix", "schema_b", "parse_limits", "decoding", "models (pins)",
                 "code_sha256", "selector_sha256", "v2", "v1", "runtime (vs dev results)", "statement"]
@@ -313,6 +326,8 @@ def verify_freeze(path: str, *, root: str = ROOT, dev_results: str | None = None
 
     if problems:
         raise FreezeMismatch(problems)
+    if not_checked and not allow_partial:
+        raise FreezeMismatch([f"partial verification, not checked: {c}" for c in not_checked])
     return {"freeze_sha256": rec["freeze_sha256"], "checked": checked, "not_checked": not_checked,
             "selector_changed": selector_changed}
 
@@ -327,7 +342,7 @@ def write_freeze(out: str, dev_results: str, *, root: str = ROOT, force_new_free
     except FileExistsError:
         raise SystemExit(f"{out} exists: a freeze is never overwritten silently "
                          "(pass --force-new-freeze to replace it deliberately)") from None
-    verify_freeze(out, root=root, dev_results=dev_results)
+    verify_freeze(out, root=root, dev_results=dev_results, allow_partial=True)
     return freeze
 
 
@@ -341,23 +356,24 @@ def main(argv=None) -> int:
     v = sub.add_parser("verify", help="recompute everything a freeze records; non-zero exit on any mismatch")
     v.add_argument("freeze")
     v.add_argument("--dev-results", default=None)
-    v.add_argument("--root", default=ROOT, help="the ADJ106 directory whose files are checked (default: this one)")
     v.add_argument("--model-dir", default=None, help="also hash the pinned GGUF files")
     v.add_argument("--v1-dir", default=None, help="v1's extractor directory (git archive of c18254ff7df)")
     v.add_argument("--allow-partial", action="store_true", help="exit 0 even if some checks could not run")
-    v.add_argument("--allow-selector-change", action="store_true",
-                   help="report, but accept, a changed case-selection predicate (phase 4's one permitted change)")
+    v.add_argument("--expect-selector", default=None, metavar="SHA256",
+                   help="accept a changed case-selection file only if it now hashes to exactly this (pre-reviewed) value")
     a = ap.parse_args(argv)
     if a.cmd == "write":
         f = write_freeze(a.out, a.dev_results, force_new_freeze=a.force_new_freeze)
         print(a.out, f["freeze_sha256"])
         return 0
     try:
-        r = verify_freeze(a.freeze, root=a.root, dev_results=a.dev_results, model_dir=a.model_dir, v1_dir=a.v1_dir,
-                          allow_selector_change=a.allow_selector_change)
+        r = verify_freeze(a.freeze, dev_results=a.dev_results, model_dir=a.model_dir, v1_dir=a.v1_dir,
+                          expect_selector=a.expect_selector, allow_partial=True)
     except FreezeMismatch as e:
         print(e, file=sys.stderr)
         return 1
+    print("root        ", os.path.realpath(ROOT))
+    print("freeze      ", os.path.realpath(a.freeze))
     for c in r["checked"]:
         print("checked     ", c)
     for c in r["not_checked"]:

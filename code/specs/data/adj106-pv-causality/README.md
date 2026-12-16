@@ -542,7 +542,7 @@ template; Qwen3 in its non-thinking rendering with an empty think block) and the
 are hashed with them into one `bundle` sha256. The runner refuses to run when the live bundle does not
 match `--expect-prompts`. That option defaults to the bundle recorded in `arms/prompts/FROZEN.json`, never
 to a value recomputed from the live files. The scorer keeps only run records that carry that bundle.
-Neither check can be switched off. The prompts may change only before the full dev run (the 5-case pilot is a cost
+Neither check can be skipped, but an explicit `--expect-prompts SHA` replaces the expected value, so the authority is whoever chooses that argument: phase 4 must use the default (`FROZEN.json`) and `freeze.py verify`, which compares `FROZEN.json` with the reviewed freeze. The prompts may change only before the full dev run (the 5-case pilot is a cost
 measurement); after that they are frozen for both the dev run and phase 4.
 
 Layout: system (identical for every case, so evaluated once per model run), then the shared user head
@@ -673,9 +673,13 @@ Writing and checking the freeze are separate, deliberate steps (`reproduce.sh` d
   * the dev results and decision files the freeze refers to, and the freeze file's own digest.
 
   A check that cannot run (no `--model-dir`, no `--v1-dir`, no `llama_cpp`) is listed as not checked,
-  never as passed, and the CLI then exits 3 unless `--allow-partial` is given. A changed selector is an
-  error unless `--allow-selector-change` is given. **Phase 4 calls `verify_freeze` first**, before it
-  loads a model or opens a case.
+  never as passed, and the CLI then exits 3 unless `--allow-partial` is given. Called as a function,
+  `verify_freeze` raises on a partial check unless `allow_partial=True`. A changed selector is an error
+  unless it now hashes to the exact, pre-reviewed sha256 given with `--expect-selector`. The CLI always
+  checks the files next to `freeze.py` (no `--root`, so a pristine copy cannot vouch for a tampered
+  checkout) and prints the root and freeze path it checked. **Phase 4 calls `verify_freeze` first**,
+  before it loads a model or opens a case, and must also check that `phase4_freeze.json` is the
+  reviewed, committed file (the freeze is anchored by git: its own sha only detects edits after writing).
 * `test_arms.py` holds the negative controls. One changed byte in a prompt, a code file, the thresholds,
   train_meta, the decision file or the freeze itself is refused, and the untouched freeze verifies.
 

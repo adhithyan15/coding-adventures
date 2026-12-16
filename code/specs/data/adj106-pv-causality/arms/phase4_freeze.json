@@ -21,7 +21,7 @@
   }
  },
  "code_sha256": {
-  "arms/freeze.py": "25dea075ea72cb2a79b45a770d7262ef5f252be9a078138eeb3d3e555f1e6150",
+  "arms/freeze.py": "59bc6f8729060e3d248bf5e6e57469c907490148544e7d7da9bb4a22c720a29c",
   "arms/llm_arms.py": "04445524abc0f21c795040bbba4c7ebaef03f7b2927674532e7090ab858a673b",
   "arms/parse.py": "a04e227ddf0e09dfa524cfb4c473f35a70ff4fd872a43bde293d683615eee4db",
   "arms/run_arms.py": "1c5ce7a163e90eeb2bf533c5ee02d03a3bc91a80e741990b90fcaadec74e5ce2",
@@ -76,7 +76,7 @@
   "n_threads": 3,
   "nice": 10
  },
- "freeze_sha256": "3e6bb0dddae199c869acd022133902f330c2f11ea4d3127ff4fb876e72e7e282",
+ "freeze_sha256": "f4cb7ee890f8170662ade143ac517b66245cccab4ac578b0940c1b56ef4ec4f6",
  "gate": {
   "abstention": "rulebook/naranjo.assess_naranjo (README 6.2) + malformed_output",
   "quote_locator": "pipeline.QuoteJsonExtractor (absent or ambiguous quote rejected)",
