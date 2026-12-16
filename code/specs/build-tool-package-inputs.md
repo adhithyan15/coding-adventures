@@ -26,7 +26,7 @@ boundary file, §14).
 (immutable, content-named change shards with per-key chains; a small
 key-namespace amendment, §14) and
 [`KILN12-change-checkpoint-descriptor.md`](KILN12-change-checkpoint-descriptor.md)
-(checkpoints).
+(derived snapshots, §4.7).
 
 **Aligns with:** [`KILN00-kiln-build-system.md`](KILN00-kiln-build-system.md)
 §6.2 (the `inputs` / `test-inputs` / `reads` fields) and §16 (the educational
@@ -180,13 +180,27 @@ already keeps it free of language and package knowledge.
 | `@inputs:reads:<pattern>` | `{ "why": "<text>" }` | an outside build input, repository-relative |
 | `@inputs:test-reads:<pattern>` | `{ "why": "<text>" }` | an outside input that does not propagate to dependents (§7.2) |
 
-A value of `null` removes the key. `<pattern>` is the rest of the key after
-the third `:`, and is checked under §5 like any pattern. Moving an entry
+A value of `null` removes the key (a **tombstone**, §4.7). A key is parsed
+as the literal prefix `@inputs:`, then a kind (`source-profile`, `inputs`,
+`reads` or `test-reads`), then, for the three array kinds, one `:` and the
+pattern. The pattern is every byte after that colon and may itself contain
+`:` (`@inputs:reads:a:b` has pattern `a:b`). It is checked under §5 and
+MUST be in canonical spelling (no consecutive `**` segments), so each entry
+has exactly one key. Every key that begins with `@` is reserved for
+namespaces that a specification defines; an unknown `@` namespace is
+`BUILD_INPUTS_SCHEMA`, and no file key can collide with one. Moving an entry
 from `reads` to `test-reads` is one shard that sets the old key to `null`
 and adds the new one. `why` is 1–512 bytes after decoding: a plain-language
 reason, printed when the entry selects the package, because literate
 programming applies to build facts too. The shard's `note` says why the
 change was made. The `why` values say what each entry is for.
+
+**Replay bounds.** KILN07's limit of 64 digests in one `previous` list is
+inherited. In addition to the per-package bounds of §4.4, one run replays at
+most **256 MiB** of shard bytes across the whole repository, counting base
+and head replays together (`BUILD_INPUTS_LIMIT_EXCEEDED`). Global validation
+(§7.4) replays every log on every run, so this bound is what keeps that
+cheap and makes a runaway log fail loudly.
 
 **Why a log rather than one `build-inputs.json` per package.** A single
 per-package file already removes the cross-repository hot file. But it is
@@ -245,8 +259,8 @@ canonical object with this shape:
 - The canonical bytes of this object (sorted keys, compact separators, UTF-8)
   are the **declaration frame**. The frame is what is hashed (§8.1) and
   what saved plans bind (§9). Two histories that compact to the same present
-  state have the same frame, so compacting a long log into a checkpoint
-  never causes a rebuild.
+  state have the same frame, so any future compaction scheme that preserves
+  the present state never causes a rebuild.
 
 A package with no `@inputs:` keys has the empty present declaration
 (`version` 1, three empty arrays), which is valid and means "no declared
@@ -254,9 +268,7 @@ inputs".
 
 Compaction is derived and not committed, as KILN07 §"Compaction" and the
 [KILN12](KILN12-change-checkpoint-descriptor.md) checkpoint descriptor
-define. The tool replays the whole log on every run; the bounds below keep
-that cheap. A committed, trusted checkpoint (so old shards could be retired)
-needs its own specification, and §16 lists it as future work.
+define (§4.7). The log itself is never shortened in v1.
 
 The names `inputs` and `reads` follow KILN00 §6.2, so a future `kiln 1`
 BUILD can express the same facts one-to-one (§14). KILN00 has
@@ -278,8 +290,21 @@ integer tokens without fraction, exponent or sign. In addition:
 - the file name MUST equal `kiln-` + the SHA-256 of its exact bytes +
   `.json` (`BUILD_INPUTS_SHARD_NAME`);
 - `package` MUST equal the graph key that discovery computed for the
-  package whose `CHANGELOG.d/` holds the shard. A shard copied into another
-  package is `BUILD_INPUTS_FOREIGN_SHARD`, and grants nothing;
+  package whose `CHANGELOG.d/` holds the shard. The graph key and root
+  always come from the tool's own traversal, never from shard content. A
+  shard copied or moved into another package is
+  `BUILD_INPUTS_FOREIGN_SHARD`, which **refuses the package**. It is never
+  ignored, because ignoring it would turn a moved package's log into an
+  empty declaration;
+- only **tracked** shards count. A `kiln-*.json` entry in `CHANGELOG.d/`
+  must be in the tracked set with index mode `100644` and without the
+  skip-worktree or assume-unchanged bit. Any other `kiln-*` entry
+  (untracked, ignored, written by a BUILD, sparse) is
+  `BUILD_INPUTS_TRACKED_ABSENT`. A local file therefore cannot change a
+  declaration without appearing in the diff;
+- a `CHANGELOG.d` that exists but is not a real directory (a symbolic link,
+  a file, a junction) is `BUILD_INPUTS_NOT_REGULAR`. It is never read as an
+  empty log;
 - every file is read with the no-link, race-safe protocol of that
   document's §9. A symbolic link, reparse point, FIFO or directory named
   like a shard is refused rather than followed.
@@ -330,7 +355,7 @@ With this contract:
 - Graph keys do not change. `unknown/blog` stays `unknown/blog` (#20786
   explicitly does not require renaming).
 
-### 4.7 Tombstones and compaction checkpoints
+### 4.7 Tombstones and compaction
 
 **Tombstones.** Removing an entry appends a change whose `value` is `null`.
 The key's chain still exists, and its tip is now the tombstone. Two
@@ -343,37 +368,36 @@ consequences:
 - Re-adding an entry on purpose is an ordinary change whose `previous` is
   the tombstone.
 
-A tombstoned key is absent from the present declaration. It still costs one
-replay step until a checkpoint absorbs it.
+A tombstoned key is absent from the present declaration. Because shards
+are never deleted in v1 (below), every tombstone stays in history, and the
+no-resurrection property holds for as long as the log exists.
 
-**Compaction checkpoints.** For v1 sizes (a few shards per package) the
-tool replays the whole log on every run. For packages whose log grows, a
-**checkpoint shard** makes replay start from a verified summary instead of
-from the beginning, following
-[KILN12](KILN12-change-checkpoint-descriptor.md):
+**Compaction is derived, never committed (v1).** Replaying a package's log
+produces its present state. To keep that fast, a tool MAY keep a **local
+compaction cache**: the compacted state (including tombstones and per-key
+head digests), stored under a key that is the SHA-256 of the sorted list of
+`(shard file name, shard bytes digest)` for **every** shard in the log. Any
+added, changed or missing shard changes the key, so the cache can only ever
+return the result of replaying exactly the current log. It is an
+optimisation with no authority: a miss, a corrupt entry or a missing cache
+directory means a full replay, never an empty declaration. This is the
+"SSTable, not a journal" snapshot of KILN07 §"Compaction".
 
-- A checkpoint is a `kiln-checkpoint/1` object, named by its content hash
-  like any shard. It records the set of shard digests it **covers**, and
-  for each live or tombstoned key its value and its **head digest** (the
-  digest of the key's last change). Head digests are kept unchanged, so
-  shards written after the checkpoint still name valid `previous` values
-  and nothing has to be re-chained.
-- A checkpoint is admitted only in a change that also **deletes exactly the
-  shards it covers**. That change's replay check must show that replaying
-  the deleted shards at the base revision yields exactly the checkpoint's
-  state (`BUILD_INPUTS_CHECKPOINT_MISMATCH` otherwise). This is the only
-  case in which a shard may be deleted. A shard deletion without a covering
-  checkpoint is `BUILD_INPUTS_SHARD_DELETED`.
-- Tombstones whose key is covered by a checkpoint can be dropped from the
-  checkpoint's state only if no live branch could still name them. v1
-  therefore keeps every tombstone in the checkpoint. Dropping old
-  tombstones needs the trusted-retention specification listed in §16.
-- Replay order: checkpoint state, then the remaining shards. At most one
-  checkpoint per package is live. A newer checkpoint covers the older one
-  and deletes it.
+**No shard is deleted in v1.** A deleted or modified shard is
+`BUILD_INPUTS_SHARD_DELETED`, enforced by the build tool itself (§7.1) as
+well as by the PR check (§10.2b). Committed checkpoints that would let old
+shards be retired (so a log's length stops growing) need a trusted-retention
+specification. §16 lists the properties that specification must meet. v1
+logs are a few shards per package, and the replay bounds of §4.1 make a log
+that grows too long fail loudly rather than slowly.
 
-Compaction never changes the present declaration, so it never changes the
-declaration frame (§4.3) and never causes a rebuild.
+**Package removal and moves.** Deleting a package root entirely (no BUILD
+front remains at it) deletes its log with it. That is the one sanctioned
+way shards disappear. The change check lists every `test-reads` consumer
+and every declaration that disappears, so a guard package cannot vanish
+unnoticed. Moving a package is a removal plus a new package whose log
+starts with a fresh genesis shard. The review shows the old and new present
+declarations side by side.
 
 ### 4.8 Worked examples (present declarations)
 
@@ -570,8 +594,14 @@ that `git ls-files -z` lists from the repository root, as raw bytes. Then:
   store instead.
 - A matched path whose working-tree entry is not a regular file is
   `BUILD_INPUTS_NOT_REGULAR`.
-- Untracked and ignored files are never matched. A local `.env`, a
-  credentials file or build output cannot become an input by accident.
+- Untracked and ignored files are never matched, so a local `.env`, a
+  credentials file or build output cannot become an input by accident. But
+  an untracked or ignored file that a **wildcard** pattern would match, if
+  it were tracked, is a hazard: a build that globs the same directory reads
+  it while the hash does not. Such a file is
+  `BUILD_INPUTS_TRACKED_ABSENT`, detected without opening it, by listing
+  `git ls-files -z -o` and `git ls-files -z -o -i --exclude-standard`
+  limited to the pattern's literal prefix.
 - A `.git` segment cannot appear in a pattern (§5.2), and git does not track
   `.git` internals.
 - If the tracked-file set cannot be obtained (git missing, not a checkout,
@@ -649,6 +679,16 @@ bytes. A bare specifier that resolves to a `file:`, `link:` or workspace
 package (which would point back into tracked repository files) is
 `BUILD_INPUTS_DERIVATION` unless a declared `reads` entry covers the target.
 
+**Other `tsconfig` fields that read outside the package.** `tsc` also
+reads files named by `compilerOptions.paths`, `include`, `files`,
+`references` and `typeRoots`. Each such value that resolves outside the
+package root MUST be covered by a declared `reads` entry or by a dependency
+edge to the package that contains it. Otherwise the package is refused with
+`BUILD_INPUTS_DERIVATION`. (Existing cases, such as `paths` mappings into a
+dependency's `src`, are dependency edges already; phase 3's generator
+reports the rest.) `rootDir` and `rootDirs` only describe output layout and
+cause no reads, so they are not checked.
+
 **Why the Rust lockfile is not derived.** Cargo reads the workspace
 `Cargo.lock` unconditionally, but a crate's build depends only on its own
 slice of it. The root `code/packages/rust/Cargo.lock` changed 190 times in
@@ -703,7 +743,7 @@ following holds:
 2. `p` matches one of `X`'s `inputs` patterns (package-relative);
 3. `p` matches one of `X`'s `reads` or `test-reads` patterns, or is one of
    `X`'s derived inputs;
-4. `p` is a shard or checkpoint in `X`'s `CHANGELOG.d/` (`kiln-*.json`),
+4. `p` is a shard in `X`'s `CHANGELOG.d/` (`kiln-*.json`),
    whether added, modified or deleted. These are universal inputs (§11.1),
    so this is covered by 1, but stated for clarity.
 
@@ -720,9 +760,13 @@ As a conservative backstop that does not depend on base evaluation, a
 changed path whose basename is a derivation trigger (`tsconfig*.json`,
 `*.star`, `Cargo.toml`, `.cargo/config`, `.cargo/config.toml`,
 `rust-toolchain`, `rust-toolchain.toml`, `cabal.project`,
-`cabal.project.freeze`, `cabal.project.local`) and that lies **outside** any
-package root selects every package of that rule's profile below the path's
-directory.
+`cabal.project.freeze`, `cabal.project.local`), **wherever it lies**,
+selects every package of that rule's profile below the path's directory.
+In addition, whenever the change set touches any derivation trigger, the
+base derivations of **every** package of that rule's profile are computed
+(or all of them are selected). The base-equals-head shortcut below never
+applies to derivations once a trigger changed, because a file that only the
+base set contained cannot be found from the head set.
 
 Pattern matching for selection is purely textual on the changed path. It
 does not consult the tracked set or the filesystem, so a change that
@@ -739,7 +783,14 @@ apply. Base derivation inputs are read the same way. For packages whose
 shards and derivation triggers did not change, base equals head and no read
 is needed. If a base read fails for any reason other
 than "the path does not exist at base", that package is selected. It is
-never dropped.
+never dropped. If the change set **deletes or modifies** a shard of that
+package, a failed base read refuses the run instead, because the deletion
+check (`BUILD_INPUTS_SHARD_DELETED`) could not be performed.
+
+**The tool enforces log integrity itself.** On every diff-mode run, for
+every package whose `CHANGELOG.d/` appears in the change set, the tool
+checks that no existing shard was modified or deleted (other than by a whole
+package removal, §4.7). This does not depend on the PR check of §10.2b.
 
 ### 7.2 What a selection propagates to
 
@@ -765,6 +816,30 @@ A `-language X` invocation selects only packages of language `X`. For an
 `unknown` package with `source-profile`, the language for this filter is its
 discovery language, `unknown`, as today. The profile only chooses which
 files are inputs.
+
+### 7.4 Global validation
+
+Selection only looks at packages that a changed path matches. A package
+whose head log or head derivation cannot be evaluated has no patterns to
+match, so it would quietly stop being selected: a guard that is no longer
+scheduled looks exactly like a guard that passes. Therefore, on **every**
+run, before change filtering, shard filtering or plan replay, the tool:
+
+1. replays the head log of every discovered package (§4.3); and
+2. computes the head derivations of every package (§6).
+
+Any failure (malformed shard, `BUILD_INPUTS_LOG_CONFLICT`,
+`BUILD_INPUTS_FOREIGN_SHARD`, a failed derivation such as an `extends`
+target that a PR renamed away) **selects and refuses** that package, which
+fails the run. It is never treated as an empty declaration. This is the
+site draft's §3.5 global check, applied to every package. With the local
+compaction cache (§4.7) and the replay bound (§4.1), it costs one hash per
+log on a warm run.
+
+So the two TypeScript programs that extend
+`code/packages/typescript/tsconfig.base.json` from outside its directory
+are protected twice: a PR that deletes or renames that file is caught by
+base derivation (§7.1), and the head derivation failure refuses the run.
 
 ## 8. Hashing and cache identity
 
@@ -812,7 +887,9 @@ package's inputs. If the result differs from the pre-build hash, nothing is
 written to the cache and the package fails with
 `BUILD_INPUTS_CHANGED_DURING_READ`. A BUILD that rewrites its own (or a
 parallel package's) inputs therefore cannot store a pass under a key for
-bytes it did not build from.
+bytes it did not build from. (This detects net change only: a BUILD that
+rewrites an input and restores it before finishing is not detected. BUILD
+code is cooperative in this model, as in the site draft.)
 
 ### 8.2 Profile identity is computed, never written down
 
@@ -840,19 +917,32 @@ check-then-open fallback "merely to claim parity". CI runs the Go tool on
 macOS and Windows legs too. On those hosts a declaration-aware tool MUST use
 **object-store mode**, and nothing else:
 
-- The log shards, admitted subtrees, `reads`, `test-reads` and derived
-  inputs are read from the git object store at `HEAD`
+- The log shards, the package's **ordinary** in-package files, admitted
+  subtrees, `reads`, `test-reads` and derived inputs are all read from the
+  git object store at `HEAD`
   (`git cat-file blob --end-of-options HEAD:<path>`, mode-checked as in
   §7.1). Content-addressed blobs cannot be swapped by a racing writer, and
   a symbolic link is a `120000` entry, which is refused.
 - Before hashing, the tool verifies that the working tree is clean for every
-  such path: `git status --porcelain=v1 -z --untracked-files=all
-  --ignored=matching` restricted to those paths is empty, and no matched
-  entry has the skip-worktree or assume-unchanged bit. If not, the package
-  is refused with `BUILD_INPUTS_TRACKED_ABSENT`.
+  such path: `git -c core.fsmonitor=false -c core.untrackedCache=false
+  status --porcelain=v1 -z --untracked-files=all --ignored=matching`, with
+  pathspecs covering every hashed file, every admitted-subtree directory and
+  every wildcard pattern, is empty; and no matched entry has the
+  skip-worktree or assume-unchanged bit. If not, the package is refused with
+  `BUILD_INPUTS_TRACKED_ABSENT`.
+- "Clean" in git's sense does not mean the working-tree bytes equal the
+  blob: clean/smudge filters, `text`, `eol` and `working-tree-encoding`
+  attributes, and `core.autocrlf` (on by default on GitHub's Windows
+  runners) all change bytes. A hashed path that carries any of these (per
+  `git check-attr -z --stdin`), or a checkout with `core.autocrlf` enabled,
+  is refused with `BUILD_INPUTS_TRACKED_ABSENT`. The Windows leg must check
+  out with `core.autocrlf=false` before declarations activate there.
+- The clean check is repeated after the build. A difference is
+  `BUILD_INPUTS_CHANGED_DURING_READ`.
 - The tool neither reads nor writes **persistent** cache entries for such a
-  package in this mode. It rebuilds. This costs CI time on those legs and is
-  the price of not having a qualified race-safe reader there.
+  package, or for any of its dependents, in this mode. It rebuilds. This
+  costs CI time on those legs and is the price of not having a qualified
+  race-safe reader there.
 
 When #20886 qualifies a host, that host moves from object-store mode to the
 §8.1 capture. No other fallback exists on any host.
@@ -907,11 +997,12 @@ case.
 ### 10.2b Log shards are immutable
 
 A required check fails if the change set **modifies** any existing
-`CHANGELOG.d/kiln-*.json`, or **deletes** one other than through a covering
-checkpoint (§4.7). The content-addressed name already catches an edit at
+`CHANGELOG.d/kiln-*.json`, or **deletes** one other than by removing the
+whole package (§4.7). The build tool enforces the same rule itself (§7.1);
+this check exists to fail early with a clear message. The content-addressed name already catches an edit at
 replay; this check catches it at the PR, with a clear message. Negative
-controls: a one-byte edit to a shard; deletion of a tip shard with no
-checkpoint. Deleting a tip without this check would silently roll the key
+controls: a one-byte edit to a shard; deletion of a tip shard; replacing
+`CHANGELOG.d` with a symbolic link. Deleting a tip without this check would silently roll the key
 back to its previous value, which is exactly the fail-open a log must not
 allow.
 
@@ -933,14 +1024,21 @@ The checks are heuristics. They raise friction; they do not claim that every
 undeclared read is found. Traced read-sets (KILN04) are the stronger,
 future check.
 
-**Narrowing is flagged.** A shard that tombstones a `reads` or `test-reads`
-entry, or moves an entry from `reads` to `test-reads`, narrows what selects
-the package. Otherwise a two-PR sequence could hide a guard: PR 1 drops the
+**Narrowing is flagged, by coverage.** Any change that makes a package
+selected by **fewer** paths can hide a guard. For example, PR 1 drops a
 read (selecting the guard once, harmlessly), and PR 2 then edits the
-fixture without selecting the guard at all. The PR check therefore lists
-every narrowing change in its summary for reviewer attention. The daily
-full build on `main` (`cross_os_full`) rebuilds everything, which bounds
-how long a wrongly narrowed declaration can hide a failure.
+fixture without selecting the guard at all. Two concurrent PRs can also
+narrow across different keys without conflicting (one drops `reads:a.json`
+because `*.json` covers it, the other drops `*.json` because `a.json` is
+listed). So the PR check computes narrowing on the **merge result** by
+coverage, not by key: for each package, the tracked paths that would
+select it under the base declaration and derivations but not under the head
+ones, plus any change to `source-profile`. Every such package and path is
+listed in the check summary for reviewer attention, whatever caused it
+(tombstone, re-classification to `test-reads`, a dropped `inputs` subtree,
+a package removal). The daily full build on `main` (`cross_os_full`)
+rebuilds everything, which bounds how long a wrongly narrowed declaration
+can hide a failure.
 
 ### 10.4 Migration parity
 
@@ -993,8 +1091,9 @@ takes the profile as an argument; the binary's composition root passes the
 embedded one). Every case therefore exercises the production code path, with
 no test-only copy. No case refers to a real repository path.
 
-Required v2 domains: log admission, replay, tombstones, conflicts and
-checkpoints (every `BUILD_INPUTS_*` code);
+Required v2 domains: log admission, replay, tombstones, conflicts, the
+compaction-cache key, global validation and the deletion rule (every
+`BUILD_INPUTS_*` code);
 pattern grammar and syntax; `inputs` candidate-set restrictions (pruned,
 nested, link); tracked-set restrictions; empty-match; bounds; derivation
 rules, including refusals; selection with head and base declarations; the
@@ -1026,16 +1125,15 @@ the offending pattern, never file contents.
 | `BUILD_INPUTS_NOT_REGULAR` | A shard, an entry in an admitted subtree, or a matched outside file is not a regular file (link, special file, mount crossing, multiple links, non-`1006xx` index mode) |
 | `BUILD_INPUTS_ENTRY_REFUSED` | Generated-directory name, non-portable name, case collision or nested BUILD front inside an admitted subtree |
 | `BUILD_INPUTS_SHARD_NAME` | A shard's file name is not `kiln-` + the SHA-256 of its bytes |
-| `BUILD_INPUTS_FOREIGN_SHARD` | A shard's `package` is not the package whose log holds it |
+| `BUILD_INPUTS_FOREIGN_SHARD` | A shard's `package` is not the package whose log holds it; the package is refused |
 | `BUILD_INPUTS_FOREIGN_ROOT` | Nested repository or submodule root (was `SITE_INPUT_DECLARATION_FOREIGN_ROOT`) |
 | `BUILD_INPUTS_LOG_CONFLICT` | Replay found a missing predecessor, a cycle or more than one unresolved tip for a key |
-| `BUILD_INPUTS_SHARD_DELETED` | A shard was modified, or deleted without a covering checkpoint |
-| `BUILD_INPUTS_CHECKPOINT_MISMATCH` | A checkpoint's state differs from replaying the shards it covers at base |
+| `BUILD_INPUTS_SHARD_DELETED` | A shard was modified, or deleted other than by removing the whole package; or a base read needed for this check failed |
 | `BUILD_INPUTS_PATTERN` | Pattern violates §5.1 or §5.2 |
 | `BUILD_INPUTS_EMPTY_MATCH` | A pattern matched nothing |
 | `BUILD_INPUTS_TOO_MANY_MATCHES` | Over 100,000 matched files |
 | `BUILD_INPUTS_LIMIT_EXCEEDED` | A per-file, aggregate-byte, shard-count or shard-byte bound was crossed |
-| `BUILD_INPUTS_TRACKED_ABSENT` | A matched tracked file is absent, sparse (skip-worktree), assume-unchanged, or not clean in object-store mode |
+| `BUILD_INPUTS_TRACKED_ABSENT` | A matched tracked file or shard is absent, sparse (skip-worktree), assume-unchanged or untracked; an untracked or ignored file matches a wildcard read; or object-store mode found a dirty or byte-transforming path |
 | `BUILD_INPUTS_CHANGED_DURING_READ` | Re-capture after the build differs from the pre-build capture; nothing is cached |
 | `BUILD_INPUTS_TRACKED_SET_UNAVAILABLE` | The tracked-file set could not be obtained |
 | `BUILD_INPUTS_PROFILE_REQUIRED` | An `unknown` package has no `source-profile` |
@@ -1060,7 +1158,7 @@ closes it.
 |---|---|---|---|
 | **0** | This specification, plus pointer notes in the superseded and amended specs | Review | all |
 | **1: Freeze and detach** | Copy the live v1 registry and boundary into a **Go-only interim** location inside the Go tool. Have the Go tool's production composition root inject the interim policy, while its v1 conformance tests inject the frozen v1 fixture. Point `build_tool_conformance.py sync-boundary` at the interim copy only. Freeze `build-tool-v1/` (§10.2). The Go tool computes the interim policy's identity **at runtime** and binds it everywhere the v1 digest constant is bound today (hasher, `validator` `RegistrySHA256`, the `graphdiff` boundary), so an interim-policy edit cannot reuse a stale pass during phases 1–3. | A replay of PR #21200's content change (one new blog post) edits files **only** under `code/sites/blog` and the Go tool. `git diff --stat` shows no other build tool. Every port's suite still passes unchanged. The §8.2 negative control (change only the interim policy, run with no diff base, observe a miss on every cache path including `NeedsBuild` with `affectedSet == nil`) passes. | #20787 |
-| **2: Reader, inactive** | Go: log admission and replay, tombstones, checkpoints, the recording command (`build-tool inputs add/remove/resolve/compact`), patterns, tracked-set matching, derivations, selection and hash framing behind a flag. The KILN07 key-namespace amendment lands. Parity job (§10.4) runs in report mode. v2 profile and synthetic cases land. | Go passes every v2 domain. The parity report is published as a CI artifact. | #20786, #20787 |
+| **2: Reader, inactive** | Go: log admission and replay, tombstones, the local compaction cache, global validation, the recording command (`build-tool inputs add/remove/resolve`), patterns, tracked-set matching, derivations, selection and hash framing behind a flag. The KILN07 key-namespace amendment lands. Parity job (§10.4) runs in report mode. v2 profile and synthetic cases land. | Go passes every v2 domain. The parity report is published as a CI artifact. | #20786, #20787 |
 | **3: Generate declarations** | A one-time generator turns every interim policy row and every Go repository-input table entry into one genesis log shard per consuming package, using **exact paths** (no widening yet) and `why` texts taken from the v1 `reason` fields and Go comments. Split by language so each PR is reviewable. Advisory §10.3 checks run. | Parity job required and green, with an empty exceptions list apart from §6's Rust widening. | #20786, #20889 |
 | **4: Activate in Go** | The Go tool uses declarations and derivations: the §8.1 capture on qualified hosts and object-store mode (§8.3) on the others. The interim policy and `repository_inputs.go`, `products_docs_input.go`, `external_inputs.go`, `board_vm_bluetooth_optional_inputs.go` and `warrant_grammar_reader_inputs.go` are deleted. `build-plan-v2.md` and KILN03 §3.3 are amended. §10.1 becomes required. | The §8.2 profile-change negative control misses on every cache path, including `NeedsBuild` with `affectedSet == nil`. Real site builds of blog, landing page and products pass on the same head, on Linux, macOS and Windows legs. §10.1 is green with an empty allowlist. | #20786, #20787, #20889 |
 | **5: Widen the sites** | Blog, landing page and products switch from exact lists to the §4.8 patterns. §10.3 checks become required. | **Content-only acceptance PR:** add one blog post. Its diff touches only `code/sites/blog/data/` (no shard is needed, because `data/**` already covers it). CI selects `unknown/blog` (and the products tests through their `test-reads`), and no macOS leg runs for it. | #20786, #20889 |
@@ -1079,8 +1177,10 @@ remaining central policy from the Go tool itself.
   its own namespace. KILN07's per-file SHA-256 keys stay specific to its
   execution pilot. They are deliberately *not* used for input selection,
   since a shard per content edit would bring back an edit per blog post.
-- **KILN12.** The checkpoints of §4.7 are KILN12 checkpoint descriptors
-  extended with covered-shard sets and per-key head digests.
+- **KILN12.** The local compaction cache of §4.7 is a derived snapshot in
+  KILN12's sense: it never bypasses history validation, because its key
+  covers every shard. Committed checkpoints that would retire shards are
+  out of scope (§16), consistent with KILN07 and KILN12.
 - **KILN00 §6.2.** `inputs` and `reads` carry the same meanings, so the
   `@inputs:` log can later be rendered into a generated `kiln 1` BUILD
   (§17). This document proposes adding `test-reads` to KILN00 §6.2 with the
@@ -1113,10 +1213,23 @@ remaining central policy from the Go tool itself.
 - **The Rust workspace lockfile is not derived** (§6). A crate that relies on
   exact lock behaviour must declare it. A per-crate lock projection is the
   right future derivation.
-- **Retiring tombstones** and trusting a checkpoint without the shards it
-  covers still in history need a trusted-retention specification. v1 keeps
-  every tombstone inside checkpoints, and git keeps every deleted shard in
-  history.
+- **Committed checkpoints and shard retirement** need a separate
+  trusted-retention specification before any shard may be deleted. Review
+  of this draft set the properties it must have:
+  (a) the build tool itself verifies every checkpoint on every diff-mode
+  run, not only a PR check;
+  (b) a failed base read while shards are deleted or a checkpoint is added
+  refuses, never merely selects;
+  (c) a checkpoint is valid only if byte-identical to the tool's own
+  canonical output for "previous checkpoint + deleted shards" at base,
+  covering the exact covered set, every key including tombstones, and exact
+  head digests;
+  (d) every `previous` of a remaining change names a checkpoint head or a
+  remaining change for the same key, and a new genesis for a key the
+  checkpoint holds is a conflict;
+  (e) a non-directory `CHANGELOG.d` is never an empty log.
+  Until then the local compaction cache (§4.7) provides the speed, and the
+  log only grows.
 - **Same-key conflicts can reach `main`** when a branch's checks ran before
   its base moved (§4.5). They fail loudly and are repaired by one resolve
   shard. A merge queue would move that failure back onto the PR.
@@ -1136,8 +1249,9 @@ it stops there on purpose. The end state it is built to reach is wider:
   `CHANGELOG.d/`. Inputs (`@inputs:`), dependencies, outputs, tools and
   recipe steps (KILN07's `@recipe`) are all keys in that log.
 - **Present state is replay plus compaction.** Tombstones record deletions,
-  per-key chains detect concurrent edits, and checkpoints (§4.7) keep
-  replay fast as logs grow.
+  per-key chains detect concurrent edits, and compaction (derived today,
+  §4.7; committed once the trusted-retention specification of §16 exists)
+  keeps replay fast as logs grow.
 - **BUILD files are generated, not committed.** At build time the tool
   replays a package's log, renders the BUILD front for the host
   (`BUILD`, `BUILD_windows`, or a `kiln 1` BUILD), and runs it from a
@@ -1161,7 +1275,21 @@ What that needs beyond this document, each as its own specification:
 4. **Compaction at scale:** the trusted-retention rules of §16, so long
    logs can be checkpointed and their old shards retired.
 
+Constraints the end state MUST keep, whatever those specifications decide:
+
+- A package's canonical root and graph key always come from the tool's own
+  path traversal, never from shard content (the site draft's §3.4).
+  Otherwise the `package` binding would check nothing.
+- Retiring a package needs an explicit retire record and a
+  consumer-missing report. Deleting a log must never silently delete a
+  guard.
+- No checkpoint may carry `@recipe` (commands that get executed) unless the
+  tool can re-verify it itself on every run, per §16 (a)–(e).
+- Generated BUILD files run with exactly the isolation the host actually
+  qualifies. The KILN07/KILN05 sandbox is qualified on Linux/amd64 only;
+  nothing here implies sandboxing on any other host.
+
 The `@inputs:` slice comes first because it removes the most expensive
 churn today (§1) and exercises every mechanism the end state needs (shards,
-tombstones, conflicts, checkpoints, replay at base and head) on a small,
+tombstones, conflicts, derived compaction, replay at base and head) on a small,
 well-bounded set of facts.
