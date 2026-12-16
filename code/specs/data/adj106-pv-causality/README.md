@@ -364,3 +364,178 @@ No LLM arm, no benchmark, no WHO-UMC scoring in this phase, no `drug_ae_link` ar
 * Success bars: hard requirements met (citation validity 1.0, bit-identical replay, all negative controls
   rejected). The template item-F1 bar (>= 0.9) is NOT met on test (item micro-F1 reported in FINDINGS), and the PHEE
   `ae_mention` / `drug_mention` overlap-F1 bar (>= 0.6) is NOT met.
+
+## 11. Phase 3: local open-weights LLM comparison arms (`arms/`, dev split only)
+
+Written before any benchmark case was run (CLAUDE.md "specs first"). Section 10 is left to the
+extractor v2 work running in parallel. Numbers are in `arms/results/phase3_dev.md`; any divergence
+from this section is listed in 11.13.
+
+### 11.1 Scope and the split guard
+
+Phase 3 runs every arm on the benchmark's **dev** split only (52 cases). The **test** split (113) is
+reserved for one frozen run in phase 4. Nothing in phase 3 may run an arm on a test case, read its
+gold, or print anything about it. This is enforced in code, not by care: `arms/devset.py` parses
+`MANIFEST.json`, recomputes the split from the PMCID (`int(sha256(PMCID)[:8],16) % 100 < 30`; the
+manifest's own `split` field is only cross-checked) and drops every test entry **before any per-case
+file is opened**. The XML reader is injected and itself refuses a non-dev PMCID; a test spies on the
+reader. Every hash in the chain (XML, canonical text via `benchmark/canon.py`, presentation) is
+re-checked; a mismatch refuses the case.
+
+### 11.2 The arms
+
+| Arm | What answers | Abstains when |
+|---|---|---|
+| `majority` | always `probable` (dev majority, 38/52) | never |
+| `v1` (ours) | PR #21709 pointer extractor (`extractor/weights/extractor_step4000.npz`, thresholds item 0.9 / other 0.2) -> gate -> rulebook | rulebook's typed reasons (`no_subject`, `contradiction`, `key_fact_not_reported`) |
+| `qwen-A`, `phi-A` | the model, asked for the category directly | the model's top option is `abstain`; or a malformed record |
+| `qwen-B`, `phi-B` | the model fills ten Naranjo answers with verbatim quotes -> `QuoteJsonExtractor` -> gate -> rulebook | `malformed_output` (strict parse failed), else the rulebook's typed reasons |
+
+Models (same pinned files as ADJ105, `adj105-.../training/MODELS.md`): Qwen3-8B Q4_K_M
+(Apache-2.0, sha256 `d98cdcbd...5745785`) and Phi-4-mini-instruct Q4_K_M (MIT, sha256
+`88c00229...b1730a`), run with llama-cpp-python 0.3.16 on the CPU. Both models were released
+before the benchmark's 2026-07-01 publication cutoff, so they cannot have seen these papers. No cloud
+or Claude model is an arm or is called by any arm.
+
+Pre-registered secondary analysis (not an arm, not frozen for test): `<model>-B-firstocc`, the same
+recorded mode-B outputs with an *ambiguous* quote (one that occurs more than once) pinned to its first
+occurrence instead of rejected. It measures how much of mode B's abstention is the uniqueness rule.
+
+### 11.3 Input and question
+
+Each arm sees the **presentation** (the curated case narrative; no title, abstract, discussion or
+the authors' assessment sentences; README of `benchmark/`). The LLM arms are also told the question:
+the manifest's `suspect_drug` and `adverse_event` strings (the question, not the answer). The v1
+extractor is not given them (it has no input for them; its rulebook needs only that some drug and
+event were mentioned).
+
+### 11.4 Prompts (written by Claude as instructions; frozen by sha256)
+
+Files in `arms/prompts/`: `system.txt` (role, the Naranjo table with points and banding, a note that
+the narrative has been cut), `user_head.txt` (drug, event, report between `<<<` and `>>>`),
+`task_a.txt`, `task_b.txt`. The chat wrappers (`llm_arms.CHAT_FORMATS`, transcribed from each GGUF's
+template; Qwen3 in its non-thinking rendering with an empty think block) and the mode-B JSON schema
+are hashed with them into one `bundle` sha256. The runner refuses to run when `--expect-prompts`
+does not match. The prompts may change only before the full dev run (the 5-case pilot is a cost
+measurement); after that they are frozen for both the dev run and phase 4.
+
+Layout: system, then the shared user head (drug, event, report), then the mode's task. Modes A and B
+of one model run back to back on a case, so the report is evaluated once per model (KV-prefix reuse).
+Template control tokens are tokenized as specials; every other segment (instructions, names, report)
+is tokenized with `special=False`, so report text cannot inject a control token.
+
+Mode B asks for `suspect_drug_quote`, `adverse_event_quote` and, for each of the ten Naranjo questions,
+`{"answer", "quote"}` with the rulebook's closed values plus `not_reported`. Rules in the prompt: quotes
+are verbatim, one phrase or sentence, occur exactly once (quote more of the sentence otherwise),
+`not_reported` with `""` when the report is silent, and report-only answers (also for question 1).
+Mode A allows general literature knowledge for question 1 only and asks for the category or
+`abstain`.
+
+### 11.5 Decoding
+
+* Common: seed 106, `n_ctx` 8192, `n_threads` = `n_threads_batch` = 3, `n_batch` 512; process pinned to
+  cores 1-3 with `taskset -c 1-3 nice -n 10` (core 0 runs the v2 training job).
+* **Mode A: option scoring.** After the forced assistant prefix `{"category": "` the total
+  log-probability of each option string (definite, probable, possible, doubtful, abstain) is computed
+  token by token. Answer = arg-max (ties: earlier option); confidence = its probability renormalised over
+  the five options. Deterministic; no sampling.
+* **Mode B: greedy, grammar-constrained.** The JSON schema in `parse.schema_b()` (fixed keys in fixed
+  order; closed answer lists; `not_reported` forces `""`, any other answer forces a non-empty quote; every
+  quote at most 300 characters) is compiled to a GBNF grammar. Temperature 0, top_k 1, top_p 1, min_p 0,
+  repeat_penalty 1.0, max 1200 new tokens. A completion cut by the token cap is invalid JSON and therefore
+  an abstention.
+
+### 11.6 Context handling (stated before running)
+
+If the mode-B prompt plus 1200 output tokens plus a 32-token margin exceeds 8192 tokens, the report is
+cut to the longest **head** that fits, at a whitespace boundary, and `\n[... report truncated ...]`
+is appended. Both modes see the same text. No chunking. Quotes are verified against the full
+presentation (the truncated text is a prefix of it). Every record carries `truncated`, and the number
+of truncated cases is reported per model.
+
+### 11.7 Untrusted output, the gate, abstention
+
+Model output is untrusted. `arms/parse.py` caps it at 16,000 characters, parses it with `json.loads`
+(duplicate keys, NaN/Infinity and over-deep nesting refused, `RecursionError` caught), and requires the
+exact schema shape (exact key set, closed answers, string quotes within the cap). Anything else is the
+typed abstention `malformed_output`: never a crash and never a guess. Nothing is ever evaluated or
+executed. A valid mode-B object becomes candidate facts: `drug_mention` (value `suspect`) from
+`suspect_drug_quote`, `ae_mention` from `adverse_event_quote`, and one item fact per answered question.
+These go through the existing `pipeline.QuoteJsonExtractor` (locates each quote in the input bytes and
+rejects an absent or ambiguous one), then the verifier gate (closed vocabulary; strict byte check of
+section 5), then the Naranjo rulebook with its abstentions (section 6.2). An item whose quote fails is
+dropped (becomes `not_reported`), never repaired.
+
+Consequence, stated in advance: Naranjo question 1 (previous conclusive reports) is answered from the
+literature, which the narrative-only presentation rarely contains. Mode B and `v1` will usually score it
+`not_reported` (0 points), while authors usually give +1. This biases rulebook totals down by up to 1
+point relative to the authors and is reported in the score-error metric.
+
+### 11.8 Metrics
+
+All on the dev cases each arm ran; also on the set of cases common to every arm.
+
+* right / wrong / abstain; **coverage** = answered / n; **selective accuracy** = right / answered;
+  **accuracy (all)** = right / n (abstain counts as not right). 95 % Wilson intervals throughout.
+* **Majority baseline:** every arm is shown next to `majority`; the paired difference in accuracy (all)
+  vs `majority` with a 95 % paired percentile bootstrap (10,000 resamples of cases, seed 106); and the
+  majority's accuracy on the cases the arm chose to answer (selective accuracy is only informative
+  against that).
+* **Per category:** for each gold category, n / right / wrong / abstain and recall with a Wilson
+  interval; the confusion table; **balanced recall** (mean per-category recall over the gold categories
+  present; majority = 1/3).
+* **Risk-coverage:** a curve for arms with a confidence (mode A: renormalised option probability; `v1`:
+  the weakest admitted item-fact score); a single point for mode B.
+* **Citation validity (mode B):** admitted / emitted quoted facts, pooled, with the rejection reasons
+  (`quote_absent`, `quote_ambiguous`, `span_not_input_bytes`, vocabulary); and the number of
+  `malformed_output` cases. For `v1` it is 1.0 by construction.
+* **Score error** (mode B, `v1`): |rulebook total - author total| where the author stated a total.
+* **Cost:** wall seconds per document, prompt tokens (total and evaluated after KV reuse) and generated
+  tokens, model load time; for `v1` CPU seconds per document, parameters and peak RSS. Mode A runs first
+  on a case and pays the shared report evaluation; mode B's prompt time is only its task tail.
+* **Replay:** every decision is recomputed from the recorded raw outputs by `arms/score_dev.py`; the
+  sha256 of the per-case decision file is reported and must reproduce.
+
+52 cases give wide intervals (a Wilson interval on 38/52 is about +-12 points). Differences between arms
+of a few cases are not evidence; the report says so.
+
+### 11.9 Cost budget and scope cuts (decided by the pilot, stated before it)
+
+A pilot on 5 dev cases (the first 5 of the seeded order sha256(`adj106-phase3-order:` + PMCID)) measures
+seconds per document per arm. If the full run of all four LLM arms on the 52 dev cases is projected
+above about 10 hours, scope is cut in this order and the cut is reported: (a) longer prompt-eval batch and
+better context packing; (b) Phi on all of dev, Qwen on the first N of the same seeded order; (c) drop
+Qwen mode A. The pilot cases are part of the full run (same prompts, same code).
+
+### 11.10 Runs and records
+
+`arms/run_arms.py` appends one fsync-ed JSON line per (case, model, mode) and skips lines already
+present with the same prompt bundle and model sha256, so a killed run resumes. Each line carries the
+raw completion (mode B) or the option log-probabilities (mode A), token counts, timings, the report
+sha256, `truncated`, the sha256 of the exact prompt token list, and a provenance block (model repo,
+revision, file, sha256, licence; prompt shas; decoding parameters; llama-cpp-python version, its sdist
+sha256 and `llama_print_system_info()`; CPU affinity and nice value). Raw outputs are committed in
+`arms/results/phase3_dev_raw.jsonl` for cases whose licence allows redistribution of the text; for the
+cc by-nc-nd cases only the sha256 of the raw output is committed (quotes are fragments of the text) and the
+raw lines stay in scratch.
+
+### 11.11 Freeze for phase 4
+
+`arms/phase4_freeze.json` records, before any test case is touched: the prompt bundle and per-file
+sha256, the chat formats, the mode-B schema, the decoding parameters, the model files and sha256, the
+llama-cpp-python version, the `v1` weights sha256 and thresholds, and the sha256 of every code file on
+the path (arms, pipeline, rulebook, extractor core, canon). Phase 4 may change exactly one thing: the
+split predicate that selects cases (a separate, reviewed test loader). Phase 3 does not run test.
+
+### 11.12 Expectations (stated before running; reported whatever happens)
+
+* The majority baseline is strong (73 % accuracy on dev) and no arm is expected to beat it with a
+  bootstrap interval excluding zero on 52 cases.
+* Mode B is expected to abstain often: the gate drops paraphrased or non-unique quotes, and a missing
+  `temporal_sequence` or `alternative_causes` makes the rulebook abstain.
+* `v1` is expected to abstain on most cases (phase 2 found low item recall on narrative-only real text).
+* Mode A is expected to answer almost always and to over-predict `probable` and `definite`.
+
+### 11.13 Divergences from this section
+
+(Filled in after the run.)
